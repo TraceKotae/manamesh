@@ -1,9 +1,11 @@
 {
-  "_readme": "Misheard form -> canonical campaign name. transcription_corrections match a WHOLE word (a trailing -s or 's is kept); word_ending_corrections match the END of a word, for a name the engine mangles only at the front. Order carries no meaning — all keys are tried in one pass, longest first. Never add a form that is an ordinary word in either language, or another real name: the map cannot tell 'the player said the name' from 'the player said the word', and a wrong rule damages correct text everywhere it appears.",
+  "_readme": "Misheard form -> canonical campaign name. transcription_corrections match a WHOLE word (a trailing -s or 's is kept); word_ending_corrections match the END of a word, for a name the engine mangles only at the front. Order carries no meaning — all keys are tried in one pass, longest first. Never add a form that is an ordinary word in either language, or another real name: the map cannot tell 'the player said the name' from 'the player said the word', and a wrong rule damages correct text everywhere it appears. One deliberate exception, Becker -> Becca: app/dnd-worker/README.md, 'Adding a rule'.",
   "transcription_corrections": {
     "Azim": "Asim",
 
     "Astrea": "Astraea",
+
+    "Becker": "Becca",
 
     "Bael": "Bel",
 

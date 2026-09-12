@@ -110,6 +110,16 @@ appears. That is why `Silos` → `Zilos` and `Polly` → `Holly` came out
 (2026-09-12, Daniel): between them they rescued one name occurrence in 99 while
 standing to rewrite an ordinary noun and an ordinary name. `kraken`, `bale` and
 `estrella` are observed manglings that stay out of the map for the same reason.
+**The one exception is `Becker` → `Becca`** (2026-09-12, Daniel's call), the
+pirates' Captain Becca Quinn. Becker is a real surname, but whisper writes her
+name that way over and over, and the misspelling had already given her NPC page
+the wrong name — the notes agent reuses an existing entity's name exactly. When
+the call was made, every Becker in the transcripts was her: 18 in the pirates
+transcripts, none in Avernus or meetings. Recount with
+`git grep -c -w -i becker origin/main -- 'transcripts/*/transcript.txt'` in
+`campaigns/pirate-campaign-recordings`, `descent-into-avernus-recordings` and
+`meeting-minutes`. The accepted price: a real Becker spoken in any transcript,
+meetings included, becomes Becca.
 `test_transcribe.py` holds the invariants — no rule damages a canonical name,
 corrections are idempotent, ordinary words survive — and `checks.dnd-worker-tests`
 runs them on every merge. The measurement is repeatable offline with

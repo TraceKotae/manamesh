@@ -257,6 +257,14 @@ class TestShippedCorrectionsMap(unittest.TestCase):
         ordinary = "Die Silos waren leer und Polly lachte über den Kraken im Tempo der Bale."
         self.assertEqual(self.fix(ordinary), ordinary)
 
+    def test_the_one_real_name_exception(self):
+        # Becker is a real surname, so the rule above would keep it out — Daniel's call
+        # (2026-09-12) keeps it in: every Becker in the transcripts was the pirates'
+        # Becca. The README's "Adding a rule" holds the counts and how to recount.
+        self.assertEqual(self.fix("Captain Becker hat nach euch verlangt."),
+                         "Captain Becca hat nach euch verlangt.")
+        self.assertEqual(self.fix("Beckers Crew spielt auf."), "Beccas Crew spielt auf.")
+
 
 class TestMergeAppliesBothCorrectionBlocks(unittest.TestCase):
     """The wiring, not the matcher: the stage that builds the transcript must
