@@ -224,7 +224,9 @@ the thing it is about (`docs/README.md`), and a rule machinery enforces is not w
   fail.** `git add` before any local flake gate, and read the gate's exit, not its tail.
 - **On a NixOS box, verify a daemon's config where the UNIT reads it, not at its
   conventional `/etc` path** — `systemctl show <unit> -p ExecStart --value` names the
-  file the daemon actually parses; msa2 has no `/etc/dhcpcd.conf` at all.
+  file the daemon actually parses; msa2 has no `/etc/dhcpcd.conf` at all. **A unit name
+  systemd does not know answers `Result=success`, `ExecMainStatus=0`** — a guessed name
+  reads as a clean run, so prove it (`-p LoadState`) before believing the receipt.
 - **`journalctl --since` reads the BOX's timezone, and msa2 runs CEST while the Pis run
   UTC.** Prefix `TZ=UTC` on every remote journal read; an empty window is unread until one
   line proves the window itself. Scope a post-landing read to `-b`: a reused unit name
