@@ -12,6 +12,7 @@ import unittest
 
 from app.transcribe import (
     apply_corrections,
+    merge_transcripts,
     collapse_interleaved_repetitions,
     collapse_interleaved_sentences,
     collapse_repeated_sentences,
@@ -19,6 +20,7 @@ from app.transcribe import (
     load_word_endings,
     parse_speaker_from_filename,
 )
+from app.whisperclient import Segment, TranscriptionResult
 
 
 class TestCollapseInterleavedSentences(unittest.TestCase):
@@ -254,6 +256,34 @@ class TestShippedCorrectionsMap(unittest.TestCase):
         # Holly) came out, because the map cannot tell the name from the word.
         ordinary = "Die Silos waren leer und Polly lachte über den Kraken im Tempo der Bale."
         self.assertEqual(self.fix(ordinary), ordinary)
+
+
+class TestMergeAppliesBothCorrectionBlocks(unittest.TestCase):
+    """The wiring, not the matcher: the stage that builds the transcript must
+    reach for BOTH blocks of corrections.json. Nothing else covers this path —
+    the word-ending block was read from disk and passed through by hand when it
+    was added ([[dnd-corrections-boundaries]], 2026-09-12)."""
+
+    def merged(self, *lines):
+        results = [
+            TranscriptionResult(
+                speaker="dm", text=" ".join(lines), language="de", duration=9.0,
+                segments=[Segment(start=float(i), end=float(i) + 1.0, text=t, speaker="dm")
+                          for i, t in enumerate(lines)],
+            )
+        ]
+        return merge_transcripts(results)
+
+    def test_whole_word_block_reaches_the_transcript(self):
+        self.assertIn("Krakkan", self.merged("Krakan stand am Kai."))
+
+    def test_word_ending_block_reaches_the_transcript(self):
+        # The block that is loaded separately: if merge_transcripts stops passing
+        # it, this is the only test that notices.
+        self.assertIn("Hokulani", self.merged("rukulani war immer noch sauer."))
+
+    def test_a_longer_word_is_still_left_alone(self):
+        self.assertIn("Baelfeuer", self.merged("Baelfeuer brannte die ganze Nacht."))
 
 
 class TestParseSpeakerFromFilename(unittest.TestCase):
