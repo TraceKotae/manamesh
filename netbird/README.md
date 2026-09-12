@@ -54,5 +54,21 @@ provider the box has not downloaded fails the tick BY NAME until someone runs th
    parts (a policy's rules, the posture check's checks) — a no-op plan proves nothing about
    the next enforcement. Record the diff in the task Log.
 
+## Verifying a grant landed ([[dnd-table-seats]])
+
+A peer's `acc_*` membership is what the API answers, so verify from it — dump `/api/peers`
+**before** the apply, dump it again after, and diff every peer's group set, not just the one
+you meant to change. One changed line out of N is the evidence that the write was the write
+you intended; a provider that models a subset of a whole-object API clears what it does not
+model, and only when it WRITES (ADR-0002 §Amendment 2026-08-24), so the peers you did *not*
+touch are the interesting half of the diff.
+
+Membership is not reach, though. Probe the granted name from a peer that already holds the
+same capability (`curl -o /dev/null -w '%{http_code} %{ssl_verify_result}'`) — that proves
+the destination is up and the door opens, which membership alone never does. **Do not reach
+for `accessible_peers_count`**: it reads `0` for every peer on `/api/peers`, including ones
+that demonstrably reach services, so the list endpoint does not populate it at all. It is
+unread, never "this peer can reach nothing".
+
 The daily `manamesh-drift-plan` on watchpi is the standing drift signal; [[mesh-drift-gatus]]
 gives it a Gatus row.
