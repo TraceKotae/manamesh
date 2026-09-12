@@ -346,6 +346,8 @@ resource "netbird_group" "acc_dndlog" {
     data.netbird_peer.nixmain.id,
     data.netbird_peer.kira_mainpc.id, # first player onboarded to the campaign sites (2026-06-13)
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (DM reads the player campaign sites)
+    data.netbird_peer.sven_mainpc.id, # Sven reads both campaign sites (2026-09-12, after his table seat)
+    data.netbird_peer.milo_laptop.id, # Milo reads both campaign sites (2026-09-12, after his table seat)
   ])
   lifecycle { create_before_destroy = true }
 }
