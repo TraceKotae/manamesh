@@ -86,10 +86,10 @@
     versionFrom = "tag";
   in pkgs.dockerTools.pullImage {
     imageName = "brainicism/bgutil-ytdlp-pot-provider";
-    imageDigest = "sha256:9a96e6385ce1928da87dea07b1cab0413d2cf8c07a3b8a8bd419f53df2c3843c";
-    hash = "sha256-PpbeHqpPEJ50kaFRDP7uy5d67+eMGVyb8oUwnTdadpI=";
+    imageDigest = "sha256:ed86b6fdd5e430ddd7c8ce1adb55e1ab54db7c7dbc1bcbf3a82454a85b971164";
+    hash = "sha256-XlMUDzPgsGkkeftJXTDJPud9g7dUOyTB/E4AARLP05Y=";
     finalImageName = "bgutil";
-    finalImageTag = "1.3.2-9a96e6385ce1";
+    finalImageTag = "2.0.0-ed86b6fdd5e4";
     os = "linux";
     arch = "amd64";
   };
