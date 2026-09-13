@@ -84,7 +84,8 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   nextcloud), `majors = "hop"` (a major-bounded name tag takes `<N+1>-fpm` the press it
   exists — nextcloud, [[nextcloud-major-picker]], session 26). No `trackedTag` = never
   touched — minecraft and the Higgs engine image, each by decision
-  (`app/minecraft/README.md`; ADR-0085 §3 — the tts entry below).
+  (`app/minecraft/README.md`; ADR-0085 §3 — the tts entry below), and, held until its 2.0
+  migration since 2026-09-13, the Kestra engine ([[kestra-2-migration]] — the kestra entry below).
 - **The walk**: ask the registry which digest the tracked tag points to now (a manifest HEAD
   on the plain OCI API — the index digest, which is what the recipes hold); same digest →
   current; a new one IS the version move: read the version from the config blob, prefetch by
@@ -124,9 +125,10 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   [[nextcloud-upgrade-rollback-door]]'s answer; Daniel's call: hop the day the tag exists,
   no `.0.1` wait). The
   version-tag class, majors included (Daniel 2026-09-03, kestra too — ADR-0065 amended):
-  synapse, whatsapp, livekit, kestra, ytptube, kokoro (`v*.*.*`), lk-jwt, bgutil and manyfold-solo (`*.*.*`
-  — their vendors' tags carry no `v`). kestra adds `lockstep` (the gate job's copy) and
-  `landingBar` (`services_exec-heartbeat`); the ytqueue pair moves both-newest, and its
+  synapse, whatsapp, livekit, ytptube, kokoro (`v*.*.*`), lk-jwt, bgutil and manyfold-solo (`*.*.*`
+  — their vendors' tags carry no `v`). kestra was one (`v*.*.*`, adding `lockstep` — the gate
+  job's copy — and `landingBar` — `services_exec-heartbeat`) until its 2026-09-13 hold; the
+  riders stay in the walker for the migration to restore; the ytqueue pair moves both-newest, and its
   invariant — the provider's major equals the plugin bundled in ytptube, unreadable from
   image metadata — is watched by msa2's health publisher (`ytqueue-pair-mismatch` reds
   `hosts_msa2` on the plugin's own log line, `hosts/msa2/ytqueue-pair-check.nix`).
@@ -381,7 +383,8 @@ wait, no alignment hold.
 ## Still manual until their own migrations land
 
 - **No vendor recipe** — since 2026-09-03 every recipe but minecraft (and, since 2026-09-13,
-  the Higgs engine image — the tts entry below) declares a tracked tag
+  the Higgs engine image — the tts entry below — and the Kestra engine, held until its 2.0
+  migration — the kestra entry below) declares a tracked tag
   and moves by press (§Vendor recipes above: the floating-tag class and the sidecar with
   part 1, the exact-tag class with part 2). Since 2026-09-02 no compose file carries a
   hand-typed pin — the migration half is complete (count it: the goal's Briefing block) — so
@@ -469,7 +472,7 @@ renovate pins in `ci/forge-gate.yml`) — recovered from the retirement commit
 pairing, (since 2026-09-03) the walker over every recipe that declares `trackedTag`, and
 (since 2026-09-04) the image-line walk over every `# tracked:` line in the CI, runner and
 Kestra homes (§Vendor recipes above). A recipe with no tracked tag is a readable version nothing moves:
-today that is minecraft and the Higgs engine image (each by decision). Discovery in the gitlab sense is needed only
+today that is minecraft and the Higgs engine image (each by decision), and the Kestra engine held until [[kestra-2-migration]]. Discovery in the gitlab sense is needed only
 where a path rule exists — gitlab's picker, and nextcloud majors as the walker's
 `majors = "hop"` rider ([[nextcloud-major-picker]], live 2026-09-03); for everything else
 re-resolving the tracked tag IS the version move. **Walk this list by how badly a thing rots, not by how easy its body is to
@@ -576,7 +579,7 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
       image's own OCI label (the kokoro precedent; the `latest@sha256:` pin of 2026-06-12
       carried no version at all). Still behind: upstream **v0.6.0** (2026-08-19), now
       readable as such. Coverage unchanged until [[press-recipe-versions]].
-- [x] **kestra** — **SETTLED 2026-09-03 by the walker (part 2)**: shape `v*.*.*` with the gate job's copy in `lockstep` and the exec heartbeat as `landingBar`, majors too (v1.3.37 rides the next press). History: **recipe-fed as of 2026-09-01** ([[service-shape-migrate-kestra]]):
+- [ ] **kestra** — **HELD on v1.3.37, moved by hand, since 2026-09-13** until [[kestra-2-migration]] (Daniel's call; ADR-0065's 2026-09-13 amendment): the first press after Kestra 2.0 shipped proposed v2.0.1, and 2.0's CLI has no `flow validate` — the gate job validated no flow — while the flow sync's `flow namespace update` would have failed non-fatally; nothing moves this box until the migration restores the contract lines. Before the hold, **SETTLED 2026-09-03 by the walker (part 2)**: shape `v*.*.*` with the gate job's copy in `lockstep` and the exec heartbeat as `landingBar`, majors too. History: **recipe-fed as of 2026-09-01** ([[service-shape-migrate-kestra]]):
       `app/kestra/image.nix`, tag `v1.3.33-293f7f788509`. The three homes are now **one
       source + one copy** — compose and the flows-sync CLI read the recipe; the gate job's
       registry ref is lint-enforced against it — so a bump is two files in one MR instead of

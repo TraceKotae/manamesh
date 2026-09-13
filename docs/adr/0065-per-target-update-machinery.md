@@ -1,6 +1,6 @@
 # 65. Per-target update machinery: every manual lane earns automation or detection
 
-- Status: Accepted — but its Renovate/train mechanisms retired 2026-08-18 with [ADR-0073](0073-service-shapes-nix-native.md); the standing per-target policies (games never update a live server; kestra/gitlab attended) carry into the one-press design (amended 2026-08-13: kestra promotes; 2026-09-03: kestra majors auto-land and its landing bar is press machinery; 2026-08-13 second: the netbird
+- Status: Accepted — but its Renovate/train mechanisms retired 2026-08-18 with [ADR-0073](0073-service-shapes-nix-native.md); the standing per-target policies (games never update a live server; kestra/gitlab attended) carry into the one-press design (amended 2026-08-13: kestra promotes; 2026-09-03: kestra majors auto-land and its landing bar is press machinery; 2026-09-13: kestra holds on 1.x until its 2.0 migration; 2026-08-13 second: the netbird
   fleet; 2026-08-15 third: msa2's gitlab pair; 2026-08-16 fourth: flake.lock — see the
   amendments at the end)
 - Date: 2026-08-02
@@ -419,3 +419,25 @@ match no label rule and stay human" no longer holds for kestra. What ships
 - Kopia's backups precede the switch as on every press; kestra holds no kopia source by
   decision (ADR-0041 — flows are in git, the DB is history), so the net for a bad major stays
   redeploy + re-push.
+
+## Amendment (2026-09-13): kestra holds on 1.x until its 2.0 migration
+
+Decider: Daniel, at the 2026-09-13 press — shown that Kestra 2.0 broke the gate, he chose to
+*hold on 1.x and queue the migration* over migrating first or teaching the walker a
+major-bounded shape. What happened: the first press after 2.0 shipped (MR !776, pipeline 2632)
+moved the recipe to v2.0.1, and `kestra-validate` died on its own command line — 2.0's CLI has
+no `flow validate --local` ("Unmatched arguments from index 1: 'validate', '--local',
+'app/kestra-flows' … Did you mean: flow test or flow delete?", job 20546) — so the gate
+validated no flow. The 2026-09-03 amendment's promise held in the letter (the MR went red,
+never the estate) but not in its intent: the red was the CLI, not a flow. The flow sync's
+`flow namespace update` (already deprecated in 1.3, `hosts/msa2/services.nix`) is the same
+class, and that unit fails non-fatally by design, so a 2.0 landing would have stopped syncing
+flows with nothing red.
+
+What ships: `app/kestra/image.nix` declares no tracked tag — the walker's opt-out — so the
+press never moves the engine, 1.3.x patches included (a `v1.*.*` shape was tested and
+rejected: the walker's pick drops the leading `1` from the version it reports and stops
+warning about 2.x). The gate job's copy stays enforced by the declared-pin lint, and the exec
+sandbox recipe keeps moving by press. [[kestra-2-migration]] moves the gate's validation, the
+flow sync and the flows to 2.0 and restores the contract lines (`v*.*.*`, `lockstep`,
+`landingBar`) — and with them the 2026-09-03 posture.

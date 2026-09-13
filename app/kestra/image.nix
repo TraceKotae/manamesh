@@ -22,22 +22,27 @@
 #     store. The copy is enforced against this file twice: the job's own first step and the
 #     declared-pin lint's kestra_lockstep (fail closed on any drift or unparsable side).
 # TO BUMP BY HAND: move this file and the gate job's image line in one MR; nothing else
-# carries the version. The press does both on every run (`lockstep` below).
+# carries the version. While the engine is HELD (below), a hand MR is the only mover.
 #
 # THE VERSION DOES NOT MOVE IN THIS MR. The digest below is byte-identical to the one
 # compose carried before the migration, so the cutover changes the MECHANISM only and any
 # behaviour change at the switch is a migration bug, never a version surprise.
 #
-# MOVED BY THE PRESS ([[press-recipe-versions]] part 2, 2026-09-03) — the version-tag
-# class, the `let` below, with two riders no other recipe has: `lockstep` names the gate
-# job's copy, moved in the same commit or this recipe HOLDS (the lint reds any drift);
-# `landingBar` names the Gatus row point 6 waits on — a green `services_exec-heartbeat`
-# stamped AFTER the pods came up, bounded by the row's 25 m interval — so a restarted
-# engine re-proves script tasks, not process-up (ADR-0065's landing bar, now press
-# machinery). Majors auto-land too (Daniel, 2026-09-03: "autoupdate everything but
-# minecraft"; ADR-0065's kestra clause amended) — the gate's flow validation runs against
-# the new engine pre-merge, the landing bar after. The release image's OCI version label
-# reads `nightly` (measured), which is why the version comes from the TAG.
+# ⚠ HELD ON 1.x, MOVED BY HAND, UNTIL THE 2.0 MIGRATION (Daniel, 2026-09-13; ADR-0065's
+# 2026-09-13 amendment; [[kestra-2-migration]]). From 2026-09-03 the press moved this recipe
+# by the tag shape v*.*.*, majors included, with the gate job's copy as its lockstep and the
+# exec heartbeat as its landing bar. The first press after Kestra 2.0 shipped (2026-09-13,
+# MR !776) proposed v2.0.1, and 2.0's CLI has no `flow validate --local`, the command the gate
+# job runs ("Unmatched arguments … Did you mean: flow test or flow delete?"), so the gate
+# validated no flow at all; the flow-sync unit's `flow namespace update`, deprecated in 1.3,
+# fails non-fatally, so a landing would have stopped syncing flows with nothing red. This
+# recipe therefore declares no tracked tag, the walker's opt-out (minecraft's precedent): the
+# press never touches it, 1.3.x patches included. The migration moves the gate job, the flow
+# sync and the flows to 2.0, then restores the four contract lines this file carried —
+# trackedTag v*.*.*, versionFrom tag, lockstep ci/forge-gate.yml, landingBar
+# services_exec-heartbeat. The gate job's copy stays enforced meanwhile (the declared-pin
+# lint's `# lockstep:` check reads this file). The release image's OCI version label reads
+# `nightly` (measured), which is why the version comes from the TAG.
 #
 # TO BUMP: pick the new tag, then run the prefetch WITH the final name and tag you intend
 # to use here — they are not cosmetic. `finalImageName`/`finalImageTag` land in the
@@ -53,19 +58,6 @@
 # holds you to it). If tag and hash ever disagree, nix's own `got:` line on the failed
 # build is the authority.
 { pkgs }:
-let
-  # MOVED BY THE PRESS ([[press-recipe-versions]] part 2, 2026-09-03; ADR-0075's 2026-09-02
-  # amendment): `trackedTag` is a SHAPE, not a tag — the walker lists the registry's tags,
-  # keeps the FULL matches (one `*` per numeric run; a pre-release, a variant or a platform
-  # suffix never matches), takes the highest and HEADs it for the digest; the version IS the
-  # tag (`versionFrom = "tag"`) and the label keeps its `v`. Zero matches holds this recipe
-  # by name; a newer-looking tag outside the shape is warned in the receipt. The full
-  # contract: update-guide.md §Vendor recipes.
-  trackedTag = "v*.*.*";
-  versionFrom = "tag";
-  lockstep = "ci/forge-gate.yml";
-  landingBar = "services_exec-heartbeat";
-in
 pkgs.dockerTools.pullImage {
   imageName = "kestra/kestra";
   imageDigest = "sha256:a49498406ec4433d376196dd00d9211328a1a88089615a100bff9f6e152c02f6";
