@@ -58,6 +58,15 @@ Manyfold keeps its settings in its database, so they are written down here rathe
   model's folder: a PNG, whatever the extension says. A model that renders on its side was probably
   exported Y-up; tick **Y Up** on the file's edit page and it renders again.
 - **Image thumbnails** (the same page): off.
+- **The library's Folder name template: `{creator}/{collection}/{modelName}{modelId}`** (Daniel,
+  2026-09-13) — designer, then release, then model, e.g.
+  `mammothfactory/dragons-of-the-immortal-flame/varaxathra#1`. It replaced the default
+  `{tags}/{modelName}{modelId}`, whose tag folders are ordered by how many models in the whole
+  library use each tag, so folders drifted as the library grew. A model's folder moves only when
+  it is organized: at upload, on an edit saved with **Organize files** ticked, or when a "file
+  naming" problem is resolved — so a model uploaded before its creator or collection is set sits
+  in `@unattributed` or `@uncollected` until then. Organizing moves the model folder but leaves its
+  old parent folders behind, empty; they are harmless.
 
 ## Notes
 - **Only file types Manyfold recognises are kept.** Anything else is dropped at upload — a Blueprint
