@@ -130,10 +130,17 @@
       # uid/gid 33 — held by the tmpfiles rule in configuration.nix. Backed up with the database as one pair
       # (modules/backup-jobs.nix `manyfold`). Create live first (`zfs create -o recordsize=1M
       # tank/manyfold` on nas, done 2026-09-13); /tank is crossmnt, so msa2 needs no mount change.
+      # DEDUPLICATED (Daniel, 2026-09-13; ADR-0086 §4 amended): models share byte-identical parts (the
+      # busts), so identical blocks are stored once. The only dataset here that does. disko applies
+      # `options` only when it creates a dataset, so on the running pool the property was set live
+      # (`zfs set dedup=blake3 tank/manyfold`), and this line reproduces it on a rebuild. Only blocks
+      # written after that deduplicate. At 1M records the table stays tiny — about 10,000 entries per
+      # 10 GB — and the pool has OpenZFS 2.4's fast_dedup; writes and deletes consult it, reads never.
       datasets.manyfold = {
         type = "zfs_fs";
         mountpoint = "/tank/manyfold";
         options.recordsize = "1M";
+        options.dedup = "blake3";
       };
     };
   };

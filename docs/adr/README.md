@@ -89,6 +89,6 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0083](0083-gpu-consumer-shape.md) | How a service uses the GPU — one grant, one hold, one watch that cannot wake the card | Accepted (amends 0082; anchors 0014, 0033, 0067, 0080; amended by 0084 — the first consumer, the hold declared, the lane-2 grant literal) |
 | [0084](0084-transcription-whisper-on-the-card.md) | Transcription: whisper large-v3 on the card, the CPU as its loud fallback | Accepted (amends 0027, 0083; anchors 0019, 0062, 0068, 0075, 0080, 0082) |
 | [0085](0085-speech-higgs-on-the-card.md) | Speech: Higgs TTS 3 on the card, one voice per language, Kokoro the loud fallback | Accepted (amends 0043, 0075, 0083, 0084; anchors 0011, 0014, 0046, 0075, 0080, 0082; §3 amended 2026-09-13 — the engine's image moves by hand) |
-| [0086](0086-manyfold-model-library.md) | Manyfold: a 3D-model library for Daniel and Robin, single-user behind its mesh group | Accepted (anchors 0011, 0013, 0014, 0042, 0075, 0080) |
+| [0086](0086-manyfold-model-library.md) | Manyfold: a 3D-model library for Daniel and Robin, single-user behind its mesh group | Accepted (anchors 0011, 0013, 0014, 0042, 0075, 0080; §4 amended 2026-09-13 — the library dataset deduplicates) |
 
 All ADRs are Accepted except ADR-0015/0024 (superseded by ADR-0033/0057) and ADR-0021/0046 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).

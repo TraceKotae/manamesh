@@ -1,7 +1,8 @@
 # 86. Manyfold: a 3D-model library for Daniel and Robin, single-user behind its mesh group
 
 - Status: Accepted — decided by Daniel in the design session of 2026-09-13 and his go on the build
-  the same day; the build is [[manyfold-library]].
+  the same day; the build is [[manyfold-library]]. [amended 2026-09-13, Daniel's call: the library
+  dataset deduplicates — §4.]
 - Date: 2026-09-13
 - Deciders: Daniel
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2),
@@ -39,6 +40,13 @@ broken. There is no first-class nix path, so ADR-0080's ladder puts Manyfold in 
 4. **Storage per ADR-0014.** The models on their own dataset, `tank/manyfold`, with Manyfold the only
    writer, owned 33:33 so that a later Nextcloud view needs no chown; nas holds the ownership with a
    tmpfiles rule. The SQLite database and plugins on msa2's NVMe, `/var/lib/manyfold/config`.
+   *Amended 2026-09-13 (Daniel):* `tank/manyfold` deduplicates (`dedup=blake3`) — the estate's only
+   deduplicated dataset. Models share byte-identical parts, the busts' above all, and Manyfold keeps a
+   full copy of each in every model's folder: it only flags identical files as "Duplicated file"
+   (SHA-512), and its fix deletes the copy. ZFS consults the dedup table on writes and deletes, never
+   on reads; at the dataset's 1M records the table is about 10,000 entries per 10 GB, and the pool
+   runs OpenZFS 2.4 with fast_dedup. Only blocks written after the change deduplicate. Proven when
+   enabled: two identical 64 MiB writes gave 64 blocks allocated and 128 referenced.
 5. **One restore pair in Kopia** (ADR-0011): `/var/lib/manyfold/config` and `/tank/manyfold`,
    snapshotted in one pod-stopped window, nightly at 03:40 UTC.
 6. **The image moves with the press** (`trackedTag = "*.*.*"`), like every vendor recipe.

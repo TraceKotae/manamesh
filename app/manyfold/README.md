@@ -34,6 +34,11 @@ Plugins are Ruby code loaded from `/config/plugins` when the app starts.
 - **Models** — the NAS dataset `tank/manyfold`, mounted at `/libraries` over NFS. Manyfold is its only
   writer, as uid/gid 33; nas holds that ownership with a tmpfiles rule (`hosts/nas/configuration.nix`).
   Manyfold also writes a `datapackage.json` and a `.manyfold/` folder into each model's folder.
+- **Identical parts are stored once.** The dataset deduplicates (`dedup=blake3`, since 2026-09-13,
+  ADR-0086 §4): when models share a byte-identical file, like the busts' common parts, every model
+  keeps its own copy in its folder, but the NAS stores the blocks once. Only files written after that
+  date count. Manyfold still flags such files as "Duplicated file"; ignore those warnings, because
+  its fix deletes the copy from that model. `zpool get dedupratio tank` on nas shows the saving.
 - **Database and plugins** — `/var/lib/manyfold/config` on msa2's NVMe, mounted at `/config`
   (`manyfold.sqlite3`, `plugins/`), owned 33:33 by tmpfiles (`hosts/msa2/services.nix`). A database
   never lives on NFS (ADR-0014).
