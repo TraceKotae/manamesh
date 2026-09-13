@@ -64,7 +64,9 @@ ADR. Investigation is sized to the task at hand — and it is never the thing to
   departures already recorded (ADRs) stay decided.
 - Agents merge and babysit deploys autonomously. Ask first only for: destructive or
   hard-to-reverse operations, secret rotation, spending, and anything touching other
-  people's devices or accounts.
+  people's devices or accounts. Whenever a session is active assume you are in a
+  maintenance window where pod restarts or reboots are allowed. The user will tell you if
+  something should not be restarted during the session.
 - SSH to hosts is for verification, not mutation. Let the reconcile loops converge — and
   disconnect root sessions after checking; a held session can wedge a host's deploy.
   **Access:** flake hosts (msa2/nas/kopia) take `root@<host>` (`modules/base.nix`,

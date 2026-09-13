@@ -190,28 +190,31 @@ let
           "${lib.toUpper (builtins.replaceStrings [ "-" ] [ "_" ] drv.imageName)}_IMAGE"
           "${drv.imageName}:${drv.imageTag}")
         allImages);
+      # ⚠ loadImages SKIPS WHAT DOCKER ALREADY HAS. It used to load unconditionally, on the
+      # belief that `docker load` of a present image is a fast no-op. It is not: docker reads
+      # the WHOLE stream to find out, and [measured 2026-09-12 on msa2] that runs at ~400 MB/s
+      # — 15.3 s for kokoro's 6.6 GB, and ~3.7 MINUTES for the tts engine's 89.4 GB image,
+      # against the pod unit's TimeoutStartSec of 300 s, every converge and every restart. The
+      # tag is the pin (above), so presence is a sound skip; a moved pin is a new tag and loads.
+      # ⚠ WHAT A LOAD COSTS WHEN IT DOES RUN IS NOT MEASURED. The 2 m 33 s timed for the tts
+      # engine's 58 GB store tar (2026-09-12) had every layer already in docker — the read,
+      # not an unpack — so it says nothing about a moved pin, whose layers are new; and docker
+      # on msa2 is the containerd image store, where a new image writes both its content and
+      # its unpacked snapshots [read 2026-09-13]. A load that outlasts the 300 s start fails
+      # the unit, and on a live switch deploy-pull rolls back and quarantines. The tts engine's
+      # image moves by hand partly for this (ADR-0085 §3); its recipe header says what its first
+      # move must decide. Two drv bodies share each seat (ADR-0075): streamLayeredImage outputs
+      # an executable stream script, pullImage a plain docker-archive tar — the store mode bit
+      # is the discriminator.
+      # These notes live out here, never inside the '' text: a comment in there is part of the
+      # script, so editing one rewrites every pod's ExecStartPre and restarts every running pod.
       loadImages = pkgs.writeShellScript "manamesh-${name}-load-images" ''
         set -euo pipefail
         ${lib.concatMapStrings (drv: ''
-          # ⚠ SKIP WHAT DOCKER ALREADY HAS. This used to load unconditionally, on the
-          # belief that `docker load` of a present image is a fast no-op. It is not:
-          # docker reads the WHOLE stream to find out, and [measured 2026-09-12 on msa2]
-          # that runs at ~400 MB/s — 15.3 s for kokoro's 6.6 GB, and ~3.7 MINUTES for the
-          # tts engine's 89.4 GB image, against this unit's TimeoutStartSec of 300 s,
-          # every converge and every restart. The tag is the pin (above), so presence is
-          # a sound skip; a moved pin is a new tag and loads. What that load costs when it
-          # DOES run is measured too: 2 m 33 s for the tts engine's 58 GB store tar on msa2
-          # (2026-09-12) — docker already had every layer, so this is the read, not an
-          # unpack. That is the press's cost on a pin move, and it fits the 300 s budget
-          # with the compose up to spare; a future image materially larger than this one
-          # does not, and the number to re-measure is here.
           if ${pkgs.docker}/bin/docker image inspect -- "${drv.imageName}:${drv.imageTag}" >/dev/null 2>&1; then
             echo "have ${drv.imageName}:${drv.imageTag}"
           else
             echo "loading ${drv.imageName}:${drv.imageTag}"
-            # Two drv bodies share this seat (ADR-0075): streamLayeredImage outputs an
-            # executable stream script, pullImage a plain docker-archive tar — the store
-            # mode bit is the discriminator.
             if [ -x ${drv} ]; then
               ${drv} | ${pkgs.docker}/bin/docker load
             else
