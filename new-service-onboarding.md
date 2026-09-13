@@ -99,7 +99,7 @@ msa2 renews the wildcard *in place* (~day 60), and an nginx started before the r
 
 ## 6. Run it
 - **[lane 1]** import `app/<svc>/container.nix` from `hosts/msa2/configuration.nix`, and add **one** line of egress: `manamesh.containerNat.members = [{ name = "<svc>"; subnet = "172.31.<n>.0/24"; }]`. Allocate the /24 **downward** from the top of ADR-0063's `172.16.0.0/12` — dndlog `.255`, vault `.254`, claude-usage `.253` — while docker's pool grows upward. ⚠ **Never write your own NAT unit**: `hosts/msa2/container-nat.nix` is one unit for every member, and a per-service copy would flush the others' rules and drop their peers off the mesh (read its header).
-- **[lane 2]** `manamesh.pods.<svc>.enable = true;` in `hosts/msa2/services.nix` (+ `hostMounts`, `netbird.keyFile`, `images`).
+- **[lane 2]** `manamesh.pods.<svc>.enable = true;` in `hosts/msa2/services.nix` (+ `netbird.keyFile`, `environmentFiles`, `images`; a NAS path is a plain volume in `compose.yaml` — `service-pod.nix` has no `hostMounts`).
 - Multi-instance (e.g. Foundry worlds): one folder, parametrised `instances`, each with its own `enable` — **declarative on/off only**, no runtime toggling.
 
 ## 7. The image — store-built, never hand-pinned (ADR-0075) **[lane 2 only]**

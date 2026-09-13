@@ -125,6 +125,16 @@
         mountpoint = "/tank/media";
         options.recordsize = "1M";
       };
+      # The 3D-model library (ADR-0086) — Manyfold's models, bind-mounted read-write into the manyfold pod
+      # at /libraries; its SQLite database stays on msa2 NVMe (ADR-0014). Manyfold is the only writer, as
+      # uid/gid 33 — held by the tmpfiles rule in configuration.nix. Backed up with the database as one pair
+      # (modules/backup-jobs.nix `manyfold`). Create live first (`zfs create -o recordsize=1M
+      # tank/manyfold` on nas, done 2026-09-13); /tank is crossmnt, so msa2 needs no mount change.
+      datasets.manyfold = {
+        type = "zfs_fs";
+        mountpoint = "/tank/manyfold";
+        options.recordsize = "1M";
+      };
     };
   };
 }

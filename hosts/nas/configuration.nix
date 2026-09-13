@@ -74,8 +74,12 @@
   # inherit gid 33 (NC read). /tank/craig stays root:root 0755 (bot writes as root, the
   # exporter reads ro). tmpfiles runs after local-fs.target, i.e. after the zfs mounts —
   # it adjusts the mounted datasets, never a pre-mount shadow dir.
+  # /tank/manyfold (ADR-0086) is the model library, written only by Manyfold as uid/gid 33 — Daniel's
+  # call, so a later Nextcloud view needs no chown. Declared here rather than chowned once by hand, so
+  # a rebuilt pool cannot hand the app a root-owned library it cannot write.
   systemd.tmpfiles.rules = [
     "d /tank/recordings 2775 33 33 -"
     "d /tank/craig 0755 root root -"
+    "d /tank/manyfold 0755 33 33 -"
   ];
 }

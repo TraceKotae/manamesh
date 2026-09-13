@@ -1,0 +1,62 @@
+# app/manyfold — Manyfold, the 3D-model library (mesh-only)
+
+**Manyfold** is where Daniel's and Robin's 3D-printable models live: STL files and their kin, browsed
+and tagged in a web page, previewed in the browser, and handed straight to a slicer. It runs at
+`https://manyfold.manamesh.org`, reachable only from their own devices over the mesh
+([ADR-0086](../../docs/adr/0086-manyfold-model-library.md)).
+
+## Who can reach it, and what that means
+- **Two people, seven devices** — Daniel's four and Robin's three, the `acc_manyfold` group in
+  `netbird/groups.tf`. Nothing else on the mesh can open it.
+- **There is no login.** Manyfold runs single-user: every visitor is signed in as its one
+  administrator. So that group *is* the gate — whoever reaches the page can upload, edit and delete
+  anything and change every setting. Adding a person is an access decision, and opening it to anyone
+  beyond Daniel and Robin makes multiuser a necessity first (Daniel, 2026-09-13).
+- **Deleting a model deletes its folder on the NAS.** The undo is Kopia (Backups, below).
+
+## First use
+The first visit — Daniel's — sets the administrator's email, username and password. Single-user mode
+never asks for them again, but they are the sign-in if multiuser is ever turned on, so they go into
+Vaultwarden. Manyfold then asks for a library: give it the path **`/libraries`**, the NAS dataset as
+the container sees it. Models uploaded in the web page land there.
+
+## Shape
+An H2S pod ([ADR-0080](../../docs/adr/0080-two-lane-service-shapes.md) lane 2): the NetBird sidecar
+(peer `manyfold`), `manyfold-app` — the `manyfold-solo` image: the Rails app, two Sidekiq workers,
+SQLite and its own Redis — and `manyfold-nginx`, which terminates the `*.manamesh.org` wildcard on
+`wt0:443`. Only nginx is reachable; the app's port 3214 and its Redis have no mesh rule.
+
+The image's entrypoint starts as root, migrates the database, hands its files to `PUID`/`PGID` (33)
+and drops to that user — which is why `compose.yaml` sets those two variables and never `user:`.
+Plugins are Ruby code loaded from `/config/plugins` when the app starts.
+
+## Storage
+- **Models** — the NAS dataset `tank/manyfold`, mounted at `/libraries` over NFS. Manyfold is its only
+  writer, as uid/gid 33; nas holds that ownership with a tmpfiles rule (`hosts/nas/configuration.nix`).
+  Manyfold also writes a `datapackage.json` and a `.manyfold/` folder into each model's folder.
+- **Database and plugins** — `/var/lib/manyfold/config` on msa2's NVMe, mounted at `/config`
+  (`manyfold.sqlite3`, `plugins/`), owned 33:33 by tmpfiles (`hosts/msa2/services.nix`). A database
+  never lives on NFS (ADR-0014).
+- **Nothing scans on its own.** Files put on the dataset outside the web page appear after a scan,
+  started from the library's page.
+
+## Backups
+One restore pair, `manyfold` in `modules/backup-jobs.nix`: `/var/lib/manyfold/config` on msa2 and
+`/tank/manyfold` on nas, snapshotted in one window with the pod stopped, nightly at 03:40 UTC. Restore
+the two from the same night — the database describes the files.
+
+## Image and updates
+`image.nix` pins `manyfold-solo` by digest, and the press moves it to the newest `X.Y.Z` release on
+every run (`update-guide.md`). A new image migrates the database when it starts, so going back past a
+migration means restoring the pair, not just booting the previous generation.
+
+## Notes
+- **`/health` means booted, not healthy.** It is Rails' own boot check and does not touch the
+  database.
+- **The 3D viewer fetches some decoders from the internet** when a model needs one: Draco-compressed
+  GLTF (www.gstatic.com), LDraw parts (raw.githubusercontent.com) and Rhino `.3dm` (cdn.jsdelivr.net).
+  The browser downloads code; no model data leaves. Left unblocked on purpose — a content security
+  policy would break those previews.
+- **"Open in slicer"** hands the slicer a signed `https://manyfold.manamesh.org/…` link, so the slicer
+  must run on one of the seven devices.
+- Federation and usage reporting stay at their off defaults.

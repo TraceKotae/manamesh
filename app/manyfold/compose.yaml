@@ -1,0 +1,82 @@
+# app/manyfold/ — Manyfold: the 3D-model library for Daniel and Robin, mesh-only, in-house TLS (ADR-0086).
+#
+# H2S pod (ADR-0003/0006/0012): sidecar + manyfold + nginx share the sidecar's ONE network namespace, so
+# they reach each other on 127.0.0.1 — manyfold :3214 (and its own Redis :6379), nginx :443. Only nginx is
+# reachable inbound (wt0:443 over the mesh, acc_manyfold -> :443); the app's port and Redis get no mesh
+# rule, so default-deny refuses them. Lifecycle is whole-stack (ADR-0003).
+#
+# WHAT IT IS: a web library for printable models (STL and kin) — browse, tag, upload, preview in the
+# browser, hand a model to a slicer. SINGLE-USER: every visitor is signed in as the one administrator,
+# so the acc_manyfold group IS the gate (README.md). The models live on the NAS (tank/manyfold, NFS,
+# uid/gid 33); the SQLite database and plugins in /config on msa2 NVMe. Backed up nightly as one restore
+# pair — /config and tank/manyfold in one pod-stopped window (modules/backup-jobs.nix `manyfold`).
+#
+# Images store-loaded (ADR-0075; lane 2 per ADR-0080): manyfold-solo from app/manyfold/image.nix, nginx
+# + sidecar from the shared estate recipes. The press moves the recipe on every run.
+
+services:
+  # NetBird sidecar — the pod's mesh identity (peer name `manyfold`). Kernel-mode WireGuard is MANDATORY to
+  # serve netns-sharing siblings (ADR-0003). Block mirrors app/ytqueue.
+  sidecar:
+    image: ${NETBIRD_IMAGE:?store-loaded sidecar (modules/netbird-sidecar-image.nix -> service-pod.nix, every pod)}
+    container_name: manyfold-sidecar
+    hostname: manyfold                   # mesh peer name -> the netbird_peer "manyfold" data source (DNS record)
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set NB_SETUP_KEY (sops -> EnvironmentFile in services.nix)}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_USE_NETSTACK_MODE: "false"      # kernel mode required (netstack can't serve a sibling — ADR-0003)
+      NB_HOSTNAME: manyfold
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # create wt0 in the shared netns
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"   # kernel WireGuard fwmark routing
+    volumes:
+      - nb-state:/var/lib/netbird        # persist the peer identity across down/up
+    restart: unless-stopped
+
+  # Manyfold — the manyfold-solo image: the Rails app and two Sidekiq workers under foreman, with SQLite and
+  # its own Redis, all supervised by s6-overlay. It STARTS AS ROOT on purpose: the entrypoint migrates the
+  # database, hands the SQLite files and the plugin folder to PUID:PGID, then drops to them with
+  # s6-setuidgid. So NO `user:` here — those chowns need root — and /config itself is pre-owned 33:33 by
+  # tmpfiles (hosts/msa2/services.nix), because SQLite writes its journal beside the database.
+  # PUBLIC_HOSTNAME makes Rails trust that TLS ended in front of it (assume_ssl) and names the host in
+  # the links it builds (no port — nginx is on 443). HTTPS_ONLY stays unset: nginx already sends HSTS.
+  app:
+    image: ${MANYFOLD_SOLO_IMAGE:?store-loaded image (app/manyfold/image.nix -> services.nix images)}
+    container_name: manyfold-app
+    network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
+    depends_on:
+      - sidecar
+    environment:
+      PUID: "33"                         # ⭐ the uid/gid the app runs as once the entrypoint drops root —
+      PGID: "33"                         #   the library's owner on the NAS (Daniel's call: 33:33)
+      PUBLIC_HOSTNAME: manyfold.manamesh.org
+      SECRET_KEY_BASE: ${SECRET_KEY_BASE:?set SECRET_KEY_BASE (sops -> EnvironmentFile in services.nix)}
+    volumes:
+      - /var/lib/manyfold/config:/config # NVMe — manyfold.sqlite3 + plugins/ (a database never goes on NFS, ADR-0014)
+      - /tank/manyfold:/libraries        # NAS, rw — the model library (created in the UI with the path /libraries)
+    restart: unless-stopped
+
+  # nginx — terminates the *.manamesh.org wildcard (RO mount) and reverse-proxies Manyfold on loopback with
+  # WebSocket upgrade — ADR-0006/0012; config/nginx.conf. Gated on app *started* (NOT healthy) so a first
+  # start's database migration can't block `up -d`.
+  nginx:
+    image: ${NGINX_IMAGE:?store-loaded image (modules/nginx-alpine-image.nix -> services.nix images)}
+    container_name: manyfold-nginx
+    # nginx fast shutdown, not SIGQUIT's drain — reason in modules/nginx-alpine-image.nix
+    stop_signal: SIGTERM
+    network_mode: "service:sidecar"
+    depends_on:
+      app:
+        condition: service_started
+    volumes:
+      - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - /var/lib/acme/manamesh.org:/etc/tls:ro   # wildcard (acme:acme 0640; nginx master=root reads it)
+    restart: unless-stopped
+    # NO `ports:` — reachability is mesh-only on wt0:443 (shared netns).
+
+volumes:
+  nb-state:

@@ -51,6 +51,7 @@ The bread-and-butter app **Nextcloud** is a plain pod on the pattern above; **`d
 - **A/V stack** — a LiveKit SFU plus Foundry VTT world instances, with no third-party media path ([ADR-0028](docs/adr/0028-livekit-foundry-av-stack.md)).
 - **Recording pipeline** — Craig records D&D sessions; GitLab CI turns each session into transcripts, LLM notes, and published sites ([ADR-0027](docs/adr/0027-recording-pipeline.md)).
 - **obsidianai** — an agentic Matrix→Claude-Code assistant over the campaign vaults, with a read-only **infra** profile that answers questions about this very repo ([ADR-0030](docs/adr/0030-obsidianai-assistant.md), [ADR-0034](docs/adr/0034-obsidianai-infra-readonly.md)).
+- **Manyfold** — the 3D-model library for Daniel and Robin: printable models on the NAS, backed up together with their database, single-user behind its mesh group ([ADR-0086](docs/adr/0086-manyfold-model-library.md)).
 
 ## Repository layout
 

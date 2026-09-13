@@ -124,7 +124,7 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   [[nextcloud-upgrade-rollback-door]]'s answer; Daniel's call: hop the day the tag exists,
   no `.0.1` wait). The
   version-tag class, majors included (Daniel 2026-09-03, kestra too — ADR-0065 amended):
-  synapse, whatsapp, livekit, kestra, ytptube, kokoro (`v*.*.*`), lk-jwt and bgutil (`*.*.*`
+  synapse, whatsapp, livekit, kestra, ytptube, kokoro (`v*.*.*`), lk-jwt, bgutil and manyfold-solo (`*.*.*`
   — their vendors' tags carry no `v`). kestra adds `lockstep` (the gate job's copy) and
   `landingBar` (`services_exec-heartbeat`); the ytqueue pair moves both-newest, and its
   invariant — the provider's major equals the plugin bundled in ytptube, unreadable from

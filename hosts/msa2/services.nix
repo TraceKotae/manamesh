@@ -314,6 +314,11 @@
     "d /var/lib/ytqueue/config 0750 33 33 -"
     # (ADR-0064: /var/lib/ytqueue-rescan is GONE with the find -newer poll it held the watermark for.
     # No tmpfiles line resurrects it; the leftover dir on msa2 is inert and can be removed by hand.)
+    # manyfold (the 3D-model library, ADR-0086): /config holds the SQLite database + plugins. The image's
+    # entrypoint starts as root and drops to PUID/PGID 33, and SQLite writes its journal beside the database,
+    # so /config itself must already be 33-owned. Backed up nightly with tank/manyfold as one pair.
+    "d /var/lib/manyfold 0750 33 33 -"
+    "d /var/lib/manyfold/config 0750 33 33 -"
     # games platform (ADR-0045): factorio saves/mods/config-state. The app container runs as the
     # image's `factorio` user (845:845 — the ADR-0045 non-root hardening profile), so the tree is
     # pre-owned for it (the entrypoint's chown-as-root path is never taken). Saves are DB-class
@@ -1053,6 +1058,46 @@
       Persistent = true;
       RandomizedDelaySec = "15m";
     };
+  };
+
+  # manyfold — the 3D-model library for Daniel and Robin (app/manyfold/, ADR-0086), mesh-only. H2S pod
+  # (sidecar + manyfold-solo + nginx). SQLite and its own Redis live inside the app container, so NO db
+  # container and NO db password. /config on msa2 NVMe at /var/lib/manyfold/config (tmpfiles above, 33:33 —
+  # the image drops to PUID/PGID 33); the models on the NAS tank/manyfold, bind-mounted rw. Single-user:
+  # acc_manyfold (Daniel's four devices + Robin's three) -> :443 is the whole gate. Two secrets, split the
+  # nextcloud way: the mesh key on netbird.keyFile, and SECRET_KEY_BASE — which signs the session cookies
+  # and the links handed to slicers, so changing it signs everyone out — on environmentFiles. Backed up
+  # with tank/manyfold as one pair (modules/backup-jobs.nix). Images store-loaded (ADR-0075; lane 2 per
+  # ADR-0080): manyfold-solo from app/manyfold/image.nix, plus the shared nginx/sidecar recipes.
+  sops.secrets."manyfold_nb_setup_key".sopsFile = ../../app/manyfold/secrets.yaml;
+  sops.secrets."manyfold_secret_key_base".sopsFile = ../../app/manyfold/secrets.yaml;
+  sops.templates."manyfold-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."manyfold_nb_setup_key"}";
+  sops.templates."manyfold-app.env".content =
+    "SECRET_KEY_BASE=${config.sops.placeholder."manyfold_secret_key_base"}";
+
+  manamesh.pods.manyfold = {
+    enable = true;
+    dir = ../../app/manyfold;
+    netbird.keyFile = config.sops.templates."manyfold-nb.env".path;
+    environmentFiles = [ config.sops.templates."manyfold-app.env".path ];
+    images = [
+      (import ../../app/manyfold/image.nix { inherit pkgs; })
+      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
+    ];
+  };
+
+  # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
+  systemd.paths.manyfold-cert-reload = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
+  };
+  systemd.services.manyfold-cert-reload = {
+    description = "Reload manyfold's nginx on *.manamesh.org renewal";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.docker}/bin/docker exec manyfold-nginx nginx -s reload || true
+    '';
   };
 
   # kestra — workflow orchestration (app/kestra/, ADR-0041), replacing the unused n8n. H2S pod (the

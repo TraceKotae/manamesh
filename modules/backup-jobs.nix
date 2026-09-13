@@ -116,6 +116,12 @@
         # a render in flight is requeued by the portal's reap-on-startup. 03:44 UTC — beside
         # vaultwarden's proven-good 03:42, clear of the ~03:30/04:00 WAN-drop windows.
         tts = { nasPaths = [ "/tank/tts" ]; at = "03:44"; };
+        # manyfold (the 3D-model library, ADR-0086): the SQLite database + plugins under
+        # /var/lib/manyfold/config and the models on tank/manyfold — a restore PAIR (the database
+        # describes the files; models are often bought, or gone from where they came from), captured in
+        # one pod-stopped window. 03:40 UTC (Daniel, 2026-09-13) — a free gap beside vaultwarden's
+        # proven-good 03:42, clear of the ~03:30/04:00 WAN-drop windows.
+        manyfold = { msa2Paths = [ "/var/lib/manyfold/config" ]; nasPaths = [ "/tank/manyfold" ]; at = "03:40"; };
       };
     };
   };
