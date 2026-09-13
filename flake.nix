@@ -647,6 +647,9 @@
               # writes — the same producer-in-the-sandbox rule: its suite takes a real ticket
               # with the real module and FAILS without it ([[gpu-work-on-the-wall]]).
               env.GPUQUEUE_PY = "${./app/whisper/app/gpuqueue.py}";
+              # ...and it reads the speech portal's queue DB, so the tts lanes are tested
+              # against the portal's own migrations, the tts-lane-check rule.
+              env.TTS_MIGRATIONS_DIR = "${./app/tts/app/migrations}";
             } ''
             for suite in ${./hosts/msa2/hoststats} ${./hosts/msa2/kestra-stats} \
                          ${./hosts/msa2/ci-stats} ${./hosts/msa2/hub-demand} \

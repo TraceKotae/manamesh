@@ -4,7 +4,7 @@
   together (this ADR's own rule: the shape exists before the producers, or each producer
   invents a dialect). Producer adoption is per service and rides the queued children —
   [[kestra-progress-lane]], [[kopia-backup-progress]], [[nix-build-progress]],
-  [[kokoro-wall-row]] — each of which is now a collector change with no hub change at all.
+  [[kokoro-wall-row]] — each of which is now a collector change with no hub change at all. [amended 2026-09-13: [[kokoro-wall-row]] was absorbed into [[gpu-work-on-the-wall]], which made the speech portal a producer — Higgs and Kokoro both — with no hub change, as this line said it would.]
 - Date: 2026-08-28
 - Deciders: Daniel
 - Anchors: [0062](0062-wallpi-wall-display-host.md) (the wall is the consumer, and its

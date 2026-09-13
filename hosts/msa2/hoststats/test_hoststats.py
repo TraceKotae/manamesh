@@ -823,6 +823,30 @@ class TestObsidianaiJobs(unittest.TestCase):
             self.assertEqual(w["job"]["claimed_by"], "obsidianai")
             self.assertEqual(deg, [])
 
+    def test_a_voice_note_whisper_holds_while_WAITING_for_the_card_waits(self):
+        """[[gpu-work-on-the-wall]]: whisper has the message and waits its turn on the card. The
+        act waits from the wait's own start with the depth, and the job is claimed — without
+        the claim, the same job would ALSO draw as an unclaimed whisper lane."""
+        with tempfile.TemporaryDirectory() as tmp:
+            db = self._db(tmp, [
+                ("j1", "c1", "m1", "transcribe", "processing",
+                 "2026-08-12T10:00:00+00:00", "2026-08-12T10:00:01+00:00", "daily"),
+            ])
+            wpath = self._whisper_file(tmp, {"file": "audio.wav", "processed_s": 0.0,
+                                             "duration_s": None, "started": 1,
+                                             "waiting_for_card": True, "card_queue_ahead": 1,
+                                             "waiting_since": 1_789_000_000})
+            deg = []
+            with mock.patch.object(hs, "OBSIDIANAI_DB", db), \
+                 mock.patch.object(hs, "WHISPER_STATE", wpath):
+                w = hs.whisper_job(deg)
+                out = hs.obsidianai_jobs(deg, w)
+            act = out["jobs"][0]["acts"][0]
+            self.assertEqual((act["name"], act["st"], act["since"], act["card_wait"]),
+                             ("transcribe", "wait", 1_789_000_000, 1))
+            self.assertNotIn("k", act, "a job that has not begun must not claim a fill")
+            self.assertEqual(w["job"]["claimed_by"], "obsidianai")
+
     def test_after_whisper_returns_the_act_reads_full_during_cleanup(self):
         """Whisper done, handler still on its tail: `last` names this message's upload
         and finished inside the act's window -> k == n and post=cleanup; a `last`
@@ -1490,6 +1514,144 @@ class TestGpuQueue(unittest.TestCase):
     def test_a_ticket_body_that_is_not_ours_does_not_crash(self):
         self.assertEqual(hs.parse_ticket(""), ("?", None))
         self.assertEqual(hs.parse_ticket("whisper pid=12 at=soon"), ("whisper", None))
+
+
+class TestTtsJobs(unittest.TestCase):
+    """The speech portal's lanes ([[gpu-work-on-the-wall]]): Higgs counted in pieces, Kokoro
+    honestly orbiting, a queued job waiting — built from the portal's OWN migrations
+    ($TTS_MIGRATIONS_DIR, failing without them: this collector names columns another tree owns)."""
+
+    NOW = 1_789_000_000
+
+    def setUp(self):
+        import sqlite3
+        d = os.environ.get("TTS_MIGRATIONS_DIR", "")
+        self.assertTrue(d and os.path.isdir(d), "TTS_MIGRATIONS_DIR must point at app/tts/app/migrations")
+        self.tmp = tempfile.mkdtemp()
+        self.db = os.path.join(self.tmp, "tts.db")
+        self.state = os.path.join(self.tmp, "engine.json")
+        con = sqlite3.connect(self.db)
+        for name in sorted(f for f in os.listdir(d) if f.endswith(".sql")):
+            with open(os.path.join(d, name)) as fh:
+                con.executescript(fh.read())
+        con.commit()
+        con.close()
+
+    def _stamp(self, ago):
+        from datetime import datetime, timezone
+        return datetime.fromtimestamp(self.NOW - ago, timezone.utc).isoformat()
+
+    def _row(self, jid, status, target="briefing", model=None, engine=None, created_ago=100,
+             picked_ago=None, text="Guten Morgen, das ist privat."):
+        import sqlite3
+        con = sqlite3.connect(self.db)
+        con.execute("INSERT INTO jobs (id, status, target, payload, created_at, picked_up_at, engine) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (jid, status, target, json.dumps({"text": text, "model": model}),
+                     self._stamp(created_ago), None if picked_ago is None else self._stamp(picked_ago),
+                     engine))
+        con.commit()
+        con.close()
+
+    def _progress(self, job=None, last=None, updated_ago=5):
+        with open(self.state, "w") as fh:
+            json.dump({"schema": "tts-engine/v1", "updated": self.NOW - updated_ago,
+                       "job": job, "last": last, "engine": {}}, fh)
+
+    def _jobs(self):
+        deg: list[str] = []
+        with mock.patch.object(hs, "TTS_DB", self.db), mock.patch.object(hs, "TTS_ENGINE_STATE", self.state):
+            out = hs.tts_jobs(deg, now=self.NOW)
+        return out, deg
+
+    def test_no_portal_db_is_no_lanes_and_silent(self):
+        deg: list[str] = []
+        with mock.patch.object(hs, "TTS_DB", "/nonexistent/tts.db"):
+            self.assertEqual(hs.tts_jobs(deg, now=self.NOW), [])
+        self.assertEqual(deg, [])
+
+    def test_a_render_counts_its_pieces_from_the_works_own_start(self):
+        self._row("aaaa1111-x", "processing", engine="higgs", picked_ago=90)
+        self._progress(job={"chunk": 3, "chunks": 9, "waiting_for_card": False,
+                            "waiting_since": self.NOW - 80, "running_since": self.NOW - 60})
+        out, deg = self._jobs()
+        self.assertEqual(deg, [])
+        (rec,) = out
+        self.assertEqual((rec["id"], rec["host"], rec["label"]), ("tts/aaaa1111", "msa2", "tts · briefing · higgs"))
+        self.assertEqual([(a["name"], a["st"]) for a in rec["acts"]],
+                         [("queue", "done"), ("card", "done"), ("render", "on")])
+        self.assertEqual((rec["acts"][2]["k"], rec["acts"][2]["n"], rec["acts"][2]["since"]),
+                         (3, 9, self.NOW - 60))
+
+    def test_a_render_waiting_for_the_card_waits_from_the_waits_start(self):
+        self._row("aaaa2222-x", "processing", engine="higgs", picked_ago=400)
+        self._progress(job={"chunk": 0, "chunks": None, "waiting_for_card": True,
+                            "card_queue_ahead": 1, "waiting_since": self.NOW - 390})
+        (rec,), deg = self._jobs()
+        self.assertEqual([(a["name"], a["st"]) for a in rec["acts"]],
+                         [("queue", "done"), ("card", "wait"), ("render", "wait")])
+        self.assertEqual((rec["acts"][1]["since"], rec["acts"][1]["ahead"]), (self.NOW - 390, 1))
+
+    def test_between_the_engines_answer_and_the_artifact_the_bar_is_full(self):
+        self._row("aaaa3333-x", "processing", engine="higgs", picked_ago=200)
+        self._progress(job=None, last={"finished": self.NOW - 3, "chunks": 9, "running_since": self.NOW - 190})
+        (rec,), _ = self._jobs()
+        self.assertEqual((rec["acts"][2]["st"], rec["acts"][2]["k"], rec["acts"][2]["n"]), ("on", 9, 9))
+
+    def test_claimed_before_the_engine_has_it_is_waiting_for_the_card(self):
+        self._row("aaaa4444-x", "processing", engine="higgs", picked_ago=2)
+        self._progress(job=None, last={"finished": self.NOW - 3600, "chunks": 4})   # an OLDER render
+        (rec,), _ = self._jobs()
+        self.assertEqual((rec["acts"][1]["st"], rec["acts"][1]["since"]), ("wait", self.NOW - 2))
+
+    def test_a_kokoro_run_orbits_and_never_reads_the_card_engines_file(self):
+        self._row("bbbb1111-x", "processing", target="audiobook", model="kokoro", engine="kokoro", picked_ago=45)
+        out, deg = self._jobs()                      # no progress file exists at all
+        self.assertEqual(deg, [], "Kokoro must not need the card engine's progress file")
+        (rec,) = out
+        self.assertEqual(rec["label"], "tts · audiobook · kokoro")
+        self.assertEqual([(a["name"], a["st"]) for a in rec["acts"]], [("queue", "done"), ("render", "on")])
+        self.assertNotIn("k", rec["acts"][1], "no numerator exists for Kokoro — it must orbit")
+        self.assertEqual(rec["acts"][1]["since"], self.NOW - 45)
+
+    def test_queued_jobs_wait_in_the_shape_of_their_engine(self):
+        self._row("cccc1111-x", "pending", model=None, created_ago=30)
+        self._row("cccc2222-x", "pending", model="kokoro", created_ago=10)
+        out, _ = self._jobs()
+        self.assertEqual([[a["name"] for a in r["acts"]] for r in out],
+                         [["queue", "card", "render"], ["queue", "render"]])
+        self.assertEqual((out[0]["label"], out[0]["acts"][0]["st"], out[0]["acts"][0]["since"]),
+                         ("tts · briefing", "wait", self.NOW - 30))
+
+    def test_a_higgs_render_with_no_readable_progress_is_loud_and_orbits(self):
+        self._row("dddd1111-x", "processing", engine="higgs", picked_ago=20)
+        (rec,), deg = self._jobs()                   # the progress file is absent
+        self.assertTrue(any("tts engine progress unreadable" in x for x in deg), deg)
+        self.assertEqual((rec["acts"][2]["st"], "k" in rec["acts"][2]), ("on", False))
+
+    def test_a_quiet_progress_file_mid_render_is_named(self):
+        self._row("dddd2222-x", "processing", engine="higgs", picked_ago=900)
+        self._progress(job={"chunk": 2, "chunks": 9, "waiting_for_card": False,
+                            "running_since": self.NOW - 890}, updated_ago=hs.TTS_STALE_S + 60)
+        _, deg = self._jobs()
+        self.assertTrue(any("tts engine progress stale" in x for x in deg), deg)
+
+    def test_finished_jobs_draw_nothing(self):
+        self._row("eeee1111-x", "done", engine="higgs", picked_ago=60)
+        self._row("eeee2222-x", "failed", engine="higgs", picked_ago=60)
+        self.assertEqual(self._jobs(), ([], []))
+
+    def test_the_text_a_person_asked_for_never_reaches_the_wall(self):
+        self._row("ffff1111-x", "processing", engine="kokoro", picked_ago=5, text="Mein Geheimnis 4711")
+        out, _ = self._jobs()
+        self.assertNotIn("4711", json.dumps(out))
+
+    def test_a_db_that_refuses_to_be_read_is_loud(self):
+        with open(self.db, "wb") as fh:
+            fh.write(b"this is not a database")
+        out, deg = self._jobs()
+        self.assertEqual(out, [])
+        self.assertTrue(any("tts queue unreadable" in x for x in deg), deg)
 
 
 class TestGpuHolderAddress(unittest.TestCase):

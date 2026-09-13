@@ -898,6 +898,24 @@ Two of its properties are worth knowing before touching either side:
   a healed box drops out by itself and a real revert persists. `check.py --scenario
   piround` gates the render half; `test_pi_round_jobs.py` gates the mapping.
 
+⭐ **The speech portal is the second real producer, and it cost this file nothing either**
+([[gpu-work-on-the-wall]], 2026-09-13). hoststats' `tts_jobs` reads the portal's queue DB and the
+card engine's progress file and emits one lane per open job — `tts · <target> · <engine>`, stations
+fixed per engine from arrival to answer so no lane reshapes: Higgs `queue → card → render`, the render
+counted in pieces (`k/n`, it fills); Kokoro `queue → render`, where a vendor server answering one POST
+has no numerator at all, so it orbits and the note carries elapsed time. The join between the row and
+the render is by construction — one serial portal lane, one `processing` row — and the job's text is
+never selected. `check.py --scenario ttslanes` gates the shapes.
+
+⭐ **A job waiting for the card reads as waiting, everywhere it is drawn.** One job has the card at a
+time and a wait behind a long render is accepted (ADR-0083 §4 as amended), so a waiting whisper job
+must not draw as `transcribing`: its station waits and the note says `waiting for the card 2m · 1
+ahead` — from the wait's own start, `waiting_since`, never the job file's age, which the queue's
+heartbeat keeps young. That holds on the unclaimed `whisper · <file>` lane, on a recording session's
+transcribe act and its track strip (recording-stats carries the wait in `cur`), and on an obsidianai
+voice note (hoststats claims the waiting job, so it never draws twice). The card area lists the same
+waiters under the holder.
+
 ### the press band — the estate's largest workload
 
 The update press takes the TOP of the in-flight zone while it runs, rather than sharing a

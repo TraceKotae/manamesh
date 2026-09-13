@@ -4,15 +4,17 @@ A first-class **TTS portal** (ADR-0043): it owns a durable job queue + a source-
 submission API + a target registry, of which Kestra is merely the *first* client (obsidianai voice
 replies, audiobooks, D&D narration are later clients of the **same** API). Synthesis runs through a
 **swappable engine container** that speaks the OpenAI `/v1/audio/speech` contract over pod-loopback
-— **Kokoro** today (any OpenAI-compatible engine is a one-container swap; ADR-0043 amendment).
+— **two since 2026-09-12**: Higgs TTS 3 on the card, the default, and Kokoro on the CPU as the explicit
+`model: kokoro` lane, routed on the job's `model` field (ADR-0085).
 
-**Class: S2S** (onboarding §0): sidecar + `tts-app` + `kokoro`, **no nginx, no DNS record, no
+**Class: S2S** (onboarding §0): sidecar + `tts-app` + `kokoro` + `tts-higgs`, **no nginx, no DNS record, no
 TLS** — clients call the sidecar's mesh IP on `:8000` over the WireGuard-encrypted mesh; access is
 the `srv_acc_tts → scar_tts:8000` policy. A human WebUI is the named later **H2S upgrade** (+nginx
-+DNS +`acc_tts` +a Gatus probe). **Both images are store-built** (ADR-0075, lane 2 per ADR-0080 —
-migrated 2026-08-23): `image.nix` builds the portal from this repo with
-`dockerTools.streamLayeredImage`, `kokoro-image.nix` declares the vendor engine as a `pullImage`
-recipe, and the pod unit `docker load`s each from the nix store. No registry, no CI lane, no deploy
++DNS +`acc_tts` +a Gatus probe). **Every image comes from the nix store** (ADR-0075, lane 2 per
+ADR-0080 — migrated 2026-08-23): `image.nix` builds the portal from this repo with
+`dockerTools.streamLayeredImage`, `kokoro-image.nix` and `engine-image.nix` declare the two vendor
+engines as `pullImage` recipes (the Higgs engine's own file is bind-mounted, ADR-0085 §3), and the pod
+unit `docker load`s each from the nix store. No registry, no CI lane, no deploy
 token — the GitLab pipeline, the Dockerfile and the `DOCKER_CONFIG` line all went away with the
 migration.
 
@@ -227,9 +229,12 @@ normally. The portal keeps ADR-0043's engine-agnostic whole-text contract, and K
 copes, keeps needing no splitter.
 
 **What it writes:** the answer (WAV, 24 kHz mono) and one small progress file,
-`/var/lib/tts/state/engine.json` (`tts-engine/v1`), rewritten atomically as each piece finishes —
-the evidence the lane alarm will key on, because below 1× realtime a wall-clock ceiling calls
-every long audiobook wedged. `GET /health` carries the same facts plus the last render's receipt
+`/var/lib/tts/state/engine.json` (`tts-engine/v1`), rewritten atomically as each piece finishes and
+on the card queue's heartbeat while it waits — the evidence the lane alarm keys on, because below 1×
+realtime a wall-clock ceiling calls every long audiobook wedged. **The wall reads it too**
+([[gpu-work-on-the-wall]]): hoststats joins it to the portal's one `processing` row and draws each open
+job as a lane — `queue → card → render` counted in pieces for Higgs, `queue → render` for Kokoro,
+which writes no progress and therefore orbits with elapsed time. The job's text never leaves the DB. `GET /health` carries the same facts plus the last render's receipt
 (ADR-0083 §5: device, realtime factor, VRAM from `/proc` fdinfo, the AER delta, whether the render
 woke the card).
 

@@ -343,6 +343,41 @@ def scenario_jobs(fx):
     return fx
 
 
+def scenario_ttslanes(fx):
+    """What the card is doing, as lanes ([[gpu-work-on-the-wall]]): the speech portal's jobs
+    through `host.jobs` — the collector's output shape, no hub code — and a whisper job WAITING
+    for the card. The portal is one serial lane, so a Higgs render, a Kokoro run and a queued job
+    never coexist on the estate; they share this fixture so one page shows every shape:
+
+      higgs     queue ✓ card ✓ render 3/9 — counted in pieces, it fills
+      kokoro    queue ✓ render — no numerator exists, so it orbits and shows elapsed time
+      queued    queue … card … render … — waiting at the portal, in the Higgs shape
+      whisper   a job waiting its turn on the card reads "waiting for the card", not "transcribing"
+    """
+    host = fx["host"]
+    now = _now()
+    host["jobs"] = [j for j in (host.get("jobs") or []) if not str(j.get("id", "")).startswith("tts/")] + [
+        {"id": "tts/aaaa1111", "host": "msa2", "label": "tts · briefing · higgs",
+         "acts": [{"name": "queue", "st": "done"}, {"name": "card", "st": "done"},
+                  {"name": "render", "st": "on", "k": 3, "n": 9, "since": now - 60}]},
+        {"id": "tts/bbbb2222", "host": "msa2", "label": "tts · audiobook · kokoro",
+         "acts": [{"name": "queue", "st": "done"},
+                  {"name": "render", "st": "on", "since": now - 45}]},
+        {"id": "tts/cccc3333", "host": "msa2", "label": "tts · ephemeral",
+         "acts": [{"name": "queue", "st": "wait", "since": now - 30},
+                  {"name": "card", "st": "wait"}, {"name": "render", "st": "wait"}]},
+    ]
+    host["whisper"] = {
+        "job": {"file": "card-vitals-probe.wav", "size_b": 640044, "started": now - 50,
+                "queued_s": 0.0, "duration_s": None, "processed_s": 0.0, "segments": 0,
+                "language": None, "device": None, "compute_type": None, "fallback": None,
+                "waiting_for_card": True, "card_queue_ahead": 1, "waiting_since": now - 50,
+                "claimed_by": None},
+        "last": None, "engine": {"mode": "card", "hold_min": 0, "card_refused": None, "child": None}}
+    _pull_timer(host)
+    return fx
+
+
 def scenario_pressclose(fx):
     """The press band CLOSING — the transition, not either end of it
     ([[hub-area-despawn-reenqueue]]).
@@ -1081,6 +1116,7 @@ SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "recording": scenario_recording, "gc": scenario_gc,
              "bots": scenario_bots, "done": scenario_done,
              "jobs": scenario_jobs, "piround": scenario_piround,
+             "ttslanes": scenario_ttslanes,
              "pressclose": scenario_pressclose,
              "storm": scenario_storm, "stormgroup": scenario_stormgroup,
              "updatestale": scenario_updatestale,

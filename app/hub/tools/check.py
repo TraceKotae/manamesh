@@ -1163,6 +1163,30 @@ def assert_jobs(m, r):
             note == "tank · 3/4", note)
 
 
+def assert_ttslanes(m, r):
+    """The speech portal's lanes and a whisper wait ([[gpu-work-on-the-wall]]): every shape the
+    tts producer emits drew with no hub code, the counted render filled to its pieces, the
+    Kokoro run orbited, and both waits read as waits."""
+    rows = {row["job"]: row for row in (m.get("nodes") or {}).get("rows") or []}
+    want = ["tts · briefing · higgs", "tts · audiobook · kokoro", "tts · ephemeral",
+            "whisper · card-vitals-probe.wav"]
+    missing = [j for j in want if j not in rows]
+    r.check("ttslanes: every lane drew", not missing, f"missing {missing}")
+    if missing:
+        return
+    higgs, kokoro, queued, wj = (rows[j] for j in want)
+    r.check("ttslanes: a Higgs render fills to its pieces (3 of 9)",
+            len(higgs["arcs"]) == 3 and higgs["arcs"][2] == 67, str(higgs["arcs"]))
+    r.check("ttslanes: a Kokoro run has no numerator, so it orbits",
+            len(kokoro["indet"]) == 2 and kokoro["indet"][1] is True, str(kokoro["indet"]))
+    r.check("ttslanes: a job queued at the portal reads queued",
+            "queued" in queued["cls"].split() and queued["note"].startswith("queue queued"),
+            f"{queued['cls']!r} {queued['note']!r}")
+    r.check("ttslanes: whisper waiting for the card says so, not 'transcribing'",
+            "queued" in wj["cls"].split() and wj["note"].startswith("waiting for the card")
+            and "1 ahead" in wj["note"], f"{wj['cls']!r} {wj['note']!r}")
+
+
 def assert_valley(m, r):
     """The press ladder's three levels — the headline shape of this whole change."""
     lad = (m.get("nodes") or {}).get("ladder")
@@ -1417,6 +1441,7 @@ PLAN = {
     "storm": (assert_storm, False),
     "recording": (assert_parked, False),
     "jobs": (assert_jobs, False),
+    "ttslanes": (assert_ttslanes, False),
     "gpu": (assert_gpu, False),
     "gpuidle": (assert_gpuidle, False),
     "gpuhot": (assert_gpuhot, False),

@@ -874,6 +874,13 @@ def assemble(share: list[dict], repos: dict[str, dict], jobs: list[dict],
                 act["p"] = round(min(1.0, max(0.0, float(done) / float(dur))), 4)
             act["cur"] = {"file": whisper["file"], "processed_s": done,
                           "duration_s": dur, "since": whisper.get("started")}
+            # whisper has this track and is WAITING for the card ([[gpu-work-on-the-wall]]) —
+            # one job on the card at a time, and a wait behind a long render is accepted. The
+            # wait's own start and the depth ride along so the wall says "waiting", not
+            # "decoding", and the lit track waits instead of pulsing.
+            if whisper.get("waiting_for_card"):
+                act["cur"].update({"waiting_since": whisper.get("waiting_since"),
+                                   "ahead": whisper.get("card_queue_ahead")})
 
     # The transcription as a JOB with one station per track (Daniel 2026-08-26: "spawn
     # one job with 7 checkpoints" over "whisper 5/7 on one bar"). dnd-worker walks the
@@ -886,10 +893,11 @@ def assemble(share: list[dict], repos: dict[str, dict], jobs: list[dict],
         if not act or act.get("st") != "on" or not r.get("tracks"):
             continue
         k = act.get("k") or 0
+        lit_waits = "waiting_since" in (act.get("cur") or {})
         walk = []
         for i, f in enumerate(r["tracks"]):
             t = {"name": _speaker(f), "file": f,
-                 "st": "done" if i < k else "on" if i == k else "wait"}
+                 "st": "done" if i < k else ("wait" if lit_waits else "on") if i == k else "wait"}
             if i == k and act.get("p") is not None:
                 t["p"] = act["p"]
             walk.append(t)

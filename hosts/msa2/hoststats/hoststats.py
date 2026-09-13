@@ -118,6 +118,14 @@ CI_STATS = "/var/lib/ci-stats/latest.json"
 # The recording pipeline's story (hosts/msa2/recording-stats.nix, 1-min timer).
 # Relayed for the same reason and on the same terms as kestra-stats above.
 RECORDING_STATS = "/var/lib/recording-stats/latest.json"
+# The speech portal's queue DB and the card engine's progress file (ADR-0085 §7) — the tts
+# lanes ([[gpu-work-on-the-wall]]). Both are the tts pod's host binds (app/tts/compose.yaml).
+TTS_DB = "/var/lib/tts/db/tts.db"
+TTS_ENGINE_STATE = "/var/lib/tts/state/engine.json"
+# A progress file this quiet while a render is in flight belongs to an engine that stopped:
+# pieces force a write and a wait re-announces every 60 s. The lane alarm's own NO_CHUNK_S.
+TTS_STALE_S = 600
+
 # The discrete GPU (ADR-0082, ADR-0083 §5). Named by PCI ADDRESS, never by renderD<n>:
 # the numbering swapped between two boots of 2026-09-05 on its own — and fdinfo publishes
 # `drm-pdev`, so the holder walk below filters on the address rather than on a node name.
@@ -808,9 +816,19 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None) -> dict | 
     job = (whisper or {}).get("job")
     lit = [a for row in out["jobs"] for a in row["acts"]
            if a["name"] == "transcribe" and a["st"] == "on"]
+    waiting = False
     if job and job.get("file") == "audio.wav" and job.get("claimed_by") is None:
         dur = job.get("duration_s")
-        if len(lit) == 1 and isinstance(dur, (int, float)) and dur > 0:
+        if len(lit) == 1 and job.get("waiting_for_card"):
+            # whisper has the message and is WAITING for the card ([[gpu-work-on-the-wall]]):
+            # the act waits too, from the wait's own start, and says how many are ahead. A
+            # voice note behind a long render must not read as a transcription in progress —
+            # nor as two lanes, which is why the wait claims the job as the fill does.
+            lit[0].update({"st": "wait", "since": job.get("waiting_since") or lit[0].get("since"),
+                           "card_wait": job.get("card_queue_ahead")})
+            job["claimed_by"] = "obsidianai"
+            waiting = True
+        elif len(lit) == 1 and isinstance(dur, (int, float)) and dur > 0:
             lit[0]["k"] = float(job.get("processed_s") or 0)
             lit[0]["n"] = float(dur)
             job["claimed_by"] = "obsidianai"
@@ -822,7 +840,7 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None) -> dict | 
     # what is left. The one-at-a-time invariant makes "inside the window" exact.
     last = (whisper or {}).get("last")
     if last and last.get("file") == "audio.wav" and last.get("ok") and len(lit) == 1 \
-            and "k" not in lit[0]:
+            and "k" not in lit[0] and not waiting:
         dur, fin, since = last.get("duration_s"), last.get("finished"), lit[0].get("since")
         if isinstance(dur, (int, float)) and dur > 0 and isinstance(fin, int) \
                 and isinstance(since, int) and fin >= since:
@@ -840,6 +858,124 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None) -> dict | 
                             "fail_open", "u5h", "u7d")}
     except (OSError, ValueError):
         pass    # absent/unreadable verdict = no verdict; jobs still ship
+    return out
+
+
+def _iso_epoch(stamp) -> int | None:
+    """The portal's ISO-8601 stamps (`datetime.isoformat`, UTC) as epoch seconds; None when
+    the field is empty or not a stamp — a lane then has no `since`, never a made-up one."""
+    try:
+        return int(datetime.fromisoformat(stamp).timestamp())
+    except (TypeError, ValueError):
+        return None
+
+
+def _higgs_acts(state: dict | None, picked: int | None, now: float,
+                degraded: list[str]) -> list[dict]:
+    """The stations of a Higgs render in flight, from the engine's own progress file."""
+    if state is None:
+        # The file that says where the render is could not be read (already a degraded
+        # note): the render station orbits rather than claiming a place it cannot see.
+        return [{"name": "queue", "st": "done"}, {"name": "card", "st": "done"},
+                {"name": "render", "st": "on", "since": picked}]
+    job = state.get("job")
+    if isinstance(job, dict):
+        updated = state.get("updated")
+        if isinstance(updated, (int, float)) and now - updated > TTS_STALE_S:
+            # Pieces force a write and a wait re-announces on the queue's heartbeat, so a
+            # file this quiet belongs to an engine that stopped. The lane alarm reds on it;
+            # the wall says so in words.
+            degraded.append("tts engine progress stale (engine died mid-render?)")
+        if job.get("waiting_for_card"):
+            return [{"name": "queue", "st": "done"},
+                    {"name": "card", "st": "wait", "since": job.get("waiting_since") or picked,
+                     "ahead": job.get("card_queue_ahead")},
+                    {"name": "render", "st": "wait"}]
+        render = {"name": "render", "st": "on", "since": job.get("running_since") or picked}
+        if isinstance(job.get("chunks"), int) and job["chunks"] > 0:
+            render.update({"k": int(job.get("chunk") or 0), "n": job["chunks"]})
+        return [{"name": "queue", "st": "done"}, {"name": "card", "st": "done"}, render]
+    last = state.get("last")
+    if isinstance(last, dict) and isinstance(last.get("finished"), int) and picked is not None \
+            and last["finished"] >= picked:
+        # The engine has answered THIS row's render (it finished after the claim) and the
+        # portal is shaping the artifact — every piece is done, so the bar is full.
+        n = last.get("chunks") if isinstance(last.get("chunks"), int) and last["chunks"] > 0 else 1
+        return [{"name": "queue", "st": "done"}, {"name": "card", "st": "done"},
+                {"name": "render", "st": "on", "k": n, "n": n, "since": last.get("running_since") or picked}]
+    # Claimed, and the request has not reached the engine's door yet: waiting for the card.
+    return [{"name": "queue", "st": "done"}, {"name": "card", "st": "wait", "since": picked},
+            {"name": "render", "st": "wait"}]
+
+
+def tts_jobs(degraded: list[str], now: float | None = None) -> list[dict]:
+    """The speech portal's open jobs as contract lanes (ADR-0081, [[gpu-work-on-the-wall]]):
+    what is being spoken, on which engine, how far — and when it is only waiting.
+
+    TWO FILES the tts pod writes on msa2's own disk (the obsidianai direct-read mold):
+      * the portal's queue DB — every `pending` and `processing` row, its target, the model
+        it asked for, and (migration 002) the `engine` the claim resolved;
+      * the card engine's progress file (`tts-engine/v1`) — a Higgs render's wait for the
+        card, its load, and piece k of n.
+
+    THE JOIN IS BY CONSTRUCTION, never by clock: the portal is ONE serial lane
+    (app/tts/app/worker.py), so at most one row is `processing` and a non-null `job` in the
+    progress file is that row's render — the fact hosts/msa2/tts-lane-check stands on too.
+
+    STATIONS ARE FIXED PER ENGINE from arrival to answer, so a lane never reshapes mid-flight:
+    Higgs `queue → card → render` (render counted in pieces); Kokoro `queue → render`, where
+    render has no numerator at all — a vendor server answering one POST writes no progress —
+    so it orbits and the wall draws elapsed time: honest ignorance, the contract's last rule.
+    A pending row asking for no model takes the Higgs shape, the portal's default.
+
+    Absent DB = the portal never ran: no lanes, silent. Unreadable DB, or a progress file that
+    cannot be read while a Higgs row is in flight = a `degraded` note. The job TEXT is never
+    selected — the lane names the target, and nothing a person said reaches the wall.
+    """
+    now = time.time() if now is None else now
+    if not os.path.exists(TTS_DB):
+        return []
+    try:
+        con = sqlite3.connect(f"file:{TTS_DB}?mode=ro", uri=True, timeout=2)
+        try:
+            cols = {r[1] for r in con.execute("PRAGMA table_info(jobs)")}
+            engine_col = "engine" if "engine" in cols else "NULL"
+            rows = con.execute(
+                f"SELECT id, status, target, {engine_col}, json_extract(payload, '$.model'), "
+                "created_at, picked_up_at FROM jobs WHERE status IN ('processing', 'pending') "
+                "ORDER BY created_at ASC LIMIT 12").fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error as exc:
+        degraded.append(f"tts queue unreadable ({type(exc).__name__})")
+        return []
+
+    state = None
+    if any(r[1] == "processing" and (r[3] or r[4] or "higgs") == "higgs" for r in rows):
+        try:
+            with open(TTS_ENGINE_STATE) as fh:
+                state = json.load(fh)
+            if not isinstance(state, dict):
+                raise ValueError("not an object")
+        except (OSError, ValueError) as exc:
+            degraded.append(f"tts engine progress unreadable ({type(exc).__name__})")
+            state = None
+
+    out: list[dict] = []
+    for jid, status, target, engine, model, created, picked in rows:
+        shape = engine or model or "higgs"
+        rec = {"id": f"tts/{str(jid)[:8]}", "host": "msa2",
+               "label": f"tts · {target}" + (f" · {engine}" if engine else "")}
+        if status == "pending":
+            rec["acts"] = [{"name": "queue", "st": "wait", "since": _iso_epoch(created)},
+                           *([{"name": "card", "st": "wait"}] if shape == "higgs" else []),
+                           {"name": "render", "st": "wait"}]
+        elif shape == "higgs":
+            rec["acts"] = _higgs_acts(state, _iso_epoch(picked), now, degraded)
+        else:
+            rec["acts"] = [{"name": "queue", "st": "done"},
+                           {"name": "render", "st": "on", "since": _iso_epoch(picked)}]
+        out.append(rec)
     return out
 
 
@@ -1728,10 +1864,10 @@ def snapshot(output: str | None = None) -> dict:
         "deploy": deploy_state(),
         "update_press": press,
         "pibuilder": pib,
-        # ADR-0081's generic lane path. Today the Pi round is its only producer; the
-        # queued collectors (kestra, kopia, nix builds) append here the same way and
-        # need no hub change at all.
-        "jobs": pi_round_jobs(press, heavy.get("pis"), pib),
+        # ADR-0081's generic lane path. The Pi round and the speech portal produce here
+        # ([[gpu-work-on-the-wall]]); the queued collectors (kestra, kopia, nix builds)
+        # append the same way and need no hub change at all.
+        "jobs": pi_round_jobs(press, heavy.get("pis"), pib) + tts_jobs(degraded),
         "units": units,
         "kopia_active": kopia_active(),
         "timers": list_timers(degraded),

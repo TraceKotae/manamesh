@@ -1366,6 +1366,13 @@ const NORM_FILL_MIN_S = 30;
 const fmtDur = (s) => (s < 90 ? `${Math.max(0, Math.round(s))}s`
   : `${Math.floor(s / 60)}m`);
 
+// A job WAITING for the card ([[gpu-work-on-the-wall]]): one job has the card at a time, in
+// arrival order, and a wait behind a long render is accepted by decision — so the wall says
+// "waiting", from the wait's own start (never the file's age, which a heartbeat keeps young),
+// with how many jobs are ahead when that is known.
+const cardWait = (since, ahead, now) =>
+  `waiting for the card${since != null ? ` ${fmtDur(now - since)}` : ""}${ahead > 0 ? ` · ${ahead} ahead` : ""}`;
+
 // The usage gate's verdict as note words, for a PARKED claude-lane job
 // ([[obsidianai-wall-card]]). The verdict is the WORKER's own (hoststats relays
 // its /data/usage-gate.json, fresh-only), so override and fail-open are already
@@ -1686,7 +1693,10 @@ function forgeModel(d, mem) {
     else if (cur?.k != null && cur.n) {
       // With whisper's pointer the note names the track being DECODED (k done, so
       // the (k+1)th) and how far into its audio; without it, the count of done ones.
-      if (cur.p != null && cur.cur?.duration_s > 0) {
+      if (cur.cur?.waiting_since != null) {
+        bits.push(`track ${Math.min(cur.k + 1, cur.n)}/${cur.n} · `
+          + cardWait(cur.cur.waiting_since, cur.cur.ahead, now));
+      } else if (cur.p != null && cur.cur?.duration_s > 0) {
         bits.push(`track ${Math.min(cur.k + 1, cur.n)}/${cur.n} · `
           + `${fmtDur(cur.cur.processed_s ?? 0)} of ${fmtDur(cur.cur.duration_s)}`);
       } else bits.push(`track ${cur.k}/${cur.n}`);
@@ -1736,7 +1746,9 @@ function forgeModel(d, mem) {
       const tb = [s.session.slice(0, 10)];
       if (lit) {
         tb.push(`track ${k + 1}/${tr.tracks.length}`);
-        if (lit.p != null && tr.cur?.duration_s > 0) {
+        if (tr.cur?.waiting_since != null) {
+          tb.push(cardWait(tr.cur.waiting_since, tr.cur.ahead, now));
+        } else if (lit.p != null && tr.cur?.duration_s > 0) {
           tb.push(`${fmtDur(tr.cur.processed_s ?? 0)} of ${fmtDur(tr.cur.duration_s)}`);
         }
       } else tb.push("merging");
@@ -1771,6 +1783,8 @@ function forgeModel(d, mem) {
       // the act `on`: the bar stays FULL and the note says what is left.
       if (cur.post === "cleanup") bits.push("transcribed · cleaning up");
       else if (cur.k != null && cur.n > 0) bits.push(`${fmtDur(cur.k)} of ${fmtDur(cur.n)}`);
+    } else if (cur?.st === "wait" && "card_wait" in cur) {
+      bits.push(cardWait(cur.since, cur.card_wait, now));    // whisper has the message
     } else if (cur?.st === "wait") {
       bits.push(`queued${cur.since != null ? ` ${fmtDur(now - cur.since)}` : ""}`);
       if (j.lane === "claude") bits.push(...gateNote(d.obsidianai?.gate, now));
@@ -1802,15 +1816,20 @@ function forgeModel(d, mem) {
   const wj = d.whisper?.job;
   if (wj && !wj.claimed_by) {
     // Seconds decoded of seconds of audio: counted work, so the contract carries it
-    // as k/n and actFill does the rest.
-    const known = wj.duration_s > 0;
-    const cells = actCells([{ name: "transcribe", st: "on",
-                              k: known ? wj.processed_s ?? 0 : null,
-                              n: known ? wj.duration_s : null }], now);
+    // as k/n and actFill does the rest. A job WAITING for the card has not begun — the
+    // station waits and the lane reads queued, not "transcribing" for as long as it waits.
+    const waiting = !!wj.waiting_for_card;
+    const known = !waiting && wj.duration_s > 0;
+    const acts = [{ name: "transcribe", st: waiting ? "wait" : "on",
+                    k: known ? wj.processed_s ?? 0 : null,
+                    n: known ? wj.duration_s : null }];
+    const began = wj.running_since ?? wj.started;
     strips.push({ key: `whisper-${wj.file}-${wj.started ?? 0}`, host: "msa2",
-      label: `whisper · ${String(wj.file ?? "?").slice(0, 26)}`, cells,
-      note: known ? `${fmtDur(wj.processed_s ?? 0)} of ${fmtDur(wj.duration_s)}`
-        : `transcribing${wj.started != null ? ` ${fmtDur(now - wj.started)}` : ""}` });
+      cls: laneCls(acts),
+      label: `whisper · ${String(wj.file ?? "?").slice(0, 26)}`, cells: actCells(acts, now),
+      note: waiting ? cardWait(wj.waiting_since, wj.card_queue_ahead, now)
+        : known ? `${fmtDur(wj.processed_s ?? 0)} of ${fmtDur(wj.duration_s)}`
+          : `transcribing${began != null ? ` ${fmtDur(now - began)}` : ""}` });
   }
 
   // -- the landing strip: gate ✓ · estate · soak — the delivery tail of the

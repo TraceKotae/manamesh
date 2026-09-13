@@ -190,6 +190,25 @@ class TestAssemble(unittest.TestCase):
         tr = rs.assemble([], repos, [], REPO_ROWS, NOW)[0]["acts"][2]
         self.assertEqual([t["st"] for t in tr["tracks"]], ["done", "done", "done"])
 
+    def test_a_track_whisper_holds_while_waiting_for_the_card_waits(self):
+        """[[gpu-work-on-the-wall]]: one job on the card at a time, and whisper may hold this
+        session's track while a long render has the card. The act carries the wait's own start
+        and the depth, and the lit station WAITS instead of pulsing "decoding"."""
+        repos = {"meetings": {"pipelines": [self._live(k=1, n=3)], "pending": [],
+                              "failed": []}}
+        job = {"file": "2-robin_0.flac", "processed_s": 0.0, "duration_s": None,
+               "started": NOW - 700, "waiting_for_card": True, "card_queue_ahead": 1,
+               "waiting_since": NOW - 690}
+        tr = rs.assemble([], repos, [], REPO_ROWS, NOW, job)[0]["acts"][2]
+        self.assertEqual((tr["cur"]["waiting_since"], tr["cur"]["ahead"]), (NOW - 690, 1))
+        self.assertEqual([t["st"] for t in tr["tracks"]], ["done", "wait", "wait"])
+        self.assertNotIn("p", tr)
+        # The moment the turn comes, the same track lights again.
+        job.update({"waiting_for_card": False, "duration_s": 1200.0, "processed_s": 60.0})
+        tr = rs.assemble([], repos, [], REPO_ROWS, NOW, job)[0]["acts"][2]
+        self.assertNotIn("waiting_since", tr["cur"])
+        self.assertEqual([t["st"] for t in tr["tracks"]], ["done", "on", "wait"])
+
     def test_speaker_parse_mirrors_dnd_worker(self):
         for f, want in (("1-player1_0.flac", "player1"),
                         ("4-player6_0.flac", "player6"),
