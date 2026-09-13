@@ -53,6 +53,7 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.acc_games.id,          # the gaming audience resolves games./factorio.manamesh.org (ADR-0045; friend-facing as friends join)
     netbird_group.srv_acc_nixcache.id,   # cache consumers resolve nixcache.manamesh.org (ADR-0060) — membership alone suffices, whatever other groups a fleet machine has
     netbird_group.acc_forge.id,          # Daniel's dev seats resolve forge.manamesh.org (ADR-0070; the A-record itself lands once the pod sidecar enrolls)
+    netbird_group.acc_manyfold.id,       # Daniel's and Robin's devices resolve manyfold.manamesh.org (the 3D-model library, ADR-0086)
   ]
 }
 
@@ -401,4 +402,17 @@ resource "netbird_dns_record" "forge" {
   name    = "forge.manamesh.org"
   type    = "A"
   content = data.netbird_peer.forge.ip
+}
+
+# manyfold — the 3D-model library (ADR-0086). Its sidecar enrolled at the pod landing (peer
+# `manyfold`, 2026-09-13), so this lookup resolves. Reachable on :443 via acc_manyfold ->
+# scar_manyfold (policies.tf); resolution distributed to acc_manyfold (zone above) — Daniel's and
+# Robin's devices.
+data "netbird_peer" "manyfold" { name = "manyfold" }
+
+resource "netbird_dns_record" "manyfold" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "manyfold.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.manyfold.ip
 }

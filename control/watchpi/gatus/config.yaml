@@ -303,6 +303,16 @@ endpoints:
       - type: email
       - type: ntfy
 
+  - name: manyfold
+    group: services
+    url: "https://manyfold.manamesh.org/health"        # Rails' boot check — 200 once the app is up; it does not touch the database (ADR-0086)
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+    alerts:
+      - type: email
+      - type: ntfy
+
   - name: craig
     group: services
     url: "https://craig.manamesh.org/"

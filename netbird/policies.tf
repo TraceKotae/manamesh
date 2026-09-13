@@ -729,6 +729,7 @@ resource "netbird_policy" "srv_acc_monitor_tcp" {
       netbird_group.scar_ytqueue.id,     # the download portal's HTTPS surface (200 on /api/ping + cert-expiry; ADR-0042)
       netbird_group.scar_hub.id,         # the wall/desk dashboard's HTTPS surface (200 on / + cert-expiry; ADR-0062)
       netbird_group.scar_forge.id,       # the architecture forge's HTTPS surface on forgepi (ADR-0070) — its cert comes from forgepi's OWN issuer, so its probe carries its own cert-expiry condition
+      netbird_group.scar_manyfold.id,    # the 3D-model library's HTTPS surface (200 on /health; ADR-0086)
     ]
   }
 }
@@ -1250,8 +1251,8 @@ resource "netbird_policy" "forge_mirror_tcp" {
 # nginx. Daniel's and Robin's devices. Manyfold runs single-user, so this rule and its group are the
 # service's whole access control (groups.tf). Human-facing => the acc_baseline hygiene floor applies
 # to its SOURCES (posture-checks.tf). This one rule is the pod's entire INBOUND mesh surface — the
-# app's own port and its Redis get no rule, so default-deny refuses them. The Pi's Gatus prober
-# joins srv_acc_monitor_tcp's destinations once the name exists.
+# app's own port and its Redis get no rule, so default-deny refuses them (measured from a member,
+# IPv4 and IPv6, 2026-09-13). The Pi's Gatus prober reaches the same :443 through srv_acc_monitor_tcp.
 resource "netbird_policy" "acc_manyfold_tcp" {
   name                  = "acc_manyfold_tcp"
   enabled               = true

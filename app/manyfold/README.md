@@ -52,7 +52,8 @@ migration means restoring the pair, not just booting the previous generation.
 
 ## Notes
 - **`/health` means booted, not healthy.** It is Rails' own boot check and does not touch the
-  database.
+  database. It is what Gatus probes (`manyfold` in `control/watchpi/gatus/config.yaml`), so a green
+  row says the app is up, not that every part of it works.
 - **The 3D viewer fetches some decoders from the internet** when a model needs one: Draco-compressed
   GLTF (www.gstatic.com), LDraw parts (raw.githubusercontent.com) and Rhino `.3dm` (cdn.jsdelivr.net).
   The browser downloads code; no model data leaves. Left unblocked on purpose — a content security
