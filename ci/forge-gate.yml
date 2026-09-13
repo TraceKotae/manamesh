@@ -398,10 +398,17 @@ nextcloud-ticket:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - "app/nextcloud/image.nix"
+        # The ticket's own edits fire it as well, so a change to the script is proven on its
+        # own MR — not first on a press that happens to move the recipe ([[nextcloud-ticket-git]]).
+        - "ci/nextcloud-upgrade-ticket.sh"
   variables:
     GIT_DEPTH: 0
   script:
-    - nix shell --inputs-from . nixpkgs#bash --command bash ci/nextcloud-upgrade-ticket.sh
+    # `git` for the same reason as gitlab-ticket above. The 2026-09-05 fix that gave that job
+    # and image-ident their git missed this third dormant job: nothing touched the recipe
+    # until the 2026-09-13 press moved nextcloud 34.0.3 → 34.0.4, and the ticket refused the
+    # press's MR blaming GIT_DEPTH while git was simply absent ([[nextcloud-ticket-git]]).
+    - nix shell --inputs-from . nixpkgs#bash nixpkgs#git --command bash ci/nextcloud-upgrade-ticket.sh
 
 # The SWITCH-side half's teeth ([[gitlab-pod-lane]] PR 3). The ticket job above asks "may
 # this merge happen"; hosts/msa2/gitlab-upgrade-preflight.sh asks "may this switch open a

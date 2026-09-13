@@ -144,6 +144,13 @@ _f=$(printf '  trackedTag = tag;\n' | extract_nix_field trackedTag)
 note "seeded case matrix: verdict 6/6 + parser 8/8 correct"
 
 # --- the real recipe: MR base vs this MR ------------------------------------------
+# The gitlab ticket's guard, carried over (2026-09-13, [[nextcloud-ticket-git]]): without it
+# a missing git hid behind the `git show … 2>/dev/null` below, and this ticket blamed
+# GIT_DEPTH for a read it never made — on the first press that moved the recipe.
+command -v git >/dev/null 2>&1 || die "git is not on PATH — this script reads the MR base's \
+recipe with \`git show\`, and the gate image carries only busybox, bash and nix. Add \
+nixpkgs#git to the job's nix shell (ci/forge-gate.yml). NOTHING about the recipe was read."
+
 base_sha=${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}
 [ -n "$base_sha" ] || die "CI_MERGE_REQUEST_DIFF_BASE_SHA unset — not an MR pipeline?"
 
