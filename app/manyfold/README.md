@@ -50,7 +50,22 @@ the two from the same night — the database describes the files.
 every run (`update-guide.md`). A new image migrates the database when it starts, so going back past a
 migration means restoring the pair, not just booting the previous generation.
 
+## Settings kept in the app
+Manyfold keeps its settings in its database, so they are written down here rather than declared.
+- **Settings → File Derivatives → 3D Renders: on** (Daniel, 2026-09-13). Each 3D file gets a 512×512
+  render made on msa2 by `f3d` — about 2 s for a 65 MiB STL — and cards and pages show that image
+  instead of loading the mesh. It is saved as `.manyfold/derivatives/<file>/render.<ext>` in the
+  model's folder: a PNG, whatever the extension says. A model that renders on its side was probably
+  exported Y-up; tick **Y Up** on the file's edit page and it renders again.
+- **Image thumbnails** (the same page): off.
+
 ## Notes
+- **Only file types Manyfold recognises are kept.** Anything else is dropped at upload — a Blueprint
+  Studio `.bpsp` project, for one. In 0.149.0 that drop also crashes its background job
+  (`AddUploadedFileToModelJob`: `undefined method 'valid?' for true`), which retries and then gives
+  up; the model itself is unaffected. To keep such a file with its model, zip it and add the zip to
+  the existing model — zips are kept, and only a single zip that creates a new model gets extracted
+  (read in 0.149.0's source).
 - **`/health` means booted, not healthy.** It is Rails' own boot check and does not touch the
   database. It is what Gatus probes (`manyfold` in `control/watchpi/gatus/config.yaml`), so a green
   row says the app is up, not that every part of it works.
