@@ -1103,3 +1103,35 @@ resource "netbird_group" "srv_acc_forge" {
   ])
   lifecycle { create_before_destroy = true }
 }
+
+# ---- manyfold ([[manyfold-library]]): the 3D-model library, manyfold.manamesh.org ----
+
+# scar_manyfold -> the Manyfold pod's sidecar (app/manyfold/, lane 2) — sidecar + manyfold-solo +
+# nginx, nginx terminating the wildcard on :443. The model files live on tank/manyfold (NFS), the
+# SQLite database on msa2 NVMe. Attribute-less, seeded solely by the scar-manyfold key (the scar_*
+# convention) — the policy DESTINATION; the pod consumes nothing over the mesh.
+resource "netbird_group" "scar_manyfold" {
+  name = "scar_manyfold"
+  lifecycle { create_before_destroy = true }
+}
+
+# acc_manyfold -> scar_manyfold:443 — who may open manyfold.manamesh.org: Daniel and Robin, all of
+# each one's devices (Daniel, 2026-09-13; per person, the shape of her acc_nextcloud grant).
+# Manyfold runs SINGLE-USER, with no login: whoever reaches it administers it — uploads, deletes
+# (a deleted model's folder goes with it) and plugin uploads — so this group IS the whole gate,
+# and a new member is an access decision. Opening it to anyone else makes multiuser a necessity
+# first (Daniel, 2026-09-13). Declarative membership (all enrolled long ago; auto_groups can't
+# retag them) via the data sources declared above for acc_nextcloud.
+resource "netbird_group" "acc_manyfold" {
+  name = "acc_manyfold"
+  peers = sort([
+    data.netbird_peer.nixmain.id,
+    data.netbird_peer.daniel_pixel6.id, # Daniel's phone
+    data.netbird_peer.me_winmain.id,    # Daniel's WinMain
+    data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop
+    data.netbird_peer.robin_mainpc.id,   # Robin's PC (RobinsPC)
+    data.netbird_peer.robin_ipad.id,     # Robin's iPad
+    data.netbird_peer.robin_pixel6.id,   # Robin's phone (oriole)
+  ])
+  lifecycle { create_before_destroy = true }
+}

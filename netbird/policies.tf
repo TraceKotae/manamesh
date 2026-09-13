@@ -1244,3 +1244,25 @@ resource "netbird_policy" "forge_mirror_tcp" {
     destinations  = [netbird_group.scar_gitlab.id]
   }
 }
+
+# acc_manyfold -> scar_manyfold:443 — manyfold.manamesh.org, the 3D-model library
+# ([[manyfold-library]]): Manyfold's web UI, and the model links a slicer opens, behind the pod's
+# nginx. Daniel's and Robin's devices. Manyfold runs single-user, so this rule and its group are the
+# service's whole access control (groups.tf). Human-facing => the acc_baseline hygiene floor applies
+# to its SOURCES (posture-checks.tf). This one rule is the pod's entire INBOUND mesh surface — the
+# app's own port and its Redis get no rule, so default-deny refuses them. The Pi's Gatus prober
+# joins srv_acc_monitor_tcp's destinations once the name exists.
+resource "netbird_policy" "acc_manyfold_tcp" {
+  name                  = "acc_manyfold_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "manyfold-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.acc_manyfold.id]
+    destinations  = [netbird_group.scar_manyfold.id]
+  }
+}

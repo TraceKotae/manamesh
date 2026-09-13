@@ -288,3 +288,11 @@ output "setup_key_forge" {
   value     = netbird_setup_key.forge.key
   sensitive = true
 }
+
+# manyfold — the 3D-model library ([[manyfold-library]]). Read on the Pi (`sudo manamesh-tofu
+# output -raw setup_key_manyfold`) after the identity applies, then into app/manyfold/secrets.yaml
+# (sops).
+output "setup_key_manyfold" {
+  value     = netbird_setup_key.manyfold.key
+  sensitive = true
+}
