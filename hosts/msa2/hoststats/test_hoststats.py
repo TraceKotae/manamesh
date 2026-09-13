@@ -9,6 +9,7 @@ Pinned behaviours are the ones that would be silently wrong in production:
   * a half-written latest.json visible to the hub's nginx
 """
 
+import fcntl
 import json
 import os
 import subprocess
@@ -1344,6 +1345,151 @@ class TestGpuState(unittest.TestCase):
             got = hs.gpu(prev, [])
         self.assertEqual(got["awake_s"], 0)
         self.assertIsNone(got["active_since"])
+
+
+class TestGpuVitals(unittest.TestCase):
+    """[[gpu-work-on-the-wall]]: temperature and load beside the VRAM bar — read only while a
+    consumer holds the card, because a read that succeeds re-arms the card's autosuspend and a
+    5 s poll of an awake, unheld card would keep it awake (hoststats.py, the note at GPU_SYS)."""
+
+    def _sysfs(self, status="active", hwmon=True):
+        d = TestGpuState._sysfs(self, status)       # the same fake sysfs, plus the load files
+        with open(os.path.join(d, "gpu_busy_percent"), "w") as fh:
+            fh.write("87\n")
+        if hwmon:
+            h = os.path.join(d, "hwmon", "hwmon4")
+            os.makedirs(h)
+            for name, val in (("temp1_input", "52000"), ("temp1_crit", "110000")):
+                with open(os.path.join(h, name), "w") as fh:
+                    fh.write(val + "\n")
+        return d
+
+    def _gpu(self, d, holders):
+        opened: list[str] = []
+        real_open = open
+
+        def spy(path, *a, **kw):
+            opened.append(str(path))
+            return real_open(path, *a, **kw)
+
+        with mock.patch.object(hs, "GPU_SYS", d), mock.patch.object(hs, "GPU_PM", d + "/power"), \
+             mock.patch.object(hs, "gpu_holders", return_value=holders), \
+             mock.patch.object(hs, "_docker_names", return_value={}), \
+             mock.patch("builtins.open", spy):
+            got = hs.gpu(None, [])
+        return got, opened
+
+    def test_a_held_card_reports_its_temperature_load_and_limit(self):
+        d = self._sysfs()
+        got, _ = self._gpu(d, [{"pid": 7, "who": "tts-higgs", "vram_b": 9_700_000_000}])
+        self.assertEqual((got["temp_c"], got["temp_crit_c"], got["busy_pct"]), (52.0, 110.0, 87))
+
+    def test_an_awake_card_NOBODY_holds_is_not_read(self):
+        """The alarm's own state — awake, nothing holding it — is exactly when a read would be
+        what keeps it awake. Proven by the paths opened, not by the returned shape."""
+        d = self._sysfs()
+        got, opened = self._gpu(d, [])
+        self.assertEqual((got["temp_c"], got["temp_crit_c"], got["busy_pct"]), (None, None, None))
+        touched = [p for p in opened if p.endswith("gpu_busy_percent") or "/hwmon/" in p]
+        self.assertEqual(touched, [], f"an unheld card's load readings were read: {touched}")
+
+    def test_a_suspended_card_reports_the_readings_as_unread(self):
+        d = self._sysfs("suspended")
+        got, opened = self._gpu(d, [])
+        self.assertEqual((got["temp_c"], got["busy_pct"]), (None, None))
+        self.assertEqual([p for p in opened if "/hwmon/" in p or "busy" in p], [])
+
+    def test_a_refused_read_is_unread_never_zero(self):
+        """The driver answers EBUSY when the card suspends between the holder walk and the
+        read; an absent file is the same outcome from the collector's side."""
+        d = self._sysfs(hwmon=False)
+        os.remove(os.path.join(d, "gpu_busy_percent"))
+        got, _ = self._gpu(d, [{"pid": 7, "who": "whisper-api", "vram_b": 5_000_000_000}])
+        self.assertEqual((got["temp_c"], got["temp_crit_c"], got["busy_pct"]), (None, None, None))
+
+
+def _gpuqueue_module():
+    """The REAL queue module, handed in by the gate as $GPUQUEUE_PY — this collector parses
+    the tickets another tree writes, so a change to their shape over there must red HERE.
+    Absent, the suite FAILS rather than skipping: a contract check that cannot look has not
+    passed (the $TTS_MIGRATIONS_DIR rule)."""
+    import importlib.util
+    path = os.environ.get("GPUQUEUE_PY", "")
+    if not path or not os.path.isfile(path):
+        raise AssertionError("GPUQUEUE_PY must point at app/whisper/app/gpuqueue.py — the "
+                             "queue reader is tested against the writer, not a copy of it")
+    spec = importlib.util.spec_from_file_location("gpuqueue_under_test", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class TestGpuQueue(unittest.TestCase):
+    """The card queue, read the way the consumers read it — against tickets the real
+    `Turn.take()` wrote."""
+
+    def setUp(self):
+        self.q = _gpuqueue_module()
+        self.dir = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.dir, self.q.QUEUE))
+        with open(os.path.join(self.dir, self.q.SEQ), "w") as fh:
+            fh.write("0")
+        open(os.path.join(self.dir, self.q.TURN_LOCK), "w").close()
+
+    def turn(self, who):
+        t = self.q.Turn(self.dir, who, poll_s=0)
+        t.take()
+        self.addCleanup(t.release)
+        return t
+
+    def test_live_tickets_in_arrival_order_with_who_and_when(self):
+        before = int(time.time())
+        first, second = self.turn("tts-higgs"), self.turn("whisper")
+        first.wait()                                  # the head holds the card
+        got = hs.gpu_queue(self.dir, [])
+        self.assertEqual([(e["ticket"], e["who"]) for e in got],
+                         [(first.n, "tts-higgs"), (second.n, "whisper")])
+        self.assertTrue(all(isinstance(e["at"], int) and e["at"] >= before for e in got), got)
+
+    def test_a_dead_waiters_ticket_is_stepped_over(self):
+        alive = self.turn("whisper")
+        dead = self.q.Turn(self.dir, "tts-higgs", poll_s=0)
+        dead.take()
+        os.close(dead._ticket_fd)                     # its owner "dies": the file stays, unlocked
+        dead._ticket_fd = None
+        got = hs.gpu_queue(self.dir, [])
+        self.assertEqual([e["who"] for e in got], ["whisper"])
+        # The probe must leave no lock behind on the corpse, or every consumer would read the
+        # dead ticket as a live job ahead of it for as long as the collector held it.
+        fd = os.open(dead._path, os.O_RDONLY)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)     # raises if the reader kept it
+        self.assertEqual(alive.n, got[0]["ticket"])
+
+    def test_a_released_ticket_is_gone(self):
+        t = self.turn("whisper")
+        t.release()
+        self.assertEqual(hs.gpu_queue(self.dir, []), [])
+
+    def test_no_queue_handed_in_is_null_and_silent(self):
+        deg: list[str] = []
+        self.assertIsNone(hs.gpu_queue("", deg))
+        self.assertIsNone(hs.gpu_queue("/nonexistent/gpu-queue", deg))
+        self.assertEqual(deg, [])
+
+    def test_an_unreadable_queue_is_loud_and_null_never_empty(self):
+        tdir = os.path.join(self.dir, self.q.QUEUE)
+        os.chmod(tdir, 0)
+        self.addCleanup(os.chmod, tdir, 0o755)
+        if os.access(tdir, os.R_OK):                  # pragma: no cover — root reads anyway
+            self.skipTest("running as root: a mode-0 directory is still readable")
+        deg: list[str] = []
+        self.assertIsNone(hs.gpu_queue(self.dir, deg))
+        self.assertTrue(any("gpu queue unreadable" in x for x in deg), deg)
+
+    def test_a_ticket_body_that_is_not_ours_does_not_crash(self):
+        self.assertEqual(hs.parse_ticket(""), ("?", None))
+        self.assertEqual(hs.parse_ticket("whisper pid=12 at=soon"), ("whisper", None))
 
 
 class TestGpuHolderAddress(unittest.TestCase):

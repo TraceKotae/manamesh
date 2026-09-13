@@ -2680,6 +2680,27 @@ function renderGpu(d) {
     },
   });
 
+  // The card's temperature and load, BESIDE the bar (Daniel, 2026-09-13: *"While the GPU
+  // memory bar is active I would like to see the GPU temperature and usage percentage next to
+  // the vram bar."*). hoststats reads both only while something holds the card — a read of an
+  // awake card nobody holds would keep it awake — so an unheld or refused read arrives as null
+  // and draws "–", never 0. The two readings stay in the row whenever the area is open, so
+  // the bar never changes width because a holder came or went.
+  //
+  // Temperature is graded against the card's OWN critical limit (`temp_crit_c`, the driver's
+  // cached value) on the ring rule's 70 / 90 — from 30 °C, the same floor the host's thermal
+  // dial uses. Load is never graded: a card at 100 % is doing its job, and the design law
+  // forbids a severity colour on anything that is good when full.
+  const t = g.temp_c, crit = g.temp_crit_c, busy = g.busy_pct;
+  const tEl = $("gpu-temp"), bEl = $("gpu-busy");
+  if (tEl && bEl) {
+    tweenReading(tEl.querySelector(".gval"), t != null ? t.toFixed(0) : "–");
+    tweenReading(bEl.querySelector(".gval"), busy != null ? String(busy) : "–");
+    const frac = t != null && crit != null && crit > 30 ? ((t - 30) / (crit - 30)) * 100 : null;
+    tEl.classList.toggle("warn", frac != null && frac >= 70 && frac < 90);
+    tEl.classList.toggle("crit", frac != null && frac >= 90);
+  }
+
   syncList($("gpu-holders"), holders.map((h) => ({ ...h, key: `h:${h.pid}` })), {
     key: (h) => h.key,
     create: () => {
@@ -2693,6 +2714,21 @@ function renderGpu(d) {
       setText(el.querySelector(".gwhosize"), `${gib(h.vram_b)} GB`);
     },
   });
+
+  // The card queue (hoststats `gpu.queue`, [[gpu-work-on-the-wall]]): one job has the card at a
+  // time, in arrival order, and a job behind it WAITS — minutes, or hours behind a transcribe,
+  // by decision. The head of the queue is the holder already named above, so the line names
+  // only the ones waiting, oldest first, each with how long it has waited. The duration is
+  // derived here from the ticket's arrival time on every render, never shipped as text.
+  const waiting = Array.isArray(g.queue) ? g.queue.slice(1) : [];
+  const qEl = $("gpu-queue");
+  if (qEl) {
+    const nowS = Date.now() / 1000;
+    qEl.classList.toggle("hidden", !waiting.length);
+    setText(qEl, waiting.length
+      ? `waiting · ${waiting.map((w) => `${w.who ?? "?"}${w.at != null ? ` ${fmtDur(nowS - w.at)}` : ""}`).join(" · ")}`
+      : "");
+  }
 
   // The two states that are NOT a bar. Both are lines rather than silence: an empty
   // area here means asleep, so a card that is awake with nothing on it, or one that

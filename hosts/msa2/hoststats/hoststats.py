@@ -2,7 +2,7 @@
 """hoststats — msa2's own vitals + job board as a stable JSON snapshot (hub dashboard).
 
 Stdlib only (the omada-stats / games-control house style). The output file IS the
-contract (schema `hoststats/v5`): /var/lib/hoststats/latest.json, refreshed by a
+contract (schema `hoststats/v6`): /var/lib/hoststats/latest.json, refreshed by a
 ~5 s timer and bind-mounted read-only into the hub pod — the same file-contract
 pattern as /var/lib/omada-stats/latest.json (no mesh hop, no bearer plumbing).
 
@@ -58,6 +58,9 @@ same rule (it lives on that same mount).
 from __future__ import annotations
 
 import argparse
+import errno
+import fcntl
+import glob
 import json
 import os
 import sqlite3
@@ -120,12 +123,25 @@ RECORDING_STATS = "/var/lib/recording-stats/latest.json"
 # `drm-pdev`, so the holder walk below filters on the address rather than on a node name.
 GPU_BDF = "0000:06:00.0"
 GPU_SYS = f"/sys/bus/pci/devices/{GPU_BDF}"
-# ⚠ READING THE WRONG FILE WAKES THE CARD. `gpu_busy_percent`, `mem_busy_percent` and the
-# mem_info_* family all take a runtime-PM reference in amdgpu's sysfs handler, so a 5 s poll
-# of them would hold a suspended card awake for ever and spend the whole fan posture ADR-0082
-# bought. Everything under power/ is PM-core state and safe on a sleeping card; the holder
-# walk touches /proc only. So: runtime_status FIRST, and nothing else until it says active.
+# WHAT A READ COSTS THE CARD, read in the source of the kernel msa2 runs (v6.18.49) and
+# measured on it ([[gpu-work-on-the-wall]], 2026-09-13):
+#   * power/*            PM-core state. Safe on a sleeping card, which is why it is read FIRST.
+#   * mem_info_vram_*    no runtime-PM reference at all (amdgpu_vram_mgr.c) — the first version
+#                        of this comment filed it with the next line, and it never belonged there.
+#   * gpu_busy_percent, hwmon temp*_input
+#                        `amdgpu_pm_get_access_if_active`: a SUSPENDED card refuses (EBUSY,
+#                        measured: runtime_status, runtime_active_time and the SMU resume count
+#                        all unchanged) and is never woken — but a read that SUCCEEDS marks the
+#                        device busy and re-arms its 5 s autosuspend. So a 5 s poll of an awake
+#                        card nobody holds would keep it awake for ever and spend the fan
+#                        posture ADR-0082 bought. Those two are read only while a holder keeps
+#                        the card awake anyway (gpu_vitals).
+# So: runtime_status first, nothing until it says active, and the load readings only while held.
 GPU_PM = f"{GPU_SYS}/power"
+# The card queue every consumer takes its turn through (modules/gpu.nix `queueDir`), rendered
+# into the unit's environment from the one declaration (hoststats.nix) rather than spelled here.
+# Empty = no queue handed to this collector: the `queue` field is null, never an empty list.
+GPU_QUEUE_DIR = os.environ.get("MANAMESH_GPU_QUEUE_DIR", "")
 
 # estate-gc's receipt (modules/estate-gc.nix, ADR-0079) — this host's own copy;
 # nas's and kopia's ride their hubstats blobs, already in the heavy lane.
@@ -948,6 +964,98 @@ def _read_int(path: str) -> int | None:
         return None
 
 
+GPU_VITALS_UNREAD = {"temp_c": None, "temp_crit_c": None, "busy_pct": None}
+
+
+def gpu_vitals(sys_dir: str | None = None) -> dict:
+    """The card's temperature and load — Daniel, 2026-09-13: *"While the GPU memory bar is
+    active I would like to see the GPU temperature and usage percentage next to the vram bar."*
+
+    CALL THIS ONLY WHILE A CONSUMER HOLDS THE CARD. Both reads go through amdgpu's
+    access-if-active path (the note at GPU_SYS): a sleeping card refuses them without waking,
+    but a read that succeeds re-arms the card's 5 s autosuspend — so reading an awake card
+    that nobody holds would keep it awake as long as the wall is watched. While a holder has
+    it open the card is awake on the holder's own reference, and the read costs nothing.
+
+    `temp_c` is the EDGE sensor (hwmon temp1, the one the vendor's own tools call "GPU
+    temperature"), `temp_crit_c` its critical limit — a cached driver value, 110 °C on this
+    card [measured 2026-09-13] — so the wall can grade the reading against the card's own
+    limit instead of a number typed into app.js. A refused or absent read is None: unread,
+    never a zero.
+    """
+    sys_dir = GPU_SYS if sys_dir is None else sys_dir
+    hw = sorted(glob.glob(f"{sys_dir}/hwmon/hwmon*"))
+
+    def milli_c(name: str) -> float | None:
+        v = _read_int(f"{hw[0]}/{name}") if hw else None
+        return round(v / 1000, 1) if v is not None else None
+
+    return {"temp_c": milli_c("temp1_input"), "temp_crit_c": milli_c("temp1_crit"),
+            "busy_pct": _read_int(f"{sys_dir}/gpu_busy_percent")}
+
+
+def parse_ticket(raw: str) -> tuple[str, int | None]:
+    """A queue ticket's body, as app/*/gpuqueue.py `Turn.take()` writes it:
+    `<who> pid=<pid> at=<epoch>`. The pid is the consumer's OWN namespace's and means nothing
+    here, so only who and when are kept."""
+    parts = raw.split()
+    who = parts[0] if parts else "?"
+    at = None
+    for p in parts[1:]:
+        if p.startswith("at="):
+            try:
+                at = int(p[3:])
+            except ValueError:
+                at = None
+    return who, at
+
+
+def gpu_queue(qdir: str, degraded: list[str]) -> list[dict] | None:
+    """The card queue in arrival order: one `{ticket, who, at}` per LIVE ticket.
+
+    The first entry is the job that has the card (or is taking it this instant); the rest are
+    waiting, and `at` is when each one arrived. The liveness test is the queue's own
+    (gpuqueue.py `ahead()`): a ticket whose owner is alive is flock-ed, so a non-blocking lock
+    that SUCCEEDS means the owner died, and that corpse is skipped exactly the way every
+    consumer steps past it. The probe reads files and takes no lock a live job holds; it
+    cannot touch the card.
+
+    None = no queue was handed to this collector, or the directory does not exist (a host
+    without a card): silent. A directory that exists and cannot be read lands in `degraded`
+    and is also None — never an empty list, which would read as "nothing waiting".
+    """
+    if not qdir:
+        return None
+    tdir = os.path.join(qdir, "queue")
+    try:
+        names = sorted(n for n in os.listdir(tdir) if not n.startswith("."))
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        degraded.append(f"gpu queue unreadable ({type(exc).__name__})")
+        return None
+    out: list[dict] = []
+    for name in names:          # fixed-width numbers: a name sort is arrival order
+        try:
+            fd = os.open(os.path.join(tdir, name), os.O_RDONLY)
+        except OSError:
+            continue            # the job left between the listing and the open
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                continue        # lockable: its owner is gone (closing below releases it)
+            except OSError as exc:
+                if exc.errno not in (errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES):
+                    degraded.append(f"gpu queue ticket {name} unreadable ({exc.errno})")
+                    continue
+            raw = os.read(fd, 256).decode("utf-8", "replace")
+        finally:
+            os.close(fd)
+        who, at = parse_ticket(raw)
+        out.append({"ticket": int(name) if name.isdigit() else None, "who": who, "at": at})
+    return out
+
+
 def gpu(prev: dict | None, degraded: list[str]) -> dict:
     """The discrete GPU as the wall reads it — and the read never wakes the card.
 
@@ -970,7 +1078,8 @@ def gpu(prev: dict | None, degraded: list[str]) -> dict:
         degraded.append("gpu runtime_status unreadable")
         return {"state": "unread", "bdf": GPU_BDF, "holders": [],
                 "vram_total_b": None, "vram_used_b": None, "awake_s": None,
-                "active_ms": None, "suspended_ms": None, "active_since": None}
+                "active_ms": None, "suspended_ms": None, "active_since": None,
+                **GPU_VITALS_UNREAD, "queue": gpu_queue(GPU_QUEUE_DIR, degraded)}
 
     out = {
         "state": {"suspended": "asleep", "active": "loaded"}.get(state, state),
@@ -980,6 +1089,10 @@ def gpu(prev: dict | None, degraded: list[str]) -> dict:
         "vram_used_b": None,
         "active_ms": _read_int(f"{GPU_PM}/runtime_active_time"),
         "suspended_ms": _read_int(f"{GPU_PM}/runtime_suspended_time"),
+        **GPU_VITALS_UNREAD,
+        # The queue is files the consumers keep, never the driver: read on every tick, asleep
+        # or not, because a job waiting for the card is exactly what the wall is asked about.
+        "queue": gpu_queue(GPU_QUEUE_DIR, degraded),
     }
     if state == "error":
         # The dock-unpowered wedge (hosts/msa2/dgpu.md rule 3): loud, and NOT a hole.
@@ -1001,6 +1114,12 @@ def gpu(prev: dict | None, degraded: list[str]) -> dict:
                 if h["who"].startswith("docker:"):
                     h["who"] = names.get(h["who"][len("docker:"):], h["who"])
         out["holders"] = holders
+        # Temperature and load ONLY while something holds the card: it is awake on the
+        # holder's own reference, so the reads cannot keep it awake past the release
+        # (gpu_vitals). Awake with nobody holding it — the state the hold alarm exists for —
+        # is exactly when a read would be the thing holding it, so those stay unread.
+        if holders:
+            out.update(gpu_vitals())
     else:
         out["active_since"] = None
         out["awake_s"] = 0

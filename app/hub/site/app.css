@@ -974,6 +974,22 @@ body { overscroll-behavior-y: contain; }
    the quantity. */
 .gbar { display: flex; gap: 2px; height: 30px; background: var(--well);
         border-radius: 8px; overflow: hidden; box-shadow: var(--edge); }
+/* The bar shares its row with the card's temperature and load ([[gpu-work-on-the-wall]]).
+   The readings are always in the row while the area is open ("–" when unread), so the bar's
+   width is fixed by the layout and never by whether a holder happens to exist. The numbers
+   take the dials' register — light display face, the unit in the legend face — rather than
+   a new one. */
+.grow { display: flex; align-items: center; gap: 22px; }
+.grow .gbar { flex: 1 1 auto; min-width: 0; }
+.gvitals { display: flex; align-items: baseline; gap: 18px; flex: 0 0 auto; }
+.gvital { display: inline-flex; align-items: baseline; gap: 2px; white-space: nowrap; }
+.gvital .gval { font-weight: 300; font-size: 26px; line-height: 1; letter-spacing: -.02em;
+                color: var(--ink); min-width: 3ch; text-align: right; }
+.gvital .gsuf { font-family: var(--legend); font-weight: 600; font-size: 11px; color: var(--dim); }
+/* Temperature against the card's own critical limit, the ring rule's 70 / 90. Load has no
+   severity: a card at 100 % is working, and nothing good at full may wear a warning colour. */
+.gvital.warn .gval { color: var(--warn); }
+.gvital.crit .gval { color: var(--alarm); }
 /* width is set inline and transitioned by JS (the determinate-reading law), so it
    starts at 0 and every later value is a walk, never a jump. */
 .gseg { display: block; width: 0; background: var(--ink-2); flex: 0 0 auto; }
@@ -992,6 +1008,10 @@ body { overscroll-behavior-y: contain; }
 .gnote { font-family: var(--mono); font-size: 12.5px; color: var(--dim);
          padding: var(--rowpad) 0; }
 .gnote.bad { color: var(--alarm); }
+/* Jobs waiting for the card, oldest first. A wait is accepted by decision, so it is ink, not a
+   warning — the lane alarm is where a wait that is too long turns red. */
+.gqueue { font-family: var(--mono); font-size: 12.5px; color: var(--ink-2);
+          padding: var(--rowpad) 0; }
 
 /* ── the deck: attention, waiting on you, expected load ───────────────────── */
 /* The dynamic pair. Each pane already hides itself when it has no rows, so flex

@@ -487,6 +487,32 @@ function nodes() {
   };
 }
 
+// The card area ([[gpu-work-on-the-wall]]): its two readings beside the bar and the queue line.
+// Reduced motion makes the readings exact (tweenReading writes the value straight through), so
+// "is the number there" and "is it graded" are deterministic questions here.
+function gpuState() {
+  const sec = document.getElementById("gpu");
+  if (!sec) return null;
+  const val = (id) => document.getElementById(id)?.querySelector(".gval")?.textContent ?? null;
+  const rect = (el) => el ? el.getBoundingClientRect() : null;
+  const row = rect(sec.querySelector(".grow")), bar = rect(document.getElementById("gpu-bar"));
+  const vit = rect(sec.querySelector(".gvitals"));
+  const q = document.getElementById("gpu-queue");
+  return {
+    hidden: sec.classList.contains("hidden"),
+    temp: val("gpu-temp"), busy: val("gpu-busy"),
+    tempCls: document.getElementById("gpu-temp")?.className ?? "",
+    busyCls: document.getElementById("gpu-busy")?.className ?? "",
+    queue: q ? (q.dataset.txt ?? q.textContent) : null,
+    queueHidden: q ? q.classList.contains("hidden") : null,
+    rowW: row ? Math.round(row.width) : 0, rowRight: row ? Math.round(row.right) : 0,
+    barW: bar ? Math.round(bar.width) : 0,
+    barMid: bar ? Math.round(bar.top + bar.height / 2) : 0,
+    vitMid: vit ? Math.round(vit.top + vit.height / 2) : 0,
+    vitRight: vit ? Math.round(vit.right) : 0,
+  };
+}
+
 const measure = () => ({
   viewport: { w: innerWidth, h: innerHeight },
   band: box(".band"), now: box(".now"), clock: box(".clock"), minute: box(".now .minute"),
@@ -503,6 +529,7 @@ const measure = () => ({
   queue: queue(),
   areas: areas(),
   collapsed: collapsed(),
+  gpu: gpuState(),
   panes: {
     rowDisplay: getComputedStyle(document.querySelector(".panerow")).display,
     mineHidden: document.getElementById("pane-mine").classList.contains("hidden"),
@@ -1340,6 +1367,47 @@ def assert_armed(m, r):
             co.get("disc") == "nbloom" and co.get("tick") == "ndraw", str(co))
 
 
+def assert_gpu(m, r):
+    """The loaded card: one holder, its temperature and load BESIDE the bar, and the job
+    waiting behind it named on the queue line ([[gpu-work-on-the-wall]])."""
+    g = m.get("gpu") or {}
+    r.check("gpu: the area is open while the card is held", g.get("hidden") is False,
+            f"hidden={g.get('hidden')}")
+    r.check("gpu: the temperature is beside the bar", g.get("temp") == "71", repr(g.get("temp")))
+    r.check("gpu: the load is beside the bar", g.get("busy") == "97", repr(g.get("busy")))
+    r.check("gpu: a working temperature wears no severity",
+            not any(c in g.get("tempCls", "").split() for c in ("warn", "crit")), g.get("tempCls"))
+    r.check("gpu: the readings sit in the bar's row, not under it",
+            abs(g.get("vitMid", 0) - g.get("barMid", 0)) <= 12 and g.get("vitRight", 0) <= g.get("rowRight", 0),
+            f"bar mid {g.get('barMid')}, readings mid {g.get('vitMid')}, right {g.get('vitRight')} of {g.get('rowRight')}")
+    r.check("gpu: the bar keeps most of its row", g.get("barW", 0) >= 0.7 * max(1, g.get("rowW", 0)),
+            f"{g.get('barW')}px of {g.get('rowW')}px")
+    r.check("gpu: the job behind the holder is named as waiting",
+            g.get("queueHidden") is False and str(g.get("queue")).startswith("waiting · whisper "),
+            repr(g.get("queue")))
+
+
+def assert_gpuidle(m, r):
+    """Awake with nothing holding it: the collector does not read the vitals (a read would be
+    what keeps the card awake), so they must draw as unread — and nothing waits."""
+    g = m.get("gpu") or {}
+    r.check("gpuidle: unread readings draw as '–', never 0",
+            g.get("temp") == "–" and g.get("busy") == "–", f"{g.get('temp')!r} / {g.get('busy')!r}")
+    r.check("gpuidle: an empty queue draws no line", g.get("queueHidden") is True, repr(g.get("queue")))
+
+
+def assert_gpuhot(m, r):
+    """Near the card's own critical limit the temperature is graded; the full load beside it
+    is a card doing its job and is not."""
+    g = m.get("gpu") or {}
+    r.check("gpuhot: the temperature is graded against the card's own limit",
+            "crit" in g.get("tempCls", "").split(), g.get("tempCls"))
+    r.check("gpuhot: 100 % load wears no severity",
+            not any(c in g.get("busyCls", "").split() for c in ("warn", "crit")), g.get("busyCls"))
+    r.check("gpuhot: one job and nobody waiting draws no queue line",
+            g.get("queueHidden") is True, repr(g.get("queue")))
+
+
 PLAN = {
     "live": (None, True),
     "idle": (None, False),
@@ -1349,6 +1417,9 @@ PLAN = {
     "storm": (assert_storm, False),
     "recording": (assert_parked, False),
     "jobs": (assert_jobs, False),
+    "gpu": (assert_gpu, False),
+    "gpuidle": (assert_gpuidle, False),
+    "gpuhot": (assert_gpuhot, False),
     "piround": (assert_piround, False),
     "stormgroup": (assert_stormgroup, False),
     "updatestale": (lambda m, r: assert_stale(m, r, "warn"), True),

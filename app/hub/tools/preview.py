@@ -514,28 +514,36 @@ def scenario_boardstale(fx):
 def scenario_gpu(fx):
     """The GPU meter loaded — the state a healthy estate almost never shows.
 
-    The card is awake ~3 % of the time, so on a live fixture this area is correctly
-    ABSENT and there is nothing to look at. Three states worth seeing, and `--scenario
-    gpuunread` / `gpuidle` carry the other two: a dead read must NOT look like a quiet
-    card, which is the whole reason the meter has three states instead of two.
+    The card is awake a few percent of the time, so on a live fixture this area is correctly
+    ABSENT and there is nothing to look at. Since [[gpu-job-queue]] one job holds the card at a
+    time, so the loaded shape is ONE holder with its temperature and load beside the bar
+    ([[gpu-work-on-the-wall]]) and, behind it, a job WAITING for its turn — the queue line.
+    `gpuidle` / `gpuunread` / `gpuhot` carry the other states: a dead read must NOT look like a
+    quiet card, an unheld card's readings are unread rather than zero, and a temperature near
+    the card's own limit is graded.
     """
     host = fx["host"]
+    now = _now()
     host["gpu"] = {
         "state": "loaded", "bdf": "0000:06:00.0",
         "vram_total_b": 34209595392,
-        "vram_used_b": 19_100_000_000,
+        "vram_used_b": 10_100_000_000,
         "holders": [
-            {"pid": 4211, "who": "whisper-api", "vram_b": 12_800_000_000},
-            {"pid": 5570, "who": "kokoro", "vram_b": 5_100_000_000},
+            {"pid": 5570, "who": "tts-higgs", "vram_b": 9_700_000_000},
         ],
-        "awake_s": 1480, "active_ms": 2_000_000, "suspended_ms": 40_000_000,
-        "active_since": _now() - 1480,
+        "awake_s": 95, "active_ms": 2_000_000, "suspended_ms": 40_000_000,
+        "active_since": now - 95,
+        "temp_c": 71.0, "temp_crit_c": 110.0, "busy_pct": 97,
+        "queue": [{"ticket": 17, "who": "tts-higgs", "at": now - 96},
+                  {"ticket": 18, "who": "whisper", "at": now - 64}],
     }
     return fx
 
 
 def scenario_gpuidle(fx):
-    """Awake, and nothing is holding it — the state the hold alarm exists for."""
+    """Awake, and nothing is holding it — the state the hold alarm exists for. The collector
+    does not read temperature or load here (a read would be what keeps the card awake), so
+    they arrive null and must draw as unread, never as 0."""
     host = fx["host"]
     host["gpu"] = {
         "state": "loaded", "bdf": "0000:06:00.0",
@@ -543,7 +551,17 @@ def scenario_gpuidle(fx):
         "holders": [], "awake_s": 2400,
         "active_ms": 2_000_000, "suspended_ms": 40_000_000,
         "active_since": _now() - 2400,
+        "temp_c": None, "temp_crit_c": None, "busy_pct": None, "queue": [],
     }
+    return fx
+
+
+def scenario_gpuhot(fx):
+    """A held card within 10 % of its own critical limit: the temperature is graded against
+    `temp_crit_c`, and the load beside it — 100 %, a card doing its job — is not."""
+    fx = scenario_gpu(fx)
+    g = fx["host"]["gpu"]
+    g.update({"temp_c": 104.0, "busy_pct": 100, "queue": g["queue"][:1]})
     return fx
 
 
@@ -552,7 +570,8 @@ def scenario_gpuunread(fx):
     host = fx["host"]
     host["gpu"] = {"state": "unread", "bdf": "0000:06:00.0", "holders": [],
                    "vram_total_b": None, "vram_used_b": None, "awake_s": None,
-                   "active_ms": None, "suspended_ms": None, "active_since": None}
+                   "active_ms": None, "suspended_ms": None, "active_since": None,
+                   "temp_c": None, "temp_crit_c": None, "busy_pct": None, "queue": None}
     host["degraded"] = list(host.get("degraded") or []) + ["gpu runtime_status unreadable"]
     return fx
 
@@ -1057,7 +1076,7 @@ SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "renderfault": scenario_renderfault,
              "idle": scenario_idle, "stress": scenario_stress, "dark": scenario_dark,
              "gpu": scenario_gpu, "gpuidle": scenario_gpuidle,
-             "gpuunread": scenario_gpuunread,
+             "gpuunread": scenario_gpuunread, "gpuhot": scenario_gpuhot,
              "landed": scenario_landed, "waiting": scenario_waiting,
              "recording": scenario_recording, "gc": scenario_gc,
              "bots": scenario_bots, "done": scenario_done,

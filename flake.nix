@@ -643,6 +643,10 @@
               # module below. Absent, the guard FAILS rather than skipping: a check
               # that cannot look has not passed.
               env.UPDATE_PRESS_SRC = "${./hosts/msa2/update-press/update-press.py}";
+              # hoststats reads the card queue's tickets, which the consumers' gpuqueue.py
+              # writes — the same producer-in-the-sandbox rule: its suite takes a real ticket
+              # with the real module and FAILS without it ([[gpu-work-on-the-wall]]).
+              env.GPUQUEUE_PY = "${./app/whisper/app/gpuqueue.py}";
             } ''
             for suite in ${./hosts/msa2/hoststats} ${./hosts/msa2/kestra-stats} \
                          ${./hosts/msa2/ci-stats} ${./hosts/msa2/hub-demand} \

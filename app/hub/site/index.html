@@ -217,14 +217,28 @@
          look exactly like a quiet card.
 
          The reading itself can never wake the card — hoststats reads
-         power/runtime_status first and takes per-process VRAM from /proc/<pid>/fdinfo,
-         never from the driver's sysfs (ADR-0083 §5, app/hub/README.md). -->
+         power/runtime_status first and takes per-process VRAM from /proc/<pid>/fdinfo
+         (ADR-0083 §5, app/hub/README.md).
+
+         ⭐ TEMPERATURE AND LOAD BESIDE THE BAR (Daniel, 2026-09-13): read by hoststats only
+         while something HOLDS the card, because the driver refuses them on a sleeping card
+         but a read of an awake, unheld one re-arms its autosuspend and would keep it awake
+         ([[gpu-work-on-the-wall]], ADR-0083 §5 as amended). The readings sit in the bar's
+         row for as long as the area is open, "–" when unread, so the bar never resizes.
+         Below the holders, the jobs WAITING for the card, in arrival order. -->
     <section class="zone hidden" id="gpu">
       <h2 class="legend">gpu vram <span class="count" id="gpu-count"></span>
         <span class="age" id="gpu-age"></span></h2>
 
-      <div class="gbar" id="gpu-bar"></div>
+      <div class="grow">
+        <div class="gbar" id="gpu-bar"></div>
+        <div class="gvitals">
+          <span class="gvital" id="gpu-temp"><span class="gval">–</span><span class="gsuf">°C</span></span>
+          <span class="gvital" id="gpu-busy"><span class="gval">–</span><span class="gsuf">%</span></span>
+        </div>
+      </div>
       <div class="gwholist" id="gpu-holders"></div>
+      <p class="gqueue hidden" id="gpu-queue"></p>
     </section>
 
     <!-- ═══ attention — wrong, and nobody is on it ═════════════════════════════

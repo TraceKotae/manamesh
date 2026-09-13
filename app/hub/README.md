@@ -31,7 +31,7 @@ Below them the page is a COLUMN read top-down, ordered by what the first look wa
 | --- | --- | --- |
 | 1 | **attention** | wrong, and nobody is on it. The row that earns the section is `feeds` — hoststats' own `degraded` notes: without it a dead collector empties the zone below and the board goes blind while looking calm. Storage faults land here too. |
 | 2 | **in flight** | the press band (below), then one lane per running thing — pipelines as stations, everything else as a bar or a bare row. Absent when nothing runs. |
-| 3 | **gpu vram** | the R9700's memory as one bar, segmented by HOLDER, with a dim remainder for the used VRAM no process accounts for; the names sit under the bar. Its own area directly under `in flight` and above the shelf (Daniel, 2026-09-06). **ABSENT MEANS ASLEEP** — the card sleeps ~97 % of the time and that is the wanted state, so an empty area is the green signal. `unread` is NOT absent: it draws a line, because a dead collector must not look like a quiet card. The reading can never wake the card (ADR-0083 §5, and the `gpu` block above). |
+| 3 | **gpu vram** | the R9700's memory as one bar, segmented by HOLDER, with a dim remainder for the used VRAM no process accounts for; the names sit under the bar. Beside the bar, the card's **temperature and load** while something holds it (Daniel, 2026-09-13), graded against the card's own critical limit — load never is; under the names, the **jobs waiting** for the card, oldest first ([[gpu-work-on-the-wall]]). Its own area directly under `in flight` and above the shelf (Daniel, 2026-09-06). **ABSENT MEANS ASLEEP** — the card sleeps ~97 % of the time and that is the wanted state, so an empty area is the green signal. `unread` is NOT absent: it draws a line, because a dead collector must not look like a quiet card. The reading can never wake the card (ADR-0083 §5, and the `gpu` block above). |
 | 4 | **what stands** | the shelf: one chip per subsystem — estate · forge · **update everything** · backups · cleanup · pi builder · network. Healthy is ONE LINE; a subsystem in trouble grows in place and brings its detail with it. Directly under the zone at Daniel's ask, not at the foot: it is the resting-state twin of what is running. The update chip is also the estate's ONE CONTROL — see below. |
 | 5 | **waiting on you** | in-flight where the ESTATE is not the bottleneck — Daniel is: open MRs. It held the press button and a red-press row until 2026-08-23; both moved to the shelf's update chip, because this pane HIDES when it is empty and an action that disappears is an action you cannot find. |
 | 6 | **expected load** | not "upcoming timers" — upcoming COST: what will land on a box in the next hour and take something from it. |
@@ -92,13 +92,24 @@ advance.
   `holders` — who holds how much VRAM, by container name) and `unread` (the collector could
   not look, which also lands in `degraded`). An empty bar that ALSO means "the collector
   died" is indistinguishable from a quiet card, which is why `unread` exists at all.
-  ⚠ The obvious source is forbidden: `gpu_busy_percent`, `mem_busy_percent` and the
-  `mem_info_*` family each take a runtime-PM reference in amdgpu's sysfs handler, so a
-  five-second poll of them holds a suspended card awake for ever. The collector reads
-  `power/runtime_status` first and touches nothing else until it says `active`; per-process
-  VRAM comes from `/proc/<pid>/fdinfo`, which names its GPU by PCI address (`drm-pdev`) and
-  never enters the driver at all. `awake_s` is CONTINUOUS awake time, carried across ticks —
-  the kernel's cumulative `runtime_active_time` cannot answer "held for 40 minutes".
+  The collector reads `power/runtime_status` first and touches nothing else until it says
+  `active`; per-process VRAM comes from `/proc/<pid>/fdinfo`, which names its GPU by PCI
+  address (`drm-pdev`) and never enters the driver at all. `awake_s` is CONTINUOUS awake time,
+  carried across ticks — the kernel's cumulative `runtime_active_time` cannot answer "held for
+  40 minutes".
+  **`temp_c`, `temp_crit_c`, `busy_pct`** (since 2026-09-13): the edge temperature, its critical
+  limit and the load — read **only while `holders` is non-empty**, null otherwise and null when
+  the driver refuses. ⚠ That rule is the whole safety property, and the reason is narrower than
+  this paragraph used to say: on the kernel msa2 runs (v6.18.49, read in `amdgpu_pm.c` and
+  measured with the card suspended) `gpu_busy_percent` and the hwmon temperatures REFUSE a
+  sleeping card (EBUSY) rather than wake it, and `mem_info_*` take no runtime-PM reference at all —
+  but a read that succeeds re-arms the card's 5 s autosuspend, so a poll of an awake card nobody
+  holds would keep it awake for as long as the wall is watched. **`queue`**: the card queue's
+  live tickets in arrival order, `[{ticket, who, at}]` — the first has the card, the rest wait;
+  null when no queue was handed to the collector (`MANAMESH_GPU_QUEUE_DIR`, rendered from
+  `manamesh.gpu.dgpu.queueDir`) or it could not be read, never an empty list standing in for
+  "unread". Liveness is the queue's own test: a ticket its owner still holds refuses a
+  non-blocking lock.
 - **Every data card is still read-only.** Each is a host
   file-contract bind-mounted read-only — `/var/lib/hoststats/latest.json` (~5 s timer,
   `hosts/msa2/hoststats.nix`, schema `hoststats/v6` — two lanes since v4: vitals every tick,

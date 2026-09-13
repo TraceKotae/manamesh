@@ -18,7 +18,7 @@ measured on msa2 unless marked *inferred*.
 | VRAM / BAR | 32624 MiB; a 32 GiB BAR (Re-Size BAR effective) |
 | Render nodes | R9700 = `/dev/dri/by-path/pci-0000:06:00.0-render` (`renderD128` on every boot so far), iGPU = `pci-0000:01:00.0-render` (`renderD129`); `cardN` numbering changes between boots — **bind by the by-path name** (rule 2) |
 | Who may open it | **The whisper pod since 2026-09-09** (ADR-0084, [[whisper-card-lane]]) and **the tts pod's Higgs engine since 2026-09-12** (ADR-0085, [[tts-card-lane]]) — each granted the by-path render node + `/dev/kfd` and nothing else in ADR-0083's lane-2 dialect, from the declaration in `dgpu.nix` (`manamesh.gpu.dgpu`). jellyfin transcodes on the iGPU ([[jellyfin-gpu-device-pin]]) and the host holds only `rocm-smi` |
-| How they share it | **One job at a time, in the order the jobs arrived, and nothing loaded in between** (2026-09-12, ADR-0083 §2/§4 amended, [[gpu-job-queue]]). A job takes a numbered ticket from `/var/lib/gpu-queue`, waits its turn however long that takes, and its model unloads when its job ends. `flock` on `turn.lock` is the kernel's half; the ticket order is the cooperative half. ⚠ The bake-off rigs hold their own grants and do **not** take turns ([[tts-bakeoff-teardown]]) |
+| How they share it | **One job at a time, in the order the jobs arrived, and nothing loaded in between** (2026-09-12, ADR-0083 §2/§4 amended, [[gpu-job-queue]]). A job takes a numbered ticket from `/var/lib/gpu-queue`, waits its turn however long that takes, and its model unloads when its job ends. `flock` on `turn.lock` is the kernel's half; the ticket order is the cooperative half. The bake-off rigs' own grants are commented out since the teardown ([[tts-bakeoff-teardown]]); a rig that gets one back owes a turn first. A wait keeps saying so in its consumer's state file on a 60 s heartbeat, and the wall names the jobs waiting ([[gpu-work-on-the-wall]]) |
 | Compute | ROCm 7.2.3 sees gfx1201 with 64 CUs; PyTorch 2.11 (HIP 7.2) from the estate pin: fp16 ≈ 116 TFLOPS sustained on 8192³, 126 TFLOPS on 4096³; 24 GiB allocations fine |
 | Video | VAAPI H264, HEVC and AV1 decode + encode on the card (the iGPU has no AV1 encode) |
 
@@ -305,11 +305,14 @@ wall does not answer.
 
 hwmon reads (`fan1_input`, `temp2_input`, `power1_average`) return EBUSY while the card
 sleeps and do not wake it; `rocm-smi` and `vainfo` do wake it.
-⚠ **`gpu_busy_percent` and `mem_busy_percent` are NOT in that safe set — reading either WAKES a
-suspended card**, because amdgpu's sysfs handler takes a runtime-PM reference before answering.
-They are the obvious "is it actually working?" reads and they belong to the awake card only: any
-monitor gates on `runtime_status` first and touches them only when it already says `active`, or
-it wakes the thing it is watching. The two counters above are the cheap way to ask how much the
+⚠ **Corrected 2026-09-13 — `gpu_busy_percent` does NOT wake a suspended card on this kernel, and this paragraph said it did.**
+[read, v6.18.49 `amdgpu_pm.c`] it and the hwmon temperatures share `amdgpu_pm_get_access_if_active`; [measured on msa2,
+08:14:11Z, card suspended] busy, edge and junction all answered EBUSY, and `runtime_status`, `runtime_active_time` and the
+SMU resume count stayed where they were. `mem_info_vram_*` take no runtime-PM reference at all (`amdgpu_vram_mgr.c`). The
+trap is the other half of the same accessor: **a read that succeeds re-arms the card's 5 s autosuspend**, so a monitor that
+polls an awake card nobody holds keeps it awake. The wall's collector therefore reads load and temperature only while a
+DRM client holds the card ([[gpu-work-on-the-wall]], ADR-0083 §5 as amended); by hand, read them while a job runs.
+The two counters above are the cheap way to ask how much the
 card is really used — measured 2026-09-06, **3.1 % awake** (10.9 h suspended against 20.6 min
 active, six wakes) across the boot that contained the most GPU work this card has ever
 done. The link's true state is the
@@ -324,10 +327,11 @@ keeps a stale value while the link is down.
   session measured.
 - ~~The shape every consumer follows~~ **decided 2026-09-06 — ADR-0083**: one grant (the
   by-path render node + `/dev/kfd`, in one of three lane dialects), a uniform 30-minute
-  residence hold whose expiry closes the handles, a declared fallback instead of silent
+  residence hold whose expiry closes the handles (the 30 minutes reversed to 0 on 2026-09-12,
+  [[gpu-job-queue]]; the expiry rule stands), a declared fallback instead of silent
   degradation, no estate-wide lock, one reader that gates on `runtime_status` and never wakes
   the card, and NVMe for live weights with the tank as an archive. The lease/wake broker this
   line used to ask about was **rejected** there: residence, not the job, holds the VRAM.
   ~~Which workload goes first is still open~~ **whisper, 2026-09-09** (ADR-0084, the section
   above); [[tts-future]] may copy the shape.
-- Daily AER count once, for the record, under BACO.
+- ~~Daily AER count once, for the record, under BACO.~~ **done 2026-09-09** — 213 correctable errors against 126 wakes at 1.46 days of uptime, every one around a wake or under work, none from idle BACO ([[msa2-gpu]]'s Log).

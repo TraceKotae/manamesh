@@ -245,6 +245,25 @@ memory — so the wall can say *what* is loaded, by name, without a single drive
 and who holds it), and `unread` (the collector could not look). An empty bar that also means
 "the collector died" is the failure this estate keeps re-learning.
 
+> ⚠ **Amended 2026-09-13 ([[gpu-work-on-the-wall]]): the wake claim above is wrong on the kernel
+> msa2 runs, and the one reader now takes the card's temperature and load — only while it is held.**
+> Read in amdgpu's source for v6.18.49 and measured on msa2 with the card suspended:
+> `gpu_busy_percent` and the hwmon temperatures go through `amdgpu_pm_get_access_if_active`, so a
+> suspended card answers EBUSY and is **not** woken — `runtime_status`, `runtime_active_time` and
+> the SMU resume count all unchanged — and `mem_info_vram_*` take no runtime-PM reference at all.
+> What is true, from the same source, is the other half: a read that SUCCEEDS marks the device
+> busy and re-arms its 5 s autosuspend, so polling an awake card that nobody holds would keep it
+> awake. The regression this section guards against is real; it arrives through that door.
+>
+> Daniel asked for the card's temperature and load beside the VRAM bar (*"While the GPU memory bar
+> is active I would like to see the GPU temperature and usage percentage next to the vram bar."*).
+> So `hoststats` reads them **only while a DRM client holds the card**: the card is awake on the
+> holder's own reference, a read cannot extend that past one tick after the release, and the
+> awake-with-nobody-holding state the alarm below watches is never read at all. The gate on
+> `runtime_status` stays first, the three states stay three, and a refused read is null — unread,
+> never zero. The same collector now also relays the card queue (§4's amendment) from its ticket
+> files, which are the consumers' and touch the card not at all.
+
 **The hold alarm** keeps its own Gatus row (`hosts_msa2-gpu`) dispatching ntfy and email.
 It is an alert, never a job-announce channel.
 
