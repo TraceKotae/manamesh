@@ -15,6 +15,8 @@ because an asyncio.Lock binds to the loop that first uses it.
 from __future__ import annotations
 
 import asyncio
+import json
+import os
 import tempfile
 import types
 import unittest
@@ -147,6 +149,63 @@ class TestFormatRefusal(_DoorTest):
     def test_empty_input_is_400(self):
         r = _post({"input": "   "})
         self.assertEqual(r.status_code, 400)
+
+
+class TestTheProgressFileSaysWhatTheRenderIsDoing(_DoorTest):
+    """[[gpu-work-on-the-wall]]: the wall and the lane alarm both read this file, so a wait,
+    a model load and a render have to be three different things in it — and a wait has to
+    keep moving the file, because its readers call a file that stops for 600 s a dead
+    engine."""
+
+    def setUp(self):
+        super().setUp()
+        self.state = os.path.join(self.tmp, "engine.json")
+        m._cfg = types.SimpleNamespace(queue_dir="", out_dir=self.tmp, state_file=self.state)
+        m._engine = types.SimpleNamespace(state=lambda: {})
+        m._job = {"voice": "boson_mabel", "chars": 1200, "chunk": 0, "chunks": None,
+                  "audio_s": 0.0, "started": 1}
+        self._written_at = m._state_written_at
+        self.addCleanup(setattr, m, "_state_written_at", self._written_at)
+
+    def read(self):
+        with open(self.state) as fh:
+            return json.load(fh)["job"]
+
+    def test_a_wait_rewrites_the_file_on_every_call_and_logs_only_a_change(self):
+        with self.assertLogs("tts-engine", level="INFO") as logs:
+            m._on_queue_wait(2)
+            first = self.read()
+            with open(self.state, "w") as fh:
+                fh.write("{}")                     # prove the heartbeat REWRITES the file
+            m._on_queue_wait(2)                    # the heartbeat: same depth
+            self.assertEqual(self.read()["card_queue_ahead"], 2)
+            m._on_queue_wait(1)
+        job = self.read()
+        self.assertTrue(job["waiting_for_card"])
+        self.assertEqual(job["card_queue_ahead"], 1)
+        self.assertEqual(job["waiting_since"], first["waiting_since"],
+                         "the wait's own start never moves — the lane alarm's bound reads it")
+        said = [line for line in logs.output if "card queue" in line]
+        self.assertEqual(len(said), 2, said)
+
+    def test_the_load_is_written_the_moment_the_turn_is_ours(self):
+        """Before this write the file said `waiting_for_card: true` through the whole model
+        load, so a job holding the card was drawn as a job waiting for it."""
+        seen = {}
+
+        def speak(text, voice, out_path, turn=None, on_queue_wait=None):
+            on_queue_wait(1)
+            yield ("start", {"pid": 4242})
+            seen["at_start"] = self.read()         # what a reader sees during the load
+            yield ("done", {"device": "card"})
+
+        m._engine = types.SimpleNamespace(state=lambda: {}, speak=speak)
+        m._do_speak("Guten Morgen.", "boson_mabel", os.path.join(self.tmp, "x.wav"))
+        job = seen["at_start"]
+        self.assertFalse(job["waiting_for_card"])
+        self.assertEqual(job["pid"], 4242)
+        self.assertIsInstance(job["running_since"], int)
+        self.assertGreaterEqual(job["running_since"], job["waiting_since"])
 
 
 if __name__ == "__main__":      # pragma: no cover

@@ -183,6 +183,32 @@ class TestWaitingForTheCard(_Fixture):
         self.assertTrue(v.startswith("waiting-cafe0002-"), v)
         self.assertIn("-2-ahead", v)
 
+    def test_a_heartbeating_wait_past_the_bound_still_reds(self):
+        """The engine re-announces a wait on the queue's heartbeat ([[gpu-work-on-the-wall]]),
+        so `updated` is always young while it waits — the bound must read the wait's own
+        start, or no wait would ever red again."""
+        self._job("cafe0004-x", "processing", created_ago=chk.WAITING_S + 500,
+                  picked_ago=chk.WAITING_S + 400)
+        self._state(job={"chunk": 0, "chunks": None, "waiting_for_card": True,
+                         "card_queue_ahead": 1,
+                         "waiting_since": int(NOW - chk.WAITING_S - 300)}, updated_ago=20)
+        v = self._verdict()
+        self.assertTrue(v.startswith("waiting-cafe0004-"), v)
+        self.assertIn("-%dm-" % ((chk.WAITING_S + 300) // 60), v)
+
+    def test_a_heartbeating_wait_inside_the_bound_is_healthy(self):
+        self._job("cafe0005-x", "processing", created_ago=5500, picked_ago=5450)
+        self._state(job={"chunk": 0, "chunks": None, "waiting_for_card": True,
+                         "card_queue_ahead": 1, "waiting_since": int(NOW - 5400)},
+                    updated_ago=20)
+        self.assertEqual(self._verdict(), "")
+
+    def test_a_garbage_waiting_since_is_loud(self):
+        self._job("cafe0006-x", "processing", created_ago=600, picked_ago=590)
+        self._state(job={"chunk": 0, "chunks": None, "waiting_for_card": True,
+                         "card_queue_ahead": 1, "waiting_since": "soon"}, updated_ago=20)
+        self.assertEqual(self._verdict(), "state-unstamped")
+
     def test_waiting_is_never_judged_by_the_chunk_rule(self):
         """The two rules share one clock and would contradict each other if the flag were
         ignored: a 30-minute wait has published nothing for 30 minutes."""

@@ -166,18 +166,31 @@ def verdict(db_path, state_path, now=None):
 
         job = state.get("job")
         if isinstance(job, dict):
-            # A card render. Its own file is the clock: every finished piece forces a
-            # write, and the wait announces itself once and then goes quiet — so the age
-            # of `updated` is "time since the last piece" while rendering and "time spent
-            # waiting" while waiting, and the flag picks which.
+            # A card render. Its own file is the clock while RENDERING: every finished piece
+            # forces a write, so the age of `updated` is "time since the last piece".
+            #
+            # ⚠ NOT while WAITING, since [[gpu-work-on-the-wall]]. The wait used to announce
+            # itself once and go quiet, which made the same age "time spent waiting" — and
+            # made every wait past ten minutes read as a DEAD engine on the wall, whose
+            # readers call a file that stops moving for 600 s a consumer that died. The wait
+            # now re-announces on the queue's heartbeat (gpuqueue.py), so `updated` stays
+            # young however long it waits, and the bound below reads `waiting_since`, the
+            # wait's own start, instead. An engine from before that field (the converge
+            # window) still waits the old way, so its quiet file is still its clock.
             try:
                 quiet = int(now - int(state.get("updated")))
             except (TypeError, ValueError):
                 return "state-unstamped"
             if job.get("waiting_for_card"):
-                if quiet > WAITING_S:
+                waited = quiet
+                if job.get("waiting_since") is not None:
+                    try:
+                        waited = int(now - int(job.get("waiting_since")))
+                    except (TypeError, ValueError):
+                        return "state-unstamped"
+                if waited > WAITING_S:
                     out.append("waiting-%s-%dm-%s-ahead"
-                               % (short, quiet // 60, job.get("card_queue_ahead")))
+                               % (short, waited // 60, job.get("card_queue_ahead")))
             elif quiet > NO_CHUNK_S:
                 out.append("no-progress-%s-%dm-chunk-%s-of-%s"
                            % (short, quiet // 60, job.get("chunk"), job.get("chunks")))

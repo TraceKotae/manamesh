@@ -140,9 +140,20 @@ def _on_queue_wait(ahead: int) -> None:
     """Say, in the progress file and the log, that this render is WAITING for the card and is
     not wedged. The wait can be hours by decision (ADR-0083 §4 amended), and the lane alarm
     keys on `job.chunk` moving (ADR-0085 §7) — so a wait that looked like a stall would page
-    Daniel every time the design worked."""
-    logger.info("card queue: %d job(s) ahead — waiting for the card", ahead)
+    Daniel every time the design worked.
+
+    Called when the wait begins, when the depth changes and on the queue's heartbeat
+    (gpuqueue.py, "a wait keeps saying so"): every call rewrites the progress file, so its
+    `updated` keeps moving through an hours-long wait and only a change reaches the log.
+    Because `updated` now moves while waiting, it can no longer say how LONG a job has
+    waited — `waiting_since` does, and it is the clock the lane alarm's waiting bound reads
+    (hosts/msa2/tts-lane-check)."""
+    was_waiting = _job is not None and _job.get("waiting_for_card")
+    if not was_waiting or _job.get("card_queue_ahead") != ahead:
+        logger.info("card queue: %d job(s) ahead — waiting for the card", ahead)
     if _job is not None:
+        if not was_waiting:
+            _job["waiting_since"] = int(time.time())
         _job.update({"card_queue_ahead": ahead, "waiting_for_card": True})
         _publish_state(force=True)
 
@@ -154,7 +165,14 @@ def _do_speak(text: str, voice: str, out_path: str,
     for kind, payload in _engine.speak(text, voice, out_path, turn=turn,
                                        on_queue_wait=_on_queue_wait):
         if kind == "start":
-            _job.update(pid=payload.get("pid"), waiting_for_card=False)
+            # The turn is ours and the model is loading: say so NOW. Without this write the
+            # file kept `waiting_for_card: true` through the whole model load, so the wall
+            # drew a job that holds the card as a job waiting for it. `running_since` is the
+            # work's own start — `started` is when the request reached this door, before
+            # any wait.
+            _job.update(pid=payload.get("pid"), waiting_for_card=False,
+                        running_since=int(time.time()))
+            _publish_state(force=True)
         elif kind == "chunks":
             _job.update(chunks=payload["n"])
             _publish_state(force=True)

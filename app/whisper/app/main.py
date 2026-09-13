@@ -317,9 +317,19 @@ class _Info:
 def _on_queue_wait(ahead: int) -> None:
     """Say, in the job file and the log, that this job is WAITING for the card and not
     wedged. A wait can be hours by decision (ADR-0083 §4 amended), so a wall that cannot
-    tell waiting from stuck would report the design as a fault every time it worked."""
-    logger.info("card queue: %d job(s) ahead — waiting for the card", ahead)
+    tell waiting from stuck would report the design as a fault every time it worked.
+
+    Called when the wait begins, when the depth changes and on the queue's heartbeat
+    (gpuqueue.py, "a wait keeps saying so"): every call rewrites the job file, which keeps
+    `updated` — the readers' liveness clock — moving through an hours-long wait; only a
+    change reaches the log. `waiting_since` is the wait's own start, the one clock a reader
+    may use to ask how long a job has waited."""
+    was_waiting = _job is not None and _job.get("waiting_for_card")
+    if not was_waiting or _job.get("card_queue_ahead") != ahead:
+        logger.info("card queue: %d job(s) ahead — waiting for the card", ahead)
     if _job is not None:
+        if not was_waiting:
+            _job["waiting_since"] = int(time.time())
         _job.update({"card_queue_ahead": ahead, "waiting_for_card": True})
         _publish_state(force=True)
 
@@ -344,7 +354,11 @@ def _do_transcribe(tmp_path: str, transcribe_kwargs: dict, use_word_ts: bool,
                 _job.update({"device": payload["device"], "compute_type": payload["compute_type"],
                              "fallback": payload.get("fallback"), "duration_s": None,
                              "processed_s": 0.0, "segments": 0, "language": None,
-                             "waiting_for_card": False})
+                             "waiting_for_card": False,
+                             # The work itself starts HERE, after any wait for the card:
+                             # `started` is when the job reached this pod, so a job that
+                             # queued an hour would otherwise read as an hour of decoding.
+                             "running_since": int(time.time())})
                 _publish_state(force=True)
         elif kind == "info":
             if _job is not None:

@@ -88,7 +88,10 @@ torch-class engine, which this is not.
 - **The model lives in a child process** (ADR-0083 §2): spawned on the first job, quit
   **30 minutes** after its last — the value declared once in `hosts/msa2/dgpu.nix`
   (`manamesh.gpu.dgpu.holdMinutes`) and rendered into the pod — and exiting on its
-  parent's closed pipe. The front keeps the door, the FIFO queue, `/health` and the job
+  parent's closed pipe. [amended 2026-09-13, recording a change already made: the value is
+  **0** since [[gpu-job-queue]] (ADR-0083 §2 and §4, amended by Daniel 2026-09-12), so the
+  child exits when its job ends and jobs take turns on the card; the declaration and the
+  rendering are unchanged.] The front keeps the door, the FIFO queue, `/health` and the job
   file; the child streams every decoded segment back, so **the wall's lane draws the same
   `whisper-job/v1` file on either device** (Daniel: it "should work the same regardless
   of transcription on GPU or CPU"). `status: ok` now means the door is open; an idle pod

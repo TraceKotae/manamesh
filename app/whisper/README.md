@@ -42,7 +42,11 @@ segment back — so the wall's progress lane reads the same file on either devic
   from `/var/lib/gpu-queue` the moment it **arrives**, waits its turn, and holds the card until
   its child has exited — nothing is loaded between jobs. A wait can be long and that is
   accepted (Daniel): a transcribe ahead of you is not a reason to fall back, and the job file
-  says `waiting_for_card` with `card_queue_ahead` so a wall can tell waiting from wedged. The
+  says `waiting_for_card` with `card_queue_ahead` so a wall can tell waiting from wedged. A
+  wait **keeps writing** the file — when it begins, when the depth changes and every 60 s
+  while it lasts — because a file that stops moving for 10 min reads as a whisper that died
+  ([[gpu-work-on-the-wall]]); `waiting_since` is the wait's own start and `running_since` the
+  decode's, the clocks a reader uses for "how long". The
   receipt carries `queue_waited_s` and `queue_ticket`. `flock` makes it sequential — the
   kernel's half — and the ticket order makes it FIFO, cooperatively.
   - **A CPU job takes no turn**, and a fallback mid-job gives the turn back before it starts
@@ -141,16 +145,18 @@ published in two places, same block:
   the block a top-level `engine` — additive; the readers copy what they know. A card
   child that dies mid-job restarts the counters at zero on the CPU child, honestly.
   ⚠ `engine.child.idle_s` (and `since`) are as of the file's LAST WRITE — a job event or
-  the hold's expiry — not a live clock: the hub shows `idle_s: 0` for the whole half hour
-  after a job, then `child: null` once the hold has fired. The live witness of the hold is
-  the card itself (`gpu.state` on the hub, `runtime_status` on the box).
+  the hold's expiry — not a live clock. Since the hold went to zero ([[gpu-job-queue]]) the
+  child exits when its job ends, so between jobs the file says `child: null`. The live
+  witness of what the card holds is the card itself (`gpu.state` on the hub,
+  `runtime_status` on the box).
 - The job file `/var/lib/whisper/state/job.json` on msa2 (`WHISPER_STATE_FILE`, schema
   `whisper-job/v1`: `{schema, updated, job, last}`), rewritten atomically per segment
   and throttled to one write per 2 s. This is what `hosts/msa2/recording-stats` reads —
   host-side over the bind mount, the obsidianai/tts direct-read mold, so the msa2 host
   needs no `srv_acc_whisper` grant. `updated` is the consumer's liveness clock: a file
   that stops moving for 10 min mid-job means this process died (the clearing `finally`
-  never ran); startup republishes an idle state for exactly that case.
+  never ran); startup republishes an idle state for exactly that case — and a wait for the
+  card rewrites the file on the queue's heartbeat, so a long wait is never that case.
 
 Consumer today: recording-stats folds `processed_s / duration_s` into the session's
 transcribe act as `p`, and the wall fills `(tracks done + p) / tracks` — and draws the

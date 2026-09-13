@@ -112,8 +112,12 @@ on kokoro, by portal transcode on higgs).
   `/var/lib/gpu-queue` the moment a request **arrives**, waits its turn — hours behind a transcribe
   is accepted (Daniel), and is **not** what the Kokoro fallback is for — and holds the card until its
   child has exited. The progress file says `waiting_for_card` with `card_queue_ahead` while it waits,
-  so the lane alarm and the wall can tell waiting from wedged; the receipt carries `queue_waited_s`
-  and `queue_ticket`. The bake-off rig took no turn, so its card grant is out of its compose since
+  so the lane alarm and the wall can tell waiting from wedged, and it **keeps writing** through the
+  wait — at its start, when the depth changes and every 60 s — so `updated` never goes quiet the way a
+  dead engine's does ([[gpu-work-on-the-wall]]). How LONG a job has waited is therefore
+  `waiting_since`, never the file's age, and that is what the lane alarm's two-hour bound reads;
+  `running_since` is written the moment the turn is ours and the model starts loading. The receipt
+  carries `queue_waited_s` and `queue_ticket`. The bake-off rig took no turn, so its card grant is out of its compose since
   the teardown ([[tts-bakeoff-teardown]]); a future round puts it back only together with a turn
   (`tools/bakeoff/README.md`).
 - **One serial lane, FIFO.** Jobs run one at a time; a long job (a whole audiobook) blocks shorter ones

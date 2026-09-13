@@ -599,6 +599,63 @@ class TestJobProgress(unittest.TestCase):
         m._job = {"file": "a"}
         m._publish_state(force=True)               # must simply not raise
 
+    def test_a_wait_rewrites_the_job_file_on_every_call_and_logs_only_a_change(self):
+        """[[gpu-work-on-the-wall]]: the queue re-announces a wait on its heartbeat, and the
+        job file has to move with it — the wall's readers call a file that stops moving for
+        600 s a whisper that died mid-job. `waiting_since` is the wait's start and is set
+        once; the log hears the depth only when it changes."""
+        import os
+        import tempfile
+
+        m = self._m
+        with tempfile.TemporaryDirectory() as d:
+            m.WHISPER_STATE_FILE = os.path.join(d, "job.json")
+            m._engine = types.SimpleNamespace(state=lambda: {})
+            m._job = {"file": "1-dan_0.flac", "processed_s": 0.0}
+
+            def read():
+                with open(m.WHISPER_STATE_FILE) as fh:
+                    return json.load(fh)["job"]
+
+            with self.assertLogs("whisper-api", level="INFO") as logs:
+                m._on_queue_wait(2)
+                first = read()
+                with open(m.WHISPER_STATE_FILE, "w") as fh:
+                    fh.write("{}")                 # prove the heartbeat REWRITES the file
+                m._on_queue_wait(2)                # the heartbeat: same depth
+                self.assertEqual(read()["card_queue_ahead"], 2)
+                m._on_queue_wait(1)                # the job ahead finished
+            job = read()
+            self.assertTrue(job["waiting_for_card"])
+            self.assertEqual(job["card_queue_ahead"], 1)
+            self.assertIsInstance(first["waiting_since"], int)
+            self.assertEqual(job["waiting_since"], first["waiting_since"],
+                             "the wait's own start never moves")
+            said = [line for line in logs.output if "card queue" in line]
+            self.assertEqual(len(said), 2, said)
+
+    def test_the_work_start_is_written_when_the_wait_ends(self):
+        """`started` is when the job reached the pod — before any wait for the card — so a
+        wall drawing elapsed decoding time needs the work's own start."""
+        m = self._m
+
+        class FakeEngine:
+            def state(self):
+                return {}
+
+            def transcribe(self, path, kwargs, want_words, turn=None, on_queue_wait=None):
+                on_queue_wait(1)
+                yield ("start", {"device": "cuda", "compute_type": "float16", "fallback": None})
+                yield ("info", {"duration": 5.0, "language": "de"})   # the engine always sends it
+                yield ("done", {"device": "cuda"})
+
+        m._engine = FakeEngine()
+        m._job = {"file": "x.flac", "processed_s": 0.0, "segments": 0}
+        m._do_transcribe("/nonexistent", {}, False)
+        self.assertFalse(m._job["waiting_for_card"])
+        self.assertIsInstance(m._job["running_since"], int)
+        self.assertGreaterEqual(m._job["running_since"], m._job["waiting_since"])
+
 
 # ---------------------------------------------------------------------------
 # The card queue's runtime half ([[gpu-job-queue]])

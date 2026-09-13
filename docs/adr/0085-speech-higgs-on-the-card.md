@@ -103,7 +103,10 @@ not already give. Daniel, 2026-09-12: *"an additional pod in tts - yes that soun
 child is spawned on the first job and quits 30 minutes after its last, and its exit is what closes
 the HIP handles so the card can sleep. [measured 2026-09-12] the container's exit does exactly
 that: `suspended` again 20 s later, every run, 0 faults. The 30 is the estate's one declared value
-(`manamesh.gpu.dgpu.holdMinutes`), rendered in, never a second copy.
+(`manamesh.gpu.dgpu.holdMinutes`), rendered in, never a second copy. [amended 2026-09-13, recording
+a change already made the same day as this ADR: the value is **0** since [[gpu-job-queue]] (ADR-0083
+§2 and §4, amended by Daniel), so the child exits when its render ends and the card is taken one
+job at a time; the declaration is still the one copy.]
 
 **The image is a vendor image, pulled, with nothing installed on top** — ADR-0075's `pullImage`
 body. This is the part that was genuinely open, and the reasoning is negative-first: whisper's

@@ -37,9 +37,18 @@ WAITING IS UNBOUNDED, BY DECISION. Daniel, 2026-09-12: "even hours long, wait be
 job is explicitly accepted". There is therefore no timeout branch here, and no third verdict:
 a job gets the card or it is still waiting for it.
 
-⚠ THE HOLE THIS SHIPS WITH. The bake-off rigs (app/*/tools/bakeoff/bench/compose.yaml) hold
-their own card grants and do not take turns. An operator running a bench during a production
-job breaks the guarantee. [[tts-bakeoff-teardown]] removes them.
+A WAIT KEEPS SAYING SO ([[gpu-work-on-the-wall]]). A consumer's state file is its liveness
+clock: the wall's readers (hoststats, recording-stats) call a job file that has not moved for
+600 s a consumer that died mid-job, and drop it. The first version announced a wait ONCE, so
+any wait longer than ten minutes — which the paragraph above accepts — read on the wall as a
+dead whisper. So `on_wait` fires when the wait begins, whenever the number ahead changes, and
+at least every HEARTBEAT_S while it lasts. A reader that wants to know how LONG a job has
+waited reads the start the consumer records, never the age of the file — a heartbeat makes
+that age meaningless by design (hosts/msa2/tts-lane-check).
+
+THE RIGS' HOLE IS CLOSED. The bake-off rigs (app/*/tools/bakeoff/bench/compose.yaml) held
+card grants of their own and took no turns; the teardown of 2026-09-12 commented both grants
+out ([[tts-bakeoff-teardown]]). A rig that ever gets one back owes the same turn first.
 
 ⚠ COPIED between app/whisper/app/ and app/tts/engine/, deliberately, the way card.py is: the
 two engines cannot share a python module — whisper's image is nix-built from nixpkgs and the
@@ -59,6 +68,11 @@ TURN_LOCK = "turn.lock"
 SEQ = "seq"
 QUEUE = "queue"
 POLL_S = 0.25
+# How often a waiting job re-announces itself when nothing about its place has changed. A
+# tenth of the readers' 600 s "died mid-job" rule, so a waiting consumer is never mistaken for
+# a dead one, and slow enough that an hours-long wait writes its state file a few dozen times
+# an hour rather than four times a second.
+HEARTBEAT_S = 60.0
 # Zero-padded to a fixed width so a plain lexicographic sort of the directory IS numeric
 # ticket order — no parsing, and `name < self.name` is a valid "arrived before me" test.
 WIDTH = 20
@@ -106,10 +120,12 @@ class Turn:
 
     def __init__(self, dir_: str, who: str, poll_s: float = POLL_S,
                  sleep: Callable[[float], None] = time.sleep,
-                 clock: Callable[[], float] = time.monotonic):
+                 clock: Callable[[], float] = time.monotonic,
+                 heartbeat_s: float = HEARTBEAT_S):
         self.dir = dir_
         self.who = who
         self.poll_s = poll_s
+        self.heartbeat_s = heartbeat_s
         self._sleep = sleep
         self._clock = clock
         self.n: Optional[int] = None
@@ -213,13 +229,16 @@ class Turn:
         """Block until this ticket is at the head AND the card is free, then hold the card.
 
         Unbounded, by decision (Daniel, 2026-09-12) — the CPU fallbacks are for a card that
-        is not working, never for a card that is busy. `on_wait` is called once, with the
-        number of jobs ahead, so the caller can say so in its log and its state file.
+        is not working, never for a card that is busy. `on_wait` is called with the number
+        of jobs ahead when the wait begins, again whenever that number changes, and at least
+        every `heartbeat_s` while the wait lasts, so the caller's log and state file keep
+        saying WAITING rather than going quiet (module docstring, "a wait keeps saying so").
         """
         if self._ticket_fd is None:
             raise QueueUnavailable("wait() before take()")
         t0 = self._clock()
-        announced = False
+        said_at: Optional[float] = None
+        said_n: Optional[int] = None
         while True:
             ahead = self.ahead()
             if not ahead:
@@ -229,9 +248,11 @@ class Turn:
                     self.waited_s = round(self._clock() - t0, 1)
                     return self.waited_s
                 os.close(fd)
-            if on_wait is not None and not announced:
-                on_wait(len(ahead))
-                announced = True
+            if on_wait is not None:
+                n, now = len(ahead), self._clock()
+                if said_at is None or n != said_n or now - said_at >= self.heartbeat_s:
+                    on_wait(n)
+                    said_at, said_n = now, n
             self._sleep(self.poll_s)
 
     @property

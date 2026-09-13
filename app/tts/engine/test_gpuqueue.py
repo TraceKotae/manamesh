@@ -207,7 +207,7 @@ class TestSequential(QueueFixture):
         with self.assertRaises(q.QueueUnavailable):
             self.turn("a").wait()
 
-    def test_on_wait_is_announced_once_with_the_depth(self):
+    def test_on_wait_is_announced_when_the_wait_begins_with_the_depth(self):
         first, second = self.turn("first"), self.turn("second")
         first.take()
         second.take()
@@ -217,7 +217,49 @@ class TestSequential(QueueFixture):
         second._sleep = sleep
         with self.assertRaises(Stopped):
             second.wait(on_wait=seen.append)
-        self.assertEqual(seen, [1], "announced once, with one job ahead")
+        self.assertEqual(seen, [1], "four quick polls, nothing changed: said once, one ahead")
+
+    def test_a_long_wait_keeps_saying_so(self):
+        """The wall reads a job file that stops moving for 600 s as a dead consumer
+        ([[gpu-work-on-the-wall]]), so a wait re-announces itself on the heartbeat — and
+        only on the heartbeat, not on every quarter-second poll."""
+        first, second = self.turn("first"), self.turn("second", heartbeat_s=60)
+        first.take()
+        second.take()
+        first.wait()
+        clock = {"t": 0.0, "polls": 0}
+
+        def sleep(_s):
+            clock["polls"] += 1
+            clock["t"] += 25.0                    # each poll, 25 s pass
+            if clock["polls"] >= 10:
+                raise Stopped("gave up")
+        second._sleep, second._clock = sleep, lambda: clock["t"]
+        seen = []
+        with self.assertRaises(Stopped):
+            second.wait(on_wait=lambda n: seen.append((clock["t"], n)))
+        # said at 0, then at the first poll at or past 60 s after the last saying: 75, 150, 225
+        self.assertEqual(seen, [(0.0, 1), (75.0, 1), (150.0, 1), (225.0, 1)])
+
+    def test_a_change_in_depth_is_said_at_once(self):
+        first, second, third = self.turn("first"), self.turn("second"), self.turn("third")
+        first.take()
+        second.take()
+        third.take()
+        first.wait()
+        seen = []
+        state = {"polls": 0}
+
+        def sleep(_s):
+            state["polls"] += 1
+            if state["polls"] == 2:
+                second.release()                  # the job ahead gives up mid-wait
+            if state["polls"] >= 4:
+                raise Stopped("gave up")
+        third._sleep = sleep
+        with self.assertRaises(Stopped):
+            third.wait(on_wait=seen.append)
+        self.assertEqual(seen, [2, 1], "two ahead, then one — said the poll it changed")
 
 
 class TestRelease(QueueFixture):
