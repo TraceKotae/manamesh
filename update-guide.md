@@ -65,7 +65,7 @@ image from the nix store (`modules/service-pod.nix` `images`). The recipe's
 - **A skewed pair has a leash**: `forge-version-watch` on msa2 tolerates
   forge-vs-pin skew for 7 days, then reds — the watchdog for a parked forge hop.
 
-## Vendor recipes — every recipe but minecraft moves by press ([[press-recipe-versions]] parts 1 and 2, 2026-09-03)
+## Vendor recipes — every recipe but minecraft and the Higgs engine moves by press ([[press-recipe-versions]] parts 1 and 2, 2026-09-03)
 
 Every `pullImage` recipe that declares a **tracked tag** is moved by the press's **walker**
 (`update-press.py` `resolve_recipes`), in the same MR the press already opens:
@@ -83,8 +83,8 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   heartbeat), `baseConfig = "restated"` (hold on any non-Env drift of the base's config —
   nextcloud), `majors = "hop"` (a major-bounded name tag takes `<N+1>-fpm` the press it
   exists — nextcloud, [[nextcloud-major-picker]], session 26). No `trackedTag` = never
-  touched — minecraft, by decision
-  (`app/minecraft/README.md`).
+  touched — minecraft and the Higgs engine image, each by decision
+  (`app/minecraft/README.md`; ADR-0085 §3 — the tts entry below).
 - **The walk**: ask the registry which digest the tracked tag points to now (a manifest HEAD
   on the plain OCI API — the index digest, which is what the recipes hold); same digest →
   current; a new one IS the version move: read the version from the config blob, prefetch by
@@ -380,7 +380,8 @@ wait, no alignment hold.
 
 ## Still manual until their own migrations land
 
-- **No vendor recipe** — since 2026-09-03 every recipe but minecraft declares a tracked tag
+- **No vendor recipe** — since 2026-09-03 every recipe but minecraft (and, since 2026-09-13,
+  the Higgs engine image — the tts entry below) declares a tracked tag
   and moves by press (§Vendor recipes above: the floating-tag class and the sidecar with
   part 1, the exact-tag class with part 2). Since 2026-09-02 no compose file carries a
   hand-typed pin — the migration half is complete (count it: the goal's Briefing block) — so
@@ -468,7 +469,7 @@ renovate pins in `ci/forge-gate.yml`) — recovered from the retirement commit
 pairing, (since 2026-09-03) the walker over every recipe that declares `trackedTag`, and
 (since 2026-09-04) the image-line walk over every `# tracked:` line in the CI, runner and
 Kestra homes (§Vendor recipes above). A recipe with no tracked tag is a readable version nothing moves:
-today that is minecraft alone (by decision). Discovery in the gitlab sense is needed only
+today that is minecraft and the Higgs engine image (each by decision). Discovery in the gitlab sense is needed only
 where a path rule exists — gitlab's picker, and nextcloud majors as the walker's
 `majors = "hop"` rider ([[nextcloud-major-picker]], live 2026-09-03); for everything else
 re-resolving the tracked tag IS the version move. **Walk this list by how badly a thing rots, not by how easy its body is to
@@ -631,6 +632,20 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
       checked and is false), and the press does **not** refresh it (`prefetch_pins()`
       resolves the gitlab pair only), so bumps stay deliberate MRs — against a readable
       number. The recipe carries the exact prefetch command.
+- [x] **tts / Higgs engine image** — **SETTLED 2026-09-13: this one moves by hand, on
+      purpose** (ADR-0085 §3, amended): `app/tts/engine-image.nix`, AMD's
+      `rocm/vllm` verbatim. Daniel's rule for it — *"Updates that dont break the setup or are
+      needed for security."* — which an automatic move meets neither half of: a new runtime
+      can break the engine with no gate noticing (the model port leans on transformers
+      internals) or change how it sounds, and its surface (text in, a localhost door, no
+      capabilities) rarely needs one for security. So the recipe declares **no tracked tag**
+      and nothing watches AMD for it; it moves when a security fix reaches its text path or
+      its local server, or when Daniel picks a newer runtime after listening to it. The
+      model's own files never moved by press (read-only on msa2's NVMe, offline). A hand
+      move costs about an hour of prefetch and the same again at the forge gate, and **the
+      converge's load of a new image has never been timed** against the pod's 300 s start —
+      the recipe header says what the first hand move must decide. What was measured on the
+      way is [[press-large-image-budget]]'s Log.
 - [x] **jellyfin** — **SETTLED 2026-08-31 by the lane-1 migration**
       ([[service-shape-migrate-jellyfin]]): the vendor image and its digest are gone —
       jellyfin is `pkgs.jellyfin` in an nspawn container and **moves with the press**

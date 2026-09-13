@@ -2,7 +2,8 @@
 
 - Status: Accepted — decided by Daniel across the speech epic's nine sessions (2026-09-06 to
   2026-09-12) and the shape session of 2026-09-12; the engine's own build follows in
-  [[tts-card-lane]].
+  [[tts-card-lane]]. [amended 2026-09-13, Daniel's call: the engine's image moves by hand, never
+  by the press — §3.]
 - Date: 2026-09-12
 - Deciders: Daniel
 - Amends: [0043](0043-tts-portal.md) (the engine is no longer Kokoro alone — the portal routes
@@ -10,7 +11,9 @@
   [0083](0083-gpu-consumer-shape.md) (§6's "there is no irreplaceable checkpoint on this estate"
   ends here — the voice registry is one, and it takes the tank),
   [0084](0084-transcription-whisper-on-the-card.md) (its "tts may copy the shape" is answered:
-  tts copies the child-per-residence rule and **not** the nix-built image, §3)
+  tts copies the child-per-residence rule and **not** the nix-built image, §3),
+  [0075](0075-store-built-images.md) (its "the single exception is minecraft" gains a second:
+  this engine's image, moved by hand — §3, amended 2026-09-13)
 - Anchors: [0075](0075-store-built-images.md) (the image is a nix store artifact — here the
   pure-`pullImage` body), [0080](0080-two-lane-service-shapes.md) (lane 2),
   [0082](0082-msa2-discrete-gpu-oculink.md), [0011](0011-backups-kopia.md) (the backup table),
@@ -141,6 +144,23 @@ and on nixci's gate volume each time the press moves it. And its tag is compound
 shape carries several numeric runs and will **hold loudly** — never silently — the day AMD moves
 `py3.14` or `ubuntu24.04`. Both are prices for 1.77× on every render the estate makes.
 
+[amended 2026-09-13, Daniel's rule for this image: *"Updates that dont break the setup or are
+needed for security."* **The press does not move this image; it moves by hand** — when a
+security fix reaches its text path or its local server, or when Daniel picks a newer runtime and
+has listened to it. An automatic move meets neither half of the rule. It can break the engine
+with no gate noticing — the model port imports `Qwen3Model` from a transformers-internal path
+and runs its own KV-cache loop, and its codec is transformers' built-in
+`higgs_audio_v2_tokenizer` — or change how it sounds, which this section's ROCm 7.2.3
+comparison already measured. And the engine's surface rarely needs one for security: its only
+input is text, its door is localhost-only, it holds no capabilities. The recipe therefore
+declares no `trackedTag` — minecraft's opt-out — and nothing watches AMD for it. **The "hold
+loudly" sentence above was wrong both ways**, measured with the walker's own `pick_version_tag`
+on the live tag list: a `py`/`ubuntu` move still matches the shape and moves, and a change of tag
+scheme leaves this old tag as the shape's only match, so the walker reads `current` forever,
+silently — AMD has used at least eight tag shapes since 2024. What a hand move costs, and the
+converge load nobody has timed yet, are in `app/tts/engine-image.nix`; the measurements are in
+[[press-large-image-budget]]'s Log.]
+
 **What the estate adds is not a layer at all** — the image is the pure-`pullImage` body
 (`app/tts/engine-image.nix`, the kokoro recipe beside it is the mold), and `app/tts/engine/` is
 **bind-mounted into the container read-only from the pod's own source tree**. [amended
@@ -155,7 +175,8 @@ holds — `modules/service-pod.nix` — which is the class fix either way.) Seco
 inherits only `Env` from its base, so the layered body would have to restate the vendor's
 `Entrypoint`/`Cmd`/`WorkingDir` by hand — the trap that cost Nextcloud a quarantine. The pod's
 `src` is a content-addressed store path with a `restartTrigger` on it, so the bind is no less
-declarative than a layer; the press walks the recipe by its tag exactly as before.
+declarative than a layer; the press walks the recipe by its tag exactly as before. [amended
+2026-09-13: it no longer does — the image moves by hand, see the amendment above.]
 
 **The container runs as root, and every other lock whisper has stays on.** [added
 2026-09-12 at the build, Daniel's call — measured, then decided.] The vendor image's
@@ -347,7 +368,8 @@ briefing, `pick_de_prose_04` as the reference clip, `--max-chars 300`, 9 chunks,
 - **The estate's biggest image by far** — 89.4 GB unpacked where gitlab-ee, the previous record, is
   ~3.8 GB pulled. msa2 has 845 G free and nixci's gate volume 341 G, so it fits; what it costs is
   ~27 GB of download on both boxes whenever the press moves the pin, and the gate blocks on it.
-  [[gate-heavy-derivations]] is where that belongs if it becomes a problem.
+  [[gate-heavy-derivations]] is where that belongs if it becomes a problem. [amended 2026-09-13:
+  the pin moves only by hand now (§3), so this is paid only by a deliberate move.]
 
 ## Alternatives considered
 

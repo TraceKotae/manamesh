@@ -10,7 +10,9 @@
 # 5 GiB docker cap (hosts/msa2/dgpu.md). So the userspace comes from a vendor, and the only
 # real question was WHICH vendor image leaves nothing to add — because anything added by
 # hand is a pin the press does not walk, and that was Daniel's explicit bound
-# (2026-09-12: "Also 'not autoupdated' is not really something i want").
+# (2026-09-12: "Also 'not autoupdated' is not really something i want"). [2026-09-13: he
+# narrowed it for this image itself — MOVED BY HAND below. Installing nothing still holds:
+# a hand move stays one pin.]
 #
 # ⭐ WHY THIS ONE, measured rather than argued (app/tts/tools/bakeoff/records/shape/).
 # Two images carry the whole dependency set; they differ by ROCm generation, and THAT
@@ -25,7 +27,7 @@
 # ⚠ WHAT IT COSTS, stated plainly and measured 2026-09-12: 27.2 GB pulled (44 minutes on
 # msa2's 11.7 MB/s line), **58 GB as this derivation's output tar in the nix store**, 89.4 GB
 # unpacked in docker — the estate's largest image by far, and all three are paid again on
-# msa2 and on nixci's gate volume each time the press moves this pin. msa2's store was warmed
+# msa2 and on nixci's gate volume each time this pin moves. msa2's store was warmed
 # by hand at the build so its first converge had nothing to download; nixci's gate pays the
 # 27 GB once, on the MR that introduces this file.
 #
@@ -37,17 +39,19 @@
 # transformers 5.16.1, tokenizers, safetensors, huggingface_hub, accelerate, numpy,
 # fastapi and uvicorn.
 #
-# MOVED BY THE PRESS — the version-tag class ([[press-recipe-versions]] part 2): the walker
-# lists the registry's tags, keeps the FULL matches of `trackedTag` (one `*` per numeric
-# run), takes the highest and HEADs it for the digest; the version IS the tag. The shape
-# below was CHECKED against the press's own `pick_version_tag` on the live registry
-# (2026-09-12): of the 39 tags rocm/vllm publishes it matches exactly one — this one — and
-# reports no newer-looking tag outside it. The compound tag is the reason the label reads
-# as a numeric run-on: `next_label` rewrites the leading version and keeps the suffix, so
-# the label's shape survives a move without a table. The day AMD moves `ubuntu24.04` or
-# `py3.14` the shape still matches (every component is a `*`); the day AMD changes the tag
-# SCHEME, zero tags match and this recipe HOLDS BY NAME in the receipt — loudly, never
-# silently, which is the trade ADR-0085 §3 accepted.
+# ⚠ MOVED BY HAND, NEVER BY THE PRESS — Daniel's rule for this image (2026-09-13): "Updates
+# that dont break the setup or are needed for security." A new runtime can break the engine
+# with no gate noticing: the model port imports `Qwen3Model` from a transformers-internal
+# path and runs its own KV-cache loop, its codec is transformers' built-in
+# `higgs_audio_v2_tokenizer`, and another ROCm can change how it SOUNDS (ADR-0085 measured a
+# different render on 7.2.3). Security rarely asks for one: its only input is text, its door
+# is localhost-only and it holds no capabilities. So this recipe declares no `trackedTag` —
+# the whole opt-out, minecraft's precedent — and moves when a security fix reaches its text
+# path or its local server, or when Daniel picks a newer runtime after listening to it
+# (ADR-0085 §3). Nothing watches AMD for it. Do not re-add a shape either: AMD's tag names
+# keep changing (at least eight shapes since 2024), and a shape that stops matching new
+# releases still matches this old tag, so the walker would read `current` forever, silently
+# (measured 2026-09-13 with `pick_version_tag` on the live list).
 #
 # TO BUMP BY HAND, with the final name and tag you intend to use here — they are not
 # cosmetic (they land in the tarball's RepoTags and change the fixed-output hash; the
@@ -56,13 +60,16 @@
 #   nix run nixpkgs#nix-prefetch-docker -- --image-name rocm/vllm \
 #     --image-digest sha256:<new> --arch amd64 --os linux --json \
 #     --final-image-name higgs --final-image-tag <version>-rocm-vllm-<first 12 hex>
+#
+# What a move costs, measured on this image: the prefetch about an hour (the cold gate's own
+# log, 2026-09-12: ~41 min of download, then ~16 min writing and hashing the tar), and the
+# MR's forge gate the same hour again (pipeline 2553: flake-check 58.7 min; the job allows
+# 120). ⚠ THE CONVERGE'S LOAD HAS NEVER BEEN TIMED: msa2's pod unit docker-loads a tag it does
+# not hold inside its 300 s start (modules/service-pod.nix), docker there is the containerd
+# image store, so a NEW image unpacks every layer — and a unit that fails that start fails
+# the live switch, which deploy-pull rolls back and quarantines. The first hand move measures
+# the fresh load and decides before it merges: a start budget for this pod, or loading ahead.
 { pkgs }:
-let
-  # The walker's contract lines (regex-parsed, one attr per line, a literal double-quoted
-  # string, exactly once; nix never reads them — pullImage's argument set is closed).
-  trackedTag = "rocm*.*.*_ubuntu*.*_py*.*_pytorch_*.*.*_vllm_*.*.*";
-  versionFrom = "tag";
-in
 pkgs.dockerTools.pullImage {
   imageName = "rocm/vllm";
   imageDigest = "sha256:b8a082f346d069376d35784250e38b23a043efe979408ae3a33d7c6b62ee3276";

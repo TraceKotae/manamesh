@@ -265,7 +265,10 @@ its four siblings and a later session should not "fix" it by pinning a branch.
 **The single exception is minecraft**, and it predates this amendment: that server takes no
 automated bumps of any kind by Daniel's decision, recorded in `app/minecraft/README.md` and
 carried by [[service-shape-migrate-minecraft]]. It is an exception to the posture, not an
-oversight in it — and the reason lives with the service, not here.
+oversight in it — and the reason lives with the service, not here. [amended 2026-09-13: no
+longer the single one — the Higgs speech engine's image moves by hand too, by Daniel's rule for
+it (*"Updates that dont break the setup or are needed for security."*), and that reason lives
+with its service as well: ADR-0085 §3.]
 
 ## Amendment (2026-09-02): the update half — three homes, pinned CI images, and what is out
 
@@ -278,7 +281,9 @@ the first half. What this amendment fixes as the second half:
   Kestra flow images, the Pi repos' every input, x86 microcode. The 08-29 exception stands and
   is now a rule about game content: a server and its content move when the group moves —
   minecraft entirely (compat with the friends' clients and the existing world); factorio's
-  stable channel IS the group's move.
+  stable channel IS the group's move. [amended 2026-09-13: and the Higgs speech engine's image,
+  which is not game content — a vendor runtime whose move can break the engine unseen and that
+  security rarely needs, so it moves by hand (ADR-0085 §3).]
 - **Three homes.** A version lives in `flake.lock` (moved by `nix flake update`), in a
   `pullImage` recipe with a declared **tracked tag** (moved by the press's walker: resolve the
   tag's digest, prefetch, rewrite — or hold by name; parts 1 and 2 live 2026-09-03: a NAME

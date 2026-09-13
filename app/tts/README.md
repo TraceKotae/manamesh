@@ -14,7 +14,8 @@ the `srv_acc_tts → scar_tts:8000` policy. A human WebUI is the named later **H
 ADR-0080 — migrated 2026-08-23): `image.nix` builds the portal from this repo with
 `dockerTools.streamLayeredImage`, `kokoro-image.nix` and `engine-image.nix` declare the two vendor
 engines as `pullImage` recipes (the Higgs engine's own file is bind-mounted, ADR-0085 §3), and the pod
-unit `docker load`s each from the nix store. No registry, no CI lane, no deploy
+unit `docker load`s each from the nix store. The press moves the portal and Kokoro; the Higgs image
+moves only by hand (§`higgs` below). No registry, no CI lane, no deploy
 token — the GitLab pipeline, the Dockerfile and the `DOCKER_CONFIG` line all went away with the
 migration.
 
@@ -199,6 +200,15 @@ through `docker load`. Which vendor image was chosen by measurement, not taste: 
 generation decides the speed (0.893× against 0.504× on identical work), and the full table is in
 ADR-0085. What the image does *not* carry — ffmpeg, soundfile — is why the engine reads and
 writes WAV with the stdlib and the portal will do the transcoding.
+
+**Updates: the image moves by hand, never by the press** (Daniel, 2026-09-13: *"Updates that dont
+break the setup or are needed for security."* — ADR-0085 §3). A new runtime can break the engine
+with no gate noticing, since the model port leans on transformers internals, or change how it
+sounds; and with text as its only input, a localhost-only door and no capabilities, security
+rarely needs a move. So it moves when a security fix reaches that surface, or when Daniel picks a
+newer runtime and has listened to it. The model and codec never moved by press either: they are
+fixed snapshots in `/var/lib/tts/model-cache`, read offline. What a hand move costs — and the
+converge load nobody has timed yet — is in `engine-image.nix`'s header.
 
 **The model lives in a child process that exits** (ADR-0083 §2): spawned on the first render,
 told to quit **at the end of that render** (`GPU_HOLD_MIN=0`, ADR-0083 §2 amended — nothing stays

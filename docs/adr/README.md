@@ -78,7 +78,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0072](0072-mesh-brokering-canary.md) | Mesh brokering canary: a restarted scratch peer is the probe | Accepted (extends 0013, 0033) |
 | [0073](0073-service-shapes-nix-native.md) | Service shapes: the estate goes nix-native, and one press updates it | Accepted (amends 0003, 0007, 0010, 0017, 0021, 0031, 0049; anchors 0013, 0020, 0060; amended by 0075, 0080) |
 | [0074](0074-aarch64-builder-and-cache.md) | aarch64 hosts: what a builder and a cache actually buy | Accepted (amends 0060, 0062, 0070; anchors 0013, 0020, 0073) |
-| [0075](0075-store-built-images.md) | Store-built images: the image is a nix derivation, docker stays the runtime | Accepted (amends 0007, 0017, 0073; anchors 0013, 0060; amended by 0080 — docker is now the lane-2 runtime, not the only one) |
+| [0075](0075-store-built-images.md) | Store-built images: the image is a nix derivation, docker stays the runtime | Accepted (amends 0007, 0017, 0073; anchors 0013, 0060; amended by 0080 — docker is now the lane-2 runtime, not the only one; amended by 0085 — minecraft is no longer the single hand-moved image) |
 | [0076](0076-watch-tower-watchpi.md) | The watch-tower moves to watchpi — a mainline-NixOS Pi 3 | Accepted (amends 0008, 0019, 0022, 0033; anchors 0026, 0062, 0070, 0074) |
 | [0077](0077-buildpi-native-aarch64-builder.md) | buildpi — the native aarch64 builder on the freed Pi 5 | Accepted (amends 0060, 0074; anchors 0013, 0062, 0070, 0076) |
 | [0078](0078-pi-lane-prebuilt-systems.md) | The Pi lane — buildpi evals and builds, every aarch64 box downloads | Accepted (amends 0060, 0074, 0077; anchors 0020, 0062, 0076) |
@@ -88,6 +88,6 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0082](0082-msa2-discrete-gpu-oculink.md) | msa2 gains a discrete GPU: Radeon AI PRO R9700 over OCuLink, the kernel-only host posture | Accepted (amends 0039; anchors 0080; amended by 0083) |
 | [0083](0083-gpu-consumer-shape.md) | How a service uses the GPU — one grant, one hold, one watch that cannot wake the card | Accepted (amends 0082; anchors 0014, 0033, 0067, 0080; amended by 0084 — the first consumer, the hold declared, the lane-2 grant literal) |
 | [0084](0084-transcription-whisper-on-the-card.md) | Transcription: whisper large-v3 on the card, the CPU as its loud fallback | Accepted (amends 0027, 0083; anchors 0019, 0062, 0068, 0075, 0080, 0082) |
-| [0085](0085-speech-higgs-on-the-card.md) | Speech: Higgs TTS 3 on the card, one voice per language, Kokoro the loud fallback | Accepted (amends 0043, 0083, 0084; anchors 0011, 0014, 0046, 0075, 0080, 0082) |
+| [0085](0085-speech-higgs-on-the-card.md) | Speech: Higgs TTS 3 on the card, one voice per language, Kokoro the loud fallback | Accepted (amends 0043, 0075, 0083, 0084; anchors 0011, 0014, 0046, 0075, 0080, 0082; §3 amended 2026-09-13 — the engine's image moves by hand) |
 
 All ADRs are Accepted except ADR-0015/0024 (superseded by ADR-0033/0057) and ADR-0021/0046 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).
