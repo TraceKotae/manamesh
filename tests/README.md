@@ -8,6 +8,7 @@ not `checks`**, and that is deliberate:
     nix build .#vmTests.x86_64-linux.obsidianai-unit-tie
     nix build .#vmTests.x86_64-linux.exit-egress            # three VMs, ~3 min
     nix build .#vmTests.x86_64-linux.safe-stop             # two VMs, ~4 min (four shutdowns)
+    nix build .#vmTests.x86_64-linux.pod-image-load
 
 ## Why they are not in `nix flake check`
 
@@ -80,5 +81,18 @@ than a host one. The VM tests prove the behaviour; the eval check pins the decla
   ignored the rest and **rebooted the machine** — a flag a reasonable person would assume
   exists, on a command that deliberately has no dry run.
 
+- **`pod-image-load.nix`** — pods that share an image take turns loading it
+  ([[pod-image-load-race]]). Every pod unit checks for and loads its own images, and on
+  2026-09-13 four units loaded the netbird sidecar at once: docker's containerd image store
+  answered one of them `AlreadyExists`, and that pod never started. The loader now holds one
+  lock per image around the check and the load. Pins, against the containerd image store msa2
+  runs: a unit that finds another unit's load in flight names the wait and starts with the
+  image it waited for, even when the holder is killed rather than released; four units started
+  together load each image exactly once, five rounds running; the plain-archive body takes the
+  same lock; and a failed load fails its unit and leaves no lock behind. Four fixture pods share
+  `pod-image-load/shared/`, one each for the other two. There is no eval half: every pod unit
+  runs the one loader `modules/service-pod.nix` writes, so no host declaration can drift from
+  it.
+
 The first two encode measurements taken 2026-08-29, the third and fourth 2026-08-30, the
-fifth 2026-09-05/06; the receipts are in the tasks' Logs.
+fifth 2026-09-05/06, the sixth 2026-09-13/14; the receipts are in the tasks' Logs.

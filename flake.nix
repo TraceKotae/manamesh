@@ -132,6 +132,12 @@
           # The declaration half is checks.safe-stop-invariants.
           safe-stop =
             pkgs.testers.runNixOSTest (import ./tests/safe-stop.nix);
+          # Pods sharing an image take turns loading it (modules/service-pod.nix `loadImages`):
+          # a load in flight is waited for, pods started together load each image once, and a
+          # failed load releases its lock — forced against docker's containerd image store.
+          # No eval half: every pod unit runs the one loader the module writes.
+          pod-image-load =
+            pkgs.testers.runNixOSTest (import ./tests/pod-image-load.nix);
         };
 
       nixosConfigurations = {

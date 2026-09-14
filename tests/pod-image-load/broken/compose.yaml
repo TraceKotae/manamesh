@@ -1,0 +1,6 @@
+# A stand-in pod for tests/pod-image-load.nix — one container on the image the test loads.
+# SIGKILL on stop: the stand-in has no work to lose, and the test stops pods every round.
+services:
+  app:
+    image: ${T_BROKEN_IMAGE:?store-loaded}
+    stop_signal: SIGKILL

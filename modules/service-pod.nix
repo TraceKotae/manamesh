@@ -11,7 +11,8 @@
 #     one unit per ENABLED instance, each its own compose project + mesh peer;
 #     `maxEnabledInstances` asserts the license bound (ADR-0028).
 #   * `images` (ADR-0075): store-built images — dockerTools derivations loaded
-#     into docker at start and handed to compose as <NAME>_IMAGE env vars.
+#     into docker at start and handed to compose as <NAME>_IMAGE env vars; pods
+#     sharing an image take turns loading it (a lock per image, see `loadImages`).
 #   * the netbird SIDECAR rides that same seat, appended to EVERY pod here rather
 #     than declared per pod (modules/netbird-sidecar-image.nix, [[netbird-sidecar-drv]]):
 #     one drv, one bump, every pod — and a new pod cannot forget it.
@@ -36,6 +37,10 @@ let
   # 2026-08-28, all 24), and an option with no user is scaffolding. The day a
   # sidecar-less pod exists, THAT is when it earns a flag.
   sidecarImage = import ./netbird-sidecar-image.nix { inherit pkgs; };
+
+  # Where every pod unit's loader takes its per-image lock (see `loadImages`). One path for
+  # the whole host, because the lock only means something if every unit opens the same file.
+  imageLockDir = "/run/manamesh-image-load";
 
   # ── the stop leash (2026-09-05, [[msa2-shutdown-no-dataloss]]; ADR-0007 amendment) ──
   #
@@ -206,21 +211,53 @@ let
       # move must decide. Two drv bodies share each seat (ADR-0075): streamLayeredImage outputs
       # an executable stream script, pullImage a plain docker-archive tar — the store mode bit
       # is the discriminator.
+      # ⚠ ONE UNIT AT A TIME CHECKS AND LOADS AN IMAGE ([[pod-image-load-race]]). Pods that
+      # share an image — the sidecar in all of them, busybox, nginx, postgres — start together
+      # at boot and at a switch, and each checked and loaded on its own. At the 2026-09-13
+      # boot four units found netbird:0.78.1 missing within 100 ms and all loaded it, and
+      # manyfold's load died `AlreadyExists`: containerd's import writes each image record as
+      # Update, then Create on NotFound, so two loads of one NAME can both miss and the second
+      # Create fails [read in docker-v29.7.2's vendored client/import.go]. The pod stayed down
+      # for hours, the press reds that at 6-pods, and on a live switch the same failure fails
+      # the switch. So the check and the load run under a flock keyed by name:tag — the record
+      # that collides — and a unit that finds another unit's load in flight waits, checks
+      # again and finds the image. The check is inside the lock too: a name exists before its
+      # load has finished unpacking, and a unit that trusted it there would start against a
+      # half-loaded image.
+      #   * Per image, never one lock for all: eleven different images loaded in parallel at
+      #     that boot without an error, and one lock would have queued ~200 s of loads
+      #     (whisper's alone took 58 s) against each pod's 300 s start.
+      #   * The wait is bounded by that TimeoutStartSec, like the load it waits for. A holder
+      #     that dies releases the lock with its file descriptor, so no lock outlives a unit.
+      #   * One lock held at a time, taken in list order, so two pods cannot deadlock.
+      #   * The directory is never a RuntimeDirectory=: systemd deletes that with the unit
+      #     owning it, and a lock file unlinked under its holder lets the next unit lock a new
+      #     file beside it. A `/` in a name becomes `_` in its file name; two names that
+      #     collide that way only wait for each other.
+      # tests/pod-image-load.nix forces the wait, a concurrent start and a failed load in a VM.
       # These notes live out here, never inside the '' text: a comment in there is part of the
       # script, so editing one rewrites every pod's ExecStartPre and restarts every running pod.
       loadImages = pkgs.writeShellScript "manamesh-${name}-load-images" ''
         set -euo pipefail
-        ${lib.concatMapStrings (drv: ''
-          if ${pkgs.docker}/bin/docker image inspect -- "${drv.imageName}:${drv.imageTag}" >/dev/null 2>&1; then
-            echo "have ${drv.imageName}:${drv.imageTag}"
-          else
-            echo "loading ${drv.imageName}:${drv.imageTag}"
-            if [ -x ${drv} ]; then
-              ${drv} | ${pkgs.docker}/bin/docker load
-            else
-              ${pkgs.docker}/bin/docker load -i ${drv}
+        ${pkgs.coreutils}/bin/mkdir -p ${imageLockDir}
+        ${lib.concatMapStrings (drv:
+          let ref = "${drv.imageName}:${drv.imageTag}"; in ''
+          (
+            if ! ${pkgs.util-linux}/bin/flock --nonblock 9; then
+              echo "waiting for ${ref}: another unit holds its lock"
+              ${pkgs.util-linux}/bin/flock 9
             fi
-          fi
+            if ${pkgs.docker}/bin/docker image inspect -- "${ref}" >/dev/null 2>&1; then
+              echo "have ${ref}"
+            else
+              echo "loading ${ref}"
+              if [ -x ${drv} ]; then
+                ${drv} | ${pkgs.docker}/bin/docker load
+              else
+                ${pkgs.docker}/bin/docker load -i ${drv}
+              fi
+            fi
+          ) 9>"${imageLockDir}/${builtins.replaceStrings [ "/" ] [ "_" ] ref}.lock"
         '') allImages}
       '';
 
