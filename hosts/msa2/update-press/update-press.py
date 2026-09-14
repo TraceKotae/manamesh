@@ -6807,7 +6807,10 @@ def _self_test():
     try:
         check("follow: its floor is readable", isinstance(follow_numbers().get("floor_bytes"),
                                                           int), True)
-        p = run_fetch(["sh", "-c", "echo out; echo err >&2; exit 3"], "t-real")
+        # The interpreter already running, never `sh`: the unit's PATH has no shell, and the
+        # build runs this on the unit's PATH (update-press.nix's `unitPath`).
+        p = run_fetch([sys.executable, "-c", "import sys; print('out'); "
+                       "sys.stderr.write('err\\n'); sys.exit(3)"], "t-real")
         check("run_fetch (real tool): the command's code, stdout, stderr without the tool's line",
               (p.returncode, p.stdout, p.stderr), (3, "out\n", "err"))
         check("run_fetch (real tool): recorded", [d["what"] for d in _state["downloads"]],

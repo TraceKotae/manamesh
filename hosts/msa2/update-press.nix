@@ -77,6 +77,44 @@ let
       property = "IPEgressBytes"; }
   ];
 
+  # The press's own tools. The wrapper prefixes them onto the unit's PATH, and the build's
+  # self-test runs on exactly that PATH — see `unitPath`.
+  pressTools = [ pkgs.python3 pkgs.git pkgs.nix pkgs.coreutils pkgs.openssh
+    # every download's wait and the Pi round's floor ([[press-one-run]] session 2)
+    follow
+    # the path-ruled picker's prefetch ([[gitlab-update-path]] MR 4)
+    pkgs.nix-prefetch-docker
+    # the SOURCE-pin walk's two prefetchers (session 33,
+    # [[craig-upstream-on-press]]): the tree's NAR hash, and — for a pin that
+    # declares `yarnHashAttr` — the yarn offline cache's, computed from the
+    # yarn.lock inside the tree the rev just produced.
+    pkgs.nix-prefetch-git
+    pkgs.prefetch-yarn-deps
+    # `prefetch-yarn-deps` is not its own dependency closure: its wrapper
+    # prefixes only nix-prefetch-git + coreutils, so the tools its RARER
+    # branches shell out to come from whatever PATH runs it — `tar` for a
+    # lock entry that resolves to a GIT dep (downloadGit packs the fetched
+    # repo), `nix-hash` for the hashing step (already here via pkgs.nix).
+    # craig's yarn.lock has such an entry and this PATH had no tar, so the
+    # walk's first real run held craig — behind the WRONG error, because the
+    # tool's cleanup masks its own cause (see prefetch_yarn's _yarn_err).
+    # Measured 2026-09-04 on msa2, three runs for three, one variable held:
+    # same lock, same tool store path, tar on PATH → rc=0 and the known-good
+    # hash; tar off it → rc=1 ([[craig-upstream-on-press]]).
+    pkgs.gnutar
+    config.systemd.package
+  ];
+
+  # What a NixOS service's PATH already holds before the wrapper adds anything (measured on
+  # msa2 2026-09-14: `systemctl show -p Environment manamesh-update-resume` — coreutils,
+  # findutils, gnugrep, gnused, systemd). The build's self-test runs on pressTools ++ this
+  # and NOTHING else, because the sandbox's own PATH is richer than the unit's: f54169b's
+  # self-test called `sh`, passed the build, and failed the resume unit at msa2's
+  # activation (`FileNotFoundError: 'sh'`), which rolled the landing back. A tool the
+  # press needs and the unit lacks now fails the BUILD.
+  unitPath = lib.makeBinPath (pressTools ++ [ pkgs.coreutils pkgs.findutils pkgs.gnugrep
+    pkgs.gnused config.systemd.package ]);
+
   # The self-test runs HERE, at build: the script proves its own teeth before every
   # run on msa2 (always-on in _press), but a check broken by an edit used to ship
   # green through the gate and red the ROUND's unit at the next press — the first
@@ -85,34 +123,10 @@ let
   # gitlab-preflight convention).
   update-press = pkgs.runCommand "update-press"
     { nativeBuildInputs = [ pkgs.makeWrapper pkgs.python3 ]; } ''
-      PATH=${follow}/bin:$PATH python3 ${src}/update-press.py --self-test
+      env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${unitPath} \
+        ${pkgs.python3}/bin/python3 ${src}/update-press.py --self-test
       install -Dm755 ${src}/update-press.py $out/bin/update-press
-      wrapProgram $out/bin/update-press \
-        --prefix PATH : ${lib.makeBinPath
-          [ pkgs.python3 pkgs.git pkgs.nix pkgs.coreutils pkgs.openssh
-            # every download's wait and the Pi round's floor ([[press-one-run]] session 2)
-            follow
-            # the path-ruled picker's prefetch ([[gitlab-update-path]] MR 4)
-            pkgs.nix-prefetch-docker
-            # the SOURCE-pin walk's two prefetchers (session 33,
-            # [[craig-upstream-on-press]]): the tree's NAR hash, and — for a pin that
-            # declares `yarnHashAttr` — the yarn offline cache's, computed from the
-            # yarn.lock inside the tree the rev just produced.
-            pkgs.nix-prefetch-git
-            pkgs.prefetch-yarn-deps
-            # `prefetch-yarn-deps` is not its own dependency closure: its wrapper
-            # prefixes only nix-prefetch-git + coreutils, so the tools its RARER
-            # branches shell out to come from whatever PATH runs it — `tar` for a
-            # lock entry that resolves to a GIT dep (downloadGit packs the fetched
-            # repo), `nix-hash` for the hashing step (already here via pkgs.nix).
-            # craig's yarn.lock has such an entry and this PATH had no tar, so the
-            # walk's first real run held craig — behind the WRONG error, because the
-            # tool's cleanup masks its own cause (see prefetch_yarn's _yarn_err).
-            # Measured 2026-09-04 on msa2, three runs for three, one variable held:
-            # same lock, same tool store path, tar on PATH → rc=0 and the known-good
-            # hash; tar off it → rc=1 ([[craig-upstream-on-press]]).
-            pkgs.gnutar
-            config.systemd.package ]}
+      wrapProgram $out/bin/update-press --prefix PATH : ${lib.makeBinPath pressTools}
     '';
 
   # 5.2's stop list and the two services it never stops now live in
