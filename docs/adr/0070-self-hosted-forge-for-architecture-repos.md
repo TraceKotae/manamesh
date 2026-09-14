@@ -23,6 +23,9 @@
 - Amended 2026-09-04 — **§5: the gate runner's job image is nixci's own nix build, and
   its `/nix` volume is a cache the box owns** ([[gate-image-nix-cache]], session 35 of
   [[estate-nix-native]]). The paragraph under §5 records it.
+- Amended 2026-09-14 — **§5: manamesh's `flake-check` builds with its own repo's
+  `nixVersions.latest`, not the image's nix** ([[gate-realisation-memory]],
+  [[press-one-run]] session 1). The second paragraph under §5 records it.
 - Amended 2026-08-09 — **workstation forge auth is `glab` + the OS keyring** (Daniel's
   call, at the first post-cutover clone). The cutover notes had recorded "no long-lived
   forge PAT exists by design"; that posture is deliberately replaced, because after the
@@ -217,6 +220,22 @@ live job, one receipt; no Gatus row — a failed run is a failed unit on `hosts_
 dead timer a publisher fact. nixci's own gate stays on msa2's lane with its hand pin
 until that lane loads the image ([[nixci-own-gate-loaded-image]]). The same seed premise
 sits under msa2's edgewalk lane volume, its own task ([[edgewalk-nix-volume-seed]]).
+
+**Amendment 2026-09-14 — the nix that builds manamesh's gate** ([[gate-realisation-memory]]).
+The image's nix is nixpkgs' default `nix`, and on 2026-09-13 that default, 2.34.8, was
+OOM-killed at 11 GiB under the 12g cap in a nine-day bump's first `flake-check`, with 1843
+derivations to build. The cause is nix 2.34's build scheduler, not the size of the work:
+each time a build finishes it wakes every derivation waiting for a build slot, and each wake
+that finds no slot holds memory until that derivation builds, so memory grows with
+derivations-to-build × builds-finished (NixOS/nix#15611 fixed it in 2.35). nixpkgs keeps its
+default `nix` on 2.34 in both `nixos-26.05` and unstable, and no public cache carries a
+static 2.35, so the image cannot move without nixci compiling nix. Decided (Daniel):
+**`flake-check` builds with manamesh's own `nixVersions.latest`** — the rule every other gate
+tool already follows (a job takes its tools from its repo's nixpkgs), extended to the nix
+that builds. The image's nix keeps its one home in nixci's `flake.lock` and runs every other
+job; both versions write the volume's store (schema 10). `latest` is never older than the
+default, so it moves with the press and needs no return; the job prints the nix it ran and
+its container's `memory.peak`. The measurements are the task's Log.
 
 ### 6. Gates for aarch64 hosts are eval-only
 

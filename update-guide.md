@@ -176,7 +176,10 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   NIXCI's nixpkgs (static tools outside `/nix`, no store layers) docker-loaded on that box
   at every converge — so its nix version rides nixci's `flake.lock`, moved by the press's
   sibling resolve and named in the receipt's `siblings:` clause, and the press MR's own
-  pipeline is still the proof (it runs on whatever image nixci serves). The day before,
+  pipeline is still the proof (it runs on whatever image nixci serves). One job builds
+  with another nix: since 2026-09-14 `flake-check` takes manamesh's own
+  `nixVersions.latest`, so the press's nixpkgs move moves it ([[gate-realisation-memory]],
+  ADR-0070 §5). The day before,
   the walk moved the pinned line once and eleven jobs died with `shell not found`: nixci's
   `/nix` volume was a snapshot of the first image that mounted it and hid the moved image's
   store; now the volume is a cache the box creates non-empty, roots per pipeline and
@@ -802,7 +805,8 @@ chore that follows in session 25.
       job runs in nixci's runner default `forge-gate:nix`, a nix build of nixci's own
       nixpkgs loaded on that box at every converge; the nix version's one home is nixci's
       `flake.lock`, moved by the press's sibling resolve (`siblings: nixci merged …` in the
-      receipt). The same day the three Pi repos' gates (wallpi, watchpi, buildpi — the same
+      receipt) — except manamesh's `flake-check`, which builds with this repo's
+      `nixVersions.latest` since 2026-09-14 ([[gate-realisation-memory]]). The same day the three Pi repos' gates (wallpi, watchpi, buildpi — the same
       `2.34.8` pin, the same volume) and forgepi's dropped their image lines too. The
       record: `# held:` for one day, after the walk moved the pin once and the press MR's
       own pipeline died on eleven jobs with `shell not found` — the volume was a snapshot

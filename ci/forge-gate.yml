@@ -46,12 +46,14 @@
 # run). NO `image:` in this file since 2026-09-04 ([[gate-image-nix-cache]]): every job
 # runs in the runner's OWN default image, `forge-gate:nix` — a nix build of nixci's
 # nixpkgs (its modules/gate-image.nix: static busybox, bash and nix copied OUTSIDE /nix,
-# no store layers) docker-loaded on that box at every converge — so the nix version has
-# one home, nixci's flake.lock, moved by every press and named in the receipt's
-# `siblings:` clause. The digest pin this replaced lived in two homes (here and nixci's
-# runner config), drifted 19 days unseen, and the day the press moved it eleven jobs died
-# at gitlab-runner's own shell probe with `shell not found`: the volume is a snapshot of
-# the first image that mounted it and hid the moved image's /nix — an image that keeps
+# no store layers) docker-loaded on that box at every converge — so the image's nix
+# version has one home, nixci's flake.lock, moved by every press and named in the
+# receipt's `siblings:` clause. One job builds with another nix: flake-check takes THIS
+# repo's `nixVersions.latest` (see flake-check below). The digest pin this replaced lived
+# in two homes (here and nixci's runner config), drifted 19 days unseen, and the day the
+# press moved it eleven jobs died at gitlab-runner's own shell probe with `shell not
+# found`: the volume is a snapshot of the first image that mounted it and hid the moved
+# image's /nix — an image that keeps
 # ⚠ THE IMAGE CARRIES busybox, bash AND nix — NOTHING ELSE. Every other binary a job
 # shells out to comes from `nix shell --inputs-from . nixpkgs#<tool>`, and that is a claim
 # about EVERY job, including the ones that rarely run. Two did not obey it and nobody
@@ -64,11 +66,10 @@
 # non-empty, roots per pipeline (flake-check below) and collects weekly (nixci's
 # forge-gate-nix-gc). kestra-validate keeps its own image: that one is the pod's image,
 # lockstep with the recipe, and carries no /nix. Jobs must carry tags: [nix]
-# — the runner record is untagged-off. Every job runs under a 5 GiB docker memory
-# cap, 5 slots wide (3g 2026-08-13 at flake-check's ~1.9 GiB warm peak; raised
-# 2026-09-01 when craig's in-gate image build made flake-check's heaviest step a
-# 1.53 GiB `next build` on top of that baseline — the 3g cap killed it at 137
-# exactly as designed, manamesh !556 / nixci !28). A NEW JOB CLASS HEAVIER THAN
+# — the runner record is untagged-off. Every job runs under a 12 GiB docker memory
+# cap, two jobs wide (nixci !35, 2026-09-04: fewer, bigger jobs for the press era; the
+# bot era ran five slots at 3g, then 5g — [[gate-realisation-memory]]'s Log has the
+# history). A NEW JOB CLASS HEAVIER THAN
 # FLAKE-CHECK dies at that cap, red and re-runnable, by design — before adding
 # one, re-measure and raise the cap in nixci's forge-runners.nix, not here.
 #
@@ -171,12 +172,28 @@ variables:
 # the maiden run room to MEASURE the compile, and every press that moves the unstable
 # input pays it again — where that build should live long-term is
 # [[gate-heavy-derivations]]'s question, decided on the number this run records.
+# ⚠ flake-check's nix is THIS repo's `nixVersions.latest`, not the image's (2026-09-14,
+# [[gate-realisation-memory]], ADR-0070 §5's amendment of that date). nix 2.34's build
+# scheduler wakes EVERY derivation waiting for a build slot each time one build finishes,
+# and each wake that finds no slot holds memory until that derivation builds — memory
+# grows with (derivations to build) × (builds finished). At the image's max-jobs = 1 that
+# killed a nine-day bump's first run at 11 GiB with 1843 derivations to build; 2.35 wakes
+# one waiter per finished child (NixOS/nix#15611). Measured locally, `nix flake check` of
+# 1200 trivial checks at max-jobs 1: 2.34.8 peaked at 8.4 GiB in 646 s, 2.35.2 at 0.25 GiB
+# in 27 s; both versions evaluate this flake to the same derivation paths, and both write
+# the volume's store (schema 10). `latest` is never older than nixpkgs' default `nix`, so
+# it autoupdates with the press and needs no return. The memory.peak line is the job's
+# own reading: a climb back toward the cap is the regression signal.
 flake-check:
   extends: .gate-job
   stage: gate
   timeout: 120m
   script:
-    - nix flake check --print-build-logs
+    - |
+      nix_latest=$(nix build --no-link --print-out-paths --inputs-from . 'nixpkgs#nixVersions.latest^out')
+      "$nix_latest/bin/nix" --version
+      "$nix_latest/bin/nix" flake check --print-build-logs
+      echo "flake-check memory.peak: $(cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo unread) bytes"
     # A root per pipeline for the closures this check just built, so nixci's weekly
     # collection of the /nix volume keeps recent landings warm ([[gate-image-nix-cache]]):
     # the three toplevels (flake.nix's checks) linked under gcroots/gate/<sha>/<host>.

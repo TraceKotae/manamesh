@@ -73,7 +73,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0067](0067-hub-control-plane.md) | The hub gains a control plane (and it writes to a spoke, not the hub repo) | Accepted |
 | [0068](0068-container-lan-default-deny.md) | Containers are denied private address space — no LAN path, no exception | Accepted |
 | [0069](0069-attended-update-sessions.md) | Attended update sessions — discovery at the button | Superseded by 0073 (2026-08-18; the attended-press principle carries forward; amends 0056, 0066) |
-| [0070](0070-self-hosted-forge-for-architecture-repos.md) | Self-hosted forge: architecture repos move to GitLab EE on a dedicated Pi | Accepted (amends 0018, 0020, 0024, 0025, 0057; extends 0062; amended by 0071, 0074) |
+| [0070](0070-self-hosted-forge-for-architecture-repos.md) | Self-hosted forge: architecture repos move to GitLab EE on a dedicated Pi | Accepted (amends 0018, 0020, 0024, 0025, 0057; extends 0062; amended by 0071, 0074; 2026-09-14 flake-check builds with nixVersions.latest) |
 | [0071](0071-touch-driven-update-ownership.md) | Touch-driven updates: one press opens every lane; the forge pair gets an owner | Superseded by 0073 (2026-08-18 — the pair lane retired with the train; amends 0049, 0070; anchors 0069) |
 | [0072](0072-mesh-brokering-canary.md) | Mesh brokering canary: a restarted scratch peer is the probe | Accepted (extends 0013, 0033) |
 | [0073](0073-service-shapes-nix-native.md) | Service shapes: the estate goes nix-native, and one press updates it | Accepted (amends 0003, 0007, 0010, 0017, 0021, 0031, 0049; anchors 0013, 0020, 0060; amended by 0075, 0080) |
