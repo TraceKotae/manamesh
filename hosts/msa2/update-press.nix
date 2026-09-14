@@ -398,7 +398,9 @@ in
         # holds a heavy honest run with margin: two downloads at their 2-h ceiling, the
         # gate at its 3-h, deploy 20 min, stage 60, backups 90, and the stop, waves and
         # reboot ≈ 45 min — ≈ 10.5 h. (The 4 h it replaces was already under the script's
-        # named bounds, 255 min.)
+        # named bounds, 255 min.) Since session 3 the deploy wait follows main's gate with the
+        # gate's own stall and 3-h ceiling; main's gate runs warm behind the MR's, so its
+        # honest share stays minutes and the ceiling is a hang backstop, not a budget.
         TimeoutStartSec = "12h";
         ExecStart = "${update-press}/bin/update-press";
       };

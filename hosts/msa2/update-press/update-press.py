@@ -213,7 +213,14 @@ DEPLOY_POKE_TOPIC = os.environ.get("DEPLOY_POKE_TOPIC",
 # runs. GATE_MAX_S is the hang backstop only — 3 h against the slowest gate measured
 # (pipeline 2553, flake-check 59 min).
 GATE_POLL_S, GATE_STALL_S, GATE_MAX_S = 20, 30 * 60, 3 * 60 * 60
-DEPLOY_POLL_S, DEPLOY_MAX_S = 15, 20 * 60
+# Point 4's wait for `deploy` to carry the landing follows main's own gate by the same rules
+# ([[press-one-run]] session 3): a failed job reds at once — deploys are PAUSED and nothing
+# will advance (ADR-0070 §7) — and the stall and the ceiling are the gate's, one home for
+# both numbers. It used to read `deploy`'s commits only, so a red main gate was a 20-min
+# timeout that guessed "the main gate may be red" ([[press-waits-read-failure]]).
+# DEPLOY_GREEN_POLLS: main's gate green while `deploy` still does not carry the landing is a
+# push that did not happen; four polls (a minute) outlast the push's own race with a read.
+DEPLOY_POLL_S, DEPLOY_GREEN_POLLS = 15, 4
 # --- point 4's foreign-landing wall ([[press-merge-rebase]]) ----------------------
 # THREE of the six repos a press merges into are fast-forward-only — architecture/manamesh
 # (point 4), manamesh/nixci (4-siblings) and architecture/wallpi (round 2), each with
@@ -233,6 +240,13 @@ STAGE_POLL_S, STAGE_MAX_S = 30, 60 * 60
 BACKUP_POLL_S, BACKUP_MAX_S = 30, 90 * 60
 WAVE_POLL_S, WAVE_MAX_S = 15, 20 * 60
 RESUME_FINALIZE_MAX_S = 25 * 60
+# 6-finalize reads msa2's own deploy state every poll and starts deploy-pull WITHOUT blocking
+# when it is idle, at most once a minute ([[press-one-run]] session 3). A blocking start ran
+# as long as the apply under it (`TimeoutStartSec=infinity`, modules/deploy-pull.nix), so the
+# bound above was checked only between starts and never held; and the loop read `applied`
+# only, so press 3 (2026-09-13 23:14Z) waited out all 25 min on a quarantine written at once.
+FINALIZE_POLL_S, FINALIZE_RESTART_S = 15, 60
+DEPLOY_PULL_UNIT = "manamesh-deploy-pull.service"
 RESUME_PODS_MAX_S = 20 * 60
 # Back to 30 min. It was doubled to 60 on 2026-08-22 because a Pi's lane landing
 # could keep watchpi's API in IncompleteRead territory for the length of a closure
@@ -352,7 +366,12 @@ _state = {"schema": "update-press/v2", "started": None, "updated": None,
           # The resolve's other three subjects ([[press-recipe-versions]] parts 1–3):
           # the sidecar's pairing, every walked recipe and every tracked image-line
           # group in the CI, runner and Kestra homes, each with its exit.
-          "netbird": None, "recipes": None, "images": None}
+          "netbird": None, "recipes": None, "images": None,
+          # GitLab's path-ruled hop ([[gitlab-update-path]]), the resolve's fourth subject.
+          "gitlab": None}
+# The state before anything touched it — a crash that is a new press's first record starts
+# from this, never from whatever a self-test left in memory (write_crash).
+_STATE_BLANK = json.dumps(_state)
 
 
 def current_boot_id() -> str:
@@ -367,8 +386,30 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+_HOLDS_RECORD = False   # see hold_record
+
+
+def hold_record():
+    """From here on this process writes the run record in STATE_FILE. Three processes share
+    that one file — the press, the resume tail (every boot AND every activation) and the Pi
+    round — and each holds the record only once it knows the run in it is its own: a new
+    press past its one-change-in-flight check (claim_run), the resume tail on a run parked at
+    5.8 or dead, the round on the record it loaded, a dry run on its scratch file. Before
+    that, write_state still narrates to the journal and nothing reaches the file
+    ([[press-crash-overwrites-record]]: on 2026-09-14 20:28:44Z the resume tail's self-test
+    crashed at an activation, and the crash handler wrote the process's blank state — with
+    one fixture line in it — over press 5's receipt and its Pi round)."""
+    globals()["_HOLDS_RECORD"] = True
+
+
 def _flush():
-    """The one atomic write of the whole state file (tmp + rename)."""
+    """The one atomic write of the whole state file (tmp + rename) — by the process that
+    holds the record, and no other (hold_record)."""
+    if not _HOLDS_RECORD:
+        if not SELF_TEST:
+            print("[update-press] state not written: this process does not hold the run "
+                  "record — the line above is the journal's only")
+        return
     tmp = STATE_FILE + ".tmp"
     os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
     with open(tmp, "w") as f:
@@ -419,7 +460,8 @@ def write_round(point: str, detail: str = "", verdict=None):
     if verdict is not None:
         r["verdict"] = verdict
     _flush()
-    print("[update-press] pi-round %s%s" % (point, ": " + detail if detail else ""))
+    print("[update-press]%s pi-round %s%s" % (" [self-test]" if SELF_TEST else "", point,
+                                              ": " + detail if detail else ""))
 
 
 def ntfy(msg: str):
@@ -620,6 +662,25 @@ def missing_tools(which=shutil.which) -> list:
     return [t for t in REQUIRED_TOOLS if which(t) is None]
 
 
+def landing_units() -> str:
+    """The previous run's units still landing, read now (landing_in_progress's verdict)."""
+    return landing_in_progress(
+        [u for u in (RESUME_UNIT, PI_ROUND_UNIT)
+         if _sctl("is-active", "--quiet", u).returncode == 0])
+
+
+def claim_run():
+    """A new press's first act: the one-change-in-flight check, whose pass is what makes the
+    record this run's (hold_record). A press refused here pages and exits, and the record
+    stays the landing run's — this check used to run after `0-preflight` had already written
+    over the record of the run it then found still landing."""
+    busy = landing_units()
+    if busy:
+        red("0-preflight", "the previous run is still landing (%s active) — one change "
+            "in flight; press again when it has concluded" % busy, cancelled=True)
+    hold_record()
+
+
 def preflight(token: str):
     write_state("0-preflight", "checking tools, kopia + forge")
     announce_drill()  # before anything is touched — vendor-hold acts at point 2
@@ -630,12 +691,6 @@ def preflight(token: str):
             % (", ".join(gone),
                "; ".join("%s: %s" % (t, REQUIRED_TOOLS[t]) for t in gone)),
             cancelled=True)
-    busy = landing_in_progress(
-        [u for u in (RESUME_UNIT, PI_ROUND_UNIT)
-         if _sctl("is-active", "--quiet", u).returncode == 0])
-    if busy:
-        red("0-preflight", "the previous run is still landing (%s active) — one change "
-            "in flight; press again when it has concluded" % busy, cancelled=True)
     # Cheapest possible home for the rule-4 cross-check: point 0's red costs nothing
     # (the red table's "0-3 | zero — nothing touched"), and a config error is a
     # refuse, not a defer — there is nothing to wait for.
@@ -3318,20 +3373,110 @@ def merge(token: str, iid: int, head_sha: str, title: str,
         head_sha = regate(new_head)
 
 
+def deploy_read(token: str, landed: str) -> tuple:
+    """Point 4's poll: (carried, pipe, newer, jobs). `carried`: the landing is an ancestor of
+    `deploy`'s tip — asked as GitLab's merge base of the two, which is the landing itself exactly
+    then, however far `deploy` has moved past it (None: unread; the list of `deploy`'s newest 30
+    commits it replaces answered "no" for anything older). `pipe`: main's pipeline for the landing ({}: none yet, None:
+    unread). `newer`: main's newest pipeline when it is newer than the landing's — main is
+    fast-forward-only, so it carries the landing too, and the pipeline it superseded is
+    buried by it (GitLab may spell that auto-cancel `failed`: ci_stats.py's rule). `jobs`:
+    the followed pipeline's jobs (None: unread). Never raises — a failed read is never a
+    verdict."""
+    carried = pipe = newer = jobs = None
+    try:
+        got = _api("/repository/merge_base?refs%%5B%%5D=%s&refs%%5B%%5D=deploy" % landed, token)
+        if isinstance(got, dict) and got.get("id"):
+            carried = got["id"] == landed
+    except Exception:  # noqa: BLE001 — unread
+        carried = None
+    if carried:
+        return carried, pipe, newer, jobs
+    try:
+        got = _api("/pipelines?ref=main&sha=%s&per_page=1" % landed, token)
+        pipe = (got[0] if got else {}) if isinstance(got, list) else None
+        if pipe and pipe.get("id"):
+            top = _api("/pipelines?ref=main&per_page=1", token)
+            if isinstance(top, list) and top and (top[0].get("id") or 0) > pipe["id"]:
+                newer = top[0]
+    except Exception:  # noqa: BLE001 — unread
+        pipe = newer = None
+    follow = newer or pipe
+    if follow and follow.get("id"):
+        try:
+            got = _api("/pipelines/%d/jobs?per_page=100" % follow["id"], token)
+            jobs = got if isinstance(got, list) else None
+        except Exception:  # noqa: BLE001 — unread
+            jobs = None
+    return carried, pipe, newer, jobs
+
+
+def deploy_step(track: dict, carried, pipe, newer, jobs, landed: str, now_s: float) -> tuple:
+    """Pure (self-tested): one poll of point 4's wait -> ('carried', sha) | ('red', why) |
+    ('wait', what) | ('quiet', what — nothing ran or changed for GATE_STALL_S). Main's gate is
+    followed by gate_step's rules verbatim — the landing's pipeline, or the newer one that
+    buried it (deploy_read) — so a failed job reds at the first poll that sees it: nothing
+    will advance `deploy` past a red main gate. A green gate whose push `deploy` still does not
+    show after DEPLOY_GREEN_POLLS polls is a red of its own; an unread `deploy` never counts."""
+    if carried:
+        return ("carried", landed)
+    follow = newer or pipe
+    if follow is None:
+        track["moved"] = now_s   # cannot see main's gate: no stall judgment, the ceiling only
+        return ("wait", "main's pipeline for %s unread" % landed[:8])
+    if not follow:
+        verdict, _ = gate_step(track, {"sha": landed, "head_pipeline": {}}, None, landed, now_s)
+        return (verdict, "no pipeline on main for %s yet" % landed[:8])
+    sha = follow.get("sha") or landed
+    verdict, info = gate_step(track, {"sha": sha, "head_pipeline": follow}, jobs, sha, now_s)
+    which = ("main's gate (pipeline %s, for the newer %s)" % (follow.get("id"), sha[:8])
+             if newer else "main's gate (pipeline %s)" % follow.get("id"))
+    if verdict == "red":
+        return ("red", "%s %s — deploys are PAUSED (ADR-0070 §7): %s"
+                % (which, info, follow.get("web_url") or "?"))
+    if verdict == "green":
+        if carried is None:
+            return ("wait", "%s green; `deploy` unread" % which)
+        track["green"] = track.get("green", 0) + 1
+        if track["green"] >= DEPLOY_GREEN_POLLS:
+            return ("red", "%s passed, but `deploy` has not carried %s for %d polls — "
+                    "advance-deploy did not push it: %s"
+                    % (which, landed[:8], track["green"], follow.get("web_url") or "?"))
+        return ("wait", "%s green — waiting for `deploy` to show it" % which)
+    return (verdict, "%s: %s" % (which, info))
+
+
 def watch_deploy(token: str, landed_sha: str):
     """`advance-deploy` fast-forwards `deploy` after the main-branch gate; the press
-    is NOT a second advancer (the FF gate stays the safety boundary) — it only waits."""
-    deadline = time.monotonic() + DEPLOY_MAX_S
-    while time.monotonic() < deadline:
-        commits = _api("/repository/commits?ref_name=deploy&per_page=30", token)
-        if any(c["id"] == landed_sha for c in commits):
+    is NOT a second advancer (the FF gate stays the safety boundary) — it only waits,
+    following that gate to its verdict (deploy_step): a red reds at once by name, a stall
+    by the gate's window, and GATE_MAX_S is the backstop."""
+    t0 = time.monotonic()
+    track: dict = {}
+    g = {"name": "manamesh", "token": token}
+    while True:
+        now_s = time.time()
+        verdict, info = deploy_step(track, *deploy_read(token, landed_sha), landed_sha, now_s)
+        if verdict == "carried":
             return
-        write_state("4-merge", "landed %s; waiting for deploy to advance"
-                    % landed_sha[:8])
+        if verdict == "red":
+            red("4-merge", "merged %s, but `deploy` will not carry it: %s"
+                % (landed_sha[:8], info))
+        if verdict == "quiet":
+            busy, unread = running_elsewhere([g])
+            if not busy:
+                red("4-merge", "merged %s, but main's gate STALLED — nothing ran or changed "
+                    "for %d min: %s%s" % (landed_sha[:8], GATE_STALL_S // 60, info,
+                                          " (running jobs unread: %s)" % unread
+                                          if unread else ""))
+            track["moved"] = now_s
+            info += " — the runner is busy with %s" % busy
+        if time.monotonic() - t0 >= GATE_MAX_S:
+            red("4-merge", "merged %s, but `deploy` did not carry it within the %d-min "
+                "ceiling: %s" % (landed_sha[:8], GATE_MAX_S // 60, info))
+        write_state("4-merge", "landed %s; waiting for deploy to advance — %s"
+                    % (landed_sha[:8], info))
         time.sleep(DEPLOY_POLL_S)
-    red("4-merge", "merged %s but `deploy` did not advance within %d min — the main "
-        "gate may be red (deploys PAUSED, ADR-0070 §7)"
-        % (landed_sha[:8], DEPLOY_MAX_S // 60))
 
 
 # --- the orchestration ladder: points 5.1-5.8 (MR 2) -----------------------------
@@ -3438,11 +3583,43 @@ def staged_verdict(st: dict, landed: str) -> tuple:
     return ("pending", None)
 
 
-def host_state(addr) -> dict | None:
+def host_read(addr) -> tuple:
+    """(state, None), or (None, why) — `why` is the reboot lane's own last word, bounded: a
+    host that cannot be read is named with its reason, never skipped in silence."""
     if addr is None:
-        return local_deploy_state()
-    rc, out, _err = run_ssh(addr, "status")
-    return parse_status(out) if rc == 0 else None
+        return local_deploy_state(), None
+    rc, out, err = run_ssh(addr, "status")
+    if rc == 0:
+        return parse_status(out), None
+    last = [ln.strip() for ln in (err or "").splitlines() if ln.strip()]
+    return None, "ssh rc=%d: %s" % (rc, last[-1][:160] if last else "no output")
+
+
+def host_state(addr) -> dict | None:
+    return host_read(addr)[0]
+
+
+def stage_wait_line(pending, seen: dict, unread: dict, now_s: float) -> str:
+    """Pure (self-tested): point 4's wait, one clause per host still pending — what its last
+    read showed, or that it could not be read, since when and why. The loop used to skip an
+    unreadable host without a word, and its bound said only "did not reach"
+    ([[press-waits-read-failure]])."""
+    def short(v):
+        return (v or "")[:8] or "none"
+    parts = []
+    for h in sorted(pending):
+        if h in unread:
+            u = unread[h]
+            parts.append("%s UNREAD %s (%s)" % (
+                h, "since the wait began" if h not in seen
+                else "for %d min" % ((now_s - u["since"]) // 60), u["why"]))
+        elif h in seen:
+            st = seen[h]
+            parts.append("%s at applied %s, staged %s" % (h, short(st.get("applied")),
+                                                          short(st.get("staged"))))
+        else:
+            parts.append("%s not read yet" % h)
+    return " · ".join(parts)
 
 
 def wait_staged(landed: str, expect_stage: bool = True) -> dict:
@@ -3457,13 +3634,18 @@ def wait_staged(landed: str, expect_stage: bool = True) -> dict:
     hosts = {"msa2": None, "nas": NAS_ADDR, "kopia": KOPIA_ADDR}
     targets: dict = {}
     modes: dict = {}
+    seen: dict = {}      # host -> its last state read
+    unread: dict = {}    # host -> {"since", "why"} while its reads fail
     pending = dict(hosts)
     deadline = time.monotonic() + STAGE_MAX_S
     while pending and time.monotonic() < deadline:
         for h, addr in sorted(pending.items()):
-            st = host_state(addr)
+            st, why = host_read(addr)
             if st is None:
-                continue  # host mid-splay/mid-build; the deadline bounds this
+                unread.setdefault(h, {"since": time.monotonic()})["why"] = why
+                continue  # named on the line and in the bound's red; the deadline bounds it
+            unread.pop(h, None)
+            seen[h] = st
             mode, top = staged_verdict(st, landed)
             if mode == "live-switched" and not expect_stage:
                 # nothing new landed this run, so the tip reached this host through
@@ -3482,12 +3664,13 @@ def wait_staged(landed: str, expect_stage: bool = True) -> dict:
                 modes[h] = mode
                 del pending[h]
         if pending:
-            write_state("4-staged", "waiting for %s on %s"
-                        % (",".join(sorted(pending)), landed[:8]))
+            write_state("4-staged", "waiting on %s: %s" % (
+                landed[:8], stage_wait_line(pending, seen, unread, time.monotonic())))
             time.sleep(STAGE_POLL_S)
     if pending:
-        red("4-staged", "%s did not reach %s within %d min"
-            % (",".join(sorted(pending)), landed[:8], STAGE_MAX_S // 60))
+        red("4-staged", "%s did not reach %s within %d min — %s"
+            % (",".join(sorted(pending)), landed[:8], STAGE_MAX_S // 60,
+               stage_wait_line(pending, seen, unread, time.monotonic())))
     write_state("4-staged", " · ".join("%s %s" % (h, modes[h]) for h in sorted(modes)))
     return targets
 
@@ -4056,6 +4239,56 @@ def hand_off_pi_round():
     print("[update-press] 6-pi-round: %s" % _state["points"]["6-pi-round"])
 
 
+def finalize_verdict(st: dict, landed: str) -> tuple:
+    """Pure (self-tested): one read of msa2's own deploy state after 5.8's reboot ->
+    ('applied', '') | ('quarantined', why) | ('pending', what it shows). The state files are
+    the work's own witness; the pull unit's state is only context for the line."""
+    if landed and st.get("quarantined") == landed:
+        return ("quarantined", "msa2 QUARANTINED %s — deploy-pull rolled it back and skips "
+                "it every tick; read `journalctl -u manamesh-deploy-apply`" % landed[:8])
+    if landed and st.get("applied") == landed:
+        return ("applied", "")
+    return ("pending", "applied %s, staged %s" % ((st.get("applied") or "")[:8] or "none",
+                                                 (st.get("staged") or "")[:8] or "none"))
+
+
+def wait_finalize(landed: str):
+    """6-finalize: msa2's deploy-pull applies the landing it rebooted into. Every
+    FINALIZE_POLL_S it reads msa2's deploy state (finalize_verdict): `applied` proceeds, a
+    quarantine reds at once by sha, and deploy-pull is started WITHOUT blocking whenever it is
+    idle, at most once per FINALIZE_RESTART_S — so RESUME_FINALIZE_MAX_S is a bound that holds
+    ([[press-one-run]] session 3; the old loop's blocking start ran as long as the apply)."""
+    deadline = time.monotonic() + RESUME_FINALIZE_MAX_S
+    last_start = None
+    while True:
+        verdict, why = finalize_verdict(local_deploy_state(), landed)
+        if verdict == "applied":
+            return
+        if verdict == "quarantined":
+            red("6-finalize", why)
+        unit = parse_status(_sctl("show", "-p", "ActiveState", "-p", "Result",
+                                  DEPLOY_PULL_UNIT).stdout)
+        pull = "deploy-pull %s (last result %s)" % (unit.get("ActiveState") or "unread",
+                                                    unit.get("Result") or "unread")
+        now = time.monotonic()
+        if now >= deadline:
+            red("6-finalize", "msa2 did not finalize %s within %d min — %s; %s; journalctl "
+                "-u manamesh-deploy-pull -u manamesh-deploy-apply"
+                % (landed[:8], RESUME_FINALIZE_MAX_S // 60, why, pull))
+        # Started unless it is KNOWN to be running: a start on a running unit joins its job,
+        # and an unread state must not become "never started".
+        if (unit.get("ActiveState") not in ("active", "activating", "deactivating", "reloading")
+                and (last_start is None or now - last_start >= FINALIZE_RESTART_S)):
+            p = _sctl("start", "--no-block", DEPLOY_PULL_UNIT)
+            if p.returncode != 0:
+                red("6-finalize", "could not start %s (rc=%d: %s)"
+                    % (DEPLOY_PULL_UNIT, p.returncode, (p.stderr or "").strip()[:200]))
+            last_start = now
+        write_state("6-finalize", "waiting for msa2 to apply %s — %s; %s"
+                    % (landed[:8], why, pull))
+        time.sleep(FINALIZE_POLL_S)
+
+
 def resume():
     st = load_state()
     act = resume_action(st, current_boot_id())
@@ -4073,6 +4306,7 @@ def resume():
         print("[update-press] resume: no press run parked at reboot — nothing to do")
         return
     _state.update(st)  # continue the SAME run's state file, points history intact
+    hold_record()      # a run parked at 5.8 or dead in a reboot is this tail's to finish
     if act == "died":
         red(st["point"], "msa2 rebooted while the run was at %s — the run is dead; "
             "investigate before pressing again" % st["point"])
@@ -4098,15 +4332,7 @@ def resume():
             DEPLOY_POKE_TOPIC, data=b"go", method="POST"), timeout=15).read()
     except Exception as e:  # noqa: BLE001 — best-effort; the miss is recorded
         _state["points"]["deploy-poke-miss"] = "%s: %s" % (type(e).__name__, e)
-    deadline = time.monotonic() + RESUME_FINALIZE_MAX_S
-    while time.monotonic() < deadline:
-        _sctl("start", "manamesh-deploy-pull.service")  # blocks through the apply
-        if local_deploy_state().get("applied") == landed:
-            break
-        time.sleep(60)
-    else:
-        red("6-finalize", "msa2 did not finalize %s within %d min (deploy state: %r)"
-            % (landed[:8], RESUME_FINALIZE_MAX_S // 60, local_deploy_state()))
+    wait_finalize(landed)
     write_state("6-pods", "waiting for pods to autostart (deliberately-off stays off)")
     if not KEEP_UP_UNITS:
         red("6-pods", "KEEP_UP_UNITS is empty — the eval-side bake broke; point 6 "
@@ -4495,6 +4721,7 @@ def pi_round():
     if not st:
         sys.exit("update-press --pi-round: no state file — nothing was handed off")
     _state.update(st)
+    hold_record()
     sib = _state.get("siblings") or {}
     names = pi_order([n for n, s in sib.items()
                       if s.get("round") == "pi" and s.get("gate")
@@ -4646,6 +4873,9 @@ def _self_test():
     fails = []
     ran = {"n": 0}  # counted, never hardcoded — a stale total is its own silent lie
     globals()["SELF_TEST"] = True   # _press's finally clears it, whatever happens
+    # Compared as TEXT at the end: a saved dict shares its nested objects with the live one,
+    # so a check against it cannot see a leak into them ([[press-crash-overwrites-record]]).
+    state_at_start = json.dumps(_state, sort_keys=True)
 
     def check(name, got, want):
         ran["n"] += 1
@@ -6033,7 +6263,8 @@ def _self_test():
             return 40 if base == OLDREV else None
 
     saved_wd2, saved_sf2 = WORK_DIR, STATE_FILE
-    saved_state2 = dict(_state)
+    saved_dump2 = json.dumps(_state, sort_keys=True)
+    saved_state2 = json.loads(saved_dump2)   # deep: resolve_sources writes into `points`
     real_forge, real_pf, real_py = Forge, prefetch_source, prefetch_yarn
     globals()["WORK_DIR"] = sws
     globals()["STATE_FILE"] = os.path.join(sws, "state.json")
@@ -6168,8 +6399,8 @@ def _self_test():
         _state.update(saved_state2)
         shutil.rmtree(sws, ignore_errors=True)
         shutil.rmtree(tree, ignore_errors=True)
-    check("source self-test leaves the run state exactly as it found it", _state,
-          saved_state2)
+    check("source self-test leaves the run state exactly as it found it",
+          json.dumps(_state, sort_keys=True), saved_dump2)
     check("sources summary: an unresolved run says so", sources_summary(),
           "sources: not resolved this run")
 
@@ -6263,6 +6494,21 @@ def _self_test():
     except (OSError, ValueError) as e:  # noqa: BLE001 — an unreadable self is a failure
         spelled = ["<own source unreadable: %s>" % e]
     check("keep-up names are never spelled as units outside the self-test", spelled, [])
+    # The record's three holders, by the call that makes each one its holder: a shape that
+    # never holds narrates to the journal only, and the wall freezes with no red.
+    try:
+        def fn_body(name):
+            start = own.index("\ndef %s(" % name)
+            end = own.find("\ndef ", start + 1)
+            return own[start:end if end > 0 else len(own)]
+        holders = [fn_body("resume").count("hold_record()"),
+                   fn_body("pi_round").count("hold_record()"),
+                   fn_body("_press").count("claim_run()"),
+                   fn_body("_press").count("hold_record()")]
+    except ValueError as e:
+        holders = ["<own source unreadable: %s>" % e]
+    check("the record's holders: resume, pi_round, a press's claim and a dry run's scratch",
+          holders, [1, 1, 1, 1])
 
     # --- 5.2 and 5.8 as callers ([[press-stop-pods-batch]]) -----------------------
     # The receipt reader is a CONSUMER of the stop unit's `stop-pods/v1` contract, so
@@ -7110,6 +7356,284 @@ def _self_test():
                 refusal = str(e)
             check("re-gate: a stalled rebased head refuses by name",
                   "STALLED at the gate" in refusal and "left open" in refusal, True)
+
+            # 10. Every wait reads the failure it waits on ([[press-one-run]] session 3):
+            #     point 4's deploy wait, 4-staged's unreadable host, 6-finalize's quarantine
+            #     and its bound — each loop driven through its failure, on the moved clock.
+            real_waits = (DEPLOY_POLL_S, STAGE_POLL_S, STAGE_MAX_S, FINALIZE_POLL_S,
+                          FINALIZE_RESTART_S, RESUME_FINALIZE_MAX_S)
+            real_reads = (local_deploy_state, _sctl, host_read)
+            (globals()["DEPLOY_POLL_S"], globals()["STAGE_POLL_S"], globals()["STAGE_MAX_S"],
+             globals()["FINALIZE_POLL_S"], globals()["FINALIZE_RESTART_S"],
+             globals()["RESUME_FINALIZE_MAX_S"]) = (600, 600, 3600, 60, 120, 600)
+            L = "c" * 40
+
+            def exit_detail(fn, *a):
+                try:
+                    fn(*a)
+                    return "no exit"
+                except SystemExit:
+                    return _state.get("detail", "")
+            try:
+                pl = lambda st_, pid=9, sha=L: {"id": pid, "sha": sha, "status": st_,
+                                                "web_url": "P%d" % pid}
+                v, why = deploy_step({}, False, pl("running"), None,
+                                     [j("flake-check", "failed", failure_reason="script_failure",
+                                        web_url="J"), j("x", "running")], L, 0)
+                check("deploy_step: a failed main job reds at once — deploys PAUSED, by name",
+                      (v, "failed at job flake-check" in why and "PAUSED" in why), ("red", True))
+                check("deploy_step: `deploy` carrying the landing is the verdict",
+                      deploy_step({}, True, None, None, None, L, 0), ("carried", L))
+                v, why = deploy_step({}, False, None, None, None, L, 0)
+                check("deploy_step: an unread pipeline waits and says so",
+                      (v, "unread" in why), ("wait", True))
+                v, why = deploy_step({}, False, {}, None, None, L, 0)
+                check("deploy_step: no pipeline yet waits and says so",
+                      (v, "no pipeline on main for cccccccc yet" in why), ("wait", True))
+                v, why = deploy_step({}, False, pl("failed"), pl("running", 12, "d" * 40),
+                                     [j("f", "running")], L, 0)
+                check("deploy_step: a landing pipeline buried by a newer one follows the newer",
+                      (v, "for the newer dddddddd" in why), ("wait", True))
+                v, why = deploy_step({}, False, pl("failed"), pl("failed", 12, "d" * 40),
+                                     [j("tofu-validate", "failed",
+                                        failure_reason="script_failure")], L, 0)
+                check("deploy_step: the newer pipeline's failure is the verdict",
+                      (v, "tofu-validate" in why and "pipeline 12" in why), ("red", True))
+                trk: dict = {}
+                check("deploy_step: a green gate whose push never shows reds after its polls",
+                      [deploy_step(trk, False, pl("success"), None, [], L, i)[0]
+                       for i in range(DEPLOY_GREEN_POLLS)],
+                      ["wait"] * (DEPLOY_GREEN_POLLS - 1) + ["red"])
+                trk = {}
+                check("deploy_step: a green gate over an unread `deploy` never counts",
+                      [deploy_step(trk, None, pl("success"), None, [], L, i)[0]
+                       for i in range(DEPLOY_GREEN_POLLS + 1)], ["wait"] * (DEPLOY_GREEN_POLLS + 1))
+
+                def deploy_forge(script):
+                    """per poll: (deploy carries the landing, the landing pipeline's status or
+                    None for none yet, its jobs); the last entry repeats."""
+                    st = {"poll": 0, "cur": script[0]}
+
+                    def stub(req, *a, **k):
+                        url = req.full_url
+                        if "/repository/merge_base" in url:
+                            st["cur"] = script[min(st["poll"], len(script) - 1)]
+                            st["poll"] += 1
+                            return _Body({"id": L if st["cur"][0] else "e" * 40})
+                        if "/jobs?scope" in url:
+                            return _Body([])
+                        if "/pipelines/" in url:
+                            return _Body(st["cur"][2])
+                        if "/pipelines?" in url:
+                            s_ = st["cur"][1]
+                            return _Body([] if s_ is None else
+                                         [{"id": 9, "sha": L, "status": s_, "web_url": "P9"}])
+                        return _Body({})   # ntfy
+                    return st, stub
+
+                st, urllib.request.urlopen = deploy_forge([(False, "running", [
+                    j("flake-check", "failed", failure_reason="script_failure"),
+                    j("f", "running")])])
+                out = exit_detail(watch_deploy, "tok", L)
+                check("watch_deploy: a failed main job reds at the FIRST poll, by name",
+                      (st["poll"], "failed at job flake-check" in out and "PAUSED" in out),
+                      (1, True))
+                st, urllib.request.urlopen = deploy_forge(
+                    [(False, None, [])] * 2 + [(False, "running", [j("f", "running")])]
+                    + [(True, "success", [])])
+                check("watch_deploy: no pipeline yet, then running, then carried — returns",
+                      (watch_deploy("tok", L), st["poll"]), (None, 4))
+                st, urllib.request.urlopen = deploy_forge([(False, "pending", [j("a", "pending")])])
+                out = exit_detail(watch_deploy, "tok", L)
+                check("watch_deploy: nothing running or changing reds STALLED",
+                      "main's gate STALLED" in out and "1 pending" in out, True)
+                st, urllib.request.urlopen = deploy_forge([(False, "running", [j("f", "running")])])
+                out = exit_detail(watch_deploy, "tok", L)
+                check("watch_deploy: the ceiling is the backstop, and says so",
+                      "within the 60-min ceiling" in out, True)
+
+                urllib.request.urlopen = lambda *a, **k: _Body({})   # red()'s ntfy
+                staged_ = ({"staged": L, "staged_top": "/nix/store/t"}, None)
+
+                def hosts_reading(script):
+                    n: dict = {}
+
+                    def read(addr):
+                        h = {None: "msa2", NAS_ADDR: "nas", KOPIA_ADDR: "kopia"}[addr]
+                        i = n[h] = n.get(h, -1) + 1
+                        return script[h][min(i, len(script[h]) - 1)]
+                    return read
+                timeout_ = (None, "ssh rc=255: ssh: connect to host 100.94.1.94 port 22: "
+                                  "Connection timed out")
+                globals()["host_read"] = hosts_reading(
+                    {"msa2": [staged_], "kopia": [staged_], "nas": [timeout_]})
+                out = exit_detail(wait_staged, L)
+                check("wait_staged: a host never read is named with its reason at the bound",
+                      ("nas did not reach cccccccc within 60 min" in out,
+                       "nas UNREAD since the wait began (ssh rc=255: ssh: connect to host "
+                       "100.94.1.94 port 22: Connection timed out)" in out), (True, True))
+                globals()["host_read"] = hosts_reading(
+                    {"msa2": [staged_], "kopia": [staged_],
+                     "nas": [({"applied": "a" * 40}, None)] * 2
+                     + [(None, "ssh rc=255: No route to host")]})
+                out = exit_detail(wait_staged, L)
+                check("wait_staged: a host that went dark says how long, and its last word",
+                      "nas UNREAD for 40 min (ssh rc=255: No route to host)" in out, True)
+                globals()["host_read"] = hosts_reading(
+                    {"msa2": [staged_], "kopia": [staged_], "nas": [({"applied": "a" * 40}, None)]})
+                out = exit_detail(wait_staged, L)
+                check("wait_staged: a readable host that never staged says what it shows",
+                      "nas at applied aaaaaaaa, staged none" in out, True)
+                globals()["host_read"] = hosts_reading(
+                    {"msa2": [staged_], "kopia": [staged_], "nas": [timeout_, staged_]})
+                check("wait_staged: a host unread at first and staged after is taken",
+                      sorted(wait_staged(L)), ["kopia", "msa2", "nas"])
+                check("stage_wait_line: each host's own clause",
+                      stage_wait_line({"a": 1, "b": 1, "c": 1, "d": 1},
+                                      {"b": {"applied": "b" * 40, "staged": L}, "c": {}},
+                                      {"a": {"since": 0, "why": "w"}, "c": {"since": 60, "why": "x"}},
+                                      660),
+                      "a UNREAD since the wait began (w) · b at applied bbbbbbbb, staged cccccccc"
+                      " · c UNREAD for 10 min (x) · d not read yet")
+                globals()["host_read"] = real_reads[2]
+
+                def finalize_box(states, units, start_rc=0):
+                    """msa2's deploy state per read and deploy-pull's ActiveState per show, the
+                    last of each repeating; every start's clock recorded."""
+                    st = {"reads": 0, "shows": 0, "starts": []}
+
+                    def lds():
+                        st["reads"] += 1
+                        return states[min(st["reads"] - 1, len(states) - 1)]
+
+                    def sctl(*args):
+                        if args[0] == "show":
+                            st["shows"] += 1
+                            return subprocess.CompletedProcess(args, 0, "ActiveState=%s\nResult="
+                                                               "success\n" % units[min(
+                                                                   st["shows"] - 1,
+                                                                   len(units) - 1)], "")
+                        if args[0] == "start":
+                            st["starts"].append(clock[0])
+                            return subprocess.CompletedProcess(
+                                args, start_rc, "", "Unit x.service not found." if start_rc
+                                else "")
+                        return subprocess.CompletedProcess(args, 0, "", "")
+                    globals()["local_deploy_state"], globals()["_sctl"] = lds, sctl
+                    return st
+                waiting_ = {"applied": "a" * 40, "staged": L}
+                st = finalize_box([waiting_, {"applied": "a" * 40, "quarantined": L}], ["inactive"])
+                out = exit_detail(wait_finalize, L)
+                check("wait_finalize: a quarantine reds at the read that sees it, by sha",
+                      (st["reads"], "msa2 QUARANTINED cccccccc" in out), (2, True))
+                st = finalize_box([waiting_] * 3 + [{"applied": L}], ["inactive"])
+                t0_ = clock[0]
+                check("wait_finalize: applied proceeds; an idle pull is started, once a minute "
+                      "at most", (wait_finalize(L), st["reads"],
+                                  [t - t0_ for t in st["starts"]]), (None, 4, [0, 120]))
+                st = finalize_box([waiting_], ["activating"])
+                out = exit_detail(wait_finalize, L)
+                check("wait_finalize: the bound holds over a pull still running, and names both",
+                      ("did not finalize cccccccc within 10 min" in out,
+                       "applied aaaaaaaa, staged cccccccc" in out,
+                       "deploy-pull activating" in out, st["starts"]), (True, True, True, []))
+                st = finalize_box([waiting_], ["inactive"], start_rc=5)
+                out = exit_detail(wait_finalize, L)
+                check("wait_finalize: a start the box refuses reds by name",
+                      "could not start manamesh-deploy-pull.service (rc=5: Unit x.service not "
+                      "found.)" in out, True)
+                globals()["local_deploy_state"], globals()["_sctl"] = real_reads[:2]
+
+                # A crash marks the record it belongs to, and no other
+                # ([[press-crash-overwrites-record]]) — each shape against a real file.
+                check("run_mode: the four shapes",
+                      [run_mode(a) for a in (["x"], ["x", "--resume"], ["x", "--pi-round"],
+                                             ["x", "--self-test", "--resume"])],
+                      ["press", "resume", "pi-round", "self-test"])
+                parked = {"schema": "update-press/v2", "started": "2026-09-14T12:00:32Z",
+                          "point": "5.8-reboot", "points": {"5.8-reboot": "rebooting"},
+                          "verdict": None, "landed": L, "boot_id": "b-earlier", "pi_round": None}
+                finished = dict(parked, point="6-done", verdict="green",
+                                pi_round={"point": "7-pi-done", "verdict": "red", "points": {},
+                                          "boxes": {}})
+                rounding = dict(finished, pi_round={"point": "7-pi-lane", "verdict": None,
+                                                    "points": {}, "boxes": {}})
+                check("crash_claim: a run of THIS boot is live — not the tail's",
+                      crash_claim("resume", False, dict(parked, boot_id="b1"), "b1", ""), "none")
+                check("crash_claim: a run that died in a reboot is the tail's",
+                      crash_claim("resume", False, dict(parked, point="5.4-backup-all"), "b1",
+                                  ""), "parked")
+                check("crash_claim: a process that holds the record marks it",
+                      crash_claim("press", True, None, "", "busy"), "held")
+                crash_file = os.path.join(os.environ.get("TMPDIR", "/tmp"),
+                                          "update-press-selftest-crash.json")
+                real_argv, real_mode, real_sf3 = sys.argv, MODE, STATE_FILE
+                globals()["STATE_FILE"] = crash_file
+
+                def crash_as(argv, record, busy=""):
+                    with open(crash_file, "w") as f:
+                        json.dump(record, f)
+                    with open(crash_file) as f:
+                        before = f.read()
+                    sys.argv = ["update-press"] + argv
+                    globals()["_sctl"] = lambda *a: subprocess.CompletedProcess(
+                        a, 0 if busy and a[-1] == busy else 3, "", "")
+                    _state.clear()
+                    _state.update(json.loads(_STATE_BLANK))
+                    _state["points"]["2-resolve"] = "a fixture line"   # what a self-test leaves
+                    try:
+                        write_crash("unhandled: FileNotFoundError: 'sh'")
+                    finally:
+                        globals()["_HOLDS_RECORD"], globals()["MODE"] = False, real_mode
+                        sys.argv = real_argv
+                        globals()["_sctl"] = real_reads[1]
+                    with open(crash_file) as f:
+                        after = f.read()
+                    return before == after, json.loads(after)
+                try:
+                    check("write_crash: the resume tail leaves a finished run's record alone",
+                          crash_as(["--resume"], finished)[0], True)
+                    same, rec = crash_as(["--resume"], parked)
+                    check("write_crash: a run parked at 5.8 is marked, its history intact",
+                          (same, rec["point"], rec["verdict"], rec["landed"],
+                           sorted(rec["points"])), (False, "CRASH", "red", L,
+                                                    ["5.8-reboot", "CRASH"]))
+                    same, rec = crash_as(["--pi-round"], rounding)
+                    check("write_crash: a round in flight is marked in pi_round; round 1 stands",
+                          (rec["pi_round"]["point"], rec["pi_round"]["verdict"], rec["verdict"],
+                           rec["point"]), ("CRASH", "red", "green", "6-done"))
+                    check("write_crash: a round that concluded is left alone",
+                          crash_as(["--pi-round"], finished)[0], True)
+                    same, rec = crash_as([], finished)
+                    check("write_crash: a new press's crash is its own fresh record — no fixture",
+                          (rec["point"], rec["verdict"], sorted(rec["points"]), rec["landed"]),
+                          ("CRASH", "red", ["CRASH"], None))
+                    check("write_crash: a new press never writes over a run still landing",
+                          crash_as([], parked, busy=RESUME_UNIT)[0], True)
+                    check("write_crash: a bare self-test never writes a record",
+                          crash_as(["--self-test"], parked)[0], True)
+                    with open(crash_file, "w") as f:
+                        json.dump(parked, f)
+                    globals()["_sctl"] = lambda *a: subprocess.CompletedProcess(
+                        a, 0 if a[-1] == RESUME_UNIT else 3, "", "")
+                    out = exit_detail(claim_run)
+                    with open(crash_file) as f:
+                        kept = json.load(f) == parked
+                    check("claim_run: a press refused while a run lands writes nothing over it",
+                          ("still landing" in out, kept, _HOLDS_RECORD), (True, True, False))
+                finally:
+                    globals()["STATE_FILE"], globals()["_HOLDS_RECORD"] = real_sf3, False
+                    globals()["_sctl"] = real_reads[1]
+                    try:
+                        os.remove(crash_file)
+                    except OSError:
+                        pass
+            finally:
+                (globals()["DEPLOY_POLL_S"], globals()["STAGE_POLL_S"], globals()["STAGE_MAX_S"],
+                 globals()["FINALIZE_POLL_S"], globals()["FINALIZE_RESTART_S"],
+                 globals()["RESUME_FINALIZE_MAX_S"]) = real_waits
+                (globals()["local_deploy_state"], globals()["_sctl"],
+                 globals()["host_read"]) = real_reads
         finally:
             time.time, time.monotonic = real_time, real_mono
             globals()["GATE_POLL_S"] = real_poll
@@ -7122,6 +7646,9 @@ def _self_test():
         _state.clear()
         _state.update(snapshot)
 
+    check("self-test: every block leaves the run state exactly as it found it",
+          json.dumps(_state, sort_keys=True), state_at_start)
+    check("self-test: it ends holding no record", _HOLDS_RECORD, False)
     if fails:
         print("update-press self-test: FAILED %d of %d" % (len(fails), ran["n"]),
               file=sys.stderr)
@@ -7149,7 +7676,7 @@ def _self_test():
           "machine incl. the false-landing trap and the reboot stages — rebooting/"
           "booted/committed/reverted, the per-box window, the loop seam — the "
           "defer-vs-red verdict, the "
-          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass) and its vendor-hold DRILL (the seam doctors one variable of one named sibling's lock and the REAL guard writes the hold, the same lock undrilled still passes, the caller's lock unmutated, no leak to another sibling or another drill, and a shape the seam cannot use is 'unavailable' rather than a silent pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: a fresh green met, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched), the press's own PATH (every required tool carries its why, a missing one is named in declaration order, and the two INHERITED from prefetch-yarn-deps' branches are declared rather than assumed), that tool's MASKING (node noise and stack frames dropped, the Error line and object dump kept, the worker-race named with the way to see the cause, a different rm failure not mistaken for it, the excerpt bounded), the self-test's own journal marker, and the waits that follow progress (a download under the real follow tool keeps its code, stdout and stderr; a stall and a ceiling hold by a verdict-first reason and land in the receipt; a missing report is an error; the gate reds a failed job at the first poll, never an old head's, a blip the gate retries or an unreadable job list, stalls only when nothing runs anywhere, follows a runner busy elsewhere and a 2-h job, and keeps its ceiling; the Pi round's lane reading — stages, a blind snapshot, counters over the floor, a restarted fetch, an unread counter)"
+          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass) and its vendor-hold DRILL (the seam doctors one variable of one named sibling's lock and the REAL guard writes the hold, the same lock undrilled still passes, the caller's lock unmutated, no leak to another sibling or another drill, and a shape the seam cannot use is 'unavailable' rather than a silent pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: a fresh green met, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched), the press's own PATH (every required tool carries its why, a missing one is named in declaration order, and the two INHERITED from prefetch-yarn-deps' branches are declared rather than assumed), that tool's MASKING (node noise and stack frames dropped, the Error line and object dump kept, the worker-race named with the way to see the cause, a different rm failure not mistaken for it, the excerpt bounded), the self-test's own journal marker, and the waits that follow progress (a download under the real follow tool keeps its code, stdout and stderr; a stall and a ceiling hold by a verdict-first reason and land in the receipt; a missing report is an error; the gate reds a failed job at the first poll, never an old head's, a blip the gate retries or an unreadable job list, stalls only when nothing runs anywhere, follows a runner busy elsewhere and a 2-h job, and keeps its ceiling; the Pi round's lane reading — stages, a blind snapshot, counters over the floor, a restarted fetch, an unread counter), the waits that read their failure (main's gate followed to `deploy`: a failed job reds at the first poll, a newer pipeline buries the one it superseded, a green gate whose push never shows reds, a stall and the ceiling; an unreadable wave host named with its reason and how long; 6-finalize reds a quarantine at the read that sees it, starts an idle pull once a minute at most and holds its bound over a running one), and the run record's one writer (a crash marks the run it belongs to or leaves the record alone, a refused press writes nothing, the self-test leaves the state as it found it and holds no record)"
           % (ran["n"], ran["n"]))
 
 
@@ -7164,6 +7691,66 @@ def crash_detail(tb: str) -> str:
     return "unhandled: %s" % (lines[-1].strip() if lines else "unknown")
 
 
+def run_mode(argv) -> str:
+    """Pure (self-tested): which of the script's four shapes this process is."""
+    for flag, mode in (("--self-test", "self-test"), ("--resume", "resume"),
+                       ("--pi-round", "pi-round")):
+        if flag in argv:
+            return mode
+    return "press"
+
+
+def crash_claim(mode: str, holds: bool, disk, boot_id: str, busy: str) -> str:
+    """Pure (self-tested): whose record an unhandled crash is written onto.
+      'held'   this process already holds the record — mark the crash on it.
+      'parked' it crashed before reading a record that is waiting on it: the resume tail's
+               run parked at 5.8 or dead in a reboot, or a Pi round with a point and no
+               verdict — load that record and mark the crash there, its history intact.
+      'fresh'  a new press that crashed before its claim while nothing is landing — the
+               crash is its own new record, as a new run's first line always is.
+      'none'   the record belongs to a run still going or to a finished one this process
+               has no claim on — leave it; this unit's failure and the journal are the
+               crash's voice. A bare --self-test never holds a record.
+    Without it the handler flushed whatever the process held, which before a load is a
+    blank state (2026-09-14 20:28:44Z: press 5's receipt and Pi round, replaced)."""
+    if holds:
+        return "held"
+    if mode == "resume":
+        return "parked" if resume_action(disk, boot_id) in ("resume", "died") else "none"
+    if mode == "pi-round":
+        return "parked" if pi_round_pending(disk) else "none"
+    if mode == "press":
+        return "none" if busy else "fresh"
+    return "none"
+
+
+def write_crash(detail: str):
+    """main()'s CRASH line, onto the record crash_claim names."""
+    global MODE
+    mode = run_mode(sys.argv)
+    disk = None if _HOLDS_RECORD else load_state()
+    busy = landing_units() if mode == "press" and not _HOLDS_RECORD else ""
+    claim = crash_claim(mode, _HOLDS_RECORD, disk, current_boot_id(), busy)
+    print("[update-press]%s CRASH onto the record: %s — %s" % (
+        " [self-test]" if SELF_TEST else "", claim, {
+            "held": "this run's", "parked": "the run waiting on this unit, loaded from disk",
+            "fresh": "a new press's own", "none": "left as it is"}[claim]))
+    if claim == "none":
+        return
+    if claim in ("parked", "fresh"):
+        _state.clear()
+        _state.update(disk if claim == "parked" else json.loads(_STATE_BLANK))
+        if mode == "pi-round":
+            MODE = "pi-round"
+        hold_record()
+    # verdict="red" is load-bearing, not decoration: the press unit's own
+    # failure is this crash's voice. A verdict-less CRASH state would make
+    # the resume unit scream "died" a SECOND time — into whatever converge
+    # restarts it next, failing that activation and quarantining an
+    # unrelated rev (measured 2026-08-22 08:20Z, rev 718cf3e8).
+    write_state("CRASH", detail, verdict="red")
+
+
 def main():
     try:
         return _press()
@@ -7172,12 +7759,7 @@ def main():
     except Exception:
         tb = traceback.format_exc()
         try:
-            # verdict="red" is load-bearing, not decoration: the press unit's own
-            # failure is this crash's voice. A verdict-less CRASH state would make
-            # the resume unit scream "died" a SECOND time — into whatever converge
-            # restarts it next, failing that activation and quarantining an
-            # unrelated rev (measured 2026-08-22 08:20Z, rev 718cf3e8).
-            write_state("CRASH", crash_detail(tb), verdict="red")
+            write_crash(crash_detail(tb))
         except Exception:
             pass
         print(tb, file=sys.stderr)
@@ -7208,7 +7790,9 @@ def _press():
         WORK_DIR = os.getcwd()
         STATE_FILE = os.path.join(os.environ.get("TMPDIR", "/tmp"),
                                   "update-press-dry-state.json")
+        hold_record()   # its own scratch record, never the live one
     else:
+        claim_run()
         try:
             token = open(TOKEN_FILE).read().strip()
         except OSError:
