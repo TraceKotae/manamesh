@@ -1019,6 +1019,22 @@ the task's Log. Same landing: every Python unit on every host narrates unbuffere
 (`modules/base.nix`) — until then the press journal lost every line after its last 8 KB flush
 to the 5.8 reboot, which is why no full press's ladder had ever reached `journalctl`.
 
+### A landing quarantined mid-press — clearing it by hand, when the cause is known to be gone
+
+A press reds `4-staged` or `6-finalize` when msa2 quarantines the landing
+(`/var/lib/manamesh/state/quarantined` holds its sha), and deploy-pull then skips that sha
+until a newer one stages over it — so with upstream unchanged, no press can finish the job.
+Measured 2026-09-13/14, twice: a transient build failure ([[deploy-apply-build-error-discarded]])
+and a same-generation finalize switch exiting 4 on reconcilers that raced Nextcloud's cold start
+([[msa2-fstrim-activation-quarantine]]). Clearing it is a hand action on msa2 and Daniel's call,
+and only after the cause is shown gone (a rebuild that passes, a unit that now starts):
+read the record and refuse unless it names the landed sha; refuse while
+`manamesh-deploy-apply`/`-pull` is active, or while any failed unit remains that would fail the
+switch again; `rm` the record; `systemctl reset-failed` the deploy and press units; `systemctl
+start --no-block manamesh-deploy-pull`; watch `/api/host.deploy` (no login) to `staged` or
+`applied`. A staged landing then needs a press to run the ladder — the standing-debt check finds
+it on every wave host; a boot-time finalize that clears reads `applied` with nothing more to do.
+
 ### A rebase in the state file is normal — it means someone else landed ([[press-merge-rebase]])
 
 `4-merge: manamesh: main moved under the gate — rebasing (1/2) and re-gating` is the press
