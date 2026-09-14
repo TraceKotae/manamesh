@@ -17,7 +17,7 @@ Three services are declarative today — **Nextcloud**, **Matrix**, **GitLab** �
 
 ### The shared contract
 - **oneshot systemd unit**, `RemainAfterExit = true` — a changed user list ⇒ a changed unit ⇒ re-runs on the next `nixos-rebuild switch`. Ordered `after` docker + the service pod.
-- **Pod down / not yet healthy ⇒ SKIP** (exit 0). A failed unit *at switch time* would trip the deploy-loop rollback (#42), so convergence waits for the next switch. Each unit waits (generous bound) for an *installed/healthy* app, then runs once.
+- **Pod down / not yet healthy ⇒ SKIP** (exit 0). A failed unit *at switch time* would trip the deploy-loop rollback (#42), so convergence waits for the next switch. (That holds for a switch to a *new* generation. A switch onto the generation already running — a prose-only sha, a post-reboot finalize — no longer rolls back or quarantines since 2026-09-14: the failed unit reds the host by name, ADR-0020's amendment.) Each unit waits (generous bound) for an *installed/healthy* app, then runs once.
 - **Ensure-exists + ASSERT — nothing else.** Creates missing accounts; re-asserts email / enabled / role / (GitLab) memberships every run.
 - **Passwords are NEVER managed.** Creation sets a random throwaway and fires a *set-your-own-password* invite; the human owns their password (and display name) thereafter. **No account secret ever lives in git or sops.**
 - **`enabled = false` = the declarative kill switch** — non-destructive + reversible (disable / lock / block). **No auto-delete:** dropping a list entry does nothing; destroying an account is a deliberate human act.

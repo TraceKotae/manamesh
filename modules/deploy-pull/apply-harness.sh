@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# apply-harness.sh — proves every branch of apply-lib.sh, at BUILD (apply-lib.nix runs it
+# inside the derivation that ships the lib, so `nix flake check` and every host's own
+# converge fail on a broken branch). Runs under `set -euo pipefail`, stricter than the
+# apply's own `set -uo pipefail`: a function that survives errexit here survives the unit.
+#
+#   bash apply-harness.sh path/to/apply-lib.sh
+set -euo pipefail
+lib="$1"
+tmp=$(mktemp -d)
+tmp=$(readlink -e "$tmp")   # same_generation compares resolved paths: the fixtures must be too
+trap 'rm -rf "$tmp"' EXIT
+
+# A stub `nix`: NIX_STUB_MODE picks its answer, and every mode first prints nix-shaped
+# progress to stderr, so the excerpt rule meets the noise it will meet on a host. The
+# shebang is THIS bash, never /usr/bin/env — the nix sandbox has no /usr/bin (forge-retry's
+# harness measured what a stub that cannot exec does to "must fail" checks).
+stub="$tmp/nix"
+printf '#!%s\n' "$BASH" > "$stub"
+cat >> "$stub" <<'EOF'
+[ "$1 $2 $3" = "build --no-link --print-out-paths" ] || { echo "stub nix: unexpected arguments: $*" >&2; exit 99; }
+echo "these 3 paths will be fetched (1.20 MiB download, 4.10 MiB unpacked):" >&2
+echo "copying path '/nix/store/aaaa-noise' from 'https://cache.nixos.org'..." >&2
+fail() {
+  echo "error: unable to download 'https://cache.nixos.org/nar/x.nar.zst': Timeout was reached (28)" >&2
+  echo "error: some substitutes for the outputs of derivation '/nix/store/bbbb-x.drv' failed (usually happens due to networking issues); try '--fallback' to build derivation from source" >&2
+  exit 1
+}
+case "${NIX_STUB_MODE:-}" in
+  ok)    echo "/nix/store/cccc-nixos-system-test" ;;
+  fail)  fail ;;
+  empty) exit 0 ;;                         # exits 0, prints no path
+  quiet) exit 1 ;;                         # dies with no `error:` line
+  long)  echo "error: builder for '/nix/store/dddd-x.drv' failed with exit code 2;" >&2
+         for i in $(seq 1 60); do echo "       > build line $i" >&2; done
+         exit 1 ;;
+  flaky) c=$(cat "$NIX_STUB_COUNT" 2>/dev/null || echo 0); c=$((c + 1)); echo "$c" > "$NIX_STUB_COUNT"
+         if [ "$c" -ge 3 ]; then echo "/nix/store/cccc-nixos-system-test"; else fail; fi ;;
+  *)     echo "stub nix: NIX_STUB_MODE unset" >&2; exit 99 ;;
+esac
+EOF
+chmod +x "$stub"
+
+# shellcheck disable=SC1090
+. "$lib"
+export DEPLOY_BUILD_SLEEP=0
+unset DEPLOY_BUILD_ATTEMPTS DEPLOY_LOG_TAG
+
+pass=0; fail=0
+ok()  { pass=$((pass + 1)); echo "ok   $1"; }
+bad() { fail=$((fail + 1)); echo "FAIL $1"; }
+check() { local name="$1"; shift; if "$@"; then ok "$name"; else bad "$name"; fi; }
+not_grep() { ! grep -q "$@"; }
+not_() { ! "$@"; }
+err="$tmp/err"
+cnt="$tmp/cnt"; export NIX_STUB_COUNT="$cnt"
+ref=".#nixosConfigurations.test.config.system.build.toplevel"
+path=/nix/store/cccc-nixos-system-test
+
+# --- build_toplevel ----------------------------------------------------------------
+# 1. first attempt succeeds: the path on stdout, nothing logged.
+rc=0; out=$(NIX_STUB_MODE=ok build_toplevel "$stub" "$ref" 2>"$err") || rc=$?
+check "first attempt succeeds: rc 0" [ "$rc" = 0 ]
+check "  prints the store path" [ "$out" = "$path" ]
+check "  logs nothing" [ ! -s "$err" ]
+
+# 2. a blip: two failures, then the build passes.
+rm -f "$cnt"
+rc=0; out=$(NIX_STUB_MODE=flaky build_toplevel "$stub" "$ref" 2>"$err") || rc=$?
+check "a blip: rc 0 on attempt 3" [ "$rc" = 0 ]
+check "  prints the store path" [ "$out" = "$path" ]
+check "  two retry lines, numbered, naming the host as the suspect" \
+  [ "$(grep -c '^\[deploy-apply\] build attempt [12]/3 failed (exit 1) — the gate built this toplevel, so suspect this host' "$err")" = 2 ]
+check "  each carries nix's own error line" [ "$(grep -c '^    error: unable to download' "$err")" = 2 ]
+check "  the progress noise stays out" not_grep 'copying path' "$err"
+check "  no giving-up line" not_grep 'giving up' "$err"
+
+# 3. the bound: every attempt fails — rc 1 after three, the error of the last one kept.
+rc=0; out=$(NIX_STUB_MODE=fail build_toplevel "$stub" "$ref" 2>"$err") || rc=$?
+check "persistent failure: rc 1" [ "$rc" = 1 ]
+check "  prints no path" [ -z "$out" ]
+check "  three attempts logged" [ "$(grep -c 'build attempt [123]/3 failed' "$err")" = 3 ]
+check "  the giving-up line states the SHIPPED bound (3 attempts)" \
+  grep -q '^\[deploy-apply\] build attempt 3/3 failed (exit 1) — giving up after 2 × 0 s waited:$' "$err"
+check "  every attempt keeps both of nix's error lines" [ "$(grep -c '^    error: some substitutes' "$err")" = 3 ]
+
+# 4. the default SLEEP (300 s), stated and never slept: one attempt gives up before any pause.
+rc=0
+# shellcheck disable=SC2016 # single quotes are the point: the inner bash sources $0
+DEPLOY_BUILD_ATTEMPTS=1 NIX_STUB_MODE=fail env -u DEPLOY_BUILD_SLEEP bash -c '. "$0"; build_toplevel "$1" x' "$lib" "$stub" 2>"$err" >/dev/null || rc=$?
+check "default SLEEP is 300 s (stated, never slept)" grep -q 'giving up after 0 × 300 s waited' "$err"
+check "  and that is rc 1" [ "$rc" = 1 ]
+
+# 5. an exit 0 that prints no path is a failure (absent ≠ fine).
+rc=0; out=$(NIX_STUB_MODE=empty DEPLOY_BUILD_ATTEMPTS=1 build_toplevel "$stub" "$ref" 2>"$err") || rc=$?
+check "exit 0 with no path: rc 1" [ "$rc" = 1 ]
+check "  named as such" grep -q 'failed (exit 0, no store path)' "$err"
+check "  and nix's last lines stand in for the missing error" grep -q '^    copying path' "$err"
+
+# 6. a death with no `error:` line: the tail of what nix printed is the excerpt.
+rc=0; out=$(NIX_STUB_MODE=quiet DEPLOY_BUILD_ATTEMPTS=1 build_toplevel "$stub" "$ref" 2>"$err") || rc=$?
+check "quiet death: rc 1" [ "$rc" = 1 ]
+check "  the tail stands in for the error" grep -q '^    these 3 paths will be fetched' "$err"
+
+# 7. the excerpt is sized for the sentence: at most 30 lines from the first `error:`.
+rc=0; out=$(NIX_STUB_MODE=long DEPLOY_BUILD_ATTEMPTS=1 build_toplevel "$stub" "$ref" 2>"$err") || rc=$?
+check "a long builder log: rc 1" [ "$rc" = 1 ]
+check "  excerpt starts at the error line" grep -q "^    error: builder for" "$err"
+check "  and stops at 30 lines" [ "$(grep -c '^    ' "$err")" = 30 ]
+
+# 8. the journal prefix seam.
+rc=0; DEPLOY_LOG_TAG=apply-test DEPLOY_BUILD_ATTEMPTS=1 NIX_STUB_MODE=fail build_toplevel "$stub" "$ref" >/dev/null 2>"$err" || rc=$?
+check "DEPLOY_LOG_TAG names the caller" grep -q '^\[apply-test\] build attempt 1/1 failed' "$err"
+
+# 9. the temp file for the build's stderr does not outlive the call.
+before=$(find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'tmp.*' -type f 2>/dev/null | wc -l)
+rc_ok=0; NIX_STUB_MODE=ok build_toplevel "$stub" "$ref" >/dev/null 2>&1 || rc_ok=$?
+rc_fail=0; DEPLOY_BUILD_ATTEMPTS=1 NIX_STUB_MODE=fail build_toplevel "$stub" "$ref" >/dev/null 2>&1 || rc_fail=$?
+after=$(find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'tmp.*' -type f 2>/dev/null | wc -l)
+check "no temp file left behind, on success or failure" [ "$before" = "$after" ]
+check "  (the two calls did succeed and fail)" [ "$rc_ok:$rc_fail" = "0:1" ]
+
+# --- same_generation ------------------------------------------------------------------
+mkdir -p "$tmp/store/aaaa-nixos-system-a" "$tmp/store/bbbb-nixos-system-b"
+A="$tmp/store/aaaa-nixos-system-a"; B="$tmp/store/bbbb-nixos-system-b"
+ln -s "$A" "$tmp/system-7-link"; ln -s system-7-link "$tmp/profile"   # a chain, like the real profile
+ln -s "$B" "$tmp/system-8-link"; ln -s system-8-link "$tmp/profile-b"
+ln -s "$A" "$tmp/current-a"; ln -s "$B" "$tmp/current-b"
+check "same: the profile and the running system both are NEW" same_generation "$A" "$tmp/profile" "$tmp/current-a"
+check "not same: NEW staged in the profile, another generation running (reboot debt)" \
+  not_ same_generation "$A" "$tmp/profile" "$tmp/current-b"
+check "not same: NEW running, the profile names another generation" not_ same_generation "$B" "$tmp/profile" "$tmp/current-b"
+check "not same: a new toplevel, neither link names it" not_ same_generation "$tmp/store/cccc-new" "$tmp/profile" "$tmp/current-a"
+check "not same: NEW is the unresolved link text, not the store path" not_ same_generation "$tmp/profile" "$tmp/profile" "$tmp/current-a"
+check "unread profile answers not-same (the safe side)" not_ same_generation "$A" "$tmp/missing" "$tmp/current-a"
+check "unread current answers not-same (the safe side)" not_ same_generation "$A" "$tmp/profile" "$tmp/missing"
+check "an empty NEW is not-same" not_ same_generation "" "$tmp/profile" "$tmp/current-a"
+check "  (a second profile chain resolves too)" same_generation "$B" "$tmp/profile-b" "$tmp/current-b"
+
+# --- the apply's own call shape -------------------------------------------------------
+# Exactly the line deploy-pull.nix runs: capture stdout, sentinel on failure, guard.
+rm -f "$cnt"
+new=$(NIX_STUB_MODE=flaky build_toplevel "$stub" "$ref" 2>"$err") || new=""
+check "unit shape: the path is captured through two failed attempts" [ "$new" = "$path" ]
+check "  the log lines went to stderr, not into the path" [ "$(grep -c 'build attempt' "$err")" = 2 ]
+new=$(NIX_STUB_MODE=fail build_toplevel "$stub" "$ref" 2>"$err") || new=""
+guard=0; [ -n "$new" ] || guard=1
+check "unit shape: past the bound the sentinel is empty and the guard fires" [ "$guard" = 1 ]
+
+echo "apply-lib harness: $pass passed, $fail failed"
+[ "$fail" = 0 ]

@@ -47,8 +47,11 @@
 #                       forge gone longer than 8 min still reds every puller — correctly.
 #   * atomic build    — the toplevel is built BEFORE any activation, so a commit that
 #                       fails to eval/build changes nothing: the running generation is
-#                       untouched. The sha is quarantined so the loop doesn't rebuild it
-#                       every tick.
+#                       untouched. The gate built that same toplevel, so a failure here is
+#                       this host's line, disk or memory: the build keeps nix's error
+#                       lines for the journal and retries — 3 attempts, 5 min apart — and
+#                       only then is the sha quarantined so the loop doesn't rebuild it
+#                       every tick (./deploy-pull/apply-lib.sh, its harness runs at build).
 #   * pre-switch hook — the ONE-WAY-DOOR seat (see `preSwitchHook`). Rollback covers a
 #                       switch that goes wrong; it cannot cover a switch that MIGRATES,
 #                       because the old generation's pod would come back to a new schema.
@@ -64,15 +67,22 @@
 #                       health-check below), THEN quarantine — the old pod is restored in
 #                       seconds instead of the host stranded on the broken generation
 #                       until a fix-SHA lands (~20 min of Nextcloud downtime, twice).
+#                       Except onto the generation ALREADY running — every prose-only sha
+#                       and every post-reboot finalize: there is nothing to roll back to,
+#                       and the units that failed were not changed by this sha, so the
+#                       failure is logged, the sha recorded applied and never quarantined
+#                       (apply-lib.sh's same_generation; [[msa2-fstrim-activation-quarantine]]).
 #   * health-check + auto-rollback — after a LIVE switch, probe liveness; on failure
 #                       revert to the prior generation via switch-to-configuration (needs
 #                       no network) and quarantine the sha. This is the ONLY remote
 #                       recovery if a deploy breaks the mesh (microseg blocks LAN-SSH),
 #                       so it is on by default, not optional. NB: covers LIVE switches
 #                       only — a reboot-STAGED change (kernel/dbus, ADR-0021) has no
-#                       pre-activation check, and a post-reboot rollback is a no-op
-#                       (old_gen == the booted bad gen). A bad BOOT is console-recovery
-#                       until systemd-boot boot-counting lands (req. for Increment 2).
+#                       pre-activation check, and the post-reboot finalize switches onto
+#                       the generation already booted, so a failing probe there has
+#                       nothing to roll back to: logged, recorded applied, never
+#                       quarantined. A bad BOOT is console-recovery until systemd-boot
+#                       boot-counting lands (req. for Increment 2).
 #   * per-host splay  — hosts switch at staggered offsets, so a build-passing-but-
 #                       runtime-broken deploy never takes all three down at once.
 { config, lib, pkgs, ... }:
@@ -91,6 +101,7 @@ let
     export PATH=/run/current-system/sw/bin:$PATH HOME=/root
     REPO="$1"; HOST="$2"; TARGET="$3"; STATE="$4"
     log() { echo "[deploy-apply] $*"; }
+    . ${applyLib}/apply-lib.sh   # build_toplevel, same_generation — its harness runs at build
 
     # Push the final verdict (applied / staged / QUARANTINED) whatever path exits (ADR-0033).
     trap '${reportScript} "$STATE" "$TARGET"' EXIT
@@ -98,11 +109,12 @@ let
     old_gen=$(readlink -f /nix/var/nix/profiles/system)
 
     # Build the new toplevel first (cached after CI) so we can tell whether this change
-    # needs a reboot WITHOUT activating it. ATOMIC: a failed build never applies.
-    new=$(${pkgs.nix}/bin/nix build --no-link --print-out-paths \
-            "$REPO#nixosConfigurations.$HOST.config.system.build.toplevel" 2>/dev/null) || true
+    # needs a reboot WITHOUT activating it. ATOMIC: a failed build never applies. The gate
+    # built this toplevel, so build_toplevel retries a failure and logs nix's own error
+    # lines each time; only a build that fails on every attempt quarantines the sha.
+    new=$(build_toplevel ${pkgs.nix}/bin/nix "$REPO#nixosConfigurations.$HOST.config.system.build.toplevel") || new=""
     if [ -z "$new" ]; then
-      log "build failed for $TARGET — staying on $old_gen; quarantining"
+      log "build failed for $TARGET on every attempt (error lines above) — staying on $old_gen; quarantining"
       echo "$TARGET" > "$STATE/quarantined"; exit 1
     fi
 
@@ -215,11 +227,27 @@ let
     # (dbus) refusal class the rollback's own switch-to-configuration may refuse again —
     # logged best-effort; state ends no worse than the old stall, with the profile
     # truthfully back on the prior generation either way.
+    #
+    # EXCEPT when this sha builds the generation already running (same_generation): every
+    # prose-only sha, and every post-reboot finalize. The switch changes nothing there, so
+    # a nonzero exit came from units this sha did not touch — press 3 of 2026-09-13 was
+    # boot-started reconcilers failing one second into the finalize — and the rollback
+    # would re-switch the same path. Neither rolls back nor quarantines; the failed units
+    # red this host by name through the health publisher's failed-units count.
+    same=0
+    if same_generation "$new" /nix/var/nix/profiles/system /run/current-system; then
+      same=1
+      log "$TARGET builds the generation already running ($new) — a failing switch or health check below cannot roll it back or quarantine it"
+    fi
     if ! ${pkgs.nixos-rebuild}/bin/nixos-rebuild switch --flake "$REPO#$HOST"; then
-      log "ACTIVATION failed for $TARGET — rolling back to $old_gen, then quarantining"
-      ${pkgs.nix}/bin/nix-env -p /nix/var/nix/profiles/system --set "$old_gen"
-      "$old_gen/bin/switch-to-configuration" switch || log "rollback returned nonzero"
-      echo "$TARGET" > "$STATE/quarantined"; exit 1
+      if [ "$same" = 1 ]; then
+        log "switch onto the generation already running returned nonzero for $TARGET — the units it names above are not this sha's; not rolled back, not quarantined"
+      else
+        log "ACTIVATION failed for $TARGET — rolling back to $old_gen, then quarantining"
+        ${pkgs.nix}/bin/nix-env -p /nix/var/nix/profiles/system --set "$old_gen"
+        "$old_gen/bin/switch-to-configuration" switch || log "rollback returned nonzero"
+        echo "$TARGET" > "$STATE/quarantined"; exit 1
+      fi
     fi
 
     # Health-check with retries. `set -e` so EVERY assertion counts (incl. the
@@ -236,6 +264,11 @@ let
     if [ "$healthy" = 1 ]; then
       echo "$TARGET" > "$STATE/applied"; rm -f "$STATE/quarantined" "$STATE/staged" "$STATE/staged_top"
       log "switched to $TARGET and healthy"
+    elif [ "$same" = 1 ]; then
+      # Nothing to roll back to, and the probe that failed is this host's, not this sha's:
+      # the host's own health rows carry it (tank-not-mounted, a dark mesh peer).
+      echo "$TARGET" > "$STATE/applied"; rm -f "$STATE/quarantined" "$STATE/staged" "$STATE/staged_top"
+      log "UNHEALTHY on the generation already running ($TARGET) — nothing to roll back to; recorded applied, not quarantined"
     else
       # NB: on a post-reboot FINALIZE pass, old_gen was captured from the already-booted
       # staged generation (`boot` made it the profile), so this reverts a bad USERLAND
@@ -253,6 +286,11 @@ let
   # used to be the first place this code ran (the update-press convention — CLAUDE.md's
   # "a self-test that runs only when the unit starts is invisible to the gate").
   forgeRetry = import ./deploy-pull/retry-lib.nix { inherit pkgs; };
+
+  # The apply's two questions before it may blame a sha — did the build fail for this
+  # host's reasons, is this the generation already running — sourced by applyScript above,
+  # harness at build the same way ([[press-one-run]] session 5).
+  applyLib = import ./deploy-pull/apply-lib.nix { inherit pkgs; };
 
   # Best-effort verdict push (ADR-0033 push pattern, the health-publisher shape): reads the
   # state files and POSTs converged/staged as success, quarantined as failure — the state that

@@ -16,6 +16,17 @@
   and torn down the old units: quarantine alone left the host live on the broken generation
   until a fix-SHA arrived (2× ~20 min Nextcloud downtime, 2026-06-09). The loop now rolls
   back to the prior generation (the health-check mechanism) before quarantining. See §2.
+- **Amended 2026-09-14: a quarantine names the sha's own fault** ([[press-one-run]] session 5).
+  The 2026-09-13 update had a good landing quarantined twice on msa2, each needing a hand to
+  clear it. **A build failure** of a sha the gate built can only be the host's (its line, disk
+  or memory — the gate builds every host's toplevel): the apply keeps nix's error lines in the
+  journal and retries the build, three attempts five minutes apart, before it quarantines
+  ([[deploy-apply-build-error-discarded]]). **A switch onto the generation already running** —
+  every prose-only sha, every post-reboot finalize — has no prior generation to roll back to:
+  a nonzero switch or a failed health-check there is logged and the sha recorded applied, never
+  rolled back or quarantined; the failed units still red the host by name
+  ([[msa2-fstrim-activation-quarantine]]). Both live in `modules/deploy-pull/apply-lib.sh`,
+  whose harness runs at build.
 
 ## Context
 

@@ -1026,7 +1026,11 @@ A press reds `4-staged` or `6-finalize` when msa2 quarantines the landing
 until a newer one stages over it — so with upstream unchanged, no press can finish the job.
 Measured 2026-09-13/14, twice: a transient build failure ([[deploy-apply-build-error-discarded]])
 and a same-generation finalize switch exiting 4 on reconcilers that raced Nextcloud's cold start
-([[msa2-fstrim-activation-quarantine]]). Clearing it is a hand action on msa2 and Daniel's call,
+([[msa2-fstrim-activation-quarantine]]). Since 2026-09-14 neither quarantines (ADR-0020's
+amendment): the apply retries a failed build three times, five minutes apart, and a switch onto the
+generation already running is logged and recorded applied, never rolled back — so what is left
+for this section is a sha whose build failed on every attempt, or whose NEW generation failed to
+activate or to pass its health check. Clearing it is a hand action on msa2 and Daniel's call,
 and only after the cause is shown gone (a rebuild that passes, a unit that now starts):
 read the record and refuse unless it names the landed sha; refuse while
 `manamesh-deploy-apply`/`-pull` is active, or while any failed unit remains that would fail the
