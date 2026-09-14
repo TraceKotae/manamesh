@@ -47,6 +47,12 @@ let
   # derivation; sourcing it here is the second consumer, not a second copy).
   forgeRetry = import ../../modules/deploy-pull/retry-lib.nix { inherit pkgs; };
 
+  # The estate's download wait ([[press-one-run]] session 2): a copy ends on its result or
+  # on a STALL — under 1 MiB in 10 min on this unit's own received-bytes counter — never on
+  # a clock. The unit's 2-h TimeoutStartSec was that clock: press 4's first copy (wallpi,
+  # 1010 paths over the relayed path) took 1 h 15 min of it on 2026-09-14.
+  follow = import ../../modules/follow { inherit pkgs; };
+
   fetchScript = ''
     # `set +e` first — NixOS prepends `set -e`, and this script handles every failure
     # path explicitly so one broken target never blocks the rest (the nixcache-build
@@ -79,11 +85,13 @@ let
       '.targets | to_entries[] | select(.value.toplevel) | "\(.key)\t\(.value.toplevel)"') || {
       log "manifest did not parse — refusing to guess"; exit 1; }
 
-    # One place the copy is spelled, so the retry re-runs EXACTLY what failed.
+    # One place the copy is spelled, so the retry re-runs EXACTLY what failed. Exported with
+    # the retry loop: both run in the child shell manamesh-follow watches.
     copy_one() {
       NIX_SSHOPTS="-i ${config.sops.secrets.builder_dispatch_key.path} -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" \
         nix copy --no-check-sigs --from ${builderStore} "$1"
     }
+    export -f copy_one forge_retry
 
     fails=""
     fetched=""
@@ -107,7 +115,13 @@ let
       # harmonia serves from THIS store.
       # nix copy is incremental at path granularity, so a retry after a reboot resumes
       # rather than restarting: the paths already copied stay valid in msa2's store.
-      if forge_retry "copy:$name" copy_one "$top"; then
+      # The whole retry loop runs under manamesh-follow, so a buildpi reboot's retries stay
+      # inside one stall window (16 x 15 s = 4 min of quiet at most) while a copy that
+      # stops moving for 10 min is stopped with its whole process group, named in the
+      # journal (`[follow] copy:<box>: download STALLED — …`), and falls to the verdict
+      # below like any failed copy.
+      if ${follow}/bin/manamesh-follow --what "copy:$name" -- \
+          ${pkgs.bash}/bin/bash -c 'forge_retry "copy:$1" copy_one "$2"' _ "$name" "$top"; then
         nix-store --realise "$top" --add-root "${root}/roots/$name" >/dev/null \
           || { fails="$fails $name(root)"; continue; }
         log "$name: in store + rooted — harmonia serves it signed from this moment"
@@ -166,9 +180,10 @@ in
     environment.HOME = "/root";
     serviceConfig = {
       Type = "oneshot";
-      # First fetch of a target is a whole aarch64 system closure; later ones are
-      # deltas. Generous, and the copies inside are per-target.
-      TimeoutStartSec = "2h";
+      # The hang backstop only: each copy inside ends on its result or its stall
+      # (manamesh-follow, above). 6 h against the longest run measured, 1 h 15 min for one
+      # whole system over the relayed path (2026-09-14).
+      TimeoutStartSec = "6h";
       CPUWeight = 20;
       IOSchedulingClass = "idle";
     };

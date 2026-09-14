@@ -60,6 +60,23 @@ let
 
   src = ./update-press;
 
+  # The downloads' wait (modules/follow, [[press-one-run]] session 2): every prefetch runs
+  # under it, and the Pi round asks it for its floor.
+  follow = import ../../modules/follow { inherit pkgs; };
+
+  # The Pi round's movement readings besides the lane's stages: the two byte counters that
+  # move while a box is `built` (msa2 copying its system from buildpi) and `downloading`
+  # (the box pulling it from harmonia). harmonia's traffic is accounted to its SOCKET unit,
+  # not the service (measured 2026-09-14: harmonia.service IPEgressBytes=0, harmonia.socket
+  # 2.35 GiB) — socket activation hands the listening socket's cgroup to every connection.
+  # Names spelled here, once, and asserted below.
+  piLaneCounters = [
+    { label = "msa2 fetching from buildpi"; unit = "pibuilder-fetch.service";
+      property = "IPIngressBytes"; }
+    { label = "harmonia serving the boxes"; unit = "harmonia.socket";
+      property = "IPEgressBytes"; }
+  ];
+
   # The self-test runs HERE, at build: the script proves its own teeth before every
   # run on msa2 (always-on in _press), but a check broken by an edit used to ship
   # green through the gate and red the ROUND's unit at the next press — the first
@@ -68,11 +85,13 @@ let
   # gitlab-preflight convention).
   update-press = pkgs.runCommand "update-press"
     { nativeBuildInputs = [ pkgs.makeWrapper pkgs.python3 ]; } ''
-      python3 ${src}/update-press.py --self-test
+      PATH=${follow}/bin:$PATH python3 ${src}/update-press.py --self-test
       install -Dm755 ${src}/update-press.py $out/bin/update-press
       wrapProgram $out/bin/update-press \
         --prefix PATH : ${lib.makeBinPath
           [ pkgs.python3 pkgs.git pkgs.nix pkgs.coreutils pkgs.openssh
+            # every download's wait and the Pi round's floor ([[press-one-run]] session 2)
+            follow
             # the path-ruled picker's prefetch ([[gitlab-update-path]] MR 4)
             pkgs.nix-prefetch-docker
             # the SOURCE-pin walk's two prefetchers (session 33,
@@ -148,6 +167,7 @@ let
     FORGE_REPO_URL = "https://forge.manamesh.org/architecture/manamesh.git";
     TOKEN_FILE = config.sops.secrets.forge_update_token.path;
     STATE_FILE = "/var/lib/manamesh-update/state.json";
+    PI_LANE_COUNTERS = builtins.toJSON piLaneCounters;
     WORK_DIR = "/var/lib/manamesh-update/repo";
     NTFY_TOPIC = "https://ntfy.manamesh.org/manamesh-update";
     # Point 0's kopia probe: TCP reach of the repo server (ADR-0073 rule 12's v1
@@ -337,7 +357,14 @@ in
       message = "update-press: the ladder calls ${u}, which this host does not declare — "
         + "import modules/stop-pods.nix and modules/safe-stop.nix (5.2 and 5.8 are callers "
         + "of the estate's one stop and one shutdown, [[press-stop-pods-batch]]).";
-    }) [ stopUnit safeRebootUnit ];
+    }) [ stopUnit safeRebootUnit ] ++ map (c: {
+      assertion = if lib.hasSuffix ".socket" c.unit
+        then config.systemd.sockets ? ${lib.removeSuffix ".socket" c.unit}
+        else config.systemd.services ? ${lib.removeSuffix ".service" c.unit};
+      message = "update-press: the Pi round follows ${c.unit}'s ${c.property}, which this "
+        + "host does not declare — a counter it cannot read would leave the round with "
+        + "stages alone ([[press-one-run]] session 2).";
+    }) piLaneCounters;
 
     systemd.services.manamesh-update = {
       description = "manamesh one-press update: resolve, gate, merge, ladder (points 0-5.8)";
@@ -351,9 +378,14 @@ in
       serviceConfig = {
         Type = "oneshot";
         StateDirectory = "manamesh-update";
-        # resolve + gate + stage-wait + backups + waves, each bounded tighter than
-        # this ceiling inside the script (worst honest sum ~3.5 h).
-        TimeoutStartSec = "4h";
+        # The hang backstop for a call no wait follows (a `git push` carries no timeout).
+        # Every wait inside ends on its verdict, a stall or its own ceiling
+        # ([[press-one-run]] session 2), so this is no longer a sum of expected times — it
+        # holds a heavy honest run with margin: two downloads at their 2-h ceiling, the
+        # gate at its 3-h, deploy 20 min, stage 60, backups 90, and the stop, waves and
+        # reboot ≈ 45 min — ≈ 10.5 h. (The 4 h it replaces was already under the script's
+        # named bounds, 255 min.)
+        TimeoutStartSec = "12h";
         ExecStart = "${update-press}/bin/update-press";
       };
       # No wantedBy, no timer: started by the press alone. The timer arrives only
@@ -387,8 +419,9 @@ in
     # land": a real failing unit -> failed-units -> hosts_msa2, with `pi_round` naming
     # which box, at which stage, why. Drill seam: `systemctl edit --runtime
     # manamesh-update-pi-round` -> Environment=PRESS_DRILL=pi-merge-reject (refuses
-    # wallpi's merge, the round reds naming it) or Environment=PI_ROUND_MAX_S=60 (the
-    # bound's red, boxes named by stage). Tear the drop-in down afterwards.
+    # wallpi's merge, the round reds naming it), Environment=PI_ROUND_MAX_S=60 (the
+    # ceiling's red, boxes named by stage) or Environment=PI_STALL_S=60 (the stall's red,
+    # on a lane quiet for a minute). Tear the drop-in down afterwards.
     systemd.services.manamesh-update-pi-round = {
       description = "manamesh one-press update: round 2, the Pi round (point 7)";
       restartIfChanged = false;
@@ -397,8 +430,8 @@ in
       environment = pressEnv;
       serviceConfig = {
         Type = "oneshot";
-        # four merges (seconds) + the lane watch's bound (PI_ROUND_MAX_S, 2 h) + margin.
-        TimeoutStartSec = "3h";
+        # four merges (seconds) + the lane watch's ceiling (PI_ROUND_MAX_S, 6 h) + margin.
+        TimeoutStartSec = "7h";
         ExecStart = "${update-press}/bin/update-press --pi-round";
       };
     };

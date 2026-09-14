@@ -199,7 +199,20 @@ SIBLINGS = json.loads(os.environ["SIBLINGS"]) if os.environ.get("SIBLINGS") else
 DEPLOY_POKE_TOPIC = os.environ.get("DEPLOY_POKE_TOPIC",
                                    "https://ntfy.manamesh.org/manamesh-deploy")
 
-GATE_POLL_S, GATE_MAX_S = 20, 45 * 60
+# The gate's wait follows its jobs ([[press-one-run]] session 2). It used to end at 45 min
+# while the gate's own flake-check was allowed 120 (ci/forge-gate.yml, since 2026-09-09) —
+# two copies of one number, and the press's the smaller ([[press-gate-wait-under-job-timeout]]);
+# and it read only the pipeline's status, so jobs that had failed stayed hidden until the
+# last one ended (press 1, 2026-09-13: two failed jobs behind a 45-min "did not conclude",
+# [[press-waits-read-failure]]). Now a failed job reds the press at once, by name; a
+# RUNNING job is bounded by the forge itself (its `timeout:`) and the press only follows it;
+# and the press reds a gate as STALLED only when nothing in any watched pipeline has run or
+# changed state for GATE_STALL_S and no job runs anywhere in the watched projects either
+# (a runner busy with another pipeline of the press is progress, not a stall). 30 min: no
+# job of any pipeline waits that long for a free runner slot while nothing of the press's
+# runs. GATE_MAX_S is the hang backstop only — 3 h against the slowest gate measured
+# (pipeline 2553, flake-check 59 min).
+GATE_POLL_S, GATE_STALL_S, GATE_MAX_S = 20, 30 * 60, 3 * 60 * 60
 DEPLOY_POLL_S, DEPLOY_MAX_S = 15, 20 * 60
 # --- point 4's foreign-landing wall ([[press-merge-rebase]]) ----------------------
 # THREE of the six repos a press merges into are fast-forward-only — architecture/manamesh
@@ -244,14 +257,25 @@ HOSTSTATS_FILE = os.environ.get("HOSTSTATS_FILE", "/var/lib/hoststats/latest.jso
 # not look at is not a state it learned).
 HOSTSTATS_STALE_S = 10 * 60
 PI_ROUND_POLL_S = 30
-# The Pi round's bound — the msa2-side defer bound [[pi-lane-defer-bound]] asks for,
-# for presses. Measured normal (2026-08-25): merge → built ≈ 2 min, fetch + serve
-# ≈ 3 min, a box switches on its next quarter-hour tick (watchpi/buildpi have no
-# deploy poke) and buildpi's own wanted_rev lags one ~16-min builder tick — worst
-# normal ≈ 50 min. Env-overridable so the bound's red path can be DRILLED (a runtime
-# drop-in on manamesh-update-pi-round); an unparsable value crashes, never silently
-# unbounds.
-PI_ROUND_MAX_S = int(os.environ.get("PI_ROUND_MAX_S", str(2 * 60 * 60)))
+# The Pi round follows the lane ([[press-one-run]] session 2). Its old bound — 2 h from the
+# round's start, sized from a 2026-08-25 normal of ≈ 50 min — went red on press 4
+# (2026-09-14 08:51Z) while msa2 was still fetching the systems from buildpi over the
+# relayed path, and every box landed by itself by 09:49Z ([[pi-round-bound-vs-link]]).
+# Now the round ends on its verdict, on a STALL, or on a ceiling:
+#   - STALLED = for PI_STALL_S nothing in the lane moved: no open box changed stage, the
+#     builder's progress text did not change, and neither msa2's fetch from buildpi nor
+#     harmonia serving the boxes took in / sent a floor's worth of bytes (the counters are
+#     named in PI_LANE_COUNTERS, from eval; the floor is manamesh-follow's). 45 min: the
+#     lane's slowest tick is pibuilder-fetch's 30-min fallback timer (a missed poke); the
+#     builder's is ~16 min and a box's switch ~15. A snapshot the round cannot read is no
+#     movement — a round that cannot see the lane for 45 min says so, by name.
+#   - PI_ROUND_MAX_S is the hang backstop, still counted from the round's start: 6 h,
+#     twice press 4's hand-off-to-last-landing (≈ 3 h).
+# Both env-overridable so their red paths can be DRILLED (a runtime drop-in on
+# manamesh-update-pi-round); an unparsable value crashes, never silently unbounds.
+PI_ROUND_MAX_S = int(os.environ.get("PI_ROUND_MAX_S", str(6 * 60 * 60)))
+PI_STALL_S = int(os.environ.get("PI_STALL_S", str(45 * 60)))
+PI_LANE_COUNTERS = json.loads(os.environ.get("PI_LANE_COUNTERS") or "[]")
 # The per-box window after round 2 lands a box (ADR-0078 amendment 2026-08-27: every
 # landing reboots, tryboot-guarded, so the round EXPECTS a reboot after each one).
 # Measured 2026-08-25/26: a Pi 5 is back in ~45 s (watchpi 30 s, a failed trial 59 s),
@@ -586,6 +610,8 @@ REQUIRED_TOOLS = {
     "nix-hash": "prefetch-yarn-deps' hashing step — NOT in its own wrapper",
     "journalctl": "point 6's read of 5.8's receipt — the safe-reboot unit's own lines "
                   "from the boot the run recorded",
+    "manamesh-follow": "every download's wait — result, stall or ceiling — and the Pi "
+                       "round's floor (modules/follow)",
 }
 
 
@@ -916,6 +942,85 @@ def nixci_runner_version(token: str):
     return best[0]
 
 
+# --- the downloads' wait ([[press-one-run]] session 2) -----------------------------------
+# Every prefetch runs under manamesh-follow (modules/follow): it ends on its own result, on
+# a STALL — under 1 MiB in 10 min on this unit's own received-bytes counter, the numbers
+# spelled once there (Daniel, 2026-09-14: "your definition makes sense") — or on
+# FETCH_MAX_S, the ceiling for a trickle that never finishes (Daniel, 2026-09-13: "the
+# prefetch can get a longer timeout, say 2h. and yes a 'this fetch timed out' loud
+# warning"). The 30-min clock it replaces was sized for a line msa2 does not have: kokoro's
+# prefetch took 28 min 59 s of it on 2026-09-13, and the same fetch took 167 s on a faster
+# line. A stopped download takes its whole process group with it (the old timeout killed
+# only nix-prefetch-docker and left skopeo downloading), holds its recipe with a reason that
+# LEADS with the verdict (the old one began with the command list, so the [:300] and [:200]
+# cuts dropped "timed out" — [[press-fetch-timeout-unnamed]]), and pages.
+FETCH_MAX_S = 2 * 60 * 60
+FOLLOW_BIN = os.environ.get("FOLLOW_BIN", "manamesh-follow")
+
+
+class FetchStopped(ValueError):
+    """A download the follow rule stopped — stalled or past its ceiling. A ValueError, so
+    every resolver's existing hold path takes it unchanged; its message leads with the
+    verdict."""
+
+
+def run_fetch(cmd: list, what: str) -> subprocess.CompletedProcess:
+    """Run one download under manamesh-follow and return it like subprocess.run would — the
+    command's own code, stdout, and stderr without the tool's `[follow]` line (the callers
+    excerpt stderr's tail for their errors). Every download is recorded in the state file
+    under `downloads` — its bytes, time and longest quiet stretch, the receipt that says
+    whether the 10-min window is ever cut close. A stopped one raises FetchStopped."""
+    fd, report = tempfile.mkstemp(prefix="press-follow-", suffix=".json")
+    os.close(fd)
+    try:
+        p = subprocess.run([FOLLOW_BIN, "--what", what, "--max", str(FETCH_MAX_S),
+                            "--report", report, "--", *cmd],
+                           capture_output=True, text=True)
+        try:
+            with open(report) as f:
+                rep = json.load(f)
+        except (OSError, ValueError):
+            rep = None
+    finally:
+        os.unlink(report)
+    if not isinstance(rep, dict) or rep.get("outcome") not in ("done", "stalled", "timed-out"):
+        raise ValueError("%s: manamesh-follow left no report (rc=%d): %s"
+                         % (what, p.returncode, (p.stderr or "")[-300:]))
+    if not isinstance(_state.get("downloads"), list):
+        _state["downloads"] = []
+    _state["downloads"].append(
+        {k: rep.get(k) for k in ("what", "outcome", "seconds", "bytes", "longest_quiet_s",
+                                 "stall_s", "unread")})
+    print("[update-press]%s %s" % (" [self-test]" if SELF_TEST else "", rep.get("line", "")))
+    if rep["outcome"] != "done":
+        verdict = str(rep.get("line", "")).split(": ", 1)[-1]   # "download STALLED — …"
+        if not SELF_TEST:
+            ntfy("update press: %s — %s. That update is held; the press goes on." % (what, verdict))
+        raise FetchStopped("%s (%s)" % (verdict, what))
+    err = "\n".join(ln for ln in (p.stderr or "").splitlines()
+                    if not ln.startswith("[follow] "))
+    return subprocess.CompletedProcess(p.args, rep["rc"], p.stdout, err)
+
+
+def downloads_note(st: dict) -> str:
+    """Pure (self-tested): the receipt's downloads clause — EMPTY when nothing was fetched,
+    so an ordinary press's receipt reads as it did. Names every stopped download and the
+    longest quiet stretch any download had, beside the stall window it must stay under."""
+    ds = [d for d in (st or {}).get("downloads") or [] if isinstance(d, dict)]
+    if not ds:
+        return ""
+    stopped = ["%s %s" % (d.get("what"), d.get("outcome")) for d in ds
+               if d.get("outcome") != "done"]
+    read = [d for d in ds if d.get("longest_quiet_s") is not None]
+    quiet = max(read, key=lambda d: d["longest_quiet_s"]) if read else None
+    return (" Downloads: %d%s%s%s." % (
+        len(ds),
+        (", STOPPED: " + "; ".join(stopped)) if stopped else "",
+        (", the longest quiet stretch %d s (%s) against a %s-s stall window"
+         % (quiet["longest_quiet_s"], quiet.get("what"), quiet.get("stall_s"))) if quiet else "",
+        (", %d with the stall unread" % (len(ds) - len(read))) if len(read) < len(ds) else ""))
+
+
 def prefetch_image(image: str, digest: str, arch: str,
                    final_name: str, final_tag: str) -> str:
     """nix-prefetch-docker → the fixed-output hash. Fetches by DIGEST and passes the
@@ -923,12 +1028,12 @@ def prefetch_image(image: str, digest: str, arch: str,
     in the archive it hashes, so a prefetch without them hashes different bytes (the
     2026-08-21 first-press red, caught at the gate). The echoed digest is asserted
     back against the requested one."""
-    p = subprocess.run(
+    p = run_fetch(
         ["nix-prefetch-docker", "--image-name", image, "--image-digest", digest,
          "--os", "linux", "--arch", arch,
          "--final-image-name", final_name, "--final-image-tag", final_tag,
          "--quiet"],
-        capture_output=True, text=True, timeout=30 * 60)
+        "nix-prefetch-docker %s@%s" % (image, digest[:19]))
     if p.returncode != 0:
         raise ValueError("nix-prefetch-docker %s@%s (%s) rc=%d: %s"
                          % (image, digest[:19], arch, p.returncode,
@@ -2089,7 +2194,7 @@ def prefetch_source(owner: str, repo: str, rev: str, submodules: bool) -> tuple:
            "--rev", rev, "--quiet"]
     if submodules:
         cmd.append("--fetch-submodules")
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=30 * 60)
+    p = run_fetch(cmd, "nix-prefetch-git %s/%s@%s" % (owner, repo, rev[:12]))
     if p.returncode != 0:
         raise ValueError("nix-prefetch-git %s/%s@%s rc=%d: %s"
                          % (owner, repo, rev[:12], p.returncode, (p.stderr or "")[-300:]))
@@ -2140,8 +2245,7 @@ def prefetch_yarn(tree: str) -> str:
     lock = os.path.join(tree, "yarn.lock")
     if not os.path.exists(lock):
         raise ValueError("no yarn.lock in the fetched tree (%s)" % tree)
-    p = subprocess.run(["prefetch-yarn-deps", lock], capture_output=True, text=True,
-                       timeout=30 * 60)
+    p = run_fetch(["prefetch-yarn-deps", lock], "prefetch-yarn-deps %s" % tree)
     if p.returncode != 0:
         raise ValueError("prefetch-yarn-deps rc=%d: %s"
                          % (p.returncode, yarn_err(p.stderr)))
@@ -2873,36 +2977,151 @@ def gate_verdict(mr: dict, expected: str) -> tuple:
     return ("wait", status)
 
 
+def failed_jobs(jobs) -> list:
+    """Pure (self-tested): the jobs whose failure is already the gate's verdict — failed,
+    not `allow_failure`, and not `runner_system_failure`, the one class a gate retries
+    (ci/forge-gate.yml's `retry: when`): its retry replaces it in the job list, and a retry
+    that fails again still ends the pipeline `failed`, which reds by the status."""
+    return [j for j in (jobs if isinstance(jobs, list) else [])
+            if isinstance(j, dict) and j.get("status") == "failed"
+            and not j.get("allow_failure")
+            and j.get("failure_reason") != "runner_system_failure"]
+
+
+def jobs_line(jobs, now_s: float) -> str:
+    """Pure (self-tested): what a pipeline is doing, short — running jobs with their minutes,
+    then the count of pending ones and of finished ones."""
+    js = [j for j in jobs if isinstance(j, dict)]
+    running = ["%s running %d min" % (j.get("name"), max(0, now_s - (_parse_ts(
+        j.get("started_at")) or now_s)) // 60) for j in js if j.get("status") == "running"]
+    pending = sum(1 for j in js if j.get("status") in (
+        "created", "pending", "waiting_for_resource", "preparing", "scheduled"))
+    done = sum(1 for j in js if j.get("status") in ("success", "failed", "skipped",
+                                                       "canceled", "manual"))
+    return " · ".join(running + (["%d pending" % pending] if pending else [])
+                      + (["%d finished" % done] if done else [])) or "no jobs yet"
+
+
+def gate_step(track: dict, mr: dict, jobs, expected: str, now_s: float) -> tuple:
+    """Pure (self-tested): one poll of one gate -> ('green', sha) | ('red', why) |
+    ('wait', what it is doing) | ('quiet', what it is doing — and nothing has run or
+    changed for GATE_STALL_S). `jobs` is the head pipeline's job list, or None when it was
+    not read; jobs count only for the pipeline at the pushed sha (gate_verdict's staleness
+    rule — an old head's failed jobs are never this run's verdict). `track` is the gate's
+    memory between polls. A job list that could not be read is never a stall: the gate
+    that cannot be seen waits for the ceiling, and says so."""
+    verdict, info = gate_verdict(mr, expected)
+    if verdict == "green":
+        return verdict, info
+    pipe = mr.get("head_pipeline") or {}
+    fresh = not expected or (mr.get("sha") == expected and pipe.get("sha") == expected)
+    seen = jobs if fresh and isinstance(jobs, list) else None
+    bad = failed_jobs(seen)
+    named = ", ".join("%s (%s) %s" % (j.get("name"), j.get("failure_reason") or "failed",
+                                      j.get("web_url") or "") for j in bad)
+    if verdict == "red":
+        return ("red", info + (" — " + named if named else ""))
+    if bad:
+        return ("red", "failed at job %s — the pipeline is still running its other jobs"
+                % named)
+    if fresh and seen is None:
+        track["moved"] = now_s   # cannot see the jobs: no stall judgment, the ceiling only
+        return ("wait", "%s (jobs unread)" % info)
+    doing = jobs_line(seen, now_s) if seen is not None else info
+    sig = (pipe.get("id"), pipe.get("sha"), pipe.get("status"),
+           tuple(sorted((j.get("id"), j.get("status")) for j in seen or [])))
+    if sig != track.get("sig") or any(j.get("status") == "running" for j in seen or []):
+        track["sig"], track["moved"] = sig, now_s
+    if now_s - track.setdefault("moved", now_s) >= GATE_STALL_S:
+        return ("quiet", doing)
+    return ("wait", doing)
+
+
+def gate_read(g: dict, expected: str) -> tuple:
+    """One gate's poll: its MR, and — once the MR's head pipeline is the pushed sha's — that
+    pipeline's jobs (None when unread: a failed read is never a verdict)."""
+    kw = {"base": g.get("base"), "project": g.get("project")}
+    mr = _api("/merge_requests/%d" % g["iid"], g["token"], **kw)
+    pipe = mr.get("head_pipeline") or {}
+    jobs = None
+    if pipe.get("id") and (not expected or pipe.get("sha") == expected):
+        try:
+            got = _api("/pipelines/%d/jobs?per_page=100" % pipe["id"], g["token"], **kw)
+            jobs = got if isinstance(got, list) else None
+        except Exception:  # noqa: BLE001 — unread, never a verdict
+            jobs = None
+    return mr, jobs
+
+
+def running_elsewhere(gates: list) -> tuple:
+    """(what runs, unread): a job running anywhere in the watched projects — a runner busy
+    with another pipeline is progress the press is queued behind, not a stall. `unread`
+    names a project that could not be read; nothing found AND something unread is said as
+    such by the caller, never as a clean 'nothing runs'."""
+    unread = []
+    seen = set()
+    for g in gates:
+        key = (g.get("base"), g.get("project"))
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            got = _api("/jobs?scope%5B%5D=running&per_page=5", g["token"],
+                       base=g.get("base"), project=g.get("project"))
+        except Exception as e:  # noqa: BLE001 — named below
+            unread.append("%s: %s" % (g["name"], e))
+            continue
+        for j in got if isinstance(got, list) else []:
+            if isinstance(j, dict):
+                return ("%s in %s" % (j.get("name"), g["name"]), None)
+        if not isinstance(got, list):
+            unread.append("%s: not a job list" % g["name"])
+    return (None, "; ".join(unread) or None)
+
+
 def watch_gates(gates: list) -> dict:
-    """Poll every open MR's head pipeline to a verdict in ONE loop (pipelines run
-    concurrently on the runners — serial watching would stack their runtimes).
-    Returns {name: head_sha} once ALL are green. ANY red cancels the run with the
-    repo named, every MR left open for inspection (the failure states are
-    enumerated — the timeout is only the hang backstop)."""
-    deadline = time.monotonic() + GATE_MAX_S
+    """Follow every open MR's gate to a verdict in ONE loop (pipelines run concurrently on
+    the runners — serial watching would stack their runtimes). Returns {name: head_sha}
+    once ALL are green. A red pipeline or a failed job cancels the run with the repo and
+    the job named, every MR left open for inspection; a gate that has STALLED — nothing ran
+    or changed for GATE_STALL_S across every open gate and the watched projects — reds by
+    name; GATE_MAX_S is the hang backstop."""
+    t0 = time.monotonic()
     shas: dict = {}
-    while time.monotonic() < deadline:
-        waiting = []
+    tracks: dict = {g["name"]: {} for g in gates}
+    while True:
+        waiting, quiet = [], []
+        now_s = time.time()
         for g in gates:
             if g["name"] in shas:
                 continue
-            mr = _api("/merge_requests/%d" % g["iid"], g["token"],
-                      base=g.get("base"), project=g.get("project"))
-            verdict, info = gate_verdict(mr, g.get("head", ""))
+            mr, jobs = gate_read(g, g.get("head", ""))
+            verdict, info = gate_step(tracks[g["name"]], mr, jobs, g.get("head", ""), now_s)
             if verdict == "green":
                 shas[g["name"]] = info
             elif verdict == "red":
                 red("3-gate", "%s gate %s — every MR left open for inspection: %s"
                     % (g["name"], info, mr["web_url"]))
             else:
-                waiting.append("%s %s" % (g["name"], info))
+                waiting.append("%s: %s" % (g["name"], info))
+                if verdict == "quiet":
+                    quiet.append(g)
         if not waiting:
             return shas
+        if quiet and len(quiet) == len(waiting):
+            busy, unread = running_elsewhere(gates)
+            if not busy:
+                red("3-gate", "gate(s) STALLED — nothing ran or changed for %d min: %s%s"
+                    % (GATE_STALL_S // 60, "; ".join(waiting),
+                       " (running jobs unread: %s)" % unread if unread else ""))
+            for g in quiet:
+                tracks[g["name"]]["moved"] = now_s
+            waiting.append("the runner is busy with %s" % busy)
+        if time.monotonic() - t0 >= GATE_MAX_S:
+            red("3-gate", "gate(s) did not conclude within the %d-min ceiling: %s"
+                % (GATE_MAX_S // 60, "; ".join(waiting)))
         write_state("3-gate", "; ".join(waiting))
         time.sleep(GATE_POLL_S)
-    red("3-gate", "gate(s) did not conclude within %d min: %s"
-        % (GATE_MAX_S // 60, "; ".join(sorted(set(g["name"] for g in gates)
-                                              - set(shas)))))
 
 
 class MergeRefused(Exception):
@@ -2965,27 +3184,40 @@ def rebase(token: str, iid: int, was: str, base: str | None = None,
 
 
 def regate_one(g: dict, head: str, point: str) -> str:
-    """Wait for ONE rebased MR's new head to gate green, and return the sha it went green
+    """Follow ONE rebased MR's new head to a gate verdict, and return the sha it went green
     on. Its own loop rather than `watch_gates`: this one raises instead of redding, so the
-    caller decides (point 4 reds the run, round 2 fails one box). The staleness rule is
-    watch_gates' verbatim — `gate_verdict` counts a verdict only for the sha we are waiting
-    on, which is what makes the auto-cancelled pre-rebase pipeline a `wait` here and never
-    a red (GitLab spells an auto-cancelled rebase pipeline `failed`; ci_stats.py:301 met the
-    same thing from the other side)."""
-    deadline = time.monotonic() + GATE_MAX_S
-    while time.monotonic() < deadline:
-        mr = _api("/merge_requests/%d" % g["iid"], g["token"], base=g.get("base"),
-                  project=g.get("project"))
-        verdict, info = gate_verdict(mr, head)
+    caller decides (point 4 reds the run, round 2 fails one box). The rules are watch_gates'
+    — `gate_step` — verbatim, staleness included: a verdict counts only for the sha we are
+    waiting on, which is what makes the auto-cancelled pre-rebase pipeline a `wait` here
+    and never a red (GitLab spells an auto-cancelled rebase pipeline `failed`;
+    ci_stats.py:301 met the same thing from the other side)."""
+    t0 = time.monotonic()
+    track: dict = {}
+    while True:
+        mr, jobs = gate_read(g, head)
+        now_s = time.time()
+        verdict, info = gate_step(track, mr, jobs, head, now_s)
         if verdict == "green":
             return info
         if verdict == "red":
             raise MergeRefused("%s: the rebased head %s gated %s — MR left open: %s"
                                % (g["name"], head[:8], info, mr.get("web_url") or "?"))
+        if verdict == "quiet":
+            busy, unread = running_elsewhere([g])
+            if not busy:
+                raise MergeRefused(
+                    "%s: the rebased head %s STALLED at the gate — nothing ran or changed "
+                    "for %d min: %s%s — MR left open: %s"
+                    % (g["name"], head[:8], GATE_STALL_S // 60, info,
+                       " (running jobs unread: %s)" % unread if unread else "",
+                       mr.get("web_url") or "?"))
+            track["moved"] = now_s
+            info += " — the runner is busy with %s" % busy
+        if time.monotonic() - t0 >= GATE_MAX_S:
+            raise MergeRefused("%s: the rebased head %s did not gate within the %d-min "
+                               "ceiling: %s" % (g["name"], head[:8], GATE_MAX_S // 60, info))
         write_state(point, "%s re-gating %s: %s" % (g["name"], head[:8], info))
         time.sleep(GATE_POLL_S)
-    raise MergeRefused("%s: the rebased head %s did not gate within %d min"
-                       % (g["name"], head[:8], GATE_MAX_S // 60))
 
 
 def rebase_note(st: dict) -> str:
@@ -3930,13 +4162,13 @@ def resume():
     write_state("6-done", "round 1 green — x86 landed, estate green. %s. %s. %s. %s. %s%s%s"
                 % (gitlab_summary(), recipes_summary(), images_summary(),
                    sources_summary(), sibling_summary(), rebase_note(_state),
-                   reboot_note(_state)),
+                   reboot_note(_state) + downloads_note(_state)),
                 verdict="green")
     ntfy("update round 1 COMPLETE: %s activated on msa2/nas/kopia — backups taken, "
          "nas/kopia/msa2 rebooted, pods up, Gatus green. %s. %s. %s. %s. %s.%s%s %s%s"
          % (landed[:8], gitlab_summary(), recipes_summary(), images_summary(),
             sources_summary(), sibling_summary(),
-            rebase_note(_state), reboot_note(_state),
+            rebase_note(_state), reboot_note(_state) + downloads_note(_state),
             st.get("mr") or "",
             " Round 2 (the Pi round) starts now: %s." % ", ".join(gated_pis())
             if gated_pis() else ""))
@@ -4103,6 +4335,76 @@ def box_stage(target, pi, tip, box=None, now_s=None) -> tuple:
 
 # Stages the watch never re-reads: the box's fate is known.
 PI_TERMINAL = ("committed", "failed", "reverted")
+
+
+_FOLLOW_NUMBERS: dict = {}
+
+
+def fmt_mib(n) -> str:
+    """Pure: bytes as MiB, for a floor in a sentence."""
+    return "%g MiB" % (n / (1 << 20))
+
+
+def follow_numbers() -> dict:
+    """manamesh-follow's own stall numbers ({stall_s, floor_bytes}), asked once — never a
+    second spelling. {} when the tool cannot answer: the caller then has no floor, and says
+    so."""
+    if not _FOLLOW_NUMBERS:
+        try:
+            p = subprocess.run([FOLLOW_BIN, "--numbers"], capture_output=True, text=True,
+                               timeout=30)
+            got = json.loads(p.stdout)
+            if isinstance(got.get("floor_bytes"), int):
+                _FOLLOW_NUMBERS.update(got)
+        except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
+            pass
+    return _FOLLOW_NUMBERS
+
+
+def read_lane_counters() -> dict:
+    """{label: (invocation id, bytes) | None} for each of PI_LANE_COUNTERS — a unit that
+    cannot be read is None, which is no movement, never a reading of zero."""
+    out = {}
+    for c in PI_LANE_COUNTERS:
+        try:
+            p = _sctl("show", "-p", "InvocationID", "-p", c["property"], c["unit"])
+            kv = dict(ln.split("=", 1) for ln in p.stdout.splitlines() if "=" in ln)
+            out[c["label"]] = (kv.get("InvocationID", ""), int(kv[c["property"]]))
+        except (KeyError, ValueError, OSError, subprocess.SubprocessError):
+            out[c["label"]] = None
+    return out
+
+
+def lane_step(fol: dict, sig, counters: dict, problem, floor, now_s: float) -> list:
+    """Pure (self-tested): one tick of the round's progress reading; returns what moved
+    (empty when nothing did) and stamps `fol["moved_at"]`. `sig` is the open boxes' stages
+    with the builder's progress text; `counters` is read_lane_counters()'s. What the round
+    cannot see never moves it: a snapshot `problem` freezes the stage reading, an unread
+    counter is no reading, and without a floor no counter counts. A counter that restarted
+    (a new invocation of the fetch) counts from zero."""
+    moved = []
+    fol.setdefault("moved_at", now_s)
+    if problem is None:
+        if "sig" in fol and sig != fol["sig"]:
+            moved.append("stage")
+        fol["sig"] = sig
+    base = fol.setdefault("base", {})
+    for label, cur in sorted((counters or {}).items()):
+        if cur is None or not floor:
+            continue
+        inv, val = cur
+        if label not in base:
+            base[label] = (inv, val)
+            continue
+        ref = base[label][1] if base[label][0] == inv else 0
+        if val - ref >= floor:
+            moved.append(label)
+            base[label] = (inv, val)
+        elif base[label][0] != inv:
+            base[label] = (inv, 0)
+    if moved:
+        fol["moved_at"] = now_s
+    return moved
 
 
 def round_step(boxes: dict, names, snap, problem, now_s: float) -> list:
@@ -4283,18 +4585,36 @@ def pi_round():
 
     merged = [n for n in names if boxes[n]["stage"] != "failed"]
     if merged and not resumed:
-        ntfy("Pi round: merged %s — watching the lane to a verdict (bound %d min)"
-             % (", ".join(merged), PI_ROUND_MAX_S // 60))
-    deadline = (_parse_ts(_state["pi_round"].get("started")) or time.time()) + PI_ROUND_MAX_S
-    timed_out = False
+        ntfy("Pi round: merged %s — following the lane to a verdict (stalled after %d min "
+             "with nothing moving, ceiling %d min)"
+             % (", ".join(merged), PI_STALL_S // 60, PI_ROUND_MAX_S // 60))
+    ceiling = (_parse_ts(_state["pi_round"].get("started")) or time.time()) + PI_ROUND_MAX_S
+    floor = follow_numbers().get("floor_bytes")
+    fol: dict = {}
+    ended = None
     while merged:
         snap, problem = read_snapshot()
-        waitable = round_step(boxes, merged, snap, problem, time.time())
+        now_s = time.time()
+        waitable = round_step(boxes, merged, snap, problem, now_s)
         open_ = [n for n in merged if boxes[n]["stage"] not in PI_TERMINAL]
         if not open_ or (not waitable and not problem):
             break  # everything observable concluded: dark boxes deferred, windows closed by name
-        if time.time() >= deadline:
-            timed_out = True
+        sig = tuple((n, boxes[n]["stage"],
+                     boxes[n].get("note") if boxes[n]["stage"] == "building" else "")
+                    for n in open_)
+        lane_step(fol, sig, read_lane_counters(), problem, floor, now_s)
+        if now_s - fol["moved_at"] >= PI_STALL_S:
+            lanes = ", ".join(c["label"] for c in PI_LANE_COUNTERS) or "no counter declared"
+            ended = ("STALLED: nothing in the lane moved for %d min — no stage change, no "
+                     "builder progress, and %s%s"
+                     % (PI_STALL_S // 60,
+                        "no counter past %s (%s)" % (fmt_mib(floor), lanes) if floor
+                        else "no counter read (manamesh-follow gave no floor)",
+                        "; the round could not see the lane: %s" % problem if problem else ""))
+            break
+        if now_s >= ceiling:
+            ended = ("the %d-min ceiling reached, the lane last moved %d min ago"
+                     % (PI_ROUND_MAX_S // 60, (now_s - fol["moved_at"]) // 60))
             break
         line = " · ".join("%s %s" % (n, boxes[n]["stage"]) for n in names)
         pb = (snap or {}).get("pibuilder") or {}
@@ -4302,12 +4622,15 @@ def pi_round():
             line += " — " + problem
         elif pb.get("live") is False:
             line += " — manifest cached (buildpi unreachable since %s)" % pb.get("fetched_at")
+        if now_s - fol["moved_at"] >= 5 * 60:
+            line += " — nothing moved for %d min (stalled at %d)" % (
+                (now_s - fol["moved_at"]) // 60, PI_STALL_S // 60)
         write_round("7-pi-lane", line)
         time.sleep(PI_ROUND_POLL_S)
 
     verdict, summary = round_verdict(boxes)
-    if timed_out:
-        summary += " (bound %d min reached)" % (PI_ROUND_MAX_S // 60)
+    if ended:
+        summary += " (%s)" % ended
     if verdict == "green":
         write_round("7-pi-done", "Pi round green — %s" % summary, verdict="green")
         ntfy("Pi round COMPLETE: %s" % summary)
@@ -6402,6 +6725,142 @@ def _self_test():
           rebase_note({"rebases": [{"repo": "manamesh", "from": "aaaaaaaa", "to": "bbbbbbbb"}]}),
           " Rebased under the gate: manamesh aaaaaaaa→bbbbbbbb (main moved).")
 
+    # --- the waits follow progress ([[press-one-run]] session 2) ------------------------
+    j = lambda name, st, **kw: {"id": hash(name) % 1000, "name": name, "status": st, **kw}
+    check("failed_jobs: a real failure is the verdict",
+          [x["name"] for x in failed_jobs([j("kestra-validate", "failed",
+                                               failure_reason="script_failure")])],
+          ["kestra-validate"])
+    check("failed_jobs: allow_failure and a runner blip (retried) are not",
+          failed_jobs([j("image-ident", "failed", allow_failure=True),
+                       j("flake-check", "failed", failure_reason="runner_system_failure")]), [])
+    check("failed_jobs: an unread list is no failure", failed_jobs(None), [])
+    check("jobs_line: running with minutes, then counts",
+          jobs_line([j("flake-check", "running", started_at="2026-09-14T12:00:00Z"),
+                     j("a", "pending"), j("b", "created"), j("c", "success")],
+                    _parse_ts("2026-09-14T12:12:30Z")),
+          "flake-check running 12 min · 2 pending · 1 finished")
+    check("jobs_line: nothing yet", jobs_line([], 0), "no jobs yet")
+    mr_at = lambda st, sha="b" * 40: {"sha": "b" * 40, "web_url": "u",
+                                      "head_pipeline": {"id": 9, "sha": sha, "status": st}}
+    tr: dict = {}
+    check("gate_step: an old head's failed job is never this run's verdict",
+          gate_step(tr, mr_at("failed", sha="a" * 40),
+                    [j("x", "failed", failure_reason="script_failure")], "b" * 40, 0)[0],
+          "wait")
+    v, why = gate_step({}, mr_at("running"), [j("nextcloud-ticket", "failed",
+                       failure_reason="script_failure", web_url="J"), j("f", "running")],
+                       "b" * 40, 0)
+    check("gate_step: a failed job reds while the pipeline still runs, by name",
+          (v, why.startswith("failed at job nextcloud-ticket (script_failure) J")), ("red", True))
+    v, why = gate_step({}, mr_at("failed"), [j("kestra-validate", "failed",
+                       failure_reason="script_failure")], "b" * 40, 0)
+    check("gate_step: a failed pipeline names its jobs", (v, "kestra-validate" in why),
+          ("red", True))
+    tr = {}
+    check("gate_step: a running job is followed, never quiet",
+          [gate_step(tr, mr_at("running"), [j("flake-check", "running")], "b" * 40, t)[0]
+           for t in (0, GATE_STALL_S, 3 * GATE_STALL_S)], ["wait", "wait", "wait"])
+    tr = {}
+    check("gate_step: nothing running or changing is quiet after the window, not before",
+          [gate_step(tr, mr_at("running"), [j("a", "pending")], "b" * 40, t)[0]
+           for t in (0, GATE_STALL_S - 1, GATE_STALL_S)], ["wait", "wait", "quiet"])
+    check("gate_step: a state change restarts the window",
+          gate_step(tr, mr_at("running"), [j("a", "running")], "b" * 40, GATE_STALL_S + 5)[0],
+          "wait")
+    tr = {}
+    check("gate_step: jobs that could not be read are never a stall",
+          [gate_step(tr, mr_at("running"), None, "b" * 40, t) for t in (0, 9 * GATE_STALL_S)],
+          [("wait", "running (jobs unread)")] * 2)
+    check("gate_step: green is green", gate_step({}, mr_at("success"), None, "b" * 40, 0),
+          ("green", "b" * 40))
+    check("downloads receipt: nothing fetched, no clause", downloads_note({}), "")
+    check("downloads receipt: counted, stopped named, the longest quiet stretch beside its window",
+          downloads_note({"downloads": [
+              {"what": "kokoro", "outcome": "done", "longest_quiet_s": 190.2, "stall_s": 600},
+              {"what": "craig", "outcome": "stalled", "longest_quiet_s": 600.0, "stall_s": 600},
+              {"what": "fdk", "outcome": "done", "longest_quiet_s": None, "stall_s": 600}]}),
+          " Downloads: 3, STOPPED: craig stalled, the longest quiet stretch 600 s (craig) "
+          "against a 600-s stall window, 1 with the stall unread.")
+    fol: dict = {}
+    c = lambda inv, v: {"fetch": (inv, v)}
+    steps = [lane_step(fol, ("wallpi", "built"), c("i1", 0), None, 100, 0),
+             lane_step(fol, ("wallpi", "built"), c("i1", 99), None, 100, 10),
+             lane_step(fol, ("wallpi", "built"), c("i1", 150), None, 100, 20),
+             lane_step(fol, ("wallpi", "downloading"), c("i1", 150), None, 100, 30),
+             lane_step(fol, ("wallpi", "landed"), c("i2", 50), "hoststats stale", 100, 40),
+             lane_step(fol, ("wallpi", "landed"), c("i2", 120), None, 100, 50),
+             lane_step(fol, ("wallpi", "landed"), {"fetch": None}, None, 100, 60),
+             lane_step(fol, ("wallpi", "landed"), c("i2", 9999), None, None, 70)]
+    check("lane_step: first tick / under the floor / over it / a stage / a blind stage "
+          "change and a restarted counter under the floor / its growth from zero / unread / "
+          "no floor",
+          steps, [[], [], ["fetch"], ["stage"], [], ["stage", "fetch"], [], []])
+    check("lane_step: the last movement is stamped", fol["moved_at"], 50)
+
+    # run_fetch: the real tool once (it must be on PATH wherever the press runs), then its
+    # stopped ends through a stub that writes the report the tool would.
+    had_downloads, saved_downloads, saved_follow = ("downloads" in _state,
+                                                    _state.get("downloads"), FOLLOW_BIN)
+    _state["downloads"] = []
+    stub = os.path.join(tempfile.mkdtemp(prefix="press-follow-selftest-"), "stub")
+    try:
+        check("follow: its floor is readable", isinstance(follow_numbers().get("floor_bytes"),
+                                                          int), True)
+        p = run_fetch(["sh", "-c", "echo out; echo err >&2; exit 3"], "t-real")
+        check("run_fetch (real tool): the command's code, stdout, stderr without the tool's line",
+              (p.returncode, p.stdout, p.stderr), (3, "out\n", "err"))
+        check("run_fetch (real tool): recorded", [d["what"] for d in _state["downloads"]],
+              ["t-real"])
+        with open(stub, "w") as f:
+            f.write("#!%s\nimport json, os, sys\na = sys.argv\n"
+                    "open(os.environ['STUB_ARGV'], 'w').write(' '.join(a[1:]))\n"
+                    "o = os.environ['STUB_OUTCOME']\n"
+                    "o == 'none' or json.dump({'what': 't', 'outcome': o, 'rc': 124, "
+                    "'seconds': 1440, 'bytes': 1181116006, 'longest_quiet_s': 600, "
+                    "'stall_s': 600, 'unread': None, 'line': '[follow] t: download ' + "
+                    "('STALLED — 0.2 MiB in the last 10 min (1.10 GiB over 24 min)' if o == "
+                    "'stalled' else 'TIMED OUT after 2 h, still moving') + '; stopped its "
+                    "process group'}, open(a[a.index('--report') + 1], 'w'))\n"
+                    "sys.exit(124)\n" % sys.executable)
+        os.chmod(stub, 0o755)
+        globals()["FOLLOW_BIN"] = stub
+        os.environ["STUB_ARGV"] = stub + ".argv"
+        for outcome, lead in (("stalled", "download STALLED — 0.2 MiB"),
+                              ("timed-out", "download TIMED OUT after 2 h")):
+            os.environ["STUB_OUTCOME"] = outcome
+            try:
+                run_fetch(["nix-prefetch-docker", "--image-name", "x"], "nix-prefetch-docker x")
+                got = "no exception"
+            except FetchStopped as e:
+                got = str(e)
+            check("run_fetch: %s is a hold whose reason LEADS with the verdict" % outcome,
+                  (got.startswith(lead), got[:200].count("download"), got.endswith(
+                      "(nix-prefetch-docker x)")), (True, 1, True))
+        check("run_fetch: the ceiling handed to the tool is FETCH_MAX_S",
+              ("--max %d " % FETCH_MAX_S) in open(stub + ".argv").read() + " ", True)
+        os.environ["STUB_OUTCOME"] = "none"
+        try:
+            run_fetch(["true"], "t-none")
+            got = "no exception"
+        except ValueError as e:
+            got = str(e)
+        check("run_fetch: a tool that left no report is an error, never a download",
+              "left no report" in got, True)
+        check("run_fetch: every stopped download is in the receipt",
+              [d["outcome"] for d in _state["downloads"]], ["done", "stalled", "timed-out"])
+    finally:
+        globals()["FOLLOW_BIN"] = saved_follow
+        if had_downloads:
+            _state["downloads"] = saved_downloads
+        else:
+            _state.pop("downloads", None)   # the live run that follows starts with none
+        for k in ("STUB_ARGV", "STUB_OUTCOME"):
+            os.environ.pop(k, None)
+        shutil.rmtree(os.path.dirname(stub), ignore_errors=True)   # runs before every press
+    check("run_fetch: the self-test leaves the run's downloads as it found them",
+          ("downloads" in _state, _state.get("downloads")), (had_downloads, saved_downloads))
+
     # A scripted GitLab. `blocks` is what detailed_merge_status says on each refused merge
     # (None = that attempt merges); `shas` are the heads the rebases produce.
     def forge(blocks, shas=(), sha0="a" * 40, merge_error=None, progress=0, stale=0):
@@ -6443,7 +6902,7 @@ def _self_test():
         return st, stub
 
     real_sleep, real_state_file = time.sleep, STATE_FILE
-    real_bounds = (REBASE_WAIT_MAX_S, GATE_MAX_S)
+    real_bounds = (REBASE_WAIT_MAX_S, GATE_MAX_S, GATE_STALL_S)
     snapshot = json.loads(json.dumps(_state))
     time.sleep = lambda *_a, **_k: None       # every bound below is proven, not waited out
     # ... and the bounds shrink to seconds with it: sleep is gone, so a stub scripted wrong
@@ -6565,10 +7024,97 @@ def _self_test():
         urllib.request.urlopen = _late_green
         check("re-gate: the auto-cancelled pre-rebase pipeline is a WAIT, not a red",
               regate_one(gate, "b" * 40, "4-merge"), "b" * 40)
+
+        # 9. the gate's loops follow the jobs, on a clock the test moves: sleep advances it.
+        clock = [1_000_000.0]
+        real_time, real_mono = time.time, time.monotonic
+        time.time = time.monotonic = lambda: clock[0]
+        time.sleep = lambda s_=0, *_a, **_k: clock.__setitem__(0, clock[0] + (s_ or 0))
+        # Ten minutes per poll keeps the journal short: this runs before every press.
+        real_poll = GATE_POLL_S
+        globals()["GATE_POLL_S"], globals()["GATE_STALL_S"], globals()["GATE_MAX_S"] = (
+            600, 1200, 3600)
+
+        def gate_forge(script, elsewhere=()):
+            """`script`: (pipeline status, jobs) per MR poll, the last one repeating; the
+            jobs endpoint answers the current poll's jobs, `/jobs?scope` answers elsewhere."""
+            st = {"poll": 0, "elsewhere_reads": 0, "cur": script[0]}
+
+            def stub(req, *a, **k):
+                url = req.full_url
+                if "/jobs?scope" in url:
+                    st["elsewhere_reads"] += 1
+                    return _Body(list(elsewhere))
+                if "/pipelines/" in url:
+                    return _Body(st["cur"][1])
+                if "/merge_requests/" in url:
+                    st["cur"] = script[min(st["poll"], len(script) - 1)]
+                    st["poll"] += 1
+                    return _Body({"iid": 7, "sha": "b" * 40, "web_url": "u", "head_pipeline":
+                                  {"id": 9, "sha": "b" * 40, "status": st["cur"][0]}})
+                return _Body({})   # ntfy
+            return st, stub
+
+        gates9 = [{"name": "manamesh", "iid": 7, "token": "tok", "head": "b" * 40}]
+        try:
+            st, urllib.request.urlopen = gate_forge([("running", [
+                j("f", "running"), j("kestra-validate", "failed", failure_reason="script_failure")])])
+            try:
+                watch_gates(gates9)
+                out = "no exit"
+            except SystemExit:
+                out = _state.get("detail", "")
+            check("watch_gates: a failed job reds at the FIRST poll, by name",
+                  (st["poll"], "failed at job kestra-validate" in out), (1, True))
+
+            st, urllib.request.urlopen = gate_forge([("pending", [j("a", "pending")])])
+            try:
+                watch_gates(gates9)
+                out = "no exit"
+            except SystemExit:
+                out = _state.get("detail", "")
+            check("watch_gates: nothing running or changing reds STALLED after the window",
+                  ("STALLED" in out and "1 pending" in out, st["elsewhere_reads"] > 0),
+                  (True, True))
+
+            st, urllib.request.urlopen = gate_forge(
+                [("pending", [j("a", "pending")])] * 5 + [("success", [])],
+                elsewhere=[{"name": "flake-check"}])
+            check("watch_gates: queued behind a job running elsewhere is progress",
+                  watch_gates(gates9), {"manamesh": "b" * 40})
+
+            st, urllib.request.urlopen = gate_forge(
+                [("running", [j("flake-check", "running")])] * 13 + [("success", [])])
+            globals()["GATE_MAX_S"] = 3 * 3600
+            check("watch_gates: a job running for 2 h is followed to its green",
+                  watch_gates(gates9), {"manamesh": "b" * 40})
+            globals()["GATE_MAX_S"] = 3600
+
+            st, urllib.request.urlopen = gate_forge([("running", [j("f", "running")])])
+            try:
+                watch_gates(gates9)
+                out = "no exit"
+            except SystemExit:
+                out = _state.get("detail", "")
+            check("watch_gates: the ceiling is the backstop, and says so",
+                  "did not conclude within the 60-min ceiling" in out, True)
+
+            st, urllib.request.urlopen = gate_forge([("pending", [j("a", "pending")])])
+            try:
+                regate_one(gate, "b" * 40, "4-merge")
+                refusal = "no exception"
+            except MergeRefused as e:
+                refusal = str(e)
+            check("re-gate: a stalled rebased head refuses by name",
+                  "STALLED at the gate" in refusal and "left open" in refusal, True)
+        finally:
+            time.time, time.monotonic = real_time, real_mono
+            globals()["GATE_POLL_S"] = real_poll
     finally:
         urllib.request.urlopen = real_urlopen
         time.sleep = real_sleep
-        globals()["REBASE_WAIT_MAX_S"], globals()["GATE_MAX_S"] = real_bounds
+        (globals()["REBASE_WAIT_MAX_S"], globals()["GATE_MAX_S"],
+         globals()["GATE_STALL_S"]) = real_bounds
         globals()["STATE_FILE"] = real_state_file
         _state.clear()
         _state.update(snapshot)
@@ -6600,7 +7146,7 @@ def _self_test():
           "machine incl. the false-landing trap and the reboot stages — rebooting/"
           "booted/committed/reverted, the per-box window, the loop seam — the "
           "defer-vs-red verdict, the "
-          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass) and its vendor-hold DRILL (the seam doctors one variable of one named sibling's lock and the REAL guard writes the hold, the same lock undrilled still passes, the caller's lock unmutated, no leak to another sibling or another drill, and a shape the seam cannot use is 'unavailable' rather than a silent pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: a fresh green met, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched), the press's own PATH (every required tool carries its why, a missing one is named in declaration order, and the two INHERITED from prefetch-yarn-deps' branches are declared rather than assumed), that tool's MASKING (node noise and stack frames dropped, the Error line and object dump kept, the worker-race named with the way to see the cause, a different rm failure not mistaken for it, the excerpt bounded), and the self-test's own journal marker"
+          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass) and its vendor-hold DRILL (the seam doctors one variable of one named sibling's lock and the REAL guard writes the hold, the same lock undrilled still passes, the caller's lock unmutated, no leak to another sibling or another drill, and a shape the seam cannot use is 'unavailable' rather than a silent pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: a fresh green met, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched), the press's own PATH (every required tool carries its why, a missing one is named in declaration order, and the two INHERITED from prefetch-yarn-deps' branches are declared rather than assumed), that tool's MASKING (node noise and stack frames dropped, the Error line and object dump kept, the worker-race named with the way to see the cause, a different rm failure not mistaken for it, the excerpt bounded), the self-test's own journal marker, and the waits that follow progress (a download under the real follow tool keeps its code, stdout and stderr; a stall and a ceiling hold by a verdict-first reason and land in the receipt; a missing report is an error; the gate reds a failed job at the first poll, never an old head's, a blip the gate retries or an unreadable job list, stalls only when nothing runs anywhere, follows a runner busy elsewhere and a 2-h job, and keeps its ceiling; the Pi round's lane reading — stages, a blind snapshot, counters over the floor, a restarted fetch, an unread counter)"
           % (ran["n"], ran["n"]))
 
 

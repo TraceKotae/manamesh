@@ -280,10 +280,11 @@ past it the round stops waiting and says why: `landed` with no reboot seen stays
 never committed is red. Since [[pi-self-reboot-on-kernel]] (watchpi 2026-08-27, the three
 Pi 5s 2026-08-28) every Pi reboots itself seconds after its switch, so a round-2 landing
 reads `downloading → rebooting → committed` on all four boxes; `landed` with no reboot
-seen is now the fault it was designed to be. The round's
-bound is `PI_ROUND_MAX_S` (2 h); the drill seams (all three: §Drilling the press, at the
-end of this guide) are `PRESS_DRILL=pi-merge-reject`, a
-short `PI_ROUND_MAX_S` and a short `PI_BOX_WINDOW_S`, armed as a
+seen is now the fault it was designed to be. The round
+follows the lane (§The long waits follow progress): it reds as stalled when nothing moved
+for `PI_STALL_S` (45 min), and `PI_ROUND_MAX_S` (6 h) is its ceiling; the drill seams
+(§Drilling the press, at the end of this guide) are `PRESS_DRILL=pi-merge-reject`, a
+short `PI_STALL_S`, a short `PI_ROUND_MAX_S` and a short `PI_BOX_WINDOW_S`, armed as a
 runtime drop-in on `manamesh-update-pi-round` — **after msa2 is back from its 5.8 reboot
 and before `6-done`** (a runtime drop-in lives in `/run` and dies with that reboot;
 `/etc/systemd/system` on a NixOS box is a store symlink, so there is no persistent
@@ -350,8 +351,9 @@ wait, no alignment hold.
 - **The press neither probes nor holds any Pi** (every Pi `SIBLINGS` entry carries
   `lane = "prebuilt"` since 2026-08-22): resolve → gate → merge, and the lane lands
   it afterwards. Since 2026-08-25 that merge is **round 2**, after the x86 round has
-  certified green, and the press's own Pi round watches the lane to a verdict — bounded
-  at 2 h, never "hours later at worst" unwatched ([[press-arch-round-split]]). The
+  certified green, and the press's own Pi round follows the lane to a verdict — red when
+  nothing in it moved for 45 min, never "hours later at worst" unwatched
+  ([[press-arch-round-split]], [[press-one-run]]). The
   ADR-0074 alignment probe is DELETED — release-proven 2026-08-22 03:04Z when wallpi
   landed 5880666, the rev the probe had held on, without compiling anything on-box.
 - **A prebuilt converge costs the box ~25 s and ~67 MB *for a small delta*** (watchpi's
@@ -997,6 +999,37 @@ watchpi downloads its system in round 2, after the press has certified green —
 storm *during* round 1 is the estate, and one during round 2 is the watch-tower updating
 itself, which round 2's own verdict (pihealth, not Gatus) is immune to.
 
+### The long waits follow progress, not a clock ([[press-one-run]] session 2, 2026-09-14)
+
+The press's long waits end on their own result, on a **stall**, or on a **ceiling** that is
+only a backstop for hangs — never on a time sized for an internet line.
+
+| wait | follows | stalled when | ceiling |
+|---|---|---|---|
+| a download at `2-resolve` (image, source tree, yarn cache) | the press unit's own received bytes, through `manamesh-follow` (`modules/follow/`) | under 1 MiB arrived in the last 10 min | 2 h per download |
+| the gate at `3-gate`, and a rebased head's re-gate | the pipeline's jobs | for 30 min nothing ran or changed state in any watched pipeline, and no job runs anywhere in the watched projects | 3 h |
+| the Pi round at `7-pi-lane` | box stages, the builder's progress, msa2's copy from buildpi (`pibuilder-fetch.service` bytes in), harmonia serving the boxes (`harmonia.socket` bytes out) | none of those moved for 45 min | 6 h from the round's start |
+| msa2's Pi fetch (each box's copy in `pibuilder-fetch`) | its unit's received bytes, through `manamesh-follow` | under 1 MiB in the last 10 min | the unit's own, 6 h |
+
+- **A stopped download holds its update; the press goes on.** The fetch's whole process
+  group is stopped, ntfy says so, and the hold's reason leads with the verdict:
+  `download STALLED — 0.2 MiB in the last 10 min (1.10 GiB over 24 min); stopped its process
+  group (nix-prefetch-docker …)`. The receipt's `Downloads:` clause counts every download,
+  names any stopped one, and gives the longest quiet stretch any download had beside the
+  600-s window — the number that tells whether the window is ever cut close. msa2's journal
+  carries one `[follow]` line per download.
+- **A failed gate job reds the press at once**, by job name and failure reason, while the
+  pipeline still runs its other jobs. `allow_failure` jobs never red it, and a
+  `runner_system_failure` waits for the retry the gate gives that class. A running job is
+  bounded by the forge's own `timeout:` in `ci/forge-gate.yml`; the press keeps no copy of
+  that number.
+- **What cannot be read is never a stall and never progress**: the gate's line says
+  `(jobs unread)`, a download's says `stall unread`, and only the ceiling applies. A Pi
+  round that cannot read the hoststats snapshot for 45 min reds, saying so.
+- `7-pi-lane`'s line gains `nothing moved for N min (stalled at 45)` once the lane has been
+  quiet for 5 min. The units' own `TimeoutStartSec` — the press 12 h, the Pi round 7 h — are
+  backstops for a call no wait follows.
+
 ### 5.2 and 5.8 are the estate's own stop and shutdown ([[press-stop-pods-batch]], 2026-09-06)
 
 The stop station no longer loops `systemctl stop` one unit at a time (2m38s / 2m24s measured
@@ -1096,7 +1129,7 @@ keeps its own copy of the gate (`7-config`); it is a separate unit with a separa
 Each drill's announcement is its own line, so a hold is never announced as a red.
 **When to arm which**: the two press drills go on before the button; the round's goes on
 *mid-press*, inside the window §The Pi lane above defines — which also holds the round's
-two bound drills (`PI_ROUND_MAX_S`, `PI_BOX_WINDOW_S`).
+three bound drills (`PI_STALL_S`, `PI_ROUND_MAX_S`, `PI_BOX_WINDOW_S`).
 
 ⚠ **`vendor-hold` is not a red drill, and that is the point.** A held sibling is an exit the
 press is *built to walk past* — the proof is the hold's own reason in `state.json`, the ntfy
