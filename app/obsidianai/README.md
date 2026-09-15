@@ -121,6 +121,12 @@ room, kept by `!new`).
   delays it, and it delays a transcription — a voice message's too — the same way.
 - **When it fails:** the room gets `🔇 Couldn't read that answer aloud: <reason>`; the text is
   untouched. The wait ends at 21 600 s, the portal's own ceiling for a render.
+- **On the wall:** the message's strip ends in a `speak` station, filled with the render's
+  pieces as the engine counts them ([[hub-oai-speak-stage]]). Two facts make that exact rather
+  than guessed: `speak_reply` carries the message that started its chain, like `transcribe` and
+  `ask_claude` do, and its render is named `speak_reply-<job id>` at the portal
+  (`RENDER_FILENAME`). hosts/msa2/hoststats reads both, and its gate checks its copy of that name
+  against this file.
 
 ### Repository / room map
 

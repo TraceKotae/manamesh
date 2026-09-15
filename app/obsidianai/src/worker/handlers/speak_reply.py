@@ -34,6 +34,14 @@ AUDIO_DROP_DIR = "/data/speech-replies"
 # still finishes, spending card time on audio nobody fetches.
 WAIT_SECONDS = 21600
 
+# The name the portal gives this job's render, and how the wall finds it: hoststats joins the
+# message strip's `speak` station to the portal row carrying this filename and reads the
+# render's pieces from the engine's progress file ([[hub-oai-speak-stage]]). A worker restart
+# re-renders under the same name, and the newest row wins there.
+# ⚠ A CONTRACT WITH ANOTHER TREE: hosts/msa2/hoststats reads this literal in the gate and
+# fails when its own copy differs — change both or neither.
+RENDER_FILENAME = "speak_reply-{job_id}"
+
 
 def handle_speak_reply(
     job: dict,
@@ -60,7 +68,7 @@ def handle_speak_reply(
     )
     audio = TtsClient(config.tts_url).synthesise(
         spoken, target="ephemeral", model="higgs", voice=voice, fmt="opus",
-        wait_seconds=WAIT_SECONDS,
+        filename=RENDER_FILENAME.format(job_id=job["id"]), wait_seconds=WAIT_SECONDS,
     )
 
     os.makedirs(AUDIO_DROP_DIR, exist_ok=True)

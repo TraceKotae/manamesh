@@ -83,9 +83,11 @@ class TestHandler:
         (url, text, kw), = fake_portal.calls
         assert url == "http://100.94.23.126:8000"
         assert text == "Done. I linked Guitar to the plan for you."
+        # The render is named after its job: that name is how the wall's `speak` station
+        # finds the portal row ([[hub-oai-speak-stage]]).
         assert kw == {
             "target": "ephemeral", "model": "higgs", "voice": "boson_mabel",
-            "fmt": "opus", "wait_seconds": 21600,
+            "fmt": "opus", "filename": "speak_reply-j1", "wait_seconds": 21600,
         }
         assert result["language"] == "en" and result["voice"] == "boson_mabel"
         assert result["audio_path"].endswith("/speech-replies/j1.opus")
@@ -150,12 +152,16 @@ def _request(db, bot):
 
 
 async def _answered(db, bot, *, tts):
+    """A person's message, its answer job, and that job completed — the bot's own order: the
+    message row first, then the job carrying it (bot/matrix_bot.py)."""
     conv = await db.create_conversation(vault_id="daily", matrix_room_id="!ws:hs", tts=tts)
-    job = await db.create_job(conv.id, "ask_claude", {"text": "q"}, vault_id="daily")
+    asked = await db.create_message(conv.id, "user", content_text="q")
+    job = await db.create_job(conv.id, "ask_claude", {"text": "q"}, message_id=asked.id,
+                              vault_id="daily")
     await db.claim_job(job.id)
     body = types.SimpleNamespace(result={"response_text": "Here is **the** answer."})
     await router._complete_ask_claude(job, body, _request(db, bot), db, bot, None)
-    return conv
+    return conv, asked
 
 
 class TestRouterQueuesSpeech:
@@ -163,14 +169,17 @@ class TestRouterQueuesSpeech:
         async def go():
             async with _fresh_db(tmp_path) as db:
                 bot = _Bot()
-                conv = await _answered(db, bot, tts=True)
+                conv, asked = await _answered(db, bot, tts=True)
                 assert bot.texts == [("!ws:hs", "Here is **the** answer.")]
                 job = await db.get_pending_job(["speak_reply"])
                 assert job is not None and job.conversation_id == conv.id
                 assert '"Here is **the** answer."' in job.payload
+                # The CHAIN's message, like every other link — never the assistant message it
+                # reads: the wall keys a message's strip on this id, and the speech drew as a
+                # strip of its own while it carried the answer's ([[hub-oai-speak-stage]]).
                 (assistant,) = [m for m in await db.get_conversation_messages(conv.id)
                                 if m.role == "assistant"]
-                assert job.message_id == assistant.id
+                assert job.message_id == asked.id != assistant.id
         _run(go())
 
     def test_a_room_with_tts_off_gets_none(self, tmp_path):

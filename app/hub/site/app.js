@@ -1763,10 +1763,12 @@ function forgeModel(d, mem) {
   // -- obsidianai's bots ([[obsidianai-wall-card]]): one strip per open MESSAGE,
   // and the walks DIFFER by kind — a voice message is transcribe → reply (two
   // chained db jobs, joined collector-side), a text message is reply alone,
-  // digests/briefings their own single station. Same pipe device, no fills:
-  // these stages have no honest numerator (a Claude reply has no denominator),
-  // so an active cell pulses full and the note carries elapsed. A pending job
-  // draws quiet — the usage-gated lane parking is a fact.
+  // digests/briefings their own single station. A room that reads its answers
+  // aloud ends every walk in `speak` ([[hub-oai-speak-stage]]), the chain's third
+  // job. Same pipe device, no fills for the Claude stages: they have no honest
+  // numerator (a Claude reply has no denominator), so an active cell pulses full
+  // and the note carries elapsed. A pending job draws quiet — the usage-gated lane
+  // parking is a fact.
   // ⭐ The strip's key is `j.key`, the collector's MESSAGE identity, never a job
   // id ([[hub-oai-pipeline-split]]): a voice message hands off from one db job to
   // the next mid-walk, and keying on the job made syncList tear the lane down and
@@ -1782,7 +1784,15 @@ function forgeModel(d, mem) {
       // whisper has returned, the handler's tail (Haiku cleanup, the room) keeps
       // the act `on`: the bar stays FULL and the note says what is left.
       if (cur.post === "cleanup") bits.push("transcribed · cleaning up");
-      else if (cur.k != null && cur.n > 0) bits.push(`${fmtDur(cur.k)} of ${fmtDur(cur.n)}`);
+      // A spoken answer whose render has answered: the bar is full, and what is left
+      // is the audio reaching the room.
+      else if (cur.post === "posting") bits.push("rendered · posting");
+      // whisper counts SECONDS of the message; a `speak` station counts its render's
+      // PIECES — the engine's own k of n, read as the card's lane beside it reads them.
+      else if (cur.k != null && cur.n > 0) {
+        bits.push(cur.name === "transcribe" ? `${fmtDur(cur.k)} of ${fmtDur(cur.n)}`
+          : `${cur.k}/${cur.n}`);
+      }
     } else if (cur?.st === "wait" && "card_wait" in cur) {
       bits.push(cardWait(cur.since, cur.card_wait, now));    // whisper has the message
     } else if (cur?.st === "wait") {
@@ -1801,7 +1811,8 @@ function forgeModel(d, mem) {
       label: `oai · ${who.slice(0, 26)}`,
       // Still no fills for the Claude stages — no denominator exists, so actFill
       // returns nothing and they orbit. A transcribe act carries k/n when whisper
-      // reported the message ([[whisper-progress-any-caller]]): counted work, it fills.
+      // reported the message ([[whisper-progress-any-caller]]), a speak act when the
+      // engine has counted its render's pieces: counted work, both fill.
       cells: actCells(j.acts, now),
       note: bits.join(" · ") });
   }

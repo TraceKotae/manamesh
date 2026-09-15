@@ -750,6 +750,36 @@ if __name__ == "__main__":
     unittest.main()
 
 
+# An obsidianai job row as the tests give it; `payload` is NOT NULL in the real table and only
+# a create_room's is ever read, so it defaults to an empty object.
+_OAI_JOB = ("INSERT INTO jobs (id, conversation_id, message_id, type, status, created_at, "
+            "picked_up_at, vault_id, payload) VALUES (?,?,?,?,?,?,?,?,'{}')")
+
+
+def _oai_db(case, tmp, rows, tts=None):
+    """The assistant's queue as the pod builds it — obsidianai's OWN migrations
+    ($OBSIDIANAI_MIGRATIONS_DIR, failing without them: this reader names columns that tree
+    owns, `conversations.tts` among them since [[hub-oai-speak-stage]]) — holding one room,
+    `c1`, which reads its answers aloud when `tts` is 1, and the rows given."""
+    import sqlite3
+    d = os.environ.get("OBSIDIANAI_MIGRATIONS_DIR", "")
+    case.assertTrue(d and os.path.isdir(d),
+                    "OBSIDIANAI_MIGRATIONS_DIR must point at app/obsidianai/src/db/migrations")
+    path = os.path.join(tmp, "assistant.db")
+    con = sqlite3.connect(path)
+    for name in sorted(f for f in os.listdir(d) if f.endswith(".sql")):
+        with open(os.path.join(d, name)) as fh:
+            con.executescript(fh.read())
+    con.execute("INSERT INTO conversations (id, created_at, updated_at, room_title, vault_id, "
+                "tts) VALUES ('c1', '2026-08-12T09:00:00+00:00', '2026-08-12T09:00:00+00:00', "
+                "'Recap D&D sessions', 'dnd', ?)", (tts,))
+    for r in rows:
+        con.execute(_OAI_JOB, r)
+    con.commit()
+    con.close()
+    return path
+
+
 class TestObsidianaiJobs(unittest.TestCase):
     """[[obsidianai-wall-card]]: the ways the bot rows could lie to the wall —
     a text reply drawn as a voice walk (or vice versa), recording jobs leaking
@@ -762,33 +792,14 @@ class TestObsidianaiJobs(unittest.TestCase):
     completing and its reply row existing — held here, but only while the first
     job's own result says a reply is coming, and never past the bound."""
 
-    def _db(self, tmp, rows):
-        import sqlite3
-        path = os.path.join(tmp, "assistant.db")
-        con = sqlite3.connect(path)
-        con.execute("CREATE TABLE jobs (id TEXT, conversation_id TEXT, "
-                    "message_id TEXT, type TEXT, status TEXT, payload TEXT, "
-                    "result TEXT, error TEXT, created_at TEXT, picked_up_at TEXT, "
-                    "completed_at TEXT, vault_id TEXT, retry_count INT)")
-        con.execute("CREATE TABLE conversations (id TEXT, room_title TEXT, "
-                    "vault_id TEXT)")
-        con.execute("INSERT INTO conversations VALUES "
-                    "('c1', 'Recap D&D sessions', 'dnd')")
-        for r in rows:
-            con.execute("INSERT INTO jobs (id, conversation_id, message_id, type, "
-                        "status, created_at, picked_up_at, vault_id) "
-                        "VALUES (?,?,?,?,?,?,?,?)", r)
-        con.commit()
-        con.close()
-        return path
+    def _db(self, tmp, rows, tts=None):
+        return _oai_db(self, tmp, rows, tts)
 
     def _add(self, path, row):
         """One more job row, same columns as _db — the backend chaining a reply."""
         import sqlite3
         con = sqlite3.connect(path)
-        con.execute("INSERT INTO jobs (id, conversation_id, message_id, type, "
-                    "status, created_at, picked_up_at, vault_id) "
-                    "VALUES (?,?,?,?,?,?,?,?)", row)
+        con.execute(_OAI_JOB, row)
         con.commit()
         con.close()
 
@@ -1041,7 +1052,7 @@ class TestObsidianaiJobs(unittest.TestCase):
             with mock.patch.object(hs, "OBSIDIANAI_DB", path):
                 out = hs.obsidianai_jobs([])
             self.assertEqual({j["key"] for j in out["jobs"]}, {"c2:m2", "c3:m3"})
-            self.assertEqual(out["queue"], {"claude": 1, "transcribe": 1})
+            self.assertEqual(out["queue"], {"claude": 1, "transcribe": 1, "speech": 0})
 
     def test_create_room_voice_walks_two_wagons_and_room_title_labels(self):
         # The live 2026-08-12 sighting: a voice create_room drew ONE cell and the
@@ -1067,10 +1078,9 @@ class TestObsidianaiJobs(unittest.TestCase):
             # ...and once done, its chained ask_claude reads as voice
             con = _sq.connect(path)
             con.execute("UPDATE jobs SET status='done' WHERE id='j1'")
-            con.execute("INSERT INTO jobs (id, conversation_id, message_id, type, "
-                        "status, created_at, picked_up_at, vault_id) VALUES "
-                        "('j2','c1','m1','ask_claude','processing',"
-                        "'2026-08-12T10:01:00+00:00','2026-08-12T10:01:01+00:00','dnd')")
+            con.execute(_OAI_JOB, ("j2", "c1", "m1", "ask_claude", "processing",
+                                   "2026-08-12T10:01:00+00:00", "2026-08-12T10:01:01+00:00",
+                                   "dnd"))
             con.commit(); con.close()
             with mock.patch.object(hs, "OBSIDIANAI_DB", path):
                 out = hs.obsidianai_jobs([])
@@ -1140,7 +1150,7 @@ class TestObsidianaiJobs(unittest.TestCase):
             self.assertEqual(row["acts"][1]["since"],
                              int(_dt.fromisoformat(at).timestamp()))
             # ...and nothing is QUEUED: the reply row does not exist yet
-            self.assertEqual(out["queue"], {"claude": 0, "transcribe": 0})
+            self.assertEqual(out["queue"], {"claude": 0, "transcribe": 0, "speech": 0})
 
     def test_the_hold_is_bounded_and_a_chainless_first_link_draws_nothing(self):
         """The hold's three exits. Past _OAI_HANDOFF_S the row drops rather than
@@ -1248,6 +1258,178 @@ class TestObsidianaiJobs(unittest.TestCase):
                  mock.patch.object(hs, "OBSIDIANAI_GATE", gate_path):
                 out = hs.obsidianai_jobs([])
             self.assertNotIn("gate", out)
+
+    # -- a room that reads its answers aloud ([[hub-oai-speak-stage]]) --------------
+
+    T0, T1, T2, T3 = ("2026-08-12T10:00:00+00:00", "2026-08-12T10:00:01+00:00",
+                      "2026-08-12T10:00:30+00:00", "2026-08-12T10:01:10+00:00")
+
+    def _walks(self, path, renders=None):
+        with mock.patch.object(hs, "OBSIDIANAI_DB", path):
+            out = hs.obsidianai_jobs([], None, renders)
+        return out, {j["key"]: [(a["name"], a["st"]) for a in j["acts"]] for j in out["jobs"]}
+
+    def test_a_room_reading_aloud_ends_every_walk_in_speak_from_arrival(self):
+        """Engraved from ARRIVAL — a voice note still transcribing, a text reply still queued —
+        so a strip never grows a station mid-walk; a room that does not read aloud walks as it
+        always did."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._db(tmp, [
+                ("j1", "c1", "m1", "transcribe", "processing", self.T0, self.T1, "daily"),
+                ("j2", "c1", "m2", "ask_claude", "pending", self.T2, None, "daily"),
+                ("j3", "c2", "m3", "ask_claude", "processing", self.T2, self.T3, "daily"),
+            ], tts=1)
+            _, walks = self._walks(path)
+        self.assertEqual(walks, {
+            "c1:m1": [("transcribe", "on"), ("reply", "wait"), ("speak", "wait")],
+            "c1:m2": [("reply", "wait"), ("speak", "wait")],
+            "c2:m3": [("reply", "on")]})
+
+    def test_the_speech_walks_on_as_its_messages_last_station(self):
+        """What this closes: the speech job drew as a one-station strip of its own, named by
+        its type, beside a message strip that had ended at `reply`. Carrying the message that
+        started the chain (src/api/router.py), it is that strip's last station — in the
+        speech lane, where no usage-gate note belongs — and its act is handed out, by the name
+        its render goes by at the portal, for the render to fill."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._db(tmp, [
+                ("j1", "c1", "m1", "transcribe", "done", self.T0, self.T1, "daily"),
+                ("j2", "c1", "m1", "ask_claude", "done", self.T2, self.T2, "daily"),
+                ("j3", "c1", "m1", "speak_reply", "processing", self.T3, self.T3, "daily"),
+            ], tts=1)
+            renders = {}
+            out, walks = self._walks(path, renders)
+        self.assertEqual(walks, {"c1:m1": [("transcribe", "done"), ("reply", "done"),
+                                           ("speak", "on")]})
+        (row,) = out["jobs"]
+        self.assertEqual((row["kind"], row["lane"], row["room"]),
+                         ("voice", "speech", "Recap D&D sessions"))
+        self.assertEqual(list(renders), ["speak_reply-j3"])
+        self.assertIs(renders["speak_reply-j3"], row["acts"][2])
+
+    def test_a_queued_speech_waits_in_its_own_lane_with_nothing_to_render_yet(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._db(tmp, [
+                ("j1", "c1", "m1", "ask_claude", "done", self.T0, self.T1, "daily"),
+                ("j2", "c1", "m1", "speak_reply", "pending", self.T2, None, "daily"),
+            ], tts=1)
+            renders = {}
+            out, walks = self._walks(path, renders)
+        self.assertEqual(walks, {"c1:m1": [("reply", "done"), ("speak", "wait")]})
+        self.assertEqual(out["jobs"][0]["kind"], "chat")
+        self.assertEqual(out["queue"], {"claude": 0, "transcribe": 0, "speech": 1})
+        self.assertEqual(renders, {})
+
+    def test_a_speech_job_with_no_chain_keeps_its_one_station(self):
+        """One written before speech jobs carried their message (they carried the answer's),
+        or by any path with no chain behind it: no strip to join, so it draws alone — named
+        `speak`, in the speech lane — and still fills from its render."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._db(tmp, [
+                ("j9", "c1", "a7", "speak_reply", "processing", self.T0, self.T1, "daily"),
+            ], tts=1)
+            renders = {}
+            out, walks = self._walks(path, renders)
+        self.assertEqual(walks, {"c1:a7": [("speak", "on")]})
+        self.assertEqual((out["jobs"][0]["kind"], out["jobs"][0]["lane"]), ("speech", "speech"))
+        self.assertEqual(list(renders), ["speak_reply-j9"])
+
+    def test_the_gap_between_the_answer_and_its_speech_is_held(self):
+        """The backend marks the reply done, posts the text and only then writes the speech
+        job: a tick in between draws the walk still going — reply done, speak waiting from the
+        answer — never a finished strip that the next tick respawns beside itself."""
+        from datetime import datetime as _dt
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._db(tmp, [
+                ("j1", "c1", "m1", "transcribe", "done", self.T0, self.T1, "daily"),
+                ("j2", "c1", "m1", "ask_claude", "processing", self.T2, self.T2, "daily"),
+            ], tts=1)
+            at = self._finish(path, "j2", {"response_text": "Here is the answer."})
+            out, walks = self._walks(path)
+        self.assertEqual(walks, {"c1:m1": [("transcribe", "done"), ("reply", "done"),
+                                           ("speak", "wait")]})
+        row = out["jobs"][0]
+        self.assertEqual((row["kind"], row["lane"]), ("voice", "speech"))
+        self.assertEqual(row["acts"][2]["since"], int(_dt.fromisoformat(at).timestamp()))
+        self.assertEqual(out["queue"], {"claude": 0, "transcribe": 0, "speech": 0})
+
+    def test_the_speech_hold_holds_only_what_the_router_will_write(self):
+        """Its exits: an answer with no text queues no speech, a room that does not read aloud
+        queues none, a speech job that exists IS the walk (a finished one has ended it), a
+        result that is not JSON promises nothing, and nothing is held past the bound."""
+        cases = (("an empty answer", 1, {"response_text": ""}, 1, None),
+                 ("no answer at all", 1, {"error": "boom"}, 1, None),
+                 ("past the bound", hs._OAI_HANDOFF_S + 5, {"response_text": "late"}, 1, None),
+                 ("a room not reading aloud", 1, {"response_text": "hi"}, None, None),
+                 ("its speech already done", 1, {"response_text": "hi"}, 1, "done"))
+        for label, ago, result, tts, speech in cases:
+            with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
+                path = self._db(tmp, [
+                    ("j2", "c1", "m1", "ask_claude", "processing", self.T2, self.T2, "daily"),
+                ], tts=tts)
+                self._finish(path, "j2", result, ago=ago)
+                if speech:
+                    self._add(path, ("j3", "c1", "m1", "speak_reply", speech, self.T3, self.T3,
+                                     "daily"))
+                out, walks = self._walks(path)
+                self.assertEqual(walks, {})
+        with tempfile.TemporaryDirectory() as tmp:
+            import sqlite3
+            path = self._db(tmp, [
+                ("j2", "c1", "m1", "ask_claude", "processing", self.T2, self.T2, "daily"),
+            ], tts=1)
+            self._finish(path, "j2", {"response_text": "hi"})
+            con = sqlite3.connect(path)
+            con.execute("UPDATE jobs SET result = 'not json' WHERE id = 'j2'")
+            con.commit()
+            con.close()
+            deg = []
+            with mock.patch.object(hs, "OBSIDIANAI_DB", path):
+                out = hs.obsidianai_jobs(deg)
+            self.assertEqual((out["jobs"], deg), ([], []))
+
+    def test_a_first_link_held_in_a_room_reading_aloud_keeps_its_speak_station(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._db(tmp, [
+                ("j1", "c1", "m1", "create_room", "processing", self.T0, self.T1, "dnd"),
+            ], tts=1)
+            self._finish(path, "j1", {"title": "Planning", "sender": "@d:manamesh"})
+            _, walks = self._walks(path)
+        self.assertEqual(walks, {"c1:m1": [("room", "done"), ("reply", "wait"),
+                                           ("speak", "wait")]})
+
+
+class TestObsidianaiContracts(unittest.TestCase):
+    """What this reader copies from obsidianai's tree, checked against that tree — the
+    producer in the sandbox, failing rather than skipping without it (the $GPUQUEUE_PY rule):
+    a copy nothing compares is a copy that drifts in silence."""
+
+    def _literal(self, env, name):
+        import ast
+        path = os.environ.get(env, "")
+        self.assertTrue(path and os.path.isfile(path), f"{env} must point at obsidianai's own file")
+        with open(path) as fh:
+            tree = ast.parse(fh.read())
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == name
+                                                    for t in node.targets):
+                return ast.literal_eval(node.value)
+        self.fail(f"{name} is not assigned at the top level of {path}")
+
+    def test_the_lanes_are_the_workers_own(self):
+        """A type moved between the worker's lanes must move here too, or its strip carries the
+        wrong lane: a usage-gate note on speech that spends no Claude usage, or none on a reply
+        the gate is holding."""
+        self.assertEqual(hs._OAI_TRANSCRIBE_LANE,
+                         tuple(self._literal("OBSIDIANAI_LANES_PY", "TRANSCRIBE_LANE_TYPES")))
+        self.assertEqual(hs._OAI_SPEECH_LANE,
+                         tuple(self._literal("OBSIDIANAI_LANES_PY", "SPEECH_LANE_TYPES")))
+
+    def test_the_render_name_is_the_handlers_own(self):
+        """The `speak` station finds its render by this name ([[hub-oai-speak-stage]]); changed
+        on one side only, every spoken answer's station would count nothing, and nothing reds."""
+        self.assertEqual(hs._OAI_SPEAK_RENDER,
+                         self._literal("OBSIDIANAI_SPEAK_REPLY_PY", "RENDER_FILENAME"))
 
 
 RECEIPT = {
@@ -1605,12 +1787,13 @@ class TestTtsJobs(unittest.TestCase):
         return datetime.fromtimestamp(self.NOW - ago, timezone.utc).isoformat()
 
     def _row(self, jid, status, target="briefing", model=None, engine=None, created_ago=100,
-             picked_ago=None, text="Guten Morgen, das ist privat."):
+             picked_ago=None, text="Guten Morgen, das ist privat.", filename=None):
         import sqlite3
         con = sqlite3.connect(self.db)
         con.execute("INSERT INTO jobs (id, status, target, payload, created_at, picked_up_at, engine) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (jid, status, target, json.dumps({"text": text, "model": model}),
+                    (jid, status, target,
+                     json.dumps({"text": text, "model": model, "filename": filename}),
                      self._stamp(created_ago), None if picked_ago is None else self._stamp(picked_ago),
                      engine))
         con.commit()
@@ -1621,10 +1804,10 @@ class TestTtsJobs(unittest.TestCase):
             json.dump({"schema": "tts-engine/v1", "updated": self.NOW - updated_ago,
                        "job": job, "last": last, "engine": {}}, fh)
 
-    def _jobs(self):
+    def _jobs(self, renders=None):
         deg: list[str] = []
         with mock.patch.object(hs, "TTS_DB", self.db), mock.patch.object(hs, "TTS_ENGINE_STATE", self.state):
-            out = hs.tts_jobs(deg, now=self.NOW)
+            out = hs.tts_jobs(deg, now=self.NOW, renders=renders)
         return out, deg
 
     def test_no_portal_db_is_no_lanes_and_silent(self):
@@ -1715,6 +1898,135 @@ class TestTtsJobs(unittest.TestCase):
         out, deg = self._jobs()
         self.assertEqual(out, [])
         self.assertTrue(any("tts queue unreadable" in x for x in deg), deg)
+
+    # -- a spoken answer's `speak` station, filled from its render ([[hub-oai-speak-stage]]) --
+
+    def _speak(self):
+        """The station as obsidianai_jobs builds it for a processing speech job."""
+        return {"name": "speak", "st": "on", "since": self.NOW - 50}
+
+    def test_a_speak_station_counts_its_renders_pieces_and_the_card_lane_still_draws(self):
+        self._row("aaaa5555-x", "processing", target="ephemeral", engine="higgs", picked_ago=90,
+                  filename="speak_reply-j3")
+        self._progress(job={"chunk": 3, "chunks": 22, "waiting_for_card": False,
+                            "running_since": self.NOW - 60})
+        act = self._speak()
+        (lane,), deg = self._jobs({"speak_reply-j3": act})
+        self.assertEqual(deg, [])
+        self.assertEqual(act, {"name": "speak", "st": "on", "since": self.NOW - 60, "k": 3, "n": 22})
+        self.assertEqual((lane["label"], lane["acts"][2]["k"], lane["acts"][2]["n"]),
+                         ("tts · ephemeral · higgs", 3, 22))
+
+    def test_a_speak_station_waits_behind_another_render_at_the_portal(self):
+        self._row("aaaa6666-x", "processing", engine="higgs", picked_ago=30)        # the briefing
+        self._row("aaaa7777-x", "pending", target="ephemeral", model="higgs", created_ago=20,
+                  filename="speak_reply-j4")
+        self._progress(job={"chunk": 5, "chunks": 33, "waiting_for_card": False,
+                            "running_since": self.NOW - 25})
+        act = self._speak()
+        self._jobs({"speak_reply-j4": act})
+        self.assertEqual(act, {"name": "speak", "st": "wait", "since": self.NOW - 20})
+
+    def test_a_speak_station_waiting_for_the_card_says_how_many_are_ahead(self):
+        self._row("aaaa8888-x", "processing", target="ephemeral", engine="higgs", picked_ago=400,
+                  filename="speak_reply-j5")
+        self._progress(job={"chunk": 0, "chunks": None, "waiting_for_card": True,
+                            "card_queue_ahead": 1, "waiting_since": self.NOW - 390})
+        act = self._speak()
+        self._jobs({"speak_reply-j5": act})
+        self.assertEqual(act, {"name": "speak", "st": "wait", "since": self.NOW - 390,
+                               "card_wait": 1})
+
+    def test_a_rendered_answer_is_full_while_its_audio_reaches_the_room(self):
+        """Once the engine has answered, the portal shapes the artifact, the worker fetches it
+        and the backend posts it: the station is full and `post` names what is left. A row the
+        portal has finished draws no lane of its own, and still fills its station."""
+        self._row("aaaa9999-x", "processing", target="ephemeral", engine="higgs", picked_ago=200,
+                  filename="speak_reply-j6")
+        self._row("bbbb9999-x", "done", target="ephemeral", engine="higgs", picked_ago=100,
+                  filename="speak_reply-j7")
+        self._progress(job=None, last={"finished": self.NOW - 3, "chunks": 22,
+                                       "running_since": self.NOW - 190})
+        engine_done, portal_done = self._speak(), self._speak()
+        out, _ = self._jobs({"speak_reply-j6": engine_done, "speak_reply-j7": portal_done})
+        self.assertEqual((engine_done["k"], engine_done["n"], engine_done["post"]), (22, 22, "posting"))
+        self.assertEqual((portal_done["st"], portal_done["p"], portal_done["post"]), ("on", 1.0, "posting"))
+        self.assertEqual([r["id"] for r in out], ["tts/aaaa9999"])
+
+    def test_the_newest_render_of_a_name_is_the_one_its_station_reads(self):
+        """A worker restart mid-render requeues the speech job, and it submits again under the
+        SAME name while the first render still holds the card (ADR-0087's consequences): the
+        station follows the new submission — queued behind its own ghost — and the card's
+        lanes show both."""
+        self._row("cccc5555-x", "processing", target="ephemeral", engine="higgs", created_ago=130,
+                  picked_ago=120, filename="speak_reply-j8")
+        self._row("cccc6666-x", "pending", target="ephemeral", model="higgs", created_ago=10,
+                  filename="speak_reply-j8")
+        self._progress(job={"chunk": 4, "chunks": 22, "waiting_for_card": False,
+                            "running_since": self.NOW - 110})
+        act = self._speak()
+        out, _ = self._jobs({"speak_reply-j8": act})
+        self.assertEqual((act["st"], act["since"], "k" in act), ("wait", self.NOW - 10, False))
+        self.assertEqual([r["id"] for r in out], ["tts/cccc5555", "tts/cccc6666"])
+
+    def test_no_render_yet_or_a_failed_one_leaves_the_station_as_built(self):
+        self._row("dddd5555-x", "failed", target="ephemeral", engine="higgs", picked_ago=30,
+                  filename="speak_reply-j9")
+        unsent, failed = self._speak(), self._speak()
+        out, deg = self._jobs({"speak_reply-nothing": unsent, "speak_reply-j9": failed})
+        self.assertEqual((unsent, failed, out, deg), (self._speak(), self._speak(), [], []))
+
+    def test_a_quiet_progress_file_is_named_once_though_two_things_read_it(self):
+        self._row("eeee5555-x", "processing", target="ephemeral", engine="higgs", picked_ago=900,
+                  filename="speak_reply-ja")
+        self._progress(job={"chunk": 2, "chunks": 9, "waiting_for_card": False,
+                            "running_since": self.NOW - 890}, updated_ago=hs.TTS_STALE_S + 60)
+        act = self._speak()
+        _, deg = self._jobs({"speak_reply-ja": act})
+        self.assertEqual(sum("tts engine progress stale" in x for x in deg), 1, deg)
+        self.assertEqual((act["k"], act["n"]), (2, 9))
+
+    def test_a_render_found_by_name_carries_nothing_a_person_said(self):
+        self._row("ffff5555-x", "processing", target="ephemeral", engine="higgs", picked_ago=5,
+                  text="Mein Geheimnis 4711", filename="speak_reply-jb")
+        self._progress(job={"chunk": 1, "chunks": 3, "waiting_for_card": False,
+                            "running_since": self.NOW - 4})
+        act = self._speak()
+        out, _ = self._jobs({"speak_reply-jb": act})
+        self.assertNotIn("4711", json.dumps([out, act]))
+
+    def test_snapshot_draws_a_spoken_answer_once_and_fills_it_from_the_card(self):
+        """Drives the REAL snapshot() with both queues and the engine's file faked at their
+        boundaries: the join is snapshot()'s own order, and a crash in this fast lane is
+        invisible on the wall — the previous file keeps being served."""
+        import time as _time
+        now = int(_time.time())
+        with tempfile.TemporaryDirectory() as tmp:
+            oai = _oai_db(self, tmp, [
+                ("j1", "c1", "m1", "transcribe", "done", "2026-08-12T10:00:00+00:00",
+                 "2026-08-12T10:00:01+00:00", "daily"),
+                ("j2", "c1", "m1", "ask_claude", "done", "2026-08-12T10:00:30+00:00",
+                 "2026-08-12T10:00:31+00:00", "daily"),
+                ("j3", "c1", "m1", "speak_reply", "processing", "2026-08-12T10:01:10+00:00",
+                 "2026-08-12T10:01:11+00:00", "daily"),
+            ], tts=1)
+            self._row("abcd1234-x", "processing", target="ephemeral", engine="higgs",
+                      picked_ago=90, filename="speak_reply-j3")
+            with open(self.state, "w") as fh:
+                json.dump({"schema": "tts-engine/v1", "updated": now, "last": None, "engine": {},
+                           "job": {"chunk": 7, "chunks": 22, "waiting_for_card": False,
+                                   "running_since": now - 60}}, fh)
+            with mock.patch.object(hs, "OBSIDIANAI_DB", oai), \
+                 mock.patch.object(hs, "TTS_DB", self.db), \
+                 mock.patch.object(hs, "TTS_ENGINE_STATE", self.state):
+                snap = hs.snapshot(os.path.join(tmp, "latest.json"))
+        (row,) = snap["obsidianai"]["jobs"]
+        self.assertEqual([(a["name"], a["st"], a.get("k"), a.get("n")) for a in row["acts"]],
+                         [("transcribe", "done", None, None), ("reply", "done", None, None),
+                          ("speak", "on", 7, 22)])
+        self.assertEqual([(j["id"], j["acts"][2]["k"]) for j in snap["jobs"]
+                          if str(j.get("id", "")).startswith("tts/")], [("tts/abcd1234", 7)])
+        self.assertEqual([x for x in snap["degraded"] if "tts" in x or "obsidianai" in x], [])
 
 
 class TestGpuHolderAddress(unittest.TestCase):

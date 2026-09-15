@@ -1187,6 +1187,38 @@ def assert_ttslanes(m, r):
             and "1 ahead" in wj["note"], f"{wj['cls']!r} {wj['note']!r}")
 
 
+def assert_speak(m, r):
+    """A spoken answer as its message's last station ([[hub-oai-speak-stage]]): the station
+    fills to its render's pieces and says them as pieces, waits the way the render waits, is
+    full once rendered — and speech never carries the usage gate's note. The card's own lane
+    for the same render still draws."""
+    rows = {row["job"]: row for row in (m.get("nodes") or {}).get("rows") or []}
+    want = ["oai · Guitar practice plan", "oai · Weekend trip", "oai · Tax return",
+            "oai · Avernus — #5 — Recap", "tts · ephemeral · higgs"]
+    missing = [j for j in want if j not in rows]
+    r.check("speak: every lane drew", not missing, f"missing {missing}")
+    if missing:
+        return
+    speaking, card, queued, posting, lane = (rows[j] for j in want)
+    r.check("speak: the station fills to its render's pieces (3 of 22)",
+            speaking["arcs"] == [0, 0, 86], str(speaking["arcs"]))
+    r.check("speak: the note counts pieces, never seconds",
+            speaking["note"].startswith("voice · speak ") and speaking["note"].endswith(" · 3/22"),
+            repr(speaking["note"]))
+    r.check("speak: a render waiting for the card says so, with how many are ahead",
+            "parked" in card["cls"].split()
+            and card["note"].startswith("chat · waiting for the card") and "1 ahead" in card["note"],
+            f"{card['cls']!r} {card['note']!r}")
+    r.check("speak: a queued speech job is never usage-gated",
+            queued["note"].startswith("chat · queued") and "usage-gated" not in queued["note"],
+            repr(queued["note"]))
+    r.check("speak: a rendered answer is full while its audio is posted",
+            posting["arcs"][-1] == 4 and posting["note"].endswith("rendered · posting"),
+            f"{posting['arcs']} {posting['note']!r}")
+    r.check("speak: the card's lane for the render still draws its pieces",
+            lane["arcs"] == [0, 0, 86], str(lane["arcs"]))
+
+
 def assert_netbird(m, r):
     """NetBird's own status page as lanes ([[netbird-status-on-wall]]): every shape the
     statuspage-stats collector emits drew with no hub code, named the vendor as its host,
@@ -1479,6 +1511,7 @@ PLAN = {
     "recording": (assert_parked, False),
     "jobs": (assert_jobs, False),
     "ttslanes": (assert_ttslanes, False),
+    "speak": (assert_speak, False),
     "netbird": (assert_netbird, False),
     "gpu": (assert_gpu, False),
     "gpuidle": (assert_gpuidle, False),

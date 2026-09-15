@@ -320,13 +320,18 @@ async def _complete_ask_claude(job, body, request, db, bot, ack_event_id) -> Non
 
     # ADR-0087: a room whose answers are read aloud gets a speech job behind the text. It
     # runs in the speech lane, so it never delays the next answer; the footers stay text.
+    #
+    # The job carries the message that STARTED the chain, as transcribe, create_room and this
+    # answer's own job do — not the assistant message it reads. That id is the chain's identity:
+    # the wall keys a message's strip on it, so the speech walks on as that strip's last station
+    # instead of spawning a strip of its own ([[hub-oai-speak-stage]], hosts/msa2/hoststats).
     conv = await db.get_conversation(job.conversation_id)
     if conv is not None and conv.tts:
         await db.create_job(
             conversation_id=job.conversation_id,
             job_type="speak_reply",
             payload={"text": response_text},
-            message_id=assistant_msg.id,
+            message_id=job.message_id,
             vault_id=job.vault_id,
         )
 

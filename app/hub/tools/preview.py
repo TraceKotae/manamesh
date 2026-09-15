@@ -379,6 +379,49 @@ def scenario_ttslanes(fx):
     return fx
 
 
+def scenario_speak(fx):
+    """A room that reads its answers aloud ([[hub-oai-speak-stage]]): each message walks on to a
+    `speak` station that fills from its render, and the card's own lane still draws beside it.
+    The speech lane runs one job at a time, so these four never coexist on the estate; they
+    share this fixture so one page shows every shape hoststats emits for the station:
+
+      voice   transcribe ✓ reply ✓ speak 3/22 — the render's pieces, as the card's lane reads them
+      chat    reply ✓ speak … waiting for the card, 1 ahead
+      chat    reply ✓ speak … queued in the speech lane — and never usage-gated, gate closed or not
+      room    room ✓ reply ✓ speak (full) — rendered, the audio on its way into the room
+    """
+    host = fx["host"]
+    now = _now()
+    host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
+                      "quarantined": None}
+    host["obsidianai"] = {"queue": {"claude": 0, "transcribe": 0, "speech": 1},
+        "gate": {"gated": True, "tripped": ["five_hour"], "resets_at": now + 47 * 60,
+                 "override": False, "fail_open": False, "u5h": 88.0, "u7d": 41.0},
+        "jobs": [
+        {"key": "conv-a:msg-1", "kind": "voice", "vault": "daily", "room": "Guitar practice plan",
+         "lane": "speech", "acts": [
+            {"name": "transcribe", "st": "done"}, {"name": "reply", "st": "done"},
+            {"name": "speak", "st": "on", "since": now - 62, "k": 3, "n": 22}]},
+        {"key": "conv-b:msg-2", "kind": "chat", "vault": "daily", "room": "Weekend trip",
+         "lane": "speech", "acts": [
+            {"name": "reply", "st": "done"},
+            {"name": "speak", "st": "wait", "since": now - 70, "card_wait": 1}]},
+        {"key": "conv-c:msg-3", "kind": "chat", "vault": "daily", "room": "Tax return",
+         "lane": "speech", "acts": [
+            {"name": "reply", "st": "done"},
+            {"name": "speak", "st": "wait", "since": now - 20}]},
+        {"key": "conv-d:msg-4", "kind": "room", "vault": "dnd", "room": "Avernus — #5 — Recap",
+         "lane": "speech", "acts": [
+            {"name": "room", "st": "done"}, {"name": "reply", "st": "done"},
+            {"name": "speak", "st": "on", "since": now - 140, "p": 1.0, "post": "posting"}]}]}
+    host["jobs"] = [j for j in (host.get("jobs") or []) if not str(j.get("id", "")).startswith("tts/")] + [
+        {"id": "tts/aaaa1111", "host": "msa2", "label": "tts · ephemeral · higgs",
+         "acts": [{"name": "queue", "st": "done"}, {"name": "card", "st": "done"},
+                  {"name": "render", "st": "on", "k": 3, "n": 22, "since": now - 62}]}]
+    _pull_timer(host)
+    return fx
+
+
 def _statuspage_collector():
     """The status-page collector itself, loaded from its own file: the lanes drawn below are
     built by ITS record builders, so the page is checked against what the collector emits
@@ -1170,7 +1213,8 @@ SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "recording": scenario_recording, "gc": scenario_gc,
              "bots": scenario_bots, "done": scenario_done,
              "jobs": scenario_jobs, "piround": scenario_piround,
-             "ttslanes": scenario_ttslanes, "netbird": scenario_netbird,
+             "ttslanes": scenario_ttslanes, "speak": scenario_speak,
+             "netbird": scenario_netbird,
              "pressclose": scenario_pressclose,
              "storm": scenario_storm, "stormgroup": scenario_stormgroup,
              "updatestale": scenario_updatestale,

@@ -656,6 +656,13 @@
               # ...and it reads the speech portal's queue DB, so the tts lanes are tested
               # against the portal's own migrations, the tts-lane-check rule.
               env.TTS_MIGRATIONS_DIR = "${./app/tts/app/migrations}";
+              # ...and obsidianai's, on the same terms: its strips are built against the
+              # assistant's own migrations, and the two things hoststats copies from that tree
+              # — the worker's lanes and the name a spoken answer's render goes by at the
+              # portal ([[hub-oai-speak-stage]]) — are read from the files that define them.
+              env.OBSIDIANAI_MIGRATIONS_DIR = "${./app/obsidianai/src/db/migrations}";
+              env.OBSIDIANAI_LANES_PY = "${./app/obsidianai/src/worker/lanes.py}";
+              env.OBSIDIANAI_SPEAK_REPLY_PY = "${./app/obsidianai/src/worker/handlers/speak_reply.py}";
             } ''
             for suite in ${./hosts/msa2/hoststats} ${./hosts/msa2/kestra-stats} \
                          ${./hosts/msa2/ci-stats} ${./hosts/msa2/hub-demand} \

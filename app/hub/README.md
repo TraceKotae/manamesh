@@ -833,6 +833,24 @@ bounded at 60 s and taken only while the first job's own result says a reply is 
 rejected voice note chains nothing, and a lane promising an answer nobody will write is
 the wall lying.
 
+A room that reads its answers aloud (`!tts`, ADR-0087) adds a **third link**: the reply's
+completion writes `speak_reply`, and until 2026-09-15 that job carried the *answer's* message
+id, so every spoken answer drew as a one-station `speak_reply` strip beside a message strip
+that had ended at `reply` ([[hub-oai-speak-stage]]). The job now carries the message that
+started its chain, like every other link, and the message walks on to a **`speak`** station —
+engraved from arrival when the room's `conversations.tts` is on, so a strip never grows a
+station mid-walk. The same gap exists one link later (the reply is marked done, the text is
+posted, only then is the speech job written), so it is held on the same terms: within the
+60 s bound, and only while the reply's `response_text` says the router will write one. The
+station **fills from its render**: obsidianai names each render at the portal
+`speak_reply-<job id>`, and hoststats fills the station from the very rows and progress file
+the card's `tts · … · higgs` lane is drawn from, so the two read the same pieces — `speak 1m ·
+3/22`, pieces and never seconds — and the card's lane still draws. A render the engine has
+answered reads full, `rendered · posting`, while the audio reaches the room. `speak_reply` sits
+in the worker's speech lane, so it never carries the usage-gate note; hoststats' copy of the
+lanes and of the render's name are both read from obsidianai's own files in the gate.
+`check.py --scenario speak` gates the shapes.
+
 #### the job contract — what a producer emits (ADR-0081)
 
 Since 2026-08-28 a lane is not something the display is taught, one producer at a time.
@@ -935,9 +953,10 @@ time and a wait behind a long render is accepted (ADR-0083 §4 as amended), so a
 must not draw as `transcribing`: its station waits and the note says `waiting for the card 2m · 1
 ahead` — from the wait's own start, `waiting_since`, never the job file's age, which the queue's
 heartbeat keeps young. That holds on the unclaimed `whisper · <file>` lane, on a recording session's
-transcribe act and its track strip (recording-stats carries the wait in `cur`), and on an obsidianai
-voice note (hoststats claims the waiting job, so it never draws twice). The card area lists the same
-waiters under the holder.
+transcribe act and its track strip (recording-stats carries the wait in `cur`), on an obsidianai
+voice note (hoststats claims the waiting job, so it never draws twice), and on a spoken answer's
+`speak` station, whose render waits where the card's lane shows it waiting. The card area lists the
+same waiters under the holder.
 
 ### the press band — the estate's largest workload
 

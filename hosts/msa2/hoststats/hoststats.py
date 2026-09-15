@@ -593,11 +593,22 @@ def statuspage_jobs(degraded: list[str]) -> list[dict]:
 
 # The message-bot kinds; recording_* jobs are deliberately EXCLUDED here — they are
 # the story strip's `notes` act (recording-stats), and one fact gets one instrument.
+#
+# The worker's two opt-in lanes (app/obsidianai/src/worker/lanes.py); every other type is the
+# claude lane there by construction, and here too. A copy, because this reader runs on the host
+# and not in the pod — and a checked one: the gate reads lanes.py and fails when a type has
+# moved lanes over there and not here ($OBSIDIANAI_LANES_PY).
 _OAI_TRANSCRIBE_LANE = ("transcribe", "create_room")
+_OAI_SPEECH_LANE = ("speak_reply",)
 _OAI_KIND = {"transcribe": "voice", "ask_claude": "chat", "create_room": "room",
-             "email_digest": "digest", "briefing_assemble": "briefing"}
+             "email_digest": "digest", "briefing_assemble": "briefing", "speak_reply": "speech"}
 _OAI_ACT = {"ask_claude": "reply", "create_room": "room",
-            "email_digest": "digest", "briefing_assemble": "briefing"}
+            "email_digest": "digest", "briefing_assemble": "briefing", "speak_reply": "speak"}
+# The name obsidianai gives an answer's render at the speech portal (RENDER_FILENAME in
+# app/obsidianai/src/worker/handlers/speak_reply.py): the join from a message's `speak`
+# station to the portal row it waits on ([[hub-oai-speak-stage]]). The gate reads that literal
+# and fails when this copy differs ($OBSIDIANAI_SPEAK_REPLY_PY).
+_OAI_SPEAK_RENDER = "speak_reply-{job_id}"
 # The kind a message keeps for its WHOLE walk, named by the station its first link
 # engraved — never by the type of whichever job happens to be open, which is what
 # made a typed `!new` read `room` and then `chat` halfway through.
@@ -637,7 +648,7 @@ def _oai_handoff(con, first_of, chained, gapped) -> dict:
     NOTHING, and a row promising a reply nobody will write is the wall lying.
     """
     out = {}
-    for mid, (jid, jtype, vault, title, done_at) in gapped.items():
+    for mid, (jid, jtype, vault, title, done_at, speaks) in gapped.items():
         if mid in chained:
             continue
         row = con.execute("SELECT result FROM jobs WHERE id = ?", (jid,)).fetchone()
@@ -655,7 +666,41 @@ def _oai_handoff(con, first_of, chained, gapped) -> dict:
         out[mid] = {"key": f"{mid[0]}:{mid[1]}", "kind": _OAI_FIRST_KIND[first],
                     "vault": vault, "room": title, "lane": "claude",
                     "acts": [{"name": first, "st": "done"},
-                             {"name": "reply", "st": "wait", "since": done_at}]}
+                             {"name": "reply", "st": "wait", "since": done_at},
+                             *([{"name": "speak", "st": "wait"}] if speaks else [])]}
+    return out
+
+
+def _oai_speak_handoff(con, first_of, spoken, answered) -> dict:
+    """Messages caught between their answer and its reading: the reply job done in a room
+    that reads answers aloud, the `speak_reply` row not written yet.
+
+    The same gap `_oai_handoff` holds, one link later ([[hub-oai-speak-stage]]): the backend
+    marks the reply done, posts the answer to Matrix and only THEN writes the speech job
+    (src/api/router.py `complete_job` → `_complete_ask_claude`), so a tick in between saw a
+    message whose walk had ended and the next tick respawned it as a strip of its own.
+
+    Held only while the router will really write that job — it queues nothing for an answer
+    with no text, so the reply's own `response_text` is asked, in SQL, for the few candidates
+    inside the bound: that column is the whole answer, and this runs on the 5 s lane.
+    """
+    out = {}
+    for mid, (jid, vault, title, done_at) in answered.items():
+        if mid in spoken:
+            continue
+        row = con.execute(
+            "SELECT CASE WHEN json_valid(result) THEN "
+            "coalesce(length(json_extract(result, '$.response_text')), 0) > 0 ELSE 0 END "
+            "FROM jobs WHERE id = ?", (jid,)).fetchone()
+        if not row or not row[0]:
+            continue
+        first = first_of.get(mid)
+        out[mid] = {"key": f"{mid[0]}:{mid[1]}",
+                    "kind": _OAI_FIRST_KIND[first] if first else _OAI_KIND["ask_claude"],
+                    "vault": vault, "room": title, "lane": "speech",
+                    "acts": [*([{"name": first, "st": "done"}] if first else []),
+                             {"name": "reply", "st": "done"},
+                             {"name": "speak", "st": "wait", "since": done_at}]}
     return out
 
 
@@ -726,7 +771,8 @@ def claim_by_recordings(whisper: dict | None, recordings: dict | None) -> None:
                 return
 
 
-def obsidianai_jobs(degraded: list[str], whisper: dict | None = None) -> dict | None:
+def obsidianai_jobs(degraded: list[str], whisper: dict | None = None,
+                    renders: dict[str, dict] | None = None) -> dict | None:
     """obsidianai's open message jobs as pre-walked stage rows, plus lane depth.
 
     [[obsidianai-wall-card]] (Daniel: the bots "can have a differing amount of
@@ -750,6 +796,13 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None) -> dict | 
       * a message between its first job completing and its reply row existing has NO
         open job at all — a real gap, measured — so it is HELD (`_oai_handoff`).
 
+    A room that reads its answers aloud (`conversations.tts`, ADR-0087) adds a third link:
+    the reply's completion writes `speak_reply` under the same message
+    ([[hub-oai-speak-stage]]), so the walk ends in a `speak` station — engraved from arrival,
+    held across the reply → speech gap (`_oai_speak_handoff`), and filled from its render:
+    each processing speech job's act is handed out in `renders`, keyed by the name its render
+    goes by at the portal, and tts_jobs fills it from the read that draws the card's lanes.
+
     Absent db = not deployed: silent (the kestra_jobs contract); unreadable =
     degraded. Read-only URI open; the pod owns the file.
     """
@@ -770,72 +823,98 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None) -> dict | 
             # id (Daniel 2026-08-12: "ids are not for the wall").
             open_rows = list(con.execute(
                 "SELECT j.id, j.type, j.status, j.conversation_id, j.message_id, "
-                "j.vault_id, j.created_at, j.picked_up_at, j.payload, c.room_title "
+                "j.vault_id, j.created_at, j.picked_up_at, j.payload, c.room_title, c.tts "
                 "FROM jobs j LEFT JOIN conversations c ON c.id = j.conversation_id "
                 "WHERE j.status IN ('pending', 'processing') "
                 "AND j.type NOT LIKE 'recording_%' ORDER BY j.created_at"))
-            # One pass over the CHAIN — a message's first job and the reply its
-            # completion writes — in cheap columns only: no payload and no result (a
+            # One pass over the CHAIN — a message's first job, the reply its
+            # completion writes, and the speech that reply's completion writes in a
+            # room reading aloud — in cheap columns only: no payload and no result (a
             # done reply's result is the whole Claude answer, and this runs on the
             # 5 s lane). `audio` is pushed into SQL for the same reason; a
             # create_room counts as a transcription only when it actually carried
             # audio, because its handler transcribes exactly then.
             first_of, chained, start_of, gapped = {}, set(), {}, {}
+            spoken, answered = set(), {}
             for (jid, jtype, status, conv, msg, vault, created, done_at, audio,
-                 title) in con.execute(
+                 title, tts) in con.execute(
                     "SELECT j.id, j.type, j.status, j.conversation_id, "
                     "j.message_id, j.vault_id, j.created_at, j.completed_at, "
-                    "j.payload LIKE '%audio_filename%', c.room_title FROM jobs j "
+                    "j.payload LIKE '%audio_filename%', c.room_title, c.tts FROM jobs j "
                     "LEFT JOIN conversations c ON c.id = j.conversation_id "
                     "WHERE j.message_id IS NOT NULL AND j.type IN "
-                    "('transcribe', 'create_room', 'ask_claude')"):
+                    "('transcribe', 'create_room', 'ask_claude', 'speak_reply')"):
                 mid = (conv, msg)
                 began = _ep(created)
                 if began is not None and (mid not in start_of
                                           or began < start_of[mid]):
                     start_of[mid] = began    # the MESSAGE arrived with its first job
-                if jtype == "ask_claude":
+                at = _ep(done_at)
+                if jtype == "speak_reply":
+                    spoken.add(mid)
+                elif jtype == "ask_claude":
                     chained.add(mid)
+                    if status == "done" and tts and at is not None \
+                            and now - at < _OAI_HANDOFF_S:
+                        answered[mid] = (jid, vault, title, at)
                 elif status == "done":
                     first_of[mid] = ("transcribe" if jtype == "transcribe" or audio
                                      else "room")
-                    at = _ep(done_at)
                     if at is not None and now - at < _OAI_HANDOFF_S:
-                        gapped[mid] = (jid, jtype, vault, title, at)
+                        gapped[mid] = (jid, jtype, vault, title, at, bool(tts))
             held = _oai_handoff(con, first_of, chained, gapped)
+            held.update(_oai_speak_handoff(con, first_of, spoken, answered))
         finally:
             con.close()
     except sqlite3.Error as exc:
         degraded.append(f"obsidianai queue unreadable ({str(exc)[:60]})")
         return None
 
-    rows, queue = [], {"claude": 0, "transcribe": 0}
-    for jid, jtype, status, conv, msg, vault, created, picked, payload, title in open_rows:
-        lane = "transcribe" if jtype in _OAI_TRANSCRIBE_LANE else "claude"
+    rows, queue = [], {"claude": 0, "transcribe": 0, "speech": 0}
+    for jid, jtype, status, conv, msg, vault, created, picked, payload, title, tts in open_rows:
+        lane = ("transcribe" if jtype in _OAI_TRANSCRIBE_LANE
+                else "speech" if jtype in _OAI_SPEECH_LANE else "claude")
         if status == "pending":
             queue[lane] += 1
         st = "on" if status == "processing" else "wait"
         since = _ep(picked if status == "processing" else created)
         kind = _OAI_KIND.get(jtype, jtype)
         first = first_of.get((conv, msg))
+        # A message in a room that reads its answers aloud ends in `speak`, engraved from
+        # arrival so the strip never grows a station mid-walk. Only a message's own chain
+        # speaks: the router writes the speech job behind that message's answer.
+        speak = [{"name": "speak", "st": "wait"}] if tts and msg else []
         if jtype == "transcribe":
             acts = [{"name": "transcribe", "st": st, "since": since},
-                    {"name": "reply", "st": "wait"}]
+                    {"name": "reply", "st": "wait"}, *speak]
         elif jtype == "create_room":
             # Voice command or text command — either way the chained reply
             # follows, so the walk is two wagons; the first names what the
             # handler is actually doing.
             head = "transcribe" if "audio_filename" in (payload or "") else "room"
             acts = [{"name": head, "st": st, "since": since},
-                    {"name": "reply", "st": "wait"}]
+                    {"name": "reply", "st": "wait"}, *speak]
         elif jtype == "ask_claude" and first:
             # The chained reply inherits the message's engraved first station and
             # its kind, so neither changes under the reader at the handoff.
             kind = _OAI_FIRST_KIND[first]
             acts = [{"name": first, "st": "done"},
-                    {"name": "reply", "st": st, "since": since}]
+                    {"name": "reply", "st": st, "since": since}, *speak]
+        elif jtype == "speak_reply":
+            # The message's last link: its walk before it is done, and the station fills from
+            # its render (tts_jobs, via `renders`). A speech job with no chain behind it — one
+            # written before it carried its message — keeps the one station it has.
+            act = {"name": "speak", "st": st, "since": since}
+            if (conv, msg) in chained:
+                kind = _OAI_FIRST_KIND[first] if first else _OAI_KIND["ask_claude"]
+                acts = [*([{"name": first, "st": "done"}] if first else []),
+                        {"name": "reply", "st": "done"}, act]
+            else:
+                acts = [act]
+            if status == "processing" and renders is not None:
+                renders[_OAI_SPEAK_RENDER.format(job_id=jid)] = act
         else:
-            acts = [{"name": _OAI_ACT.get(jtype, kind), "st": st, "since": since}]
+            acts = [{"name": _OAI_ACT.get(jtype, kind), "st": st, "since": since}, *speak]
         rows.append((start_of.get((conv, msg), _ep(created)),
                      {"key": _oai_key(jid, conv, msg), "kind": kind, "vault": vault,
                       "room": title, "lane": lane, "acts": acts}))
@@ -949,7 +1028,48 @@ def _higgs_acts(state: dict | None, picked: int | None, now: float,
             {"name": "render", "st": "wait"}]
 
 
-def tts_jobs(degraded: list[str], now: float | None = None) -> list[dict]:
+def _tts_acts(row: tuple, state: dict | None, now: float, degraded: list[str]) -> list[dict]:
+    """One open portal row's stations, fixed per engine from arrival to answer (tts_jobs)."""
+    _jid, status, _target, engine, model, created, picked = row
+    shape = engine or model or "higgs"
+    if status == "pending":
+        return [{"name": "queue", "st": "wait", "since": _iso_epoch(created)},
+                *([{"name": "card", "st": "wait"}] if shape == "higgs" else []),
+                {"name": "render", "st": "wait"}]
+    if shape == "higgs":
+        return _higgs_acts(state, _iso_epoch(picked), now, degraded)
+    return [{"name": "queue", "st": "done"},
+            {"name": "render", "st": "on", "since": _iso_epoch(picked)}]
+
+
+def _speak_from_render(act: dict, render: list[dict]) -> None:
+    """An obsidianai `speak` station, read off its render's stations ([[hub-oai-speak-stage]]).
+
+    The speech job is ON for as long as it runs, but its station WAITS while the render does —
+    in the portal's queue, or for the card with how many are ahead — and fills with the render's
+    own pieces once the engine has counted them: the engine's k of n, the numbers the card's
+    lane draws. A render the engine has answered is full, and `post` says that what is left is
+    the audio reaching the room."""
+    cur = next((a for a in render if a.get("st") != "done"), None)
+    if cur is None:
+        return
+    since = cur.get("since")
+    if cur.get("st") == "wait":
+        act.update(st="wait", since=since if since is not None else act.get("since"))
+        if cur.get("name") == "card":
+            act["card_wait"] = cur.get("ahead")
+        return
+    if since is not None:
+        act["since"] = since
+    k, n = cur.get("k"), cur.get("n")
+    if isinstance(k, int) and isinstance(n, int) and n > 0:
+        act.update(k=k, n=n)
+        if k >= n:
+            act["post"] = "posting"
+
+
+def tts_jobs(degraded: list[str], now: float | None = None,
+             renders: dict[str, dict] | None = None) -> list[dict]:
     """The speech portal's open jobs as contract lanes (ADR-0081, [[gpu-work-on-the-wall]]):
     what is being spoken, on which engine, how far — and when it is only waiting.
 
@@ -972,19 +1092,39 @@ def tts_jobs(degraded: list[str], now: float | None = None) -> list[dict]:
     Absent DB = the portal never ran: no lanes, silent. Unreadable DB, or a progress file that
     cannot be read while a Higgs row is in flight = a `degraded` note. The job TEXT is never
     selected — the lane names the target, and nothing a person said reaches the wall.
+
+    `renders` ([[hub-oai-speak-stage]]) maps the name a render goes by at the portal (the job's
+    `filename`) to the obsidianai `speak` station waiting on it — obsidianai_jobs builds it,
+    `_OAI_SPEAK_RENDER`. Each station is filled HERE, from the rows and the progress file these
+    lanes are drawn from, so a message's station and the card's lane cannot disagree; the lane
+    still draws, because the card's own view of its work stays whole. A name is looked up
+    whatever its row's status: a render already `done` is the tail the station still shows
+    while the worker fetches the audio and the backend posts it. The newest row of a name wins
+    — a worker restart re-renders under the same name. No row yet (the handler has not
+    submitted) and a `failed` one (the worker fails its job on the next poll) leave the station
+    as built: on, with nothing to count.
     """
     now = time.time() if now is None else now
     if not os.path.exists(TTS_DB):
         return []
+    names = sorted(renders or ())
     try:
         con = sqlite3.connect(f"file:{TTS_DB}?mode=ro", uri=True, timeout=2)
         try:
             cols = {r[1] for r in con.execute("PRAGMA table_info(jobs)")}
             engine_col = "engine" if "engine" in cols else "NULL"
+            fields = (f"id, status, target, {engine_col}, json_extract(payload, '$.model'), "
+                      "created_at, picked_up_at")
             rows = con.execute(
-                f"SELECT id, status, target, {engine_col}, json_extract(payload, '$.model'), "
-                "created_at, picked_up_at FROM jobs WHERE status IN ('processing', 'pending') "
+                f"SELECT {fields} FROM jobs WHERE status IN ('processing', 'pending') "
                 "ORDER BY created_at ASC LIMIT 12").fetchall()
+            named: dict[str, tuple] = {}
+            if names:
+                for name, *row in con.execute(
+                        f"SELECT json_extract(payload, '$.filename'), {fields} FROM jobs "
+                        f"WHERE json_extract(payload, '$.filename') IN ({','.join('?' * len(names))}) "
+                        "ORDER BY created_at ASC", names):
+                    named[name] = tuple(row)        # oldest first: the newest of a name stays
         finally:
             con.close()
     except sqlite3.Error as exc:
@@ -992,7 +1132,8 @@ def tts_jobs(degraded: list[str], now: float | None = None) -> list[dict]:
         return []
 
     state = None
-    if any(r[1] == "processing" and (r[3] or r[4] or "higgs") == "higgs" for r in rows):
+    if any(r[1] == "processing" and (r[3] or r[4] or "higgs") == "higgs"
+           for r in (*rows, *named.values())):
         try:
             with open(TTS_ENGINE_STATE) as fh:
                 state = json.load(fh)
@@ -1002,21 +1143,24 @@ def tts_jobs(degraded: list[str], now: float | None = None) -> list[dict]:
             degraded.append(f"tts engine progress unreadable ({type(exc).__name__})")
             state = None
 
+    # A row's stations are worked out ONCE and shared by its lane and any station waiting on
+    # it: `_higgs_acts` names a stale progress file in `degraded`, and twice is noise.
     out: list[dict] = []
-    for jid, status, target, engine, model, created, picked in rows:
-        shape = engine or model or "higgs"
-        rec = {"id": f"tts/{str(jid)[:8]}", "host": "msa2",
-               "label": f"tts · {target}" + (f" · {engine}" if engine else "")}
-        if status == "pending":
-            rec["acts"] = [{"name": "queue", "st": "wait", "since": _iso_epoch(created)},
-                           *([{"name": "card", "st": "wait"}] if shape == "higgs" else []),
-                           {"name": "render", "st": "wait"}]
-        elif shape == "higgs":
-            rec["acts"] = _higgs_acts(state, _iso_epoch(picked), now, degraded)
-        else:
-            rec["acts"] = [{"name": "queue", "st": "done"},
-                           {"name": "render", "st": "on", "since": _iso_epoch(picked)}]
-        out.append(rec)
+    acts_of: dict[str, list[dict]] = {}
+    for row in rows:
+        jid, _status, target, engine = row[:4]
+        acts_of[jid] = _tts_acts(row, state, now, degraded)
+        out.append({"id": f"tts/{str(jid)[:8]}", "host": "msa2",
+                    "label": f"tts · {target}" + (f" · {engine}" if engine else ""),
+                    "acts": acts_of[jid]})
+    for name, act in (renders or {}).items():
+        row = named.get(name)
+        if row is None:
+            continue
+        if row[1] == "done":
+            act.update(p=1.0, post="posting")
+        elif row[1] in ("pending", "processing"):
+            _speak_from_render(act, acts_of.get(row[0]) or _tts_acts(row, state, now, degraded))
     return out
 
 
@@ -1876,6 +2020,14 @@ def snapshot(output: str | None = None) -> dict:
     press = update_press_state()
     pib = pibuilder(degraded)
 
+    # A spoken answer's `speak` station fills from its render ([[hub-oai-speak-stage]]):
+    # obsidianai_jobs hands out each station a render is due for, keyed by the render's name
+    # at the portal, and tts_jobs fills them from the read that draws the card's lanes. The
+    # ORDER is the join, so it is spelled here rather than left to the dict below.
+    renders: dict[str, dict] = {}
+    oai = obsidianai_jobs(degraded, whisper, renders)
+    tts = tts_jobs(degraded, renders=renders)
+
     # `containers` (collect_containers) is deliberately NOT collected — see the
     # module docstring. Nothing re-injects an empty section: a key the wall could
     # read forever from a producer that no longer runs (the ci_stats github lesson).
@@ -1896,7 +2048,7 @@ def snapshot(output: str | None = None) -> dict:
         "kestra_jobs": kestra_jobs(degraded),
         "ci": ci_stats(degraded),
         "recordings": recordings,
-        "obsidianai": obsidianai_jobs(degraded, whisper),
+        "obsidianai": oai,
         "whisper": whisper,
         # The card, read so that reading it cannot wake it (ADR-0083 §5). Fast lane: one
         # sysfs read while it sleeps, which is ~97 % of ticks.
@@ -1909,7 +2061,7 @@ def snapshot(output: str | None = None) -> dict:
         # ([[gpu-work-on-the-wall]]), a vendor's status page is relayed in
         # ([[netbird-status-on-wall]]); the queued collectors (kestra, kopia, nix builds)
         # append the same way and need no hub change at all.
-        "jobs": (pi_round_jobs(press, heavy.get("pis"), pib) + tts_jobs(degraded)
+        "jobs": (pi_round_jobs(press, heavy.get("pis"), pib) + tts
                  + statuspage_jobs(degraded)),
         "units": units,
         "kopia_active": kopia_active(),
