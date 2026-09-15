@@ -112,14 +112,24 @@ defer already handles any straggler. The assemble handler itself needs no change
 - **Audio but no voice message**: check the backend log for `/notify-audio` errors (m.audio
   upload) and that the wav landed on `/data/briefing-audio/` (worker-side drop). The wav in
   `/tank/media/briefings` is written by the tts portal regardless.
-- **No briefing at all**: `docker logs obsidianai` (scanner + handler lines), then the
+- **No briefing at all**: `journalctl -M obsidianai -u obsidianai-worker -u obsidianai-api`
+  on msa2 (scanner + handler lines; obsidianai is a lane-1 container, ADR-0080), then the
   escalation trail — a job that failed 3× sits in `recording-jobs/failed/` with a room
   notification.
+- **On the wall**: the briefing draws one `oai · briefing` strip walking **`briefing → speak`**
+  ([[hub-briefing-speak-stage]]). `briefing` is the Claude work — sections, the note, the spoken
+  script — and hands over when the render appears at the portal under the date-stamped name
+  (`RENDER_FILENAME` in `worker/handlers/briefing.py`, read by hoststats' gate); `speak` then
+  waits where the render waits and counts its pieces, `speak 2m · 5/33`, beside the card's own
+  `tts · briefing · higgs` lane. Only a render created after this attempt was claimed counts, so
+  a re-run never reads the render an earlier attempt left behind; and a reading queued at the
+  portal never carries the usage-gate note.
 - **Secrets/identity**: gmail READONLY refresh token + Google client in the obsidianai pod
   env (`MAILMESH_*_B64`, sops `app/mailmesh/secrets.yaml`); the modify token never leaves
   the Kestra sandbox (ADR-0046 scope split). GitLab commits ride `mailmesh-bot`
   (Maintainer on campaigns/obsidianbuddy only, PAT `mailmesh-enqueue` expires
   **2027-07-05** — re-mint via rails-runner, recipe in the ADR amendment).
 - **TTS**: portal contract + targets in `app/tts/README.md`; the briefing voice/engine is
-  the portal default (`af_heart`, Kokoro). The wedged-lane alarm (`services_tts-lane`)
+  the portal default — Higgs on the card, `boson_mabel` (ADR-0085) — and the English script
+  keeps German items translated (ADR-0085 §6). The wedged-lane alarm (`services_tts-lane`)
   catches a stuck synthesis.

@@ -1762,10 +1762,11 @@ function forgeModel(d, mem) {
 
   // -- obsidianai's bots ([[obsidianai-wall-card]]): one strip per open MESSAGE,
   // and the walks DIFFER by kind — a voice message is transcribe → reply (two
-  // chained db jobs, joined collector-side), a text message is reply alone,
-  // digests/briefings their own single station. A room that reads its answers
-  // aloud ends every walk in `speak` ([[hub-oai-speak-stage]]), the chain's third
-  // job. Same pipe device, no fills for the Claude stages: they have no honest
+  // chained db jobs, joined collector-side), a text message is reply alone, a
+  // digest its own single station. A room that reads its answers aloud ends every
+  // walk in `speak` ([[hub-oai-speak-stage]]), the chain's third job, and the
+  // morning briefing walks briefing → speak inside its one job
+  // ([[hub-briefing-speak-stage]]). Same pipe device, no fills for the Claude stages: they have no honest
   // numerator (a Claude reply has no denominator), so an active cell pulses full
   // and the note carries elapsed. A pending job draws quiet — the usage-gated lane
   // parking is a fact.
@@ -1797,7 +1798,9 @@ function forgeModel(d, mem) {
       bits.push(cardWait(cur.since, cur.card_wait, now));    // whisper has the message
     } else if (cur?.st === "wait") {
       bits.push(`queued${cur.since != null ? ` ${fmtDur(now - cur.since)}` : ""}`);
-      if (j.lane === "claude") bits.push(...gateNote(d.obsidianai?.gate, now));
+      // The gate holds Claude work and never a render: the morning briefing is a
+      // claude-lane job, but its `speak` station queues at the speech portal.
+      if (j.lane === "claude" && cur.name !== "speak") bits.push(...gateNote(d.obsidianai?.gate, now));
     }
     // The label speaks HUMAN identity, never a kind slug and never an id
     // (Daniel 2026-08-12): the Matrix room's title when the conversation has

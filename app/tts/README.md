@@ -247,8 +247,9 @@ realtime a wall-clock ceiling calls every long audiobook wedged. **The wall read
 ([[gpu-work-on-the-wall]]): hoststats joins it to the portal's one `processing` row and draws each open
 job as a lane — `queue → card → render` counted in pieces for Higgs, `queue → render` for Kokoro,
 which writes no progress and therefore orbits with elapsed time. An obsidianai answer read aloud
-also fills its message strip's `speak` station from the same read, finding its row by the name the
-render goes by (`speak_reply-<job id>`, [[hub-oai-speak-stage]]). The job's text never leaves the DB. `GET /health` carries the same facts plus the last render's receipt
+and the morning briefing also fill their strips' `speak` stations from the same read, finding their
+rows by the name the render goes by — `speak_reply-<job id>` and `<date>_morning-briefing`
+([[hub-oai-speak-stage]], [[hub-briefing-speak-stage]]). The job's text never leaves the DB. `GET /health` carries the same facts plus the last render's receipt
 (ADR-0083 §5: device, realtime factor, VRAM from `/proc` fdinfo, the AER delta, whether the render
 woke the card).
 

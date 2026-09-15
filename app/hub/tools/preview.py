@@ -389,6 +389,8 @@ def scenario_speak(fx):
       chat    reply ✓ speak … waiting for the card, 1 ahead
       chat    reply ✓ speak … queued in the speech lane — and never usage-gated, gate closed or not
       room    room ✓ reply ✓ speak (full) — rendered, the audio on its way into the room
+      briefing  briefing ✓ speak … — a claude-lane job whose reading queues at the portal, still
+                never usage-gated ([[hub-briefing-speak-stage]])
     """
     host = fx["host"]
     now = _now()
@@ -413,7 +415,13 @@ def scenario_speak(fx):
         {"key": "conv-d:msg-4", "kind": "room", "vault": "dnd", "room": "Avernus — #5 — Recap",
          "lane": "speech", "acts": [
             {"name": "room", "st": "done"}, {"name": "reply", "st": "done"},
-            {"name": "speak", "st": "on", "since": now - 140, "p": 1.0, "post": "posting"}]}]}
+            {"name": "speak", "st": "on", "since": now - 140, "p": 1.0, "post": "posting"}]},
+        # the morning briefing ([[hub-briefing-speak-stage]]): a claude-lane job whose reading
+        # queues at the speech portal — the gate is closed above, and must not be named here
+        {"key": "job:bb11cc22", "kind": "briefing", "vault": "briefing", "room": None,
+         "lane": "claude", "acts": [
+            {"name": "briefing", "st": "done", "since": now - 400},
+            {"name": "speak", "st": "wait", "since": now - 15}]}]}
     host["jobs"] = [j for j in (host.get("jobs") or []) if not str(j.get("id", "")).startswith("tts/")] + [
         {"id": "tts/aaaa1111", "host": "msa2", "label": "tts · ephemeral · higgs",
          "acts": [{"name": "queue", "st": "done"}, {"name": "card", "st": "done"},
@@ -601,8 +609,11 @@ def scenario_bots(fx):
             {"name": "reply", "st": "wait", "since": _now() - 1}]},
         {"key": "conv-d:msg-4", "kind": "chat", "vault": "daily", "room": "Recap D&D sessions", "lane": "claude", "acts": [
             {"name": "reply", "st": "on", "since": _now() - 45}]},
+        # a briefing ends in its reading ([[hub-briefing-speak-stage]]) — parked on the gate
+        # before either station has begun, so the gate IS named here
         {"key": "job:gg77hh88", "kind": "briefing", "vault": "briefing", "room": None, "lane": "claude", "acts": [
-            {"name": "briefing", "st": "wait", "since": _now() - 11 * 60}]}]}
+            {"name": "briefing", "st": "wait", "since": _now() - 11 * 60},
+            {"name": "speak", "st": "wait"}]}]}
     _pull_timer(host)
     return fx
 

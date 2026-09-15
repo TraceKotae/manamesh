@@ -1305,7 +1305,10 @@ class TestObsidianaiJobs(unittest.TestCase):
         self.assertEqual((row["kind"], row["lane"], row["room"]),
                          ("voice", "speech", "Recap D&D sessions"))
         self.assertEqual(list(renders), ["speak_reply-j3"])
-        self.assertIs(renders["speak_reply-j3"], row["acts"][2])
+        from datetime import datetime as _dt
+        claimed, walk = renders["speak_reply-j3"]
+        self.assertEqual(claimed, int(_dt.fromisoformat(self.T3).timestamp()))
+        self.assertIs(walk, row["acts"])
 
     def test_a_queued_speech_waits_in_its_own_lane_with_nothing_to_render_yet(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1388,6 +1391,41 @@ class TestObsidianaiJobs(unittest.TestCase):
                 out = hs.obsidianai_jobs(deg)
             self.assertEqual((out["jobs"], deg), ([], []))
 
+    def _payload(self, path, jid, payload):
+        import sqlite3
+        con = sqlite3.connect(path)
+        con.execute("UPDATE jobs SET payload = ? WHERE id = ?", (json.dumps(payload), jid))
+        con.commit()
+        con.close()
+
+    def test_the_morning_briefing_walks_briefing_then_speak(self):
+        """[[hub-briefing-speak-stage]]: the report and its reading, in ONE job. Engraved from
+        arrival — a queued briefing already shows where it will end — and a running one hands
+        its walk out under the render's name, which is the report's DATE from its own payload."""
+        from datetime import datetime as _dt
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._db(tmp, [
+                ("b1", "cbrief", None, "briefing_assemble", "processing", self.T0, self.T1,
+                 "briefing"),
+                ("b2", "cbrief", None, "briefing_assemble", "pending", self.T2, None, "briefing"),
+                ("b3", "cbrief", None, "briefing_assemble", "processing", self.T0, self.T1,
+                 "briefing"),
+            ])
+            self._payload(path, "b1", {"date": "2026-09-16", "job_file": "x.json"})
+            self._payload(path, "b2", {"date": "2026-09-17", "job_file": "y.json"})
+            renders = {}
+            out, walks = self._walks(path, renders)
+        self.assertEqual(walks, {"job:b1": [("briefing", "on"), ("speak", "wait")],
+                                 "job:b2": [("briefing", "wait"), ("speak", "wait")],
+                                 "job:b3": [("briefing", "on"), ("speak", "wait")]})
+        self.assertEqual({j["key"]: (j["kind"], j["lane"]) for j in out["jobs"]},
+                         {k: ("briefing", "claude") for k in ("job:b1", "job:b2", "job:b3")})
+        # only a RUNNING briefing whose payload names its date waits on a render
+        self.assertEqual(list(renders), ["2026-09-16_morning-briefing"])
+        claimed, walk = renders["2026-09-16_morning-briefing"]
+        self.assertEqual(claimed, int(_dt.fromisoformat(self.T1).timestamp()))
+        self.assertIs(walk, out["jobs"][[j["key"] for j in out["jobs"]].index("job:b1")]["acts"])
+
     def test_a_first_link_held_in_a_room_reading_aloud_keeps_its_speak_station(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = self._db(tmp, [
@@ -1430,6 +1468,13 @@ class TestObsidianaiContracts(unittest.TestCase):
         on one side only, every spoken answer's station would count nothing, and nothing reds."""
         self.assertEqual(hs._OAI_SPEAK_RENDER,
                          self._literal("OBSIDIANAI_SPEAK_REPLY_PY", "RENDER_FILENAME"))
+
+    def test_the_briefing_render_name_is_the_handlers_own(self):
+        """The same contract for the morning report's render ([[hub-briefing-speak-stage]]):
+        its name is the date-stamped artifact the library lists, and the briefing strip's
+        station finds it by that name."""
+        self.assertEqual(hs._OAI_BRIEFING_RENDER,
+                         self._literal("OBSIDIANAI_BRIEFING_PY", "RENDER_FILENAME"))
 
 
 RECEIPT = {
@@ -1905,13 +1950,18 @@ class TestTtsJobs(unittest.TestCase):
         """The station as obsidianai_jobs builds it for a processing speech job."""
         return {"name": "speak", "st": "on", "since": self.NOW - 50}
 
+    def _one(self, act, claimed_ago=1000):
+        """A `renders` entry: the claim (well before every render these tests write, unless a
+        test says otherwise) and the walk — here the station alone."""
+        return (self.NOW - claimed_ago, [act])
+
     def test_a_speak_station_counts_its_renders_pieces_and_the_card_lane_still_draws(self):
         self._row("aaaa5555-x", "processing", target="ephemeral", engine="higgs", picked_ago=90,
                   filename="speak_reply-j3")
         self._progress(job={"chunk": 3, "chunks": 22, "waiting_for_card": False,
                             "running_since": self.NOW - 60})
         act = self._speak()
-        (lane,), deg = self._jobs({"speak_reply-j3": act})
+        (lane,), deg = self._jobs({"speak_reply-j3": self._one(act)})
         self.assertEqual(deg, [])
         self.assertEqual(act, {"name": "speak", "st": "on", "since": self.NOW - 60, "k": 3, "n": 22})
         self.assertEqual((lane["label"], lane["acts"][2]["k"], lane["acts"][2]["n"]),
@@ -1924,7 +1974,7 @@ class TestTtsJobs(unittest.TestCase):
         self._progress(job={"chunk": 5, "chunks": 33, "waiting_for_card": False,
                             "running_since": self.NOW - 25})
         act = self._speak()
-        self._jobs({"speak_reply-j4": act})
+        self._jobs({"speak_reply-j4": self._one(act)})
         self.assertEqual(act, {"name": "speak", "st": "wait", "since": self.NOW - 20})
 
     def test_a_speak_station_waiting_for_the_card_says_how_many_are_ahead(self):
@@ -1933,7 +1983,7 @@ class TestTtsJobs(unittest.TestCase):
         self._progress(job={"chunk": 0, "chunks": None, "waiting_for_card": True,
                             "card_queue_ahead": 1, "waiting_since": self.NOW - 390})
         act = self._speak()
-        self._jobs({"speak_reply-j5": act})
+        self._jobs({"speak_reply-j5": self._one(act)})
         self.assertEqual(act, {"name": "speak", "st": "wait", "since": self.NOW - 390,
                                "card_wait": 1})
 
@@ -1948,7 +1998,7 @@ class TestTtsJobs(unittest.TestCase):
         self._progress(job=None, last={"finished": self.NOW - 3, "chunks": 22,
                                        "running_since": self.NOW - 190})
         engine_done, portal_done = self._speak(), self._speak()
-        out, _ = self._jobs({"speak_reply-j6": engine_done, "speak_reply-j7": portal_done})
+        out, _ = self._jobs({"speak_reply-j6": self._one(engine_done), "speak_reply-j7": self._one(portal_done)})
         self.assertEqual((engine_done["k"], engine_done["n"], engine_done["post"]), (22, 22, "posting"))
         self.assertEqual((portal_done["st"], portal_done["p"], portal_done["post"]), ("on", 1.0, "posting"))
         self.assertEqual([r["id"] for r in out], ["tts/aaaa9999"])
@@ -1965,7 +2015,7 @@ class TestTtsJobs(unittest.TestCase):
         self._progress(job={"chunk": 4, "chunks": 22, "waiting_for_card": False,
                             "running_since": self.NOW - 110})
         act = self._speak()
-        out, _ = self._jobs({"speak_reply-j8": act})
+        out, _ = self._jobs({"speak_reply-j8": self._one(act)})
         self.assertEqual((act["st"], act["since"], "k" in act), ("wait", self.NOW - 10, False))
         self.assertEqual([r["id"] for r in out], ["tts/cccc5555", "tts/cccc6666"])
 
@@ -1973,7 +2023,7 @@ class TestTtsJobs(unittest.TestCase):
         self._row("dddd5555-x", "failed", target="ephemeral", engine="higgs", picked_ago=30,
                   filename="speak_reply-j9")
         unsent, failed = self._speak(), self._speak()
-        out, deg = self._jobs({"speak_reply-nothing": unsent, "speak_reply-j9": failed})
+        out, deg = self._jobs({"speak_reply-nothing": self._one(unsent), "speak_reply-j9": self._one(failed)})
         self.assertEqual((unsent, failed, out, deg), (self._speak(), self._speak(), [], []))
 
     def test_a_quiet_progress_file_is_named_once_though_two_things_read_it(self):
@@ -1982,7 +2032,7 @@ class TestTtsJobs(unittest.TestCase):
         self._progress(job={"chunk": 2, "chunks": 9, "waiting_for_card": False,
                             "running_since": self.NOW - 890}, updated_ago=hs.TTS_STALE_S + 60)
         act = self._speak()
-        _, deg = self._jobs({"speak_reply-ja": act})
+        _, deg = self._jobs({"speak_reply-ja": self._one(act)})
         self.assertEqual(sum("tts engine progress stale" in x for x in deg), 1, deg)
         self.assertEqual((act["k"], act["n"]), (2, 9))
 
@@ -1992,8 +2042,92 @@ class TestTtsJobs(unittest.TestCase):
         self._progress(job={"chunk": 1, "chunks": 3, "waiting_for_card": False,
                             "running_since": self.NOW - 4})
         act = self._speak()
-        out, _ = self._jobs({"speak_reply-jb": act})
+        out, _ = self._jobs({"speak_reply-jb": self._one(act)})
         self.assertNotIn("4711", json.dumps([out, act]))
+
+    # -- the morning briefing's reading ([[hub-briefing-speak-stage]]) --
+
+    def _briefing(self, claimed_ago=600):
+        """A running briefing's walk as obsidianai_jobs hands it out: the Claude work on, the
+        reading waiting — and the claim of THIS attempt."""
+        return (self.NOW - claimed_ago,
+                [{"name": "briefing", "st": "on", "since": self.NOW - claimed_ago},
+                 {"name": "speak", "st": "wait"}])
+
+    def test_a_briefing_hands_its_walk_to_the_card_once_its_render_exists(self):
+        self._row("bbbb7777-x", "processing", target="briefing", engine="higgs", created_ago=300,
+                  picked_ago=290, filename="2026-09-16_morning-briefing")
+        self._progress(job={"chunk": 5, "chunks": 33, "waiting_for_card": False,
+                            "running_since": self.NOW - 280})
+        entry = self._briefing()
+        (lane,), deg = self._jobs({"2026-09-16_morning-briefing": entry})
+        self.assertEqual(deg, [])
+        self.assertEqual(entry[1], [
+            {"name": "briefing", "st": "done", "since": self.NOW - 600},
+            {"name": "speak", "st": "on", "since": self.NOW - 280, "k": 5, "n": 33}])
+        self.assertEqual((lane["label"], lane["acts"][2]["k"]), ("tts · briefing · higgs", 5))
+
+    def test_a_briefing_retry_never_reads_an_earlier_attempts_render(self):
+        """The render is named by the report's DATE, so a re-run after a failure shares the
+        name with whatever an earlier attempt left at the portal: a render created before THIS
+        attempt was claimed is not its render, and the Claude work is still what is running."""
+        self._row("cccc7777-x", "done", target="briefing", engine="higgs", created_ago=4000,
+                  picked_ago=3990, filename="2026-09-16_morning-briefing")
+        entry = self._briefing(claimed_ago=600)
+        out, deg = self._jobs({"2026-09-16_morning-briefing": entry})
+        self.assertEqual((out, deg), ([], []))
+        self.assertEqual(entry, self._briefing(claimed_ago=600))
+
+    def test_a_briefing_render_queued_at_the_portal_hands_over_still_waiting(self):
+        self._row("dddd7777-x", "processing", target="ephemeral", engine="higgs", created_ago=200,
+                  picked_ago=190, filename="speak_reply-jz")                   # an answer, reading
+        self._row("eeee7777-x", "pending", target="briefing", model=None, created_ago=40,
+                  filename="2026-09-16_morning-briefing")
+        self._progress(job={"chunk": 2, "chunks": 13, "waiting_for_card": False,
+                            "running_since": self.NOW - 180})
+        entry = self._briefing()
+        self._jobs({"2026-09-16_morning-briefing": entry})
+        self.assertEqual(entry[1], [
+            {"name": "briefing", "st": "done", "since": self.NOW - 600},
+            {"name": "speak", "st": "wait", "since": self.NOW - 40}])
+
+    def test_snapshot_draws_the_briefing_handing_over_to_its_render(self):
+        """The briefing's join through the REAL snapshot(): the date comes out of the job's own
+        payload, and the claim guard compares the obsidianai stamp with the portal's."""
+        import sqlite3
+        import time as _time
+        from datetime import datetime, timezone
+        now = int(_time.time())
+        stamp = lambda ago: datetime.fromtimestamp(now - ago, timezone.utc).isoformat()
+        with tempfile.TemporaryDirectory() as tmp:
+            oai = _oai_db(self, tmp, [
+                ("b1", "cbrief", None, "briefing_assemble", "processing", stamp(700), stamp(690),
+                 "briefing")])
+            con = sqlite3.connect(oai)
+            con.execute("UPDATE jobs SET payload = ? WHERE id = 'b1'",
+                        (json.dumps({"date": "2026-09-16", "job_file": "x.json"}),))
+            con.commit()
+            con.close()
+            con = sqlite3.connect(self.db)
+            con.execute("INSERT INTO jobs (id, status, target, payload, created_at, picked_up_at, "
+                        "engine) VALUES ('ffff7777-x', 'processing', 'briefing', ?, ?, ?, 'higgs')",
+                        (json.dumps({"text": "zqxj-briefing-words", "filename": "2026-09-16_morning-briefing"}),
+                         stamp(120), stamp(118)))
+            con.commit()
+            con.close()
+            with open(self.state, "w") as fh:
+                json.dump({"schema": "tts-engine/v1", "updated": now, "last": None, "engine": {},
+                           "job": {"chunk": 9, "chunks": 33, "waiting_for_card": False,
+                                   "running_since": now - 100}}, fh)
+            with mock.patch.object(hs, "OBSIDIANAI_DB", oai), \
+                 mock.patch.object(hs, "TTS_DB", self.db), \
+                 mock.patch.object(hs, "TTS_ENGINE_STATE", self.state):
+                snap = hs.snapshot(os.path.join(tmp, "latest.json"))
+        (row,) = snap["obsidianai"]["jobs"]
+        self.assertEqual((row["key"], [(a["name"], a["st"], a.get("k"), a.get("n"))
+                                       for a in row["acts"]]),
+                         ("job:b1", [("briefing", "done", None, None), ("speak", "on", 9, 33)]))
+        self.assertNotIn("zqxj-briefing-words", json.dumps(snap))
 
     def test_snapshot_draws_a_spoken_answer_once_and_fills_it_from_the_card(self):
         """Drives the REAL snapshot() with both queues and the engine's file faked at their

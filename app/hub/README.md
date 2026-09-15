@@ -851,6 +851,16 @@ in the worker's speech lane, so it never carries the usage-gate note; hoststats'
 lanes and of the render's name are both read from obsidianai's own files in the gate.
 `check.py --scenario speak` gates the shapes.
 
+The **morning briefing** ends in the same station inside its one job
+([[hub-briefing-speak-stage]]): its strip walks `briefing → speak`, `briefing` being the Claude
+work and `speak` the reading, handed over when the render appears at the portal under the
+report's date-stamped name. That name is per DATE, not per attempt, so the join reads only a
+render created after the job was claimed — a re-run must not show the render an earlier attempt
+left behind. The briefing is a claude-lane job, and the wall names the usage gate on a waiting
+station **unless that station is `speak`**: the gate holds Claude work, never a render
+(`check.py --scenario bots` pins the other side — a briefing parked on the gate still says so).
+The procedure-side view is `docs/runbook-briefing.md`.
+
 #### the job contract — what a producer emits (ADR-0081)
 
 Since 2026-08-28 a lane is not something the display is taught, one producer at a time.

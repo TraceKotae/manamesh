@@ -663,6 +663,7 @@
               env.OBSIDIANAI_MIGRATIONS_DIR = "${./app/obsidianai/src/db/migrations}";
               env.OBSIDIANAI_LANES_PY = "${./app/obsidianai/src/worker/lanes.py}";
               env.OBSIDIANAI_SPEAK_REPLY_PY = "${./app/obsidianai/src/worker/handlers/speak_reply.py}";
+              env.OBSIDIANAI_BRIEFING_PY = "${./app/obsidianai/src/worker/handlers/briefing.py}";
             } ''
             for suite in ${./hosts/msa2/hoststats} ${./hosts/msa2/kestra-stats} \
                          ${./hosts/msa2/ci-stats} ${./hosts/msa2/hub-demand} \

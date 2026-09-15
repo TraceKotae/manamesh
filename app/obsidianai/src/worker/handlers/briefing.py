@@ -86,6 +86,14 @@ SECTION_ORDER = ("email",)
 # and backend share the container filesystem; /data is the shared volume).
 AUDIO_DROP_DIR = "/data/briefing-audio"
 
+# The morning's render at the portal: the date-stamped name Jellyfin and Nextcloud list (and
+# overwrite on a re-run, which keeps the briefing idempotent), and how the wall finds the render
+# — hoststats fills the briefing strip's `speak` station from the portal row carrying this name
+# ([[hub-briefing-speak-stage]]).
+# ⚠ A CONTRACT WITH ANOTHER TREE: hosts/msa2/hoststats reads this literal in the gate and fails
+# when its own copy differs — change both or neither.
+RENDER_FILENAME = "{date}_morning-briefing"
+
 
 # ---------------------------------------------------------------------------
 # email_digest — the first section producer
@@ -429,7 +437,7 @@ def _speak_and_deliver(
         # opus: Kokoro-native, ~1/6th the wav size, and the format Matrix
         # voice messages (MSC3245) want — Jellyfin plays it fine off the tank.
         audio = TtsClient(config.tts_url).synthesise(
-            speech, target="briefing", filename=f"{date}_morning-briefing",
+            speech, target="briefing", filename=RENDER_FILENAME.format(date=date),
             fmt="opus",
         )
     except Exception:  # noqa: BLE001 — best-effort by contract (TtsError included)
@@ -437,7 +445,7 @@ def _speak_and_deliver(
         return False
     try:
         os.makedirs(AUDIO_DROP_DIR, exist_ok=True)
-        audio_path = os.path.join(AUDIO_DROP_DIR, f"{date}_morning-briefing.opus")
+        audio_path = os.path.join(AUDIO_DROP_DIR, f"{RENDER_FILENAME.format(date=date)}.opus")
         with open(audio_path, "wb") as f:
             f.write(audio)
         ok = api_client.send_audio_notification(

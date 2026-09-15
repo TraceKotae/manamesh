@@ -1217,6 +1217,23 @@ def assert_speak(m, r):
             f"{posting['arcs']} {posting['note']!r}")
     r.check("speak: the card's lane for the render still draws its pieces",
             lane["arcs"] == [0, 0, 86], str(lane["arcs"]))
+    briefing = rows.get("oai · briefing")
+    r.check("speak: the morning briefing's reading, queued at the portal, is never usage-gated",
+            briefing is not None and briefing["note"].startswith("briefing · queued")
+            and "usage-gated" not in briefing["note"],
+            repr(briefing and briefing["note"]))
+
+
+def assert_bots(m, r):
+    """The usage gate's note, from the side the speak rule must not reach
+    ([[hub-briefing-speak-stage]]): a briefing parked on the closed gate, before its Claude
+    work has begun, still says it is gated — only a `speak` station never does."""
+    rows = {row["job"]: row for row in (m.get("nodes") or {}).get("rows") or []}
+    parked = rows.get("oai · briefing")
+    r.check("bots: a briefing parked on the gate still says so",
+            parked is not None and "usage-gated" in parked["note"]
+            and parked["note"].startswith("briefing · queued"),
+            repr(parked and parked["note"]))
 
 
 def assert_netbird(m, r):
@@ -1512,6 +1529,7 @@ PLAN = {
     "jobs": (assert_jobs, False),
     "ttslanes": (assert_ttslanes, False),
     "speak": (assert_speak, False),
+    "bots": (assert_bots, False),
     "netbird": (assert_netbird, False),
     "gpu": (assert_gpu, False),
     "gpuidle": (assert_gpuidle, False),
