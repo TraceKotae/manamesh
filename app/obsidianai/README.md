@@ -90,6 +90,19 @@ and `!help` shows the list in any room, the main rooms included (since 2026-09-1
 `tests/test_help.py` fails the gate when a command the bot matches is missing from it, when a
 listed one no longer exists, or when the table and the dispatcher disagree about a room kind.
 
+### It never answers itself
+
+Everything the bot posts comes back to it through sync: its text, the briefing's voice message,
+an answer read aloud. Two things keep that from looping, and `tests/test_no_echo.py` holds both
+in the gate. **Every inbound handler drops an event whose sender is the bot's own account** — the
+test drives each callback `start()` registers, so a handler added later is checked too (or fails
+until the test knows its event type). **The job graph only runs forward**: a message makes
+`create_room` or `transcribe`, those make `ask_claude`, a read-aloud room's `ask_claude` makes
+`speak_reply`, and `speak_reply`, the briefing's jobs and the recording jobs make nothing. The guard
+is by **account, not by content**: output a future feature posts as `@obsidianai` (a generated image,
+say) is ignored like the rest, while the same output posted by another account into these rooms is
+a person's message — an image becomes an `ask_claude` job.
+
 ### Answers read aloud (`!tts`, since 2026-09-15, ADR-0087)
 
 With `!tts on` in a workspace, each answer arrives as text first, as always, and then as a
