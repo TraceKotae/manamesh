@@ -42,6 +42,12 @@ HELP: tuple[HelpEntry, ...] = (
         main="set the model new workspaces open on (`!model` alone shows it)",
     ),
     HelpEntry(
+        "`!tts on` · `!tts off`", ("!tts",),
+        workspace="read this workspace's answers aloud as voice messages, or stop "
+                  "(`!tts` alone shows it)",
+        main="whether new workspaces read their answers aloud (`!tts` alone shows it)",
+    ),
+    HelpEntry(
         "`!status`", ("!status",),
         workspace=None,
         main="whether the worker is running, and the open workspaces",

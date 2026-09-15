@@ -17,6 +17,9 @@ class Conversation:
     # default at room creation, changed in place by !model; None = pre-feature
     # room, treated as "fable" (the historical floating default).
     model: str | None = None
+    # Answers read aloud (ADR-0087). Stamped from the orchestrator's spawn default at room
+    # creation, changed in place by !tts; False for every room from before the feature.
+    tts: bool = False
 
 
 @dataclass
@@ -39,7 +42,7 @@ class Message:
 class Job:
     id: str
     conversation_id: str
-    type: str  # transcribe | ask_claude | tts
+    type: str  # a worker/main.py HANDLERS key (ask_claude, transcribe, speak_reply, ...)
     status: str  # pending | processing | done | failed
     payload: str  # JSON string
     created_at: str

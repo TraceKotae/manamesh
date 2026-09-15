@@ -150,3 +150,49 @@ def test_client_sends_types_as_comma_param():
     # No lane filter -> no param, so the backend keeps the global FIFO.
     assert url_all.endswith("/jobs/pending")
     assert params_all is None
+
+
+# --- The speech lane (ADR-0087) ---
+
+
+def test_speech_lane_is_opt_in_and_the_claude_lane_is_the_rest():
+    from lanes import SPEECH_LANE_TYPES, TRANSCRIBE_LANE_TYPES, claude_lane_types
+
+    handled = ["ask_claude", "transcribe", "create_room", "speak_reply", "brand_new_type"]
+    claude = claude_lane_types(handled)
+    assert claude == ("ask_claude", "brand_new_type")  # a future type lands here by construction
+    assert not set(SPEECH_LANE_TYPES) & set(TRANSCRIBE_LANE_TYPES)
+    assert set(claude) | set(SPEECH_LANE_TYPES) | set(TRANSCRIBE_LANE_TYPES) == set(handled)
+
+
+def test_every_opt_in_lane_type_has_a_handler():
+    """worker/main.py asserts this at start, which is after landing; read the registry from
+    its source here so the gate refuses first (the backend's main.py owns the module name)."""
+    import ast
+    from pathlib import Path
+
+    from lanes import SPEECH_LANE_TYPES, TRANSCRIBE_LANE_TYPES
+
+    tree = ast.parse((Path(__file__).resolve().parent.parent / "worker" / "main.py").read_text())
+    (registry,) = [
+        node.value for node in tree.body
+        if isinstance(node, ast.Assign)
+        and any(isinstance(t, ast.Name) and t.id == "HANDLERS" for t in node.targets)
+    ]
+    keys = {k.value for k in registry.keys}
+    assert set(SPEECH_LANE_TYPES) | set(TRANSCRIBE_LANE_TYPES) <= keys
+
+
+def test_speech_lane_claims_its_job_behind_older_work_of_other_lanes(tmp_path):
+    from lanes import SPEECH_LANE_TYPES
+
+    async def go():
+        async with _fresh_db(tmp_path) as db:
+            conv = await db.create_conversation()
+            await db.create_job(conv.id, "recording_notes", {"job_file": "x"})
+            await db.create_job(conv.id, "transcribe", {"audio_filename": "a.ogg"})
+            speak = await db.create_job(conv.id, "speak_reply", {"text": "hi"})
+            assert (await db.get_pending_job(list(SPEECH_LANE_TYPES))).id == speak.id
+            await db.claim_job(speak.id)
+            assert await db.get_pending_job(list(SPEECH_LANE_TYPES)) is None
+    _run(go())

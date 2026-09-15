@@ -29,7 +29,8 @@ async def handle_new(db: Database, vault_id: str = "daily") -> str:
 async def handle_new_ephemeral(db: Database, room_id: str) -> str:
     """Reset the session in an ephemeral room. Archives current conversation,
     creates a new one with the same matrix_room_id but no claude_session_id.
-    The room's model choice (ADR-0051) survives the reset."""
+    The room's model choice (ADR-0051) and its read-aloud setting (ADR-0087)
+    survive the reset."""
     conv = await db.get_conversation_by_room(room_id)
     vault_id = conv.vault_id if conv else "daily"
     if conv:
@@ -38,6 +39,7 @@ async def handle_new_ephemeral(db: Database, room_id: str) -> str:
     new_conv = await db.create_conversation(
         vault_id=vault_id, matrix_room_id=room_id,
         model=conv.model if conv else None,
+        tts=conv.tts if conv else False,
     )
     logger.info(
         "Created new conversation %s in room %s", new_conv.id, room_id,
@@ -112,6 +114,76 @@ async def handle_model(
     await db.set_conversation_model(conv.id, choice)
     logger.info("Room %s model -> %s", room_id, choice)
     return f"This workspace now runs on **{_MODEL_LABEL[choice]}**."
+
+
+# --- Answers read aloud (ADR-0087) ---
+
+
+def parse_tts_command(text: str) -> tuple[bool, bool | None, str | None]:
+    """Parse the !tts command.
+
+    Returns (is_tts_command, choice, error): choice is True (on) / False (off),
+    None = show the current state; error is a user-facing complaint for an
+    unknown argument. Accepted forms: `!tts on`, `!tts off`, bare `!tts`.
+    """
+    t = " ".join(text.lower().split())
+    if t == "!tts on":
+        return True, True, None
+    if t == "!tts off":
+        return True, False, None
+    if t == "!tts":
+        return True, None, None
+    if t.startswith("!tts ") or t.startswith("!tts-"):
+        return True, None, "Only `on` and `off` here — use `!tts on` or `!tts off`."
+    return False, None, None
+
+
+def _on_off(on: bool) -> str:
+    return "**on**" if on else "**off**"
+
+
+async def handle_tts(
+    db: Database,
+    profile,
+    *,
+    is_orchestrator: bool,
+    room_id: str | None,
+    choice: bool | None,
+) -> str:
+    """!tts (ADR-0087), scoped exactly like !model.
+
+    In an ORCHESTRATOR room it flips the sticky spawn default: every workspace
+    spawned AFTER the command opens with its answers read aloud, or not;
+    existing rooms keep theirs. In an EPHEMERAL room it switches just that
+    room, in place. Bare !tts shows the state.
+    """
+    if is_orchestrator:
+        if choice is None:
+            current = await db.get_spawn_tts(profile.id)
+            return (
+                f"New {profile.display_name} workspaces read their answers aloud: "
+                f"{_on_off(current)}. `!tts on` / `!tts off` switches."
+            )
+        await db.set_spawn_tts(profile.id, choice)
+        logger.info("Spawn tts for vault %s -> %s", profile.id, choice)
+        return (
+            f"New {profile.display_name} workspaces will read their answers aloud: "
+            f"{_on_off(choice)} (existing rooms keep their setting)."
+        )
+
+    conv = await db.get_conversation_by_room(room_id)
+    if conv is None:
+        return "This room has no active conversation."
+    if choice is None:
+        return f"Answers in this workspace are read aloud: {_on_off(conv.tts)}."
+    await db.set_conversation_tts(conv.id, choice)
+    logger.info("Room %s tts -> %s", room_id, choice)
+    if choice:
+        return (
+            "Answers in this workspace will be read aloud: each one follows its text "
+            "as a voice message."
+        )
+    return "Answers in this workspace are text only now."
 
 
 async def handle_end(db: Database, bot, room_id: str, sender: str) -> None:

@@ -36,7 +36,6 @@ import datetime as _dt
 import json
 import logging
 import os
-import re
 import shutil
 
 from api_client import Bee1Client
@@ -49,6 +48,7 @@ from handlers.recording import (
     _assert_diff_in_scope,
     _sync_recording_vault,
 )
+from speech import strip_for_speech
 from tts_client import TtsClient, TtsError
 from vault.git_ops import TOKEN_ENV, add_local_exclude, check_remote, commit_and_push
 from vault_profiles import VaultProfile
@@ -371,24 +371,6 @@ def _merge_sections(date: str, sections: dict[str, str]) -> str:
     parts = [f"# Morning Briefing — {date}\n"]
     parts += [sections[s] for s in ordered]
     return "\n\n".join(parts).rstrip() + "\n"
-
-
-def strip_for_speech(markdown: str) -> str:
-    """Flatten the briefing markdown into TTS-friendly prose: links keep their
-    text, headings become short sentences, list markers, emphasis and emoji
-    drop (calendar titles carry 👍/🔒 markers the engine would vocalize)."""
-    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", markdown)   # [text](url) -> text
-    text = re.sub(r"(?m)^#{1,6}\s*(.+?)\s*$", r"\1.", text)     # heading -> sentence
-    text = re.sub(r"(?m)^\s*[-*+]\s+", "", text)                # list markers
-    text = re.sub(r"(?m)^\s*\d+\.\s+", "", text)                # numbered lists
-    text = re.sub(r"`{1,3}([^`]*)`{1,3}", r"\1", text)          # code spans
-    text = re.sub(r"\*{1,2}([^*]+)\*{1,2}", r"\1", text)        # emphasis
-    text = re.sub(r"(?m)^\s*(---|___|\*\*\*)\s*$", "", text)    # rules
-    text = re.sub(r"https?://\S+", "", text)                    # stray bare URLs
-    text = re.sub(                                              # emoji / symbols
-        "[\U0001F000-\U0001FAFF\u2190-\u2BFF\uFE0F\u200D]", "", text)
-    text = re.sub(r"[ \t]{2,}", " ", text)
-    return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
 def _spoken_date(date: str) -> str:

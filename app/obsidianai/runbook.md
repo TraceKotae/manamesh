@@ -59,11 +59,42 @@ mode, Todoist), commits, and publishes a Quartz site to `vault.manamesh.org`.
 - Per-job verification: the worker logs
   `Running claude (vault=… model=… [room|pin|floating] effort=…)`.
 
+## Answers read aloud (ADR-0087, 2026-09-15)
+
+`!tts on` in a workspace reads each answer aloud as a voice message after its text; in a main
+room it sets the default for new workspaces (README §Answers read aloud has the shape).
+
+- **Is the lane running?** The worker's start line names it:
+  `ssh root@msa2 'journalctl -M obsidianai -u obsidianai-worker -b | grep "speech lane"'` →
+  `… | speech lane: speak_reply)`.
+- **One answer's trail:** the worker logs `Reading job <id> aloud: N chars, language=…, voice=…`
+  when it submits and `tts job <portal id> done (N bytes, target=ephemeral)` when the audio is back; the
+  job row keeps the receipt (`language`, `voice`, `chars`, `bytes`) or the error. msa2 has no
+  `sqlite3`, so read the queue with the app's own interpreter, read-only:
+  ```
+  ssh root@msa2 'PY=$(systemctl -M obsidianai show obsidianai-api -p ExecStart --value | grep -o "/nix/store/[^ ;]*/bin/python" | head -1)
+  "$PY" - <<"EOF"
+  import sqlite3
+  db = sqlite3.connect("file:/var/lib/obsidianai/assistant.db?mode=ro", uri=True)
+  for row in db.execute("select created_at, status, result, error from jobs where type = ? order by created_at desc limit 5", ("speak_reply",)):
+      print(*row, sep=" | ")
+  EOF'
+  ```
+  The portal's side of the same render — `engine`, `fault`, `error` — is its job row, asked from
+  inside the container (the one peer here in `srv_acc_tts`; the IP is `ttsUrl` in `container.nix`):
+  `ssh root@msa2 "systemd-run -M obsidianai --collect --wait -P /run/current-system/sw/bin/curl -s http://100.94.23.126:8000/jobs/<portal id>"`.
+- **A `🔇 Couldn't read that answer aloud` line** is a failed `speak_reply` job, its reason cut to
+  one line. An `engine` fault on the portal also reds `services_tts-lane` (card refusals, a dead
+  engine); a poll that failed mid-wait (the portal restarting) is only in the room and the job row.
+- **A voice message arrives long after its text:** the render waited for the card behind
+  whisper — expected while a recording transcribes. The reverse holds too: a voice message's
+  🎤 echo can wait behind a long render. The wall's GPU lanes show who holds the card.
+
 ## Layout
 
 | Thing | Where |
 |---|---|
-| Container | `app/obsidianai/container.nix` — an nspawn NixOS container (ADR-0080, since 2026-08-30): `obsidianai-api` (FastAPI `:8100` — the worker's loopback AND Gatus's mesh probe) + `obsidianai-worker` (the two serial lanes, ADR-0055) tied by `units-tie.nix`, the NetBird client inside, resolved; inbound = the `:8100` probe grant only (`srv_acc_monitor_obsidianai_tcp`), on `wt0` only. msa2. |
+| Container | `app/obsidianai/container.nix` — an nspawn NixOS container (ADR-0080, since 2026-08-30): `obsidianai-api` (FastAPI `:8100` — the worker's loopback AND Gatus's mesh probe) + `obsidianai-worker` (the three serial lanes, ADR-0055/0087) tied by `units-tie.nix`, the NetBird client inside, resolved; inbound = the `:8100` probe grant only (`srv_acc_monitor_obsidianai_tcp`), on `wt0` only. msa2. |
 | Host wiring | `hosts/msa2/configuration.nix` imports the container; `hosts/msa2/services.nix` keeps the `/var/lib/obsidianai` tmpfiles line (uid 1000, bound as `/data`). The seed units (age identity, netbird identity, `~/.claude`) live in `container.nix`. |
 | Vault profiles | `app/obsidianai/config/vault-profiles.yaml` (MOUNTED, not baked) — `daily`→obsidianbuddy (+ manamesh/manamesh ro at `_infra/`, ADR-0034), `dnd`→avernus-dm-vault + descent-into-avernus ro at `_player/`, `infra`→**manamesh-vault** (writable notes; + manamesh/manamesh ro at `_config/`, ADR-0034). The chat profiles carry `content_subdir: vault` — the agent's cwd, where the mounts hang (`<clone>/vault/_infra` …) and what the links are relative to; schema-required on every rendered profile. |
 | Matrix account | `hosts/msa2/matrix-users.nix` — `@obsidianai`, **admin = true**, password unmanaged (uses a minted token). |

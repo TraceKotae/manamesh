@@ -1,10 +1,11 @@
 """Client for the estate TTS job portal (ADR-0043) — the whisperclient mirror.
 
 Submit -> poll -> fetch against http://<scar_tts mesh ip>:8000 (TTS_URL; the
-srv_acc_tts grant). Used by briefing_assemble for the spoken morning report
-(ADR-0046) with target='briefing': the portal writes the wav to
+srv_acc_tts grant). Two callers: briefing_assemble for the spoken morning report
+(ADR-0046) with target='briefing' — the portal writes the audio to
 /tank/media/briefings (Jellyfin/Nextcloud) AND serves the same artifact back
-via GET /jobs/{id}/audio for the Matrix voice message.
+via GET /jobs/{id}/audio for the Matrix voice message — and speak_reply for a
+workspace answer read aloud (ADR-0087), target='ephemeral', fetched back the same way.
 
 Callers treat TTS as BEST-EFFORT (the portal README contract): raise nothing
 fatal upward — a synth failure must never fail the client's primary job.
@@ -53,11 +54,13 @@ class TtsClient:
         filename: str | None = None,
         voice: str | None = None,
         fmt: str | None = None,
+        model: str | None = None,
         wait_seconds: int = DEFAULT_WAIT_SECONDS,
     ) -> bytes:
         """Submit, poll until done, and return the audio bytes.
 
-        Raises TtsError on submit failure, job failure, or timeout — the
+        `model` names the engine (`higgs` or `kokoro`); None takes the portal's
+        default. Raises TtsError on submit failure, job failure, or timeout — the
         caller decides how soft to treat that (briefing: log + carry on).
         """
         body: dict = {"text": text, "target": target}
@@ -65,6 +68,8 @@ class TtsClient:
             body["filename"] = filename
         if voice:
             body["voice"] = voice
+        if model:
+            body["model"] = model
         if fmt:
             body["format"] = fmt
         resp = self.session.post(

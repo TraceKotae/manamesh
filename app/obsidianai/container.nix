@@ -3,7 +3,7 @@
 # an nspawn NixOS container — no image, no sidecar container, no registry, no CI lane, and the
 # LAST `@anthropic-ai/claude-code@x.y.z` npm pin in the estate gone with the Dockerfile. Inside
 # ONE netns live four ordinary systemd units: obsidianai-api (the FastAPI backend + Matrix bot,
-# :8100), obsidianai-worker (the two serial job lanes that drive the official `claude` CLI from
+# :8100), obsidianai-worker (the three serial job lanes that drive the official `claude` CLI from
 # nixpkgs-unstable over the vault clones), the NetBird client (the SAME mesh peer `obsidianai`
 # the pod carried — identity seeded once from the pod's nb-state volume, because six mesh groups
 # hold it by NAME and Gatus holds its IP by VALUE), and resolved. Inbound is EXACTLY one grant:
@@ -251,8 +251,8 @@ in
       };
 
       # The pod's worker half, 1:1 with `cd /app/worker && PYTHONPATH=/app/worker:/app python
-      # main.py`: the two serial lanes (ADR-0055) that run the CLI over the vault clones, commit
-      # and push, transcribe voice via whisper, and speak the briefing via tts. The CLI is named
+      # main.py`: the three serial lanes (ADR-0055, ADR-0087) that run the CLI over the vault clones,
+      # commit and push, transcribe voice via whisper, and speak the briefing and answers via tts. The CLI is named
       # by CLAUDE_CODE_PATH (worker/config.py) and its Bash tool finds git, safe-curl, todoist and
       # friends on THIS unit's PATH (the runner passes PATH through — worker/claude/runner.py).
       # ⚠ The worker's waits are INSIDE ExecStart, never an ExecStartPre — and the reason is the
@@ -270,7 +270,7 @@ in
       # checks.obsidianai-invariants refuses any ExecStartPre on this unit;
       # tests/obsidianai-unit-tie.nix T0 pins the empty job queue.
       systemd.services.obsidianai-worker = tie.worker // {
-        description = "obsidianai-worker — the two serial job lanes driving the claude CLI over the vaults";
+        description = "obsidianai-worker — the three serial job lanes: the claude CLI over the vaults, whisper, speech";
         path = [
           claudeCode app.tools
           pkgs.git pkgs.git-lfs # vault clone/pull/push, LFS for the writable vaults

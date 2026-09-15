@@ -560,7 +560,7 @@ resource "netbird_group" "srv_acc_tts" {
   name = "srv_acc_tts"
   peers = sort([
     data.netbird_peer.kestra.id,
-    data.netbird_peer.obsidianai.id, # briefing_assemble -> tts:8000 (the spoken morning report, ADR-0046)
+    data.netbird_peer.obsidianai.id, # tts:8000 — the spoken morning report (ADR-0046) and answers read aloud (ADR-0087)
   ])
   lifecycle { create_before_destroy = true }
 }

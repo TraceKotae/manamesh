@@ -66,6 +66,7 @@ class Database:
         vault_id: str = "daily",
         matrix_room_id: str | None = None,
         model: str | None = None,
+        tts: bool = False,
     ) -> Conversation:
         conv = Conversation(
             id=_uuid(),
@@ -75,13 +76,14 @@ class Database:
             vault_id=vault_id,
             matrix_room_id=matrix_room_id,
             model=model,
+            tts=tts,
         )
         await self.db.execute(
             "INSERT INTO conversations "
-            "(id, created_at, updated_at, status, vault_id, matrix_room_id, model) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "(id, created_at, updated_at, status, vault_id, matrix_room_id, model, tts) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (conv.id, conv.created_at, conv.updated_at, conv.status,
-             conv.vault_id, conv.matrix_room_id, conv.model),
+             conv.vault_id, conv.matrix_room_id, conv.model, int(conv.tts)),
         )
         await self.db.commit()
         return conv
@@ -258,6 +260,24 @@ class Database:
 
     async def set_spawn_model(self, vault_id: str, model: str) -> None:
         await self.set_worker_state(f"spawn_model:{vault_id}", model)
+
+    # --- Answers read aloud (ADR-0087) ---
+
+    async def set_conversation_tts(self, conv_id: str, on: bool) -> None:
+        """Room-scoped !tts: read THIS room's answers aloud, or stop."""
+        await self.db.execute(
+            "UPDATE conversations SET tts=?, updated_at=? WHERE id=?",
+            (int(on), _now(), conv_id),
+        )
+        await self.db.commit()
+
+    async def get_spawn_tts(self, vault_id: str) -> bool:
+        """The orchestrator room's sticky spawn default for reading answers aloud —
+        the spawn_model shape, in the same worker_state KV. Off until the first !tts."""
+        return await self.get_worker_state(f"spawn_tts:{vault_id}") == "on"
+
+    async def set_spawn_tts(self, vault_id: str, on: bool) -> None:
+        await self.set_worker_state(f"spawn_tts:{vault_id}", "on" if on else "off")
 
     # --- Cleanup ---
 
@@ -634,6 +654,7 @@ def _row_to_conversation(row: aiosqlite.Row) -> Conversation:
         room_title=row["room_title"],
         cleanup_warned_at=row["cleanup_warned_at"],
         model=row["model"],
+        tts=bool(row["tts"]),
     )
 
 

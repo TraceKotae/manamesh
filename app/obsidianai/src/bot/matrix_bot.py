@@ -19,9 +19,11 @@ from bot.commands import (
     handle_new,
     handle_new_ephemeral,
     handle_status,
+    handle_tts,
     handle_unpause,
     handle_usage,
     parse_model_command,
+    parse_tts_command,
 )
 from bot.help import render_help
 from db.database import Database
@@ -370,6 +372,14 @@ class MatrixBot:
                     "Reaped failure for job %s references unknown vault_id=%r; "
                     "no profile found, skipping notification",
                     job.id, job.vault_id,
+                )
+                continue
+            if job.type == "speak_reply":
+                # The answer's text is already in its room, and "resend" would ask
+                # for the wrong thing; the job row keeps the reason.
+                logger.warning(
+                    "Reaped speak_reply job %s at the retry cap: an answer was not "
+                    "read aloud", job.id,
                 )
                 continue
             if job.type == "transcribe":
@@ -730,6 +740,16 @@ class MatrixBot:
                 is_orchestrator=is_orchestrator, room_id=room_id, choice=choice,
             )
 
+        # !tts (ADR-0087): answers read aloud, scoped like !model.
+        is_tts, on, err = parse_tts_command(text)
+        if is_tts:
+            if err:
+                return err
+            return await handle_tts(
+                self.db, profile,
+                is_orchestrator=is_orchestrator, room_id=room_id, choice=on,
+            )
+
         return None
 
     async def _on_room_message_audio(
@@ -793,10 +813,7 @@ class MatrixBot:
 
         if is_orchestrator:
             # Orchestrator: create conversation + create_room job
-            conv = await self.db.create_conversation(
-                vault_id=profile.id,
-                model=await self.db.get_spawn_model(profile.id),
-            )
+            conv = await self._new_workspace_conversation(profile)
             msg = await self.db.create_message(
                 conversation_id=conv.id, role="user",
                 audio_path=filename, matrix_event_id=event.event_id,
@@ -928,10 +945,7 @@ class MatrixBot:
 
         if is_orchestrator:
             # Orchestrator: create conversation + create_room job with attachment
-            conv = await self.db.create_conversation(
-                vault_id=profile.id,
-                model=await self.db.get_spawn_model(profile.id),
-            )
+            conv = await self._new_workspace_conversation(profile)
             msg = await self.db.create_message(
                 conversation_id=conv.id, role="user",
                 content_text=f"[Attached: {original_name}]",
@@ -1012,6 +1026,17 @@ class MatrixBot:
                 return msg
         return None
 
+    async def _new_workspace_conversation(self, profile: VaultProfile):
+        """The conversation for a workspace about to be spawned from `profile`'s
+        orchestrator room, stamped with that room's sticky defaults — the model
+        (ADR-0051) and whether answers are read aloud (ADR-0087). Later !model or
+        !tts switches in the orchestrator never touch rooms already opened."""
+        return await self.db.create_conversation(
+            vault_id=profile.id,
+            model=await self.db.get_spawn_model(profile.id),
+            tts=await self.db.get_spawn_tts(profile.id),
+        )
+
     async def _handle_orchestrator_message(
         self, text: str, event_id: str, sender: str, profile: VaultProfile
     ) -> None:
@@ -1021,12 +1046,7 @@ class MatrixBot:
             mode = "plan"
             text = text[6:].strip()
 
-        # Stamp the room's model from the orchestrator's sticky spawn default
-        # (ADR-0051) — later !model switches here never touch existing rooms.
-        conv = await self.db.create_conversation(
-            vault_id=profile.id,
-            model=await self.db.get_spawn_model(profile.id),
-        )
+        conv = await self._new_workspace_conversation(profile)
         msg = await self.db.create_message(
             conversation_id=conv.id, role="user",
             content_text=text, matrix_event_id=event_id,

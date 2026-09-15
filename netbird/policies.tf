@@ -318,9 +318,10 @@ resource "netbird_policy" "srv_acc_claude_tcp" {
   }
 }
 
-# srv_acc_tts -> scar_tts:8000 (ADR-0043) — the kestra worker POSTs TTS jobs to the portal's mesh IP
-# (later: obsidianai voice replies, audiobooks). Machine-to-machine, so NO posture check; one-way like
-# every grant. Auth is above L4 (the portal API is mesh-gated, no token) — this only opens the path. The
+# srv_acc_tts -> scar_tts:8000 (ADR-0043) — the kestra worker and obsidianai (the briefing, ADR-0046, and
+# answers read aloud, ADR-0087) POST TTS jobs to the portal's mesh IP (later: audiobooks).
+# Machine-to-machine, so NO posture check; one-way like every grant. Auth is above L4 (the portal API
+# is mesh-gated, no token) — this only opens the path. The
 # whisper S2S precedent on :8000 (the portal's mesh port); the co-located Chatterbox engine on :8004 is
 # loopback-only inside the pod netns, never a destination here.
 resource "netbird_policy" "srv_acc_tts_tcp" {

@@ -58,7 +58,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0052](0052-foundry-on-demand.md) | Foundry joins the on-demand game platform: dashboard worlds, runtime license exclusion | Accepted (amends 0016, 0028, 0045; amended by 0058) |
 | [0053](0053-matrix-media-retention.md) | Matrix media retention: expire local media unaccessed for a year | Accepted |
 | [0054](0054-nextcloud-trash-retention.md) | Nextcloud trash-bin retention: purge trashed files after 180 days | Accepted |
-| [0055](0055-obsidianai-transcription-lane.md) | obsidianai: the transcription lane no longer waits for the claude lane | Accepted (amends 0030) |
+| [0055](0055-obsidianai-transcription-lane.md) | obsidianai: the transcription lane no longer waits for the claude lane | Accepted (amends 0030; amended by 0087 — a third lane, speech) |
 | [0056](0056-daily-update-cadence-safe-t1.md) | Daily update cadence + safe-t1 handover (the train's second dial) | Superseded by 0073 (2026-08-18; amends 0049; was amended by 0059) |
 | [0057](0057-dedicated-ci-host-nixci.md) | Dedicated CI host: every manamesh workflow runs on nixci | Accepted (supersedes 0024; amended by 0070) |
 | [0058](0058-hand-rolled-games-dashboard.md) | Hand-rolled games dashboard: OliveTin retired | Accepted (amends 0045, 0052) |
@@ -90,5 +90,6 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0084](0084-transcription-whisper-on-the-card.md) | Transcription: whisper large-v3 on the card, the CPU as its loud fallback | Accepted (amends 0027, 0083; anchors 0019, 0062, 0068, 0075, 0080, 0082) |
 | [0085](0085-speech-higgs-on-the-card.md) | Speech: Higgs TTS 3 on the card, one voice per language, Kokoro the loud fallback | Accepted (amends 0043, 0075, 0083, 0084; anchors 0011, 0014, 0046, 0075, 0080, 0082; §3 amended 2026-09-13 — the engine's image moves by hand) |
 | [0086](0086-manyfold-model-library.md) | Manyfold: a 3D-model library for Daniel and Robin, single-user behind its mesh group | Accepted (anchors 0011, 0013, 0014, 0042, 0075, 0080; §4 amended 2026-09-13 — the library dataset deduplicates) |
+| [0087](0087-obsidianai-answers-read-aloud.md) | obsidianai reads its answers aloud on request: `!tts`, a voice per language, a speech lane | Accepted (amends 0055; anchors 0030, 0043, 0046, 0051, 0083, 0085) |
 
 All ADRs are Accepted except ADR-0015/0024 (superseded by ADR-0033/0057) and ADR-0021/0046 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).

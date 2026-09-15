@@ -36,6 +36,10 @@ _RECORDING_JOB_TYPES = {
     "email_digest", "briefing_assemble",
 }
 
+# The volume the worker and the backend share inside the container: the only place a job
+# may hand the backend a file to post (the briefing's audio, an answer read aloud).
+_SHARED_DATA = "/data/"
+
 
 def _db(request: Request):
     return request.app.state.db
@@ -130,6 +134,8 @@ async def complete_job(
         await _complete_transcribe(job, body, request, db, bot, ack_event_id)
     elif job.type in _RECORDING_JOB_TYPES:
         _complete_recording(job, body)
+    elif job.type == "speak_reply":
+        await _complete_speak_reply(job, body, request, bot)
     else:
         await _complete_ask_claude(job, body, request, db, bot, ack_event_id)
 
@@ -293,7 +299,7 @@ async def _complete_ask_claude(job, body, request, db, bot, ack_event_id) -> Non
     if not response_text:
         return
 
-    await db.create_message(
+    assistant_msg = await db.create_message(
         conversation_id=job.conversation_id,
         role="assistant",
         content_text=response_text,
@@ -311,6 +317,46 @@ async def _complete_ask_claude(job, body, request, db, bot, ack_event_id) -> Non
             await bot.send_message(message, room_id)
         except Exception:
             logger.exception("Failed to send Matrix message for job %s", job.id)
+
+    # ADR-0087: a room whose answers are read aloud gets a speech job behind the text. It
+    # runs in the speech lane, so it never delays the next answer; the footers stay text.
+    conv = await db.get_conversation(job.conversation_id)
+    if conv is not None and conv.tts:
+        await db.create_job(
+            conversation_id=job.conversation_id,
+            job_type="speak_reply",
+            payload={"text": response_text},
+            message_id=assistant_msg.id,
+            vault_id=job.vault_id,
+        )
+
+
+async def _complete_speak_reply(job, body, request, bot) -> None:
+    """Post an answer read aloud (ADR-0087) into its room as a voice message, then delete
+    the file the worker dropped for it. A result without audio (nothing speakable) posts
+    nothing; a failed post is logged, like a failed text post."""
+    result = body.result or {}
+    audio_path = result.get("audio_path")
+    if not audio_path:
+        logger.info("speak_reply %s posted nothing: %s", job.id, result.get("skipped"))
+        return
+    path = os.path.realpath(audio_path)
+    if not path.startswith(_SHARED_DATA):
+        logger.error("speak_reply %s: audio outside %s refused: %s", job.id, _SHARED_DATA, path)
+        return
+    try:
+        room_id = await _room_for_job(request, job)
+        if bot and room_id:
+            sent = await bot.send_audio(path, room_id, "\U0001f50a The answer above, read aloud")
+            if not sent:
+                logger.error("speak_reply %s: the voice message was not posted", job.id)
+    except Exception:
+        logger.exception("speak_reply %s: posting the voice message failed", job.id)
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            logger.warning("speak_reply %s: could not delete %s", job.id, path)
 
 
 def _format_ask_claude_message(
@@ -409,10 +455,13 @@ async def fail_job(job_id: str, body: JobFailRequest, request: Request) -> dict:
     # recording-jobs/pending/ and the scanner re-enqueues / escalates, so there
     # is no per-failure Matrix message to send here.
     if bot and room_id:
+        if job.type == "speak_reply":
+            # The answer's text is already in the room: say only what did not happen.
+            text = f"\U0001f507 Couldn't read that answer aloud: {_excerpt(body.error)}"
+        else:
+            text = f"Sorry, I ran into an error: {body.error}"
         try:
-            await bot.send_message(
-                f"Sorry, I ran into an error: {body.error}", room_id
-            )
+            await bot.send_message(text, room_id)
         except Exception:
             logger.exception("Failed to send failure notification for job %s", job_id)
 
@@ -678,7 +727,7 @@ async def send_audio_notification(
     if not bot:
         raise HTTPException(status_code=503, detail="Bot not available")
     path = os.path.realpath(body.file_path)
-    if not path.startswith("/data/"):
+    if not path.startswith(_SHARED_DATA):
         raise HTTPException(status_code=400, detail="file_path must be under /data")
     if not os.path.isfile(path):
         raise HTTPException(status_code=404, detail="no such audio file")
@@ -693,6 +742,13 @@ async def send_audio_notification(
 
 
 # --- Helpers ---
+
+
+def _excerpt(error: str | None, limit: int = 200) -> str:
+    """An error's first line, sized for a sentence in a chat message."""
+    lines = (error or "").strip().splitlines()
+    first = lines[0].strip() if lines else "unknown error"
+    return first if len(first) <= limit else first[: limit - 1] + "\u2026"
 
 
 def _job_to_response(job) -> JobResponse:

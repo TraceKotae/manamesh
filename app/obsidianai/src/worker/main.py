@@ -16,7 +16,9 @@ from handlers.recording import (
     handle_recording_meeting,
     handle_recording_notes,
 )
+from handlers.speak_reply import handle_speak_reply
 from handlers.transcribe import handle_transcribe
+from lanes import SPEECH_LANE_TYPES, TRANSCRIBE_LANE_TYPES, claude_lane_types
 from recording_scan import recording_scan_loop
 from usage_gate import UsageGate
 from vault.git_ops import TOKEN_ENV, add_local_exclude, ensure_vault, push_pending
@@ -33,19 +35,20 @@ HANDLERS = {
     "recording_meeting": handle_recording_meeting,
     "email_digest": handle_email_digest,          # ADR-0046 morning briefing
     "briefing_assemble": handle_briefing_assemble,
+    "speak_reply": handle_speak_reply,            # ADR-0087 answers read aloud
 }
 
-# Lane split (ADR-0055): two serial loops over the ONE SQLite queue, each
-# claiming only its own job types, so a voice message keeps transcribing (and
-# a workspace keeps opening) while a multi-hour claude-lane job runs. The
-# transcription lane is opt-in; every other type — including any future one —
-# lands in the claude lane by construction, keeping its FIFO ordering
-# guarantees (same-session ask_claude chains, email_digest before
-# briefing_assemble) and the usage gate intact.
-TRANSCRIBE_LANE_TYPES = ("transcribe", "create_room")
-CLAUDE_LANE_TYPES = tuple(t for t in HANDLERS if t not in TRANSCRIBE_LANE_TYPES)
+# Lane split (ADR-0055, ADR-0087): three serial loops over the ONE SQLite queue,
+# each claiming only its own job types (lanes.py), so a voice message keeps
+# transcribing, a workspace keeps opening and an answer read aloud keeps waiting
+# for the card while a multi-hour claude-lane job runs. On the card itself a
+# render and a transcription still take turns: all GPU work is sequential.
+CLAUDE_LANE_TYPES = claude_lane_types(HANDLERS)
 assert set(TRANSCRIBE_LANE_TYPES) <= HANDLERS.keys(), (
     "transcription lane references job types without a handler"
+)
+assert set(SPEECH_LANE_TYPES) <= HANDLERS.keys(), (
+    "speech lane references job types without a handler"
 )
 
 _shutdown = threading.Event()
@@ -132,13 +135,14 @@ def polling_loop(
     job_types: tuple[str, ...] | None = None,
     lane: str = "claude",
 ) -> None:
-    """Serial job-processing loop for ONE lane (ADR-0055).
+    """Serial job-processing loop for ONE lane (ADR-0055, ADR-0087).
 
     Claims only `job_types` (None = every type) and runs them FIFO. The
-    claude lane passes the usage gate; the transcription lane passes None —
-    whisper is estate-local and the lane's haiku/opus one-shots are small and
-    fail soft, so voice messages keep transcribing while the gate pauses
-    claude-lane work.
+    claude lane passes the usage gate; the transcription and speech lanes
+    pass None — whisper and the speech engine are estate-local and the
+    transcription lane's haiku/opus one-shots are small and fail soft, so
+    voice messages keep transcribing and answers keep being read aloud while
+    the gate pauses claude-lane work.
 
     Each claimed job carries a `vault_id`. The dispatcher resolves it to
     a VaultProfile from the configured list and passes the profile to the
@@ -302,7 +306,18 @@ def main() -> None:
     )
     transcribe_thread.start()
 
-    # Start the claude lane (everything but the transcription types).
+    # Start the speech lane (ADR-0087): answers read aloud, its own serial loop and
+    # Bee1Client, no usage gate. A render waits for the card — behind whisper, for as
+    # long as that takes — and in the worker holds up nothing but the next render.
+    speech_thread = threading.Thread(
+        target=polling_loop,
+        args=(Bee1Client(settings.bee1_api_url), settings, profiles),
+        kwargs={"job_types": SPEECH_LANE_TYPES, "lane": "speech"},
+        daemon=True,
+    )
+    speech_thread.start()
+
+    # Start the claude lane (everything the transcription and speech lanes do not claim).
     usage_gate = UsageGate(client, settings.claude_usage_url)
     # Room-chosen and floating models resolve through the gate (fable-first
     # with the 95% forced-opus guard, ADR-0050/0051); pinned profiles are
@@ -310,9 +325,10 @@ def main() -> None:
     set_usage_gate(usage_gate)
     logger.info(
         "Worker started, polling %s every %ds (claude lane: %s | "
-        "transcription lane: %s)",
+        "transcription lane: %s | speech lane: %s)",
         settings.bee1_api_url, settings.poll_interval,
         ", ".join(CLAUDE_LANE_TYPES), ", ".join(TRANSCRIBE_LANE_TYPES),
+        ", ".join(SPEECH_LANE_TYPES),
     )
     polling_loop(
         client, settings, profiles,

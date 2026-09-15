@@ -72,8 +72,10 @@ Retention is declared but **not yet enforced**; an age-prune (the ytqueue hardco
 
 ## Using the portal (client onboarding)
 
-Any peer that can reach `scar_tts:8000` is a client. Kestra is the first; obsidianai voice replies,
-audiobook producers and D&D narration are the same shape. To onboard a new one:
+Any peer that can reach `scar_tts:8000` is a client. Kestra was the first; obsidianai speaks its
+morning briefing (ADR-0046) and, on request, its workspace answers (`!tts`, ADR-0087 — the
+voice picked by each answer's language); audiobook producers and D&D narration are the same
+shape. To onboard a new one:
 
 **1. Mesh access to `scar_tts:8000`** (`netbird/`, ADR-0013):
 - a **new** peer → add `srv_acc_tts` to its setup-key `auto_groups` (seeds at enrollment);

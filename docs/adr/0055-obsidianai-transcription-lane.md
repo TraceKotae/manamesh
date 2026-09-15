@@ -22,6 +22,14 @@ waiting.
 
 ## Decision
 
+> **Amended 2026-09-15 by [ADR-0087](0087-obsidianai-answers-read-aloud.md): a third lane,
+> speech** — `speak_reply`, a workspace answer read aloud, in its own serial loop with no usage
+> gate, because a render can wait long for the card and work that needs no card should not wait
+> behind it. The card itself stays sequential: a render and a transcription still take turns
+> there, whichever lane submitted them. The rule below
+> holds for it too: the opt-in lanes live in `worker/lanes.py`, and every other job type lands
+> in the claude lane by construction.
+
 Split the worker into **two serial lanes over the one SQLite queue**, selected by job type at claim
 time. No schema change; `GET /jobs/pending` gains an optional comma-separated `types` filter
 (`Database.get_pending_job(types)` — a `type IN (...)` clause), and each lane polls with its own

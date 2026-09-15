@@ -16,7 +16,7 @@ publishes the result.
 Since 2026-08-30 an **nspawn NixOS container** (`container.nix`, ADR-0080,
 [[service-shape-migrate-obsidianai]]) — no image, no sidecar container, no registry, no
 CI lane, no npm pin. Inside one netns: `obsidianai-api` (FastAPI + the Matrix bot, `:8100`),
-`obsidianai-worker` (the two serial job lanes driving the `claude` CLI), the NetBird client
+`obsidianai-worker` (the three serial job lanes: the `claude` CLI, whisper and speech), the NetBird client
 (the SAME peer `obsidianai` the pod carried — identity seeded from its volume, never
 re-enrolled) and resolved. **No nginx, no DNS record, no TLS.** Exactly ONE inbound grant —
 `srv_acc_monitor -> scar_obsidianai:8100` (`netbird/policies.tf`,
@@ -69,14 +69,17 @@ ephemeral room msg ─▶ ask_claude (resume that room's Claude Code session)
         ├─ build context (turn 1: search-extract + FTS5 notes; resume: changed paths)
         ├─ run Claude Code: cwd=the clone's vault/, --allowedTools, --resume, plan mode, opus
         ├─ worker commits + pushes (GitLab refuses → ai/conflict-*; unreachable → kept, retried); reindex FTS5
-        └─ reply with 📝/✏️ [[note]] + 🔗 published-url footers
+        ├─ reply with 📝/✏️ [[note]] + 🔗 published-url footers
+        └─ !tts on? speak_reply (speech lane) ─▶ tts portal, Higgs ─▶ 🔊 voice message after the text
 ```
 
-**Two serial worker lanes behind one SQLite job queue** drive it (ADR-0055):
-the transcription lane (`transcribe`+`create_room` — whisper echo, workspace
-creation; never usage-gated) keeps draining while the usage-gated claude lane
+**Three serial worker lanes behind one SQLite job queue** drive it (ADR-0055, ADR-0087;
+`src/worker/lanes.py`): the transcription lane (`transcribe`+`create_room` — whisper echo,
+workspace creation; never usage-gated) keeps draining while the usage-gated claude lane
 runs everything else, so a voice message transcribes even mid-way through a
-multi-hour recording job. Offline-tolerant: messages queue when the worker is
+multi-hour recording job; the speech lane (`speak_reply`, never usage-gated) holds a
+render that waits for the card, so no answer and no new workspace waits behind it (on the card
+itself a render and a transcription still take turns — all GPU work is sequential). Offline-tolerant: messages queue when the worker is
 down, drain FIFO per lane. The 30-day ephemeral-room cleanup and `!end` (purge
 the room, drop the CLI transcript, keep `memory/`) are kept verbatim. The
 worker commits and pushes — Claude is told not to.
@@ -86,6 +89,25 @@ and `!help` shows the list in any room, the main rooms included (since 2026-09-1
 `src/bot/help.py` is the one home of which commands exist and in which rooms;
 `tests/test_help.py` fails the gate when a command the bot matches is missing from it, when a
 listed one no longer exists, or when the table and the dispatcher disagree about a room kind.
+
+### Answers read aloud (`!tts`, since 2026-09-15, ADR-0087)
+
+With `!tts on` in a workspace, each answer arrives as text first, as always, and then as a
+voice message reading it. In a main room `!tts on`/`off` sets the default for workspaces opened
+afterwards (the `!model` shape: `spawn_tts:<vault>` in `worker_state`, `conversations.tts` per
+room, kept by `!new`).
+
+- **What is read:** the answer, never its footers — `src/worker/speech.py` drops code blocks,
+  reads `[[wikilinks]]` as note names and tables row by row, and strips links, emphasis and
+  emoji. An answer with nothing speakable left posts no audio.
+- **Which voice:** the answer's language decides — `pick_de_prose_04` for German, `boson_mabel`
+  for English (ADR-0085 §2) — by a count of words each language gives away; a tie is English.
+- **How:** `speak_reply` sends the portal `model: higgs`, `format: opus`, `target: ephemeral`,
+  drops the audio in `/data/speech-replies/`, and the backend posts it (MSC3245) and deletes
+  the file. The render takes its turn on the card with whisper's jobs, so a long transcribe
+  delays it, and it delays a transcription — a voice message's too — the same way.
+- **When it fails:** the room gets `🔇 Couldn't read that answer aloud: <reason>`; the text is
+  untouched. The wait ends at 21 600 s, the portal's own ceiling for a render.
 
 ### Repository / room map
 

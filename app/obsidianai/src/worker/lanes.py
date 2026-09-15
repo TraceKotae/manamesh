@@ -1,0 +1,26 @@
+"""The worker's lanes: which job types each serial loop claims (ADR-0055, ADR-0087).
+
+Three loops over the one SQLite queue. The transcription and speech lanes are opt-in; every
+other job type — including any future one — lands in the claude lane by construction, which
+keeps its FIFO ordering (same-session ask_claude chains, email_digest before
+briefing_assemble) and its usage gate. Kept apart from main.py so the gate's tests can read
+the split without importing every handler.
+"""
+from __future__ import annotations
+
+from collections.abc import Iterable
+
+# whisper transcription plus the small one-shots that open a workspace; ungated (ADR-0055).
+TRANSCRIBE_LANE_TYPES = ("transcribe", "create_room")
+
+# A spoken answer waits its turn for the card, for as long as that takes, and no work that
+# needs no card may wait behind it; ungated, since the speech engine spends no Claude usage
+# (ADR-0087). A lane parallelises nothing ON the card: all GPU work is sequential by design, so
+# a render and whisper's transcriptions take turns there whichever lane submitted them.
+SPEECH_LANE_TYPES = ("speak_reply",)
+
+
+def claude_lane_types(handler_types: Iterable[str]) -> tuple[str, ...]:
+    """Every handled type the two opt-in lanes do not claim."""
+    opted_in = set(TRANSCRIBE_LANE_TYPES) | set(SPEECH_LANE_TYPES)
+    return tuple(t for t in handler_types if t not in opted_in)

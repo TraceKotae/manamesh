@@ -97,11 +97,10 @@ def _stub_bot(monkeypatch):
     async def handled(*args, **kwargs):
         return "handled"
 
-    for name in (
-        "handle_end", "handle_new_ephemeral", "handle_status", "handle_allow",
-        "handle_disallow", "handle_allowlist", "handle_usage", "handle_unpause",
-        "handle_model",
-    ):
+    # Every handler the bot imports, so a new command's handler is stubbed without an edit here.
+    handlers = [name for name in vars(matrix_bot_mod) if name.startswith("handle_")]
+    assert "handle_end" in handlers
+    for name in handlers:
         monkeypatch.setattr(matrix_bot_mod, name, handled)
     settings = types.SimpleNamespace(
         matrix_homeserver="https://matrix.manamesh.org",
