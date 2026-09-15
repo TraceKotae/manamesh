@@ -190,11 +190,19 @@ services:
   # deliberately — it defends against foreign-homeserver users (structurally
   # impossible here: mesh-only, federation off, one full-access homeserver) and
   # would break Foundry's join-time room creation (README §Calls). Loopback bind:
-  # nginx (same netns) is the only intended caller. No healthcheck — the image is
-  # a bare Go binary, no shell to probe with.
+  # nginx (same netns) is the only intended caller. No healthcheck here: the image
+  # ships its own (`/lk-jwt-service-healthcheck`, every 30 s) and docker runs it.
   lk-jwt:
     image: ${LK_JWT_SERVICE_IMAGE:?store-loaded image (app/matrix/lk-jwt-image.nix -> services.nix images)}
     container_name: matrix-lk-jwt
+    # docker-init (tini) as PID 1, forwarding the stop signal ([[lk-jwt-sigterm]]). v0.7.0
+    # is a Rust rewrite on `FROM scratch` that installs no SIGTERM handler, and a PID 1
+    # receives only the signals it handles — so docker's SIGTERM was dropped, every stop
+    # burned the 120 s leash and ended in a SIGKILL (hosts_msa2 `container-force-killed`).
+    # Under tini the binary is an ordinary child that SIGTERM ends at once, and a graceful
+    # shutdown upstream adds later is honoured with nothing to revisit — which is why this
+    # is not nextcloud-cron's `stop_signal: SIGKILL`.
+    init: true
     network_mode: "service:sidecar"
     depends_on:
       sidecar:
