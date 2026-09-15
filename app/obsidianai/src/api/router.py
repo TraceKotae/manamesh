@@ -21,6 +21,7 @@ from api.schemas import (
     RecordingJobResult,
     VaultSearchResult,
 )
+from bot.help import render_help
 from vault_profiles import get_profile_by_id
 
 logger = logging.getLogger(__name__)
@@ -200,6 +201,15 @@ async def _complete_create_room(job, body, request, db, bot, ack_event_id) -> No
         await bot.send_message(
             f"Workspace created: **{title}**", orchestrator_room,
         )
+
+    # The room's first message is its command list (bot/help.py). Best-effort: a failed
+    # send costs the list, never the workspace or the answer chained below.
+    try:
+        await bot.send_message(
+            render_help(is_orchestrator=False), ephemeral_room_id,
+        )
+    except Exception:
+        logger.warning("Failed to send the command list to %s", ephemeral_room_id)
 
     # Display voice transcription in the new ephemeral room
     display_text = body.result.get("display_transcription")

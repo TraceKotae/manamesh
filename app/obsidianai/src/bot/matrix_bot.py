@@ -23,6 +23,7 @@ from bot.commands import (
     handle_usage,
     parse_model_command,
 )
+from bot.help import render_help
 from db.database import Database
 from db.models import Job
 from vault_profiles import (
@@ -675,6 +676,9 @@ class MatrixBot:
         Returns None if not a command. Returns "__HANDLED__" for commands
         that manage their own messaging (e.g. !end)."""
         text_lower = text.lower()
+
+        if text_lower == "!help":
+            return render_help(is_orchestrator=is_orchestrator)
 
         if text_lower == "!end":
             if is_orchestrator:

@@ -81,6 +81,12 @@ down, drain FIFO per lane. The 30-day ephemeral-room cleanup and `!end` (purge
 the room, drop the CLI transcript, keep `memory/`) are kept verbatim. The
 worker commits and pushes — Claude is told not to.
 
+**The command list.** Every new workspace room opens with the `!` commands that work in it,
+and `!help` shows the list in any room, the main rooms included (since 2026-09-15). The table in
+`src/bot/help.py` is the one home of which commands exist and in which rooms;
+`tests/test_help.py` fails the gate when a command the bot matches is missing from it, when a
+listed one no longer exists, or when the table and the dispatcher disagree about a room kind.
+
 ### Repository / room map
 
 | Room (Space) | Repo | Access | Publishes |
