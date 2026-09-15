@@ -149,6 +149,8 @@ advance.
   state file, nas's and kopia's embedded in the hubstats blobs above — rendered
   as the ledger card's fixed cleanup rows (freed + age; held/overdue red; a host
   without a receipt reads "no run yet").
+  A fourth, `statuspage-stats`, rides straight into `jobs` — a vendor's own status page
+  as in-flight lanes, read only while Gatus is red (the in-flight section below).
   The `/api/*` surface is an explicit eight-route allowlist — five static JSON reads
   (the board page's chronicle is a second route on the board feed), the
   Gatus proxy, and the two POST-only writes above; auth is the mesh ACL
@@ -906,6 +908,27 @@ counted in pieces (`k/n`, it fills); Kokoro `queue → render`, where a vendor s
 has no numerator at all, so it orbits and the note carries elapsed time. The join between the row and
 the render is by construction — one serial portal lane, one `processing` row — and the job's text is
 never selected. `check.py --scenario ttslanes` gates the shapes.
+
+⭐ **A vendor's status page is the third producer, and it cost this file nothing too**
+([[netbird-status-on-wall]], 2026-09-15). That morning NetBird's management service went down:
+Gatus reddened and the wall showed the red with nothing about why, while status.netbird.io
+already said so. `statuspage-stats` (`hosts/msa2/statuspage-stats.nix`) reads a Statuspage-compatible
+page and emits contract records hoststats relays into `jobs`. An open incident is a lane whose host
+is the vendor — `netbird · Unavailability of Management service` — walking `investigating ·
+identified · monitoring · resolved`: the station it is in orbits and the default note ticks from its
+update; a station the vendor skipped reads passed. A resolved incident stays ~10 min with every
+station lit and the note `resolved`. A non-operational component draws trackless with its status as
+the note, and only while no incident is open on that page — NetBird's incidents name no components,
+so the two cannot be joined. No hue by impact: an incident is work someone is on (Daniel).
+
+⚠ **It looks only while Gatus is red** (Daniel, 2026-09-15: *"Gatus is red -> start checking every
+2 min. No need to check if everything is green."*). Each 2-min tick while the wall is watched reads
+watchpi's statuses first and sends nothing to the vendor while every row is green — so an incident
+the estate does not feel never reaches the wall, by design. An unreadable Gatus counts as red: msa2
+reaches it over the mesh, which a control-plane outage can take away. A page it cannot read holds its
+last reading up to 10 min, then says so in `degraded` (attention's feeds row) rather than drawing an
+all-clear. `check.py --scenario netbird` gates the shapes, built by the collector's own record
+builders; the gate, the hold and the lap are its unit tests.
 
 ⭐ **A job waiting for the card reads as waiting, everywhere it is drawn.** One job has the card at a
 time and a wait behind a long render is accepted (ADR-0083 §4 as amended), so a waiting whisper job

@@ -50,6 +50,7 @@
     ./kestra-stats.nix # Kestra running executions + schedule, for the hub's jobs card
     ./ci-stats.nix # Forge gate + in-house GitLab pipelines for the hub's jobs/delivery cards
     ./recording-stats.nix # the recording pipeline's story (cook→ingest→transcribe→notes→publish) for the hub's in-flight zone
+    ./statuspage-stats.nix # a vendor's own status page (NetBird's) as in-flight lanes, read only while Gatus is red — [[netbird-status-on-wall]]
     ./netlat.nix # WAN latency + jitter (ICMP, demand-gated) for the hub's third internet dial
     ./agenda-stats.nix # Google Calendar (Reclaim's blocks) + Todoist counts for the hub's agenda page
     ./board-stats.nix # manamesh's own task board, read out of the deploy checkout, for the hub's board page
@@ -128,6 +129,12 @@
   # demand-gated timer; hoststats relays /var/lib/recording-stats/latest.json.
   # One `hub-recstats` group token over the three campaign repos.
   manamesh.recordingStats.enable = true;
+
+  # NetBird's own status page as in-flight lanes — an open incident walks
+  # investigating · identified · monitoring · resolved ([[netbird-status-on-wall]]).
+  # Read every 2 min and ONLY while Gatus is red and the wall is watched (Daniel,
+  # 2026-09-15); hoststats relays /var/lib/statuspage-stats/latest.json into `jobs`.
+  manamesh.statuspageStats.enable = true;
 
   # Round-trip time + jitter to 1.1.1.1 (and this host's first hop as a LAN
   # tiebreaker), for the home screen's third internet dial. The WAN rings say how much

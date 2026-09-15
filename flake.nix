@@ -659,7 +659,8 @@
             } ''
             for suite in ${./hosts/msa2/hoststats} ${./hosts/msa2/kestra-stats} \
                          ${./hosts/msa2/ci-stats} ${./hosts/msa2/hub-demand} \
-                         ${./hosts/msa2/netlat} ${./hosts/msa2/recording-stats}; do
+                         ${./hosts/msa2/netlat} ${./hosts/msa2/recording-stats} \
+                         ${./hosts/msa2/statuspage-stats}; do
               ( cd "$suite" && ${pkgs.python3}/bin/python3 -m unittest discover -v . )
             done
 

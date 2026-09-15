@@ -1187,6 +1187,43 @@ def assert_ttslanes(m, r):
             and "1 ahead" in wj["note"], f"{wj['cls']!r} {wj['note']!r}")
 
 
+def assert_netbird(m, r):
+    """NetBird's own status page as lanes ([[netbird-status-on-wall]]): every shape the
+    statuspage-stats collector emits drew with no hub code, named the vendor as its host,
+    and took no hue — an incident is work in flight, not a failed act (Daniel, 2026-09-15:
+    no colour by impact)."""
+    rows = {row["job"]: row for row in (m.get("nodes") or {}).get("rows") or []}
+    want = ["Unavailability of Management service", "Signal service outage",
+            "Dashboard unavailable", "Management Service"]
+    missing = [j for j in want if j not in rows]
+    r.check("netbird: every lane drew", not missing, f"missing {missing}")
+    if missing:
+        return
+    live, walking, lap, comp = (rows[j] for j in want)
+    r.check("netbird: each lane names the vendor, not the box that relayed it",
+            all(rows[j]["host"] == "netbird" for j in want),
+            str({j: rows[j]["host"] for j in want}))
+    r.check("netbird: no lane takes a hue",
+            not any("bad" in rows[j]["cls"].split() for j in want),
+            str({j: rows[j]["cls"] for j in want}))
+    # ⭐ An incident has no numerator, no deadline and no norm: the station it is in ORBITS
+    # (bar law rule 5), and the wall's own default note ticks how long it has been there.
+    r.check("netbird: an open incident walks four stations and orbits the one it is in",
+            len(live["indet"]) == 4 and live["indet"] == [True, False, False, False]
+            and not live["walked"], str(live["indet"]))
+    r.check("netbird: its note is the wall's own, ticking from the update",
+            live["note"].startswith("investigating") and "16m" in live["note"], live["note"])
+    r.check("netbird: a walk in progress keeps its passed stations lit",
+            walking["walked"] and walking["indet"] == [False, False, True, False],
+            str(walking["indet"]))
+    r.check("netbird: the resolved lap lights every station and says so",
+            lap["walked"] and not any(lap["indet"]) and len(lap["indet"]) == 4
+            and lap["note"] == "resolved", f"{lap['indet']} {lap['note']!r}")
+    r.check("netbird: a degraded component draws no track, its status as the note",
+            comp["arcs"] == [] and comp["note"] == "partial outage",
+            f"{comp['arcs']} {comp['note']!r}")
+
+
 def assert_valley(m, r):
     """The press ladder's three levels — the headline shape of this whole change."""
     lad = (m.get("nodes") or {}).get("ladder")
@@ -1442,6 +1479,7 @@ PLAN = {
     "recording": (assert_parked, False),
     "jobs": (assert_jobs, False),
     "ttslanes": (assert_ttslanes, False),
+    "netbird": (assert_netbird, False),
     "gpu": (assert_gpu, False),
     "gpuidle": (assert_gpuidle, False),
     "gpuhot": (assert_gpuhot, False),

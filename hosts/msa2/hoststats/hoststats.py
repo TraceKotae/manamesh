@@ -41,7 +41,9 @@ What the hub's "msa2 job board" card renders from this:
   * jobs: the estate's job contract (ADR-0081) — records the wall draws as lanes with
     no code that knows what they are. `pi_round_jobs` is its first producer and the
     only one naming a box other than msa2; the queued collectors (kestra, kopia, nix
-    builds) append here the same way and need no hub change at all.
+    builds) append here the same way and need no hub change at all. `statuspage_jobs`
+    relays a collector whose records are lanes already: a vendor's open incidents,
+    named by the vendor as their host ([[netbird-status-on-wall]]).
 
 The `containers` section (docker ps + a ~1.5 s docker-stats sample) is NOT collected
 since v4: nothing on the wall has read it since the ranking left on 2026-08-11, and
@@ -118,6 +120,10 @@ CI_STATS = "/var/lib/ci-stats/latest.json"
 # The recording pipeline's story (hosts/msa2/recording-stats.nix, 1-min timer).
 # Relayed for the same reason and on the same terms as kestra-stats above.
 RECORDING_STATS = "/var/lib/recording-stats/latest.json"
+# A vendor's status page (hosts/msa2/statuspage-stats.nix, 2-min timer, read only while
+# Gatus is red). Relayed on the same terms as kestra-stats above; its records are contract
+# lanes already, so they join `jobs` rather than earning a section of their own.
+STATUSPAGE_STATS = "/var/lib/statuspage-stats/latest.json"
 # The speech portal's queue DB and the card engine's progress file (ADR-0085 §7) — the tts
 # lanes ([[gpu-work-on-the-wall]]). Both are the tts pod's host binds (app/tts/compose.yaml).
 TTS_DB = "/var/lib/tts/db/tts.db"
@@ -548,6 +554,41 @@ def recording_stats(degraded: list[str]) -> dict | None:
     for note in data.get("degraded", []):
         degraded.append(f"recordings: {note}")
     return {"sessions": data.get("sessions", [])}
+
+
+def statuspage_jobs(degraded: list[str]) -> list[dict]:
+    """Relay a vendor's status-page lanes into `jobs` ([[netbird-status-on-wall]]).
+
+    Same contract as kestra_jobs above: the collector writes a FRESH file every run — a
+    green one too, which sent nothing to the vendor and says `skipped` — so a stale mtime
+    means the COLLECTOR died: report and drop rather than keep an incident walking on the
+    wall after it resolved. Absent = not deployed yet: silent.
+
+    The records are ADR-0081 lanes already and pass through as records. What is not a
+    record is a payload this relay does not understand, and it says so rather than
+    quietly drawing less.
+    """
+    try:
+        if time.time() - os.stat(STATUSPAGE_STATS).st_mtime > 600:
+            degraded.append("statuspage stats stale (collector dead?)")
+            return []
+        with open(STATUSPAGE_STATS) as fh:
+            data = json.load(fh)
+    except OSError:
+        return []
+    except ValueError:
+        degraded.append("statuspage stats unparseable")
+        return []
+    if not isinstance(data, dict) or not isinstance(data.get("jobs"), list):
+        degraded.append("statuspage stats: no jobs list")
+        return []
+    notes = data.get("degraded")
+    for note in notes if isinstance(notes, list) else []:
+        degraded.append(f"statuspage: {note}")
+    records = [j for j in data["jobs"] if isinstance(j, dict)]
+    if len(records) != len(data["jobs"]):
+        degraded.append("statuspage stats: an entry that is not a record was dropped")
+    return records
 
 
 # The message-bot kinds; recording_* jobs are deliberately EXCLUDED here — they are
@@ -1865,9 +1906,11 @@ def snapshot(output: str | None = None) -> dict:
         "update_press": press,
         "pibuilder": pib,
         # ADR-0081's generic lane path. The Pi round and the speech portal produce here
-        # ([[gpu-work-on-the-wall]]); the queued collectors (kestra, kopia, nix builds)
+        # ([[gpu-work-on-the-wall]]), a vendor's status page is relayed in
+        # ([[netbird-status-on-wall]]); the queued collectors (kestra, kopia, nix builds)
         # append the same way and need no hub change at all.
-        "jobs": pi_round_jobs(press, heavy.get("pis"), pib) + tts_jobs(degraded),
+        "jobs": (pi_round_jobs(press, heavy.get("pis"), pib) + tts_jobs(degraded)
+                 + statuspage_jobs(degraded)),
         "units": units,
         "kopia_active": kopia_active(),
         "timers": list_timers(degraded),

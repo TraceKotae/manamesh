@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import importlib.util
 import json
 import math
 import os
@@ -374,6 +375,59 @@ def scenario_ttslanes(fx):
                 "waiting_for_card": True, "card_queue_ahead": 1, "waiting_since": now - 50,
                 "claimed_by": None},
         "last": None, "engine": {"mode": "card", "hold_min": 0, "card_refused": None, "child": None}}
+    _pull_timer(host)
+    return fx
+
+
+def _statuspage_collector():
+    """The status-page collector itself, loaded from its own file: the lanes drawn below are
+    built by ITS record builders, so the page is checked against what the collector emits
+    rather than against a copy of it written here."""
+    path = os.path.join(HERE, "..", "..", "..", "hosts", "msa2", "statuspage-stats",
+                        "statuspage_stats.py")
+    spec = importlib.util.spec_from_file_location("statuspage_stats", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def scenario_netbird(fx):
+    """NetBird's own status page as lanes ([[netbird-status-on-wall]]) — the shapes the
+    statuspage-stats collector emits while Gatus is red, through `host.jobs` and no hub code:
+
+      Unavailability of Management service   investigating · orbiting — 2026-09-15's
+                                              incident as it was posted, the walk not begun
+      Signal service outage                   investigating ✓ identified ✓ monitoring · orbiting
+      Dashboard unavailable                   the resolved LAP — every station lit, note
+                                              "resolved"; it skipped two stations, which read passed
+      Management Service                      a degraded COMPONENT: no track, the status as note
+
+    Side by side for the eye and the check; on the estate a component lane never stands
+    beside an open incident on the same page — the collector's own tests pin that.
+    """
+    sp = _statuspage_collector()
+    host = fx["host"]
+    now = _now()
+
+    def incident(iid, name, status, walk):
+        return sp.parse_incident({"id": iid, "name": name, "status": status, "incident_updates": [
+            {"status": st, "created_at": _iso(now - ago)} for st, ago in walk]})
+
+    degraded = []
+    host["jobs"] = [j for j in (host.get("jobs") or []) if j.get("host") != "netbird"] + [
+        sp.incident_record("netbird", incident(
+            "01M2J1BVS7WZFECJCZ3HBKYPWB", "Unavailability of Management service",
+            "investigating", [("investigating", 16 * 60)]), degraded),
+        sp.incident_record("netbird", incident(
+            "01KZSV9FP16HS1V1HHMW9A8AFJ", "Signal service outage", "monitoring",
+            [("investigating", 35 * 60), ("identified", 10 * 60), ("monitoring", 5 * 60)]), degraded),
+        sp.incident_record("netbird", incident(
+            "01KZE64QKGDE9EGKTN0X4N3439", "Dashboard unavailable", "resolved",
+            [("investigating", 8 * 60), ("resolved", 2 * 60)]), degraded),
+        sp.component_record("netbird", {"id": "01K6EBK812MSTFNEESV0HEYNH0",
+                                        "name": "Management Service", "status": "partial_outage"}),
+    ]
+    assert not degraded, degraded   # every status above is a station
     _pull_timer(host)
     return fx
 
@@ -1116,7 +1170,7 @@ SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "recording": scenario_recording, "gc": scenario_gc,
              "bots": scenario_bots, "done": scenario_done,
              "jobs": scenario_jobs, "piround": scenario_piround,
-             "ttslanes": scenario_ttslanes,
+             "ttslanes": scenario_ttslanes, "netbird": scenario_netbird,
              "pressclose": scenario_pressclose,
              "storm": scenario_storm, "stormgroup": scenario_stormgroup,
              "updatestale": scenario_updatestale,

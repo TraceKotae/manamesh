@@ -581,6 +581,69 @@ class TestCiStats(unittest.TestCase):
             self.assertEqual(degraded, ["ci: github runs: HTTP 401"])
 
 
+
+class TestStatuspageStats(unittest.TestCase):
+    """The relay of a vendor's status-page lanes ([[netbird-status-on-wall]]) — the kestra
+    contract, and records rather than a section."""
+
+    LANE = {"id": "netbird-incident-01M2J1BVS7WZFECJCZ3HBKYPWB", "host": "netbird",
+            "label": "Unavailability of Management service",
+            "acts": [{"name": "investigating", "st": "on", "since": 1789459296},
+                     {"name": "identified", "st": "wait"}, {"name": "monitoring", "st": "wait"},
+                     {"name": "resolved", "st": "wait"}]}
+
+    def _write(self, d, payload, age_s=0):
+        path = os.path.join(d, "latest.json")
+        with open(path, "w") as fh:
+            fh.write(payload if isinstance(payload, str) else json.dumps(payload))
+        if age_s:
+            t = os.stat(path).st_mtime - age_s
+            os.utime(path, (t, t))
+        return path
+
+    def relay(self, path):
+        degraded = []
+        with mock.patch.object(hs, "STATUSPAGE_STATS", path):
+            return hs.statuspage_jobs(degraded), degraded
+
+    def test_fresh_lanes_pass_through_as_records(self):
+        with tempfile.TemporaryDirectory() as d:
+            got, degraded = self.relay(self._write(d, {
+                "schema": "statuspage-stats/v1", "jobs": [self.LANE],
+                "degraded": ["netbird: an unreadable incident entry was skipped"]}))
+        self.assertEqual(got, [self.LANE])
+        self.assertEqual(degraded, ["statuspage: netbird: an unreadable incident entry was skipped"])
+
+    def test_stale_file_drops_the_incident_and_says_why(self):
+        """A dead collector must not keep an incident walking after it resolved."""
+        with tempfile.TemporaryDirectory() as d:
+            got, degraded = self.relay(self._write(d, {"jobs": [self.LANE]}, age_s=700))
+        self.assertEqual(got, [])
+        self.assertEqual(degraded, ["statuspage stats stale (collector dead?)"])
+
+    def test_absent_is_silent_and_garbage_is_named(self):
+        self.assertEqual(self.relay("/nonexistent/latest.json"), ([], []))
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(self.relay(self._write(d, "{half")),
+                             ([], ["statuspage stats unparseable"]))
+            self.assertEqual(self.relay(self._write(d, {"jobs": {"a": 1}})),
+                             ([], ["statuspage stats: no jobs list"]))
+            self.assertEqual(self.relay(self._write(d, [self.LANE])),
+                             ([], ["statuspage stats: no jobs list"]))
+            got, degraded = self.relay(self._write(d, {"jobs": [self.LANE, "lane"]}))
+        self.assertEqual(got, [self.LANE])
+        self.assertEqual(degraded, ["statuspage stats: an entry that is not a record was dropped"])
+
+    def test_snapshot_appends_the_lanes_to_jobs(self):
+        """Drives the REAL snapshot(): the lanes reach `jobs` beside the other producers."""
+        with tempfile.TemporaryDirectory() as d:
+            path = self._write(d, {"jobs": [self.LANE], "degraded": []})
+            with mock.patch.object(hs, "STATUSPAGE_STATS", path), \
+                 mock.patch.object(hs, "OBSIDIANAI_DB", os.path.join(d, "none.db")):
+                snap = hs.snapshot(os.path.join(d, "hoststats.json"))
+        self.assertIn(self.LANE, snap["jobs"])
+
+
 class TestDeployState(unittest.TestCase):
     SHA = "0420837ee133d9911fdb77a00c5f0d2e492631c9"
 
