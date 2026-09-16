@@ -10,6 +10,7 @@ import requests
 import urllib3
 
 from api_client import Bee1Client
+from claude.runner import run_claude_oneshot
 from config import Settings
 from vault_profiles import VaultProfile
 
@@ -157,7 +158,7 @@ def handle_transcribe(
 
 
 def cleanup_for_display(transcription: str, config: Settings) -> str:
-    """Best-effort Haiku pass to clean up transcription for display.
+    """Best-effort Haiku pass, offered no tools, to clean up transcription for display.
 
     Returns cleaned text, or the original transcription on any failure.
     This is display-only — the raw transcription continues through the pipeline.
@@ -173,41 +174,17 @@ def cleanup_for_display(transcription: str, config: Settings) -> str:
         f"Transcription:\n{transcription}"
     )
     try:
-        result = subprocess.run(
-            [
-                config.claude_code_path, "-p", prompt,
-                "--output-format", "json",
-                "--model", "haiku",
-                "--max-turns", "1",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=120,
+        cleaned = run_claude_oneshot(
+            prompt, config.claude_code_path, model="haiku", timeout=120,
         )
-        if result.returncode != 0:
-            logger.warning(
-                "Haiku cleanup failed (rc=%d): %s",
-                result.returncode, result.stderr[:200],
-            )
-            return transcription
-
-        output = json.loads(result.stdout)
-        response_text = ""
-        if isinstance(output, dict) and "result" in output:
-            response_text = output["result"]
-        elif isinstance(output, str):
-            response_text = output
-
-        cleaned = response_text.strip()
-        if not cleaned:
-            logger.warning("Haiku cleanup returned empty, using raw")
-            return transcription
-
         logger.info(
             "Haiku cleanup: %d -> %d chars", len(transcription), len(cleaned),
         )
         return cleaned
 
+    except RuntimeError as e:
+        logger.warning("Haiku cleanup failed (%s), using raw transcription", e)
+        return transcription
     except Exception:
         logger.exception("Haiku cleanup failed, using raw transcription")
         return transcription

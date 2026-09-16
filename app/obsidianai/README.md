@@ -67,7 +67,7 @@ ephemeral room msg ─▶ ask_claude (resume that room's Claude Code session)
         ├─ voice? download mxc ─▶ whisper ─▶ anti-halluc + Haiku echo "🎤 …"
         ├─ pre-flight `git ls-remote`; `git pull --ff-only`; re-link ro mounts
         ├─ build context (turn 1: search-extract + FTS5 notes; resume: changed paths)
-        ├─ run Claude Code: cwd=the clone's vault/, --allowedTools, --resume, plan mode, opus
+        ├─ run Claude Code: cwd=the clone's vault/, --tools (the room's set), --resume, plan mode, opus
         ├─ worker commits + pushes (GitLab refuses → ai/conflict-*; unreachable → kept, retried); reindex FTS5
         ├─ reply with 📝/✏️ [[note]] + 🔗 published-url footers
         └─ !tts on? speak_reply (speech lane) ─▶ tts portal, Higgs ─▶ 🔊 voice message after the text
@@ -83,6 +83,18 @@ itself a render and a transcription still take turns — all GPU work is sequent
 down, drain FIFO per lane. The 30-day ephemeral-room cleanup and `!end` (purge
 the room, drop the CLI transcript, keep `memory/`) are kept verbatim. The
 worker commits and pushes — Claude is told not to.
+
+**What each run may use.** A run is offered exactly the tools its vault profile names (`tools` in
+`config/vault-profiles.yaml` — Daniel's sets, pinned in `src/tests/test_runner_tools.py`): the chat
+rooms get Bash, the file tools and the web; the recording lanes Bash and the file tools; the email
+briefing only the file tools; the one-turn calls (a room's title, search terms, the voice echo) and
+the briefing's speech script nothing. `--tools` does the limiting; `--allowedTools`, which the
+runner passed until 2026-09-16, restricts nothing under its `bypassPermissions`, so until then every
+lane was offered every tool. Each run fails when the CLI's init event names other tools than it
+asked for, and the gate's `obsidianai-tests` asks the CLI the worker runs, logged out, for every
+lane's offer, so a claude-code bump that changes the flag reds there. Bash is offered whole — the
+flag names tools, not commands — so fetching only through safe-curl (the rooms) and working offline
+(the recording lanes) are prompt rules until Bash has a sandbox.
 
 **The command list.** Every new workspace room opens with the `!` commands that work in it,
 and `!help` shows the list in any room, the main rooms included (since 2026-09-15). The table in

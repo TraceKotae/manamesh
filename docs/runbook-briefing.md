@@ -69,9 +69,13 @@ One obsidianai portal change (pin-bot cycle):
    in `worker/main.py:HANDLERS`. Copy the `email_digest` shape: stage inputs git-excluded,
    agent writes ONLY its section, diff-scope guard, archive job-file, push.
 2. The agent runs in the **`briefing` profile** (config/vault-profiles.yaml): headless,
-   obsidianbuddy, `allowed_tools` = Read/Write/Edit/Glob/Grep — **no network**. That
-   isolation is the point (untrusted inputs can't exfiltrate); don't run briefing agents
-   in `daily`.
+   obsidianbuddy, `tools` = Read/Write/Edit/Glob/Grep — **no network**, offered through
+   the CLI's `--tools` and checked against its init event on every run (since 2026-09-16;
+   the older `allowed_tools` list restricted nothing). That isolation is the point
+   (untrusted inputs can't exfiltrate); don't run briefing agents in `daily`, and pass
+   `tools=NO_TOOLS` to any extra agent call that only rewrites text (the speech script's
+   shape). A new list for this lane is Daniel's call and changes
+   `src/tests/test_runner_tools.py` too.
 3. An enqueuer commits `recording-jobs/pending/<date>__news.json` (a Kestra flow, a CI
    step — anything that can commit).
 

@@ -1,8 +1,8 @@
 import json
 import logging
 import os
-import subprocess
 
+from claude.runner import run_claude_oneshot
 from vault_profiles import VaultProfile
 
 logger = logging.getLogger(__name__)
@@ -104,25 +104,14 @@ def extract_search_terms_with_claude(
     )
 
     try:
-        result = subprocess.run(
-            [claude_path, "-p", prompt, "--output-format", "json", "--model", "sonnet", "--max-turns", "1"],
-            capture_output=True, text=True, timeout=30,
+        # One turn, no tools: the snippet quotes earlier answers, which can carry
+        # fetched web text.
+        response_text = run_claude_oneshot(
+            prompt, claude_path, model="sonnet", timeout=30,
         )
-        if result.returncode != 0:
-            logger.warning("Search extraction Claude call failed (rc=%d)", result.returncode)
-            return _fallback_extraction(user_text)
-
-        output = json.loads(result.stdout)
-        # Extract the text response from Claude's output
-        response_text = ""
-        if isinstance(output, dict) and "result" in output:
-            response_text = output["result"]
-        elif isinstance(output, str):
-            response_text = output
 
         # Parse the JSON from the response
         # Claude might wrap it in markdown code blocks
-        response_text = response_text.strip()
         if response_text.startswith("```"):
             lines = response_text.split("\n")
             response_text = "\n".join(
@@ -133,7 +122,7 @@ def extract_search_terms_with_claude(
         logger.info("Claude extracted search terms: %s", search_terms)
         return search_terms
 
-    except (subprocess.TimeoutExpired, json.JSONDecodeError, KeyError) as e:
+    except (RuntimeError, json.JSONDecodeError, KeyError) as e:
         logger.warning("Search extraction failed (%s), using fallback", e)
         return _fallback_extraction(user_text)
     except Exception:

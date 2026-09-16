@@ -58,3 +58,29 @@ The worker clones/pulls/pushes these itself (faithful to the original; not via C
 - **A full appservice registration** instead of a bot account — rejected: it adds `app_service_config_files`, a rendered registration, an inbound transaction route, and a reverse mesh policy — breaking the no-inbound client-pod shape — for nothing a `/sync` bot lacks at this scale (the simple-bot path is viable precisely because rooms are unencrypted).
 - **Pirates in obsidianai's scope** — declined: the pipeline's DM-vault session-analysis already covers the pirate campaign; a pirate DM vault would duplicate it.
 - **Keeping the dual-whisper failover** — dropped: the server's FIFO queue (ADR-0027) made the health-check picker dead weight.
+
+## Amendment (2026-09-16): the tool list is `--tools`, checked against what the CLI offers
+
+The Decision's `--allowedTools` curated nothing in this runner: it has passed the list under
+`--permission-mode bypassPermissions` since the port (2026-06-13), and in that mode allow rules
+decide nothing (measured on claude-code 2.1.270, 2026-09-15: every lane, the email briefing
+included, was offered every built-in tool, and 30 days of retained transcripts show the lanes
+using Bash and WebFetch they were never meant to have). Since 2026-09-16
+([[obsidianai-lane-tools]]):
+
+- **Each run is offered exactly the tools its vault profile names** — the profile's `tools`,
+  passed as `--tools`. A profile that names none is offered none, and the retired
+  `allowed_tools` key is refused. The sets are Daniel's: the chat rooms (daily, dnd, infra) Bash,
+  Read, Write, Edit, Glob, Grep, WebSearch and WebFetch; the recording lanes the same without
+  the web; the email briefing Read, Write, Edit, Glob and Grep; the one-turn calls (a room's
+  title, a chat's search terms, the voice echo) and the briefing's speech script nothing.
+- **Every run reads its own offer.** The CLI's init event lists the tools the run was offered,
+  and a run whose list differs from its request fails.
+- **The gate reads it too.** `obsidianai-tests` runs the CLI the worker runs, logged out, and
+  checks each shipped profile's offer, so a press that moves claude-code to a version where the
+  flag means something else is refused before it lands.
+- **Bash is offered whole** — `--tools` names tools, not commands — so the `safe-curl` and
+  `todoist` patterns left the list. Where Bash is offered, fetching only through safe-curl (the
+  rooms) and working offline (the recording lanes) are prompt rules, since curl, git and ffmpeg
+  are on the worker's PATH; a Bash sandbox is the open suggestion that would make them more
+  ([[obsidianai-agent-limits]]).

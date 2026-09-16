@@ -34,6 +34,12 @@
   index_path: /data/vaults/daily/index
   system_prompt_file: daily.md
   taxonomy: freeform
+  # The tools each lane is offered, by name — the CLI's --tools (Daniel 2026-09-15,
+  # [[obsidianai-lane-tools]]; pinned in src/tests/test_runner_tools.py). The chat rooms
+  # keep theirs, WebFetch included ([[obsidianai-webfetch-gate]] puts it behind the web
+  # allowlist). Bash is offered whole: --tools names tools, not commands, and whole Bash
+  # can reach the network around that allowlist — there it is a prompt rule.
+  tools: [Bash, Read, Write, Edit, Glob, Grep, WebSearch, WebFetch]
   read_only_mounts:
     # The manamesh estate config (the SAME secret-free view as #obsidianai-infra,
     # ADR-0034) mounted READ-ONLY at _infra/ (inside the agent's cwd, i.e.
@@ -62,6 +68,7 @@
   index_path: /data/vaults/dnd/index
   system_prompt_file: dm_avernus.md
   taxonomy: dnd
+  tools: [Bash, Read, Write, Edit, Glob, Grep, WebSearch, WebFetch]   # a chat room (daily's note)
   read_only_mounts:
     # The player-facing book, cloned READ-ONLY outside the writable clone and
     # symlinked to <avernus-dm-vault clone>/vault/_player so the DM assistant
@@ -87,6 +94,7 @@
   index_path: /data/vaults/infra/index
   system_prompt_file: infra.md
   taxonomy: freeform
+  tools: [Bash, Read, Write, Edit, Glob, Grep, WebSearch, WebFetch]   # a chat room (daily's note)
   read_only_mounts:
     # The live manamesh config mounted READ-ONLY at _config/ (the SAME secret-free
     # view as the daily _infra mount), inside the agent's cwd (<work>/vault/_config):
@@ -135,7 +143,9 @@
       mount_into: _recordings
       sparse_exclude: ["recordings/"]
       latest_branch: false
-  allowed_tools: ["Read", "Write", "Edit", "Glob", "Grep"]
+  # No web (Daniel 2026-09-15): Bash stays for ease of use, and "no internet" is a line
+  # in the recording prompts until a Bash sandbox makes it more than a rule.
+  tools: [Bash, Read, Write, Edit, Glob, Grep]
   model: opus                   # PIN — recording pipeline stays off Fable (ADR-0050)
   effort: high                  # the Stage-1 spike validated high (725-word note, $0.86)
   max_turns: 50
@@ -156,7 +166,7 @@
       mount_into: _recordings
       sparse_exclude: ["recordings/"]
       latest_branch: false
-  allowed_tools: ["Read", "Write", "Edit", "Glob", "Grep"]
+  tools: [Bash, Read, Write, Edit, Glob, Grep]   # a recording lane (avernus's note)
   model: opus                   # PIN — recording pipeline stays off Fable (ADR-0050)
   effort: high
   max_turns: 50
@@ -198,7 +208,7 @@
       mount_into: _recordings_pirates
       sparse_exclude: ["recordings/"]
       latest_branch: false
-  allowed_tools: ["Read", "Write", "Edit", "Glob", "Grep"]
+  tools: [Bash, Read, Write, Edit, Glob, Grep]   # a recording lane (avernus's note)
   model: opus                   # PIN — recording pipeline stays off Fable (ADR-0050)
   effort: high
   max_turns: 50
@@ -225,7 +235,7 @@
   taxonomy: freeform
   matrix_presence: false
   scan_recording_jobs: true
-  allowed_tools: ["Read", "Write", "Edit", "Glob", "Grep"]
+  tools: [Bash, Read, Write, Edit, Glob, Grep]   # a recording lane (avernus's note)
   model: opus                   # PIN — recording pipeline stays off Fable (ADR-0050)
   effort: high
   max_turns: 30                 # one transcript in, one summary out — few turns
@@ -253,7 +263,10 @@
   taxonomy: freeform
   matrix_presence: false
   scan_recording_jobs: true
-  allowed_tools: ["Read", "Write", "Edit", "Glob", "Grep"]
+  # Only what the job needs (Daniel 2026-09-15: "disallow everything not directly needed"):
+  # read the staged mail, write one section. No Bash, no web. The morning's speech script
+  # runs under this profile with no tools at all (handlers/briefing.py).
+  tools: [Read, Write, Edit, Glob, Grep]
   model: opus                   # PIN (Daniel 2026-07-22): the daily briefing stays off Fable (ADR-0051)
   effort: max                   # Daniel 2026-07-05: the briefing gets full effort
   max_turns: 60                 # a day of mail = many small Reads, one Write

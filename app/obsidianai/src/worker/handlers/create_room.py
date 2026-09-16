@@ -9,9 +9,9 @@ room and chain an ask_claude job.
 """
 import json
 import logging
-import subprocess
 
 from api_client import Bee1Client
+from claude.runner import run_claude_oneshot
 from config import Settings
 from handlers.transcribe import cleanup_for_display, transcribe_audio
 from vault_profiles import VaultProfile
@@ -88,36 +88,12 @@ def handle_create_room(
 
 
 def _extract_title_and_context(user_text: str, config: Settings) -> dict:
-    """Single-turn Opus call to extract title and refined context."""
+    """Single-turn Opus call, offered no tools, to extract title and refined context."""
     prompt = ROOM_EXTRACTION_PROMPT.replace("{message}", user_text)
     try:
-        result = subprocess.run(
-            [
-                config.claude_code_path, "-p", prompt,
-                "--output-format", "json",
-                "--model", "opus",
-                "--max-turns", "1",
-                "--permission-mode", "bypassPermissions",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=60,
+        response_text = run_claude_oneshot(
+            prompt, config.claude_code_path, model="opus", timeout=60,
         )
-        if result.returncode != 0:
-            logger.warning(
-                "Opus extraction failed (rc=%d): %s",
-                result.returncode, result.stderr[:500],
-            )
-            return _fallback_extraction(user_text)
-
-        output = json.loads(result.stdout)
-        response_text = ""
-        if isinstance(output, dict) and "result" in output:
-            response_text = output["result"]
-        elif isinstance(output, str):
-            response_text = output
-
-        response_text = response_text.strip()
         # Strip markdown code fences if present
         if response_text.startswith("```"):
             lines = response_text.split("\n")
@@ -132,6 +108,9 @@ def _extract_title_and_context(user_text: str, config: Settings) -> dict:
             return _fallback_extraction(user_text)
         return {"title": title, "context": context}
 
+    except RuntimeError as e:
+        logger.warning("Opus extraction failed (%s), using fallback", e)
+        return _fallback_extraction(user_text)
     except Exception:
         logger.exception("Opus extraction failed, using fallback")
         return _fallback_extraction(user_text)

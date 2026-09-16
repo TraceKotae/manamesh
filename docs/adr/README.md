@@ -33,11 +33,11 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0027](0027-recording-pipeline.md) | The recording pipeline: Craig → campaign repos → published sites | Accepted (amended by 0030, 0038) |
 | [0028](0028-livekit-foundry-av-stack.md) | The A/V stack: LiveKit SFU + Foundry world instances | Accepted (amended by 0052) |
 | [0029](0029-matrix-friends-only-comms.md) | Matrix: friends-only Synapse + Element X, calls on the estate SFU | Accepted (amended by 0030, 0048) |
-| [0030](0030-obsidianai-assistant.md) | obsidianai: agentic Matrix→Claude-Code vault assistant | Accepted (amended by 0034, 0038, 0055) |
+| [0030](0030-obsidianai-assistant.md) | obsidianai: agentic Matrix→Claude-Code vault assistant | Accepted (amended by 0034, 0038, 0055; amended 2026-09-16 — each run offered only its profile's tools) |
 | [0031](0031-custom-image-pin-bot.md) | Automated custom-image digest pins (pin-bot) | Superseded by 0073 (2026-08-18; was amended by 0049) |
 | [0032](0032-gitlab-ce-to-ee-migration.md) | GitLab CE → EE migration (same version, EE-Free) | Accepted |
 | [0033](0033-observability-gatus-ntfy.md) | Observability & alerting: Gatus on the Pi + ntfy + Mailgun | Accepted (supersedes 0015) |
-| [0034](0034-obsidianai-infra-readonly.md) | obsidianai read-only "infra" profile (chat about this config over Matrix) | Accepted (amends 0030) |
+| [0034](0034-obsidianai-infra-readonly.md) | obsidianai read-only "infra" profile (chat about this config over Matrix) | Accepted (amends 0030; amended 2026-09-16 — the tools layer was not in force) |
 | [0035](0035-vaultwarden-password-manager.md) | Vaultwarden: a self-hosted password manager on the mesh | Accepted |
 | [0036](0036-nextcloud-previews.md) | Nextcloud server-side previews + custom image (laptop-fleet thumbnails) | Accepted |
 | [0037](0037-mullvad-exit-node.md) | Mullvad exit node: opt-in egress obfuscation for Daniel's devices | Accepted (scoped exception to 0005) |
@@ -49,7 +49,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0043](0043-tts-portal.md) | tts: a self-hosted text-to-speech job portal on the mesh | Accepted |
 | [0044](0044-taskmesh-task-sync.md) | taskmesh: bidirectional task sync with a git-markdown hub | Accepted |
 | [0045](0045-on-demand-game-servers.md) | On-demand game servers: manual-start pods, a games dashboard, and an idle reaper | Accepted (amends 0011, 0016; amended by 0052, 0058) |
-| [0046](0046-mailmesh-gmail-automation.md) | mailmesh: Gmail sorting on Kestra + agentic daily digest on the portal | Proposed |
+| [0046](0046-mailmesh-gmail-automation.md) | mailmesh: Gmail sorting on Kestra + agentic daily digest on the portal | Proposed (amended 2026-09-16 — the email lane's tool limit enforced) |
 | [0047](0047-edgewalk-ci-artifact-archive.md) | edgewalk CI artifact archive: Kestra → host folder → Nextcloud external storage | Accepted |
 | [0048](0048-whatsapp-bridge.md) | WhatsApp bridging: mautrix-whatsapp appservice inside the matrix pod | Accepted (amends 0029) |
 | [0049](0049-tiered-update-automation.md) | Tiered update automation: t0/t1/t2 queue + the update train | Superseded by 0073 (2026-08-18; amends 0010, 0031; was amended by 0056, 0071) |

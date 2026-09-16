@@ -1,4 +1,5 @@
-"""ask_claude handler: vault sync, read-only config mounts, and tool curation.
+"""ask_claude handler: vault sync and read-only config mounts (tool curation:
+test_runner_tools.py).
 
 Import note: ask_claude is a WORKER module that imports worker-only
 ``vault.context`` / ``vault.entities`` / ``vault.git_ops``. Under the test
@@ -73,6 +74,10 @@ def _profile(**overrides):
     return VaultProfile(**base)
 
 
+# The CLI's first event names the tools it offered; these profiles name none.
+_INIT_NO_TOOLS = '{"type":"system","subtype":"init","tools":[]}\n'
+
+
 def _writable(**overrides):
     return _profile(
         id="daily", display_name="Daily",
@@ -103,32 +108,6 @@ def test_sync_vault_uses_pull(monkeypatch):
     assert "ensure_called" not in rec        # no mounts -> ensure_vault not called
 
 
-def test_run_claude_code_allowed_tools(monkeypatch):
-    # run_claude_code now lives in claude.runner (shared by ask_claude and the
-    # recording handlers); the allowed-tools curation is unchanged.
-    tools = ["Bash(git log*)", "Bash(cat*)", "Read", "Glob", "Grep", "WebSearch"]
-    captured = {}
-
-    def fake_run(cmd, **kwargs):
-        captured["cmd"] = cmd
-        captured["timeout"] = kwargs.get("timeout")
-        return types.SimpleNamespace(
-            stdout='{"type":"result","result":"ok"}\n', stderr="", returncode=0,
-        )
-
-    monkeypatch.setattr(runner.subprocess, "run", fake_run)
-    config = types.SimpleNamespace(claude_code_path="claude")
-    out = runner.run_claude_code(
-        "prompt", config, _profile(allowed_tools=tools), "/tmp/fetch.log",
-    )
-    assert out == "ok"
-    cmd = captured["cmd"]
-    val = cmd[cmd.index("--allowedTools") + 1]
-    assert val == ",".join(tools)
-    assert "Edit" not in val and "Write" not in val
-    assert captured["timeout"] == runner.DEFAULT_CLAUDE_TIMEOUT  # default when unset
-
-
 def test_run_claude_code_honors_timeout(monkeypatch):
     # The recording handlers pass a multi-hour timeout; verify it reaches subprocess.
     captured = {}
@@ -136,7 +115,7 @@ def test_run_claude_code_honors_timeout(monkeypatch):
     def fake_run(cmd, **kwargs):
         captured["timeout"] = kwargs.get("timeout")
         return types.SimpleNamespace(
-            stdout='{"type":"result","result":"ok"}\n', stderr="", returncode=0,
+            stdout=_INIT_NO_TOOLS + '{"type":"result","result":"ok"}\n', stderr="", returncode=0,
         )
 
     monkeypatch.setattr(runner.subprocess, "run", fake_run)
@@ -212,7 +191,7 @@ def test_run_claude_code_stands_in_the_vault(monkeypatch):
     def fake_run(cmd, **kwargs):
         captured["cwd"] = kwargs.get("cwd")
         return types.SimpleNamespace(
-            stdout='{"type":"result","result":"ok"}\n', stderr="", returncode=0,
+            stdout=_INIT_NO_TOOLS + '{"type":"result","result":"ok"}\n', stderr="", returncode=0,
         )
 
     monkeypatch.setattr(runner.subprocess, "run", fake_run)

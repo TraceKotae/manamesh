@@ -144,9 +144,12 @@ class VaultProfile(BaseModel):
       at _player/, or the manamesh config at _config/ / _infra/). Each
       ReadOnlyMount carries its own git_token_env / sparse_exclude /
       latest_branch.
-    - allowed_tools / max_turns / model / effort: per-profile overrides
-      of the global Claude Code defaults. None means "use the global
-      default", which keeps the daily profile on opus / max / 25 turns.
+    - tools: the Claude Code tools this vault's runs are offered, by name
+      (the CLI's --tools). Empty, the default, offers none; each shipped
+      profile's set is Daniel's, pinned in tests/test_runner_tools.py.
+    - max_turns / model / effort: per-profile overrides of the global
+      Claude Code defaults. None means "use the global default", which
+      keeps the daily profile on opus / max / 25 turns.
     - quartz_render: whether this vault publishes to a Quartz site.
     - quartz_slug: URL path component for the Quartz site (e.g. "buddy"
       serves at /buddy/). Also the subdirectory name under the sites
@@ -175,7 +178,7 @@ class VaultProfile(BaseModel):
     system_prompt_file: Path
     taxonomy: Literal["freeform", "dnd"] = "freeform"
     read_only_mounts: list[ReadOnlyMount] = Field(default_factory=list)
-    allowed_tools: list[str] | None = None
+    tools: list[str] = Field(default_factory=list)
     max_turns: int | None = None
     model: str | None = None
     effort: str | None = None
@@ -200,6 +203,19 @@ class VaultProfile(BaseModel):
     # worker_vault_path. "" = the clone root (the headless recording lanes, whose
     # handlers spell vault/ themselves).
     content_subdir: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_allowed_tools(cls, data):
+        # `allowed_tools` fed the CLI's --allowedTools, which restricts nothing under
+        # the runner's bypassPermissions; extra="ignore" would drop the key silently
+        # and leave the profile with no tools, so a file that still says it is refused.
+        if isinstance(data, dict) and "allowed_tools" in data:
+            raise ValueError(
+                f"profile {data.get('id')!r}: allowed_tools is retired — name the "
+                "offered tools under `tools` ([[obsidianai-lane-tools]])"
+            )
+        return data
 
     @field_validator("content_subdir")
     @classmethod

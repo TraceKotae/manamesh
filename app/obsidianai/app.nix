@@ -48,9 +48,8 @@ in
       && test -d $out/worker/claude/prompts
   '';
 
-  # safe-curl and todoist: the two programs the agent's --allowedTools list names
-  # (worker/claude/runner.py `Bash(safe-curl*)`, `Bash(todoist*)`), on the worker's PATH under
-  # exactly those names. The Dockerfile made them root-owned 0755 so the `claude` user could run
+  # safe-curl and todoist: the two programs the agent's prompts send it to through its Bash tool
+  # (`_base.md`'s downloads, `daily.md`'s tasks), on the worker's PATH under exactly those names. The Dockerfile made them root-owned 0755 so the `claude` user could run
   # but never modify them (safe-curl is the SSRF guard); a store path is that boundary made
   # stronger — read-only for everyone, root included. The shebang is rewritten to the same
   # interpreter the units run, so the CLI's Bash tool needs no python on PATH to reach them.

@@ -23,9 +23,11 @@ for deterministic sources, another handler for agentic ones) — the assembler a
 this contract don't change. See docs/runbook-briefing.md.
 
 Security: email is UNTRUSTED, attacker-deliverable content, so the email agent
-runs in the dedicated headless `briefing` profile whose allowed_tools carry no
-network (no Bash, no WebSearch, no safe-curl) — a prompt-injection mail has
-nothing to exfiltrate with. Raw mail bodies live only in the git-excluded
+runs in the dedicated headless `briefing` profile, offered Read/Write/Edit/Glob/Grep
+and nothing else (no Bash, no WebSearch, no WebFetch, no safe-curl; the runner's
+--tools, checked against the CLI's own init event) — a prompt-injection mail has
+nothing to exfiltrate with. The speech script, which reads the finished note, is
+offered no tools at all. Raw mail bodies live only in the git-excluded
 _email/ staging and are deleted after the agent finishes; only the distilled
 summary is committed. Assembly is pure code — injected text can at worst be
 read aloud.
@@ -39,7 +41,7 @@ import os
 import shutil
 
 from api_client import Bee1Client
-from claude.runner import run_claude_code
+from claude.runner import NO_TOOLS, run_claude_code
 from config import Settings
 from gmail_client import GmailReadonly, MailmeshEnvError
 from handlers.recording import (
@@ -408,6 +410,7 @@ def _english_speech_script(
             prompt, config, profile,
             os.path.join("/data/web-fetches", f"{job_id}-speech.log"),
             timeout=900,
+            tools=NO_TOOLS,  # a text rewrite of mail-derived prose needs nothing (Daniel 2026-09-16)
         ).strip()
         if len(script) < max(60, len(body) // 4):
             logger.warning("speech script suspiciously short (%d chars); falling back",

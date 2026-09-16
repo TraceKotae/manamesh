@@ -1010,23 +1010,32 @@
         # suite that gated the retired obsidianai:test CI job, run against the SAME nixpkgs env
         # the container's two units run (app/obsidianai/app.nix — one definition, two consumers)
         # plus pytest. The CI lane ran it on python:3.11 while the image ran 3.14; this runs it
-        # on the interpreter the box runs. Hermetic: NO network, NO subprocess, NO Claude — the
-        # whisper anti-hallucination filter, safe-curl's SSRF predicate (the 100.64.0.0/10 mesh
-        # block is load-bearing), vault-profile validation, prompt assembly, the usage-gate
-        # verdicts, the lanes, the recording queue. Invocation as the retired lane's, verbatim.
+        # on the interpreter the box runs. Hermetic: NO network, NO model — the whisper
+        # anti-hallucination filter, safe-curl's SSRF predicate (the 100.64.0.0/10 mesh block is
+        # load-bearing), vault-profile validation, prompt assembly, the usage-gate verdicts, the
+        # lanes, the recording queue — and each lane's tool offer, read from the CLI the worker
+        # runs: logged out, it prints its init event (the offered tools) before it refuses, so a
+        # press that moves claude-code to a version where --tools means something else reds here
+        # ([[obsidianai-lane-tools]]). Invocation as the retired lane's, verbatim.
         obsidianai-tests =
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
             app = import ./app/obsidianai/app.nix { inherit pkgs; };
+            worker = self.nixosConfigurations.msa2.config.containers.obsidianai.config.systemd.services.obsidianai-worker;
           in pkgs.runCommand "obsidianai-tests"
             {
               env.PYTHONDONTWRITEBYTECODE = "1";
+              # The CLI exactly as the worker unit names it (obsidianai-invariants pins that to
+              # the container's own claude-code).
+              env.OBSIDIANAI_CLAUDE_CLI = worker.environment.CLAUDE_CODE_PATH;
               # git: the git_ops suite drives real local repos (push classification,
               # the stranded-commit paths, sparse mirrors); without the binary those
               # tests skipif-away and the gate proves nothing about them (2026-09-04).
               nativeBuildInputs = [ app.testEnv pkgs.git ];
             } ''
             export HOME=$TMPDIR
+            # the tool-offer test skips without the CLI; here it must run
+            test -x "$OBSIDIANAI_CLAUDE_CLI" || { echo "no CLI at '$OBSIDIANAI_CLAUDE_CLI'" >&2; exit 1; }
             # the shipped profiles file, so the schema gate reads what the box mounts
             export OBSIDIANAI_PROFILES_YAML=${./app/obsidianai/config/vault-profiles.yaml}
             cd ${./app/obsidianai/src}

@@ -219,3 +219,16 @@ merely its first producer:
   `sops app/mailmesh/secrets.yaml: mailmesh_obsidianbuddy_token` (the imperative machine-account
   precedent: taskmesh-bot/obsidianai-bot; ⭐ GitLab 19 user creation needs
   `assign_personal_namespace(Organizations::Organization.default_organization)`).
+
+## Amendment (2026-09-16): the email lane's tool limit is enforced
+
+The security posture above rests on the `briefing` profile carrying no network tools. Its
+`allowed_tools` restricted nothing: the runner passed them under `bypassPermissions`, where allow
+rules decide nothing (measured on claude-code 2.1.270, 2026-09-15), and 30 days of retained
+transcripts show the email lane making 275 Bash calls (a pattern scan found no secret leaving).
+Since 2026-09-16 the lane is offered exactly Read, Write, Edit, Glob and Grep through `--tools`
+(Daniel: *"disallow everything not directly needed - absolutly"*), every run fails if the CLI's
+init event names more, and the morning's speech script — the second agent call, which reads the
+mail-derived note — is offered no tools at all (ADR-0030's amendment of that date,
+[[obsidianai-lane-tools]]). Still open: Write reaches the clone's `.git/` (the goal's
+suggestion (a), [[obsidianai-agent-limits]]).

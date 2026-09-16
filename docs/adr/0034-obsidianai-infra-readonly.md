@@ -168,3 +168,13 @@ read-only config view from a `read_only_mounts` entry, not a read-only profile.
 The mount-level machinery (`ReadOnlyMount`'s `git_token_env`/`sparse_exclude`/
 `latest_branch`, `ensure_vault`'s sparse-checkout, `add_local_exclude`) is what
 remains and is exercised by daily + infra.
+
+## Amendment (2026-09-16): layer 3 was not in force
+
+Layer 3 (*Tools*) relied on `allowed_tools`, which the runner passed as `--allowedTools` under
+`bypassPermissions` — a mode in which allow rules decide nothing (measured on claude-code
+2.1.270, 2026-09-15). The read-only profile that layer served is gone (the amendment above), and
+the config mounts stay read-only through what that amendment rests on: the read token, the
+exclude that keeps a mount out of the writable vault's commits, and the sparse checkout. The
+rooms that read the config are offered their tools through `--tools` since 2026-09-16
+(ADR-0030's amendment of that date, [[obsidianai-lane-tools]]).
