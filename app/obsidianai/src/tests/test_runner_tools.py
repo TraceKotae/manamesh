@@ -1,15 +1,16 @@
-"""What each lane's Claude Code runs are offered ([[obsidianai-lane-tools]]).
+"""What each lane's Claude Code runs are offered, and that none loads memory
+([[obsidianai-lane-tools]], [[obsidianai-auto-memory-off]]).
 
 Until 2026-09-16 the runner passed --allowedTools under bypassPermissions, where it
 restricts nothing, so every lane — the email briefing included — was offered every
-tool. The runner now passes --tools and checks the CLI's init event against it. These
-tests pin Daniel's sets, the command, the offer check, the one-shot helpers and the
-rule that nothing but the runner starts the CLI.
+tool, and auto-memory was on. The runner now passes --tools, turns auto-memory off, and
+checks the CLI's init event against both. These tests pin Daniel's sets, the command,
+the checks, the one-shot helpers and the rule that nothing but the runner starts the CLI.
 
 The last test runs the CLI the worker runs (OBSIDIANAI_CLAUDE_CLI, set by the flake's
-obsidianai-tests check), logged out: the CLI prints its init event — the offered tool
-list — before it fails "Not logged in", so the gate reads each lane's real offer on
-every CLI version a press brings, with no network and no credential.
+obsidianai-tests check), logged out: the CLI prints its init event — the offered tools
+and the memory it would load — before it fails "Not logged in", so the gate reads each
+lane's real offer on every CLI version a press brings, with no network and no credential.
 """
 import ast
 import importlib.util
@@ -66,10 +67,13 @@ def _profile(**overrides):
     return VaultProfile(**base)
 
 
-def _stream(tools, *, result="ok", is_error=False):
+def _stream(tools, *, result="ok", is_error=False, memory=None):
     lines = []
     if tools is not None:
-        lines.append({"type": "system", "subtype": "init", "tools": tools})
+        init = {"type": "system", "subtype": "init", "tools": tools}
+        if memory is not None:
+            init["memory_paths"] = memory
+        lines.append(init)
     lines.append({"type": "result", "subtype": "success", "is_error": is_error,
                   "result": result})
     return "".join(json.dumps(x) + "\n" for x in lines)
@@ -165,6 +169,27 @@ def test_a_wrong_offer_outranks_a_failed_run(monkeypatch):
                         _fake_run({}, stdout, returncode=1, stderr="boom"))
     with pytest.raises(RuntimeError, match="offered"):
         runner.run_claude_code("p", _CONFIG, _profile(), "/tmp/f.log")
+
+
+# --- no auto-memory ------------------------------------------------------------------
+
+
+def test_every_run_turns_auto_memory_off(monkeypatch):
+    monkeypatch.setenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "0")   # the worker's own is never passed
+    captured = {}
+    monkeypatch.setattr(runner.subprocess, "run", _fake_run(captured, _stream([])))
+    runner.run_claude_code("p", _CONFIG, _profile(), "/tmp/f.log")
+    assert captured["env"]["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
+    captured.clear()
+    runner.run_claude_oneshot("p", "claude", model="haiku", timeout=5)
+    assert captured["env"]["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
+
+
+def test_a_run_that_loaded_memory_fails(monkeypatch):
+    stdout = _stream(["Read"], memory={"auto": "/home/claude/.claude/projects/-w/memory/"})
+    monkeypatch.setattr(runner.subprocess, "run", _fake_run({}, stdout))
+    with pytest.raises(RuntimeError, match="auto-memory must be off"):
+        runner.run_claude_code("p", _CONFIG, _profile(tools=["Read"]), "/tmp/f.log")
 
 
 # --- the one-shots -------------------------------------------------------------------
@@ -294,38 +319,48 @@ _CLI = os.environ.get("OBSIDIANAI_CLAUDE_CLI")
 
 
 @pytest.mark.skipif(not _CLI, reason="OBSIDIANAI_CLAUDE_CLI unset (the flake check sets it)")
-def test_the_real_cli_offers_each_lane_its_tools(monkeypatch, tmp_path):
+def test_the_real_cli_offers_each_lane_its_tools_and_no_memory(monkeypatch, tmp_path):
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))              # no login on disk
     for var in ("CLAUDE_CODE_OAUTH_TOKEN", "XDG_CONFIG_HOME", "XDG_DATA_HOME"):
         monkeypatch.delenv(var, raising=False)          # and none in the environment
 
-    seen = []
-    real_check = runner._check_offer
+    seen, memories = [], []
+    real_offer, real_memory = runner._check_offer, runner._check_memory
 
-    def recording_check(requested, offered):
+    def recording_offer(requested, offered):
         seen.append(offered)
-        return real_check(requested, offered)
+        return real_offer(requested, offered)
 
-    monkeypatch.setattr(runner, "_check_offer", recording_check)
+    def recording_memory(memory_paths):
+        memories.append(memory_paths)
+        return real_memory(memory_paths)
+
+    monkeypatch.setattr(runner, "_check_offer", recording_offer)
+    monkeypatch.setattr(runner, "_check_memory", recording_memory)
     config = types.SimpleNamespace(claude_code_path=_CLI)
 
     for shipped in _shipped_profiles():
         prof = shipped.model_copy(update={"worker_vault_path": tmp_path / shipped.id})
         prof.agent_cwd.mkdir(parents=True)
         seen.clear()
+        memories.clear()
         out = runner.run_claude_code("hi", config, prof, str(tmp_path / "f.log"),
                                      timeout=120, session_id=str(uuid.uuid4()))
         assert "Not logged in" in out, (shipped.id, out)   # it never reached the API
         assert [sorted(x) for x in seen] == [SETTLED[shipped.id]], shipped.id
+        assert memories == [None], (shipped.id, memories)
 
     seen.clear()                                        # the speech script's shape
+    memories.clear()
     runner.run_claude_code("hi", config, prof, str(tmp_path / "f.log"),
                            timeout=120, tools=runner.NO_TOOLS)
-    assert seen == [[]]
+    assert seen == [[]] and memories == [None]
 
     seen.clear()                                        # the one-shots' shape
+    memories.clear()
     with pytest.raises(RuntimeError, match="Not logged in"):
         runner.run_claude_oneshot("hi", _CLI, model="haiku", timeout=120)
-    assert seen == [[]]
+    assert seen == [[]] and memories == [None]
+    assert not list(home.glob(".claude/projects/*/memory")), "a run created a memory dir"

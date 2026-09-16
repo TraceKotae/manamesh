@@ -84,3 +84,14 @@ using Bash and WebFetch they were never meant to have). Since 2026-09-16
   rooms) and working offline (the recording lanes) are prompt rules, since curl, git and ffmpeg
   are on the worker's PATH; a Bash sandbox is the open suggestion that would make them more
   ([[obsidianai-agent-limits]]).
+
+## Amendment (2026-09-16): no auto-memory
+
+The CLI's auto-memory kept notes for the daily room outside the vault and git, loaded them into
+every session of that lane, and filed brainstorming as decisions. It is off for every run
+([[obsidianai-auto-memory-off]]): the runner sets `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, which beats
+any settings file (measured on claude-code 2.1.270), and fails a run whose init event names a
+memory directory; the gate checks the same on the worker's CLI; the container removes any
+`memory/` directory under `~/.claude/projects` at start. The 13 notes it held were deleted, not
+migrated (Daniel: *"automemory off - without migrating"*, *"Delete the existing memory files."*).
+The vault stays the assistant's only memory.

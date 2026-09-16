@@ -1060,7 +1060,9 @@
         #     waits for the network holds READY, and the host configures the veth only after
         #     READY — measured 2026-08-30 as a 90 s deadlock, then a quarantine. Waits live
         #     inside ExecStart, where a Type=simple job ends at fork;
-        #   * a missing NAT member is a container with no way to the control plane.
+        #   * a missing NAT member is a container with no way to the control plane;
+        #   * the memory sweep gone means a CLI that stopped honouring the runner's auto-memory
+        #     switch would keep what it wrote ([[obsidianai-auto-memory-off]]).
         obsidianai-invariants =
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
@@ -1108,7 +1110,10 @@
               ++ nixpkgs.lib.optional (worker.serviceConfig ? ExecStartPre)
                 "the worker has an ExecStartPre — a start-pre that waits for the network deadlocks the container's boot (READY waits for an empty job queue; the veth comes after READY)"
               ++ nixpkgs.lib.optional (!(builtins.elem "obsidianai" natNames))
-                "obsidianai is not a manamesh.containerNat member — no egress to the control plane";
+                "obsidianai is not a manamesh.containerNat member — no egress to the control plane"
+              ++ nixpkgs.lib.optional
+                (!(builtins.elem "R /home/claude/.claude/projects/*/memory" ctr.systemd.tmpfiles.rules))
+                "the container no longer sweeps the CLI's memory directories at start — auto-memory could keep what it wrote";
           in
           pkgs.runCommand "obsidianai-invariants"
             { env.PROBLEMS = nixpkgs.lib.concatStringsSep "\n  - " problems; } ''
@@ -1117,7 +1122,7 @@
               echo "  - $PROBLEMS" >&2
               exit 1
             fi
-            echo "ok: pod retired, secrets from in-container sops, :8100 on wt0 only, CLI from nixpkgs, /data bind + uid 1000 lockstep, the tie on both units, NAT member"
+            echo "ok: pod retired, secrets from in-container sops, :8100 on wt0 only, CLI from nixpkgs, /data bind + uid 1000 lockstep, the tie on both units, NAT member, memory swept"
             touch $out
           '';
 

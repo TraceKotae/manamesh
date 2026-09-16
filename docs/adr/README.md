@@ -33,7 +33,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0027](0027-recording-pipeline.md) | The recording pipeline: Craig → campaign repos → published sites | Accepted (amended by 0030, 0038) |
 | [0028](0028-livekit-foundry-av-stack.md) | The A/V stack: LiveKit SFU + Foundry world instances | Accepted (amended by 0052) |
 | [0029](0029-matrix-friends-only-comms.md) | Matrix: friends-only Synapse + Element X, calls on the estate SFU | Accepted (amended by 0030, 0048) |
-| [0030](0030-obsidianai-assistant.md) | obsidianai: agentic Matrix→Claude-Code vault assistant | Accepted (amended by 0034, 0038, 0055; amended 2026-09-16 — each run offered only its profile's tools) |
+| [0030](0030-obsidianai-assistant.md) | obsidianai: agentic Matrix→Claude-Code vault assistant | Accepted (amended by 0034, 0038, 0055; amended 2026-09-16 — each run offered only its profile's tools, and no auto-memory) |
 | [0031](0031-custom-image-pin-bot.md) | Automated custom-image digest pins (pin-bot) | Superseded by 0073 (2026-08-18; was amended by 0049) |
 | [0032](0032-gitlab-ce-to-ee-migration.md) | GitLab CE → EE migration (same version, EE-Free) | Accepted |
 | [0033](0033-observability-gatus-ntfy.md) | Observability & alerting: Gatus on the Pi + ntfy + Mailgun | Accepted (supersedes 0015) |

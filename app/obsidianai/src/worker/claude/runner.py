@@ -95,6 +95,10 @@ _CLAUDE_ENV_PASSTHROUGH = (
 
 def _claude_env(**extra: str) -> dict[str, str]:
     env = {k: os.environ[k] for k in _CLAUDE_ENV_PASSTHROUGH if k in os.environ}
+    # No auto-memory for any run ([[obsidianai-auto-memory-off]], Daniel): the vault is the
+    # assistant's only memory. The variable beats a settings file's autoMemoryEnabled
+    # (measured on 2.1.270), and each run's init event proves it (_check_memory).
+    env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
     env.update(extra)
     return env
 
@@ -143,6 +147,16 @@ def _check_offer(requested: Sequence[str], offered: object) -> list[str]:
     return got
 
 
+def _check_memory(memory_paths: object) -> None:
+    """The init event names the memory directories a run loads (`memory_paths`); with
+    auto-memory off it names none. A run that names one fails instead of passing as work."""
+    if memory_paths:
+        logger.error("Claude Code ran with memory %s", memory_paths)
+        raise RuntimeError(
+            f"Claude Code ran with memory {memory_paths} — auto-memory must be off"
+        )
+
+
 class _Outcome(NamedTuple):
     text: str   # every text block, joined — a room's reply ("" when none)
     final: str  # the result line's own text — what --output-format json returned
@@ -170,7 +184,8 @@ def _run(
     and error detection.
 
     Raises RuntimeError on a timeout, on a failed run that printed no text, and
-    on an offer that is unread or differs from `tools` (_check_offer)."""
+    on an offer that is unread or differs from `tools` (_check_offer), and on a
+    run that loaded memory (_check_memory)."""
     try:
         result = subprocess.run(
             cmd,
@@ -186,6 +201,7 @@ def _run(
     text_parts: list[str] = []
     result_meta: dict | None = None
     offered: object = None
+    memory: object = None
 
     for line in result.stdout.splitlines():
         line = line.strip()
@@ -200,6 +216,7 @@ def _run(
 
         if obj_type == "system" and obj.get("subtype") == "init":
             offered = obj.get("tools")
+            memory = obj.get("memory_paths")
 
         elif obj_type == "assistant":
             for block in obj.get("message", {}).get("content", []):
@@ -239,7 +256,9 @@ def _run(
     # event has no offer to read and says why in its own words.
     if offered is not None or not failed:
         got = _check_offer(tools, offered)
-        logger.info("Claude Code offered (%s): %s", label, ", ".join(got) or "no tools")
+        _check_memory(memory)
+        logger.info("Claude Code offered (%s): %s; no memory",
+                    label, ", ".join(got) or "no tools")
     if failed:
         err_msg = (
             result.stderr.strip() or result.stdout.strip() or "(no output)"

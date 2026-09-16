@@ -6,7 +6,8 @@ directories under ~/.claude/projects/<path-hash>/ remain on disk.
 
 This module deletes those files, keyed by the conversation's
 claude_session_id and the vault profile's worker_vault_path.
-The memory/ subdirectory is never touched.
+There is no memory/ subdirectory to keep: auto-memory is off for every run
+(claude/runner.py), and the container removes any it finds at start.
 """
 import logging
 import shutil

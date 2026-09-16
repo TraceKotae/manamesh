@@ -171,6 +171,14 @@ in
         description = "obsidianai (the api, the worker, and every claude the worker spawns)";
       };
 
+      # No auto-memory ([[obsidianai-auto-memory-off]]): the runner turns it off for every run and
+      # fails one whose init event names a memory directory; this removes any memory directory the
+      # CLI keeps under ~/.claude/projects at each container start, so a CLI that stopped honouring
+      # the switch could not keep what it wrote. The 13 notes the daily room had kept went this way
+      # on 2026-09-16, unmigrated — Daniel: "Delete the existing memory files."
+      # (obsidianai-invariants refuses this line's removal.)
+      systemd.tmpfiles.rules = [ "R /home/claude/.claude/projects/*/memory" ];
+
       # The CLI and the two guard scripts on the container's PATH as well as the units':
       # `machinectl shell claude@obsidianai` + `claude --version` is the one-line drift check.
       environment.systemPackages = [ claudeCode app.tools ];

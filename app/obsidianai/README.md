@@ -81,7 +81,7 @@ multi-hour recording job; the speech lane (`speak_reply`, never usage-gated) hol
 render that waits for the card, so no answer and no new workspace waits behind it (on the card
 itself a render and a transcription still take turns — all GPU work is sequential). Offline-tolerant: messages queue when the worker is
 down, drain FIFO per lane. The 30-day ephemeral-room cleanup and `!end` (purge
-the room, drop the CLI transcript, keep `memory/`) are kept verbatim. The
+the room, drop the CLI transcript) are kept verbatim. The
 worker commits and pushes — Claude is told not to.
 
 **What each run may use.** A run is offered exactly the tools its vault profile names (`tools` in
@@ -95,6 +95,12 @@ asked for, and the gate's `obsidianai-tests` asks the CLI the worker runs, logge
 lane's offer, so a claude-code bump that changes the flag reds there. Bash is offered whole — the
 flag names tools, not commands — so fetching only through safe-curl (the rooms) and working offline
 (the recording lanes) are prompt rules until Bash has a sandbox.
+
+**No memory but the vault.** Claude Code's auto-memory is off for every run (since 2026-09-16,
+Daniel's call): the runner sets `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, which beats any settings file,
+and a run fails when its init event names a memory directory — the gate checks the same on the
+worker's CLI. The container removes any `memory/` directory under `~/.claude/projects` at start;
+the notes the daily room had kept there were deleted, not migrated.
 
 **The command list.** Every new workspace room opens with the `!` commands that work in it,
 and `!help` shows the list in any room, the main rooms included (since 2026-09-15). The table in
