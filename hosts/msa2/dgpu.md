@@ -88,6 +88,11 @@ closes the handles rather than just freeing the model**, because a live HIP cont
 `/dev/kfd` and would keep the card awake for ever with nothing red. This paragraph is what
 that hold costs.
 
+**What a hold draws** [measured 2026-09-17, the imagegen rig]. ComfyUI idle with Krea 2 resident — 18.9 GB of VRAM held,
+`runtime_status` `active`, three minutes — drew **18 W**, the fan at its 30 % floor (1957 rpm), edge 47 °C. The 80–100 W above
+is upstream's number for another daemon and was never this card's. Under a render the card sits at its 300 W cap, junction
+97–100 °C, fan up to 3400 rpm: the design point described under load.
+
 > ⛔ **A "compute numerics" section stood here until 2026-09-06 and was struck by Daniel** — it
 > came from a 15-minute research pass and a dirty spike, and nothing it claimed about engines,
 > models, speeds or numeric precision is part of this estate's record. **No inference workload has
@@ -119,6 +124,15 @@ it could not read says `unread` rather than zero**.
 > figures. They are deliberately **not** being chased here: Daniel's call (2026-09-06) is to
 > sample this once there are faithful numbers under models the estate actually runs, so a future
 > session finding the two pages disagreeing has the reason rather than a puzzle.
+
+> ⚠ **The count has two ends, and the journal is the lossy witness (2026-09-17).** Everything above counts the root port
+> `00:01.1`. The card's own switch `04:00.0` keeps a second counter for the same link — on one boot 20 Replay Timer Timeouts
+> beside the root port's 34 BadTLP/BadDLLP — and a per-job receipt that reads the root port alone says 0 for a job during
+> which `04:00.0` moved ([[gpu-receipts-card-side-aer]]). Read `aer_dev_correctable` on every device of the chain
+> (`readlink -f /sys/bus/pci/devices/0000:06:00.0` names them): kernel-kept statistics, and the card stays asleep through
+> the read. `journalctl -b -k | grep -c 'Correctable error'` undercounts — 39 lines against 54 counted, the kernel
+> rate-limits — and its count can FALL as the journal rotates (42 → 36 within one hour). Under diffusion load the chain
+> logged about two correctable errors a minute (117 in 63 minutes of renders), none uncorrectable.
 
 ## Wrong answers, 2026-09-07 — it was the allocator, and the AER trail was a red herring
 
@@ -189,6 +203,16 @@ the pods on 91 GB.
 is already the estate's lane-2 runtime (ADR-0080), and the ecosystem tests that path rather than
 this one. Grant the card the usual way — `/dev/dri/by-path/pci-0000:06:00.0-render` plus
 `/dev/kfd`, never a `renderD<n>` number (rule 2).
+
+**Which ROCm generation: measure it, and for diffusion 7.2.4 is the clean one (2026-09-17).** The imagegen rig rendered
+Krea 2 Turbo and Qwen-Image-Edit-2511 in ComfyUI v0.36.0 on both of AMD's images, one seed over and over.
+`rocm7.2.4_…_pytorch_release_2.10.0`: 58 renders, every repeat byte-identical — in one process, across restarts, six cold
+starts in a row — and no black image. `rocm10.0_…_pytorch_release_2.13.0`: about 14 % faster, and 2 black (NaN) images in 39
+renders, Qwen edits of one seed that differ within one process, one Krea 2 cold start that drew a different picture. Same
+card, same weights, same flags: the generation is the variable. RAS/ECC is off here, so the repeat is the only detector
+there is — **a new torch-class consumer renders one seed twice, across a restart, before it is trusted.** The speech
+engine rides ROCm 10 (ADR-0085) and has never been put through that ([[tts-rocm10-repeatability]]). Records:
+`app/imagegen/tools/rig/records/`. To retire: the rig's soak on a newer ROCm 10 image — six cold starts, one picture.
 
 **To retire this note:** re-try `python3Packages.torchWithRocm` once nixpkgs carries aotriton
 >= 0.12, or once torch's `< 0.12` fallback is fixed upstream. Not on a schedule.
