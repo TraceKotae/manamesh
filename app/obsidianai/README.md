@@ -260,10 +260,19 @@ plaintext never exists on msa2. Rotation = re-encrypt this file (`docs/runbook-s
   in the container tree (`container.nix`'s epitaph has the fallback).
 
 The web-research SSRF guard is **`safe-curl`** (a read-only store program on the worker's
-PATH, `app.nix` — the `claude` user runs but cannot modify it): a domain allowlist + an IP denylist that refuses the
-private / loopback / link-local / **`100.64.0.0/10` (the NetBird mesh / CGNAT)**
-ranges — so the agent's fetches can never reach estate services. That mesh block
-is load-bearing; the hermetic test suite gates it.
+PATH, `app.nix` — the `claude` user runs but cannot modify it): a domain allowlist + an IP denylist that refuses
+every address that is not globally routable — private / loopback / link-local /
+**`100.64.0.0/10` (the NetBird mesh / CGNAT)**, written as IPv4 or IPv6 — so the agent's fetches
+can never reach estate services. That mesh block is load-bearing; the hermetic test suite gates it.
+Since 2026-09-17 ([[obsidianai-safe-curl-one-url]]) it takes **exactly one URL, GET only, and only
+the curl options in `ALLOWED_OPTIONS`** (`src/safe_curl.py` — Daniel's list; allowing another option
+is a row there and a test), and hands curl nothing of the caller's: the command line is rebuilt from
+what was checked (`-q` so no `.curlrc`, no proxy, no URL globbing, every connection pinned to the
+checked address), curl runs from its store path with an empty environment, the allowlist and audit
+log paths are fixed, and the interpreter runs isolated (`-I`), which the build proves against a
+poisoned `PYTHONPATH`. A refusal exits 81 (`ARGS_REFUSED`) and lists what is accepted. What it does
+not stop is its own user: the agent runs as the worker's uid, can write the allowlist file, and has
+Bash — [[obsidianai-agent-limits]]' suggestions (b) and (c).
 
 ## Build & ops
 

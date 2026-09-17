@@ -283,7 +283,7 @@ in
           claudeCode app.tools
           pkgs.git pkgs.git-lfs # vault clone/pull/push, LFS for the writable vaults
           pkgs.ffmpeg           # voice messages: ogg -> wav for whisper (handlers/transcribe.py)
-          pkgs.curl             # safe-curl execs `curl`
+          # no curl: safe-curl runs curl by its store path, and fetching goes through safe-curl
           pkgs.bash pkgs.ripgrep pkgs.coreutils pkgs.gnugrep # the CLI's Bash tool: cat/ls/grep/rg/mkdir/mv/cp
         ];
         environment = commonEnv // {
