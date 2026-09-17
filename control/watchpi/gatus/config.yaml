@@ -318,6 +318,22 @@ endpoints:
       - type: email
       - type: ntfy
 
+  # imagegen: the DOOR — nginx, the unix socket and the supervisor behind it. /_session/healthz is
+  # the supervisor's own word that it is alive, and asking NEVER starts a session: ComfyUI opens the
+  # card when it starts, so a probe that reached it would hold the card every two minutes (ADR-0088).
+  # It answers 200 whether a session runs or not — a sleeping card is this pod's healthy idle. What
+  # a session itself is doing is the pushed `imagegen-lane` row below.
+  - name: imagegen
+    group: services
+    url: "https://imagegen.manamesh.org/_session/healthz"
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY].status == ok"
+    alerts:
+      - type: email
+      - type: ntfy
+
   - name: craig
     group: services
     url: "https://craig.manamesh.org/"
@@ -1162,6 +1178,28 @@ external-endpoints:
   # (v1: cancel = restart the pod; reap-on-startup then clears the stuck job). A missed heartbeat =
   # msa2 down / reporter wedged. Push key = services_tts-lane (Gatus sanitises the name's "_" to "-").
   - name: tts-lane
+    group: services
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 16m          # reporter pushes every ~5m; >16m gap (3 misses) = msa2 down / reporter wedged
+    alerts:
+      - type: email
+        failure-threshold: 1
+        success-threshold: 1
+      - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
+
+  # imagegen session health (ADR-0088 §5, the tts-lane mold): imagegen HOLDS the card while Daniel works,
+  # and the hold alarm above cannot tell an abandoned session from a working one (any open DRM fd is a
+  # holder). msa2's `imagegen-lane-reporter` reads the state file the pod's supervisor rewrites every
+  # 30 s, asks hoststats' relay of the card queue whether it agrees, and POSTs success=false when the
+  # supervisor stopped writing, a session outlived its 12-hour backstop, a published clock passed with
+  # nothing ended, the queue and the session disagree, the ENGINE ended the last session (refused,
+  # crashed — 30 min, then it clears) or the self-test drew two pictures for one seed (never clears by
+  # the clock). Verdicts: hosts/msa2/imagegen-lane-check. A missed heartbeat = msa2 down / reporter
+  # wedged. Push key = services_imagegen-lane.
+  - name: imagegen-lane
     group: services
     token: "${GATUS_PUSH_TOKEN}"
     heartbeat:
