@@ -1143,6 +1143,10 @@
   sops.secrets."imagegen_nb_setup_key".sopsFile = ../../app/imagegen/secrets.yaml;
   sops.templates."imagegen-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."imagegen_nb_setup_key"}";
+  # NOT the pod's: Daniel's Civitai key for the hand-run model downloader (app/imagegen/README.md,
+  # "Getting a model onto the box"). No container of the pod mounts it, and the engine has no
+  # network to use it on; fetch.sh reads it as root and hands it to the downloader on stdin.
+  sops.secrets."civitai_token".sopsFile = ../../secrets/hosts/msa2-civitai.yaml;
 
   manamesh.pods.imagegen = {
     enable = true;
