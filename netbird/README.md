@@ -54,6 +54,18 @@ provider the box has not downloaded fails the tick BY NAME until someone runs th
    parts (a policy's rules, the posture check's checks) — a no-op plan proves nothing about
    the next enforcement. Record the diff in the task Log.
 
+## A reconcile that fails at the plan wrote nothing
+
+The Pi's reconcile plans only when `deploy` moved, and a plan reads every object in the account — about
+150 API calls. When NetBird's hosted API answers some of them `504` the plan fails by name
+(`error code 504, error unmarshalling body`, on resources the change never touched), nothing is written,
+the unit stays `failed` and `hosts_watchpi` reds `1-failed-units` until a later run succeeds — measured
+2026-09-17 at the imagegen name's landing: one tick lost, red for one report. The next tick retries by
+itself; to end the red sooner, check that the API answers again (a full dump, step 3 above, all `200`) and
+start it by hand — `sudo systemctl start manamesh-reconcile` — then read the plan in its journal exactly
+as for any other landing. A plan that fails on the resources the MR DID touch is a different matter:
+that is the change, not the weather.
+
 ## Verifying a grant landed ([[dnd-table-seats]])
 
 A peer's `acc_*` membership is what the API answers, so verify from it — dump `/api/peers`
