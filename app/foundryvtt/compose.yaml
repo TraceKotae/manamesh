@@ -103,6 +103,8 @@ services:
       # ${INSTANCE} resolves while nginx runtime $vars ($host, $http_upgrade)
       # survive; the rendered default.conf replaces the image's stock one.
       - ./config/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      # pages are always re-asked, whatever the app says (modules/nginx-page-revalidate.nix)
+      - ${NGINX_PAGE_REVALIDATE:?the page rule (modules/nginx-page-revalidate.nix -> service-pod.nix)}:/etc/nginx/conf.d/page-revalidate.conf:ro
       # The in-house *.manamesh.org wildcard, bind-mounted RO from msa2's host
       # ACME store (ADR-0006).
       - /var/lib/acme/manamesh.org:/etc/tls:ro

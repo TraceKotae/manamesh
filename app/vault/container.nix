@@ -47,6 +47,10 @@
 #     is picked up by the path-unit reload at the bottom of this file (rule 3).
 { config, lib, pkgs, ... }:
 
+let
+  # The estate's page rule (modules/nginx-page-revalidate.nix), bound from the HOST's config.
+  pageRule = config.manamesh.nginxPageRevalidate;
+in
 {
   containers.vault = {
     autoStart = true;
@@ -98,6 +102,8 @@
       # expectations and curl habits know.
       services.nginx = {
         enable = true;
+        # pages are always re-asked, whatever the app says (modules/nginx-page-revalidate.nix)
+        appendHttpConfig = "include ${pageRule};";
         virtualHosts."vault.manamesh.org" = {
           onlySSL = true;
           http2 = true;

@@ -85,6 +85,10 @@
 #   systemctl -M ntfy reload nginx                   # what the cert path unit runs
 { config, lib, pkgs, ... }:
 
+let
+  # The estate's page rule (modules/nginx-page-revalidate.nix), bound from the HOST's config.
+  pageRule = config.manamesh.nginxPageRevalidate;
+in
 {
   containers.ntfy = {
     autoStart = true;
@@ -228,6 +232,8 @@
       services.nginx = {
         enable = true;
         appendHttpConfig = ''
+          # pages are always re-asked, whatever the app says (modules/nginx-page-revalidate.nix)
+          include ${pageRule};
           map $http_upgrade $connection_upgrade {
               default upgrade;
               # nginx's empty-string key, written with the Nix escape (three quotes)

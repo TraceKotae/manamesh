@@ -19,6 +19,8 @@
 #   * the STOP LEASH: how long a container gets to stop before docker forces it.
 #     One number for the estate, raised per pod by its own compose file, and the
 #     unit's TimeoutStopSec derived from it — see `stopLeash` below.
+#   * the PAGE RULE: every nginx seat that serves pages mounts the estate's page rule
+#     (modules/nginx-page-revalidate.nix) — see `nginxSeats` below.
 #
 # Pod composition lives in the compose file, not here (ADR-0007), so this module
 # is identical whether the pod is app+db+nginx+sidecar or just app+sidecar.
@@ -195,6 +197,11 @@ let
           "${lib.toUpper (builtins.replaceStrings [ "-" ] [ "_" ] drv.imageName)}_IMAGE"
           "${drv.imageName}:${drv.imageTag}")
         allImages);
+      # The page rule's store path, only for a pod whose compose mounts it (`nginxSeats`).
+      pageEnv = lib.optionalAttrs (pageRuleMounts pod > 0) {
+        NGINX_PAGE_REVALIDATE = "${config.manamesh.nginxPageRevalidate}";
+      };
+      podEnv = imageEnv // pageEnv;
       # ⚠ loadImages SKIPS WHAT DOCKER ALREADY HAS. It used to load unconditionally, on the
       # belief that `docker load` of a present image is a fast no-op. It is not: docker reads
       # the WHOLE stream to find out, and [measured 2026-09-12 on msa2] that runs at ~400 MB/s
@@ -312,7 +319,7 @@ let
             ExecStartPre = "${loadImages}";
           };
         }
-        // lib.optionalAttrs (imageEnv // env != { }) { environment = imageEnv // env; };
+        // lib.optionalAttrs (podEnv // env != { }) { environment = podEnv // env; };
     in
     if pod.instances == { } then {
       "manamesh-pod-${name}" =
@@ -391,8 +398,35 @@ let
       builtins.match "[[:space:]]*-?[[:space:]]*source:[[:space:]]+/dev/dri/.*" l != null
       && builtins.match ".*${lib.escapeRegex dgpu.renderNode}.*" l == null
     ) (lib.splitString "\n" (composeText pod));
+
+  # ── the page rule's lane-2 seat (modules/nginx-page-revalidate.nix, [[stale-page-shell]]) ──
+  # Each nginx seat that serves pages mounts the rule into conf.d. The path reaches compose
+  # as NGINX_PAGE_REVALIDATE, a store path in the unit's Environment, never a fixed host
+  # path: a bind mount resolves its source once, so a moved rule would stay stale in a
+  # running seat, while a new store path changes the unit and compose recreates the seat.
+  # Only a pod that mounts the rule gets the variable, so no other pod's unit changes.
+  # COUNTED, not parsed per seat: the seats (`image: ${NGINX_IMAGE…`), the rule mounts, and
+  # the seats that replace nginx.conf with a file that declares no http block — a TCP
+  # forwarder serves no pages (gitlab-runner's ci-forward). A pod passes when the first count
+  # equals the other two together, so a spelling this cannot read fails closed.
+  countMatches = re: text:
+    builtins.length (builtins.filter builtins.isList (builtins.split re text));
+  nginxSeats = pod:
+    countMatches "image:[[:space:]]*\\$\\{NGINX_IMAGE[:}]" (composeText pod);
+  pageRuleMounts = pod:
+    countMatches ("-[[:space:]]+\\$\\{NGINX_PAGE_REVALIDATE(:\\?[^}]*)?}"
+      + ":/etc/nginx/conf\\.d/page-revalidate\\.conf:ro") (composeText pod);
+  declaresHttp = text:
+    lib.any (l: builtins.match "[[:space:]]*http[[:space:]]*\\{.*" l != null)
+      (lib.splitString "\n" text);
+  streamOnlySeats = pod:
+    lib.count
+      # `pod.dir + "/…"` is path concatenation (see declaredGraces), never interpolation.
+      (file: !(declaresHttp (builtins.readFile (pod.dir + "/${file}"))))
+      (map builtins.head (builtins.filter builtins.isList (builtins.split
+        "-[[:space:]]+\\./([^:[:space:]]+):/etc/nginx/nginx\\.conf" (composeText pod))));
 in {
-  imports = [ ./gpu.nix ];
+  imports = [ ./gpu.nix ./nginx-page-revalidate.nix ];
 
   options.manamesh.pods = lib.mkOption {
     description = "Per-service container pods (ADR-0003/0016). One enable line per service.";
@@ -624,7 +658,28 @@ in {
           '';
         }
       ])
-      enabledPods);
+      enabledPods)
+    # The page rule (modules/nginx-page-revalidate.nix): every seat that serves pages loads it.
+    ++ lib.mapAttrsToList
+      (name: pod:
+        let
+          seats = nginxSeats pod;
+          rules = pageRuleMounts pod;
+          streams = streamOnlySeats pod;
+        in {
+          assertion = seats == rules + streams;
+          message = ''
+            manamesh.pods.${name}: compose.yaml has ${toString seats} nginx seat(s),
+            ${toString rules} mounting the estate's page rule and ${toString streams} serving no
+            HTTP. Every seat that serves pages mounts the rule (modules/nginx-page-revalidate.nix)
+            in its volumes, exactly:
+
+                - ''${NGINX_PAGE_REVALIDATE:?the page rule (modules/nginx-page-revalidate.nix -> service-pod.nix)}:/etc/nginx/conf.d/page-revalidate.conf:ro
+
+            A seat that replaces /etc/nginx/nginx.conf passes only when that file has no http block.
+          '';
+        })
+      enabledPods;
 
     virtualisation.docker.enable = lib.mkDefault true;
     systemd.services = lib.mkMerge (lib.mapAttrsToList mkPod enabledPods);

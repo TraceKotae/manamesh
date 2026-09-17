@@ -15,7 +15,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0009](0009-secrets-sops-nix.md) | Secrets via sops-nix + Yubikey-backed admin & recovery keys | Accepted |
 | [0010](0010-image-pinning-renovate.md) | Image version pinning + Renovate | Accepted, pinning half only — Renovate half superseded by 0073 (2026-08-18; amended by 0049) |
 | [0011](0011-backups-kopia.md) | Backups with Kopia: graceful stop/start, msa2-orchestrated | Accepted (amended by 0021, 0045) |
-| [0012](0012-nginx-standard-proxy.md) | nginx is the standard reverse proxy / TLS terminator | Accepted |
+| [0012](0012-nginx-standard-proxy.md) | nginx is the standard reverse proxy / TLS terminator | Accepted (2026-09-17: every estate nginx makes browsers re-check a page before reusing it) |
 | [0013](0013-access-control-model.md) | Access-control model: group taxonomy, policy structure, setup-key membership | Accepted |
 | [0014](0014-storage-layout.md) | Storage layout: ZFS mirrors, NFS over the mesh, data placement | Accepted |
 | [0015](0015-observability-alerting.md) | Observability and alerting (planned) | Superseded by 0033 |
@@ -45,7 +45,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0039](0039-msa2-igpu-vaapi.md) | msa2 integrated GPU (Radeon 610M) as a shared VAAPI host capability | Accepted |
 | [0040](0040-jellyfin-media-server.md) | Jellyfin: a self-hosted media server on the mesh | Accepted |
 | [0041](0041-kestra-orchestration.md) | Kestra: declarative workflow orchestration on the mesh | Accepted |
-| [0042](0042-ytqueue-youtube-portal.md) | ytqueue: a sequential YouTube download-job portal | Accepted |
+| [0042](0042-ytqueue-youtube-portal.md) | ytqueue: a sequential YouTube download-job portal | Accepted (amended by 0064; 2026-09-17 no app login under YTPTube 2.7, its bundled provider held off) |
 | [0043](0043-tts-portal.md) | tts: a self-hosted text-to-speech job portal on the mesh | Accepted |
 | [0044](0044-taskmesh-task-sync.md) | taskmesh: bidirectional task sync with a git-markdown hub | Accepted |
 | [0045](0045-on-demand-game-servers.md) | On-demand game servers: manual-start pods, a games dashboard, and an idle reaper | Accepted (amends 0011, 0016; amended by 0052, 0058) |

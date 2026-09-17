@@ -83,6 +83,9 @@
 { config, pkgs, sops-nix, ... }:
 
 let
+  # The estate's page rule (modules/nginx-page-revalidate.nix), bound from the HOST's config.
+  pageRule = config.manamesh.nginxPageRevalidate;
+
   # The home screen: index.html + app.css + app.js + the framed pages + the Plex subsets —
   # a store path (ADR-0058: no build step, no upstream, no update lane). tools/ lives
   # beside it in app/hub and is dev-only, never served.
@@ -206,6 +209,8 @@ in
       # and neither daemon nor Gatus wants any.
       services.nginx = {
         enable = true;
+        # pages are always re-asked, whatever the app says (modules/nginx-page-revalidate.nix)
+        appendHttpConfig = "include ${pageRule};";
 
         # ── demand ─────────────────────────────────────────────────────────────────
         # The collectors run only while someone is looking (hosts/msa2/hub-demand.nix):

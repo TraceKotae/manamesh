@@ -103,8 +103,20 @@ recorded here. They agree with the registry above **by convention**.
 `acc_ytqueue -> scar_ytqueue:443` (`netbird/policies.tf`), `acc_baseline` posture-gated — ytqueue's entire
 inbound mesh surface. **Daniel-only** (nixmain + daniel-pixel6 + winmain + nixsurfer); a download portal has
 no friend audience. The mesh IS the auth gate (v1 has no app-level login — the submission path stays
-frictionless for the extension); optional hardening is `YTP_AUTH_*` basic-auth later. The submitting device
-must run NetBird.
+frictionless for the extension). The submitting device must run NetBird.
+
+**YTPTube 2.7 has accounts, switched ON by default, and this pod switches them off** (`YTP_DISABLE_AUTH=true`
+in `compose.yaml`, ADR-0042's 2026-09-17 amendment). Without it the UI opens on "Create your account" and
+every API call without a session gets 401, which is what happened from the v2.7.2 press until 2026-09-17.
+Gatus's `ytqueue` row reads the app's own `/api/auth/status` and is green only while `disabled` is `true`, so
+a release that drops or renames the switch shows up there first. Turning accounts on (users, API keys for
+the extension, OIDC from 2.7.3) is a design change, not a fix: it goes through the ADR.
+
+**If the UI sticks on "Getting the UI ready"**, reload the page once. The browser is showing a page it kept
+from an older image, and that page asks for scripts the new image no longer has (they 404 in
+`docker logs ytqueue-app`). Since 2026-09-17 every estate nginx tells browsers to re-check a page before
+reusing it (`modules/nginx-page-revalidate.nix`), so this only affects a page a browser stored before then:
+YTPTube 2.6.7 sent its page as fresh for a year.
 
 ## Secrets
 `secrets.yaml` holds only `ytqueue_nb_setup_key` (the NB setup key; sops, decrypted by msa2 + the admin set).
@@ -132,6 +144,12 @@ both recipes on every run, as a pair ([[press-recipe-versions]] part 2, 2026-09-
 yt-dlp itself is refreshed at runtime by `YTP_YTDLP_AUTO_UPDATE` (above), independent of the
 image pins — weighed at the migration and **kept** (2026-09-01): the
 estate's one deliberately self-updating thing.
+
+**From v2.7.3 the ytptube image carries its own PO-token provider** and starts it on `0.0.0.0:4416` unless
+`YTP_BGUTIL_ENABLED` is false. That is the port the `bgutil` sibling already holds in this netns, and the
+image's start script exits the container when either process dies, so the pod sets it `false` (inert on
+older images). The sibling stays the provider; whether to retire it for the bundled one is
+[[ytqueue-pair-heals]]'s open question.
 
 ## Follow-ons (separate PRs)
 - **Stuck-job alarm** — a queue-depth / oldest-running-age check → ntfy (the no-per-job-timeout compensator).

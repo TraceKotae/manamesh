@@ -68,6 +68,10 @@
 #     picked up by the path unit at the bottom of this file (ADR-0080 rule 3).
 { config, lib, pkgs, sops-nix, ... }:
 
+let
+  # The estate's page rule (modules/nginx-page-revalidate.nix), bound from the HOST's config.
+  pageRule = config.manamesh.nginxPageRevalidate;
+in
 {
   containers.vaultwarden = {
     autoStart = true;
@@ -191,6 +195,8 @@
         # The live-sync channel: /notifications/hub is a WebSocket on the SAME port since
         # vaultwarden 1.29 (no legacy :3012).
         appendHttpConfig = ''
+          # pages are always re-asked, whatever the app says (modules/nginx-page-revalidate.nix)
+          include ${pageRule};
           map $http_upgrade $connection_upgrade {
               default upgrade;
               # nginx's empty-string key, written with the Nix escape (three quotes)

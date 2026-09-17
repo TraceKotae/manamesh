@@ -293,12 +293,17 @@ endpoints:
       - type: email
       - type: ntfy
 
+  # ytqueue: the app answers AND runs without a login. YTPTube 2.7 ships accounts ON by default,
+  # while the portal is the mesh's to gate (ADR-0042, amended 2026-09-17) — `disabled == true` is
+  # the app's own word that YTP_DISABLE_AUTH took effect, so a release that drops or renames the
+  # switch reds this row instead of quietly locking the portal behind "Create your account".
   - name: ytqueue
     group: services
-    url: "https://ytqueue.manamesh.org/api/ping"       # YTPTube liveness — 200 {"status":"pong"}, unauthenticated
+    url: "https://ytqueue.manamesh.org/api/auth/status"  # public route; 200 {"disabled": true, ...}
     interval: 2m
     conditions:
       - "[STATUS] == 200"
+      - "[BODY].disabled == true"
     alerts:
       - type: email
       - type: ntfy

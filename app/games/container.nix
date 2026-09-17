@@ -103,6 +103,9 @@
 let
   cfg = config.manamesh.games;
 
+  # The estate's page rule (modules/nginx-page-revalidate.nix), bound from the HOST's config.
+  pageRule = config.manamesh.nginxPageRevalidate;
+
   # The dashboard: index.html + app.css + app.js + favicon.svg + the five Plex subsets — a store
   # path (ADR-0058: no build step, no upstream, no update lane).
   site = ./site;
@@ -208,6 +211,8 @@ in
         # on /api and the daemon wants none.
         services.nginx = {
           enable = true;
+          # pages are always re-asked, whatever the app says (modules/nginx-page-revalidate.nix)
+          appendHttpConfig = "include ${pageRule};";
 
           virtualHosts."games.manamesh.org" = {
             onlySSL = true;

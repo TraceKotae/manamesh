@@ -56,6 +56,10 @@
 #   systemctl -M status reload nginx                    # what the cert path unit runs
 { config, lib, pkgs, ... }:
 
+let
+  # The estate's page rule (modules/nginx-page-revalidate.nix), bound from the HOST's config.
+  pageRule = config.manamesh.nginxPageRevalidate;
+in
 {
   containers.status = {
     autoStart = true;
@@ -111,6 +115,8 @@
       # renders — the pod carried its own copy of that map.
       services.nginx = {
         enable = true;
+        # pages are always re-asked, whatever the app says (modules/nginx-page-revalidate.nix)
+        appendHttpConfig = "include ${pageRule};";
         # watchpi's stable mesh IP (no DNS record — a control node; the whisper-IP precedent).
         # Reached over wt0 under srv_acc_gatus_tcp (scar_status -> frd_me_watchpi:8080).
         upstreams.gatus_pi.servers."100.94.182.150:8080" = { };

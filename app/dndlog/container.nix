@@ -36,6 +36,10 @@
 #     picked up on container restart (parity with today's pods — no reload hook exists).
 { config, lib, pkgs, ... }:
 
+let
+  # The estate's page rule (modules/nginx-page-revalidate.nix), bound from the HOST's config.
+  pageRule = config.manamesh.nginxPageRevalidate;
+in
 {
   containers.dndlog = {
     autoStart = true;
@@ -83,6 +87,8 @@
       # expectations and curl habits know.
       services.nginx = {
         enable = true;
+        # pages are always re-asked, whatever the app says (modules/nginx-page-revalidate.nix)
+        appendHttpConfig = "include ${pageRule};";
         virtualHosts."dndlog.manamesh.org" = {
           onlySSL = true;
           http2 = true;

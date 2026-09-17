@@ -1,0 +1,9 @@
+# A pod whose nginx seat replaces nginx.conf with a file that DOES serve HTTP, and mounts no
+# page rule. Never enabled on a host: flake.nix's `nginx-page-revalidate-refusals` hands it
+# to modules/service-pod.nix, which must refuse it (only a file with no http block, a TCP
+# forwarder, may go without the rule).
+services:
+  nginx:
+    image: ${NGINX_IMAGE:?fixture}
+    volumes:
+      - ./config/whole.conf:/etc/nginx/nginx.conf:ro

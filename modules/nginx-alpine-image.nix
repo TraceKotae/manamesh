@@ -46,6 +46,9 @@
 # ⚠ Unrelated to reloads: `nginx -s reload` (the cert-reload path units in
 # hosts/msa2/services.nix) sends SIGHUP by its own hand and is untouched by this.
 #
+# ⭐ EVERY SEAT THAT SERVES PAGES ALSO MOUNTS THE PAGE RULE (2026-09-17) — the reason and the
+# refusal live in modules/nginx-page-revalidate.nix; the mount line is in every seat's compose.
+#
 # TO BUMP BY HAND (the press does this on every run now — a hand bump is for a day
 # nothing presses): re-resolve the tag, then run the prefetch WITH the final name and tag (they
 # are not cosmetic — they land in the tarball's manifest RepoTags and change the hash):

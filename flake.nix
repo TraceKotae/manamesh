@@ -313,6 +313,53 @@
             touch $out
           '';
 
+        # The page rule's refusals (modules/nginx-page-revalidate.nix, [[stale-page-shell]]).
+        # The happy paths are the real estate: msa2's nginx seats and nginx containers evaluate
+        # clean in `msa2` above, gitlab-runner's TCP-only forwarder among them. What is forced
+        # here is each way a page could leave without the rule: a lane-2 seat that does not
+        # mount it, a lane-2 seat whose whole nginx.conf serves HTTP, and a lane-1 container
+        # whose nginx does not include it. Each must fail the build.
+        nginx-page-revalidate-refusals =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            lib = nixpkgs.lib;
+            base = self.nixosConfigurations.msa2;
+            forced = base.extendModules {
+              modules = [{
+                manamesh.pods.unruled-seat = {
+                  enable = true;
+                  dir = ./modules/nginx-page-revalidate/unruled-seat;
+                };
+                manamesh.pods.http-config-seat = {
+                  enable = true;
+                  dir = ./modules/nginx-page-revalidate/http-config-seat;
+                };
+                containers.unruled-nginx.config = {
+                  nixpkgs.pkgs = base.pkgs; # the host's set, as every estate container does
+                  system.stateVersion = "25.11";
+                  services.nginx.enable = true;
+                };
+              }];
+            };
+            refused = prefix: lib.any
+              (a: !a.assertion && lib.hasPrefix prefix a.message)
+              forced.config.assertions;
+            verdict = prefix: if refused prefix then "refused" else "PASSED";
+          in
+          pkgs.runCommand "nginx-page-revalidate-refusals"
+            {
+              env.SEAT = verdict "manamesh.pods.unruled-seat: compose.yaml has 1 nginx seat(s)";
+              env.WHOLE = verdict "manamesh.pods.http-config-seat: compose.yaml has 1 nginx seat(s)";
+              env.CTR = verdict "containers.unruled-nginx: its nginx does not load the estate's page rule";
+            } ''
+            echo "unruled lane-2 seat: $SEAT; lane-2 seat serving HTTP from a whole nginx.conf: $WHOLE; unruled lane-1 nginx: $CTR"
+            [ "$SEAT" = refused ] && [ "$WHOLE" = refused ] && [ "$CTR" = refused ] || {
+              echo "a page could leave an estate nginx without the page rule and the build would pass" >&2
+              exit 1
+            }
+            touch $out
+          '';
+
         # The container->LAN policy (hosts/msa2/container-egress.nix, ADR-0068). Asserted
         # against the RENDERED unit script rather than the .nix source, and by WALKING
         # the rules for a table of destinations rather than checking that any particular
