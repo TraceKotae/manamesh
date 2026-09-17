@@ -731,6 +731,7 @@ resource "netbird_policy" "srv_acc_monitor_tcp" {
       netbird_group.scar_hub.id,         # the wall/desk dashboard's HTTPS surface (200 on / + cert-expiry; ADR-0062)
       netbird_group.scar_forge.id,       # the architecture forge's HTTPS surface on forgepi (ADR-0070) — its cert comes from forgepi's OWN issuer, so its probe carries its own cert-expiry condition
       netbird_group.scar_manyfold.id,    # the 3D-model library's HTTPS surface (200 on /health; ADR-0086)
+      netbird_group.scar_imagegen.id,    # ComfyUI's door (200 on /_session/healthz, which never starts a session; ADR-0088)
     ]
   }
 }

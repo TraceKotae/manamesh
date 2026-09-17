@@ -54,6 +54,7 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.srv_acc_nixcache.id,   # cache consumers resolve nixcache.manamesh.org (ADR-0060) — membership alone suffices, whatever other groups a fleet machine has
     netbird_group.acc_forge.id,          # Daniel's dev seats resolve forge.manamesh.org (ADR-0070; the A-record itself lands once the pod sidecar enrolls)
     netbird_group.acc_manyfold.id,       # Daniel's and Robin's devices resolve manyfold.manamesh.org (the 3D-model library, ADR-0086)
+    netbird_group.acc_imagegen.id,       # Daniel's four devices resolve imagegen.manamesh.org (ComfyUI on the card, ADR-0088)
   ]
 }
 
@@ -415,4 +416,17 @@ resource "netbird_dns_record" "manyfold" {
   name    = "manyfold.manamesh.org"
   type    = "A"
   content = data.netbird_peer.manyfold.ip
+}
+
+# imagegen — ComfyUI on msa2's card (ADR-0088). Its sidecar enrolled at the pod landing (peer
+# `imagegen`, 2026-09-17), so this lookup resolves. Reachable on :443 via acc_imagegen ->
+# scar_imagegen (policies.tf); resolution distributed to acc_imagegen (zone above) — Daniel's own
+# four devices.
+data "netbird_peer" "imagegen" { name = "imagegen" }
+
+resource "netbird_dns_record" "imagegen" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "imagegen.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.imagegen.ip
 }
