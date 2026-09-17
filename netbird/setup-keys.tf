@@ -860,3 +860,18 @@ resource "netbird_setup_key" "manyfold" {
     netbird_group.scar_manyfold.id,
   ]
 }
+
+# imagegen — the ComfyUI pod's sidecar (app/imagegen/, [[imagegen-pod]]). H2S: persistent peer so
+# its mesh IP stays stable for the imagegen.manamesh.org DNS record (added once the sidecar enrolls,
+# the standard two-step). One-off, spent at the first enrollment.
+# Source-of-truth for NB_SETUP_KEY -> sops app/imagegen/secrets.yaml.
+resource "netbird_setup_key" "imagegen" {
+  name           = "scar-imagegen"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_imagegen.id,
+  ]
+}

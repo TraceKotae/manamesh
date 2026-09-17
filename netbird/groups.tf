@@ -1135,3 +1135,32 @@ resource "netbird_group" "acc_manyfold" {
   ])
   lifecycle { create_before_destroy = true }
 }
+
+# ---- imagegen ([[imagegen-pod]]): ComfyUI on msa2's card, imagegen.manamesh.org ----
+
+# scar_imagegen -> the imagegen pod's sidecar (app/imagegen/, lane 2) — sidecar + nginx + the engine
+# container, nginx terminating the wildcard on :443. Attribute-less, seeded solely by the
+# scar-imagegen key (the scar_* convention) — the policy DESTINATION; the pod consumes nothing over
+# the mesh.
+resource "netbird_group" "scar_imagegen" {
+  name = "scar_imagegen"
+  lifecycle { create_before_destroy = true }
+}
+
+# acc_imagegen -> scar_imagegen:443 — who may open imagegen.manamesh.org: Daniel's own four devices
+# and nobody else (Daniel, 2026-09-16: "Only me for the forseeable future. Its not meant as a service
+# but for me." · "all "me" devices + nixsurfer") — acc_vaultwarden's audience. ComfyUI has NO login:
+# whoever reaches it runs it, reads every picture and holds the card — so this group IS the whole
+# gate (manyfold's posture), and a new member is an access decision. Declarative membership (all
+# enrolled long ago; auto_groups can't retag them) via the data sources declared above for
+# acc_nextcloud.
+resource "netbird_group" "acc_imagegen" {
+  name = "acc_imagegen"
+  peers = sort([
+    data.netbird_peer.nixmain.id,
+    data.netbird_peer.daniel_pixel6.id, # Daniel's phone
+    data.netbird_peer.me_winmain.id,    # Daniel's WinMain
+    data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop
+  ])
+  lifecycle { create_before_destroy = true }
+}

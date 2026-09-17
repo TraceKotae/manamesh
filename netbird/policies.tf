@@ -1268,3 +1268,25 @@ resource "netbird_policy" "acc_manyfold_tcp" {
     destinations  = [netbird_group.scar_manyfold.id]
   }
 }
+
+# acc_imagegen -> scar_imagegen:443 — imagegen.manamesh.org, ComfyUI on msa2's card
+# ([[imagegen-pod]]): the web UI behind the pod's nginx, for Daniel's four devices. ComfyUI has no
+# login, so this rule and its group are the service's whole access control (groups.tf).
+# Human-facing => the acc_baseline hygiene floor applies to its SOURCES (posture-checks.tf). This
+# one rule is the pod's entire INBOUND mesh surface — the engine's own port gets no rule, so
+# default-deny refuses it. The Pi's Gatus prober joins through srv_acc_monitor_tcp once the name
+# exists (the rollout's third landing).
+resource "netbird_policy" "acc_imagegen_tcp" {
+  name                  = "acc_imagegen_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "imagegen-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.acc_imagegen.id]
+    destinations  = [netbird_group.scar_imagegen.id]
+  }
+}

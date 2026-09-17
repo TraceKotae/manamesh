@@ -296,3 +296,10 @@ output "setup_key_manyfold" {
   value     = netbird_setup_key.manyfold.key
   sensitive = true
 }
+
+# imagegen — ComfyUI on the card ([[imagegen-pod]]). Read on the Pi (`sudo manamesh-tofu output
+# -raw setup_key_imagegen`) after the identity applies, then into app/imagegen/secrets.yaml (sops).
+output "setup_key_imagegen" {
+  value     = netbird_setup_key.imagegen.key
+  sensitive = true
+}
