@@ -393,6 +393,10 @@
     # nginx image's worker — it only traverses; the socket itself is 0666), nobody else. msa2 has
     # no gid 101 and no uid 33 of its own [measured 2026-09-17], so on the host that leaves root.
     "d /var/lib/imagegen/run 0750 33 101 -"
+    # fetch/: the hand-run downloader's home (app/imagegen/README.md, "Getting a model onto the box") —
+    # bench/ is rsynced from the repo before each run, logs/ and inventory.tsv are what the runs wrote.
+    # Root's alone, mounted into no pod: the fetch container binds it for the length of one run.
+    "d /var/lib/imagegen/fetch 0755 root root -"
   ];
 
   # Reload the pod's bundled nginx when the wildcard renews in place (~day 60) or when the

@@ -979,6 +979,24 @@
             touch $out
           '';
 
+        # imagegen's downloader ([[imagegen-model-bakeoff]]): the one door a weight reaches msa2 through
+        # (app/imagegen/tools/rig/bench/fetch.py) carries Daniel's Civitai key, and python's urllib hands
+        # an Authorization header on to whatever host a redirect names — Civitai answers every download
+        # with a redirect to a signed CDN URL. So the real CLI is fired against a stand-in Civitai and a
+        # stand-in CDN on loopback: the key reaches the first and never the second; a version sold for
+        # Buzz and a login wall without a key are refused by name without stopping the queue; a .part
+        # resumes through a fresh redirect; --max-rate paces. Stdlib only.
+        imagegen-fetch-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "imagegen-fetch-tests"
+            {
+              env.PYTHONDONTWRITEBYTECODE = "1";
+            } ''
+            cd ${./app/imagegen/tools/rig/bench}
+            ${pkgs.python3}/bin/python3 -W error::DeprecationWarning -m unittest -v test_fetch
+            touch $out
+          '';
+
         # imagegen-lane-check unit tests (the `services_imagegen-lane` verdict, ADR-0088 §5 — the
         # tts-lane-check mold): every verdict fired against a fixture, and the names the checker
         # keys on — the engine-fault ends, the holding states, the schema — read out of the
