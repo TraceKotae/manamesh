@@ -66,6 +66,40 @@ in
           '';
         };
 
+        session = lib.mkOption {
+          default = null;
+          description = ''
+            THE ONE CONSUMER THAT HOLDS THE CARD WHILE A PERSON WORKS (ADR-0088, amending
+            ADR-0083 §2/§4 for it): imagegen's ComfyUI opens the card when its process starts,
+            so the unit that takes a turn there is a SESSION, not a job, and `holdMinutes = 0`
+            above is not its rule. Its three numbers are declared here, once, because three
+            readers must agree on them: the pod's supervisor (which enforces them), the
+            imagegen lane check (which reds a session past them) and the tts lane check
+            (which calls a wait behind a session healthy only while that session is inside
+            them). null = no session-shaped consumer on this host.
+          '';
+          type = lib.types.nullOr (lib.types.submodule {
+            options = {
+              who = lib.mkOption {
+                type = lib.types.str;
+                description = "The name the session's tickets carry in the card queue — how a lane check tells a session from a job.";
+              };
+              idleMinutes = lib.mkOption {
+                type = lib.types.ints.positive;
+                description = "The session ends this long after its last prompt or the moment its queue drained (Daniel, 2026-09-16: 30).";
+              };
+              tabGraceSeconds = lib.mkOption {
+                type = lib.types.ints.positive;
+                description = "With no browser tab attached, the session ends after this grace — a reload re-attaches within a second.";
+              };
+              maxHours = lib.mkOption {
+                type = lib.types.ints.positive;
+                description = "The backstop: past this many hours of holding the card the session takes no new prompt and ends with the running one (Daniel: 12, the session's own clock).";
+              };
+            };
+          });
+        };
+
         env = lib.mkOption {
           type = lib.types.attrsOf lib.types.str;
           default = { CT2_CUDA_ALLOCATOR = "cub_caching"; };

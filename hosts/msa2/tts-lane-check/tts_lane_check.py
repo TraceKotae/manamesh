@@ -4,7 +4,8 @@ ADR-0085).
 
 Run by hosts/msa2/tts-lane-reporter.nix every ~5 min:
 
-    tts-lane-check /var/lib/tts/db/tts.db /var/lib/tts/state/engine.json
+    tts-lane-check /var/lib/tts/db/tts.db /var/lib/tts/state/engine.json \
+        /var/lib/hoststats/latest.json imagegen 43200
 
 Prints ONE line on stdout: empty = healthy, anything else = the error string Gatus shows.
 Exit 0 either way; a crash exits non-zero and the reporter pushes `checker-crashed` — it
@@ -35,6 +36,9 @@ Verdicts, in the order they are tested:
   state-unread-<Error>                   a job is processing and the progress file is gone
   no-progress-<id>-<N>m-chunk-<k>-of-<n> rendering, no piece finished in NO_CHUNK_S
   waiting-<id>-<N>m-<A>-ahead            waiting for the card past WAITING_S
+  waiting-<id>-<N>m-behind-<who>-session-<H>h-past-its-limit
+                                         ...behind a SESSION that has outlived its own backstop
+  waiting-<id>-<N>m-holder-unread-<why>  ...and who holds the card could not be read
   wedged-<id>-<N>s                       processing past WEDGED_S with no card render
   worker-stalled-<N>s                    pending jobs and nothing processing at all
   failed-<id>-engine-<N>m                a job failed on an ENGINE fault within FAILED_WINDOW_S
@@ -70,10 +74,22 @@ WEDGED_S = 2700
 # first-chunk warmup).
 NO_CHUNK_S = 600
 # Waiting for the card is healthy by decision, and unbounded in the queue itself. It is
-# bounded HERE because "accepted" is not "invisible": the only other consumer is whisper,
-# whose jobs are minutes, and the portal's single lane means a tts job never waits behind
-# another tts job. So a wait this long means the card is not coming back.
+# bounded HERE because "accepted" is not "invisible": behind a JOB — whisper's are minutes,
+# and the portal's single lane means a tts job never waits behind another tts job — a wait
+# this long means the card is not coming back.
+#
+# ⚠ BEHIND A SESSION IT MEANS NOTHING OF THE KIND (ADR-0088, 2026-09-17). imagegen holds the
+# card while Daniel works — 30 minutes past his last prompt, 12 hours at most — and a speech job
+# that arrives meanwhile waits the session out, by his decision. So past this bound the check
+# asks WHO has the card (hoststats relays the queue's tickets; the first live one holds it):
+# a session inside its own declared backstop is a healthy wait, however long; a session whose
+# ticket is older than that backstop plus this same bound is not coming back either, and says
+# so by name. The slack is this bound on purpose: a session may itself have waited for the card
+# before its twelve hours began, and the ticket's age counts that wait too. If the holder
+# cannot be read the wait stays red and names why — unread, never fine.
 WAITING_S = 7200
+# hoststats rewrites its snapshot every few seconds; older than this it is not evidence.
+SNAPSHOT_STALE_S = 900
 # How long a FAILED job keeps this row red. Six reporter ticks: long enough that Daniel sees
 # it without staring at the wall, short enough that it clears itself once the next job works.
 FAILED_WINDOW_S = 1800
@@ -117,8 +133,39 @@ def _read_state(path):
     return state, ""
 
 
-def verdict(db_path, state_path, now=None):
-    """The one line the reporter pushes: "" when healthy, else the error string."""
+def _card_holder(snap_path, now):
+    """Who holds the card, from hoststats' relay of the queue's tickets: ((who, at), "") or
+    (None, why). The first live ticket has the card, or is taking it this instant."""
+    try:
+        with open(snap_path) as fh:
+            snap = json.load(fh)
+    except (OSError, ValueError) as exc:
+        return None, "hoststats-%s" % type(exc).__name__
+    try:
+        stamp = str(snap.get("collected_at") or "").replace("Z", "+00:00")
+        age = int(now - datetime.datetime.fromisoformat(stamp).timestamp())
+    except (AttributeError, TypeError, ValueError):
+        return None, "hoststats-unstamped"
+    if age > SNAPSHOT_STALE_S:
+        return None, "hoststats-stale-%ds" % age
+    gpu = snap.get("gpu")
+    queue = gpu.get("queue") if isinstance(gpu, dict) else None
+    if not isinstance(queue, list):
+        return None, "no-queue-in-hoststats"      # null = the collector was handed no queue
+    if not queue:
+        return None, "queue-empty"                # we are waiting, so SOMEONE has a ticket: ours
+    head = queue[0]
+    if not isinstance(head, dict) or not head.get("who") or not isinstance(head.get("at"), int):
+        return None, "holder-unparsed"
+    return (str(head["who"]), head["at"]), ""
+
+
+def verdict(db_path, state_path, now=None, session=None):
+    """The one line the reporter pushes: "" when healthy, else the error string.
+
+    `session` = (hoststats snapshot path, the session consumer's ticket name, its backstop in
+    seconds) — hosts/msa2/dgpu.nix's one declaration, passed by the reporter. None = this host
+    has no session-shaped consumer, and every wait is judged the old way."""
     now = time.time() if now is None else now
     if not os.path.exists(db_path):
         return ""                      # never deployed, or never run: not this alarm's business
@@ -189,8 +236,7 @@ def verdict(db_path, state_path, now=None):
                     except (TypeError, ValueError):
                         return "state-unstamped"
                 if waited > WAITING_S:
-                    out.append("waiting-%s-%dm-%s-ahead"
-                               % (short, waited // 60, job.get("card_queue_ahead")))
+                    out.extend(_long_wait(short, waited, job.get("card_queue_ahead"), session, now))
             elif quiet > NO_CHUNK_S:
                 out.append("no-progress-%s-%dm-chunk-%s-of-%s"
                            % (short, quiet // 60, job.get("chunk"), job.get("chunks")))
@@ -228,11 +274,31 @@ def verdict(db_path, state_path, now=None):
     return ",".join(out)
 
 
+def _long_wait(short, waited, ahead, session, now):
+    """A wait past WAITING_S: red, unless the card is held by a session inside its own limit."""
+    plain = ["waiting-%s-%dm-%s-ahead" % (short, waited // 60, ahead)]
+    if session is None:
+        return plain
+    snap_path, session_who, session_max_s = session
+    holder, why = _card_holder(snap_path, now)
+    if holder is None:
+        return ["waiting-%s-%dm-holder-unread-%s" % (short, waited // 60, why)]
+    who, at = holder
+    if who != session_who:
+        return plain
+    over = int(now - at) - (session_max_s + WAITING_S)
+    if over <= 0:
+        return []                      # Daniel is working; the speech job waits him out, by decision
+    return ["waiting-%s-%dm-behind-%s-session-%dh-past-its-limit"
+            % (short, waited // 60, who, over // 3600)]
+
+
 def main(argv):
-    if len(argv) != 2:
-        sys.stderr.write("usage: tts-lane-check DB STATE_FILE\n")
+    if len(argv) not in (2, 5):
+        sys.stderr.write("usage: tts-lane-check DB STATE_FILE [HOSTSTATS SESSION_WHO SESSION_MAX_S]\n")
         return 2
-    print(verdict(argv[0], argv[1]))
+    session = (argv[2], argv[3], int(argv[4])) if len(argv) == 5 else None
+    print(verdict(argv[0], argv[1], session=session))
     return 0
 
 

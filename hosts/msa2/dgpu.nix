@@ -46,16 +46,19 @@
 # only device-naming rule (ADR-0082 decision 4), and flake.nix's `gpu-device-by-path` check
 # refuses a number in any unit. The one grant that named one has been fixed: jellyfin ran on the
 # R9700 by accident of enumeration from 2026-09-05 until [[jellyfin-gpu-device-pin]] pinned it to
-# the iGPU by PCI address. TWO consumers may open this card, both lane-2 pods granted deliberately:
-# whisper since 2026-09-09 ([[whisper-card-lane]], ADR-0084) and the tts pod's speech engine since
-# 2026-09-12 ([[tts-card-lane]], ADR-0085). The declaration below is what both grants are rendered
-# from, and the host still keeps only rocm-smi.
+# the iGPU by PCI address. THREE consumers may open this card, all lane-2 pods granted deliberately:
+# whisper since 2026-09-09 ([[whisper-card-lane]], ADR-0084), the tts pod's speech engine since
+# 2026-09-12 ([[tts-card-lane]], ADR-0085) and the imagegen pod's ComfyUI since 2026-09-17
+# ([[imagegen-pod]], ADR-0088). The declaration below is what every grant is rendered from, and
+# the host still keeps only rocm-smi.
 #
 # SINCE 2026-09-12 THEY TAKE TURNS ([[gpu-job-queue]], ADR-0083 §2/§4 amended). One job runs on the
 # card at a time, in the order the jobs arrived, and nothing stays loaded between them — because
 # three consumers do not fit in 31.86 GiB and the third needs more than half the card alone. The
 # hold that used to insure a warm model was measured paying 67:1 (a 26.9 s render held the card
 # 1811 s afterwards for nothing), so it is zero and the queue does the coordinating instead.
+# The third consumer takes its turn in the same queue, as a SESSION: a person at a tab, held while
+# he works (`session` below; ADR-0088 amends §2/§4 for it alone), and the two jobs wait it out.
 #
 # ⚠ That is an ACCESS fact, not a power one: "sleep" / "chip off" below is a low-power mode,
 # and the card never powers off (Daniel, 2026-09-05). Idle is fans under 30 %.
@@ -97,6 +100,19 @@
     holdMinutes = 0;
     queueDir = "/var/lib/gpu-queue";
     env.CT2_CUDA_ALLOCATOR = "cub_caching";
+    # THE ONE SESSION-SHAPED CONSUMER (ADR-0088): imagegen's ComfyUI holds the card while Daniel
+    # works, so `holdMinutes = 0` above is not its rule. His numbers (2026-09-16/17): the card goes
+    # back 30 minutes after his last prompt, 2 minutes after the last tab closed, and a session
+    # takes no new prompt past 12 hours — the session's own clock, ended with it. Declared here
+    # because three readers must agree: the pod's supervisor (hosts/msa2/services.nix renders
+    # them), the imagegen lane check, and the tts lane check, which calls a wait behind a session
+    # healthy only while that session is inside them.
+    session = {
+      who = "imagegen";
+      idleMinutes = 30;
+      tabGraceSeconds = 120;
+      maxHours = 12;
+    };
   };
 
   # `rocm-smi` — the card's temps, fan, power and clocks from the host, the way igpu.nix carries

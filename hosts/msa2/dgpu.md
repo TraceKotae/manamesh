@@ -17,8 +17,8 @@ measured on msa2 unless marked *inferred*.
 | Link | Gen4 x4 at the root port when awake; **drops to Gen1 x4 while the card sleeps** (BACO) |
 | VRAM / BAR | 32624 MiB; a 32 GiB BAR (Re-Size BAR effective) |
 | Render nodes | R9700 = `/dev/dri/by-path/pci-0000:06:00.0-render` (`renderD128` on every boot so far), iGPU = `pci-0000:01:00.0-render` (`renderD129`); `cardN` numbering changes between boots — **bind by the by-path name** (rule 2) |
-| Who may open it | **The whisper pod since 2026-09-09** (ADR-0084, [[whisper-card-lane]]) and **the tts pod's Higgs engine since 2026-09-12** (ADR-0085, [[tts-card-lane]]) — each granted the by-path render node + `/dev/kfd` and nothing else in ADR-0083's lane-2 dialect, from the declaration in `dgpu.nix` (`manamesh.gpu.dgpu`). jellyfin transcodes on the iGPU ([[jellyfin-gpu-device-pin]]) and the host holds only `rocm-smi` |
-| How they share it | **One job at a time, in the order the jobs arrived, and nothing loaded in between** (2026-09-12, ADR-0083 §2/§4 amended, [[gpu-job-queue]]). A job takes a numbered ticket from `/var/lib/gpu-queue`, waits its turn however long that takes, and its model unloads when its job ends. `flock` on `turn.lock` is the kernel's half; the ticket order is the cooperative half. The bake-off rigs' own grants are commented out since the teardown ([[tts-bakeoff-teardown]]); a rig that gets one back owes a turn first. A wait keeps saying so in its consumer's state file on a 60 s heartbeat, and the wall names the jobs waiting ([[gpu-work-on-the-wall]]) |
+| Who may open it | **The whisper pod since 2026-09-09** (ADR-0084, [[whisper-card-lane]]), **the tts pod's Higgs engine since 2026-09-12** (ADR-0085, [[tts-card-lane]]) and **the imagegen pod's ComfyUI since 2026-09-17** (ADR-0088, [[imagegen-pod]]) — each granted the by-path render node + `/dev/kfd` and nothing else in ADR-0083's lane-2 dialect, from the declaration in `dgpu.nix` (`manamesh.gpu.dgpu`). jellyfin transcodes on the iGPU ([[jellyfin-gpu-device-pin]]) and the host holds only `rocm-smi` |
+| How they share it | **One job at a time, in the order the jobs arrived, and nothing loaded in between** (2026-09-12, ADR-0083 §2/§4 amended, [[gpu-job-queue]]). A job takes a numbered ticket from `/var/lib/gpu-queue`, waits its turn however long that takes, and its model unloads when its job ends. `flock` on `turn.lock` is the kernel's half; the ticket order is the cooperative half. The bake-off rigs' own grants are commented out since the teardown ([[tts-bakeoff-teardown]]); a rig that gets one back owes a turn first. A wait keeps saying so in its consumer's state file on a 60 s heartbeat, and the wall names the jobs waiting ([[gpu-work-on-the-wall]]). **The third consumer takes its turn as a SESSION** (2026-09-17, ADR-0088): ComfyUI opens the card when its process starts, so imagegen holds the turn from Daniel's Start to 30 minutes after his last prompt — 2 minutes after the last tab closed, 12 hours at most — and the two jobs wait it out; the numbers are `session` in `dgpu.nix` |
 | Compute | ROCm 7.2.3 sees gfx1201 with 64 CUs; PyTorch 2.11 (HIP 7.2) from the estate pin: fp16 ≈ 116 TFLOPS sustained on 8192³, 126 TFLOPS on 4096³; 24 GiB allocations fine |
 | Video | VAAPI H264, HEVC and AV1 decode + encode on the card (the iGPU has no AV1 encode) |
 
@@ -295,6 +295,33 @@ What the operator needs, in one place; the mechanism is `app/whisper/README.md`.
 - **The allocator pin travels with the grant** (`dgpu.nix` `env.CT2_CUDA_ALLOCATOR`,
   rendered into the pod), and the engine refuses to start without it — the removal
   condition is in "Wrong answers, 2026-09-07" above.
+
+## The third consumer: imagegen's sessions (2026-09-17, ADR-0088)
+
+What the operator needs, in one place; the mechanism is `app/imagegen/README.md`.
+
+- **A long hold is normal here.** The card `active` for hours with `imagegen-engine` as its holder
+  is Daniel working, not a leak. The hold alarm (`hosts_msa2-gpu`) stays green for it by
+  construction — any open DRM fd is a holder — and cannot tell an abandoned session from a working
+  one; **`services_imagegen-lane` is the row that can** (`hosts/msa2/imagegen-lane-check`).
+- **What the session says about itself**: `/var/lib/imagegen/state/session.json` on msa2 (state,
+  since when, tabs, busy, the three deadlines, the last end and its reason, the last self-test),
+  rewritten every 30 s; `receipts.jsonl` beside it, one line per session and per prompt; ComfyUI's
+  own log per session under `logs/`.
+- **Ending a session from the host**, when Daniel is not at a tab to press Release — through the
+  door's own socket, so the child is reaped and the turn released in order:
+  `curl --unix-socket /var/lib/imagegen/run/supervisor.sock -X POST -d '{"force":true}' http://x/_session/stop`.
+  Restarting the pod does the same (`end_reason: shutdown`). Never `kill` ComfyUI to free the card:
+  it works, and it reads as `crashed` and reds the lane row.
+- **A refusal is by name and takes no ticket**: a missing `/dev/kfd`, a render node under another
+  minor this boot ("KFD says the card is renderD129 this boot" — the fix is the compose target,
+  one line), an unbound queue. The page shows the sentence; the lane row carries it for 30 minutes.
+- **The wrong-answer check** is a button on the page (`/_session/`) and owed at every hand move of
+  the engine: one seed, two cold renders across a restart of ComfyUI, compared by the pixel and
+  against the rig's reference. `DIFFERENT` reds the lane row until a later self-test passes.
+- **A speech or transcription job behind a session waits it out** — by decision, up to twelve
+  hours. `services_tts-lane` knows: past its two-hour bound it asks who holds the card, and only a
+  session inside its own backstop is a healthy wait.
 
 ## Reading the card without waking it
 

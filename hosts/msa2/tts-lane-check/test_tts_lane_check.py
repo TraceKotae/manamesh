@@ -218,6 +218,95 @@ class TestWaitingForTheCard(_Fixture):
         self.assertEqual(self._verdict(), "")
 
 
+class TestWaitingBehindASession(_Fixture):
+    """Since imagegen (ADR-0088) a session can hold the card for hours BY DECISION, so past the
+    plain bound the check asks who holds it — and only a session inside its own backstop makes
+    a long wait healthy. Everything it cannot read stays red."""
+
+    SESSION_MAX_S = 12 * 3600
+
+    def setUp(self):
+        super().setUp()
+        self.snap = os.path.join(self.dir, "latest.json")
+
+    def _snapshot(self, queue, collected_ago=5):
+        with open(self.snap, "w") as fh:
+            json.dump({"schema": "hoststats/v6", "collected_at": _stamp(collected_ago),
+                       "gpu": {"state": "loaded", "queue": queue}}, fh)
+
+    def _waiting(self, job_id, waited):
+        self._job(job_id, "processing", created_ago=waited + 200, picked_ago=waited + 100)
+        self._state(job={"chunk": 0, "chunks": None, "waiting_for_card": True, "card_queue_ahead": 1,
+                         "waiting_since": int(NOW - waited)}, updated_ago=20)
+
+    def _verdict(self):
+        return chk.verdict(self.db, self.state, now=NOW, session=(self.snap, "imagegen", self.SESSION_MAX_S))
+
+    def test_three_hours_behind_a_session_inside_its_limit_is_healthy(self):
+        self._waiting("beef0001-x", 3 * 3600)
+        self._snapshot([{"ticket": 7, "who": "imagegen", "at": int(NOW - 4 * 3600)},
+                        {"ticket": 8, "who": "tts-higgs", "at": int(NOW - 3 * 3600)}])
+        self.assertEqual(self._verdict(), "")
+
+    def test_a_session_up_to_its_backstop_plus_the_plain_bound_is_still_healthy(self):
+        self._waiting("beef0002-x", 13 * 3600)
+        self._snapshot([{"ticket": 7, "who": "imagegen", "at": int(NOW - self.SESSION_MAX_S - chk.WAITING_S + 60)},
+                        {"ticket": 8, "who": "tts-higgs", "at": int(NOW - 13 * 3600)}])
+        self.assertEqual(self._verdict(), "")
+
+    def test_a_session_that_outlived_its_own_backstop_reds_by_name(self):
+        self._waiting("beef0003-x", 15 * 3600)
+        self._snapshot([{"ticket": 7, "who": "imagegen", "at": int(NOW - self.SESSION_MAX_S - chk.WAITING_S - 2 * 3600 - 60)},
+                        {"ticket": 8, "who": "tts-higgs", "at": int(NOW - 15 * 3600)}])
+        self.assertEqual(self._verdict(), "waiting-beef0003-900m-behind-imagegen-session-2h-past-its-limit")
+
+    def test_behind_a_JOB_a_long_wait_reds_the_way_it_always_did(self):
+        self._waiting("beef0004-x", 3 * 3600)
+        self._snapshot([{"ticket": 7, "who": "whisper", "at": int(NOW - 4 * 3600)},
+                        {"ticket": 8, "who": "tts-higgs", "at": int(NOW - 3 * 3600)}])
+        self.assertEqual(self._verdict(), "waiting-beef0004-180m-1-ahead")
+
+    def test_inside_the_plain_bound_nobody_asks_who_holds_the_card(self):
+        self._waiting("beef0005-x", 3000)                  # and there is no snapshot at all
+        self.assertEqual(self._verdict(), "")
+
+    def test_an_absent_snapshot_is_unread_never_healthy(self):
+        self._waiting("beef0006-x", 3 * 3600)
+        self.assertEqual(self._verdict(), "waiting-beef0006-180m-holder-unread-hoststats-FileNotFoundError")
+
+    def test_a_stale_snapshot_is_unread_never_healthy(self):
+        self._waiting("beef0007-x", 3 * 3600)
+        self._snapshot([{"ticket": 7, "who": "imagegen", "at": int(NOW - 4 * 3600)}], collected_ago=chk.SNAPSHOT_STALE_S + 60)
+        self.assertEqual(self._verdict(), "waiting-beef0007-180m-holder-unread-hoststats-stale-960s")
+
+    def test_a_collector_that_was_handed_no_queue_is_unread(self):
+        self._waiting("beef0008-x", 3 * 3600)
+        self._snapshot(None)
+        self.assertEqual(self._verdict(), "waiting-beef0008-180m-holder-unread-no-queue-in-hoststats")
+
+    def test_a_holder_entry_that_cannot_be_parsed_is_unread(self):
+        self._waiting("beef0009-x", 3 * 3600)
+        self._snapshot([{"ticket": 7, "who": None, "at": None}])
+        self.assertEqual(self._verdict(), "waiting-beef0009-180m-holder-unread-holder-unparsed")
+
+    def test_a_host_with_no_session_consumer_judges_every_wait_the_old_way(self):
+        self._waiting("beef0010-x", 3 * 3600)
+        self._snapshot([{"ticket": 7, "who": "imagegen", "at": int(NOW - 4 * 3600)}])
+        self.assertEqual(chk.verdict(self.db, self.state, now=NOW), "waiting-beef0010-180m-1-ahead")
+
+    def test_the_new_verdicts_are_safe_for_gatus(self):
+        self._waiting("beef0011-x", 3 * 3600)
+        for queue in (None, [{"ticket": 7, "who": "imagegen", "at": int(NOW - 40 * 3600)}]):
+            self._snapshot(queue)
+            v = self._verdict()
+            self.assertTrue(v and not any(c in v for c in " &?#\n"), v)
+
+    def test_the_command_line_takes_the_session_or_nothing(self):
+        self.assertEqual(chk.main([self.db, self.state, self.snap]), 2)
+        self.assertEqual(chk.main([self.db, self.state]), 0)
+        self.assertEqual(chk.main([self.db, self.state, self.snap, "imagegen", "43200"]), 0)
+
+
 class TestNoCardRenderInFlight(_Fixture):
     """`job: null` — the wall clock is the honest rule: a Kokoro synthesis at ~10x
     realtime, or a portal stuck before or after its POST."""

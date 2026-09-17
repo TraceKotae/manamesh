@@ -77,9 +77,18 @@
   # /tank/manyfold (ADR-0086) is the model library, written only by Manyfold as uid/gid 33 — Daniel's
   # call, so a later Nextcloud view needs no chown. Declared here rather than chowned once by hand, so
   # a rebuilt pool cannot hand the app a root-owned library it cannot write.
+  # /tank/imagegen (ADR-0088) holds ComfyUI's pictures: work/ and input/ are the imagegen pod's
+  # output and input directories (written as uid/gid 33), library/ is what Daniel keeps. 2775 = setgid,
+  # the /tank/recordings stance: whatever lands there stays group 33, so the Nextcloud view the
+  # library task adds needs no chown. The folders are made here, not by hand — a bind of a missing
+  # folder is an empty root-owned directory the pod cannot write (app/tts/README.md's lesson).
   systemd.tmpfiles.rules = [
     "d /tank/recordings 2775 33 33 -"
     "d /tank/craig 0755 root root -"
     "d /tank/manyfold 0755 33 33 -"
+    "d /tank/imagegen 2775 33 33 -"
+    "d /tank/imagegen/work 2775 33 33 -"
+    "d /tank/imagegen/input 2775 33 33 -"
+    "d /tank/imagegen/library 2775 33 33 -"
   ];
 }

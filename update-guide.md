@@ -65,7 +65,7 @@ image from the nix store (`modules/service-pod.nix` `images`). The recipe's
 - **A skewed pair has a leash**: `forge-version-watch` on msa2 tolerates
   forge-vs-pin skew for 7 days, then reds — the watchdog for a parked forge hop.
 
-## Vendor recipes — every recipe but minecraft and the Higgs engine moves by press ([[press-recipe-versions]] parts 1 and 2, 2026-09-03)
+## Vendor recipes — every recipe but minecraft and the two card engines' images moves by press ([[press-recipe-versions]] parts 1 and 2, 2026-09-03)
 
 Every `pullImage` recipe that declares a **tracked tag** is moved by the press's **walker**
 (`update-press.py` `resolve_recipes`), in the same MR the press already opens:
@@ -83,8 +83,9 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   heartbeat), `baseConfig = "restated"` (hold on any non-Env drift of the base's config —
   nextcloud), `majors = "hop"` (a major-bounded name tag takes `<N+1>-fpm` the press it
   exists — nextcloud, [[nextcloud-major-picker]], session 26). No `trackedTag` = never
-  touched — minecraft and the Higgs engine image, each by decision
-  (`app/minecraft/README.md`; ADR-0085 §3 — the tts entry below), and, held until its 2.0
+  touched — minecraft, the Higgs engine image and the imagegen engine image, each by decision
+  (`app/minecraft/README.md`; ADR-0085 §3 — the tts entry below; ADR-0088 §3 — the imagegen
+  entry below), and, held until its 2.0
   migration since 2026-09-13, the Kestra engine ([[kestra-2-migration]] — the kestra entry below).
 - **The walk**: ask the registry which digest the tracked tag points to now (a manifest HEAD
   on the plain OCI API — the index digest, which is what the recipes hold); same digest →
@@ -477,7 +478,7 @@ renovate pins in `ci/forge-gate.yml`) — recovered from the retirement commit
 pairing, (since 2026-09-03) the walker over every recipe that declares `trackedTag`, and
 (since 2026-09-04) the image-line walk over every `# tracked:` line in the CI, runner and
 Kestra homes (§Vendor recipes above). A recipe with no tracked tag is a readable version nothing moves:
-today that is minecraft and the Higgs engine image (each by decision), and the Kestra engine held until [[kestra-2-migration]]. Discovery in the gitlab sense is needed only
+today that is minecraft, the Higgs engine image and the imagegen engine image (each by decision), and the Kestra engine held until [[kestra-2-migration]]. Discovery in the gitlab sense is needed only
 where a path rule exists — gitlab's picker, and nextcloud majors as the walker's
 `majors = "hop"` rider ([[nextcloud-major-picker]], live 2026-09-03); for everything else
 re-resolving the tracked tag IS the version move. **Walk this list by how badly a thing rots, not by how easy its body is to
@@ -654,6 +655,18 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
       converge's load of a new image has never been timed** against the pod's 300 s start —
       the recipe header says what the first hand move must decide. What was measured on the
       way is [[press-large-image-budget]]'s Log.
+- [x] **imagegen engine image** — **moves by hand, on purpose** (ADR-0088 §3, 2026-09-17):
+      `app/imagegen/image.nix`, AMD's `rocm/pytorch` 7.2.4 verbatim, and with it the two things
+      bound into it — ComfyUI's source (`comfyui.nix`, pinned by commit) and the tree of 66
+      wheels (`pydeps.nix`, its list written by pip's resolver inside the image). Daniel's rule,
+      the Higgs one — *"Updates that dont break the setup or are needed for security."* — and
+      here a measured reason on top: ROCm 10 / torch 2.13 rendered black and differing pictures
+      on this card where 7.2.4 was byte-identical 58 times, and no gate would have noticed. The
+      engine container has no network at all, so security rarely asks for a move. No tracked
+      tag; nothing watches AMD or ComfyUI for it. A move is a procedure with the self-test in it
+      (`app/imagegen/README.md`). **Its cold `docker load` IS timed: 1 m 53 s** for the 29.5 GB
+      store tar against the pod's 300 s start — no pre-load owed at this size. The pod's nginx
+      and sidecar are the shared recipes and move with every press.
 - [x] **jellyfin** — **SETTLED 2026-08-31 by the lane-1 migration**
       ([[service-shape-migrate-jellyfin]]): the vendor image and its digest are gone —
       jellyfin is `pkgs.jellyfin` in an nspawn container and **moves with the press**

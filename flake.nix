@@ -957,6 +957,76 @@
             touch $out
           '';
 
+        # imagegen supervisor unit tests ([[imagegen-pod]], ADR-0088): the session's clocks fired
+        # one by one (session.py is pure), and the door, the card turn and the child fired through
+        # the REAL aiohttp app against a real child process (supervisor/fakecomfy.py, a stand-in
+        # that answers the routes the supervisor uses the way ComfyUI v0.36.0 does) and a real card
+        # queue in a temp directory — spawn, reap, a crash, a refusal, the wait behind another
+        # holder, the drain past the backstop, the self-test's three verdicts. aiohttp and pillow
+        # come from nixpkgs here and from the wheel tree in the pod: same API, and nothing in the
+        # suite imports torch or needs a card. Loopback only — the sandbox has it.
+        imagegen-supervisor-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "imagegen-supervisor-tests"
+            {
+              env.PYTHONDONTWRITEBYTECODE = "1";
+              nativeBuildInputs = [
+                (pkgs.python3.withPackages (ps: [ ps.aiohttp ps.pillow ]))
+              ];
+            } ''
+            cd ${./app/imagegen}
+            python3 -W error::DeprecationWarning -m unittest discover -v -s supervisor -t .
+            touch $out
+          '';
+
+        # imagegen-lane-check unit tests (the `services_imagegen-lane` verdict, ADR-0088 §5 — the
+        # tts-lane-check mold): every verdict fired against a fixture, and the names the checker
+        # keys on — the engine-fault ends, the holding states, the schema — read out of the
+        # supervisor's OWN code (SUPERVISOR_DIR), so a rename over there fails here instead of
+        # turning the row green for ever.
+        imagegen-lane-check-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "imagegen-lane-check-tests"
+            {
+              env.PYTHONDONTWRITEBYTECODE = "1";
+              env.SUPERVISOR_DIR = "${./app/imagegen/supervisor}";
+            } ''
+            cd ${./hosts/msa2/imagegen-lane-check}
+            ${pkgs.python3}/bin/python3 -m unittest discover -v .
+            touch $out
+          '';
+
+        # THE CARD QUEUE'S COPIES ARE ONE FILE ([[imagegen-pod]]). gpuqueue.py and card.py are
+        # copied between the card's consumers on purpose — no two of them share an image, so a
+        # shared module would need a build mechanism the estate does not have — and each copy says
+        # "a fix to one is knowingly applied to the other". With a third consumer that sentence
+        # became four files nothing compared: a fix applied to three of them is a consumer taking
+        # turns by different rules, found on the card. So the copies are compared here, byte for
+        # byte, and a drifted one reds the gate with its name.
+        gpu-queue-copies-identical =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "gpu-queue-copies-identical" { } ''
+            # Arguments are `repo-path=store-path` pairs: a store path says nothing to the person
+            # reading the red, the repo path says which copy to open.
+            same() {
+              first=$1; shift
+              for f in "$@"; do
+                if ! ${pkgs.diffutils}/bin/cmp -s "''${first#*=}" "''${f#*=}"; then
+                  echo "DRIFTED: ''${f%%=*} differs from ''${first%%=*} — the card's consumers copy this file byte for byte" >&2
+                  exit 1
+                fi
+              done
+            }
+            same app/whisper/app/gpuqueue.py=${./app/whisper/app/gpuqueue.py} \
+                 app/tts/engine/gpuqueue.py=${./app/tts/engine/gpuqueue.py} \
+                 app/imagegen/supervisor/gpuqueue.py=${./app/imagegen/supervisor/gpuqueue.py} \
+                 app/imagegen/tools/rig/bench/gpuqueue.py=${./app/imagegen/tools/rig/bench/gpuqueue.py}
+            same app/tts/engine/card.py=${./app/tts/engine/card.py} \
+                 app/imagegen/supervisor/card.py=${./app/imagegen/supervisor/card.py} \
+                 app/imagegen/tools/rig/bench/card.py=${./app/imagegen/tools/rig/bench/card.py}
+            touch $out
+          '';
+
         # claude-usage meter unit tests (ADR-0080, lane 1): the suite that gated the
         # retired claude-usage:test CI job, run against the SAME nixpkgs env the container's
         # unit runs (app/claude-usage/app.nix — one definition, two consumers) plus the

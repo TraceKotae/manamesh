@@ -369,6 +369,30 @@
     # reporter over the bind — whisper's job-file mold, and ADR-0085 §7's evidence.
     "d /var/lib/tts/state 0755 root root -"
     "Z /var/lib/tts/state - root root -"
+    # imagegen (ComfyUI on the card, ADR-0088). The engine container runs as 33:33, non-root — its
+    # image's interpreter is a world-readable venv, unlike the speech engine's — and 33 because its
+    # pictures land on tank/imagegen where Nextcloud (33) will show the kept ones.
+    # models/: the weights on the NVMe hot tier (ADR-0083 §6), mounted READ-ONLY and seeded by hand —
+    # 47 G from the runtime rig, every file and its licence in app/imagegen/README.md; reconstructible,
+    # so backup-exempt. Declared here AND mounted by the compose, so both sides can see it (the lesson
+    # of the Chatterbox cache that sat undeclared until it was deleted by hand, app/tts/README.md).
+    "d /var/lib/imagegen 0755 root root -"
+    "d /var/lib/imagegen/models 0755 root root -"
+    # base/: ComfyUI's own writable world — user/ (Daniel's saved workflows, settings and ComfyUI's
+    # SQLite file: a database never goes on NFS, ADR-0014; backed up, modules/backup-jobs.nix),
+    # custom_nodes/ (empty, must exist), temp/, home/ (triton's and MIOpen's kernel caches).
+    "d /var/lib/imagegen/base 0750 33 33 -"
+    "d /var/lib/imagegen/base/user 0750 33 33 -"
+    # state/: the session's state file, receipts and ComfyUI's logs — read host-side by the lane
+    # reporter (hosts/msa2/imagegen-lane-reporter.nix), hence 0755.
+    "d /var/lib/imagegen/state 0755 33 33 -"
+    # run/: the unix socket nginx reaches the supervisor through (the engine container has no
+    # network). The socket has no login and no TLS — the mesh policy guards the door in FRONT of
+    # nginx — so who can reach this directory is who can skip that door (ADR-0068: measure a new
+    # interface from the other side). Owner 33 (the supervisor makes the socket), group 101 (the
+    # nginx image's worker — it only traverses; the socket itself is 0666), nobody else. msa2 has
+    # no gid 101 and no uid 33 of its own [measured 2026-09-17], so on the host that leaves root.
+    "d /var/lib/imagegen/run 0750 33 101 -"
   ];
 
   # Reload the pod's bundled nginx when the wildcard renews in place (~day 60) or when the
@@ -1097,6 +1121,63 @@
     serviceConfig.Type = "oneshot";
     script = ''
       ${pkgs.docker}/bin/docker exec manyfold-nginx nginx -s reload || true
+    '';
+  };
+
+  # imagegen — ComfyUI on the R9700, for Daniel alone (app/imagegen/, ADR-0088), mesh-only. H2S pod
+  # (sidecar + nginx + the engine container) and the estate's THIRD card consumer — the first used by
+  # a person, so it holds the card for a SESSION and the two job consumers wait it out. The engine
+  # image is AMD's ROCm PyTorch image verbatim, MOVED BY HAND (image.nix says why, with the rig's
+  # measurement); what the estate adds rides in as read-only binds: the supervisor from the pod's
+  # own folder, and two store paths rendered below — ComfyUI's source at its pinned commit and the
+  # tree of 66 wheels pip's own resolver chose inside that image. The engine container has NO
+  # network; nginx reaches the supervisor through a unix socket (/var/lib/imagegen/run). Weights on
+  # NVMe read-only, ComfyUI's writable world on NVMe, the pictures on tank/imagegen (tmpfiles above,
+  # hosts/nas/tank.nix). ComfyUI has no login: acc_imagegen (Daniel's four devices) -> :443 is the
+  # whole gate. One secret, the mesh key. Backed up: base/user and the tank's library/ and input/
+  # (modules/backup-jobs.nix); weights, caches and work/ are exempt (app/imagegen/README.md).
+  sops.secrets."imagegen_nb_setup_key".sopsFile = ../../app/imagegen/secrets.yaml;
+  sops.templates."imagegen-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."imagegen_nb_setup_key"}";
+
+  manamesh.pods.imagegen = {
+    enable = true;
+    dir = ../../app/imagegen;
+    netbird.keyFile = config.sops.templates."imagegen-nb.env".path;
+    images = [
+      (import ../../app/imagegen/image.nix { inherit pkgs; })
+      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
+    ];
+    # The R9700, since 2026-09-17 ([[imagegen-pod]], ADR-0088): ADR-0083's lane-2 dialect — the
+    # compose's `engine` service names the by-path node + /dev/kfd and binds the card queue, this
+    # renders the grant's facts (dgpu.nix) into the unit's environment.
+    gpu = true;
+  };
+
+  # What the compose interpolates beyond the grant: the two store paths the engine binds read-only
+  # — as PATHS IN THE UNIT, so a moved pin changes the unit and compose recreates the container (a
+  # fixed host path would stay stale in a running one; the page rule's lesson) — and the session's
+  # three numbers from dgpu.nix's one declaration. Only this unit gets them: rendering them into
+  # every granted pod would restart whisper and tts for numbers they never read.
+  systemd.services.manamesh-pod-imagegen.environment =
+    let session = config.manamesh.gpu.dgpu.session; in {
+      IMAGEGEN_COMFYUI_SRC = "${import ../../app/imagegen/comfyui.nix { inherit pkgs; }}";
+      IMAGEGEN_PYDEPS = "${import ../../app/imagegen/pydeps.nix { inherit pkgs; }}";
+      IMAGEGEN_IDLE_MIN = toString session.idleMinutes;
+      IMAGEGEN_TAB_GRACE_S = toString session.tabGraceSeconds;
+      IMAGEGEN_MAX_HOURS = toString session.maxHours;
+    };
+
+  # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
+  systemd.paths.imagegen-cert-reload = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
+  };
+  systemd.services.imagegen-cert-reload = {
+    description = "Reload imagegen's nginx on *.manamesh.org renewal";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.docker}/bin/docker exec imagegen-nginx nginx -s reload || true
     '';
   };
 

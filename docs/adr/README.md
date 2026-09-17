@@ -91,5 +91,6 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0085](0085-speech-higgs-on-the-card.md) | Speech: Higgs TTS 3 on the card, one voice per language, Kokoro the loud fallback | Accepted (amends 0043, 0075, 0083, 0084; anchors 0011, 0014, 0046, 0075, 0080, 0082; §3 amended 2026-09-13 — the engine's image moves by hand) |
 | [0086](0086-manyfold-model-library.md) | Manyfold: a 3D-model library for Daniel and Robin, single-user behind its mesh group | Accepted (anchors 0011, 0013, 0014, 0042, 0075, 0080; §4 amended 2026-09-13 — the library dataset deduplicates) |
 | [0087](0087-obsidianai-answers-read-aloud.md) | obsidianai reads its answers aloud on request: `!tts`, a voice per language, a speech lane | Accepted (amends 0055; anchors 0030, 0043, 0046, 0051, 0083, 0085) |
+| [0088](0088-imagegen-comfyui-session-on-the-card.md) | Image generation: ComfyUI on the card as a session, behind a door for Daniel alone | Accepted (amends 0003, 0075, 0083; anchors 0011, 0013, 0014, 0080, 0082, 0085, 0086) |
 
 All ADRs are Accepted except ADR-0015/0024 (superseded by ADR-0033/0057) and ADR-0021/0046 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).

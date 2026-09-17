@@ -33,6 +33,15 @@ let
   db = "/var/lib/tts/db/tts.db";
   stateFile = "/var/lib/tts/state/engine.json";
 
+  # WHO HOLDS THE CARD, for the one wait that is healthy however long it lasts (ADR-0088): a speech
+  # job behind imagegen's session. The checker is handed hoststats' snapshot (which relays the
+  # queue's tickets — ADR-0083 §5's one reader), the session consumer's ticket name and its backstop
+  # in seconds, all from hosts/msa2/dgpu.nix's ONE declaration — the supervisor enforces the same
+  # number. A host with no session consumer passes nothing, and every long wait reds as before.
+  dgpu = config.manamesh.gpu.dgpu;
+  sessionArgs = lib.optionalString (dgpu != null && dgpu.session != null)
+    " /var/lib/hoststats/latest.json ${dgpu.session.who} ${toString (dgpu.session.maxHours * 3600)}";
+
   tts-lane-check = pkgs.runCommand "tts-lane-check"
     { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
       install -Dm755 ${./tts-lane-check}/tts_lane_check.py $out/bin/tts-lane-check
@@ -55,7 +64,7 @@ in
       # stdout and `[ -z "$err" ]` read that silence as healthy. A green push from a broken
       # watcher is the worst state this file can be in, and it was reachable for the whole
       # life of the inline version.
-      if err="$(${tts-lane-check}/bin/tts-lane-check ${db} ${stateFile} 2>/dev/null)"; then
+      if err="$(${tts-lane-check}/bin/tts-lane-check ${db} ${stateFile}${sessionArgs} 2>/dev/null)"; then
         if [ -z "$err" ]; then ok=true; else ok=false; fi
       else
         ok=false; err="checker-crashed"

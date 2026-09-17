@@ -10,6 +10,10 @@
 - Amended by: **§2 and §4 amended in place 2026-09-12** (Daniel: *"lets amend both in place"*) —
   [[gpu-job-queue]]: the card holds nothing between jobs and one queue makes it sequential and
   FIFO. The ⚠ blocks in those two sections are the change; everything else here stands.
+  [0088](0088-imagegen-comfyui-session-on-the-card.md) (2026-09-17 — the third consumer, ComfyUI, is a
+  person at a tab: for it alone the unit that takes a turn is a SESSION that holds the card while he
+  works, §2's zero hold is not its rule, and it is the consumer without a fallback that §4 named; a
+  session is also what §5's hold alarm cannot judge, so it has a lane row of its own)
   [0084](0084-transcription-whisper-on-the-card.md) (2026-09-09 — the first consumer: whisper on the card; §2's hold is declared in `hosts/msa2/dgpu.nix`; §1's lane-2 grant names the node literally with an eval-time assertion, because the by-path gate reads compose text)
 - Amends: [0082](0082-msa2-discrete-gpu-oculink.md) (its open decision 3 — "the first
   compute workload's shape" — is answered here for every workload; which workload comes

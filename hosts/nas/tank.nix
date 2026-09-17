@@ -142,6 +142,20 @@
         options.recordsize = "1M";
         options.dedup = "blake3";
       };
+      # The pictures ComfyUI makes on msa2's card (ADR-0088) — a dataset of their own (Daniel,
+      # 2026-09-16: "seperate dataset"), never tank/media, which jellyfin binds whole. Three folders,
+      # held by the tmpfiles rules in configuration.nix: work/ (everything ComfyUI writes — its output
+      # directory in the imagegen pod), input/ (photos to edit — its input directory) and library/
+      # (what Daniel keeps; the library task shows it and input/ in Nextcloud, and work/ never).
+      # Written as uid/gid 33, the engine container's and Nextcloud's. Backed up: library/ and input/
+      # (modules/backup-jobs.nix `imagegen`); work/ is exempt — iterations, each reproducible from
+      # the workflow inside the picture. Create live first (`zfs create -o recordsize=1M
+      # tank/imagegen` on nas, done 2026-09-17); /tank is crossmnt, so msa2 needs no mount change.
+      datasets.imagegen = {
+        type = "zfs_fs";
+        mountpoint = "/tank/imagegen";
+        options.recordsize = "1M";
+      };
     };
   };
 }

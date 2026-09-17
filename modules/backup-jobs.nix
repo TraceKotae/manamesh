@@ -122,6 +122,15 @@
         # one pod-stopped window. 03:40 UTC (Daniel, 2026-09-13) — a free gap beside vaultwarden's
         # proven-good 03:42, clear of the ~03:30/04:00 WAN-drop windows.
         manyfold = { msa2Paths = [ "/var/lib/manyfold/config" ]; nasPaths = [ "/tank/manyfold" ]; at = "03:40"; };
+        # imagegen (ComfyUI on the card, ADR-0088): what Daniel MADE — his saved workflows and settings
+        # under ComfyUI's user directory on msa2 NVMe (its SQLite file rides along; a database never
+        # goes on NFS), the pictures he keeps (tank/imagegen/library) and the photos he brought to
+        # edit (tank/imagegen/input). Deliberately NOT here (Daniel, 2026-09-17): tank/imagegen/work —
+        # every iteration ComfyUI writes, reproducible from the workflow inside each picture — and the
+        # weights and kernel caches on NVMe, which are downloads (ADR-0083 §6). The pod is stopped for
+        # the window (the module's mold), which ends a session running at that hour. 03:46 UTC — a
+        # free gap beside tts's 03:44, clear of the ~03:30/04:00 WAN-drop windows.
+        imagegen = { msa2Paths = [ "/var/lib/imagegen/base/user" ]; nasPaths = [ "/tank/imagegen/library" "/tank/imagegen/input" ]; at = "03:46"; };
       };
     };
   };

@@ -255,6 +255,6 @@ the thing it is about (`docs/README.md`), and a rule machinery enforces is not w
   titles a two-commit branch after the branch, and the squash commit inherits that); read
   the branch tip back — `squash_commit_sha` never tips main.
 - Updates: Renovate, the train and the pin-bot are retired (ADR-0073); **the press** is
-  the mechanism, and **everything autoupdates** (Daniel) — except minecraft and the Higgs
-  engine image, moved by hand (`app/minecraft/README.md`, ADR-0085 §3). "Days behind" is a
+  the mechanism, and **everything autoupdates** (Daniel) — except minecraft and the Higgs and
+  imagegen engine images, moved by hand (`app/minecraft/README.md`, ADR-0085/0088 §3). "Days behind" is a
   tradeoff the estate is paying down, not a state it wants. Details: `update-guide.md`.
