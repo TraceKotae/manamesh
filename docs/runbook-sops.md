@@ -9,7 +9,11 @@ that makes the traps impossible is queued (sops-edit-wrapper), and a CI recipien
 check is queued separately (sops-recipient-guard).
 
 Baseline: run sops from the repo's devShell (`nix develop --command sops`) — it holds
-`age-plugin-yubikey`. Secret **plaintext belongs only in the session scratchpad** —
+`age-plugin-yubikey`. The operator's identities are the two YubiKey stubs in
+`~/.config/sops/age/keys.txt` and nothing else — no age secret key is kept on disk, so
+every decrypt costs a touch — and a key is never typed or pasted into a command line, not
+even into a format check, because the shell writes its history to the plain disk
+(leaked-age-key-scope). Secret **plaintext belongs only in the session scratchpad** —
 never in the repo working tree, not even transiently. Two reasons, and neither depends
 on where the checkout happens to sit: this is a git tree, so a stray `git add -A`
 commits it (and the guards only catch the shapes they know), and a checkout may live
