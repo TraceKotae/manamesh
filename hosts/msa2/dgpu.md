@@ -168,6 +168,20 @@ estate has now been bitten once by a default that is fine on NVIDIA.
 no fault, means the upstream bug is gone and the pin can go. Do this when CTranslate2 or
 ROCm moves — not on a schedule.
 
+**The same fault from a second library, 2026-09-18 — ComfyUI's pinned host memory.** The
+image pod's ComfyUI died three times with the same `Memory access fault … Page not present`,
+`[gfxhub] page fault`, `MAPPING_ERROR: 0x1` — this time from `SDMA0`, the copy engine, at a
+model swap on a full card. Not the allocator: ComfyUI registers model weights in RAM with the
+card (`cudaHostRegister`) so the copy engine can DMA them, and when its pin budget runs short
+it unregisters or steals those pages while a queued copy can still be reading them. The pod
+runs with **`--disable-pinned-memory`** (`app/imagegen/compose.yaml`): [measured] a loop of
+swapping 40-step edits faulted at the eleventh with the default and ran 22 without it, same
+picture per seed, +10 s on a cold model load and nothing on the swaps
+([[imagegen-gpu-fault-at-model-swap]]). Retire it the same way: the loop with the flag
+removed, when ComfyUI or ROCm moves. The lesson is the one above, twice now: on gfx1201 a
+memory path that is fine on NVIDIA is a default to distrust, and the fault it makes is
+indistinguishable in the journal from a bad card.
+
 > **Correction to the PCIe paragraph above.** It reads the correctable AER counts as "the
 > signature of a marginal Gen4 link … correctable and retried, **so the transcripts were
 > right**". Both halves are now known to be wrong for this fault. The transcripts were *not*
