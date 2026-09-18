@@ -155,6 +155,13 @@ Since 2026-07-22 the **preview cache is excluded** from the nextcloud source
 expect the nextcloud nightly to come in **under** the figures above and stay flat as
 previews accumulate. Restores just re-render previews on demand.
 
+Since 2026-09-18 the **trash bin is excluded** too (`--add-ignore '/*/files_trashbin'`, same
+file, same source): a Nextcloud delete moves the file to `/tank/nextcloud/<uid>/files_trashbin`
+for 180 days rather than unlinking it, so tidying an external storage that is deliberately
+backup-exempt — `tank/imagegen`'s pictures — was putting those files in the nightly. 70 G of
+standing trash when it landed. **A trashed file is still on the tank**: excluding it from the
+backup frees backup space, never disk — emptying the trash is what frees the pool.
+
 ## Monitoring (the Gatus seam — ADR-0033)
 
 Backup health is surfaced to Gatus on the Pi. msa2's `backup-reporter` unit

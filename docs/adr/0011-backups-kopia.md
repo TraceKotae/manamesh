@@ -6,6 +6,7 @@
 - Amended: 2026-06-08 — per-service **source isolation** (hard constraint + prune gate); Kopia as a **scheduled-availability** repo (RTC-wake 03:00 / idle-then-sleep); **staggered concurrent** stop/start. See the Amendment section.
 - Amended: 2026-07-03 — ADR-0045: the wrapper restores **prior state** (never resurrects a deliberately-stopped manual-start pod; tolerates absent units). See the note under *Method*.
 - Amended: 2026-07-22 — the (regenerable) Nextcloud **preview cache is excluded** from the nightly source (`--add-ignore '/appdata_*/preview'`, `hosts/kopia/kopia.nix`), shrinking the tree-walk that dominates the nightly. See the note under *Gate evidence*.
+- Amended: 2026-09-18 — the Nextcloud **trash bin is excluded** from the same source (`--add-ignore '/*/files_trashbin'`): a delete moves a file there for 180 days, so tidying a backup-exempt external storage was copying it into a backed-up path. Same note.
 
 ## Context
 
@@ -99,6 +100,16 @@ a parallel workstream; Phase 10 idle-shutdown stays last.)
   > idiom). It is a pure regenerable cache (re-renders on demand) and was the bulk of the
   > tree-walk above, so the nightly shrinks rather than grows as previews accumulate.
   > Zero restore risk: after a restore, Nextcloud simply re-renders previews.
+
+  > **Amended 2026-09-18:** the **trash bin** (`/<uid>/files_trashbin`) is excluded from the
+  > same source — a second `--add-ignore` beside the preview rule. A Nextcloud delete does not
+  > unlink: it moves the file into that tree for `trashbin_retention_obligation` days
+  > ('auto, 180'), and external storages are trashed like any other (only federated shares are
+  > exempt), so tidying a storage deliberately kept out of every backup — `tank/imagegen`'s
+  > pictures — copied them into a backed-up path. 70 G of standing trash the day this landed.
+  > The restore cost is narrow and named: a file created AND deleted between two nightlies was
+  > never in a snapshot; anything older than a day is still in the snapshots taken while it
+  > lived under `files/`, which is where a restore looks.
 - **Gate evidence (backup half):** all sources seeded; n8n **test-restore** clean (exact
   tree); **isolation gate** — pruning craig left n8n untouched; `snapshot verify` 0 errors;
   **failure path** — an induced snapshot failure still restarts the pod + exits nonzero;

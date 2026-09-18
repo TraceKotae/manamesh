@@ -73,8 +73,19 @@ in {
       # bound, stat-ing millions of small preview files (ADR-0011 measured-outage note). The
       # leading slash anchors at the source root (vs the any-depth basename match above):
       # /tank/nextcloud/appdata_<instanceid>/preview. Zero restore risk — Nextcloud re-renders.
+      # Nextcloud's TRASH BIN, on the same source (Daniel, 2026-09-18). A file deleted in
+      # Nextcloud is not unlinked — it MOVES to /tank/nextcloud/<uid>/files_trashbin and stays
+      # there for `trashbin_retention_obligation` ('auto, 180', app/nextcloud/config/
+      # manamesh.config.php). External storages are trashed like anything else: only federated
+      # shares are exempt (files_trashbin/lib/Storage.php shouldMoveToTrash), so tidying the
+      # imagegen pictures — a storage deliberately kept OUT of every backup — copied them
+      # straight into a backed-up path. Measured the day this landed: 70 G of standing trash.
+      # What a restore loses: a file created AND deleted between two nightlies, which no
+      # snapshot ever saw live. Anything older than a day is still in the snapshots taken
+      # while it lived in files/, which is where a restore looks anyway.
       ${kopia} policy set root@nas:/tank/nextcloud \
-        --add-ignore '/appdata_*/preview'
+        --add-ignore '/appdata_*/preview' \
+        --add-ignore '/*/files_trashbin'
       # GitLab's log tree, on BOTH omnibus instances (Daniel, 2026-08-09). Logs help you
       # TROUBLESHOOT, not RESTORE — and a restored log is 24 h stale by construction, so it
       # could never tell the story of the incident you are restoring from. The live tree on
