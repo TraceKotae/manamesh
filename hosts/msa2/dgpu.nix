@@ -76,7 +76,17 @@
   # picks BOCO over BACO whenever _PR3 is present and offers exactly this override
   # (amdgpu_device_detect_runtime_pm_mode, `case 1`, granted because the card's VBIOS table
   # declares BACO). Revisit only on a failed wake or errors under load (dgpu.md).
-  boot.kernelParams = [ "amdgpu.runpm=1" ];
+  # `amdgpu.pcie_gen_cap=0x00070007` — the link held at Gen3 (Daniel, 2026-09-18: "the correctable
+  # errors would be nice if they could get a 'class fix'"; [[gpu-link-correctable-errors]]). The
+  # generic OCuLink cable runs the root-port↔card segment at Gen4 x4 and logs correctable Data
+  # Link Layer errors under every real load — dgpu.md, "PCIe errors": about two a minute under
+  # diffusion, 9–23 per 40-step Qwen edit on the card's port. The mask is the driver's own
+  # (amd_pcie.h): bits 0–15 the ASIC's speeds, 16–31 the platform's, Gen1|Gen2|Gen3 on both, so
+  # the SMU's PCIe DPM table tops out at 8 GT/s and never asks the cable for 16. Half the
+  # bandwidth on model loads; measured against the same Qwen loop (the task's Log). The card's
+  # sleep (BACO, Gen1 while asleep) and wake are unchanged in kind — measured after the first
+  # boot with it, Daniel's condition. Retire it when a cable proves clean at Gen4.
+  boot.kernelParams = [ "amdgpu.runpm=1" "amdgpu.pcie_gen_cap=0x00070007" ];
 
   hardware.amdgpu.overdrive = {
     enable = true;

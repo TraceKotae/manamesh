@@ -14,7 +14,7 @@ measured on msa2 unless marked *inferred*.
 | Dock | Minisforum DEG1 in **forced** power mode, NZXT C750 supply; a generic OCuLink cable (no official one exists to buy) |
 | Host side | Minisforum EOP4A PCIe-to-OCuLink adapter (redriver) in msa2's x16 slot; BIOS: PCIe/GFX lanes x8, Above 4G on, Re-Size BAR on, primary video = the iGPU so the console stays on the box's HDMI |
 | Topology | root port `0000:00:01.1` → the card's own PCIe switch `04:00.0` / `05:00.0` → GPU `06:00.0` (+ HDMI audio `06:00.1`) |
-| Link | Gen4 x4 at the root port when awake; **drops to Gen1 x4 while the card sleeps** (BACO) |
+| Link | **Gen3 x4 since 2026-09-18, under test** (`amdgpu.pcie_gen_cap=0x00070007`, dgpu.nix — the cable ran Gen4 x4 with correctable errors under every load; [[gpu-link-correctable-errors]]); **drops to Gen1 x4 while the card sleeps** (BACO) |
 | VRAM / BAR | 32624 MiB; a 32 GiB BAR (Re-Size BAR effective) |
 | Render nodes | R9700 = `/dev/dri/by-path/pci-0000:06:00.0-render` (`renderD128` on every boot so far), iGPU = `pci-0000:01:00.0-render` (`renderD129`); `cardN` numbering changes between boots — **bind by the by-path name** (rule 2) |
 | Who may open it | **The whisper pod since 2026-09-09** (ADR-0084, [[whisper-card-lane]]), **the tts pod's Higgs engine since 2026-09-12** (ADR-0085, [[tts-card-lane]]) and **the imagegen pod's ComfyUI since 2026-09-17** (ADR-0088, [[imagegen-pod]]) — each granted the by-path render node + `/dev/kfd` and nothing else in ADR-0083's lane-2 dialect, from the declaration in `dgpu.nix` (`manamesh.gpu.dgpu`). jellyfin transcodes on the iGPU ([[jellyfin-gpu-device-pin]]) and the host holds only `rocm-smi` |
@@ -110,8 +110,9 @@ signature of a marginal Gen4 link (the generic OCuLink cable and the redriver ar
 suspects the vault's research named), correctable and retried, so the transcripts were right —
 but it is the "errors under load" condition this paragraph said would be the trigger. Count
 them per job from now on (`journalctl -b -k | grep -c 'Correctable error'` before and after);
-the levers, untested, are a shorter or better cable, `amdgpu.pcie_gen_cap` to hold Gen3 (half
-the bandwidth, more margin), and `pcie_aspm=off`. An uncorrectable error or a failed wake
+the levers are a shorter or better cable, `amdgpu.pcie_gen_cap` to hold Gen3 (half
+the bandwidth, more margin — **shipped 2026-09-18 for the test**, see the Link row above and
+[[gpu-link-correctable-errors]] for the numbers), and `pcie_aspm=off`. An uncorrectable error or a failed wake
 is the stop sign; a correctable count is a number to watch, per session, in the workload's
 own receipts — **decided 2026-09-06 (ADR-0083 §5): the consumer writes the correctable AER
 delta, the wake count, awake seconds and peak VRAM beside its own state, per job, and a field
