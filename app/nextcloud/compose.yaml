@@ -157,6 +157,14 @@ services:
       # edgewalk-artifacts flow WRITES it on msa2 NVMe (worker uid 1001 via gid 33, the
       # 2775 setgid dir), the host retention timer prunes >180d; NC is just a VIEW.
       - /var/lib/edgewalk-ci:/mnt/edgewalk-ci:ro
+      # ComfyUI's pictures (ADR-0088): surfaced as EXTERNAL STORAGE "Imagegen"
+      # (occ files_external, app/imagegen/README.md) — WRITABLE, because Nextcloud is
+      # the file manager for them (Daniel, 2026-09-18): he deletes missaved renders in
+      # work/ and moves the keepers into library/, which is a rename on one filesystem
+      # because all three folders are ONE storage. The imagegen pod writes work/ and
+      # reads input/ as uid 33, this php-fpm's uid; library/ and input/ are in the
+      # nightly backup and work/ is not (modules/backup-jobs.nix).
+      - /tank/imagegen:/mnt/imagegen
       # Worker-pool tuning (config/php-fpm-tuning.conf): raise pm.max_children 5 -> 10,
       # mounted as zz-tuning.conf so it sorts after www.conf and wins. Paired with the
       # upload cap below — both close the 2026-06-21 worker-starvation false outage.
@@ -241,6 +249,7 @@ services:
       - /tank/recordings:/mnt/recordings  # background jobs see the external storage too
       - /tank/media:/mnt/media            # background jobs scan the Media external storage too
       - /var/lib/edgewalk-ci:/mnt/edgewalk-ci:ro  # background jobs scan the Edgewalk CI external storage too (ADR-0047)
+      - /tank/imagegen:/mnt/imagegen      # background jobs scan the Imagegen external storage too (ADR-0088)
       # System-config overlay — the SAME file the app mounts (config/manamesh.config.php).
       # The trashbin_retention_obligation policy is enforced by the ExpireTrash background
       # job that runs HERE; without this the cron container sees only an empty bind-mount
