@@ -82,10 +82,11 @@
   # Link Layer errors under every real load — dgpu.md, "PCIe errors": about two a minute under
   # diffusion, 9–23 per 40-step Qwen edit on the card's port. The mask is the driver's own
   # (amd_pcie.h): bits 0–15 the ASIC's speeds, 16–31 the platform's, Gen1|Gen2|Gen3 on both, so
-  # the SMU's PCIe DPM table tops out at 8 GT/s and never asks the cable for 16. Half the
-  # bandwidth on model loads; measured against the same Qwen loop (the task's Log). The card's
-  # sleep (BACO, Gen1 while asleep) and wake are unchanged in kind — measured after the first
-  # boot with it, Daniel's condition. Retire it when a cable proves clean at Gen4.
+  # the SMU's PCIe DPM table tops out at 8 GT/s and never asks the cable for 16. Measured the
+  # same day against the same Qwen loop: zero correctable errors over a full boot where Gen4
+  # logged 9–23 per edit, no render slower (the weights come off the NVMe, not the link), the
+  # same pixels, and the card's sleep (BACO, Gen1 while asleep) and wake unchanged — Daniel's
+  # condition. Retire it when a cable proves clean at Gen4 the same way.
   boot.kernelParams = [ "amdgpu.runpm=1" "amdgpu.pcie_gen_cap=0x00070007" ];
 
   hardware.amdgpu.overdrive = {
