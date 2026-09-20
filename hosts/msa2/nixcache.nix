@@ -47,6 +47,11 @@
 # cgroup and the CPUWeight/IOSchedulingClass/MemoryHigh caps below actually bind; pods
 # (weight 100) always win contention. Verified at rollout via systemd-cgtop (ADR-0060);
 # if a nix change ever routes builds via the daemon, move the caps to nix-daemon.service.
+# ⚠ The MEMORY cap does not bound what a build demands — only how hard it is punished for
+# exceeding it, and a cgroup with no reclaimable pages left is punished into a standstill
+# rather than an error. What bounds the demand is `localBuildCores` (see below, 2026-09-20):
+# peak is cores × per-translation-unit, so the cap and the parallelism must be sized
+# together or the unit stalls silently at full CPU.
 { config, lib, pkgs, ... }:
 let
   cfg = config.manamesh.nixcache;
@@ -168,6 +173,36 @@ let
       + " --option builders-use-substitutes true"
     );
 
+  # Per-derivation parallelism, capped (2026-09-20, [[nixcache-build-memory-throttle]]).
+  # msa2's nix runs `cores = 0`, i.e. NIX_BUILD_CORES = nproc = 32, so ONE heavy package
+  # compiles 32 translation units at once. Measured on nixsurfer's bambu-studio, whose
+  # largest TUs hold 3–4 GB each: the 32 of them pinned this unit's cgroup at its 32G
+  # MemoryHigh, every reclaim went direct at ~20% steal efficiency against `anon: 44G` /
+  # `file: 3.5M` (nothing left to free — msa2 has no swap), and 16 minutes passed with
+  # ZERO of the 32 finishing. Raising the cap twice (44G, then 60G/72G by hand) moved the
+  # wall without removing it, which is the proof that the cap was never the knob: peak
+  # memory here is cores × per-TU, and no ceiling this box can offer fits 32 × 4 GB.
+  #
+  # CPU was never the constrained resource — the cgroup's `cpu.pressure` read 0.00
+  # throughout while `memory.pressure` full sat at ~19%. So this is a memory fix wearing a
+  # parallelism knob, and capping CPU instead (CPUQuota, taskset) would make it WORSE: the
+  # same 32 compilers would live longer, holding their peak for more wall-clock.
+  #
+  # 16 is Daniel's sizing: one compiler per PHYSICAL core on this 16C/32T box, halving
+  # worst-case memory for the cost of hyperthread throughput only. It is a cap, not a
+  # reservation — a package whose TUs are small still runs 16 wide and pays nothing.
+  #
+  # ⚠ `--max-jobs` is NOT this knob and never was: it bounds concurrent DERIVATIONS, and
+  # the stall was a single derivation building alone (all 32 `cc1plus` shared one cwd,
+  # one `.drv` builder). Reaching for it first cost a detour; don't repeat it.
+  #
+  # ⚠ LOCAL LANE ONLY. The dispatch targets build on buildpi under ITS daemon's settings;
+  # what `--cores` means across the ssh-ng lane is UNMEASURED, and a knob whose effect on
+  # the far side is unread does not belong on that invocation.
+  localBuildCores = 16;
+  coresArgs = t:
+    lib.optionalString (!(t.dispatch or false)) " --cores ${toString localBuildCores}";
+
   # The Pi vendor cache, declared once and shared by both aarch64 targets. Same URL and
   # key the Pi flakes carry in their own `nixConfig` — msa2 passes them explicitly rather
   # than relying on `--accept-flake-config`, so what this builder trusts is stated here
@@ -238,8 +273,8 @@ let
       git "''${auth[@]}" -C "$src" fetch --force origin "$branch" || { fail "$name" "$remote_sha" "fetch failed"; exit 0; }
       git -C "$src" checkout --force --detach "$remote_sha" || { fail "$name" "$remote_sha" "checkout failed"; exit 0; }
 
-      log "$name: building $remote_sha ($attr) [lane: ${if t.dispatch or false then "buildpi-native" else "local"}]"
-      if ${pkgs.nix}/bin/nix build "$src#$attr" --out-link "$ROOT/roots/$name" ${subArgs t}${dispatchArgs t}; then
+      log "$name: building $remote_sha ($attr) [lane: ${if t.dispatch or false then "buildpi-native" else "local"}${lib.optionalString (!(t.dispatch or false)) ", cores: ${toString localBuildCores}"}]"
+      if ${pkgs.nix}/bin/nix build "$src#$attr" --out-link "$ROOT/roots/$name" ${subArgs t}${dispatchArgs t}${coresArgs t}; then
         echo "$remote_sha" > "$ROOT/state/$name.rev"
         rm -f "$ROOT/state/$name.failed"
         log "$name: built + rooted $(readlink -f "$ROOT/roots/$name") [lane: ${if t.dispatch or false then "buildpi-native" else "local"}]"

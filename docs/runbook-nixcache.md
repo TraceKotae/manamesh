@@ -71,6 +71,24 @@ ssh root@msa2.manamesh.org 'ls -l /var/lib/nixcache/roots/ /var/lib/nixcache/sta
   (`state/<name>.attempt` retired with the backoff the same day.)
 - Persistent build failure is **not** an incident today (consumers just build locally) — fix
   at leisure. That changes when a consumer needs a path only msa2 makes (ADR-0074).
+- **A builder that is SLOW rather than failed is a memory stall, and the log will not say so.**
+  Local-lane builds run `--cores 16` — one compiler per physical core, because peak memory is
+  cores × per-translation-unit and msa2 has no swap (`localBuildCores` in
+  `hosts/msa2/nixcache.nix`; [[nixcache-build-memory-throttle]] has the measurements). The
+  signature, if a heavy package still pins it:
+
+  ```sh
+  ssh root@msa2 'cd /sys/fs/cgroup/system.slice/nixcache-build.service && \
+    echo "current=$(cat memory.current) high=$(cat memory.high)"; grep full memory.pressure; \
+    grep -E "^(anon|file) " memory.stat'
+  ```
+
+  `current` parked at `high` with `full avg10` in double digits *is* the stall; `anon` huge
+  against a tiny `file` means reclaim has nothing left to free and the unit will crawl
+  indefinitely without ever erroring. ⚠ **Raising the cap is not the fix** — tried twice on
+  2026-09-20 (32G→44G→60G) and each ceiling was simply re-pinned. Lower `localBuildCores`
+  instead. CPU is never the constrained resource; `cpu.pressure` reads 0.00 through the whole
+  stall, and capping CPU would make it worse by keeping the same compilers resident longer.
 - **A target that outgrows emulation has a pre-decided answer** (2026-08-18,
   `docs/tasks/done/investigate-native-aarch64-builder.md`): a test suite dying under
   qemu-user (the zram-generator class) or a build msa2's caps can't politely absorb means
