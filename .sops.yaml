@@ -322,12 +322,13 @@ creation_rules:
   - path_regex: secrets/hosts/msa2-nixcache(-(nixci|forgepi|wallpi))?\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
-  # NixMain's credential store recovery key ([[nixmain-touch-store]]): opens the LUKS store
-  # when both YubiKeys are gone, through the break-glass paper. The YubiKeys and break-glass
-  # ONLY — no host decrypts it, and NixMain's own host key must never be a recipient: it sits
-  # on the unencrypted disk the store exists to protect. ⚠ Must stay matched above the
-  # catch-all below, which would hand it to watchpi and msa2.
-  - path_regex: secrets/nixmain-store\.yaml$
+  # The two admin stations' credential-store recovery keys ([[nixmain-touch-store]],
+  # [[nixsurfer-credential-store]]): each opens its LUKS store when both YubiKeys are gone,
+  # through the break-glass paper. The YubiKeys and break-glass ONLY — no host decrypts
+  # either, and neither station's own host key may ever be a recipient: it sits on the
+  # unencrypted disk the store exists to protect. ⚠ Must stay matched above the catch-all
+  # below, which would hand them to watchpi and msa2.
+  - path_regex: secrets/(nixmain|nixsurfer)-store\.yaml$
     key_groups:
       - age: [*yubikey1, *yubikey2, *breakglass]
   # Shared infra (e.g. the NetBird API token) -> the watchpi terraform runner + msa2 + admin set.

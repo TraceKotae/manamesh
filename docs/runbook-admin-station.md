@@ -19,7 +19,7 @@ to Daniel's browser passkeys and nothing here uses it.
 | | nixmain | nixsurfer |
 |---|---|---|
 | root SSH to msa2 / nas / kopia | yes | yes (ADR-0089) |
-| `daniel@` the five standalone boxes | yes | not yet — each box repo takes the key in its own landing |
+| `daniel@` the five standalone boxes | yes | yes — each box repo took the key 2026-09-20 |
 | decrypt/edit sops secrets | yes, with a YubiKey | yes, with a YubiKey |
 | merge on both GitLabs | yes | yes |
 | reads the hub + Gatus (`estate-sync.sh`) | yes | yes (ADR-0089) |
@@ -51,10 +51,94 @@ glab config set host forge.manamesh.org     # writes THIS clone's .git/glab-cli/
 
 It is per-clone and lives inside `.git`, so a fresh clone needs it again.
 
-**SSH.** `root@msa2|nas|kopia`; `daniel@nixci|forgepi|watchpi|buildpi|wallpi` (those five still
-take only nixmain's key). Bare peer names resolve over NetBird DNS — `getent hosts msa2`.
+**SSH.** `root@msa2|nas|kopia`; `daniel@nixci|forgepi|watchpi|buildpi|wallpi` — all eight answer
+from either station.
+Bare peer names resolve over NetBird DNS — `getent hosts msa2`.
 SSH is for verification, not mutation: let the reconcile loops converge, and close root
 sessions afterwards.
+
+## nixsurfer's credential store
+
+nixsurfer travels in a bag, so the things on it that open the estate do not sit on its disk.
+They live in one encrypted file that a YubiKey touch opens after login, mounted straight over
+the directories programs already use — so nothing changed its paths, and with the store closed
+those paths are empty. Closed is the state after every reboot; there is no other way to close
+it. nixmain has the same mechanism for a different reason (Windows shares its disk); this
+section is written for nixsurfer, and nixmain differs only in names.
+
+**What is inside:** `~/.ssh` (the admin key that is root on all eight boxes), `~/.config/glab-cli`
+(both forge tokens), `/var/lib/netbird-mesh` (the mesh identity) and the Nextcloud app password.
+With it closed the tablet has **no mesh, no SSH and no forge** — that is the point, and it is why
+the machine still updates itself: the update engine pulls github over HTTPS with a root-owned
+deploy key that was never in the store (its ADR-0003).
+
+**Opening it.** `nixsurfer-unlock` runs by itself at the top of the login terminal, ahead of the
+update engine, and can be run by hand any time. With no key plugged in it prints one line and
+stops — that is a normal tablet login, not a fault. With a key in, touch it when it blinks.
+
+| exit | meaning |
+|---|---|
+| 0 | open — now, or it already was |
+| 2 | no YubiKey attached; the store stayed closed |
+| 1 | **refused** — a plain-disk mountpoint was not empty or could not be read, or systemd could not open it |
+
+Exit 1 is the one to stop at. Each mountpoint is an empty, immutable directory (`chattr +i`,
+root 0755), so a program writing there while the store was closed should have failed; if one is
+not empty, something got through. Look at what is there, move anything wanted into the store,
+empty the directory and `chattr +i` it again. The 0755 matters: `nixsurfer-unlock` runs as
+`daniel` and refuses a mountpoint it cannot list, so a root-only 0700 one refuses forever.
+
+**Creating one** (done once per station; every path below is that station's own name):
+
+```sh
+IMG=/var/lib/nixsurfer-store.img
+sudo touch $IMG && sudo chmod 600 $IMG && sudo chattr +C $IMG && sudo fallocate -l 64M $IMG
+KF=/run/nixsurfer-store.formatkey                       # a random formatting key, RAM only
+sudo sh -c "umask 077; head -c 64 /dev/urandom > $KF"
+sudo cryptsetup luksFormat --type luks2 --batch-mode --key-file $KF --label nixsurfer-store $IMG
+
+# each YubiKey ALONE on the bus — `auto` refuses to choose between two. Two touches each.
+sudo systemd-cryptenroll --unlock-key-file=$KF --fido2-device=auto \
+  --fido2-with-client-pin=no --fido2-with-user-presence=yes --fido2-with-user-verification=no $IMG
+
+# the recovery key: stdout is the key itself, stderr is the prose around it
+( umask 077; sudo systemd-cryptenroll --unlock-key-file=$KF --recovery-key $IMG > /run/user/1000/rk )
+
+# prove BOTH keys open it before destroying the formatting key — after this there is no way back
+sudo systemd-cryptsetup attach nixsurfer-store $IMG - fido2-device=auto,headless=true
+sudo mkfs.ext4 -L nixsurfer-store -m 0 /dev/mapper/nixsurfer-store
+sudo systemd-cryptsetup detach nixsurfer-store
+sudo systemd-cryptenroll --wipe-slot=0 $IMG && sudo shred -u $KF
+```
+
+`cryptsetup`, `mkfs.ext4` and `chattr` are not on a station's PATH — get them with
+`nix shell nixpkgs#cryptsetup nixpkgs#e2fsprogs`. `chattr +C` (nodatacow) must be set while the
+file is still zero-length or btrfs ignores it. `systemd-cryptenroll $IMG` with no action lists
+the slots, which is how you check before the wipe: two `fido2` and one `recovery`.
+
+The recovery key goes to `secrets/nixsurfer-store.yaml` in this repo — both YubiKeys and the
+break-glass paper, **no host key**, because a host key would sit on the very disk the store
+exists to protect (`.sops.yaml`). Put it there before rebooting: it is in RAM, and `/tmp` is a
+tmpfs now too.
+
+**Moving a directory in** (store open and mounted, the program using it stopped): `cp -a` it into
+`/var/lib/nixsurfer-store/<name>`, then empty the plain directory and make it `root:root 0755`
+and `chattr +i`. From then on the bind mount serves it.
+
+### When it will not open
+
+- **One YubiKey lost.** The other opens it. Plug the replacement in beside the survivor and
+  `sudo systemd-cryptenroll --unlock-fido2-device=<survivor> --fido2-device=<new>` plus the
+  `--fido2-with-…` flags above — paths from `systemd-cryptenroll --fido2-device=list`, because
+  `auto` refuses to choose between two. Then wipe the lost key's slot.
+- **Both lost.** Decrypt `secrets/nixsurfer-store.yaml` with the break-glass age identity from
+  its paper, on any machine with a clone (nixmain has one).
+  `sudo systemd-cryptsetup attach nixsurfer-store /var/lib/nixsurfer-store.img -` asks for the
+  recovery key, then `sudo systemctl start nixsurfer-store.target` does the rest. Enroll new
+  YubiKeys before anything else.
+- **The store file is gone.** Make a new one. NetBird re-enrolls with a fresh setup key, the
+  forge tokens and app password are minted again — but the admin SSH key went with it, so the
+  eight boxes need another trusted key first, which is what the *other* station is for.
 
 ## Adding an admin station
 
@@ -80,6 +164,9 @@ The order matters, because each step is what makes the next one provable.
 5. **Forge tokens**, minted by Daniel in the browser and pasted at `glab auth login`'s hidden
    prompt on the machine itself. Never through an agent: a token that reaches a transcript has
    to be rotated.
+6. **The credential store**, last — it needs the SSH key and the tokens to exist before it
+   can hold them. See the section above; its recovery key lands in this repo in the same
+   session it is minted, because it lives in RAM until it does.
 
 ## Losing a station
 
@@ -89,7 +176,8 @@ admin station is a sops recipient, so no manamesh secret was ever readable on it
 1. Remove its peer from `admin`, `acc_hub`, `acc_status` and its `frd_me_*` group in
    `netbird/groups.tf`, and merge. The mesh reconcile applies it within ~30 minutes; to cut it
    off *now*, delete the peer in the NetBird dashboard — break-glass, and the next reconcile
-   re-asserts the declared state (ADR-0022).
+   re-asserts the declared state (this repo's ADR-0022, the mesh auto-reconcile — not
+   nixsurfer's ADR-0022 above; the two repos number independently).
 2. Delete its key line from `modules/base.nix` and from each standalone box's repo.
 3. Revoke its two forge tokens on each GitLab.
 4. Nothing else. Its YubiKey-opened store is ciphertext without the key, and the estate's
