@@ -121,6 +121,8 @@ drained to their component folders 2026-08-21, `docs-colocate-drain`):
 - [`runbook-nixcache.md`](runbook-nixcache.md) — the in-estate nix cache lane.
 - [`runbook-sops.md`](runbook-sops.md) — editing sops secrets: the traps and the
   procedure (moved out of CLAUDE.md; the wrapper that enforces it is queued).
+- [`runbook-admin-station.md`](runbook-admin-station.md) — the two admin stations: what each
+  can do, editing secrets with the YubiKey, adding a station, and losing one (ADR-0089).
 - [`runbook-omada-stats.md`](runbook-omada-stats.md) — router/network stats export
   (msa2 host service; host services have no folder front door yet — a recorded gap
   in "The estate graph" above).

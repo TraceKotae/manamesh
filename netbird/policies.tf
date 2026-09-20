@@ -151,7 +151,8 @@ resource "netbird_policy" "srv_acc_kestra_stats_tcp" {
   }
 }
 
-# admin -> :22 SSH. Source is the admin group (nixmain). Destinations: the infra hosts
+# admin -> :22 SSH. Source is the admin group (nixmain, plus nixsurfer since 2026-09-20 — ADR-0089).
+# Destinations: the infra hosts
 # (msa2/nas/kopia) and the two control Pis (watchpi/reaper) for commissioning/maintenance,
 # frd_me_nixsurfer so nixmain can SSH Daniel's other personal NixOS workstation (the laptop),
 # plus frd_mum_laptop so nixmain can SSH mum's NixOS laptop (meglaptop) for remote

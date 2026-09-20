@@ -56,7 +56,8 @@ editing the three values and merging — the tunnel unit restarts with the new p
 
 ## Verify (from an opted-in device)
 
-nixsurfer and the phone are in `acc_exit`. Enable the `exit` exit node in the NetBird client
+The phone is in `acc_exit`; nixsurfer left it on 2026-09-20 when it became the second admin
+station (ADR-0089). Enable the `exit` exit node in the NetBird client
 (Android: reconnect once — the DNS-at-establishment race). Then: `am.i.mullvad.net` shows the
 Mullvad IP (`mullvad_exit_ip: true`; `curl -6` for the IPv6 half — forwarded since the container,
 see **IPv6**); toggling the exit off restores the real IP; and the kill switch, on msa2:
@@ -122,9 +123,10 @@ toggle the exit off: the `0.0.0.0/0` route points at a dead peer and the kill sw
 (no leak, but no internet either). Mesh traffic (`100.x`) and DNS still work — DNS no longer rides the
 exit at all (the device uses its own resolver, or client-side Mullvad DoT) — but web/egress is gone.
 
-⚠️ **`nixmain` (the admin workstation) must NOT be in `acc_exit` for now.** It is the machine you
+⚠️ **Neither admin station — `nixmain` nor `nixsurfer` — may be in `acc_exit`.** (nixsurfer left it
+on 2026-09-20 when it became the second one, ADR-0089.) These are the machines you
 would use to diagnose and fix the estate, and because the container lives on msa2 a *msa2-down*
-incident takes the exit down at the same moment — so an exit-dependent nixmain could lose internet
+incident takes the exit down at the same moment — so an exit-dependent admin station could lose internet
 exactly when you need it to fix things. Keep the admin machine's egress independent and reliable.
 
 The phone pilot is safe because using the exit is **opt-in and occasional**: if it's down you simply

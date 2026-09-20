@@ -141,7 +141,8 @@ resource "netbird_group" "frd_me_winmain" { # Daniel's Windows PC ("WinMain"), n
 # nixmain/WinMain dual-boot desktop, so it can be online ALONGSIDE them. It REPLACED the Arch install
 # "archsurfer" via an in-place OS rebuild on the same hardware (fresh OS = fresh WireGuard identity =
 # a new peer; the WinMain-vs-nixmain precedent). Friend contract like every personal device (frd_me_*):
-# identity ONLY, no admin (host-SSH stays on the hardened nixmain side). Capability is the acc_* .peers
+# identity ONLY at enrolment, and admin was WITHHELD then — since 2026-09-20 this peer is the estate's
+# SECOND admin station and is named in admin.peers above (ADR-0089). Capability is the acc_* .peers
 # appends below (granted in PR-2, the approval gate).
 resource "netbird_group" "frd_me_nixsurfer" { # Daniel's NixOS laptop (was archsurfer/Arch)
   name = "frd_me_nixsurfer"
@@ -166,8 +167,22 @@ resource "netbird_group" "srv_acc_kopia" { # -> host_kopia:51515
   name = "srv_acc_kopia"
   lifecycle { create_before_destroy = true }
 }
+# admin — who may SSH the estate (admin_tcp, policies.tf). DECLARED membership since 2026-09-20
+# (ADR-0089). nixmain was a member only because its one-off setup key seeded it, and a setup key
+# never reaches a peer that is ALREADY enrolled — so nixsurfer could not have joined that way.
+# ⚠ A `peers` list makes tofu own the WHOLE membership: read the LIVE list before editing this
+# (measured 2026-09-20 via GET /api/groups: nixmain alone, peers_count=1), because a member the
+# list omits is stripped on the next reconcile — the srv_acc_whisper lesson, recorded below.
 resource "netbird_group" "admin" { # -> hosts:22
   name = "admin"
+  peers = sort([
+    data.netbird_peer.nixmain.id,
+    # The second admin station (ADR-0089): the Linux seat for estate work while NixMain is booted
+    # into Windows. Its admin SSH key lives inside a YubiKey-opened credential store on the Surface
+    # (nixsurfer's own ADR-0022), so this membership grants the mesh PATH only — the login still
+    # needs a key that does not exist on that disk until Daniel touches the key.
+    data.netbird_peer.me_nixsurfer.id,
+  ])
   lifecycle { create_before_destroy = true }
 }
 # srv_acc_hosts_ssh -> hosts:22 (ADR-0026) — the reaper's ONLY capability; machine-class
@@ -638,7 +653,8 @@ resource "netbird_group" "acc_status" {
   peers = sort([
     data.netbird_peer.nixmain.id,
     data.netbird_peer.daniel_pixel6.id,
-    data.netbird_peer.wallpi.id, # the wall panel (ADR-0062) — renders status.manamesh.org in the hub's iframe
+    data.netbird_peer.wallpi.id,       # the wall panel (ADR-0062) — renders status.manamesh.org in the hub's iframe
+    data.netbird_peer.me_nixsurfer.id, # the second admin station (ADR-0089) — Gatus from the Surface
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -670,7 +686,8 @@ resource "netbird_group" "acc_exit" {
   name = "acc_exit"
   peers = sort([
     data.netbird_peer.daniel_pixel6.id, # pilot device (ADR-0037); opts in via the NetBird app
-    data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer hybrid; opts in via the NetBird client (not nixmain — SPOF caveat OK)
+    # nixsurfer LEFT the exit on 2026-09-20 (ADR-0089): an admin station must not lose its internet
+    # when msa2 is down, and the exit pod runs there. daniel-pixel6 remains the pilot device.
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -1039,7 +1056,8 @@ resource "netbird_group" "acc_hub" {
   name = "acc_hub"
   peers = sort([
     data.netbird_peer.nixmain.id,
-    data.netbird_peer.wallpi.id, # the wall panel (ADR-0062) — kiosk points at hub.manamesh.org
+    data.netbird_peer.wallpi.id,       # the wall panel (ADR-0062) — kiosk points at hub.manamesh.org
+    data.netbird_peer.me_nixsurfer.id, # the second admin station (ADR-0089) — tools/estate-sync.sh reads /api/host before every merge
   ])
   lifecycle { create_before_destroy = true }
 }

@@ -69,9 +69,9 @@ ADR. Investigation is sized to the task at hand — and it is never the thing to
   something should not be restarted during the session.
 - SSH to hosts is for verification, not mutation. Let the reconcile loops converge — and
   disconnect root sessions after checking; a held session can wedge a host's deploy.
-  **Access:** flake hosts (msa2/nas/kopia) take `root@<host>` (`modules/base.nix`,
-  prohibit-password); standalone boxes refuse root — `daniel@<host>` with the nixmain key
-  (nixci, forgepi, watchpi, buildpi; each box's own repo is the truth). Bare peer names
+  **Access:** admin stations nixmain + nixsurfer. Flake hosts (msa2/nas/kopia) take `root@<host>`
+  from both (`modules/base.nix`, prohibit-password); standalone boxes refuse root — `daniel@<host>`
+  with the nixmain key (nixci, forgepi, watchpi, buildpi; each box's own repo is truth). Bare peer names
   resolve from an admin workstation via NetBird peer DNS (`getent hosts <peer>`). The
   always-on watch-tower is peer `watchpi` (own repo `architecture/watchpi`; its Gatus
   config lives HERE in `control/watchpi/gatus/`). **Gatus from a workstation is

@@ -16,7 +16,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0010](0010-image-pinning-renovate.md) | Image version pinning + Renovate | Accepted, pinning half only — Renovate half superseded by 0073 (2026-08-18; amended by 0049) |
 | [0011](0011-backups-kopia.md) | Backups with Kopia: graceful stop/start, msa2-orchestrated | Accepted (amended by 0021, 0045) |
 | [0012](0012-nginx-standard-proxy.md) | nginx is the standard reverse proxy / TLS terminator | Accepted (2026-09-17: every estate nginx makes browsers re-check a page before reusing it) |
-| [0013](0013-access-control-model.md) | Access-control model: group taxonomy, policy structure, setup-key membership | Accepted |
+| [0013](0013-access-control-model.md) | Access-control model: group taxonomy, policy structure, setup-key membership | Accepted (amended by [0089](0089-nixsurfer-second-admin-station.md)) |
 | [0014](0014-storage-layout.md) | Storage layout: ZFS mirrors, NFS over the mesh, data placement | Accepted |
 | [0015](0015-observability-alerting.md) | Observability and alerting (planned) | Superseded by 0033 |
 | [0016](0016-repository-and-nix-layout.md) | Repository & multi-host Nix layout | Accepted (amended by 0028, 0045, 0052) |
@@ -40,7 +40,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0034](0034-obsidianai-infra-readonly.md) | obsidianai read-only "infra" profile (chat about this config over Matrix) | Accepted (amends 0030; amended 2026-09-16 — the tools layer was not in force) |
 | [0035](0035-vaultwarden-password-manager.md) | Vaultwarden: a self-hosted password manager on the mesh | Accepted |
 | [0036](0036-nextcloud-previews.md) | Nextcloud server-side previews + custom image (laptop-fleet thumbnails) | Accepted |
-| [0037](0037-mullvad-exit-node.md) | Mullvad exit node: opt-in egress obfuscation for Daniel's devices | Accepted (scoped exception to 0005) |
+| [0037](0037-mullvad-exit-node.md) | Mullvad exit node: opt-in egress obfuscation for Daniel's devices | Accepted (scoped exception to 0005; amended by [0089](0089-nixsurfer-second-admin-station.md)) |
 | [0038](0038-agentic-recording-notes.md) | Agentic recording notes via the obsidianai job portal | Accepted (amends 0027, 0030) |
 | [0039](0039-msa2-igpu-vaapi.md) | msa2 integrated GPU (Radeon 610M) as a shared VAAPI host capability | Accepted |
 | [0040](0040-jellyfin-media-server.md) | Jellyfin: a self-hosted media server on the mesh | Accepted |
@@ -92,5 +92,6 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0086](0086-manyfold-model-library.md) | Manyfold: a 3D-model library for Daniel and Robin, single-user behind its mesh group | Accepted (anchors 0011, 0013, 0014, 0042, 0075, 0080; §4 amended 2026-09-13 — the library dataset deduplicates) |
 | [0087](0087-obsidianai-answers-read-aloud.md) | obsidianai reads its answers aloud on request: `!tts`, a voice per language, a speech lane | Accepted (amends 0055; anchors 0030, 0043, 0046, 0051, 0083, 0085) |
 | [0088](0088-imagegen-comfyui-session-on-the-card.md) | Image generation: ComfyUI on the card as a session, behind a door for Daniel alone | Accepted (amends 0003, 0075, 0083; anchors 0011, 0013, 0014, 0080, 0082, 0085, 0086) |
+| [0089](0089-nixsurfer-second-admin-station.md) | nixsurfer becomes the estate's second admin station | Accepted (amends 0013, 0037; anchors 0002, 0009, 0070) |
 
 All ADRs are Accepted except ADR-0015/0024 (superseded by ADR-0033/0057) and ADR-0021/0046 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).

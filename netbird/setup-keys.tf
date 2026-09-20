@@ -724,7 +724,9 @@ resource "netbird_setup_key" "me_winmain" {
 # FRESH OS install on the SAME physical machine as the spent-key "archsurfer" laptop, so a NEW peer
 # identity ("nixsurfer"), not a re-enroll. Same FRIEND contract as me_laptop (one-off, one device then
 # spent — ADR-0013) and PERSISTENT (a laptop is frequently asleep/offline; must not auto-remove).
-# auto_groups carry the frd_* identity ONLY — admin is WITHHELD (host-SSH stays on the hardened nixmain
+# auto_groups carry the frd_* identity ONLY — admin is not seeded here, and could not be: a setup key
+# never reaches a peer that is already enrolled, so nixsurfer joined admin declaratively in groups.tf
+# on 2026-09-20 (ADR-0089). The rest of the original note stands: host-SSH used to stay on the nixmain
 # side), and acc_* are peers-managed, so an auto_groups seed there is drift the reconcile strips within
 # ~5 min (the srv_acc_whisper lesson). Until PR-2 appends the enrolled peer to
 # acc_{nextcloud,gitlab,matrix,livekit}.peers — and retires the archsurfer identity + grants — the
