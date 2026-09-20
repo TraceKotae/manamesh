@@ -96,7 +96,7 @@ nixos-anywhere --flake .#<host> --target-host root@<ip>    # fresh box
 
 ## Secrets (sops + YubiKey)
 
-Secrets are sops-encrypted to the host age keys + **both YubiKeys** + the offline break-glass key (ADR-0009). ⚠️ **On an admin workstation, run every `sops` command inside the flake devShell** — `age-plugin-yubikey` isn't on the base `PATH`, so a bare `sops …` fails (*"age-plugin-yubikey: executable file not found"*; the local `~/.config/sops/age/keys.txt` is **not** a recipient of the service files). **Touch the YubiKey when it blinks** — decrypt/edit/set/updatekeys all need a touch; pure encrypt does not:
+Secrets are sops-encrypted to the host age keys + **both YubiKeys** + the offline break-glass key (ADR-0009). ⚠️ **On nixmain, run every `sops` command inside the flake devShell** — `age-plugin-yubikey` isn't on its base `PATH`, so a bare `sops …` fails (*"age-plugin-yubikey: executable file not found"*; the local `~/.config/sops/age/keys.txt` is **not** a recipient of the service files). On **nixsurfer**, the second admin station (ADR-0089), the plugin is a system package so plain `sops …` works — but everything that opens the estate there lives in a YubiKey-opened store, so an empty `~/.ssh` or a glab token that has vanished means the store is **closed, not broken**: run `nixsurfer-unlock`. Operating either station, and the store's recovery, is [`docs/runbook-admin-station.md`](docs/runbook-admin-station.md). **Touch the YubiKey when it blinks** — decrypt/edit/set/updatekeys all need a touch; pure encrypt does not:
 
 ```sh
 nix develop --command sops app/<svc>/secrets.yaml                     # edit interactively

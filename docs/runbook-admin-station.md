@@ -121,6 +121,16 @@ break-glass paper, **no host key**, because a host key would sit on the very dis
 exists to protect (`.sops.yaml`). Put it there before rebooting: it is in RAM, and `/tmp` is a
 tmpfs now too.
 
+**Making `/tmp` a tmpfs, which a station wants so sops plaintext never touches the disk, needs
+one rider**: send nix's build scratch elsewhere, or a local kernel build fills RAM. The trap is
+which "elsewhere" — an explicitly-set `build-dir` is validated and the check walks **ancestors**,
+so `/var/tmp` (1777) and *everything under it* are refused with `Path "/var/tmp" is
+world-writable or a symlink`, and every build that must run a builder stops. Use a path that is
+non-world-writable the whole way down (`/var/lib/nix-build`, created by a tmpfiles rule), and put
+it in `nix.conf` — **not** as `TMPDIR` on the nix-daemon unit, because `root` builds in an
+in-process store that never consults the daemon, and root is who an update engine builds as.
+Measured on nixsurfer 2026-09-20, after it broke that machine's builds for an hour.
+
 **Moving a directory in** (store open and mounted, the program using it stopped): `cp -a` it into
 `/var/lib/nixsurfer-store/<name>`, then empty the plain directory and make it `root:root 0755`
 and `chattr +i`. From then on the bind mount serves it.
@@ -136,6 +146,13 @@ and `chattr +i`. From then on the bind mount serves it.
   `sudo systemd-cryptsetup attach nixsurfer-store /var/lib/nixsurfer-store.img -` asks for the
   recovery key, then `sudo systemctl start nixsurfer-store.target` does the rest. Enroll new
   YubiKeys before anything else.
+- **It says only "a dependency job failed", and the unlock adds that the unit logged nothing.**
+  Something closed the volume *behind systemd's back* — `systemd-cryptsetup detach` rather than
+  `systemctl stop`. That unit is `RemainAfterExit`, so it still reads `active` while
+  `/dev/mapper` is empty, and systemd will not re-run what it believes is already done.
+  Resync with `sudo systemctl stop 'systemd-cryptsetup@<name>\x2dstore.service'`, then unlock
+  normally. **Always close the store through systemd**; the `systemd-cryptsetup attach` in the
+  both-keys-lost path above is fine, but its `detach` twin is the trap.
 - **The store file is gone.** Make a new one. NetBird re-enrolls with a fresh setup key, the
   forge tokens and app password are minted again — but the admin SSH key went with it, so the
   eight boxes need another trusted key first, which is what the *other* station is for.
