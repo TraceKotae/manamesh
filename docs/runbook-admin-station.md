@@ -67,7 +67,9 @@ it. nixmain has the same mechanism for a different reason (Windows shares its di
 section is written for nixsurfer, and nixmain differs only in names.
 
 **What is inside:** `~/.ssh` (the admin key that is root on all eight boxes), `~/.config/glab-cli`
-(both forge tokens), `/var/lib/netbird-mesh` (the mesh identity) and the Nextcloud app password.
+(both forge tokens), `~/.config/gh` (the GitHub CLI token — github.com deploys nothing on the
+estate, but a merge to nixsurfer's or meglaptop's `main` updates that laptop),
+`/var/lib/netbird-mesh` (the mesh identity) and the Nextcloud app password.
 With it closed the tablet has **no mesh, no SSH and no forge** — that is the point, and it is why
 the machine still updates itself: the update engine pulls github over HTTPS with a root-owned
 deploy key that was never in the store (its ADR-0003).
@@ -197,7 +199,11 @@ admin station is a sops recipient, so no manamesh secret was ever readable on it
    nixsurfer's ADR-0022 above; the two repos number independently).
 2. Delete its key line from `modules/base.nix` and from each standalone box's repo.
 3. Revoke its two forge tokens on each GitLab.
-4. Nothing else. Its YubiKey-opened store is ciphertext without the key, and the estate's
+4. If it held a GitHub CLI token — nixsurfer does, and nixmain has one too — revoke the GitHub
+   CLI grant at github.com → Settings → Applications → Authorized OAuth Apps. The grant covers
+   every machine at once, so log the surviving station's `gh` back in afterwards (on nixsurfer
+   with `--insecure-storage`, which keeps the token inside the store — its ADR-0022 §9).
+5. Nothing else. Its YubiKey-opened store is ciphertext without the key, and the estate's
    secrets never had a copy there.
 
 ## Losing a YubiKey
