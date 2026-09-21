@@ -182,8 +182,9 @@ it unregisters or steals those pages while a queued copy can still be reading th
 runs with **`--disable-pinned-memory`** (`app/imagegen/compose.yaml`): [measured] a loop of
 swapping 40-step edits faulted at the eleventh with the default and ran 22 without it, same
 picture per seed, +10 s on a cold model load and nothing on the swaps
-([[imagegen-gpu-fault-at-model-swap]]). Retire it the same way: the loop with the flag
-removed, when ComfyUI or ROCm moves. The lesson is the one above, twice now: on gfx1201 a
+([[imagegen-gpu-fault-at-model-swap]]). The supervisor refuses to start without the flag
+(`app/imagegen/supervisor/config.py`), so it goes only by a change there. Retire it the same
+way: the loop with the flag removed, when ComfyUI or ROCm moves. The lesson is the one above, twice now: on gfx1201 a
 memory path that is fine on NVIDIA is a default to distrust, and the fault it makes is
 indistinguishable in the journal from a bad card.
 
