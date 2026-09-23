@@ -35,10 +35,10 @@ let
 in
 pkgs.dockerTools.pullImage {
   imageName = "ghcr.io/manyfold3d/manyfold-solo";
-  imageDigest = "sha256:f620fe830c8964abb0c6ab9c35ae58a3e7426e939adddbba9def12dd618b4d42";
-  hash = "sha256-/h5OBI06tCHM6Vi6hI9Jd4lA8oHxLQqa/ra+cKCXXTU=";
+  imageDigest = "sha256:f171f544b81ab92d373906a22114f65851b5b4f30861883baed754ca94651a7d";
+  hash = "sha256-EAnpMLFJQ6LCUpo5S+4FCRVVT1ULUD3hI2hjqCm5plM=";
   finalImageName = "manyfold-solo";
-  finalImageTag = "0.149.0-f620fe830c89";
+  finalImageTag = "0.150.0-f171f544b81a";
   os = "linux";
   arch = "amd64";
 }

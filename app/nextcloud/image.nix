@@ -74,17 +74,17 @@
 let
   # The walker's contract lines (the header): a NAME tag (moved by a major hop), an env
   # route, the drift hold, the major-hop rider.
-  trackedTag = "34-fpm";
+  trackedTag = "35-fpm";
   versionFrom = "env:NEXTCLOUD_VERSION";
   baseConfig = "restated";
   majors = "hop";
 
   base = pkgs.dockerTools.pullImage {
     imageName = "nextcloud";
-    imageDigest = "sha256:ddd9782771ca68ed00286358068248110f207879f4d00632b41f5a2b904fc52a";
-    hash = "sha256-VVggOasCsbh47QZWP9vJJGJTiZgmkr5h6BjCN3zdguQ=";
+    imageDigest = "sha256:1b4effee41f8c16ba43b2c8f44d4441b4ea35cea452ecb49071dab1f784059a8";
+    hash = "sha256-Mj/R7FmQIMftongtC2VcYeRS6b8JNup4si10vSy209I=";
     finalImageName = "nextcloud-base";
-    finalImageTag = "34.0.4-fpm-ddd9782771ca";
+    finalImageTag = "35.0.0-fpm-1b4effee41f8";
     os = "linux";
     arch = "amd64";
   };
