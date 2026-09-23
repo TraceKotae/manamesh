@@ -195,7 +195,11 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   `+ci/forge-gate.yml`, a landing bar as `pending` in
   the MR body and `met <stamp>` at 6-done, and a file's two recipes as one
   `pair(ytqueue): …` clause. The MR title names only what moved (`; sidecar 0.77.0 → 0.77.1;
-  recipes: nginx, redis`).
+  recipes: nginx, redis`), inside GitLab's 255-character limit: past it each list is
+  counted (`recipes: 13 moved`) while the body keeps every name, the door every MR passes
+  cuts anything still longer, and an MR GitLab refuses stops the run red at `2-resolve` in
+  GitLab's own words — on 2026-09-23 a nine-day press's 305-character title crashed the run
+  there ([[press-mr-title-length]]).
 - **Proof**: the self-test runs in the build against a stubbed registry, every hold fired —
   part 2 (260 checks) walks a version-tag customer with a lockstep file across two tag pages,
   a pair file, a restated base config agreeing and drifted, and the landing bar met, at its

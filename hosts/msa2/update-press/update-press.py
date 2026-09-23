@@ -490,10 +490,12 @@ def _api(path: str, token: str, data: dict | None = None, method: str | None = N
         with urllib.request.urlopen(req, timeout=30) as r:
             body = r.read().decode()
     except urllib.error.HTTPError as e:
-        # [[pin-bot-mr-race]]'s lesson, kept: say what the server actually said.
+        # [[pin-bot-mr-race]]'s lesson, kept: say what the server actually said — in the
+        # journal, and on the exception for a caller that reds with GitLab's own words
+        # (the body reads once; [[press-mr-title-length]]).
+        e.forge_body = e.read().decode()[:800]
         sys.stderr.write("%s %s %s -> %d: %s\n"
-                         % (base or FORGE_URL, method or "GET", path, e.code,
-                            e.read().decode()[:800]))
+                         % (base or FORGE_URL, method or "GET", path, e.code, e.forge_body))
         raise
     return json.loads(body) if body else {}
 
@@ -512,15 +514,43 @@ def press_title(lock_moved_: bool, summary: str) -> str:
     gitlab's hop, the sidecar and the moved recipes. Pure."""
     return title_for(summary) if lock_moved_ else "press"
 
+# GitLab refuses a merge-request title longer than this: `400 {"title": ["is too long
+# (maximum is 255 characters)"]}`. Measured 2026-09-23: a nine-day press moved four inputs,
+# gitlab, the sidecar, 13 recipes and one image group, its title ran to 305 characters, and
+# the create's retry turned the refusal into a CRASH at 2-resolve ([[press-mr-title-length]]).
+TITLE_MAX = 255
+
+
+def moved_clause(label: str, names: list, compact: bool) -> str:
+    """'; recipes: nginx, redis', or '; recipes: 2 moved' when compact — a list the title
+    has no room for is counted, never cut mid-name. Pure."""
+    if not names:
+        return ""
+    return "; %s: %s" % (label, "%d moved" % len(names) if compact and len(names) > 1
+                         else ", ".join(names))
+
+
+def fit_title(title: str) -> str:
+    """The backstop at the one door every MR title passes (open_or_refresh_mr — all six
+    repos, create and refresh): a title GitLab would refuse is cut to TITLE_MAX with '…',
+    never sent whole. The composers keep it meaningful first (mr_title counts its lists).
+    Pure."""
+    return title if len(title) <= TITLE_MAX else title[:TITLE_MAX - 1] + "…"
+
 
 def mr_title(lock_moved_: bool, summary: str) -> str:
     """The whole subject: base + gitlab + sidecar + recipes — `press: recipes: kestra, …`
     when only recipes moved (the first part-2 press, `5185cee3`, read `press: recipes;
     recipes: kestra, …` — the word twice), `press: flake.lock — nixpkgs; recipes: nginx`
-    when the lock moved too. Pure over _state."""
-    title = (press_title(lock_moved_, summary) + gitlab_title_suffix() + recipes_title_suffix()
-             + images_title_suffix() + sources_title_suffix())
-    return title.replace("press; ", "press: ", 1) if title.startswith("press; ") else title
+    when the lock moved too. Past TITLE_MAX its lists collapse to counts (`recipes: 13
+    moved`); the MR body keeps every name. Pure over _state."""
+    def compose(compact: bool) -> str:
+        t = (press_title(lock_moved_, summary) + gitlab_title_suffix()
+             + recipes_title_suffix(compact) + images_title_suffix(compact)
+             + sources_title_suffix(compact))
+        return t.replace("press; ", "press: ", 1) if t.startswith("press; ") else t
+    title = compose(False)
+    return fit_title(title if len(title) <= TITLE_MAX else compose(True))
 
 
 def _git(*args, cwd=None):
@@ -2014,11 +2044,12 @@ def images_summary() -> str:
     return "images: " + "; ".join(_image_line(r) for _, r in sorted(im.items()))
 
 
-def images_title_suffix() -> str:
-    """'; images: nixos/nix, python:3.12-alpine' — only what MOVED, by name."""
+def images_title_suffix(compact: bool = False) -> str:
+    """'; images: nixos/nix, python:3.12-alpine' — only what MOVED, by name (`compact`
+    counts them)."""
     moved = [r["name"] for _, r in sorted((_state.get("images") or {}).items())
              if r.get("outcome") == "moved"]
-    return "; images: " + ", ".join(moved) if moved else ""
+    return moved_clause("images", moved, compact)
 
 
 # --- point 2, the SOURCE pins ([[craig-upstream-on-press]], session 33) ---------------
@@ -2487,11 +2518,11 @@ def _source_line(r: dict) -> str:
     return s
 
 
-def sources_title_suffix() -> str:
-    """'; sources: craig, fdkaac' — only what MOVED, by name."""
+def sources_title_suffix(compact: bool = False) -> str:
+    """'; sources: craig, fdkaac' — only what MOVED, by name (`compact` counts them)."""
     moved = [r["name"] for _, r in sorted((_state.get("sources") or {}).items())
              if r.get("outcome") == "moved"]
-    return "; sources: " + ", ".join(moved) if moved else ""
+    return moved_clause("sources", moved, compact)
 
 def host_netbird_version() -> str:
     """`pkgs.netbird.version` from the workspace flake — the version nixpkgs chose for the
@@ -2625,17 +2656,16 @@ def _recipe_line(r: dict) -> str:
     return s
 
 
-def recipes_title_suffix() -> str:
+def recipes_title_suffix(compact: bool = False) -> str:
     """'; sidecar 0.77.0 → 0.77.1; recipes: nginx, redis' — only what MOVED (the title is
-    a git subject; the body carries every outcome)."""
+    a git subject; the body carries every outcome); `compact` counts the list."""
     parts = []
     nb = _state.get("netbird") or {}
     if nb.get("outcome") == "hop":
         parts.append("; sidecar %s → %s" % (nb["current"], nb["target"]))
     moved = [r["name"] for _, r in sorted((_state.get("recipes") or {}).items())
              if r.get("outcome") == "moved"]
-    if moved:
-        parts.append("; recipes: " + ", ".join(moved))
+    parts.append(moved_clause("recipes", moved, compact))
     return "".join(parts)
 
 
@@ -2661,29 +2691,47 @@ def lock_moved(cwd: str | None = None) -> bool:
                           cwd=cwd or WORK_DIR).returncode != 0
 
 
+def mr_refused(e: urllib.error.HTTPError, project: str | None, what: str) -> "NoReturn":
+    """A merge request GitLab will not take stops the run at 2-resolve in GitLab's own
+    words — never an unhandled CRASH ([[press-mr-title-length]])."""
+    red("2-resolve", "%s refused the merge request (%s, HTTP %d): %s"
+        % (project or PROJECT, what, e.code,
+           getattr(e, "forge_body", "") or "no response body read"))
+
+
 def open_or_refresh_mr(token: str, title: str, body: str,
                        base: str | None = None, project: str | None = None):
+    title = fit_title(title)   # every repo's create and refresh passes here
     q = urllib.parse.urlencode({"source_branch": BRANCH, "target_branch": "main",
                                 "state": "opened"})
     existing = _api("/merge_requests?%s" % q, token, base=base, project=project)
     if existing:
         iid = existing[0]["iid"]
-        _api("/merge_requests/%d" % iid, token,
-             data={"title": title, "description": body}, method="PUT",
-             base=base, project=project)
+        try:
+            _api("/merge_requests/%d" % iid, token,
+                 data={"title": title, "description": body}, method="PUT",
+                 base=base, project=project)
+        except urllib.error.HTTPError as e:
+            if e.code != 400:
+                raise
+            mr_refused(e, project, "refresh of !%d" % iid)
         return iid, existing[0]["web_url"], "refreshed"
     payload = {"source_branch": BRANCH, "target_branch": "main", "title": title,
                "description": body, "remove_source_branch": True}
     # [[pin-bot-mr-race]]: GitLab can 400 when the create lands a few hundred ms after
-    # the push. Retry the RACE only — a 401 must fail on the first attempt, loudly.
+    # the push, so a 400 is retried — and the last one reds by name, since a refusal no
+    # retry can change (a too-long title, 2026-09-23) reads the same. A 401 must fail on
+    # the first attempt, loudly.
     for attempt in range(4):
         try:
             mr = _api("/merge_requests", token, data=payload, method="POST",
                       base=base, project=project)
             return mr["iid"], mr["web_url"], "opened"
         except urllib.error.HTTPError as e:
-            if e.code != 400 or attempt == 3:
+            if e.code != 400:
                 raise
+            if attempt == 3:
+                mr_refused(e, project, "create, 4 attempts")
             time.sleep(2 * (attempt + 1))
 
 
@@ -5038,6 +5086,95 @@ def _self_test():
     finally:
         urllib.request.urlopen = real_urlopen
     check("401 is not retried (exactly one POST)", posts["n"], 1)
+
+    # [[press-mr-title-length]]: GitLab refuses a title over TITLE_MAX with 400. The
+    # 2026-09-23 press's own shape — four inputs, gitlab, the sidecar, 13 recipes and one
+    # image group — composed whole to 305 characters, which the forge refused four times
+    # before the run CRASHED at 2-resolve.
+    saved_big = json.dumps(_state)
+    nine_day = "".join("• Updated input '%s':\n" % n
+                       for n in ("disko", "nixpkgs", "nixpkgs-unstable", "sops-nix"))
+    _state["gitlab"] = {"outcome": "hop", "moves": {"msa2": True, "forge": True},
+                        "current": "19.3.2", "target": "19.4.1"}
+    _state["netbird"] = {"outcome": "hop", "current": "0.78.1", "target": "0.79.0"}
+    _state["recipes"] = {"%02d" % i: {"name": n, "outcome": "moved"} for i, n in enumerate((
+        "factorio", "foundryvtt", "kestra-exec", "manyfold-solo", "synapse",
+        "mautrix-whatsapp", "nextcloud-base", "ytptube", "nginx", "postgres-alpine",
+        "postgres", "redis-alpine", "redis"))}
+    _state["images"] = {"py": {"name": "python:3.12-alpine", "outcome": "moved"}}
+    _state["sources"] = {}
+    whole = (press_title(True, nine_day) + gitlab_title_suffix() + recipes_title_suffix()
+             + images_title_suffix() + sources_title_suffix())
+    check("title: the 2026-09-23 fixture composes the 305 characters GitLab refused",
+          len(whole), 305)
+    check("title: past TITLE_MAX the lists are counted, the rest kept",
+          mr_title(True, nine_day),
+          "press: flake.lock — disko, nixpkgs, nixpkgs-unstable, sops-nix; gitlab 19.3.2 → "
+          "19.4.1; sidecar 0.78.1 → 0.79.0; recipes: 13 moved; images: python:3.12-alpine")
+    _state.clear()
+    _state.update(json.loads(saved_big))
+    check("fit_title: a title GitLab would refuse is cut to TITLE_MAX with '…'",
+          (len(fit_title("x" * 300)), fit_title("x" * 300)[-1], fit_title("short")),
+          (TITLE_MAX, "…", "short"))
+
+    # The door itself: every create and refresh is fitted, and a 400 GitLab keeps giving
+    # reds 2-resolve in GitLab's words. ⚠ As above, the stub fails only the MR write: the
+    # "already open?" GET and the red's ntfy must succeed, or the branch is never reached.
+    class _Resp:
+        def __init__(self, payload):
+            self.payload = payload
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+        def read(self):
+            return json.dumps(self.payload).encode()
+
+    refused = b'{"message":{"title":["is too long (maximum is 255 characters)"]}}'
+    door = {"posts": 0, "puts": 0, "title": None, "open": [], "refuse": False}
+
+    def _door(req, *a, **k):
+        if "/merge_requests" not in req.full_url:
+            return _Resp({})                                   # the red's ntfy
+        if req.get_method() == "GET":
+            return _Resp(door["open"])
+        door["title"] = json.loads(req.data.decode()).get("title")
+        door["puts" if req.get_method() == "PUT" else "posts"] += 1
+        if door["refuse"]:
+            raise _FakeErr(400, refused)
+        return _Resp({"iid": 5, "web_url": "u"})
+
+    real_sleep, saved_door, err = time.sleep, json.dumps(_state), sys.stderr
+    urllib.request.urlopen, time.sleep, sys.stderr = _door, (lambda s: None), io.StringIO()
+    try:
+        open_or_refresh_mr("tok", "y" * 300, "b")
+        check("door: a create is fitted to TITLE_MAX before it is sent",
+              len(door["title"]), TITLE_MAX)
+        door["refuse"] = True
+        try:
+            open_or_refresh_mr("tok", "t", "b")
+            out = "no exit"
+        except SystemExit:
+            out = _state.get("detail", "")
+        except urllib.error.HTTPError as e:   # the 2026-09-23 shape: the refusal escapes
+            out = "CRASH: unhandled HTTP %d" % e.code
+        check("door: a create GitLab keeps refusing reds 2-resolve in its words, never a CRASH",
+              (door["posts"], _state.get("point"), _state.get("verdict"),
+               "is too long" in out and PROJECT in out), (5, "2-resolve", "red", True))
+        door["open"] = [{"iid": 9, "web_url": "u9"}]
+        try:
+            open_or_refresh_mr("tok", "t", "b")
+            out = "no exit"
+        except SystemExit:
+            out = _state.get("detail", "")
+        except urllib.error.HTTPError as e:
+            out = "CRASH: unhandled HTTP %d" % e.code
+        check("door: a refresh GitLab refuses reds 2-resolve by name",
+              (door["puts"], "refresh of !9" in out and "is too long" in out), (1, True))
+    finally:
+        urllib.request.urlopen, time.sleep, sys.stderr = real_urlopen, real_sleep, err
+        _state.clear()
+        _state.update(json.loads(saved_door))
 
     # The merge is sha-pinned + squash — the race-safety this job exists to keep.
     sent = {}
@@ -7655,8 +7792,10 @@ def _self_test():
         for f in fails:
             print("  - " + f, file=sys.stderr)
         sys.exit(1)
-    print("update-press self-test: %d/%d — title parsing, error-body surfacing, "
-          "no-retry-on-401, sha-pinned squash merge + stage-only marker, sibling "
+    print("update-press self-test: %d/%d — title parsing, the MR title inside GitLab's "
+          "limit (the 305-character press counted down, the door's backstop), "
+          "error-body surfacing, no-retry-on-401, a refused MR create or refresh red "
+          "by name, sha-pinned squash merge + stage-only marker, sibling "
           "merge (marker-less, own GitLab), sibling lane router (ADR-0078), "
           "status parsing, staged verdicts, resume routing, drill seams (wave-reject "
           "reaches nas only; every drill announceable and routed to the unit that "
