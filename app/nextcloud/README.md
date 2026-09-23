@@ -121,10 +121,17 @@ install and on every version upgrade, which would silently revert a baked patch 
   `hosts/msa2/nextcloud-ready.nix`, which waits up to 600 s for
   `occ status` to report installed **and** out of maintenance **and** no DB upgrade pending —
   `installed` alone is true DURING `occ upgrade`, which is how the old check failed the unit
-  mid-upgrade, failed the switch, and had deploy-pull roll back onto already-migrated data.
-  Past the budget it **defers**: a `DEFER:` line in the journal, exit 0, the Gatus tile untouched,
-  and a re-run at the next switch that changes the unit or at boot. A declared event class that
-  the image does not ship still fails the unit — that is a defect, not timing. **Drill** (the
+  mid-upgrade, failed the switch, and had deploy-pull roll back onto already-migrated data —
+  **and** its `version` to equal the image's own `/usr/src/nextcloud/version.php`: while the
+  image copies a new version in, it keeps the old `version.php` until last and turns maintenance
+  on only afterwards, so for those seconds the other three fields describe the OLD install
+  (2026-09-23, 34 → 35: two reconcilers started inside that window and failed —
+  [[nextcloud-ready-version-window]]). Past the budget it **defers**: a `DEFER:` line naming
+  what was not ready, exit 0, the Gatus tile untouched, and a re-run at the next switch that
+  changes the unit or at boot. Two things still fail the unit, because they are defects, not
+  timing: an image version that cannot be read while `occ` reads ready (`FAIL:` — the gate could
+  no longer tell a version move from ready), and a declared event class the image does not ship.
+  Every branch runs at build against a stub `occ` (`checks.nextcloud-ready-tests`). **Drill** (the
   defer branch, fired on purpose): `docker exec -u 33 nextcloud-app php occ maintenance:mode --on`;
   a runtime drop-in `/run/systemd/system/nextcloud-webhooks.service.d/drill.conf` with
   `[Service]` / `Environment=NC_READY_WAIT_S=10`, `systemctl daemon-reload`,

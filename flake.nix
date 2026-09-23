@@ -529,6 +529,14 @@
             touch $out
           '';
 
+        # The nextcloud reconcilers' shared readiness gate (hosts/msa2/nextcloud-ready.nix), every
+        # branch against a stub occ — above all the version-move window, where the OLD install
+        # reads ready while the image copies its code in: it must DEFER, never proceed
+        # ([[nextcloud-ready-version-window]], the 2026-09-23 34 → 35 boot).
+        nextcloud-ready-tests = import ./hosts/msa2/nextcloud-ready-tests.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        };
+
         # tts-lane-check unit tests (the `services_tts-lane` verdict — ADR-0043's wedged-lane
         # compensator, re-keyed by ADR-0085 §7). Nothing here can be manufactured on the
         # estate: a wedged render, a card that never comes back, an hours-long queue wait.
