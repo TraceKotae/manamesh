@@ -369,6 +369,19 @@ def test_shipped_profiles_validate_and_rendered_ones_name_their_vault():
     assert shipped.is_file(), f"shipped profiles YAML not found at {shipped}"
     profiles = load_profiles(shipped)
     rendered = {p.id: p.content_subdir for p in profiles if p.quartz_render}
-    assert rendered == {"daily": "vault", "dnd": "vault", "infra": "vault"}
+    assert rendered == {"daily": "vault", "dnd": "vault", "infra": "vault", "research_de": "vault"}
     headless = {p.id for p in profiles if not p.matrix_presence}
     assert all(p.content_subdir == "" for p in profiles if p.id in headless)
+
+
+def test_every_shipped_profile_names_a_prompt_that_exists():
+    """A profile's prompt is read only when its first job runs, so a missing or misspelled
+    system_prompt_file passes the schema, lands, and fails the room's first message.
+    PROMPTS_DIR is where the worker resolves a relative one (claude/prompt.py)."""
+    from claude.prompt import PROMPTS_DIR
+
+    shipped = Path(os.environ.get("OBSIDIANAI_PROFILES_YAML")
+                   or Path(__file__).resolve().parents[2] / "config" / "vault-profiles.yaml")
+    missing = {p.id: str(p.system_prompt_file) for p in load_profiles(shipped)
+               if not (PROMPTS_DIR / p.system_prompt_file).is_file()}
+    assert missing == {}

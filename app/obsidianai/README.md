@@ -55,8 +55,8 @@ runtime (ADR-0030).
 
 ## The runtime loop
 
-Two standing **orchestrator rooms** Daniel messages — **daily** and **dnd** —
-each a vault profile with its own Matrix Space:
+A standing **orchestrator room** per chat profile, which Daniel messages — **daily**,
+**dnd**, **infra** and **research_de** (the table below) — each with its own Matrix Space:
 
 ```
 orchestrator room msg ─▶ create_room job ─▶ Claude extracts {title,context}
@@ -95,6 +95,16 @@ asked for, and the gate's `obsidianai-tests` asks the CLI the worker runs, logge
 lane's offer, so a claude-code bump that changes the flag reds there. Bash is offered whole — the
 flag names tools, not commands — so fetching only through safe-curl (the rooms) and working offline
 (the recording lanes) are prompt rules until Bash has a sandbox.
+
+**PDFs** (since 2026-09-24, [[obsidianai-research-room]]). The CLI reads a short PDF whole and a
+long one only by page range, which it renders with poppler's `pdftoppm` — without it every
+page-range Read fails with "pdftoppm is not installed" (measured). So the worker carries
+`poppler-utils`, and `obsidianai-invariants` reds a worker without it. The same package's
+`pdftotext` makes a PDF searchable: the research_de room keeps each law in `vault/laws/` as its
+official PDF plus a `.txt` copy that Grep reads. The copy is `.txt` on purpose — the index reads
+only `.md`, and a whole law as a note would take the first-turn context's 50 000 characters
+(`worker/vault/context.py`) on nearly every question. The site serves the `.txt` as-is; the PDF
+itself reaches the site as an LFS pointer, like every published LFS file ([[publish-lfs-pointers]]).
 
 **How long a run may go, and how it ends** (since 2026-09-24, [[obsidianai-long-runs]]). Every
 run — the chat rooms, the recording lanes, the briefing — gets the same two limits: 500 turns and
@@ -173,6 +183,7 @@ room, kept by `!new`).
 | **dnd** | `campaigns/descent-into-avernus` (live) | **ro** mount → `avernus-dm-vault/vault/_player/` | (players: `dndlog/avernus/`) |
 | **infra** | `campaigns/manamesh-vault` (new) | rw — infra brainstorms & architecture notes | `vault.manamesh.org/infra/` |
 | **infra** | `manamesh/manamesh` (the monorepo mirror) | **ro** mount → `manamesh-vault/vault/_config/` — sparse, secret-excluded, never pushes/publishes (ADR-0034) | (none — config cross-reference) |
+| **research_de** ("Research DE") | `campaigns/research-de` (new 2026-09-24) | rw — research notes and their sources; `vault/laws/` holds the laws as PDFs + `.txt` copies (§PDFs above) | `vault.manamesh.org/research-de/` |
 
 The worker clones/pulls/pushes the vaults itself (faithful to the original; not
 via CI). Each push to a repo's `main` touching `vault/**` triggers the existing

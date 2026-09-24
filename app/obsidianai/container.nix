@@ -283,6 +283,11 @@ in
           claudeCode app.tools
           pkgs.git pkgs.git-lfs # vault clone/pull/push, LFS for the writable vaults
           pkgs.ffmpeg           # voice messages: ogg -> wav for whisper (handlers/transcribe.py)
+          # PDFs: the CLI renders a page-range Read with pdftoppm and refuses one without it
+          # ("pdftoppm is not installed", measured 2026-09-24) — past its whole-read limit a
+          # long PDF opens only by pages; pdftotext makes the text copy research_de's laws are
+          # searched in ([[obsidianai-research-room]]). Pinned by obsidianai-invariants.
+          pkgs.poppler-utils
           # no curl: safe-curl runs curl by its store path, and fetching goes through safe-curl
           pkgs.bash pkgs.ripgrep pkgs.coreutils pkgs.gnugrep # the CLI's Bash tool: cat/ls/grep/rg/mkdir/mv/cp
         ];

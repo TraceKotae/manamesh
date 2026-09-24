@@ -22,7 +22,7 @@
 # `systemctl start gitlab-mirror.service` on msa2, went with the push unit).
 #
 # ⚠ Read 2026-09-03 ([[ci-tool-images-nix]]): this template is NOT inert — avernus-dm-vault,
-# obsidianbuddy and manamesh-vault still include it for the main-branch `publish` job
+# obsidianbuddy, manamesh-vault and research-de (2026-09-24) include it for the main-branch `publish` job
 # below — but its session stages are DEAD: ADR-0038 retired notes/wikilink/analyze/finalize
 # from the tool (`python -m app.cli` knows transcribe and land-enqueue only), and no ingest
 # targets those repos. Kept as record; the image line follows the live templates.

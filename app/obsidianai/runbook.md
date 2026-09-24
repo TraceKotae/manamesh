@@ -9,7 +9,7 @@ mode, Todoist), commits, and publishes a Quartz site to `vault.manamesh.org`.
 
 ## The loop
 
-1. Message in an **orchestrator room** (`#obsidianai-daily` or `#obsidianai-dnd`)
+1. Message in an **orchestrator room** (`#obsidianai-<profile id>` — daily, dnd, infra, research_de)
    → `create_room` job → Claude extracts `{title, context}` → the bot (Synapse
    admin) **creates a private ephemeral room** under that profile's Space and
    invites you (you **auto-join** — `auto_accept_invites`).
@@ -96,7 +96,7 @@ room it sets the default for new workspaces (README §Answers read aloud has the
 |---|---|
 | Container | `app/obsidianai/container.nix` — an nspawn NixOS container (ADR-0080, since 2026-08-30): `obsidianai-api` (FastAPI `:8100` — the worker's loopback AND Gatus's mesh probe) + `obsidianai-worker` (the three serial lanes, ADR-0055/0087) tied by `units-tie.nix`, the NetBird client inside, resolved; inbound = the `:8100` probe grant only (`srv_acc_monitor_obsidianai_tcp`), on `wt0` only. msa2. |
 | Host wiring | `hosts/msa2/configuration.nix` imports the container; `hosts/msa2/services.nix` keeps the `/var/lib/obsidianai` tmpfiles line (uid 1000, bound as `/data`). The seed units (age identity, netbird identity, `~/.claude`) live in `container.nix`. |
-| Vault profiles | `app/obsidianai/config/vault-profiles.yaml` (MOUNTED, not baked) — `daily`→obsidianbuddy (+ manamesh/manamesh ro at `_infra/`, ADR-0034), `dnd`→avernus-dm-vault + descent-into-avernus ro at `_player/`, `infra`→**manamesh-vault** (writable notes; + manamesh/manamesh ro at `_config/`, ADR-0034). The chat profiles carry `content_subdir: vault` — the agent's cwd, where the mounts hang (`<clone>/vault/_infra` …) and what the links are relative to; schema-required on every rendered profile. |
+| Vault profiles | `app/obsidianai/config/vault-profiles.yaml` (MOUNTED, not baked) — `daily`→obsidianbuddy (+ manamesh/manamesh ro at `_infra/`, ADR-0034), `dnd`→avernus-dm-vault + descent-into-avernus ro at `_player/`, `infra`→**manamesh-vault** (writable notes; + manamesh/manamesh ro at `_config/`, ADR-0034), `research_de`→**research-de** (writable notes; the laws as PDFs + `.txt` copies in `vault/laws/`). The chat profiles carry `content_subdir: vault` — the agent's cwd, where the mounts hang (`<clone>/vault/_infra` …) and what the links are relative to; schema-required on every rendered profile. |
 | Matrix account | `hosts/msa2/matrix-users.nix` — `@obsidianai`, **admin = true**, password unmanaged (uses a minted token). |
 | Mesh | `scar_obsidianai` (identity) + `srv_acc_matrix` (→matrix:443) + `srv_acc_whisper` (→whisper:8000), seeded by the pod-era one-off setup key — the identity was CARRIED into the container (never re-enrolled), so those memberships survive; **`srv_acc_gitlab`** (→gitlab:443), `srv_acc_claude_usage`, `srv_acc_tts`, `srv_acc_ntfy` are **`.peers` entries** in `netbird/groups.tf` holding the peer by NAME. |
 | State | `/var/lib/obsidianai` (msa2 NVMe, uid 1000 both sides of the bind, `/data` inside): SQLite job queue, FTS5 index, audio/attachments, the vault clones under `vaults/<id>/`. Backup-exempt (vaults live in git). `~/.claude` (resume sessions) and the netbird identity in the container tree `/var/lib/nixos-containers/obsidianai/`. |
@@ -174,6 +174,15 @@ RB
 - `ssh root@msa2 'D=/var/lib/obsidianai; ls -ld $D/vaults/daily/work/vault/_infra && ! find $D/vaults/daily/ro/manamesh-config -path "*/.git" -prune -o \( -name "*secrets.yaml" -o -name .sops.yaml \) -print | grep . && ! test -e $D/vaults/daily/ro/manamesh-config/secrets'` — `vault/_infra` symlink present (inside the agent's cwd), **no secret files** in the mount.
 - `ssh root@msa2 'grep -qx /vault/_infra /var/lib/obsidianai/vaults/daily/work/.git/info/exclude && echo git-excluded'` — the symlink is excluded from the daily repo (never committed/pushed/published).
 - In `#obsidianai-daily`, ask something that touches infra (e.g. "how is my backup system set up?") → it cross-references `_infra/…` and cites it; it never edits `_infra/`.
+
+## Research DE vault — the laws (since 2026-09-24)
+
+`research_de` is a writable notes vault (`campaigns/research-de`, the default campaigns write token) for research notes; it publishes to `vault.manamesh.org/research-de`. Its laws live in `vault/laws/`: each one's official PDF, a `pdftotext -layout` copy beside it (`hgb.pdf` + `hgb.txt`), and a row in `laws/index.md` with its source and its `Stand:` line. The prompt (`research_de.md`) has the agent download a law with safe-curl from `www.gesetze-im-internet.de` (`!allow` it once — the allowlist is one list for every room), make the copy, and search the copies; a long PDF is read by page range, which needs the worker's `poppler-utils` (README §PDFs).
+
+**Verify after deploy** (host-side, over `/var/lib/obsidianai`):
+- `ssh root@msa2 'journalctl -M obsidianai -u obsidianai-api -u obsidianai-worker -b | grep -E "research|rooms=\[None"'` — the clone, `Bootstrapped profile research_de`, `Vault index refreshed for profile research_de`, no `None` room IDs.
+- `ssh root@msa2 'systemctl -M obsidianai show obsidianai-worker -p Environment --value | tr " " "\n" | grep ^PATH= | tr ":" "\n" | grep poppler'` — poppler on the worker's PATH.
+- In `#obsidianai-research_de`, ask for a law and a provision in it (e.g. the HGB and `§ 238 HGB`) → `laws/hgb.pdf` + `laws/hgb.txt` + its `laws/index.md` row land in the repo, the answer quotes the provision with its PDF page, and `vault.manamesh.org/research-de/laws/hgb.txt` serves the text.
 
 ## Versions (no image, no cadence)
 

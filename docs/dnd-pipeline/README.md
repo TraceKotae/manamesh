@@ -56,8 +56,8 @@ runner lane itself, egress = plain internet through a pod's own netns.
 - The `app/claude` generate pod — retired from this chain by ADR-0038 (its
   `manamesh-ci` alias survives, unused by any live recording template);
   `ci/recording-pipeline.yml`, the pre-0038 template, is kept as record — still included
-  by avernus-dm-vault, obsidianbuddy and manamesh-vault for its `publish` job (read
-  2026-09-03), its session stages dead.
+  by avernus-dm-vault, obsidianbuddy, manamesh-vault and research-de for its `publish` job
+  (read 2026-09-03; research-de since 2026-09-24), its session stages dead.
 - kestra and tts — no recording flows, no narration; nothing rides them today.
 
 ## Operating notes

@@ -1205,7 +1205,9 @@
         #     inside ExecStart, where a Type=simple job ends at fork;
         #   * a missing NAT member is a container with no way to the control plane;
         #   * the memory sweep gone means a CLI that stopped honouring the runner's auto-memory
-        #     switch would keep what it wrote ([[obsidianai-auto-memory-off]]).
+        #     switch would keep what it wrote ([[obsidianai-auto-memory-off]]);
+        #   * poppler-utils off the worker's PATH means the CLI refuses every page-range PDF read
+        #     (pdftoppm) and no law gets its pdftotext copy ([[obsidianai-research-room]]).
         obsidianai-invariants =
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
@@ -1256,7 +1258,10 @@
                 "obsidianai is not a manamesh.containerNat member — no egress to the control plane"
               ++ nixpkgs.lib.optional
                 (!(builtins.elem "R /home/claude/.claude/projects/*/memory" ctr.systemd.tmpfiles.rules))
-                "the container no longer sweeps the CLI's memory directories at start — auto-memory could keep what it wrote";
+                "the container no longer sweeps the CLI's memory directories at start — auto-memory could keep what it wrote"
+              ++ nixpkgs.lib.optional
+                (!(builtins.any (q: nixpkgs.lib.getName q == "poppler-utils") worker.path))
+                "poppler-utils is not on the worker's PATH — the CLI refuses page-range PDF reads (pdftoppm) and the laws get no text copy (pdftotext)";
           in
           pkgs.runCommand "obsidianai-invariants"
             { env.PROBLEMS = nixpkgs.lib.concatStringsSep "\n  - " problems; } ''
@@ -1265,7 +1270,7 @@
               echo "  - $PROBLEMS" >&2
               exit 1
             fi
-            echo "ok: pod retired, secrets from in-container sops, :8100 on wt0 only, CLI from nixpkgs, /data bind + uid 1000 lockstep, the tie on both units, NAT member, memory swept"
+            echo "ok: pod retired, secrets from in-container sops, :8100 on wt0 only, CLI from nixpkgs, /data bind + uid 1000 lockstep, the tie on both units, NAT member, memory swept, poppler on the worker"
             touch $out
           '';
 

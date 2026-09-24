@@ -10,6 +10,9 @@ twin of app/dndlog with the same shape and a **disjoint audience**:
 | path | source repo | written by |
 |---|---|---|
 | `/` + `/_assets/` | `sites/landing` (profiles-vault.yaml) | `landing:render` CI job |
+| `/buddy/` | campaigns/obsidianbuddy `vault/` | `publish` job on its main |
+| `/infra/` | campaigns/manamesh-vault `vault/` | `publish` job on its main |
+| `/research-de/` | campaigns/research-de `vault/` | `publish` job on its main |
 | `/avernus-dm/` | campaigns/avernus-dm-vault `vault/` | `publish` job on its main |
 | `/meetings/` | campaigns/meeting-minutes `vault/` | `publish` job on its main |
 

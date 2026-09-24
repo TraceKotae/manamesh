@@ -42,7 +42,7 @@ CHAT = ["Bash", "Edit", "Glob", "Grep", "Read", "WebFetch", "WebSearch", "Write"
 RECORDING = ["Bash", "Edit", "Glob", "Grep", "Read", "Write"]   # "bash can stay"; no web
 EMAIL = ["Edit", "Glob", "Grep", "Read", "Write"]              # "disallow everything not directly needed"
 SETTLED = {
-    "daily": CHAT, "dnd": CHAT, "infra": CHAT,
+    "daily": CHAT, "dnd": CHAT, "infra": CHAT, "research_de": CHAT,   # research_de: Daniel 2026-09-24
     "avernus": RECORDING, "pirates": RECORDING, "dm_analysis": RECORDING,
     "meetings": RECORDING,
     "briefing": EMAIL,
