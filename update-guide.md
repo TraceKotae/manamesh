@@ -1041,7 +1041,8 @@ only a backstop for hangs — never on a time sized for an internet line.
   bounded by the forge's own `timeout:` in `ci/forge-gate.yml`; the press keeps no copy of
   that number.
 - **What cannot be read is never a stall and never progress**: the gate's line says
-  `(jobs unread)`, a download's says `stall unread`, and only the ceiling applies. A Pi
+  `(jobs unread)`, or `MR unread` while its GitLab is not answering, a download's says
+  `stall unread`, and only the ceiling applies. A Pi
   round that cannot read the hoststats snapshot for 45 min reds, saying so.
 - `7-pi-lane`'s line gains `nothing moved for N min (stalled at 45)` once the lane has been
   quiet for 5 min. The units' own `TimeoutStartSec` — the press 12 h, the Pi round 7 h — are
@@ -1141,6 +1142,26 @@ the task's Log. **Proven in press the same day (15:05–15:10Z):** !596 merged a
 `rebasing (1/2) and re-gating`, the new head 8da4ec82 re-gated and landed as `1d118ae5`,
 the ladder ran green and the receipt read `Rebased under the gate: manamesh
 d501c038→8da4ec82 (main moved)` — one extra gate, two minutes.
+
+### A merge waits for a GitLab that is not answering ([[press-merge-forge-restarting]])
+
+When an update moves GitLab, msa2's upgrade door stops msa2's GitLab for a fresh backup and
+starts it again while msa2 stages (`hosts/msa2/gitlab-upgrade-preflight.sh`), and the press
+merges nixci on that same GitLab moments later, at `4-siblings`. The door's GitLab took 76 s
+to answer again on 2026-09-23; the merge met `Connection refused` 12 s in and the run
+crashed. Every press merge — `4-merge`, `4-siblings` and the Pi round's — now **waits** for a
+GitLab that is not answering (no connection, a dropped or timed-out one, or its front's
+502/503/504 while the app boots; any other status is an answer): it reads the MR every 15 s,
+up to **30 min** for the whole merge (Daniel, 2026-09-24), and names the wait on the wall
+(`nixci's GitLab (https://gitlab.manamesh.org, MR !42) is not answering (…) — waiting for
+it`). Once GitLab answers, the MR is read **before anything is sent again**: a merge whose
+reply was lost may have landed, and it counts only at the head the press pinned — a merge at
+any other head is refused by name. Past the bound the merge refuses by name, the MR left
+open. The receipt names every wait: *"Waited for a GitLab to answer: nixci 64 s for
+https://gitlab.manamesh.org ([Errno 111] Connection refused)."* The gate reads the same
+silence as `unread` (`MR unread — its GitLab is not answering (…)`): no stall judgment,
+only its ceiling — its MR read used to crash the run instead. `deploy`'s wait already read an
+unreadable forge as `unread`.
 
 ### Drilling the press — the three seams ([[press-vendor-hold-drill]])
 

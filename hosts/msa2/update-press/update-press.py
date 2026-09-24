@@ -93,6 +93,7 @@ Local dry run (no credentials, no push; DOES rewrite the workspace's flake.lock)
 import base64
 import copy
 import glob
+import http.client
 import io
 import json
 import os
@@ -236,6 +237,16 @@ REBASE_POLL_S, REBASE_WAIT_MAX_S = 5, 5 * 60
 # GitLab's own words for "not right now, ask again" — everything else it says is a state
 # a wait cannot change (the estate's rollup rule: never read "could not" as "not yet").
 MERGE_TRANSIENT = ("checking", "unchecked", "preparing", "ci_still_running")
+# A merge waits out a GitLab that is not answering ([[press-merge-forge-restarting]]). When an
+# update moves GitLab, msa2's upgrade door restarts msa2's GitLab for a fresh backup while msa2
+# stages (hosts/msa2/gitlab-upgrade-preflight.sh), and 4-siblings merges nixci on that same
+# GitLab moments later. Measured 2026-09-23: the door started the pod at 18:40:37Z, the merge
+# met `Connection refused` at 18:40:49Z and crashed the run, and GitLab answered again at
+# 18:41:53Z. Not answering = no connection, a dropped or timed-out one, or its front saying
+# 502/503/504 while the app boots; every other status is an answer. The bound is Daniel's
+# (2026-09-24), against the door's 76 s and a whole msa2 reboot's ~6½ min (2026-08-15).
+FORGE_AWAY_CODES = (502, 503, 504)
+FORGE_BACK_POLL_S, FORGE_BACK_MAX_S = 15, 30 * 60
 STAGE_POLL_S, STAGE_MAX_S = 30, 60 * 60
 BACKUP_POLL_S, BACKUP_MAX_S = 30, 90 * 60
 WAVE_POLL_S, WAVE_MAX_S = 15, 20 * 60
@@ -3141,10 +3152,19 @@ def gate_step(track: dict, mr: dict, jobs, expected: str, now_s: float) -> tuple
 
 
 def gate_read(g: dict, expected: str) -> tuple:
-    """One gate's poll: its MR, and — once the MR's head pipeline is the pushed sha's — that
-    pipeline's jobs (None when unread: a failed read is never a verdict)."""
+    """One gate's poll: (its MR, that pipeline's jobs, why the MR is unread). The jobs are
+    read once the MR's head pipeline is the pushed sha's (None when unread: a failed read is
+    never a verdict). A GitLab that is not answering leaves the MR unread — (None, None,
+    why) — where it used to crash the run; any real answer still raises
+    ([[press-merge-forge-restarting]])."""
     kw = {"base": g.get("base"), "project": g.get("project")}
-    mr = _api("/merge_requests/%d" % g["iid"], g["token"], **kw)
+    try:
+        mr = _api("/merge_requests/%d" % g["iid"], g["token"], **kw)
+    except Exception as e:  # noqa: BLE001 — forge_away sorts silence from an answer
+        why = forge_away(e)
+        if why is None:
+            raise
+        return None, None, why
     pipe = mr.get("head_pipeline") or {}
     jobs = None
     if pipe.get("id") and (not expected or pipe.get("sha") == expected):
@@ -3153,7 +3173,7 @@ def gate_read(g: dict, expected: str) -> tuple:
             jobs = got if isinstance(got, list) else None
         except Exception:  # noqa: BLE001 — unread, never a verdict
             jobs = None
-    return mr, jobs
+    return mr, jobs, None
 
 
 def running_elsewhere(gates: list) -> tuple:
@@ -3198,7 +3218,13 @@ def watch_gates(gates: list) -> dict:
         for g in gates:
             if g["name"] in shas:
                 continue
-            mr, jobs = gate_read(g, g.get("head", ""))
+            mr, jobs, silent = gate_read(g, g.get("head", ""))
+            if silent:
+                # Cannot see it: no stall judgment, the ceiling only — the `jobs unread` rule.
+                tracks[g["name"]]["moved"] = now_s
+                waiting.append("%s: MR unread — its GitLab is not answering (%s)"
+                               % (g["name"], silent))
+                continue
             verdict, info = gate_step(tracks[g["name"]], mr, jobs, g.get("head", ""), now_s)
             if verdict == "green":
                 shas[g["name"]] = info
@@ -3297,9 +3323,14 @@ def regate_one(g: dict, head: str, point: str) -> str:
     t0 = time.monotonic()
     track: dict = {}
     while True:
-        mr, jobs = gate_read(g, head)
+        mr, jobs, silent = gate_read(g, head)
         now_s = time.time()
-        verdict, info = gate_step(track, mr, jobs, head, now_s)
+        if silent:
+            track["moved"] = now_s   # cannot see it: the ceiling only
+            mr = {}
+            verdict, info = "wait", "MR unread — its GitLab is not answering (%s)" % silent
+        else:
+            verdict, info = gate_step(track, mr, jobs, head, now_s)
         if verdict == "green":
             return info
         if verdict == "red":
@@ -3343,6 +3374,55 @@ def squash_message(title: str) -> str:
     return "%s\n\n%s\n" % (title, PRESS_MARKER)
 
 
+def forge_away(e) -> str | None:
+    """Pure (self-tested): why this exception means the GitLab did not answer — or None when
+    it answered, and the answer is the caller's to read. An HTTPError is an answer unless its
+    code is one a GitLab's front gives while the app boots (FORGE_AWAY_CODES)."""
+    if isinstance(e, urllib.error.HTTPError):
+        return "HTTP %d" % e.code if e.code in FORGE_AWAY_CODES else None
+    if isinstance(e, urllib.error.URLError):
+        return str(e.reason)
+    if isinstance(e, (OSError, http.client.HTTPException)):
+        return "%s: %s" % (type(e).__name__, e)   # a timeout, or a reply cut off mid-way
+    return None
+
+
+def await_forge(read, why: str, since: float, point: str, who: str) -> dict:
+    """Wait for a GitLab that did not answer: `read()` — a GET, safe to repeat — every
+    FORGE_BACK_POLL_S until it returns, and return what it read. `since` (monotonic) is when
+    this merge first met the silence, so every wait inside one merge shares one bound; past
+    it the merge refuses by name. A reply that is an answer re-raises at once."""
+    while True:
+        waited = time.monotonic() - since
+        if waited >= FORGE_BACK_MAX_S:
+            raise MergeRefused("%s did not answer for %d min (last: %s) — the merge is "
+                               "unconfirmed and the MR left open"
+                               % (who, FORGE_BACK_MAX_S // 60, why))
+        write_state(point, "%s is not answering (%s) — waiting for it: %d s so far, bound "
+                    "%d min" % (who, why, waited, FORGE_BACK_MAX_S // 60))
+        time.sleep(FORGE_BACK_POLL_S)
+        try:
+            return read()
+        except Exception as e:  # noqa: BLE001 — an answer re-raises
+            why = forge_away(e)
+            if why is None:
+                raise
+
+
+def forge_wait_note(st: dict, prefix: str) -> str:
+    """Pure (self-tested): the receipt's clause for merges that waited out a GitLab that was
+    not answering — EMPTY when none did, so an ordinary receipt reads as it did. `prefix`
+    picks the round by point: '4' for round 1's merges, '7' for the Pi round's."""
+    ws = [w for w in (st or {}).get("forge_waits") or []
+          if isinstance(w, dict) and str(w.get("point", "")).startswith(prefix)]
+    if not ws:
+        return ""
+    return (" Waited for a GitLab to answer: %s."
+            % "; ".join("%s %d s for %s (%s)" % (w.get("repo", "?"), w.get("waited_s") or 0,
+                                                w.get("gitlab", "?"), w.get("why", "?"))
+                        for w in ws))
+
+
 def merge(token: str, iid: int, head_sha: str, title: str,
           base: str | None = None, project: str | None = None,
           marker: bool = True, regate=None, point: str = "4-merge",
@@ -3363,30 +3443,76 @@ def merge(token: str, iid: int, head_sha: str, title: str,
     lanes, so a stage-only marker there would be a lie nothing reads. Note the six repos do
     not share a merge method — the three ff ones tip main with the squash commit itself,
     while manamesh/forgepi and architecture/{watchpi,buildpi} wrap it in a merge commit —
-    so the returned sha is squash-first, and nothing downstream keys a sibling tip on it."""
+    so the returned sha is squash-first, and nothing downstream keys a sibling tip on it.
+
+    A GitLab that does not answer — msa2's own staging restarts msa2's GitLab when an update
+    moves it ([[press-merge-forge-restarting]]) — is WAITED for, up to FORGE_BACK_MAX_S for
+    the whole merge, and then read before anything is sent again: a merge whose reply was
+    lost may have landed, and it counts only at the head this merge pinned."""
     rebases = 0
+    who = "%s's GitLab (%s, MR !%d)" % (name, base or FORGE_URL, iid)
+    away: dict = {}   # the first silence this merge met: since (monotonic), at, why
+
+    def mr_get() -> dict:
+        return _api("/merge_requests/%d" % iid, token, base=base, project=project)
+
+    def answered(e) -> dict:
+        """The MR once its GitLab answers again — or `e` re-raised when it DID answer."""
+        why = forge_away(e)
+        if why is None:
+            raise e
+        if not away:
+            away.update(since=time.monotonic(), at=_now(), why=why)
+        mr = await_forge(mr_get, why, away["since"], point, who)
+        if not away.get("recorded"):
+            # Recorded when it happens, like a rebase: the receipt is written by another
+            # process, and a red after this point must still show the wait took place.
+            away["recorded"] = True
+            _state.setdefault("forge_waits", []).append(
+                {"repo": name, "point": point, "gitlab": base or FORGE_URL, "at": away["at"],
+                 "waited_s": int(time.monotonic() - away["since"]), "why": away["why"]})
+            _flush()
+            write_state(point, "%s answered again after %d s — reading the MR before "
+                        "merging" % (who, time.monotonic() - away["since"]))
+        return mr
+
+    def read() -> dict:
+        try:
+            return mr_get()
+        except Exception as e:  # noqa: BLE001 — answered() re-raises an answer
+            return answered(e)
 
     def attempt(sha: str):
-        """One sha-pinned merge through GitLab's transient window -> (landed, None) |
-        (None, why)."""
+        """One sha-pinned merge through GitLab's transient window and through its silence
+        -> (landed, None) | (None, why)."""
         payload = {"sha": sha, "squash": True, "should_remove_source_branch": True,
                    "squash_commit_message": squash_message(title) if marker
                    else title + "\n"}
-        for i in range(5):
+        tries = 0
+        while True:
             try:
                 _api("/merge_requests/%d/merge" % iid, token, data=payload, method="PUT",
                      base=base, project=project)
-                mr = _api("/merge_requests/%d" % iid, token, base=base, project=project)
+            except Exception as e:  # noqa: BLE001 — sorted here; the rest re-raises
+                if isinstance(e, urllib.error.HTTPError) and e.code in (405, 406):
+                    why = merge_block(read())
+                    tries += 1
+                    if why != "transient" or tries == 5:
+                        return None, why
+                    time.sleep(10)
+                    continue
+                mr = answered(e)
+                if mr.get("state") != "merged":
+                    continue   # back, and still open: the same pinned merge again
+                if mr.get("sha") != sha:
+                    raise MergeRefused("%s: the MR reads merged at %s, not at the head this "
+                                       "merge pinned (%s) — not taking a merge the press "
+                                       "did not gate (MR !%d)"
+                                       % (name, str(mr.get("sha"))[:8], sha[:8], iid))
+                # the PUT landed before its reply was lost
                 return (mr.get("squash_commit_sha") or mr.get("merge_commit_sha") or ""), None
-            except urllib.error.HTTPError as e:
-                if e.code not in (405, 406):
-                    raise
-                why = merge_block(_api("/merge_requests/%d" % iid, token, base=base,
-                                       project=project))
-                if why != "transient" or i == 4:
-                    return None, why
-                time.sleep(10)
-        return None, "transient"  # unreachable; the loop returns on its last pass
+            mr = read()
+            return (mr.get("squash_commit_sha") or mr.get("merge_commit_sha") or ""), None
 
     while True:
         landed, why = attempt(head_sha)
@@ -4435,14 +4561,16 @@ def resume():
             % (RESUME_GATUS_MAX_S // 60, ", ".join(sorted(map(str, reds))[:12])))
     write_state("6-done", "round 1 green — x86 landed, estate green. %s. %s. %s. %s. %s%s%s"
                 % (gitlab_summary(), recipes_summary(), images_summary(),
-                   sources_summary(), sibling_summary(), rebase_note(_state),
+                   sources_summary(), sibling_summary(),
+                   rebase_note(_state) + forge_wait_note(_state, "4"),
                    reboot_note(_state) + downloads_note(_state)),
                 verdict="green")
     ntfy("update round 1 COMPLETE: %s activated on msa2/nas/kopia — backups taken, "
          "nas/kopia/msa2 rebooted, pods up, Gatus green. %s. %s. %s. %s. %s.%s%s %s%s"
          % (landed[:8], gitlab_summary(), recipes_summary(), images_summary(),
             sources_summary(), sibling_summary(),
-            rebase_note(_state), reboot_note(_state) + downloads_note(_state),
+            rebase_note(_state) + forge_wait_note(_state, "4"),
+            reboot_note(_state) + downloads_note(_state),
             st.get("mr") or "",
             " Round 2 (the Pi round) starts now: %s." % ", ".join(gated_pis())
             if gated_pis() else ""))
@@ -4906,6 +5034,7 @@ def pi_round():
     verdict, summary = round_verdict(boxes)
     if ended:
         summary += " (%s)" % ended
+    summary += forge_wait_note(_state, "7")
     if verdict == "green":
         write_round("7-pi-done", "Pi round green — %s" % summary, verdict="green")
         ntfy("Pi round COMPLETE: %s" % summary)
@@ -7102,6 +7231,21 @@ def _self_test():
           merge_block({"merge_status": "cannot_be_merged"}), "cannot_be_merged")
     check("block: an MR that says nothing is 'unknown', never 'transient'",
           merge_block({}), "unknown")
+    # A GitLab that did not answer ([[press-merge-forge-restarting]]): what counts as silence.
+    check("forge_away: a front's 502 while the app boots is silence",
+          forge_away(_FakeErr(502)), "HTTP 502")
+    check("forge_away: any other status is an answer", forge_away(_FakeErr(404)), None)
+    check("forge_away: a refused connection is silence",
+          forge_away(urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))),
+          "[Errno 111] Connection refused")
+    check("forge_away: a timeout and a reply cut off are silence",
+          (forge_away(TimeoutError("timed out")),
+           forge_away(http.client.RemoteDisconnected("closed"))),
+          ("TimeoutError: timed out", "RemoteDisconnected: closed"))
+    check("forge_away: a reply that is not JSON is not silence",
+          forge_away(ValueError("Expecting value")), None)
+    check("receipt: no GitLab wait, no clause",
+          (forge_wait_note({}, "4"), forge_wait_note(None, "7")), ("", ""))
     check("receipt: no rebase, no clause", rebase_note({"rebases": []}), "")
     check("receipt: no state at all is still empty", rebase_note(None), "")
     check("receipt: one rebase is named with both shas",
@@ -7494,6 +7638,127 @@ def _self_test():
             check("re-gate: a stalled rebased head refuses by name",
                   "STALLED at the gate" in refusal and "left open" in refusal, True)
 
+            # 11. A GitLab that is not answering ([[press-merge-forge-restarting]]): the merge
+            #     waits for it on the moved clock, reads the MR before sending anything again,
+            #     and refuses by name at the bound. The first case is 2026-09-23's crash.
+            real_back = FORGE_BACK_POLL_S
+            globals()["FORGE_BACK_POLL_S"] = 300   # six polls in the bound: a short journal
+            refused = urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
+            opened = {"iid": 42, "state": "opened", "sha": "a" * 40, "web_url": "u"}
+            merged = dict(opened, state="merged", squash_commit_sha="s" * 40)
+
+            def silent_forge(puts, gets):
+                """What each PUT and each GET answers, in order, the last one repeating — an
+                exception instance is raised, a dict is the reply."""
+                st = {"PUT": 0, "GET": 0}
+
+                def stub(req, *a, **k):
+                    m = "PUT" if req.get_method() == "PUT" else "GET"
+                    out = (puts if m == "PUT" else gets)[
+                        min(st[m], len(puts if m == "PUT" else gets) - 1)]
+                    st[m] += 1
+                    if isinstance(out, BaseException):
+                        raise out
+                    return _Body(out)
+                return st, stub
+
+            def nixci_merge():
+                return merge("tok", 42, "a" * 40, "press: t", base="https://gitlab.manamesh.org",
+                             project="manamesh/nixci", marker=False, point="4-siblings",
+                             name="nixci")
+            try:
+                _state["forge_waits"] = []
+                st, urllib.request.urlopen = silent_forge(
+                    [refused, {"iid": 42}],
+                    [refused, _FakeErr(502, b"GitLab is not responding"), opened, merged])
+                check("silent GitLab: 2026-09-23's refusal is waited out and the merge lands",
+                      (nixci_merge(), st["PUT"]), ("s" * 40, 2))
+                check("silent GitLab: the wait is recorded — repo, point, how long, first why",
+                      [(w["repo"], w["point"], w["waited_s"], w["why"])
+                       for w in _state["forge_waits"]],
+                      [("nixci", "4-siblings", 900, "[Errno 111] Connection refused")])
+                check("silent GitLab: and the round-1 receipt names it, the Pi round's does not",
+                      (forge_wait_note(_state, "4"), forge_wait_note(_state, "7")),
+                      (" Waited for a GitLab to answer: nixci 900 s for "
+                       "https://gitlab.manamesh.org ([Errno 111] Connection refused).", ""))
+
+                st, urllib.request.urlopen = silent_forge(
+                    [http.client.RemoteDisconnected("Remote end closed connection without "
+                                                    "response")], [merged])
+                check("silent GitLab: a merge whose reply was lost is read, never sent twice",
+                      (nixci_merge(), st["PUT"]), ("s" * 40, 1))
+
+                st, urllib.request.urlopen = silent_forge([{"iid": 42}],
+                                                          [TimeoutError("timed out"), merged])
+                check("silent GitLab: a read cut off after the merge waits too",
+                      (nixci_merge(), st["PUT"]), ("s" * 40, 1))
+
+                st, urllib.request.urlopen = silent_forge([refused], [dict(merged, sha="z" * 40)])
+                try:
+                    nixci_merge()
+                    refusal = "no exception"
+                except MergeRefused as e:
+                    refusal = str(e)
+                check("silent GitLab: a merge at a head the press did not pin is refused",
+                      "merged at zzzzzzzz" in refusal and "did not gate" in refusal, True)
+
+                _state["forge_waits"] = []
+                st, urllib.request.urlopen = silent_forge([refused], [refused])
+                try:
+                    nixci_merge()
+                    refusal = "no exception"
+                except MergeRefused as e:
+                    refusal = str(e)
+                check("silent GitLab: one that never answers refuses at the bound, by name",
+                      ("nixci's GitLab (https://gitlab.manamesh.org, MR !42) did not answer "
+                       "for 30 min (last: [Errno 111] Connection refused)" in refusal,
+                       "left open" in refusal, st["GET"], _state["forge_waits"]),
+                      (True, True, FORGE_BACK_MAX_S // FORGE_BACK_POLL_S, []))
+
+                st, urllib.request.urlopen = silent_forge([_FakeErr(401, b"401 Unauthorized")],
+                                                          [opened])
+                try:
+                    nixci_merge()
+                    got = "no exception"
+                except urllib.error.HTTPError as e:
+                    got = e.code
+                check("silent GitLab: an answer is never a wait — a 401 raises at once",
+                      (got, st["GET"], _state["forge_waits"]), (401, 0, []))
+
+                # The gate's MR read: silence is `unread` — never a crash, never a stall.
+                def flaky_gate(silent_polls):
+                    st = {"poll": 0}
+
+                    def stub(req, *a, **k):
+                        if "/merge_requests/" in req.full_url:
+                            st["poll"] += 1
+                            if st["poll"] <= silent_polls:
+                                raise refused
+                            return _Body({"iid": 7, "sha": "b" * 40, "web_url": "u",
+                                          "head_pipeline": {"id": 9, "sha": "b" * 40,
+                                                            "status": "success"}})
+                        return _Body({})   # ntfy
+                    return st, stub
+
+                st, urllib.request.urlopen = flaky_gate(3)   # 30 min silent > the 20-min stall
+                check("silent GitLab: the gate reads it as unread and follows it to its green",
+                      (watch_gates(gates9), st["poll"]), ({"manamesh": "b" * 40}, 4))
+                st, urllib.request.urlopen = flaky_gate(2)
+                check("silent GitLab: so does a rebased head's re-gate",
+                      regate_one(gate, "b" * 40, "4-merge"), "b" * 40)
+                st, urllib.request.urlopen = flaky_gate(10 ** 6)
+                try:
+                    watch_gates(gates9)
+                    out = "no exit"
+                except SystemExit:
+                    out = _state.get("detail", "")
+                check("silent GitLab: a gate that stays unread meets only the ceiling, by name",
+                      ("did not conclude within the 60-min ceiling" in out,
+                       "MR unread — its GitLab is not answering ([Errno 111] Connection "
+                       "refused)" in out), (True, True))
+            finally:
+                globals()["FORGE_BACK_POLL_S"] = real_back
+
             # 10. Every wait reads the failure it waits on ([[press-one-run]] session 3):
             #     point 4's deploy wait, 4-staged's unreadable host, 6-finalize's quarantine
             #     and its bound — each loop driven through its failure, on the moved clock.
@@ -7815,7 +8080,7 @@ def _self_test():
           "machine incl. the false-landing trap and the reboot stages — rebooting/"
           "booted/committed/reverted, the per-box window, the loop seam — the "
           "defer-vs-red verdict, the "
-          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass) and its vendor-hold DRILL (the seam doctors one variable of one named sibling's lock and the REAL guard writes the hold, the same lock undrilled still passes, the caller's lock unmutated, no leak to another sibling or another drill, and a shape the seam cannot use is 'unavailable' rather than a silent pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: a fresh green met, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched), the press's own PATH (every required tool carries its why, a missing one is named in declaration order, and the two INHERITED from prefetch-yarn-deps' branches are declared rather than assumed), that tool's MASKING (node noise and stack frames dropped, the Error line and object dump kept, the worker-race named with the way to see the cause, a different rm failure not mistaken for it, the excerpt bounded), the self-test's own journal marker, and the waits that follow progress (a download under the real follow tool keeps its code, stdout and stderr; a stall and a ceiling hold by a verdict-first reason and land in the receipt; a missing report is an error; the gate reds a failed job at the first poll, never an old head's, a blip the gate retries or an unreadable job list, stalls only when nothing runs anywhere, follows a runner busy elsewhere and a 2-h job, and keeps its ceiling; the Pi round's lane reading — stages, a blind snapshot, counters over the floor, a restarted fetch, an unread counter), the waits that read their failure (main's gate followed to `deploy`: a failed job reds at the first poll, a newer pipeline buries the one it superseded, a green gate whose push never shows reds, a stall and the ceiling; an unreadable wave host named with its reason and how long; 6-finalize reds a quarantine at the read that sees it, starts an idle pull once a minute at most and holds its bound over a running one), and the run record's one writer (a crash marks the run it belongs to or leaves the record alone, a refused press writes nothing, the self-test leaves the state as it found it and holds no record)"
+          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass) and its vendor-hold DRILL (the seam doctors one variable of one named sibling's lock and the REAL guard writes the hold, the same lock undrilled still passes, the caller's lock unmutated, no leak to another sibling or another drill, and a shape the seam cannot use is 'unavailable' rather than a silent pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), a merge that waits out a GitLab that is not answering (a refused connection and a booting front's 502 waited through, a lost reply read before anything is sent again, a merge at a head the press did not pin refused, the bound by name, an answer never waited on, the receipt clause per round; the gate and a re-gate reading it as unread to their green or their ceiling), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: a fresh green met, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched), the press's own PATH (every required tool carries its why, a missing one is named in declaration order, and the two INHERITED from prefetch-yarn-deps' branches are declared rather than assumed), that tool's MASKING (node noise and stack frames dropped, the Error line and object dump kept, the worker-race named with the way to see the cause, a different rm failure not mistaken for it, the excerpt bounded), the self-test's own journal marker, and the waits that follow progress (a download under the real follow tool keeps its code, stdout and stderr; a stall and a ceiling hold by a verdict-first reason and land in the receipt; a missing report is an error; the gate reds a failed job at the first poll, never an old head's, a blip the gate retries or an unreadable job list, stalls only when nothing runs anywhere, follows a runner busy elsewhere and a 2-h job, and keeps its ceiling; the Pi round's lane reading — stages, a blind snapshot, counters over the floor, a restarted fetch, an unread counter), the waits that read their failure (main's gate followed to `deploy`: a failed job reds at the first poll, a newer pipeline buries the one it superseded, a green gate whose push never shows reds, a stall and the ceiling; an unreadable wave host named with its reason and how long; 6-finalize reds a quarantine at the read that sees it, starts an idle pull once a minute at most and holds its bound over a running one), and the run record's one writer (a crash marks the run it belongs to or leaves the record alone, a refused press writes nothing, the self-test leaves the state as it found it and holds no record)"
           % (ran["n"], ran["n"]))
 
 
@@ -8067,8 +8332,8 @@ def _press():
             orchestrate(tip, expect_stage=False)
             return
         write_state("4-siblings", "x86 sibling landings merged — each converges via "
-                    "its own lane; nothing to stage on the wave hosts. %s"
-                    % sibling_summary(), verdict="green")
+                    "its own lane; nothing to stage on the wave hosts. %s%s"
+                    % (sibling_summary(), forge_wait_note(_state, "4")), verdict="green")
         ntfy("update press: sibling-only round 1 complete — %s. nixci converges on "
              "its timer (≤15 min)%s" % (sibling_summary(),
                                         "; the Pi round starts now: %s."
