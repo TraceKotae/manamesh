@@ -25,6 +25,12 @@
 # measured 2026-09-04). The headless recording lanes leave it unset: their
 # handlers spell vault/ themselves and read the transcript through a mount at
 # the root. Required whenever quartz_render is true (schema-enforced).
+#
+# max_turns is set on NO profile: every run gets the runner's one turn limit and
+# timeout (500 turns, 4 h — worker/claude/runner.py), which catch a run that loops,
+# not a long answer (Daniel 2026-09-24, [[obsidianai-long-runs]]); a run that reaches
+# either one fails by name. The recording lanes' 50/30 and the briefing's 60 went with
+# the chat rooms' 25 (tests/test_runner_tools.py pins that none comes back).
 
 - id: daily
   display_name: Daily
@@ -148,7 +154,6 @@
   tools: [Bash, Read, Write, Edit, Glob, Grep]
   model: opus                   # PIN — recording pipeline stays off Fable (ADR-0050)
   effort: high                  # the Stage-1 spike validated high (725-word note, $0.86)
-  max_turns: 50
   quartz_render: false          # the content repo's own publish CI renders Quartz
 
 - id: pirates
@@ -169,7 +174,6 @@
   tools: [Bash, Read, Write, Edit, Glob, Grep]   # a recording lane (avernus's note)
   model: opus                   # PIN — recording pipeline stays off Fable (ADR-0050)
   effort: high
-  max_turns: 50
   quartz_render: false
 
 # Stage 2b (ADR-0038): the DM's PRIVATE analysis vault (avernus-dm-vault),
@@ -211,7 +215,6 @@
   tools: [Bash, Read, Write, Edit, Glob, Grep]   # a recording lane (avernus's note)
   model: opus                   # PIN — recording pipeline stays off Fable (ADR-0050)
   effort: high
-  max_turns: 50
   quartz_render: false
 
 # Stage 3 (ADR-0038): the Daniel-only meeting-minutes vault, HEADLESS. The SINGLE-
@@ -238,7 +241,6 @@
   tools: [Bash, Read, Write, Edit, Glob, Grep]   # a recording lane (avernus's note)
   model: opus                   # PIN — recording pipeline stays off Fable (ADR-0050)
   effort: high
-  max_turns: 30                 # one transcript in, one summary out — few turns
   quartz_render: false
 
 # ADR-0046 (mailmesh cycle 3): the MORNING-BRIEFING lane, HEADLESS, over the SAME
@@ -269,5 +271,4 @@
   tools: [Read, Write, Edit, Glob, Grep]
   model: opus                   # PIN (Daniel 2026-07-22): the daily briefing stays off Fable (ADR-0051)
   effort: max                   # Daniel 2026-07-05: the briefing gets full effort
-  max_turns: 60                 # a day of mail = many small Reads, one Write
   quartz_render: false          # obsidianbuddy's own publish CI renders on push

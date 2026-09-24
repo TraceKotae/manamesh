@@ -76,6 +76,9 @@ def _profile(**overrides):
 
 # The CLI's first event names the tools it offered; these profiles name none.
 _INIT_NO_TOOLS = '{"type":"system","subtype":"init","tools":[]}\n'
+# A finished run's last line, as the CLI prints it: a result line without its subtype
+# is one the runner does not know, and a run that ends in one fails.
+_RESULT_OK = '{"type":"result","subtype":"success","is_error":false,"result":"ok"}\n'
 
 
 def _writable(**overrides):
@@ -115,7 +118,7 @@ def test_run_claude_code_honors_timeout(monkeypatch):
     def fake_run(cmd, **kwargs):
         captured["timeout"] = kwargs.get("timeout")
         return types.SimpleNamespace(
-            stdout=_INIT_NO_TOOLS + '{"type":"result","result":"ok"}\n', stderr="", returncode=0,
+            stdout=_INIT_NO_TOOLS + _RESULT_OK, stderr="", returncode=0,
         )
 
     monkeypatch.setattr(runner.subprocess, "run", fake_run)
@@ -191,7 +194,7 @@ def test_run_claude_code_stands_in_the_vault(monkeypatch):
     def fake_run(cmd, **kwargs):
         captured["cwd"] = kwargs.get("cwd")
         return types.SimpleNamespace(
-            stdout=_INIT_NO_TOOLS + '{"type":"result","result":"ok"}\n', stderr="", returncode=0,
+            stdout=_INIT_NO_TOOLS + _RESULT_OK, stderr="", returncode=0,
         )
 
     monkeypatch.setattr(runner.subprocess, "run", fake_run)
@@ -267,3 +270,43 @@ def test_commit_and_push_reports_unreachable_gitlab(monkeypatch):
     changes, note = ask_claude._commit_and_push("/w", "hi", None, api, _vaulted())
     assert changes == [{"action": "create", "path": "test.md"}]
     assert note.startswith("I couldn't reach GitLab")
+
+
+# --- a stopped run ([[obsidianai-long-runs]]) ----------------------------------------
+
+
+def test_a_stopped_run_fails_the_job_with_the_reason_first(monkeypatch):
+    # The room sees everything the run wrote, under the reason (Daniel 2026-09-24: "i
+    # prefer to see everything"); the reason is the first line, which the hub shows.
+    monkeypatch.setattr(ask_claude, "check_remote", lambda *a, **k: True)
+    monkeypatch.setattr(ask_claude, "_sync_vault", lambda profile, path, att, text: text)
+    monkeypatch.setattr(ask_claude, "_build_prompt",
+                        lambda *a, **k: ("prompt", [], "sid", True, None))
+
+    def stopped(*a, **k):
+        raise runner.ClaudeStopped(
+            "Claude Code stopped at its 500-turn limit before finishing", "Still going.")
+
+    monkeypatch.setattr(ask_claude, "run_claude_code", stopped)
+    client = types.SimpleNamespace(get_conversation=lambda conv_id: {"model": "opus"})
+    job = {"id": "j1", "conversation_id": "c1", "payload": {"text": "build a deck"}}
+    with pytest.raises(RuntimeError) as failed:
+        ask_claude.handle_ask_claude(
+            job, client, types.SimpleNamespace(claude_code_path="claude"), _writable())
+    message = str(failed.value)
+    assert message.splitlines()[0] == \
+        "Claude Code stopped at its 500-turn limit before finishing."
+    assert message.endswith("Everything it wrote before it stopped:\n\nStill going.")
+
+
+def test_a_stopped_runs_message_keeps_its_latest_writing_under_the_event_limit():
+    # One Matrix event carries the failure; past Synapse's 64 KiB nothing arrives at all.
+    long = "x" * (ask_claude.STOPPED_TEXT_CHARS + 500) + "END"
+    message = ask_claude._stopped_message(runner.ClaudeStopped(
+        "Claude Code timed out after 14400 s before finishing", long))
+    assert message.splitlines()[0] == "Claude Code timed out after 14400 s before finishing."
+    assert "[the first 503 characters are left out]" in message
+    assert message.endswith("END")
+    assert len(message) < ask_claude.STOPPED_TEXT_CHARS + 200
+    assert ask_claude._stopped_message(runner.ClaudeStopped("Claude Code ended in x")) == \
+        "Claude Code ended in x."

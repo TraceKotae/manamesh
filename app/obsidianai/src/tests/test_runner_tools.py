@@ -192,6 +192,107 @@ def test_a_run_that_loaded_memory_fails(monkeypatch):
         runner.run_claude_code("p", _CONFIG, _profile(tools=["Read"]), "/tmp/f.log")
 
 
+# --- how long a run may go, and how it ends ([[obsidianai-long-runs]]) ----------------
+
+_INIT = {"type": "system", "subtype": "init", "tools": [], "model": "claude-opus-5-5"}
+_TOOL = {"type": "assistant", "message": {"content": [
+    {"type": "tool_use", "name": "Bash", "input": {"command": "ls"}}]}}
+_DONE = {"type": "result", "subtype": "success", "is_error": False, "result": "ok"}
+
+
+def _lines(*objs):
+    return "".join(json.dumps(x) + "\n" for x in objs)
+
+
+def _said(*texts):
+    return {"type": "assistant",
+            "message": {"content": [{"type": "text", "text": t} for t in texts]}}
+
+
+def test_every_lane_gets_the_one_loop_catching_limit(monkeypatch):
+    # 500 turns and 4 h catch a run that loops; a long answer runs to its end (Daniel
+    # 2026-09-24). No shipped profile brings back a cap of its own.
+    captured = {}
+    monkeypatch.setattr(runner.subprocess, "run", _fake_run(captured, _stream([])))
+    runner.run_claude_code("p", _CONFIG, _profile(), "/tmp/f.log")
+    assert _flag(captured["cmd"], "--max-turns") == "500"
+    assert captured["timeout"] == 4 * 60 * 60
+    assert [p.id for p in _shipped_profiles() if p.max_turns is not None] == []
+
+
+def test_each_run_logs_the_model_its_alias_resolved_to(monkeypatch, caplog):
+    # A press moved the `opus` alias to Opus 5.5 and nothing said so (2026-09-24);
+    # the init event names the model, and the offer line logs it.
+    monkeypatch.setattr(runner.subprocess, "run", _fake_run({}, _lines(_INIT, _DONE)))
+    with caplog.at_level("INFO", logger=runner.logger.name):
+        runner.run_claude_code("p", _CONFIG, _profile(), "/tmp/f.log")
+    assert "model claude-opus-5-5" in caplog.text
+
+
+def test_a_finished_run_answers_with_everything_it_wrote(monkeypatch):
+    # The progress notes a long run writes stay in the reply, ahead of the answer
+    # (Daniel 2026-09-24: "i prefer to see everything").
+    stdout = _lines(_INIT, _said("Still researching."), _TOOL, _said("The deck."),
+                    {**_DONE, "result": "The deck."})
+    monkeypatch.setattr(runner.subprocess, "run", _fake_run({}, stdout))
+    reply = runner.run_claude_code("p", _CONFIG, _profile(), "/tmp/f.log")
+    assert reply == "Still researching.\n\nThe deck."
+
+
+def test_a_run_stopped_at_its_turn_limit_fails_with_what_it_wrote(monkeypatch):
+    # 2026-09-24: two answers stopped at the old 25 turns, and their progress notes
+    # were posted as the answer. A stopped run fails by name, carrying its text.
+    stdout = _lines(_INIT, _said("Still researching."), _TOOL,
+                    {"type": "result", "subtype": "error_max_turns", "is_error": True,
+                     "num_turns": 501})
+    monkeypatch.setattr(runner.subprocess, "run", _fake_run({}, stdout, returncode=1))
+    with pytest.raises(runner.ClaudeStopped) as stopped:
+        runner.run_claude_code("p", _CONFIG, _profile(), "/tmp/f.log")
+    assert str(stopped.value) == "Claude Code stopped at its 500-turn limit before finishing"
+    assert stopped.value.text == "Still researching."
+
+
+@pytest.mark.parametrize("result, returncode, reason", [
+    # an error comes back as subtype "success" with is_error set (the logged-out CLI)
+    ({"subtype": "success", "is_error": True, "terminal_reason": "api_error",
+      "result": "Not logged in · Please run /login"}, 1,
+     "Claude Code returned an error (api_error): Not logged in · Please run /login"),
+    ({"subtype": "error_during_execution", "is_error": True}, 1,
+     "Claude Code ended in error_during_execution"),
+    ({"is_error": False, "result": "ok"}, 0,
+     "Claude Code ended in a result line with no subtype"),
+    ({"subtype": "success", "is_error": False, "result": "ok"}, 1,
+     "Claude Code exited 1 after a success result"),
+    (None, -9, "Claude Code ended without a result line (exit -9)"),    # killed mid-run
+])
+def test_a_run_that_did_not_end_in_success_fails_by_name(
+        monkeypatch, result, returncode, reason):
+    lines = [_INIT, _said("halfway")]
+    if result is not None:
+        lines.append({"type": "result", **result})
+    monkeypatch.setattr(runner.subprocess, "run",
+                        _fake_run({}, _lines(*lines), returncode=returncode))
+    with pytest.raises(runner.ClaudeStopped) as stopped:
+        runner.run_claude_code("p", _CONFIG, _profile(), "/tmp/f.log")
+    assert str(stopped.value) == reason
+    assert stopped.value.text.startswith("halfway")
+
+
+def test_a_timed_out_run_fails_with_what_it_printed(monkeypatch):
+    # subprocess.run leaves the output so far on the exception — as bytes even under
+    # text=True (measured on the flake's python 3.13.15).
+    printed = _lines(_INIT, _said("Still going."), _TOOL).encode()
+
+    def fake(cmd, **kwargs):
+        raise runner.subprocess.TimeoutExpired(cmd, kwargs["timeout"], output=printed)
+
+    monkeypatch.setattr(runner.subprocess, "run", fake)
+    with pytest.raises(runner.ClaudeStopped) as stopped:
+        runner.run_claude_code("p", _CONFIG, _profile(), "/tmp/f.log", timeout=7)
+    assert str(stopped.value) == "Claude Code timed out after 7 s before finishing"
+    assert stopped.value.text == "Still going."
+
+
 # --- the one-shots -------------------------------------------------------------------
 
 
@@ -346,16 +447,19 @@ def test_the_real_cli_offers_each_lane_its_tools_and_no_memory(monkeypatch, tmp_
         prof.agent_cwd.mkdir(parents=True)
         seen.clear()
         memories.clear()
-        out = runner.run_claude_code("hi", config, prof, str(tmp_path / "f.log"),
-                                     timeout=120, session_id=str(uuid.uuid4()))
-        assert "Not logged in" in out, (shipped.id, out)   # it never reached the API
+        # It never reached the API, and the CLI's error result fails the run by name
+        # in the CLI's own words — the shape of every stopped run, read on each press.
+        with pytest.raises(runner.ClaudeStopped, match="returned an error.*Not logged in"):
+            runner.run_claude_code("hi", config, prof, str(tmp_path / "f.log"),
+                                   timeout=120, session_id=str(uuid.uuid4()))
         assert [sorted(x) for x in seen] == [SETTLED[shipped.id]], shipped.id
         assert memories == [None], (shipped.id, memories)
 
     seen.clear()                                        # the speech script's shape
     memories.clear()
-    runner.run_claude_code("hi", config, prof, str(tmp_path / "f.log"),
-                           timeout=120, tools=runner.NO_TOOLS)
+    with pytest.raises(runner.ClaudeStopped, match="Not logged in"):
+        runner.run_claude_code("hi", config, prof, str(tmp_path / "f.log"),
+                               timeout=120, tools=runner.NO_TOOLS)
     assert seen == [[]] and memories == [None]
 
     seen.clear()                                        # the one-shots' shape

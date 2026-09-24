@@ -149,7 +149,9 @@ class VaultProfile(BaseModel):
       profile's set is Daniel's, pinned in tests/test_runner_tools.py.
     - max_turns / model / effort: per-profile overrides of the global
       Claude Code defaults. None means "use the global default", which
-      keeps the daily profile on opus / max / 25 turns.
+      keeps the daily profile on opus / max / 500 turns. No shipped profile
+      sets max_turns: the default is a loop catcher, not a budget
+      ([[obsidianai-long-runs]]).
     - quartz_render: whether this vault publishes to a Quartz site.
     - quartz_slug: URL path component for the Quartz site (e.g. "buddy"
       serves at /buddy/). Also the subdirectory name under the sites

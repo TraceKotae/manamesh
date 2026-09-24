@@ -96,6 +96,23 @@ lane's offer, so a claude-code bump that changes the flag reds there. Bash is of
 flag names tools, not commands — so fetching only through safe-curl (the rooms) and working offline
 (the recording lanes) are prompt rules until Bash has a sandbox.
 
+**How long a run may go, and how it ends** (since 2026-09-24, [[obsidianai-long-runs]]). Every
+run — the chat rooms, the recording lanes, the briefing — gets the same two limits: 500 turns and
+4 hours (`worker/claude/runner.py`; no profile sets its own, Daniel's call). They are there to catch a
+run that loops or hangs; a long answer runs to its end. The chat rooms had 25 turns and 30 minutes
+until then, and on 2026-09-24 two deck-building answers stopped at the 25 — a press had moved the
+`opus` alias to Opus 5.5, which makes about one tool call per turn — and their progress notes were
+posted as if they were the answer. A reply is every text block the run wrote, the CLI's "say what
+you're doing" progress notes included (Daniel: *"i prefer to see everything"*). A run that does not
+end in success — its turn limit, its timeout, an error result, or no result line at all — fails by
+name (`ClaudeStopped`): a chat room gets *Sorry, I ran into an error:* with the reason on the first
+line and everything the run wrote under it (its latest 16 000 characters, because one Matrix event
+has to stay under Synapse's 64 KiB), and a recording job goes back to its scanner, which retries and
+escalates, instead of being archived as done with half its work. A long run holds the claude lane
+while it works: the briefing and the recordings wait behind it (ADR-0038's accepted cost). The
+worker logs each run's limits (`turns=… timeout=…`) and the model the alias resolved to (`model
+claude-…`), so the next model a press brings shows in `journalctl -M obsidianai -u obsidianai-worker`.
+
 **No memory but the vault.** Claude Code's auto-memory is off for every run (since 2026-09-16,
 Daniel's call): the runner sets `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, which beats any settings file,
 and a run fails when its init event names a memory directory — the gate checks the same on the
@@ -280,7 +297,8 @@ Bash — [[obsidianai-agent-limits]]' suggestions (b) and (c).
   guard scripts; `container.nix` runs it and `flake.nix`'s `obsidianai-tests` check runs the
   hermetic suite against that SAME env in the forge gate (`cd src && PYTHONPATH=.:worker
   pytest tests/`). The CLI is `pkgs.claude-code` from the unstable overlay (ADR-0019) — its
-  print-mode flags are the contract, and it moves on every press; `machinectl shell
+  print-mode flags are the contract, and it moves on every press, and with it the model behind
+  the `opus` alias (the worker's `model …` log line); `machinectl shell
   claude@obsidianai` + `claude --version` is the drift check. `obsidianai-invariants` pins
   the declaration (pod retired, secrets in-container, `:8100` on wt0 only, the tie, uid 1000
   lockstep).

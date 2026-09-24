@@ -6,7 +6,7 @@ import uuid
 
 from api_client import Bee1Client
 from claude.prompt import assemble_prompt, assemble_resume_prompt, load_system_prompt
-from claude.runner import fable_week, resolve_model, run_claude_code
+from claude.runner import ClaudeStopped, fable_week, resolve_model, run_claude_code
 from config import Settings
 from usage_gate import FABLE_MODEL
 from vault.context import build_vault_context, extract_search_terms_with_claude, get_recent_notes
@@ -26,6 +26,12 @@ from vault_profiles import VaultProfile
 logger = logging.getLogger(__name__)
 
 WEB_FETCHES_DIR = "/data/web-fetches"
+
+# How much of a stopped run's writing its failure message carries — the latest part,
+# since that is where a loop shows. The room gets the failure as ONE Matrix event, and
+# an event (the text plus its HTML twin) must stay under Synapse's 64 KiB or nothing
+# arrives at all; the largest answer ever sent was 19 857 bytes (measured 2026-09-24).
+STOPPED_TEXT_CHARS = 16_000
 
 
 def handle_ask_claude(
@@ -89,6 +95,11 @@ def handle_ask_claude(
             model_override=model_used,
         )
         fetched_urls = _parse_fetch_log(fetch_log_path)
+    except ClaudeStopped as stopped:
+        # The job fails by name, and the room sees what the run wrote under the reason
+        # (Daniel 2026-09-24: "i prefer to see everything") — the reason stays the first
+        # line, which is what the hub shows of a failed job.
+        raise RuntimeError(_stopped_message(stopped)) from stopped
     finally:
         try:
             os.remove(fetch_log_path)
@@ -399,6 +410,20 @@ def _format_result(
         result["fable_week_pct"] = fable_week()
 
     return result
+
+
+def _stopped_message(stopped: ClaudeStopped) -> str:
+    """A stopped run's failure as the room reads it: the reason, then everything the run
+    wrote — its latest STOPPED_TEXT_CHARS when there is more, saying how much is left
+    out (the whole run stays in its session transcript)."""
+    text = stopped.text.strip()
+    if not text:
+        return f"{stopped}."
+    if len(text) > STOPPED_TEXT_CHARS:
+        left_out = len(text) - STOPPED_TEXT_CHARS
+        text = (f"[the first {left_out} characters are left out]\n\n"
+                + text[-STOPPED_TEXT_CHARS:])
+    return f"{stopped}.\n\nEverything it wrote before it stopped:\n\n{text}"
 
 
 def _parse_fetch_log(path: str) -> list[str]:

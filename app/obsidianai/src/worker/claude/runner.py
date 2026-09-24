@@ -27,17 +27,22 @@ from vault_profiles import VaultProfile
 
 logger = logging.getLogger(__name__)
 
-# Default per-call timeout (seconds). Interactive chat jobs use this; the
-# agentic recording jobs pass a much larger value (multi-turn read-then-merge
-# over a whole transcript).
-DEFAULT_CLAUDE_TIMEOUT = 1800  # 30 minutes
+# The turn limit and the per-call timeout catch a run that loops or hangs; they are not
+# a budget (Daniel 2026-09-24, [[obsidianai-long-runs]]). A long answer runs to its end,
+# and a run that reaches either one fails by name (ClaudeStopped). 25 turns and 30
+# minutes were the bee1 port's numbers: on 2026-09-24 two deck-building answers ran into
+# the 25 after a press moved the `opus` alias to Opus 5.5, which makes about one tool
+# call per turn where Opus 5 often made several. The recording lanes pass the same 4 h
+# (recording_job_timeout); at the 30-40 s a turn took that day, it sits near 500 turns.
+DEFAULT_CLAUDE_TIMEOUT = 4 * 60 * 60
 
 # Default Claude Code knobs. Per-profile overrides on VaultProfile (model,
-# effort, max_turns) take precedence when set. Tools have no default: a run is
-# offered what its profile names, and nothing when it names nothing.
+# effort, max_turns) take precedence when set; no shipped profile sets max_turns.
+# Tools have no default: a run is offered what its profile names, and nothing
+# when it names nothing.
 DEFAULT_MODEL = "opus"
 DEFAULT_EFFORT = "max"
-DEFAULT_MAX_TURNS = 25
+DEFAULT_MAX_TURNS = 500
 
 # Model resolution (ADR-0050/0051). main() wires the worker's UsageGate here
 # at startup; without one (tests, early startup) resolution degrades to the
@@ -157,35 +162,75 @@ def _check_memory(memory_paths: object) -> None:
         )
 
 
+class ClaudeStopped(RuntimeError):
+    """A run that did not end in success: it reached its turn limit or its timeout,
+    returned an error result, or ended without saying how. str() is the one-line reason
+    — what a job's error keeps, and what the wall shows (recording-stats reads an
+    error's last line, the hub its first). `text` is everything the run wrote before it
+    stopped, for a chat room to show under the reason (handlers/ask_claude.py)."""
+
+    def __init__(self, reason: str, text: str = "") -> None:
+        super().__init__(reason)
+        self.text = text
+
+
+class _Stream(NamedTuple):
+    text_parts: list[str]   # every text block, in order
+    result: dict | None     # the result line; None when the run printed none
+    offered: object         # the init event's tools; None when it printed none
+    memory: object          # the init event's memory_paths
+    model: str | None       # the init event's model: what the alias resolved to
+
+
 class _Outcome(NamedTuple):
-    text: str   # every text block, joined — a room's reply ("" when none)
-    final: str  # the result line's own text — what --output-format json returned
-    ok: bool    # exit 0 and no error result
+    text: str    # every text block, joined — a room's reply ("" when none)
+    final: str   # the result line's own text — what --output-format json returned
+    ending: str  # how the run ended when that was not success ("" when it was)
+
+    @property
+    def ok(self) -> bool:
+        return not self.ending
+
+
+def _ending(result: dict | None, returncode: int, max_turns: int) -> str:
+    """How a run ended, in words, when that was not success; "" when it was. The result
+    line is the run's own record of its ending: a run that printed none is unread, never
+    fine, and a subtype this code does not know is a refusal. An error comes back as
+    subtype "success" with is_error set (the logged-out CLI, measured on 2.1.280)."""
+    if result is None:
+        return f"ended without a result line (exit {returncode})"
+    subtype = result.get("subtype")
+    if subtype == "error_max_turns":
+        return f"stopped at its {max_turns}-turn limit before finishing"
+    if subtype != "success":
+        return f"ended in {subtype}" if subtype else "ended in a result line with no subtype"
+    if result.get("is_error"):
+        why = result.get("terminal_reason")
+        said = (result.get("result") or "").strip().splitlines()
+        return ("returned an error" + (f" ({why})" if why else "")
+                + (f": {said[0][:200]}" if said else ""))
+    if returncode != 0:
+        return f"exited {returncode} after a success result"
+    return ""
 
 
 def _run(
     cmd: list[str],
     *,
+    max_turns: int,
     tools: Sequence[str],
     env: dict[str, str],
     timeout: int,
     label: str,
     cwd: str | None = None,
 ) -> _Outcome:
-    """Run one invocation and return what it said (_Outcome).
+    """Run one invocation and return what it said (_Outcome), `ending` naming how it
+    ended when that was not success.
 
-    Uses --output-format stream-json --verbose to capture ALL assistant text
-    blocks across every turn. The plain --output-format json only returns
-    the final text block in the `result` field, which loses intermediate
-    text (questions, observations) that Claude outputs between tool calls.
-    The stream-json format emits one JSON object per line: the `system/init`
-    event first (with the offered tools), every text block from
-    `type=assistant` messages, and the final `type=result` line for metadata
-    and error detection.
-
-    Raises RuntimeError on a timeout, on a failed run that printed no text, and
-    on an offer that is unread or differs from `tools` (_check_offer), and on a
-    run that loaded memory (_check_memory)."""
+    Raises ClaudeStopped on a timeout (with what the run printed before it was
+    killed); RuntimeError on a failed run that printed no text, on an offer that is
+    unread or differs from `tools` (_check_offer), and on a run that loaded memory
+    (_check_memory)."""
     try:
         result = subprocess.run(
             cmd,
@@ -195,15 +240,69 @@ def _run(
             cwd=cwd,
             env=env,
         )
-    except subprocess.TimeoutExpired:
-        raise RuntimeError(f"Claude Code timed out after {timeout}s")
+    except subprocess.TimeoutExpired as expired:
+        # What the run printed before the kill rides the exception — as bytes even
+        # under text=True (measured on the flake's python 3.13.15).
+        printed = expired.stdout or b""
+        if isinstance(printed, bytes):
+            printed = printed.decode("utf-8", "replace")
+        raise ClaudeStopped(
+            f"Claude Code timed out after {timeout} s before finishing",
+            "\n\n".join(_read(printed).text_parts),
+        ) from None
 
+    stream = _read(result.stdout)
+    text_parts = stream.text_parts
+
+    # A run that printed nothing fails here, in its own words. One that printed text and
+    # then ended in anything but success returns it with its `ending` — the caller
+    # decides what the failure is.
+    failed = not text_parts and result.returncode != 0
+    if failed:
+        logger.error(
+            "Claude Code failed (rc=%d): stderr=%r stdout=%r",
+            result.returncode,
+            result.stderr[:1000],
+            result.stdout[:2000],
+        )
+    # A wrong offer outranks the failure; a run that failed before its init
+    # event has no offer to read and says why in its own words.
+    if stream.offered is not None or not failed:
+        got = _check_offer(tools, stream.offered)
+        _check_memory(stream.memory)
+        logger.info("Claude Code offered (%s): %s; no memory; model %s",
+                    label, ", ".join(got) or "no tools", stream.model)
+    if failed:
+        err_msg = (
+            result.stderr.strip() or result.stdout.strip() or "(no output)"
+        )
+        raise RuntimeError(f"Claude Code failed: {err_msg[:500]}")
+
+    return _Outcome(
+        text="\n\n".join(text_parts),
+        final=(stream.result or {}).get("result") or "",
+        ending=_ending(stream.result, result.returncode, max_turns),
+    )
+
+
+def _read(stdout: str) -> _Stream:
+    """Parse --output-format stream-json --verbose output, as far as it goes.
+
+    stream-json captures ALL assistant text blocks across every turn. The plain
+    --output-format json only returns the final text block in the `result` field,
+    which loses intermediate text (questions, observations) that Claude outputs
+    between tool calls — and Daniel reads all of it (2026-09-24: "i prefer to see
+    everything"). The stream is one JSON object per line: the `system/init` event
+    first (with the offered tools and the model), every text block from
+    `type=assistant` messages, and the final `type=result` line for metadata and
+    error detection. A run killed mid-way leaves a stream with no result line."""
     text_parts: list[str] = []
     result_meta: dict | None = None
     offered: object = None
     memory: object = None
+    model: str | None = None
 
-    for line in result.stdout.splitlines():
+    for line in stdout.splitlines():
         line = line.strip()
         if not line:
             continue
@@ -217,6 +316,7 @@ def _run(
         if obj_type == "system" and obj.get("subtype") == "init":
             offered = obj.get("tools")
             memory = obj.get("memory_paths")
+            model = obj.get("model")
 
         elif obj_type == "assistant":
             for block in obj.get("message", {}).get("content", []):
@@ -241,42 +341,7 @@ def _run(
             if result_text and result_text not in text_parts:
                 text_parts.append(result_text)
 
-    # Check for errors. stream-json exits non-zero on error_max_turns
-    # but we may still have useful text from earlier turns. Only fail
-    # if we got NO text at all.
-    failed = not text_parts and result.returncode != 0
-    if failed:
-        logger.error(
-            "Claude Code failed (rc=%d): stderr=%r stdout=%r",
-            result.returncode,
-            result.stderr[:1000],
-            result.stdout[:2000],
-        )
-    # A wrong offer outranks the failure; a run that failed before its init
-    # event has no offer to read and says why in its own words.
-    if offered is not None or not failed:
-        got = _check_offer(tools, offered)
-        _check_memory(memory)
-        logger.info("Claude Code offered (%s): %s; no memory",
-                    label, ", ".join(got) or "no tools")
-    if failed:
-        err_msg = (
-            result.stderr.strip() or result.stdout.strip() or "(no output)"
-        )
-        raise RuntimeError(f"Claude Code failed: {err_msg[:500]}")
-
-    if result_meta and result_meta.get("subtype") == "error_max_turns":
-        logger.warning(
-            "Claude Code hit max-turns (%s turns) but produced %d text blocks",
-            result_meta.get("num_turns"), len(text_parts),
-        )
-
-    meta = result_meta or {}
-    return _Outcome(
-        text="\n\n".join(text_parts),
-        final=meta.get("result") or "",
-        ok=result.returncode == 0 and not meta.get("is_error"),
-    )
+    return _Stream(text_parts, result_meta, offered, memory, model)
 
 
 def run_claude_code(
@@ -304,7 +369,12 @@ def run_claude_code(
     publish job reads them.
 
     `timeout` is the per-call subprocess timeout in seconds — chat jobs use
-    DEFAULT_CLAUDE_TIMEOUT; the recording jobs pass a multi-hour value.
+    DEFAULT_CLAUDE_TIMEOUT; the recording jobs pass recording_job_timeout.
+
+    Returns every text block the run wrote. Raises ClaudeStopped when the run did
+    not end in success — its turn limit, its timeout, an error result, no result
+    line — carrying that text, so a stopped run fails by name instead of passing
+    what it had written as the answer.
 
     fetch_log_path is exported as WEB_FETCH_LOG so safe-curl writes per-fetch
     audit lines to a job-scoped file the caller reads after Claude finishes.
@@ -328,8 +398,8 @@ def run_claude_code(
         else ("pin" if profile.model else "floating")
     )
     logger.info(
-        "Running claude (vault=%s model=%s [%s] effort=%s)",
-        profile.id, model, source, effort,
+        "Running claude (vault=%s model=%s [%s] effort=%s turns=%d timeout=%ds)",
+        profile.id, model, source, effort, max_turns, timeout,
     )
 
     cmd = _command(
@@ -345,12 +415,15 @@ def run_claude_code(
 
     outcome = _run(
         cmd,
+        max_turns=max_turns,
         tools=offer,
         env=_claude_env(WEB_FETCH_LOG=fetch_log_path, VAULT_ID=profile.id),
         timeout=timeout,
         label=f"vault={profile.id}",
         cwd=str(profile.agent_cwd),
     )
+    if outcome.ending:
+        raise ClaudeStopped(f"Claude Code {outcome.ending}", outcome.text)
     # Zero exit but no text — shouldn't happen, but handle it
     return outcome.text or "(no response)"
 
@@ -366,7 +439,7 @@ def run_claude_oneshot(
     failed or said nothing, and each caller keeps its own fallback."""
     cmd = _command(claude_path, prompt_text, model=model, tools=NO_TOOLS, max_turns=1)
     outcome = _run(
-        cmd, tools=NO_TOOLS, env=_claude_env(), timeout=timeout,
+        cmd, max_turns=1, tools=NO_TOOLS, env=_claude_env(), timeout=timeout,
         label=f"one-shot {model}",
     )
     if not outcome.ok:
