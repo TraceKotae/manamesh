@@ -503,10 +503,14 @@ def _api(path: str, token: str, data: dict | None = None, method: str | None = N
     except urllib.error.HTTPError as e:
         # [[pin-bot-mr-race]]'s lesson, kept: say what the server actually said — in the
         # journal, and on the exception for a caller that reds with GitLab's own words
-        # (the body reads once; [[press-mr-title-length]]).
+        # (the body reads once; [[press-mr-title-length]]). The journal gets ONE line: a
+        # booting GitLab answers 502 with a whole HTML page, and a merge polling it every
+        # 15 s wrote ~50 journal lines a poll (measured 2026-09-24, the live proof of
+        # [[press-merge-forge-restarting]]); its <title> survives the cut.
         e.forge_body = e.read().decode()[:800]
         sys.stderr.write("%s %s %s -> %d: %s\n"
-                         % (base or FORGE_URL, method or "GET", path, e.code, e.forge_body))
+                         % (base or FORGE_URL, method or "GET", path, e.code,
+                            " ".join(e.forge_body.split())[:300]))
         raise
     return json.loads(body) if body else {}
 
@@ -5181,6 +5185,25 @@ def _self_test():
         urllib.request.urlopen = real_urlopen
     check("_api re-raises HTTPError", raised, True)
     check("_api surfaces the response body", "Branch not found" in buf.getvalue(), True)
+    boot = (b"<!DOCTYPE html>\n<html>\n<head>\n  <meta content=\"width=device-width, "
+            b"initial-scale=1\" name=\"viewport\">\n  <title>Waiting for GitLab to boot"
+            b"</title>\n  <style>\n" + b"    body {\n    }\n" * 60)
+    buf = io.StringIO()
+    urllib.request.urlopen = lambda *a, **k: (_ for _ in ()).throw(_FakeErr(502, boot))
+    try:
+        err, sys.stderr = sys.stderr, buf
+        try:
+            _api("/merge_requests/42", "tok")
+        except urllib.error.HTTPError as e:
+            kept = e.forge_body
+        finally:
+            sys.stderr = err
+    finally:
+        urllib.request.urlopen = real_urlopen
+    check("_api: a booting GitLab's HTML page is ONE journal line, its title kept",
+          (buf.getvalue().count("\n"), "Waiting for GitLab to boot" in buf.getvalue()),
+          (1, True))
+    check("_api: the exception still carries the body for a red", kept, boot.decode()[:800])
 
     # 401 on MR create is not retried. ⚠ The stub must let the "already open?" GET
     # succeed and fail only the POST — a stub that throws on every call never reaches
