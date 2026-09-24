@@ -829,7 +829,7 @@
           in assert nixpkgs.lib.assertMsg image.passthru.caDeclared
             "quartz-builder: the image must ship cacert and declare SSL_CERT_FILE — the stock config's font fetch failed without them (2026-09-03)";
           pkgs.runCommand "quartz-builder-fixture"
-            { nativeBuildInputs = [ image.passthru.nodejs ]; } ''
+            { nativeBuildInputs = [ image.passthru.nodejs pkgs.git pkgs.git-lfs ]; } ''
             cp -a ${image.passthru.quartz}/opt/quartz ./quartz
             chmod -R u+w quartz
             mkdir vault
@@ -847,6 +847,32 @@
               echo "quartz-builder-fixture: a root-absolute /static/ reference — this 404s under subpath serving" >&2
               exit 1
             fi
+
+            # The vault/ LFS pull ([[publish-lfs-pointers]]): the image's /etc/gitconfig must
+            # configure the LFS filter (without it `git lfs pull` fetches nothing and exits 0 —
+            # [[dnd-worker-lfs-filter]]), and an empty config must fail the same assertion.
+            export HOME=$TMPDIR
+            want='git config filter.lfs.process = "git-lfs filter-process"'
+            if ! GIT_CONFIG_SYSTEM=${image.passthru.etc}/etc/gitconfig GIT_CONFIG_GLOBAL=/dev/null git lfs env | grep -qxF "$want"; then
+              echo "quartz-builder-fixture: the image's /etc/gitconfig does not configure the LFS filter — the vault/ pull would no-op with exit 0" >&2
+              exit 1
+            fi
+            if GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_GLOBAL=/dev/null git lfs env | grep -qxF "$want"; then
+              echo "quartz-builder-fixture: an empty git config PASSED the LFS filter assertion — the check lost its teeth" >&2
+              exit 1
+            fi
+
+            # lfs-pointer-guard, every exit fired: the fixture site is clean (0); the same site
+            # with one pointer planted is refused (1); an empty directory is unread (2).
+            guard=${image.passthru.lfsPointerGuard}/bin/lfs-pointer-guard
+            $guard public
+            cp -a public planted
+            printf 'version https://git-lfs.github.com/spec/v1\noid sha256:%064d\nsize 123\n' 0 > planted/map.jpg
+            rc=0; $guard planted || rc=$?
+            [ "$rc" = 1 ] || { echo "quartz-builder-fixture: the guard answered $rc on a planted pointer, want 1" >&2; exit 1; }
+            mkdir empty
+            rc=0; $guard empty || rc=$?
+            [ "$rc" = 2 ] || { echo "quartz-builder-fixture: the guard answered $rc on an empty directory, want 2" >&2; exit 1; }
             touch $out
           '';
 

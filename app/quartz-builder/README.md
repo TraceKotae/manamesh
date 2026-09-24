@@ -2,7 +2,7 @@
 
 A **CI-only tool image** (no compose, no sidecar, no unit of its own): Quartz's source tree at
 one pinned commit with its `node_modules` baked in at `/opt/quartz`, plus slim node 22, bash,
-coreutils, sed, grep, rsync and a CA bundle. The `publish` jobs of `ci/recording-publish.yml`,
+coreutils, sed, grep, rsync, a CA bundle, git + git-lfs and `lfs-pointer-guard`. The `publish` jobs of `ci/recording-publish.yml`,
 `ci/recording-pipeline.yml` and `ci/recording-meetings.yml` run on it: they copy the tree
 (`cp -aL /opt/quartz /tmp/quartz`), overlay the content repo's `quartz.config.ts` /
 `quartz.layout.ts` / `quartz-plugins/` exactly as they always did, and build with
@@ -36,9 +36,26 @@ reference — the v5 failure shape).
   six content repos are v4-shaped. A major flips by a session that migrates the content repos
   and passes the fixture check, like a postgres major.
 
+## LFS files under `vault/`
+
+The jobs check out with `GIT_LFS_SKIP_SMUDGE=1` — an unguarded checkout would smudge every
+historical recording — so a vault's images and PDFs arrive as Git LFS pointer text unless the job
+fetches them. The image carries what that fetch needs: git, git-lfs, and the `[filter "lfs"]` block
+in `/etc/gitconfig` (the `dnd-worker` mold; without the block `git lfs pull` fetches nothing and
+exits 0). The pull is `git lfs pull --include="vault/**"`, through origin — the runner's
+job-token URL — so recordings outside `vault/` are never fetched.
+
+`lfs-pointer-guard <dir>` is the failure signal: exit 0 when no file under `<dir>` is an LFS
+pointer, 1 when some are (it names them), 2 when it could not look (missing or empty directory,
+grep failure). The jobs run it on `public/` before `rsync`, so a pointer that survives any route
+fails the job and the served site stays as it was. `checks.quartz-builder-fixture` fires all
+three exits and asserts the gitconfig against git-lfs itself (an empty config must fail).
+
 ## What the job still reaches
 
-The five repos that ship their own `quartz.config.ts` publish with **no network at all**.
+Every job reaches the content repo's own GitLab for the `vault/` LFS pull (above) — the
+checkout's origin, nothing new. Beyond that, the repos that ship their own `quartz.config.ts`
+publish with **no network at all**.
 meeting-minutes builds on the stock config, whose `CustomOgImages` emitter fetches two Google
 fonts at build time (`quartz/util/og.tsx`, cached only within the job) — pre-existing, unchanged
 here, and the same class as every site's `fontOrigin: googleFonts` for readers. That fetch is

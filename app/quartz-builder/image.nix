@@ -13,7 +13,17 @@
 # image's /opt/quartz is a symlink farm into the store and Quartz writes its transpile cache
 # (quartz/.quartz-cache/) beside its own real files — overlays the content repo's quartz.config.ts
 # / quartz.layout.ts / quartz-plugins/ exactly as before, and runs `node quartz/bootstrap-cli.mjs
-# build` (upstream's own `quartz` script; slim node has no npx). No git, no npm.
+# build` (upstream's own `quartz` script; slim node has no npx). No npm.
+#
+# GIT + GIT-LFS ([[publish-lfs-pointers]], 2026-09-24): the jobs check out with
+# GIT_LFS_SKIP_SMUDGE=1 (an unguarded checkout smudges every historical recording), so every
+# LFS-tracked image and PDF under vault/ reached the sites as pointer text until the jobs learned
+# `git lfs pull --include="vault/**"` — which needs git, git-lfs and the `[filter "lfs"]` block in
+# /etc/gitconfig, on app/dnd-worker/image.nix's mold (without the block the pull fetches nothing
+# and exits 0 — [[dnd-worker-lfs-filter]]). The pull reads through origin, the runner's job-token
+# URL. `lfs-pointer-guard` is the failure signal: the jobs run it on public/ before rsync, so a
+# pointer that survives any route fails the job and the served site stays untouched;
+# checks.quartz-builder-fixture fires it both ways and asserts the gitconfig against git-lfs.
 # ⚠ "no network" holds for the five repos that ship their own config; meeting-minutes builds on
 # the STOCK config, whose CustomOgImages emitter fetches two Google fonts at build time
 # (quartz/util/og.tsx, cached only within the job). That ONE fetch is why the CA bundle is here:
@@ -138,12 +148,39 @@ let
     disallowedReferences = [ nodejsFull pkgs.python3 ];
   };
 
-  # root only: the job runs as root and nothing else resolves a uid here.
+  # root only: the job runs as root and nothing else resolves a uid here. /etc/gitconfig is what
+  # `git lfs install --system` writes (header), plus safe.directory — parity with dnd-worker; the
+  # job runs as root on the helper-populated /builds, so git has no ownership to doubt today.
   etc = pkgs.runCommand "quartz-builder-etc" { } ''
     mkdir -p $out/etc
     printf 'root:x:0:0:root:/root:/bin/bash\n' > $out/etc/passwd
     printf 'root:x:0:\n' > $out/etc/group
+    printf '[safe]\n\tdirectory = *\n[filter "lfs"]\n\tclean = git-lfs clean -- %%f\n\tsmudge = git-lfs smudge -- %%f\n\tprocess = git-lfs filter-process\n\trequired = true\n' > $out/etc/gitconfig
   '';
+
+  # lfs-pointer-guard <dir>: exit 0 = no file under <dir> is a Git LFS pointer; 1 = some are
+  # (named); 2 = could not look (not a directory, empty, or grep failed) — never read as clean.
+  lfsPointerGuard = pkgs.writeShellApplication {
+    name = "lfs-pointer-guard";
+    runtimeInputs = [ pkgs.findutils pkgs.gnugrep pkgs.coreutils ];
+    text = ''
+      dir=''${1:?usage: lfs-pointer-guard <dir>}
+      if [ ! -d "$dir" ] || [ -z "$(find "$dir" -type f -print -quit)" ]; then
+        echo "lfs-pointer-guard: $dir is missing or empty — nothing read" >&2
+        exit 2
+      fi
+      rc=0
+      hits=$(grep -rlxF 'version https://git-lfs.github.com/spec/v1' "$dir") || rc=$?
+      case $rc in
+        0) echo "lfs-pointer-guard: $(printf '%s\n' "$hits" | wc -l) Git LFS pointer(s) under $dir, e.g.:" >&2
+           printf '%s\n' "$hits" | sed -n 1,5p >&2
+           exit 1 ;;
+        1) echo "lfs-pointer-guard: no Git LFS pointer among $(find "$dir" -type f | wc -l) files under $dir" ;;
+        *) echo "lfs-pointer-guard: grep failed (exit $rc) under $dir — nothing read" >&2
+           exit 2 ;;
+      esac
+    '';
+  };
 
   contents = [
     nodejs
@@ -152,7 +189,10 @@ let
     pkgs.gnused            # the baseUrl / pageTitle overlay
     pkgs.gnugrep
     pkgs.rsync             # public/ -> /var/lib/sites/<site>/<slug>/
-    pkgs.cacert            # the stock config's Google-fonts fetch (header) — node reads SSL_CERT_FILE
+    pkgs.cacert            # the stock config's Google-fonts fetch (header) — node reads SSL_CERT_FILE; git/git-lfs over https
+    pkgs.gitMinimal        # the vault/ LFS pull (header) — no perl, no docs
+    pkgs.git-lfs
+    lfsPointerGuard
     quartz
     etc
   ];
@@ -164,6 +204,7 @@ let
       "HOME=/root"
       "SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt"
       "NIX_SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt"
+      "GIT_SSL_CAINFO=/etc/ssl/certs/ca-bundle.crt"
     ];
     # A bare `docker run` prints Quartz's usage; CI always supplies its own command.
     Cmd = [ "node" "quartz/bootstrap-cli.mjs" "--help" ];
@@ -184,7 +225,7 @@ in pkgs.dockerTools.streamLayeredImage {
   # the CA declaration below at eval — the sandbox cannot make the fetch, so it checks that the
   # mechanism is DECLARED (the CLAUDE.md rule: assert existence where effect is unobservable).
   passthru = {
-    inherit quartz nodejs;
+    inherit quartz nodejs etc lfsPointerGuard;
     caDeclared = builtins.elem pkgs.cacert contents
       && builtins.elem "SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt" config.Env;
   };
