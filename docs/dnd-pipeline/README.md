@@ -43,7 +43,9 @@ composite-system case, `docs/README.md` "The estate graph").
 6. **Publish** *(files)* — the `vault/**` push fires `ci/recording-publish.yml`:
    the job runs on the store-built `quartz-builder:ci` image (`app/quartz-builder`,
    Quartz + its `node_modules` baked in, docker-loaded onto msa2 by
-   `hosts/msa2/ci-images.nix`), builds the vault and rsyncs the site into
+   `hosts/msa2/ci-images.nix`), fetches `vault/`'s own LFS files (images, PDFs — never
+   the recordings), builds the vault, refuses to publish if any LFS pointer is left in the
+   built site, and rsyncs the site into
    `/var/lib/sites/<site>/<slug>/`, which the dndlog/vault containers serve read-only —
    content updates never touch a pod (`app/dndlog/README.md`, `app/vault/README.md`).
 

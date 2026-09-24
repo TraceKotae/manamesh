@@ -103,8 +103,8 @@ page-range Read fails with "pdftoppm is not installed" (measured). So the worker
 `pdftotext` makes a PDF searchable: the research_de room keeps each law in `vault/laws/` as its
 official PDF plus a `.txt` copy that Grep reads. The copy is `.txt` on purpose — the index reads
 only `.md`, and a whole law as a note would take the first-turn context's 50 000 characters
-(`worker/vault/context.py`) on nearly every question. The site serves the `.txt` as-is; the PDF
-itself reaches the site as an LFS pointer, like every published LFS file ([[publish-lfs-pointers]]).
+(`worker/vault/context.py`) on nearly every question. The site serves both: the publish job
+fetches `vault/`'s LFS files before it builds ([[publish-lfs-pointers]]).
 
 **How long a run may go, and how it ends** (since 2026-09-24, [[obsidianai-long-runs]]). Every
 run — the chat rooms, the recording lanes, the briefing — gets the same two limits: 500 turns and

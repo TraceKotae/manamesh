@@ -44,7 +44,7 @@
 #     publish — GitLab then creates no pipeline at all for main pushes.
 #   - GIT_LFS_SKIP_SMUDGE=1 everywhere: the tool image HAS git-lfs, and an
 #     unguarded checkout would smudge EVERY historical recording; stages pull
-#     exactly the audio they need.
+#     exactly the audio they need, and publish pulls exactly vault/'s LFS files.
 #   - GIT_DEPTH=50: stage-done detection reads recent commit subjects from the
 #     branch tip (see app/gitrepo.py) — the window must cover one session's
 #     ingest + track + stage commits.
@@ -165,8 +165,11 @@ publish:
     pull_policy: never        # never pulled from anywhere — a missing load fails the job by name
   timeout: 1h
   variables:
-    GIT_LFS_SKIP_SMUDGE: "1"
+    GIT_LFS_SKIP_SMUDGE: "1"   # the checkout stays pointer-only: recordings are never smudged
   script:
+    # vault/'s own LFS files (images, PDFs), and nothing else — --include keeps recordings/ out
+    # ([[publish-lfs-pointers]]; the image carries git-lfs and its filter config).
+    - git lfs pull --include="vault/**"
     - case "$SITE" in dndlog) HOST=dndlog.manamesh.org;; vault) HOST=vault.manamesh.org;; *) echo "unknown SITE '$SITE'" >&2; exit 1;; esac
     - cp -aL /opt/quartz /tmp/quartz   # the baked tree (Quartz + node_modules), dereferenced — Quartz writes its transpile cache beside its own files
     - 'if [ -f quartz.config.ts ]; then cp quartz.config.ts /tmp/quartz/quartz.config.ts; else sed -i "s|pageTitle:.*|pageTitle: \"$CAMPAIGN\",|" /tmp/quartz/quartz.config.ts; fi'
@@ -180,6 +183,7 @@ publish:
     - 'if [ -d quartz-plugins ]; then cp quartz-plugins/*.ts /tmp/quartz/quartz/plugins/transformers/; for f in quartz-plugins/*.ts; do echo "export * from \"./$(basename "$f" .ts)\"" >> /tmp/quartz/quartz/plugins/transformers/index.ts; done; fi'
     - 'sed -i "s|baseUrl:.*|baseUrl: \"$HOST/$SLUG\",|" /tmp/quartz/quartz.config.ts'
     - cd /tmp/quartz && node quartz/bootstrap-cli.mjs build -d "$CI_PROJECT_DIR/vault" -o /tmp/quartz/public
+    - lfs-pointer-guard /tmp/quartz/public   # a pointer that survived fails HERE, before the served site is touched
     - mkdir -p "/var/lib/sites/$SITE/$SLUG"
     - rsync -a --delete /tmp/quartz/public/ "/var/lib/sites/$SITE/$SLUG/"
     - echo "published $CI_PROJECT_PATH vault/ -> https://$HOST/$SLUG/"
