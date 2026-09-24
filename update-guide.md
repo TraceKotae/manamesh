@@ -287,7 +287,8 @@ Pi 5s 2026-08-28) every Pi reboots itself seconds after its switch, so a round-2
 reads `downloading → rebooting → committed` on all four boxes; `landed` with no reboot
 seen is now the fault it was designed to be. The round
 follows the lane (§The long waits follow progress): it reds as stalled when nothing moved
-for `PI_STALL_S` (45 min), and `PI_ROUND_MAX_S` (6 h) is its ceiling; the drill seams
+for `PI_STALL_S` (45 min), and `PI_ROUND_MAX_S` (12 h, set once at eval as `piRoundMaxS` in
+`hosts/msa2/update-press.nix`, which also times the round's unit) is its ceiling; the drill seams
 (§Drilling the press, at the end of this guide) are `PRESS_DRILL=pi-merge-reject`, a
 short `PI_STALL_S`, a short `PI_ROUND_MAX_S` and a short `PI_BOX_WINDOW_S`, armed as a
 runtime drop-in on `manamesh-update-pi-round` — **after msa2 is back from its 5.8 reboot
@@ -1025,7 +1026,7 @@ only a backstop for hangs — never on a time sized for an internet line.
 |---|---|---|---|
 | a download at `2-resolve` (image, source tree, yarn cache) | the press unit's own received bytes, through `manamesh-follow` (`modules/follow/`) | under 1 MiB arrived in the last 10 min | 2 h per download |
 | the gate at `3-gate`, and a rebased head's re-gate | the pipeline's jobs | for 30 min nothing ran or changed state in any watched pipeline, and no job runs anywhere in the watched projects | 3 h |
-| the Pi round at `7-pi-lane` | box stages, the builder's progress, msa2's copy from buildpi (`pibuilder-fetch.service` bytes in), harmonia serving the boxes (`harmonia.socket` bytes out) | none of those moved for 45 min | 6 h from the round's start |
+| the Pi round at `7-pi-lane` | box stages, the builder's progress, the CPU a building box's build has used (`build_cpu_s` in buildpi's manifest — one core-minute is movement), msa2's copy from buildpi (`pibuilder-fetch.service` bytes in), harmonia serving the boxes (`harmonia.socket` bytes out) | none of those moved for 45 min | 12 h from the round's start |
 | msa2's Pi fetch (each box's copy in `pibuilder-fetch`) | its unit's received bytes, through `manamesh-follow` | under 1 MiB in the last 10 min | the unit's own, 6 h |
 
 - **A stopped download holds its update; the press goes on.** The fetch's whole process
@@ -1040,6 +1041,14 @@ only a backstop for hangs — never on a time sized for an internet line.
   `runner_system_failure` waits for the retry the gate gives that class. A running job is
   bounded by the forge's own `timeout:` in `ci/forge-gate.yml`; the press keeps no copy of
   that number.
+- **A long build is alive while it uses CPU** ([[pi-round-stall-long-build]]). buildpi's
+  progress line names each derivation as it starts, so on 2026-09-23 it sat on one line for
+  45 min while rustc compiled on all four cores, and the round red on a lane that landed
+  every box by itself overnight. Every build runs in the pibuilder unit's own cgroup, and
+  the manifest carries each building target's `build_cpu_s`; the round's line shows it
+  (`buildpi compiling wallpi 252 CPU-min`) and counts a core-minute of growth as movement. A
+  hung build uses none, so it still stalls, and the red names the build CPU it read — or
+  that it could not read one.
 - **What cannot be read is never a stall and never progress**: the gate's line says
   `(jobs unread)`, or `MR unread` while its GitLab is not answering, a download's says
   `stall unread`, and only the ceiling applies. A Pi

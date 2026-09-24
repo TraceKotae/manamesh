@@ -77,6 +77,13 @@ let
       property = "IPEgressBytes"; }
   ];
 
+  # The Pi round's ceiling — its hang backstop, counted from the round's start — spelled
+  # once: the script reads it as PI_ROUND_MAX_S and the round's unit is timed from it, so
+  # the unit can never end the round before its own ceiling does. 12 h (Daniel,
+  # 2026-09-24): twice the 2026-09-23 lane, whose Pi 5 toolchain compile put the last
+  # box's boot 5 h 11 min after the round began ([[pi-round-stall-long-build]]).
+  piRoundMaxS = 12 * 60 * 60;
+
   # The press's own tools. The wrapper prefixes them onto the unit's PATH, and the build's
   # self-test runs on exactly that PATH — see `unitPath`.
   pressTools = [ pkgs.python3 pkgs.git pkgs.nix pkgs.coreutils pkgs.openssh
@@ -182,6 +189,7 @@ let
     TOKEN_FILE = config.sops.secrets.forge_update_token.path;
     STATE_FILE = "/var/lib/manamesh-update/state.json";
     PI_LANE_COUNTERS = builtins.toJSON piLaneCounters;
+    PI_ROUND_MAX_S = toString piRoundMaxS;
     WORK_DIR = "/var/lib/manamesh-update/repo";
     NTFY_TOPIC = "https://ntfy.manamesh.org/manamesh-update";
     # Point 0's kopia probe: TCP reach of the repo server (ADR-0073 rule 12's v1
@@ -446,8 +454,8 @@ in
       environment = pressEnv;
       serviceConfig = {
         Type = "oneshot";
-        # four merges (seconds) + the lane watch's ceiling (PI_ROUND_MAX_S, 6 h) + margin.
-        TimeoutStartSec = "7h";
+        # four merges (seconds) + the lane watch's ceiling (piRoundMaxS) + an hour's margin.
+        TimeoutStartSec = toString (piRoundMaxS + 60 * 60);
         ExecStart = "${update-press}/bin/update-press --pi-round";
       };
     };

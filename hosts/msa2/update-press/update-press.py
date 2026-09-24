@@ -288,19 +288,31 @@ PI_ROUND_POLL_S = 30
 # relayed path, and every box landed by itself by 09:49Z ([[pi-round-bound-vs-link]]).
 # Now the round ends on its verdict, on a STALL, or on a ceiling:
 #   - STALLED = for PI_STALL_S nothing in the lane moved: no open box changed stage, the
-#     builder's progress text did not change, and neither msa2's fetch from buildpi nor
-#     harmonia serving the boxes took in / sent a floor's worth of bytes (the counters are
-#     named in PI_LANE_COUNTERS, from eval; the floor is manamesh-follow's). 45 min: the
-#     lane's slowest tick is pibuilder-fetch's 30-min fallback timer (a missed poke); the
-#     builder's is ~16 min and a box's switch ~15. A snapshot the round cannot read is no
-#     movement — a round that cannot see the lane for 45 min says so, by name.
-#   - PI_ROUND_MAX_S is the hang backstop, still counted from the round's start: 6 h,
-#     twice press 4's hand-off-to-last-landing (≈ 3 h).
+#     builder's progress text did not change, no build on buildpi used a core-minute of CPU
+#     (PI_BUILD_CPU_FLOOR_S, below), and neither msa2's fetch from buildpi nor harmonia
+#     serving the boxes took in / sent a floor's worth of bytes (the counters are named in
+#     PI_LANE_COUNTERS, from eval; the floor is manamesh-follow's). 45 min: the lane's
+#     slowest tick is pibuilder-fetch's 30-min fallback timer (a missed poke); the builder's
+#     is ~16 min and a box's switch ~15. A snapshot the round cannot read is no movement — a
+#     round that cannot see the lane for 45 min says so, by name.
+#   - PI_ROUND_MAX_S is the hang backstop, still counted from the round's start: 12 h from
+#     eval (hosts/msa2/update-press.nix `piRoundMaxS`, which also sizes the unit's own
+#     timeout; Daniel 2026-09-24) — twice the 2026-09-23 lane, whose Pi 5 toolchain compile
+#     put the last box's boot 5 h 11 min after the round began ([[pi-round-stall-long-build]]).
+#     The default here serves only runs without the unit's environment (the self-test).
 # Both env-overridable so their red paths can be DRILLED (a runtime drop-in on
 # manamesh-update-pi-round); an unparsable value crashes, never silently unbounds.
-PI_ROUND_MAX_S = int(os.environ.get("PI_ROUND_MAX_S", str(6 * 60 * 60)))
+PI_ROUND_MAX_S = int(os.environ.get("PI_ROUND_MAX_S", str(12 * 60 * 60)))
 PI_STALL_S = int(os.environ.get("PI_STALL_S", str(45 * 60)))
 PI_LANE_COUNTERS = json.loads(os.environ.get("PI_LANE_COUNTERS") or "[]")
+# The builder's sign of life inside one long derivation ([[pi-round-stall-long-build]]).
+# buildpi's progress text names each derivation as it STARTS, so on 2026-09-23 it sat on one
+# line for 45 min while rustc compiled on all four cores, and this round red STALLED at
+# 21:32Z on a lane that landed every box by itself overnight. Every build runs in the
+# pibuilder unit's own cgroup (that tick: 9 h 26 min of CPU over 2 h 50 min), and buildpi's
+# manifest carries each building target's `build_cpu_s` from it. Growth of one core-minute
+# is movement: a hung build adds ~nothing, the builder's own once-a-minute sidecar a few ms.
+PI_BUILD_CPU_FLOOR_S = 60
 # The per-box window after round 2 lands a box (ADR-0078 amendment 2026-08-27: every
 # landing reboots, tryboot-guarded, so the round EXPECTS a reboot after each one).
 # Measured 2026-08-25/26: a Pi 5 is back in ~45 s (watchpi 30 s, a failed trial 59 s),
@@ -4781,13 +4793,48 @@ def read_lane_counters() -> dict:
     return out
 
 
+def builder_cpu(snap, boxes: dict, names) -> dict:
+    """Pure (self-tested): the builder's CPU readings as lane counters — {label: (rev,
+    build_cpu_s, PI_BUILD_CPU_FLOOR_S) | None} for every open box the builder is building,
+    by the round's stage AND the manifest's own `building` (a box can read `building` while
+    only queued at the builder), from its target's `build_cpu_s`. None = the manifest
+    carries no number for it (a builder from before the field, a build's first minute, a
+    counter buildpi could not read): no reading, never movement."""
+    targets = ((snap or {}).get("pibuilder") or {}).get("targets") or {}
+    out = {}
+    for n in names:
+        t = targets.get(n) if isinstance(targets.get(n), dict) else {}
+        if (boxes.get(n) or {}).get("stage") != "building" or t.get("building") is not True:
+            continue
+        v = t.get("build_cpu_s")
+        out["buildpi compiling %s" % n] = (
+            (t.get("wanted_rev") or "", v, PI_BUILD_CPU_FLOOR_S)
+            if isinstance(v, int) and not isinstance(v, bool) else None)
+    return out
+
+
+def cpu_clause(cpu: dict) -> str:
+    """Pure (self-tested): the stall red's words for the builder's CPU — what a building box's
+    build did, or that it could not be read. Empty when nothing is building."""
+    if not cpu:
+        return ""
+    read = sorted(k for k, v in cpu.items() if v is not None)
+    unread = sorted(k for k, v in cpu.items() if v is None)
+    return "".join([
+        ", no build CPU past %d s (%s)" % (PI_BUILD_CPU_FLOOR_S, ", ".join(read)) if read else "",
+        ", the build's CPU unread (%s: no build_cpu_s in buildpi's manifest)"
+        % ", ".join(unread) if unread else ""])
+
+
 def lane_step(fol: dict, sig, counters: dict, problem, floor, now_s: float) -> list:
     """Pure (self-tested): one tick of the round's progress reading; returns what moved
     (empty when nothing did) and stamps `fol["moved_at"]`. `sig` is the open boxes' stages
-    with the builder's progress text; `counters` is read_lane_counters()'s. What the round
-    cannot see never moves it: a snapshot `problem` freezes the stage reading, an unread
-    counter is no reading, and without a floor no counter counts. A counter that restarted
-    (a new invocation of the fetch) counts from zero."""
+    with the builder's progress text; `counters` is read_lane_counters()'s plus
+    builder_cpu()'s, whose readings carry their own floor as a third element (every other
+    counter's is `floor`). What the round cannot see never moves it: a snapshot `problem`
+    freezes the stage reading, an unread counter is no reading, and a counter without a
+    floor never counts. A counter that restarted (a new invocation of the fetch, a build
+    begun again) counts from zero."""
     moved = []
     fol.setdefault("moved_at", now_s)
     if problem is None:
@@ -4796,17 +4843,19 @@ def lane_step(fol: dict, sig, counters: dict, problem, floor, now_s: float) -> l
         fol["sig"] = sig
     base = fol.setdefault("base", {})
     for label, cur in sorted((counters or {}).items()):
-        if cur is None or not floor:
+        own = cur[2] if cur is not None and len(cur) > 2 else floor
+        if cur is None or not own:
             continue
-        inv, val = cur
+        inv, val = cur[0], cur[1]
         if label not in base:
             base[label] = (inv, val)
             continue
-        ref = base[label][1] if base[label][0] == inv else 0
-        if val - ref >= floor:
+        same = base[label][0] == inv and val >= base[label][1]
+        ref = base[label][1] if same else 0
+        if val - ref >= own:
             moved.append(label)
             base[label] = (inv, val)
-        elif base[label][0] != inv:
+        elif not same:
             base[label] = (inv, 0)
     if moved:
         fol["moved_at"] = now_s
@@ -5009,12 +5058,13 @@ def pi_round():
         sig = tuple((n, boxes[n]["stage"],
                      boxes[n].get("note") if boxes[n]["stage"] == "building" else "")
                     for n in open_)
-        lane_step(fol, sig, read_lane_counters(), problem, floor, now_s)
+        cpu = builder_cpu(snap, boxes, open_)
+        lane_step(fol, sig, {**read_lane_counters(), **cpu}, problem, floor, now_s)
         if now_s - fol["moved_at"] >= PI_STALL_S:
             lanes = ", ".join(c["label"] for c in PI_LANE_COUNTERS) or "no counter declared"
             ended = ("STALLED: nothing in the lane moved for %d min — no stage change, no "
-                     "builder progress, and %s%s"
-                     % (PI_STALL_S // 60,
+                     "builder progress%s, and %s%s"
+                     % (PI_STALL_S // 60, cpu_clause(cpu),
                         "no counter past %s (%s)" % (fmt_mib(floor), lanes) if floor
                         else "no counter read (manamesh-follow gave no floor)",
                         "; the round could not see the lane: %s" % problem if problem else ""))
@@ -5029,6 +5079,10 @@ def pi_round():
             line += " — " + problem
         elif pb.get("live") is False:
             line += " — manifest cached (buildpi unreachable since %s)" % pb.get("fetched_at")
+        compiling = ["%s %d CPU-min" % (k.rsplit(" ", 1)[-1], v[1] // 60)
+                     for k, v in sorted(cpu.items()) if v is not None]
+        if compiling:
+            line += " — buildpi compiling %s" % ", ".join(compiling)
         if now_s - fol["moved_at"] >= 5 * 60:
             line += " — nothing moved for %d min (stalled at %d)" % (
                 (now_s - fol["moved_at"]) // 60, PI_STALL_S // 60)
@@ -7348,6 +7402,51 @@ def _self_test():
           steps, [[], [], ["fetch"], ["stage"], [], ["stage", "fetch"], [], []])
     check("lane_step: the last movement is stamped", fol["moved_at"], 50)
 
+    # The builder's CPU inside one long derivation ([[pi-round-stall-long-build]]).
+    snap_b = lambda v, b=True: {"pibuilder": {"targets": {"wallpi": {
+        "wanted_rev": "r1", "building": b, "build_cpu_s": v}}}}
+    bx = {"wallpi": {"stage": "building"}, "watchpi": {"stage": "waiting-builder"}}
+    check("builder_cpu: a building box's reading carries its own floor; one not building "
+          "is not read", builder_cpu(snap_b(3600), bx, ["wallpi", "watchpi"]),
+          {"buildpi compiling wallpi": ("r1", 3600, PI_BUILD_CPU_FLOOR_S)})
+    check("builder_cpu: a box only queued at the builder is not read as compiling",
+          builder_cpu(snap_b(None, b=False), bx, ["wallpi"]), {})
+    check("builder_cpu: no number is no reading — absent, null, a bool, a string",
+          [builder_cpu(s_, bx, ["wallpi"]) for s_ in (
+              {"pibuilder": {"targets": {"wallpi": {"wanted_rev": "r1", "building": True}}}},
+              snap_b(None), snap_b(True), snap_b("60"))],
+          [{"buildpi compiling wallpi": None}] * 4)
+    check("builder_cpu: no snapshot, nothing read (the round names that blindness itself)",
+          builder_cpu(None, bx, ["wallpi"]), {})
+    frozen = (("wallpi", "building", "342 drvs built, 1159 paths copied, now: "
+               "unit-wpa_supplicant.service"),)
+    cc = lambda v: {"buildpi compiling wallpi": ("r1", v, PI_BUILD_CPU_FLOOR_S)}
+    fol = {}
+    steps = [lane_step(fol, frozen, cc(v), None, None, t) for t, v in (
+        (0, 0), (30, 59), (60, 120), (90, 30), (120, 59), (150, 60))]
+    steps.append(lane_step(fol, frozen, {"buildpi compiling wallpi": None}, None, None, 180))
+    check("lane_step: build CPU under its floor / over it (its own floor, no byte floor at "
+          "all) / a build begun again / under the floor from zero / over it / unread",
+          steps, [[], [], ["buildpi compiling wallpi"], [], [], ["buildpi compiling wallpi"],
+                  []])
+
+    def night(rate):
+        """2026-09-23 replayed: the progress line frozen on one derivation, no bytes moving,
+        buildpi's build using `rate` CPU-seconds per tick — stalled at the window's end?"""
+        f: dict = {}
+        for t in range(0, PI_STALL_S + 60, PI_ROUND_POLL_S):
+            lane_step(f, frozen, cc(int(t / PI_ROUND_POLL_S * rate)), None, 1 << 20, t)
+        return t - f["moved_at"] >= PI_STALL_S
+    check("the 2026-09-23 night: four cores under a frozen line never stall; the sidecar's "
+          "own trickle (~0.3 s a minute) and a flat CPU still do",
+          (night(4 * PI_ROUND_POLL_S), night(0.15), night(0)), (False, True, True))
+    check("cpu_clause: nothing building, nothing said", cpu_clause({}), "")
+    check("cpu_clause: a read build CPU and an unread one, each named",
+          (cpu_clause(cc(5)), cpu_clause({"buildpi compiling wallpi": None})),
+          (", no build CPU past 60 s (buildpi compiling wallpi)",
+           ", the build's CPU unread (buildpi compiling wallpi: no build_cpu_s in buildpi's "
+           "manifest)"))
+
     # run_fetch: the real tool once (it must be on PATH wherever the press runs), then its
     # stopped ends through a stub that writes the report the tool would.
     had_downloads, saved_downloads, saved_follow = ("downloads" in _state,
@@ -8103,7 +8202,7 @@ def _self_test():
           "machine incl. the false-landing trap and the reboot stages — rebooting/"
           "booted/committed/reverted, the per-box window, the loop seam — the "
           "defer-vs-red verdict, the "
-          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass) and its vendor-hold DRILL (the seam doctors one variable of one named sibling's lock and the REAL guard writes the hold, the same lock undrilled still passes, the caller's lock unmutated, no leak to another sibling or another drill, and a shape the seam cannot use is 'unavailable' rather than a silent pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), a merge that waits out a GitLab that is not answering (a refused connection and a booting front's 502 waited through, a lost reply read before anything is sent again, a merge at a head the press did not pin refused, the bound by name, an answer never waited on, the receipt clause per round; the gate and a re-gate reading it as unread to their green or their ceiling), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: a fresh green met, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched), the press's own PATH (every required tool carries its why, a missing one is named in declaration order, and the two INHERITED from prefetch-yarn-deps' branches are declared rather than assumed), that tool's MASKING (node noise and stack frames dropped, the Error line and object dump kept, the worker-race named with the way to see the cause, a different rm failure not mistaken for it, the excerpt bounded), the self-test's own journal marker, and the waits that follow progress (a download under the real follow tool keeps its code, stdout and stderr; a stall and a ceiling hold by a verdict-first reason and land in the receipt; a missing report is an error; the gate reds a failed job at the first poll, never an old head's, a blip the gate retries or an unreadable job list, stalls only when nothing runs anywhere, follows a runner busy elsewhere and a 2-h job, and keeps its ceiling; the Pi round's lane reading — stages, a blind snapshot, counters over the floor, a restarted fetch, an unread counter), the waits that read their failure (main's gate followed to `deploy`: a failed job reds at the first poll, a newer pipeline buries the one it superseded, a green gate whose push never shows reds, a stall and the ceiling; an unreadable wave host named with its reason and how long; 6-finalize reds a quarantine at the read that sees it, starts an idle pull once a minute at most and holds its bound over a running one), and the run record's one writer (a crash marks the run it belongs to or leaves the record alone, a refused press writes nothing, the self-test leaves the state as it found it and holds no record)"
+          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass) and its vendor-hold DRILL (the seam doctors one variable of one named sibling's lock and the REAL guard writes the hold, the same lock undrilled still passes, the caller's lock unmutated, no leak to another sibling or another drill, and a shape the seam cannot use is 'unavailable' rather than a silent pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), a merge that waits out a GitLab that is not answering (a refused connection and a booting front's 502 waited through, a lost reply read before anything is sent again, a merge at a head the press did not pin refused, the bound by name, an answer never waited on, the receipt clause per round; the gate and a re-gate reading it as unread to their green or their ceiling), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: a fresh green met, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched), the press's own PATH (every required tool carries its why, a missing one is named in declaration order, and the two INHERITED from prefetch-yarn-deps' branches are declared rather than assumed), that tool's MASKING (node noise and stack frames dropped, the Error line and object dump kept, the worker-race named with the way to see the cause, a different rm failure not mistaken for it, the excerpt bounded), the self-test's own journal marker, and the waits that follow progress (a download under the real follow tool keeps its code, stdout and stderr; a stall and a ceiling hold by a verdict-first reason and land in the receipt; a missing report is an error; the gate reds a failed job at the first poll, never an old head's, a blip the gate retries or an unreadable job list, stalls only when nothing runs anywhere, follows a runner busy elsewhere and a 2-h job, and keeps its ceiling; the Pi round's lane reading — stages, a blind snapshot, counters over the floor, a restarted fetch, an unread counter, and the builder's CPU inside one long derivation: its own floor, a build begun again, unread, the 2026-09-23 night replayed), the waits that read their failure (main's gate followed to `deploy`: a failed job reds at the first poll, a newer pipeline buries the one it superseded, a green gate whose push never shows reds, a stall and the ceiling; an unreadable wave host named with its reason and how long; 6-finalize reds a quarantine at the read that sees it, starts an idle pull once a minute at most and holds its bound over a running one), and the run record's one writer (a crash marks the run it belongs to or leaves the record alone, a refused press writes nothing, the self-test leaves the state as it found it and holds no record)"
           % (ran["n"], ran["n"]))
 
 
