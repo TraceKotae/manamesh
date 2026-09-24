@@ -1623,7 +1623,13 @@ def pi_round_jobs(press: dict | None, pis: dict | None,
         return []
     targets = ((pib or {}).get("targets") or {})
     pis = pis if isinstance(pis, dict) else {}
-    moving = any((b or {}).get("stage") not in PI_TERMINAL for b in boxes.values())
+    # A round with a verdict has STOPPED, whatever stage its boxes were left at: on
+    # 2026-09-23 the round red on its stall bound with boxes at `building` and
+    # `waiting-builder`, the lane landed all four overnight, and the wall still drew the
+    # frozen walk because non-terminal stages alone read as "moving". The verdict ends
+    # the walk; the heal check below still decides which boxes stay.
+    moving = (rnd.get("verdict") is None
+              and any((b or {}).get("stage") not in PI_TERMINAL for b in boxes.values()))
 
     jobs = []
     for name in sorted(boxes):

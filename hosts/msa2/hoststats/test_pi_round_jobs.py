@@ -41,6 +41,33 @@ class TestNothingToDraw(unittest.TestCase):
             hs.pi_round_jobs(a_round({"wallpi": {"stage": "committed"}}), {}, {}), [])
 
 
+class TestConcludedRound(unittest.TestCase):
+    """2026-09-23: the round red on its stall bound while boxes sat at `building` /
+    `waiting-builder`; the lane landed every box overnight, and the wall kept drawing
+    the frozen walk because those stages alone read as 'still moving'."""
+
+    def red_round(self):
+        r = a_round({"wallpi": {"stage": "building", "tip": "a" * 40},
+                     "forgepi": {"stage": "waiting-builder", "tip": "b" * 40}})
+        r["pi_round"]["verdict"] = "red"
+        return r
+
+    def test_a_verdict_ends_the_walk_and_landed_boxes_drop(self):
+        pib = {"targets": {"wallpi": {"toplevel": TOP}, "forgepi": {"toplevel": TOP + "f"}}}
+        pis = {"wallpi": {"current_system": TOP}, "forgepi": {"current_system": TOP + "f"}}
+        self.assertEqual(hs.pi_round_jobs(self.red_round(), pis, pib), [])
+
+    def test_a_box_still_off_its_toplevel_stays_after_the_verdict(self):
+        pib = {"targets": {"wallpi": {"toplevel": TOP}, "forgepi": {"toplevel": TOP + "f"}}}
+        pis = {"wallpi": {"current_system": TOP}, "forgepi": {"current_system": TOP + "old"}}
+        self.assertEqual([j["host"] for j in hs.pi_round_jobs(self.red_round(), pis, pib)],
+                         ["forgepi"])
+
+    def test_an_unverifiable_box_stays_after_the_verdict(self):
+        self.assertEqual(sorted(j["host"] for j in hs.pi_round_jobs(self.red_round(), {}, {})),
+                         ["forgepi", "wallpi"])
+
+
 class TestLiveRound(unittest.TestCase):
     def test_moving_round_emits_every_box_including_a_finished_one(self):
         """While the round has work outstanding it reads as a SET, so a box that is
