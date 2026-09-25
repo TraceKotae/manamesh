@@ -97,7 +97,11 @@ in {
         # back, so a freshly-booted client retries against a server that is
         # itself going down — the in-script 6×10 s window loses that race every
         # round (measured 2026-08-22, first six-repo round). Unit-level patience
-        # turns it into a bounded delay: retry every 2 min for up to 30 min.
+        # turns it into a delay: a failed attempt (~1 min of in-script tries) is
+        # retried 2 min later, so every ~3 min until the server answers — at that
+        # cadence the start limit (15 per 30 min) never trips; it only stops a
+        # loop that fails fast. forgepi's copy of this module missed it until
+        # 2026-09-25 ([[forgepi-kopia-connect-patience]]) — a change here updates both.
         Restart = "on-failure";
         RestartSec = "2min";
       };
