@@ -165,10 +165,10 @@ class VaultProfile(BaseModel):
       for the chat vaults.
     - scan_recording_jobs: True if the worker's recording scanner polls this
       repo's recording-jobs/pending/ queue (the ADR-0038 git-as-queue trigger).
-    - construction_tree: a note, relative to the agent's cwd, whose drawing the worker
-      writes: after the vault syncs and before every commit it redraws the block between
-      the note's tree markers from the outline under them (worker/vault/tree.py). None,
-      the default, draws nothing; only research_de sets it (Daniel, 2026-09-25).
+    - construction_tree: a note, relative to the agent's cwd, that the worker writes
+      whole: after the vault syncs and before every commit it generates it from the case
+      folders and the forks' and cases' frontmatter (worker/vault/tree.py). None, the
+      default, draws nothing; only research_de sets it (Daniel, 2026-09-25).
     """
 
     # Forward/backward-compatible: an image must not crash loading a profiles

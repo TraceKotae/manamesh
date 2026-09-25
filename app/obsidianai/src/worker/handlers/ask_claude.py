@@ -130,8 +130,8 @@ def handle_ask_claude(
 def _redraw_tree(profile: VaultProfile) -> str | None:
     """Redraw the profile's construction tree, if it names one (worker/vault/tree.py).
     Returns a line for the reply when the tree could not be drawn; None otherwise. The
-    drawing is the worker's, never the agent's: whatever the run wrote inside the
-    block is replaced here, before the commit."""
+    page is the worker's, never the agent's: whatever the run wrote on it is replaced
+    here, before the commit."""
     if not profile.construction_tree:
         return None
     path = profile.agent_cwd / profile.construction_tree

@@ -135,7 +135,7 @@
   tools: [Bash, Read, Write, Edit, Glob, Grep, WebSearch, WebFetch]   # a chat room (daily's note)
   quartz_render: true
   quartz_slug: research-de      # -> vault.manamesh.org/research-de/ (repo SLUG=research-de SITE=vault)
-  construction_tree: construction-tree.md   # the worker draws its tree block (worker/vault/tree.py) — this vault only
+  construction_tree: construction-tree.md   # the worker generates this note whole (worker/vault/tree.py) — this vault only
 
 # --- Agentic recording-notes content vaults (ADR-0038) ------------------------
 # HEADLESS, job-only profiles: NO Matrix room (matrix_presence: false -> the bot
