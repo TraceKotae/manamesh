@@ -1285,6 +1285,8 @@
               ++ nixpkgs.lib.optional
                 (!(builtins.elem "R /home/claude/.claude/projects/*/memory" ctr.systemd.tmpfiles.rules))
                 "the container no longer sweeps the CLI's memory directories at start — auto-memory could keep what it wrote"
+              ++ nixpkgs.lib.optional (!(builtins.elem "netbird-obsidianai.service" api.after))
+                "the api no longer orders after netbird — a stop would take the mesh down first and the api's shutdown could wait on Matrix sends past nspawn's timeout"
               ++ nixpkgs.lib.optional
                 (!(builtins.any (q: nixpkgs.lib.getName q == "poppler-utils") worker.path))
                 "poppler-utils is not on the worker's PATH — the CLI refuses page-range PDF reads (pdftoppm) and the laws get no text copy (pdftotext)";
@@ -1296,7 +1298,7 @@
               echo "  - $PROBLEMS" >&2
               exit 1
             fi
-            echo "ok: pod retired, secrets from in-container sops, :8100 on wt0 only, CLI from nixpkgs, /data bind + uid 1000 lockstep, the tie on both units, NAT member, memory swept, poppler on the worker"
+            echo "ok: pod retired, secrets from in-container sops, :8100 on wt0 only, CLI from nixpkgs, /data bind + uid 1000 lockstep, the tie on both units, the api after netbird, NAT member, memory swept, poppler on the worker"
             touch $out
           '';
 

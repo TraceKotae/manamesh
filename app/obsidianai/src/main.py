@@ -252,4 +252,8 @@ if __name__ == "__main__":
     settings = Settings()
     setup_logging(settings.log_level)
     app = create_app(settings)
-    uvicorn.run(app, host=settings.api_host, port=settings.api_port)
+    # A bounded shutdown: what is still in flight after 20 s is cancelled rather than waited
+    # for, so the api stops inside the container's 90 s even when a send cannot leave
+    # ([[obsidianai-stop-hangs-on-matrix]]).
+    uvicorn.run(app, host=settings.api_host, port=settings.api_port,
+                timeout_graceful_shutdown=20)

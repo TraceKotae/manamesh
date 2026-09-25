@@ -31,7 +31,10 @@ are `networking.hosts` entries in the container (no mesh DNS for the public name
 ADR-0025 — the pod's `extra_hosts`, moved); TLS still verifies the names against the
 wildcard. The two units are TIED (`units-tie.nix`, proven by `tests/obsidianai-unit-tie.nix`):
 if either dies, both restart, worker after api — the api's startup sweep is what requeues a
-job the worker died inside.
+job the worker died inside. The api orders after the container's netbird unit, so a stop
+takes the api down while the mesh still carries its last Matrix sends, and its shutdown is bounded
+at 20 s — a mid-job stop once outlived nspawn's 90 s and quarantined a good landing
+([[obsidianai-stop-hangs-on-matrix]]).
 
 **The enqueue poke** (`worker/recording_scan.py`, ADR-0038 amendment 2026-08-27):
 the git-as-queue scanner no longer sleeps to the next full hour — it holds a

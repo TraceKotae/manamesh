@@ -236,7 +236,13 @@ in
       systemd.services.obsidianai-api = tie.api // {
         description = "obsidianai-api — FastAPI backend + Matrix bot (:8100, mesh probe + worker loopback)";
         wantedBy = [ "multi-user.target" ];
-        after = [ "network-online.target" ];
+        # After netbird too, so a stop takes the api down while the mesh still carries its last
+        # Matrix sends: a mid-job stop once took netbird down first, the api's shutdown waited on
+        # sends that could not leave, and nspawn's 90 s ran out — the container was killed and
+        # a good landing quarantined ([[obsidianai-stop-hangs-on-matrix]]). netbird's own start
+        # job ends at fork (Type=simple, a local pre-start), so this adds no network wait to the
+        # boot transaction (the worker's note below).
+        after = [ "network-online.target" "netbird-obsidianai.service" ];
         wants = tie.api.wants ++ [ "network-online.target" ];
         path = [ pkgs.git pkgs.git-lfs ];
         environment = commonEnv // {
