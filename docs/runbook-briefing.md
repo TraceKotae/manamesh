@@ -103,6 +103,12 @@ defer already handles any straggler. The assemble handler itself needs no change
 - **Timing**: enqueue 06:33 Berlin → scan on the next full hour (07:00) → note+audio
   typically by ~07:15. The scanner grid is epoch-aligned (`recording_scan_interval` 3600 →
   :00); a failed cycle retries in 60 s.
+- **What the email section reads**: gmail-sort's 06:33 snapshot — the last 24 h of mail
+  that no early sender rule filed (the rules are the table at the top of
+  `app/kestra-flows/gmail-sort.yaml`). The estate's monitoring alerts are one of those
+  rules since 2026-09-25: Gatus's mail files into the `Manamesh` label within ~5 min and
+  is never read out — stale by morning, and paged live over ntfy anyway. The estate's
+  other mail (GitLab, NetBird) is still briefed, then filed into `Manamesh` as well.
 - **Quiet day**: zero briefing ids → the email handler writes a stub section
   deterministically (no agent tokens) and the report still assembles and speaks.
 - **Usage gate**: the email agent respects the estate gate (80 % 5h / 95 % 7d) — a
@@ -110,7 +116,7 @@ defer already handles any straggler. The assemble handler itself needs no change
   section exists.
 - **Re-run a morning by hand**: re-drop the job file(s) into `recording-jobs/pending/`
   (commit to obsidianbuddy main) — or trigger the whole chain from Kestra:
-  `POST /api/v1/executions/manamesh/gmail-sort -F tier=daily -F enqueue=true` (creds:
+  `POST /api/v1/executions/manamesh/gmail-sort -F tier=daily -F enqueue=on` (creds:
   rendered `kestra-app.env` on msa2). Same date = files/notes overwrite; the room gets a
   fresh ping.
 - **Audio but no voice message**: check the backend log for `/notify-audio` errors (m.audio
