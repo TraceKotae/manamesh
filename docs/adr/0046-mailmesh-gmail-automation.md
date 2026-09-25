@@ -232,3 +232,20 @@ init event names more, and the morning's speech script — the second agent call
 mail-derived note — is offered no tools at all (ADR-0030's amendment of that date,
 [[obsidianai-lane-tools]]). Still open: Write reaches the clone's `.git/` (the goal's
 suggestion (a), [[obsidianai-agent-limits]]).
+
+## Amendment (2026-09-25): what the morning snapshot takes
+
+Two changes to the briefing snapshot, both Daniel's:
+
+- **It skips any mail an early rule matches**, even mail tagged before its rule landed, so a
+  new early rule keeps its sender out of the very next briefing. The first such rule is the
+  estate's own monitoring: Gatus's alerts file into `Manamesh` within ~5 min and are never
+  read out; the rest of the estate's mail is briefed, then filed beside them
+  ([[mailmesh-alerts-folder]]).
+- **It looks back two days, not one.** The `unsorted` tag is the watermark — every morning's
+  sweep clears it — so a wider look-back briefs nothing twice; what it catches is mail tagged
+  late. The early cron pauses 03–04 UTC, and while Berlin is on summer time the 06:33 run
+  falls inside that pause: mail that arrived in the ~1½ h before the run was tagged only
+  afterwards and, a day later, was just past a one-day look-back — never read out (measured:
+  2 mails in 14 mornings, both lost). The same look-back also carries a failed morning's
+  mail into the next briefing ([[mailmesh-briefing-summer-gap]]).

@@ -103,9 +103,12 @@ defer already handles any straggler. The assemble handler itself needs no change
 - **Timing**: enqueue 06:33 Berlin → scan on the next full hour (07:00) → note+audio
   typically by ~07:15. The scanner grid is epoch-aligned (`recording_scan_interval` 3600 →
   :00); a failed cycle retries in 60 s.
-- **What the email section reads**: gmail-sort's 06:33 snapshot — the last 24 h of mail
-  that no early sender rule filed (the rules are the table at the top of
-  `app/kestra-flows/gmail-sort.yaml`). The estate's monitoring alerts are one of those
+- **What the email section reads**: gmail-sort's 06:33 snapshot — the mail that arrived
+  since the previous morning's run and no early sender rule filed (the rules are the table
+  at the top of `app/kestra-flows/gmail-sort.yaml`). Mail tagged late — in summer, what
+  arrives in the ~1½ h before the run, while the sorter pauses 03–04 UTC; or a failed
+  morning's mail — comes along the next morning (the snapshot reaches two days back, and
+  nothing is read out twice). The estate's monitoring alerts are one of those
   rules since 2026-09-25: Gatus's mail files into the `Manamesh` label within ~5 min and
   is never read out — stale by morning, and paged live over ntfy anyway. The estate's
   other mail (GitLab, NetBird) is still briefed, then filed into `Manamesh` as well.
