@@ -43,9 +43,10 @@ declarative — `netbird/*.tf` + `modules/reaper-target.nix`.
 - **Armed-run timeline:** first kill ~30 s after power-on (2026-08-21: 10:03:57Z, ~5 min
   after power-on — a months-stale clock spends the NTP gate first). Until 2026-09-25 the
   kills ran one host at a time, each confirmed dark in 55–70 s before the next: the
-  8-host fleet took **7m22s** (2026-08-21). The msa2-then-wave shape costs msa2's own
-  stop plus two ~60 s confirmations; its measured figure lands with its first drill
-  ([[reaper-msa2-then-wave]]). Chassis-off lags mesh-dark by a few minutes — that's
+  8-host fleet took **7m22s** (2026-08-21) and 8m49s on 2026-09-25. msa2 alone and then
+  the wave costs msa2's own stop plus two ~60 s confirmations: **2m59s** at its first
+  drill the same night — msa2 confirmed dark in 106 s, then all seven others killed in
+  the same second and confirmed 57–68 s later ([[reaper-msa2-then-wave]]). Chassis-off lags mesh-dark by a few minutes — that's
   local halt work and dependency-safe ("confirmed dark" = mesh death = storage provably released, which is
   what the ordering needs). Then the self-update and the 1 h window: total ≈ 75 min
   plus whatever apt has pending.
