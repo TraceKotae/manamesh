@@ -391,14 +391,17 @@ def draw_mermaid(tree: Tree) -> str:
                 walk(n)
             out.append("    end")
     out += [
-        "    classDef fork fill:#fbf1dc,stroke:#9a6a12,stroke-width:2px,color:#3a2a08",
-        "    classDef active fill:#e6f2ea,stroke:#2f7d4f,stroke-width:2px,color:#14311f",
-        "    classDef parked fill:#ececee,stroke:#6b6f76,stroke-width:2px,color:#2b2d31",
-        "    classDef unexamined fill:#f3f3f4,stroke:#7c8088,stroke-dasharray:5 4,color:#34373c",
-        "    classDef declined fill:#f3f3f4,stroke:#b3261e,stroke-dasharray:5 4,color:#5a1510",
-        "    classDef option fill:#ffffff,stroke:#b8b8b8,color:#2b2b2b",
-        "    classDef problem fill:#fbe7e5,stroke:#b3261e,stroke-width:3px,color:#5a1510",
-        "    classDef focus stroke:#1f3a5f,stroke-width:5px",
+        # Borders only: no fill and no text colour, so a label takes the page's own text
+        # colour in either theme — a pastel fill under the site's light dark-mode text was
+        # unreadable (Daniel, 2026-09-25). Mid-tone strokes read on both grounds.
+        "    classDef fork fill:none,stroke:#c08a1e,stroke-width:2px",
+        "    classDef active fill:none,stroke:#3a9a5f,stroke-width:2px",
+        "    classDef parked fill:none,stroke:#8a8f98,stroke-width:2px",
+        "    classDef unexamined fill:none,stroke:#8a8f98,stroke-width:1px,stroke-dasharray:5 4",
+        "    classDef declined fill:none,stroke:#d0453b,stroke-width:1px,stroke-dasharray:5 4",
+        "    classDef option fill:none,stroke:#8a8f98,stroke-width:1px",
+        "    classDef problem fill:none,stroke:#d0453b,stroke-width:3px",
+        "    classDef focus stroke:#4a7ab5,stroke-width:5px",
     ]
     if path_ids:
         out.append(f"    class {','.join(path_ids)} focus")

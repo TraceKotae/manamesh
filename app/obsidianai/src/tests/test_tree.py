@@ -217,3 +217,10 @@ def test_only_research_draws_a_tree():
                    or _SRC.parent / "config" / "vault-profiles.yaml")
     drawn = {p.id: p.construction_tree for p in load_profiles(shipped) if p.construction_tree}
     assert drawn == {"research_de": "construction-tree.md"}
+
+
+def test_mermaid_nodes_leave_the_text_colour_to_the_theme(vault):
+    # A fill with the site's dark-mode text on it was unreadable: nodes carry borders only.
+    page = _page(vault)
+    defs = [l for l in page.splitlines() if l.strip().startswith("classDef")]
+    assert defs and all("color:" not in l and "fill:" not in l.replace("fill:none", "") for l in defs)
