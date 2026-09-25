@@ -11,6 +11,7 @@ from config import Settings
 from usage_gate import FABLE_MODEL
 from vault.context import build_vault_context, extract_search_terms_with_claude, get_recent_notes
 from vault.entities import build_entity_index_from_vault, format_entity_index
+from vault.tree import TreeNotDrawn, redraw
 from vault.git_ops import (
     TOKEN_ENV,
     add_local_exclude,
@@ -67,6 +68,9 @@ def handle_ask_claude(
 
     # 1. Sync vault: pull, fix symlinks, pull read-only mounts, stage attachments
     user_text = _sync_vault(profile, vault_path, attachments, user_text)
+    # The drawing the agent reads (its CLAUDE.md imports the tree) matches the outline
+    # as synced, so a ⚠ from an edit made elsewhere reaches this run.
+    _redraw_tree(profile)
 
     # 2. Resolve the room's model (ADR-0051): the conversation carries the
     # room's choice ("fable"/"opus"; None = pre-feature room -> "fable", the
@@ -109,9 +113,11 @@ def handle_ask_claude(
             logger.warning("Failed to clean up fetch log %s", fetch_log_path)
 
     # 5. Commit/push vault changes
+    tree_note = _redraw_tree(profile)
     vault_changes, push_note = _commit_and_push(
         vault_path, user_text, mode, api_client, profile,
     )
+    push_note = "\n\n".join(n for n in (tree_note, push_note) if n) or None
 
     # 6. Format result (+ the Fable-room footer facts, ADR-0051)
     return _format_result(
@@ -119,6 +125,26 @@ def handle_ask_claude(
         fetched_urls, push_note, mode,
         model_used=model_used, fable_room=fable_room,
     )
+
+
+def _redraw_tree(profile: VaultProfile) -> str | None:
+    """Redraw the profile's construction tree, if it names one (worker/vault/tree.py).
+    Returns a line for the reply when the tree could not be drawn; None otherwise. The
+    drawing is the worker's, never the agent's: whatever the run wrote inside the
+    block is replaced here, before the commit."""
+    if not profile.construction_tree:
+        return None
+    path = profile.agent_cwd / profile.construction_tree
+    try:
+        if redraw(path, profile.agent_cwd):
+            logger.info("Redrew the construction tree %s for vault %s", path, profile.id)
+        return None
+    except TreeNotDrawn as why:
+        logger.error("Construction tree for vault %s not drawn: %s", profile.id, why)
+        return f"\u26a0\ufe0f The construction tree was not redrawn: {why}."
+    except Exception as err:   # a bug in the drawing must not cost the run its commit
+        logger.exception("Drawing the construction tree for vault %s failed", profile.id)
+        return f"\u26a0\ufe0f The construction tree was not redrawn: {type(err).__name__}: {err}."
 
 
 def _sync_vault(

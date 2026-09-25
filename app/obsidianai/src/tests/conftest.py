@@ -25,3 +25,18 @@ for _root in (_SRC, _WORKER):
     _p = str(_root)
     if _p not in sys.path:
         sys.path.insert(0, _p)
+
+# The worker's vault/tree.py under the name ask_claude imports it by. Here the backend's
+# src/vault wins the `vault` package name (test_ask_claude_readonly.py has the why), so
+# the handler tests stub the worker's other vault.* modules; tree.py imports nothing of
+# its siblings, so the real module is loaded by path instead — every test that imports
+# ask_claude then draws with the code that ships.
+import importlib.util as _ilu  # noqa: E402
+import vault as _vault_pkg  # noqa: E402
+
+if "vault.tree" not in sys.modules:
+    _spec = _ilu.spec_from_file_location("vault.tree", _WORKER / "vault" / "tree.py")
+    _tree = _ilu.module_from_spec(_spec)
+    sys.modules["vault.tree"] = _tree
+    _spec.loader.exec_module(_tree)
+    _vault_pkg.tree = _tree

@@ -106,6 +106,29 @@ only `.md`, and a whole law as a note would take the first-turn context's 50 000
 (`worker/vault/context.py`) on nearly every question. The site serves both: the publish job
 fetches `vault/`'s LFS files before it builds ([[publish-lfs-pointers]]).
 
+**The construction tree** (since 2026-09-25, [[obsidianai-research-tree]]; research_de only —
+Daniel: *"Its the only repo that needs this"*). The Research vault maps its research as an
+outline of forks and candidate constructions in `vault/construction-tree.md`. A profile that
+names `construction_tree` gets its drawing from the worker, never from the agent: after the
+vault syncs and again before the commit, `worker/vault/tree.py` rebuilds the block between the
+note's `<!-- tree:begin -->` / `<!-- tree:end -->` markers from the outline under it — a
+Mermaid flowchart (GitLab, Obsidian, the site) and a text tree (a plain snapshot, the agent's
+context) — so whatever a run wrote inside it is replaced. It never refuses: a line it cannot
+read, a link that leads nowhere, a declined case still in `cases/`, a case folder no node
+names, a decision that quotes no words of Daniel's — each is drawn where it sits as a ⚠ line.
+A missing file or missing markers, or a bug in the drawing, cost the run nothing but the
+drawing, and the reply says `⚠️ The construction tree was not redrawn: <why>.`
+
+**A vault's own `CLAUDE.md`.** Claude Code loads `CLAUDE.md` from the agent's cwd and every
+folder above it, `@`-imports included, on every run and again on a resume (measured on
+2.1.280, [[obsidianai-research-tree]]); the init event's `memory_paths` stays empty, so the
+auto-memory check does not trip. The research repo keeps one at its root — outside the
+published vault, beside the Quartz config — holding the vault's rules and importing the tree,
+so they reach every run, which the first turn's context never guaranteed. `_base.md`'s trust
+section names it as the one vault file that is instructions (Daniel's, changed only when he
+asks); a `CLAUDE.md` inside a read-only mount stays data. Every room's prompt also carries
+DECISIONS: only Daniel's own words settle a question, quoted with the date.
+
 **How long a run may go, and how it ends** (since 2026-09-24, [[obsidianai-long-runs]]). Every
 run — the chat rooms, the recording lanes, the briefing — gets the same two limits: 500 turns and
 4 hours (`worker/claude/runner.py`; no profile sets its own, Daniel's call). They are there to catch a
@@ -183,7 +206,7 @@ room, kept by `!new`).
 | **dnd** | `campaigns/descent-into-avernus` (live) | **ro** mount → `avernus-dm-vault/vault/_player/` | (players: `dndlog/avernus/`) |
 | **infra** | `campaigns/manamesh-vault` (new) | rw — infra brainstorms & architecture notes | `vault.manamesh.org/infra/` |
 | **infra** | `manamesh/manamesh` (the monorepo mirror) | **ro** mount → `manamesh-vault/vault/_config/` — sparse, secret-excluded, never pushes/publishes (ADR-0034) | (none — config cross-reference) |
-| **research_de** ("Research DE") | `campaigns/research-de` (new 2026-09-24) | rw — research notes and their sources; `vault/laws/` holds the laws as PDFs + `.txt` copies (§PDFs above) | `vault.manamesh.org/research-de/` |
+| **research_de** ("Research DE") | `campaigns/research-de` (new 2026-09-24) | rw — research notes and their sources; `vault/laws/` holds the laws as PDFs + `.txt` copies (§PDFs above); its rules in the repo's `CLAUDE.md`, its construction tree drawn by the worker (§The construction tree) | `vault.manamesh.org/research-de/` |
 
 The worker clones/pulls/pushes the vaults itself (faithful to the original; not
 via CI). Each push to a repo's `main` touching `vault/**` triggers the existing

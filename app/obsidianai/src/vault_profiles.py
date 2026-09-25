@@ -165,6 +165,10 @@ class VaultProfile(BaseModel):
       for the chat vaults.
     - scan_recording_jobs: True if the worker's recording scanner polls this
       repo's recording-jobs/pending/ queue (the ADR-0038 git-as-queue trigger).
+    - construction_tree: a note, relative to the agent's cwd, whose drawing the worker
+      writes: after the vault syncs and before every commit it redraws the block between
+      the note's tree markers from the outline under them (worker/vault/tree.py). None,
+      the default, draws nothing; only research_de sets it (Daniel, 2026-09-25).
     """
 
     # Forward/backward-compatible: an image must not crash loading a profiles
@@ -205,6 +209,8 @@ class VaultProfile(BaseModel):
     # worker_vault_path. "" = the clone root (the headless recording lanes, whose
     # handlers spell vault/ themselves).
     content_subdir: str = ""
+    # A note whose drawing the worker writes (docstring above; worker/vault/tree.py).
+    construction_tree: str | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -225,6 +231,18 @@ class VaultProfile(BaseModel):
         v = (v or "").strip().strip("/")
         if v and (".." in v.split("/") or v.startswith("/")):
             raise ValueError(f"content_subdir {v!r} must be a relative path inside the clone")
+        return v
+
+    @field_validator("construction_tree")
+    @classmethod
+    def _validate_construction_tree(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        v = v.strip()
+        if not v.endswith(".md") or v.startswith("/") or ".." in v.split("/"):
+            raise ValueError(
+                f"construction_tree {v!r} must be a .md note relative to the agent's cwd"
+            )
         return v
 
     @model_validator(mode="after")
