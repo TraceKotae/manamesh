@@ -176,8 +176,8 @@ reboots 21:53–21:58 UTC, finalize complete 22:03, ~10 min end to end).
   monotonic now, but the reading trap is unchanged.
 
 **Alternative vehicle — the reaper (drill-proven 2026-07-21):** powering on the reaper Pi
-halts the whole estate in dependency order (msa2 → nas → kopia, then the independents) and
-powers itself off; then power the hosts back on **storage-first (kopia/nas, then msa2)**
+halts the whole estate — msa2 first and alone, then every other box at once
+(ADR-0026 amendment, 2026-09-25) — and powers itself off; then power the hosts back on **storage-first (kopia/nas, then msa2)**
 and the staged generations activate at boot. Use it when a full power cycle is wanted
 anyway. Since 2026-09-06 its forced command is this same prepared shutdown rather than a
 bare `systemctl poweroff` (ADR-0026 amendment, `modules/reaper-target.nix`), so a

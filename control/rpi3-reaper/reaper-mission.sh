@@ -1,7 +1,8 @@
 #!/bin/bash
-# reaper mission (ADR-0026) — armed boot: gracefully power the estate off in
-# dependency order, verify each host dark, self-update, power off. Runs as root via
-# reaper-mission.service, ONLY when /boot/firmware/reaper-armed exists.
+# reaper mission (ADR-0026) — armed boot: gracefully power the estate off — msa2 alone
+# and verified dark, then every other host at once, each verified dark — self-update,
+# power off. Runs as root via reaper-mission.service, ONLY when
+# /boot/firmware/reaper-armed exists.
 #
 # Contract: every armed boot terminates in poweroff (EXIT trap here + ExecStopPost in
 # the unit), success or failure — the device is never left running.
@@ -16,24 +17,29 @@ BOOTFS=/boot/firmware
 KEY=/root/.ssh/reaper_ed25519
 LOG="$BOOTFS/reaper-log.txt"
 
-# Ordered. msa2 first (nas's NFS consumer — ADR-0021: nas's own shutdown hangs while
-# msa2 still holds the hard mount), then nas, then kopia (independent; usually already
-# off once Phase 10 lands), then the independents — nixci (CI, ADR-0057; runner is
-# ephemeral, an interrupted job re-queues), wallpi (wall display, ADR-0062 —
-# stateless kiosk), buildpi (native aarch64 builder, ADR-0077 — stateless; an
-# interrupted nix build is atomic and simply re-runs), forgepi (the forge, ADR-0070
-# — UNTRACKED OMISSION until 2026-08-21: commissioned after the last card patch,
-# module ready the whole time; 480s grace, GitLab omnibus stops slowly) — then
-# watchpi DEAD LAST (the
-# watch-tower, ADR-0076: it watches the estate die first, then goes dark itself —
-# Daniel 2026-07-28: the mesh is off intentionally, no alarm storm wanted; total
-# blindness accepted as break-glass semantics). Format:
-# name:mesh-ip:dark-deadline-seconds.
+# The FIRST entry goes alone and must be confirmed dark before anything else is touched:
+# msa2, nas's only NFS consumer (nas exports /tank to msa2 alone — hosts/nas/nfs.nix; and
+# ADR-0021: nas's own shutdown hangs while msa2 still holds the hard mount). Nothing else
+# here has a shutdown dependency on anything, so EVERY OTHER entry goes in one wave —
+# killed at once, each confirmed dark in one shared loop against its own deadline
+# (Daniel, 2026-09-25, "msa2 -> all other boxes at once"; ADR-0026 amendment). The serial
+# loop this replaced spent ~60 s of confirmation per host on an order only msa2 -> nas
+# needs: 7m22s at eight targets (2026-08-21). The wave, and why each is safe to take at
+# any moment: nas (msa2 is already dark), kopia (a mission mid-backup-window is safe by
+# Phase-9 design), nixci (CI, ADR-0057; runner is ephemeral, an interrupted job
+# re-queues), wallpi (wall display, ADR-0062 — stateless kiosk), buildpi (native aarch64
+# builder, ADR-0077 — stateless; an interrupted nix build is atomic and simply re-runs),
+# forgepi (the forge, ADR-0070; 480s grace, GitLab omnibus stops slowly), watchpi (the
+# watch-tower, ADR-0076 — no longer dead last: it sees msa2 go and then goes with the
+# wave; total blindness stays the accepted break-glass semantics, Daniel 2026-07-28).
+# Format: name:mesh-ip:dark-deadline-seconds — and modules/safe-stop.nix reads each
+# NixOS host's deadline out of this line at eval, matching that shape exactly once in
+# this file, so the shape is spelled nowhere else.
 # Mesh IPs are PINNED (the reaper is not in the DNS zone distribution) — re-pin if a
-# host ever re-enrolls; ALL SEVEN verified against the live NetBird API 2026-08-21.
-# A new host: add it here in dependency order (the hosts aggregate already grants
-# the policy path; watchpi rides its own frd_me_watchpi destination grant instead —
-# the group formerly named frd_me_rpi5, relabeled at the 2026-08-20 retire).
+# host ever re-enrolls; all eight matched the live peer map 2026-09-25.
+# A new host: add it anywhere after msa2 (the hosts aggregate already grants the policy
+# path; watchpi rides its own frd_me_watchpi destination grant instead — the group
+# formerly named frd_me_rpi5, relabeled at the 2026-08-20 retire).
 TARGETS="msa2:100.94.12.253:720 nas:100.94.1.94:480 kopia:100.94.4.51:300 nixci:100.94.167.39:300 wallpi:100.94.250.63:300 buildpi:100.94.82.208:300 forgepi:100.94.239.217:480 watchpi:100.94.182.150:300"
 
 log() {
@@ -79,43 +85,87 @@ for _ in $(seq 1 60); do
 done
 log "netbird: $(netbird status 2>/dev/null | grep -E 'Management|Signal' | tr '\n' ' ')"
 
-# 3) The shutdowns — in order, verify-then-proceed.
-for spec in $TARGETS; do
-  host="${spec%%:*}"
-  rest="${spec#*:}"
-  ip="${rest%%:*}"
-  deadline="${rest#*:}"
+# 3) The shutdowns — msa2 alone, then the wave.
 
-  if ! alive "$ip"; then
-    sleep 5
-    if ! alive "$ip"; then
-      log "$host ($ip): already dark — skipping"
-      continue
-    fi
-  fi
+# A host that no longer answers is left alone: re-powering re-runs the mission, and dark
+# hosts are skipped (ADR-0026's idempotence).
+answering() { # name ip
+  alive "$2" && return 0
+  sleep 5
+  alive "$2" && return 0
+  log "$1 ($2): already dark — skipping"
+  return 1
+}
 
-  log "$host ($ip): sending poweroff"
+kill_host() { # name ip
+  log "$1 ($2): sending poweroff"
   # Authenticating IS the poweroff (forced command on the host); the requested
   # command is ignored and the session usually dies with the host — any rc is fine.
   ssh -i "$KEY" -o BatchMode=yes -o ConnectTimeout=10 \
     -o StrictHostKeyChecking=accept-new \
-    "reaper@$ip" true >/dev/null 2>&1
-  rc=$?
-  log "$host: poweroff sent (ssh rc=$rc)"
+    "reaper@$2" true >/dev/null 2>&1
+  local rc=$?
+  log "$1: poweroff sent (ssh rc=$rc)"
+}
 
-  start=$SECONDS
-  dark=0
-  while [ $((SECONDS - start)) -lt "$deadline" ]; do
-    if alive "$ip"; then dark=0; else dark=$((dark + 1)); fi
-    [ "$dark" -ge 6 ] && break # ~60s of continuous silence = dark
-    sleep 10
+# Wait until each name:ip:deadline in "$@" has been silent ~60 s straight (6 probes 10 s
+# apart) or its own deadline has passed — one line per host either way. A pass probes all
+# of them at once: a dark host's probe spends its whole 5 s timeout, and seven of those in
+# a row would stretch "60 s of silence" into minutes.
+confirm_dark() {
+  local start=$SECONDS spec host rest deadline tmp
+  local -A silent=()
+  local pending=("$@") next
+  while ((${#pending[@]})); do
+    tmp=$(mktemp -d)
+    for spec in "${pending[@]}"; do
+      rest="${spec#*:}"
+      (alive "${rest%%:*}" && touch "$tmp/${spec%%:*}") &
+    done
+    wait
+    next=()
+    for spec in "${pending[@]}"; do
+      host="${spec%%:*}"
+      rest="${spec#*:}"
+      deadline="${rest#*:}"
+      if [ -e "$tmp/$host" ]; then silent[$host]=0; else silent[$host]=$((${silent[$host]:-0} + 1)); fi
+      if [ "${silent[$host]}" -ge 6 ]; then
+        log "$host: confirmed dark after $((SECONDS - start))s"
+      elif [ $((SECONDS - start)) -ge "$deadline" ]; then
+        log "$host: DEADLINE ${deadline}s exceeded, still answering — proceeding anyway"
+      else
+        next+=("$spec")
+      fi
+    done
+    rm -rf "$tmp"
+    pending=("${next[@]}")
+    [ ${#pending[@]} -gt 0 ] && sleep 10
   done
-  if [ "$dark" -ge 6 ]; then
-    log "$host: confirmed dark after $((SECONDS - start))s"
-  else
-    log "$host: DEADLINE ${deadline}s exceeded, still answering — proceeding anyway"
-  fi
+}
+
+set -- $TARGETS
+first="$1"
+shift
+rest="${first#*:}"
+if answering "${first%%:*}" "${rest%%:*}"; then
+  kill_host "${first%%:*}" "${rest%%:*}"
+  confirm_dark "$first"
+fi
+
+wave=()
+for spec in "$@"; do
+  rest="${spec#*:}"
+  answering "${spec%%:*}" "${rest%%:*}" && wave+=("$spec")
 done
+if [ ${#wave[@]} -gt 0 ]; then
+  log "wave: ${#wave[@]} host(s) at once — ${wave[*]%%:*}"
+  for spec in "${wave[@]}"; do
+    rest="${spec#*:}"
+    kill_host "${spec%%:*}" "${rest%%:*}" &
+  done
+  wait
+  confirm_dark "${wave[@]}"
+fi
 
 # 4) Self-update — mission N updates for mission N+1. Time-boxed, noninteractive,
 # within-release; failure never blocks the poweroff.

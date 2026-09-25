@@ -1,15 +1,15 @@
 # control/rpi3-reaper — the break-glass fleet kill switch (ADR-0026)
 
 A Raspberry Pi 3 ("**reaper**") that is normally **powered off** on a controlled power
-source. **Power-on is the trigger**: an armed boot gracefully powers off
-**msa2 → nas → kopia → nixci → wallpi → buildpi → forgepi → watchpi** (dependency
-order, each verified dark before the next — ADR-0021; nixci/wallpi/buildpi/forgepi
-are the independents; watchpi — the watch-tower, ADR-0076 — goes dead last: it
-watches the estate die, then goes dark itself, total blindness accepted),
-self-updates, and powers itself off. A disarmed boot provisions/updates and
-stays up. This is a sanctioned imperative island (ADR-0020/0022):
-Raspberry Pi OS, everything here repo-tracked, the SD fully reproducible via
-`flash.sh`. Everything off the Pi (mesh identity, the hosts' poweroff-only user) is
+source. **Power-on is the trigger**: an armed boot gracefully powers off **msa2 first,
+alone, and waits until it is dark** — nas exports its storage to msa2 alone, and nas's
+own shutdown hangs while msa2 still holds the mount (ADR-0021) — **then every other box
+at once**: nas, kopia, nixci, wallpi, buildpi, forgepi and watchpi, each confirmed dark
+in one shared loop (none of them needs another to stop; the watch-tower, ADR-0076, goes
+with the wave, total blindness accepted). Then it self-updates and powers itself off.
+A disarmed boot provisions/updates and stays up. This is a sanctioned imperative island
+(ADR-0020/0022): Raspberry Pi OS, everything here repo-tracked, the SD fully
+reproducible via `flash.sh`. Everything off the Pi (mesh identity, the hosts' poweroff-only user) is
 declarative — `netbird/*.tf` + `modules/reaper-target.nix`.
 
 ## How it works
@@ -40,11 +40,13 @@ declarative — `netbird/*.tf` + `modules/reaper-target.nix`.
 - **Patch window:** after the shutdowns + self-update, an armed run stays **online for
   1 hour** (mesh-reachable via `admin → reaper:22`) before powering off — time to fix
   the reaper itself, read logs, or disarm while the estate is down.
-- **Armed-run timeline (measured, 2026-06-12 gate drill; re-measured 2026-08-21 at
-  8 targets):** first kill ~30 s after power-on (2026-08-21: 10:03:57Z, ~5 min after
-  power-on — a months-stale clock spends the NTP gate first); each host confirms
-  dark in 55–70 s; whole 8-host fleet mesh-dark in **7m22s**. Chassis-off lags mesh-dark by a few minutes — that's local halt work and
-  dependency-safe ("confirmed dark" = mesh death = storage provably released, which is
+- **Armed-run timeline:** first kill ~30 s after power-on (2026-08-21: 10:03:57Z, ~5 min
+  after power-on — a months-stale clock spends the NTP gate first). Until 2026-09-25 the
+  kills ran one host at a time, each confirmed dark in 55–70 s before the next: the
+  8-host fleet took **7m22s** (2026-08-21). The msa2-then-wave shape costs msa2's own
+  stop plus two ~60 s confirmations; its measured figure lands with its first drill
+  ([[reaper-msa2-then-wave]]). Chassis-off lags mesh-dark by a few minutes — that's
+  local halt work and dependency-safe ("confirmed dark" = mesh death = storage provably released, which is
   what the ordering needs). Then the self-update and the 1 h window: total ≈ 75 min
   plus whatever apt has pending.
 - **Bench flags** (boot partition): `reaper-no-poweroff` (don't power the Pi off at
@@ -128,4 +130,5 @@ card and delete the flag from any machine. Re-arm with `touch` when done.
   wipe/dd and refreshes configs/units/Wi-Fi on an already-flashed card, keeping its
   existing key — the path after editing the scripts here.
 - **A new host:** reachable automatically via the `hosts` aggregate policy — add it to
-  the mission script's ordered `TARGETS` in dependency order.
+  the mission script's `TARGETS` anywhere after msa2 (the first entry is the one that
+  goes alone; every other entry is the wave).

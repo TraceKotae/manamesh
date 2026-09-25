@@ -85,11 +85,11 @@ let
 
   # ── the reaper's budget, checked rather than remembered ──────────────────────────────
   #
-  # The break-glass kill gives each host a deadline and then PROCEEDS TO THE NEXT ONE
+  # The break-glass kill gives each host a deadline and then PROCEEDS ANYWAY
   # (`reaper-mission.sh`, "DEADLINE ${deadline}s exceeded, still answering — proceeding
-  # anyway"). For msa2 that next one is nas, whose shutdown hangs while msa2 holds the
-  # hard mount — so msa2 overrunning its deadline is not a slow shutdown, it is ADR-0021
-  # violated. Today the 720 s covers an UNPREPARED shutdown (~8.5 min measured); after
+  # anyway"). msa2 goes alone, and what proceeds after it is the whole wave — nas
+  # included, whose shutdown hangs while msa2 holds the hard mount — so msa2 overrunning
+  # its deadline is not a slow shutdown, it is ADR-0021 violated. Today the 720 s covers an UNPREPARED shutdown (~8.5 min measured); after
   # this module it covers this unit's bound plus a prepared shutdown, which is far less.
   #
   # The deadline is read out of the mission script rather than copied, because a copy is
