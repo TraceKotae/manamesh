@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -107,48 +108,86 @@ def _open_kill_risks(text: str) -> int | None:
     return count
 
 
-class _Vault:
-    """Every note by name, with its text and frontmatter; the case folders."""
+def _git(repo: Path, *args: str, text: bool = True):
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True,
+                          text=text, check=True).stdout
 
-    def __init__(self, root: Path, skip: str):
+
+class _Vault:
+    """Every file of the vault, and every note by name with its text and frontmatter.
+
+    `git_repo` set, the vault is read through git instead of the disk: a clone whose other
+    cases are left off disk (isolate_cases below) still draws every case — a file git keeps
+    out of the worktree (skip-worktree) is read from the index, a file on disk from the disk,
+    and a tracked file the run deleted from the disk is gone."""
+
+    def __init__(self, root: Path, skip: str, git_repo: Path | None = None):
         self.root = root
+        self._hidden: dict[str, str] = {}             # vault-rel → repo-rel, read from the index
+        self.files: list[str] = []
+        if git_repo is None:
+            for dirpath, dirnames, filenames in os.walk(root):
+                dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
+                for name in filenames:
+                    if not name.startswith("."):
+                        self.files.append(
+                            os.path.relpath(os.path.join(dirpath, name), root).replace(os.sep, "/"))
+        else:
+            sub = os.path.relpath(root, git_repo).replace(os.sep, "/")
+            prefix = "" if sub == "." else sub + "/"
+            out = _git(git_repo, "ls-files", "-z", "-t", "--cached", "--others",
+                       "--exclude-standard", "--", sub)
+            for entry in filter(None, out.split("\0")):
+                tag, repo_rel = entry[:1], entry[2:]
+                rel = repo_rel[len(prefix):]
+                if any(part.startswith(".") for part in rel.split("/")):
+                    continue
+                if tag == "S":
+                    self._hidden[rel] = repo_rel
+                elif not (root / rel).is_file():
+                    continue                          # deleted on disk by this run
+                self.files.append(rel)
+            self.git_repo = git_repo
+        self.files = sorted(set(self.files) - {skip})
         self.paths: dict[str, list[str]] = {}
         self.text: dict[str, str] = {}
         self.meta: dict[str, dict] = {}
         self.bad_meta: dict[str, str] = {}
-        for dirpath, dirnames, filenames in os.walk(root):
-            dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
-            for name in sorted(filenames):
-                if not name.endswith(".md"):
-                    continue
-                rel = os.path.relpath(os.path.join(dirpath, name), root).replace(os.sep, "/")
-                if rel == skip:
-                    continue
-                self.paths.setdefault(name[:-3], []).append(rel)
+        for rel in self.files:
+            if not rel.endswith(".md"):
+                continue
+            self.paths.setdefault(rel.rsplit("/", 1)[-1][:-3], []).append(rel)
+            text = self._read(rel)
+            if text is None:
+                continue
+            self.text[rel] = text
+            m = _FRONTMATTER.match(text)
+            if m:
                 try:
-                    text = (root / rel).read_text(encoding="utf-8")
-                except (OSError, UnicodeDecodeError):
+                    meta = yaml.safe_load(m[1])
+                except yaml.YAMLError as err:
+                    self.bad_meta[rel] = f"its frontmatter is not YAML ({str(err).splitlines()[0]})"
                     continue
-                self.text[rel] = text
-                m = _FRONTMATTER.match(text)
-                if m:
-                    try:
-                        meta = yaml.safe_load(m[1])
-                    except yaml.YAMLError as err:
-                        self.bad_meta[rel] = f"its frontmatter is not YAML ({str(err).splitlines()[0]})"
-                        continue
-                    if isinstance(meta, dict):
-                        self.meta[rel] = meta
-                    elif meta is not None:
-                        self.bad_meta[rel] = "its frontmatter is not a set of properties"
+                if isinstance(meta, dict):
+                    self.meta[rel] = meta
+                elif meta is not None:
+                    self.bad_meta[rel] = "its frontmatter is not a set of properties"
         self.case_dirs: list[tuple[str, str, bool]] = []   # (folder rel, slug, archived)
-        for top, archived in (("cases", False), ("archive", True)):
-            base = root / top
-            if base.is_dir():
-                for p in sorted(base.iterdir()):
-                    if p.is_dir() and not p.name.startswith("."):
-                        m = _ARCHIVED.match(p.name) if archived else None
-                        self.case_dirs.append((f"{top}/{p.name}", m["slug"] if m else p.name, archived))
+        folders = sorted({"/".join(f.split("/")[:2]) for f in self.files
+                          if f.count("/") >= 2 and f.split("/")[0] in ("cases", "archive")})
+        for folder in folders:
+            top, name = folder.split("/")
+            archived = top == "archive"
+            m = _ARCHIVED.match(name) if archived else None
+            self.case_dirs.append((folder, m["slug"] if m else name, archived))
+
+    def _read(self, rel: str) -> str | None:
+        try:
+            if rel in self._hidden:
+                return _git(self.git_repo, "show", f":{self._hidden[rel]}", text=False).decode("utf-8")
+            return (self.root / rel).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError, subprocess.CalledProcessError):
+            return None
 
     def find(self, name: str | None) -> list[str]:
         return self.paths.get(name, []) if name else []
@@ -179,9 +218,10 @@ class Tree:
     focus: Node | None = None
 
 
-def build(root: Path, skip: str = "") -> Tree:
-    """The tree, from the notes under `root` (`skip`: the tree page itself)."""
-    vault = _Vault(root, skip)
+def build(root: Path, skip: str = "", git_repo: Path | None = None) -> Tree:
+    """The tree, from the notes under `root` (`skip`: the tree page itself; `git_repo`: read
+    the vault through that clone's git — _Vault)."""
+    vault = _Vault(root, skip, git_repo)
     tree = Tree()
     forks: dict[str, tuple[Node, dict, dict[str, Node]]] = {}   # note → (node, meta, options)
     cases: dict[str, tuple[Node, dict]] = {}                     # case-<slug> → (node, meta)
@@ -231,11 +271,8 @@ def build(root: Path, skip: str = "") -> Tree:
     for folder, slug, archived in vault.case_dirs:
         main = f"{folder}/case-{slug}.md"
         node = Node("case", slug, note=f"case-{slug}")
-        node.files = sorted(
-            os.path.relpath(os.path.join(d, f), vault.root / folder).replace(os.sep, "/")
-            for d, _, fs in os.walk(vault.root / folder) for f in fs
-            if not f.startswith(".") and f != f"case-{slug}.md"
-        )
+        node.files = [f[len(folder) + 1:] for f in vault.files
+                      if f.startswith(folder + "/") and f != main]
         meta = vault.meta.get(main)
         if main not in vault.text:
             node.problems.append(f"no main note {folder}/case-{slug}.md")
@@ -326,6 +363,46 @@ def build(root: Path, skip: str = "") -> Tree:
     elif focused:
         tree.focus = focused[0]
     return tree
+
+
+# --- case isolation -----------------------------------------------------------------
+
+_SLUG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+def focused_case(root: Path) -> str | None:
+    """The one case whose main note says `focus: true` — read from the disk, where every
+    case's main note stays under isolation. None when no case, or more than one, says so
+    (the tree draws the second as a ⚠)."""
+    found = []
+    cases = root / "cases"
+    for main in sorted(cases.glob("*/case-*.md")) if cases.is_dir() else []:
+        if main.name != f"case-{main.parent.name}.md":
+            continue
+        m = _FRONTMATTER.match(main.read_text(encoding="utf-8", errors="replace"))
+        try:
+            meta = yaml.safe_load(m[1]) if m else None
+        except yaml.YAMLError:
+            continue
+        if isinstance(meta, dict) and meta.get("focus") is True:
+            found.append(main.parent.name)
+    return found[0] if len(found) == 1 else None
+
+
+def isolation_patterns(content_subdir: str, focus: str | None) -> list[str]:
+    """Non-cone sparse-checkout patterns that keep every case's main note and the focused
+    case whole, and leave every other case's files off disk (Daniel: "The entire point of
+    having the cases is keeping their contexts fully seperate"). Measured on git 2.54: a
+    plain `/cases/<slug>/` loses to the negation before it; `/**` re-includes it."""
+    base = "/" + content_subdir.strip("/") if content_subdir.strip("/") else ""
+    patterns = ["/*",
+                f"!{base}/cases/*/*", f"{base}/cases/*/case-*.md",
+                f"!{base}/archive/*/*", f"{base}/archive/*/case-*.md"]
+    if focus:
+        if not _SLUG.match(focus):
+            raise ValueError(f"case folder {focus!r} is not a plain slug")
+        patterns.append(f"{base}/cases/{focus}/**")
+    return patterns
 
 
 # --- drawing -------------------------------------------------------------------------
@@ -469,9 +546,9 @@ def _index(tree: Tree) -> str:
     return "\n".join(lines) or "(none yet)"
 
 
-def render(root: Path, skip: str = "") -> str:
+def render(root: Path, skip: str = "", git_repo: Path | None = None) -> str:
     """The whole tree page."""
-    tree = build(root, skip)
+    tree = build(root, skip, git_repo)
     if tree.focus:
         path = " → ".join(n.label for n in _path(tree.focus))
         working = f"**Working on:** [[{tree.focus.note}]] — {path}"
@@ -492,13 +569,13 @@ def render(root: Path, skip: str = "") -> str:
     ])
 
 
-def redraw(path: Path, vault_root: Path) -> bool:
+def redraw(path: Path, vault_root: Path, git_repo: Path | None = None) -> bool:
     """Write the tree page. Returns whether it changed; raises TreeNotDrawn when there
     is no vault to draw from."""
     if not vault_root.is_dir():
         raise TreeNotDrawn(f"the vault {vault_root} is missing")
     rel = os.path.relpath(path, vault_root).replace(os.sep, "/")
-    new = render(vault_root, skip=rel)
+    new = render(vault_root, skip=rel, git_repo=git_repo)
     try:
         if path.read_text(encoding="utf-8") == new:
             return False

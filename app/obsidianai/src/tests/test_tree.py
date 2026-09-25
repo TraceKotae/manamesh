@@ -224,3 +224,80 @@ def test_mermaid_nodes_leave_the_text_colour_to_the_theme(vault):
     page = _page(vault)
     defs = [l for l in page.splitlines() if l.strip().startswith("classDef")]
     assert defs and all("color:" not in l and "fill:" not in l.replace("fill:none", "") for l in defs)
+
+
+# --- case isolation -------------------------------------------------------------------
+
+import subprocess  # noqa: E402
+
+
+def _git(repo, *args):
+    return subprocess.run(["git", "-C", str(repo), *args], check=True,
+                          capture_output=True, text=True).stdout
+
+
+def _isolated(tmp_path, vault_fixture, focus):
+    """The fixture vault as a clone's vault/, committed, then isolated around `focus`."""
+    repo = tmp_path
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.email", "t@t")
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "seed")
+    _git(repo, "sparse-checkout", "set", "--no-cone", *tree.isolation_patterns("vault", focus))
+    return repo
+
+
+def test_isolation_leaves_only_the_focused_case_whole(tmp_path, vault):
+    _write(vault, "cases/lawn-meadow/lawn-meadow-x.md", "x\n")
+    repo = _isolated(tmp_path, vault, "raised-beds")
+    on_disk = {str(p.relative_to(vault)) for p in vault.rglob("*.md")}
+    assert "cases/raised-beds/raised-beds-frost-dates.md" in on_disk        # the focused case, whole
+    assert "cases/raised-beds/raised-beds-season-end.md" in on_disk
+    assert "cases/lawn-meadow/case-lawn-meadow.md" in on_disk  # main notes stay
+    assert "cases/lawn-meadow/lawn-meadow-x.md" not in on_disk  # the rest goes
+    assert "legal/garden-layout.md" in on_disk                  # everything outside cases stays
+    assert "vault/cases/lawn-meadow/lawn-meadow-x.md" in _git(repo, "ls-files")
+
+
+def test_the_page_still_draws_every_case_from_an_isolated_clone(tmp_path, vault):
+    full = _page(vault)
+    repo = _isolated(tmp_path, vault, None)
+    assert not (vault / "cases/raised-beds/raised-beds-frost-dates.md").exists()
+    tree.redraw(vault / "construction-tree.md", vault, git_repo=repo)
+    assert (vault / "construction-tree.md").read_text() == full        # the fork note, the files: all there
+    (vault / "legal/materials.md").unlink()                             # a run deletes a visible note
+    tree.redraw(vault / "construction-tree.md", vault, git_repo=repo)
+    assert "Material" not in (vault / "construction-tree.md").read_text()
+
+
+def test_the_focused_case_is_the_one_marked(vault):
+    assert tree.focused_case(vault) is None
+    _write(vault, "cases/raised-beds/case-raised-beds.md", _case(option="permit", extra="focus: true\n"))
+    assert tree.focused_case(vault) == "raised-beds"
+    _write(vault, "cases/lawn-meadow/case-lawn-meadow.md",
+           _case(extra="focus: true\n"))
+    assert tree.focused_case(vault) is None                              # two: none is guessed
+
+
+def test_isolation_patterns_refuse_a_slug_that_is_a_pattern():
+    assert tree.isolation_patterns("vault", "raised-beds")[-1] == "/vault/cases/raised-beds/**"
+    assert tree.isolation_patterns("", None) == [
+        "/*", "!/cases/*/*", "/cases/*/case-*.md", "!/archive/*/*", "/archive/*/case-*.md"]
+    with pytest.raises(ValueError, match="plain slug"):
+        tree.isolation_patterns("vault", "*")
+
+
+def test_the_handler_refuses_a_run_it_could_not_isolate(tmp_path, vault, monkeypatch):
+    def broken(*_):
+        raise RuntimeError("sparse-checkout failed")
+    monkeypatch.setattr(ask_claude, "set_sparse", broken)
+    with pytest.raises(RuntimeError, match="Could not keep the cases apart"):
+        ask_claude._isolate_cases(_profile(tmp_path, isolate_cases=True))
+    ask_claude._isolate_cases(_profile(tmp_path))                        # off: nothing to do
+
+
+def test_only_research_isolates_cases():
+    shipped = Path(os.environ.get("OBSIDIANAI_PROFILES_YAML")
+                   or _SRC.parent / "config" / "vault-profiles.yaml")
+    assert [p.id for p in load_profiles(shipped) if p.isolate_cases] == ["research_de"]

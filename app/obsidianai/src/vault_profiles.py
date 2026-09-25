@@ -169,6 +169,10 @@ class VaultProfile(BaseModel):
       whole: after the vault syncs and before every commit it generates it from the case
       folders and the forks' and cases' frontmatter (worker/vault/tree.py). None, the
       default, draws nothing; only research_de sets it (Daniel, 2026-09-25).
+    - isolate_cases: the agent's clone is a sparse checkout holding every case's main note
+      but only the case marked `focus: true` whole; the other cases' files stay in git and
+      off the agent's disk, so no search, read or context block reaches them by accident
+      (worker/vault/tree.py isolation_patterns). Only research_de sets it.
     """
 
     # Forward/backward-compatible: an image must not crash loading a profiles
@@ -211,6 +215,8 @@ class VaultProfile(BaseModel):
     content_subdir: str = ""
     # A note whose drawing the worker writes (docstring above; worker/vault/tree.py).
     construction_tree: str | None = None
+    # Only the focused case's files on the agent's disk (docstring above).
+    isolate_cases: bool = False
 
     @model_validator(mode="before")
     @classmethod

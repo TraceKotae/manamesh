@@ -127,6 +127,19 @@ decision that quotes no words of Daniel's, a second focus — each is drawn wher
 line. A missing vault or a bug in the drawing costs the run nothing but the page, and the reply
 says `⚠️ The construction tree was not redrawn: <why>.`
 
+**Cases kept apart** (since 2026-09-25, [[obsidianai-research-case-isolation]]; research_de only,
+`isolate_cases`). Daniel: *"The entire point of having the cases is keeping their contexts fully
+seperate."* Before each run the worker sets its clone's non-cone sparse-checkout
+(`vault/tree.py` `isolation_patterns`): every case's main note and the case marked `focus: true`
+stay on disk, every other case's files stay in git only — so no Grep, Read or first-turn context
+block reaches them by accident (the context reads notes from the clone, so a search hit on a
+hidden note finds nothing). With no case focused, only the main notes are there. The vault's
+`CLAUDE.md` forbids fetching the hidden files from history; that — `git show` is still a Bash
+call away — is the part a rule holds, not the disk. The tree page reads the clone through git, so
+it still draws every case, and the commit stages with `git add --sparse` (a plain `add .` exits 1
+on a file written where the checkout leaves nothing). A checkout that cannot be set refuses the
+run.
+
 **A vault's own `CLAUDE.md`.** Claude Code loads `CLAUDE.md` from the agent's cwd and every
 folder above it, `@`-imports included, on every run and again on a resume (measured on
 2.1.280, [[obsidianai-research-tree]]); the init event's `memory_paths` stays empty, so the

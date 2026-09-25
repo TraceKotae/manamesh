@@ -753,3 +753,25 @@ def test_conflict_branch_return_to_main_skips_the_lfs_smudge(monkeypatch):
     moves = [(a, env) for (a, env) in calls if a[0] in ("fetch", "reset", "clean")]
     assert [a[0] for (a, _) in moves] == ["fetch", "reset", "clean"]
     assert all(env == {"GIT_LFS_SKIP_SMUDGE": "1"} for (a, env) in moves if a[0] != "clean"), moves
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_a_file_written_into_a_hidden_case_still_commits(origin_repo, monkeypatch):
+    # Case isolation leaves other cases off disk; a plain `add .` then exits 1 on a file the
+    # run wrote there (measured, git 2.54) and would cost the whole commit. It lands instead.
+    monkeypatch.delenv("OBSIDIANAI_GITLAB_TOKEN", raising=False)
+    work, bare = origin_repo
+    for rel in ("vault/cases/a/case-a.md", "vault/cases/b/case-b.md", "vault/cases/b/b-y.md"):
+        (work / rel).parent.mkdir(parents=True, exist_ok=True)
+        (work / rel).write_text("x\n")
+    assert git_ops.commit_and_push(str(work), "seed cases").success
+    git_ops.set_sparse(str(work), ["/*", "!/vault/cases/*/*", "/vault/cases/*/case-*.md",
+                                   "/vault/cases/a/**"])
+    assert not (work / "vault/cases/b/b-y.md").exists()
+    (work / "vault/cases/b/b-new.md").write_text("written where nothing is\n")
+    (work / "vault/cases/a/a-note.md").write_text("in the focused case\n")
+    res = git_ops.commit_and_push(str(work), "one run")
+    assert res.success
+    files = subprocess.run(["git", "-C", str(bare), "ls-tree", "-r", "--name-only", "main"],
+                           check=True, capture_output=True, text=True).stdout.split()
+    assert {"vault/cases/b/b-new.md", "vault/cases/a/a-note.md", "vault/cases/b/b-y.md"} <= set(files)

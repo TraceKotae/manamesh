@@ -49,6 +49,7 @@ _stub_if_missing(
     get_changed_files=lambda *a, **k: [],
     has_uncommitted_changes=lambda *a, **k: False,
     pull=lambda *a, **k: None,
+    set_sparse=lambda *a, **k: None,
     reset_clean=lambda *a, **k: None,
     file_landed_at=lambda *a, **k: None,
 )

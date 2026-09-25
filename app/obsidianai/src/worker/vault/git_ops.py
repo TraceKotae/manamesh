@@ -244,6 +244,13 @@ def _apply_sparse(path: str, sparse_exclude) -> None:
     _run_git(path, "sparse-checkout", "set", "--no-cone", *_sparse_patterns(sparse_exclude))
 
 
+def set_sparse(path: str, patterns: list[str]) -> None:
+    """Set a clone's non-cone sparse-checkout to exactly `patterns` — the case isolation's
+    shape (vault/tree.py isolation_patterns). Files the patterns leave out go from the disk
+    and stay in git."""
+    _run_git(path, "sparse-checkout", "set", "--no-cone", *patterns)
+
+
 def _remove(p: str) -> None:
     """Remove a file, symlink, or directory tree; ignore if absent."""
     try:
@@ -486,7 +493,10 @@ def commit_and_push(
     status = _run_git(path, "status", "--porcelain")
     committed = False
     if status.strip():
-        _run_git(path, "add", ".")
+        # --sparse: in a clone whose cases are isolated, a file the run wrote where the
+        # sparse-checkout leaves nothing makes a plain `add .` exit 1 (measured, git 2.54)
+        # and would cost the commit; it stages the file instead. No-op in a full clone.
+        _run_git(path, "add", "--sparse", ".")
         _run_git(path, "commit", "-m", message)
         committed = True
 

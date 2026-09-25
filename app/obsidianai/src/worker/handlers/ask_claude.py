@@ -11,7 +11,7 @@ from config import Settings
 from usage_gate import FABLE_MODEL
 from vault.context import build_vault_context, extract_search_terms_with_claude, get_recent_notes
 from vault.entities import build_entity_index_from_vault, format_entity_index
-from vault.tree import TreeNotDrawn, redraw
+from vault.tree import TreeNotDrawn, focused_case, isolation_patterns, redraw
 from vault.git_ops import (
     TOKEN_ENV,
     add_local_exclude,
@@ -21,6 +21,7 @@ from vault.git_ops import (
     has_uncommitted_changes,
     has_unpushed_commits,
     pull,
+    set_sparse,
 )
 from vault_profiles import VaultProfile
 
@@ -68,8 +69,10 @@ def handle_ask_claude(
 
     # 1. Sync vault: pull, fix symlinks, pull read-only mounts, stage attachments
     user_text = _sync_vault(profile, vault_path, attachments, user_text)
-    # The drawing the agent reads (its CLAUDE.md imports the tree) matches the outline
-    # as synced, so a ⚠ from an edit made elsewhere reaches this run.
+    # Only the focused case on the agent's disk, before anything reads the vault for it.
+    _isolate_cases(profile)
+    # The page the agent reads (its CLAUDE.md imports the tree) matches the notes as synced,
+    # so a ⚠ from an edit made elsewhere reaches this run.
     _redraw_tree(profile)
 
     # 2. Resolve the room's model (ADR-0051): the conversation carries the
@@ -127,6 +130,23 @@ def handle_ask_claude(
     )
 
 
+def _isolate_cases(profile: VaultProfile) -> None:
+    """Leave every case but the focused one off the agent's disk (vault/tree.py
+    isolation_patterns): its main notes stay, the rest stays in git. Refuses the job when
+    the checkout cannot be set — a run that could see every case is the thing this exists
+    to prevent (Daniel: "keeping their contexts fully seperate")."""
+    if not profile.isolate_cases:
+        return
+    focus = focused_case(profile.agent_cwd)
+    try:
+        set_sparse(str(profile.worker_vault_path),
+                   isolation_patterns(profile.content_subdir, focus))
+    except Exception as err:
+        raise RuntimeError(f"Could not keep the cases apart, so nothing ran: {err}") from err
+    logger.info("Cases isolated for vault %s: %s on disk", profile.id,
+                f"case {focus}" if focus else "no case (none focused)")
+
+
 def _redraw_tree(profile: VaultProfile) -> str | None:
     """Redraw the profile's construction tree, if it names one (worker/vault/tree.py).
     Returns a line for the reply when the tree could not be drawn; None otherwise. The
@@ -135,8 +155,10 @@ def _redraw_tree(profile: VaultProfile) -> str | None:
     if not profile.construction_tree:
         return None
     path = profile.agent_cwd / profile.construction_tree
+    # An isolated clone is read through git, so the page still draws every case.
+    git_repo = profile.worker_vault_path if profile.isolate_cases else None
     try:
-        if redraw(path, profile.agent_cwd):
+        if redraw(path, profile.agent_cwd, git_repo):
             logger.info("Redrew the construction tree %s for vault %s", path, profile.id)
         return None
     except TreeNotDrawn as why:
