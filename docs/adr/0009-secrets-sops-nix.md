@@ -30,7 +30,7 @@ Any single recipient can decrypt, so hosts use their own key while the admin (or
 - **Recovery is hardware-bound and simple:** plug in a Yubikey and touch it. No exfiltratable master-key file; the only on-paper key is the deliberately-offline break-glass key.
 - Hosts decrypt unattended, so pull-based deploys and reboots need no human.
 - Touch-to-decrypt adds friction to *editing* secrets — intended (the human-in-the-loop gate). A PIV PIN policy of `once` avoids re-prompting the PIN every operation within a session.
-- **Operational caveat:** rotating a host's SSH key invalidates its recipient — re-run `sops updatekeys` (and redeploy) or that host can't decrypt at boot.
+- **Operational caveat:** rotating a host's SSH key invalidates its recipient — re-run `sops updatekeys` (and redeploy) or that host can't decrypt at boot. Since 2026-09-26 that caveat has a tooth in this repo: the forge gate's `sops-guard` asserts every governed file's recipient set against `.sops.yaml` (`tools/sops-recipients.py`), so a forgotten `updatekeys` — or an edit made from the wrong working directory — reds at the gate instead of at the box's activation ([[sops-recipient-guard]]). The five box repos do not have it yet.
 - A small toolchain dependency: `sops`, `age`, `age-plugin-yubikey`, `ssh-to-age` (all in nixpkgs).
 
 ## Alternatives considered

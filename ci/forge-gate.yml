@@ -444,25 +444,49 @@ gitlab-preflight:
   script:
     - nix shell --inputs-from . nixpkgs#bash --command bash hosts/msa2/gitlab-upgrade-preflight.sh --self-test
 
-# ADR-0009's stated guard: every file at a sops-managed path must BE ciphertext —
-# a top-level `sops:` block AND ENC[ payloads — before it can reach `deploy`.
-# Plain for-loop, not process substitution: the estate has no spaces in tracked
-# paths, and the body stays portable across the image's shells.
+# ADR-0009's recipient policy, asserted — not just "is this file scrambled?" ([[sops-recipient-guard]]).
+# Ciphertext with the WRONG recipients passes a scrambled-or-not check: on 2026-08-10 a sweep
+# of nixci's secrets from THIS repo's devShell re-encrypted them against THIS repo's
+# creation_rules, dropping `host_nixci`, and nixci — the box that runs this gate — could not
+# have decrypted its own setup key at activation. Green all the way to the host, caught only
+# by a throwaway script ([[nixci-github-runner-retire]]). `nix flake check` cannot see it
+# either; recipients are runtime data. The check needs no key and no YubiKey — a recipient is
+# a PUBLIC key in the file's own metadata.
+#
+# The enumeration is the POLICY's now (every path a creation_rule matches), not a hand-written
+# glob list, which is what closed the old list's blind spot: all seven
+# `app/*/secrets-container.yaml` files — the container-decrypted half of ADR-0080 — were
+# unchecked from the day the first one landed. Ciphertext NO rule governs is its own verdict.
+#
+# Red-on-seeded every run, the needs-lint idiom: `--self-test` first (every verdict on a temp
+# root, teeth proven before the repo is read), then the repo (must be green), then
+# ci/sops-recipient-fixture (must be RED, naming each of its four seeded faults — one
+# blind check cannot hide behind another still firing — and NOT naming the one correct file
+# in it, which is what a lint that cried wolf would do).
 sops-guard:
   extends: .gate-job
   stage: gate
   timeout: 10m
   script:
+    - nix shell --inputs-from . nixpkgs#python3 nixpkgs#yq-go --command python3 tools/sops-recipients.py --self-test
+    - nix shell --inputs-from . nixpkgs#python3 nixpkgs#yq-go --command python3 tools/sops-recipients.py
     - |
-      fail=0
-      for f in $(git ls-files 'secrets/*.yaml' 'secrets/**/*.yaml' 'app/*/secrets.yaml' 'app/**/secrets.yaml' | sort -u); do
-        if ! grep -q '^sops:' "$f" || ! grep -q 'ENC\[AES256_GCM' "$f"; then
-          echo "ERROR: $f — at a sops-managed path but not sops ciphertext"
-          fail=1
-        fi
+      if out=$(nix shell --inputs-from . nixpkgs#python3 nixpkgs#yq-go --command python3 tools/sops-recipients.py --root ci/sops-recipient-fixture 2>&1); then
+        echo "$out"
+        echo "ERROR: the seeded faults PASSED the lint — the gate lost its teeth"
+        exit 1
+      fi
+      echo "$out"
+      for fault in 'recipients differ from creation_rule' 'is not sops ciphertext' 'no creation_rule governs' 'cannot be modelled'; do
+        case $out in
+          *"$fault"*) ;;
+          *) echo "ERROR: seeded fault not named: $fault"; exit 1 ;;
+        esac
       done
-      [ "$fail" = 0 ] && echo "all sops-managed files are ciphertext"
-      exit "$fail"
+      case $out in
+        *matched.yaml*) echo "ERROR: the fixture's one CORRECT file was named — the lint cries wolf"; exit 1 ;;
+      esac
+      echo "the fixture's four seeded faults were each named; its correct file stayed silent"
 
 # The OTHER half of `.githooks/pre-commit` (ADR-0009): no raw private-key material
 # anywhere in the tree. `sops-guard` above only asks whether files at sops-managed PATHS

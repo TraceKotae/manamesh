@@ -91,11 +91,11 @@ ADR. Investigation is sized to the task at hand — and it is never the thing to
 - Secrets are sops-managed (`nix develop --command sops`). Secret plaintext belongs only
   in the session scratchpad — never in the repo working tree, not even transiently.
   Editing is full of silent traps, so **follow `docs/runbook-sops.md` for any sops edit**
-  and verify the recipient set after writing: no gate can see a wrong-recipient
-  encryption, the box only fails at activation. A secret reaches a container as sops
-  inside it — the container is a recipient like any host (ADR-0009) — never as a bind
-  mount of a sops path (a bind resolves its source once, then dangles) and never as an
-  `EnvironmentFile` credential.
+  and verify the recipient set after writing (`tools/sops-recipients.py`): `sops-guard`
+  asserts it here, but in a box repo nobody sees a wrong one until that box activates.
+  A secret reaches a container as sops inside it — the container is a recipient like any
+  host (ADR-0009) — never as a bind mount of a sops path (a bind resolves its source
+  once, then dangles) and never as an `EnvironmentFile` credential.
 - Estate hosts have no mesh DNS — from a host, reach mesh services via `curl --resolve` to
   the pod's mesh IP (pattern: `hosts/msa2/kestra-stats.nix`).
 - Architecture changes ship their ADR in the same PR (`docs/adr/`, index in its README).

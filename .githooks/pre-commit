@@ -8,11 +8,14 @@ status=0
 
 for f in $(git diff --cached --name-only --diff-filter=ACM); do
   [ -f "$f" ] || continue
-  # The guard scripts legitimately contain detection patterns — never scan them.
-  case "$f" in .githooks/*) continue ;; esac
+  # The guard scripts legitimately contain detection patterns — never scan them; a lint's
+  # seeded root is its input, and ci/sops-recipient-fixture holds plaintext ON PURPOSE.
+  case "$f" in .githooks/* | ci/*-fixture/*) continue ;; esac
 
+  # `*secrets.yaml` does not cover `secrets-container.yaml` — the container-decrypted half
+  # of ADR-0080, seven files the gate's glob list missed too ([[sops-recipient-guard]]).
   case "$f" in
-    secrets/*.yaml | secrets/*/*.yaml | *secrets.yaml | app/*/secrets.yaml)
+    secrets/*.yaml | secrets/*/*.yaml | *secrets.yaml | */secrets-*.yaml | app/*/secrets.yaml)
       if ! grep -q 'ENC\[' "$f" 2>/dev/null; then
         echo "pre-commit: REFUSED — '$f' looks like a secret but is NOT sops-encrypted." >&2
         status=1

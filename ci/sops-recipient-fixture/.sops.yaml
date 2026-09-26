@@ -1,0 +1,29 @@
+# Seeded input for tools/sops-recipients.py ([[sops-recipient-guard]]) — the gate proves the
+# lint's teeth on this root every run, so every file here is WRONG on purpose except
+# secrets/matched.yaml, which must stay silent.
+#
+# These three keys are throwaway: generated 2026-09-26 with age-keygen and their private
+# halves discarded unwritten. Nothing can decrypt this tree, and nothing ever needs to — the
+# lint reads recipients, which are public. The payload is one line of prose, not a secret.
+keys:
+  - &fx_a age1kgaswj32k2wcxdwvqn59gc4yv8s46l85zfqhsp9gk3j65zd37ujsacppfg
+  - &fx_b age1vncfvkqu0mcev5mm859xsxhcx2e3f7qv3cyygdscrjer3pzf9svqv7u0kh
+  - &fx_c age1scn43ztlkc7s46pn58krvxdmygg2mrhhc7vm4khmf43vcgws252szfx667
+creation_rules:
+  # Encrypted to fx_a + fx_c: fx_b missing, fx_c extra — the 2026-08-10 near-miss's shape.
+  - path_regex: ^secrets/drifted\.yaml$
+    key_groups:
+      - age: [*fx_a, *fx_b]
+  # Not ciphertext at all, at a path the policy governs.
+  - path_regex: ^secrets/plaintext\.yaml$
+    key_groups:
+      - age: [*fx_a]
+  # Two key groups: the lint must REFUSE rather than guess at a Shamir split.
+  - path_regex: ^secrets/unmodellable\.yaml$
+    key_groups:
+      - age: [*fx_a]
+      - age: [*fx_b]
+  # The catch-all every rule above must stay above. secrets/matched.yaml satisfies it.
+  - path_regex: ^secrets/.*\.yaml$
+    key_groups:
+      - age: [*fx_a]
