@@ -36,11 +36,12 @@ Watch with `docker logs -f nextcloud-app`.
 
 ## Image pinning (ADR-0010) — STORE-BUILT since 2026-09-01 (ADR-0075)
 
-`app`/`cron` run a store-built image: the vendor `nextcloud:34-fpm` base at a pinned digest plus a
-nix customisation layer adding **ffmpeg** (video previews — ADR-0036) and the ADR-0064 hook. The
-recipe is **`app/nextcloud/image.nix`** — the estate's first vendor-base + nix-layer body — loaded
-by the pod unit and interpolated into compose as `${NEXTCLOUD_IMAGE}`. The Dockerfile, its CI build
-lane and the pod's registry credentials (`DOCKER_CONFIG`) are gone with it ([[service-shape-migrate-nextcloud]]).
+`app`/`cron` run a store-built image: the vendor `nextcloud:<major>-fpm` base (the recipe's
+`trackedTag`) at a pinned digest plus a nix customisation layer adding **ffmpeg** (video previews —
+ADR-0036) and the ADR-0064 hook. The recipe is **`app/nextcloud/image.nix`** — the estate's first
+vendor-base + nix-layer body — loaded by the pod unit and interpolated into compose as
+`${NEXTCLOUD_IMAGE}`. The Dockerfile, its CI build lane and the pod's registry credentials
+(`DOCKER_CONFIG`) are gone with it ([[service-shape-migrate-nextcloud]]).
 Consequences for upgrades:
 
 - **The Nextcloud VERSION lives in the recipe's base digest** (tracked tag `<major>-fpm`; the recipe
@@ -58,8 +59,9 @@ Consequences for upgrades:
   trackedTag major = pin major; the seeded matrix proves its teeth every run). **The rollback net is
   the kopia PAIR** the press's ladder takes before the reboot (§Backup below), never a hand-parked
   dump: restore the same night's snapshots of both sources and re-pin the previous recipe. The
-  first real hop records its `occ upgrade` duration in [[nextcloud-major-picker]] — the press's
-  Gatus drain is bounded at 30 min, and no major's duration is on record yet.
+  press's Gatus drain is bounded at 30 min; the first real hop, 34 → 35 on 2026-09-23, upgraded
+  in 20 s (maintenance on → off in Nextcloud's own log, ~25 s from the entrypoint's `Upgrading`
+  line), and a move inside 35 took 8 s ([[nextcloud-first-major-hop]]).
 - **`app` and `cron` share one variable by construction** — the old keep-both-digests-in-lockstep
   rule (a skew re-triggers the upgrade path) is structural now; there is no second line to forget.
 - ffmpeg is the ONLY package addition (nixpkgs **`ffmpeg-headless`**, which moves with every press) —
@@ -126,7 +128,9 @@ install and on every version upgrade, which would silently revert a baked patch 
   image copies a new version in, it keeps the old `version.php` until last and turns maintenance
   on only afterwards, so for those seconds the other three fields describe the OLD install
   (2026-09-23, 34 → 35: two reconcilers started inside that window and failed —
-  [[nextcloud-ready-version-window]]). Past the budget it **defers**: a `DEFER:` line naming
+  [[nextcloud-ready-version-window]]; at the next move, 35.0.0 → 35.0.1 on 2026-09-25, all
+  three held through the upgrade and ran 2 s after it). The wait is silent while it waits, so
+  a clean move shows only in the timing. Past the budget it **defers**: a `DEFER:` line naming
   what was not ready, exit 0, the Gatus tile untouched, and a re-run at the next switch that
   changes the unit or at boot. Two things still fail the unit, because they are defects, not
   timing: an image version that cannot be read while `occ` reads ready (`FAIL:` — the gate could
