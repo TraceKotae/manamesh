@@ -61,7 +61,12 @@
   container's health check now pages** — on the first red (threshold 1), outside the
   03:00–07:00 window — so a check must fail only when its service is broken, and one that
   fails while the service is well is a fault to fix, not noise to mute. A container left
-  unhealthy or looping after a press also holds point 6's drain, by name.
+  unhealthy or looping after a press also holds point 6's drain, by name. **Drilled the hour it
+  landed**: two throwaway containers on msa2 — one whose check always fails, one exiting under
+  `--restart always` — pushed `cur-drill-unhealthy,cur-drill-loop-restarting,` at 15:19:01Z;
+  email and ntfy TRIGGERED 15:19:01/02, read from watchpi's gatus journal; `docker rm -f` →
+  green 15:19:12, RESOLVED 15:19:12/13. `rm -f` takes docker's kill path, so no "using the
+  force" line and no `container-force-killed`.
 
 
 ## Context
