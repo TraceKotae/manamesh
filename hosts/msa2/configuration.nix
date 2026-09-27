@@ -59,6 +59,7 @@
     ./container-egress.nix # pods may not reach private address space (the MASQUERADE gave them the host's LAN reach for free) — ADR-0068
     ./update-press.nix # manamesh-update.service: the one-press update job ([[update-one-press]])
     ./update-control.nix # the hub's update button -> systemctl start manamesh-update (MR 3)
+    ./imagegen-control.nix # the wall's end-imagegen button: one verb on a unix socket only the hub container sees — [[imagegen-wall-release]]
     ./ci-images.nix # the CI tool images' loader: store-built dnd-worker:ci onto this daemon at every converge, named by CI with pull_policy never — [[ci-tool-images-nix]]
     ./kestra-task-images.nix # the same mold at the exec sandbox's socket: the flows' task image into podman-in-a-container, because Kestra cannot pull by digest — [[kestra-task-images-loaded]]
     ./power.nix # amd-pstate EPP posture: stop millisecond background wakeups buying a 5.09 GHz boost (measured −10% idle draw)
@@ -198,6 +199,11 @@
   # waits on boot-counting.
   manamesh.updatePress.enable = true;
   manamesh.updateControl.enable = true;
+
+  # The wall's end-imagegen button ([[imagegen-wall-release]], ADR-0067's 2026-09-27 amendment):
+  # the fourth wall verb and the first off the mesh — a socket systemd owns, mounted into the hub
+  # container alone, so it needs no port, no policy and no bearer.
+  manamesh.imagegenControl.enable = true;
 
   # The visibility pair `manamesh-stop-pods.service` never switches off: the hub (the wall
   # must survive whatever is happening) and ntfy (the pager). Declared HERE and not inside

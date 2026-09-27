@@ -31,8 +31,8 @@ Below them the page is a COLUMN read top-down, ordered by what the first look wa
 | --- | --- | --- |
 | 1 | **attention** | wrong, and nobody is on it. The row that earns the section is `feeds` — hoststats' own `degraded` notes: without it a dead collector empties the zone below and the board goes blind while looking calm. Storage faults land here too. |
 | 2 | **in flight** | the press band (below), then one lane per running thing — pipelines as stations, everything else as a bar or a bare row. Absent when nothing runs. |
-| 3 | **gpu vram** | the R9700's memory as one bar, segmented by HOLDER, with a dim remainder for the used VRAM no process accounts for; the names sit under the bar. Beside the bar, the card's **temperature and load** while something holds it (Daniel, 2026-09-13), graded against the card's own critical limit — load never is; under the names, the **jobs waiting** for the card, oldest first ([[gpu-work-on-the-wall]]). Its own area directly under `in flight` and above the shelf (Daniel, 2026-09-06). **ABSENT MEANS ASLEEP** — the card sleeps ~97 % of the time and that is the wanted state, so an empty area is the green signal. `unread` is NOT absent: it draws a line, because a dead collector must not look like a quiet card. The reading can never wake the card (ADR-0083 §5, and the `gpu` block above). |
-| 4 | **what stands** | the shelf: one chip per subsystem — estate · forge · **update everything** · backups · cleanup · pi builder · network. Healthy is ONE LINE; a subsystem in trouble grows in place and brings its detail with it. Directly under the zone at Daniel's ask, not at the foot: it is the resting-state twin of what is running. The update chip is also the estate's ONE CONTROL — see below. |
+| 3 | **gpu vram** | the R9700's memory as one bar, segmented by HOLDER, with a dim remainder for the used VRAM no process accounts for; the names sit under the bar. Beside the bar, the card's **temperature and load** while something holds it (Daniel, 2026-09-13), graded against the card's own critical limit — load never is; under the names, the **jobs waiting** for the card, oldest first ([[gpu-work-on-the-wall]]). Its own area directly under `in flight` and above the shelf (Daniel, 2026-09-06). **ABSENT MEANS ASLEEP** — the card sleeps ~97 % of the time and that is the wanted state, so an empty area is the green signal. `unread` is NOT absent: it draws a line, because a dead collector must not look like a quiet card. The reading can never wake the card (ADR-0083 §5, and the `gpu` block above). While imagegen holds or waits for the card, the area's one control sits under the names — **end imagegen**, two taps to end its session outright ([[imagegen-wall-release]]); `check.py --scenario imagegen` fires both taps. |
+| 4 | **what stands** | the shelf: one chip per subsystem — estate · forge · **update everything** · backups · cleanup · pi builder · network. Healthy is ONE LINE; a subsystem in trouble grows in place and brings its detail with it. Directly under the zone at Daniel's ask, not at the foot: it is the resting-state twin of what is running. The update chip is also the estate's ONE standing CONTROL — see below. |
 | 5 | **waiting on you** | in-flight where the ESTATE is not the bottleneck — Daniel is: open MRs. It held the press button and a red-press row until 2026-08-23; both moved to the shelf's update chip, because this pane HIDES when it is empty and an action that disappears is an action you cannot find. |
 | 6 | **expected load** | not "upcoming timers" — upcoming COST: what will land on a box in the next hour and take something from it. |
 
@@ -42,8 +42,8 @@ only one does, 50/50 when both do. Rank survives as POSITION rather than stackin
 on you at the left. The rule that falls out of it, and the reason the update control moved:
 **nothing permanent may live in a pane that disappears.**
 
-⭐ **update everything** is the shelf's one interactive chip, and the only control on the
-page. Two-tap to fire (arm 5 s, then run), `tap:false` while a run is live because the
+⭐ **update everything** is the shelf's one interactive chip, and the only control the page
+always offers (the gpu area's *end imagegen* appears only while imagegen holds the card). Two-tap to fire (arm 5 s, then run), `tap:false` while a run is live because the
 press band above is that run's narration, and it ages out loud: **yellow at 7 days, red at
 14** since the last run, read from `/var/lib/manamesh-update/state.json`, which survives
 deploys and reboots. Nothing pages on that ageing — not because being behind is
@@ -71,7 +71,7 @@ switch. That has paid off twice — the Kestra feed and then the CI feed each la
 **collector-side only**, because the renderer had been written to their shape in
 advance.
 
-- **No app process, and two capabilities — not credentials (ADR-0067).** The panel stopped
+- **No app process, and three capabilities — not credentials (ADR-0067).** The panel stopped
   being read-only when the agenda page gained a *close this task* button; the shelf's update
   chip added the second verb. What the container holds is a bearer opening exactly ONE verb
   on `agenda-control` (msa2 wt0:8721, the games-control shape) and a second opening ONE verb
@@ -87,6 +87,18 @@ advance.
   *before* the bell rings, so a failed or cancelled ring costs latency, never the tap.
   A dead daemon would otherwise be an invisible failure (the staleness marker covers only
   the read feed), so Gatus probes both daemons' tokenless `/healthz` by name.
+  **The third verb has no bearer at all** ([[imagegen-wall-release]], ADR-0067's amendment of
+  2026-09-27): the gpu area's *end imagegen* reaches `imagegen-control`
+  (`hosts/msa2/imagegen-control.nix`) through a unix socket in `/run/imagegen-control`, mounted
+  read-only into this container and nowhere else — the socket is the capability, so there is no
+  token, no port and no mesh policy, and nothing on the mesh can reach the daemon. It ends the
+  session outright, a running render included, and imagegen's page stays up for the next Start.
+  Gatus cannot probe a local socket: a dead daemon is a failed unit, which reds `hosts_msa2`, and
+  a failed tap says so on the button. Its route takes a POST only from this page's own origin,
+  compared exactly: a browser sends `Origin` on every POST, so another site, a sibling
+  `*.manamesh.org` page and a missing Origin are all refused — exact, because gixy, which the
+  config's build runs, refuses a regex that matches the empty origin. The two routes above do not
+  check yet ([[hub-write-origin-guard]]).
 - **`gpu` (v6, ADR-0083 §5) — the discrete card, read so that reading it cannot wake it.**
   Three states, never two: `asleep` (the card is verifiably suspended), `loaded` (with
   `holders` — who holds how much VRAM, by container name) and `unread` (the collector could
@@ -151,9 +163,9 @@ advance.
   without a receipt reads "no run yet").
   A fourth, `statuspage-stats`, rides straight into `jobs` — a vendor's own status page
   as in-flight lanes, read only while Gatus is red (the in-flight section below).
-  The `/api/*` surface is an explicit eight-route allowlist — five static JSON reads
+  The `/api/*` surface is an explicit nine-route allowlist — five static JSON reads
   (the board page's chronicle is a second route on the board feed), the
-  Gatus proxy, and the two POST-only writes above; auth is the mesh ACL
+  Gatus proxy, and the three POST-only writes above; auth is the mesh ACL
   (`acc_hub` = Daniel's seats + wallpi, posture-checked). Friends' surface stays
   games.manamesh.org — this one shows operator vitals.
 - **Built for an always-on kiosk**: cards grey themselves when their source goes stale

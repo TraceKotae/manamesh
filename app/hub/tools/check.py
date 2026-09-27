@@ -510,7 +510,18 @@ function gpuState() {
     barMid: bar ? Math.round(bar.top + bar.height / 2) : 0,
     vitMid: vit ? Math.round(vit.top + vit.height / 2) : 0,
     vitRight: vit ? Math.round(vit.right) : 0,
+    release: releaseState(),
   };
+}
+
+// The area's one control ([[imagegen-wall-release]]). Its labels go through setText, so the
+// latest value is `dataset.txt` — mid-roll the DOM still holds the old string.
+function releaseState() {
+  const b = document.getElementById("gpu-release");
+  if (!b) return null;
+  const txt = (sel) => { const e = b.querySelector(sel); return e ? (e.dataset.txt ?? e.textContent) : null; };
+  return { hidden: b.classList.contains("hidden"), val: txt(".gactval"), note: txt(".gactnote"),
+           cls: b.className, disabled: b.disabled };
 }
 
 const measure = () => ({
@@ -569,11 +580,28 @@ function emit(payload) {
   document.getElementById("CHECK").textContent = "CHECK " + JSON.stringify(payload);
 }
 
-const wantTap = new URLSearchParams(location.search).get("tap") === "1";
+const tapMode = new URLSearchParams(location.search).get("tap");
+const wantTap = tapMode === "1";
 
 setTimeout(() => {
   const out = measure();
   out.paneStates = paneStates();
+  if (tapMode === "release") {
+    // The same two-tap on the gpu area's button. The harness has no write route, so the POST
+    // is refused and the REFUSAL branch renders — the one a human never fires on purpose.
+    const b = document.getElementById("gpu-release");
+    out.releaseTaps = [{ when: "resting", ...releaseState() }];
+    b.click();
+    setTimeout(() => {
+      out.releaseTaps.push({ when: "armed", ...releaseState() });
+      b.click();
+      setTimeout(() => {
+        out.releaseTaps.push({ when: "fired", ...releaseState() });
+        emit(out);
+      }, 1200);
+    }, 250);
+    return;
+  }
   if (!wantTap) { emit(out); return; }
   // The two-tap, fired for real: arm, then fire inside the window. The POST goes to
   // the harness, which has no write route — so the REFUSAL branch is what runs, and
@@ -1495,6 +1523,36 @@ def assert_gpu(m, r):
     r.check("gpu: the job behind the holder is named as waiting",
             g.get("queueHidden") is False and str(g.get("queue")).startswith("waiting · whisper "),
             repr(g.get("queue")))
+    r.check("gpu: another consumer holding the card offers no end button",
+            (g.get("release") or {}).get("hidden") is True, repr(g.get("release")))
+
+
+def assert_imagegen(m, r):
+    """imagegen holds the card: the area offers the one control that ends its session
+    ([[imagegen-wall-release]]), and the job it keeps waiting is still named."""
+    g = m.get("gpu") or {}
+    b = g.get("release") or {}
+    r.check("imagegen: the area is open", g.get("hidden") is False, f"hidden={g.get('hidden')}")
+    r.check("imagegen: the end button is offered", b.get("hidden") is False, repr(b))
+    r.check("imagegen: ...and says what a tap does", "tap twice" in (b.get("note") or ""), repr(b.get("note")))
+    r.check("imagegen: the job it keeps waiting is named",
+            str(g.get("queue")).startswith("waiting · whisper "), repr(g.get("queue")))
+
+
+def assert_release_taps(m, r):
+    taps = {t["when"]: t for t in m.get("releaseTaps", [])}
+    if not taps:
+        r.check("release two-tap fired", False, "no tap log — did the probe run with ?tap=release")
+        return
+    r.check("release two-tap: offered and enabled at rest",
+            taps["resting"]["hidden"] is False and taps["resting"]["disabled"] is False, repr(taps["resting"]))
+    r.check("release two-tap: the first tap arms, and fires nothing",
+            "armed" in taps["armed"]["cls"] and taps["armed"]["val"] == "really?",
+            f"{taps['armed']['cls']} val={taps['armed']['val']!r}")
+    r.check("release two-tap: the second tap fires and the refusal branch renders on the button",
+            taps["fired"]["val"] in ("refused", "unreachable") and "warn" in taps["fired"]["cls"]
+            and taps["fired"]["hidden"] is False,
+            f"val={taps['fired']['val']!r} note={taps['fired']['note']!r} cls={taps['fired']['cls']}")
 
 
 def assert_gpuidle(m, r):
@@ -1534,6 +1592,7 @@ PLAN = {
     "gpu": (assert_gpu, False),
     "gpuidle": (assert_gpuidle, False),
     "gpuhot": (assert_gpuhot, False),
+    "imagegen": (assert_imagegen, "release"),
     "piround": (assert_piround, False),
     "stormgroup": (assert_stormgroup, False),
     "updatestale": (lambda m, r: assert_stale(m, r, "warn"), True),
@@ -1795,7 +1854,8 @@ def measure_scenario(name, fixtures_dir, chromium, want_tap=False, motion=False)
                               build_handler(fixtures, preview.production_csp()))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        url = f"http://127.0.0.1:{port}/_check.html" + ("?tap=1" if want_tap else "")
+        mode = "1" if want_tap is True else want_tap
+        url = f"http://127.0.0.1:{port}/_check.html" + (f"?tap={mode}" if want_tap else "")
         return render(chromium, url, motion=motion)
     finally:
         srv.shutdown()
@@ -1803,14 +1863,16 @@ def measure_scenario(name, fixtures_dir, chromium, want_tap=False, motion=False)
 
 def run_scenario(name, fixtures_dir, chromium, want_tap) -> int:
     m = measure_scenario(name, fixtures_dir, chromium, want_tap=want_tap)
-    print(f"  scenario {name}" + ("  (+two-tap)" if want_tap else ""))
+    print(f"  scenario {name}" + (f"  (+two-tap{'' if want_tap is True else ': ' + want_tap})" if want_tap else ""))
     r = Result()
     assert_common(m, r, name)
     assert_nodes(m, r, name)
     extra, _ = PLAN[name]
     if extra:
         extra(m, r)
-    if want_tap:
+    if want_tap == "release":
+        assert_release_taps(m, r)
+    elif want_tap:
         assert_taps(m, r)
     return r.failed
 

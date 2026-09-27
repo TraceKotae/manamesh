@@ -708,6 +708,29 @@ def scenario_gpuhot(fx):
     return fx
 
 
+def scenario_imagegen(fx):
+    """imagegen's session holds the card — the one holder the wall offers to end
+    ([[imagegen-wall-release]]). hoststats names the engine by its container and the card queue
+    names the ticket by its `who`; whisper waits behind it, so the queue line shows the wait the
+    button exists to cut short. `gpu` (the speech engine holding) is the same area without it."""
+    host = fx["host"]
+    now = _now()
+    host["gpu"] = {
+        "state": "loaded", "bdf": "0000:06:00.0",
+        "vram_total_b": 34209595392,
+        "vram_used_b": 26_500_000_000,
+        "holders": [
+            {"pid": 7311, "who": "imagegen-engine", "vram_b": 26_100_000_000},
+        ],
+        "awake_s": 5400, "active_ms": 2_000_000, "suspended_ms": 40_000_000,
+        "active_since": now - 5400,
+        "temp_c": 48.0, "temp_crit_c": 110.0, "busy_pct": 0,
+        "queue": [{"ticket": 40, "who": "imagegen", "at": now - 5410},
+                  {"ticket": 41, "who": "whisper", "at": now - 300}],
+    }
+    return fx
+
+
 def scenario_gpuunread(fx):
     """The collector could not look. This must not read as `asleep`."""
     host = fx["host"]
@@ -1220,6 +1243,7 @@ SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "idle": scenario_idle, "stress": scenario_stress, "dark": scenario_dark,
              "gpu": scenario_gpu, "gpuidle": scenario_gpuidle,
              "gpuunread": scenario_gpuunread, "gpuhot": scenario_gpuhot,
+             "imagegen": scenario_imagegen,
              "landed": scenario_landed, "waiting": scenario_waiting,
              "recording": scenario_recording, "gc": scenario_gc,
              "bots": scenario_bots, "done": scenario_done,

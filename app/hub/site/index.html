@@ -239,6 +239,10 @@
       </div>
       <div class="gwholist" id="gpu-holders"></div>
       <p class="gqueue hidden" id="gpu-queue"></p>
+      <!-- The area's one control ([[imagegen-wall-release]]): while imagegen holds or waits for
+           the card, two taps end its session — ComfyUI stops, whatever it is rendering, and the
+           card goes back. Absent otherwise, because there is nothing to end. -->
+      <button type="button" class="gact hidden" id="gpu-release"><span class="gactval">end imagegen</span><span class="gactnote">tap twice to give the card back</span></button>
     </section>
 
     <!-- ═══ attention — wrong, and nobody is on it ═════════════════════════════

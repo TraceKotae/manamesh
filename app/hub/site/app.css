@@ -1012,6 +1012,22 @@ body { overscroll-behavior-y: contain; }
    warning — the lane alarm is where a wait that is too long turns red. */
 .gqueue { font-family: var(--mono); font-size: 12.5px; color: var(--ink-2);
           padding: var(--rowpad) 0; }
+/* The area's one control ([[imagegen-wall-release]]), in the update chip's register: a tile that
+   says what a tap does in its note line, never a colour affordance (hue is severity on this
+   panel), and armed borrows the same alarm hairline. Content-width, under the lines above. */
+.gact { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px;
+        margin-top: 12px; padding: 11px 15px 12px; border: 0; border-radius: 12px;
+        background: var(--well); box-shadow: inset 0 0 0 1px var(--rule);
+        color: inherit; font: inherit; text-align: left; cursor: pointer;
+        -webkit-tap-highlight-color: transparent; }
+.gact .gactval { font-weight: 300; font-size: 24px; line-height: 1.05; letter-spacing: -.015em;
+                 color: var(--ink); white-space: nowrap; }
+.gact .gactnote { font-family: var(--mono); font-size: 11px; color: var(--dim); white-space: nowrap; }
+.gact:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.gact.armed { box-shadow: inset 0 0 0 1px var(--alarm); }
+.gact.warn { box-shadow: inset 0 0 0 1px var(--warn); }
+.gact.warn .gactval { color: var(--warn); }
+.gact:disabled { cursor: default; }
 
 /* ── the deck: attention, waiting on you, expected load ───────────────────── */
 /* The dynamic pair. Each pane already hides itself when it has no rows, so flex

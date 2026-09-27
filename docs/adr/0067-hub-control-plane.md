@@ -1,6 +1,7 @@
 # 67. The hub gains a control plane (and it writes to a spoke, not the hub repo)
 
-- Status: Accepted
+- Status: Accepted [amended 2026-09-27: a fourth verb, on a unix socket only the hub container
+  sees, with no bearer — the amendment at the end]
 - Date: 2026-08-02
 - Deciders: Daniel
 - Anchors: 0062 (wallpi/hub — the panel this serves), 0058 (the hand-rolled dashboard mold),
@@ -137,3 +138,41 @@ a point Daniel raised and the flow's own comment confirms ("an overlapping run i
 - **nginx calling Todoist directly, no daemon** — would put a live SaaS credential in the pod
   and give it unrestricted reach into the Todoist API. The daemon exists precisely so the pod
   holds a one-verb capability instead.
+
+## Amendment (2026-09-27): a fourth verb, and the first off the mesh — imagegen's release on a socket
+
+[[imagegen-wall-release]]. Daniel's calls: the socket rather than a mesh port — *"B"*, after asking
+*"Explain why B exposes less? I thought A sounds like the one with minimal exposure"* — two taps
+(*"Two"*), and what the verb does: *"I think the simplest implementation wins, button pressed -
+shutdown imagegen."*
+
+**`imagegen-control`** ends imagegen's session for a button in the wall's gpu area. Its one verb,
+`POST /v1/release`, is `POST /_session/stop {"force": true}` on imagegen's supervisor — the end
+`hosts/msa2/dgpu.md` already documented from the host (ADR-0088 §2). It keeps what this ADR decided
+— one daemon per verb, a capability rather than a credential, least privilege — and changes the
+transport:
+
+- **A unix socket, not a port on wt0.** The daemons above listen on msa2's mesh address because the
+  hub reached msa2 as a mesh peer when they were built (games-control's shape, reused). Since
+  2026-08-30 the hub is a lane-1 container on msa2 itself (ADR-0080), so a socket in a directory
+  mounted into that container, read-only, and into nothing else reaches it with nothing on the
+  network. systemd owns the socket (`imagegen-control.socket`, `root:nginx 0660`); the hub's nginx
+  (gid 60) is the only thing besides root that can connect, and msa2 runs no nginx of its own.
+- **No bearer.** The Alternatives above reject "no bearer, relying only on the mesh policy" because
+  ADR-0006 wants defence in depth inside WireGuard. That is about a door on the network, and this
+  verb has none: what can reach it shrinks from every peer a policy names, stopped by a token, to
+  the one container given the path — no policy edit, token leak or peer compromise widens it.
+- **What it gives up:** Gatus on the Pi cannot probe a local socket. Its failure signals are local —
+  a daemon that dies is a failed unit, which `hosts_msa2` reds, and a verb that fails says so on
+  the button.
+- **The route takes a POST only from the hub's own origin**, compared exactly. A browser sends
+  `Origin` on every POST, same-origin included, and the page is the route's only client — so another
+  site, a sibling `*.manamesh.org` page (same-site to a browser) and a missing Origin are all
+  refused. The two routes above lack it; [[hub-write-origin-guard]] gives it to them.
+
+The daemon runs as a DynamicUser whose one extra group is 101, imagegen nginx's gid and the group
+of the supervisor's socket directory, so it reaches that socket and nothing else of imagegen's.
+`checks.hub-invariants` pins the route and its guard, the read-only bind, the socket's owner, mode
+and order before the container, and the daemon's one borrowed group; gixy, which the config's build
+runs, refuses an origin regex that matches the empty origin, which is why the comparison is exact.
+

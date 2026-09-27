@@ -1543,6 +1543,10 @@
             closeName = "~ \"^/api/tasks/(?<ac_task>[A-Za-z0-9_-]{4,48})/close$\"";
             closeLoc = hub.locations.${closeName};
             pressLoc = hub.locations."= /api/update/press";
+            releaseLoc = hub.locations."= /api/imagegen/release";
+            relDir = host.manamesh.imagegenControl.socketDir;
+            relSock = host.systemd.sockets.imagegen-control.socketConfig or { };
+            relSvc = host.systemd.services.imagegen-control.serviceConfig or { };
             estateLoc = hub.locations."= /api/estate";
             tplA = ctr.sops.templates."agenda-token.part";
             tplU = ctr.sops.templates."update-token.part";
@@ -1633,7 +1637,27 @@
               ++ lib.optional (!(builtins.elem "hub" natNames))
                 "hub is not a manamesh.containerNat member — no egress to the control plane"
               ++ lib.optional (!(lib.hasInfix "-M hub reload nginx" (host.systemd.services.hub-cert-reload.script or "")))
-                "the wildcard renewal reload does not reach the container's nginx";
+                "the wildcard renewal reload does not reach the container's nginx"
+              # The wall's end-imagegen button ([[imagegen-wall-release]]): one verb on a socket only
+              # this container sees — its route and guards, the read-only bind, systemd's socket, and
+              # the one group the daemon borrows to reach imagegen's supervisor.
+              ++ lib.optional (releaseLoc.proxyPass or "" != "http://unix:${relDir}/release.sock:/v1/release")
+                "the imagegen release route no longer aims at imagegen-control's socket in ${relDir}"
+              ++ lib.optional (!(lib.hasInfix "$request_method" (releaseLoc.extraConfig or "")))
+                "the imagegen release route lost its POST-only guard — GET would reach the daemon"
+              ++ lib.optional (!(lib.hasInfix "if ($http_origin != \"https://hub.manamesh.org\") { return 403; }" (releaseLoc.extraConfig or "")))
+                "the imagegen release route lost its origin guard — a page on any site, open in a seat's browser, could end a session"
+              ++ lib.optional (!(bindOk relDir relDir))
+                "the release socket's directory is not a read-only bind at its own path — connecting writes nothing, so the mount must not allow it"
+              ++ lib.optional ((relSock.ListenStream or "") != "${relDir}/release.sock"
+                  || (relSock.SocketGroup or "") != "nginx" || (relSock.SocketMode or "") != "0660")
+                "the release socket is not root:nginx 0660 at ${relDir}/release.sock — the hub's nginx (gid 60) must be its only way in"
+              ++ lib.optional (!(builtins.elem "container@hub.service" (host.systemd.sockets.imagegen-control.before or [ ])))
+                "the release socket is not ordered before the hub container — nspawn refuses to start on a bind whose source does not exist"
+              ++ lib.optional (!(relSvc.DynamicUser or false) || !(builtins.elem "101" (lib.toList (relSvc.SupplementaryGroups or [ ]))))
+                "imagegen-control is not a DynamicUser holding gid 101 — it would need root to reach the supervisor's socket, or could not reach it at all"
+              ++ lib.optional (!(builtins.elem "d /var/lib/imagegen/run 0750 33 101 -" host.systemd.tmpfiles.rules))
+                "the supervisor's socket directory is no longer 0750 33:101 — the release daemon's one extra group would stop reaching it, or reach something else";
           in
           pkgs.runCommand "hub-invariants"
             { env.PROBLEMS = lib.concatStringsSep "\n  - " problems; } ''
@@ -1642,7 +1666,7 @@
               echo "  - $PROBLEMS" >&2
               exit 1
             fi
-            echo "ok: pod, setup key and env templates retired, daemons' tokens kept host-side, same peer on wt0, eight routes with captures/POST guards/literal IPs, both bearers as in-container nginx-owned includes (none in the store), demand logged per feed inside and uid-60-owned + pre-created on the host, feeds and wildcard RO with demand the one RW bind, site from the store, CSP frame pair + 'self'-only ancestors, door on wt0 only, NAT member, cert reload reaches the container"
+            echo "ok: pod, setup key and env templates retired, daemons' tokens kept host-side, same peer on wt0, nine routes with captures/POST guards/literal IPs, the imagegen release on its read-only socket bind with the exact-origin guard (root:nginx 0660, ordered before the container, a DynamicUser borrowing gid 101), both bearers as in-container nginx-owned includes (none in the store), demand logged per feed inside and uid-60-owned + pre-created on the host, feeds and wildcard RO with demand the one RW bind, site from the store, CSP frame pair + 'self'-only ancestors, door on wt0 only, NAT member, cert reload reaches the container"
             touch $out
           '';
 
@@ -2004,6 +2028,21 @@
             { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
             cd ${./hosts/msa2/agenda-control}
             ${pkgs.python3}/bin/python3 -m unittest discover -v .
+            touch $out
+          '';
+
+        # imagegen-control unit tests ([[imagegen-wall-release]]): the wall's fourth verb, with no
+        # bearer — its socket is the capability. Fired against a stand-in supervisor on a real unix
+        # socket: the stop is forced and carries no Origin, the supervisor's two answers pass through
+        # and anything else is a 502 that names it, every refusal (method, path, query, body,
+        # chunked body) reaches NOTHING, and a start without systemd's socket is refused by name.
+        imagegen-control-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "imagegen-control-tests"
+            { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
+            cd ${./hosts/msa2/imagegen-control}
+            ${pkgs.python3}/bin/python3 -W error::DeprecationWarning imagegen_control.py --self-test
+            ${pkgs.python3}/bin/python3 -W error::DeprecationWarning -m unittest discover -v .
             touch $out
           '';
       };

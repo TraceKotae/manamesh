@@ -4,7 +4,8 @@
 # systemd units — nginx (the wildcard terminator serving the hand-rolled home screen from
 # the store, four host file-contract JSON feeds, the Pi-Gatus estate rollup, and the page's
 # two WRITE routes with their bearers stapled on server-side, exactly as the pod's
-# config/nginx.conf did), the NetBird client (the SAME mesh peer `hub` the pod carried —
+# config/nginx.conf did — plus, since 2026-09-27, a third with no bearer at all, to a unix
+# socket only this container can see: imagegen's end-the-session verb), the NetBird client (the SAME mesh peer `hub` the pod carried —
 # identity seeded once from the pod's nb-state volume, so the A-record, the Gatus row and
 # the peer's seats on srv_acc_agendactl/srv_acc_updatectl/srv_acc_gatus_tcp never noticed),
 # and resolved. Inbound stays acc_hub -> scar_hub:443 (netbird/policies.tf) — the ACL is
@@ -47,7 +48,7 @@
 #     world-readable for a uid-60 reader before this shipped (0644 under 0755, 2026-08-30 —
 #     the games map rule).
 #   * The /api surface stays an explicit allowlist: five static JSON reads, one Gatus
-#     proxy, two POST-only writes — /v1/* on the daemons stays unreachable from browsers,
+#     proxy, three POST-only writes — /v1/* on the daemons stays unreachable from browsers,
 #     the close route's id regex stays QUOTED (nginx eats `{4,48}` outside quotes) and
 #     belt-and-braces beside the daemon's own check.
 #   * NO Gatus config change: hub's row (200 on / + cert-expiry) probes the same door of
@@ -98,6 +99,22 @@ let
   agendaControl = "100.94.12.253:8721";
   updateControl = "100.94.12.253:8722";
 
+  # The third write daemon is not on the mesh at all ([[imagegen-wall-release]]): imagegen-control
+  # listens on a unix socket systemd owns in this directory, mounted into this container and
+  # nowhere else (hosts/msa2/imagegen-control.nix) — the socket is the capability, so no bearer.
+  imagegenControl = config.manamesh.imagegenControl.socketDir;
+
+  # A write reaches a daemon only from this page's own origin: nginx adds what the daemon trusts,
+  # so where the request came from is the one thing left to check (imagegen's supervisor checks
+  # the same — app/imagegen/supervisor/app.py, origin_ok). A browser sends `Origin` on every POST,
+  # same-origin included, and the page is these routes' only client — so an exact comparison
+  # refuses another site, the estate's other *.manamesh.org pages (same-site to a browser),
+  # `null`, and a missing Origin alike. Exact, never a regex: gixy, which the config's build runs,
+  # refuses one that matches the empty origin (the first build of this route, 2026-09-27).
+  crossSiteGuard = ''
+    if ($http_origin != "https://hub.manamesh.org") { return 403; }
+  '';
+
   # The estate rollup's upstream: Gatus on the watch-tower, plain HTTP over the mesh
   # (scar_hub is source-listed on srv_acc_gatus_tcp; the app/status precedent).
   gatusPi = "100.94.182.150:8080";
@@ -137,6 +154,11 @@ in
       # (hosts/msa2/hub-demand.nix — which also owns the dir+logs for the inner uid 60).
       # Nothing in it is ever parsed, executed, or served.
       "/srv/demand" = { hostPath = "/var/lib/hub-demand"; isReadOnly = false; };
+      # The imagegen release socket's directory, READ-ONLY: connecting to a unix socket writes
+      # nothing to the mount (imagegen's own nginx reaches its supervisor the same way). A
+      # directory, never the socket file: systemd could re-create the socket, and a bound file
+      # would keep pointing at the old one.
+      "${imagegenControl}" = { hostPath = imagegenControl; isReadOnly = true; };
       # The container's own age identity (hub-age-seed below). A long-lived KEY, not a
       # rotating secret — which is why a file bind is right here and wrong for the tokens.
       "/var/lib/sops-age" = { hostPath = "/var/lib/hub-age"; isReadOnly = true; };
@@ -204,7 +226,8 @@ in
         };
       };
 
-      # Mirror of the retired app/hub/config/nginx.conf — the eight-route allowlist and
+      # Mirror of the retired app/hub/config/nginx.conf — the route allowlist (nine since the
+      # imagegen release joined it) and
       # the plaintext bounce. No recommendedProxySettings: the pod set no proxy headers
       # and neither daemon nor Gatus wants any.
       services.nginx = {
@@ -321,6 +344,19 @@ in
             extraConfig = ''
               if ($request_method != POST) { return 405; }
               include ${config.sops.templates."update-token.part".path};
+              proxy_connect_timeout 5s;
+              proxy_read_timeout    20s;
+            '';
+          };
+
+          # ── the third write route: end imagegen's session ([[imagegen-wall-release]]) ──
+          # One fixed path, no body, no bearer: the socket is the capability, reachable from
+          # this container alone. It carries the cross-site guard from its first commit.
+          locations."= /api/imagegen/release" = {
+            proxyPass = "http://unix:${imagegenControl}/release.sock:/v1/release";
+            extraConfig = ''
+              if ($request_method != POST) { return 405; }
+              ${crossSiteGuard}
               proxy_connect_timeout 5s;
               proxy_read_timeout    20s;
             '';

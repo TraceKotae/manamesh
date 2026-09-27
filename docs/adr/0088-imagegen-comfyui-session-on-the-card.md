@@ -79,6 +79,12 @@ cost is the one the Consequences below name, larger in practice: a tab left open
 the card up to six hours past its last prompt while whisper and the speech engine wait. A way to end
 a session from the wall is [[imagegen-wall-release]].]
 
+[amended 2026-09-27, [[imagegen-wall-release]]: **the wall ends a session too.** While imagegen holds
+or waits for the card, the wall's gpu area offers *end imagegen*; two taps end the session outright,
+a running render included — the two taps are the one question, where the page asks once (Daniel:
+*"button pressed - shutdown imagegen"*). It is the same `/_session/stop` with `force`, through a
+daemon on msa2 whose socket only the hub container can see — ADR-0067's amendment of the same day.]
+
 ### 3 · The engine: AMD's image verbatim, three read-only binds, moved by hand
 `rocm/pytorch:rocm7.2.4_ubuntu24.04_py3.12_pytorch_release_2.10.0` by digest, as a pure `pullImage`
 recipe with no `trackedTag` (`app/imagegen/image.nix`). Chosen by measurement: 58 renders on it,

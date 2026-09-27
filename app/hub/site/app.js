@@ -2678,7 +2678,7 @@ function renderGpu(d) {
   // whole payload is already `work-age`'s job.
   const state = g?.state ?? "asleep";
   sec.classList.toggle("hidden", state === "asleep");
-  if (state === "asleep") { setText($("gpu-count"), ""); return; }
+  if (state === "asleep") { setText($("gpu-count"), ""); releaseShow = false; paintRelease(); return; }
 
   const glide = !matchMedia("(prefers-reduced-motion: reduce)").matches;
   const total = g.vram_total_b ?? 0;
@@ -2781,6 +2781,72 @@ function renderGpu(d) {
     note.className = `gnote${state === "unread" || state === "error" ? " bad" : ""}`;
     setText(note, text);
   }
+
+  releaseShow = imagegenInPlay(holders, g.queue);
+  paintRelease();
+}
+
+// ── ending imagegen's session from the wall ([[imagegen-wall-release]]) ──────
+// The gpu area's one control. imagegen is the card's one SESSION-shaped consumer (ADR-0088): it
+// holds the card while Daniel works, up to six hours past his last prompt. While it holds the card
+// or waits for it, two taps end the session — ComfyUI stops, whatever it is rendering, and the card
+// goes back (Daniel, 2026-09-27: "button pressed - shutdown imagegen"). The POST reaches a one-verb
+// daemon on msa2 through a socket only this page's container can see
+// (hosts/msa2/imagegen-control.nix). The update chip's two-tap: the first tap arms for 5 s and
+// says so, only a second tap inside the window fires, and the verdict stands on the button for
+// a few seconds before the polls take over — the area closing is the card going back to sleep.
+const RELEASE_HOLDER = "imagegen-engine";   // hoststats names a holder by its container
+const RELEASE_TICKET = "imagegen";          // the card queue names a ticket by its `who`
+let releaseShow = false;
+let releaseArmedUntil = 0;
+let releaseUi = null;                       // a tap's own label, layered over the 5 s repaint
+
+function imagegenInPlay(holders, queue) {
+  return holders.some((h) => h.who === RELEASE_HOLDER)
+    || (Array.isArray(queue) && queue.some((t) => t.who === RELEASE_TICKET));
+}
+
+function paintRelease() {
+  const el = $("gpu-release");
+  if (!el) return;
+  if (releaseUi && Date.now() >= releaseUi.until) releaseUi = null;
+  // A tap in flight, or its verdict, keeps the button on screen even when a poll that lands
+  // meanwhile no longer shows imagegen: an answer that vanishes mid-sentence is no answer.
+  el.classList.toggle("hidden", !releaseShow && releaseUi == null);
+  const ui = releaseUi ?? { val: "end imagegen", note: "tap twice to give the card back" };
+  setText(el.querySelector(".gactval"), ui.val);
+  setText(el.querySelector(".gactnote"), ui.note);
+  el.classList.toggle("armed", Boolean(ui.armed));
+  el.classList.toggle("warn", ui.cls === "warn");
+  el.disabled = Boolean(ui.busy);
+}
+
+function setReleaseUi(ui, ms) {
+  releaseUi = { ...ui, until: Date.now() + ms };
+  paintRelease();
+  setTimeout(paintRelease, ms + 200);
+}
+
+async function onReleaseTap() {
+  if (releaseUi?.busy) return;
+  if (Date.now() > releaseArmedUntil) {
+    releaseArmedUntil = Date.now() + 5000;
+    setReleaseUi({ val: "really?", note: "tap again to end imagegen now", armed: true }, 5200);
+    return;
+  }
+  releaseArmedUntil = 0;
+  setReleaseUi({ val: "ending…", note: "", busy: true }, 30_000);
+  let ui;
+  try {
+    const r = await fetch("/api/imagegen/release", { method: "POST", cache: "no-store" });
+    const body = await r.json().catch(() => ({}));
+    ui = r.status === 202
+      ? { val: "ended ✓", note: "the card goes back" }
+      : { val: "refused", note: String(body.error ?? `${r.status}`).slice(0, 60), cls: "warn" };
+  } catch {
+    ui = { val: "unreachable", note: "the hub did not answer", cls: "warn" };
+  }
+  setReleaseUi(ui, 4000);
 }
 
 // ── the shelf ─────────────────────────────────────────────────────────────────
@@ -3775,6 +3841,7 @@ setInterval(() => {
 }, 1000);
 
 wireUpdatePress();
+$("gpu-release")?.addEventListener("click", onReleaseTap);   // a <button>: Enter and Space are native
 drive(pollHost, 5_000);
 drive(pollOmada, 30_000);
 drive(pollEstate, 60_000);

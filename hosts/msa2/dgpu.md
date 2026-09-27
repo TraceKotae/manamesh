@@ -331,7 +331,9 @@ What the operator needs, in one place; the mechanism is `app/imagegen/README.md`
 - **Ending a session from the host**, when Daniel is not at a tab to press Release — through the
   door's own socket, so the child is reaped and the turn released in order:
   `curl --unix-socket /var/lib/imagegen/run/supervisor.sock -X POST -d '{"force":true}' http://x/_session/stop`.
-  Restarting the pod does the same (`end_reason: shutdown`). Never `kill` ComfyUI to free the card:
+  The wall's **end imagegen** is the same call, forced, through `imagegen-control`
+  (`hosts/msa2/imagegen-control.nix`, [[imagegen-wall-release]]) — `journalctl -u imagegen-control`
+  has a line per tap. Restarting the pod does the same (`end_reason: shutdown`). Never `kill` ComfyUI to free the card:
   it works, and it reads as `crashed` and reds the lane row.
 - **A refusal is by name and takes no ticket**: a missing `/dev/kfd`, a render node under another
   minor this boot ("KFD says the card is renderD129 this boot" — the fix is the compose target,
