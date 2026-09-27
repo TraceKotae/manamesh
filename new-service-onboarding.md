@@ -124,7 +124,7 @@ Lane 1 has no image at all: the service is built into the host's toplevel, and t
 4. A peer **in** the capability group reaches it; a peer **not** in it is **denied** (test both — ADR-0013).
 5. (stateful) a **distinct, isolated** Kopia source is declared per §10 (or a justified exclusion is recorded).
 6. (H2S) **monitored** — add the service to `control/watchpi/gatus/config.yaml` (a probe endpoint with its real status code) and to the `srv_acc_monitor_tcp` destinations in `netbird/policies.tf`, so it appears on `status.manamesh.org` (ADR-0033). An S2S service with no port at all takes an `icmp://` row (`[CONNECTED] == true`) under its own ICMP grant — the exit's `srv_acc_monitor_exit_icmp` (2026-08-30) is the mold; Gatus on watchpi pings as root, so no capability work is needed on the Pi. ⚠ A row that lands in the same MR as its DNS record probes before the record exists — watchpi's reconcile reloads Gatus before it applies tofu — and watchpi then remembers the missing name for the zone's 1800 s negative TTL: expect the new row red, and paging, for up to 30 minutes on a healthy service ([[watchpi-negative-dns-cache]]).
-7. **[lane 1]** fire a failure on purpose once: break an inner unit and watch `hosts_msa2` red through the health publisher's machine sweep. A failure branch that has never executed is unshipped code.
+7. **[lane 1]** fire a failure on purpose once: break an inner unit and watch `hosts_msa2` red through the health publisher's machine sweep. A failure branch that has never executed is unshipped code. **[lane 2]** docker's verdict is the signal inside the pod: a container its health check calls `unhealthy` — the compose file's check, or the image's own, which docker runs undeclared (`docker inspect -f '{{json .Config.Healthcheck}}' <container>`) — reds `hosts_msa2` as `<container>-unhealthy`, and a crash loop reds as `<container>-restarting` ([[container-unhealthy-red]], ADR-0033's 2026-09-27 amendment). Both page on the first red, so see every container healthy, or without a check, before the service ships: a check that fails while the service is well pages until it is fixed.
 
 ## 10. Backup (ADR-0011) — backup-by-default **[both — with a live gap in lane 1]**
 Decide this **before** the service ships:
@@ -144,4 +144,4 @@ Decide this **before** the service ships:
 - Everything declarative + in git; **no dashboard clicking** (NetBird via Terraform) — ADR-0002/0013.
 - Secrets only via sops + YubiKeys — ADR-0009.
 - **Every stateful service has its own isolated Kopia source** — never a shared/reused path (last-writer eviction) — ADR-0011.
-- **A service ships its failure signal**: a Gatus row and, in lane 1, a proven inner-unit red.
+- **A service ships its failure signal**: a Gatus row and, in lane 1, a proven inner-unit red; in lane 2, docker's verdict on its containers reds `hosts_msa2`, so a health check is a paging contract.

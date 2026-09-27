@@ -1,7 +1,8 @@
 # hosts/msa2/health-publisher.nix — push msa2 host health to Gatus on the Pi (ADR-0033, Increment 3).
 #
 # The host computes what only IT can see (root-NVMe usage, failed systemd units, the /tank NFS
-# automount the pods depend on) and POSTs success|failure to Gatus's external endpoint `hosts_msa2`.
+# automount the pods depend on, docker's verdict on each container) and POSTs success|failure to
+# Gatus's external endpoint `hosts_msa2`.
 # The Pi only receives — it has no hosts:22 and can't run these checks itself (the role split).
 # A success=false push (a real problem) OR a missed heartbeat (host down / publisher wedged) alerts.
 #
@@ -63,7 +64,8 @@ in
     after = [ "network-online.target" ];
     wants = [ "network-online.target" ];
     path = [ pkgs.curl pkgs.coreutils pkgs.util-linux pkgs.systemd
-             (import ./ytqueue-pair-check.nix { inherit pkgs; }) ];
+             (import ./ytqueue-pair-check.nix { inherit pkgs; })
+             (import ./container-health-check.nix { inherit pkgs; }) ];
     serviceConfig.Type = "oneshot";
     script = ''
       set -uo pipefail
@@ -110,6 +112,22 @@ in
           *)           err="''${err}''${m}-inner-''${cf}-failed," ;;
         esac
       done
+      # Lane-2 containers (ADR-0080's docker lane) — the sweep above's twin: docker's own
+      # verdict, a container it calls `unhealthy` or one stuck `restarting` in a crash loop
+      # (never `unhealthy`: every start resets the mark), through ./container-health-check.nix,
+      # which proves each of its verdicts in its own build ([[container-unhealthy-red]]).
+      # Nothing else acts on the mark: a restart policy fires on EXIT, so a process hung
+      # inside a running container stays up, unhealthy, until someone looks.
+      #
+      # Asked only while docker.service is ACTIVE — the rule the lane-1 sweep keeps, for the
+      # same reason: a failed docker is already in the host failed-count, a stopped one takes
+      # every pod's own row red, and one mid-restart (a live switch that changes its unit) is
+      # neither a fault nor readable. A check that crashes is `docker-unread`, never an empty
+      # answer, and its stderr stays in the journal.
+      if systemctl is-active --quiet docker.service; then
+        dh=$(container-health-check) || dh="docker-unread,"
+        err="''${err}''${dh}"
+      fi
       mountpoint -q /tank || err="''${err}tank-not-mounted,"
       # The ytqueue pair's failure signal ([[press-recipe-versions]] part 2, 2026-09-03):
       # the press moves ytptube and bgutil to their newest tags and cannot read the plugin

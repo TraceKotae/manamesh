@@ -44,6 +44,24 @@
   gatus journal, not inferred from the tile. The publisher's header had promised "roughly one
   push of slack ... without paging anyone", true when written 2026-08-09 and falsified four
   days later; it now says the opposite in the same place, with these receipts.
+- Amended: 2026-09-27 — **docker's own verdict on each container reds `hosts_msa2`**
+  ([[container-unhealthy-red]]) — lane 2's twin of the inner-unit sweep above. Docker runs a
+  health check in many of msa2's containers — the compose file's, or the image's own, which
+  docker runs undeclared — and marks a container `unhealthy` when it fails `retries` times in a
+  row. Nothing read the mark, and a restart policy acts only on exit, so a process hung inside a
+  running container stayed up and unseen: `matrix-lk-jwt` sat unhealthy for weeks while the
+  wall stayed green ([[matrix-lk-jwt-healthcheck]]). The publisher now asks docker each tick
+  through `hosts/msa2/container-health-check.nix`, whose build proves every verdict against a
+  stub docker: `<container>-unhealthy`, `<container>-restarting`, or `docker-unread` when docker
+  fails or stays silent past 20 s. `restarting` is there because **a crash loop is never
+  `unhealthy`** — every start resets the mark and its failing streak (moby `daemon/health.go`
+  at docker-v29.8.0) — and a container that dies at start, Authentik's worker after a bad
+  upgrade being the case that opened this, would otherwise have no witness at all. Class-wide,
+  by Daniel's call, rather than one watcher per service. **The consequence is a contract: a
+  container's health check now pages** — on the first red (threshold 1), outside the
+  03:00–07:00 window — so a check must fail only when its service is broken, and one that
+  fails while the service is well is a fault to fix, not noise to mute. A container left
+  unhealthy or looping after a press also holds point 6's drain, by name.
 
 
 ## Context
