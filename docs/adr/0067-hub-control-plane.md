@@ -171,7 +171,10 @@ transport:
   refused. The two routes above lack it; [[hub-write-origin-guard]] gives it to them.
 
 The daemon runs as a DynamicUser whose one extra group is 101, imagegen nginx's gid and the group
-of the supervisor's socket directory, so it reaches that socket and nothing else of imagegen's.
+of the supervisor's socket directory, so it reaches that socket and nothing else of imagegen's. The
+host names that gid `imagegen-nginx`: systemd resolves a supplementary group through the group
+database even when given a number, and the first landing crash-looped for want of the name — unseen,
+because its restarts never reached systemd's start limit, which is now three in a minute.
 `checks.hub-invariants` pins the route and its guard, the read-only bind, the socket's owner, mode
 and order before the container, and the daemon's one borrowed group; gixy, which the config's build
 runs, refuses an origin regex that matches the empty origin, which is why the comparison is exact.

@@ -15,7 +15,16 @@
 # DynamicUser whose one extra group is 101, imagegen nginx's gid and the group of the
 # supervisor's socket directory (`d /var/lib/imagegen/run 0750 33 101`, hosts/msa2/services.nix;
 # the socket inside is 0666) — so it reaches that socket and nothing else of imagegen's.
+# ⚠ The gid needs a NAME on the host: systemd resolves SupplementaryGroups= through the group
+# database even when it is given a number, and msa2 had no group 101 — the first landing
+# crash-looped at step GROUP ("Failed to determine supplementary groups: No such process",
+# 2026-09-27). `imagegen-nginx` below is that name; it grants nothing the directory did not.
 # checks.hub-invariants pins both halves.
+#
+# A daemon that cannot start must end FAILED, not loop: with Restart=on-failure and systemd's
+# default start limit (5 in 10 s) a 5 s restart never trips it, so the first landing looped 121
+# times in `auto-restart` — a state hosts_msa2's failed-unit sweep does not see. Three starts in
+# a minute is the limit here; past it the service and its socket go `failed`, which it does.
 { config, lib, pkgs, ... }:
 let
   cfg = config.manamesh.imagegenControl;
@@ -40,6 +49,10 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    # The host's name for gid 101 — imagegen's nginx worker inside its container, and the group
+    # of /var/lib/imagegen/run. Static and unclaimed (nixpkgs' ids.nix, and msa2's own table, 2026-09-27).
+    users.groups.imagegen-nginx.gid = 101;
+
     systemd.sockets.imagegen-control = {
       description = "imagegen-control's socket — the wall's end-the-session button ([[imagegen-wall-release]])";
       wantedBy = [ "sockets.target" ];
@@ -59,12 +72,14 @@ in
       description = "imagegen-control — ends imagegen's session for the wall's button ([[imagegen-wall-release]])";
       requires = [ "imagegen-control.socket" ];
       after = [ "imagegen-control.socket" ];
+      startLimitIntervalSec = 60;
+      startLimitBurst = 3;
       serviceConfig = {
         ExecStart = "${pkgs.python3}/bin/python3 ${./imagegen-control}/imagegen_control.py ${cfg.supervisorSocket}";
         Restart = "on-failure";
         RestartSec = "5s";
         DynamicUser = true;
-        SupplementaryGroups = [ "101" ];
+        SupplementaryGroups = [ "imagegen-nginx" ];
         # It speaks to two unix sockets and nothing else.
         PrivateNetwork = true;
         RestrictAddressFamilies = [ "AF_UNIX" ];

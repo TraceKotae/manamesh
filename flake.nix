@@ -1654,8 +1654,13 @@
                 "the release socket is not root:nginx 0660 at ${relDir}/release.sock — the hub's nginx (gid 60) must be its only way in"
               ++ lib.optional (!(builtins.elem "container@hub.service" (host.systemd.sockets.imagegen-control.before or [ ])))
                 "the release socket is not ordered before the hub container — nspawn refuses to start on a bind whose source does not exist"
-              ++ lib.optional (!(relSvc.DynamicUser or false) || !(builtins.elem "101" (lib.toList (relSvc.SupplementaryGroups or [ ]))))
-                "imagegen-control is not a DynamicUser holding gid 101 — it would need root to reach the supervisor's socket, or could not reach it at all"
+              ++ lib.optional (!(relSvc.DynamicUser or false) || !(builtins.elem "imagegen-nginx" (lib.toList (relSvc.SupplementaryGroups or [ ])))
+                  || (host.users.groups.imagegen-nginx.gid or null) != 101)
+                "imagegen-control is not a DynamicUser holding the NAMED group imagegen-nginx = gid 101 — systemd resolves SupplementaryGroups= through the group database, so a bare number fails at step GROUP (the first landing's crash loop)"
+              ++ lib.optional ((host.systemd.services.imagegen-control.startLimitBurst or null) == null
+                  || (host.systemd.services.imagegen-control.startLimitIntervalSec or 0)
+                     <= (host.systemd.services.imagegen-control.startLimitBurst or 0) * lib.toInt (lib.removeSuffix "s" (relSvc.RestartSec or "0s")))
+                "imagegen-control's restarts are not bounded inside their own spacing — a daemon that cannot start would loop in auto-restart, which no failed-unit sweep sees"
               ++ lib.optional (!(builtins.elem "d /var/lib/imagegen/run 0750 33 101 -" host.systemd.tmpfiles.rules))
                 "the supervisor's socket directory is no longer 0750 33:101 — the release daemon's one extra group would stop reaching it, or reach something else";
           in
@@ -1666,7 +1671,7 @@
               echo "  - $PROBLEMS" >&2
               exit 1
             fi
-            echo "ok: pod, setup key and env templates retired, daemons' tokens kept host-side, same peer on wt0, nine routes with captures/POST guards/literal IPs, the imagegen release on its read-only socket bind with the exact-origin guard (root:nginx 0660, ordered before the container, a DynamicUser borrowing gid 101), both bearers as in-container nginx-owned includes (none in the store), demand logged per feed inside and uid-60-owned + pre-created on the host, feeds and wildcard RO with demand the one RW bind, site from the store, CSP frame pair + 'self'-only ancestors, door on wt0 only, NAT member, cert reload reaches the container"
+            echo "ok: pod, setup key and env templates retired, daemons' tokens kept host-side, same peer on wt0, nine routes with captures/POST guards/literal IPs, the imagegen release on its read-only socket bind with the exact-origin guard (root:nginx 0660, ordered before the container, a DynamicUser borrowing the named gid 101, restarts bounded), both bearers as in-container nginx-owned includes (none in the store), demand logged per feed inside and uid-60-owned + pre-created on the host, feeds and wildcard RO with demand the one RW bind, site from the store, CSP frame pair + 'self'-only ancestors, door on wt0 only, NAT member, cert reload reaches the container"
             touch $out
           '';
 
