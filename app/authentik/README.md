@@ -70,13 +70,22 @@ checks it, so "only Daniel's keys" means only those ids, and the declarations ch
 The way in without a key — the first registration, or both keys lost — is a one-time recovery key,
 which **Daniel creates himself on msa2** (it is a login; it never goes into an agent's session):
 
-    docker exec -it authentik-worker ak create_recovery_key 10 akadmin
+    docker exec -it -e USER=daniel authentik-worker ak create_recovery_key 10 akadmin
 
-It prints a path `/recovery/use-token/<key>/`: open it **at the admin door** (the people's door refuses the path),
-`https://auth-admin.manamesh.org:8443/recovery/use-token/<key>/`, within ten minutes. Then *Settings →
-MFA devices → Enroll → Hardware key*, PIN and touch, once per key, and give each a name that says which
-key it is; add each key's credential id to `akadminKeys` (the check's red line names each undeclared key by
-its id and that name) and land it.
+(`USER` names who made the key in its record; without one the command fails — the seats run as uid 1600,
+which has no name inside the image.) It prints a path `/recovery/use-token/<key>/`: open it **at the admin
+door** (the people's door refuses the path), `https://auth-admin.manamesh.org:8443/recovery/use-token/<key>/`,
+within ten minutes; it signs in without a second factor, so sign out when done. Then *Settings → MFA devices →
+Enroll → Hardware key*, PIN and touch, once per key; add each key's credential id to `akadminKeys` (the
+check's red line names each undeclared key by its id and its name) and land it.
+
+**Both of Daniel's YubiKeys are registered (2026-09-27).** Authentik names both "YubiKey 5 Series with NFC";
+a sign-in stamps *last used* on the key it took (akadmin's MFA devices), which tells them apart. **Changing
+them: Authentik first, the repo second.** A new key is registered at the admin door before its id lands in
+`akadminKeys`; a lost one is deleted there — sign in with the other, and the row whose *last used* did not
+move is the lost key — before its id leaves. In between, the check is red and names the difference, which is
+expected. The other order fails the landing's switch: the check runs at it, finds a key the two disagree on,
+and the deploy rolls the landing back.
 
 ## What declares it
 

@@ -11,8 +11,9 @@ that only a touch opens (nixsurfer's own ADR-0022).
 
 There are two YubiKeys — one carried, one in the drawer — and either opens everything.
 Holding one *is* the credential: the age slots are PIN-never and touch-always, so there is no
-PIN to type and none to lock out. The FIDO2 side of the key does have a PIN, but that belongs
-to Daniel's browser passkeys and nothing here uses it.
+PIN to type and none to lock out. The FIDO2 side of the key does have a PIN: it guards Daniel's
+browser passkeys and, since 2026-09-27, akadmin's sign-in at Authentik's admin door, which asks for
+the PIN and a touch every time (ADR-0090) — both keys are registered there.
 
 ## What each station can do
 
@@ -217,3 +218,11 @@ break-glass key is the way back in; it is the only path, so treat it as the real
 A key lost while it still opens the estate is an emergency, not a chore: until its identity is
 out of `.sops.yaml` and every file re-keyed, whoever holds it can read every secret the estate
 has.
+
+The lost key is also one of akadmin's two sign-in keys at Authentik's admin door — useless
+without its PIN, but still one to retire. Sign in there with the other key, delete the lost one
+under *Settings → MFA devices* (the row whose *last used* did not move), and only then drop its
+id from `akadminKeys` in `hosts/msa2/authentik-declarations.nix`; a replacement is registered
+there first and its id lands after — the other order fails the landing
+([app/authentik/README.md](../app/authentik/README.md)). With both keys gone, the way in is a
+recovery key Daniel creates as root on msa2.

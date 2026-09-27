@@ -29,11 +29,19 @@ let
     (lib.filterAttrs (name: type: type == "regular" && lib.hasSuffix ".yaml" name)
       (builtins.readDir blueprintDir));
 
-  # The hardware keys akadmin may hold: each key's WebAuthn credential id exactly as Authentik records it
-  # (Directory -> Users -> akadmin -> MFA devices, or `WebAuthnDevice.credential_id`). Authentik requests
-  # an attestation but never verifies it, so "only Daniel's keys" is these ids and nothing else. Registered
-  # at the admin door in session 3 of [[authentik-sign-in]]; until then, none — and the check asserts none.
-  akadminKeys = [ ];
+  # The hardware keys akadmin may hold: each key's WebAuthn credential id exactly as Authentik records it —
+  # the check's red line prints an undeclared key's id with its name, and these were copied from it.
+  # Authentik requests an attestation but never verifies it, so "only Daniel's keys" is these ids and
+  # nothing else. Both of Daniel's YubiKeys, registered at the admin door on 2026-09-27 (session 3 of
+  # [[authentik-sign-in]]); Authentik names both "YubiKey 5 Series with NFC", and a sign-in stamps "last
+  # used" on the key it took (akadmin's MFA devices), which tells them apart.
+  # ⚠ AUTHENTIK FIRST, THIS LIST SECOND: register a new key at the admin door before its id lands here, and
+  # delete a lost one there before its id leaves. The check runs at the switch, and a key the two disagree
+  # on fails it — the landing rolls back (app/authentik/README.md).
+  akadminKeys = [
+    "QKWHWArGJ3NgIhQ8m_F_7GyzkDOf4NTf171_jZxyjLE12sCMeH21_4bfzRxnlGFUIBEADLTJCidrZV2TfxFNxkoJwEuGVvBE4ktREqASqTYKUqhj6zHQwDsZb5HoQ8_b6FNelUQLUAykvK946W2P-AVfBBG2n4hasmt7AljmrOo" # a YubiKey 5C NFC, registered 2026-09-27
+    "TpJ2qNO0wt8bTckvQ428hjDrW8zW8TYfbfRWZvIZs_SCG8B3iqlzTJLzk6kguwSvknsD0DWhKo2-oLIcEnET1nUQ8_m2iQ7eAXuINNU3TC2s9EsuWnB1KPlm2gwjnjPSD54f0VmCut0gyMNUGxJ7jlmUvUX2ajrCvR_UBGXzMSo" # a YubiKey 5C NFC, registered 2026-09-27
+  ];
 
   bundle = pkgs.writeText "authentik-declarations.json"
     (builtins.toJSON { inherit blueprints; akadmin_keys = akadminKeys; });
