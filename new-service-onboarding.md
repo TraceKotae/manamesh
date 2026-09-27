@@ -22,7 +22,7 @@ If not, it is an ordinary NixOS host service and none of this applies (ADR-0080 
 
 ⚠ **If it needs several processes in one netns, the LEAST nix-native member decides the lane.** One netns is one runtime; members cannot split lanes.
 
-⚠ **What lane 1 cannot do yet** — three mechanisms are stated but unbuilt, each owned by a scheduled session of [[estate-nix-native]]. A service needing one either takes lane 2 today, or pays the precedent deliberately and says so:
+⚠ **What lane 1 could not do at first** — three mechanisms were stated but unbuilt, each owned by a scheduled session of [[estate-nix-native]]; all three are paid now:
 
 | unproven | what it blocks | owner |
 |---|---|---|
@@ -32,7 +32,7 @@ If not, it is an ordinary NixOS host service and none of this applies (ADR-0080 
 
 So **lane 1 today is safe for**: static sites, stateless estate code, module services whose state is a plain read-write bind on msa2's NVMe — and, since session 11, NAS-resident reads and iGPU transcode on the jellyfin pattern.
 
-⚠ **A brand-new lane-1 peer has never been enrolled.** All three existing containers *inherited* a peer identity from the pod they replaced (seeded `config.json`). The nixpkgs module does support enrolling — `services.netbird.clients.<n>.login.setupKeyFile`, delivered via `LoadCredential` — but the estate half, getting a host-decrypted sops file *into* the container (ADR-0073 rule 2), is the unproven secrets path above. Budget for it.
+⚠ **A brand-new lane-1 peer has never been enrolled.** Every lane-1 container so far *inherited* a peer identity from the pod it replaced (a seeded `config.json`); none has joined with a setup key — `grep -ln 'setupKeyFile =' app/*/container.nix` prints nothing while that holds. The nixpkgs module does support enrolling — `services.netbird.clients.<n>.login.setupKeyFile`, delivered via `LoadCredential` — and the key can now reach the container as sops inside it (the paid secrets row above), but the first new lane-1 service takes that path for the first time. Budget for it.
 
 ### 0c. Class — this decides the ACL prefix, nginx and DNS **[both]**
 
