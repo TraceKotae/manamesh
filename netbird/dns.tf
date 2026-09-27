@@ -55,6 +55,7 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.acc_forge.id,          # Daniel's dev seats resolve forge.manamesh.org (ADR-0070; the A-record itself lands once the pod sidecar enrolls)
     netbird_group.acc_manyfold.id,       # Daniel's and Robin's devices resolve manyfold.manamesh.org (the 3D-model library, ADR-0086)
     netbird_group.acc_imagegen.id,       # Daniel's four devices resolve imagegen.manamesh.org (ComfyUI on the card, ADR-0088)
+    netbird_group.acc_authentik.id,      # the sign-in service's people resolve auth.manamesh.org (ADR-0090); the admin stations resolve auth-admin through `admin`
   ]
 }
 
@@ -429,4 +430,25 @@ resource "netbird_dns_record" "imagegen" {
   name    = "imagegen.manamesh.org"
   type    = "A"
   content = data.netbird_peer.imagegen.ip
+}
+
+# authentik — the sign-in service (ADR-0090). Its sidecar enrolled at the pod landing (peer
+# `authentik`), so this lookup resolves. TWO NAMES ON ONE PEER: the people's door (:443 via
+# acc_authentik -> scar_authentik) and the administrator's (:8443 via acc_authentik_admin); nginx tells
+# them apart by name and port (app/authentik/config/nginx.conf). Resolution distributed to acc_authentik
+# (zone above); the admin stations resolve the zone through `admin` already.
+data "netbird_peer" "authentik" { name = "authentik" }
+
+resource "netbird_dns_record" "authentik" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "auth.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.authentik.ip
+}
+
+resource "netbird_dns_record" "authentik_admin" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "auth-admin.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.authentik.ip
 }
