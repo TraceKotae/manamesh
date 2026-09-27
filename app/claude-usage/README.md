@@ -66,15 +66,18 @@ one `members` entry (`172.31.253.0/24`).
   sides). It is **NOT a sops secret** — refresh tokens rotate and must be
   written back, which sops can't do — and it is **Kopia-exempt** (re-seedable,
   so there's nothing to restore).
-- It stays fresh on its own: the access token lasts ~8 h, and the official
-  `claude` CLI auto-refreshes + rotates + writes it back whenever the service's
-  fetch gets a 401 (verified in prod). So there is **no routine maintenance** —
-  it runs for as long as the long-lived **refresh** token stays valid
-  (weeks–months).
-- It eventually dies when the **refresh token** expires or is revoked — most
-  likely if the *same* Claude account login is used interactively elsewhere and
-  rotates the token out from under this one (the rotating-refresh-token
-  conflict). Then the CLI can no longer refresh and usage reads fail.
+- Between logins it stays fresh on its own: the access token lasts ~8 h, and the
+  official `claude` CLI auto-refreshes + rotates + writes it back whenever the
+  service's fetch gets a 401 (verified in prod).
+- **The login itself has a deadline about a month out, and refreshing does not
+  move it.** The credential carries it as `claudeAiOauth.refreshTokenExpiresAt`
+  (epoch ms; the check below prints it). Measured: the meter stayed green through
+  September on its ~8-hourly refreshes, then the first refresh after the stamp
+  (2026-09-25, 53 min past it) exited 1 and the CLI blanked every token field;
+  the login seeded 2026-09-27 was stamped 29 d 22 h out. So the re-seed is a
+  monthly chore, and the stamp says when it is due.
+- It can also die early, if the refresh token is revoked — e.g. by reusing this
+  same login interactively elsewhere, which rotates it out from under the meter.
 
 ## How you'll know (the alert)
 
@@ -97,16 +100,20 @@ one `members` entry (`172.31.253.0/24`).
   ```
   (`172.31.253.2` is the container's veth address, reachable from the host;
   from an ACL'd mesh peer use the mesh IP.)
-  The observed **2026-07-18** failure signature was a **blanked refresh
-  token** — the CLI rewrote `.credentials.json` with `refreshToken: ""` (not
-  merely an expired *access* token), so no refresh could ever succeed again.
-  Check it without printing any secret:
+  `/healthz` names which way it died. **`reauth_required`** with
+  `credential.refresh_token: "blank"` is the **2026-07-18** signature: the CLI
+  rewrote `.credentials.json` with `refreshToken: ""` but kept the expired
+  access token. **`no_credential`** — no usable token at all — is the
+  **2026-09-25** one: the deadline passed and the CLI blanked *both* tokens.
+  Either way no refresh can succeed again; only a re-seed fixes it. To read the
+  refresh token's length and the deadline without printing any secret (msa2 has
+  no `python3`, so this borrows the meter's own):
   ```bash
-  ssh root@msa2 'python3 -c "
-  import json; o=json.load(open(\"/var/lib/claude-usage/usage-claude/.credentials.json\"))[\"claudeAiOauth\"]
-  print(\"refreshToken chars:\", len(o.get(\"refreshToken\") or \"\"))"'
+  ssh root@msa2 'PY=$(systemctl -M claudeusage show claude-usage -p ExecStart --value | grep -o "/nix/store/[^ ]*-env" | head -1)/bin/python3
+  "$PY" -c "import json, datetime as d; o = json.load(open(\"/var/lib/claude-usage/usage-claude/.credentials.json\"))[\"claudeAiOauth\"]
+  print(\"refresh token chars:\", len(o.get(\"refreshToken\") or \"\"), \"| deadline:\", d.datetime.fromtimestamp((o.get(\"refreshTokenExpiresAt\") or 0) / 1000, d.timezone.utc))"'
   ```
-  `0` = blanked → re-seed. A healthy credential is ~108 chars.
+  `0` chars = blanked → re-seed. A healthy refresh token is 108 chars.
 
 ## The fix — re-seed the login (the routine you'll do)
 
@@ -120,23 +127,25 @@ exit
 ```
 
 Follow the printed URL → approve → paste the code back (overwrites the dead
-credential). Then force the service to pick it up immediately — otherwise it
-recovers only on the next `/usage` call or the ~3 h baseline refresh, and
-`/healthz` stays `503` until a refresh actually runs:
+credential). The meter re-reads the file on its next `/usage` call — a dead
+verdict is never served from cache — so one call recovers it, no restart
+(measured 2026-09-27: `/healthz` went 503 → 200 on a single call). Until
+something calls `/usage` (obsidianai, or the ~3 h baseline refresh),
+`/healthz` stays `503`:
 
 ```bash
-systemctl -M claudeusage restart claude-usage
-curl -fsS http://172.31.253.2:8080/healthz; echo      # -> {"status":"ok",...}
-curl -fsS http://172.31.253.2:8080/usage | head -c 200; echo
+curl -fsS http://172.31.253.2:8080/usage | head -c 200; echo   # re-reads the login
+curl -fsS http://172.31.253.2:8080/healthz; echo              # -> {"status":"ok",...}
 ```
 
-`/healthz` `200` with `"status":"ok"` + `/usage` returning percentages =
+`/usage` returning percentages + `/healthz` `200` with `"status":"ok"` =
 recovered; Gatus clears the alert on its next probe (and obsidianai resumes
-gating on real numbers).
+gating on real numbers). Read the new deadline with the check above — it is
+when the next re-seed is due.
 
 > Keep this login dedicated to the meter. Don't reuse this exact session
 > interactively on another machine, or its rotating refresh token can be
-> invalidated (which is the most likely cause of an expiry in the first place).
+> invalidated before its deadline.
 
 ## Less-common recovery
 
@@ -176,7 +185,7 @@ gating on real numbers).
   ssh root@msa2
   machinectl shell claude@claudeusage
   cd "$(systemctl show claude-usage -p WorkingDirectory --value)"
-  PY="$(systemctl show claude-usage -p ExecStart --value | grep -o '/nix/store/[^ ]*-env')/bin/python3"
+  PY="$(systemctl show claude-usage -p ExecStart --value | grep -o '/nix/store/[^ ]*-env' | head -1)/bin/python3"
   CLAUDE_CONFIG_DIR=/data/usage-claude "$PY" -c 'from app.usage import fetch_raw; import json
   s, d = fetch_raw(); print(s); print(json.dumps(d, indent=2))'
   ```
