@@ -1,0 +1,34 @@
+# The accounts (ADR-0090, amended 2026-09-27): every person who may sign in at the people's door. Applied
+# by authentik-declarations on msa2 at every switch that changes it and hourly
+# (hosts/msa2/authentik-declarations.nix) — never mounted; a change here reaches Authentik without
+# restarting it.
+#
+# The estate's users contract (hosts/msa2/nextcloud-users.nix), carried over (Daniel, 2026-09-27: "1. ok"):
+#   * each person is TWO entries — `created` sets the display name ONCE (then it is theirs: people may
+#     rename themselves in their settings), `present` re-asserts the email and whether the account is
+#     active on every run (`present` writes only the fields it names: blueprints/v1/importer.py);
+#   * a PASSWORD IS NEVER DECLARED — a person sets their own through the link Daniel sends
+#     (app/authentik/README.md §Accounts), and no run ever touches it;
+#   * NOTHING IS DELETED here — `is_active: false` turns an account off;
+#   * nobody here is an administrator: akadmin is the only one (the check asserts it).
+# An account that no entry here declares reds the check — one made by hand in the admin UI included
+# (Daniel, 2026-09-27: "3. ok"), because an account here opens every app that trusts Authentik.
+version: 1
+metadata:
+  name: manamesh - accounts
+entries:
+  # Daniel — his everyday account, a person like any other (ADR-0090 §4); the address is the one his
+  # Nextcloud and GitLab accounts carry.
+  - model: authentik_core.user
+    state: created
+    identifiers:
+      username: daniel
+    attrs:
+      name: Daniel
+  - model: authentik_core.user
+    state: present
+    identifiers:
+      username: daniel
+    attrs:
+      email: daniel@example.org
+      is_active: true

@@ -452,6 +452,19 @@ gitlab-preflight:
   script:
     - nix shell --inputs-from . nixpkgs#bash --command bash hosts/msa2/gitlab-upgrade-preflight.sh --self-test
 
+# Authentik's declarations check ([[authentik-setup]], ADR-0090) runs INSIDE the worker on msa2, at
+# every switch that changes it and hourly — where no gate can watch it, and on a production identity
+# store no drill should seed. So its pure verdicts — akadmin's keys against the declared ids, every
+# account against the ones the blueprints declare — fire their seeded matrix HERE, on every pipeline,
+# against the exact file msa2 streams into the container. `--self-test` exits before the script touches
+# Authentik, so plain python runs it. `.gate-job` for the gitlab-preflight reason: it proves the checker.
+authentik-declarations:
+  extends: .gate-job
+  stage: gate
+  timeout: 10m
+  script:
+    - nix shell --inputs-from . nixpkgs#python3 --command python3 hosts/msa2/authentik-declarations/declarations.py --self-test
+
 # ADR-0009's recipient policy, asserted — not just "is this file scrambled?" ([[sops-recipient-guard]]).
 # Ciphertext with the WRONG recipients passes a scrambled-or-not check: on 2026-08-10 a sweep
 # of nixci's secrets from THIS repo's devShell re-encrypted them against THIS repo's

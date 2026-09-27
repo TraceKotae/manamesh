@@ -41,11 +41,21 @@ either way.
 
 ## Accounts
 
-- **A new person** is declared in `app/authentik/blueprints/` (created once, never overwritten — their
-  password stays theirs), and their devices join the app's mesh group. Then Daniel, at the admin door:
+**Every account is declared in `app/authentik/blueprints/50-accounts.yaml`**, on the estate's users
+contract (`hosts/msa2/nextcloud-users.nix`), carried over: each person is two entries — one sets the display
+name once (after that it is theirs to change), the other sets their email and whether the account is active
+again on every run. A password is never declared, so no run ever touches one, and nothing is deleted:
+`is_active: false` turns an account off. **An account no entry declares turns the check red** — one made by
+hand in the admin UI included — because an account here opens every app that trusts Authentik (Daniel,
+2026-09-27); a flow walk's throwaway accounts are only a note while it runs.
+
+- **A new person:** add their two entries, and their devices to the app's mesh group, in one MR. When it
+  lands, the check's journal says `NOTE account <name> created`. Then Daniel, at the admin door:
   *Directory → Users → the person → Create recovery link*. **The link carries the admin door's address —
   change `auth-admin.manamesh.org:8443` to `auth.manamesh.org` before sending it.** It sets a password,
-  then the phone code, then signs them in; it works once.
+  then the phone code, then signs them in; it works once, within a day.
+- **Someone leaves:** `is_active: false` in their second entry. The entries stay: dropping them would leave
+  an account no entry declares, and the check would fail the landing that dropped them.
 - **A lost phone:** delete the person's old phone-code device (*Directory → Users → the person → MFA
   devices*), then send a new link.
 - **A forgotten password:** a new link, for now. Resets by mail, with the phone code asked before the
@@ -64,8 +74,9 @@ which **Daniel creates himself on msa2** (it is a login; it never goes into an a
 
 It prints a path `/recovery/use-token/<key>/`: open it **at the admin door** (the people's door refuses the path),
 `https://auth-admin.manamesh.org:8443/recovery/use-token/<key>/`, within ten minutes. Then *Settings →
-MFA devices → Enroll → Hardware key*, PIN and touch, once per key; add each key's credential id to
-`akadminKeys` (the check's red line names an undeclared one) and land it.
+MFA devices → Enroll → Hardware key*, PIN and touch, once per key, and give each a name that says which
+key it is; add each key's credential id to `akadminKeys` (the check's red line names each undeclared key by
+its id and that name) and land it.
 
 ## What declares it
 
@@ -76,10 +87,11 @@ restarts Authentik (they do not show under *Admin → Blueprints*). The same run
 cannot say — avatars from initials only (the default asks Gravatar), impersonation off, apps closed until
 a binding opens them — and checks what must stay true: the setup page closed, akadmin without a password
 and with exactly its declared keys, no token on anyone, every person's second factor a phone code,
-akadmin the only administrator, every upstream sign-in flow closed, no downgrade. Its verdicts are in
-`journalctl -u authentik-declarations -u authentik-declarations-hourly`; a failed run fails the unit and
-turns `hosts_msa2` red. The script's header lists every verdict
-(`hosts/msa2/authentik-declarations/declarations.py`).
+akadmin the only administrator, every account declared, every upstream sign-in flow closed, no downgrade.
+Its verdicts are in `journalctl -u authentik-declarations -u authentik-declarations-hourly`; a failed run
+fails the unit and turns `hosts_msa2` red. The script's header lists every verdict
+(`hosts/msa2/authentik-declarations/declarations.py`); the forge gate fires its key and account verdicts on
+seeded inputs every pipeline (`--self-test`, the `authentik-declarations` job).
 
 ⚠ **A blueprint change never lands in the same MR as a version move.** At a live switch a failed check
 rolls the generation back — safe for a declaration, not for an image that has just migrated the

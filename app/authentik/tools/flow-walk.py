@@ -21,7 +21,9 @@ What it proves, one PASS line each (a FAIL line and exit 1 otherwise):
   the link: it cannot be started without one; a link made at the admin door sets a password, then a
     phone code, then signs the person in; it is spent once used; the new password + code sign in.
 
-Every account and device it creates is deleted at the end, pass or fail.
+Every account and device it creates is deleted at the end, pass or fail. The declarations check reds any
+account no blueprint declares, but reads these (`flow-walk-*`) as a note while they are younger than ten
+minutes — one older than that means a walk did not clean up, and it reds.
 """
 
 import base64

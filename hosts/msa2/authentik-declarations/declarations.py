@@ -10,28 +10,147 @@ What it does, in order, one line per verdict (OK / CONVERGED / NOTE / FAIL / DEF
      most BUDGET seconds in all; past that it DEFERS with exit 0: a not-ready server is the Gatus row's to
      report, and a failed unit at switch time would roll a migrated database back under an older image
      (the nextcloud-ready posture);
-  2. validates and applies every blueprint, in file-name order — a failed validate OR a failed apply
-     fails the run (upstream's `ak apply_blueprint` exits 0 on a failed apply, and nothing in Authentik
-     reports one). It calls the importer directly, not through `ak shell`: that shell's handlers write an
-     audit event for every object saved, and an apply saves every declared object. Then it asserts the
-     class the blueprints close: every sign-in, sign-up or recovery flow is the estate's or refuses a
-     visitor — proven by planning each one as a visitor would;
+  2. reads every blueprint, then validates and applies each, in file-name order — a file that cannot be
+     read, a failed validate OR a failed apply fails the run (upstream's `ak apply_blueprint` exits 0 on
+     a failed apply, and nothing in Authentik reports one). It calls the importer directly, not through
+     `ak shell`: that shell's handlers write an audit event for every object saved, and an apply saves
+     every declared object. An account the run created is a NOTE (it has no password until a link sets
+     one). Then it asserts the class the blueprints close: every sign-in, sign-up or recovery flow is the
+     estate's or refuses a visitor — proven by planning each one as a visitor would;
   3. converges and asserts what blueprints cannot declare: avatars from initials only (the default asks
      Gravatar), impersonation off, apps closed until a binding opens them (`core_default_app_access`);
   4. asserts the doors' invariants: the setup page closed, akadmin with no usable password (converged
      once — the bootstrap hash is of a password nobody keeps), exactly the declared hardware keys and no
-     other device, no API token or app password on any account (upstream has no switch for them, and a
-     token skips the second factor), every person's second factor a phone code, akadmin the only
-     administrator;
+     other device (a red line names each key by its id AND its name in Authentik), no API token or app
+     password on any account (upstream has no switch for them, and a token skips the second factor),
+     every person's second factor a phone code, akadmin the only administrator, and every account one a
+     blueprint declares — read from the same files it applies — or a flow walk's throwaway account while
+     it is young (a NOTE);
   5. reds a downgrade: the database has run a newer Authentik than this image (upstream only warns).
 
 Exit 0 = every line OK/CONVERGED/NOTE, or a DEFER; exit 1 = at least one FAIL.
+
+`--self-test` (no Authentik, no Django — the forge gate runs it on every pipeline, ci/forge-gate.yml
+`authentik-declarations`): fires every branch of the pure verdicts below on seeded inputs and exits 1
+naming any that misbehaves. The rest of the check runs only inside the worker, where no gate can watch.
 """
 
 import json
 import sys
 import time
 import urllib.request
+from datetime import datetime, timedelta, timezone
+
+
+# ---- the pure verdicts (fired by --self-test) --------------------------------------------------------
+# app/authentik/tools/flow-walk.py's throwaway accounts: a walk takes under a minute and deletes them at
+# the end, so one older than the grace did not clean up — that one reds like any undeclared account.
+WALK_PREFIX = "flow-walk-"
+WALK_GRACE = timedelta(minutes=10)
+
+
+def declared_usernames(entries) -> tuple[set[str], list[str]]:
+    """The accounts the blueprints declare: (model, identifiers) of each user entry -> the usernames, and
+    what could not be read — a user entry not identified by a plain username leaves every account
+    unchecked rather than guessed."""
+    names, unread = set(), []
+    for model, identifiers in entries:
+        if model != "authentik_core.user":
+            continue
+        username = identifiers.get("username") if isinstance(identifiers, dict) else None
+        if isinstance(username, str) and username:
+            names.add(username)
+        else:
+            unread.append(f"a user entry identified by {identifiers!r}")
+    return names, unread
+
+
+def key_verdict(held: dict, declared: set) -> tuple[str, str]:
+    """akadmin's hardware keys — credential id -> the name Authentik shows for it — against the declared
+    ids. The red line names each undeclared key by both, so it says which physical key it is."""
+    if set(held) == declared:
+        return "OK", f"akadmin holds exactly the {len(declared)} declared hardware key(s)"
+    extra = ", ".join(f"{cid} ({held[cid]!r})" for cid in sorted(set(held) - declared)) or "none"
+    missing = ", ".join(sorted(declared - set(held))) or "none"
+    return "FAIL", f"akadmin's hardware keys differ from the declaration — undeclared: {extra}; missing: {missing}"
+
+
+def account_verdicts(accounts, declared: set, unread: list, now_: datetime) -> list[tuple[str, str]]:
+    """Every account but akadmin's, as (username, joined) — the anonymous user and Authentik's own
+    service accounts already left out — against the usernames the blueprints declare (Daniel,
+    2026-09-27: "3. ok")."""
+    if unread:
+        return [("FAIL", f"the declared accounts could not be read ({'; '.join(unread)}) — no account checked")]
+    extra = [(name, joined) for name, joined in accounts if name not in declared]
+    walking = sorted(n for n, joined in extra if n.startswith(WALK_PREFIX) and now_ - joined <= WALK_GRACE)
+    undeclared = sorted(n for n, _ in extra if n not in walking)
+    verdicts = []
+    if walking:
+        verdicts.append(("NOTE", f"a flow walk's throwaway accounts, deleted when the walk ends: {walking}"))
+    if undeclared:
+        verdicts.append(("FAIL", f"accounts no blueprint declares: {undeclared} — declare them in "
+                                 "app/authentik/blueprints/50-accounts.yaml, or delete them at the admin door"))
+    else:
+        verdicts.append(("OK", f"every account is declared ({len(declared)} in the blueprints, and akadmin)"))
+    return verdicts
+
+
+def self_test() -> int:
+    """Every branch of the pure verdicts, on seeded inputs."""
+    now_ = datetime(2026, 9, 27, 20, 0, tzinfo=timezone.utc)
+    young, old = now_ - timedelta(minutes=2), now_ - timedelta(hours=2)
+    keys = {"id-a": "carried", "id-b": "drawer"}
+
+    def levels(verdicts):
+        return [v for v, _ in verdicts]
+
+    def says(verdicts, *words):
+        return all(any(w in text for _, text in verdicts) for w in words)
+
+    accounts = [("daniel", old)]
+    cases = [
+        ("user entries declare their usernames, other entries none",
+         declared_usernames([("authentik_core.user", {"username": "daniel"}),
+                             ("authentik_flows.flow", {"slug": "manamesh-sign-in"})]) == ({"daniel"}, [])),
+        ("a user entry without a plain username is unread, never skipped",
+         declared_usernames([("authentik_core.user", {"pk": 7})])[1] != []),
+        ("the declared keys, held -> OK", key_verdict(keys, {"id-a", "id-b"})[0] == "OK"),
+        ("no key declared and none held -> OK", key_verdict({}, set())[0] == "OK"),
+        ("an undeclared key -> FAIL naming its id and its name",
+         key_verdict(keys, {"id-a"}) == ("FAIL", "akadmin's hardware keys differ from the declaration — "
+                                                  "undeclared: id-b ('drawer'); missing: none")),
+        ("a declared key not held -> FAIL naming it",
+         key_verdict({}, {"id-a"}) == ("FAIL", "akadmin's hardware keys differ from the declaration — "
+                                               "undeclared: none; missing: id-a")),
+        ("every account declared -> OK",
+         levels(account_verdicts(accounts, {"daniel"}, [], now_)) == ["OK"]),
+        ("a declared account not yet made -> still OK (the apply makes it)",
+         levels(account_verdicts([], {"daniel"}, [], now_)) == ["OK"]),
+        ("an undeclared account -> FAIL naming it",
+         (lambda v: levels(v) == ["FAIL"] and says(v, "'mallory'"))(
+             account_verdicts(accounts + [("mallory", old)], {"daniel"}, [], now_))),
+        ("a young flow walk account -> NOTE, and still OK",
+         (lambda v: levels(v) == ["NOTE", "OK"] and says(v, "flow-walk-x1"))(
+             account_verdicts(accounts + [("flow-walk-x1", young)], {"daniel"}, [], now_))),
+        ("an old flow walk account -> FAIL: the walk did not clean up",
+         (lambda v: levels(v) == ["FAIL"] and says(v, "flow-walk-x1"))(
+             account_verdicts(accounts + [("flow-walk-x1", old)], {"daniel"}, [], now_))),
+        ("a young walk and an undeclared account -> NOTE and FAIL, each named",
+         (lambda v: levels(v) == ["NOTE", "FAIL"] and says(v, "flow-walk-x1", "'mallory'"))(
+             account_verdicts(accounts + [("flow-walk-x1", young), ("mallory", old)], {"daniel"}, [], now_))),
+        ("declarations that could not be read -> FAIL, no account checked",
+         (lambda v: levels(v) == ["FAIL"] and says(v, "no account checked"))(
+             account_verdicts(accounts, {"daniel"}, ["50-accounts.yaml unread"], now_))),
+    ]
+    failed = [what for what, ok in cases if not ok]
+    for what, ok in cases:
+        print(f"{'PASS' if ok else 'FAIL'} {what}", flush=True)
+    print(f"self-test: {len(cases) - len(failed)} of {len(cases)} passed", flush=True)
+    return 1 if failed else 0
+
+
+if sys.argv[1:] == ["--self-test"]:
+    sys.exit(self_test())
 
 BUDGET = int(sys.argv[1]) if len(sys.argv) > 1 else 600
 BUNDLE = json.load(sys.stdin)
@@ -153,8 +272,27 @@ for tenant in tenants:
         blueprints = BUNDLE.get("blueprints") or {}
         if not blueprints:
             say("FAIL", "the bundle carries no blueprint — an empty declaration is unread, not fine")
+        # Every file is read first: the accounts it declares come from the file itself — the list that
+        # is applied is the list that is checked — and knowing which existed before tells a new one.
+        # Only a user entry's identifiers are resolved here: a binding's `!KeyOf` resolves only after its
+        # target is applied.
+        importers, user_entries, accounts_unread = {}, [], []
         for name in sorted(blueprints):
-            importer = Importer.from_string(blueprints[name])
+            try:
+                importer = Importer.from_string(blueprints[name])
+                for entry in importer.blueprint.iter_entries():
+                    model = entry.get_model(importer.blueprint)
+                    if model == "authentik_core.user":
+                        user_entries.append((model, entry.get_identifiers(importer.blueprint)))
+            except Exception as exc:  # noqa: BLE001 — a file that cannot be read is a FAIL, never a crash
+                say("FAIL", f"blueprint {name} cannot be read — {type(exc).__name__}: {exc}")
+                accounts_unread.append(f"{name} could not be read")
+                continue
+            importers[name] = importer
+        declared_accounts, unread = declared_usernames(user_entries)
+        accounts_unread += unread
+        existed = set(User.objects.filter(username__in=declared_accounts).values_list("username", flat=True))
+        for name, importer in importers.items():
             valid, logs = importer.validate()
             if not valid:
                 say("FAIL", f"blueprint {name} does not validate — {log_lines(logs)}")
@@ -165,6 +303,10 @@ for tenant in tenants:
                 say("FAIL", f"blueprint {name} validated but did not apply — {log_lines(logs)}")
                 continue
             say("OK", f"blueprint {name} applied")
+        for username in sorted(declared_accounts - existed):
+            if User.objects.filter(username=username).exists():
+                say("NOTE", f"account {username} created — no password until a link sets one "
+                            "(app/authentik/README.md §Accounts)")
 
         # Every door into an account that is not the estate's own is closed (10-people.yaml): a flow can
         # be run by its address at either door, so the class is proven, not the flows upstream ships
@@ -230,19 +372,15 @@ for tenant in tenants:
                 say("OK", "akadmin has no usable password")
 
             declared = set(BUNDLE.get("akadmin_keys") or [])
-            held, other = set(), []
+            held, other = {}, []
             for device in devices_for_user(akadmin, confirmed=None):
                 if isinstance(device, WebAuthnDevice):
-                    held.add(device.credential_id)
+                    held[device.credential_id] = device.name
                 else:
                     other.append(f"{type(device).__name__} {device.name!r}")
             if other:
                 say("FAIL", f"akadmin holds devices that are not hardware keys: {', '.join(other)}")
-            if held == declared:
-                say("OK", f"akadmin holds exactly the {len(declared)} declared hardware key(s)")
-            else:
-                extra, missing = sorted(held - declared), sorted(declared - held)
-                say("FAIL", f"akadmin's hardware keys differ from the declaration — undeclared {extra}, missing {missing}")
+            say(*key_verdict(held, declared))
 
             recovery = Token.objects.filter(user=akadmin, intent="recovery").exclude(
                 expiring=True, expires__lt=now()
@@ -277,6 +415,16 @@ for tenant in tenants:
             say("OK", "akadmin is the only administrator")
         else:
             say("FAIL", f"administrators are {admins}, not akadmin alone")
+
+        # Every account is one a blueprint declares (Daniel, 2026-09-27: "3. ok"): an account here opens
+        # every app that trusts Authentik, so one made by hand in the admin UI reds until it is declared
+        # or deleted. akadmin is the bootstrap's; the anonymous user and Authentik's own service accounts
+        # (ACCOUNTS leaves those out) are nobody's.
+        people = accounts.exclude_anonymous().exclude(username="akadmin")
+        for verdict in account_verdicts(
+            [(u.username, u.date_joined) for u in people], declared_accounts, accounts_unread, now()
+        ):
+            say(*verdict)
 
         # ---- 5. downgrade -----------------------------------------------------------------------------
         running = Version(authentik_version())

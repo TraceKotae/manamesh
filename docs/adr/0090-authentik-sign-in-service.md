@@ -6,6 +6,15 @@
   [[authentik-sign-in]].
 - Date: 2026-09-27
 - Deciders: Daniel
+- Amended: 2026-09-27 — **people are declared on the estate's users contract, and only declared accounts
+  may exist** (Daniel, session 3 of [[authentik-sign-in]]: *"1. ok"*, *"3. ok"*). Each person is two
+  entries in `app/authentik/blueprints/50-accounts.yaml`: one sets the display name once, the other sets
+  the email and whether the account is active again on every run; a password is never declared and
+  nothing is deleted — `is_active: false` turns an account off (`hosts/msa2/nextcloud-users.nix`, carried
+  over). The declarations check (decision 6) reds any account no blueprint declares, one made by hand in
+  the admin UI included, because an account here opens every app that trusts Authentik — a departure
+  from the users contract elsewhere, which leaves undeclared accounts alone. The check's key and account
+  verdicts are pure and fire on seeded inputs in the forge gate on every pipeline.
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2),
   [0075](0075-store-built-images.md) (the store-built image),
   [0013](0013-access-control-model.md) (capability groups; the first computed one),
