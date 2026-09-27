@@ -123,6 +123,21 @@ Vendor-vs-self stays a body choice *within* lane 2. Lane assignment is direction
 not per-service decision — each migration still records its reason in its own task
 (ADR-0073's Migration rule stands).
 
+**Amended 2026-09-27 (Daniel) — lane 2 is the default, and lane 1 has to earn its place.**
+His words: *"the 'nix pulls, docker runs' shape is preferred, even if a nix module exists.
+Both lanes should be looked at when setting up a new service and nix only wins if it has a
+big advantage over docker run."* So the ladder above no longer stops at "a first-class nix
+path exists". Rung 0 stands (no mesh identity of its own → a plain host service); for
+everything else, both lanes are weighed when a new service is set up. Lane 2 — nix pulls the
+image (a `pullImage` recipe, or an image built from the package set, ADR-0075) and docker runs
+it beside its sidecar — is chosen unless lane 1 shows a big advantage, and that advantage is
+named in the service's task and ADR. A NixOS module existing is not one by itself; what this
+ADR already records as lane 2's price (gate-checked config, per-unit reds, store-served code —
+the matrix and nextcloud entries below) are the kinds of advantage to weigh. "Lane assignment
+is direction, not per-service decision" no longer holds for a new service: its lane is its own
+decision. The amendment speaks to setting up new services; the services already in lane 1 are
+not re-decided by it. The title records the rule as first written.
+
 **Named lane-2 residents, decided now**: gitlab + gitlab-runner (Daniel — omnibus
 buys upgrade machinery and support), kestra (its exec sandbox *is* a container
 runtime), ytqueue, foundryvtt + minecraft (third-party-flake bodies plus the

@@ -204,7 +204,7 @@ the thing it is about (`docs/README.md`), and a rule machinery enforces is not w
 
 - `docs/adr/` — decisions of record. `update-guide.md` — the current update posture
   (the old machinery retired, **the press** live — ADR-0073); read it before touching
-  updates, don't re-derive it. Service shapes: ADR-0080, two lanes, both destinations.
+  updates, don't re-derive it. Service shapes: ADR-0080 — docker by default, nix only on a big advantage.
 - `README.md` — the estate map: architecture, services, hosts, repo layout, ADR pointers.
   Session orientation starts here; the ADRs it cites are the truth.
 - `docs/README.md` — the documentation map: where a doc lives (scope decides — service

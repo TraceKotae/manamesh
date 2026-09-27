@@ -9,12 +9,14 @@ Since ADR-0080 the estate runs services in **two lanes**, and both are permanent
 ### 0a. Does it need a mesh identity of its own? **[both]**
 If not, it is an ordinary NixOS host service and none of this applies (ADR-0080 rung 0). Everything below assumes yes: the service is reachable as its own peer, with its own ACL.
 
-### 0b. Which lane? — ADR-0080's ladder, stop at the first yes
+### 0b. Which lane? — weigh both; lane 2 unless lane 1 has a big advantage
+
+*"Nix pulls, docker runs"* is the preferred shape, even where a NixOS module exists (Daniel, ADR-0080's 2026-09-27 amendment). Look at both lanes for every new service. Lane 1 wins only on a big advantage over lane 2, named in the service's task and ADR; a module existing is not one by itself.
 
 | lane | test | what it is |
 |---|---|---|
-| **1** | a first-class nix path exists: a NixOS **module**, or the code is ours | **nspawn NixOS container** — `containers.<name>` with `privateNetwork + enableTun`; inside, ordinary systemd units: the service, `services.netbird.clients.<n>` (its mesh identity, kernel WireGuard on its own `wt0`) and resolved. No image, no sidecar container, no docker. Its versions are the package set's, so it moves on every press. |
-| **2** | everything else — the artifact is a vendor OCI image | **docker + compose + netbird sidecar**, with the image as a **store-built derivation** (ADR-0075). A destination, not a waiting room. |
+| **2** | the default — a vendor OCI image, or an image built from the package set | **docker + compose + netbird sidecar**, with the image as a **store-built derivation** (ADR-0075). |
+| **1** | a first-class nix path exists (a NixOS **module**, or the code is ours) **and** it has a big advantage over lane 2 | **nspawn NixOS container** — `containers.<name>` with `privateNetwork + enableTun`; inside, ordinary systemd units: the service, `services.netbird.clients.<n>` (its mesh identity, kernel WireGuard on its own `wt0`) and resolved. No image, no sidecar container, no docker. Its versions are the package set's, so it moves on every press. |
 
 ⚠ **Ask the sharp question, not the easy one: does nixpkgs package THE THING THIS SERVICE RUNS?** A `pkgs.<name>` hit is a *hypothesis* — a NixOS **module** is evidence. tts cost the estate this lesson: `python3Packages.kokoro` is in the pin, but the pod runs remsky's FastAPI *server*, which ships only as an image, so lane 1 would have meant authoring the upstream's missing server (ADR-0080 Consequences).
 
