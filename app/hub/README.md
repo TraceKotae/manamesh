@@ -94,11 +94,15 @@ advance.
   token, no port and no mesh policy, and nothing on the mesh can reach the daemon. It ends the
   session outright, a running render included, and imagegen's page stays up for the next Start.
   Gatus cannot probe a local socket: a dead daemon is a failed unit, which reds `hosts_msa2`, and
-  a failed tap says so on the button. Its route takes a POST only from this page's own origin,
-  compared exactly: a browser sends `Origin` on every POST, so another site, a sibling
-  `*.manamesh.org` page and a missing Origin are all refused — exact, because gixy, which the
-  config's build runs, refuses a regex that matches the empty origin. The two routes above do not
-  check yet ([[hub-write-origin-guard]]).
+  a failed tap says so on the button.
+  **Every write route takes a POST only from this page's own origin** ([[hub-write-origin-guard]],
+  2026-09-27), compared exactly: nginx adds what each daemon trusts, so a request that reaches a
+  route IS a press, a close or an end — and until then any page on any site, open in a browser on
+  one of Daniel's seats, could have sent one. A browser sends `Origin` on every POST, same-origin
+  included, so another site, a sibling `*.manamesh.org` page and a missing Origin are all refused.
+  Exact rather than a regex because gixy, which the config's build runs, refuses one that matches
+  the empty origin. `checks.hub-invariants` finds the write routes by their POST-only guard and
+  reds one without the origin guard, by name.
 - **`gpu` (v6, ADR-0083 §5) — the discrete card, read so that reading it cannot wake it.**
   Three states, never two: `asleep` (the card is verifiably suspended), `loaded` (with
   `holders` — who holds how much VRAM, by container name) and `unread` (the collector could

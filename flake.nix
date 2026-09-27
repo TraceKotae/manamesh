@@ -1547,6 +1547,12 @@
             relDir = host.manamesh.imagegenControl.socketDir;
             relSock = host.systemd.sockets.imagegen-control.socketConfig or { };
             relSvc = host.systemd.services.imagegen-control.serviceConfig or { };
+            # Every POST-only location is a write route, and every write route takes only the hub's
+            # own origin ([[hub-write-origin-guard]]) — found by what it IS, so a route added later
+            # cannot skip the guard by not being named here.
+            originGuard = "if ($http_origin != \"https://hub.manamesh.org\") { return 403; }";
+            writeLocs = lib.filterAttrs (_: l: lib.hasInfix "if ($request_method != POST)" (l.extraConfig or "")) hub.locations;
+            unguarded = builtins.attrNames (lib.filterAttrs (_: l: !(lib.hasInfix originGuard (l.extraConfig or ""))) writeLocs);
             estateLoc = hub.locations."= /api/estate";
             tplA = ctr.sops.templates."agenda-token.part";
             tplU = ctr.sops.templates."update-token.part";
@@ -1645,8 +1651,10 @@
                 "the imagegen release route no longer aims at imagegen-control's socket in ${relDir}"
               ++ lib.optional (!(lib.hasInfix "$request_method" (releaseLoc.extraConfig or "")))
                 "the imagegen release route lost its POST-only guard — GET would reach the daemon"
-              ++ lib.optional (!(lib.hasInfix "if ($http_origin != \"https://hub.manamesh.org\") { return 403; }" (releaseLoc.extraConfig or "")))
-                "the imagegen release route lost its origin guard — a page on any site, open in a seat's browser, could end a session"
+              ++ lib.optional (builtins.length (builtins.attrNames writeLocs) < 3)
+                "fewer than three POST-only locations found (${toString (builtins.length (builtins.attrNames writeLocs))}) — the origin-guard check below would pass by finding nothing"
+              ++ lib.optional (unguarded != [ ])
+                "a write route takes a POST from any origin: ${lib.concatStringsSep ", " unguarded} — a page on any site, open in a seat's browser, could fire it"
               ++ lib.optional (!(bindOk relDir relDir))
                 "the release socket's directory is not a read-only bind at its own path — connecting writes nothing, so the mount must not allow it"
               ++ lib.optional ((relSock.ListenStream or "") != "${relDir}/release.sock"
@@ -1671,7 +1679,7 @@
               echo "  - $PROBLEMS" >&2
               exit 1
             fi
-            echo "ok: pod, setup key and env templates retired, daemons' tokens kept host-side, same peer on wt0, nine routes with captures/POST guards/literal IPs, the imagegen release on its read-only socket bind with the exact-origin guard (root:nginx 0660, ordered before the container, a DynamicUser borrowing the named gid 101, restarts bounded), both bearers as in-container nginx-owned includes (none in the store), demand logged per feed inside and uid-60-owned + pre-created on the host, feeds and wildcard RO with demand the one RW bind, site from the store, CSP frame pair + 'self'-only ancestors, door on wt0 only, NAT member, cert reload reaches the container"
+            echo "ok: pod, setup key and env templates retired, daemons' tokens kept host-side, same peer on wt0, nine routes with captures/POST guards/literal IPs, every write route taking only the hub's own origin, the imagegen release on its read-only socket bind (root:nginx 0660, ordered before the container, a DynamicUser borrowing the named gid 101, restarts bounded), both bearers as in-container nginx-owned includes (none in the store), demand logged per feed inside and uid-60-owned + pre-created on the host, feeds and wildcard RO with demand the one RW bind, site from the store, CSP frame pair + 'self'-only ancestors, door on wt0 only, NAT member, cert reload reaches the container"
             touch $out
           '';
 

@@ -168,7 +168,10 @@ transport:
 - **The route takes a POST only from the hub's own origin**, compared exactly. A browser sends
   `Origin` on every POST, same-origin included, and the page is the route's only client — so another
   site, a sibling `*.manamesh.org` page (same-site to a browser) and a missing Origin are all
-  refused. The two routes above lack it; [[hub-write-origin-guard]] gives it to them.
+  refused. The two routes above lacked it until the same day, when [[hub-write-origin-guard]] gave
+  it to them: nginx staples their bearers on, so any page open in a seat's browser could press or
+  close by POSTing to them. `checks.hub-invariants` now finds every POST-only route and reds one
+  without the guard.
 
 The daemon runs as a DynamicUser whose one extra group is 101, imagegen nginx's gid and the group
 of the supervisor's socket directory, so it reaches that socket and nothing else of imagegen's. The

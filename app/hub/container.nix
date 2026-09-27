@@ -104,7 +104,8 @@ let
   # nowhere else (hosts/msa2/imagegen-control.nix) — the socket is the capability, so no bearer.
   imagegenControl = config.manamesh.imagegenControl.socketDir;
 
-  # A write reaches a daemon only from this page's own origin: nginx adds what the daemon trusts,
+  # EVERY write route carries it ([[hub-write-origin-guard]]; checks.hub-invariants reds a POST-only
+  # location without it). A write reaches a daemon only from this page's own origin: nginx adds what the daemon trusts,
   # so where the request came from is the one thing left to check (imagegen's supervisor checks
   # the same — app/imagegen/supervisor/app.py, origin_ok). A browser sends `Origin` on every POST,
   # same-origin included, and the page is these routes' only client — so an exact comparison
@@ -329,6 +330,7 @@ in
             proxyPass = "http://${agendaControl}/v1/tasks/$ac_task/close";
             extraConfig = ''
               if ($request_method != POST) { return 405; }
+              ${crossSiteGuard}
               include ${config.sops.templates."agenda-token.part".path};
               proxy_connect_timeout 5s;
               proxy_read_timeout    20s;
@@ -343,6 +345,7 @@ in
             proxyPass = "http://${updateControl}/v1/press";
             extraConfig = ''
               if ($request_method != POST) { return 405; }
+              ${crossSiteGuard}
               include ${config.sops.templates."update-token.part".path};
               proxy_connect_timeout 5s;
               proxy_read_timeout    20s;
