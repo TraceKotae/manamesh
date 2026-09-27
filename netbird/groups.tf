@@ -1182,3 +1182,44 @@ resource "netbird_group" "acc_imagegen" {
   ])
   lifecycle { create_before_destroy = true }
 }
+
+# ---- authentik ([[authentik-setup]]): the estate's sign-in service, auth.manamesh.org ----
+
+# scar_authentik -> the Authentik pod's sidecar (app/authentik/, lane 2) — sidecar + PostgreSQL + the
+# server and worker + nginx, nginx terminating the wildcard on two doors: :443 for people and :8443 for
+# the administrator. Attribute-less, seeded solely by the scar-authentik key (the scar_* convention) —
+# the policy DESTINATION. The pod consumes nothing over the mesh: it gets no outbound grant at all, and
+# no GitLab server may ever reach it or be reached by it (Daniel, 2026-09-27; ADR-0090).
+resource "netbird_group" "scar_authentik" {
+  name = "scar_authentik"
+  lifecycle { create_before_destroy = true }
+}
+
+# acc_authentik -> scar_authentik:443 — who may open the sign-in page at auth.manamesh.org. Its members
+# are whoever may use an app that takes its accounts from Authentik: the union of those apps' audience
+# groups, computed here once the first one exists (SilverBullet, [[silverbullet-setup]]); until then
+# Daniel's own four devices stand in (Daniel, 2026-09-27: "adr compliant as recommended" — ADR-0013's
+# one group per policy, the audiences composed rather than listed twice). Reaching the page is not an
+# account: a person still needs one, made by Daniel's link. Declarative membership via the data sources
+# declared above for acc_nextcloud.
+resource "netbird_group" "acc_authentik" {
+  name = "acc_authentik"
+  peers = sort([
+    data.netbird_peer.nixmain.id,
+    data.netbird_peer.daniel_pixel6.id, # Daniel's phone
+    data.netbird_peer.me_winmain.id,    # Daniel's WinMain
+    data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop
+  ])
+  lifecycle { create_before_destroy = true }
+}
+
+# acc_authentik_admin -> scar_authentik:8443 — the administrator's door, auth-admin.manamesh.org:8443,
+# reachable only from the admin stations (Daniel, 2026-09-27: "good idea"). COMPUTED from `admin`, the
+# first group in netbird/ whose members another group decides: a station that joins or leaves `admin`
+# gains or loses this door in the same apply, and nothing lists the stations twice. The akadmin account
+# signs in there with Daniel's hardware keys only, and its keys are bound to that name (ADR-0090).
+resource "netbird_group" "acc_authentik_admin" {
+  name  = "acc_authentik_admin"
+  peers = sort(netbird_group.admin.peers)
+  lifecycle { create_before_destroy = true }
+}

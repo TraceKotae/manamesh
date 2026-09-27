@@ -1292,3 +1292,44 @@ resource "netbird_policy" "acc_imagegen_tcp" {
     destinations  = [netbird_group.scar_imagegen.id]
   }
 }
+
+# acc_authentik -> scar_authentik:443 — auth.manamesh.org, the people's door of the sign-in service
+# ([[authentik-setup]]): the sign-in page and the user interface behind the pod's nginx. Human-facing
+# => the acc_baseline hygiene floor applies to its SOURCES (posture-checks.tf). The administrator never
+# signs in here — the flows behind this door refuse akadmin (ADR-0090). The Pi's Gatus prober joins
+# through srv_acc_monitor_tcp once the name exists (the rollout's third landing).
+resource "netbird_policy" "acc_authentik_tcp" {
+  name                  = "acc_authentik_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "authentik-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.acc_authentik.id]
+    destinations  = [netbird_group.scar_authentik.id]
+  }
+}
+
+# acc_authentik_admin -> scar_authentik:8443 — auth-admin.manamesh.org:8443, the administrator's door
+# ([[authentik-setup]]): the only place akadmin can sign in, with Daniel's hardware keys. Its sources are
+# the admin stations alone (acc_authentik_admin is computed from `admin`, groups.tf). Human-facing =>
+# acc_baseline. The monitor never gets this port: Gatus reads the people's door only. Together with the
+# rule above this is the pod's entire INBOUND mesh surface — PostgreSQL and Authentik's own listeners
+# sit on loopback and get no rule.
+resource "netbird_policy" "acc_authentik_admin_tcp" {
+  name                  = "acc_authentik_admin_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "authentik-admin-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["8443"]
+    bidirectional = false
+    sources       = [netbird_group.acc_authentik_admin.id]
+    destinations  = [netbird_group.scar_authentik.id]
+  }
+}

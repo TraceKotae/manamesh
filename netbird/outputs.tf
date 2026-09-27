@@ -303,3 +303,10 @@ output "setup_key_imagegen" {
   value     = netbird_setup_key.imagegen.key
   sensitive = true
 }
+
+# authentik — the sign-in service ([[authentik-setup]]). Read on the Pi (`sudo manamesh-tofu output
+# -raw setup_key_authentik`) after the identity applies, then into app/authentik/secrets.yaml (sops).
+output "setup_key_authentik" {
+  value     = netbird_setup_key.authentik.key
+  sensitive = true
+}
