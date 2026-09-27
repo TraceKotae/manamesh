@@ -5,6 +5,8 @@
   *"all as recommended, you can begin. Note on 4: The timer should end when the session does so a
   session starting 11h later wont run into the previous sessions timeout."* The build is
   [[imagegen-pod]]; the runtime underneath it was measured first, in [[imagegen-runtime-rig]].
+  [amended 2026-09-27, Daniel's calls: the idle clock is six hours and the tab grace five minutes —
+  §2.]
 - Date: 2026-09-17
 - Deciders: Daniel
 - Amends: [0083](0083-gpu-consumer-shape.md) (§2's "the hold is zero" and §4's "one JOB at a time"
@@ -64,6 +66,18 @@ whether it went back to sleep. Three clocks, Daniel's numbers:
 (ADR-0083 §2 — only the owner of the work may end it). Daniel's own Release is the owner ending it,
 and asks once if a render is running. The three numbers are declared once
 (`manamesh.gpu.dgpu.session`, `hosts/msa2/dgpu.nix`) and rendered into the pod and both lane checks.
+
+[amended 2026-09-27, Daniel's calls, [[imagegen-session-clocks]]: **idle is six hours and the tab
+grace five minutes**; the backstop stays at 12 hours. He first asked for the idle clock to go —
+*"removing the 30min timeout and extending the timeout of "browser tab closed" to 5min from the 2"* —
+and, told that it is the only clock that ends a session whose tab stays open on a machine that
+stays awake (with no tab attached the tab clock always fires first), kept a long one: *"lets keep a
+long one, 6h."* [measured, the pod's receipts, 2026-09-17 to 2026-09-27] Of 110 sessions, idle
+ended 7, one of them followed by a new Start the same minute; the tab clock ended 37, and 8 of those
+were followed by a new Start inside three minutes, which five minutes would have kept alive. The
+cost is the one the Consequences below name, larger in practice: a tab left open on a desk holds
+the card up to six hours past its last prompt while whisper and the speech engine wait. A way to end
+a session from the wall is [[imagegen-wall-release]].]
 
 ### 3 · The engine: AMD's image verbatim, three read-only binds, moved by hand
 `rocm/pytorch:rocm7.2.4_ubuntu24.04_py3.12_pytorch_release_2.10.0` by digest, as a pure `pullImage`

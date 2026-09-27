@@ -86,7 +86,7 @@ in
               };
               idleMinutes = lib.mkOption {
                 type = lib.types.ints.positive;
-                description = "The session ends this long after its last prompt or the moment its queue drained (Daniel, 2026-09-16: 30).";
+                description = "The session ends this long after its last prompt or the moment its queue drained — Daniel's number, declared in hosts/msa2/dgpu.nix.";
               };
               tabGraceSeconds = lib.mkOption {
                 type = lib.types.ints.positive;
