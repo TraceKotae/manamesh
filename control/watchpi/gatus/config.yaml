@@ -334,6 +334,20 @@ endpoints:
       - type: email
       - type: ntfy
 
+  # authentik: the PEOPLE'S door only. /-/health/ready/ is the server's own readiness — the Rust front,
+  # its database and the web app behind it (ADR-0090). The worker has no probe of its own: docker's health
+  # mark on it reds hosts_msa2. The admin door (:8443) is never probed — only the admin stations may
+  # reach it, and the monitor's grant is :443 alone.
+  - name: authentik
+    group: services
+    url: "https://auth.manamesh.org/-/health/ready/"
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+    alerts:
+      - type: email
+      - type: ntfy
+
   - name: craig
     group: services
     url: "https://craig.manamesh.org/"

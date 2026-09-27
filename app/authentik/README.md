@@ -98,6 +98,9 @@ rule exists for it.
 
 ## Failure signals
 
+- **Gatus** `services_authentik` probes the people's door's `/-/health/ready/` every two minutes — the
+  server, its database and the web app behind it — and pages by email and ntfy. The admin door has no
+  probe: only the admin stations may reach it.
 - **The worker** has no probe of its own; docker's health mark on it turns `hosts_msa2` red
   (`authentik-worker-unhealthy`), as it does for every container ([ADR-0033](../../docs/adr/0033-observability-gatus-ntfy.md)).
 - **The declarations check** failing turns `hosts_msa2` red (`1-failed-units`); a server not ready
