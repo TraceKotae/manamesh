@@ -23,9 +23,10 @@ What it does, in order, one line per verdict (OK / CONVERGED / NOTE / FAIL / DEF
      once — the bootstrap hash is of a password nobody keeps), exactly the declared hardware keys and no
      other device (a red line names each key by its id AND its name in Authentik), no API token or app
      password on any account (upstream has no switch for them, and a token skips the second factor),
-     every person's second factor a phone code, akadmin the only administrator, and every account one a
+     every person's second factor a phone code, akadmin the only administrator, every account one a
      blueprint declares — read from the same files it applies — or a flow walk's throwaway account while
-     it is young (a NOTE);
+     it is young (a NOTE), and the way in without a key able to run: `ak create_recovery_key` asks the
+     worker's user name, and uid 1600 has none in the image unless compose gives it one;
   5. reds a downgrade: the database has run a newer Authentik than this image (upstream only warns).
 
 Exit 0 = every line OK/CONVERGED/NOTE, or a DEFER; exit 1 = at least one FAIL.
@@ -95,11 +96,26 @@ def account_verdicts(accounts, declared: set, unread: list, now_: datetime) -> l
     return verdicts
 
 
+def breakglass_verdict(whoami) -> tuple[str, str]:
+    """The way in without a key, `ak create_recovery_key`, stamps the key with its caller's name —
+    `whoami` is that call (getpass.getuser()), asked in the worker's own environment. The seats run as
+    uid 1600, which has no name inside the image, so without a USER the break-glass fails before it makes
+    anything — found so on 2026-09-27, the first day it was needed."""
+    try:
+        return "OK", f"the break-glass key can be made (the worker answers to {whoami()!r})"
+    except (OSError, KeyError) as exc:
+        return "FAIL", ("the break-glass key cannot be made — `ak create_recovery_key` asks the worker's "
+                        f"user name and it has none ({type(exc).__name__}: {exc}); compose sets USER")
+
+
 def self_test() -> int:
     """Every branch of the pure verdicts, on seeded inputs."""
     now_ = datetime(2026, 9, 27, 20, 0, tzinfo=timezone.utc)
     young, old = now_ - timedelta(minutes=2), now_ - timedelta(hours=2)
     keys = {"id-a": "carried", "id-b": "drawer"}
+
+    def nameless():
+        raise OSError("No username set in the environment")
 
     def levels(verdicts):
         return [v for v, _ in verdicts]
@@ -141,6 +157,11 @@ def self_test() -> int:
         ("declarations that could not be read -> FAIL, no account checked",
          (lambda v: levels(v) == ["FAIL"] and says(v, "no account checked"))(
              account_verdicts(accounts, {"daniel"}, ["50-accounts.yaml unread"], now_))),
+        ("the worker has a user name -> the break-glass can be made",
+         breakglass_verdict(lambda: "authentik") == ("OK", "the break-glass key can be made "
+                                                           "(the worker answers to 'authentik')")),
+        ("the worker has no user name -> FAIL naming why",
+         (lambda v: v[0] == "FAIL" and "No username set" in v[1])(breakglass_verdict(nameless))),
     ]
     failed = [what for what, ok in cases if not ok]
     for what, ok in cases:
@@ -387,6 +408,12 @@ for tenant in tenants:
             )
             if recovery.exists():
                 say("NOTE", f"akadmin holds {recovery.count()} unexpired recovery key(s) — `ak create_recovery_key`, root on msa2")
+
+        # The way in without a key must work on the day it is needed: asked here, in the environment every
+        # `docker exec` into the worker inherits, because nobody runs the break-glass until then.
+        from getpass import getuser
+
+        say(*breakglass_verdict(getuser))
 
         accounts = ACCOUNTS.all()
         tokened = sorted({t.user.username for u in accounts for t in live_tokens(u)})

@@ -72,8 +72,9 @@ which **Daniel creates himself on msa2** (it is a login; it never goes into an a
 
     docker exec -it -e USER=daniel authentik-worker ak create_recovery_key 10 akadmin
 
-(`USER` names who made the key in its record; without one the command fails — the seats run as uid 1600,
-which has no name inside the image.) It prints a path `/recovery/use-token/<key>/`: open it **at the admin
+(`USER` names who made the key in its record. The seats run as uid 1600, which has no name inside the
+image, so the pod gives them `USER=authentik` and upstream's own command works too; the declarations check
+asserts every run that the break-glass can name its caller — as first written, it could not.) It prints a path `/recovery/use-token/<key>/`: open it **at the admin
 door** (the people's door refuses the path), `https://auth-admin.manamesh.org:8443/recovery/use-token/<key>/`,
 within ten minutes; it signs in without a second factor, so sign out when done. Then *Settings → MFA devices →
 Enroll → Hardware key*, PIN and touch, once per key; add each key's credential id to `akadminKeys` (the
@@ -96,11 +97,12 @@ restarts Authentik (they do not show under *Admin → Blueprints*). The same run
 cannot say — avatars from initials only (the default asks Gravatar), impersonation off, apps closed until
 a binding opens them — and checks what must stay true: the setup page closed, akadmin without a password
 and with exactly its declared keys, no token on anyone, every person's second factor a phone code,
-akadmin the only administrator, every account declared, every upstream sign-in flow closed, no downgrade.
+akadmin the only administrator, every account declared, the break-glass able to run, every upstream sign-in
+flow closed, no downgrade.
 Its verdicts are in `journalctl -u authentik-declarations -u authentik-declarations-hourly`; a failed run
 fails the unit and turns `hosts_msa2` red. The script's header lists every verdict
-(`hosts/msa2/authentik-declarations/declarations.py`); the forge gate fires its key and account verdicts on
-seeded inputs every pipeline (`--self-test`, the `authentik-declarations` job).
+(`hosts/msa2/authentik-declarations/declarations.py`); the forge gate fires its key, account and break-glass
+verdicts on seeded inputs every pipeline (`--self-test`, the `authentik-declarations` job).
 
 ⚠ **A blueprint change never lands in the same MR as a version move.** At a live switch a failed check
 rolls the generation back — safe for a declaration, not for an image that has just migrated the

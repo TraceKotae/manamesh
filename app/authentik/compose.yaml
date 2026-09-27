@@ -105,6 +105,10 @@ services:
       AUTHENTIK_LISTEN__HTTPS: "127.0.0.1:9443"   # cannot be switched off by env (an empty list is refused)
       AUTHENTIK_LISTEN__METRICS: "127.0.0.1:9300"
       AUTHENTIK_BOOTSTRAP_PASSWORD_HASH: ${AUTHENTIK_BOOTSTRAP_PASSWORD_HASH:?set AUTHENTIK_BOOTSTRAP_PASSWORD_HASH (sops -> EnvironmentFile in services.nix)}
+      # uid 1600 has no name inside the image, and the way in without a key — `ak create_recovery_key`
+      # (README.md) — stamps the key with its caller's name (getpass.getuser()): without a USER it fails
+      # before making anything (2026-09-27). `docker exec` inherits this; `-e USER=<who>` overrides it.
+      USER: authentik
     volumes:
       - /var/lib/authentik/data:/data     # NVMe — uploaded icons and files (1600:1600, tmpfiles)
     restart: unless-stopped
@@ -138,6 +142,7 @@ services:
       # the worker applies upstream's bootstrap blueprint too (it discovers /blueprints/system/), so it
       # carries the same hash — whichever seat creates akadmin first, it is created the same way
       AUTHENTIK_BOOTSTRAP_PASSWORD_HASH: ${AUTHENTIK_BOOTSTRAP_PASSWORD_HASH:?}
+      USER: authentik                             # the break-glass needs a name (see the server's)
     volumes:
       - /var/lib/authentik/data:/data
     restart: unless-stopped

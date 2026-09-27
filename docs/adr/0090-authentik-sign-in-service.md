@@ -15,6 +15,11 @@
   the admin UI included, because an account here opens every app that trusts Authentik — a departure
   from the users contract elsewhere, which leaves undeclared accounts alone. The check's key and account
   verdicts are pure and fire on seeded inputs in the forge gate on every pipeline.
+- Amended: 2026-09-27 — **the seats carry a user name** (decision 7). uid 1600 has none inside the image,
+  and the way in without a key — `ak create_recovery_key` — stamps the key with its caller's name
+  (`getpass.getuser()`), so the break-glass failed the first time it was run, before making anything. Both
+  seats get `USER=authentik`, and the declarations check asserts every run that the break-glass can name
+  its caller: a way in nobody uses until it is needed is otherwise found broken on that day.
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2),
   [0075](0075-store-built-images.md) (the store-built image),
   [0013](0013-access-control-model.md) (capability groups; the first computed one),

@@ -6,7 +6,8 @@
 # The estate's users contract (hosts/msa2/nextcloud-users.nix), carried over (Daniel, 2026-09-27: "1. ok"):
 #   * each person is TWO entries — `created` sets the display name ONCE (then it is theirs: people may
 #     rename themselves in their settings), `present` re-asserts the email and whether the account is
-#     active on every run (`present` writes only the fields it names: blueprints/v1/importer.py);
+#     active on every run (`present` changes only the fields it names — blueprints/v1/importer.py — but
+#     saves the whole row as it read it a moment before, so a change made in those milliseconds is lost);
 #   * a PASSWORD IS NEVER DECLARED — a person sets their own through the link Daniel sends
 #     (app/authentik/README.md §Accounts), and no run ever touches it;
 #   * NOTHING IS DELETED here — `is_active: false` turns an account off;
