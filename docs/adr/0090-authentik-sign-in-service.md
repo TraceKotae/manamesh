@@ -47,7 +47,9 @@ which was also Daniel's lean ("nix pulls, docker runs").
    `auth-admin.manamesh.org` on :8443, reachable only from the admin stations (`acc_authentik_admin`,
    computed from `admin` — the first group in `netbird/` whose members another group decides). nginx pins
    each door's host upstream, and Authentik picks the brand, and with it the sign-in flow, by host and
-   port — so the door decides what a visitor meets.
+   port — so the door decides what a visitor meets. Because any flow can also be started by its address,
+   each sign-in flow carries a policy naming its door, and nginx refuses the break-glass recovery path at
+   the people's door: akadmin can hold a session at the admin door only.
 4. **Credentials.** People: a password and a six-digit phone code, the only second factor (*"regular
    phone 2FA is ok"*); a session lasts 30 days and ends when the device's address changes. The
    administrator, `akadmin`, has no password at all: one of Daniel's hardware keys with its PIN, every

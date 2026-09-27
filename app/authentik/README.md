@@ -35,6 +35,9 @@ either way.
   at this door. A session lasts one hour, bound to the device. Only the admin stations reach this port
   (`acc_authentik_admin`, computed from `admin`), and the keys are registered at this address, so they
   are useless at the people's door. Daniel's own everyday account is a person, not an administrator.
+- **Each door runs only its own sign-in.** Any flow can be started by its address, whatever door the
+  visitor came through; each sign-in flow carries a policy naming its door, so the people's sign-in
+  refuses at the admin door and the admin's at the people's.
 
 ## Accounts
 
@@ -59,7 +62,7 @@ which **Daniel creates himself on msa2** (it is a login; it never goes into an a
 
     docker exec -it authentik-worker ak create_recovery_key 10 akadmin
 
-It prints a path `/recovery/use-token/<key>/`: open it **at the admin door**,
+It prints a path `/recovery/use-token/<key>/`: open it **at the admin door** (the people's door refuses the path),
 `https://auth-admin.manamesh.org:8443/recovery/use-token/<key>/`, within ten minutes. Then *Settings →
 MFA devices → Enroll → Hardware key*, PIN and touch, once per key; add each key's credential id to
 `akadminKeys` (the check's red line names an undeclared one) and land it.

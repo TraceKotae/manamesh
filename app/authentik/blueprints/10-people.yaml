@@ -28,6 +28,24 @@ entries:
       designation: authentication
       authentication: none
 
+  # This flow runs at the people's door only. Any flow can be started by its address at either door,
+  # and the brand only picks the default one — so each sign-in flow carries its door (nginx pins each
+  # door's host, config/nginx.conf).
+  - model: authentik_policies_expression.expressionpolicy
+    id: at-people-door
+    identifiers:
+      name: manamesh-at-people-door
+    attrs:
+      expression: |
+        # the request came through the people's door (nginx pins its host)
+        return request.http_request is not None and request.http_request.get_host() == "auth.manamesh.org"
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf sign-in
+      policy: !KeyOf at-people-door
+    attrs:
+      order: 0
+
   - model: authentik_stages_identification.identificationstage
     id: sign-in-identification
     identifiers:

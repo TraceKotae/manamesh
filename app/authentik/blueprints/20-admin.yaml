@@ -25,6 +25,22 @@ entries:
       designation: authentication
       authentication: none
 
+  # This flow runs at the admin door only (the people's door has a sign-in flow of its own, 10-people.yaml).
+  - model: authentik_policies_expression.expressionpolicy
+    id: at-admin-door
+    identifiers:
+      name: manamesh-at-admin-door
+    attrs:
+      expression: |
+        # the request came through the administrator's door (nginx pins its host, with its port)
+        return request.http_request is not None and request.http_request.get_host() == "auth-admin.manamesh.org:8443"
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf admin-sign-in
+      policy: !KeyOf at-admin-door
+    attrs:
+      order: 0
+
   - model: authentik_stages_identification.identificationstage
     id: admin-identification
     identifiers:
@@ -139,3 +155,9 @@ entries:
       order: 0
     attrs:
       stage: !KeyOf admin-key-register
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf admin-key-setup
+      policy: !KeyOf at-admin-door
+    attrs:
+      order: 0

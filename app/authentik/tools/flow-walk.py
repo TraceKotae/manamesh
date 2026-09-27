@@ -15,6 +15,8 @@ What it proves, one PASS line each (a FAIL line and exit 1 otherwise):
     code on record is refused after the password; akadmin is refused;
   the admin door: a person is refused; akadmin is asked for a hardware key with user verification
     required (a stand-in key record is added for the question and removed at once) and nothing else;
+  each door runs only its own sign-in: the people's flow refuses at the admin door and the admin's at
+    the people's (nginx's refusal of the recovery key at the people's door is proven from a peer);
   upstream's closed doors: its own sign-in flow and backup-code enrollment refuse a visitor;
   the link: it cannot be started without one; a link made at the admin door sets a password, then a
     phone code, then signs the person in; it is spent once used; the new password + code sign in.
@@ -195,6 +197,14 @@ with tenant:
         made_devices.remove(stand_in)
         check(not WebAuthnDevice.objects.filter(user=akadmin, name="flow-walk stand-in").exists(),
               "admin door: the stand-in key record is gone")
+
+        # ---- each sign-in runs at its own door only ----
+        r = start(client(ADMIN), "manamesh-sign-in")
+        check(r.get("component") == "ak-stage-access-denied",
+              "doors: the people's sign-in refuses at the admin door", json.dumps(r)[:300])
+        r = start(client(PEOPLE), "manamesh-admin-sign-in")
+        check(r.get("component") == "ak-stage-access-denied",
+              "doors: the admin's sign-in refuses at the people's door", json.dumps(r)[:300])
 
         # ---- upstream's closed doors ----
         for slug in ("default-authentication-flow", "default-source-enrollment"):
