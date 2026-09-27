@@ -77,6 +77,12 @@ every run, so removals propagate and hand-edits inside the markers heal themselv
 - **Vocabulary** (resist growth): `consumes` materializes as "Consumed by",
   `part-of` as "Components", `see-also` as "Related". `adr` entries are validated
   against `adr/NNNN-*.md` and stay one-way — nothing is ever written into an ADR.
+- **`forbids:` declares a mesh path that must never exist** — an app front door only,
+  bare entries naming mesh identities (a `scar_<x>` group, which need not be an app
+  folder here: `forge` is the pod on forgepi). Any policy that joins the two, either
+  way, is red with the policy as evidence, and membership follows groups computed
+  from other groups. One-way like `adr`, never materialized. First use: Authentik
+  forbids `gitlab` and `forge` (ADR-0090).
 - **A bare `consumes:` entry claims a mesh dependency** and is cross-checked against
   `netbird/` in both directions: a bare edge no policy backs is red, and a
   service-to-service grant no front door declares is red (the error names the policy

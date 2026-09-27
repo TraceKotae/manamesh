@@ -124,7 +124,11 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   does the `baseConfig` drift a major often brings — restate by hand, the next press hops;
   a hand MR's backstop is `ci/nextcloud-upgrade-ticket.sh`, no switch-side door by
   [[nextcloud-upgrade-rollback-door]]'s answer; Daniel's call: hop the day the tag exists,
-  no `.0.1` wait). The
+  no `.0.1` wait); authentik's release LINE `2026.8` (upstream moves it to the line's newest
+  patch; bounded by MECHANISM — lines are taken in order, from the newest patch, and the image
+  refuses a skipped one — so the walker only ever refreshes inside the line, `successor_tag`
+  reads no successor from `2026.8`, and the move to the next line is by hand until
+  [[press-release-lines]]; ADR-0090). The
   version-tag class, majors included (Daniel 2026-09-03, kestra too — ADR-0065 amended):
   synapse, whatsapp, livekit, ytptube, kokoro (`v*.*.*`), lk-jwt, bgutil and manyfold-solo (`*.*.*`
   — their vendors' tags carry no `v`). kestra was one (`v*.*.*`, adding `lockstep` — the gate

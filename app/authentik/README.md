@@ -1,0 +1,122 @@
+---
+forbids: [gitlab, forge]
+adr: [0090]
+---
+
+# app/authentik — Authentik, the estate's sign-in service (mesh-only)
+
+**Authentik** gives the people on the estate one account for its apps: their own password and a
+six-digit code from their phone. It runs on msa2, reachable only over the mesh, and has **two doors**:
+`https://auth.manamesh.org` for people, and `https://auth-admin.manamesh.org:8443` for its
+administrator, which only Daniel's two admin stations can reach
+([ADR-0090](../../docs/adr/0090-authentik-sign-in-service.md)). No app uses it yet; SilverBullet is the
+first that will ([[silverbullet-setup]]).
+
+## No GitLab server, ever
+
+**No GitLab server may ever take its sign-ins from this service** — not the forge, not msa2's GitLab,
+not for anyone's account, not even for other people (Daniel). The reason: the forge holds the repository
+every host deploys from, and the watch-tower applies the mesh's own rules from that same repository, so
+a GitLab that trusted Authentik would hand whoever controls Authentik the whole estate, NetBird
+included. OIDC cannot work without a network path between the two, and the gate refuses one: this
+file's `forbids: [gitlab, forge]` makes `tools/estate-graph.py` red any mesh rule that joins them,
+either way.
+
+## The two doors
+
+- **People — `auth.manamesh.org`.** Username, then password, then the phone code. Nobody without a
+  phone code on record gets in; there is no sign-up, no backup codes, no security keys for people, and
+  no API tokens or app passwords (a token would skip the code). A session lasts 30 days and belongs to
+  the device: any change of the device's mesh address ends it. The administrator is refused here.
+  Who can open the page is `acc_authentik` in `netbird/groups.tf` — Daniel's four devices for now; it
+  becomes everyone who may use an app that signs in here, computed from those apps' groups.
+- **The administrator — `auth-admin.manamesh.org:8443`.** One account, `akadmin`. It has no password:
+  it signs in with one of Daniel's hardware keys and the key's PIN, every time, and nothing else gets in
+  at this door. A session lasts one hour, bound to the device. Only the admin stations reach this port
+  (`acc_authentik_admin`, computed from `admin`), and the keys are registered at this address, so they
+  are useless at the people's door. Daniel's own everyday account is a person, not an administrator.
+
+## Accounts
+
+- **A new person** is declared in `app/authentik/blueprints/` (created once, never overwritten — their
+  password stays theirs), and their devices join the app's mesh group. Then Daniel, at the admin door:
+  *Directory → Users → the person → Create recovery link*. **The link carries the admin door's address —
+  change `auth-admin.manamesh.org:8443` to `auth.manamesh.org` before sending it.** It sets a password,
+  then the phone code, then signs them in; it works once.
+- **A lost phone:** delete the person's old phone-code device (*Directory → Users → the person → MFA
+  devices*), then send a new link.
+- **A forgotten password:** a new link, for now. Resets by mail, with the phone code asked before the
+  new password, are [[authentik-password-reset-mail]].
+
+## The administrator's keys, and the way in without one
+
+akadmin may hold exactly the hardware keys declared in `hosts/msa2/authentik-declarations.nix`
+(`akadminKeys` — each key's WebAuthn credential id). Authentik asks keys for an attestation but never
+checks it, so "only Daniel's keys" means only those ids, and the declarations check reds any other.
+
+The way in without a key — the first registration, or both keys lost — is a one-time recovery key,
+which **Daniel creates himself on msa2** (it is a login; it never goes into an agent's session):
+
+    docker exec -it authentik-worker ak create_recovery_key 10 akadmin
+
+It prints a path `/recovery/use-token/<key>/`: open it **at the admin door**,
+`https://auth-admin.manamesh.org:8443/recovery/use-token/<key>/`, within ten minutes. Then *Settings →
+MFA devices → Enroll → Hardware key*, PIN and touch, once per key; add each key's credential id to
+`akadminKeys` (the check's red line names an undeclared one) and land it.
+
+## What declares it
+
+Brands, flows, stages, policies and people are blueprints in `app/authentik/blueprints/`.
+`authentik-declarations` on msa2 applies them at every switch that changes them and every hour, **streamed
+from the repo into the running worker — never mounted into the pod**, so a declaration change never
+restarts Authentik (they do not show under *Admin → Blueprints*). The same run sets what blueprints
+cannot say — avatars from initials only (the default asks Gravatar), impersonation off, apps closed until
+a binding opens them — and checks what must stay true: the setup page closed, akadmin without a password
+and with exactly its declared keys, no token on anyone, every person's second factor a phone code,
+akadmin the only administrator, every upstream sign-in flow closed, no downgrade. Its verdicts are in
+`journalctl -u authentik-declarations -u authentik-declarations-hourly`; a failed run fails the unit and
+turns `hosts_msa2` red. The script's header lists every verdict
+(`hosts/msa2/authentik-declarations/declarations.py`).
+
+⚠ **A blueprint change never lands in the same MR as a version move.** At a live switch a failed check
+rolls the generation back — safe for a declaration, not for an image that has just migrated the
+database. The press stages its version moves for a reboot, where nothing rolls back.
+
+## Shape
+
+One pod on the Manyfold mold: the NetBird sidecar (peer `authentik`), PostgreSQL 18 on loopback,
+Authentik's `server` and `worker` from one image, and nginx on the two doors, each pinning its own host
+so the door — not a client — decides which sign-in page a visitor gets. Server and worker run as uid
+**1600**, not the image's 1000 (on msa2 that is `reaper`); every Authentik listener is on loopback;
+forwarded headers are trusted from loopback alone; the worker has no docker socket. Nothing phones
+home: the update check, the startup analytics and error reporting are off, avatars never ask Gravatar,
+and the password rule never asks a breach database. The pod reaches nothing on the mesh — no outbound
+rule exists for it.
+
+## Failure signals
+
+- **The worker** has no probe of its own; docker's health mark on it turns `hosts_msa2` red
+  (`authentik-worker-unhealthy`), as it does for every container ([ADR-0033](../../docs/adr/0033-observability-gatus-ntfy.md)).
+- **The declarations check** failing turns `hosts_msa2` red (`1-failed-units`); a server not ready
+  within ten minutes is a `DEFER` line, and the next run tries again.
+
+## Backup and restore
+
+`/var/lib/authentik` — the database and Authentik's files — is one Kopia source, backed up at 03:38 UTC
+with the pod stopped (`modules/backup-jobs.nix`). It holds every account, every phone-code secret and the
+signing keys: **as sensitive as the service**. It is also the only way back across a version move — an
+older image does not refuse a newer database, it only warns. Restore: stop the pod, restore the source,
+start the pod, and let `authentik-declarations` run.
+
+## Image and updates
+
+`app/authentik/image.nix` tracks the release line's floating tag (`2026.8`), so the press brings every
+patch of the line. Lines must be taken in order, from the newest patch of the current one — the image
+refuses to start on a skipped line — and until [[press-release-lines]] lands, the move to the next line
+is by hand.
+
+## Checking the doors after a change
+
+`app/authentik/tools/flow-walk.py` walks both doors' flows inside the worker with a throwaway account and
+deletes everything it made — run it after anything that could change how signing in works (its header
+has the command and the list of what it proves).

@@ -1,0 +1,39 @@
+# The two doors as brands (ADR-0090). Authentik picks a request's brand by its host, port included
+# (brands/utils.py), and nginx pins each door's host (config/nginx.conf) — so the door decides the flows a
+# visitor meets. The people's brand is also the DEFAULT, so nothing ever falls through to upstream's
+# default brand and its flows (password with the second factor skipped for anyone without one): the
+# default brand upstream creates stays in the database, no longer default and matching no host.
+#
+# Logout and the user settings pages are upstream's own flows. The admin door's recovery flow is the link
+# (10-people.yaml): a link Daniel creates there carries that door's address — he changes it to
+# auth.manamesh.org before sending (Daniel, 2026-09-27: the accepted cost of the admin door).
+version: 1
+metadata:
+  name: manamesh - the doors
+entries:
+  - model: authentik_brands.brand
+    identifiers:
+      domain: authentik-default
+    attrs:
+      default: false
+
+  - model: authentik_brands.brand
+    identifiers:
+      domain: auth.manamesh.org
+    attrs:
+      default: true
+      branding_title: manamesh
+      flow_authentication: !Find [authentik_flows.flow, [slug, manamesh-sign-in]]
+      flow_invalidation: !Find [authentik_flows.flow, [slug, default-invalidation-flow]]
+      flow_user_settings: !Find [authentik_flows.flow, [slug, default-user-settings-flow]]
+
+  - model: authentik_brands.brand
+    identifiers:
+      domain: auth-admin.manamesh.org:8443
+    attrs:
+      default: false
+      branding_title: manamesh admin
+      flow_authentication: !Find [authentik_flows.flow, [slug, manamesh-admin-sign-in]]
+      flow_invalidation: !Find [authentik_flows.flow, [slug, default-invalidation-flow]]
+      flow_user_settings: !Find [authentik_flows.flow, [slug, default-user-settings-flow]]
+      flow_recovery: !Find [authentik_flows.flow, [slug, manamesh-link]]

@@ -263,12 +263,20 @@ estate-graph:
     # `.claude/worktrees/` tree crashed the tool locally while CI stayed green).
     - nix shell --inputs-from . nixpkgs#python3 --command python3 tools/estate-graph.py --self-test
     - nix shell --inputs-from . nixpkgs#python3 --command python3 tools/estate-graph.py
+    # The forbidden-path rule ([[authentik-setup]]) is proven by NAME, not by the exit code: the
+    # fixture already fails on its older seeds, so an exit code alone could never show that a
+    # forbidden path hidden behind a computed group is still seen.
     - |
-      if nix shell --inputs-from . nixpkgs#python3 --command python3 tools/estate-graph.py --root ci/estate-graph-fixture; then
+      if nix shell --inputs-from . nixpkgs#python3 --command python3 tools/estate-graph.py --root ci/estate-graph-fixture > fixture.out 2>&1; then
+        cat fixture.out
         echo "ERROR: the seeded graph drift PASSED the lint — the gate lost its teeth"
         exit 1
       fi
-      echo "fixture correctly rejected"
+      cat fixture.out
+      for fault in 'FORBIDDEN mesh path gamma -> epsilon' 'has no scar_nowhere'; do
+        grep -qF -- "$fault" fixture.out || { echo "ERROR: seeded fault not named: $fault"; exit 1; }
+      done
+      echo "fixture correctly rejected, the forbidden-path seeds named"
 
 # The declared-pin lint ([[update-one-press]], ADR-0075): every image reference outside a
 # recipe is DECLARED — a marker on the line (`# tracked:` / `# lockstep:` / `# loaded:`,

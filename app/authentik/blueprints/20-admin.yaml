@@ -1,0 +1,141 @@
+# The administrator's door (auth-admin.manamesh.org:8443, ADR-0090): akadmin signs in here and nowhere
+# else, with one of Daniel's hardware keys — no password exists for it (the declarations check keeps its
+# password unusable) — from an admin station, the only peers the mesh lets reach :8443 (Daniel,
+# 2026-09-27: "admin needs ubikeys or similar"; "good idea"). Everyone else is refused at this door, and
+# akadmin is refused at the people's (10-people.yaml).
+#
+# The keys are registered HERE (the key flow below, from akadmin's own settings), so they are bound to
+# this name and useless at the people's door (a WebAuthn credential belongs to one site). The first
+# registration needs a way in without a key: Daniel runs `ak create_recovery_key` on msa2 himself and
+# opens its link at THIS door (app/authentik/README.md). Which keys akadmin holds is declared in the repo
+# and asserted by the check — Authentik requests an attestation but never verifies it, so "only Daniel's
+# keys" means only their credential ids (stages/authenticator_webauthn/stage.py).
+version: 1
+metadata:
+  name: manamesh - the administrator's door
+entries:
+  # ---- sign-in ----
+  - model: authentik_flows.flow
+    id: admin-sign-in
+    identifiers:
+      slug: manamesh-admin-sign-in
+    attrs:
+      name: manamesh admin sign-in
+      title: Administrator
+      designation: authentication
+      authentication: none
+
+  - model: authentik_stages_identification.identificationstage
+    id: admin-identification
+    identifiers:
+      name: manamesh-admin-sign-in-identification
+    attrs:
+      user_fields: [username]
+      pretend_user_exists: true
+      show_matched_user: false
+      enable_remember_me: false
+      sources: []
+
+  # Reached only when its policy passes — for anyone but akadmin (re-evaluated once the name is known).
+  - model: authentik_stages_deny.denystage
+    id: admin-refuse
+    identifiers:
+      name: manamesh-admin-sign-in-refuse
+    attrs:
+      deny_message: This door is the administrator's.
+
+  - model: authentik_policies_expression.expressionpolicy
+    id: is-not-akadmin
+    identifiers:
+      name: manamesh-is-not-akadmin
+    attrs:
+      expression: |
+        # the account being signed in is not the administrator
+        return request.user.username != "akadmin"
+
+  # A hardware key and nothing else, with user verification REQUIRED — the key's PIN, every time.
+  - model: authentik_stages_authenticator_validate.authenticatorvalidatestage
+    id: admin-key
+    identifiers:
+      name: manamesh-admin-sign-in-key
+    attrs:
+      device_classes: [webauthn]
+      webauthn_user_verification: required
+      not_configured_action: deny
+      last_auth_threshold: seconds=0
+
+  # One hour, bound to the device (Daniel, 2026-09-27: "1. admin ok").
+  - model: authentik_stages_user_login.userloginstage
+    id: admin-login
+    identifiers:
+      name: manamesh-admin-sign-in-login
+    attrs:
+      session_duration: hours=1
+      network_binding: bind_asn
+      geoip_binding: no_binding
+      remember_me_offset: seconds=0
+
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf admin-sign-in
+      order: 10
+    attrs:
+      stage: !KeyOf admin-identification
+  - model: authentik_flows.flowstagebinding
+    id: admin-refuse-binding
+    identifiers:
+      target: !KeyOf admin-sign-in
+      order: 15
+    attrs:
+      stage: !KeyOf admin-refuse
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf admin-refuse-binding
+      policy: !KeyOf is-not-akadmin
+    attrs:
+      order: 0
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf admin-sign-in
+      order: 30
+    attrs:
+      stage: !KeyOf admin-key
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf admin-sign-in
+      order: 100
+    attrs:
+      stage: !KeyOf admin-login
+
+  # ---- registering a key (from akadmin's own settings, at this door) ----
+  - model: authentik_flows.flow
+    id: admin-key-setup
+    identifiers:
+      slug: manamesh-admin-key-setup
+    attrs:
+      name: manamesh admin key setup
+      title: Register a hardware key
+      designation: stage_configuration
+      authentication: require_superuser
+
+  # A roaming key (not the laptop's own authenticator), its PIN required; not a resident credential —
+  # the name is typed first, so the key's few resident slots stay free for Daniel's browser passkeys.
+  - model: authentik_stages_authenticator_webauthn.authenticatorwebauthnstage
+    id: admin-key-register
+    identifiers:
+      name: manamesh-admin-key-setup
+    attrs:
+      friendly_name: Hardware key
+      user_verification: required
+      resident_key_requirement: discouraged
+      authenticator_attachment: cross-platform
+      configure_flow: !KeyOf admin-key-setup
+
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf admin-key-setup
+      order: 0
+    attrs:
+      stage: !KeyOf admin-key-register

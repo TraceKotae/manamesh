@@ -28,6 +28,12 @@ Checks (any hit = exit 1):
     (acc_*), the watch-tower and foreign-repo pods drop out of the slug set
     naturally. Host-resident services (games-control etc.) are therefore
     UNCHECKED v1 — open question in docs/README.md.
+  - a front door's `forbids: [gitlab, forge]` names mesh identities (a `scar_<x>` group)
+    that must have NO mesh path to or from this service, either way — any policy whose
+    source members and destination join the two is red, with the policy as evidence.
+    Membership follows computed groups (`peers = ... netbird_group.X.peers ...`), so a
+    path through a group that another group decides is still a path. One-way like
+    `adr:`, never materialized (the authentik no-GitLab rule, ADR-0090).
   - generated blocks on disk match the computed ones (stale = red; --write fixes)
 
 Modes:  estate-graph.py            check only (the gate's mode)
@@ -163,7 +169,7 @@ def parse_frontmatter(path, text):
         m = re.match(r"^([A-Za-z0-9_-]+):(.*)$", line)
         if m:
             key, val = m.group(1), m.group(2).strip()
-            if key not in EDGE_KEYS and key != "adr":
+            if key not in EDGE_KEYS and key not in ("adr", "forbids"):
                 key = None  # foreign key (title, status, ...) — ignored, incl. its block list
                 continue
             if val.startswith("[") and val.endswith("]"):
@@ -213,9 +219,21 @@ def parse_netbird(nb_dir):
     for key_name, body in blocks(read("setup-keys.tf"), "netbird_setup_key"):
         for g in re.findall(r"netbird_group\.([A-Za-z0-9_]+)\.id", body):
             members.setdefault(g, set()).add(norm(key_name))
+    computed = {}  # group -> {groups whose members it takes: `peers = ... netbird_group.X.peers ...`}
     for group_name, body in blocks(read("groups.tf"), "netbird_group"):
         for peer in re.findall(r"data\.netbird_peer\.([A-Za-z0-9_]+)\.id", body):
             members.setdefault(group_name, set()).add(norm(peer))
+        for other in re.findall(r"netbird_group\.([A-Za-z0-9_]+)\.peers", body):
+            computed.setdefault(group_name, set()).add(other)
+    changed = True
+    while changed:  # a computed group's members are its sources' members, transitively
+        changed = False
+        for group_name, others in computed.items():
+            for other in others:
+                new = members.get(other, set()) - members.get(group_name, set())
+                if new:
+                    members.setdefault(group_name, set()).update(new)
+                    changed = True
 
     pairs = {}  # (consumer, target) -> provenance
     for pol_name, body in blocks(read("policies.tf"), "netbird_policy"):
@@ -299,6 +317,31 @@ for (c, t), why in sorted(mesh_scoped.items()):
 for c, t in sorted(declared_mesh - set(mesh_scoped)):
     err(f"app/{c}/README.md declares bare 'consumes: {t}' but netbird/ grants no "
         f"{c} -> {t} path — annotate the channel ('{t} (files)') or add the policy")
+
+# ---- forbidden mesh paths (a front door's `forbids:`), either way -------------
+nb_text = "".join(
+    open(os.path.join(ROOT, "netbird", f), encoding="utf-8").read()
+    for f in sorted(os.listdir(os.path.join(ROOT, "netbird"))) if f.endswith(".tf")
+) if os.path.isdir(os.path.join(ROOT, "netbird")) else ""
+for path in md_files():
+    m = re.match(r"^app/([^/]+)/README\.md$", path)
+    if not m:
+        continue
+    fm = parse_frontmatter(path, open(os.path.join(ROOT, path), encoding="utf-8").read())
+    if not fm or not fm.get("forbids"):
+        continue
+    me = m.group(1)
+    for other in fm["forbids"]:
+        if not re.match(r"^[a-z0-9][a-z0-9-]*$", other):
+            err(f"{path}: forbids entry {other!r} — want a bare mesh identity, e.g. 'gitlab'")
+            continue
+        if f"scar_{other.replace('-', '_')}" not in nb_text:
+            err(f"{path}: forbids '{other}' but netbird/ has no scar_{other.replace('-', '_')} "
+                f"— a forbidden identity must exist to be checked (unread is not fine)")
+            continue
+        for a, b in ((other, me), (me, other)):
+            if (a, b) in mesh_pairs:
+                err(f"FORBIDDEN mesh path {a} -> {b}: {path} forbids it — evidence: {mesh_pairs[(a, b)]}")
 
 # ---- materialize reverse blocks ---------------------------------------------
 def doc_label(path):

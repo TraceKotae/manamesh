@@ -53,6 +53,7 @@ The bread-and-butter app **Nextcloud** is a plain pod on the pattern above; **`d
 - **obsidianai** — an agentic Matrix→Claude-Code assistant over the campaign vaults, with a read-only **infra** profile that answers questions about this very repo ([ADR-0030](docs/adr/0030-obsidianai-assistant.md), [ADR-0034](docs/adr/0034-obsidianai-infra-readonly.md)).
 - **Manyfold** — the 3D-model library for Daniel and Robin: printable models on the NAS, backed up together with their database, single-user behind its mesh group ([ADR-0086](docs/adr/0086-manyfold-model-library.md)).
 - **imagegen** — ComfyUI on msa2's card, for Daniel alone: the card's third consumer and the first used by a person, so it holds the card for a session — from his Start to six hours after his last prompt, or five minutes after the tab closes — while whisper and the speech engine wait their turn; the engine container has no network and its image moves by hand ([ADR-0088](docs/adr/0088-imagegen-comfyui-session-on-the-card.md)).
+- **Authentik** — the estate's sign-in service: one account per person for the estate's apps, a password and a phone code, at `auth.manamesh.org`; its administrator signs in only with Daniel's hardware keys, at a second door only the admin stations reach; and no GitLab server may ever trust it, which the gate enforces on the mesh ([ADR-0090](docs/adr/0090-authentik-sign-in-service.md)).
 
 ## Repository layout
 

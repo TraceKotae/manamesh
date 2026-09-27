@@ -1,0 +1,167 @@
+# app/authentik/ — Authentik: the estate's sign-in service, mesh-only, in-house TLS (ADR-0090).
+#
+# H2S pod (ADR-0003/0006/0012): sidecar + PostgreSQL + Authentik's `server` and `worker` + nginx share the
+# sidecar's ONE network namespace, so they reach each other on 127.0.0.1. nginx is the only member with a
+# mesh-facing listener, and it has TWO DOORS: :443 is auth.manamesh.org for people (acc_authentik ->
+# :443), :8443 is auth-admin.manamesh.org for the administrator, reachable from the admin stations alone
+# (acc_authentik_admin -> :8443). Everything else listens on loopback and gets no mesh rule. Lifecycle is
+# whole-stack (ADR-0003).
+#
+# WHAT IT IS: one account per person for the estate's apps — a password and a code from their phone —
+# and a separate administrator, akadmin, who signs in only at the admin door with Daniel's hardware keys.
+# NO GITLAB SERVER EVER JOINS (Daniel, 2026-09-27): not the forge, not msa2's GitLab, not for anyone's
+# account — README.md says why, and the gate refuses a mesh path between them (tools/estate-graph.py).
+#
+# WHAT DECLARES IT: brands, flows, stages, policies and users are blueprints in ./blueprints/, applied by
+# `authentik-declarations` on msa2 (hosts/msa2/authentik-declarations.nix) — streamed from the store, never
+# mounted here, so a declaration edit never restarts this pod (the pod's store copy leaves blueprints/ out,
+# modules/service-pod.nix).
+#
+# Images store-loaded (ADR-0075; lane 2 per ADR-0080): Authentik from app/authentik/image.nix (one image,
+# two seats), PostgreSQL, nginx and the sidecar from the shared estate recipes.
+
+services:
+  # NetBird sidecar — the pod's mesh identity (peer name `authentik`). Kernel-mode WireGuard is MANDATORY to
+  # serve netns-sharing siblings (ADR-0003). Block mirrors app/manyfold.
+  sidecar:
+    image: ${NETBIRD_IMAGE:?store-loaded sidecar (modules/netbird-sidecar-image.nix -> service-pod.nix, every pod)}
+    container_name: authentik-sidecar
+    hostname: authentik                  # mesh peer name -> the netbird_peer "authentik" data source (DNS records)
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set NB_SETUP_KEY (sops -> EnvironmentFile in services.nix)}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_USE_NETSTACK_MODE: "false"      # kernel mode required (netstack can't serve a sibling — ADR-0003)
+      NB_HOSTNAME: authentik
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # create wt0 in the shared netns
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"   # kernel WireGuard fwmark routing
+    volumes:
+      - nb-state:/var/lib/netbird        # persist the peer identity across down/up
+    restart: unless-stopped
+
+  # PostgreSQL — Authentik's only store since 2025.10 (Redis is gone). On msa2 NVMe (ADR-0014); uid 70
+  # (alpine), PGDATA strict 0700/70 by tmpfiles (services.nix). LOOPBACK ONLY: nothing but the two Authentik
+  # seats ever talks to it. Starts EMPTY; Authentik creates and migrates its schema on first start.
+  db:
+    image: ${POSTGRES_ALPINE_IMAGE:?store-loaded image (modules/postgres-alpine-image.nix -> services.nix images)}
+    container_name: authentik-db
+    network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
+    depends_on:
+      - sidecar
+    command: ["postgres", "-c", "listen_addresses=127.0.0.1"]
+    shm_size: "256m"
+    environment:
+      POSTGRES_DB: authentik
+      POSTGRES_USER: authentik
+      POSTGRES_PASSWORD: ${AUTHENTIK_DB_PASSWORD:?set AUTHENTIK_DB_PASSWORD (sops -> EnvironmentFile in services.nix)}
+    volumes:
+      # pg18 stores the cluster in a major-version subdir (PGDATA=/var/lib/postgresql/18/docker); mount the
+      # PARENT, not the pre-18 /var/lib/postgresql/data (the nextcloud/kestra lesson).
+      - /var/lib/authentik/db:/var/lib/postgresql        # NVMe (cluster lands in the 18/docker subdir)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U authentik -d authentik"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  # Authentik `server` — the web side: the Rust front, Django behind it on a unix socket, the flows and the
+  # UIs. Runs as uid 1600, NOT the image's 1000: on msa2 that number is `reaper`, the break-glass identity
+  # that owns other services' 0700 credentials (hosts/msa2/services.nix, the 100-step uid convention).
+  # Every listener is on LOOPBACK (the defaults bind every interface); only nginx faces the mesh. Forwarded
+  # headers are trusted from loopback alone — the default trusts every private range, 172.16/12 included.
+  # The update check and the startup analytics are off: both phone home by default. The bootstrap hash is of
+  # a random password nobody keeps, so the first start closes the setup page (core/setup/signals.py); the
+  # declarations check then makes akadmin's password unusable. The image's own HEALTHCHECK (`ak healthcheck`)
+  # runs undeclared, and docker's mark reds hosts_msa2 (ADR-0033).
+  #
+  # ⚠ The two seats' environments must stay identical but for the worker's two listener lines — they share
+  # the database, the secret key and every setting.
+  server:
+    image: ${GOAUTHENTIK_SERVER_IMAGE:?store-loaded image (app/authentik/image.nix -> services.nix images)}
+    container_name: authentik-server
+    network_mode: "service:sidecar"
+    command: server
+    user: "1600:1600"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      AUTHENTIK_POSTGRESQL__HOST: 127.0.0.1
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${AUTHENTIK_DB_PASSWORD:?}
+      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?set AUTHENTIK_SECRET_KEY (sops -> EnvironmentFile in services.nix)}
+      AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+      AUTHENTIK_DISABLE_STARTUP_ANALYTICS: "true"
+      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+      AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS: "127.0.0.1/32,::1/128"
+      AUTHENTIK_LISTEN__HTTP: "127.0.0.1:9000"
+      AUTHENTIK_LISTEN__HTTPS: "127.0.0.1:9443"   # cannot be switched off by env (an empty list is refused)
+      AUTHENTIK_LISTEN__METRICS: "127.0.0.1:9300"
+      AUTHENTIK_BOOTSTRAP_PASSWORD_HASH: ${AUTHENTIK_BOOTSTRAP_PASSWORD_HASH:?set AUTHENTIK_BOOTSTRAP_PASSWORD_HASH (sops -> EnvironmentFile in services.nix)}
+    volumes:
+      - /var/lib/authentik/data:/data     # NVMe — uploaded icons and files (1600:1600, tmpfiles)
+    restart: unless-stopped
+
+  # Authentik `worker` — the background tasks: blueprint discovery, cleanups, mail (later). Same image and
+  # uid; NO docker socket (the vendor mounts one only for managed outposts, which this estate never runs).
+  # In one netns with the server its own listeners would collide, so they move to :9001 and :9301 — its
+  # health check asks its own unix socket in its own /dev/shm, never the TCP port (src/healthcheck.rs).
+  # The server's readiness does not cover this seat: docker's health mark is its only witness (ADR-0033).
+  worker:
+    image: ${GOAUTHENTIK_SERVER_IMAGE:?store-loaded image (app/authentik/image.nix -> services.nix images)}
+    container_name: authentik-worker
+    network_mode: "service:sidecar"
+    command: worker
+    user: "1600:1600"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      AUTHENTIK_POSTGRESQL__HOST: 127.0.0.1
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${AUTHENTIK_DB_PASSWORD:?}
+      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?}
+      AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+      AUTHENTIK_DISABLE_STARTUP_ANALYTICS: "true"
+      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+      AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS: "127.0.0.1/32,::1/128"
+      AUTHENTIK_LISTEN__HTTP: "127.0.0.1:9001"    # the worker's own (the server holds :9000)
+      AUTHENTIK_LISTEN__METRICS: "127.0.0.1:9301" # the worker's own (the server holds :9300)
+      # the worker applies upstream's bootstrap blueprint too (it discovers /blueprints/system/), so it
+      # carries the same hash — whichever seat creates akadmin first, it is created the same way
+      AUTHENTIK_BOOTSTRAP_PASSWORD_HASH: ${AUTHENTIK_BOOTSTRAP_PASSWORD_HASH:?}
+    volumes:
+      - /var/lib/authentik/data:/data
+    restart: unless-stopped
+
+  # nginx — terminates the *.manamesh.org wildcard (RO mount) on the two doors and reverse-proxies the server
+  # on loopback, pinning the host each door stands for so Authentik picks the brand by the door, never by
+  # what a client sent — ADR-0006/0012, config/nginx.conf. Gated on the server *started* (NOT healthy) so a
+  # first start's migrations can't block `up -d`.
+  nginx:
+    image: ${NGINX_IMAGE:?store-loaded image (modules/nginx-alpine-image.nix -> services.nix images)}
+    container_name: authentik-nginx
+    # nginx fast shutdown, not SIGQUIT's drain — reason in modules/nginx-alpine-image.nix
+    stop_signal: SIGTERM
+    network_mode: "service:sidecar"
+    depends_on:
+      server:
+        condition: service_started
+    volumes:
+      - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      # pages are always re-asked, whatever the app says (modules/nginx-page-revalidate.nix)
+      - ${NGINX_PAGE_REVALIDATE:?the page rule (modules/nginx-page-revalidate.nix -> service-pod.nix)}:/etc/nginx/conf.d/page-revalidate.conf:ro
+      - /var/lib/acme/manamesh.org:/etc/tls:ro   # wildcard (acme:acme 0640; nginx master=root reads it)
+    restart: unless-stopped
+    # NO `ports:` — reachability is mesh-only on wt0:443 and wt0:8443 (shared netns).
+
+volumes:
+  nb-state:

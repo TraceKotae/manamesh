@@ -319,6 +319,15 @@
     # so /config itself must already be 33-owned. Backed up nightly with tank/manyfold as one pair.
     "d /var/lib/manyfold 0750 33 33 -"
     "d /var/lib/manyfold/config 0750 33 33 -"
+    # authentik (the sign-in service, ADR-0090): PostgreSQL's cluster (uid 70, strict — pg18 lands it in the
+    # 18/docker subdir) and Authentik's /data (uploaded icons and files). Parent 0751 so each owner reaches
+    # its own subdir (the matrix pattern). ⭐ uid 1600 is PINNED — the server and worker run as 1600:1600
+    # (app/authentik/compose.yaml), NOT the image's 1000, which on msa2 is `reaper`, the break-glass identity
+    # that owns other services' 0700 credentials; 1600 continues the 100-step convention (reaper 1000,
+    # kestra-exec 1100, jellyfin 1200, vaultwarden 1300, ntfy 1400, whisper 1500) and appears nowhere else.
+    "d /var/lib/authentik 0751 root root -"
+    "d /var/lib/authentik/db 0700 70 70 -"
+    "d /var/lib/authentik/data 0700 1600 1600 -"
     # games platform (ADR-0045): factorio saves/mods/config-state. The app container runs as the
     # image's `factorio` user (845:845 — the ADR-0045 non-root hardening profile), so the tree is
     # pre-owned for it (the entrypoint's chown-as-root path is never taken). Saves are DB-class
@@ -1188,6 +1197,56 @@
     serviceConfig.Type = "oneshot";
     script = ''
       ${pkgs.docker}/bin/docker exec imagegen-nginx nginx -s reload || true
+    '';
+  };
+
+  # authentik — the estate's sign-in service (app/authentik/, ADR-0090), mesh-only. H2S pod with TWO DOORS:
+  # nginx serves auth.manamesh.org on :443 for people (acc_authentik) and auth-admin.manamesh.org on :8443
+  # for the administrator, from the admin stations alone (acc_authentik_admin). Sidecar + PostgreSQL + the
+  # `server` and `worker` seats of ONE image + nginx; PostgreSQL and Authentik's listeners on loopback.
+  # NO GITLAB SERVER EVER JOINS (Daniel, 2026-09-27; app/authentik/README.md says why, the gate enforces
+  # the mesh half). State on msa2 NVMe at /var/lib/authentik (tmpfiles above), backed up nightly as one
+  # source with the pod stopped (modules/backup-jobs.nix) — it holds the signing keys, so the backup is as
+  # sensitive as the service. Brands, flows and users are blueprints, applied by authentik-declarations
+  # (./authentik-declarations.nix), never by restarting this pod. Secrets split the nextcloud way: the
+  # mesh key on netbird.keyFile; the database password, the secret key (signs every session — changing it
+  # signs everyone out) and the bootstrap hash on environmentFiles. The bootstrap hash is of a random
+  # password nobody keeps: it only closes the setup page at the first start, and the check makes akadmin's
+  # password unusable. Images store-loaded (ADR-0075; lane 2 per ADR-0080).
+  sops.secrets."authentik_nb_setup_key".sopsFile = ../../app/authentik/secrets.yaml;
+  sops.secrets."authentik_db_password".sopsFile = ../../app/authentik/secrets.yaml;
+  sops.secrets."authentik_secret_key".sopsFile = ../../app/authentik/secrets.yaml;
+  sops.secrets."authentik_bootstrap_password_hash".sopsFile = ../../app/authentik/secrets.yaml;
+  sops.templates."authentik-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."authentik_nb_setup_key"}";
+  sops.templates."authentik-app.env".content = ''
+    AUTHENTIK_DB_PASSWORD=${config.sops.placeholder."authentik_db_password"}
+    AUTHENTIK_SECRET_KEY=${config.sops.placeholder."authentik_secret_key"}
+    AUTHENTIK_BOOTSTRAP_PASSWORD_HASH=${config.sops.placeholder."authentik_bootstrap_password_hash"}
+  '';
+
+  manamesh.pods.authentik = {
+    enable = true;
+    dir = ../../app/authentik;
+    netbird.keyFile = config.sops.templates."authentik-nb.env".path;
+    environmentFiles = [ config.sops.templates."authentik-app.env".path ];
+    images = [
+      (import ../../app/authentik/image.nix { inherit pkgs; })
+      (import ../../modules/postgres-alpine-image.nix { inherit pkgs; })
+      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
+    ];
+  };
+
+  # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern (both doors share one nginx).
+  systemd.paths.authentik-cert-reload = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
+  };
+  systemd.services.authentik-cert-reload = {
+    description = "Reload authentik's nginx on *.manamesh.org renewal";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.docker}/bin/docker exec authentik-nginx nginx -s reload || true
     '';
   };
 

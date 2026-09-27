@@ -131,6 +131,13 @@
         # the window (the module's mold), which ends a session running at that hour. 03:46 UTC — a
         # free gap beside tts's 03:44, clear of the ~03:30/04:00 WAN-drop windows.
         imagegen = { msa2Paths = [ "/var/lib/imagegen/base/user" ]; nasPaths = [ "/tank/imagegen/library" "/tank/imagegen/input" ]; at = "03:46"; };
+        # authentik (the sign-in service, ADR-0090): PostgreSQL's cluster and Authentik's /data under
+        # /var/lib/authentik, one source, the pod stopped for the window. The database holds every account,
+        # every phone-code secret and the signing keys, so this backup is as sensitive as the service
+        # itself — and it is the ONLY way back across a version move (an older image does not refuse a
+        # newer schema, it only warns). 03:38 UTC (Daniel, 2026-09-27: "2. ok") — a free gap between
+        # matrix's 03:35 and manyfold's 03:40, clear of the ~03:30/04:00 WAN-drop windows.
+        authentik = { msa2Paths = [ "/var/lib/authentik" ]; at = "03:38"; };
       };
     };
   };

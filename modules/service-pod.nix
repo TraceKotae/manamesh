@@ -161,6 +161,13 @@ let
           # Moved under app/whisper/tools/ the same evening: a folder of dev tooling in a
           # pod folder goes under `tools/`, nowhere else, until the src is an allow-list.
           && !(type == "directory" && baseNameOf path == "tools")
+          # `blueprints/` is the same rule for DECLARATIONS a host unit pushes into a running service
+          # (2026-09-27, [[authentik-setup]]): app/authentik/blueprints/ is read by
+          # authentik-declarations and streamed into the worker, never mounted, so a declared user or
+          # flow must not bounce the sign-in service — the kestra-flows reason (hosts/msa2/services.nix),
+          # without a folder outside the pod's. Verified before adding: no other pod has a `blueprints`
+          # directory, and no compose.yaml mounts one.
+          && !(type == "directory" && baseNameOf path == "blueprints")
           # `.nix` is the same rule again (2026-09-04): a pod folder's nix files are
           # EVAL inputs — image.nix, container.nix — consumed when the system is built,
           # never by the running stack. They were in `src` only because they live in the

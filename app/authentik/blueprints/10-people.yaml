@@ -1,0 +1,324 @@
+# The people's door (auth.manamesh.org, ADR-0090): how a person signs in, and the link Daniel hands out
+# for a first sign-in or a lost phone. Applied by authentik-declarations on msa2 at every switch and
+# hourly (hosts/msa2/authentik-declarations.nix) — never mounted into the pod; a change here reaches
+# Authentik without restarting it. Upstream's own flows stay in the database untouched; nothing points
+# at them (90-brands.yaml).
+#
+# Sign-in: username -> password -> the phone's six-digit code -> a session of 30 days, bound to the
+# device (Daniel, 2026-09-27: "regular phone 2FA is ok (6 digit code)"; "30d"). Nobody without a code on
+# record gets in: the code stage DENIES rather than skips a person with no device (upstream's default
+# skips). The administrator is refused here — akadmin signs in at the admin door only.
+#
+# The link: Daniel creates it for a person at the admin door (Directory -> Users -> the person ->
+# "Create recovery link"), changes its host to auth.manamesh.org and sends it. It sets a password, then
+# the phone code, then signs the person in. It cannot be started without one: its only way in is a plan
+# that already names the person (the flow policy below), and a link is spent when it is used.
+version: 1
+metadata:
+  name: manamesh - the people's door
+entries:
+  # ---- sign-in ----
+  - model: authentik_flows.flow
+    id: sign-in
+    identifiers:
+      slug: manamesh-sign-in
+    attrs:
+      name: manamesh sign-in
+      title: Sign in
+      designation: authentication
+      authentication: none
+
+  - model: authentik_stages_identification.identificationstage
+    id: sign-in-identification
+    identifiers:
+      name: manamesh-sign-in-identification
+    attrs:
+      user_fields: [username]
+      pretend_user_exists: true
+      show_matched_user: false
+      enable_remember_me: false
+      sources: []
+
+  # Reached only when its policy passes — for an administrator (re-evaluated once the name is known).
+  - model: authentik_stages_deny.denystage
+    id: sign-in-refuse-admin
+    identifiers:
+      name: manamesh-sign-in-refuse-admin
+    attrs:
+      deny_message: The administrator signs in at the admin door.
+
+  - model: authentik_policies_expression.expressionpolicy
+    id: is-admin
+    identifiers:
+      name: manamesh-is-admin
+    attrs:
+      expression: |
+        # the person being signed in (the flow's pending user) holds admin rights
+        return request.user.is_superuser
+
+  # The estate's own password only: no LDAP or Kerberos source exists, and an app password or token must
+  # never stand in for the password (upstream's default list carries TokenBackend).
+  - model: authentik_stages_password.passwordstage
+    id: sign-in-password
+    identifiers:
+      name: manamesh-sign-in-password
+    attrs:
+      backends:
+        - authentik.core.auth.InbuiltBackend
+      failed_attempts_before_cancel: 5
+      allow_show_password: true
+
+  - model: authentik_stages_authenticator_validate.authenticatorvalidatestage
+    id: sign-in-code
+    identifiers:
+      name: manamesh-sign-in-code
+    attrs:
+      device_classes: [totp]
+      not_configured_action: deny
+      last_auth_threshold: seconds=0
+
+  # 30 days, bound to the device: any change of the client's address ends the session — a mesh address
+  # has no ASN, so every network binding breaks on a new one (stages/user_login/middleware.py).
+  - model: authentik_stages_user_login.userloginstage
+    id: sign-in-login
+    identifiers:
+      name: manamesh-sign-in-login
+    attrs:
+      session_duration: days=30
+      network_binding: bind_asn
+      geoip_binding: no_binding
+      remember_me_offset: seconds=0
+
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf sign-in
+      order: 10
+    attrs:
+      stage: !KeyOf sign-in-identification
+  - model: authentik_flows.flowstagebinding
+    id: sign-in-refuse-admin-binding
+    identifiers:
+      target: !KeyOf sign-in
+      order: 15
+    attrs:
+      stage: !KeyOf sign-in-refuse-admin
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf sign-in-refuse-admin-binding
+      policy: !KeyOf is-admin
+    attrs:
+      order: 0
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf sign-in
+      order: 20
+    attrs:
+      stage: !KeyOf sign-in-password
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf sign-in
+      order: 30
+    attrs:
+      stage: !KeyOf sign-in-code
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf sign-in
+      order: 100
+    attrs:
+      stage: !KeyOf sign-in-login
+
+  # ---- the link ----
+  - model: authentik_flows.flow
+    id: link
+    identifiers:
+      slug: manamesh-link
+    attrs:
+      name: manamesh link
+      title: Set your password and your phone code
+      designation: recovery
+      authentication: require_unauthenticated
+
+  # A link's plan is built when Daniel creates it, naming the person; a visitor who opens the flow by its
+  # address plans with nobody named and is refused here.
+  - model: authentik_policies_expression.expressionpolicy
+    id: names-a-person
+    identifiers:
+      name: manamesh-link-names-a-person
+    attrs:
+      expression: |
+        return request.context.get("pending_user") is not None
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf link
+      policy: !KeyOf names-a-person
+    attrs:
+      order: 0
+
+  # upstream's own password rule (its password-change flow's), with the breach lookup explicitly off —
+  # that one asks a third party (api.pwnedpasswords.com)
+  - model: authentik_policies_password.passwordpolicy
+    id: password-rule
+    identifiers:
+      name: manamesh-password-rule
+    attrs:
+      password_field: password
+      length_min: 8
+      check_static_rules: true
+      check_zxcvbn: true
+      zxcvbn_score_threshold: 2
+      check_have_i_been_pwned: false
+      error_message: Choose a password of 8 characters or more that is not easy to guess.
+
+  - model: authentik_stages_prompt.prompt
+    id: field-password
+    identifiers:
+      name: manamesh-link-field-password
+    attrs:
+      field_key: password
+      label: New password
+      type: password
+      required: true
+      placeholder: New password
+      placeholder_expression: false
+      order: 0
+  - model: authentik_stages_prompt.prompt
+    id: field-password-repeat
+    identifiers:
+      name: manamesh-link-field-password-repeat
+    attrs:
+      field_key: password_repeat
+      label: New password (again)
+      type: password
+      required: true
+      placeholder: New password (again)
+      placeholder_expression: false
+      order: 1
+
+  - model: authentik_stages_prompt.promptstage
+    id: link-password
+    identifiers:
+      name: manamesh-link-password
+    attrs:
+      fields:
+        - !KeyOf field-password
+        - !KeyOf field-password-repeat
+      validation_policies:
+        - !KeyOf password-rule
+
+  - model: authentik_stages_user_write.userwritestage
+    id: link-write
+    identifiers:
+      name: manamesh-link-write
+    attrs:
+      user_creation_mode: never_create
+
+  - model: authentik_stages_authenticator_totp.authenticatortotpstage
+    id: link-code
+    identifiers:
+      name: manamesh-link-code
+    attrs:
+      digits: 6
+      friendly_name: Phone code
+
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf link
+      order: 10
+    attrs:
+      stage: !KeyOf link-password
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf link
+      order: 20
+    attrs:
+      stage: !KeyOf link-write
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf link
+      order: 30
+    attrs:
+      stage: !KeyOf link-code
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf link
+      order: 100
+    attrs:
+      stage: !KeyOf sign-in-login
+
+  # ---- upstream's own doors, closed ----
+  # Any flow can be run by its address at either door, whatever the brand names. Upstream ships a sign-in
+  # flow whose code stage SKIPS a person without a device (so a person who stopped a link after the
+  # password would get in on the password alone), two flows for sign-in and sign-up through external
+  # sources (none exist here), and enrollment for backup codes and security keys — and the code stage
+  # accepts a code from ANY device a person holds (authenticator_validate/challenge.py), so a backup code
+  # would pass the phone-code door. Each gets a policy that refuses everyone, and every policy on it must
+  # pass: upstream's source flows carry a policy of their own, and a flow passes on ANY one by default.
+  # Upstream's blueprints declare neither, so an upgrade reopens nothing. The check proves the class by
+  # planning every sign-in, sign-up or recovery flow that is not the estate's as a visitor.
+  # (A binding's target is the flow's policy-binding record: `!Find` on the flow would return the flow's
+  # own key, which a binding cannot point at — `!KeyOf` resolves that difference, `!Find` does not.)
+  - model: authentik_policies_expression.expressionpolicy
+    id: nobody
+    identifiers:
+      name: manamesh-nobody
+    attrs:
+      expression: |
+        # closes an upstream flow to everyone — see app/authentik/blueprints/10-people.yaml
+        return False
+  - model: authentik_flows.flow
+    identifiers:
+      slug: default-authentication-flow
+    attrs:
+      policy_engine_mode: all
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !Find [authentik_policies.policybindingmodel, [flow__slug, default-authentication-flow]]
+      policy: !KeyOf nobody
+    attrs:
+      order: 1000
+  - model: authentik_flows.flow
+    identifiers:
+      slug: default-source-authentication
+    attrs:
+      policy_engine_mode: all
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !Find [authentik_policies.policybindingmodel, [flow__slug, default-source-authentication]]
+      policy: !KeyOf nobody
+    attrs:
+      order: 1000
+  - model: authentik_flows.flow
+    identifiers:
+      slug: default-source-enrollment
+    attrs:
+      policy_engine_mode: all
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !Find [authentik_policies.policybindingmodel, [flow__slug, default-source-enrollment]]
+      policy: !KeyOf nobody
+    attrs:
+      order: 1000
+  - model: authentik_flows.flow
+    identifiers:
+      slug: default-authenticator-static-setup
+    attrs:
+      policy_engine_mode: all
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !Find [authentik_policies.policybindingmodel, [flow__slug, default-authenticator-static-setup]]
+      policy: !KeyOf nobody
+    attrs:
+      order: 1000
+  - model: authentik_flows.flow
+    identifiers:
+      slug: default-authenticator-webauthn-setup
+    attrs:
+      policy_engine_mode: all
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !Find [authentik_policies.policybindingmodel, [flow__slug, default-authenticator-webauthn-setup]]
+      policy: !KeyOf nobody
+    attrs:
+      order: 1000
