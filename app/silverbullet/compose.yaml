@@ -1,0 +1,128 @@
+# app/silverbullet/ — SilverBullet: Markdown pages written together in the browser, mesh-only, in-house TLS
+# (ADR-0091).
+#
+# H2S pod (ADR-0003/0006/0012): sidecar + setup + silverbullet + nginx share the sidecar's ONE network
+# namespace. SilverBullet listens on 127.0.0.1:3000 only; nginx on :443 is the only mesh-facing listener
+# (acc_silverbullet -> :443). Lifecycle is whole-stack (ADR-0003).
+#
+# WHAT IT IS: a small Rust server holding one space of Markdown pages; the app itself runs in the browser,
+# keeps a full copy of the space and works offline once installed. Its own login guards everything: one
+# local administrator for recovery (the password in sops, never handed out), people later through
+# Authentik ([[silverbullet-sso]]). Each space keeps its own git history, committed by the server; the
+# data folder is backed up nightly with the pod stopped (modules/backup-jobs.nix `silverbullet`).
+#
+# Images store-loaded (ADR-0075; lane 2 per ADR-0080): SilverBullet from app/silverbullet/image.nix, nginx
+# + sidecar from the shared estate recipes. The press moves the recipe on every run.
+
+services:
+  # NetBird sidecar — the pod's mesh identity (peer name `silverbullet`). Kernel-mode WireGuard is MANDATORY
+  # to serve netns-sharing siblings (ADR-0003). Block mirrors app/manyfold.
+  sidecar:
+    image: ${NETBIRD_IMAGE:?store-loaded sidecar (modules/netbird-sidecar-image.nix -> service-pod.nix, every pod)}
+    container_name: silverbullet-sidecar
+    hostname: silverbullet               # mesh peer name -> the netbird_peer "silverbullet" data source (DNS record)
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set NB_SETUP_KEY (sops -> EnvironmentFile in services.nix)}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_USE_NETSTACK_MODE: "false"      # kernel mode required (netstack can't serve a sibling — ADR-0003)
+      NB_HOSTNAME: silverbullet
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # create wt0 in the shared netns
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"   # kernel WireGuard fwmark routing
+    volumes:
+      - nb-state:/var/lib/netbird        # persist the peer identity across down/up
+    restart: unless-stopped
+
+  # setup — runs to completion before SilverBullet starts, on every start of the pod (the same image, the
+  # same uid, no network use). An EMPTY data folder would open SilverBullet's setup wizard to anyone who
+  # reaches it, with no login (upstream's boot.rs), so the server never starts on one:
+  #   * no users.json -> `silverbullet setup` makes the local administrator `admin` and the one space at
+  #     `/`, then server.json is written with the primary URL (SSO's central sign-in address, set before
+  #     the first start: a hand edit while the server runs is ignored and later overwritten) and the
+  #     Runtime API off. The password goes on setup's command line for that one run (Daniel, 2026-09-28)
+  #     and is never printed.
+  #   * every start -> REFUSES (exit 1, so SilverBullet never starts and Gatus reds) unless the data folder
+  #     is multi-space, has users, and server.json still names this primary URL. A stray non-dot file in
+  #     an empty data folder would otherwise boot single-space mode silently (boot.rs).
+  setup:
+    image: ${SILVERBULLET_IMAGE:?store-loaded image (app/silverbullet/image.nix -> services.nix images)}
+    container_name: silverbullet-setup
+    network_mode: "service:sidecar"
+    depends_on:
+      - sidecar
+    user: "1700:1700"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      SB_ADMIN_PASSWORD: ${SILVERBULLET_ADMIN_PASSWORD:?set SILVERBULLET_ADMIN_PASSWORD (sops -> EnvironmentFile in services.nix)}
+      PRIMARY_URL: https://silverbullet.manamesh.org
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        if [ ! -e /data/users.json ]; then
+          /silverbullet setup /data --admin "admin:$$SB_ADMIN_PASSWORD" --space Notes --at /
+          printf '{\n  "primaryUrl": "%s",\n  "serverName": "SilverBullet",\n  "runtimeApi": false\n}\n' "$$PRIMARY_URL" > /data/server.json
+          echo "setup: provisioned admin, the space at /, primary URL $$PRIMARY_URL"
+        fi
+        for f in users.json spaces.json server.json; do
+          [ -s /data/$$f ] || { echo "setup: REFUSE — /data/$$f missing or empty"; exit 1; }
+        done
+        grep -q "\"primaryUrl\": \"$$PRIMARY_URL\"" /data/server.json \
+          || { echo "setup: REFUSE — server.json does not name $$PRIMARY_URL"; exit 1; }
+        echo "setup: ok"
+    volumes:
+      - /var/lib/silverbullet:/data      # NVMe (1700:1700, tmpfiles)
+    restart: "no"
+
+  # SilverBullet — the server, as uid 1700 (a uid of its own, the 100-step convention: authentik 1600).
+  # Starting as non-root makes the entrypoint skip its user creation and run the server directly; the
+  # server needs no passwd entry — history commits carry the editing account's name (measured on a rig,
+  # 2026-09-28). Loopback only (SB_HOSTNAME): nginx is the one way in, and SilverBullet trusts
+  # X-Forwarded-Proto from anyone (auth/cookie.rs), so nothing else may reach it. The image's own
+  # HEALTHCHECK (curl /.instance) runs undeclared, and docker's mark reds hosts_msa2 (ADR-0033).
+  silverbullet:
+    image: ${SILVERBULLET_IMAGE:?store-loaded image (app/silverbullet/image.nix -> services.nix images)}
+    container_name: silverbullet-app
+    network_mode: "service:sidecar"
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    user: "1700:1700"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      SB_HOSTNAME: 127.0.0.1
+      SB_PORT: "3000"
+    volumes:
+      - /var/lib/silverbullet:/data      # NVMe — users, spaces, sessions, each space's pages and git history
+    restart: unless-stopped
+
+  # nginx — terminates the *.manamesh.org wildcard (RO mount) and reverse-proxies SilverBullet on loopback —
+  # ADR-0006/0012; config/nginx.conf.
+  nginx:
+    image: ${NGINX_IMAGE:?store-loaded image (modules/nginx-alpine-image.nix -> services.nix images)}
+    container_name: silverbullet-nginx
+    # nginx fast shutdown, not SIGQUIT's drain — reason in modules/nginx-alpine-image.nix
+    stop_signal: SIGTERM
+    network_mode: "service:sidecar"
+    depends_on:
+      silverbullet:
+        condition: service_started
+    volumes:
+      - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      # pages are always re-asked, whatever the app says (modules/nginx-page-revalidate.nix)
+      - ${NGINX_PAGE_REVALIDATE:?the page rule (modules/nginx-page-revalidate.nix -> service-pod.nix)}:/etc/nginx/conf.d/page-revalidate.conf:ro
+      - /var/lib/acme/manamesh.org:/etc/tls:ro   # wildcard (acme:acme 0640; nginx master=root reads it)
+    restart: unless-stopped
+    # NO `ports:` — reachability is mesh-only on wt0:443 (shared netns).
+
+volumes:
+  nb-state:

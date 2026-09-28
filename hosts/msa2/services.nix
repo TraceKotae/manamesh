@@ -328,6 +328,11 @@
     "d /var/lib/authentik 0751 root root -"
     "d /var/lib/authentik/db 0700 70 70 -"
     "d /var/lib/authentik/data 0700 1600 1600 -"
+    # silverbullet (pages written together, ADR-0091): the data folder — users, sessions, the space and its
+    # git history. ⭐ uid 1700 is PINNED — the setup and server seats run as 1700:1700
+    # (app/silverbullet/compose.yaml), continuing the 100-step convention (authentik 1600); it appears
+    # nowhere else. 0700: the folder holds password hashes and session keys.
+    "d /var/lib/silverbullet 0700 1700 1700 -"
     # games platform (ADR-0045): factorio saves/mods/config-state. The app container runs as the
     # image's `factorio` user (845:845 — the ADR-0045 non-root hardening profile), so the tree is
     # pre-owned for it (the entrypoint's chown-as-root path is never taken). Saves are DB-class
@@ -1247,6 +1252,46 @@
     serviceConfig.Type = "oneshot";
     script = ''
       ${pkgs.docker}/bin/docker exec authentik-nginx nginx -s reload || true
+    '';
+  };
+
+  # silverbullet — Markdown pages written together (app/silverbullet/, ADR-0091), mesh-only. H2S pod
+  # (sidecar + setup + silverbullet + nginx); SilverBullet on loopback, nginx the one way in. Data on msa2
+  # NVMe at /var/lib/silverbullet (tmpfiles above, 1700:1700), backed up nightly with the pod stopped
+  # (modules/backup-jobs.nix). Its own login guards it: the local administrator `admin`, made by the pod's
+  # setup seat at the first start from the password here — for recovery and scripted checks, never handed
+  # out; people sign in through Authentik later ([[silverbullet-sso]]). Changing the password here changes
+  # nothing once the account exists (setup runs only on an empty folder). Secrets split the nextcloud way:
+  # the mesh key on netbird.keyFile, the admin password on environmentFiles. Images store-loaded
+  # (ADR-0075; lane 2 per ADR-0080).
+  sops.secrets."silverbullet_nb_setup_key".sopsFile = ../../app/silverbullet/secrets.yaml;
+  sops.secrets."silverbullet_admin_password".sopsFile = ../../app/silverbullet/secrets.yaml;
+  sops.templates."silverbullet-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."silverbullet_nb_setup_key"}";
+  sops.templates."silverbullet-app.env".content =
+    "SILVERBULLET_ADMIN_PASSWORD=${config.sops.placeholder."silverbullet_admin_password"}";
+
+  manamesh.pods.silverbullet = {
+    enable = true;
+    dir = ../../app/silverbullet;
+    netbird.keyFile = config.sops.templates."silverbullet-nb.env".path;
+    environmentFiles = [ config.sops.templates."silverbullet-app.env".path ];
+    images = [
+      (import ../../app/silverbullet/image.nix { inherit pkgs; })
+      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
+    ];
+  };
+
+  # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
+  systemd.paths.silverbullet-cert-reload = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
+  };
+  systemd.services.silverbullet-cert-reload = {
+    description = "Reload silverbullet's nginx on *.manamesh.org renewal";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.docker}/bin/docker exec silverbullet-nginx nginx -s reload || true
     '';
   };
 

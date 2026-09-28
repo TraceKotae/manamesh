@@ -138,6 +138,12 @@
         # newer schema, it only warns). 03:38 UTC (Daniel, 2026-09-27: "2. ok") — a free gap between
         # matrix's 03:35 and manyfold's 03:40, clear of the ~03:30/04:00 WAN-drop windows.
         authentik = { msa2Paths = [ "/var/lib/authentik" ]; at = "03:38"; };
+        # silverbullet (pages written together, ADR-0091): the whole data folder under /var/lib/silverbullet —
+        # users, sessions, the space's pages and its git history (the history is local; this is its
+        # off-box copy). The pod is stopped for the window, so no edit lands mid-snapshot; a browser keeps
+        # its offline copy and syncs when the pod is back. 03:52 UTC — a free gap between craig's 03:50
+        # and foundryvtt's 03:55, clear of the ~03:30/04:00 WAN-drop windows.
+        silverbullet = { msa2Paths = [ "/var/lib/silverbullet" ]; at = "03:52"; };
       };
     };
   };

@@ -94,5 +94,6 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0088](0088-imagegen-comfyui-session-on-the-card.md) | Image generation: ComfyUI on the card as a session, behind a door for Daniel alone | Accepted (amends 0003, 0075, 0083; anchors 0011, 0013, 0014, 0080, 0082, 0085, 0086; §2 amended 2026-09-27 — six hours idle, five minutes after the tab, and the wall ends a session) |
 | [0089](0089-nixsurfer-second-admin-station.md) | nixsurfer becomes the estate's second admin station | Accepted (amends 0013, 0037; anchors 0002, 0009, 0070) |
 | [0090](0090-authentik-sign-in-service.md) | Authentik: one sign-in for the estate's apps, behind two doors, and no GitLab ever | Accepted (anchors 0080, 0075, 0013, 0089, 0068, 0033, 0011, 0023, 0009) |
+| [0091](0091-silverbullet-pages-written-together.md) | SilverBullet: Markdown pages written together, behind its own login | Accepted (anchors 0080, 0075, 0013, 0068, 0090, 0033, 0011, 0014) |
 
 All ADRs are Accepted except ADR-0015/0024 (superseded by ADR-0033/0057) and ADR-0021/0046 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).

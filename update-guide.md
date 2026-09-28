@@ -131,7 +131,8 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   [[press-release-lines]]; ADR-0090). The
   version-tag class, majors included (Daniel 2026-09-03, kestra too — ADR-0065 amended):
   synapse, whatsapp, livekit, ytptube, kokoro (`v*.*.*`), lk-jwt, bgutil and manyfold-solo (`*.*.*`
-  — their vendors' tags carry no `v`). kestra was one (`v*.*.*`, adding `lockstep` — the gate
+  — their vendors' tags carry no `v`), and silverbullet (`*.*.*-slim` — the full match leaves out
+  `latest-slim`, `edge-slim` and the Chromium variant). kestra was one (`v*.*.*`, adding `lockstep` — the gate
   job's copy — and `landingBar` — `services_exec-heartbeat`) until its 2026-09-13 hold; the
   riders stay in the walker for the migration to restore; the ytqueue pair moves both-newest, and its
   invariant — the provider's major equals the plugin bundled in ytptube, unreadable from

@@ -1,0 +1,87 @@
+# 91. SilverBullet: Markdown pages written together, behind its own login
+
+- Status: Accepted — designed 2026-09-26/27 ([[silverbullet-setup]]'s Log), shaped by Daniel's calls of
+  2026-09-28 when [[silverbullet-together]] was planned (*"1. ok as recommended 2. yes, make sure to not
+  echo the admin password into the transcript. 3. as you think - size is really no matter here,
+  compatibility and usablility is. 4. as recommended"*); the build is session 1 of that goal.
+- Date: 2026-09-28
+- Deciders: Daniel
+- Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, and its 2026-09-27 amendment),
+  [0075](0075-store-built-images.md) (the store-built image),
+  [0013](0013-access-control-model.md) (capability groups),
+  [0068](0068-container-lan-default-deny.md) (no LAN path from a container),
+  [0090](0090-authentik-sign-in-service.md) (the sign-in service its people will use),
+  [0033](0033-observability-gatus-ntfy.md) (the failure signals),
+  [0011](0011-backups-kopia.md) (backup-by-default),
+  [0014](0014-storage-layout.md) (data on NVMe)
+
+## Context
+
+Daniel wants somewhere to write together with others — pages several people edit, in the browser, on a
+phone too, offline when needed. His own notes stay in Obsidian (*"its mainly about collaboration.
+Obsidian works really well for me."*). SilverBullet is that: a small Rust server holding spaces of plain
+Markdown pages; the app runs in the browser, keeps a full copy of the space and works offline once
+installed over HTTPS. Since 2.10 one server holds many spaces, with accounts, spaces and access set in a
+web Dashboard and kept as JSON in its data folder; since 2.11 it signs people in over OIDC.
+
+Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-28):
+
+- An empty data folder opens an unauthenticated setup wizard at `/.setup/`; `silverbullet setup` does the
+  same by script and refuses once `users.json` exists; a non-dot file in an empty data folder boots the
+  deprecated single-space mode instead, silently (`bin/silverbullet/src/boot.rs`).
+- The server trusts `X-Forwarded-Proto` from anyone and marks its cookies Secure by it
+  (`auth/cookie.rs`); `/.ping` answers without a login and names the data path (`handlers/control.rs`).
+- Anyone with write access to a space runs code in every other member's browser (Space Lua), and
+  `/.proxy` fetches any address the server can reach, for any writer (`handlers/proxy.rs`).
+- SSO needs a primary URL — the one address sign-ins go through — and once it is set, the admin API
+  refuses any request carrying an `Authorization` header (`multi/dispatch.rs`): scripted administration
+  signs in by cookie, as a person would.
+
+## Decision
+
+1. **Lane 2, the slim image.** A pod on the Manyfold mold: the NetBird sidecar (peer `silverbullet`), a
+   setup seat, SilverBullet, nginx. The image is a `pullImage` recipe tracking `*.*.*-slim`, moved by the
+   press. nixpkgs 26.05's module ships 2.6.1 — five minors behind, older than multi-space — and its unit
+   has no git, so the server keeps no history: no big advantage for lane 1 (ADR-0080's amendment). Slim
+   because the browser app is the same in both images; the default one adds only Chromium for the Runtime
+   API, experimental upstream, for scripted access, and a server-side browser running a space's code
+   (Daniel: size no matter, *"compatibility and usablility"* is — the agent's call on that ground).
+2. **Hardened seats.** SilverBullet listens on `127.0.0.1:3000` only, so nginx is the one way in and the
+   forwarded-proto trust has nobody else to believe; nginx always sets it, hides `X-Space-Path`, refuses
+   `/.setup`, streams `/.events` unbuffered and caps uploads at 100 MiB. The setup and server seats run as
+   uid **1700** (the 100-step convention: authentik 1600), read-only root, no capabilities,
+   no-new-privileges — measured on a rig on msa2 before the landing: the server runs, is healthy by the
+   image's own check and commits its history with no passwd entry for its uid.
+3. **Never an unguarded first start.** The setup seat runs before the server on every start of the pod:
+   on an empty data folder it makes the local administrator `admin` and the one space at `/`, and writes
+   the primary URL (`https://silverbullet.manamesh.org`) and the Runtime API off into `server.json`; on
+   every start it refuses — the server never starts, Gatus reds — unless the folder is multi-space, has
+   users, and still names that primary URL. The primary URL is set from the first start (Daniel), since
+   SSO needs it; the cost is the admin API's cookie-only rule above.
+4. **One local administrator, for recovery.** `admin`'s password lives in `app/silverbullet/secrets.yaml`
+   and is handed to nobody; it is on `silverbullet setup`'s command line for the one run that creates the
+   account (Daniel: *"yes"*, with the password never echoed into a transcript). Once the account exists
+   the setup never runs again, so changing the secret changes nothing — the password is changed in the
+   Dashboard, and the secret updated to match. People sign in through Authentik ([[silverbullet-sso]]).
+5. **One space, closed to visitors.** The space at `/` gives visitors without an account nothing, runs
+   no shell, and keeps its history locally (upstream's managed revisions); Kopia is its off-box copy. Any
+   further space gets its own hostname, upstream's hardened profile for a group not fully trusted.
+6. **Who reaches it.** `acc_silverbullet -> scar_silverbullet:443`, Daniel's four devices until the people
+   he writes with are named — each a member of the group and an account in the same MR. Reaching the page
+   is not an account, but write access runs code in the others' browsers, so a member is an access
+   decision. The pod has no outbound mesh rule until it signs people in through Authentik.
+7. **Watched and backed up.** Gatus probes `/.ping` on the people's name; docker's health mark on the
+   server reds `hosts_msa2` (ADR-0033); a refusing setup seat fails the pod's unit, which reds too.
+   `/var/lib/silverbullet` is one Kopia source at 03:52 UTC with the pod stopped.
+
+## Consequences
+
+- A writer's `/.proxy` reaches what the pod reaches: the internet, and the pod's own loopback — no LAN
+  (ADR-0068), and on the mesh only what a policy grants the pod. Signing in through Authentik will add
+  Authentik's people's door to that list, which every writer can already open from their own device.
+- SilverBullet's own session outlives an account turned off at Authentik: taking someone's access away
+  means both, until [[silverbullet-sso]] says otherwise.
+- The admin API cannot be driven by token while the primary URL is set; a check that declares accounts
+  signs in by cookie as `admin`.
+- Upstream moves fast (a minor about monthly). The press takes each release; the setup seat's refusal is
+  the guard against a release that changes the data folder's shape under it.
