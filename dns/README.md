@@ -12,7 +12,11 @@ are codified here (ADR-0023), not clicked into the Cloudflare dashboard.
 ## What's here
 - `mailgun.tf` — the 4 `mg.manamesh.org` records (SPF, DKIM selector `s1`, DMARC, tracking CNAME),
   adopted from the existing Cloudflare records via `import` blocks (no recreate). Sending-only ⇒
-  no MX records.
+  no MX records. **Click and open tracking are off** for `mg.manamesh.org` (Daniel checked, 2026-09-28):
+  no mail's links pass through Mailgun's redirector, which would learn every click — a reset link's
+  included (`app/authentik/README.md` §Mail). It is a setting in Mailgun's control panel (Send → Sending
+  → Domain settings → Tracking settings), declared nowhere, so nothing reds if it turns on; the CNAME
+  stays for it.
 - `provider.tf` — the `cloudflare` provider; token `CLOUDFLARE_API_TOKEN` from sops
   (`secrets/cloudflare-tofu.yaml`).
 
