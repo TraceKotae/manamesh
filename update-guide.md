@@ -78,7 +78,8 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   where the image's own config spells the version, or a SHAPE (`v*.*.*`, `*.*.*` — the
   version-tag class, part 2) with `versionFrom = "tag"`: the version IS the tag. Optional,
   each exactly once: `lockstep = "<file>"` (a literal `image:label@digest` copy moved in the
-  same commit, or the recipe holds — kestra's gate job), `landingBar = "<gatus key>"` (a row
+  same commit, or the recipe holds — the gate jobs that run a recipe's own image: authentik's
+  walk, and kestra's validation until its hold), `landingBar = "<gatus key>"` (a row
   whose newest result since msa2 booted into the landing must be green before 6-done, a fresh
   red failing the press at once in the row's own words — ADR-0065's 2026-09-28 amendment;
   authentik's flow walk, pushed once at that boot, and kestra's exec heartbeat until its hold), `baseConfig = "restated"` (hold on any non-Env drift of the base's config —
@@ -146,7 +147,11 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   the newest-patch rule stay the walker's, and the image refuses a skipped line at start. Its
   `landingBar` is `services_authentik-sign-in`, the flow walk msa2 runs when the pod comes up on something
   new — never on a clock — so no Authentik move is green until the walk has passed on it (ADR-0090's
-  2026-09-28 amendment; `app/authentik/README.md` §Checking the doors after a change). The
+  2026-09-28 amendment; `app/authentik/README.md` §Checking the doors after a change) — and
+  before the merge the gate walks the new version: its `lockstep` is `ci/forge-gate.yml`, whose
+  `authentik-walk` runs in the recipe's copy against a scratch PostgreSQL, the declarations check
+  and the walk inside, so a move that breaks signing in reds the press MR and stops the press at
+  `3-gate` with nothing touched ([[authentik-walk-in-gate]]; holding Authentik is its opt-out). The
   version-tag class, majors included (Daniel 2026-09-03, kestra too — ADR-0065 amended):
   synapse, whatsapp, livekit, ytptube, kokoro (`v*.*.*`), lk-jwt, bgutil and manyfold-solo (`*.*.*`
   — their vendors' tags carry no `v`), and silverbullet (`*.*.*-slim` — the full match leaves out
@@ -170,7 +175,7 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   line's version lives: `# tracked: <tag|shape>` (the registry — the same two classes as
   the recipes: a name tag re-resolved, `3.12-alpine`, or the highest full match of a shape,
   `*.*.*` on the gate's `nixos/nix`), `# lockstep: <recipe>` (a recipe's literal copy —
-  the gate's kestra job — moved with the recipe), `# loaded: <recipe>` (a store-built
+  the gate's kestra and authentik jobs — moved with the recipe), `# loaded: <recipe>` (a store-built
   image's FIXED tag the loader re-points — `dnd-worker:ci`, `quartz-builder:ci`, and the
   Kestra flows' `localhost/kestra-task:exec` — moves with nixpkgs, never here),
   `# held: <reason>` (a digest a NAMED mechanism limit stops from moving — never resolved,
@@ -182,7 +187,11 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   grouped by image and tag (the four `python:3.12-alpine` lines are ONE pin), each group
   resolved once and rewritten on every line in one commit, or HELD by name: a bare tag (a
   marker is not a pin — pin it), lines that disagree (align them by hand), an unreadable
-  registry. The declared-pin lint (`ci/declared-pin-lint.py`) imports
+  registry. In a CI file a job's `services:` list is a home too, in ONE form: `- name:
+  <image>:<tag>@<digest>` with its marker on that line (the scratch PostgreSQL beside the gate's
+  `authentik-walk`, `# tracked: 18-alpine`); a bare string, a map opening with another key, an
+  empty name or an inline list is refused by line, so no service sits where the lint does not
+  look (`CI_HOMES` in update-press.py, [[authentik-walk-in-gate]]). The declared-pin lint (`ci/declared-pin-lint.py`) imports
   the walk's own parser and scan set, so "every image line is declared" (the lint reds a
   bare tag and an unmarked digest alike; its waiver list is EMPTY since 2026-09-04) and
   "every declared line moves" (the walk) are one enumeration. **Count the customers**:
@@ -855,8 +864,9 @@ chore that follows in session 25.
       record: `# held:` for one day, after the walk moved the pin once and the press MR's
       own pipeline died on eleven jobs with `shell not found` — the volume was a snapshot
       of the first image that mounted it. *Check:*
-      `grep -c 'image:' ci/forge-gate.yml` → 1 (kestra-validate's, `# lockstep:` with the
-      kestra box in §3) and, per sibling repo, `git grep -c nixos/nix -- .gitlab-ci.yml` → 0.
+      `grep -cE '^\s+image:' ci/forge-gate.yml` → 2 (kestra-validate's and authentik-walk's,
+      each `# lockstep:` with its recipe — the kestra box in §3, Authentik in §Vendor recipes)
+      and, per sibling repo, `git grep -c nixos/nix -- .gitlab-ci.yml` → 0.
 - [ ] **nixci's OWN gate image** — `nixos/nix:2.35.2@sha256:…` in nixci's `.gitlab-ci.yml`,
       the last hand-typed nix version in the estate's gates: that repo is gated on msa2's
       untagged lane (a runner must never gate its own fix), which loads no job image yet.

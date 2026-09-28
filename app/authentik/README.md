@@ -177,6 +177,9 @@ Smoke test, from msa2 (sends one mail through the worker and waits for it):
   (`authentik-worker-unhealthy`), as it does for every container ([ADR-0033](../../docs/adr/0033-observability-gatus-ntfy.md)).
 - **The declarations check** failing turns `hosts_msa2` red (`1-failed-units`); a server not ready
   within ten minutes is a `DEFER` line, and the next run tries again.
+- **The forge gate** `authentik-walk` red on a merge request: it cannot merge. On a press MR that stops the
+  press at `3-gate` with nothing touched, until the new version is fixed or Authentik is held (its recipe's
+  opt-out); the job's last line names the step that failed (§Checking the doors after a change).
 - **Gatus** `services_authentik-sign-in` is the flow walk's verdict (§Checking the doors after a change):
   one push per walk, red when a door misbehaves, paging by email and ntfy at the first red. It has no
   heartbeat — weeks without a walk are normal — so it shows the last walk's result until the next.
@@ -203,7 +206,9 @@ the press hops only from the line's newest patch, to the next line listed, one s
 line is out but a patch comes first, its receipt says `line <next> is out — the newest <line> patch comes
 first`, and the hop follows on the next press as `(line hop <line> → <next>)`
 ([update-guide.md](../../update-guide.md) §Vendor recipes). A pre-release or a move backwards is never
-taken. Every move is staged for the press's reboot, after the press's Kopia snapshot — the way back.
+taken. Before a move can merge, the forge gate walks the new version (§Checking the doors after a
+change) — the gate job runs this recipe's copy of the image, which the press moves with it (`lockstep`).
+Every move is staged for the press's reboot, after the press's Kopia snapshot — the way back.
 The flow walk runs at that reboot, and the press calls no Authentik move green until the walk has passed
 on it (the recipe's `landingBar`); a walk that fails reds the press at once, naming the door.
 
@@ -231,7 +236,19 @@ nothing. A walk leaves no trace in Authentik's event log: the instance deletes a
 `Environment=FLOW_WALK_DRILL=1` on the unit, then a restart, fails one line on purpose and pages; remove it
 and restart to resolve.
 
-**Rehearse a blueprint change before it lands**, on the live database: inside the worker, open one
+**And in the forge gate, before anything merges**: a merge request that changes `image.nix`, the blueprints,
+the walk, the declarations check or `ci/forge-gate.yml` runs `authentik-walk` there. It starts the MR's
+image with upstream's `ak allinone` (server and worker in one process) against a scratch PostgreSQL, on a
+secret key made in the job; runs the declarations check with the repo's blueprints and no hardware key
+(a scratch instance holds none) — each app's client secret a blueprint reads (`!Env`, §Apps) given a
+stand-in made in the job, since nothing hands it one there; then this walk. It is green only on a clean check and `every door
+behaves` — a DEFER is red there, since nothing was proven — and a red cannot merge. It proves the new
+version's flows, stages and policies under our blueprints, not the migration of the real accounts: only
+msa2's walk after the landing shows that. **Its drill:** `FLOW_WALK_DRILL` in the job's `variables:` on a
+merge request that is never merged.
+
+**Rehearse a blueprint change on the live database** before it lands — the gate walks it on a scratch
+one, this on the real accounts: inside the worker, open one
 transaction, apply the branch's blueprints (`Importer.from_string(…).apply()`, file-name order), run the
 walk's source in it, then raise to roll everything back. Nothing persists — Authentik's cache lives in the
 same database — and the walk mails nothing. It holds its rows for the walk's two minutes, so a sign-in in

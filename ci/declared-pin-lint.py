@@ -347,7 +347,13 @@ def self_test(press) -> int:
         "junk:", "  image: nginx:alpine junk",
         "held:", "  image: nixos/nix:2.34.8@%s  # held: the volume is seeded from this image" % D1,
         "heldbare:", "  image: nixos/nix:2.34.8  # held: no digest here",
-        "heldmute:", "  image: nixos/nix:2.34.8@%s  # held:" % D1, ""]))
+        "heldmute:", "  image: nixos/nix:2.34.8@%s  # held:" % D1,
+        # a job's services list ([[authentik-walk-in-gate]]): the `- name:` form is declared like
+        # any line (counted, silent); a bare string, a map opening with another key and an inline
+        # list are refused by line — even when the name further down carries no digest
+        "svc:", "  services:", "    - name: postgres:18-alpine@%s  # tracked: 18-alpine" % D1,
+        "      alias: db", "svcbad:", "  services:", "    - postgres:18", "    - alias: x",
+        "      name: redis:8", "svcinline:", "  services: [postgres:18]", ""]))
     seed("app/dnd-worker/image.nix", 'pkgs.dockerTools.streamLayeredImage {\n  name = "dnd-worker";\n'
                                      '  tag = "ci";\n}\n')
     seed("app/kestra/image.nix", 'pkgs.dockerTools.pullImage {\n  imageName = "kestra/kestra";\n'
@@ -394,6 +400,9 @@ def self_test(press) -> int:
             "ci/a.yml:27: text after the reference: 'junk' — fail closed",
             "ci/a.yml:31: held bare tag nixos/nix:2.34.8 — pin it",
             "ci/a.yml:33: a hold names its reason",
+            "ci/a.yml:40: a service is written `- name: <image>:<tag>@<digest>`",
+            "ci/a.yml:41: a service is written `- name: <image>:<tag>@<digest>`",
+            "ci/a.yml:44: services written inline",
             "%s: STALE WAIVER for gone/file.yml" % WAIVER,
             "app/src/bad.nix:2: undeclared source hash sha256-CCC=",
             "app/src/empty.nix:2: a lockstep source hash names what it moves with",
@@ -403,7 +412,7 @@ def self_test(press) -> int:
            [any(x.startswith(w) for x in v) for w in want] + [len(v)], [True] * len(want) + [len(want)])
     expect("the declared lines are counted by marker",
            (stats["tracked"], stats["lockstep"], stats["loaded"], stats["held"], stats["waived"]),
-           (3, 2, 3, 1, 2))
+           (4, 2, 3, 1, 2))
     # A declared pin line and a `# lockstep:`-marked one are SILENT and still counted — the
     # rule is "every source hash has a home", not "every source hash moves".
     expect("source hashes: all four seen, only the undeclared and the empty marker red",

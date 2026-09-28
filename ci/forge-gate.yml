@@ -35,8 +35,8 @@
 # draw as UNLINKED nodes (parallel work claims no rail) and `deploy` keeps its rail
 # behind them ([[hub-parallel-stage-nodes]]; the collector lists a multi-job stage's
 # jobs — hosts/msa2/ci-stats/ci_stats.py parse_stages).
-# Stage barriers ARE the DAG — no `needs:` here, deliberately: image-ident,
-# gitlab-ticket and kestra-validate are rules-selected, and a `needs:` on a job the
+# Stage barriers ARE the DAG — no `needs:` here, deliberately: image-ident, the
+# tickets, kestra-validate and authentik-walk are rules-selected, and a `needs:` on a job the
 # rules left out fails pipeline creation unless marked optional; the stage barrier waits
 # for whatever was created. advance-deploy runs only after every gate job passed.
 #
@@ -64,8 +64,8 @@
 # enumerate the DORMANT consumers too; the always-on jobs are the ones that already told you.
 # nothing under the mount is the fix, and the volume is now a cache the box creates
 # non-empty, roots per pipeline (flake-check below) and collects weekly (nixci's
-# forge-gate-nix-gc). kestra-validate keeps its own image: that one is the pod's image,
-# lockstep with the recipe, and carries no /nix. Jobs must carry tags: [nix]
+# forge-gate-nix-gc). kestra-validate and authentik-walk keep their own images: each is a
+# pod's image, lockstep with its recipe, and carries no /nix. Jobs must carry tags: [nix]
 # — the runner record is untagged-off. Every job runs under a 12 GiB docker memory
 # cap, two jobs wide (nixci !35, 2026-09-04: fewer, bigger jobs for the press era; the
 # bot era ran five slots at 3g, then 5g — [[gate-realisation-memory]]'s Log has the
@@ -84,7 +84,9 @@
 # decrypt at host activation, ADR-0009), and advance-deploy pushes with CI_JOB_TOKEN —
 # enabled by the project's ci_push_repository_for_job_token_allowed opt-in (the
 # forge-prove-throwaway drill). Every gate verdict is still reached with no stored
-# credential. The exception, justified at its job:
+# credential — authentik-walk's scratch instance takes a secret key, and a stand-in for each app's
+# client secret, that it makes itself. The
+# exception, justified at its job:
 #   * `image-ident` — IMAGE_IDENT_TOKEN, masked and UNPROTECTED, on the automatic
 #     merge_request_event door. Added 2026-08-10 ([[forge-image-ident]]) after measuring
 #     that CI_JOB_TOKEN cannot post an MR note (401) or read a diff (404). An automatic
@@ -153,8 +155,8 @@ variables:
 # doors now identical to these rules the isolation is redundant belt-and-braces;
 # it stays because the next door someone opens will need it already in place.
 #
-# Jobs with their own `rules:` (kestra-validate, advance-deploy) do NOT extend
-# this — theirs are narrower by design.
+# Jobs with their own `rules:` (the tickets, kestra-validate, authentik-walk,
+# advance-deploy) do NOT extend this — theirs are narrower by design.
 .gate-job:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -206,6 +208,163 @@ flake-check:
         ln -sfn "$(nix build --no-link --print-out-paths ".#checks.x86_64-linux.$h")" "$d/$h"
       done
       echo "gc roots: $(ls "$d" | tr '\n' ' ')under $d"
+
+# Authentik's flow walk, IN THE GATE ([[authentik-walk-in-gate]], ADR-0090's 2026-09-28 amendment): a
+# merge request that moves Authentik — or changes its blueprints, the walk, the declarations check or
+# this file (Daniel's five, 2026-09-28) — tries the NEW image here, and a red walk cannot merge. msa2's
+# walk after the landing stays the only place the upgrade of the real accounts shows; this one keeps a
+# version that breaks signing in from ever landing. Defined SECOND on purpose: the other long pole starts
+# beside flake-check in the first wave (the header's ordering note).
+#
+# JOB-IN-IMAGE, kestra-validate's shape: `image:` is the recipe's one registry copy (`# lockstep:`), held
+# to app/authentik/image.nix three times — the first step below, the declared-pin lint, and the press,
+# which moves it in the recipe's commit (`lockstep` there) or holds Authentik by name. The scratch
+# database is the pod's own PostgreSQL, a SERVICE beside the job (`# tracked:`, moved by the press like
+# every image line — the one services form the lint reads, update-press.py CI_HOMES). Fence: nixci's
+# allowed_images admits ghcr.io/goauthentik/server*; services ride the runner's unfenced default
+# ([[gate-runner-services-fence]]).
+#
+# INSIDE: upstream's `ak allinone` — server and worker in one process, its own mode for one container
+# (src/main.rs at 2026.8.3) — on a secret key and a bootstrap hash made in the job and never printed
+# (this file holds no secret, and the estate's never come near); then msa2's own declarations check, fed
+# the repo's blueprints, a stand-in for each app's client secret they read (`!Env`, made in the job the
+# same way) and no hardware key (a scratch instance holds none), which applies them and
+# asserts everything it asserts on msa2; then msa2's own flow walk. No mail host is set: the walk
+# captures what a stage hands over, and a capture that broke would find nothing to send through.
+#
+# THE VERDICT: green only on a clean check and `flow-walk: every door behaves`. A DEFER is RED here —
+# nothing was proven — and the last line names the step that failed, so a red harness (Kestra 2.0's
+# CLI, 2026-09-13) never reads like a red door. A red press MR stops the press at 3-gate with nothing
+# touched (Daniel, 2026-09-28: the kestra convention); holding Authentik is its recipe's opt-out.
+# FLOW_WALK_DRILL in `variables:` fails the walk on purpose — the drill. MR pipelines only, the
+# tickets' reasoning: the merge is the decision, and a red on main would pause deploys for a verdict the
+# MR already had.
+authentik-walk:
+  stage: gate
+  # Sized like kestra-validate's: a cold pull first (364 MiB for 2026.8.3, measured at ghcr 2026-09-28),
+  # then a first start on an empty database (51 s on msa2), the check and the walk.
+  timeout: 30m
+  image:
+    name: ghcr.io/goauthentik/server:2026.8.3@sha256:ab9b4e8cc4ab3f8d1198d2db6aeea66bafea1963b3f2843589e0d163f97d9849  # lockstep: app/authentik/image.nix
+    entrypoint: [""]
+  services:
+    - name: postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873  # tracked: 18-alpine
+      alias: db
+  variables:
+    # The scratch database's own login, in this job's own containers — nothing to keep secret.
+    POSTGRES_DB: authentik
+    POSTGRES_USER: authentik
+    POSTGRES_PASSWORD: scratch
+    # app/authentik/compose.yaml's settings, minus its secrets and its mail.
+    AUTHENTIK_POSTGRESQL__HOST: db
+    AUTHENTIK_POSTGRESQL__NAME: authentik
+    AUTHENTIK_POSTGRESQL__USER: authentik
+    AUTHENTIK_POSTGRESQL__PASSWORD: scratch
+    AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+    AUTHENTIK_DISABLE_STARTUP_ANALYTICS: "true"
+    AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+    AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS: "127.0.0.1/32,::1/128"
+    AUTHENTIK_LISTEN__HTTP: "127.0.0.1:9000"
+    AUTHENTIK_LISTEN__HTTPS: "127.0.0.1:9443"
+    AUTHENTIK_LISTEN__METRICS: "127.0.0.1:9300"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - app/authentik/image.nix
+        - app/authentik/blueprints/**/*
+        - app/authentik/tools/flow-walk.py
+        - hosts/msa2/authentik-declarations/declarations.py
+        - ci/forge-gate.yml
+  script:
+    - |
+      set +e -o pipefail
+      say() { echo "authentik-walk: $*"; }
+      src=$CI_PROJECT_DIR
+      work=$(mktemp -d /tmp/authentik-walk.XXXXXX)
+      log_tail() { echo "--- ak allinone, its last 40 lines:"; tail -n 40 "$work/allinone.log"; }
+      # 1. the job's image IS the recipe's: version (finalImageTag minus its -<digest12>) and digest
+      tag=$(grep -oE 'finalImageTag = "[^"]+"' "$src/app/authentik/image.nix" | cut -d'"' -f2)
+      digest=$(grep -oE 'imageDigest = "sha256:[0-9a-f]{64}"' "$src/app/authentik/image.nix" | cut -d'"' -f2)
+      expected="ghcr.io/goauthentik/server:${tag%-*}@${digest}"
+      if [ -z "$tag" ] || [ -z "$digest" ] || [ "$expected" != "$CI_JOB_IMAGE" ]; then
+        say "RED at the image — this job's image is not the recipe's; the press moves both, a hand bump is both files in one MR"
+        echo "  app/authentik/image.nix says: $expected"
+        echo "  this job's image:             $CI_JOB_IMAGE"
+        exit 1
+      fi
+      # 2. a scratch Authentik: the secret key and the bootstrap hash (of a password nobody keeps — the
+      #    first start closes the setup page, as on msa2) are made here and never printed
+      export AUTHENTIK_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(60))')"
+      export AUTHENTIK_BOOTSTRAP_PASSWORD_HASH="$(python -c 'import base64, hashlib, secrets; s = secrets.token_hex(12); print("pbkdf2_sha256$600000$%s$%s" % (s, base64.b64encode(hashlib.pbkdf2_hmac("sha256", secrets.token_bytes(32), s.encode(), 600000)).decode()))')"
+      cd /  # the image's own working directory: its python finds authentik and lifecycle from here
+      bound=600  # seconds to ready; a first start on an empty database took 51 s on msa2
+      t0=$(date +%s)
+      ak allinone > "$work/allinone.log" 2>&1 &
+      ak_pid=$!
+      until python -c 'import sys, urllib.request; sys.exit(urllib.request.urlopen("http://127.0.0.1:9000/-/health/ready/", timeout=5).status != 200)' 2>/dev/null; do
+        if ! kill -0 "$ak_pid" 2>/dev/null; then
+          wait "$ak_pid"
+          say "RED at the start — ak allinone exited (rc=$?) before it was ready"; log_tail; exit 1
+        fi
+        if [ $(( $(date +%s) - t0 )) -ge "$bound" ]; then
+          say "RED at the start — not ready within $bound s"; log_tail; exit 1
+        fi
+        sleep 5
+      done
+      say "ready in $(( $(date +%s) - t0 )) s on an empty database"
+      # 3. msa2's declarations check: the repo's blueprints applied, and all it asserts — no hardware key
+      #    declared, as a scratch instance holds none (the bundle hosts/msa2/authentik-declarations.nix
+      #    builds from the same directory)
+      python -c 'import json, pathlib, sys; d = pathlib.Path(sys.argv[1]); json.dump({"blueprints": {p.name: p.read_text() for p in sorted(d.glob("*.yaml")) if p.is_file()}, "akadmin_keys": []}, sys.stdout)' \
+        "$src/app/authentik/blueprints" > "$work/bundle.json"
+      #    Every `!Env` the blueprints read gets a stand-in made here and never printed. On msa2 the wrapper hands
+      #    the worker each app's client secret from sops (`clientSecrets`, hosts/msa2/authentik-declarations.nix);
+      #    here nothing does, and an unset `!Env` resolves to None — a provider's secret cannot be null, so its
+      #    blueprint would not apply. The names come from the blueprints, so the next app's is covered; a name
+      #    this job already sets keeps its value, and a `!Env` this cannot read is a red.
+      envs=$(python - "$src/app/authentik/blueprints" <<'PY'
+      import pathlib, re, sys
+      names, odd = set(), []
+      for p in sorted(pathlib.Path(sys.argv[1]).glob("*.yaml")):
+          for n, line in enumerate(p.read_text().splitlines(), 1):
+              for m in re.finditer(r"!Env\b", line):
+                  hit = re.match(r"""!Env\s*(?:\[\s*)?["']?([A-Za-z_][A-Za-z0-9_]*)""", line[m.start():])
+                  if hit:
+                      names.add(hit.group(1))
+                  else:
+                      odd.append(f"{p.name}:{n}")
+      if odd:
+          print("a `!Env` this job cannot read at " + ", ".join(odd))
+          sys.exit(1)
+      print(" ".join(sorted(names)))
+      PY
+      )
+      if [ $? != 0 ]; then say "RED at the check — $envs"; exit 1; fi
+      for v in $envs; do
+        [ -n "${!v+set}" ] || export "$v=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+      done
+      say "a stand-in for each \`!Env\` the blueprints read: ${envs:-none}"
+      AUTHENTIK_LOG_LEVEL=warning python -c "$(cat "$src/hosts/msa2/authentik-declarations/declarations.py")" 600 \
+        < "$work/bundle.json" 2>&1 | tee "$work/check.out"
+      rc=${PIPESTATUS[0]}
+      if [ "$rc" != 0 ] || grep -q '^DEFER ' "$work/check.out"; then
+        say "RED at the check (rc=$rc) — $(grep -m 1 -E '^(FAIL|DEFER) ' "$work/check.out" || tail -n 1 "$work/check.out")"
+        log_tail; exit 1
+      fi
+      # 4. msa2's flow walk (FLOW_WALK_DRILL, when set in `variables:`, fails it on purpose)
+      AUTHENTIK_LOG_LEVEL=warning python -c "$(cat "$src/app/authentik/tools/flow-walk.py")" 300 2>&1 | tee "$work/walk.out"
+      rc=${PIPESTATUS[0]}
+      verdict=$(grep '^flow-walk: ' "$work/walk.out" | tail -n 1)
+      echo "authentik-walk memory.peak: $(cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo unread) bytes"
+      case "$rc|$verdict" in
+        "0|flow-walk: every door behaves")
+          say "GREEN — the declarations hold and every door behaves on $CI_JOB_IMAGE"; exit 0 ;;
+        "1|flow-walk: "*" failure(s)")
+          say "RED at the walk — $verdict: $(grep -m 1 '^FAIL ' "$work/walk.out" | cut -c 6-240)" ;;
+        *)
+          say "RED at the walk — it did not say every door behaves (rc=$rc: ${verdict:-no verdict line})" ;;
+      esac
+      log_tail; exit 1
 
 # The task queue's gate (docs/tasks/, format law in its README) — board state is
 # exactly as true as the checkout only if a stale board cannot merge. gawk via nix:

@@ -40,6 +40,10 @@ let
   # brings the move up — to go green, and reds at once when it goes red (ADR-0090, ADR-0065's 2026-09-28
   # amendment; hosts/msa2/authentik-declarations.nix).
   landingBar = "services_authentik-sign-in";
+  # And BEFORE the merge, the gate walks the new image: ci/forge-gate.yml's `authentik-walk` runs in this
+  # image's one registry copy, which the press moves in the same commit as the pins below — or holds
+  # Authentik by name — and the declared-pin lint holds to this recipe ([[authentik-walk-in-gate]]).
+  lockstep = "ci/forge-gate.yml";
 in
 pkgs.dockerTools.pullImage {
   imageName = "ghcr.io/goauthentik/server";

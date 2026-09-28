@@ -1949,8 +1949,17 @@ def resolve_recipes(dry: bool = False) -> list:
 # The declared-pin lint (ci/declared-pin-lint.py) imports THIS parser and THIS scan set, so
 # "every image line is declared" (the lint) and "every declared line moves" (the walk) are
 # one enumeration — parser and trigger are one capability (CLAUDE.md).
-IMAGE_HOMES = ("ci/*.yml", ".gitlab-ci.yml", "sites/*/.gitlab-ci.yml", "app/*/.gitlab-ci.yml",
-               "app/gitlab-runner/config.toml", "app/kestra-flows/*.yaml", "app/*/compose.yaml")
+# The GitLab CI files among them are the homes where a job's `services:` list carries images
+# too — a scratch database beside a job (the gate's authentik-walk, [[authentik-walk-in-gate]]).
+# One form is read there, `- name: <image>` with its marker on that line; any other form is a
+# refusal by name, so no service can sit where the lint does not look.
+CI_HOMES = ("ci/*.yml", ".gitlab-ci.yml", "sites/*/.gitlab-ci.yml", "app/*/.gitlab-ci.yml")
+IMAGE_HOMES = CI_HOMES + ("app/gitlab-runner/config.toml", "app/kestra-flows/*.yaml",
+                          "app/*/compose.yaml")
+SERVICES_RE = re.compile(r"^(?P<indent>\s*)services:(?P<rest>.*)$")
+SERVICE_ITEM_RE = re.compile(r"^(?P<indent>\s*)-\s+(?P<body>.*)$")
+SERVICE_FORM = ("a service is written `- name: <image>:<tag>@<digest>` with its marker on that "
+                "line — the one form the declared-pin lint reads")
 MARKER_WORDS = ("tracked", "lockstep", "loaded", "held")
 MARKER_RE = re.compile(r"#\s*(%s):\s*(.*)$" % "|".join(MARKER_WORDS))
 IMAGE_REF_RE = re.compile(
@@ -2024,10 +2033,15 @@ def find_image_lines(root: str) -> list:
     """Every image line in the declared homes under `root`, by path then line — each
     `parse_image_line` result plus `path` and `line`. A `name:` counts only inside the block
     form (directly under a valueless `image:`, more indented); anywhere else it is a name.
-    Files are read as text; an unreadable home is skipped (the lint walks the same set and
-    reds what it cannot read)."""
+    In a CI home a `services:` list's items are images too: an item written `- name: <ref>`
+    reads like any image line; any other item (a bare string, a map opening with another
+    key, an empty name) and a list written inline come back with `error` (SERVICE_FORM), so
+    the lint reds them by line; an item's other keys are its own. Files are read as text;
+    an unreadable home is skipped (the lint walks the same set and reds what it cannot
+    read)."""
     out = []
     for pat in IMAGE_HOMES:
+        ci = pat in CI_HOMES
         for full in sorted(glob.glob(os.path.join(root, pat))):
             rel = os.path.relpath(full, root)
             try:
@@ -2035,7 +2049,40 @@ def find_image_lines(root: str) -> list:
             except OSError:
                 continue
             block = None  # the indent of an open valueless `image:`
+            svc = None  # an open `services:` list in a CI home: [its indent, its items' indent]
             for n, raw in enumerate(lines, 1):
+                if ci:
+                    text, indent = raw.strip(), len(raw) - len(raw.lstrip())
+                    if svc is not None and text and not text.startswith("#"):
+                        item = SERVICE_ITEM_RE.match(raw)
+                        if indent < svc[0] or (indent == svc[0] and not item):
+                            svc = None  # the list ended; this line is read below
+                        else:
+                            if item and svc[1] is None:
+                                svc[1] = indent  # YAML lets the items sit at the key's indent
+                            if item and indent == svc[1]:
+                                p = None
+                                if re.match(r"name:(\s|$)", item.group("body")):
+                                    p = parse_image_line(raw.replace("-", " ", 1))
+                                if p is None or p.get("empty"):
+                                    p = {"key": "services", "indent": indent,
+                                         "value": item.group("body")[:60], "empty": False,
+                                         "interp": False, "marker": None, "error": SERVICE_FORM}
+                                out.append({**p, "path": rel, "line": n})
+                            continue
+                    m = SERVICES_RE.match(raw)
+                    if m:
+                        if block is not None and indent <= block:
+                            block = None
+                        rest = m.group("rest").strip()
+                        if not rest or rest.startswith("#"):
+                            svc = [indent, None]
+                        else:
+                            out.append({"key": "services", "indent": indent, "value": rest[:60],
+                                        "empty": False, "interp": False, "marker": None,
+                                        "error": "services written inline — " + SERVICE_FORM,
+                                        "path": rel, "line": n})
+                        continue
                 p = parse_image_line(raw, toml=rel.endswith(".toml"))
                 if p is None:
                     if raw.strip() and not raw.lstrip().startswith("#") and block is not None \
@@ -6591,10 +6638,19 @@ def _self_test():
             raise _RegErr(404)
 
         LINE_LEAD = '  majors = "line";\n'
+        # the patch and the hop each carry a lockstep copy, both in ONE gate file — Authentik's
+        # shape ([[authentik-walk-in-gate]]): a label route and a line hop moving their copies
+        LOCK_LEAD = '  lockstep = "ci/forge-gate.yml";\n'
         for nm in ("akpatch", "akhop", "akrc", "akdark", "akcur", "akback"):
             with open(os.path.join(wsl, "app/x/%s-image.nix" % nm), "w") as f:
                 f.write(recipe_text("x/" + nm, "2026.8", "label:org.opencontainers.image.version",
-                                    L83, nm, "2026.8.3", extra=LINE_LEAD))
+                                    L83, nm, "2026.8.3",
+                                    extra=LINE_LEAD + (LOCK_LEAD if nm in ("akpatch", "akhop")
+                                                       else "")))
+        os.makedirs(os.path.join(wsl, "ci"))
+        with open(os.path.join(wsl, "ci/forge-gate.yml"), "w") as f:
+            f.write("walk-patch:\n  image:\n    name: x/akpatch:2026.8.3@%s\n"
+                    "walk-hop:\n  image:\n    name: x/akhop:2026.8.3@%s\n" % (L83, L83))
         globals()["WORK_DIR"] = wsl
         urllib.request.urlopen = _line_stub
 
@@ -6630,15 +6686,22 @@ def _self_test():
                   (outcome, "never backwards" in reason), ("held", True))
             rows = {os.path.basename(kk).removesuffix("-image.nix"): v
                     for kk, v in (_state.get("recipes") or {}).items()}
-            check("line walk: the receipt names the hop and the wait",
+            check("line walk: the receipt names the hop, the lockstep file and the wait",
                   (_recipe_line(rows.get("akhop", {})), _recipe_line(rows.get("akpatch", {}))),
-                  ("akhop 2026.8.3 → 2026.11.0 (dry) (line hop 2026.8 → 2026.11)",
-                   "akpatch 2026.8.3 → 2026.8.4 (dry) ⚠ line 2026.11 is out — the newest "
-                   "2026.8 patch comes first"))
+                  ("akhop 2026.8.3 → 2026.11.0 (dry) (line hop 2026.8 → 2026.11, "
+                   "+ci/forge-gate.yml)",
+                   "akpatch 2026.8.3 → 2026.8.4 (dry) (+ci/forge-gate.yml) ⚠ line 2026.11 is "
+                   "out — the newest 2026.8 patch comes first"))
             globals()["prefetch_image"] = lambda *a, **k: "sha256-line="
-            check("line walk: the hop and the patch are written, nothing else",
+            check("line walk: the hop and the patch are written with their one lockstep file, "
+                  "nothing else",
                   resolve_recipes(dry=False),
-                  ["app/x/akhop-image.nix", "app/x/akpatch-image.nix"])
+                  ["app/x/akhop-image.nix", "app/x/akpatch-image.nix", "ci/forge-gate.yml"])
+            gate_txt = open(os.path.join(wsl, "ci/forge-gate.yml")).read()
+            check("line walk: the shared lockstep file carries both new copies — the patch's and "
+                  "the hop's, each read from its label — and neither old one",
+                  ("x/akpatch:2026.8.4@%s" % L84 in gate_txt, "x/akhop:2026.11.0@%s" % L110 in gate_txt,
+                   "2026.8.3@" in gate_txt), (True, True, False))
             hop_txt = open(os.path.join(wsl, "app/x/akhop-image.nix")).read()
             patch_txt = open(os.path.join(wsl, "app/x/akpatch-image.nix")).read()
             check("line walk: the hop moved the pins AND the trackedTag line; the patch kept "
@@ -6758,6 +6821,52 @@ def _self_test():
                   '    image = "moby/buildkit:rootless@%s"  # tracked: rootless\n' % NEW), 2)
         check("images: the title names only what moved", images_title_suffix(),
               "; images: moby/buildkit:rootless, nixos/nix:*.*.*, python:3.12-alpine")
+        # a CI home's services list ([[authentik-walk-in-gate]]) — its own root, so the homes
+        # above keep their numbers: `- name:` items read with their markers (a compact list
+        # too), an item's own keys skipped, every other form refused by line, and a compose
+        # file's `services:` map left to the compose rules
+        wss = tempfile.mkdtemp(prefix="press-svc-")
+        try:
+            os.makedirs(os.path.join(wss, "ci"))
+            os.makedirs(os.path.join(wss, "app", "x"))
+            with open(os.path.join(wss, "ci/svc.yml"), "w") as f:
+                f.write("walk:\n  image:\n    name: x/app:1@%s  # lockstep: app/x/app-image.nix\n"
+                        "  services:\n    - name: postgres:18-alpine@%s  # tracked: 18-alpine\n"
+                        "      alias: db\n      command:\n        - postgres\n"
+                        "    # a comment inside the list\n  script:\n    - echo services: none\n"
+                        "compact:\n  services:\n  - name: redis:8@%s  # tracked: 8\n"
+                        "    alias: cache\n  image: x/other:2@%s  # tracked: 2\n"
+                        "refused:\n  services:\n    - postgres:18\n    - alias: x\n"
+                        "      name: redis:8\n    - name:\n        docker: {}\n"
+                        "inline:\n  services: [postgres:18]\n" % (OLD, OLD, OLD, OLD))
+            with open(os.path.join(wss, "app/x/compose.yaml"), "w") as f:
+                f.write("services:\n  app:\n    image: ${X_IMAGE:?store-loaded}\n"
+                        "    cap_add:\n      - NET_ADMIN\n")
+            found = find_image_lines(wss)
+            check("find_image_lines: a CI home's services — `- name:` items read with their "
+                  "markers, a compact list too, an item's own keys skipped, a bare string, a "
+                  "map opening with another key, an empty name and an inline list refused by "
+                  "line, compose's services map untouched",
+                  [(l["path"], l["line"], l["key"], l.get("marker"), bool(l.get("error")))
+                   for l in found],
+                  [("app/x/compose.yaml", 3, "image", None, False),
+                   ("ci/svc.yml", 3, "name", ("lockstep", "app/x/app-image.nix"), False),
+                   ("ci/svc.yml", 5, "name", ("tracked", "18-alpine"), False),
+                   ("ci/svc.yml", 14, "name", ("tracked", "8"), False),
+                   ("ci/svc.yml", 16, "image", ("tracked", "2"), False),
+                   ("ci/svc.yml", 19, "services", None, True),
+                   ("ci/svc.yml", 20, "services", None, True),
+                   ("ci/svc.yml", 22, "services", None, True),
+                   ("ci/svc.yml", 25, "services", None, True)])
+            got = {l["line"]: l for l in found if l["path"] == "ci/svc.yml"}
+            check("find_image_lines: a service's reference parses like an image line's, and a "
+                  "refusal names the one form read",
+                  ((got.get(5) or {}).get("image"), (got.get(5) or {}).get("tag"),
+                   (got.get(5) or {}).get("digest"), (got.get(19) or {}).get("error"),
+                   (got.get(25) or {}).get("error", "").startswith("services written inline")),
+                  ("postgres", "18-alpine", OLD, SERVICE_FORM, True))
+        finally:
+            shutil.rmtree(wss, ignore_errors=True)
         resolve_images(dry=True)
         check("images: after the move every walked group is current",
               [r["outcome"] for k, r in sorted(_state["images"].items())

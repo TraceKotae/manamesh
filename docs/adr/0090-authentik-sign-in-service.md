@@ -69,6 +69,18 @@
   mapping sends `email_verified: true` — honest because every address is declared and people cannot change
   their own, which the declarations check now converges and asserts (`default_user_change_email` off). The
   app's client secret reaches the blueprint by variable name from sops, never through the bundle.
+- Amended: 2026-09-28 — **every version move is walked in the forge gate before it merges** (decisions 8 and 10;
+  session 7 of [[authentik-sign-in]]; Daniel: *"1. all 5 2. lets accept the convention"*, and on the build as
+  proposed, *"1. ok"*). A merge request that changes the recipe, the blueprints, the walk, the declarations
+  check or the gate file runs `authentik-walk`: the new image — the recipe's one registry copy in
+  `ci/forge-gate.yml`, moved by the press in the recipe's commit (`lockstep`) — started with upstream's `ak
+  allinone` against a scratch PostgreSQL, on a secret key and a stand-in for every app's client secret the job
+  makes; then the declarations check with the repo's blueprints and no hardware key; then the walk. It is
+  green only on a clean check and every door behaving, and a red cannot merge; on a press MR a red stops the
+  whole press before its ladder with nothing touched, until the version is fixed or Authentik is held (the
+  kestra convention, ADR-0065's 2026-09-03 amendment). A scratch database proves the new version's flows,
+  stages and policies under our blueprints; the upgrade of the real accounts shows only on msa2, after the
+  landing, which is why both walks exist.
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2),
   [0075](0075-store-built-images.md) (the store-built image),
   [0013](0013-access-control-model.md) (capability groups; the first computed one),
@@ -148,7 +160,8 @@ which was also Daniel's lean ("nix pulls, docker runs").
 10. **Failure signals:** a Gatus row on the people's door's readiness (server, database, web app); docker's
     health mark on the worker, which reds `hosts_msa2` like any container's (0033's 2026-09-27
     amendment); the declarations check as a failed unit; and, since 2026-09-28, the flow walk's row
-    `services_authentik-sign-in`, pushed whenever the pod comes up on something new.
+    `services_authentik-sign-in`, pushed whenever the pod comes up on something new — and, before a
+    merge, the forge gate's `authentik-walk`, red on the merge request.
 
 ## Consequences
 
