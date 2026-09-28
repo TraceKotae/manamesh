@@ -10,7 +10,7 @@ six-digit code from their phone. It runs on msa2, reachable only over the mesh, 
 `https://auth.manamesh.org` for people, and `https://auth-admin.manamesh.org:8443` for its
 administrator, which only Daniel's two admin stations can reach
 ([ADR-0090](../../docs/adr/0090-authentik-sign-in-service.md)). No app uses it yet; SilverBullet is the
-first that will ([[silverbullet-setup]]).
+first that will ([[silverbullet-sso]]).
 
 ## No GitLab server, ever
 
@@ -190,3 +190,9 @@ that moves this recipe backwards, or moves its `trackedTag` line and its pin apa
 deletes everything it made — run it after anything that could change how signing in works (its header
 has the command and the list of what it proves). It walks the reset too, with the mail captured in its own
 process, so it never sends one. It fails if any policy raises while it runs.
+
+**Rehearse a blueprint change before it lands**, on the live database: inside the worker, open one
+transaction, apply the branch's blueprints (`Importer.from_string(…).apply()`, file-name order), run the
+walk's source in it, then raise to roll everything back. Nothing persists — Authentik's cache lives in the
+same database — and the walk mails nothing. It holds its rows for the walk's two minutes, so a sign-in in
+that window waits. Session 5 of [[authentik-sign-in]] found three faults this way before its MR existed.
