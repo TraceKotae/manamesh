@@ -31,6 +31,7 @@
     ./matrix-users.nix # declarative Matrix accounts — same access-matrix split (ADR-0029)
     ./gitlab-users.nix # declarative GitLab accounts + project access — the access-matrix split (Phase 8)
     ./authentik-declarations.nix # Authentik's blueprints applied and its invariants asserted, at switch and hourly (ADR-0090)
+    ./silverbullet-users.nix # SilverBullet's accounts declared, and no other allowed — at switch and hourly (ADR-0091)
     ./backups.nix # Kopia stop->snapshot->start orchestrator + nas-side trigger (ADR-0011 Phase 9)
     ./health-publisher.nix # push host health to Gatus on the Pi (ADR-0033 Phase 9, Increment 3)
     ./backup-reporter.nix # push the night's Kopia backup status to Gatus — the ADR-0033 backup seam

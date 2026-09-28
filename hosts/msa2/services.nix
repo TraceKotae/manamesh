@@ -1264,24 +1264,28 @@
   # NVMe at /var/lib/silverbullet (tmpfiles above, 1700:1700), backed up nightly with the pod stopped
   # (modules/backup-jobs.nix). Its own login guards it: the local administrator `admin`, made by the pod's
   # setup seat at the first start from the password here — for recovery and scripted checks, never handed
-  # out; people sign in through Authentik later ([[silverbullet-sso]]). Changing the password here changes
-  # nothing once the account exists (setup runs only on an empty folder). Secrets split the nextcloud way:
-  # the mesh key on netbird.keyFile, the admin password on environmentFiles. Images store-loaded
+  # out; people sign in through Authentik, their accounts declared in silverbullet-users.nix
+  # ([[silverbullet-sso]]). Changing the password here changes nothing once the account exists (setup runs
+  # only on an empty folder). Secrets split the nextcloud way: the mesh key on netbird.keyFile, the admin
+  # password and the OIDC client secret on environmentFiles. Images store-loaded
   # (ADR-0075; lane 2 per ADR-0080).
   sops.secrets."silverbullet_nb_setup_key".sopsFile = ../../app/silverbullet/secrets.yaml;
   sops.secrets."silverbullet_admin_password".sopsFile = ../../app/silverbullet/secrets.yaml;
   # SilverBullet's OIDC client secret at Authentik ([[silverbullet-sso]]) — its own file, created without a
   # decrypt (.sops.yaml, the separate-file precedent). Two readers: authentik-declarations hands it to the
   # provider's blueprint (app/authentik/blueprints/60-silverbullet.yaml), and SilverBullet signs its token
-  # requests with it. A rotation re-runs the declarations.
+  # requests with it (the setup seat writes it into authentication.json at every start). A rotation re-runs
+  # the declarations and restarts the pod, so both ends move together.
   sops.secrets."silverbullet_oidc_client_secret" = {
     sopsFile = ../../app/silverbullet/secrets-oidc.yaml;
-    restartUnits = [ "authentik-declarations.service" ];
+    restartUnits = [ "authentik-declarations.service" "manamesh-pod-silverbullet.service" ];
   };
   sops.templates."silverbullet-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."silverbullet_nb_setup_key"}";
-  sops.templates."silverbullet-app.env".content =
-    "SILVERBULLET_ADMIN_PASSWORD=${config.sops.placeholder."silverbullet_admin_password"}";
+  sops.templates."silverbullet-app.env".content = ''
+    SILVERBULLET_ADMIN_PASSWORD=${config.sops.placeholder."silverbullet_admin_password"}
+    SILVERBULLET_OIDC_CLIENT_SECRET=${config.sops.placeholder."silverbullet_oidc_client_secret"}
+  '';
 
   manamesh.pods.silverbullet = {
     enable = true;

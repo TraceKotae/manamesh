@@ -487,6 +487,17 @@ authentik-declarations:
   script:
     - nix shell --inputs-from . nixpkgs#python3 --command python3 hosts/msa2/authentik-declarations/declarations.py --self-test
 
+# SilverBullet's accounts check ([[silverbullet-sso]], ADR-0091) runs on msa2 against the live server, at
+# every switch that changes it and hourly. Its pure verdicts — every account against the declaration, the
+# single sign-on against the declared provider, the space's members — fire their seeded matrix here, on the
+# exact file msa2 runs. `--self-test` exits before the script touches SilverBullet.
+silverbullet-users:
+  extends: .gate-job
+  stage: gate
+  timeout: 10m
+  script:
+    - nix shell --inputs-from . nixpkgs#python3 --command python3 hosts/msa2/silverbullet-users/check.py --self-test
+
 # ADR-0009's recipient policy, asserted — not just "is this file scrambled?" ([[sops-recipient-guard]]).
 # Ciphertext with the WRONG recipients passes a scrambled-or-not check: on 2026-08-10 a sweep
 # of nixci's secrets from THIS repo's devShell re-encrypted them against THIS repo's

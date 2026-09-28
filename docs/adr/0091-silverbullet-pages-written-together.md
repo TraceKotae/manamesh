@@ -11,6 +11,12 @@
 - Amended: 2026-09-28 — **the pod's one outbound mesh rule is Authentik's people's door** (decision 6;
   session 2 of [[silverbullet-together]], Daniel's go): `srv_acc_authentik -> scar_authentik:443`, for
   OpenID Connect's server-side half.
+- Amended: 2026-09-28 — **people sign in through Authentik, and every account is declared** (decision 4;
+  session 2 of [[silverbullet-together]], Daniel: *"1. ok 2. ok 3. ok"*). The setup seat writes the sign-on
+  into `authentication.json` at every start, with the server stopped — skipping upstream's draft → test →
+  activate gate in the Dashboard on purpose: the test needs a person's sign-in inside `admin`'s browser
+  session, `admin` is handed to nobody, and `admin` is also the way back in if the sign-on is wrong. Accounts
+  are declared in `hosts/msa2/silverbullet-users.nix`, and one nobody declared fails the check.
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, and its 2026-09-27 amendment),
   [0075](0075-store-built-images.md) (the store-built image),
   [0013](0013-access-control-model.md) (capability groups),
@@ -67,7 +73,11 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
    and is handed to nobody; it is on `silverbullet setup`'s command line for the one run that creates the
    account (Daniel: *"yes"*, with the password never echoed into a transcript). Once the account exists
    the setup never runs again, so changing the secret changes nothing — the password is changed in the
-   Dashboard, and the secret updated to match. People sign in through Authentik ([[silverbullet-sso]]).
+   Dashboard, and the secret updated to match. People sign in through Authentik — amended 2026-09-28:
+   single sign-on written by the setup seat at every start, a fixed provider id, the client secret from
+   sops; each person's account declared in `hosts/msa2/silverbullet-users.nix` and bound at their first
+   sign-in to the Authentik account whose address it expects. `admin` is the only account with a password,
+   and the check that declares the others signs in as it.
 5. **One space, closed to visitors.** The space at `/` gives visitors without an account nothing, runs
    no shell, and keeps its history locally (upstream's managed revisions); Kopia is its off-box copy. Any
    further space gets its own hostname, upstream's hardened profile for a group not fully trusted.
@@ -95,8 +105,11 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
   libraries, Mermaid and URI imports keep working. The class — containers reaching their host — is
   [[container-host-door-deny]]. Since the sign-in path (amended 2026-09-28) Authentik's people's door is
   on that list too — a door every writer can already open from their own device.
-- SilverBullet's own session outlives an account turned off at Authentik: taking someone's access away
-  means both, until [[silverbullet-sso]] says otherwise.
+- SilverBullet's own session outlives an account turned off at Authentik (it never asks Authentik again
+  after a sign-in): taking someone's access away means both — `enabled = false` in the declaration ends their
+  SilverBullet sessions, which is why it is declared here too.
+- A person's account binds at their first sign-in for good; an Authentik account that is replaced (a new
+  subject) cannot take it over — the SilverBullet account is deleted and declared again.
 - The admin API cannot be driven by token while the primary URL is set; a check that declares accounts
   signs in by cookie as `admin`.
 - Upstream moves fast (a minor about monthly). The press takes each release; the setup seat's refusal is

@@ -48,6 +48,12 @@ services:
   #   * every start -> REFUSES (exit 1, so SilverBullet never starts and Gatus reds) unless the data folder
   #     is multi-space, has users, and server.json still names this primary URL. A stray non-dot file in
   #     an empty data folder would otherwise boot single-space mode silently (boot.rs).
+  #   * every start -> writes authentication.json, the single sign-on through Authentik ([[silverbullet-sso]]):
+  #     the provider active, its id fixed (hosts/msa2/silverbullet-users.nix declares accounts against it),
+  #     the client secret from sops. Written with the server stopped, so upstream's draft -> test ->
+  #     activate gate in the Dashboard is skipped on purpose — the local admin is the way back in, and a
+  #     real sign-in is the test (Daniel, 2026-09-28: "1. ok"). A Dashboard change to it lasts until the
+  #     pod's next start. No secret -> REFUSES.
   setup:
     image: ${SILVERBULLET_IMAGE:?store-loaded image (app/silverbullet/image.nix -> services.nix images)}
     container_name: silverbullet-setup
@@ -60,7 +66,12 @@ services:
     security_opt: ["no-new-privileges:true"]
     environment:
       SB_ADMIN_PASSWORD: ${SILVERBULLET_ADMIN_PASSWORD:?set SILVERBULLET_ADMIN_PASSWORD (sops -> EnvironmentFile in services.nix)}
+      SB_OIDC_CLIENT_SECRET: ${SILVERBULLET_OIDC_CLIENT_SECRET:?set SILVERBULLET_OIDC_CLIENT_SECRET (sops -> EnvironmentFile in services.nix)}
       PRIMARY_URL: https://silverbullet.manamesh.org
+      # Authentik's provider for this app (app/authentik/blueprints/60-silverbullet.yaml); the issuer is
+      # compared character for character, trailing slash included (openidconnect's discovery)
+      OIDC_ISSUER: https://auth.manamesh.org/application/o/silverbullet/
+      OIDC_PROVIDER_ID: f48b0d4c-10ed-4dc8-a335-a98c36587632
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
@@ -75,7 +86,14 @@ services:
         done
         grep -q "\"primaryUrl\": \"$$PRIMARY_URL\"" /data/server.json \
           || { echo "setup: REFUSE — server.json does not name $$PRIMARY_URL"; exit 1; }
-        echo "setup: ok"
+        case "$$SB_OIDC_CLIENT_SECRET" in
+          *[!0-9a-f]*|"") echo "setup: REFUSE — the OIDC client secret is missing or not hex"; exit 1 ;;
+        esac
+        umask 077
+        printf '{\n  "revision": 1,\n  "enabled": true,\n  "active": {\n    "providerId": "%s",\n    "issuer": "%s",\n    "centralOrigin": "%s",\n    "clientId": "silverbullet",\n    "clientSecret": "%s",\n    "workspaceDomain": "",\n    "buttonLabel": "Sign in with manamesh"\n  },\n  "draft": null,\n  "testedRevision": 1\n}\n' \
+          "$$OIDC_PROVIDER_ID" "$$OIDC_ISSUER" "$$PRIMARY_URL" "$$SB_OIDC_CLIENT_SECRET" > /data/authentication.json.new
+        mv /data/authentication.json.new /data/authentication.json
+        echo "setup: ok — single sign-on through $$OIDC_ISSUER, provider $$OIDC_PROVIDER_ID"
     volumes:
       - /var/lib/silverbullet:/data      # NVMe (1700:1700, tmpfiles)
     restart: "no"
