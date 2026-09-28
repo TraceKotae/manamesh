@@ -4,9 +4,12 @@
 # default brand and its flows (password with the second factor skipped for anyone without one): the
 # default brand upstream creates stays in the database, no longer default and matching no host.
 #
-# Logout and the user settings pages are upstream's own flows. The admin door's recovery flow is the link
-# (10-people.yaml): a link Daniel creates there carries that door's address — he changes it to
-# auth.manamesh.org before sending (Daniel, 2026-09-27: the accepted cost of the admin door).
+# Logout and the user settings pages are upstream's own flows. A brand's recovery flow is two things: the
+# "Forgot password?" on its password page (stages/password/stage.py), and the flow a link created through
+# that door runs (core/api/users.py). The people's is the reset (10-people.yaml) — only akadmin creates
+# links, and never at the people's door. The admin door's is the link (10-people.yaml): a link Daniel
+# creates there carries that door's address — he changes it to auth.manamesh.org before sending (Daniel,
+# 2026-09-27: the accepted cost of the admin door).
 version: 1
 metadata:
   name: manamesh - the doors
@@ -26,6 +29,7 @@ entries:
       flow_authentication: !Find [authentik_flows.flow, [slug, manamesh-sign-in]]
       flow_invalidation: !Find [authentik_flows.flow, [slug, default-invalidation-flow]]
       flow_user_settings: !Find [authentik_flows.flow, [slug, default-user-settings-flow]]
+      flow_recovery: !Find [authentik_flows.flow, [slug, manamesh-reset]]
 
   - model: authentik_brands.brand
     identifiers:

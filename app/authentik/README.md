@@ -54,13 +54,22 @@ hand in the admin UI included — because an account here opens every app that t
   lands, the check's journal says `NOTE account <name> created`. Then Daniel, at the admin door:
   *Directory → Users → the person → Create recovery link*. **The link carries the admin door's address —
   change `auth-admin.manamesh.org:8443` to `auth.manamesh.org` before sending it.** It sets a password,
-  then the phone code, then signs them in; it works once, within a day.
+  then the phone code, then signs them in and ends every other session they hold; it works once, within a
+  day.
 - **Someone leaves:** `is_active: false` in their second entry. The entries stay: dropping them would leave
   an account no entry declares, and the check would fail the landing that dropped them.
 - **A lost phone:** delete the person's old phone-code device (*Directory → Users → the person → MFA
-  devices*), then send a new link.
-- **A forgotten password:** a new link, for now. Resets by mail, with the phone code asked before the
-  new password, are [[authentik-password-reset-mail]].
+  devices*), then send a new link — using it signs the lost phone out, whatever session it held.
+- **A forgotten password:** *Forgot username or password?* on the sign-in page (*Forgot password?* on the
+  password page), and the person does the rest. Their name or address → a mail with a link (§Mail) → once
+  the link is opened on a device the mesh lets reach the people's door, their **phone code** → a new
+  password → signed in, and every other session they held ended. The mail alone resets nothing, and
+  neither does the phone. The link works once, within 30 minutes. A name nobody holds is told the mail was
+  sent, and nothing is sent. akadmin and a turned-off account are refused before any mail, which tells a
+  mesh visitor that the name exists (accepted, ADR-0090). Without a phone code on record the reset stops
+  after the mail: that is a lost phone, above. The check asserts the reset's order every run.
+- **Don't use the admin door's *Email recovery link*.** The mailed link carries the admin door's address,
+  which people cannot reach. Create the link and send it yourself, as above.
 
 ## The administrator's keys, and the way in without one
 
@@ -179,4 +188,5 @@ that moves this recipe backwards, or moves its `trackedTag` line and its pin apa
 
 `app/authentik/tools/flow-walk.py` walks both doors' flows inside the worker with a throwaway account and
 deletes everything it made — run it after anything that could change how signing in works (its header
-has the command and the list of what it proves).
+has the command and the list of what it proves). It walks the reset too, with the mail captured in its own
+process, so it never sends one. It fails if any policy raises while it runs.

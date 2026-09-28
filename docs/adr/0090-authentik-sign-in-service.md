@@ -40,6 +40,17 @@
   the worker's own settings, no mail sent, and fails when it cannot: a reset is asked for on the day
   someone needs it, and a dead credential would otherwise be found by the person locked out (decision 7's
   break-glass reason). Never at a switch or at boot, where an SMTP hiccup would roll a landing back.
+- Amended: 2026-09-28 — **a forgotten password resets by mail, and the phone code before the new password**
+  (decisions 4 and 5; session 5 of [[authentik-sign-in]], Daniel: *"all as recommended."*). The reset runs
+  at the people's door only: name or address → a mail with a link, valid 30 minutes and spent by its
+  confirm click → the phone code, refusing a person with none on record → a new password → signed in. The
+  mail alone resets nothing, nor does the phone. A name nobody holds is told the mail was sent and nothing
+  is sent; akadmin and a turned-off account are refused before any mail — which tells a mesh visitor that
+  the name exists, a departure from the usual never-reveal rule, accepted rather than rewriting the flow's
+  context from inside a policy. A password set by the reset or by a link now ends every other session the
+  person holds (upstream's login keeps them unless told — measured), so a lost phone's session ends with the
+  new link. The declarations check asserts the reset's order, unskippable, every run; the flow walk walks
+  it with the mail captured in its own process.
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2),
   [0075](0075-store-built-images.md) (the store-built image),
   [0013](0013-access-control-model.md) (capability groups; the first computed one),

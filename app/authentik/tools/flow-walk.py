@@ -19,7 +19,16 @@ What it proves, one PASS line each (a FAIL line and exit 1 otherwise):
     the people's (nginx's refusal of the recovery key at the people's door is proven from a peer);
   upstream's closed doors: its own sign-in flow and backup-code enrollment refuse a visitor;
   the link: it cannot be started without one; a link made at the admin door sets a password, then a
-    phone code, then signs the person in; it is spent once used; the new password + code sign in.
+    phone code, then signs the person in; it is spent once used; the new password + code sign in;
+  the reset: the sign-in page offers it; a name nobody holds is told "sent" and nothing is sent; akadmin
+    and a turned-off account are refused before any mail; a person — by name or by address — is mailed a
+    link to the people's door; the link asks for the phone code before any password, a wrong code gets no
+    further, the right one leads to a new password and a signed-in person, and the person's session on
+    another device is ended; it is spent once used; a person with no phone code gets the mail and no
+    further; the new password + code sign in; it refuses at the admin door;
+  and no policy raises while it walks — a name nobody holds included.
+
+Mail is captured in the walk's own process — the mail stage's hand-off is replaced — so nothing is ever sent.
 
 Every account and device it creates is deleted at the end, pass or fail. The declarations check reds any
 account no blueprint declares, but reads these (`flow-walk-*`) as a note while they are younger than ten
@@ -29,9 +38,11 @@ minutes — one older than that means a walk did not clean up, and it reds.
 import base64
 import json
 from importlib import import_module
+import re
 import secrets
 import sys
 import time
+from unittest import mock
 from urllib.parse import parse_qs, quote, urlparse
 
 from authentik.root.setup import setup
@@ -47,6 +58,7 @@ from django.test import Client, RequestFactory  # noqa: E402
 
 from authentik.brands.models import Brand  # noqa: E402
 from authentik.core.models import User, default_token_duration  # noqa: E402
+from authentik.events.models import Event  # noqa: E402
 from authentik.flows.exceptions import FlowNonApplicableException  # noqa: E402
 from authentik.flows.models import FlowToken  # noqa: E402
 from authentik.flows.planner import PLAN_CONTEXT_PENDING_USER, FlowPlanner  # noqa: E402
@@ -59,6 +71,22 @@ from authentik.tenants.models import Tenant  # noqa: E402
 PEOPLE = "auth.manamesh.org"
 ADMIN = "auth-admin.manamesh.org:8443"
 FAILED = []
+SENT = []  # (to, subject, text body) of every mail a stage hands over — captured here, never sent
+
+
+def capture(stage, *messages):
+    """Stands in for the mail stage's hand-off to the worker (stages/email/stage.py imports send_mails)."""
+    for m in messages:
+        SENT.append((list(m.to), m.subject, m.body))
+
+
+def policy_exceptions() -> int:
+    return Event.objects.filter(action="policy_exception").count()
+
+
+def mailed_link(body: str) -> str:
+    found = re.search(r"https://\S+", body or "")
+    return found.group(0) if found else ""
 
 
 def check(ok: bool, what: str, detail: str = "") -> None:
@@ -134,7 +162,10 @@ def signed_in_as(c: Client) -> str | None:
 
 made_users, made_devices = [], []
 tenant = Tenant.objects.get(schema_name="public")
+mail = mock.patch("authentik.stages.email.stage.send_mails", capture)
 with tenant:
+    raised_before = policy_exceptions()
+    mail.start()
     try:
         akadmin = User.objects.get(username="akadmin")
         suffix = secrets.token_hex(4)
@@ -172,6 +203,16 @@ with tenant:
         r = answer(c, "manamesh-sign-in", {"component": "ak-stage-identification", "uid_field": "akadmin"})
         check(r.get("component") == "ak-stage-access-denied",
               "people's door: akadmin is refused", json.dumps(r)[:300])
+
+        # a name nobody holds meets the admin question as an unsaved stand-in (10-people.yaml, is-admin)
+        raised = policy_exceptions()
+        c = client(PEOPLE)
+        start(c, "manamesh-sign-in")
+        r = answer(c, "manamesh-sign-in",
+                   {"component": "ak-stage-identification", "uid_field": f"flow-walk-nobody-{suffix}"})
+        check(r.get("component") == "ak-stage-password" and policy_exceptions() == raised,
+              "people's door: a name nobody holds is asked for a password like anyone, and no policy raises",
+              f"{json.dumps(r)[:200]}; policy exceptions {raised} -> {policy_exceptions()}")
 
         # ---- the admin door ----
         c = client(ADMIN)
@@ -272,13 +313,126 @@ with tenant:
         r, c = sign_in(PEOPLE, "manamesh-sign-in", carol.username, new_password, code_for(key))
         check(r.get("component") == "xak-flow-redirect" and signed_in_as(c) == carol.username,
               "link: the new password and phone code sign in at the people's door", json.dumps(r)[:300])
+
+        # ---- the reset ----
+        c = client(PEOPLE)
+        r = start(c, "manamesh-sign-in")
+        check("/if/flow/manamesh-reset/" in (r.get("recovery_url") or ""),
+              "reset: the sign-in page offers it (\"Forgot username or password?\")", json.dumps(r)[:300])
+        r = answer(c, "manamesh-sign-in", {"component": "ak-stage-identification", "uid_field": alice.username})
+        check((r.get("recovery_url") or "") == f"https://{PEOPLE}/if/flow/manamesh-reset/",
+              "reset: so does the password page (\"Forgot password?\")", json.dumps(r)[:300])
+        r = start(client(ADMIN), "manamesh-reset")
+        check(r.get("component") == "ak-stage-access-denied", "reset: refuses at the admin door",
+              json.dumps(r)[:300])
+
+        def ask_reset(uid: str) -> tuple[dict, list]:
+            """Ask for a reset at the people's door: the answer, and the mails it handed over."""
+            sent = len(SENT)
+            c = client(PEOPLE)
+            start(c, "manamesh-reset")
+            r = answer(c, "manamesh-reset", {"component": "ak-stage-identification", "uid_field": uid})
+            return r, SENT[sent:]
+
+        def token_in(mails: list) -> str:
+            return parse_qs(urlparse(mailed_link(mails[-1][2] if mails else "")).query).get("flow_token", [""])[0]
+
+        r, mails = ask_reset(f"flow-walk-nobody-{suffix}")
+        check(r.get("component") == "ak-stage-email" and not mails,
+              "reset: a name nobody holds is told the mail was sent, and nothing is sent",
+              f"{json.dumps(r)[:200]}; {len(mails)} mail(s)")
+        r, mails = ask_reset("akadmin")
+        check(r.get("component") == "ak-stage-access-denied" and not mails,
+              "reset: akadmin is refused before any mail", f"{json.dumps(r)[:200]}; {len(mails)} mail(s)")
+        off = User.objects.create(username=f"flow-walk-off-{suffix}", name="flow walk, turned off",
+                                  email=f"flow-walk-off-{suffix}@example.invalid", is_active=False)
+        made_users.append(off)
+        r, mails = ask_reset(off.username)
+        check(r.get("component") == "ak-stage-access-denied" and not mails,
+              "reset: a turned-off account is refused before any mail", f"{json.dumps(r)[:200]}; {len(mails)} mail(s)")
+
+        # a person with a phone code and an address, already signed in on another device
+        dora = User.objects.create(username=f"flow-walk-reset-{suffix}", name="flow walk, reset",
+                                   email=f"flow-walk-reset-{suffix}@example.invalid")
+        made_users.append(dora)
+        dora.set_password(password)
+        dora.save()
+        dora_dev = TOTPDevice.objects.create(user=dora, name="flow walk", confirmed=True, digits=6)
+        made_devices.append(dora_dev)
+        r, elsewhere = sign_in(PEOPLE, "manamesh-sign-in", dora.username, password, code_for(dora_dev.bin_key))
+        check(signed_in_as(elsewhere) == dora.username,
+              "reset: the person is signed in on another device first", json.dumps(r)[:200])
+
+        r, mails = ask_reset(dora.email)
+        check(r.get("component") == "ak-stage-email" and len(mails) == 1 and dora.email in mails[0][0][0],
+              "reset: asked by address, the person is mailed", f"{json.dumps(r)[:200]}; {len(mails)} mail(s)")
+        r, mails = ask_reset(dora.username)
+        link = urlparse(mailed_link(mails[-1][2] if mails else ""))
+        token = token_in(mails)
+        check(r.get("component") == "ak-stage-email" and len(mails) == 1 and dora.email in mails[0][0][0]
+              and link.netloc == PEOPLE and link.path == "/if/flow/manamesh-reset/" and token,
+              "reset: asked by name, the person is mailed a link to the people's door",
+              f"{json.dumps(r)[:200]}; {len(mails)} mail(s); link {link.scheme}://{link.netloc}{link.path}")
+
+        next_step()  # the person's code is spent for the step the other device signed in on
+        c = client(PEOPLE)  # the device the mail is opened on
+        r = start(c, "manamesh-reset", f"flow_token={token}")
+        check(r.get("component") == "ak-stage-consent",
+              "reset: the link first asks to confirm — a mail scanner that only opens it spends nothing",
+              json.dumps(r)[:300])
+        r = answer(c, "manamesh-reset", {"component": "ak-stage-consent", "token": r.get("token", "")},
+                   f"flow_token={token}")
+        check(r.get("component") == "ak-stage-authenticator-validate",
+              "reset: then the phone code, before any password", json.dumps(r)[:300])
+        r = answer(c, "manamesh-reset", {"component": "ak-stage-authenticator-validate",
+                                         "code": code_for(dora_dev.bin_key, t_offset=-3600)}, f"flow_token={token}")
+        dora.refresh_from_db()
+        check(r.get("component") == "ak-stage-authenticator-validate" and dora.check_password(password),
+              "reset: a wrong code gets no further", json.dumps(r)[:300])
+        time.sleep(3)  # a failed code shuts the device for a second, doubling per failure (authenticator/models.py)
+        r = answer(c, "manamesh-reset", {"component": "ak-stage-authenticator-validate",
+                                         "code": code_for(dora_dev.bin_key)}, f"flow_token={token}")
+        check(r.get("component") == "ak-stage-prompt", "reset: the right code leads to a new password",
+              json.dumps(r)[:300])
+        new_password = secrets.token_urlsafe(18)
+        r = answer(c, "manamesh-reset", {"component": "ak-stage-prompt", "password": new_password,
+                                         "password_repeat": new_password}, f"flow_token={token}")
+        dora.refresh_from_db()
+        check(r.get("component") == "xak-flow-redirect" and signed_in_as(c) == dora.username
+              and dora.check_password(new_password),
+              "reset: the new password is written and the person signed in", json.dumps(r)[:300])
+        check(signed_in_as(elsewhere) is None, "reset: the person's session on the other device is ended")
+        r = start(client(PEOPLE), "manamesh-reset", f"flow_token={token}")
+        check(r.get("component") == "ak-stage-identification",
+              "reset: the link is spent once used — opening it again starts a new reset", json.dumps(r)[:300])
+        next_step()
+        r, c = sign_in(PEOPLE, "manamesh-sign-in", dora.username, new_password, code_for(dora_dev.bin_key))
+        check(r.get("component") == "xak-flow-redirect" and signed_in_as(c) == dora.username,
+              "reset: the new password and phone code sign in", json.dumps(r)[:300])
+
+        # a person with no phone code on record: the mail, and no further
+        bob.email = f"flow-walk-nocode-{suffix}@example.invalid"
+        bob.save()
+        r, mails = ask_reset(bob.username)
+        token = token_in(mails)
+        c = client(PEOPLE)
+        r = start(c, "manamesh-reset", f"flow_token={token}")
+        r = answer(c, "manamesh-reset", {"component": "ak-stage-consent", "token": r.get("token", "")},
+                   f"flow_token={token}")
+        bob.refresh_from_db()
+        check(len(mails) == 1 and r.get("component") == "ak-stage-access-denied" and bob.check_password(password)
+              and signed_in_as(c) is None,
+              "reset: a person with no phone code gets the mail and no further", json.dumps(r)[:300])
     finally:
+        mail.stop()
         for d in made_devices:
             type(d).objects.filter(pk=d.pk).delete()
         for u in made_users:
             User.objects.filter(pk=u.pk).delete()
         left = User.objects.filter(username__startswith="flow-walk-").count()
         check(left == 0, "cleanup: no flow-walk account left", f"{left} left")
+        check(policy_exceptions() == raised_before, "no policy raised while the walk ran",
+              f"policy exceptions {raised_before} -> {policy_exceptions()}")
 
 print(f"flow-walk: {len(FAILED)} failure(s)" if FAILED else "flow-walk: every door behaves", flush=True)
 sys.exit(1 if FAILED else 0)

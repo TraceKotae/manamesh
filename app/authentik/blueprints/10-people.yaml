@@ -11,8 +11,15 @@
 #
 # The link: Daniel creates it for a person at the admin door (Directory -> Users -> the person ->
 # "Create recovery link"), changes its host to auth.manamesh.org and sends it. It sets a password, then
-# the phone code, then signs the person in. It cannot be started without one: its only way in is a plan
-# that already names the person (the flow policy below), and a link is spent when it is used.
+# the phone code, then signs the person in and ends every other session they hold. It cannot be started
+# without one: its only way in is a plan that already names the person (the flow policy below), and a
+# link is spent when it is used.
+#
+# The reset: "Forgot username or password?" on the sign-in page ("Forgot password?" on its password page).
+# Name or address -> a mail with a link, through Mailgun (app/authentik/README.md §Mail) -> once the link is
+# opened, the phone code -> a new password -> signed in, every other session ended. Neither the mail alone
+# nor the phone alone resets anything (Daniel, 2026-09-27: "yes to mailgun pw resets."; the shape,
+# 2026-09-28: "all as recommended."). The declarations check asserts the order.
 version: 1
 metadata:
   name: manamesh - the people's door
@@ -46,6 +53,29 @@ entries:
     attrs:
       order: 0
 
+  # The reset's flow (its stages are below, after the ones it shares), declared ahead of the sign-in's
+  # identification stage, whose "Forgot username or password?" names it — a blueprint entry can only name
+  # an object an earlier entry made. It runs at the people's door only: the mailed link is built from the
+  # host the request came in on (stages/email/stage.py), so a reset started at the admin door would mail an
+  # address people cannot reach.
+  - model: authentik_flows.flow
+    id: reset
+    identifiers:
+      slug: manamesh-reset
+    attrs:
+      name: manamesh reset
+      title: Reset your password
+      designation: recovery
+      authentication: require_unauthenticated
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf reset
+      policy: !KeyOf at-people-door
+    attrs:
+      order: 0
+
+  # "Forgot username or password?" on the sign-in page is this stage's own recovery flow; the password
+  # page's "Forgot password?" is the brand's, which names the reset too (90-brands.yaml).
   - model: authentik_stages_identification.identificationstage
     id: sign-in-identification
     identifiers:
@@ -56,6 +86,7 @@ entries:
       show_matched_user: false
       enable_remember_me: false
       sources: []
+      recovery_flow: !KeyOf reset
 
   # Reached only when its policy passes — for an administrator (re-evaluated once the name is known).
   - model: authentik_stages_deny.denystage
@@ -65,6 +96,9 @@ entries:
     attrs:
       deny_message: The administrator signs in at the admin door.
 
+  # A name nobody holds reaches this policy as a stand-in the identification stage makes and never saves,
+  # and asking a row that does not exist for its groups raises — a policy_exception event for every such
+  # name (measured 2026-09-28) — so the stand-in is answered first: it is nobody's, never an admin.
   - model: authentik_policies_expression.expressionpolicy
     id: is-admin
     identifiers:
@@ -72,7 +106,7 @@ entries:
     attrs:
       expression: |
         # the person being signed in (the flow's pending user) holds admin rights
-        return request.user.is_superuser
+        return request.user.pk is not None and request.user.is_superuser
 
   # The estate's own password only: no LDAP or Kerberos source exists, and an app password or token must
   # never stand in for the password (upstream's default list carries TokenBackend).
@@ -240,6 +274,20 @@ entries:
       digits: 6
       friendly_name: Phone code
 
+  # The sign-in's own session — 30 days, bound to the device — but ending every other session the person
+  # holds: after a password is set, by the link or the reset, whoever held one (a lost phone's, say) is
+  # signed out. Upstream's login keeps them unless told (measured 2026-09-28, a reset kept one).
+  - model: authentik_stages_user_login.userloginstage
+    id: recovery-login
+    identifiers:
+      name: manamesh-recovery-login
+    attrs:
+      session_duration: days=30
+      network_binding: bind_asn
+      geoip_binding: no_binding
+      remember_me_offset: seconds=0
+      terminate_other_sessions: true
+
   - model: authentik_flows.flowstagebinding
     identifiers:
       target: !KeyOf link
@@ -263,7 +311,116 @@ entries:
       target: !KeyOf link
       order: 100
     attrs:
-      stage: !KeyOf sign-in-login
+      stage: !KeyOf recovery-login
+
+  # ---- the reset: a forgotten password, by mail ----
+  # (Its flow is declared above, beside the sign-in, whose page links to it.)
+
+  # The name or the address the account carries. A name nobody holds is told the mail was sent, and nothing
+  # is sent (stages/email/stage.py, send_email).
+  - model: authentik_stages_identification.identificationstage
+    id: reset-identification
+    identifiers:
+      name: manamesh-reset-identification
+    attrs:
+      user_fields: [username, email]
+      pretend_user_exists: true
+      show_matched_user: false
+      enable_remember_me: false
+      sources: []
+
+  # Reached only when its policy passes: akadmin, who has no address and signs in at the admin door only,
+  # and an account that is turned off (`is_active: false`, 50-accounts.yaml) — refused before any mail. The
+  # identification stage matches turned-off accounts too. A refusal tells a mesh visitor that the name
+  # exists, where an unknown name is told "sent" — accepted (Daniel, 2026-09-28: "all as recommended."):
+  # hiding the difference would mean rewriting the flow's context from inside a policy.
+  - model: authentik_stages_deny.denystage
+    id: reset-refuse
+    identifiers:
+      name: manamesh-reset-refuse
+    attrs:
+      deny_message: This account cannot reset its password here — ask Daniel for a link.
+  - model: authentik_policies_expression.expressionpolicy
+    id: reset-refused-account
+    identifiers:
+      name: manamesh-reset-refused-account
+    attrs:
+      expression: |
+        # akadmin, or an account turned off — never the stand-in for a name nobody holds (unsaved, no pk)
+        user = request.user
+        return user.pk is not None and (user.is_superuser or not user.is_active)
+
+  # The mail: the global settings (compose's AUTHENTIK_EMAIL__*, the password never in the database),
+  # upstream's own template. The link is valid 30 minutes and spent by its confirm click (the stage puts a
+  # consent step first and deletes the token on it — a mail scanner that only opens it spends nothing,
+  # stages/email/flow.py). Turned-off accounts never get here, and the stage never turns one on.
+  - model: authentik_stages_email.emailstage
+    id: reset-mail
+    identifiers:
+      name: manamesh-reset-mail
+    attrs:
+      use_global_settings: true
+      subject: Reset your manamesh password
+      template: email/password_reset.html
+      token_expiry: minutes=30
+      activate_user_on_success: false
+      recovery_max_attempts: 5
+      recovery_cache_timeout: minutes=5
+
+  # identification -> refusal -> mail -> phone code -> new password -> write -> signed in, every other
+  # session ended. The code stage and the password pieces are the sign-in's and the link's own; the code
+  # DENIES a person with no phone code on record, so the mail alone never reaches the password.
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf reset
+      order: 10
+    attrs:
+      stage: !KeyOf reset-identification
+  - model: authentik_flows.flowstagebinding
+    id: reset-refuse-binding
+    identifiers:
+      target: !KeyOf reset
+      order: 15
+    attrs:
+      stage: !KeyOf reset-refuse
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf reset-refuse-binding
+      policy: !KeyOf reset-refused-account
+    attrs:
+      order: 0
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf reset
+      order: 20
+    attrs:
+      stage: !KeyOf reset-mail
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf reset
+      order: 30
+    attrs:
+      stage: !KeyOf sign-in-code
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf reset
+      order: 40
+    attrs:
+      stage: !KeyOf link-password
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf reset
+      order: 50
+    attrs:
+      stage: !KeyOf link-write
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf reset
+      order: 100
+    attrs:
+      stage: !KeyOf recovery-login
 
   # ---- upstream's own doors, closed ----
   # Any flow can be run by its address at either door, whatever the brand names. Upstream ships a sign-in

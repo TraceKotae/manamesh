@@ -17,7 +17,10 @@ What it does, in order, one line per verdict (OK / CONVERGED / NOTE / FAIL / DEF
      `ak shell`: that shell's handlers write an audit event for every object saved, and an apply saves
      every declared object. An account the run created is a NOTE (it has no password until a link sets
      one). Then it asserts the class the blueprints close: every sign-in, sign-up or recovery flow is the
-     estate's or refuses a visitor — proven by planning each one as a visitor would;
+     estate's or refuses a visitor — proven by planning each one as a visitor would — and of the
+     estate's own, the one a visitor may start, the reset, asks for the mail AND the phone code before it
+     writes a password or signs anyone in, neither skippable, and its sign-in ends the person's other
+     sessions (read from its bindings as applied);
   3. converges and asserts what blueprints cannot declare: avatars from initials only (the default asks
      Gravatar), impersonation off, the instance's base URL naming the people's door, apps closed until a
      binding opens them (`core_default_app_access`);
@@ -131,6 +134,42 @@ def mail_verdict(login) -> tuple[str, str]:
     return "OK", f"a reset mail can be sent (Mailgun accepts {who})"
 
 
+def reset_verdict(steps: list[dict]) -> tuple[str, str]:
+    """The reset (10-people.yaml) as its stages in plan order, each {"kind": mail|code|write|login|other,
+    "guarded": whether a policy on its binding could leave it out, plus the mail's "activates", the code's
+    "not_configured" and "classes", and the sign-in's "ends_others"}. A forgotten password is reset by the
+    mail AND the phone code (Daniel, 2026-09-27): both must come before any password is written or anyone is
+    signed in, neither skippable; the code must be the phone code alone and refuse a person with none on
+    record; the mail must never turn an account on; and its sign-in ends the person's other sessions."""
+    def ok_mail(s):
+        return s["kind"] == "mail" and not s["guarded"]
+
+    def ok_code(s):
+        return (s["kind"] == "code" and not s["guarded"] and s.get("not_configured") == "deny"
+                and s.get("classes") == ["totp"])
+
+    problems = []
+    sensitive = [i for i, s in enumerate(steps) if s["kind"] in ("write", "login")]
+    if not any(s["kind"] == "write" for s in steps):
+        problems.append("it writes no password")
+    mail_at = next((i for i, s in enumerate(steps) if ok_mail(s)), None)
+    code_at = next((i for i, s in enumerate(steps) if ok_code(s)), None)
+    for i in sensitive:
+        if mail_at is None or mail_at > i:
+            problems.append(f"{steps[i]['kind']} at step {i + 1} comes before an unskippable mail")
+        if code_at is None or code_at > i:
+            problems.append(f"{steps[i]['kind']} at step {i + 1} comes before an unskippable phone code "
+                            "(TOTP only, refusing a person with none)")
+    if any(s["kind"] == "mail" and s.get("activates") for s in steps):
+        problems.append("its mail turns accounts on")
+    if any(s["kind"] == "login" and not s.get("ends_others") for s in steps):
+        problems.append("its sign-in keeps the person's other sessions")
+    if problems:
+        return "FAIL", "the reset does not hold — " + "; ".join(problems)
+    return "OK", ("the reset asks for the mail and the phone code before any password is written, and its "
+                  "sign-in ends the person's other sessions")
+
+
 def parse_args(args: list[str]) -> tuple[int, bool]:
     """BUDGET [--mail-login] -> (budget, whether to log in to Mailgun). Anything else raises: an argument
     this script does not know is a refusal, never something to drop."""
@@ -168,6 +207,19 @@ def self_test() -> int:
 
     def says(verdicts, *words):
         return all(any(w in text for _, text in verdicts) for w in words)
+
+    # the reset as 10-people.yaml declares it, and each way it could go wrong
+    def step(kind, guarded=False, **facts):
+        return {"kind": kind, "guarded": guarded, **facts}
+
+    ident, refuse = step("other"), step("other", guarded=True)
+    mail, code = step("mail", activates=False), step("code", not_configured="deny", classes=["totp"])
+    prompt, write, login = step("other"), step("write"), step("login", ends_others=True)
+    reset = [ident, refuse, mail, code, prompt, write, login]
+
+    def reset_fails(steps, *words):
+        v = reset_verdict(steps)
+        return v[0] == "FAIL" and all(w in v[1] for w in words)
 
     accounts = [("daniel", old)]
     cases = [
@@ -222,6 +274,32 @@ def self_test() -> int:
         ("no arguments -> the default budget, no Mailgun login", parse_args([]) == (600, False)),
         ("BUDGET alone -> no Mailgun login (the switch-time run)", parse_args(["600"]) == (600, False)),
         ("BUDGET --mail-login -> the Mailgun login (the hourly run)", parse_args(["600", "--mail-login"]) == (600, True)),
+        ("the reset as declared: mail, code, then the password -> OK", reset_verdict(reset)[0] == "OK"),
+        ("the code after the mail, before it -> still OK: both precede the write",
+         reset_verdict([ident, code, mail, prompt, write, login])[0] == "OK"),
+        ("no phone code -> FAIL", reset_fails([ident, mail, prompt, write, login], "phone code")),
+        ("the code after the password write -> FAIL naming the write",
+         reset_fails([ident, mail, prompt, write, code, login], "write at step 4", "phone code")),
+        ("a code that lets a person with none through -> FAIL",
+         reset_fails([ident, mail, step("code", not_configured="skip", classes=["totp"]), write, login],
+                     "phone code")),
+        ("a code that takes a mailed code too -> FAIL: the mail alone would reset",
+         reset_fails([ident, mail, step("code", not_configured="deny", classes=["email", "totp"]), write,
+                      login], "phone code")),
+        ("a code a policy could leave out -> FAIL",
+         reset_fails([ident, mail, step("code", guarded=True, not_configured="deny", classes=["totp"]),
+                      write, login], "phone code")),
+        ("a mail a policy could leave out -> FAIL",
+         reset_fails([ident, step("mail", guarded=True, activates=False), code, write, login], "mail")),
+        ("a sign-in before the mail -> FAIL naming the login",
+         reset_fails([ident, login, mail, code, write], "login at step 2")),
+        ("no password written -> FAIL: it resets nothing",
+         reset_fails([ident, mail, code, login], "writes no password")),
+        ("a mail that turns accounts on -> FAIL",
+         reset_fails([ident, step("mail", activates=True), code, write, login], "turns accounts on")),
+        ("a sign-in that keeps the person's other sessions -> FAIL",
+         reset_fails([ident, mail, code, prompt, write, step("login", ends_others=False)], "other sessions")),
+        ("no stages at all -> FAIL, never fine", reset_fails([], "writes no password")),
         ("an unknown argument -> refused", refused_args(["600", "--mail"])),
         ("a budget that is not a number -> refused", refused_args(["--mail-login"])),
         ("a flag given twice -> refused", refused_args(["600", "--mail-login", "--mail-login"])),
@@ -299,11 +377,16 @@ from authentik.core.apps import AppAccessWithoutBindings, Setup  # noqa: E402
 from authentik.core.models import Token, User, UserTypes  # noqa: E402
 from authentik.events.logs import capture_logs  # noqa: E402
 from authentik.flows.exceptions import EmptyFlowException, FlowNonApplicableException  # noqa: E402
-from authentik.flows.models import Flow, FlowDesignation  # noqa: E402
+from authentik.flows.models import Flow, FlowDesignation, FlowStageBinding, Stage  # noqa: E402
 from authentik.flows.planner import FlowPlanner  # noqa: E402
+from authentik.policies.models import PolicyBinding  # noqa: E402
 from authentik.stages.authenticator import devices_for_user  # noqa: E402
 from authentik.stages.authenticator_totp.models import TOTPDevice  # noqa: E402
+from authentik.stages.authenticator_validate.models import AuthenticatorValidateStage  # noqa: E402
 from authentik.stages.authenticator_webauthn.models import WebAuthnDevice  # noqa: E402
+from authentik.stages.email.models import EmailStage  # noqa: E402
+from authentik.stages.user_login.models import UserLoginStage  # noqa: E402
+from authentik.stages.user_write.models import UserWriteStage  # noqa: E402
 from authentik.tenants.models import Tenant  # noqa: E402
 
 # everyone but the service accounts Authentik makes for itself (the embedded outpost holds a managed token)
@@ -327,6 +410,26 @@ def visitor_request():
     req.user = AnonymousUser()
     req.session = import_module(settings.SESSION_ENGINE).SessionStore()
     return req
+
+
+def reset_steps(flow: Flow) -> list[dict]:
+    """The reset's stages in plan order, as reset_verdict reads them. A binding carrying an enabled policy
+    could leave its stage out of a plan, so it counts as skippable whatever the policy says."""
+    steps = []
+    for binding in FlowStageBinding.objects.filter(target=flow).order_by("order"):
+        stage = Stage.objects.filter(pk=binding.stage_id).select_subclasses().first()
+        guarded = PolicyBinding.objects.filter(target__pbm_uuid=binding.pbm_uuid, enabled=True).exists()
+        s = {"kind": "other", "guarded": guarded}
+        if isinstance(stage, EmailStage):
+            s.update(kind="mail", activates=stage.activate_user_on_success)
+        elif isinstance(stage, AuthenticatorValidateStage):
+            s.update(kind="code", not_configured=stage.not_configured_action, classes=sorted(stage.device_classes))
+        elif isinstance(stage, UserWriteStage):
+            s["kind"] = "write"
+        elif isinstance(stage, UserLoginStage):
+            s.update(kind="login", ends_others=stage.terminate_other_sessions)
+        steps.append(s)
+    return steps
 
 
 def live_tokens(user: User):
@@ -400,7 +503,7 @@ for tenant in tenants:
         # be run by its address at either door, so the class is proven, not the flows upstream ships
         # today — each is planned the way a visitor's first request plans it, and must be refused. A
         # release that adds one reds here until it is closed.
-        ours = {"manamesh-sign-in", "manamesh-admin-sign-in", "manamesh-link"}
+        ours = {"manamesh-sign-in", "manamesh-admin-sign-in", "manamesh-link", "manamesh-reset"}
         open_doors = []
         for flow in Flow.objects.filter(designation__in=DOOR_DESIGNATIONS).exclude(slug__in=ours):
             planner = FlowPlanner(flow)
@@ -418,6 +521,14 @@ for tenant in tenants:
             say("FAIL", f"flows a visitor can start that sign in, sign up or recover: {sorted(open_doors)}")
         else:
             say("OK", "every sign-in, sign-up or recovery flow is the estate's or refuses a visitor")
+
+        # The one of the estate's own a visitor may start: the reset, which must ask for the mail and the
+        # phone code before it writes a password or signs anyone in (10-people.yaml).
+        reset = Flow.objects.filter(slug="manamesh-reset").first()
+        if reset is None:
+            say("FAIL", "the reset flow manamesh-reset does not exist — 10-people.yaml declares it")
+        else:
+            say(*reset_verdict(reset_steps(reset)))
 
         # ---- 3. what blueprints cannot declare ---------------------------------------------------------
         # The base URL names the people's door. Nothing reads it at 2026.8.3, but upstream will require
