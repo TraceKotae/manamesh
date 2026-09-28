@@ -6,6 +6,8 @@
   compatibility and usablility is. 4. as recommended"*); the build is session 1 of that goal.
 - Date: 2026-09-28
 - Deciders: Daniel
+- Amended: 2026-09-28 — **no plain-http `/.proxy`** (Daniel: *"1 now"*): nginx refuses the targets
+  SilverBullet fetches over plain http, which reach msa2's own ports (Consequences).
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, and its 2026-09-27 amendment),
   [0075](0075-store-built-images.md) (the store-built image),
   [0013](0013-access-control-model.md) (capability groups),
@@ -80,7 +82,12 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
   (2026-09-28): the internet and the pod's own loopback answer; the LAN gateway, a mesh peer (Authentik)
   and the NAS do not (ADR-0068, and no outbound mesh rule). msa2's own SSH port answers — the host-side
   half ADR-0068 records as open — which `/.proxy`, speaking only HTTP(S), cannot use; msa2's other
-  non-loopback listeners are rpcbind, LLMNR and the Nix cache, the last refused by the host firewall. Signing in through Authentik will add
+  non-loopback listeners are rpcbind, LLMNR and the Nix cache, the last refused by the host firewall.
+  Amended 2026-09-28 (Daniel: *"1 now"*): nginx refuses `/.proxy` to every target SilverBullet would
+  fetch over plain http — `localhost`, `127.*`, any dotted IPv4, `host.docker.internal` — so a writer's
+  script cannot hand the host's doors arbitrary bytes; named targets start with a TLS handshake, and
+  libraries, Mermaid and URI imports keep working. The class — containers reaching their host — is
+  [[container-host-door-deny]]. Signing in through Authentik will add
   Authentik's people's door to that list, which every writer can already open from their own device.
 - SilverBullet's own session outlives an account turned off at Authentik: taking someone's access away
   means both, until [[silverbullet-sso]] says otherwise.

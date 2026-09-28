@@ -43,7 +43,8 @@ and nginx on :443.
   setup page would take the first visitor as its administrator.
 - **SilverBullet** listens on `127.0.0.1:3000` only, as uid 1700, read-only root, no capabilities.
 - **nginx** terminates TLS, always sets `X-Forwarded-Proto` (the server believes it from anyone, so
-  nobody else may reach the server), hides `X-Space-Path`, refuses `/.setup`, streams the live updates
+  nobody else may reach the server), hides `X-Space-Path`, refuses `/.setup` and any `/.proxy` fetch
+  that would go out as plain http (a raw IP or `localhost` — it reaches msa2's own ports), streams the live updates
   on `/.events` unbuffered, and caps uploads at 100 MiB.
 - The image is the **slim** variant: the browser app is the same, without the experimental Runtime API
   and its Chromium.
