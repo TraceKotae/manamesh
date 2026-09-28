@@ -139,7 +139,10 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   pre-release or older than the running version is never taken (an older image only warns
   on a newer database — ADR-0090), and an unreadable tag list or label holds by name —
   upstream labelled its images `refs/tags/version/<v>` up to 2026.5.7 and plain `<v>` from
-  2026.8.1, so only the current format is readable, measured 2026-09-28. The
+  2026.8.1, so only the current format is readable, measured 2026-09-28. A hand MR's backstop
+  is `ci/authentik-upgrade-ticket.sh` — no downgrade (the revert of a press MR after its move
+  above all), trackedTag line = pin line, tag = digest; it reads no registry, so the skip and
+  the newest-patch rule stay the walker's, and the image refuses a skipped line at start. The
   version-tag class, majors included (Daniel 2026-09-03, kestra too — ADR-0065 amended):
   synapse, whatsapp, livekit, ytptube, kokoro (`v*.*.*`), lk-jwt, bgutil and manyfold-solo (`*.*.*`
   — their vendors' tags carry no `v`), and silverbullet (`*.*.*-slim` — the full match leaves out

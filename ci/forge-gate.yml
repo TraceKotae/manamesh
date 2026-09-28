@@ -435,6 +435,28 @@ nextcloud-ticket:
     # press's MR blaming GIT_DEPTH while git was simply absent ([[nextcloud-ticket-git]]).
     - nix shell --inputs-from . nixpkgs#bash nixpkgs#git --command bash ci/nextcloud-upgrade-ticket.sh
 
+# authentik's ADMISSION TICKET ([[press-release-lines]], session 4 of [[authentik-sign-in]]) — the
+# same wiring as nextcloud-ticket's, for the third path-ruled service. It checks what two recipes can
+# tell: no downgrade (above all the revert of a press MR after its move — an older Authentik only
+# warns on a newer database), contract == pin, tag == digest. No curl: a skipped line and a hop from
+# a patch that is not its line's newest need the registry, and a gate that parks the press's whole MR
+# on a registry blip would stop every update for one recipe — those stay the walker's, and the image
+# refuses a skipped line at start, before any migration.
+authentik-ticket:
+  stage: gate
+  timeout: 5m
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - "app/authentik/image.nix"
+        # the ticket's own edits fire it too, so a change to the script is proven on its own MR
+        - "ci/authentik-upgrade-ticket.sh"
+  variables:
+    GIT_DEPTH: 0
+  script:
+    # `git`: the script reads the MR base's recipe with `git show`, and the gate image has none
+    - nix shell --inputs-from . nixpkgs#bash nixpkgs#git --command bash ci/authentik-upgrade-ticket.sh
+
 # The SWITCH-side half's teeth ([[gitlab-pod-lane]] PR 3). The ticket job above asks "may
 # this merge happen"; hosts/msa2/gitlab-upgrade-preflight.sh asks "may this switch open a
 # one-way door", on the box, at deploy time — where no gate can watch it. So its verdict

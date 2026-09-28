@@ -152,7 +152,10 @@ the line is tagged; otherwise the press takes the patch and the receipt says the
 Switched on by `majors = "line"`; one step per press; the hop rewrites the pins and the
 `trackedTag` line together. A target labelled as a pre-release or older than the running
 version is never taken — an older Authentik only warns on a newer database, so the way back
-is the Kopia restore the press takes before its reboot.
+is the Kopia restore the press takes before its reboot. The merge backstop is
+`ci/authentik-upgrade-ticket.sh` (no downgrade — the revert of a press MR after its move above
+all — trackedTag line = pin line, tag = digest); it reads no registry, so a skip stays the
+walker's to refuse and the image's to stop at start.
 
 ## Amendment (2026-08-29): the netbird sidecar's version is DERIVED, not discovered
 

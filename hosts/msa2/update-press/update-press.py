@@ -1348,7 +1348,9 @@ def resolve_gitlab(token: str, dry: bool = False):
 # press takes the patch and the receipt says the hop waits. One step per press either way.
 # The hop's target must carry a released version at or above the running one — never a
 # pre-release, never backwards (`line_target_refusal`); an unreadable tag list holds the
-# recipe by name, like every other input.
+# recipe by name, like every other input. The merge backstop is
+# ci/authentik-upgrade-ticket.sh (no hand MR moves the recipe backwards or its trackedTag
+# line apart from its pin).
 
 REGISTRY_ACCEPT = ", ".join([
     "application/vnd.oci.image.index.v1+json",

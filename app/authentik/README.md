@@ -150,6 +150,10 @@ first`, and the hop follows on the next press as `(line hop <line> → <next>)`
 taken. Every move is staged for the press's reboot, after the press's Kopia snapshot — the way back.
 Run the flow walk (below) after a line move.
 
+**Never revert a version move** — an older Authentik only warns on a newer database and runs on it. The
+way back is a restore (§Backup and restore). The forge gate enforces it: `ci/authentik-upgrade-ticket.sh` refuses an MR
+that moves this recipe backwards, or moves its `trackedTag` line and its pin apart.
+
 ## Checking the doors after a change
 
 `app/authentik/tools/flow-walk.py` walks both doors' flows inside the worker with a throwaway account and
