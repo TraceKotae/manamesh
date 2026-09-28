@@ -32,7 +32,8 @@ either way.
   becomes everyone who may use an app that signs in here, computed from those apps' groups.
 - **The administrator — `auth-admin.manamesh.org:8443`.** One account, `akadmin`. It has no password:
   it signs in with one of Daniel's hardware keys and the key's PIN, every time, and nothing else gets in
-  at this door. A session lasts one hour, bound to the device. Only the admin stations reach this port
+  at this door. It has no mail address either, so the notices Authentik mails its administrators reach
+  no inbox (§Mail). A session lasts one hour, bound to the device. Only the admin stations reach this port
   (`acc_authentik_admin`, computed from `admin`), and the keys are registered at this address, so they
   are useless at the people's door. Daniel's own everyday account is a person, not an administrator.
 - **Each door runs only its own sign-in.** Any flow can be started by its address, whatever door the
@@ -97,13 +98,13 @@ restarts Authentik (they do not show under *Admin → Blueprints*). The same run
 cannot say — avatars from initials only (the default asks Gravatar), impersonation off, the instance's
 base URL naming the people's door (upstream will require one, and a link built from it must be one people
 can reach), apps closed until a binding opens them — and checks what must stay true: the setup page closed, akadmin without a password
-and with exactly its declared keys, no token on anyone, every person's second factor a phone code,
+or a mail address and with exactly its declared keys, no token on anyone, every person's second factor a phone code,
 akadmin the only administrator, every account declared, the break-glass able to run, every upstream sign-in
-flow closed, no downgrade.
+flow closed, no downgrade — and, in the hourly run only, that Mailgun still takes the mail login (§Mail).
 Its verdicts are in `journalctl -u authentik-declarations -u authentik-declarations-hourly`; a failed run
 fails the unit and turns `hosts_msa2` red. The script's header lists every verdict
-(`hosts/msa2/authentik-declarations/declarations.py`); the forge gate fires its key, account and break-glass
-verdicts on seeded inputs every pipeline (`--self-test`, the `authentik-declarations` job).
+(`hosts/msa2/authentik-declarations/declarations.py`); the forge gate fires its key, account, break-glass
+and mail verdicts on seeded inputs every pipeline (`--self-test`, the `authentik-declarations` job).
 
 ⚠ **A blueprint change never lands in the same MR as a version move.** At a live switch a failed check
 rolls the generation back — safe for a declaration, not for an image that has just migrated the
@@ -118,7 +119,22 @@ so the door — not a client — decides which sign-in page a visitor gets. Serv
 forwarded headers are trusted from loopback alone; the worker has no docker socket. Nothing phones
 home: the update check, the startup analytics and error reporting are off, avatars never ask Gravatar,
 and the password rule never asks a breach database. The pod reaches nothing on the mesh — no outbound
-rule exists for it.
+rule exists for it. Its one way out on purpose is mail (below).
+
+## Mail
+
+Authentik sends mail through **Mailgun EU** as `authentik@mg.manamesh.org` — the estate's shape
+(`app/nextcloud/README.md` §Mail): `smtp.eu.mailgun.org:587` with STARTTLS, a **dedicated SMTP
+credential** that can be revoked in Mailgun without touching any other service's mail, its password
+sops-carried as `authentik_smtp_password` (`secrets.yaml` → the `authentik-app.env` template in
+`hosts/msa2/services.nix` → compose's `AUTHENTIK_EMAIL__*` block, on both seats: the server builds a
+message, the worker sends it). Mailgun and the recipient's mail provider can read what is sent, so
+**Authentik mails reset links and nothing else** (ADR-0090): the notices it mails its administrators go
+to akadmin's address, which the declarations check keeps empty. Every mail sent is kept in Authentik's
+event log (*Events → Logs*, `email_sent`), body and link included.
+
+Smoke test, from msa2 (sends one mail through the worker and waits for it):
+`docker exec authentik-worker ak test_email <address>`.
 
 ## Failure signals
 
@@ -129,6 +145,11 @@ rule exists for it.
   (`authentik-worker-unhealthy`), as it does for every container ([ADR-0033](../../docs/adr/0033-observability-gatus-ntfy.md)).
 - **The declarations check** failing turns `hosts_msa2` red (`1-failed-units`); a server not ready
   within ten minutes is a `DEFER` line, and the next run tries again.
+- **The mail login**: the check's hourly run logs in to Mailgun with the worker's own mail settings — no
+  mail sent — and fails when it cannot (a revoked or wrong credential, Mailgun unreachable). A reset is
+  asked for on the day someone needs it, so its way out is asked every hour instead. Never at a switch or
+  at boot: an SMTP hiccup must not roll a landing back. While it is red, a link from the admin door still
+  works (§Accounts).
 
 ## Backup and restore
 

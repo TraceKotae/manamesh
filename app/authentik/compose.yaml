@@ -105,6 +105,19 @@ services:
       AUTHENTIK_LISTEN__HTTPS: "127.0.0.1:9443"   # cannot be switched off by env (an empty list is refused)
       AUTHENTIK_LISTEN__METRICS: "127.0.0.1:9300"
       AUTHENTIK_BOOTSTRAP_PASSWORD_HASH: ${AUTHENTIK_BOOTSTRAP_PASSWORD_HASH:?set AUTHENTIK_BOOTSTRAP_PASSWORD_HASH (sops -> EnvironmentFile in services.nix)}
+      # Mail — the reset link a person asks for at the people's door, and nothing else (ADR-0090): Mailgun EU
+      # as authentik@mg.manamesh.org, the estate's shape (app/nextcloud/README.md §Mail) — the submission
+      # port with STARTTLS, a dedicated credential revocable alone. The server builds a message (its From is
+      # read here), the worker sends it (a mail is a task), so both seats carry the block. Admin notices would
+      # go out the same way — the declarations check keeps akadmin's address empty, so they reach nobody —
+      # and the check's hourly run logs in with exactly these settings, no mail sent.
+      AUTHENTIK_EMAIL__HOST: smtp.eu.mailgun.org
+      AUTHENTIK_EMAIL__PORT: "587"
+      AUTHENTIK_EMAIL__USE_TLS: "true"            # STARTTLS on 587 (USE_SSL is implicit TLS, the 465 way)
+      AUTHENTIK_EMAIL__USE_SSL: "false"
+      AUTHENTIK_EMAIL__USERNAME: authentik@mg.manamesh.org
+      AUTHENTIK_EMAIL__PASSWORD: ${AUTHENTIK_SMTP_PASSWORD:?set AUTHENTIK_SMTP_PASSWORD (sops -> EnvironmentFile in services.nix)}
+      AUTHENTIK_EMAIL__FROM: "manamesh <authentik@mg.manamesh.org>"
       # uid 1600 has no name inside the image, and the way in without a key — `ak create_recovery_key`
       # (README.md) — stamps the key with its caller's name (getpass.getuser()): without a USER it fails
       # before making anything (2026-09-27). `docker exec` inherits this; `-e USER=<who>` overrides it.
@@ -113,7 +126,7 @@ services:
       - /var/lib/authentik/data:/data     # NVMe — uploaded icons and files (1600:1600, tmpfiles)
     restart: unless-stopped
 
-  # Authentik `worker` — the background tasks: blueprint discovery, cleanups, mail (later). Same image and
+  # Authentik `worker` — the background tasks: blueprint discovery, cleanups, sending mail. Same image and
   # uid; NO docker socket (the vendor mounts one only for managed outposts, which this estate never runs).
   # In one netns with the server its own listeners would collide, so they move to :9001 and :9301 — its
   # health check asks its own unix socket in its own /dev/shm, never the TCP port (src/healthcheck.rs).
@@ -142,6 +155,14 @@ services:
       # the worker applies upstream's bootstrap blueprint too (it discovers /blueprints/system/), so it
       # carries the same hash — whichever seat creates akadmin first, it is created the same way
       AUTHENTIK_BOOTSTRAP_PASSWORD_HASH: ${AUTHENTIK_BOOTSTRAP_PASSWORD_HASH:?}
+      # mail — the server's block, identical: this seat is the one that sends
+      AUTHENTIK_EMAIL__HOST: smtp.eu.mailgun.org
+      AUTHENTIK_EMAIL__PORT: "587"
+      AUTHENTIK_EMAIL__USE_TLS: "true"
+      AUTHENTIK_EMAIL__USE_SSL: "false"
+      AUTHENTIK_EMAIL__USERNAME: authentik@mg.manamesh.org
+      AUTHENTIK_EMAIL__PASSWORD: ${AUTHENTIK_SMTP_PASSWORD:?}
+      AUTHENTIK_EMAIL__FROM: "manamesh <authentik@mg.manamesh.org>"
       USER: authentik                             # the break-glass needs a name (see the server's)
     volumes:
       - /var/lib/authentik/data:/data

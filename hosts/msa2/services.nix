@@ -1215,19 +1215,23 @@
   # sensitive as the service. Brands, flows and users are blueprints, applied by authentik-declarations
   # (./authentik-declarations.nix), never by restarting this pod. Secrets split the nextcloud way: the
   # mesh key on netbird.keyFile; the database password, the secret key (signs every session — changing it
-  # signs everyone out) and the bootstrap hash on environmentFiles. The bootstrap hash is of a random
-  # password nobody keeps: it only closes the setup page at the first start, and the check makes akadmin's
-  # password unusable. Images store-loaded (ADR-0075; lane 2 per ADR-0080).
+  # signs everyone out), the bootstrap hash and the Mailgun login on environmentFiles. The bootstrap hash is
+  # of a random password nobody keeps: it only closes the setup page at the first start, and the check makes
+  # akadmin's password unusable. The Mailgun login is authentik@mg.manamesh.org's own — a DEDICATED
+  # credential, revocable without touching any other service's mail (the nextcloud smtp shape; it sends the
+  # reset links, app/authentik/README.md). Images store-loaded (ADR-0075; lane 2 per ADR-0080).
   sops.secrets."authentik_nb_setup_key".sopsFile = ../../app/authentik/secrets.yaml;
   sops.secrets."authentik_db_password".sopsFile = ../../app/authentik/secrets.yaml;
   sops.secrets."authentik_secret_key".sopsFile = ../../app/authentik/secrets.yaml;
   sops.secrets."authentik_bootstrap_password_hash".sopsFile = ../../app/authentik/secrets.yaml;
+  sops.secrets."authentik_smtp_password".sopsFile = ../../app/authentik/secrets.yaml;
   sops.templates."authentik-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."authentik_nb_setup_key"}";
   sops.templates."authentik-app.env".content = ''
     AUTHENTIK_DB_PASSWORD=${config.sops.placeholder."authentik_db_password"}
     AUTHENTIK_SECRET_KEY=${config.sops.placeholder."authentik_secret_key"}
     AUTHENTIK_BOOTSTRAP_PASSWORD_HASH=${config.sops.placeholder."authentik_bootstrap_password_hash"}
+    AUTHENTIK_SMTP_PASSWORD=${config.sops.placeholder."authentik_smtp_password"}
   '';
 
   manamesh.pods.authentik = {

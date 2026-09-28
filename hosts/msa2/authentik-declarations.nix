@@ -11,7 +11,10 @@
 # WHEN: at every switch that changes the bundle or the script (the users contract's posture,
 # hosts/msa2/nextcloud-users.nix: RemainAfterExit so a changed unit re-runs), at boot, and hourly on its
 # own twin — a oneshot that stays active cannot be re-fired by a timer, and drift inside Authentik (a
-# click in the admin UI, a token someone made) is only caught by asking again.
+# click in the admin UI, a token someone made) is only caught by asking again. The hourly twin alone also
+# logs in to Mailgun with the worker's own mail settings, no mail sent (`--mail-login`): the reset mail is
+# asked for on the day someone needs it, so its way out is asked every hour — and never at a switch or at
+# boot, where an SMTP hiccup would fail activation and roll a landing back (the users contract's rule).
 #
 # FAILURE POSTURE: a failed declaration or a broken invariant fails the unit -> hosts_msa2 reds through
 # the failed-unit sweep and pages; at a LIVE switch it fails activation too, and the deploy loop rolls the
@@ -51,13 +54,13 @@ let
   # start with an empty database was ready in 51 s on msa2 (the rig, 2026-09-27)
   readyBudget = 600;
 
-  run = ''
+  run = flags: ''
     if [ "$(docker inspect -f '{{.State.Running}}' authentik-worker 2>/dev/null)" != true ]; then
       echo "DEFER authentik-worker is not running — nothing applied or asserted; the next run converges"
       exit 0
     fi
     exec docker exec -i -e AUTHENTIK_LOG_LEVEL=warning authentik-worker \
-      python -c "$(cat ${script})" ${toString readyBudget} < ${bundle}
+      python -c "$(cat ${script})" ${lib.concatStringsSep " " ([ (toString readyBudget) ] ++ flags)} < ${bundle}
   '';
 in
 {
@@ -72,7 +75,7 @@ in
       RemainAfterExit = true; # changed bundle or script => changed unit => re-runs at switch
       TimeoutStartSec = readyBudget + 300;
     };
-    script = run;
+    script = run [ ];
   };
 
   systemd.services.authentik-declarations-hourly = {
@@ -83,7 +86,7 @@ in
       Type = "oneshot";
       TimeoutStartSec = readyBudget + 300;
     };
-    script = run;
+    script = run [ "--mail-login" ]; # the hourly twin alone logs in to Mailgun (WHEN, above)
   };
 
   systemd.timers.authentik-declarations-hourly = {

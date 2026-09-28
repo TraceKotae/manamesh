@@ -1,8 +1,9 @@
 """Authentik's declarations, applied and asserted (ADR-0090; hosts/msa2/authentik-declarations.nix).
 
 Runs INSIDE the authentik-worker container — `docker exec -i authentik-worker python -c "$(cat this)" BUDGET
-< bundle.json` — with the container's own environment, so it reaches the database exactly as the worker
-does. stdin is the bundle the unit built from the repo: {"blueprints": {file: yaml}, "akadmin_keys": [...]}.
+[--mail-login] < bundle.json` — with the container's own environment, so it reaches the database and Mailgun
+exactly as the worker does. stdin is the bundle the unit built from the repo: {"blueprints": {file: yaml},
+"akadmin_keys": [...]}. An argument it does not know is a refusal (exit 2), never something to drop.
 
 What it does, in order, one line per verdict (OK / CONVERGED / NOTE / FAIL / DEFER):
   1. waits for the server's own readiness (server up, database answering, Django ready — so migrations
@@ -21,16 +22,23 @@ What it does, in order, one line per verdict (OK / CONVERGED / NOTE / FAIL / DEF
      Gravatar), impersonation off, the instance's base URL naming the people's door, apps closed until a
      binding opens them (`core_default_app_access`);
   4. asserts the doors' invariants: the setup page closed, akadmin with no usable password (converged
-     once — the bootstrap hash is of a password nobody keeps), exactly the declared hardware keys and no
-     other device (a red line names each key by its id AND its name in Authentik), no API token or app
-     password on any account (upstream has no switch for them, and a token skips the second factor),
-     every person's second factor a phone code, akadmin the only administrator, every account one a
-     blueprint declares — read from the same files it applies — or a flow walk's throwaway account while
-     it is young (a NOTE), and the way in without a key able to run: `ak create_recovery_key` asks the
-     worker's user name, and uid 1600 has none in the image unless compose gives it one;
-  5. reds a downgrade: the database has run a newer Authentik than this image (upstream only warns).
+     once — the bootstrap hash is of a password nobody keeps) and no mail address (converged once — admin
+     notices are mailed to it, and Authentik mails reset links and nothing else), exactly the declared
+     hardware keys and no other device (a red line names each key by its id AND its name in Authentik), no
+     API token or app password on any account (upstream has no switch for them, and a token skips the
+     second factor), every person's second factor a phone code, akadmin the only administrator, every
+     account one a blueprint declares — read from the same files it applies — or a flow walk's throwaway
+     account while it is young (a NOTE), and the way in without a key able to run: `ak
+     create_recovery_key` asks the worker's user name, and uid 1600 has none in the image unless compose
+     gives it one;
+  5. reds a downgrade: the database has run a newer Authentik than this image (upstream only warns);
+  6. with --mail-login (the hourly run only), logs in to Mailgun with the worker's own mail settings —
+     STARTTLS and the SMTP login, no mail sent — and reds when it cannot: nobody asks for a reset until the
+     day they need one, so the path is asked every hour instead. Never at a switch or at boot, where an SMTP
+     hiccup would fail activation and roll a landing back (the users contract's rule,
+     hosts/msa2/nextcloud-users.nix).
 
-Exit 0 = every line OK/CONVERGED/NOTE, or a DEFER; exit 1 = at least one FAIL.
+Exit 0 = every line OK/CONVERGED/NOTE, or a DEFER; exit 1 = at least one FAIL; exit 2 = arguments refused.
 
 `--self-test` (no Authentik, no Django — the forge gate runs it on every pipeline, ci/forge-gate.yml
 `authentik-declarations`): fires every branch of the pure verdicts below on seeded inputs and exits 1
@@ -38,6 +46,7 @@ naming any that misbehaves. The rest of the check runs only inside the worker, w
 """
 
 import json
+import smtplib
 import sys
 import time
 import urllib.request
@@ -109,6 +118,30 @@ def breakglass_verdict(whoami) -> tuple[str, str]:
                         f"user name and it has none ({type(exc).__name__}: {exc}); compose sets USER")
 
 
+def mail_verdict(login) -> tuple[str, str]:
+    """A reset mail leaves through Mailgun with the worker's own settings — `login` opens that connection
+    (STARTTLS and the SMTP login, no mail sent) and returns whom it logged in as, and where. A reset is asked
+    for on the day someone needs it, and nobody else sends through this login, so a dead credential would be
+    found by the person locked out: the path is asked every hour instead (the break-glass's reason)."""
+    try:
+        who = login()
+    except Exception as exc:  # noqa: BLE001 — any failure to log in means no reset mail goes out
+        return "FAIL", (f"a reset mail cannot be sent — Mailgun's login failed ({type(exc).__name__}: {exc}); "
+                        "a link from the admin door still works (app/authentik/README.md §Accounts)")
+    return "OK", f"a reset mail can be sent (Mailgun accepts {who})"
+
+
+def parse_args(args: list[str]) -> tuple[int, bool]:
+    """BUDGET [--mail-login] -> (budget, whether to log in to Mailgun). Anything else raises: an argument
+    this script does not know is a refusal, never something to drop."""
+    if not args:
+        return 600, False
+    budget, *flags = args
+    if not budget.isdigit() or set(flags) - {"--mail-login"} or len(flags) != len(set(flags)):
+        raise ValueError(f"arguments {args!r} — expected BUDGET [--mail-login]")
+    return int(budget), "--mail-login" in flags
+
+
 def self_test() -> int:
     """Every branch of the pure verdicts, on seeded inputs."""
     now_ = datetime(2026, 9, 27, 20, 0, tzinfo=timezone.utc)
@@ -117,6 +150,18 @@ def self_test() -> int:
 
     def nameless():
         raise OSError("No username set in the environment")
+
+    def raises(exc):
+        def login():
+            raise exc
+        return login
+
+    def refused_args(args):
+        try:
+            parse_args(args)
+        except ValueError:
+            return True
+        return False
 
     def levels(verdicts):
         return [v for v, _ in verdicts]
@@ -163,6 +208,23 @@ def self_test() -> int:
                                                            "(the worker answers to 'authentik')")),
         ("the worker has no user name -> FAIL naming why",
          (lambda v: v[0] == "FAIL" and "No username set" in v[1])(breakglass_verdict(nameless))),
+        ("Mailgun takes the login -> a reset mail can be sent, naming whom",
+         mail_verdict(lambda: "authentik@mg.manamesh.org at smtp.eu.mailgun.org:587") == (
+             "OK", "a reset mail can be sent (Mailgun accepts authentik@mg.manamesh.org at smtp.eu.mailgun.org:587)")),
+        ("Mailgun refuses the login -> FAIL naming the refusal",
+         (lambda v: v[0] == "FAIL" and "SMTPAuthenticationError" in v[1])(mail_verdict(raises(
+             smtplib.SMTPAuthenticationError(535, b"5.7.0 Mailgun is not loving your login or password"))))),
+        ("Mailgun does not answer -> FAIL, never fine",
+         (lambda v: v[0] == "FAIL" and "TimeoutError" in v[1])(mail_verdict(raises(TimeoutError("timed out"))))),
+        ("no login or no TLS configured -> FAIL naming it",
+         (lambda v: v[0] == "FAIL" and "no SMTP login" in v[1])(mail_verdict(raises(
+             ValueError("no SMTP login is configured"))))),
+        ("no arguments -> the default budget, no Mailgun login", parse_args([]) == (600, False)),
+        ("BUDGET alone -> no Mailgun login (the switch-time run)", parse_args(["600"]) == (600, False)),
+        ("BUDGET --mail-login -> the Mailgun login (the hourly run)", parse_args(["600", "--mail-login"]) == (600, True)),
+        ("an unknown argument -> refused", refused_args(["600", "--mail"])),
+        ("a budget that is not a number -> refused", refused_args(["--mail-login"])),
+        ("a flag given twice -> refused", refused_args(["600", "--mail-login", "--mail-login"])),
     ]
     failed = [what for what, ok in cases if not ok]
     for what, ok in cases:
@@ -174,7 +236,11 @@ def self_test() -> int:
 if sys.argv[1:] == ["--self-test"]:
     sys.exit(self_test())
 
-BUDGET = int(sys.argv[1]) if len(sys.argv) > 1 else 600
+try:
+    BUDGET, MAIL_LOGIN = parse_args(sys.argv[1:])
+except ValueError as exc:
+    print(f"FAIL {exc}", flush=True)
+    sys.exit(2)
 BUNDLE = json.load(sys.stdin)
 FAILED = []
 
@@ -398,6 +464,22 @@ for tenant in tenants:
             else:
                 say("OK", "akadmin has no usable password")
 
+            # Authentik mails resets and nothing else. Admin notices go out through the same mail settings to
+            # the admins' addresses; upstream's rules name no recipient at 2026.8.3 (its own blueprint still
+            # writes the field's old name — measured 2026-09-28), and a release that fixes that would mail
+            # akadmin's bootstrap address, root@example.com, through Mailgun. An empty address is skipped
+            # (events/models.py, NotificationTransport.send_email). The bootstrap sets it only at creation.
+            if akadmin.email:
+                was = akadmin.email
+                akadmin.email = ""
+                akadmin.save(update_fields=["email"])
+                say("CONVERGED", f"akadmin's address {was!r} emptied — admin notices are mailed to nobody")
+            akadmin.refresh_from_db()
+            if akadmin.email:
+                say("FAIL", f"akadmin has an address ({akadmin.email!r}) — admin notices would be mailed")
+            else:
+                say("OK", "akadmin has no address — admin notices are mailed to nobody")
+
             declared = set(BUNDLE.get("akadmin_keys") or [])
             held, other = {}, []
             for device in devices_for_user(akadmin, confirmed=None):
@@ -468,6 +550,32 @@ for tenant in tenants:
             say("FAIL", f"DOWNGRADE: the database has run {max(seen)}, this image is {running} — restore, never switch")
         else:
             say("OK", f"no downgrade: running {running}, newest seen {max(seen)}")
+
+
+# ---- 6. the reset mail's way out (the hourly run only) -------------------------------------------------
+def mailgun_login() -> str:
+    """Open the connection a reset's send opens — the same backend, built from the same global settings
+    (stages/email/tasks.py builds `EmailStage(use_global_settings=True)`) — then close it: no mail sent."""
+    from authentik.lib.config import CONFIG
+    from authentik.stages.email.models import EmailStage
+
+    user, host, port = CONFIG.get("email.username"), CONFIG.get("email.host"), CONFIG.get_int("email.port")
+    # Django opens the connection without a login when either is empty, and would log in in the clear
+    # without TLS — both would pass an open() while a send fails or leaks, so neither is a login here.
+    if not (user and CONFIG.get("email.password")):
+        raise ValueError("no SMTP login is configured (AUTHENTIK_EMAIL__USERNAME and __PASSWORD)")
+    if not (CONFIG.get_bool("email.use_tls", False) or CONFIG.get_bool("email.use_ssl", False)):
+        raise ValueError("neither STARTTLS nor TLS is configured — the login would go in the clear")
+    backend = EmailStage(use_global_settings=True).backend
+    try:
+        backend.open()  # connect, STARTTLS, log in — raises on any failure (fail_silently is off)
+    finally:
+        backend.close()  # also drops a half-open connection
+    return f"{user} at {host}:{port}"
+
+
+if MAIL_LOGIN:
+    say(*mail_verdict(mailgun_login))
 
 if FAILED:
     print(f"authentik-declarations: {len(FAILED)} failure(s)", flush=True)

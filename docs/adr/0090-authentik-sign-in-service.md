@@ -30,6 +30,16 @@
   smallest line listed above it, one step per press; a target labelled as a pre-release or older than the
   running version is never taken; the receipt names the move `line hop <from> → <to>`. The rule lives in the
   press's walker beside nextcloud's (ADR-0075's path-ruled services).
+- Amended: 2026-09-28 — **Authentik mails through Mailgun, reset links and nothing else** (decisions 5, 7
+  and 10; session 5 of [[authentik-sign-in]], Daniel: *"all as recommended."*). Both seats carry Mailgun
+  EU's settings as `authentik@mg.manamesh.org` — a dedicated credential, revocable alone, the estate's
+  mail shape — the pod's one way out on purpose. The notices Authentik mails its administrators would
+  leave the same way: upstream's rules name no recipient at 2026.8.3 (its blueprint writes a renamed
+  field — measured), and a release that fixes that would mail akadmin's bootstrap address, so the
+  declarations check keeps akadmin's address empty. The check's hourly run also logs in to Mailgun with
+  the worker's own settings, no mail sent, and fails when it cannot: a reset is asked for on the day
+  someone needs it, and a dead credential would otherwise be found by the person locked out (decision 7's
+  break-glass reason). Never at a switch or at boot, where an SMTP hiccup would roll a landing back.
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2),
   [0075](0075-store-built-images.md) (the store-built image),
   [0013](0013-access-control-model.md) (capability groups; the first computed one),
