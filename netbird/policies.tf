@@ -725,15 +725,16 @@ resource "netbird_policy" "srv_acc_monitor_tcp" {
       # foundry scars removed 2026-07-23: deliberately unprobed since ADR-0052 (manual-start
       # worlds left Gatus) — these were dead grants once the foundry-pirates endpoint went.
       netbird_group.scar_ntfy.id,
-      netbird_group.scar_vaultwarden.id, # the password vault's HTTPS surface (200 on /alive + cert-expiry)
-      netbird_group.scar_jellyfin.id,    # the media server's HTTPS surface (200 on /health + cert-expiry)
-      netbird_group.scar_kestra.id,      # the orchestrator's HTTPS surface (200 on /ping + cert-expiry; ADR-0041)
-      netbird_group.scar_ytqueue.id,     # the download portal's HTTPS surface (200 on /api/ping + cert-expiry; ADR-0042)
-      netbird_group.scar_hub.id,         # the wall/desk dashboard's HTTPS surface (200 on / + cert-expiry; ADR-0062)
-      netbird_group.scar_forge.id,       # the architecture forge's HTTPS surface on forgepi (ADR-0070) — its cert comes from forgepi's OWN issuer, so its probe carries its own cert-expiry condition
-      netbird_group.scar_manyfold.id,    # the 3D-model library's HTTPS surface (200 on /health; ADR-0086)
-      netbird_group.scar_imagegen.id,    # ComfyUI's door (200 on /_session/healthz, which never starts a session; ADR-0088)
-      netbird_group.scar_authentik.id,   # the sign-in service's PEOPLE'S door (200 on /-/health/ready/; ADR-0090) — :443 only, never its :8443
+      netbird_group.scar_vaultwarden.id,  # the password vault's HTTPS surface (200 on /alive + cert-expiry)
+      netbird_group.scar_jellyfin.id,     # the media server's HTTPS surface (200 on /health + cert-expiry)
+      netbird_group.scar_kestra.id,       # the orchestrator's HTTPS surface (200 on /ping + cert-expiry; ADR-0041)
+      netbird_group.scar_ytqueue.id,      # the download portal's HTTPS surface (200 on /api/ping + cert-expiry; ADR-0042)
+      netbird_group.scar_hub.id,          # the wall/desk dashboard's HTTPS surface (200 on / + cert-expiry; ADR-0062)
+      netbird_group.scar_forge.id,        # the architecture forge's HTTPS surface on forgepi (ADR-0070) — its cert comes from forgepi's OWN issuer, so its probe carries its own cert-expiry condition
+      netbird_group.scar_manyfold.id,     # the 3D-model library's HTTPS surface (200 on /health; ADR-0086)
+      netbird_group.scar_imagegen.id,     # ComfyUI's door (200 on /_session/healthz, which never starts a session; ADR-0088)
+      netbird_group.scar_authentik.id,    # the sign-in service's PEOPLE'S door (200 on /-/health/ready/; ADR-0090) — :443 only, never its :8443
+      netbird_group.scar_silverbullet.id, # pages written together (200 on /.ping, which answers without a login; ADR-0091)
     ]
   }
 }

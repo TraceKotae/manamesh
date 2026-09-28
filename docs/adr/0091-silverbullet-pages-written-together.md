@@ -76,8 +76,11 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
 
 ## Consequences
 
-- A writer's `/.proxy` reaches what the pod reaches: the internet, and the pod's own loopback — no LAN
-  (ADR-0068), and on the mesh only what a policy grants the pod. Signing in through Authentik will add
+- A writer's `/.proxy` reaches what the pod reaches. Measured from inside the pod at landing
+  (2026-09-28): the internet and the pod's own loopback answer; the LAN gateway, a mesh peer (Authentik)
+  and the NAS do not (ADR-0068, and no outbound mesh rule). msa2's own SSH port answers — the host-side
+  half ADR-0068 records as open — which `/.proxy`, speaking only HTTP(S), cannot use; msa2's other
+  non-loopback listeners are rpcbind, LLMNR and the Nix cache, the last refused by the host firewall. Signing in through Authentik will add
   Authentik's people's door to that list, which every writer can already open from their own device.
 - SilverBullet's own session outlives an account turned off at Authentik: taking someone's access away
   means both, until [[silverbullet-sso]] says otherwise.

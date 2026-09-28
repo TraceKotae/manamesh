@@ -56,6 +56,7 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.acc_manyfold.id,       # Daniel's and Robin's devices resolve manyfold.manamesh.org (the 3D-model library, ADR-0086)
     netbird_group.acc_imagegen.id,       # Daniel's four devices resolve imagegen.manamesh.org (ComfyUI on the card, ADR-0088)
     netbird_group.acc_authentik.id,      # the sign-in service's people resolve auth.manamesh.org (ADR-0090); the admin stations resolve auth-admin through `admin`
+    netbird_group.acc_silverbullet.id,   # Daniel's four devices resolve silverbullet.manamesh.org (pages written together, ADR-0091)
   ]
 }
 
@@ -451,4 +452,16 @@ resource "netbird_dns_record" "authentik_admin" {
   name    = "auth-admin.manamesh.org"
   type    = "A"
   content = data.netbird_peer.authentik.ip
+}
+
+# silverbullet — Markdown pages written together (ADR-0091). Its sidecar enrolled at the pod landing (peer
+# `silverbullet`, 2026-09-28), so this lookup resolves. Reachable on :443 via acc_silverbullet ->
+# scar_silverbullet (policies.tf); resolution distributed to acc_silverbullet (zone above).
+data "netbird_peer" "silverbullet" { name = "silverbullet" }
+
+resource "netbird_dns_record" "silverbullet" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "silverbullet.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.silverbullet.ip
 }
