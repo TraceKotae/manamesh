@@ -94,8 +94,9 @@ Brands, flows, stages, policies and people are blueprints in `app/authentik/blue
 `authentik-declarations` on msa2 applies them at every switch that changes them and every hour, **streamed
 from the repo into the running worker — never mounted into the pod**, so a declaration change never
 restarts Authentik (they do not show under *Admin → Blueprints*). The same run sets what blueprints
-cannot say — avatars from initials only (the default asks Gravatar), impersonation off, apps closed until
-a binding opens them — and checks what must stay true: the setup page closed, akadmin without a password
+cannot say — avatars from initials only (the default asks Gravatar), impersonation off, the instance's
+base URL naming the people's door (upstream will require one, and a link built from it must be one people
+can reach), apps closed until a binding opens them — and checks what must stay true: the setup page closed, akadmin without a password
 and with exactly its declared keys, no token on anyone, every person's second factor a phone code,
 akadmin the only administrator, every account declared, the break-glass able to run, every upstream sign-in
 flow closed, no downgrade.

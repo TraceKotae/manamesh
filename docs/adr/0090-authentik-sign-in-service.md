@@ -20,6 +20,11 @@
   (`getpass.getuser()`), so the break-glass failed the first time it was run, before making anything. Both
   seats get `USER=authentik`, and the declarations check asserts every run that the break-glass can name
   its caller: a way in nobody uses until it is needed is otherwise found broken on that day.
+- Amended: 2026-09-28 — **the instance's base URL names the people's door** (decisions 3 and 6; session 4
+  of [[authentik-sign-in]]). A restart had filled the unset setting from the embedded outpost's host, the
+  admin door, which people cannot reach (measured 2026-09-28). Nothing reads it at 2026.8.3, but upstream
+  will require it, and a release that builds links from it — a reset mail's, an app's issuer — must find
+  `https://auth.manamesh.org`; the declarations check converges and asserts it every run.
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2),
   [0075](0075-store-built-images.md) (the store-built image),
   [0013](0013-access-control-model.md) (capability groups; the first computed one),

@@ -18,7 +18,8 @@ What it does, in order, one line per verdict (OK / CONVERGED / NOTE / FAIL / DEF
      one). Then it asserts the class the blueprints close: every sign-in, sign-up or recovery flow is the
      estate's or refuses a visitor — proven by planning each one as a visitor would;
   3. converges and asserts what blueprints cannot declare: avatars from initials only (the default asks
-     Gravatar), impersonation off, apps closed until a binding opens them (`core_default_app_access`);
+     Gravatar), impersonation off, the instance's base URL naming the people's door, apps closed until a
+     binding opens them (`core_default_app_access`);
   4. asserts the doors' invariants: the setup page closed, akadmin with no usable password (converged
      once — the bootstrap hash is of a password nobody keeps), exactly the declared hardware keys and no
      other device (a red line names each key by its id AND its name in Authentik), no API token or app
@@ -353,8 +354,12 @@ for tenant in tenants:
             say("OK", "every sign-in, sign-up or recovery flow is the estate's or refuses a visitor")
 
         # ---- 3. what blueprints cannot declare ---------------------------------------------------------
+        # The base URL names the people's door. Nothing reads it at 2026.8.3, but upstream will require
+        # one (tenants/apps.py), and a release that builds links from it must find an address people can
+        # reach. Left unset, a restart backfills it from the embedded outpost's host — on msa2 that had
+        # made it the admin door (measured 2026-09-28).
         tenant.refresh_from_db()
-        wanted = {"avatars": "initials", "impersonation": False}
+        wanted = {"avatars": "initials", "impersonation": False, "base_url": "https://auth.manamesh.org"}
         drift = {k: getattr(tenant, k) for k, v in wanted.items() if getattr(tenant, k) != v}
         if drift:
             for key, value in wanted.items():
@@ -368,7 +373,8 @@ for tenant in tenants:
         if all(getattr(tenant, k) == v for k, v in wanted.items()) and (
             AppAccessWithoutBindings.get(tenant=tenant) is False
         ):
-            say("OK", "system settings: avatars initials, impersonation off, apps closed until bound")
+            say("OK", "system settings: avatars initials, impersonation off, base URL the people's door, "
+                      "apps closed until bound")
         else:
             say("FAIL", "system settings did not hold after converging")
 
