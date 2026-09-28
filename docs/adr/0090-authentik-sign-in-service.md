@@ -51,6 +51,16 @@
   person holds (upstream's login keeps them unless told — measured), so a lost phone's session ends with the
   new link. The declarations check asserts the reset's order, unskippable, every run; the flow walk walks
   it with the mail captured in its own process.
+- Amended: 2026-09-28 — **every version move is walked, and the press waits for the walk** (decisions 8 and 10;
+  session 6 of [[authentik-sign-in]]; Daniel: *"1. both 2. ok 3. yes, free to reboot 4. authentik-sign-in"*).
+  The flow walk runs on msa2 whenever the pod comes up on something new — at boot, where the press's version
+  moves take effect, and at any switch that changes the image, the blueprints or the walk — and never on a clock
+  (Daniel: no recurring timer for a pod that only needs to update). It pushes its verdict to the Gatus row
+  `services_authentik-sign-in`, which pages at the first red and has no heartbeat, and it never fails its unit:
+  a unit failing at a live switch rolls the generation back, and a version move rolled back puts the old image
+  on a database the new one migrated. The recipe names the row as its landing bar, so the press calls no move
+  green until the walk has passed on it (ADR-0065's 2026-09-28 amendment made the bar count from the landing's
+  boot and fail at once on a red). The same walk in the forge gate, before a move merges, is its own session.
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2),
   [0075](0075-store-built-images.md) (the store-built image),
   [0013](0013-access-control-model.md) (capability groups; the first computed one),
@@ -129,7 +139,8 @@ which was also Daniel's lean ("nix pulls, docker runs").
    service: every account, every phone-code secret, the signing keys.
 10. **Failure signals:** a Gatus row on the people's door's readiness (server, database, web app); docker's
     health mark on the worker, which reds `hosts_msa2` like any container's (0033's 2026-09-27
-    amendment); the declarations check as a failed unit.
+    amendment); the declarations check as a failed unit; and, since 2026-09-28, the flow walk's row
+    `services_authentik-sign-in`, pushed whenever the pod comes up on something new.
 
 ## Consequences
 

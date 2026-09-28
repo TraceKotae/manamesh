@@ -1261,6 +1261,30 @@ external-endpoints:
         failure-threshold: 1
         success-threshold: 1
 
+  # authentik-sign-in: Authentik's FLOW WALK (ADR-0090) — it signs in at both doors inside the worker with
+  # throwaway accounts (password + phone code, the admin door's hardware-key question, the links, the reset)
+  # whenever the pod comes up on something new: at msa2's boot, where the press's version moves take effect,
+  # and at any switch that changes the image, the blueprints or the walk. Never on a clock (Daniel,
+  # 2026-09-28: no recurring load for a pod that only needs to update). One push per walk, from msa2's
+  # `authentik-flow-walk` (hosts/msa2/authentik-declarations.nix): red = a door misbehaves, or the walk could
+  # not finish on a worker that stayed up — the reason names the first failed line; a walk that could not
+  # look (worker down, not ready) pushes nothing. It is app/authentik/image.nix's `landingBar`: the press
+  # calls no Authentik move green until this row has a green stamped after msa2 booted into it.
+  # NO HEARTBEAT, deliberately (the nixcache-build tile's sticky-last-outcome shape, without its reporter):
+  # weeks without a move are normal, so silence is no fault here and the row keeps its last walk's result;
+  # msa2 itself going quiet is hosts_msa2's dead-man. Thresholds 1/1: every push is a whole walk.
+  # Push key = services_authentik-sign-in.
+  - name: authentik-sign-in
+    group: services
+    token: "${GATUS_PUSH_TOKEN}"
+    alerts:
+      - type: email
+        failure-threshold: 1
+        success-threshold: 1
+      - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
+
   # nixcache BUILDER health (ADR-0074; the `nixcache` PULL probe above watches only SERVING).
   # Since the 2026-08-18 revision (ADR-0060) the builder is SUMMONED — by the update press,
   # the manamesh-builders poke, or a hand — and has no timer, so this tile asserts exactly

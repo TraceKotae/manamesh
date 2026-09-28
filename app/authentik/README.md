@@ -154,6 +154,9 @@ Smoke test, from msa2 (sends one mail through the worker and waits for it):
   (`authentik-worker-unhealthy`), as it does for every container ([ADR-0033](../../docs/adr/0033-observability-gatus-ntfy.md)).
 - **The declarations check** failing turns `hosts_msa2` red (`1-failed-units`); a server not ready
   within ten minutes is a `DEFER` line, and the next run tries again.
+- **Gatus** `services_authentik-sign-in` is the flow walk's verdict (§Checking the doors after a change):
+  one push per walk, red when a door misbehaves, paging by email and ntfy at the first red. It has no
+  heartbeat — weeks without a walk are normal — so it shows the last walk's result until the next.
 - **The mail login**: the check's hourly run logs in to Mailgun with the worker's own mail settings — no
   mail sent — and fails when it cannot (a revoked or wrong credential, Mailgun unreachable). A reset is
   asked for on the day someone needs it, so its way out is asked every hour instead. Never at a switch or
@@ -178,7 +181,8 @@ line is out but a patch comes first, its receipt says `line <next> is out — th
 first`, and the hop follows on the next press as `(line hop <line> → <next>)`
 ([update-guide.md](../../update-guide.md) §Vendor recipes). A pre-release or a move backwards is never
 taken. Every move is staged for the press's reboot, after the press's Kopia snapshot — the way back.
-Run the flow walk (below) after a line move.
+The flow walk runs at that reboot, and the press calls no Authentik move green until the walk has passed
+on it (the recipe's `landingBar`); a walk that fails reds the press at once, naming the door.
 
 **Never revert a version move** — an older Authentik only warns on a newer database and runs on it. The
 way back is a restore (§Backup and restore). The forge gate enforces it: `ci/authentik-upgrade-ticket.sh` refuses an MR
@@ -186,10 +190,23 @@ that moves this recipe backwards, or moves its `trackedTag` line and its pin apa
 
 ## Checking the doors after a change
 
-`app/authentik/tools/flow-walk.py` walks both doors' flows inside the worker with a throwaway account and
-deletes everything it made — run it after anything that could change how signing in works (its header
-has the command and the list of what it proves). It walks the reset too, with the mail captured in its own
-process, so it never sends one. It fails if any policy raises while it runs.
+`app/authentik/tools/flow-walk.py` walks both doors' flows inside the worker with throwaway accounts and
+deletes everything it made (its header lists what it proves). It walks the reset too, with the mail
+captured in its own process, so it never sends one. It fails if any policy raises while it runs.
+
+**It runs by itself whenever the pod comes up on something new**: at msa2's boot, where the press's version
+moves take effect, and at any switch that changes the image, the blueprints or the walk — never on a clock
+(Daniel, 2026-09-28: no recurring load for a pod that only needs to update). The unit is
+`authentik-flow-walk` on msa2, beside the declarations check (`hosts/msa2/authentik-declarations.nix`); it
+runs after the check and never beside it. It pushes its verdict to `services_authentik-sign-in` and
+**never fails its unit**: a unit failing at a live switch rolls the generation back, and a version move
+rolled back would put the old image on a migrated database. A walk that could not look — the worker down,
+not ready within ten minutes, or restarted under it — pushes nothing. By hand, from msa2 as root:
+`systemctl restart authentik-flow-walk` walks and pushes; the command in the walk's header walks and pushes
+nothing. A walk leaves no trace in Authentik's event log: the instance deletes a user's events with the user
+(`gdpr_compliance`), and the walk's accounts are deleted when it ends. **Red drill:** a runtime drop-in with
+`Environment=FLOW_WALK_DRILL=1` on the unit, then a restart, fails one line on purpose and pages; remove it
+and restart to resolve.
 
 **Rehearse a blueprint change before it lands**, on the live database: inside the worker, open one
 transaction, apply the branch's blueprints (`Importer.from_string(…).apply()`, file-name order), run the

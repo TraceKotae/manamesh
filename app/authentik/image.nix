@@ -36,6 +36,10 @@ let
   trackedTag = "2026.8";
   versionFrom = "label:org.opencontainers.image.version";
   majors = "line";
+  # After every move the press lands, it waits for this row — msa2's flow walk, run once at the boot that
+  # brings the move up — to go green, and reds at once when it goes red (ADR-0090, ADR-0065's 2026-09-28
+  # amendment; hosts/msa2/authentik-declarations.nix).
+  landingBar = "services_authentik-sign-in";
 in
 pkgs.dockerTools.pullImage {
   imageName = "ghcr.io/goauthentik/server";

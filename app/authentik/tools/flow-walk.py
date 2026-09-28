@@ -1,10 +1,20 @@
 """Walk both doors' flows in-process with a throwaway account, then delete everything it made.
 
-A dev tool (never read by the running stack): run it after anything that could change how signing in
-works — an upstream line move, a blueprint edit — from msa2, as root:
+msa2 runs it as `authentik-flow-walk` (hosts/msa2/authentik-declarations.nix) whenever the pod comes up on
+something new — at boot, where the press's version moves take effect, and at any switch that changes
+Authentik's image, the blueprints or this file — never on a clock. Its verdict goes to Gatus as
+`services_authentik-sign-in`, which pages on a red and is the recipe's landing bar: the press calls no
+Authentik move green until this walk has passed on it (ADR-0090). By hand, from msa2 as root:
+`systemctl restart authentik-flow-walk` pushes its verdict; this pushes nothing (a look, a rehearsal) —
 
-    docker exec -i -e AUTHENTIK_LOG_LEVEL=warning authentik-worker \\
-        python -c "$(cat app/authentik/tools/flow-walk.py)"
+    flock /run/authentik-worker.lock docker exec -i -e AUTHENTIK_LOG_LEVEL=warning authentik-worker \\
+        python -c "$(cat app/authentik/tools/flow-walk.py)" [BUDGET]
+
+(the lock keeps it apart from the declarations check, which reds akadmin's stand-in key below). BUDGET is
+how long to wait for the server to be ready, in seconds; 0, the default, asks once. The last line is the
+verdict — `flow-walk: every door behaves` (exit 0), `flow-walk: N failure(s)` (exit 1), `flow-walk: DEFER
+— …` (not ready in time, nothing walked; exit 0) or `flow-walk: refused — …` (exit 2); a run with none of
+them did not finish. FLOW_WALK_DRILL set to anything adds one failure on purpose: the row's red drill.
 
 It drives Authentik's own flow executor through Django's test client inside the worker, with each door's
 host exactly as nginx pins it (config/nginx.conf), so it exercises the brands, flows, stages and policies
@@ -38,14 +48,51 @@ minutes — one older than that means a walk did not clean up, and it reds.
 import base64
 import json
 from importlib import import_module
+import os
 import re
 import secrets
 import sys
 import time
 from unittest import mock
 from urllib.parse import parse_qs, quote, urlparse
+import urllib.request
 
-from authentik.root.setup import setup
+
+def parse_budget(args: list[str]) -> int:
+    """[BUDGET] -> seconds to wait for the server. An argument this walk does not know is a refusal, never
+    something to drop."""
+    if not args:
+        return 0
+    if len(args) == 1 and args[0].isdigit():
+        return int(args[0])
+    raise ValueError(f"arguments {args!r} — expected [BUDGET]")
+
+
+try:
+    BUDGET = parse_budget(sys.argv[1:])
+except ValueError as exc:
+    print(f"flow-walk: refused — {exc}", flush=True)
+    sys.exit(2)
+STARTED = time.monotonic()
+
+# Ready first, the declarations check's way: the server answering its own readiness means the database is up
+# and the migrations are done — which after a version move is the new image migrating. Not ready in time is a
+# DEFER: nothing was walked, so nothing may be said about the doors.
+last = "no answer yet"
+while True:
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:9000/-/health/ready/", timeout=10) as resp:
+            if resp.status == 200:
+                break
+            last = f"HTTP {resp.status}"
+    except Exception as exc:  # noqa: BLE001 — every failure here means "not ready yet"
+        last = f"{type(exc).__name__}: {exc}"
+    if time.monotonic() - STARTED >= BUDGET:
+        print(f"flow-walk: DEFER — the server was not ready within {BUDGET} s ({last}); nothing walked", flush=True)
+        sys.exit(0)
+    time.sleep(5)
+
+from authentik.root.setup import setup  # noqa: E402
 
 setup()
 import django  # noqa: E402
@@ -56,6 +103,7 @@ from django.conf import settings  # noqa: E402
 from django.contrib.auth.models import AnonymousUser  # noqa: E402
 from django.test import Client, RequestFactory  # noqa: E402
 
+from authentik.blueprints.models import BlueprintInstance, BlueprintInstanceStatus  # noqa: E402
 from authentik.brands.models import Brand  # noqa: E402
 from authentik.core.models import User, default_token_duration  # noqa: E402
 from authentik.events.models import Event  # noqa: E402
@@ -164,6 +212,16 @@ made_users, made_devices = [], []
 tenant = Tenant.objects.get(schema_name="public")
 mail = mock.patch("authentik.stages.email.stage.send_mails", capture)
 with tenant:
+    # Authentik's own blueprints (default flows, the default brand) are applied by the worker after it starts,
+    # and ours point at some of them: wait for them within the same budget, as the check does.
+    while BlueprintInstance.objects.filter(enabled=True, status=BlueprintInstanceStatus.UNKNOWN).exists():
+        if time.monotonic() - STARTED >= BUDGET:
+            print(f"flow-walk: DEFER — Authentik's own blueprints still unapplied after {BUDGET} s; nothing walked",
+                  flush=True)
+            sys.exit(0)
+        time.sleep(5)
+    if os.environ.get("FLOW_WALK_DRILL"):
+        check(False, f"drill: this walk fails on purpose (FLOW_WALK_DRILL={os.environ['FLOW_WALK_DRILL']!r})")
     raised_before = policy_exceptions()
     mail.start()
     try:

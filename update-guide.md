@@ -81,7 +81,7 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   same commit, or the recipe holds — kestra's gate job), `landingBar = "<gatus key>"` (a row
   whose newest result since msa2 booted into the landing must be green before 6-done, a fresh
   red failing the press at once in the row's own words — ADR-0065's 2026-09-28 amendment;
-  kestra's exec heartbeat), `baseConfig = "restated"` (hold on any non-Env drift of the base's config —
+  authentik's flow walk, pushed once at that boot, and kestra's exec heartbeat until its hold), `baseConfig = "restated"` (hold on any non-Env drift of the base's config —
   nextcloud), `majors = "hop"` (a major-bounded name tag takes `<N+1>-fpm` the press it
   exists — nextcloud, [[nextcloud-major-picker]], session 26) or `majors = "line"` (a
   release-line tag moves to the next listed line from its own newest patch — authentik,
@@ -143,7 +143,10 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   2026.8.1, so only the current format is readable, measured 2026-09-28. A hand MR's backstop
   is `ci/authentik-upgrade-ticket.sh` — no downgrade (the revert of a press MR after its move
   above all), trackedTag line = pin line, tag = digest; it reads no registry, so the skip and
-  the newest-patch rule stay the walker's, and the image refuses a skipped line at start. The
+  the newest-patch rule stay the walker's, and the image refuses a skipped line at start. Its
+  `landingBar` is `services_authentik-sign-in`, the flow walk msa2 runs when the pod comes up on something
+  new — never on a clock — so no Authentik move is green until the walk has passed on it (ADR-0090's
+  2026-09-28 amendment; `app/authentik/README.md` §Checking the doors after a change). The
   version-tag class, majors included (Daniel 2026-09-03, kestra too — ADR-0065 amended):
   synapse, whatsapp, livekit, ytptube, kokoro (`v*.*.*`), lk-jwt, bgutil and manyfold-solo (`*.*.*`
   — their vendors' tags carry no `v`), and silverbullet (`*.*.*-slim` — the full match leaves out
