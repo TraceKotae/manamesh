@@ -22,8 +22,9 @@ What it does, in order, one line per verdict (OK / CONVERGED / NOTE / FAIL / DEF
      writes a password or signs anyone in, neither skippable, and its sign-in ends the person's other
      sessions (read from its bindings as applied);
   3. converges and asserts what blueprints cannot declare: avatars from initials only (the default asks
-     Gravatar), impersonation off, the instance's base URL naming the people's door, apps closed until a
-     binding opens them (`core_default_app_access`);
+     Gravatar), impersonation off, the instance's base URL naming the people's door, people unable to change
+     their own address (an app's mapping sends it as verified), apps closed until a binding opens them
+     (`core_default_app_access`);
   4. asserts the doors' invariants: the setup page closed, akadmin with no usable password (converged
      once — the bootstrap hash is of a password nobody keeps) and no mail address (converged once — admin
      notices are mailed to it, and Authentik mails reset links and nothing else), exactly the declared
@@ -535,8 +536,12 @@ for tenant in tenants:
         # one (tenants/apps.py), and a release that builds links from it must find an address people can
         # reach. Left unset, a restart backfills it from the embedded outpost's host — on msa2 that had
         # made it the admin door (measured 2026-09-28).
+        # People never change their own address: SilverBullet's email mapping sends it as verified
+        # (60-silverbullet.yaml), and an address a person could set would let them claim another's account
+        # there before its first sign-in binds it. Upstream's default is off; this holds it off.
         tenant.refresh_from_db()
-        wanted = {"avatars": "initials", "impersonation": False, "base_url": "https://auth.manamesh.org"}
+        wanted = {"avatars": "initials", "impersonation": False, "base_url": "https://auth.manamesh.org",
+                  "default_user_change_email": False}
         drift = {k: getattr(tenant, k) for k, v in wanted.items() if getattr(tenant, k) != v}
         if drift:
             for key, value in wanted.items():
@@ -551,7 +556,7 @@ for tenant in tenants:
             AppAccessWithoutBindings.get(tenant=tenant) is False
         ):
             say("OK", "system settings: avatars initials, impersonation off, base URL the people's door, "
-                      "apps closed until bound")
+                      "people cannot change their address, apps closed until bound")
         else:
             say("FAIL", "system settings did not hold after converging")
 

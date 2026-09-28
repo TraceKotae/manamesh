@@ -61,6 +61,14 @@
   on a database the new one migrated. The recipe names the row as its landing bar, so the press calls no move
   green until the walk has passed on it (ADR-0065's 2026-09-28 amendment made the bar count from the landing's
   boot and fail at once on a red). The same walk in the forge gate, before a move merges, is its own session.
+- Amended: 2026-09-28 — **SilverBullet is the first app, and its mapping sends the address as verified**
+  (decisions 3 and 4; session 2 of [[silverbullet-together]], Daniel: *"2. ok"*). Its provider, application,
+  group and binding are one blueprint; its server reaches the issuer at the people's door by name
+  (`srv_acc_authentik`, one-way), and `acc_authentik` is computed from the apps' audiences. SilverBullet
+  refuses an unverified address and Authentik's own mapping marks every address unverified, so the app's
+  mapping sends `email_verified: true` — honest because every address is declared and people cannot change
+  their own, which the declarations check now converges and asserts (`default_user_change_email` off). The
+  app's client secret reaches the blueprint by variable name from sops, never through the bundle.
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2),
   [0075](0075-store-built-images.md) (the store-built image),
   [0013](0013-access-control-model.md) (capability groups; the first computed one),

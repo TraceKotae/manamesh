@@ -73,12 +73,24 @@ let
   # start with an empty database was ready in 51 s on msa2 (the rig, 2026-09-27)
   readyBudget = 600;
 
+  # The apps' client secrets the blueprints read with `!Env` — sops name -> the variable a blueprint names.
+  # Read here at run time and handed to `docker exec -e NAME` by NAME alone, so no value ever stands on a
+  # command line or in the store's bundle; a secret that cannot be read fails the run before anything applies.
+  clientSecrets = {
+    SILVERBULLET_OIDC_CLIENT_SECRET = config.sops.secrets.silverbullet_oidc_client_secret.path; # 60-silverbullet.yaml
+  };
+
   run = flags: ''
     if [ "$(docker inspect -f '{{.State.Running}}' authentik-worker 2>/dev/null)" != true ]; then
       echo "DEFER authentik-worker is not running — nothing applied or asserted; the next run converges"
       exit 0
     fi
-    exec flock ${workerLock} docker exec -i -e AUTHENTIK_LOG_LEVEL=warning authentik-worker \
+    ${lib.concatStrings (lib.mapAttrsToList (var: file: ''
+      [ -s ${file} ] || { echo "FAIL ${var} cannot be read from ${file} — nothing applied or asserted"; exit 1; }
+      ${var}=$(cat ${file}); export ${var}
+    '') clientSecrets)}
+    exec flock ${workerLock} docker exec -i -e AUTHENTIK_LOG_LEVEL=warning \
+      ${lib.concatMapStringsSep " " (var: "-e ${var}") (lib.attrNames clientSecrets)} authentik-worker \
       python -c "$(cat ${script})" ${lib.concatStringsSep " " ([ (toString readyBudget) ] ++ flags)} < ${bundle}
   '';
 in

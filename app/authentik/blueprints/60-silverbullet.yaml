@@ -1,0 +1,89 @@
+# SilverBullet, the first app that takes its sign-ins from Authentik (ADR-0090, ADR-0091; [[silverbullet-sso]]).
+# Applied by authentik-declarations on msa2 like every file here — never mounted.
+#
+# What SilverBullet 2.11.1 demands of a sign-in (server/src/auth/oidc/client.rs): a confidential client with
+# PKCE (S256), the scopes openid email profile, an `aud` holding exactly its client id, an issuer that matches
+# its configuration character for character, and `email_verified: true` with a non-empty email — it refuses a
+# sign-in without one. Authentik's own email mapping sends `email_verified: False`
+# (blueprints/system/providers-oauth2.yaml), so this app gets a mapping of its own INSTEAD of that one (two
+# mappings of one scope merge in no defined order). Sending True is honest here because every address is
+# declared in 50-accounts.yaml and people cannot change their own — the check converges and asserts that
+# setting (`default_user_change_email`), since this mapping leans on it (Daniel, 2026-09-28: "2. ok").
+#
+# The issuer is https://auth.manamesh.org/application/o/silverbullet/ — built from the host each request
+# came in on (providers/oauth2/models.py get_issuer), so SilverBullet's server reaches the people's door by
+# that name (srv_acc_authentik, netbird/). Only a member of the group below may sign in: apps are closed until
+# a binding opens them (the check's `core_default_app_access`).
+version: 1
+metadata:
+  name: manamesh - silverbullet
+entries:
+  - model: authentik_providers_oauth2.scopemapping
+    id: silverbullet-email
+    identifiers:
+      name: "manamesh: SilverBullet 'email' (verified)"
+    attrs:
+      scope_name: email
+      description: Email address
+      expression: |
+        return {
+            "email": request.user.email,
+            "email_verified": True,
+        }
+
+  # The client secret is SilverBullet's, from app/silverbullet/secrets-oidc.yaml: authentik-declarations reads
+  # it on msa2 and hands the NAME to `docker exec -e`, so the value never stands on a command line
+  # (hosts/msa2/authentik-declarations.nix). A run without it fails before applying anything.
+  - model: authentik_providers_oauth2.oauth2provider
+    id: silverbullet-provider
+    identifiers:
+      name: SilverBullet
+    attrs:
+      client_type: confidential
+      client_id: silverbullet
+      client_secret: !Env SILVERBULLET_OIDC_CLIENT_SECRET
+      # The model's default is an EMPTY list, and both the authorize and the token endpoint refuse any grant
+      # not listed (views/authorize.py, token/base.py). SilverBullet asks for no refresh token.
+      grant_types: [authorization_code]
+      redirect_uris:
+        - matching_mode: strict
+          url: https://silverbullet.manamesh.org/.auth/central/oidc/callback
+      # a signed-out visitor meets the people's sign-in whatever door the brand fallback names
+      authentication_flow: !Find [authentik_flows.flow, [slug, manamesh-sign-in]]
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      # RS256 with Authentik's own key, so the client secret authenticates the client and signs nothing
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      sub_mode: hashed_user_id
+      issuer_mode: per_provider
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+        - !KeyOf silverbullet-email
+
+  - model: authentik_core.application
+    id: silverbullet-app
+    identifiers:
+      slug: silverbullet
+    attrs:
+      name: SilverBullet
+      provider: !KeyOf silverbullet-provider
+      meta_launch_url: https://silverbullet.manamesh.org/
+
+  # Who may sign in to SilverBullet: this group, and its members are the whole list — each apply writes the
+  # set, so a member added by hand at the admin door is dropped. A new writer is here, in acc_silverbullet
+  # (netbird/groups.tf) and among SilverBullet's own declared accounts ([[silverbullet-sso]]), in one MR.
+  - model: authentik_core.group
+    id: silverbullet-group
+    identifiers:
+      name: silverbullet
+    attrs:
+      users:
+        - !Find [authentik_core.user, [username, daniel]]
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf silverbullet-app
+      group: !KeyOf silverbullet-group
+    attrs:
+      order: 0

@@ -9,8 +9,7 @@ adr: [0090]
 six-digit code from their phone. It runs on msa2, reachable only over the mesh, and has **two doors**:
 `https://auth.manamesh.org` for people, and `https://auth-admin.manamesh.org:8443` for its
 administrator, which only Daniel's two admin stations can reach
-([ADR-0090](../../docs/adr/0090-authentik-sign-in-service.md)). No app uses it yet; SilverBullet is the
-first that will ([[silverbullet-sso]]).
+([ADR-0090](../../docs/adr/0090-authentik-sign-in-service.md)). Its one app is SilverBullet (§Apps).
 
 ## No GitLab server, ever
 
@@ -98,6 +97,29 @@ them: Authentik first, the repo second.** A new key is registered at the admin d
 move is the lost key — before its id leaves. In between, the check is red and names the difference, which is
 expected. The other order fails the landing's switch: the check runs at it, finds a key the two disagree on,
 and the deploy rolls the landing back.
+
+## Apps
+
+An app that takes its sign-ins from here is one blueprint of its own — SilverBullet's is
+`app/authentik/blueprints/60-silverbullet.yaml`: the provider, the application, a group of the people who
+may sign in and the group's binding. Apps are closed until a binding opens them, and the group's members
+are the whole list — each run writes the set, so a member added at the admin door is dropped.
+
+- **The issuer** is `https://auth.manamesh.org/application/o/<slug>/`. Authentik builds it from the host a
+  request came in on, so the app's server reaches the people's door by that name — its peer is in
+  `srv_acc_authentik` (`netbird/groups.tf`) — and never by an address or the admin door.
+- **The client secret** is the app's, in sops (SilverBullet's: `app/silverbullet/secrets-oidc.yaml`). The
+  blueprint names a variable (`!Env`), and `authentik-declarations` reads the secret on msa2 and hands the
+  variable to the worker by name (`clientSecrets` in `hosts/msa2/authentik-declarations.nix`); a secret it
+  cannot read fails the run before anything applies.
+- **A verified address.** Authentik's own email mapping says every address is unverified, and SilverBullet
+  refuses a sign-in without a verified one, so SilverBullet's provider sends its own mapping instead. That is
+  honest because every address is declared in `50-accounts.yaml` and people cannot change their own — the
+  check converges and asserts that setting every run.
+- **Tokens** are signed RS256 with Authentik's own key; the code flow only (`grant_types:
+  [authorization_code]` — left empty, as the model defaults, every sign-in is refused), no refresh tokens.
+- **A new person for an app:** their account here (§Accounts), their name in the app's group, their devices in
+  the app's mesh group, and whatever the app declares on its side — in one MR.
 
 ## What declares it
 

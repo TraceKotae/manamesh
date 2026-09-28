@@ -1270,6 +1270,14 @@
   # (ADR-0075; lane 2 per ADR-0080).
   sops.secrets."silverbullet_nb_setup_key".sopsFile = ../../app/silverbullet/secrets.yaml;
   sops.secrets."silverbullet_admin_password".sopsFile = ../../app/silverbullet/secrets.yaml;
+  # SilverBullet's OIDC client secret at Authentik ([[silverbullet-sso]]) — its own file, created without a
+  # decrypt (.sops.yaml, the separate-file precedent). Two readers: authentik-declarations hands it to the
+  # provider's blueprint (app/authentik/blueprints/60-silverbullet.yaml), and SilverBullet signs its token
+  # requests with it. A rotation re-runs the declarations.
+  sops.secrets."silverbullet_oidc_client_secret" = {
+    sopsFile = ../../app/silverbullet/secrets-oidc.yaml;
+    restartUnits = [ "authentik-declarations.service" ];
+  };
   sops.templates."silverbullet-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."silverbullet_nb_setup_key"}";
   sops.templates."silverbullet-app.env".content =
