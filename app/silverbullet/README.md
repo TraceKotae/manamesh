@@ -1,4 +1,5 @@
 ---
+consumes: [authentik]
 adr: [0091]
 ---
 
@@ -16,7 +17,9 @@ Obsidian.
 - **Signing in** is SilverBullet's own login: nothing but the sign-in page and `/.ping` answers without
   one. The one account today is the local administrator `admin`, for recovery and scripted checks; its
   password is `silverbullet_admin_password` in `app/silverbullet/secrets.yaml` and is handed to nobody.
-  People will sign in through Authentik ([[silverbullet-sso]]).
+  People will sign in through Authentik ([[silverbullet-sso]]); for that, the pod's one way out onto the mesh
+  is Authentik's people's door, `auth.manamesh.org:443` (`srv_acc_authentik` in `netbird/groups.tf`), where
+  SilverBullet's server checks a sign-in.
 - **A new person** is a member of `acc_silverbullet` and an account, in the same MR. Anyone with write
   access runs code in every other member's browser (SilverBullet's Space Lua) and can make the server
   fetch any address it reaches, so write access is an access decision, not a convenience.

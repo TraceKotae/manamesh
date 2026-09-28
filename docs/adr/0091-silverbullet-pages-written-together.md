@@ -8,6 +8,9 @@
 - Deciders: Daniel
 - Amended: 2026-09-28 — **no plain-http `/.proxy`** (Daniel: *"1 now"*): nginx refuses the targets
   SilverBullet fetches over plain http, which reach msa2's own ports (Consequences).
+- Amended: 2026-09-28 — **the pod's one outbound mesh rule is Authentik's people's door** (decision 6;
+  session 2 of [[silverbullet-together]], Daniel's go): `srv_acc_authentik -> scar_authentik:443`, for
+  OpenID Connect's server-side half.
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, and its 2026-09-27 amendment),
   [0075](0075-store-built-images.md) (the store-built image),
   [0013](0013-access-control-model.md) (capability groups),
@@ -71,7 +74,10 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
 6. **Who reaches it.** `acc_silverbullet -> scar_silverbullet:443`, Daniel's four devices until the people
    he writes with are named — each a member of the group and an account in the same MR. Reaching the page
    is not an account, but write access runs code in the others' browsers, so a member is an access
-   decision. The pod has no outbound mesh rule until it signs people in through Authentik.
+   decision. The pod's one outbound mesh rule is `srv_acc_authentik -> scar_authentik:443` (amended
+   2026-09-28): SilverBullet's server fetches the issuer's discovery document and keys and exchanges the
+   sign-in code at `auth.manamesh.org` — the people's door, by that name, because Authentik builds the
+   issuer from the request's host. The group receives the mesh zone so the pod can resolve it.
 7. **Watched and backed up.** Gatus probes `/.ping` on the people's name; docker's health mark on the
    server reds `hosts_msa2` (ADR-0033); a refusing setup seat fails the pod's unit, which reds too.
    `/var/lib/silverbullet` is one Kopia source at 03:52 UTC with the pod stopped.
@@ -87,8 +93,8 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
   fetch over plain http — `localhost`, `127.*`, any dotted IPv4, `host.docker.internal` — so a writer's
   script cannot hand the host's doors arbitrary bytes; named targets start with a TLS handshake, and
   libraries, Mermaid and URI imports keep working. The class — containers reaching their host — is
-  [[container-host-door-deny]]. Signing in through Authentik will add
-  Authentik's people's door to that list, which every writer can already open from their own device.
+  [[container-host-door-deny]]. Since the sign-in path (amended 2026-09-28) Authentik's people's door is
+  on that list too — a door every writer can already open from their own device.
 - SilverBullet's own session outlives an account turned off at Authentik: taking someone's access away
   means both, until [[silverbullet-sso]] says otherwise.
 - The admin API cannot be driven by token while the primary URL is set; a check that declares accounts

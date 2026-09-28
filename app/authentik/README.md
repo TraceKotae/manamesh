@@ -28,8 +28,9 @@ either way.
   phone code on record gets in; there is no sign-up, no backup codes, no security keys for people, and
   no API tokens or app passwords (a token would skip the code). A session lasts 30 days and belongs to
   the device: any change of the device's mesh address ends it. The administrator is refused here.
-  Who can open the page is `acc_authentik` in `netbird/groups.tf` — Daniel's four devices for now; it
-  becomes everyone who may use an app that signs in here, computed from those apps' groups.
+  Who can open the page is `acc_authentik` in `netbird/groups.tf`, computed: everyone who may use an app
+  that signs in here — the union of those apps' groups (`acc_silverbullet` today). The apps' own servers
+  reach this door too, for the server-side half of a sign-in (`srv_acc_authentik`: SilverBullet's).
 - **The administrator — `auth-admin.manamesh.org:8443`.** One account, `akadmin`. It has no password:
   it signs in with one of Daniel's hardware keys and the key's PIN, every time, and nothing else gets in
   at this door. It has no mail address either, so the notices Authentik mails its administrators reach
@@ -213,3 +214,9 @@ transaction, apply the branch's blueprints (`Importer.from_string(…).apply()`,
 walk's source in it, then raise to roll everything back. Nothing persists — Authentik's cache lives in the
 same database — and the walk mails nothing. It holds its rows for the walk's two minutes, so a sign-in in
 that window waits. Session 5 of [[authentik-sign-in]] found three faults this way before its MR existed.
+
+<!-- graph:begin -->
+## Estate graph
+
+- Consumed by: [silverbullet](../silverbullet/README.md)
+<!-- graph:end -->

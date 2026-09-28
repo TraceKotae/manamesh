@@ -1195,21 +1195,16 @@ resource "netbird_group" "scar_authentik" {
   lifecycle { create_before_destroy = true }
 }
 
-# acc_authentik -> scar_authentik:443 — who may open the sign-in page at auth.manamesh.org. Its members
-# are whoever may use an app that takes its accounts from Authentik: the union of those apps' audience
-# groups, computed here once the first one exists (SilverBullet, [[silverbullet-setup]]); until then
-# Daniel's own four devices stand in (Daniel, 2026-09-27: "adr compliant as recommended" — ADR-0013's
-# one group per policy, the audiences composed rather than listed twice). Reaching the page is not an
-# account: a person still needs one, made by Daniel's link. Declarative membership via the data sources
-# declared above for acc_nextcloud.
+# acc_authentik -> scar_authentik:443 — who may open the sign-in page at auth.manamesh.org. COMPUTED: the
+# union of the audience groups of the apps that take their accounts from Authentik — SilverBullet alone
+# today ([[silverbullet-sso]]), so a device that joins or leaves acc_silverbullet gains or loses the
+# sign-in page in the same apply, and nothing lists a device twice (Daniel, 2026-09-27: "adr compliant as
+# recommended" — ADR-0013's one group per policy, the audiences composed; ADR-0090 §3). The next app's
+# audience joins the concat. Reaching the page is not an account: a person still needs one, made by
+# Daniel's link.
 resource "netbird_group" "acc_authentik" {
-  name = "acc_authentik"
-  peers = sort([
-    data.netbird_peer.nixmain.id,
-    data.netbird_peer.daniel_pixel6.id, # Daniel's phone
-    data.netbird_peer.me_winmain.id,    # Daniel's WinMain
-    data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop
-  ])
+  name  = "acc_authentik"
+  peers = sort(distinct(concat(netbird_group.acc_silverbullet.peers)))
   lifecycle { create_before_destroy = true }
 }
 
@@ -1229,9 +1224,24 @@ resource "netbird_group" "acc_authentik_admin" {
 # scar_silverbullet -> the SilverBullet pod's sidecar (app/silverbullet/, lane 2) — sidecar +
 # SilverBullet + nginx, nginx terminating the wildcard on :443. Attribute-less, seeded solely by the
 # scar-silverbullet key (the scar_* convention) — the policy DESTINATION. The pod consumes nothing over
-# the mesh until it signs people in through Authentik ([[silverbullet-sso]]).
+# the mesh but Authentik's people's door, as srv_acc_authentik below.
 resource "netbird_group" "scar_silverbullet" {
   name = "scar_silverbullet"
+  lifecycle { create_before_destroy = true }
+}
+
+# srv_acc_authentik -> scar_authentik:443 — the SERVERS of the apps that take their sign-ins from
+# Authentik ([[silverbullet-sso]]): OpenID Connect's server-side half — the discovery document, the keys and
+# the token exchange — runs from the app's own server to the issuer, auth.manamesh.org, the same people's
+# door the app's users open. Machine-to-machine, never conflated with the human acc_authentik audience
+# (ADR-0013). DECLARATIVE peers (the srv_acc_matrix pattern): the silverbullet peer enrolled long ago and
+# its key seeds only scar_silverbullet. No GitLab server may ever be listed here — app/authentik/README.md's
+# `forbids: [gitlab, forge]` makes tools/estate-graph.py red the path (ADR-0090 §2).
+resource "netbird_group" "srv_acc_authentik" {
+  name = "srv_acc_authentik"
+  peers = sort([
+    data.netbird_peer.silverbullet.id, # SilverBullet's server checks its people's sign-ins (data source in dns.tf)
+  ])
   lifecycle { create_before_destroy = true }
 }
 

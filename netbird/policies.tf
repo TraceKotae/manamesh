@@ -1336,6 +1336,26 @@ resource "netbird_policy" "acc_authentik_admin_tcp" {
   }
 }
 
+# srv_acc_authentik -> scar_authentik:443 — the apps' servers reach the issuer at auth.manamesh.org
+# ([[silverbullet-sso]]): OpenID Connect's discovery, keys and token exchange, behind the pod nginx's
+# people's door (the issuer is built from the request's host, and nginx answers that name alone).
+# Machine-to-machine, so NO posture check; one-way like every grant — Authentik still reaches nothing on
+# the mesh. Never :8443: an app's server has no business at the administrator's door. Auth above L4 is
+# the app's client secret.
+resource "netbird_policy" "srv_acc_authentik_tcp" {
+  name    = "srv_acc_authentik_tcp"
+  enabled = true
+  rule {
+    name          = "apps-to-issuer"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_authentik.id]
+    destinations  = [netbird_group.scar_authentik.id]
+  }
+}
+
 # acc_silverbullet -> scar_silverbullet:443 — silverbullet.manamesh.org, Markdown pages written together
 # ([[silverbullet-setup]]): the app and its live updates behind the pod's nginx. Human-facing => the
 # acc_baseline hygiene floor applies to its SOURCES (posture-checks.tf). This one rule is the pod's
