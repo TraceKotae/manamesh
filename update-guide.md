@@ -82,7 +82,9 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   that must produce a fresh green after the landing before 6-done — kestra's exec
   heartbeat), `baseConfig = "restated"` (hold on any non-Env drift of the base's config —
   nextcloud), `majors = "hop"` (a major-bounded name tag takes `<N+1>-fpm` the press it
-  exists — nextcloud, [[nextcloud-major-picker]], session 26). No `trackedTag` = never
+  exists — nextcloud, [[nextcloud-major-picker]], session 26) or `majors = "line"` (a
+  release-line tag moves to the next listed line from its own newest patch — authentik,
+  [[press-release-lines]]). No `trackedTag` = never
   touched — minecraft, the Higgs engine image and the imagegen engine image, each by decision
   (`app/minecraft/README.md`; ADR-0085 §3 — the tts entry below; ADR-0088 §3 — the imagegen
   entry below), and, held until its 2.0
@@ -124,11 +126,20 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   does the `baseConfig` drift a major often brings — restate by hand, the next press hops;
   a hand MR's backstop is `ci/nextcloud-upgrade-ticket.sh`, no switch-side door by
   [[nextcloud-upgrade-rollback-door]]'s answer; Daniel's call: hop the day the tag exists,
-  no `.0.1` wait); authentik's release LINE `2026.8` (upstream moves it to the line's newest
-  patch; bounded by MECHANISM — lines are taken in order, from the newest patch, and the image
-  refuses a skipped one — so the walker only ever refreshes inside the line, `successor_tag`
-  reads no successor from `2026.8`, and the move to the next line is by hand until
-  [[press-release-lines]]; ADR-0090). The
+  no `.0.1` wait); authentik's release LINE (`2026.8` on 2026-09-28; upstream moves it to
+  the line's newest patch) walks inside the line and across it by the `majors = "line"`
+  rider ([[press-release-lines]], 2026-09-28): lines are taken in order, from the newest
+  patch of the current one, and the image refuses a skipped one, so `pick_line` READS the
+  lines from the tag list — they are not arithmetic (2025.12 → 2026.2 → 2026.5 → 2026.8) —
+  and hops to the smallest listed line above only when the recipe holds its line tag's
+  digest and no newer patch of the line is tagged; otherwise the press takes the patch and
+  the receipt warns `line <next> is out — the newest <line> patch comes first`. The hop
+  lands on the next line's tag (its newest patch), rewrites the `trackedTag` line with the
+  pins and reads `(line hop 2026.8 → 2026.11)`; one step per press. A target labelled as a
+  pre-release or older than the running version is never taken (an older image only warns
+  on a newer database — ADR-0090), and an unreadable tag list or label holds by name —
+  upstream labelled its images `refs/tags/version/<v>` up to 2026.5.7 and plain `<v>` from
+  2026.8.1, so only the current format is readable, measured 2026-09-28. The
   version-tag class, majors included (Daniel 2026-09-03, kestra too — ADR-0065 amended):
   synapse, whatsapp, livekit, ytptube, kokoro (`v*.*.*`), lk-jwt, bgutil and manyfold-solo (`*.*.*`
   — their vendors' tags carry no `v`), and silverbullet (`*.*.*-slim` — the full match leaves out
@@ -196,7 +207,8 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   ci/forge-gate.yml)`, `python 3.12-alpine digest refresh (4 lines in …)` — current, or
   HELD with its reason; the title lists the moved groups by name) — the sidecar and every walked recipe as
   moved, current, or HELD with its reason, a bounded tag's successor and a shape's outsider
-  warning beside it, a major hop as `(major hop 34 → 35)`, a lockstep file as
+  warning beside it, a major hop as `(major hop 34 → 35)`, a line hop as
+  `(line hop 2026.8 → 2026.11)` and a waiting one as its `⚠ line … is out` warning, a lockstep file as
   `+ci/forge-gate.yml`, a landing bar as `pending` in
   the MR body and `met <stamp>` at 6-done, and a file's two recipes as one
   `pair(ytqueue): …` clause. The MR title names only what moved (`; sidecar 0.77.0 → 0.77.1;

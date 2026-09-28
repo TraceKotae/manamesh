@@ -140,10 +140,15 @@ start the pod, and let `authentik-declarations` run.
 
 ## Image and updates
 
-`app/authentik/image.nix` tracks the release line's floating tag (`2026.8`), so the press brings every
-patch of the line. Lines must be taken in order, from the newest patch of the current one — the image
-refuses to start on a skipped line — and until [[press-release-lines]] lands, the move to the next line
-is by hand.
+`app/authentik/image.nix` tracks the release line's floating tag (`2026.8` today), so the press brings
+every patch of the line, and it moves to the next line by itself (`majors = "line"`). Lines must be taken
+in order, from the newest patch of the current one — the image refuses to start on a skipped line — so
+the press hops only from the line's newest patch, to the next line listed, one step per press; when a new
+line is out but a patch comes first, its receipt says `line <next> is out — the newest <line> patch comes
+first`, and the hop follows on the next press as `(line hop <line> → <next>)`
+([update-guide.md](../../update-guide.md) §Vendor recipes). A pre-release or a move backwards is never
+taken. Every move is staged for the press's reboot, after the press's Kopia snapshot — the way back.
+Run the flow walk (below) after a line move.
 
 ## Checking the doors after a change
 

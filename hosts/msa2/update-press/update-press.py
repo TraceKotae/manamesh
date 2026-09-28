@@ -1336,6 +1336,19 @@ def resolve_gitlab(token: str, dry: bool = False):
 # nothing). The merge backstop is ci/nextcloud-upgrade-ticket.sh (a hand MR cannot skip
 # either); the switch-side door stays unbuilt — a press landing is stage-only, so `occ upgrade`
 # runs at boot with no switch in flight ([[nextcloud-upgrade-rollback-door]]'s answer).
+#
+# A release-LINE tag WITH the `majors = "line"` rider (authentik's `2026.8` — the path-ruled
+# picker's third customer, [[press-release-lines]]) walks its line like any floating tag and
+# moves to the NEXT line only from the newest patch of its own: upstream's rule
+# (`upgrade.mdx` — the newest patch of each line, then the next line, never a skip), and the
+# image refuses a skipped line at start. Lines are READ from the tag list, never computed —
+# Authentik's are not arithmetic (2025.12 → 2026.2 → 2026.5 → 2026.8) — and `pick_line` takes
+# the SMALLEST listed line above the tracked one, only when the recipe already holds the
+# digest its line's tag points to and no newer patch of the line is tagged; otherwise the
+# press takes the patch and the receipt says the hop waits. One step per press either way.
+# The hop's target must carry a released version at or above the running one — never a
+# pre-release, never backwards (`line_target_refusal`); an unreadable tag list holds the
+# recipe by name, like every other input.
 
 REGISTRY_ACCEPT = ", ".join([
     "application/vnd.oci.image.index.v1+json",
@@ -1469,23 +1482,29 @@ class Registry:
             query = nxt[nxt.index("tags/list") + len("tags/list"):] if "tags/list" in nxt else nxt
 
 
-def image_version(config: dict, route: tuple) -> str:
-    """The version string the image's own metadata carries, by the recipe's route —
-    ('env', 'NGINX_VERSION') from Config.Env or ('label', 'org.opencontainers.image.version')
-    from Config.Labels — reduced to its leading numeric run (Debian's
-    `PG_VERSION=18.6-1.pgdg13+2` → `18.6`; a `v` prefix dropped). Anything else raises and
-    the recipe holds by name: the label is what makes a pin READABLE, and a pin whose
-    version nobody could read is the state lane 2 was migrated out of. Pure."""
+def raw_version(config: dict, route: tuple) -> str:
+    """The version string exactly as the image's own metadata spells it, by the recipe's
+    route — ('env', 'NGINX_VERSION') from Config.Env or ('label',
+    'org.opencontainers.image.version') from Config.Labels; "" when absent. Pure."""
     kind, key = route
     cfg = config.get("config") or {}
     if kind == "env":
         vals = [e.partition("=")[2] for e in (cfg.get("Env") or [])
                 if e.startswith(key + "=")]
-        raw = vals[0] if vals else ""
-    elif kind == "label":
-        raw = (cfg.get("Labels") or {}).get(key) or ""
-    else:
-        raise ValueError("unknown versionFrom route %r" % kind)
+        return vals[0] if vals else ""
+    if kind == "label":
+        return (cfg.get("Labels") or {}).get(key) or ""
+    raise ValueError("unknown versionFrom route %r" % kind)
+
+
+def image_version(config: dict, route: tuple) -> str:
+    """The version string the image's own metadata carries (`raw_version`), reduced to its
+    leading numeric run (Debian's `PG_VERSION=18.6-1.pgdg13+2` → `18.6`; a `v` prefix
+    dropped). Anything else raises and the recipe holds by name: the label is what makes a
+    pin READABLE, and a pin whose version nobody could read is the state lane 2 was migrated
+    out of. Pure."""
+    kind, key = route
+    raw = raw_version(config, route)
     m = re.match(r"v?(\d+(?:\.\d+)+)", raw)
     if not m:
         raise ValueError("version unreadable via %s:%s (got %r)" % (kind, key, raw[:40]))
@@ -1521,6 +1540,9 @@ def split_recipes(text: str) -> list:
 
 TRACK_FIELDS = ("trackedTag", "versionFrom", "lockstep", "landingBar", "baseConfig",
                 "majors")
+# A release line's floating tag: numeric runs joined by dots (`2026.8`) — its patches carry one
+# run more (`2026.8.3`), and a pre-release (`2026.8.0-rc5`) is neither by construction.
+LINE_TAG_RE = re.compile(r"\d+(?:\.\d+)+")
 
 
 def parse_tracking(text: str):
@@ -1534,7 +1556,9 @@ def parse_tracking(text: str):
     the landing — ADR-0065's landing bar), `baseConfig = "restated"` (hold on any non-Env
     drift of the base's config), `majors = "hop"` (a major-bounded NAME tag hops to its
     successor the press it exists — nextcloud; refused on a shape or a floating name, which
-    have no successor to hop to)."""
+    have no successor to hop to) or `majors = "line"` (a release-LINE name tag, numeric runs
+    joined by dots, moves to the next listed line from its own newest patch — authentik;
+    refused on anything else, whose next line cannot be read from its tags)."""
     f = {}
     for field in TRACK_FIELDS:
         m = re.findall(r'^\s*%s\s*=\s*"([^"]+)"\s*;' % field, text, re.M)
@@ -1555,10 +1579,13 @@ def parse_tracking(text: str):
                          % f["versionFrom"])
     if f["baseConfig"] not in (None, "restated"):
         raise ValueError('recipe baseConfig %r: want "restated"' % f["baseConfig"])
-    if f["majors"] not in (None, "hop"):
-        raise ValueError('recipe majors %r: want "hop"' % f["majors"])
-    if f["majors"] and (shape or successor_tag(f["trackedTag"]) is None):
+    if f["majors"] not in (None, "hop", "line"):
+        raise ValueError('recipe majors %r: want "hop" or "line"' % f["majors"])
+    if f["majors"] == "hop" and (shape or successor_tag(f["trackedTag"]) is None):
         raise ValueError('recipe majors = "hop" needs a major-bounded name tag (`34-fpm`), '
+                         'got %r' % f["trackedTag"])
+    if f["majors"] == "line" and not LINE_TAG_RE.fullmatch(f["trackedTag"]):
+        raise ValueError('recipe majors = "line" needs a release-line name tag (`2026.8`), '
                          'got %r' % f["trackedTag"])
     return {"tag": f["trackedTag"], "route": ("tag", "") if shape else (kind, key),
             "lockstep": f["lockstep"], "bar": f["landingBar"],
@@ -1620,6 +1647,71 @@ def pick_major(tracked: str, exists) -> tuple:
         return (tracked, None)
     raise ValueError("successor probe %s failed: %s — the hop decision is unknown"
                      % (succ, seen))
+
+
+def pick_line(tracked: str, tags: list, current: str, on_tag: bool) -> tuple:
+    """The release-line rule, pure ([[press-release-lines]]): the newest patch of the line
+    first, then the next line, never a skip — Authentik's upgrade path (upstream's
+    `upgrade.mdx`), whose image refuses a skipped line at start. `tracked` is the line's
+    floating tag (`2026.8`), `tags` the registry's whole list, `current` the recipe's label
+    (`2026.8.3`), `on_tag` whether the recipe already holds the digest the line's tag points
+    to now. Returns (tag, hop, pending):
+      - the next line, `"2026.8 → 2026.11"`, None — the recipe is on its line's newest patch
+        (it holds the tag's digest AND no newer `2026.8.P` is tagged) and a line above is
+        listed: the SMALLEST such line, so a skip cannot be proposed, only taken twice;
+      - the tracked tag, None, a note — a line above is listed but the patch comes first:
+        the tag moved (this press takes the patch), or it lags a newer patch tag (the hop
+        waits for the vendor to move it);
+      - the tracked tag, None, None — no line above.
+    Lines are READ from the list, never computed: Authentik's are not arithmetic (2025.12 →
+    2026.2 → 2026.5 → 2026.8). A line has the tracked tag's shape (`*.*`), a patch one run
+    more (`2026.8.*`); a pre-release (`2026.11.0-rc1`) is neither. The patch count is read
+    only when a hop is in question. A recipe whose version is not in its line, or sits
+    above every listed patch, raises: what the rule cannot place holds, never a guess."""
+    if not LINE_TAG_RE.fullmatch(tracked):
+        raise ValueError('majors = "line" on %r, which is not a release-line tag' % tracked)
+    line = tuple(int(x) for x in tracked.split("."))
+    rx = shape_re(re.sub(r"\d+", "*", tracked))
+    above = sorted(t for t in (tuple(int(g) for g in m.groups())
+                               for tg in tags for m in [rx.fullmatch(tg)] if m) if t > line)
+    if not above:
+        return (tracked, None, None)
+    nxt = ".".join(str(x) for x in above[0])
+    have = _loose_tuple(current)
+    if not have or len(have) != len(line) + 1 or have[:len(line)] != line:
+        raise ValueError("the recipe's %s is not a patch of line %s — the hop decision is "
+                         "unknown" % (current, tracked))
+    patch_rx = shape_re(tracked + ".*")
+    patches = [int(m.group(1)) for tg in tags for m in [patch_rx.fullmatch(tg)] if m]
+    newest = line + (max(patches),) if patches else None
+    if newest is None or have > newest:
+        raise ValueError("the recipe's %s is above every listed %s.* tag — the hop decision "
+                         "is unknown" % (current, tracked))
+    if not on_tag:
+        return (tracked, None, "line %s is out — the newest %s patch comes first"
+                % (nxt, tracked))
+    if have < newest:
+        return (tracked, None, "line %s is out — %s is tagged but %s still points at %s; "
+                "the hop waits for it" % (nxt, ".".join(map(str, newest)), tracked, current))
+    return (nxt, "%s → %s" % (tracked, nxt), None)
+
+
+def line_target_refusal(version: str, raw: str, current: str):
+    """Why a move under the line rule must not be taken, or None — pure. `version` is the
+    target's version as the walker reads it (`image_version`), `raw` the same metadata as
+    spelled (`raw_version`, where a pre-release suffix survives), `current` the recipe's
+    label. Never a pre-release (the reduction to the numeric run would hide one), never
+    backwards: an older image only warns on a newer database, so a move down is a restore,
+    never a press."""
+    if PRERELEASE_RE.search(raw or ""):
+        return "the target carries a pre-release version (%r) — never taken" % raw[:40]
+    have, want = _loose_tuple(current), _loose_tuple(version)
+    if have is None or want is None:
+        return "the versions %r → %r cannot be compared — never taken" % (current, version)
+    if want < have:
+        return ("the target %s is older than the running %s — never backwards; the way back "
+                "is a restore" % (version, current))
+    return None
 
 
 def rewrite_tracked(text: str, old: str, new: str) -> str:
@@ -1763,7 +1855,16 @@ def resolve_recipes(dry: bool = False) -> list:
                 else:
                     tag, version = track["tag"], None
                     succ = successor_tag(tag)
-                    if succ and track["majors"]:
+                    if track["majors"] == "line":
+                        # the tag's digest and the whole tag list, read first: either one
+                        # unreadable holds this recipe by name
+                        on_tag = reg.tag_digest(tag) == cur_digest
+                        tag, hop, pending = pick_line(tag, reg.tags(), cur_label, on_tag)
+                        if hop:
+                            row["line_hop"] = hop
+                        if pending:
+                            row["line_pending"] = pending
+                    elif succ and track["majors"] == "hop":
                         tag, hop = pick_major(tag, reg.tag_exists)  # unreadable → hold
                         if hop:
                             row["major_hop"] = hop
@@ -1784,6 +1885,11 @@ def resolve_recipes(dry: bool = False) -> list:
                 if version is None:
                     cfg = reg.config(digest, arch)
                     version = image_version(cfg, track["route"])
+                if track["majors"] == "line":
+                    why = line_target_refusal(version, raw_version(cfg, track["route"]),
+                                              cur_label)
+                    if why:
+                        raise ValueError("%s:%s — %s" % (image, tag, why))
                 if track["base_config"]:
                     drift = config_drift(reg.config(cur_digest, arch),
                                          cfg or reg.config(digest, arch))
@@ -1808,7 +1914,8 @@ def resolve_recipes(dry: bool = False) -> list:
                             % (name, cur_label, label))
                 h = prefetch_image(image, digest, arch, name, pin)
                 _write_block(full, k, pin, digest, h,
-                             tracked=(track["tag"], tag) if row.get("major_hop") else None)
+                             tracked=(track["tag"], tag)
+                             if row.get("major_hop") or row.get("line_hop") else None)
                 if ls_text is not None:
                     _write_text(ls_full, ls_text)
                     wrote.append(track["lockstep"])
@@ -2650,9 +2757,9 @@ def recipes_summary() -> str:
 
 
 def _recipe_line(r: dict) -> str:
-    """One recipe's clause: its exit, a major hop, its lockstep file, its landing bar's
-    state, and any warning (a bounded tag's successor, a shape's newer-looking outsiders).
-    Pure."""
+    """One recipe's clause: its exit, a major or line hop, its lockstep file, its landing
+    bar's state, and any warning (a bounded tag's successor, a shape's newer-looking
+    outsiders, a line hop that waits for its patch). Pure."""
     o = r.get("outcome")
     if o in ("moved", "dry"):
         # A rebuild under the same version (the glibc postgres, 2026-08-26) is a digest
@@ -2666,6 +2773,8 @@ def _recipe_line(r: dict) -> str:
         notes = []
         if r.get("major_hop"):
             notes.append("major hop %s" % r["major_hop"])
+        if r.get("line_hop"):
+            notes.append("line hop %s" % r["line_hop"])
         if r.get("lockstep"):
             notes.append("+%s" % r["lockstep"])
         if r.get("bar"):
@@ -2677,7 +2786,7 @@ def _recipe_line(r: dict) -> str:
         s = "%s current (%s)" % (r["name"], r.get("current"))
     else:
         s = "%s HELD (%s)" % (r["name"], r.get("reason", "?"))
-    for w in ("successor", "outside"):
+    for w in ("successor", "outside", "line_pending"):
         if r.get(w):
             s += " ⚠ " + r[w]
     return s
@@ -5866,6 +5975,64 @@ def _self_test():
             check("parse_tracking: majors refused on %s" % why, "no raise", "raise")
         except ValueError as e:
             check("parse_tracking: majors refused on %s" % why, "majors" in str(e), True)
+    # the release-line rule ([[press-release-lines]]), pure: lines READ from the list — the
+    # measured shape of ghcr's goauthentik/server (2026-09-28), a pre-release and a branch tag
+    # among them
+    LINES = ["2025.12", "2025.12.6", "2026.2", "2026.2.7", "2026.5", "2026.5.0", "2026.5.7",
+             "2026.8", "2026.8.0", "2026.8.0-rc5", "2026.8.1", "2026.8.3", "gh-main",
+             "2026.11.0-rc1"]
+    check("pick_line: no line above → the tracked tag, nothing pending (an RC is no line)",
+          pick_line("2026.8", LINES, "2026.8.3", True), ("2026.8", None, None))
+    AHEAD = LINES + ["2026.11", "2026.11.0", "2027.2", "2027.2.0"]
+    check("pick_line: on the newest patch → the SMALLEST line above, never N+2",
+          pick_line("2026.8", AHEAD, "2026.8.3", True), ("2026.11", "2026.8 → 2026.11", None))
+    check("pick_line: the tag moved → the patch comes first, the hop named as waiting",
+          pick_line("2026.8", AHEAD + ["2026.8.4"], "2026.8.3", False),
+          ("2026.8", None, "line 2026.11 is out — the newest 2026.8 patch comes first"))
+    check("pick_line: the tag lags a newer patch tag → no hop, the wait named",
+          pick_line("2026.8", AHEAD + ["2026.8.4"], "2026.8.3", True),
+          ("2026.8", None, "line 2026.11 is out — 2026.8.4 is tagged but 2026.8 still points "
+                           "at 2026.8.3; the hop waits for it"))
+    check("pick_line: an older line climbs one line per press (2026.5 → 2026.8, not 2026.11)",
+          pick_line("2026.5", AHEAD, "2026.5.7", True), ("2026.8", "2026.5 → 2026.8", None))
+    check("pick_line: lines compare by number, never by text (2025.12 → 2026.2)",
+          pick_line("2025.12", AHEAD, "2025.12.6", True), ("2026.2", "2025.12 → 2026.2", None))
+    for args, why in ((("2026.8", AHEAD, "2026.5.7", True), "not a patch of line 2026.8"),
+                      (("2026.8", AHEAD, "2026.8.9", True), "above every listed 2026.8.* tag"),
+                      (("2026.8", [t for t in AHEAD if not t.startswith("2026.8.")], "2026.8.3",
+                        True), "above every listed 2026.8.* tag"),
+                      (("alpine", AHEAD, "1.0.0", True), "not a release-line tag")):
+        try:
+            pick_line(*args)
+            check("pick_line: raises (a hold) — %s" % why, "no raise", "raise")
+        except ValueError as e:
+            check("pick_line: raises (a hold) — %s" % why, why in str(e), True)
+    check("line_target_refusal: a newer release passes, and so does its own digest refresh",
+          (line_target_refusal("2026.11.0", "2026.11.0", "2026.8.3"),
+           line_target_refusal("2026.8.3", "2026.8.3", "2026.8.3")), (None, None))
+    check("line_target_refusal: a pre-release is refused though its numeric run is newer",
+          line_target_refusal("2026.11.0", "2026.11.0-rc1", "2026.8.3"),
+          "the target carries a pre-release version ('2026.11.0-rc1') — never taken")
+    check("line_target_refusal: backwards is refused",
+          line_target_refusal("2026.8.2", "2026.8.2", "2026.8.3"),
+          "the target 2026.8.2 is older than the running 2026.8.3 — never backwards; the way "
+          "back is a restore")
+    check("parse_tracking: the line rider on a release-line tag",
+          parse_tracking('  trackedTag = "2026.8";\n'
+                         '  versionFrom = "label:org.opencontainers.image.version";\n'
+                         '  majors = "line";\n')["majors"], "line")
+    for lead, why in (('  trackedTag = "*.*";\n  versionFrom = "tag";\n  majors = "line";\n',
+                       "a shape"),
+                      ('  trackedTag = "alpine";\n  versionFrom = "env:V";\n  majors = "line";\n',
+                       "a floating name"),
+                      ('  trackedTag = "34-fpm";\n  versionFrom = "env:V";\n  majors = "line";\n',
+                       "a major-bounded name")):
+        try:
+            parse_tracking(lead)
+            check("parse_tracking: the line rider refused on %s" % why, "no raise", "raise")
+        except ValueError as e:
+            check("parse_tracking: the line rider refused on %s" % why,
+                  'majors = "line" needs a release-line name tag' in str(e), True)
     check("lockstep_rewrite: exactly one copy moves",
           lockstep_rewrite("  name: kestra/kestra:v1.3.33@sha256:aa\n", "kestra/kestra:v1.3.33@sha256:aa",
                            "kestra/kestra:v1.3.37@sha256:bb"),
@@ -6322,6 +6489,129 @@ def _self_test():
         check("sidecar: an unreadable host version holds by name",
               (resolve_netbird(dry=True), _state["netbird"]["outcome"],
                "nix eval" in _state["netbird"]["reason"]), ([], "held", True))
+
+        # --- the release-line rider ([[press-release-lines]]): its own workspace and stub --
+        # One image per case, the recipes all at 2026.8.3: a moved line tag with the next line
+        # out (the patch first), the newest patch with two lines out (the smallest), the hop
+        # target a pre-release, an unreadable tag list, nothing above, and a line tag moved
+        # backwards. Then the real write, and a second press: each takes the next step.
+        wsl = tempfile.mkdtemp(prefix="press-lines-")
+        os.makedirs(os.path.join(wsl, "app", "x"))
+        L83, L84, L110, LRC, L82, L272 = ("sha256:" + c * 64 for c in "234678")
+        L_VER = {L83: "2026.8.3", L84: "2026.8.4", L110: "2026.11.0", LRC: "2026.11.0-rc1",
+                 L82: "2026.8.2", L272: "2027.2.0"}
+        L_REPOS = {  # repo: (tags/list, or None for a 500; the tags' digests now)
+            "x/akpatch": (["2026.8", "2026.8.3", "2026.8.4", "2026.11", "2026.11.0"],
+                          {"2026.8": L84, "2026.11": L110}),
+            "x/akhop": (["2026.8", "2026.8.3", "2026.11", "2026.11.0", "2027.2", "2027.2.0"],
+                        {"2026.8": L83, "2026.11": L110, "2027.2": L272}),
+            "x/akrc": (["2026.8", "2026.8.3", "2026.11"], {"2026.8": L83, "2026.11": LRC}),
+            "x/akdark": (None, {"2026.8": L83}),
+            "x/akcur": (["2026.8", "2026.8.0-rc5", "2026.8.3", "gh-main"], {"2026.8": L83}),
+            "x/akback": (["2026.8", "2026.8.2", "2026.8.3"], {"2026.8": L82}),
+        }
+
+        def _line_stub(req, *a, **k):
+            url = req.full_url
+            if url.startswith("https://auth.example/token?"):
+                return _Resp(b'{"token": "tok"}')
+            if not req.get_header("Authorization"):
+                raise _RegErr(401, {"WWW-Authenticate":
+                                    'Bearer realm="https://auth.example/token",'
+                                    'service="reg",scope="repository:x:pull"'})
+            for repo, (tags, heads) in L_REPOS.items():
+                if "/v2/%s/tags/list" % repo in url:
+                    if tags is None:
+                        raise _RegErr(500)
+                    return _Resp(json.dumps({"tags": tags}).encode())
+                for tg, dg in heads.items():
+                    if url.endswith("/v2/%s/manifests/%s" % (repo, tg)):
+                        return _Resp(headers={"Docker-Content-Digest": dg})
+            for dg, ver in L_VER.items():
+                if url.endswith("/manifests/" + dg):
+                    return _Resp(json.dumps({"manifests": [
+                        {"digest": "sha256:plat-" + ver,
+                         "platform": {"os": "linux", "architecture": "amd64"}}]}).encode())
+                if url.endswith("/manifests/sha256:plat-" + ver):
+                    return _Resp(json.dumps({"config": {"digest": "sha256:cfg-" + ver}}).encode())
+                if url.endswith("/blobs/sha256:cfg-" + ver):
+                    return _Resp(json.dumps({"config": {"Labels": {
+                        "org.opencontainers.image.version": ver}}}).encode())
+            raise _RegErr(404)
+
+        LINE_LEAD = '  majors = "line";\n'
+        for nm in ("akpatch", "akhop", "akrc", "akdark", "akcur", "akback"):
+            with open(os.path.join(wsl, "app/x/%s-image.nix" % nm), "w") as f:
+                f.write(recipe_text("x/" + nm, "2026.8", "label:org.opencontainers.image.version",
+                                    L83, nm, "2026.8.3", extra=LINE_LEAD))
+        globals()["WORK_DIR"] = wsl
+        urllib.request.urlopen = _line_stub
+
+        def lrow(nm, *fields):
+            """One case's fields from the walk's rows — .get() all the way, so a regression
+            is reported by the check's NAME and never ends the self-test in a KeyError."""
+            got = {os.path.basename(kk).removesuffix("-image.nix"): v
+                   for kk, v in (_state.get("recipes") or {}).items()}.get(nm, {})
+            return tuple(got.get(f) if f != "reason" else got.get(f, "") for f in fields)
+
+        try:
+            check("line walk (dry): nothing written", resolve_recipes(dry=True), [])
+            check("line walk (dry): the line tag moved → the patch first, the hop named as "
+                  "waiting",
+                  lrow("akpatch", "outcome", "tracked", "target", "digest", "line_hop",
+                       "line_pending"),
+                  ("dry", "x/akpatch:2026.8", "2026.8.4", L84, None,
+                   "line 2026.11 is out — the newest 2026.8 patch comes first"))
+            check("line walk (dry): on the newest patch → the smallest line above, its newest "
+                  "patch, the hop named",
+                  lrow("akhop", "outcome", "tracked", "target", "digest", "line_hop"),
+                  ("dry", "x/akhop:2026.11", "2026.11.0", L110, "2026.8 → 2026.11"))
+            outcome, reason = lrow("akrc", "outcome", "reason")
+            check("line walk: a pre-release behind the next line's tag holds by name",
+                  (outcome, "pre-release version ('2026.11.0-rc1')" in reason), ("held", True))
+            outcome, reason = lrow("akdark", "outcome", "reason")
+            check("line walk: an unreadable tag list holds by name — the hop is never guessed",
+                  (outcome, "500" in reason), ("held", True))
+            check("line walk: nothing above the line → current, nothing pending",
+                  lrow("akcur", "outcome", "line_pending"), ("current", None))
+            outcome, reason = lrow("akback", "outcome", "reason")
+            check("line walk: a line tag moved backwards holds by name — never a downgrade",
+                  (outcome, "never backwards" in reason), ("held", True))
+            rows = {os.path.basename(kk).removesuffix("-image.nix"): v
+                    for kk, v in (_state.get("recipes") or {}).items()}
+            check("line walk: the receipt names the hop and the wait",
+                  (_recipe_line(rows.get("akhop", {})), _recipe_line(rows.get("akpatch", {}))),
+                  ("akhop 2026.8.3 → 2026.11.0 (dry) (line hop 2026.8 → 2026.11)",
+                   "akpatch 2026.8.3 → 2026.8.4 (dry) ⚠ line 2026.11 is out — the newest "
+                   "2026.8 patch comes first"))
+            globals()["prefetch_image"] = lambda *a, **k: "sha256-line="
+            check("line walk: the hop and the patch are written, nothing else",
+                  resolve_recipes(dry=False),
+                  ["app/x/akhop-image.nix", "app/x/akpatch-image.nix"])
+            hop_txt = open(os.path.join(wsl, "app/x/akhop-image.nix")).read()
+            patch_txt = open(os.path.join(wsl, "app/x/akpatch-image.nix")).read()
+            check("line walk: the hop moved the pins AND the trackedTag line; the patch kept "
+                  "its line",
+                  (parse_recipe(hop_txt)["finalImageTag"], parse_recipe(hop_txt)["imageDigest"],
+                   parse_tracking(hop_txt)["tag"], parse_tracking(hop_txt)["majors"],
+                   parse_recipe(patch_txt)["finalImageTag"], parse_tracking(patch_txt)["tag"]),
+                  ("2026.11.0-444444444444", L110, "2026.11", "line",
+                   "2026.8.4-333333333333", "2026.8"))
+            check("line walk: the title names what moved", recipes_title_suffix(),
+                  "; recipes: akhop, akpatch")
+            # the next press: the patched recipe now holds its line's newest patch and hops;
+            # the hopped one stands on 2026.11's newest patch and takes the NEXT line, 2027.2
+            resolve_recipes(dry=True)
+            check("line walk, next press: the patch first, and only then the next line; one "
+                  "line per press",
+                  (lrow("akpatch", "tracked", "target", "line_hop"),
+                   lrow("akhop", "tracked", "target", "line_hop")),
+                  (("x/akpatch:2026.11", "2026.11.0", "2026.8 → 2026.11"),
+                   ("x/akhop:2027.2", "2027.2.0", "2026.11 → 2027.2")))
+        finally:
+            globals()["WORK_DIR"] = ws
+            urllib.request.urlopen = _registry_stub
+            shutil.rmtree(wsl, ignore_errors=True)
 
         # --- the image-line homes (part 3): the walk, same stub, same workspace ---------
         os.makedirs(os.path.join(ws, "app", "kestra-flows"), exist_ok=True)
@@ -8202,7 +8492,7 @@ def _self_test():
           "machine incl. the false-landing trap and the reboot stages — rebooting/"
           "booted/committed/reverted, the per-box window, the loop seam — the "
           "defer-vs-red verdict, the "
-          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass) and its vendor-hold DRILL (the seam doctors one variable of one named sibling's lock and the REAL guard writes the hold, the same lock undrilled still passes, the caller's lock unmutated, no leak to another sibling or another drill, and a shape the seam cannot use is 'unavailable' rather than a silent pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), a merge that waits out a GitLab that is not answering (a refused connection and a booting front's 502 waited through, a lost reply read before anything is sent again, a merge at a head the press did not pin refused, the bound by name, an answer never waited on, the receipt clause per round; the gate and a re-gate reading it as unread to their green or their ceiling), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: a fresh green met, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched), the press's own PATH (every required tool carries its why, a missing one is named in declaration order, and the two INHERITED from prefetch-yarn-deps' branches are declared rather than assumed), that tool's MASKING (node noise and stack frames dropped, the Error line and object dump kept, the worker-race named with the way to see the cause, a different rm failure not mistaken for it, the excerpt bounded), the self-test's own journal marker, and the waits that follow progress (a download under the real follow tool keeps its code, stdout and stderr; a stall and a ceiling hold by a verdict-first reason and land in the receipt; a missing report is an error; the gate reds a failed job at the first poll, never an old head's, a blip the gate retries or an unreadable job list, stalls only when nothing runs anywhere, follows a runner busy elsewhere and a 2-h job, and keeps its ceiling; the Pi round's lane reading — stages, a blind snapshot, counters over the floor, a restarted fetch, an unread counter, and the builder's CPU inside one long derivation: its own floor, a build begun again, unread, the 2026-09-23 night replayed), the waits that read their failure (main's gate followed to `deploy`: a failed job reds at the first poll, a newer pipeline buries the one it superseded, a green gate whose push never shows reds, a stall and the ceiling; an unreadable wave host named with its reason and how long; 6-finalize reds a quarantine at the read that sees it, starts an idle pull once a minute at most and holds its bound over a running one), and the run record's one writer (a crash marks the run it belongs to or leaves the record alone, a refused press writes nothing, the self-test leaves the state as it found it and holds no record)"
+          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass) and its vendor-hold DRILL (the seam doctors one variable of one named sibling's lock and the REAL guard writes the hold, the same lock undrilled still passes, the caller's lock unmutated, no leak to another sibling or another drill, and a shape the seam cannot use is 'unavailable' rather than a silent pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), a merge that waits out a GitLab that is not answering (a refused connection and a booting front's 502 waited through, a lost reply read before anything is sent again, a merge at a head the press did not pin refused, the bound by name, an answer never waited on, the receipt clause per round; the gate and a re-gate reading it as unread to their green or their ceiling), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: a fresh green met, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the release-line rider (lines read from the list and the smallest above taken, never N+2; the patch first, the wait named; a tag lagging a newer patch waits; a pre-release, a backwards tag and an unreadable list held by name; the trackedTag line moved with the pins, and the next press taking the next step — [[press-release-lines]]), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched), the press's own PATH (every required tool carries its why, a missing one is named in declaration order, and the two INHERITED from prefetch-yarn-deps' branches are declared rather than assumed), that tool's MASKING (node noise and stack frames dropped, the Error line and object dump kept, the worker-race named with the way to see the cause, a different rm failure not mistaken for it, the excerpt bounded), the self-test's own journal marker, and the waits that follow progress (a download under the real follow tool keeps its code, stdout and stderr; a stall and a ceiling hold by a verdict-first reason and land in the receipt; a missing report is an error; the gate reds a failed job at the first poll, never an old head's, a blip the gate retries or an unreadable job list, stalls only when nothing runs anywhere, follows a runner busy elsewhere and a 2-h job, and keeps its ceiling; the Pi round's lane reading — stages, a blind snapshot, counters over the floor, a restarted fetch, an unread counter, and the builder's CPU inside one long derivation: its own floor, a build begun again, unread, the 2026-09-23 night replayed), the waits that read their failure (main's gate followed to `deploy`: a failed job reds at the first poll, a newer pipeline buries the one it superseded, a green gate whose push never shows reds, a stall and the ceiling; an unreadable wave host named with its reason and how long; 6-finalize reds a quarantine at the read that sees it, starts an idle pull once a minute at most and holds its bound over a running one), and the run record's one writer (a crash marks the run it belongs to or leaves the record alone, a refused press writes nothing, the self-test leaves the state as it found it and holds no record)"
           % (ran["n"], ran["n"]))
 
 

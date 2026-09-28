@@ -25,6 +25,11 @@
   admin door, which people cannot reach (measured 2026-09-28). Nothing reads it at 2026.8.3, but upstream
   will require it, and a release that builds links from it — a reset mail's, an app's issuer — must find
   `https://auth.manamesh.org`; the declarations check converges and asserts it every run.
+- Amended: 2026-09-28 — **the press moves Authentik to its next release line itself** (decision 8; session 4
+  of [[authentik-sign-in]], [[press-release-lines]]). From the newest patch of the current line only, to the
+  smallest line listed above it, one step per press; a target labelled as a pre-release or older than the
+  running version is never taken; the receipt names the move `line hop <from> → <to>`. The rule lives in the
+  press's walker beside nextcloud's (ADR-0075's path-ruled services).
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2),
   [0075](0075-store-built-images.md) (the store-built image),
   [0013](0013-access-control-model.md) (capability groups; the first computed one),

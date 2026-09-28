@@ -24,15 +24,18 @@
 #     --final-image-name goauthentik-server --final-image-tag <Y.M.P>-<first 12 hex of the digest>
 { pkgs }:
 let
-  # MOVED BY THE PRESS — the floating class (update-guide.md §Vendor recipes): `trackedTag` names the
-  # release LINE, and upstream moves `2026.8` to the line's newest patch (measured 2026-09-27: `2026.8`
-  # and `2026.8.3` share this index digest). The walker re-resolves it on every press — the same digest
-  # is "current", a new one IS the patch move — and reads the version from the image's OCI label.
-  # BOUNDED BY MECHANISM: lines must be taken in order, from the newest patch of the current one, and the
-  # image refuses a skipped line at start — so this tag never moves to the next line by itself; that
-  # move is [[press-release-lines]].
+  # MOVED BY THE PRESS, inside the line AND to the next one (update-guide.md §Vendor recipes).
+  # `trackedTag` names the release LINE, and upstream moves the line's tag to its newest patch (measured
+  # 2026-09-27 and 2026-09-28: the line tag and its newest patch share one index digest). The walker
+  # re-resolves it on every press — the same digest is "current", a new one IS the patch move — and
+  # reads the version from the image's OCI label. `majors = "line"` moves it to the NEXT line only from
+  # the newest patch of this one (upstream's order; the image refuses a skipped line at start): the
+  # smallest line tag listed above this one, the pins and this `trackedTag` line rewritten together,
+  # the receipt saying `line hop <this> → <next>`. One step per press; a pre-release or a backwards tag
+  # is never taken, and an unreadable tag list holds this recipe by name ([[press-release-lines]]).
   trackedTag = "2026.8";
   versionFrom = "label:org.opencontainers.image.version";
+  majors = "line";
 in
 pkgs.dockerTools.pullImage {
   imageName = "ghcr.io/goauthentik/server";

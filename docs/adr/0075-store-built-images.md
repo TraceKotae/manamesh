@@ -142,6 +142,18 @@ reconcilers defer through `occ upgrade` ([[nextcloud-upgrade-rollback-door]]'s a
 Daniel's call, 2026-09-03: hop the day the tag exists, no `.0.1` wait — majors auto-land
 like foundryvtt and kestra, the kopia pair taken before the reboot is the net.
 
+**Authentik joined 2026-09-28 (session 4 of [[authentik-sign-in]], [[press-release-lines]]) —
+the third path-ruled service, again a rule inside the walker.** Its release lines must be
+taken in order, from the newest patch of the current one (upstream's `upgrade.mdx`; the image
+refuses a skipped line at start, before any migration), and they are not arithmetic, so
+`pick_line` READS the next line from the tag list — the smallest line tag above the tracked
+one — and hops only when the recipe holds its line tag's current digest and no newer patch of
+the line is tagged; otherwise the press takes the patch and the receipt says the hop waits.
+Switched on by `majors = "line"`; one step per press; the hop rewrites the pins and the
+`trackedTag` line together. A target labelled as a pre-release or older than the running
+version is never taken — an older Authentik only warns on a newer database, so the way back
+is the Kopia restore the press takes before its reboot.
+
 ## Amendment (2026-08-29): the netbird sidecar's version is DERIVED, not discovered
 
 Decided by Daniel (*"A — lets keep it simple"*); built 2026-09-03 as `resolve_netbird()` in
