@@ -12,7 +12,9 @@
 #   - PULL (here): black-box GET each H2S service over the mesh — [STATUS] (+ wildcard cert expiry
 #     on the `hello` canary, one place not N). Conditions use each service's REAL observed code.
 #   - PUSH (external-endpoints, Increment 3): msa2/nas POST their own zpool/disk/failed-unit health;
-#     a missing heartbeat is the dead-man's-switch.
+#     a missing heartbeat is the dead-man's-switch. A push row does not exist in the status API until its
+#     first push: `/api/v1/endpoints/<key>/statuses` answers 404 from the config's load to that push
+#     (measured 2026-09-28, services_authentik-sign-in) — a watcher reads that as not-yet, never as red.
 # The `backups_nightly` external-endpoint (the Kopia seam, ADR-0011/0033) receives msa2's
 # post-window backup-status push (the `backup-reporter` unit); a 26h heartbeat catches a skipped night.
 
