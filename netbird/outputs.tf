@@ -310,3 +310,11 @@ output "setup_key_authentik" {
   value     = netbird_setup_key.authentik.key
   sensitive = true
 }
+
+# silverbullet — Markdown pages written together ([[silverbullet-setup]]). Read on the Pi (`sudo
+# manamesh-tofu output -raw setup_key_silverbullet`) after the identity applies, then into
+# app/silverbullet/secrets.yaml (sops).
+output "setup_key_silverbullet" {
+  value     = netbird_setup_key.silverbullet.key
+  sensitive = true
+}

@@ -1334,3 +1334,23 @@ resource "netbird_policy" "acc_authentik_admin_tcp" {
     destinations  = [netbird_group.scar_authentik.id]
   }
 }
+
+# acc_silverbullet -> scar_silverbullet:443 — silverbullet.manamesh.org, Markdown pages written together
+# ([[silverbullet-setup]]): the app and its live updates behind the pod's nginx. Human-facing => the
+# acc_baseline hygiene floor applies to its SOURCES (posture-checks.tf). This one rule is the pod's
+# entire INBOUND mesh surface — SilverBullet itself listens on loopback and gets no rule. The Pi's Gatus
+# prober joins through srv_acc_monitor_tcp once the name exists (the rollout's third landing).
+resource "netbird_policy" "acc_silverbullet_tcp" {
+  name                  = "acc_silverbullet_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "silverbullet-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.acc_silverbullet.id]
+    destinations  = [netbird_group.scar_silverbullet.id]
+  }
+}

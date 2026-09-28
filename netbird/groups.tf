@@ -1223,3 +1223,30 @@ resource "netbird_group" "acc_authentik_admin" {
   peers = sort(netbird_group.admin.peers)
   lifecycle { create_before_destroy = true }
 }
+
+# ---- silverbullet ([[silverbullet-setup]]): Markdown pages written together, silverbullet.manamesh.org ----
+
+# scar_silverbullet -> the SilverBullet pod's sidecar (app/silverbullet/, lane 2) — sidecar +
+# SilverBullet + nginx, nginx terminating the wildcard on :443. Attribute-less, seeded solely by the
+# scar-silverbullet key (the scar_* convention) — the policy DESTINATION. The pod consumes nothing over
+# the mesh until it signs people in through Authentik ([[silverbullet-sso]]).
+resource "netbird_group" "scar_silverbullet" {
+  name = "scar_silverbullet"
+  lifecycle { create_before_destroy = true }
+}
+
+# acc_silverbullet -> scar_silverbullet:443 — who may open silverbullet.manamesh.org: Daniel's own four
+# devices until the people he writes with are named, each a member here and an account in the same MR.
+# SilverBullet has its own login (ADR-0091), so reaching the page is not an account — but anyone with
+# write access runs code in every other member's browser, so a new member is still an access decision.
+# Declarative membership via the data sources declared above for acc_nextcloud.
+resource "netbird_group" "acc_silverbullet" {
+  name = "acc_silverbullet"
+  peers = sort([
+    data.netbird_peer.nixmain.id,
+    data.netbird_peer.daniel_pixel6.id, # Daniel's phone
+    data.netbird_peer.me_winmain.id,    # Daniel's WinMain
+    data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop
+  ])
+  lifecycle { create_before_destroy = true }
+}
