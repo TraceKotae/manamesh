@@ -4423,16 +4423,34 @@ def resume_action(st, boot_id: str = "") -> str:
     return "died"
 
 
-# --- point 6's landing bar ([[press-recipe-versions]] part 2; ADR-0065's kestra clause) ------
-# A moved recipe may declare `landingBar = "<gatus key>"`: a row that must produce a FRESH
-# green after the landing before the receipt may say green — for kestra the exec-heartbeat,
-# so a restarted engine re-proves script tasks, not process-up (the 1.3.28 class: /ping green,
-# every script task dead). The row records one result per push, every 10 min (measured
-# 2026-09-03), and a result stamped BEFORE the pods came up is the previous state whatever its
-# colour (the recovery watcher's rule). The bound is the row's own heartbeat interval: past it
-# Gatus inserts the red itself and 6-gatus would catch it, but with the wrong story.
+# --- point 6's landing bar ([[press-recipe-versions]] part 2; ADR-0065's kestra clause and its
+# 2026-09-28 amendment) --------------------------------------------------------------------------
+# A moved recipe may declare `landingBar = "<gatus key>"`: a row whose newest result since the
+# landing must be GREEN before the receipt may say green, so the new version re-proves the work,
+# not process-up (the 1.3.28 class: /ping green, every script task dead). Two kinds of row fit: one
+# pushed on a clock (kestra's exec-heartbeat, every 10 min) and one pushed once when the pod comes up
+# on something new (Authentik's flow walk, at msa2's boot — [[authentik-walk-after-move]]).
+# FRESH means stamped after msa2 BOOTED into the landing — never "after this point saw every pod
+# up": a walk that runs once at boot can finish before the last pod is up, and would then never be
+# counted. A result from before the boot is the previous state whatever its colour (the recovery
+# watcher's rule). A fresh RED fails 6-bar at once, in the row's own words — every wait reads the
+# failure it waits on ([[press-one-run]]). The bound is the periodic row's heartbeat interval: past
+# it Gatus inserts the red itself and 6-gatus would catch it, but with the wrong story.
 LANDING_BAR_MAX_S = int(os.environ.get("LANDING_BAR_MAX_S", str(25 * 60)))
 BAR_POLL_S = 30
+
+
+def boot_time(stat_text: str = None):
+    """When this boot began — /proc/stat's `btime`, epoch seconds — or None when it cannot be
+    read. Pure given `stat_text` (self-tested); reads /proc/stat otherwise."""
+    if stat_text is None:
+        try:
+            with open("/proc/stat") as f:
+                stat_text = f.read()
+        except OSError:
+            return None
+    m = re.search(r"^btime\s+(\d+)\s*$", stat_text, re.M)
+    return float(m.group(1)) if m else None
 
 
 def landing_bars(recipes) -> list:
@@ -4442,13 +4460,12 @@ def landing_bars(recipes) -> list:
 
 
 def bar_result(results: list, since: float):
-    """The timestamp of the newest GREEN result stamped after `since`, or None. Pure."""
-    best = None
+    """The newest result stamped after `since` — green or red — or None. Pure."""
+    best, best_ts = None, None
     for r in results or []:
         ts = _parse_ts(r.get("timestamp"))
-        if ts is not None and ts > since and r.get("success"):
-            if best is None or ts > _parse_ts(best):
-                best = r.get("timestamp")
+        if ts is not None and ts > since and (best_ts is None or ts > best_ts):
+            best, best_ts = r, ts
     return best
 
 
@@ -4460,27 +4477,33 @@ def gatus_results(key: str) -> list:
 
 
 def wait_landing_bars(bars: list, since: float, max_s: int = None):
-    """Hold point 6 until every bar has produced a fresh green — each row records
-    `bar_met` for the receipt — or return the reason for the first bar still unmet at the
-    bound. An unreadable Gatus is retried to the bound and named in the reason."""
+    """Hold point 6 until every bar's newest fresh result is green — each row records
+    `bar_met` for the receipt — or return the reason: at once for a bar whose newest fresh
+    result is red, in the row's own words; at the bound for the first bar with no fresh result
+    at all. An unreadable Gatus is retried to the bound and named in the reason."""
     max_s = LANDING_BAR_MAX_S if max_s is None else max_s
     deadline = time.monotonic() + max_s
     pending, last_err = list(bars), ""
     while True:
         for key, name, gk in list(pending):
             try:
-                met = bar_result(gatus_results(gk), since)
+                r = bar_result(gatus_results(gk), since)
             except Exception as e:  # noqa: BLE001 — retried to the bound, the miss named
-                met, last_err = None, "%s: %s" % (type(e).__name__, e)
-            if met:
+                r, last_err = None, "%s: %s" % (type(e).__name__, e)
+            if r and r.get("success"):
+                met = r.get("timestamp")
                 _state["recipes"][key]["bar_met"] = met
                 pending.remove((key, name, gk))
                 write_state("6-bar", "%s: %s green at %s" % (name, gk, met))
+            elif r:
+                why = "; ".join(str(e) for e in (r.get("errors") or [])) or "the row gave no reason"
+                return ("%s landed and %s went RED at %s: %s — the new version fails the work"
+                        % (name, gk, r.get("timestamp"), why[:300]))
         if not pending:
             return None
         if time.monotonic() >= deadline:
             _, name, gk = pending[0]
-            return ("%s landed but %s produced no green result since the pods came up "
+            return ("%s landed but %s produced no result since msa2 booted into it "
                     "(%d min)%s — the work is not proven (the 1.3.28 class)"
                     % (name, gk, max_s // 60,
                        "; last read failed: " + last_err if last_err else ""))
@@ -4665,9 +4688,16 @@ def resume():
         red("6-pods", "pods still starting after %d min" % (RESUME_PODS_MAX_S // 60))
     bars = landing_bars(_state.get("recipes"))
     if bars:
-        since = time.time()
-        write_state("6-bar", "pods up — waiting for a fresh green on %s"
-                    % ", ".join("%s (%s)" % (gk, n) for _, n, gk in bars))
+        # FRESH counts from msa2's boot into the landing (the bar's header above). Unread, it
+        # falls back to now — the stricter reading, which can only hold a good landing, never
+        # pass one on the previous state's result.
+        booted = boot_time()
+        since = booted or time.time()
+        write_state("6-bar", "pods up — waiting for %s on %s" % (
+            "a green since msa2 booted at %s" % datetime.fromtimestamp(
+                booted, timezone.utc).strftime("%H:%M:%SZ")
+            if booted else "a green from now on (this boot's start unread)",
+            ", ".join("%s (%s)" % (gk, n) for _, n, gk in bars)))
         problem = wait_landing_bars(bars, since)
         if problem:
             red("6-bar", problem)
@@ -6438,9 +6468,13 @@ def _self_test():
         res = [{"timestamp": "2026-09-03T15:50:03Z", "success": True},
                {"timestamp": "2026-09-03T16:05:03Z", "success": False},
                {"timestamp": "2026-09-03T16:10:03Z", "success": True}]
-        check("bar_result: the newest GREEN stamped after the landing, never an older green",
-              (bar_result(res, T0), bar_result(res[:2], T0), bar_result([], T0)),
-              ("2026-09-03T16:10:03Z", None, None))
+        check("bar_result: the newest result stamped after the landing, green or red — never an older one",
+              ((bar_result(res, T0) or {}).get("timestamp"), (bar_result(res[:2], T0) or {}).get("success"),
+               bar_result(res[:1], T0), bar_result([], T0)),
+              ("2026-09-03T16:10:03Z", False, None, None))
+        check("boot_time: /proc/stat's btime, and None when the text has none",
+              (boot_time("cpu  1 2 3\nbtime 1790000000\nprocesses 7\n"), boot_time("cpu  1 2 3\n")),
+              (1790000000.0, None))
         _state["recipes"] = {"app/x/kes-image.nix": {"name": "kestra", "outcome": "moved",
                                                      "bar": "services_exec-heartbeat"},
                              "m": {"name": "nginx", "outcome": "moved"}}
@@ -6454,10 +6488,25 @@ def _self_test():
               (wait_landing_bars(landing_bars(_state["recipes"]), T0),
                _state["recipes"]["app/x/kes-image.nix"].get("bar_met")),
               (None, "2026-09-03T16:10:03Z"))
+        # A fresh red ends the wait at the first read that sees it, in the row's own words. The stub
+        # turns green on its second call, so a wait that ignored the red would pass the bar instead
+        # of hanging — the check then fails by name.
+        red = dict(res[1], errors=["FAIL reset: the right code leads to a new password"])
+        reads = []
+
+        def _gatus_red_then_green(key):
+            reads.append(key)
+            return [res[0], red] if len(reads) == 1 else res
+        globals()["gatus_results"] = _gatus_red_then_green
+        reason = wait_landing_bars(landing_bars(_state["recipes"]), T0, max_s=3600)
+        check("wait_landing_bars: a fresh red fails the bar at once, in the row's own words",
+              ("kestra landed and services_exec-heartbeat went RED at 2026-09-03T16:05:03Z" in (reason or ""),
+               "the right code leads to a new password" in (reason or ""), len(reads)),
+              (True, True, 1))
         globals()["gatus_results"] = lambda key: res[:1]
         reason = wait_landing_bars(landing_bars(_state["recipes"]), T0, max_s=0)
-        check("wait_landing_bars: no fresh green by the bound → the reason names the work",
-              ("kestra landed but services_exec-heartbeat produced no green result" in (reason or ""),
+        check("wait_landing_bars: no fresh result by the bound → the reason names the work",
+              ("kestra landed but services_exec-heartbeat produced no result since msa2 booted" in (reason or ""),
                "1.3.28" in (reason or "")), (True, True))
 
         def _gatus_dark(key):
@@ -8494,7 +8543,7 @@ def _self_test():
           "machine incl. the false-landing trap and the reboot stages — rebooting/"
           "booted/committed/reverted, the per-box window, the loop seam — the "
           "defer-vs-red verdict, the "
-          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass) and its vendor-hold DRILL (the seam doctors one variable of one named sibling's lock and the REAL guard writes the hold, the same lock undrilled still passes, the caller's lock unmutated, no leak to another sibling or another drill, and a shape the seam cannot use is 'unavailable' rather than a silent pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), a merge that waits out a GitLab that is not answering (a refused connection and a booting front's 502 waited through, a lost reply read before anything is sent again, a merge at a head the press did not pin refused, the bound by name, an answer never waited on, the receipt clause per round; the gate and a re-gate reading it as unread to their green or their ceiling), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: a fresh green met, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the release-line rider (lines read from the list and the smallest above taken, never N+2; the patch first, the wait named; a tag lagging a newer patch waits; a pre-release, a backwards tag and an unreadable list held by name; the trackedTag line moved with the pins, and the next press taking the next step — [[press-release-lines]]), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched), the press's own PATH (every required tool carries its why, a missing one is named in declaration order, and the two INHERITED from prefetch-yarn-deps' branches are declared rather than assumed), that tool's MASKING (node noise and stack frames dropped, the Error line and object dump kept, the worker-race named with the way to see the cause, a different rm failure not mistaken for it, the excerpt bounded), the self-test's own journal marker, and the waits that follow progress (a download under the real follow tool keeps its code, stdout and stderr; a stall and a ceiling hold by a verdict-first reason and land in the receipt; a missing report is an error; the gate reds a failed job at the first poll, never an old head's, a blip the gate retries or an unreadable job list, stalls only when nothing runs anywhere, follows a runner busy elsewhere and a 2-h job, and keeps its ceiling; the Pi round's lane reading — stages, a blind snapshot, counters over the floor, a restarted fetch, an unread counter, and the builder's CPU inside one long derivation: its own floor, a build begun again, unread, the 2026-09-23 night replayed), the waits that read their failure (main's gate followed to `deploy`: a failed job reds at the first poll, a newer pipeline buries the one it superseded, a green gate whose push never shows reds, a stall and the ceiling; an unreadable wave host named with its reason and how long; 6-finalize reds a quarantine at the read that sees it, starts an idle pull once a minute at most and holds its bound over a running one), and the run record's one writer (a crash marks the run it belongs to or leaves the record alone, a refused press writes nothing, the self-test leaves the state as it found it and holds no record)"
+          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass) and its vendor-hold DRILL (the seam doctors one variable of one named sibling's lock and the REAL guard writes the hold, the same lock undrilled still passes, the caller's lock unmutated, no leak to another sibling or another drill, and a shape the seam cannot use is 'unavailable' rather than a silent pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), a merge that waits out a GitLab that is not answering (a refused connection and a booting front's 502 waited through, a lost reply read before anything is sent again, a merge at a head the press did not pin refused, the bound by name, an answer never waited on, the receipt clause per round; the gate and a re-gate reading it as unread to their green or their ceiling), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: counted from msa2's boot into the landing, a fresh green met, a fresh red failing it at the first read in the row's own words, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the release-line rider (lines read from the list and the smallest above taken, never N+2; the patch first, the wait named; a tag lagging a newer patch waits; a pre-release, a backwards tag and an unreadable list held by name; the trackedTag line moved with the pins, and the next press taking the next step — [[press-release-lines]]), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched), the press's own PATH (every required tool carries its why, a missing one is named in declaration order, and the two INHERITED from prefetch-yarn-deps' branches are declared rather than assumed), that tool's MASKING (node noise and stack frames dropped, the Error line and object dump kept, the worker-race named with the way to see the cause, a different rm failure not mistaken for it, the excerpt bounded), the self-test's own journal marker, and the waits that follow progress (a download under the real follow tool keeps its code, stdout and stderr; a stall and a ceiling hold by a verdict-first reason and land in the receipt; a missing report is an error; the gate reds a failed job at the first poll, never an old head's, a blip the gate retries or an unreadable job list, stalls only when nothing runs anywhere, follows a runner busy elsewhere and a 2-h job, and keeps its ceiling; the Pi round's lane reading — stages, a blind snapshot, counters over the floor, a restarted fetch, an unread counter, and the builder's CPU inside one long derivation: its own floor, a build begun again, unread, the 2026-09-23 night replayed), the waits that read their failure (main's gate followed to `deploy`: a failed job reds at the first poll, a newer pipeline buries the one it superseded, a green gate whose push never shows reds, a stall and the ceiling; an unreadable wave host named with its reason and how long; 6-finalize reds a quarantine at the read that sees it, starts an idle pull once a minute at most and holds its bound over a running one), and the run record's one writer (a crash marks the run it belongs to or leaves the record alone, a refused press writes nothing, the self-test leaves the state as it found it and holds no record)"
           % (ran["n"], ran["n"]))
 
 

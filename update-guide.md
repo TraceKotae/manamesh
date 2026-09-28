@@ -79,8 +79,9 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   version-tag class, part 2) with `versionFrom = "tag"`: the version IS the tag. Optional,
   each exactly once: `lockstep = "<file>"` (a literal `image:label@digest` copy moved in the
   same commit, or the recipe holds — kestra's gate job), `landingBar = "<gatus key>"` (a row
-  that must produce a fresh green after the landing before 6-done — kestra's exec
-  heartbeat), `baseConfig = "restated"` (hold on any non-Env drift of the base's config —
+  whose newest result since msa2 booted into the landing must be green before 6-done, a fresh
+  red failing the press at once in the row's own words — ADR-0065's 2026-09-28 amendment;
+  kestra's exec heartbeat), `baseConfig = "restated"` (hold on any non-Env drift of the base's config —
   nextcloud), `majors = "hop"` (a major-bounded name tag takes `<N+1>-fpm` the press it
   exists — nextcloud, [[nextcloud-major-picker]], session 26) or `majors = "line"` (a
   release-line tag moves to the next listed line from its own newest patch — authentik,

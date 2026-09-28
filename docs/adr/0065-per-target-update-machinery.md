@@ -1,6 +1,6 @@
 # 65. Per-target update machinery: every manual lane earns automation or detection
 
-- Status: Accepted — but its Renovate/train mechanisms retired 2026-08-18 with [ADR-0073](0073-service-shapes-nix-native.md); the standing per-target policies (games never update a live server; kestra/gitlab attended) carry into the one-press design (amended 2026-08-13: kestra promotes; 2026-09-03: kestra majors auto-land and its landing bar is press machinery; 2026-09-13: kestra holds on 1.x until its 2.0 migration; 2026-08-13 second: the netbird
+- Status: Accepted — but its Renovate/train mechanisms retired 2026-08-18 with [ADR-0073](0073-service-shapes-nix-native.md); the standing per-target policies (games never update a live server; kestra/gitlab attended) carry into the one-press design (amended 2026-08-13: kestra promotes; 2026-09-03: kestra majors auto-land and its landing bar is press machinery; 2026-09-13: kestra holds on 1.x until its 2.0 migration; 2026-09-28: the landing bar counts from the landing's boot, and a red fails it at once; 2026-08-13 second: the netbird
   fleet; 2026-08-15 third: msa2's gitlab pair; 2026-08-16 fourth: flake.lock — see the
   amendments at the end)
 - Date: 2026-08-02
@@ -441,3 +441,26 @@ warning about 2.x). The gate job's copy stays enforced by the declared-pin lint,
 sandbox recipe keeps moving by press. [[kestra-2-migration]] moves the gate's validation, the
 flow sync and the flows to 2.0 and restores the contract lines (`v*.*.*`, `lockstep`,
 `landingBar`) — and with them the 2026-09-03 posture.
+
+## Amendment (2026-09-28): the landing bar counts from the landing's boot, and a red fails it at once
+
+Decider: Daniel, at session 6 of [[authentik-sign-in]] (*"2. ok"*), on the agent's proposal — made
+when he asked that Authentik's flow walk run only when the pod comes up on something new, never on
+a recurring timer. The 2026-09-03 bar counted a green only if it was stamped after the press saw
+every pod back up. That fits a row pushed on a clock (the exec heartbeat, every 10 min), not one
+pushed once: Authentik's walk runs once at msa2's boot into the landing and can finish before the
+last pod is up, and then no second result comes — the press would red a good landing after 25 min.
+What changes (`hosts/msa2/update-press/update-press.py`, `update-guide.md` §Vendor recipes):
+
+- **Fresh counts from msa2's boot into the landing** (`/proc/stat`'s `btime`). Nothing on the new
+  system can push before it booted, so this holds for the periodic kind too. A boot time the press
+  cannot read falls back to the old, stricter moment, which can hold a good landing but never pass
+  one on the previous state's result.
+- **A fresh red fails `6-bar` at once**, in the row's own words — every wait reads the failure it
+  waits on ([[press-one-run]]). Before, a red was ignored until the bound and a later green met the
+  bar; for a periodic row it is now a red whenever the press reads the red first.
+- The bound is unchanged: 25 min, the periodic row's heartbeat.
+
+Proof: the press's build self-test, 535 → 537 checks (the boot's start parsed; a fresh red ending
+the wait at the first read), each new branch broken on purpose once and the build red by name. The
+first row the rule serves is Authentik's flow walk ([[authentik-walk-after-move]]).

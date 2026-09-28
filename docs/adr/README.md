@@ -68,7 +68,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0062](0062-wallpi-wall-display-host.md) | wallpi: Raspberry Pi 5 wall-display host (aarch64, standalone repo) | Accepted (amended by 0074) |
 | [0063](0063-docker-pool-renumbering.md) | Docker address pools renumbered off the LAN (172.16/12) | Accepted |
 | [0064](0064-media-rescan-doorbell.md) | media rescan: a doorbell and a backstop replace the 5-minute NFS poll | Accepted (amends 0040, 0042) |
-| [0065](0065-per-target-update-machinery.md) | Per-target update machinery: every manual lane earns automation or detection | Accepted — Renovate/train mechanisms retired 2026-08-18 (0073); standing policies carry into the press; kestra held on 1.x 2026-09-13 until its 2.0 migration |
+| [0065](0065-per-target-update-machinery.md) | Per-target update machinery: every manual lane earns automation or detection | Accepted — Renovate/train mechanisms retired 2026-08-18 (0073); standing policies carry into the press; kestra held on 1.x 2026-09-13 until its 2.0 migration; 2026-09-28 — the landing bar counts from the landing's boot and a red fails it at once |
 | [0066](0066-fast-follow-train.md) | Fast-follow train: drain sessions, serial merges, per-class soak | Superseded by 0073 (2026-08-18) |
 | [0067](0067-hub-control-plane.md) | The hub gains a control plane (and it writes to a spoke, not the hub repo) | Accepted (amended 2026-09-27 — a fourth verb, imagegen's release, on a unix socket only the hub container sees, with no bearer) |
 | [0068](0068-container-lan-default-deny.md) | Containers are denied private address space — no LAN path, no exception | Accepted |
