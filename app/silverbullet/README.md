@@ -50,6 +50,8 @@ and nginx on :443.
 
 ## Failure signals
 
+- **Gatus** `services_silverbullet` probes `/.ping` through nginx every two minutes — 200 with the body
+  `OK` — and pages by email and ntfy.
 - **docker's health mark** on `silverbullet-app` (the image's own check) turns `hosts_msa2` red
   (ADR-0033), as does a crash loop.
 - **A refusing setup seat** fails `manamesh-pod-silverbullet.service` (`1-failed-units` on `hosts_msa2`); its reason is

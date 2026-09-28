@@ -348,6 +348,20 @@ endpoints:
       - type: email
       - type: ntfy
 
+  # silverbullet: /.ping answers without a login and only when the server answers through nginx — the one
+  # way in (ADR-0091). docker's health mark on silverbullet-app reds hosts_msa2; a refusing setup seat
+  # fails the pod's unit, which reds it too, and leaves this row red because the server never starts.
+  - name: silverbullet
+    group: services
+    url: "https://silverbullet.manamesh.org/.ping"
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY] == OK"
+    alerts:
+      - type: email
+      - type: ntfy
+
   - name: craig
     group: services
     url: "https://craig.manamesh.org/"
