@@ -72,7 +72,8 @@ and nginx on :443.
 - **SilverBullet** listens on `127.0.0.1:3000` only, as uid 1700, read-only root, no capabilities.
 - **nginx** terminates TLS, always sets `X-Forwarded-Proto` (the server believes it from anyone, so
   nobody else may reach the server), hides `X-Space-Path`, refuses `/.setup` and any `/.proxy` fetch
-  that would go out as plain http (a raw IP or `localhost` — it reaches msa2's own ports), streams the live updates
+  that would go out as plain http (a raw IP or `localhost` — it reaches the pod's own loopback, behind nginx's
+  back; msa2's own ports are closed to every container, ADR-0068 #3), streams the live updates
   on `/.events` unbuffered, and caps uploads at 100 MiB.
 - The image is the **slim** variant: the browser app is the same, without the experimental Runtime API
   and its Chromium.

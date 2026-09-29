@@ -367,16 +367,23 @@
         # weaker forms. The file enumerated the gear from the controller's inventory,
         # implemented that list faithfully, and still left the switch's second management
         # leg reachable from every pod. What is pinned is the verdict for an address
-        # nobody wrote down.
+        # nobody wrote down. The third chain (the host itself, ADR-0068 #3) is its own
+        # unit, walked the same way — with the mesh port as evaluated, so the suite also
+        # checks that the one door is the port the host's agent listens on.
         container-egress-policy-test =
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            msa2 = self.nixosConfigurations.msa2.config;
             rendered = pkgs.writeText "manamesh-container-egress-rules"
-              self.nixosConfigurations.msa2.config.systemd.services.manamesh-container-egress.script;
+              msa2.systemd.services.manamesh-container-egress.script;
+            hostRendered = pkgs.writeText "manamesh-host-doors-rules"
+              msa2.systemd.services.manamesh-host-doors.script;
           in pkgs.runCommand "container-egress-policy-test"
             {
               env.PYTHONDONTWRITEBYTECODE = "1";
               env.EGRESS_RULES = rendered;
+              env.HOST_RULES = hostRendered;
+              env.MESH_PORT = toString msa2.manamesh.netbirdHost.wireguardPort;
             } ''
             cd ${./hosts/msa2/container-egress}
             ${pkgs.python3}/bin/python3 -m unittest discover -v .

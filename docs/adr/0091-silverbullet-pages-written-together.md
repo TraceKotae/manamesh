@@ -103,7 +103,9 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
   fetch over plain http — `localhost`, `127.*`, any dotted IPv4, `host.docker.internal` — so a writer's
   script cannot hand the host's doors arbitrary bytes; named targets start with a TLS handshake, and
   libraries, Mermaid and URI imports keep working. The class — containers reaching their host — is
-  [[container-host-door-deny]]. Since the sign-in path (amended 2026-09-28) Authentik's people's door is
+  [[container-host-door-deny]], closed 2026-09-29 (ADR-0068 #3): a container reaches msa2 on the mesh's port
+  only, so a plain-http target no longer reaches the host's doors; the refusal stays for the pod's own
+  loopback — the server itself, behind nginx's back. Since the sign-in path (amended 2026-09-28) Authentik's people's door is
   on that list too — a door every writer can already open from their own device.
 - SilverBullet's own session outlives an account turned off at Authentik (it never asks Authentik again
   after a sign-in): taking someone's access away means both — `enabled = false` in the declaration ends their

@@ -64,6 +64,14 @@
 #      chain, and msa2 <-> nas <-> kopia is HOST traffic (OUTPUT). Nothing here can reach
 #      it — which is also why the host's own omada collector still works.
 #
+# ⭐ Daniel, 2026-09-29, on the call's wording: "perhaps the wording is too strong. msa2 gets
+# p2p connections to nas and kopia, this includes its containers (and needs to for speed) as
+# otherwise all drive reads of nas traverse the relay." They get it through their host:
+# msa2's own agent is P2P to nas and to kopia over the LAN, /tank is its NFS mount over the
+# nas tunnel, and every container that reads the NAS binds that mount (measured 2026-09-29).
+# What a container does not get is a LAN path of its own; none of the three chains here
+# touches the trio's lane.
+#
 # ⭐ Consequence to expect, so it does not read as a fault later: every pod's pair with
 # githubpi becomes Relayed, which includes **Gatus probing the pods** — the monitoring
 # plane's transport moves to the relay for container endpoints. Host-level traffic to
@@ -110,18 +118,53 @@
 # host-side consumer with no identity of its own (a CI job) borrows its runner's
 # ([[ci-reach-via-runner]]).
 #
+# ⭐⭐ THE THIRD CHAIN — THE HOST ITSELF (amended 2026-09-29, ADR-0068 #3).
+# Both chains above sit in FORWARD, and a packet a container sends to msa2 ITSELF never
+# passes FORWARD: every address the host holds is delivered locally (PREROUTING -> INPUT).
+# So every container reached whatever the host firewall opens on all interfaces — tcp/22,
+# udp/51820 and ping — and sshd answered. Measured 2026-09-28/29 from inside a pod and a
+# lane-1 container:
+#
+#     silverbullet-app -> 192.168.28.3:22 and 172.17.0.1:22   SSH-2.0-OpenSSH_10.5
+#     hub -> 172.31.246.1:22, its cable's host end            SSH-2.0-OpenSSH_10.5
+#     hub -> fe80::5077:16ff:fec8:fe89%eth0, port 22          SSH-2.0-OpenSSH_10.5
+#
+# The last row is one neither chain above could see: a cable carries IPv6 link-local on both
+# ends, and both chains are IPv4 (docker pods have IPv6 off on eth0; a cable does not). And
+# the host holds more addresses than anyone lists — the LAN address, docker0, every street's
+# gateway, every cable's host end, a 169.254 address dhcpcd puts on each docker veth, the
+# mesh address, fe80 on every cable and street — the gear lesson once more. So
+# MANAMESH-HOST, at the top of INPUT for IPv4 AND IPv6, keys on where a packet COMES FROM,
+# never on the host address it names: a container's interface (br-+, docker0, ve-+), or, for
+# IPv4, a container-land source on any interface but loopback — a street with a name nobody
+# expected is still in the pool. Two things pass; everything else is dropped behind a
+# sampled log line (`manamesh-host-deny:`, unicast only — a cable's multicast is noise):
+#   * a REPLY. The host still calls its containers — the users checks through a pod's
+#     nginx, its mesh agent dialling their tunnels — and a container answering is no call.
+#   * the mesh's own port, udp `manamesh.netbirdHost.wireguardPort`, which WireGuard and
+#     NetBird's ICE share. Measured 2026-09-29 (`netbird status -d`): gitlab, kestra, hub,
+#     games, jellyfin and ntfy run their tunnel to msa2's own agent P2P over the local path,
+#     and what rides a tunnel is NetBird policy. ⭐ Daniel, 2026-09-29: "going with 51820 as
+#     the only allowed port is the correct approach."
+# The chain never ACCEPTs: a RETURN hands the packet back to the host firewall, which still
+# decides — so this chain can only take away. ssh, ping, rpcbind, the Nix cache, a port the
+# host opens tomorrow: a container reaches none of them. Its own unit, NOT part of
+# docker.service like the first two: INPUT is not docker's, and lane-1 containers keep
+# running when docker stops. It is ordered before docker and every container@ unit, so no
+# container starts on a boot without it, and an assertion fails the build if a lane-1
+# container would arrive on anything but its own ve- cable.
+#
 # LIMITS, stated rather than implied.
-#   * FORWARD-path only. `network_mode: host` containers bypass it, as does the host
-#     itself: omada-stats is a host timer and is deliberately unaffected — it still
-#     reaches the OC200 and the gateway.
-#   * `192.168.28.3` is msa2's OWN address, so a packet from a container to it is
-#     delivered locally (PREROUTING -> INPUT); FORWARD is never traversed and this chain
-#     never sees it. Not worth chasing: a container reaches the host through its bridge
-#     gateway regardless, which is inherent to bridged networking.
-#   * IPv4 only, and that is currently complete: no docker network on msa2 has IPv6
-#     enabled (verified 2026-08-03), so a bridged container has no v6 path off its
-#     bridge — its only v6 address is the mesh ULA on wt0. If docker IPv6 is ever turned
-#     on, this policy needs an ip6tables twin; the v6 FORWARD policy is ACCEPT today.
+#   * The first two chains are FORWARD-path only. `network_mode: host` containers bypass
+#     all three — they ARE the host — as does the host itself: omada-stats is a host timer
+#     and is deliberately unaffected — it still reaches the OC200 and the gateway.
+#   * The host's own addresses are the third chain's, never the first two's: a packet to
+#     one of them is delivered locally and does not traverse FORWARD.
+#   * The first two chains are IPv4 only, and that is currently complete: no docker network
+#     on msa2 has IPv6 enabled (verified 2026-08-03), so a bridged container has no v6 path
+#     off its bridge — its only v6 address is the mesh ULA on wt0. If docker IPv6 is ever
+#     turned on, they need an ip6tables twin; the v6 FORWARD policy is ACCEPT today. The
+#     third chain has its twin already — a cable's link-local reaches the host.
 #   * Keyed on the SOURCE being a docker pool, which ADR-0063 pins to 172.16/12. An
 #     assertion below fails the build if a declared pool escapes `containerSources`, so
 #     the two cannot drift apart silently.
@@ -131,9 +174,11 @@
 #   iptables -S MANAMESH-VETH                             # the cable half (ADR-0068 #2)
 #   journalctl -k --since -24h | grep manamesh-lan-deny   # what was denied (sampled)
 #   journalctl -k --since -24h | grep manamesh-veth-deny  # local paths denied (sampled)
-#   docker exec hub-sidecar netbird status -d             # every peer Relayed or bridge-
-#                                                         # local: no container P2P is
-#                                                         # the intended steady state
+#   iptables -S MANAMESH-HOST; ip6tables -S MANAMESH-HOST # the host itself (ADR-0068 #3)
+#   journalctl -k --since -24h | grep manamesh-host-deny  # calls to the host refused (sampled)
+#   docker exec gitlab-sidecar netbird status -d          # no peer P2P over a LAN address;
+#                                                         # msa2's own agent is, over the
+#                                                         # mesh's port (#3)
 { config, lib, pkgs, ... }:
 let
   cfg = config.manamesh.containerEgress;
@@ -181,6 +226,52 @@ let
       ''iptables -A ${vethChain} ${x.m} \
           -m comment --comment "manamesh: ${x.why}" -j DROP''
     ) vethMatches;
+
+  # The third chain (header: THE THIRD CHAIN), for iptables AND ip6tables. Keyed on where a
+  # packet comes from, never on the host address it names. The interface patterns are the
+  # runtimes' own names (docker's user and default bridges, nspawn's cable), not a choice of
+  # ours, so they are not an option; IPv4 adds container-land by address on any other
+  # interface but loopback — IPv6 has no pool, a cable's only v6 is link-local.
+  hostChain = "MANAMESH-HOST";
+  containerInterfaces = [ "br-+" "docker0" "ve-+" ];
+  # The one door: the port the host's own mesh agent listens on, resolved here at eval —
+  # never typed a second time (modules/netbird-host.nix, ADR-0004).
+  meshPort = toString config.manamesh.netbirdHost.wireguardPort;
+  hostMatches = family:
+    map (i: "-i ${i}") containerInterfaces
+    ++ lib.optionals (family == "iptables") (map (src: "! -i lo -s ${src}") cfg.containerSources);
+  # ORDER: the two things that pass, then per key a sampled LOG (unicast only — a cable's
+  # multicast is noise, not a knock) and its DROP. RETURN, never ACCEPT: the packet goes back
+  # to the host firewall, which still decides — this chain can only take away.
+  # IPv6 adds the neighbour discovery a link needs before it carries anything, the door
+  # included: without a container's advertisement the host cannot send it a reply (fired in
+  # the rig, 2026-09-29 — the cable's v6 mesh port went dark once the host's cache went stale).
+  hostRules = family: [
+    ''${family} -A ${hostChain} -m conntrack --ctstate ESTABLISHED,RELATED \
+        -m comment --comment "manamesh: a reply to the host's own call" -j RETURN''
+    ''${family} -A ${hostChain} -p udp --dport ${meshPort} \
+        -m comment --comment "manamesh: the mesh's port, the one door (ADR-0068 #3)" -j RETURN''
+  ] ++ lib.optionals (family == "ip6tables") (map (type:
+    ''${family} -A ${hostChain} -p ipv6-icmp --icmpv6-type ${type} \
+        -m comment --comment "manamesh: the link's neighbour discovery, not a call" -j RETURN''
+  ) [ "neighbour-solicitation" "neighbour-advertisement" ])
+  ++ lib.concatMap (m:
+    lib.optional cfg.logDenied
+      ''${family} -A ${hostChain} ${m} -m pkttype --pkt-type unicast \
+          -m limit --limit 6/hour --limit-burst 3 \
+          -m comment --comment "manamesh: sampled record of a refused call" \
+          -j LOG --log-prefix "manamesh-host-deny: " --log-level 4''
+    ++ [ ''${family} -A ${hostChain} ${m} \
+          -m comment --comment "manamesh: a container may not call its host" -j DROP'' ]
+  ) (hostMatches family);
+
+  # A lane-1 container that arrives on anything but its own ve-<name> cable would call its
+  # host unfenced — the chain keys on the cable's name.
+  offCable = lib.filter (n:
+    let c = config.containers.${n}; in
+    !(c.privateNetwork && c.hostBridge == null && c.extraVeths == { }
+      && c.macvlans == [ ] && c.interfaces == [ ])
+  ) (lib.attrNames config.containers);
 in
 {
   options.manamesh.containerEgress = {
@@ -228,6 +319,17 @@ in
       '';
     };
 
+    hostDoors = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Refuse every call a container makes to msa2 itself — any of its addresses, any
+        port, IPv4 and IPv6 — except the mesh's own port (the MANAMESH-HOST chain, in its
+        own unit; header: THE THIRD CHAIN). The host still answers: a reply to a call it
+        made passes. Off is the rollback lever, not a mode.
+      '';
+    };
+
     logDenied = lib.mkOption {
       type = lib.types.bool;
       default = true;
@@ -255,6 +357,16 @@ in
           covered: ${lib.concatStringsSep ", " cfg.containerSources}). Containers in the
           uncovered pool would reach the LAN unfiltered. Add the pool to
           containerSources, or keep ADR-0063's 172.16.0.0/12.
+        '';
+      }
+      {
+        assertion = !cfg.hostDoors || offCable == [ ];
+        message = ''
+          manamesh.containerEgress: lane-1 container(s) ${lib.concatStringsSep ", " offCable}
+          reach the host on something other than their own ve-<name> cable (privateNetwork
+          off, a hostBridge, extraVeths, macvlans or moved interfaces). MANAMESH-HOST keys on
+          the cable's name (header: THE THIRD CHAIN), so such a container would call its host
+          unfenced. Give it its own cable, or widen the chain's keys on purpose and say why.
         '';
       }
     ];
@@ -331,6 +443,39 @@ in
         iptables -F ${vethChain} 2>/dev/null || true
         iptables -X ${vethChain} 2>/dev/null || true
       '';
+    };
+
+    # The third chain (header: THE THIRD CHAIN) — its own unit, because INPUT is not docker's
+    # and lane-1 containers keep running when docker stops: a unit PartOf docker would open
+    # the host to them for as long as docker is down. Ordered before docker and every lane-1
+    # container, so none starts on a boot without it. The firewall's own start and reload
+    # only add and remove their own jumps in INPUT (firewall-start and its reload, read on
+    # msa2 2026-09-29), so a hook at the top survives them.
+    systemd.services.manamesh-host-doors = lib.mkIf cfg.hostDoors {
+      description = "Refuse a container's calls to its own host, but the mesh's port";
+      wantedBy = [ "multi-user.target" ];
+      before = [ "docker.service" ]
+        ++ map (n: "container@${n}.service") (lib.attrNames config.containers);
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      path = [ pkgs.iptables ];
+      script = ''
+        set -eu
+      '' + lib.concatMapStrings (family: ''
+
+        # ${family}: rebuild the chain from scratch, then hook it in once, at the top.
+        ${family} -N ${hostChain} 2>/dev/null || ${family} -F ${hostChain}
+        ${lib.concatStringsSep "\n" (hostRules family)}
+        ${family} -C INPUT -j ${hostChain} 2>/dev/null \
+          || ${family} -I INPUT 1 -j ${hostChain}
+      '') [ "iptables" "ip6tables" ];
+      preStop = lib.concatMapStrings (family: ''
+        ${family} -D INPUT -j ${hostChain} 2>/dev/null || true
+        ${family} -F ${hostChain} 2>/dev/null || true
+        ${family} -X ${hostChain} 2>/dev/null || true
+      '') [ "iptables" "ip6tables" ];
     };
   };
 }

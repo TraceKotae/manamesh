@@ -196,3 +196,38 @@ locally (`:22` answered on a cable) and hosts keep their LAN lanes — the host-
 up. The CI street (`manamesh-ci`) is the one deliberate local path left; its disposition is
 [[ci-reach-via-runner]] — the jobs' reach moves behind their runner's mesh identity.
 Task: [[container-local-path-deny]].)*
+
+*(Amended 2026-09-29 #3 — **the host itself: a container calls its own host on the mesh's port
+and nowhere else.** The parked half above, picked up at Daniel's call of 2026-09-28 (*"2 as a task
+in front"*) after a SilverBullet session found `:22` answering from inside the new pod. Both chains
+sit in FORWARD, and a packet a container sends to msa2 itself never passes FORWARD — every address
+the host holds is delivered locally, through INPUT — so every container reached whatever the host
+firewall opens on all interfaces: `tcp/22`, `udp/51820` and ping. Measured 2026-09-28/29: sshd
+answered from inside a pod (the LAN address, docker0) and from inside a lane-1 container over its
+cable's IPv4 host end **and over IPv6 link-local** — a cable carries fe80 at both ends, and both
+chains above are IPv4 (docker pods have IPv6 off). The host's addresses are an inventory nobody
+holds whole — the LAN address, docker0, every street's gateway, every cable's host end, a 169.254
+address dhcpcd puts on each docker veth, the mesh address, fe80 on every cable and street — so the
+third chain, `MANAMESH-HOST` at the top of INPUT for IPv4 and IPv6, keys on where a packet comes
+from: a container's interface (`br-+`, `docker0`, `ve-+`), or for IPv4 a container-land source on
+any interface but loopback. It drops the packet behind the same sampled log
+(`manamesh-host-deny:`, unicast only) unless it is a reply to the host's own call, is addressed to
+the mesh's own port, or — IPv6 only — is the neighbour discovery a link needs before it carries
+anything, that port included. **Daniel, 2026-09-29: *"going with 51820 as the only allowed port is
+the correct approach."*** WireGuard and NetBird's ICE share it; six containers (gitlab, kestra, hub,
+games, jellyfin, ntfy) ran their tunnel to msa2's own agent P2P over the local path when measured,
+and what rides a tunnel is NetBird policy. sshd's journal back to 2026-09-15 showed no container on
+`:22` but the probes, so the drop landed without a log-only soak (Daniel: *"land directly"*). The
+chain never ACCEPTs — a RETURN hands the packet back to the host firewall, which still decides — and
+the rule-walking test pins its three kinds of RETURN, so a new door is an amendment here, not a
+rule. It runs in its own unit, not tied to docker (lane-1 containers keep running when docker
+stops), ordered before docker and every lane-1 container; an assertion refuses a lane-1 container
+that would arrive on anything but its own cable. **On this ADR's own wording**, Daniel, 2026-09-29:
+*"perhaps the wording is too strong. msa2 gets p2p connections to nas and kopia, this includes its
+containers (and needs to for speed) as otherwise all drive reads of nas traverse the relay."*
+Measured the same day: msa2's agent is P2P to nas and to kopia over the LAN, `/tank` is msa2's NFS
+mount over the nas tunnel, and the twelve containers that read the NAS bind that mount — none of
+the three chains touches that lane. Still open, recorded rather than implied: what each host
+accepts from the LAN is [[host-lan-accept-list]]'s, and nixci's gate runs its containers beside the
+same open `:22` — [[nixci-container-host-door-deny]], a change in nixci's repo.
+Task: [[container-host-door-deny]].)*
