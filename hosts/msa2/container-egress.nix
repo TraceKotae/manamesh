@@ -158,6 +158,11 @@
 # container would arrive on anything but its own ve- cable.
 #
 # LIMITS, stated rather than implied.
+#   * KNOWN GAP, measured 2026-09-29 in a VM: a hand `systemctl stop docker` unhooks the first
+#     two chains (this unit is PartOf docker), and they stay off when docker comes back — by
+#     hand or by any docker call waking its socket — until the next boot. Lane-1 containers
+#     run on without them meanwhile. A restart or a crash of dockerd is fine. The third chain
+#     is its own unit and stays. [[container-fence-docker-stop]] is the fix.
 #   * The first two chains are FORWARD-path only. `network_mode: host` containers bypass
 #     all three — they ARE the host — as does the host itself: omada-stats is a host timer
 #     and is deliberately unaffected — it still reaches the OC200 and the gateway.
