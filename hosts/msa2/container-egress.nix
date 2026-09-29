@@ -148,7 +148,10 @@
 #     the only allowed port is the correct approach."
 # The chain never ACCEPTs: a RETURN hands the packet back to the host firewall, which still
 # decides — so this chain can only take away. ssh, ping, rpcbind, the Nix cache, a port the
-# host opens tomorrow: a container reaches none of them. Its own unit, NOT part of
+# host opens tomorrow: a container reaches none of them. Expect `manamesh-host-deny:` lines
+# for UDP 5351 and 1900 as a sidecar starts — its NetBird asking its gateway for a port
+# mapping (NAT-PMP, UPnP), refused before this chain too (seen 2026-09-29 as silverbullet and
+# meshcanary came up) — the policy's receipt, like the githubpi trickle. Its own unit, NOT part of
 # docker.service like the first two: INPUT is not docker's, and lane-1 containers keep
 # running when docker stops. It is ordered before docker and every container@ unit, so no
 # container starts on a boot without it, and an assertion fails the build if a lane-1
