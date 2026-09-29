@@ -23,8 +23,19 @@ is [[estate-nix-native]]; the machinery it replaced (Renovate, the train, the
 pin-bot) retired 2026-08-18 per ADR-0073. Being days behind between presses is a
 **tradeoff the estate is paying down, not the state it wants**: the goal is that
 **everything autoupdates** (Daniel, 2026-08-29 — ADR-0075's posture amendment), with
-gitlab-class path-ruled services needing more care rather than less, and **minecraft the
-one exception**. Read every "days behind" number below as a gap, not as a settled choice.
+gitlab-class path-ruled services needing more care rather than less. Read every "days
+behind" number below as a gap, not as a settled choice.
+
+**Moved by hand, each by decision** — the list CLAUDE.md points at:
+
+- **minecraft** — no automated bumps of any kind
+  ([`app/minecraft/README.md`](app/minecraft/README.md); the minecraft entry below).
+- **The Higgs speech engine's image** — updates that don't break the setup or are needed
+  for security (ADR-0085 §3; the tts entry below).
+- **The imagegen engine's image**, with ComfyUI's source and its wheel tree (ADR-0088 §3;
+  the imagegen entry below).
+- **The Kestra engine**, held on 1.x until its 2.0 migration ([[kestra-2-migration]];
+  ADR-0065's 2026-09-13 amendment; the kestra entry below).
 
 ## GitLab — both instances update by press ([[gitlab-update-path]], ADR-0075 amendment)
 
@@ -65,7 +76,7 @@ image from the nix store (`modules/service-pod.nix` `images`). The recipe's
 - **A skewed pair has a leash**: `forge-version-watch` on msa2 tolerates
   forge-vs-pin skew for 7 days, then reds — the watchdog for a parked forge hop.
 
-## Vendor recipes — every recipe but minecraft and the two card engines' images moves by press ([[press-recipe-versions]] parts 1 and 2, 2026-09-03)
+## Vendor recipes — every recipe but the hand-moved ones (the list at the top) moves by press ([[press-recipe-versions]] parts 1 and 2, 2026-09-03)
 
 Every `pullImage` recipe that declares a **tracked tag** is moved by the press's **walker**
 (`update-press.py` `resolve_recipes`), in the same MR the press already opens:
@@ -426,10 +437,8 @@ wait, no alignment hold.
 
 ## Still manual until their own migrations land
 
-- **No vendor recipe** — since 2026-09-03 every recipe but minecraft (and, since 2026-09-13,
-  the Higgs engine image — the tts entry below — and the Kestra engine, held until its 2.0
-  migration — the kestra entry below) declares a tracked tag
-  and moves by press (§Vendor recipes above: the floating-tag class and the sidecar with
+- **No vendor recipe** — since 2026-09-03 every recipe but the hand-moved ones (the list at
+  the top) declares a tracked tag and moves by press (§Vendor recipes above: the floating-tag class and the sidecar with
   part 1, the exact-tag class with part 2). Since 2026-09-02 no compose file carries a
   hand-typed pin — the migration half is complete (count it: the goal's Briefing block) — so
   "unmigrated" is no longer a set. The two lanes (ADR-0080): services with a nix path are

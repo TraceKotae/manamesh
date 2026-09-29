@@ -45,15 +45,21 @@ stdlib only (the declared-pin-lint idiom); the frontmatter dialect is the strict
 subset above, hand-parsed — an unparseable frontmatter line is a red, not a skip.
 """
 
+import argparse
 import os
 import re
 import sys
 
-WRITE = "--write" in sys.argv[1:]
-SELF_TEST = "--self-test" in sys.argv[1:]
-ROOT = "."
-if "--root" in sys.argv[1:]:
-    ROOT = sys.argv[sys.argv.index("--root") + 1]
+# An argument this does not know is refused (argparse: usage, exit 2), never dropped —
+# membership tests used to run check mode on a mistyped `--wirte` and report on a run
+# nobody asked for.
+_ap = argparse.ArgumentParser(prog="estate-graph.py",
+                              description="declared doc edges: check (default) or regenerate")
+_ap.add_argument("--write", action="store_true", help="regenerate the generated blocks in place")
+_ap.add_argument("--self-test", action="store_true", help="prove the walk's pruning and path rules")
+_ap.add_argument("--root", default=".", metavar="DIR", help="run against DIR (the fixture inversion)")
+_args = _ap.parse_args()
+WRITE, SELF_TEST, ROOT = _args.write, _args.self_test, _args.root
 
 MARK_BEGIN = "<!-- graph:begin -->"
 MARK_END = "<!-- graph:end -->"

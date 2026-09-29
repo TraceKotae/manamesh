@@ -16,6 +16,10 @@
 #   tasks.sh close SLUG [dropped] [sessions=N]  close a task and move it to done/
 #   tasks.sh board           regenerate the board block in docs/tasks/README.md
 #
+# An argument a command does not take is refused (exit 2) before anything is read — a
+# mistyped `lint --no-live` used to run the network hint, and `list --liv` drew the board
+# without the one line it was asked for. `new` and `close` stamp dates in UTC.
+#
 # Plain bash + POSIX awk only (mawk-compatible) — runs anywhere, no flake.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -721,7 +725,7 @@ cmd_new() {
     local slug=$1 type=$2 f=$DIR/$1.md today
     if ! in_list "$type" $TYPES; then echo "new: bad type '$type' (want: $TYPES)" >&2; exit 1; fi
     if [[ -e $f || -e $DONE/$slug.md ]]; then echo "new: $slug already exists" >&2; exit 1; fi
-    today=$(date +%F)
+    today=$(date -u +%F)
     if [[ $type == goal ]]; then
         cat > "$f" <<EOF
 ---
@@ -775,7 +779,7 @@ cmd_close() {
     if [[ $st != done && $st != dropped ]]; then echo "close: second arg must be 'dropped'" >&2; exit 1; fi
     if [[ ! -f $f ]]; then echo "close: no live task '$slug'" >&2; exit 1; fi
     if [[ -n $sess ]] && ! int_ok "$sess"; then echo "close: sessions must be a count (sessions=N)" >&2; exit 1; fi
-    today=$(date +%F)
+    today=$(date -u +%F)
     tmp=$(mktemp)
     awk -v st="$st" -v today="$today" -v sess="$sess" '
         NR==1 { print; if ($0=="---") infm=1; next }
@@ -791,27 +795,50 @@ cmd_close() {
 }
 
 # ---- main ---------------------------------------------------------------------
+# usage [CMD] — the header's command lines (all of them, or CMD's), to stderr. awk, not
+# grep: a match of none must not turn a refusal into set -e's exit 1.
+usage() {
+    awk -v c="${1-}" 'index($0, "#   tasks.sh " c (c == "" ? "" : " ")) == 1 {
+        sub(/^#   /, "usage: "); print }' "$0" >&2
+}
+# refuse CMD ARG… — an argument a command does not take is a refusal, never something to
+# drop (CLAUDE.md): nothing is read or written, exit 2.
+refuse() {
+    local c=$1; shift
+    if (($# == 0)); then echo "tasks.sh $c: refused — an argument is missing" >&2
+    else echo "tasks.sh $c: refused — it does not take: $*" >&2; fi
+    usage "$c"
+    exit 2
+}
+
 cmd=${1:-list}
+if (($# > 0)); then shift; fi
 case $cmd in
-    list)  load_all; cmd_list "${2-}" ;;
-    lint)  load_all; cmd_lint "${2-}" ;;
-    next)  load_all; cmd_next "${2-}" ;;
-    brief) if [[ $# -lt 2 ]]; then echo "usage: tasks.sh brief GOAL#N|SLUG" >&2; exit 1; fi
-           load_all; cmd_brief "$2" ;;
-    stats) load_all; cmd_stats ;;
-    board) load_all; cmd_board ;;
-    new)   if [[ $# -lt 2 ]]; then echo "usage: tasks.sh new SLUG [TYPE]" >&2; exit 1; fi
-           cmd_new "$2" "${3:-chore}" ;;
-    close) if [[ $# -lt 2 ]]; then echo "usage: tasks.sh close SLUG [dropped] [sessions=N]" >&2; exit 1; fi
+    list)  if (($# > 1)) || { (($# == 1)) && [[ $1 != --live ]]; }; then refuse list "$@"; fi
+           load_all; cmd_list "${1-}" ;;
+    lint)  if (($# > 1)) || { (($# == 1)) && [[ $1 != --no-live ]]; }; then refuse lint "$@"; fi
+           load_all; cmd_lint "${1-}" ;;
+    next)  if (($# > 1)); then refuse next "$@"; fi
+           load_all; cmd_next "${1-}" ;;
+    brief) if (($# != 1)); then refuse brief "$@"; fi
+           load_all; cmd_brief "$1" ;;
+    stats) if (($# > 0)); then refuse stats "$@"; fi
+           load_all; cmd_stats ;;
+    board) if (($# > 0)); then refuse board "$@"; fi
+           load_all; cmd_board ;;
+    new)   if (($# < 1 || $# > 2)); then refuse new "$@"; fi
+           cmd_new "$1" "${2:-chore}" ;;
+    close) if (($# < 1)); then refuse close "$@"; fi
+           slug=$1; shift
            st=done sess=""
-           for a in "${@:3}"; do
+           for a in "$@"; do
                case $a in
                    dropped) st=dropped ;;
                    sessions=*) sess=${a#sessions=} ;;
-                   *) echo "close: unknown arg '$a'" >&2; exit 1 ;;
+                   *) refuse close "$a" ;;
                esac
            done
-           cmd_close "$2" "$st" "$sess"
+           cmd_close "$slug" "$st" "$sess"
            load_all; cmd_board ;;
-    *)     sed -n '2,19p' "$0"; exit 1 ;;
+    *)     echo "tasks.sh: no command '$cmd'" >&2; usage; exit 2 ;;
 esac

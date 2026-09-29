@@ -10,12 +10,15 @@
 #   forge   git ls-remote origin main deploy      main ≠ deploy → the gate is pending or red
 #   hub     https://hub.manamesh.org/api/host     deploy (msa2) + fleet.{nas,kopia}:
 #                                                 applied / staged / quarantined vs deploy's tip
-#   press   update_press.point / verdict          a point with no verdict IS a run (CLAUDE.md)
+#   press   update_press.point / verdict          a point with no verdict IS a run (app/hub/README.md)
 # The Pis are not read here: they land from their own repos through the Pi lane
 # (ADR-0078), and their facts live under /api/host.pis for a hand read.
 #
-# Output: one OK line, or WARN lines, or UNKNOWN lines. Exit 0 always.
+# Output: one OK line, or WARN lines, or UNKNOWN lines. Exit 0 always — the verdict is
+# the printed line. It takes no arguments, and refuses any (exit 2) before reading
+# anything: an argument it does not understand is a refusal, never something to drop.
 set -uo pipefail
+if (($# > 0)); then echo "estate-sync: refused — it takes no arguments, not: $*" >&2; exit 2; fi
 cd "$(dirname "$0")/.."
 
 HUB=${HUB_API:-https://hub.manamesh.org/api/host}
