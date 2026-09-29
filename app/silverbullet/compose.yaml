@@ -7,9 +7,9 @@
 #
 # WHAT IT IS: a small Rust server holding one space of Markdown pages; the app itself runs in the browser,
 # keeps a full copy of the space and works offline once installed. Its own login guards everything: one
-# local administrator for recovery (the password in sops, never handed out), people later through
-# Authentik ([[silverbullet-sso]]). Each space keeps its own git history, committed by the server; the
-# data folder is backed up nightly with the pod stopped (modules/backup-jobs.nix `silverbullet`).
+# local administrator for recovery (the password in sops, never handed out), people through Authentik,
+# each account declared ([[silverbullet-sso]]). Each space keeps its own git history, committed by the
+# server; the data folder is backed up nightly with the pod stopped (modules/backup-jobs.nix `silverbullet`).
 #
 # Images store-loaded (ADR-0075; lane 2 per ADR-0080): SilverBullet from app/silverbullet/image.nix, nginx
 # + sidecar from the shared estate recipes. The press moves the recipe on every run.
