@@ -379,7 +379,8 @@ resource "netbird_group" "acc_vault" {
   name = "acc_vault"
   peers = sort([
     data.netbird_peer.nixmain.id,
-    data.netbird_peer.me_winmain.id, # Daniel's WinMain (private vault — Daniel's devices only)
+    data.netbird_peer.me_winmain.id,   # Daniel's WinMain (private vault — Daniel's devices only)
+    data.netbird_peer.me_nixsurfer.id, # Daniel's nixsurfer laptop (the second admin station, ADR-0089 — its mesh identity opens only with his YubiKey)
   ])
   lifecycle { create_before_destroy = true }
 }
