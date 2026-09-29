@@ -98,8 +98,9 @@ from datetime import datetime, timezone
 # fetched (zero extra calls), so the wall can hold a done/failed lap instead of
 # despawning a strip the moment it completes. Suppression is the producer's job
 # (parse_pipelines docstring): canceled/skipped never ship, a red row buried by a
-# newer pipeline on its ref never ships, and the delivery gate ref never ships at
-# all — the gate/red-gate strips own it.
+# newer pipeline on its ref never ships, and on the delivery gate ref only a GREEN
+# row ships — the gate's own lap since 2026-09-29 ([[hub-finished-lap]]); its red
+# stays the red-gate strip's, which holds until a re-run rather than for a lap.
 SCHEMA = "ci-stats/v4"
 
 TIMEOUT = 20
@@ -272,7 +273,7 @@ def b64_env(name: str) -> str:
 
 
 def parse_pipelines(payload: list, now: int | None = None,
-                    exclude_ref: str | None = None) -> dict:
+                    gate_ref: str | None = None) -> dict:
     """pipelines -> {running: [...], last: {...}, recent: [...]}.
 
     `running` covers everything not finished (LIVE_PIPELINE). `last` is the newest
@@ -301,8 +302,10 @@ def parse_pipelines(payload: list, now: int | None = None,
       ref, live rows included — the Renovate-rebase respawn guard: GitLab spells an
       auto-canceled rebase `failed` (Daniel's sighting, 2026-08-12), and the respawned
       pipeline is the same intent, so the corpse must not draw a red lap beside it.
-    * `exclude_ref` (the delivery gate ref) never ships — the gate/red-gate strips own
-      that ref's whole story, and a `recent` twin would double-render.
+    * on `gate_ref` (the delivery gate ref) only a GREEN row ships: the gate's own
+      lap ([[hub-finished-lap]], 2026-09-29), which took over from the landing strip's
+      `gate` station. A red one never does — the red-gate strip owns it and stays until
+      a re-run, and a `recent` twin would draw that failure twice.
     """
     running, last, recent = [], None, []
     seen_any, seen_done = set(), set()
@@ -322,7 +325,7 @@ def parse_pipelines(payload: list, now: int | None = None,
         if (now is not None and at is not None and now - at <= RECENT_WINDOW_S
                 and len(recent) < RECENT_CAP
                 and status not in ("canceled", "skipped", "manual")
-                and ref != exclude_ref
+                and not (ref == gate_ref and status != "success")
                 and ref not in seen_done
                 and not (status != "success" and ref in seen_any)):
             recent.append({**row, "at": at})

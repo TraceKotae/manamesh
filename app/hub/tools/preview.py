@@ -907,7 +907,8 @@ def scenario_done(fx):
     success — the SAME strip key, so the watched cells must complete in place
     (whispered green, note flips to the verdict) and hold a ~3 min lap.
     edgewalk carries a fresh red lap throughout (no walk seen: one failed
-    cell). The gate ref never appears in `recent` — producer-suppressed."""
+    cell). A red gate never appears in `recent` — producer-suppressed, the red-gate
+    strip's — and a green one is the gate's own lap (`laps`)."""
     host = fx["host"]
     walk = {"iid": 199, "id": 1050, "ref": "main", "sha": "d" * 40,
             "source": "push", "status": "running", "url": "https://g/x",
@@ -935,6 +936,83 @@ def scenario_done(fx):
          "at": _now() + 8}]
     fx["_host2"] = host2
     fx["_flip_after"] = 2
+    return fx
+
+
+def scenario_laps(fx):
+    """Finished work, one way ([[hub-finished-lap]]): every lane that ended holds a lap
+    for DONE_LAP_S after its END — green or red, in place — and then draws nothing.
+
+      forge · !77       an MR pipeline green 60 s ago: its lap, "✓ passed"
+      gate · bbbbbbb    the gate on main green 60 s ago: its OWN lap, under its walk's name
+      edgewalk · fix/…  a red pipeline 45 s ago: a red lap
+      forge · !76       green 200 s ago and still on the wire: its lap is OVER. The old
+                        clock ran from the wall's first sighting and drew it in full
+      lap · passed      a contract record that ended 60 s ago, every act done: green
+      lap · failed      ended on a `bad` act: red, the station named
+      lap · noted       ended with the producer's own word: "✓ resolved"
+      lap · over        ended 200 s ago: nothing
+      live · work       one running record, so the header has both counts to keep apart
+
+    …and the landing strip, a pull due on b…, opening at `estate`: the `gate` station
+    that the gate's own lap made a duplicate is gone. Every other source is emptied so
+    the header's count is exact.
+    """
+    host = fx["host"]
+    now = _now()
+    host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
+                      "quarantined": None}
+    gate = {"iid": 360, "id": 3601, "ref": "main", "sha": "b" * 40, "source": "push",
+            "status": "success", "url": "https://forge/x", "at": now - 60}
+    mr = {"iid": 361, "id": 3602, "ref": "refs/merge-requests/77/head", "sha": "c" * 40,
+          "source": "merge_request_event", "status": "success", "url": "https://forge/x",
+          "at": now - 60}
+    old = {"iid": 359, "id": 3599, "ref": "refs/merge-requests/76/head", "sha": "d" * 40,
+           "source": "merge_request_event", "status": "success", "url": "https://forge/x",
+           "at": now - 200}
+    red = {"iid": 84, "id": 2201, "ref": "fix/zigbee2mqtt", "sha": "e" * 40,
+           "source": "push", "status": "failed", "url": "https://g/x", "at": now - 45}
+    host["ci"] = {"gitlab": [
+        {**idle_row("manamesh"), "recent": []},
+        {**idle_row("edgewalk"), "recent": [red]},
+        forge_row(main_sha="b" * 40, deploy_sha="b" * 40, recent=[gate, mr, old])]}
+
+    def walked(*names):
+        return [{"name": n, "st": "done"} for n in names]
+    host["jobs"] = [
+        {"id": "live/work", "host": "msa2", "label": "live · work",
+         "acts": [{"name": "work", "st": "on", "since": now - 30}]},
+        {"id": "lap/passed", "host": "msa2", "label": "lap · passed", "ended": now - 60,
+         "acts": walked("one", "two")},
+        {"id": "lap/failed", "host": "msa2", "label": "lap · failed", "ended": now - 60,
+         "acts": [{"name": "one", "st": "done"}, {"name": "two", "st": "bad"}]},
+        {"id": "lap/noted", "host": "netbird", "label": "lap · noted", "ended": now - 60,
+         "note": "resolved", "acts": walked("investigating", "resolved")},
+        {"id": "lap/over", "host": "msa2", "label": "lap · over", "ended": now - 200,
+         "acts": walked("one", "two")}]
+    host["recordings"] = {"sessions": []}
+    host["obsidianai"] = {"jobs": [], "queue": {"claude": 0, "transcribe": 0, "speech": 0}}
+    host["whisper"] = {"job": None, "last": None, "engine": None}
+    host.setdefault("kestra_jobs", {}).update({"running": []})
+    host["kopia_active"] = []
+    for t in host.get("timers") or []:
+        t["running"] = False
+    _pull_timer(host)
+    return fx
+
+
+def scenario_lapshot(fx):
+    """A hot box whose board holds nothing but laps ([[hub-finished-lap]]). A finished lane
+    is not load, so the hot-and-empty note speaks — "nothing on the board claims it" —
+    where counting the laps as running work kept it quiet. `laps` with its running lanes
+    taken away: the live record gone, the landing done."""
+    fx = scenario_laps(fx)
+    host = fx["host"]
+    host["jobs"] = [j for j in host["jobs"] if j.get("ended") is not None]
+    for row in host["ci"]["gitlab"]:
+        if row.get("delivery"):
+            row["main_sha"] = row["deploy_sha"] = "a" * 40
+    host["cpu_pct"] = 96.0
     return fx
 
 
@@ -1246,7 +1324,8 @@ SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "imagegen": scenario_imagegen,
              "landed": scenario_landed, "waiting": scenario_waiting,
              "recording": scenario_recording, "gc": scenario_gc,
-             "bots": scenario_bots, "done": scenario_done,
+             "bots": scenario_bots, "done": scenario_done, "laps": scenario_laps,
+             "lapshot": scenario_lapshot,
              "jobs": scenario_jobs, "piround": scenario_piround,
              "ttslanes": scenario_ttslanes, "speak": scenario_speak,
              "netbird": scenario_netbird,

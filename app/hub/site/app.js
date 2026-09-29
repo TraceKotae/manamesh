@@ -1285,7 +1285,7 @@ function dayLabel(epoch) {
 //     gate as one node whose caption cycled through job names). Queued pipelines
 //     draw quiet in place (waiting for nixci's five slots is a fact worth seeing,
 //     not motion) — nothing live is ever hidden.
-//   * The LANDING is its own strip — gate ✓ · estate · soak — because after
+//   * The LANDING is its own strip — estate · soak — because after
 //     the green FF the only real duration left is the soak: pull and apply are
 //     sub-poll events on the poke lane and render as a binary estate cell
 //     (Daniel: "pull and apply should not be progress bars at all"). The old
@@ -1310,8 +1310,11 @@ const mins = (fromEpoch) => Math.max(0, Math.round(Date.now() / 1000 - fromEpoch
 // should disappear"). The applied sha keeps its permanent home on the ledger.
 const LANDED_WARM_S = 10 * 60;
 const DEFAULT_SOAK_S = 5 * 60;   // the flat landing soak (ADR-0069)
-// A finished pipeline holds its ✓/red lap this long ([[hub-ci-done-strips]]) —
-// long enough to be seen from the sofa, short enough that the zone stays "now".
+// ⭐ Finished work of EVERY kind holds its ✓/red lap this long, counted from when the work
+// ended ([[hub-finished-lap]]; Daniel 2026-09-29: "all completed pipelines … remain on the
+// board after completion for 3 minutes"; ADR-0081's amendment). Long enough to be seen
+// from the sofa, short enough that the zone stays "now". The ONE length: a producer keeps
+// its finished work on the wire at least this long, and never decides it.
 const DONE_LAP_S = 3 * 60;
 // The poke lane lands a pull within seconds of the FF; deploy ahead of applied
 // for longer than this is a dead poke, and the landing strip says so in words.
@@ -1327,15 +1330,17 @@ const PULL_OVERDUE_S = 120;
 //   pipes:    pipeline id -> the cells last seen on its LIVE walk (a name, or {n, p}
 //             for a parallel node), so a done lap can complete the engraved cells
 //             in place ([[hub-ci-done-strips]])
-//   done:     pipeline id -> epoch this session first saw it FINISHED (the lap clock)
+// No lap clock lives here any more. `done` — the epoch this session first saw a pipeline
+// finished — granted a full lap to a wall that woke late, so a pipeline nine minutes gone
+// drew as just finished; a lap now ends DONE_LAP_S after the work did
+// ([[hub-finished-lap]]). An older session's `done` key is simply not read.
 function loadMem() {
   try {
     const m = JSON.parse(sessionStorage.getItem("forgeMem") || "{}");
     return { seen: m.seen || {}, baseline: m.baseline ?? null,
-             behindAt: m.behindAt ?? null,
-             pipes: m.pipes || {}, done: m.done || {} };
+             behindAt: m.behindAt ?? null, pipes: m.pipes || {} };
   } catch {
-    return { seen: {}, baseline: null, behindAt: null, pipes: {}, done: {} };
+    return { seen: {}, baseline: null, behindAt: null, pipes: {} };
   }
 }
 function saveMem(mem) {
@@ -1488,6 +1493,38 @@ function actNote(acts, now) {
   return bits.join(" · ");
 }
 
+// ── finished work: the lap ([[hub-finished-lap]], ADR-0081's amendment) ───────────
+// A record carrying `ended` is FINISHED: its work stopped at that moment (epoch seconds),
+// and its acts carry the verdict — a `bad` act failed it, anything else passed. The wall
+// draws it in place, under the key its walk had, for DONE_LAP_S after `ended`, then
+// drops it. That is the whole of what a producer does to get the ending every lane
+// shares: keep the finished record on the wire at least that long, with the same id.
+//
+// ⭐ Timed on the PAYLOAD's clock — hoststats' `collected_at`, the moment msa2 read the
+// facts — and never the wall's: a Pi has no RTC and boots believing it is the moment its
+// power was lost, and the 1 Hz view re-render of one payload must not move the answer.
+// The cost is a lap that ends on the first poll past its three minutes, ≤ 5 s late.
+const payloadClock = (d, now) => {
+  const t = Date.parse(d?.collected_at ?? "");
+  return Number.isFinite(t) ? t / 1000 : now;
+};
+// An `ended` that is not a number cannot be timed, so its lap never runs out: the record
+// stays for as long as its producer ships it, its time drawn as "?". The producer is
+// wrong and the wall says so — the `host: "?"` rule, applied to the clock.
+const inLap = (ended, at) => typeof ended !== "number" || at - ended < DONE_LAP_S;
+
+// The finished face: -> {cls, note, fin} while the lap runs, null once it is over. The
+// note is the verdict and the minute it was reached; a producer's own word leads it (a
+// status page says `resolved`), and a failure names the station it failed at, the way
+// actNote does for a live one.
+function lapOf(ended, acts, note, at) {
+  if (!inLap(ended, at)) return null;
+  const bad = (acts ?? []).find((a) => a.st === "bad");
+  const when = typeof ended === "number" ? fmtT(ended) : "?";
+  return bad ? { cls: "bad", fin: true, note: `${note ?? `${bad.name} failed`} · ${when}` }
+    : { cls: "done", fin: true, note: `✓ ${note ?? "done"} · ${when}` };
+}
+
 // Every contract-shaped job, whatever produced it — and NOTHING in this function knows
 // what any of them are. That is the whole of the contract's promise: kestra, kopia and
 // the nix builders become a collector change and no hub change at all.
@@ -1496,13 +1533,19 @@ function actNote(acts, now) {
 // wrong and the wall says so — the alternative is the bug this contract replaced, where
 // every unattributed job was silently filed under the box that happened to relay it.
 function contractLanes(d, now) {
+  const at = payloadClock(d, now);
   return (d.jobs ?? [])
     .filter((j) => j && j.id != null)
-    .map((j) => {
+    .flatMap((j) => {
       const acts = Array.isArray(j.acts) ? j.acts : [];
-      return { key: `job|${j.id}`, host: j.host ?? "?", job: j.label ?? String(j.id),
-               cls: laneCls(acts), note: j.note ?? actNote(acts, now),
-               kind: acts.length ? "cells" : "none", cells: actCells(acts, now) };
+      const lane = { key: `job|${j.id}`, host: j.host ?? "?", job: j.label ?? String(j.id),
+                     kind: acts.length ? "cells" : "none", cells: actCells(acts, now) };
+      // A finished record draws its lap — or nothing at all, once the lap is over.
+      if (j.ended != null) {
+        const lap = lapOf(j.ended, acts, j.note, at);
+        return lap ? [{ ...lane, ...lap }] : [];
+      }
+      return [{ ...lane, cls: laneCls(acts), note: j.note ?? actNote(acts, now) }];
     });
 }
 
@@ -1632,27 +1675,34 @@ function forgeModel(d, mem) {
   }
   strips.push(...others.filter((s) => !s.cls), ...others.filter((s) => s.cls));
 
-  // -- done laps ([[hub-ci-done-strips]]): ci-stats v4 ships `recent` — finished
-  // pipelines, already judged (no canceled, no buried reds, never the gate ref).
-  // Same strip key as the live walk, so the persistent DOM node completes IN
-  // PLACE: cells the session watched fill to a whispered green, the note flips to
-  // the verdict. The lap clock is OURS (first-seen-finished), not the collector's
-  // — a wall waking mid-window must still grant a full lap.
+  // -- done laps ([[hub-ci-done-strips]], [[hub-finished-lap]]): ci-stats v4 ships
+  // `recent` — finished pipelines, already judged (no canceled, no buried reds, and on
+  // the gate ref a green only: a red gate is the red-gate strip's, above). Same strip
+  // key as the live walk, so the persistent DOM node completes IN PLACE: cells the
+  // session watched fill to a whispered green, the note flips to the verdict.
+  // ⭐ Timed from the pipeline's own end (`at`) on the payload's clock — the rule every
+  // finished lane shares. It used to run DONE_LAP_S from this session's first SIGHTING,
+  // which granted a full lap to a wall that woke late.
+  const lapAt = payloadClock(d, now);
   const liveIds = new Set(rows.flatMap((p) => (p.running ?? []).map((r) => r.id)));
+  const lapIds = new Set();
   for (const p of rows) {
     for (const r of p.recent ?? []) {
-      if (r.id == null || liveIds.has(r.id)) continue;
-      if (mem.done[r.id] == null) mem.done[r.id] = now;
-      if (now - mem.done[r.id] > DONE_LAP_S) continue;
+      if (r.id == null || liveIds.has(r.id) || !inLap(r.at, lapAt)) continue;
+      lapIds.add(r.id);
       const ok = r.status === "success";
       const names = mem.pipes[r.id] ?? [];
+      // ⭐ The gate on main holds its lap under the name its walk had — and that lap is
+      // why the landing strip below no longer opens with a `gate` station: the two said
+      // the same thing side by side (Daniel, 2026-09-29).
+      const gate = p === forge && r.ref === "main" && (r.source == null || r.source === "push");
       // The lap's host is where that project's runner RUNS: the forge's gate on nixci,
       // the mirror's and edgewalk's lanes on msa2 (app/gitlab-runner). A blanket
       // "nixci" here had the mirror's diagnostics pipelines read as nixci reds
       // (Daniel's sighting, 2026-08-30).
       strips.push({ key: `p${r.id}`, host: p.project === "forge" ? "nixci" : "msa2",
-        label: `${p.project} · ${refPretty(r)}`,
-        cls: ok ? "done" : "bad",
+        label: gate ? `gate · ${shortSha(r.sha) ?? "main"}` : `${p.project} · ${refPretty(r)}`,
+        cls: ok ? "done" : "bad", fin: true,
         cells: ok
           ? (names.length ? names : ["done"]).map((n) => (typeof n === "string"
             ? { name: n, st: "ok" } : { name: n.n, st: "ok", par: true }))
@@ -1661,13 +1711,14 @@ function forgeModel(d, mem) {
           : `failed #${r.iid ?? "?"} · ${fmtT(r.at)}` });
     }
   }
-  // The lap clocks and remembered walks would otherwise grow one key per pipeline
-  // forever — sessionStorage is small and the ids never recur.
-  for (const [id, at] of Object.entries(mem.done)) {
-    if (now - at > 2 * DONE_LAP_S) { delete mem.done[id]; delete mem.pipes[id]; }
-  }
-  for (const id of Object.keys(mem.pipes)) {
-    if (!liveIds.has(Number(id)) && mem.done[id] == null) delete mem.pipes[id];
+  // Remembered walks would otherwise grow one key per pipeline forever — sessionStorage
+  // is small and the ids never recur. A walk is kept while its pipeline runs or its lap
+  // does, and forgotten only while the CI feed is there to say so: a dead feed learned
+  // nothing about any walk ending.
+  if (d.ci) {
+    for (const id of Object.keys(mem.pipes)) {
+      if (!liveIds.has(Number(id)) && !lapIds.has(Number(id))) delete mem.pipes[id];
+    }
   }
 
   // -- the recording story ([[recording-story-wall]]): one strip per in-flight
@@ -1846,7 +1897,7 @@ function forgeModel(d, mem) {
           : `transcribing${began != null ? ` ${fmtDur(now - began)}` : ""}` });
   }
 
-  // -- the landing strip: gate ✓ · estate · soak — the delivery tail of the
+  // -- the landing strip: estate · soak — the delivery tail of the
   // sha the estate is swallowing. Pull and apply are sub-poll events on the
   // poke lane (Daniel: "they are instant to our watcher"), so `estate` is
   // BINARY: lit when this box runs the sha, pulsing in the short gap, red on
@@ -1879,7 +1930,9 @@ function forgeModel(d, mem) {
       label: dep.quarantined
         ? `${shortSha(dep.quarantined) ?? "?"} · quarantined`
         : landingLabel ?? `${shortSha(deploySha ?? applied) ?? "?"} · landing`,
-      cells: actCells([{ name: "gate", st: "done" }, estate, soakAct], now),
+      // No `gate` station ([[hub-finished-lap]], Daniel 2026-09-29: "cut the first
+      // station as its a duplicate"): the gate's own lane holds its ✓ lap above it.
+      cells: actCells([estate, soakAct], now),
       note: dep.quarantined ? "journalctl deploy-apply"
         : soak ? soak.note
         : applying ? "applying"
@@ -2510,7 +2563,7 @@ function renderHost(d, tick = false) {
   // the zone was allowed to have a third state at all.
   if (model.mode === "landed" && model.landedLine) {
     lanes.push({ key: "landed", host: "estate", job: model.landedLine,
-                 note: "", cls: "done", kind: "none" });
+                 note: "", cls: "done", fin: true, kind: "none" });
   }
   // The timer/kestra rows: msa2's own units by construction (its timer grid, its
   // kopia services, its kestra pod), so the host is a fact here and not a guess.
@@ -2524,7 +2577,9 @@ function renderHost(d, tick = false) {
   // …and everything that already speaks the contract (ADR-0081), with no code here
   // that knows what any of it is.
   lanes.push(...contractLanes(d, Date.now() / 1000));
-  renderWorkLanes(lanes, hotAndEmpty(d, lanes.length));
+  // A finished lane is not load: the hot-box read asks whether anything RUNNING claims
+  // the dials, and a lap on its way out claims nothing ([[hub-finished-lap]]).
+  renderWorkLanes(lanes, hotAndEmpty(d, lanes.filter((w) => !w.fin).length));
   renderNextPane(jobs.queue);
   // Storage faults join the delivery exceptions in ONE list: attention is a
   // section, not a per-subsystem noticeboard, and a reader scanning it should not
@@ -2951,7 +3006,12 @@ function renderWorkLanes(lanes, blindNote) {
   // the term would leave an empty "in flight" header standing open for the whole of every
   // press run.
   zone.classList.toggle("hidden", !lanes.length && !blindNote);
-  setText($("zone-count"), lanes.length ? `${lanes.length} running` : "");
+  // Running and finished, counted apart: a lap is not running work, and "3 running" over
+  // two laps was the header counting them as if it were ([[hub-finished-lap]]).
+  const fin = lanes.filter((w) => w.fin).length;
+  const run = lanes.length - fin;
+  setText($("zone-count"),
+    [run && `${run} running`, fin && `${fin} done`].filter(Boolean).join(" · "));
 
   const glide = !matchMedia("(prefers-reduced-motion: reduce)").matches;
   const nowS = Date.now() / 1000;
@@ -3036,7 +3096,7 @@ function laneFromStrip(s) {
   // A hardcoded "nixci" here put transcription on the build box, which is exactly the
   // question the host label exists to answer.
   return { key: `ci|${s.key}`, host: s.host ?? "nixci", job: s.label, note: s.note,
-           cls: s.cls ?? "", kind: "cells", cells: s.cells };
+           cls: s.cls ?? "", fin: !!s.fin, kind: "cells", cells: s.cells };
 }
 
 // ── attention ─────────────────────────────────────────────────────────────────

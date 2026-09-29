@@ -93,6 +93,8 @@ a default built from its own acts.
   cgroup-attribution question.
 - **A liveness heartbeat.** A job that is not running emits nothing. Absence is the green
   signal (the wall's first law) — an empty board means no load, not a dead collector.
+  [amended 2026-09-29: a FINISHED job still emits its record, with `ended`, until its
+  three-minute lap has passed — see the amendment below.]
 
 ### The press is a contract producer with a specialised renderer
 
@@ -137,3 +139,40 @@ fixes the shape so that when it lands it is not a seventh dialect.
 - **`jobRows` is not deleted.** Its rows are msa2 timers and kestra flows with no
   numerator to report; they keep drawing as trackless lanes and each one leaves that loop
   as its producer joins the contract.
+
+## Amendment (2026-09-29): finished work holds three minutes, and the wall owns how long
+
+Decider: Daniel, opening [[wall-finished-work]] (*"Id like all completed pipelines (meaning forge
+pipelines, obsidianai chats, transcriptions etc. etc.) to remain on the board after completion for
+3 minutes"*), on the agent's proposal of the shape. Until then two producers kept finished work on
+the wall, each its own way — ci-stats' `recent`, a 3-min lap the page timed from its own first
+sighting, and the NetBird status page, 10 min on its collector's clock — and every other lane
+vanished the moment its work ended, as the liveness line above said it should. A vanished lane says
+nothing about how its work ended, so the wall cannot add the lap by itself: the verdict has to come
+from the producer.
+
+- **A record may carry `ended`** — epoch seconds, when its work stopped. A record with `ended` is
+  FINISHED, and its verdict is its acts: a `bad` act failed it, anything else passed. Its `id` stays
+  the work's, so the lane that walked completes in place.
+- **The wall owns the length.** It draws a finished record in its lane — its stations ticked, a
+  failed one crossed and the lane red — with the verdict and the minute as its note (`✓ done ·
+  14:02`, `two failed · 14:02`, a producer's own word leading: `✓ resolved · 14:02`), for
+  `DONE_LAP_S`, three minutes after `ended`, then drops it. The lap is measured on the payload's
+  clock — hoststats' `collected_at` against `ended` — never the wall's own: a Pi has no RTC. A
+  producer keeps its finished record on the wire at least that long plus one of its own ticks, and
+  never decides the length; ci-stats' 10-min `recent` window is the precedent. An `ended` that is
+  not a number cannot be timed, so its lap never runs out: it draws with `?` for as long as its
+  producer ships it — the `host: "?"` rule, applied to the clock.
+- **What is not a lap**: a failure that needs a hand. A red gate holds until a re-run, a
+  quarantined landing until it is fixed, a Pi the round left reverted or failed until it is healed.
+- **The first producers are the forge's pipelines**, the gate on main among them: ci-stats ships the
+  gate ref's GREEN row in `recent` (its red stays the red-gate strip's), and the landing strip lost
+  its `gate` station, which the gate's own lap made a duplicate (Daniel: *"cut the first station as
+  its a duplicate"*). The forge laps moved off their first-sighting clock onto their own end. The
+  goal's later sessions bring obsidianai, the speech portal, whisper, the Pi round and the status
+  page; recordings; and msa2's timers, backups and kestra flows.
+
+Proof: `check.py --scenario laps` and `--scenario lapshot` — the laps and their re-timing, the
+landing strip from `estate`, the header counting `running` and `done` apart, the hot-box note — each
+assertion broken on purpose once and red by name; ci-stats' unit tests for the gate ref's green and
+red rows, each forced red once; and the live wall ([[hub-finished-lap]]'s Log).

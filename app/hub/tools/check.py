@@ -459,6 +459,10 @@ function nodes() {
       // existence: the attribute is there or it is not.
       host: r.querySelector(".whost")?.textContent ?? "",
       note: r.querySelector(".wnote")?.textContent ?? "",
+      // Each station's name and resolved mark: a lap is a statement about WHICH stations
+      // passed and which failed ([[hub-finished-lap]]), so the row carries both.
+      names: cells.map((c) => (c.querySelector(".ciname")?.textContent ?? "").trim()),
+      st: cells.map((c) => c.querySelector(".node")?.dataset.st ?? null),
       indet: cells.map((c) => c.querySelector(".node").hasAttribute("data-indet")),
       arcs: cells.map((c) => Math.round(
         parseFloat(getComputedStyle(c.querySelector(".n-arc")).strokeDashoffset))),
@@ -474,6 +478,11 @@ function nodes() {
   const tail = document.getElementById("p-tailrow");
   return {
     lanes, rows,
+    // The zone header, read as text: "N running · M done" keeps a lap out of the count
+    // of running work ([[hub-finished-lap]]).
+    count: document.getElementById("zone-count")?.textContent ?? "",
+    // The hot-and-empty note: a hot box whose board claims nothing says so in words.
+    blind: document.querySelector("#zone .blind")?.textContent ?? "",
     // Read on its own, not inferred from `ladder`: "is the band open" is the whole
     // question in the phantom-press scenario, and a null ladder could also mean the
     // element went missing.
@@ -1191,6 +1200,70 @@ def assert_jobs(m, r):
             note == "tank · 3/4", note)
 
 
+def assert_laps(m, r):
+    """Finished work, one way ([[hub-finished-lap]], ADR-0081's amendment).
+
+    Until 2026-09-29 only forge pipelines held a lap and everything else vanished the
+    moment it ended. The rule is now the wall's: a lane that finished holds DONE_LAP_S
+    after its END, green or red, in place — then draws nothing. Every check reads the
+    settled DOM, so none of them depends on time passing during the render: the laps
+    that must be gone ended 200 s before the fixture was stamped.
+    """
+    n = m.get("nodes") or {}
+    rows = {row["job"]: row for row in n.get("rows") or []}
+    lapped = ["gate · bbbbbbb", "forge · !77", "edgewalk · fix/zigbee2mqtt",
+              "lap · passed", "lap · failed", "lap · noted"]
+    missing = [j for j in lapped if j not in rows]
+    r.check("laps: every lane inside its three minutes drew", not missing,
+            f"missing {missing}")
+    # ⭐ The re-timing. forge · !76 is still on the wire (ci-stats keeps ten minutes of
+    # news) but ended 200 s ago; the old first-sighting clock drew it for a full lap.
+    gone = [j for j in ("forge · !76", "lap · over") if j in rows]
+    r.check("laps: a lane past its three minutes draws nothing, timed from its end",
+            not gone, f"still drawn: {gone}")
+    if missing:
+        return
+    cls = {j: rows[j]["cls"].split() for j in lapped}
+    r.check("laps: a passed lane holds green and a failed one red",
+            all("done" in cls[j] for j in ("gate · bbbbbbb", "forge · !77",
+                                           "lap · passed", "lap · noted"))
+            and all("bad" in cls[j] for j in ("edgewalk · fix/zigbee2mqtt", "lap · failed")),
+            str(cls))
+    gate = rows["gate · bbbbbbb"]
+    r.check("laps: the gate on main holds its own lap, on its own box",
+            gate["host"] == "nixci" and gate["note"].startswith("✓ passed · "),
+            f"{gate['host']} {gate['note']!r}")
+    passed, failed, noted = rows["lap · passed"], rows["lap · failed"], rows["lap · noted"]
+    r.check("laps: a finished record ticks every station and says it is done",
+            passed["st"] == ["ok", "ok"] and passed["note"].startswith("✓ done · "),
+            f"{passed['st']} {passed['note']!r}")
+    r.check("laps: a failed record marks the station it failed at, and names it",
+            failed["st"] == ["ok", "bad"] and failed["note"].startswith("two failed · "),
+            f"{failed['st']} {failed['note']!r}")
+    r.check("laps: a producer's own word leads the verdict",
+            noted["note"].startswith("✓ resolved · ") and noted["host"] == "netbird",
+            f"{noted['host']} {noted['note']!r}")
+    # Daniel, 2026-09-29: "cut the first station as its a duplicate" — the gate's lap
+    # above says what the landing strip's `gate` station used to.
+    landing = next((row for row in rows.values() if row["job"].endswith("· landing")), None)
+    r.check("laps: the landing strip opens at estate, with no gate station",
+            landing is not None and landing["names"] == ["estate", "soak"],
+            repr(landing and landing["names"]))
+    r.check("laps: the header counts running and done apart",
+            n.get("count") == "2 running · 6 done", repr(n.get("count")))
+
+
+def assert_lapshot(m, r):
+    """A hot box over a board of laps ([[hub-finished-lap]]). A lap is finished work, not
+    load: counted as running it kept the hot-and-empty note quiet while nothing on the
+    board was using the box."""
+    n = m.get("nodes") or {}
+    r.check("lapshot: a board of laps holds no work, so the hot box says so",
+            "nothing on the board claims it" in (n.get("blind") or ""), repr(n.get("blind")))
+    r.check("lapshot: the header counts the laps as done and none as running",
+            n.get("count") == "6 done", repr(n.get("count")))
+
+
 def assert_ttslanes(m, r):
     """The speech portal's lanes and a whisper wait ([[gpu-work-on-the-wall]]): every shape the
     tts producer emits drew with no hub code, the counted render filled to its pieces, the
@@ -1585,6 +1658,8 @@ PLAN = {
     "storm": (assert_storm, False),
     "recording": (assert_parked, False),
     "jobs": (assert_jobs, False),
+    "laps": (assert_laps, False),
+    "lapshot": (assert_lapshot, False),
     "ttslanes": (assert_ttslanes, False),
     "speak": (assert_speak, False),
     "bots": (assert_bots, False),

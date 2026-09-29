@@ -321,12 +321,22 @@ class TestRecent(unittest.TestCase):
                                   pl(8, "success", ref="mr/9")], NOW)
         self.assertEqual([r["iid"] for r in got["recent"]], [9])
 
-    def test_the_delivery_gate_ref_never_ships(self):
-        """The no-double rule: the gate/red-gate strips own the gate ref's whole
-        story; a `recent` twin on the same wall would render it twice."""
+    def test_a_green_gate_ships_its_own_lap(self):
+        """The gate on main holds a lap like every finished pipeline ([[hub-finished-lap]],
+        2026-09-29) — the fact the landing strip's `gate` station carried until Daniel
+        cut it as a duplicate. Until then this ref never shipped at all."""
         got = cs.parse_pipelines([pl(9, "success", ref="main"),
                                   pl(8, "success", ref="mr/8")],
-                                 NOW, exclude_ref="main")
+                                 NOW, gate_ref="main")
+        self.assertEqual([r["iid"] for r in got["recent"]], [9, 8])
+
+    def test_a_red_gate_never_ships(self):
+        """The no-double rule, now for the red half alone: the red-gate strip owns a
+        failed gate and holds it until a re-run, so a red `recent` twin would draw that
+        failure twice — and then drop one copy after its lap while the other stayed."""
+        got = cs.parse_pipelines([pl(9, "failed", ref="main"),
+                                  pl(8, "failed", ref="mr/8")],
+                                 NOW, gate_ref="main")
         self.assertEqual([r["iid"] for r in got["recent"]], [8])
 
     def test_a_success_behind_a_newer_live_walk_on_its_ref_still_ships(self):

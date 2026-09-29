@@ -30,7 +30,7 @@ Below them the page is a COLUMN read top-down, ordered by what the first look wa
 | # | section | what earns it |
 | --- | --- | --- |
 | 1 | **attention** | wrong, and nobody is on it. The row that earns the section is `feeds` — hoststats' own `degraded` notes: without it a dead collector empties the zone below and the board goes blind while looking calm. Storage faults land here too. |
-| 2 | **in flight** | the press band (below), then one lane per running thing — pipelines as stations, everything else as a bar or a bare row. Absent when nothing runs. |
+| 2 | **in flight** | the press band (below), then one lane per running thing — pipelines as stations, everything else as a bar or a bare row — and each finished one, green or red, for three minutes after it ended. The header counts the two apart (`2 running · 1 done`). Absent when nothing runs or has just finished. |
 | 3 | **gpu vram** | the R9700's memory as one bar, segmented by HOLDER, with a dim remainder for the used VRAM no process accounts for; the names sit under the bar. Beside the bar, the card's **temperature and load** while something holds it (Daniel, 2026-09-13), graded against the card's own critical limit — load never is; under the names, the **jobs waiting** for the card, oldest first ([[gpu-work-on-the-wall]]). Its own area directly under `in flight` and above the shelf (Daniel, 2026-09-06). **ABSENT MEANS ASLEEP** — the card sleeps ~97 % of the time and that is the wanted state, so an empty area is the green signal. `unread` is NOT absent: it draws a line, because a dead collector must not look like a quiet card. The reading can never wake the card (ADR-0083 §5, and the `gpu` block above). While imagegen holds or waits for the card, the area's one control sits under the names — **end imagegen**, two taps to end its session outright ([[imagegen-wall-release]]); `check.py --scenario imagegen` fires both taps. |
 | 4 | **what stands** | the shelf: one chip per subsystem — estate · forge · **update everything** · backups · cleanup · pi builder · network. Healthy is ONE LINE; a subsystem in trouble grows in place and brings its detail with it. Directly under the zone at Daniel's ask, not at the foot: it is the resting-state twin of what is running. The update chip is also the estate's ONE standing CONTROL — see below. |
 | 5 | **waiting on you** | in-flight where the ESTATE is not the bottleneck — Daniel is: open MRs. It held the press button and a red-press row until 2026-08-23; both moved to the shelf's update chip, because this pane HIDES when it is empty and an action that disappears is an action you cannot find. |
@@ -832,6 +832,23 @@ lane with NO track (it has no numerator, and a bar pretending otherwise would be
 and the landed lap as a quiet `done` lane. Every lane names its HOST first, because
 "which box is busy" is half the question the wall is asked.
 
+⭐ **Finished work holds three minutes, one way** ([[hub-finished-lap]], 2026-09-29; Daniel:
+*"all completed pipelines … remain on the board after completion for 3 minutes"*). A lane
+whose work ended stays where it walked, under the same key, for `DONE_LAP_S` after the END:
+its stations ticked, the lane receded (`.wrow.done`), the note the verdict and the minute —
+`✓ passed · 14:02`, or red with the failed station named. Then it leaves. The lap is timed on
+the PAYLOAD's clock (hoststats' `collected_at` against the end), never the wall's: a Pi has no
+RTC, and a lap timed from the page's own first sighting — the forge laps' old clock — drew a
+pipeline nine minutes gone as just finished on a wall switched on late. The producer supplies
+the verdict and the end, because the wall cannot: a lane that disappeared does not say whether
+its work finished, failed or its collector missed a tick. How a producer hands it over is the
+contract's `ended` (below). The header counts the laps apart from running work
+(`2 running · 3 done`), and so does the hot-box note: a lap claims nothing on the dials. Not a
+lap: a failure that needs a hand — the red gate, a quarantine — stays until it is fixed.
+`check.py --scenario laps` and `lapshot` gate the rule. The producers still to adopt it are
+[[wall-finished-work]]'s sessions; until then obsidianai, speech, whisper and recordings leave
+the moment they end, and the status page holds its resolved incidents ten minutes on its own.
+
 ⭐ **A lane's key is the WORK, not the record that reports it** ([[hub-oai-pipeline-split]],
 2026-08-24). `syncList` reconciles by key, so changing one tears the lane down and builds
 another in its place — on the wall, a pipeline closing and a second spawning beside it.
@@ -884,8 +901,14 @@ Every long-running thing on the estate emits **one shape**, and this file render
 no code that knows what it is:
 
 ```
-{ id, host, label, acts: [{name, st, k, n, p, since, eta, typical_s, par}], note }
+{ id, host, label, acts: [{name, st, k, n, p, since, eta, typical_s, par}], note, ended }
 ```
+
+`ended` (since 2026-09-29, ADR-0081's amendment) marks a FINISHED record: epoch seconds, when
+the work stopped, the verdict riding the acts — a `bad` act failed it, anything else passed.
+The producer keeps it on the wire at least three minutes past `ended` plus one of its ticks,
+with the same `id`; `contractLanes` draws the lap and drops it once the lap is over. An `ended`
+that is not a number cannot be timed, so it draws with `?` for as long as it is shipped.
 
 Before that change `app.js` carried **six** implementations of "may this cell fill, and
 how far" — CI's norms, the recording session's k/n-or-deadline, obsidianai's k/n,
@@ -1113,8 +1136,11 @@ The rules, each one bought by a live sighting:
   detached nodes, the browser skipped the width transition on insert, and every
   bar spawned at its glide TARGET ("renovate at almost complete while reading
   1/6 min"). Never re-insert a node whose transition is running.
-- **The LANDING is its own strip** — `gate ✓ · estate · soak` — the
-  delivery tail of the sha the estate is swallowing. Pull and apply are
+- **The LANDING is its own strip** — `estate · soak` — the
+  delivery tail of the sha the estate is swallowing. It opened with a
+  `gate ✓` station until 2026-09-29, when the gate on main got a lap of
+  its own and the two said the same thing side by side (Daniel: *"cut the
+  first station as its a duplicate"*). Pull and apply are
   sub-poll events on the poke lane (modules/deploy-poke.nix), so `estate` is a
   BINARY cell: lit when this box runs the sha, pulsing in the short gap, red on
   quarantine (`journalctl deploy-apply` in the note) — and a pull genuinely
@@ -1122,16 +1148,19 @@ The rules, each one bought by a live sighting:
   fallback tick, never a crawl toward an invented denominator. The soak fills
   a flat 5 min (ADR-0069) from the session's settle clock — the first poll
   that saw the sha applied — then the zone folds to the landed line.
-- **A finished pipeline holds a ~3-min DONE LAP** (ci-stats v4 `recent`,
+- **A finished pipeline holds a 3-min DONE LAP** (ci-stats v4 `recent`,
   [[hub-ci-done-strips]] — "jobs sometimes land on the dash already 100%
   done"): same strip key as the live walk, so the watched cells complete IN
   PLACE — filled with the whispered `--ok-rest` green (the first green on any
   cell, and it must not outshout live work), note flipped to `✓ passed ·
   HH:MM`; a wall that never saw the walk draws one full green cell. A failed
-  pipeline draws its red lap the same way. The producer already judged the
-  page: canceled never ships, a red buried by a newer pipeline on its ref
-  never ships (the rebase respawn guard), and the delivery gate ref
-  never ships — the gate/red-gate strips own it.
+  pipeline draws its red lap the same way. Since [[hub-finished-lap]] the lap
+  runs three minutes from the pipeline's own end (`at`), the rule every
+  finished lane shares, not from the page's first sighting. The producer
+  already judged the page: canceled never ships, a red buried by a newer
+  pipeline on its ref never ships (the rebase respawn guard), and on the
+  delivery gate ref only a green ships — **the gate's own lap**, under the
+  walk's `gate · <sha>` name; its red stays the red-gate strip's.
 - **Double occupancy is two strips.** The newer merge's gate strip above the
   older sha's landing strip — no wagon choreography, no monotone pass, and the
   identity question answers itself.
