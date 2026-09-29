@@ -4,14 +4,14 @@
 
 Since ADR-0080 the estate runs services in **two lanes**, and both are permanent destinations — roughly half the services end up in each. Sections below are marked **[both]**, **[lane 1]** or **[lane 2]**; the policy sections are shared and the mechanics fork.
 
-## 0. Classify — three questions, in this order
+## 0. Classify — the lane, then the class
 
-### 0a. Does it need a mesh identity of its own? **[both]**
-If not, it is an ordinary NixOS host service and none of this applies (ADR-0080 rung 0). Everything below assumes yes: the service is reachable as its own peer, with its own ACL.
+### 0a. No mesh identity of its own? Weigh it anyway **[both]**
+Until 2026-09-29 an app that needed no mesh identity of its own skipped the lanes and became a plain NixOS host service. That rung is retired (ADR-0080's amendment of that date): every app takes §0b. In docker it is a pod, and every pod gets a sidecar — its own peer (`modules/service-pod.nix`). Everything below assumes a service reachable as its own peer, with its own ACL.
 
 ### 0b. Which lane? — weigh both; lane 2 unless lane 1 has a big advantage
 
-*"Nix pulls, docker runs"* is the preferred shape, even where a NixOS module exists (Daniel, ADR-0080's 2026-09-27 amendment). Look at both lanes for every new service. Lane 1 wins only on a big advantage over lane 2, named in the service's task and ADR; a module existing is not one by itself.
+*"Nix pulls, docker runs"* is the preferred shape, even where a NixOS module exists (Daniel, ADR-0080's 2026-09-27 amendment). Look at both lanes for every new app. Lane 1 wins only on a big advantage over lane 2, named in the service's task and ADR; a module existing is not one by itself.
 
 | lane | test | what it is |
 |---|---|---|
@@ -85,11 +85,11 @@ msa2 renews the wildcard *in place* (~day 60), and an nginx started before the r
 - DB + hot/latency-sensitive → msa2 NVMe. **Never a DB on NFS** (breaks locking/fsync — ADR-0014).
 - **[lane 1] a read-write state bind keeps the host path.** `/var/lib/<svc>` on the host (declared as a tmpfiles rule in `hosts/msa2/services.nix`) is bound into the container; the inner user takes the host dir's uid explicitly — no `privateUsers` shift — so a generation rollback reads what the container wrote.
 
-## 4. Secrets (ADR-0009) **[both — with a live gap in lane 1]**
+## 4. Secrets (ADR-0009) **[both]**
 - Put **this service's** secrets (DB passwords, API tokens, license keys) in **`app/<svc>/secrets.yaml`** (sops-nix, age) — co-located with the service. (Host/shared-infra secrets go centrally instead.)
 - Recipients come from the central root **`.sops.yaml`**; `sops updatekeys` after changes, and follow `docs/runbook-sops.md` for any edit. **Never commit a plaintext secret** — a pre-commit/CI guard enforces it; raw `.env` for local testing is gitignored.
 - **[lane 2]** the host decrypts to a `sops.templates."<svc>-nb.env"` and the pod reads it as its `EnvironmentFile`; compose expands `${VAR}` per container.
-- **[lane 1]** the container becomes a sops RECIPIENT of its own: a fresh age identity whose private half lives in `secrets/hosts/msa2-<svc>-ctr.yaml` (staged by a `<svc>-age-seed` unit), a `.sops.yaml` rule granting it exactly ONE file (`app/<svc>/secrets-container.yaml`), and sops-nix INSIDE the container rendering templates the units read as plain paths (`app/vaultwarden/container.nix`; a non-root reader such as nginx takes `owner =` on the template — `app/games/container.nix`). ⚠ Never bind-mount anything under the host's `/run/secrets` (a stale-forever snapshot), and never `--load-credential` into an `EnvironmentFile` (measured: cannot be read). A value another PERMANENT consumer also reads stays encrypted twice, both headers naming the other. (Historically: ADR-0073 rule 2 stated this and nothing had built it until session 4 of [[estate-nix-native]]; until it lands, a service with secrets is a lane-2 service or a deliberate trail-blazing.
+- **[lane 1]** the container becomes a sops RECIPIENT of its own: a fresh age identity whose private half lives in `secrets/hosts/msa2-<svc>-ctr.yaml` (staged by a `<svc>-age-seed` unit), a `.sops.yaml` rule granting it exactly ONE file (`app/<svc>/secrets-container.yaml`), and sops-nix INSIDE the container rendering templates the units read as plain paths (`app/vaultwarden/container.nix`; a non-root reader such as nginx takes `owner =` on the template — `app/games/container.nix`). ⚠ Never bind-mount anything under the host's `/run/secrets` (a stale-forever snapshot), and never `--load-credential` into an `EnvironmentFile` (measured: cannot be read). A value another PERMANENT consumer also reads stays encrypted twice, both headers naming the other. (Historically: ADR-0073 rule 2 stated this and nothing had built it until session 4 of [[estate-nix-native]].)
 
 ## 5. Mesh identity + access (ADR-0013; Terraform in `netbird/`) **[both — identical]**
 - Identity group `scar_<svc>` (the peer) — the **destination** of policies.
@@ -131,12 +131,12 @@ Lane 1 has no image at all: the service is built into the host's toplevel, and t
 6. (H2S) **monitored** — add the service to `control/watchpi/gatus/config.yaml` (a probe endpoint with its real status code) and to the `srv_acc_monitor_tcp` destinations in `netbird/policies.tf`, so it appears on `status.manamesh.org` (ADR-0033). An S2S service with no port at all takes an `icmp://` row (`[CONNECTED] == true`) under its own ICMP grant — the exit's `srv_acc_monitor_exit_icmp` (2026-08-30) is the mold; Gatus on watchpi pings as root, so no capability work is needed on the Pi. ⚠ A row that lands in the same MR as its DNS record probes before the record exists — watchpi's reconcile reloads Gatus before it applies tofu — and watchpi then remembers the missing name for the zone's 1800 s negative TTL: expect the new row red, and paging, for up to 30 minutes on a healthy service ([[watchpi-negative-dns-cache]]).
 7. **[lane 1]** fire a failure on purpose once: break an inner unit and watch `hosts_msa2` red through the health publisher's machine sweep. A failure branch that has never executed is unshipped code. **[lane 2]** docker's verdict is the signal inside the pod: a container its health check calls `unhealthy` — the compose file's check, or the image's own, which docker runs undeclared (`docker inspect -f '{{json .Config.Healthcheck}}' <container>`) — reds `hosts_msa2` as `<container>-unhealthy`, and a crash loop reds as `<container>-restarting` ([[container-unhealthy-red]], ADR-0033's 2026-09-27 amendment). Both page on the first red, so see every container healthy, or without a check, before the service ships: a check that fails while the service is well pages until it is fixed.
 
-## 10. Backup (ADR-0011) — backup-by-default **[both — with a live gap in lane 1]**
+## 10. Backup (ADR-0011) — backup-by-default **[both]**
 Decide this **before** the service ships:
 - **Source(s):** the stable path(s) holding the service's state — its DB on **msa2 NVMe** and/or its **`tank/<svc>`** on the NAS. Each is a **distinct Kopia source** (`root@<host>:/<path>`). **Never reuse another service's path/source** — per-source retention would evict it (ADR-0011 source-isolation gate).
 - **Retention:** inherit the global GFS default unless this service needs a different duration; a service's multiple sources share **one** policy.
 - **Method:** stop → snapshot → start, msa2-orchestrated in the nightly window (RTC-wake 03:00 UTC). *Nextcloud's bulk is the exception* — a NAS-resident client snapshots `tank/nextcloud` directly, so it's a source on **nas**, not msa2.
-- ⚠ **[lane 1]** the orchestrator's stop/start list is **pod-only** (`podUnitsFor`, `hosts/msa2/backups.nix:35-40`), so a stateful container would be snapshotted **live**. Session 4 of [[estate-nix-native]] teaches it `container@<svc>`; until then, stateful means lane 2 or a recorded, deliberate exception.
+- **[lane 1]** the orchestrator stops and starts `container@<svc>` as it does a pod's unit (`serviceUnitsFor`, `hosts/msa2/backups.nix`), so a stateful container is snapshotted stopped, like a pod.
 - **Or exempt — explicitly:** stateless (whisper, livekit) or fully git-reconstructible services carry a one-line note in `app/<svc>/` recording the deliberate skip — never silent.
 
 ## Hard rules (non-negotiable)

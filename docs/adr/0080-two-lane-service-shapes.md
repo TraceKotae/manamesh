@@ -138,6 +138,17 @@ is direction, not per-service decision" no longer holds for a new service: its l
 decision. The amendment speaks to setting up new services; the services already in lane 1 are
 not re-decided by it. The title records the rule as first written.
 
+**Amended 2026-09-29 (Daniel) — rung 0 retires, and one question decides for every app.** His
+words: *"'Does the app need its own mesh identity? If not, it's a plain NixOS service on the
+host and there's no lane to pick.' should not be a rule. For all apps rule 2 [weighing the
+lanes] should be the deciding factor. this keeps it simple. 'We go with docker unless nix
+offers a big advantage'."* So rung 0 no longer stands: an app that needs no mesh identity of
+its own is weighed like any other — docker unless nix offers a big advantage, named in its task
+and ADR. In docker it is a pod, and every pod gets the sidecar; `modules/service-pod.nix`
+reserves a sidecar-less flag for the first pod that needs none. Like the amendment above, this
+speaks to setting up an app, not to what already runs: *"This does not mean I want to migrate
+existing lane 1 containers."*
+
 **Named lane-2 residents, decided now**: gitlab + gitlab-runner (Daniel — omnibus
 buys upgrade machinery and support), kestra (its exec sandbox *is* a container
 runtime), ytqueue, foundryvtt + minecraft (third-party-flake bodies plus the
