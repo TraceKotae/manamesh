@@ -44,7 +44,8 @@ account holds an API token. A failed run turns `hosts_msa2` red.
   their SilverBullet sessions (seven days otherwise) and takes them out of the space; turning them off at
   Authentik alone does not end a session SilverBullet already gave them.
 - **The sign-on itself** is written by the pod's setup seat into `authentication.json` at every start — the
-  issuer, a fixed provider id and the client secret (`app/silverbullet/secrets-oidc.yaml`). A change made in the
+  issuer, a fixed provider id and the client secret (`app/silverbullet/secrets-oidc.yaml`). SilverBullet reads
+  the client secret from that file alone and never shows it back, not even to `admin`. A change made in the
   Dashboard's *Authentication* page lasts until the pod's next start. The check reds when the active provider
   is not the declared one.
 
