@@ -3,8 +3,8 @@
 # workload/delivery cards (Daniel 2026-08-02: "include github and gitlab ci runs in the
 # jobs category… the next gitops deploy timers as well as the merge trains tasks").
 #
-# The kestra-stats mold: a 1-min timer refreshes /var/lib/ci-stats/latest.json (schema
-# ci-stats/v3) and hoststats RELAYS it into its own snapshot as `ci` — the hub pod keeps
+# The kestra-stats mold: a 1-min timer refreshes /var/lib/ci-stats/latest.json (its
+# schema is SCHEMA in ci-stats/ci_stats.py) and hoststats RELAYS it into its own snapshot as `ci` — the hub pod keeps
 # its four-route allowlist and the jobs card keeps ONE source at ONE cadence.
 #
 # ⭐ The GitHub half is gone (2026-08-09, [[forge-train-and-bots]] step 4). What it

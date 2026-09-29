@@ -580,7 +580,7 @@ class TestSnapshotShape(unittest.TestCase):
         with mock.patch.dict(os.environ, {"GITLAB_PROJECTS": "[]"}, clear=True):
             snap = cs.snapshot()
         self.assertNotIn("github", snap)
-        self.assertEqual(snap["schema"], "ci-stats/v4")
+        self.assertEqual(snap["schema"], "ci-stats/v5")
 
     def test_the_delivery_flag_reaches_the_wire(self):
         """v3: the wall finds the delivery row BY flag (forge-wall-stats's own brief) —
@@ -626,6 +626,44 @@ class TestSnapshotShape(unittest.TestCase):
                 {"id": 1, "label": "forge", "token_env": "GLF", "delivery": True}], [],
                 cs.Conditional(None), [prev], {}, 1_000_000)
         self.assertEqual(got[0]["mrs"]["open"], 4)
+
+
+class TestSchemaGuard(unittest.TestCase):
+    """⭐ A 304 reuses what the LAST run judged, so the last run must have been this code.
+    On 2026-09-29 the landing that let the gate ref's green row into `recent` carried the
+    old code's `recent` through every 304 until the gate's pipeline had aged out of it, and
+    the gate's first lap never drew ([[hub-finished-lap]]). A snapshot written under another
+    schema is no snapshot: one unconditional pass, every row judged again."""
+
+    def _run(self, prev_schema):
+        import tempfile
+        prev_rows = [{"project": "forge", "recent": []}]
+        seen = {}
+
+        def fake(base, projects, degraded, cond, was, norms, now):
+            seen.update(conditional=cond.enabled, was=was)
+            return []
+
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "latest.json")
+            with open(out, "w") as fh:
+                json.dump({"schema": prev_schema, "gitlab": prev_rows}, fh)
+            env = {"GITLAB_URL": "https://f", "GITLAB_PROJECTS": json.dumps(
+                [{"id": 1, "label": "forge", "token_env": "GLF", "delivery": True}])}
+            with mock.patch.dict(os.environ, env, clear=True), \
+                    mock.patch.object(cs, "collect_gitlab", side_effect=fake):
+                cs.snapshot(out, d)
+        return seen, prev_rows
+
+    def test_a_snapshot_of_this_schema_is_reused(self):
+        seen, prev_rows = self._run(cs.SCHEMA)
+        self.assertTrue(seen["conditional"])
+        self.assertEqual(seen["was"], prev_rows)
+
+    def test_a_snapshot_of_another_schema_is_judged_again(self):
+        seen, _ = self._run("ci-stats/v4")
+        self.assertFalse(seen["conditional"])
+        self.assertIsNone(seen["was"])
 
 
 class TestConditionalReads(unittest.TestCase):

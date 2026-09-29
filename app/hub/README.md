@@ -157,10 +157,12 @@ advance.
   Two feeds ride INSIDE hoststats rather than earning routes of their own, because
   they belong beside the running jobs at the same 5 s cadence: `kestra-stats`
   (running flows and the schedule) and `ci-stats`
-  (`hosts/msa2/ci-stats.nix`, schema `ci-stats/v3` — the forge gate and the in-house
+  (`hosts/msa2/ci-stats.nix`, schema `ci-stats/v5` — the forge gate and the in-house
   GitLab pipelines, two instances: per-stage detail on every LIVE pipeline, the
-  delivery row's main/deploy gap + red gate rows + gate median, and since v3 its
-  `mrs` block — the open-MR count). One `read_api` project token per project; none ever reaches the pod.
+  delivery row's main/deploy gap + red gate rows + gate median, since v3 its
+  `mrs` block — the open-MR count — since v4 `recent`, the finished pipelines the
+  laps are drawn from, and since v5 the gate's own green among them; a snapshot is
+  reused on a 304 only under its own schema, so a change of judgment bumps it). One `read_api` project token per project; none ever reaches the pod.
   A third rider is `gc` (ADR-0079): estate-gc's per-host receipts — msa2's own
   state file, nas's and kopia's embedded in the hubstats blobs above — rendered
   as the ledger card's fixed cleanup rows (freed + age; held/overdue red; a host

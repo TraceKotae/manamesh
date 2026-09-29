@@ -101,7 +101,13 @@ from datetime import datetime, timezone
 # newer pipeline on its ref never ships, and on the delivery gate ref only a GREEN
 # row ships — the gate's own lap since 2026-09-29 ([[hub-finished-lap]]); its red
 # stays the red-gate strip's, which holds until a re-run rather than for a lap.
-SCHEMA = "ci-stats/v4"
+#
+# v5 (2026-09-29, [[hub-finished-lap]]): the wire's shape is v4's — what changed is what
+# a row MEANS: on the delivery gate ref a green row now ships in `recent`, the gate's own
+# lap. A bump is how a change of judgment reaches the rows already judged: a snapshot is
+# reused on 304 only under its own schema (snapshot()), so the first run after a landing
+# judges every row again instead of carrying the old code's verdicts.
+SCHEMA = "ci-stats/v5"
 
 TIMEOUT = 20
 
@@ -831,6 +837,14 @@ def snapshot(output: str | None = None, state_dir: str | None = None) -> dict:
                   "gitlab": []}
 
     prev = read_snapshot(output)
+    # ⭐ A 304 means "reuse what the last run judged", so the last run has to be THIS
+    # judgment. A snapshot written under another SCHEMA was judged by other code, and a
+    # quiet forge carries it through every 304: on 2026-09-29 the landing that let the
+    # gate ref's green row into `recent` kept the old code's `recent` — no gate row —
+    # until the gate's pipeline had aged out of it, and the gate's first lap never drew
+    # ([[hub-finished-lap]]). A snapshot of another schema is no snapshot at all.
+    if prev is not None and prev.get("schema") != SCHEMA:
+        prev = None
     # No previous snapshot ⇒ no conditional reads: a 304 would mean "reuse" with
     # nothing to reuse. One full pass, then back to 304s.
     cond = Conditional(f"{state_dir}/etags.json" if state_dir else None,
