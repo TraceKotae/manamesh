@@ -142,7 +142,11 @@ So every reader opens the new files before the merge:
    inside. Its system path is `SYSTEM_PATH` in the new toplevel's
    `etc/nixos-containers/<name>.conf`:
 
-       systemd-run -M <name> --wait --pipe -q <SYSTEM_PATH>/bin/switch-to-configuration dry-activate
+       systemd-run -M <name> --wait --pipe -q --collect <SYSTEM_PATH>/bin/switch-to-configuration dry-activate
+
+   `--collect` matters: without it, a command that exits non-zero leaves a failed unit
+   inside the container, and msa2's health sweep counts it as a fault. Any other look
+   inside a container is the same — give the probe its own `PATH` and end it on `true`.
 
 5. **watchpi** opens each file it reads with the `sops` its Gatus wrapper uses and its own
    key (`/var/lib/manamesh/age.key`), output discarded. After the landing, restart Gatus
