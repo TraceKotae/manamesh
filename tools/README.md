@@ -77,7 +77,63 @@ the box that needs it activates. It reads public keys only, so it needs no YubiK
   `nix shell --inputs-from . nixpkgs#python3 nixpkgs#yq-go --command python3 tools/sops-recipients.py`
 - **Runs in the gate:** `sops-guard` — its `--self-test`, the repo, and the seeded
   `ci/sops-recipient-fixture/`.
-- **Cannot see:** the five box repos' secrets; each repo would need its own copy.
+- **Cannot see:** the five box repos' secrets; each repo would need its own copy. And a
+  recipient listed twice: it compares sets, so a file re-keyed twice passes.
+  `sops-rekey.sh` below is what refuses to write one.
+
+### `tools/sops-rekey.sh` — a key leaves: every file that lists it is re-keyed
+
+When a key that can open secrets is lost, exposed or retired, taking its name off the
+list is not enough: a file's values are encrypted with a data key the leaving key has
+already held. This gives every tracked sops file that lists the leaving key a new data
+key and the new recipient list, one decrypt — one YubiKey touch — per file.
+
+- **Run** from inside the repo being re-keyed, once its `.sops.yaml` says the new
+  recipients: `tools/sops-rekey.sh --replace OLD=NEW --rm KEY`. `--list` first: it says
+  what would be done and decrypts nothing. The procedure is "When a recipient leaves" in
+  [`docs/runbook-sops.md`](../docs/runbook-sops.md).
+- **Answers:** one line per file, then `No tracked sops file lists a key that leaves.`
+  and exit 0; or the files that still do, and exit 1 — run it again, finished files are
+  skipped. A result that is not exactly what was asked for is `REFUSED` and never written.
+- **Runs in the gate:** `sops-guard` runs its `--self-test` — the pass on a seeded repo
+  with throwaway keys, each refusal, and the contrast with `sops updatekeys`.
+- **Cannot see:** whether the files now match `.sops.yaml` — `sops-recipients.py`
+  answers that; a sops file that is not YAML, which makes it refuse the run by name; and
+  the history, where every earlier version still opens with the key that left.
+- Works in any repo, the five box repos included; needs `sops`, `age` and `git`.
+
+### `tools/breakglass-ceremony.sh` — the break-glass key, made and used offline
+
+The break-glass key is the spare for both YubiKeys: one line of text that opens every
+secret, kept only on paper and metal. The few times it touches a machine — the day it is
+made, the day a copy is tested, the day it is needed — go through this script, so the key
+is never typed into a command by hand.
+
+- **Run** on the offline stick, where it is `breakglass` on the PATH: `make`,
+  `drill FILE`, `with-key COMMAND…`. The procedure is
+  [`docs/runbook-breakglass.md`](../docs/runbook-breakglass.md).
+- **Answers:** `make` ends on the key's public half, the only thing that leaves the
+  machine; `drill` prints `OK. The copy opens FILE.` or `FAILED` with the reason, never a
+  value.
+- **Refuses,** with no override: a machine that has a network address or a default route,
+  one whose addresses it cannot read, and any run whose input or output is not a terminal.
+- **Runs in the gate:** `sops-guard` runs its `--self-test` — every check and refusal on
+  a throwaway key.
+- **Cannot see:** where the paper and metal are kept, or whether an old copy was destroyed.
+
+### `tools/breakglass-stick.nix` — the offline stick the ceremony runs on
+
+A live image built from this repo's own nixpkgs pin: it runs from memory, mounts no disk,
+asks for no network address, and carries `age`, `sops` and the ceremony script. It holds
+no secret, so it is not kept: it is built the day it is needed.
+
+- **Run:** `nix build -f tools/breakglass-stick.nix`, then write `result/iso/*.iso` to a
+  USB stick with `dd`. `--arg drillFile ./path/to/a/secrets.yaml` puts one sops file
+  aboard for `breakglass drill`.
+- **Answers:** an image, or a build error; the build runs shellcheck over the script.
+  `nix eval -f tools/breakglass-stick.nix config.networking.useDHCP` reads a setting back.
+- **Has no gate.** Nothing reds when the image stops building; the day it is needed is
+  the day that shows.
 
 ### `tools/estate-graph.py` — who uses what
 

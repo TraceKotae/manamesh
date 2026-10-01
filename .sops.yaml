@@ -1,20 +1,21 @@
-# sops recipient policy (ADR-0009). Every secret is decryptable by the ADMIN set
-# (nixmain workstation + both YubiKeys + offline break-glass); a host-specific secret
-# adds that host's own age key so it decrypts UNATTENDED at activation.
+# sops recipient policy (ADR-0009). Every secret is decryptable by the ADMIN set — both
+# YubiKeys and the offline break-glass key; a host-specific secret adds that host's own
+# age key so it decrypts UNATTENDED at activation.
 #
-# After editing recipients here, re-key existing files:  sops updatekeys <file>
+# After editing recipients here, re-key the files (docs/runbook-sops.md, "When a recipient
+# changes"). A recipient ADDED: `sops updatekeys <file>`. A recipient that LEAVES:
+# `tools/sops-rekey.sh` — updatekeys keeps the data key the leaving key has already held.
 keys:
   # --- admin set ---
-  # ⚠ `nixmain` is the WORKSTATION'S SSH HOST KEY through ssh-to-age (ADR-0009's host-key
-  # shape) — NOT an identity in anyone's ~/.config/sops/age/keys.txt, and readable only by
-  # root. As `daniel` you therefore never decrypt with it: sops falls through to the
-  # YubiKeys and waits for a touch. Verified 2026-08-31 by comparing this value against
-  # `ssh-to-age < /etc/ssh/ssh_host_ed25519_key.pub` on NixMain — they match. This is what
-  # README means by "the local keys.txt is not a recipient of the service files".
-  - &nixmain    age19h5awa5wvc85f6umxdqzrq6vaah0xu2qw5f5n8g95qkwmk4035psfup3pe
+  # No machine is in it. A station's host key sits on the unencrypted disk these files have
+  # to stay closed to: NixMain's was a recipient of every file but the two store files
+  # until 2026-10-01, and left in the same pass as the break-glass key replaced that day
+  # (ADR-0009's amendment). As `daniel` you decrypt with a YubiKey and a touch — README's
+  # "the local keys.txt is not a recipient of the service files".
   - &yubikey1   age1yubikey1qv08ychwt0rsjwqpdke26dv0k4mwxnrrmfp8mmkxd5kt62sjc378sf7yza2
   - &yubikey2   age1yubikey1q2fku27rd49ywqyyh7ec28fms4lx5we8wzjhp9hr4er4mhgtnfgxua9j6dr
-  - &breakglass age1p7atw2crfsxvp7nty8wa5qmek6m2vuvtqes3wkaprmwznraxaucqrfzhmw
+  # Made on the offline stick and kept on paper and metal only (docs/runbook-breakglass.md).
+  - &breakglass age19j505v4hhtsrqvygvr0ellu8t0jxc4y3p8grhhq3ujx0u9r5nsms465sl6
   # --- host keys (unattended decryption on that host) ---
   - &host_msa2  age17fwfagzutm5tkr3pwsq4amqkwc083m8rfnsjzfr7lryaedwsa9fs3ryzyc
   - &host_nas   age1r6s3zgcuwswu70ykhh6qkrqh64a3zulqmg95m0gjjr29g7lthfhscl65yu
@@ -63,29 +64,29 @@ creation_rules:
   # Host-specific secrets -> that host + the full admin set.
   - path_regex: secrets/hosts/msa2\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   - path_regex: secrets/hosts/nas\.yaml$
     key_groups:
-      - age: [*host_nas, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_nas, *yubikey1, *yubikey2, *breakglass]
   - path_regex: secrets/hosts/kopia\.yaml$
     key_groups:
-      - age: [*host_kopia, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_kopia, *yubikey1, *yubikey2, *breakglass]
   # msa2 -> nas Kopia backup-trigger SSH private key (ADR-0011 Phase 9): a forced command on
   # the NAS bounds it to running one snapshot unit. msa2 decrypts unattended at activation.
   - path_regex: secrets/hosts/msa2-nas-backup\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # Jellyfin API key for msa2's ytqueue->Jellyfin rescan timer (ADR-0042 follow-up): the host-side
   # /Library/Refresh poke. msa2 decrypts unattended at activation; the admin set recovers. NOT the watch-tower.
   - path_regex: secrets/hosts/msa2-jellyfin-refresh\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # msa2 -> forgepi backup-trigger SSH key (ADR-0070 §10; the msa2-nas-backup twin).
   # msa2 decrypts unattended; the admin set recovers. The forge Pi never reads this —
   # it only sees the matching PUBLIC key in its forced-command authorized_keys.
   - path_regex: secrets/hosts/msa2-forgepi-backup\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # msa2 -> buildpi remote-build dispatch key (ADR-0077): root's ssh-ng identity for
   # the native aarch64 builder lane in hosts/msa2/nixcache.nix. msa2 decrypts
   # unattended; the admin set recovers. buildpi never reads this — it holds only the
@@ -93,7 +94,7 @@ creation_rules:
   # authorized key).
   - path_regex: secrets/hosts/msa2-builder\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # Omada network stats (hub dashboard card): the OC200 Open API client_credentials pair
   # + the SNMPv3 auth passphrase msa2 reads the gateway's WAN counters with. msa2 decrypts
   # unattended at activation; the admin set recovers. NOT the watch-tower — msa2 is the collector.
@@ -102,7 +103,7 @@ creation_rules:
   # leaking this pair leaks the internet account. Treat as high-value.
   - path_regex: secrets/hosts/msa2-omada\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # The one-press update job's forge credential ([[update-one-press]]): ONE project
   # access token on architecture/manamesh — `update-press`, Maintainer, `api` scope —
   # because manamesh-update.service is the merger by design (the pipeline-must-succeed
@@ -111,7 +112,7 @@ creation_rules:
   # cancels at point 0 (named) until then.
   - path_regex: secrets/hosts/msa2-forge-update\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # The four-repo resolve's sibling credentials ([[update-one-press]] MR 4): the
   # `update-press` project token on architecture/wallpi (forge), and the
   # `update-press` project tokens on manamesh/forgepi + manamesh/nixci (msa2's
@@ -121,20 +122,20 @@ creation_rules:
   # separate-file precedent).
   - path_regex: secrets/hosts/msa2-forge-wallpi-update\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # The fifth + sixth resolve siblings' credentials (ADR-0078 wrap; consumer task
   # wires the SIBLINGS entries): `update-press` project tokens on
   # architecture/watchpi (id 35) + architecture/buildpi (id 36), minted+proven
   # 2026-08-21 via a 12h admin PAT. Own files = pure encrypt (the precedent above).
   - path_regex: secrets/hosts/msa2-forge-watchpi-update\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   - path_regex: secrets/hosts/msa2-forge-buildpi-update\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   - path_regex: secrets/hosts/msa2-gitlab-update\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # The press's reboot-lane ssh key ([[update-one-press]] MR 2, points 5.6-5.7): the
   # private half of msa2's `reboottrigger` keypair. Real privilege is bounded ON
   # nas/kopia by a forced command answering exactly `status`/`reboot`
@@ -142,7 +143,7 @@ creation_rules:
   # the admin set recovers. Generated 2026-08-18, no other copy exists.
   - path_regex: secrets/hosts/msa2-reboot\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # CI stats (hub delivery card): the `hub-cistats` project access tokens on BOTH
   # GitLab instances — msa2's manamesh/manamesh mirror (`cistats_gitlab_token`) and the
   # forge's architecture/manamesh (`cistats_forge_token`, ADR-0070) — each read_api,
@@ -151,7 +152,7 @@ creation_rules:
   # half retired with the exit — these two GitLab tokens are the whole credential set.)
   - path_regex: secrets/hosts/msa2-cistats\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # Recording-story stats (hub, [[recording-story-wall]]): the `hub-recstats` group access
   # token on gitlab.manamesh.org/campaigns (read_api, Reporter, no practical expiry —
   # 2999-12-31, instance allows; a DB-side object, recorded in app/gitlab/README.md).
@@ -160,7 +161,7 @@ creation_rules:
   # pure-encrypt precedent (msa2-nixcache-nixci below).
   - path_regex: secrets/hosts/msa2-recstats\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # Civitai download token (imagegen's fetch lane, app/imagegen/README.md "Getting a model onto
   # the box"): Daniel's own API key, which Civitai demands for most checkpoint downloads. It can
   # only download what his account may download — no Buzz is spent through it. Read by the
@@ -169,7 +170,7 @@ creation_rules:
   # the pure-encrypt precedent (msa2-nixcache-nixci below).
   - path_regex: secrets/hosts/msa2-civitai\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # Daniel's Hugging Face read token, the same shape and the same reason as the Civitai key
   # above: `fetch.py` needs it for a GATED repo (Lightricks/LTX-2.5), it is read as root by
   # fetch.sh and handed to the downloader on stdin, and no container of the imagegen pod
@@ -178,7 +179,7 @@ creation_rules:
   # too, which still activates cleanly on msa2 — so nothing would ever fail.
   - path_regex: secrets/hosts/msa2-hf\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # Forge deploy-token pairs (ADR-0070, [[forge-manamesh-cutover]]): each host's read-only
   # `read_repository` credential for architecture/manamesh on forgepi, replacing the
   # `github_deploy_key` -deploy siblings (deleted at [[forge-cut-github]], 2026-08-11).
@@ -187,28 +188,28 @@ creation_rules:
   # YubiKey session to re-key three existing files.
   - path_regex: secrets/hosts/kopia-forge\.yaml$
     key_groups:
-      - age: [*host_kopia, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_kopia, *yubikey1, *yubikey2, *breakglass]
   - path_regex: secrets/hosts/nas-forge\.yaml$
     key_groups:
-      - age: [*host_nas, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_nas, *yubikey1, *yubikey2, *breakglass]
   - path_regex: secrets/hosts/msa2-forge\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # Kopia repo/server creds: the kopia host runs the server (repo + control pw); msa2
   # and nas are clients that connect over the mesh (server pw) — ADR-0011.
   - path_regex: secrets/kopia\.yaml$
     key_groups:
-      - age: [*host_kopia, *host_msa2, *host_nas, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_kopia, *host_msa2, *host_nas, *yubikey1, *yubikey2, *breakglass]
   # Cloudflare DNS-01 API token (ADR-0006): consumed ONLY by msa2's security.acme.
   # Scoped to msa2 + the admin set — NOT the Pi (it has no business with the CF token).
   - path_regex: secrets/cloudflare\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # Cloudflare token for the watch-tower's dns/ tofu (ADR-0023: public mg.manamesh.org email
   # records). watchpi (IaC runner) + admin set — NOT msa2 (its acme uses cloudflare.yaml above).
   - path_regex: secrets/cloudflare-tofu\.yaml$
     key_groups:
-      - age: [*watchpi, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*watchpi, *yubikey1, *yubikey2, *breakglass]
   # vaultwarden's container-side secret: decrypted INSIDE the lane-1 container by its own
   # age identity, so the CONTAINER key is the unattended decryptor here and msa2's is not a
   # recipient at all — the point of the shape is that the plaintext never exists on the host.
@@ -217,25 +218,25 @@ creation_rules:
   # encrypt, needing only public keys.
   - path_regex: app/vaultwarden/secrets-container\.yaml$
     key_groups:
-      - age: [*ctr_vaultwarden, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*ctr_vaultwarden, *yubikey1, *yubikey2, *breakglass]
   # The PRIVATE half of that container identity, staged into the container tree by
   # `vaultwarden-age-seed` (app/vaultwarden/container.nix). msa2 decrypts unattended; the
   # admin set recovers. ⚠ This is a long-lived KEY, not a rotating secret — which is why a
   # file copy is right for it and wrong for the SMTP password it protects.
   - path_regex: secrets/hosts/msa2-vaultwarden-ctr\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # claude's container-side secret (the OAuth token): the CONTAINER key decrypts unattended,
   # msa2 is not a recipient. The host-side copy of the same token stays in
   # app/claude/secrets.yaml for obsidianai's pod template until its own migration.
   - path_regex: app/claude/secrets-container\.yaml$
     key_groups:
-      - age: [*ctr_claude, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*ctr_claude, *yubikey1, *yubikey2, *breakglass]
   # The PRIVATE half of that container identity, staged into the container tree by
   # `claude-age-seed` (app/claude/container.nix). msa2 decrypts unattended; the admin set recovers.
   - path_regex: secrets/hosts/msa2-claude-ctr\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # obsidianai's container-side secrets — eight keys from what used to be three envelopes
   # (its own, claude's shared OAuth token, mailmesh's Google trio): the CONTAINER key decrypts
   # unattended, msa2 is not a recipient. ⚠ mailmesh_google_client_id/_secret live here AND in
@@ -243,23 +244,23 @@ creation_rules:
   # 2026-08-30); a rotation edits both files.
   - path_regex: app/obsidianai/secrets-container\.yaml$
     key_groups:
-      - age: [*ctr_obsidianai, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*ctr_obsidianai, *yubikey1, *yubikey2, *breakglass]
   # The PRIVATE half of that container identity, staged into the container tree by
   # `obsidianai-age-seed` (app/obsidianai/container.nix). msa2 decrypts unattended; the admin set recovers.
   - path_regex: secrets/hosts/msa2-obsidianai-ctr\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # exit's container-side secret — the Mullvad WireGuard private key, the exit node's one secret
   # now that the setup key is spent: the CONTAINER key decrypts unattended, msa2 is not a
   # recipient. Read as a FILE by the tunnel unit (networking.wireguard's privateKeyFile).
   - path_regex: app/exit/secrets-container\.yaml$
     key_groups:
-      - age: [*ctr_exit, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*ctr_exit, *yubikey1, *yubikey2, *breakglass]
   # The PRIVATE half of that container identity, staged into the container tree by
   # `exit-age-seed` (app/exit/container.nix). msa2 decrypts unattended; the admin set recovers.
   - path_regex: secrets/hosts/msa2-exit-ctr\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # games' container-side secret — the games-control bearer the dashboard's nginx staples onto
   # its /api proxy (rendered INSIDE the container as one nginx include line): the CONTAINER key
   # decrypts unattended, msa2 is not a recipient of THIS file. ⚠ The SAME token stays in
@@ -268,12 +269,12 @@ creation_rules:
   # rotation edits BOTH envelopes (the obsidianai/kestra Google-pair precedent).
   - path_regex: app/games/secrets-container\.yaml$
     key_groups:
-      - age: [*ctr_games, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*ctr_games, *yubikey1, *yubikey2, *breakglass]
   # The PRIVATE half of that container identity, staged into the container tree by
   # `games-age-seed` (app/games/container.nix). msa2 decrypts unattended; the admin set recovers.
   - path_regex: secrets/hosts/msa2-games-ctr\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # hub's container-side secrets — the wall's two bearers (agenda-control's close verb,
   # update-control's press verb), each rendered as one nginx include line INSIDE the
   # container: the CONTAINER key decrypts unattended, msa2 is not a recipient of THIS file.
@@ -283,25 +284,25 @@ creation_rules:
   # envelope AND the host one (the games precedent).
   - path_regex: app/hub/secrets-container\.yaml$
     key_groups:
-      - age: [*ctr_hub, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*ctr_hub, *yubikey1, *yubikey2, *breakglass]
   # The PRIVATE half of that container identity, staged into the container tree by
   # `hub-age-seed` (app/hub/container.nix). msa2 decrypts unattended; the admin set recovers.
   - path_regex: secrets/hosts/msa2-hub-ctr\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # SilverBullet's OIDC client secret at Authentik ([[silverbullet-sso]]) — a NEW file by the separate-file
   # precedent below, so a session without the YubiKey could create it. Both readers are on msa2 (the
   # declarations unit and the pod); the admin set recovers. Fold into app/silverbullet/secrets.yaml at the
   # next attended sops session.
   - path_regex: app/silverbullet/secrets-oidc\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # Per-service pod secrets co-located in app/<svc>/secrets.yaml (ADR-0009-amended /
   # onboarding §4). Every service pod runs on msa2, so msa2 is the unattended decryptor;
   # the admin set recovers. NOT the watch-tower — the Pi has no business with app secrets.
   - path_regex: app/.*/secrets\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # (The separate-file precedent, kept for reference: a session without the YubiKey can
   # CREATE a sops file — public keys suffice to encrypt — but cannot EDIT an existing one,
   # which needs a data-key decrypt. Give a new secret its own file + rule here when no
@@ -315,14 +316,14 @@ creation_rules:
   # cloudflare-tofu precedent above).
   - path_regex: secrets/monitoring\.yaml$
     key_groups:
-      - age: [*watchpi, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*watchpi, *yubikey1, *yubikey2, *breakglass]
   # Gatus external-endpoint push token (ADR-0033, Increment 3): the SHARED secret between the Pi
   # (Gatus config token field) and the host-health publishers on msa2 + nas. Pi + every pushing
   # host + admin set. kopia added 2026-07-22 for its deploy-loop verdict (deploy_kopia) — it
   # still pushes no host-health (backups_nightly covers its actual job).
   - path_regex: secrets/gatus-push\.yaml$
     key_groups:
-      - age: [*watchpi, *host_msa2, *host_nas, *host_kopia, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*watchpi, *host_msa2, *host_nas, *host_kopia, *yubikey1, *yubikey2, *breakglass]
   # Estate nix build + binary cache (ADR-0060): the harmonia narinfo SIGNING key + the
   # per-repo read-only GitHub deploy keys the builder pulls fleet repos with. msa2 decrypts
   # unattended at activation; the admin set recovers. NOT the watch-tower — the signing key mints the
@@ -337,7 +338,7 @@ creation_rules:
   # credential it has no business with.
   - path_regex: secrets/hosts/msa2-nixcache(-(nixci|forgepi|wallpi))?\.yaml$
     key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # The two admin stations' credential-store recovery keys ([[nixmain-touch-store]],
   # [[nixsurfer-credential-store]]): each opens its LUKS store when both YubiKeys are gone,
   # through the break-glass paper. The YubiKeys and break-glass ONLY — no host decrypts
@@ -350,4 +351,4 @@ creation_rules:
   # Shared infra (e.g. the NetBird API token) -> the watchpi terraform runner + msa2 + admin set.
   - path_regex: secrets/.*\.yaml$
     key_groups:
-      - age: [*watchpi, *host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*watchpi, *host_msa2, *yubikey1, *yubikey2, *breakglass]

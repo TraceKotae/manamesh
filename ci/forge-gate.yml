@@ -702,10 +702,16 @@ sops-guard:
         *matched.yaml*) echo "ERROR: the fixture's one CORRECT file was named — the lint cries wolf"; exit 1 ;;
       esac
       echo "the fixture's four seeded faults were each named; its correct file stayed silent"
+    # The two tools that CHANGE who can decrypt (ADR-0009's 2026-10-01 amendment) — the re-key
+    # pass and the break-glass ceremony. Each self-test fires every check and refusal on
+    # throwaway keys. The image carries busybox, bash and nix, so what they call comes from nix.
+    - nix shell --inputs-from . nixpkgs#sops nixpkgs#age nixpkgs#git nixpkgs#coreutils nixpkgs#diffutils nixpkgs#gnugrep nixpkgs#gnused nixpkgs#gawk --command tools/sops-rekey.sh --self-test
+    - nix shell --inputs-from . nixpkgs#sops nixpkgs#age nixpkgs#coreutils nixpkgs#gnugrep nixpkgs#gnused --command tools/breakglass-ceremony.sh --self-test
 
 # The OTHER half of `.githooks/pre-commit` (ADR-0009): no raw private-key material
-# anywhere in the tree. `sops-guard` above only asks whether files at sops-managed PATHS
-# are ciphertext; a key pasted into a README or a nix file is a different question, and
+# anywhere in the tree. `sops-guard` above asks about the files at sops-managed PATHS — are
+# they ciphertext, and who can open them; a key pasted into a README or a nix file is a
+# different question, and
 # until 2026-08-31 the hook was its only asker. A hook cannot be that asker: it is
 # activated by the devShell shellHook, so a FRESH CLONE does not run it until someone
 # enters that shell (measured 2026-08-31 — `core.hooksPath` unset on a new clone), and

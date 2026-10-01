@@ -145,6 +145,13 @@ let
         src = pod.dir;
         filter = path: type:
           (lib.cleanSourceFilter path type)
+          # What is NOT filtered out: the pod's sops file (`secrets.yaml`, ciphertext). It is
+          # an eval input like the `.nix` files below, yet it stays in, and that is
+          # load-bearing: the rehash it causes is what restarts a pod when one of its secrets
+          # changes (`restartUnits` on a pod secret is the exception — `git grep restartUnits`).
+          # The price is that a re-key — new ciphertext, the same values — restarts every
+          # running pod whose file it touched: fifteen in one landing on 2026-10-01
+          # (docs/runbook-sops.md, "What a re-key restarts").
           && (! lib.hasPrefix ".env" (baseNameOf path))
           # docs (README.md, …) are human-facing, never read by compose — exclude them so a
           # doc edit can't rehash the pod src and trigger a needless stack down/up.

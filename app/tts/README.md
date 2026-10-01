@@ -344,8 +344,8 @@ sudo manamesh-tofu output -raw setup_key_tts        # on the rpi5 applier
 sops app/tts/secrets.yaml                            # add:  tts_nb_setup_key: <the key>
 ```
 
-`.sops.yaml` auto-covers `app/tts/secrets.yaml`; run `sops updatekeys app/tts/secrets.yaml` if the
-recipient set changes. The engine is fully local → **no API keys.** (`hosts/msa2/services.nix`
+`.sops.yaml` auto-covers `app/tts/secrets.yaml`; if the recipient set changes, re-key it the way
+`docs/runbook-sops.md` says ("When a recipient changes"). The engine is fully local → **no API keys.** (`hosts/msa2/services.nix`
 templates `NB_SETUP_KEY` into the sidecar.)
 
 ## Backup (ADR-0011 / onboarding §10) — one source: the voices

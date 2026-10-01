@@ -60,6 +60,9 @@ touches a key he carries.
    NixMain's host key, the two YubiKeys and the offline break-glass key. The Surface decrypts by
    holding a key whose PIV slots are PIN-never and touch-always (verified on both keys on
    2026-09-20, ADR-0009's required test decrypt). Nothing on its disk opens a manamesh secret.
+   *(2026-10-01: NixMain's host key has since left the admin set, which is now the two
+   YubiKeys and the break-glass key alone — ADR-0009's amendment of that day. nixsurfer's
+   position is unchanged.)*
 6. **The five standalone boxes are out of scope here** and follow in their own repos, one landing
    at a time ([[nixsurfer-admin-boxes]]). Until then `daniel@<box>` still means the NixMain key.
 

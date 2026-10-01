@@ -5,6 +5,7 @@
 - Deciders: Daniel
 - Amended: 2026-06-06 — break-glass air-gapped (not a password manager); reuse the existing YubiKey recipients; dropped the dangling `old/cockpit/SECRETS.md` reference; service secrets co-located in `app/<svc>/secrets.yaml` (recipient policy stays central in `.sops.yaml`)
 - Amended: 2026-07-22 — the stated CI guard is now real: the `sops-guard` job in `.github/workflows/flake-check.yml` rejects any file at a sops-managed path that is not sops ciphertext, and the deploy fast-forward requires it
+- Amended: 2026-10-01 — the break-glass key is replaced after it was exposed, and from now on touches a machine on an offline stick only; no machine is in the admin set (NixMain's host key leaves); a recipient that leaves is removed with a new data key, not with `updatekeys` — the section at the end
 
 ## Context
 
@@ -39,3 +40,39 @@ Any single recipient can decrypt, so hosts use their own key while the admin (or
 - **Yubikey OpenPGP applet + sops PGP** — also well-supported; rejected in favour of the all-age path (age-plugin-yubikey) so there's one key ecosystem rather than age-for-hosts + GPG-for-humans.
 - **A single offline age key file as recovery** (previous draft) — superseded: a hardware-bound Yubikey can't be copied off the device, and two of them remove the single point of failure.
 - **Plaintext in a private repo / out-of-band** — rejected: defeats GitOps and leaks on any repo exposure.
+
+## Amendment 2026-10-01 — the break-glass key replaced; no machine in the admin set
+
+**What happened.** The break-glass key named in the Decision was typed into NixMain during
+the June key ceremony. The ceremony read it at a hidden prompt, and then a hand-typed format
+check put the whole key on a command line; the shell history kept it on an unencrypted disk
+from June until 2026-09-17. Nothing shows that it was read, and nothing could show it. The
+key no longer met this ADR's own condition — "confirmed air-gapped" — so it is replaced.
+
+**Daniel's call, 2026-10-01:** full rotation, as proposed. His words are in
+`docs/tasks/resecure-manamesh.md`'s Log (in `done/` once the goal closes). What changes:
+
+1. **A new break-glass key.** Its public half is `&breakglass` in `.sops.yaml`; the recipient
+   quoted in the Decision above is retired and leaves every file. The old paper and metal
+   copies are destroyed last: after the five box repos have followed, and after a copy of
+   the new key has opened a re-keyed file.
+2. **The break-glass key touches a machine on an offline stick only** — the day it is made,
+   the day a copy is tested, the day it is needed. The stick is built from this repo
+   (`tools/breakglass-stick.nix`): it runs from memory, asks for no network address, and its
+   script (`tools/breakglass-ceremony.sh`) refuses a machine that has one. No step is a
+   command typed by hand. A key typed anywhere else counts as exposed and is replaced. The
+   procedure is `docs/runbook-breakglass.md`.
+3. **No machine is in the admin set.** NixMain's SSH host key was a recipient of all but two
+   files from the first `.sops.yaml` on, with no decision behind it. It sits on a disk that
+   Windows can read, and nothing on NixMain used it. The admin set is what the Decision
+   always said: the two YubiKeys and the break-glass key.
+4. **A recipient that leaves takes the data key with it.** `sops updatekeys` hands the same
+   data key to the new recipient list, and the leaving key has already held it (measured on
+   sops 3.13.3: after `updatekeys` the data key and every value's ciphertext were
+   unchanged). A recipient that leaves is removed with `sops rotate`, which makes a new data
+   key — `tools/sops-rekey.sh` runs it over every file that lists the leaving key.
+   `updatekeys` stays right for a recipient that is added.
+
+**What this does not do.** Every earlier version of every file still opens with the old
+break-glass key through the git history, in every clone. The secrets themselves get new
+values in the sessions that follow.

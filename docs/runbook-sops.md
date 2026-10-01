@@ -70,3 +70,82 @@ PATH), pass `--config` explicitly, and run the recipient check against THAT repo
 the mistake that opened [[sops-recipient-guard]]. ⚠ The five box repos have no recipient
 check of their own yet ([[sops-recipient-guard-box-repos]]), so there the reading is by
 eye and this rule is the only guard.
+
+## When a recipient changes
+
+Who can open a file is a list inside the file. Editing `.sops.yaml` changes nothing until
+the files are re-keyed, and the two ways of doing that are not interchangeable.
+
+**A recipient is added** — a new host, a new container. `sops updatekeys <file>` gives the
+newcomer a copy of the file's data key. One touch per file.
+
+**A recipient leaves** — a key lost, exposed or retired. `updatekeys` is the wrong tool
+here: it takes the name off the list and keeps the data key, which the leaving key has
+already held (measured 2026-10-01 on sops 3.13.3: after `updatekeys` the data key and every
+value's ciphertext were unchanged). The file needs `sops rotate`, which makes a new data
+key, and [`tools/sops-rekey.sh`](../tools/sops-rekey.sh) runs that over every tracked file
+that lists the leaving key:
+
+    # .sops.yaml first: the leaving key out, its replacement in
+    tools/sops-rekey.sh --list --replace <old>=<new> --rm <other>   # what it would do
+    tools/sops-rekey.sh --replace <old>=<new> --rm <other>          # one touch per file
+
+Run it in your own terminal. It names each file as it asks for the touch, retries a missed
+one, and never writes a file before the new version has been checked. After an
+interruption, run the same command again: finished files are skipped. A bare `sops rotate`
+run twice with the same flags lists the new key twice, and the recipient check does not
+see that. In another repo, `cd` there first — it re-keys the repo it is run in.
+
+A re-key does not reach the history. Every earlier version of a file still opens with the
+key that left, in every clone, so when that key was exposed the values themselves need
+new values.
+
+### What a re-key restarts
+
+More than its diff suggests. A pod's `secrets.yaml` is part of the pod's store source, so
+new ciphertext restarts every running pod whose file changed, although no value did; and a
+container that decrypts its own file restarts when that file changes. Re-keying every
+file therefore restarts every running pod and those containers on msa2 in one landing —
+on 2026-10-01 the dry activation listed fifteen pods, six containers and
+`foundryvtt-smoke-start`, and nothing on nas or kopia. No reboot. Pick the moment, and
+look at the hub for a recording or a job in flight first.
+
+### Before a re-key is merged
+
+On a branch nothing is at risk: git still holds every file as it was. The risk is the
+landing — a host that cannot open its files rolls back and quarantines, and watchpi's
+Gatus would not notice until its next restart, because it decrypts only when it starts.
+So every reader opens the new files before the merge:
+
+1. **The files.** The recipient check (step 6 above) is green, and
+   `tools/sops-rekey.sh --list …` finds nothing left.
+2. **Each YubiKey, alone.** `sops decrypt <file> > /dev/null` with one key plugged in at a
+   time. Use `secrets/nixmain-store.yaml` and `secrets/nixsurfer-store.yaml`: no machine
+   reads those two, so no other step proves them.
+3. **Each flake host** builds the branch and dry-activates it. sops-nix decrypts for real
+   in a dry activation — it renders a new generation under `/run/secrets.d/` and leaves
+   `/run/secrets` pointing at the live one — so this proves the host opens every file it
+   reads, lists what would restart, and comparing the two generations proves that no value
+   changed:
+
+       src=$(nix flake metadata --json . | jq -r .path)
+       nix copy --no-check-sigs --to ssh://root@<host> "$src"
+       ssh root@<host> nix build --no-link --print-out-paths \
+         "path:$src#nixosConfigurations.<host>.config.system.build.toplevel"
+       ssh root@<host> <that toplevel>/bin/switch-to-configuration dry-activate
+       # then, on the host: cmp every file of the new generation against the live one,
+       # printing names only
+
+   The source is copied and the host builds it, because a station cannot hold msa2's
+   images.
+4. **Each container that decrypts its own file** dry-activates its new system from the
+   inside. Its system path is `SYSTEM_PATH` in the new toplevel's
+   `etc/nixos-containers/<name>.conf`:
+
+       systemd-run -M <name> --wait --pipe -q <SYSTEM_PATH>/bin/switch-to-configuration dry-activate
+
+5. **watchpi** opens each file it reads with the `sops` its Gatus wrapper uses and its own
+   key (`/var/lib/manamesh/age.key`), output discarded. After the landing, restart Gatus
+   once, so the long-running reader has opened them too.
+6. **The break-glass copy**, when that key changed: the drill in
+   [`runbook-breakglass.md`](runbook-breakglass.md).

@@ -103,8 +103,10 @@ Secrets are sops-encrypted to the host age keys + **both YubiKeys** + the offlin
 ```sh
 nix develop --command sops app/<svc>/secrets.yaml                     # edit interactively
 nix develop --command sops set app/<svc>/secrets.yaml '["k"]' '"v"'  # set one key (value is JSON)
-nix develop --command sops updatekeys app/<svc>/secrets.yaml          # re-key after .sops.yaml change
+nix develop --command sops updatekeys app/<svc>/secrets.yaml          # a recipient was ADDED in .sops.yaml
 ```
+
+A recipient that **leaves** — a lost YubiKey, an exposed key — is not `updatekeys`, which keeps the data key the leaving key has already held: it is `tools/sops-rekey.sh`, one touch per file ([`docs/runbook-sops.md`](docs/runbook-sops.md), "When a recipient changes"). The break-glass key is made, tested and used on an offline stick only ([`docs/runbook-breakglass.md`](docs/runbook-breakglass.md)).
 
 The devShell also brings `age` / `ssh-to-age` / `jq`; system-level `pcscd` must be up for the YubiKey (see `flake.nix`).
 

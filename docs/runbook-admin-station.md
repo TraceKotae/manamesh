@@ -39,7 +39,8 @@ reads exactly like a broken setup but is not. Just run it again and touch the ke
   so a bare `sops` fails with *executable file not found*.
 - on nixsurfer: plain `sops <file>` — the plugin is a system package there (ADR-0022).
 - follow [`runbook-sops.md`](runbook-sops.md) for any edit, and check the recipient set after
-  writing: no gate catches a wrong-recipient encryption, the box only fails at activation.
+  writing. In this repo the gate checks it too; in the five box repos nothing does, and a
+  wrong-recipient encryption only fails when that box activates.
 
 **The forge and GitLab.** Each station holds its own tokens (`glab-workstation-<host>`, scopes
 `api` + `write_repository`), and git routes by remote host through
@@ -144,8 +145,10 @@ and `chattr +i`. From then on the bind mount serves it.
   `sudo systemd-cryptenroll --unlock-fido2-device=<survivor> --fido2-device=<new>` plus the
   `--fido2-with-…` flags above — paths from `systemd-cryptenroll --fido2-device=list`, because
   `auto` refuses to choose between two. Then wipe the lost key's slot.
-- **Both lost.** Decrypt `secrets/nixsurfer-store.yaml` with the break-glass age identity from
-  its paper, on any machine with a clone (nixmain has one).
+- **Both lost.** The store's recovery key is in `secrets/nixsurfer-store.yaml`, and with both
+  YubiKeys gone only the break-glass key opens it. That key is typed on the offline stick and
+  nowhere else, so the recovery key is read off the stick's screen — "Using it" in
+  [`runbook-breakglass.md`](runbook-breakglass.md) — never decrypted on a station.
   `sudo systemd-cryptsetup attach nixsurfer-store /var/lib/nixsurfer-store.img -` asks for the
   recovery key, then `sudo systemctl start nixsurfer-store.target` does the rest. Enroll new
   YubiKeys before anything else.
@@ -191,7 +194,8 @@ The order matters, because each step is what makes the next one provable.
 ## Losing a station
 
 A lost or stolen admin station costs a revocation, not a re-key, and that is by design — no
-admin station is a sops recipient, so no manamesh secret was ever readable on its disk.
+admin station is a sops recipient, so no manamesh secret is readable on its disk. (NixMain's
+host key was one until 2026-10-01; it left with ADR-0009's amendment of that day.)
 
 1. Remove its peer from `admin`, `acc_hub`, `acc_status` and its `frd_me_*` group in
    `netbird/groups.tf`, and merge. The mesh reconcile applies it within ~30 minutes; to cut it
@@ -210,10 +214,12 @@ admin station is a sops recipient, so no manamesh secret was ever readable on it
 ## Losing a YubiKey
 
 The other key opens everything — both are recipients of every secret (`.sops.yaml`). Enroll a
-replacement from the surviving key, then remove the lost one from `.sops.yaml` and re-key every
-file (`sops updatekeys`, and the five box repos too). If **both** are gone, the offline
+replacement from the surviving key, then swap the lost one for it in `.sops.yaml` and re-key
+every file with `tools/sops-rekey.sh --replace <lost>=<new>`, here and in the five box repos
+("When a recipient changes" in [`runbook-sops.md`](runbook-sops.md)). Not `sops updatekeys`:
+that keeps the data key the lost YubiKey can still open. If **both** are gone, the offline
 break-glass key is the way back in; it is the only path, so treat it as the real backstop
-(ADR-0009).
+(ADR-0009, [`runbook-breakglass.md`](runbook-breakglass.md)).
 
 A key lost while it still opens the estate is an emergency, not a chore: until its identity is
 out of `.sops.yaml` and every file re-keyed, whoever holds it can read every secret the estate

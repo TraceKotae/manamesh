@@ -127,7 +127,10 @@ drained to their component folders 2026-08-21, `docs-colocate-drain`):
   producers + assembler + tts + Matrix).
 - [`runbook-nixcache.md`](runbook-nixcache.md) — the in-estate nix cache lane.
 - [`runbook-sops.md`](runbook-sops.md) — editing sops secrets: the traps and the
-  procedure (moved out of CLAUDE.md; the wrapper that enforces it is queued).
+  procedure (moved out of CLAUDE.md; the wrapper that enforces it is queued), and what to
+  do when a recipient is added or leaves.
+- [`runbook-breakglass.md`](runbook-breakglass.md) — the break-glass key: making it,
+  testing a copy and using it, on an offline stick only (ADR-0009).
 - [`runbook-admin-station.md`](runbook-admin-station.md) — the two admin stations: what each
   can do, editing secrets with the YubiKey, adding a station, and losing one (ADR-0089).
 - [`runbook-omada-stats.md`](runbook-omada-stats.md) — router/network stats export
