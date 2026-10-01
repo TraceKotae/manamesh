@@ -41,6 +41,22 @@ class TestNothingToDraw(unittest.TestCase):
             hs.pi_round_jobs(a_round({"wallpi": {"stage": "committed"}}), {}, {}), [])
 
 
+class TestABoxThatIsNotAnObject(unittest.TestCase):
+    def test_it_reads_as_a_box_with_no_stage_and_the_tick_survives(self):
+        """The press writes every box as an object. If one ever is not, this function must
+        still return: it runs inside hoststats' snapshot, and an exception there is a tick
+        that writes nothing — the whole wall on a stale feed over one malformed entry. Found
+        by running random rounds through it, 2026-10-01; the loop already tolerated such a
+        box and the `moving` line above it did not."""
+        r = a_round({"wallpi": "junk", "forgepi": {"stage": "building", "tip": "a" * 40}})
+        jobs = {j["host"]: j for j in hs.pi_round_jobs(r, {}, {})}
+        self.assertEqual(sorted(jobs), ["forgepi", "wallpi"])
+        self.assertEqual(acts_of([jobs["wallpi"]])[0], ("merged", "wait"))
+        concluded = a_round({"wallpi": "junk"})
+        concluded["pi_round"]["verdict"] = "red"
+        self.assertEqual([j["host"] for j in hs.pi_round_jobs(concluded, {}, {})], ["wallpi"])
+
+
 class TestConcludedRound(unittest.TestCase):
     """2026-09-23: the round red on its stall bound while boxes sat at `building` /
     `waiting-builder`; the lane landed every box overnight, and the wall kept drawing
@@ -224,6 +240,76 @@ class TestEmitRuleOnAFinishedRound(unittest.TestCase):
         self.assertEqual(len(hs.pi_round_jobs(r, {"wallpi": {}}, {})), 1)
         self.assertEqual(len(hs.pi_round_jobs(r, {"wallpi": {"current_system": TOP}},
                                               {"targets": {}})), 1)
+
+
+class TestTheLapAfterTheVerdict(unittest.TestCase):
+    """[[hoststats-finished-work]] (Daniel, 2026-09-29: the round "draws as one set while it
+    runs and holds three minutes after its verdict"). The boxes that committed keep their
+    records for the window after the verdict, each saying `ended`, all at the one moment —
+    and the ways that could lie are a lap with no end to time it by, a lap for a box that
+    did not commit, and a round that never leaves the feed."""
+
+    NOW = hs._epoch("2026-09-28T18:52:00Z")
+    VERDICT_AT = "2026-09-28T18:50:14Z"
+
+    def concluded(self, boxes, verdict="green", updated=VERDICT_AT):
+        r = a_round(boxes, started="2026-09-28T18:13:05Z")
+        r["pi_round"].update(verdict=verdict, updated=updated)
+        return r
+
+    def test_the_committed_set_holds_together_from_the_verdict(self):
+        r = self.concluded({n: {"stage": "committed", "tip": "a" * 40,
+                                "note": "booted into its new system"}
+                            for n in ("buildpi", "forgepi", "wallpi", "watchpi")})
+        jobs = hs.pi_round_jobs(r, {}, {}, now=self.NOW)
+        self.assertEqual([j["host"] for j in jobs], ["buildpi", "forgepi", "wallpi", "watchpi"])
+        self.assertEqual({j["ended"] for j in jobs}, {hs._epoch(self.VERDICT_AT)})
+        self.assertEqual({st for j in jobs for _, st in acts_of([j])}, {"done"})
+        # the wall leads the verdict with the producer's own word, not a stage's sentence
+        self.assertEqual({j["note"] for j in jobs}, {"committed"})
+
+    def test_the_lap_keeps_the_id_the_walk_had(self):
+        moving = a_round({"wallpi": {"stage": "booted", "tip": "a" * 40}},
+                         started="2026-09-28T18:13:05Z")
+        (walking,) = hs.pi_round_jobs(moving, {}, {}, now=self.NOW)
+        (lap,) = hs.pi_round_jobs(self.concluded({"wallpi": {"stage": "committed"}}), {}, {},
+                                  now=self.NOW)
+        self.assertEqual(lap["id"], walking["id"])
+        self.assertNotIn("ended", walking)
+
+    def test_the_set_leaves_the_feed_after_the_window(self):
+        r = self.concluded({"wallpi": {"stage": "committed"}})
+        at = hs._epoch(self.VERDICT_AT)
+        self.assertEqual(len(hs.pi_round_jobs(r, {}, {}, now=at + hs.FINISHED_KEEP_S - 1)), 1)
+        self.assertEqual(hs.pi_round_jobs(r, {}, {}, now=at + hs.FINISHED_KEEP_S), [])
+
+    def test_a_verdict_with_no_readable_stamp_grants_no_lap(self):
+        """An end with no time could never leave the feed: no lap, the rule before this one."""
+        for updated in (None, "not-a-time"):
+            r = self.concluded({"wallpi": {"stage": "committed"}}, updated=updated)
+            self.assertEqual(hs.pi_round_jobs(r, {}, {}, now=self.NOW), [], repr(updated))
+
+    def test_all_committed_with_no_verdict_yet_is_still_nothing(self):
+        """A round whose press died before writing its verdict must not draw for ever."""
+        r = a_round({"wallpi": {"stage": "committed"}})
+        r["pi_round"]["updated"] = self.VERDICT_AT
+        self.assertEqual(hs.pi_round_jobs(r, {}, {}, now=self.NOW), [])
+
+    def test_a_red_round_laps_what_committed_and_keeps_what_needs_a_hand(self):
+        """A failure that needs a hand is not a lap: the reverted box stays, with no `ended`,
+        until it is healed; a box healed since still just leaves."""
+        r = self.concluded({"buildpi": {"stage": "committed", "tip": "a" * 40},
+                            "forgepi": {"stage": "reverted", "tip": "b" * 40},
+                            "wallpi": {"stage": "failed", "tip": "c" * 40}}, verdict="red")
+        pib = {"targets": {"wallpi": {"toplevel": TOP}, "forgepi": {"toplevel": TOP + "f"}}}
+        pis = {"wallpi": {"current_system": TOP}, "forgepi": {"current_system": TOP + "old"}}
+        jobs = {j["host"]: j for j in hs.pi_round_jobs(r, pis, pib, now=self.NOW)}
+        self.assertEqual(sorted(jobs), ["buildpi", "forgepi"])
+        self.assertEqual(jobs["buildpi"]["ended"], hs._epoch(self.VERDICT_AT))
+        self.assertNotIn("ended", jobs["forgepi"])
+        self.assertEqual(dict(acts_of([jobs["forgepi"]]))["booted"], "bad")
+        late = hs.pi_round_jobs(r, pis, pib, now=self.NOW + hs.FINISHED_KEEP_S)
+        self.assertEqual([j["host"] for j in late], ["forgepi"])
 
 
 class TestRecordShape(unittest.TestCase):

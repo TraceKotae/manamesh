@@ -1264,6 +1264,86 @@ def assert_lapshot(m, r):
             n.get("count") == "6 done", repr(n.get("count")))
 
 
+def assert_ends(m, r):
+    """How the producers behind hoststats end ([[hoststats-finished-work]]): the fixture is
+    the COLLECTOR's own output for queues the harness builds (preview.scenario_ends), so each
+    check here reads producer and page together — obsidianai's messages through the builder
+    this page still carries for them, the speech portal and the Pi round through the contract
+    with no code of their own.
+
+    Settled DOM only, like `laps`: what must be gone ended 200 s before the fixture was built.
+    """
+    n = m.get("nodes") or {}
+    order = [row["job"] for row in n.get("rows") or []]
+    rows = {}
+    for row in n.get("rows") or []:
+        rows.setdefault(f'{row["host"]} · {row["job"]}' if row["job"].startswith("pi round")
+                        else row["job"], row)
+    green = ["oai · Guitar practice plan", "tts · ephemeral · higgs"]
+    red = ["oai · Weekend trip", "oai · Tax return", "oai · briefing", "tts · audiobook · kokoro"]
+    pis = [f"{box} · pi round · 8826dec2" for box in ("buildpi", "forgepi", "wallpi", "watchpi")]
+    missing = [j for j in green + red + pis if j not in rows]
+    r.check("ends: every lane inside its three minutes drew", not missing, f"missing {missing}")
+    gone = [j for j in ("oai · Old chat", "tts · briefing · higgs") if j in rows]
+    r.check("ends: work that ended more than three minutes ago draws nothing, though it is "
+            "still on the wire", not gone, f"still drawn: {gone}")
+    if missing:
+        return
+    cls = {j: rows[j]["cls"].split() for j in green + red + pis}
+    r.check("ends: what passed holds green and what failed holds red",
+            all("done" in cls[j] for j in green + pis) and all("bad" in cls[j] for j in red),
+            str({j: " ".join(c) for j, c in cls.items()}))
+
+    # -- obsidianai: the message's own walk, completed where it stood
+    spoken = rows["oai · Guitar practice plan"]
+    r.check("ends: a message read aloud ticks every station of its walk and says it is done",
+            spoken["names"] == ["transcribe", "reply", "speak"] and spoken["st"] == ["ok"] * 3
+            and spoken["note"].startswith("✓ done · "),
+            f"{spoken['names']} {spoken['st']} {spoken['note']!r}")
+    failed = rows["oai · Weekend trip"]
+    r.check("ends: a reply that failed crosses its station and names it",
+            failed["st"] == ["bad"] and failed["note"].startswith("reply failed · "),
+            f"{failed['st']} {failed['note']!r}")
+    # ⭐ Daniel, 2026-10-01: a message that ends without an answer is red. The worker could
+    # not make the voice note out, so nothing ran at `reply` or `speak` — they stay unlit
+    # rather than ticked, and the lane keeps the three stations its room engraved.
+    rejected = rows["oai · Tax return"]
+    r.check("ends: a voice note that got no answer is red where it stopped, the rest unlit",
+            rejected["names"] == ["transcribe", "reply", "speak"]
+            and rejected["st"] == ["bad", "wait", "wait"]
+            and rejected["note"].startswith("transcribe failed · "),
+            f"{rejected['names']} {rejected['st']} {rejected['note']!r}")
+    briefing = rows["oai · briefing"]
+    r.check("ends: a briefing delivered without its reading is red at speak",
+            briefing["st"] == ["ok", "bad"] and briefing["note"].startswith("speak failed · "),
+            f"{briefing['st']} {briefing['note']!r}")
+    live = rows.get("oai · Avernus session planning")
+    r.check("ends: a message still walking is not a lap",
+            live is not None and not {"done", "bad"} & set(live["cls"].split())
+            and live["note"].startswith("chat · reply "), repr(live and (live["cls"], live["note"])))
+    # A finished strip keeps the slot its walk had: the live reply arrived between two
+    # messages that have since ended, and stays between them.
+    oai = [j for j in order if j.startswith("oai · ")]
+    r.check("ends: a finished strip keeps its slot among the ones still walking",
+            oai == ["oai · Guitar practice plan", "oai · Avernus session planning",
+                    "oai · Weekend trip", "oai · Tax return", "oai · briefing"], str(oai))
+
+    # -- the contract's producers: no page code, so these read the COLLECTOR's shape
+    done, broke = rows["tts · ephemeral · higgs"], rows["tts · audiobook · kokoro"]
+    r.check("ends: a render that ended keeps its engine's stations, a failed one red at render",
+            done["names"] == ["queue", "card", "render"] and done["st"] == ["ok"] * 3
+            and broke["names"] == ["queue", "render"] and broke["st"] == ["ok", "bad"]
+            and broke["note"].startswith("render failed · "),
+            f"{done['names']} {done['st']} / {broke['names']} {broke['st']} {broke['note']!r}")
+    r.check("ends: the Pi round holds as one set after its verdict, each lane on its own box",
+            all(rows[j]["host"] == j.split(" · ")[0] and rows[j]["st"] == ["ok"] * 6
+                and rows[j]["note"].startswith("✓ committed · ") for j in pis)
+            and len({rows[j]["note"] for j in pis}) == 1,
+            str({j: (rows[j]["host"], rows[j]["note"]) for j in pis}))
+    r.check("ends: the header counts running and done apart",
+            n.get("count") == "1 running · 10 done", repr(n.get("count")))
+
+
 def assert_ttslanes(m, r):
     """The speech portal's lanes and a whisper wait ([[gpu-work-on-the-wall]]): every shape the
     tts producer emits drew with no hub code, the counted render filled to its pieces, the
@@ -1366,9 +1446,14 @@ def assert_netbird(m, r):
     r.check("netbird: a walk in progress keeps its passed stations lit",
             walking["walked"] and walking["indet"] == [False, False, True, False],
             str(walking["indet"]))
-    r.check("netbird: the resolved lap lights every station and says so",
+    # The resolved incident is FINISHED work since [[hoststats-finished-work]]: the collector's
+    # record carries `ended`, so the wall draws the lap every lane shares — receded, the
+    # vendor's own word leading the verdict — instead of a live lane that merely said so.
+    r.check("netbird: the resolved lap lights every station and says so, the wall's one way",
             lap["walked"] and not any(lap["indet"]) and len(lap["indet"]) == 4
-            and lap["note"] == "resolved", f"{lap['indet']} {lap['note']!r}")
+            and lap["st"] == ["ok"] * 4 and "done" in lap["cls"].split()
+            and lap["note"].startswith("✓ resolved · "),
+            f"{lap['indet']} {lap['st']} {lap['cls']!r} {lap['note']!r}")
     r.check("netbird: a degraded component draws no track, its status as the note",
             comp["arcs"] == [] and comp["note"] == "partial outage",
             f"{comp['arcs']} {comp['note']!r}")
@@ -1660,6 +1745,7 @@ PLAN = {
     "jobs": (assert_jobs, False),
     "laps": (assert_laps, False),
     "lapshot": (assert_lapshot, False),
+    "ends": (assert_ends, False),
     "ttslanes": (assert_ttslanes, False),
     "speak": (assert_speak, False),
     "bots": (assert_bots, False),

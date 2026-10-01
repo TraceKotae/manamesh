@@ -44,6 +44,13 @@ What the hub's "msa2 job board" card renders from this:
     builds) append here the same way and need no hub change at all. `statuspage_jobs`
     relays a collector whose records are lanes already: a vendor's open incidents,
     named by the vendor as their host ([[netbird-status-on-wall]]).
+  * finished work ([[hoststats-finished-work]]): what has just ENDED stays on the feed
+    FINISHED_KEEP_S with `ended` and its verdict in its acts, so the wall holds every lane
+    three minutes, green or red — obsidianai's messages, the speech portal's renders and
+    the Pi round at its verdict. Additive to v6: a capture from before it draws on today's
+    page exactly as it did. NOT whisper's unclaimed job: nothing here knows whose a job
+    was once it has ended (the claims below land late), so its ending waits for the
+    session that makes the claim exact ([[recording-finished-work]]).
 
 The `containers` section (docker ps + a ~1.5 s docker-stats sample) is NOT collected
 since v4: nothing on the wall has read it since the ranking left on 2026-08-11, and
@@ -178,6 +185,31 @@ WHISPER_STATE = "/var/lib/whisper/state/job.json"
 # A job file that stops moving for this long belongs to a whisper that died mid-job
 # (its clearing `finally` never ran) — the relay's own 600 s stale rule.
 WHISPER_STALE_S = 600
+
+# ⭐ FINISHED WORK ([[hoststats-finished-work]], ADR-0081's amendment). A producer keeps what
+# has just finished on the feed, saying when it ended (`ended`, epoch seconds) and how (its
+# acts: a `bad` one failed it), and the WALL owns how long it draws — its DONE_LAP_S, three
+# minutes, timed on this payload's clock. So this is only how long finished work stays ON THE
+# WIRE: the lap plus room for a tick, never the lap itself. Every producer in this file reads
+# the end from what the work itself wrote (a `completed_at`, the round's verdict stamp), so
+# a message that finished while nobody watched still shows its lap to a
+# wall opened inside it. The gate holds this above the page's own constant ($HUB_APP_JS,
+# test_hoststats.TestFinishedWork): raised there and not here, every lap would end early
+# with nothing red.
+FINISHED_KEEP_S = 300
+# Finished work is bounded by TIME: every row that ended inside FINISHED_KEEP_S is on the
+# feed. This is only the guard against a queue that closes rows by the hundred — past it the
+# oldest are left out and `degraded` says so. A bound by COUNT alone dropped lanes in silence:
+# a render that failed two minutes ago vanished behind twelve quick ones that finished after
+# it (found in review, 2026-10-01; the wall's own law is that nothing is counted and dropped).
+FINISHED_GUARD = 50
+
+
+def _finished_since(now: float) -> str:
+    """The text every `completed_at` inside the wire window compares at or above. Both queues
+    stamp `datetime.isoformat()` in UTC, which orders as text. Two seconds early on purpose:
+    SQL only narrows the read, and the exact cut is made on the parsed stamp."""
+    return datetime.fromtimestamp(now - FINISHED_KEEP_S - 2, timezone.utc).isoformat()
 
 # WAN latency + jitter (hosts/msa2/netlat.nix, ~1 min while the home screen is up).
 # Relayed rather than given a route: eight numbers belong beside the vitals at the same
@@ -616,6 +648,10 @@ _OAI_BRIEFING_RENDER = "{date}_morning-briefing"
 # engraved — never by the type of whichever job happens to be open, which is what
 # made a typed `!new` read `room` and then `chat` halfway through.
 _OAI_FIRST_KIND = {"transcribe": "voice", "room": "room"}
+# A chain's links in the order the backend writes them (src/api/router.py): the first job
+# (transcribe or create_room), the reply its completion chains, the speech that reply's
+# completion chains in a room reading aloud. The furthest one is where a message ended.
+_OAI_LINK = {"ask_claude": 1, "speak_reply": 2}
 # How long a message may sit with its first job DONE and its reply row not yet
 # written. The backend completes the first job, talks to Matrix, and only then
 # inserts the reply (src/api/router.py) — measured on msa2 2026-08-24 across 24 live
@@ -636,6 +672,30 @@ def _oai_key(jid, conv, msg) -> str:
     return f"{conv}:{msg}" if msg else f"job:{jid}"
 
 
+def _oai_reply_coming(con, jid, jtype) -> bool | None:
+    """Does a DONE first link's own result say the backend chains a reply behind it?
+
+    The tests are the backend's own branches (src/api/router.py `_complete_transcribe` /
+    `_complete_create_room`): a rejected voice note, an empty transcription, a room whose
+    sender is unknown chain NOTHING. True = a reply follows; False = the worker's result says
+    none will; None = the result could not be read as one, which is not an answer either way.
+    """
+    row = con.execute("SELECT result FROM jobs WHERE id = ?", (jid,)).fetchone()
+    try:
+        result = json.loads((row[0] if row else None) or "null")
+    except ValueError:
+        return None
+    if not isinstance(result, dict):
+        return None
+    if result.get("rejected"):
+        return False
+    if jtype == "transcribe":
+        return bool(result.get("transcription"))
+    if jtype == "create_room":
+        return bool(result.get("sender"))
+    return True
+
+
 def _oai_handoff(con, first_of, chained, gapped) -> dict:
     """Messages caught mid-handoff: first job done, reply row not written yet.
 
@@ -644,26 +704,16 @@ def _oai_handoff(con, first_of, chained, gapped) -> dict:
     the gap draws nothing and the strip despawns and respawns anyway.
 
     The candidates are already narrow — a first link finished inside _OAI_HANDOFF_S
-    with no `ask_claude` beside it — so this is the only place that pays to read a
-    `result`, and on almost every tick it reads none. The tests are the backend's own
-    branches (src/api/router.py `_complete_transcribe` / `_complete_create_room`): a
-    rejected voice note, an empty transcription, a room whose sender is unknown chain
-    NOTHING, and a row promising a reply nobody will write is the wall lying.
+    with no `ask_claude` beside it — so this is one of the two places that pay to read a
+    `result` (`_oai_finished` is the other), and on almost every tick it reads none. Held
+    only while the first job's own result says a reply is coming (`_oai_reply_coming`): a
+    row promising a reply nobody will write is the wall lying.
     """
     out = {}
     for mid, (jid, jtype, vault, title, done_at, speaks) in gapped.items():
         if mid in chained:
             continue
-        row = con.execute("SELECT result FROM jobs WHERE id = ?", (jid,)).fetchone()
-        try:
-            result = json.loads((row[0] if row else None) or "{}")
-        except ValueError:
-            result = {}
-        if not isinstance(result, dict) or result.get("rejected"):
-            continue
-        if jtype == "transcribe" and not result.get("transcription"):
-            continue
-        if jtype == "create_room" and not result.get("sender"):
+        if _oai_reply_coming(con, jid, jtype) is not True:
             continue
         first = first_of[mid]
         out[mid] = {"key": f"{mid[0]}:{mid[1]}", "kind": _OAI_FIRST_KIND[first],
@@ -705,6 +755,103 @@ def _oai_speak_handoff(con, first_of, spoken, answered) -> dict:
                              {"name": "reply", "st": "done"},
                              {"name": "speak", "st": "wait", "since": done_at}]}
     return out
+
+
+def _oai_finished(con, now, tails, first_of, chained) -> list[tuple]:
+    """The messages whose chain has just ENDED, as rows that still carry their walk and say
+    when it ended ([[hoststats-finished-work]]) — so the wall holds each lane three minutes,
+    green or red, instead of losing it the moment its last job closes.
+
+    A chain has ended when its furthest link (`tails`) closed inside FINISHED_KEEP_S — and
+    it is not still walking: a message with a link open, or held mid-handoff, already has a
+    row this tick, and obsidianai_jobs ships one row per key. The verdict is the WORKER's, never
+    worked out here: a `failed` job reds its own station, and so does a first link whose
+    result says no reply will come — a voice note it could not make out, nothing heard, a
+    room with no sender (Daniel, 2026-10-01: red, on the wall's ordinary three minutes; the
+    room has already been told). Stations the walk never reached stay as they were engraved,
+    unlit: the row keeps the shape its lane had, so it completes in place.
+
+    What draws nothing, as before: a first link that promised a reply which never came inside
+    the handoff bound, and one whose result cannot be read. How those ended is unread, and a
+    verdict made up here would be the wall lying. Measured on msa2 2026-10-01: neither has
+    occurred in 139 chains; one first link was rejected, none failed.
+    """
+    rows = []
+    for mid, (_rank, jtype, status, at, jid, vault, title, tts, audio) in tails.items():
+        if status not in ("done", "failed") or at is None or now - at >= FINISHED_KEEP_S:
+            continue
+        first = first_of.get(mid)
+        end = "bad" if status == "failed" else "done"
+        # Engraved from arrival in a room that reads aloud — the rule the open rows follow.
+        speak = [{"name": "speak", "st": "wait"}] if tts else []
+        if jtype == "speak_reply":
+            lane, kind = "speech", _OAI_KIND["speak_reply"]
+            acts = [{"name": "speak", "st": end}]
+            if mid in chained:
+                kind = _OAI_FIRST_KIND[first] if first else _OAI_KIND["ask_claude"]
+                acts = [*([{"name": first, "st": "done"}] if first else []),
+                        {"name": "reply", "st": "done"}, *acts]
+        elif jtype == "ask_claude":
+            lane = "claude"
+            kind = _OAI_FIRST_KIND[first] if first else _OAI_KIND["ask_claude"]
+            acts = [*([{"name": first, "st": "done"}] if first else []),
+                    {"name": "reply", "st": end}, *speak]
+        else:
+            # The first link is as far as the message got. Failed, it is red by its own
+            # status; done with nothing behind it, its result decides.
+            if status == "done" and _oai_reply_coming(con, jid, jtype) is not False:
+                continue
+            head = "transcribe" if jtype == "transcribe" or audio else "room"
+            lane, kind = "transcribe", _OAI_FIRST_KIND[head]
+            acts = [{"name": head, "st": "bad"}, {"name": "reply", "st": "wait"}, *speak]
+        rows.append((mid, {"key": f"{mid[0]}:{mid[1]}", "kind": kind, "vault": vault,
+                           "room": title, "lane": lane, "acts": acts, "ended": at}))
+    return rows
+
+
+def _oai_finished_solo(con, now, ep, degraded) -> list[tuple]:
+    """The jobs that are each their own row — briefings and digests carry no message — and
+    have just ended, on the same terms as `_oai_finished`.
+
+    The morning briefing's reading is BEST-EFFORT inside its one job (briefing.py): a render
+    that fails does not fail the job, and the worker says so in its result (`audio`). So a
+    done briefing whose `audio` is false ends red at `speak` — the room was told "audio
+    unavailable this morning" — and one that says nothing about audio (a no-op re-run) leaves
+    the station unlit. A FAILED briefing failed before its reading began: every raise in the
+    handler sits above it.
+    """
+    closed = con.execute(
+        "SELECT j.id, j.type, j.status, j.conversation_id, j.message_id, j.vault_id, "
+        "j.created_at, j.completed_at, c.room_title, "
+        "CASE WHEN json_valid(j.result) THEN json_extract(j.result, '$.audio') END "
+        "FROM jobs j LEFT JOIN conversations c ON c.id = j.conversation_id "
+        "WHERE j.status IN ('done', 'failed') AND j.completed_at >= ? "
+        "AND j.type NOT LIKE 'recording_%' AND (j.message_id IS NULL OR j.type NOT IN "
+        "('transcribe', 'create_room', 'ask_claude', 'speak_reply')) "
+        "ORDER BY j.completed_at DESC LIMIT ?",
+        (_finished_since(now), FINISHED_GUARD + 1)).fetchall()
+    if len(closed) > FINISHED_GUARD:
+        degraded.append(f"obsidianai: over {FINISHED_GUARD} jobs ended inside "
+                        f"{FINISHED_KEEP_S // 60} min — the oldest are not drawn")
+    rows = []
+    for jid, jtype, status, conv, msg, vault, created, done_at, title, audio in \
+            closed[:FINISHED_GUARD]:
+        at = ep(done_at)
+        if at is None or now - at >= FINISHED_KEEP_S:
+            continue
+        kind = _OAI_KIND.get(jtype, jtype)
+        end = "bad" if status == "failed" else "done"
+        if jtype == "briefing_assemble":
+            spoke = "wait" if status == "failed" or audio is None else "done" if audio else "bad"
+            acts = [{"name": "briefing", "st": end}, {"name": "speak", "st": spoke}]
+        else:
+            acts = [{"name": _OAI_ACT.get(jtype, kind), "st": end}]
+        lane = ("transcribe" if jtype in _OAI_TRANSCRIBE_LANE
+                else "speech" if jtype in _OAI_SPEECH_LANE else "claude")
+        rows.append((ep(created), {"key": _oai_key(jid, conv, msg), "kind": kind,
+                                   "vault": vault, "room": title, "lane": lane,
+                                   "acts": acts, "ended": at}))
+    return rows
 
 
 def whisper_job(degraded: list[str]) -> dict | None:
@@ -776,7 +923,14 @@ def claim_by_recordings(whisper: dict | None, recordings: dict | None) -> None:
 
 def obsidianai_jobs(degraded: list[str], whisper: dict | None = None,
                     renders: dict[str, dict] | None = None) -> dict | None:
-    """obsidianai's open message jobs as pre-walked stage rows, plus lane depth.
+    """obsidianai's message jobs as pre-walked stage rows — the open ones, and the ones
+    that have just ended — plus lane depth.
+
+    A row carrying `ended` is FINISHED ([[hoststats-finished-work]]): its message's chain, or
+    its one job, closed at that epoch, and its acts say how — every reached station `done`, or
+    the one that failed `bad`. It stays on the feed FINISHED_KEEP_S under the key its walk
+    had, so the wall completes the lane in place and drops it three minutes after the end
+    (`_oai_finished`, `_oai_finished_solo`). A row without `ended` is still walking.
 
     [[obsidianai-wall-card]] (Daniel: the bots "can have a differing amount of
     stages"): a VOICE message is two chained db jobs — `transcribe`, whose completion
@@ -838,14 +992,21 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None,
             # done reply's result is the whole Claude answer, and this runs on the
             # 5 s lane). `audio` is pushed into SQL for the same reason; a
             # create_room counts as a transcription only when it actually carried
-            # audio, because its handler transcribes exactly then.
+            # audio, because its handler transcribes exactly then. `instr`, the exact
+            # test the open rows make in Python — never LIKE, where `_` matches any
+            # character and case is ignored, so a typed command that merely mentions
+            # an "audio filename" read as audio and its walk changed station at the
+            # handoff.
             first_of, chained, start_of, gapped = {}, set(), {}, {}
             spoken, answered = set(), {}
+            # ...and, for the messages that have just finished, each chain's FURTHEST
+            # link (`_oai_finished`).
+            tails = {}
             for (jid, jtype, status, conv, msg, vault, created, done_at, audio,
                  title, tts) in con.execute(
                     "SELECT j.id, j.type, j.status, j.conversation_id, "
                     "j.message_id, j.vault_id, j.created_at, j.completed_at, "
-                    "j.payload LIKE '%audio_filename%', c.room_title, c.tts FROM jobs j "
+                    "instr(j.payload, 'audio_filename') > 0, c.room_title, c.tts FROM jobs j "
                     "LEFT JOIN conversations c ON c.id = j.conversation_id "
                     "WHERE j.message_id IS NOT NULL AND j.type IN "
                     "('transcribe', 'create_room', 'ask_claude', 'speak_reply')"):
@@ -855,6 +1016,9 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None,
                                           or began < start_of[mid]):
                     start_of[mid] = began    # the MESSAGE arrived with its first job
                 at = _ep(done_at)
+                order = (_OAI_LINK.get(jtype, 0), began or 0)
+                if mid not in tails or order >= tails[mid][0]:
+                    tails[mid] = (order, jtype, status, at, jid, vault, title, tts, audio)
                 if jtype == "speak_reply":
                     spoken.add(mid)
                 elif jtype == "ask_claude":
@@ -869,6 +1033,8 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None,
                         gapped[mid] = (jid, jtype, vault, title, at, bool(tts))
             held = _oai_handoff(con, first_of, chained, gapped)
             held.update(_oai_speak_handoff(con, first_of, spoken, answered))
+            finished = _oai_finished(con, now, tails, first_of, chained)
+            solo = _oai_finished_solo(con, now, _ep, degraded)
         finally:
             con.close()
     except sqlite3.Error as exc:
@@ -937,6 +1103,18 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None,
                       "room": title, "lane": lane, "acts": acts}))
     for mid, row in held.items():
         rows.append((start_of.get(mid), row))
+    # The messages and jobs that have just ended ride the same list, each with `ended`, so
+    # the sort below leaves a finished strip in the slot its walk had.
+    # ⭐ One row per key, and this is the ONE place that rule is kept: what this tick
+    # already ships as walking — a message with a link open, or held mid-handoff — is never
+    # also shipped as ended. It covers the race as well: each SELECT above reads its own
+    # snapshot of the queue (a read opens no transaction), so a job the backend closes
+    # between the open-rows read and the chain scan is open in one and ended in the other;
+    # it ends on the next tick (found in review, 2026-10-01, by committing a completion
+    # between the two reads).
+    walking = {row["key"] for _, row in rows}
+    rows.extend((start_of.get(mid), row) for mid, row in finished if row["key"] not in walking)
+    rows.extend(entry for entry in solo if entry[1]["key"] not in walking)
     # Oldest first, by the MESSAGE's own arrival — so a strip keeps its slot from
     # arrival to answer instead of sliding down the zone each time the walk moves on.
     rows.sort(key=lambda r: r[0] or 0)
@@ -1089,12 +1267,14 @@ def _speak_from_render(act: dict, render: list[dict]) -> None:
 
 def tts_jobs(degraded: list[str], now: float | None = None,
              renders: dict[str, dict] | None = None) -> list[dict]:
-    """The speech portal's open jobs as contract lanes (ADR-0081, [[gpu-work-on-the-wall]]):
-    what is being spoken, on which engine, how far — and when it is only waiting.
+    """The speech portal's jobs as contract lanes (ADR-0081, [[gpu-work-on-the-wall]]): what
+    is being spoken, on which engine, how far — when it is only waiting, and, for
+    FINISHED_KEEP_S after the portal closes a row, that it ended and how (`ended`).
 
     TWO FILES the tts pod writes on msa2's own disk (the obsidianai direct-read mold):
       * the portal's queue DB — every `pending` and `processing` row, its target, the model
-        it asked for, and (migration 002) the `engine` the claim resolved;
+        it asked for, and (migration 002) the `engine` the claim resolved — and the rows it
+        has just closed, `done` or `failed`, with their `completed_at`;
       * the card engine's progress file (`tts-engine/v1`) — a Higgs render's wait for the
         card, its load, and piece k of n.
 
@@ -1140,6 +1320,10 @@ def tts_jobs(degraded: list[str], now: float | None = None,
             rows = con.execute(
                 f"SELECT {fields} FROM jobs WHERE status IN ('processing', 'pending') "
                 "ORDER BY created_at ASC LIMIT 12").fetchall()
+            closed = con.execute(
+                f"SELECT {fields}, completed_at FROM jobs WHERE status IN ('done', 'failed') "
+                "AND completed_at >= ? ORDER BY completed_at DESC LIMIT ?",
+                (_finished_since(now), FINISHED_GUARD + 1)).fetchall()
             named: dict[str, list[tuple]] = {}
             if names:
                 for name, *row in con.execute(
@@ -1167,14 +1351,46 @@ def tts_jobs(degraded: list[str], now: float | None = None,
 
     # A row's stations are worked out ONCE and shared by its lane and any station waiting on
     # it: `_higgs_acts` names a stale progress file in `degraded`, and twice is noise.
-    out: list[dict] = []
+    lanes: list[tuple] = []
     acts_of: dict[str, list[dict]] = {}
-    for row in rows:
+
+    def lane(row: tuple, acts: list[dict]) -> dict:
         jid, _status, target, engine = row[:4]
-        acts_of[jid] = _tts_acts(row, state, now, degraded)
-        out.append({"id": f"tts/{str(jid)[:8]}", "host": "msa2",
-                    "label": f"tts · {target}" + (f" · {engine}" if engine else ""),
-                    "acts": acts_of[jid]})
+        return {"id": f"tts/{str(jid)[:8]}", "host": "msa2",
+                "label": f"tts · {target}" + (f" · {engine}" if engine else ""), "acts": acts}
+
+    for row in rows:
+        acts_of[row[0]] = _tts_acts(row, state, now, degraded)
+        lanes.append((str(row[5] or ""), lane(row, acts_of[row[0]])))
+    # The renders that have just ENDED ([[hoststats-finished-work]]): the same lane under the
+    # same id, every station of its engine's walk done, with when the portal closed the row —
+    # the wall holds it three minutes and then drops it. A FAILED row reds `render`, the
+    # station whose audio never came: the row says whose fault it was (`fault`), not where in
+    # the walk it stopped, and the lane alarm (tts-lane-check) is where that is told.
+    if len(closed) > FINISHED_GUARD:
+        degraded.append(f"tts: over {FINISHED_GUARD} renders ended inside "
+                        f"{FINISHED_KEEP_S // 60} min — the oldest are not drawn")
+    for *row, completed in closed[:FINISHED_GUARD]:
+        ended = _iso_epoch(completed)
+        if ended is None or now - ended >= FINISHED_KEEP_S:
+            continue
+        if row[0] in acts_of:
+            # Each SELECT above reads its own snapshot of the queue, so a row the portal
+            # closed between the two is open in one and ended in the other. What this tick
+            # already ships as walking is not also shipped as ended; it ends on the next.
+            continue
+        shape = row[3] or row[4] or "higgs"
+        acts = [{"name": name, "st": "done"}
+                for name in (("queue", "card", "render") if shape == "higgs" else ("queue", "render"))]
+        if row[1] == "failed":
+            acts[-1]["st"] = "bad"
+        lanes.append((str(row[5] or ""), {**lane(tuple(row), acts), "ended": ended}))
+    # In the order the jobs ARRIVED, so a render that ends keeps the slot it walked in. The
+    # key is `created_at` as TEXT — what the query above orders the open rows by — and the
+    # sort is stable, so the open lanes stay exactly where the database put them, whatever a
+    # stamp looks like; parsed to epochs, one that would not parse jumped to the front.
+    lanes.sort(key=lambda entry: entry[0])
+    out = [rec for _, rec in lanes]
     for name, (claimed, walk) in (renders or {}).items():
         mine = [r for r in named.get(name, ())
                 if claimed is None or (_iso_epoch(r[5]) or 0) >= claimed]
@@ -1594,7 +1810,7 @@ def _epoch(v) -> int | None:
 
 
 def pi_round_jobs(press: dict | None, pis: dict | None,
-                  pib: dict | None) -> list[dict]:
+                  pib: dict | None, now: float | None = None) -> list[dict]:
     """Round 2's per-box walk as estate job records (ADR-0081) — the contract's
     first producer, and the only estate workload whose lanes name a box that is not
     msa2, which is the exact bug the contract replaced.
@@ -1608,10 +1824,14 @@ def pi_round_jobs(press: dict | None, pis: dict | None,
     which this asks instead:
 
       round still moving   -> every box, so the round reads as a set
-      round finished       -> only boxes NOT committed AND still off the tip
+      round finished       -> the boxes that committed, as FINISHED records, for the
+                              lap after the verdict — then only boxes NOT committed AND
+                              still off the tip
 
     A healed box drops out by itself; a real `reverted`/`failed` persists because the
-    box really is not on the tip. No latch, no clearing timer, no sticky red.
+    box really is not on the tip — a failure that needs a hand is not a lap. No latch,
+    no clearing timer, no sticky red. A box that heals after a red verdict still just
+    leaves: nothing stamps when it did.
 
     ⚠ A box that cannot be COMPARED (no pihealth entry, or no manifest toplevel) is
     KEPT, not dropped: what a probe could not look at is not a state it learned, and
@@ -1628,20 +1848,38 @@ def pi_round_jobs(press: dict | None, pis: dict | None,
     # `waiting-builder`, the lane landed all four overnight, and the wall still drew the
     # frozen walk because non-terminal stages alone read as "moving". The verdict ends
     # the walk; the heal check below still decides which boxes stay.
+    # (A box that is not an object reads as a box with no stage, the way the loop below
+    # reads it: `(b or {})` here raised on one, and an exception in this function is a tick
+    # that writes no snapshot at all.)
     moving = (rnd.get("verdict") is None
-              and any((b or {}).get("stage") not in PI_TERMINAL for b in boxes.values()))
+              and any((b if isinstance(b, dict) else {}).get("stage") not in PI_TERMINAL
+                      for b in boxes.values()))
+    # ⭐ The lap ([[hoststats-finished-work]]; Daniel, 2026-09-29: the round "draws as one set
+    # while it runs and holds three minutes after its verdict"). The press stamps `updated`
+    # with every write and writes the verdict last (update-press.py `write_round`; a
+    # concluded round is never written again), so on a round that carries a verdict that
+    # stamp IS when the round ended. Every box that committed keeps its record that long
+    # with `ended`, all on the one moment, so the set leaves together. A stamp that cannot
+    # be read grants no lap: an end with no time could never leave the feed.
+    now = time.time() if now is None else now
+    verdict_at = _epoch(rnd.get("updated")) if rnd.get("verdict") is not None else None
+    lapping = verdict_at is not None and now - verdict_at < FINISHED_KEEP_S
 
     jobs = []
     for name in sorted(boxes):
         b = boxes[name] if isinstance(boxes[name], dict) else {}
         stage = b.get("stage")
+        ended = None
         if not moving:
             if stage == "committed":
-                continue
-            top = (targets.get(name) or {}).get("toplevel")
-            cur = (pis.get(name) or {}).get("current_system")
-            if top and cur and top == cur:
-                continue        # the round ended red, the box has since been healed
+                if not lapping:
+                    continue
+                ended = verdict_at
+            else:
+                top = (targets.get(name) or {}).get("toplevel")
+                cur = (pis.get(name) or {}).get("current_system")
+                if top and cur and top == cur:
+                    continue    # the round ended red, the box has since been healed
         tip = b.get("tip")
         # A merge that was REFUSED never reached the builder, so the red belongs on
         # `merged`, not on `built` — same stage name, two different failures, and the
@@ -1661,11 +1899,16 @@ def pi_round_jobs(press: dict | None, pis: dict | None,
                 if a["since"] is None:
                     del a["since"]
             acts.append(a)
-        jobs.append({"id": "pi-round/%s/%s" % (name, (rnd or {}).get("started") or "?"),
-                     "host": name,
-                     "label": "pi round · %s" % (str(tip)[:8] if tip else "unmerged"),
-                     "acts": acts,
-                     "note": b.get("note") or None})
+        job = {"id": "pi-round/%s/%s" % (name, (rnd or {}).get("started") or "?"),
+               "host": name,
+               "label": "pi round · %s" % (str(tip)[:8] if tip else "unmerged"),
+               "acts": acts,
+               "note": b.get("note") or None}
+        if ended is not None:
+            # The wall leads a lap's verdict with the producer's own word, and the press's
+            # note for a box is a sentence about a stage it has left.
+            job.update(ended=ended, note="committed")
+        jobs.append(job)
     return jobs
 
 

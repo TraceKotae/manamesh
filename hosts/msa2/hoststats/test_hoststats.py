@@ -1152,15 +1152,17 @@ class TestObsidianaiJobs(unittest.TestCase):
             # ...and nothing is QUEUED: the reply row does not exist yet
             self.assertEqual(out["queue"], {"claude": 0, "transcribe": 0, "speech": 0})
 
-    def test_the_hold_is_bounded_and_a_chainless_first_link_draws_nothing(self):
+    def test_the_hold_is_bounded_and_a_chainless_first_link_is_never_held(self):
         """The hold's three exits. Past _OAI_HANDOFF_S the row drops rather than
-        becoming a permanent ghost; a rejected note and an empty transcription chain
-        NOTHING (src/api/router.py returns before create_job), so both must draw
-        nothing at all — a row promising a reply nobody will write is the wall
-        lying, and it would outlive the Matrix message that says so."""
-        for ago, result in ((hs._OAI_HANDOFF_S + 5, {"transcription": "late"}),
-                            (1, {"rejected": True}),
-                            (1, {"transcription": ""})):
+        becoming a permanent ghost — a reply that was promised and never came is an end
+        nobody recorded, so it draws nothing at all. A rejected note and an empty
+        transcription chain NOTHING (src/api/router.py returns before create_job): a row
+        promising a reply nobody will write is the wall lying, so neither is ever HELD.
+        Since [[hoststats-finished-work]] those two are not nothing either — the message
+        ENDED there, and TestObsidianaiFinished pins how that draws."""
+        for ago, result, drawn in ((hs._OAI_HANDOFF_S + 5, {"transcription": "late"}, 0),
+                                   (1, {"rejected": True}, 1),
+                                   (1, {"transcription": ""}, 1)):
             with tempfile.TemporaryDirectory() as tmp:
                 path = self._db(tmp, [
                     ("j1", "c1", "m1", "transcribe", "processing",
@@ -1169,7 +1171,9 @@ class TestObsidianaiJobs(unittest.TestCase):
                 self._finish(path, "j1", result, ago=ago)
                 with mock.patch.object(hs, "OBSIDIANAI_DB", path):
                     out = hs.obsidianai_jobs([])
-                self.assertEqual(out["jobs"], [], f"ago={ago} result={result}")
+                self.assertEqual([j for j in out["jobs"] if "ended" not in j], [],
+                                 f"held: ago={ago} result={result}")
+                self.assertEqual(len(out["jobs"]), drawn, f"ago={ago} result={result}")
 
     def test_a_typed_new_keeps_its_room_station_through_the_reply(self):
         """The chained reply inherits the station its first link engraved, and the
@@ -1359,13 +1363,21 @@ class TestObsidianaiJobs(unittest.TestCase):
     def test_the_speech_hold_holds_only_what_the_router_will_write(self):
         """Its exits: an answer with no text queues no speech, a room that does not read aloud
         queues none, a speech job that exists IS the walk (a finished one has ended it), a
-        result that is not JSON promises nothing, and nothing is held past the bound."""
-        cases = (("an empty answer", 1, {"response_text": ""}, 1, None),
-                 ("no answer at all", 1, {"error": "boom"}, 1, None),
-                 ("past the bound", hs._OAI_HANDOFF_S + 5, {"response_text": "late"}, 1, None),
-                 ("a room not reading aloud", 1, {"response_text": "hi"}, None, None),
-                 ("its speech already done", 1, {"response_text": "hi"}, 1, "done"))
-        for label, ago, result, tts, speech in cases:
+        result that is not JSON promises nothing, and nothing is held past the bound.
+
+        Not held is not nothing since [[hoststats-finished-work]]: the message ENDED at its
+        reply, so it rides the feed as a finished row — the `speak` station its room engraved
+        left unlit, because no reading ran. Only a chain whose furthest link carries no end
+        stamp draws nothing."""
+        spoken = [("reply", "done"), ("speak", "wait")]
+        cases = (("an empty answer", 1, {"response_text": ""}, 1, None, spoken),
+                 ("no answer at all", 1, {"error": "boom"}, 1, None, spoken),
+                 ("past the bound", hs._OAI_HANDOFF_S + 5, {"response_text": "late"}, 1, None,
+                  spoken),
+                 ("a room not reading aloud", 1, {"response_text": "hi"}, None, None,
+                  [("reply", "done")]),
+                 ("its speech already done", 1, {"response_text": "hi"}, 1, "done", None))
+        for label, ago, result, tts, speech, ended in cases:
             with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
                 path = self._db(tmp, [
                     ("j2", "c1", "m1", "ask_claude", "processing", self.T2, self.T2, "daily"),
@@ -1375,7 +1387,8 @@ class TestObsidianaiJobs(unittest.TestCase):
                     self._add(path, ("j3", "c1", "m1", "speak_reply", speech, self.T3, self.T3,
                                      "daily"))
                 out, walks = self._walks(path)
-                self.assertEqual(walks, {})
+                self.assertEqual([j for j in out["jobs"] if "ended" not in j], [], "held")
+                self.assertEqual(walks, {"c1:m1": ended} if ended else {})
         with tempfile.TemporaryDirectory() as tmp:
             import sqlite3
             path = self._db(tmp, [
@@ -1389,7 +1402,7 @@ class TestObsidianaiJobs(unittest.TestCase):
             deg = []
             with mock.patch.object(hs, "OBSIDIANAI_DB", path):
                 out = hs.obsidianai_jobs(deg)
-            self.assertEqual((out["jobs"], deg), ([], []))
+            self.assertEqual(([j for j in out["jobs"] if "ended" not in j], deg), ([], []))
 
     def _payload(self, path, jid, payload):
         import sqlite3
@@ -1435,6 +1448,414 @@ class TestObsidianaiJobs(unittest.TestCase):
             _, walks = self._walks(path)
         self.assertEqual(walks, {"c1:m1": [("room", "done"), ("reply", "wait"),
                                            ("speak", "wait")]})
+
+
+class TestObsidianaiFinished(unittest.TestCase):
+    """[[hoststats-finished-work]]: a message whose chain has ended stays on the feed with
+    `ended`, so the wall holds its lane three minutes, green or red (ADR-0081's amendment).
+
+    The ways that could lie: a message still walking shipped as finished (a link open, or a
+    handoff in flight); a finished one under another key, or in another slot, so the lane
+    respawns instead of completing in place; a failure drawn green; a verdict made up for an
+    end nobody recorded; a row that never leaves the feed."""
+
+    T0, T1, T2, T3 = ("2026-08-12T10:00:00+00:00", "2026-08-12T10:00:01+00:00",
+                      "2026-08-12T10:00:30+00:00", "2026-08-12T10:01:10+00:00")
+
+    def _close(self, path, jid, status="done", result=None, ago=1, whole=False,
+               connect=None):
+        """Close a job `ago` seconds back, as the backend's complete_job / fail_job do;
+        returns the epoch it wrote. `whole` writes the stamp on a whole second, which
+        `isoformat()` prints with no fraction at all."""
+        import sqlite3
+        from datetime import datetime, timedelta, timezone
+        at = datetime.now(timezone.utc) - timedelta(seconds=ago)
+        if whole:
+            at = at.replace(microsecond=0)
+        con = (connect or sqlite3.connect)(path)
+        con.execute("UPDATE jobs SET status = ?, completed_at = ?, result = ?, error = ? "
+                    "WHERE id = ?",
+                    (status, at.isoformat(), None if result is None else json.dumps(result),
+                     "boom" if status == "failed" else None, jid))
+        con.commit()
+        con.close()
+        return int(at.timestamp())
+
+    def _set(self, path, jid, column, value):
+        import sqlite3
+        con = sqlite3.connect(path)
+        con.execute(f"UPDATE jobs SET {column} = ? WHERE id = ?", (value, jid))
+        con.commit()
+        con.close()
+
+    def _jobs(self, path, whisper=None, renders=None):
+        with mock.patch.object(hs, "OBSIDIANAI_DB", path):
+            return hs.obsidianai_jobs([], whisper, renders)
+
+    @staticmethod
+    def _walk(row):
+        return [(a["name"], a["st"]) for a in row["acts"]]
+
+    def test_a_reply_that_has_ended_keeps_its_row_under_the_same_key_with_when(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _oai_db(self, tmp, [
+                ("j1", "c1", "m1", "ask_claude", "processing", self.T0, self.T1, "daily")])
+            (before,) = self._jobs(path)["jobs"]
+            self.assertNotIn("ended", before)
+            at = self._close(path, "j1", result={"response_text": "Here you go."}, ago=20)
+            out = self._jobs(path)
+        (row,) = out["jobs"]
+        self.assertEqual(row["key"], before["key"])          # the SAME lane, completing in place
+        self.assertEqual((row["ended"], row["kind"], row["room"], row["lane"]),
+                         (at, "chat", "Recap D&D sessions", "claude"))
+        self.assertEqual(self._walk(row), [("reply", "done")])
+        self.assertEqual(out["queue"], {"claude": 0, "transcribe": 0, "speech": 0})
+
+    def test_a_voice_message_ends_with_the_walk_its_first_link_engraved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _oai_db(self, tmp, [
+                ("j1", "c1", "m1", "transcribe", "done", self.T0, self.T1, "daily"),
+                ("j2", "c1", "m1", "ask_claude", "processing", self.T2, self.T2, "daily")])
+            at = self._close(path, "j2", result={"response_text": "hi"}, ago=10)
+            (row,) = self._jobs(path)["jobs"]
+        self.assertEqual((row["key"], row["kind"], row["ended"]), ("c1:m1", "voice", at))
+        self.assertEqual(self._walk(row), [("transcribe", "done"), ("reply", "done")])
+
+    def test_a_spoken_answer_ends_only_when_its_speech_does(self):
+        """In a room that reads aloud the reply is not the end: the walk goes on to `speak`,
+        and the message's end is the speech job's — at ITS stamp, not the reply's."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _oai_db(self, tmp, [
+                ("j1", "c1", "m1", "ask_claude", "processing", self.T0, self.T1, "daily"),
+                ("j2", "c1", "m1", "speak_reply", "processing", self.T2, self.T2, "daily")],
+                tts=1)
+            self._close(path, "j1", result={"response_text": "hi"}, ago=40)
+            (walking,) = self._jobs(path)["jobs"]
+            self.assertNotIn("ended", walking)
+            self.assertEqual(self._walk(walking), [("reply", "done"), ("speak", "on")])
+            at = self._close(path, "j2", result={"audio_path": "/data/x.opus"}, ago=5)
+            renders = {}
+            (row,) = self._jobs(path, renders=renders)["jobs"]
+        self.assertEqual((row["key"], row["ended"], row["lane"]), ("c1:m1", at, "speech"))
+        self.assertEqual(self._walk(row), [("reply", "done"), ("speak", "done")])
+        self.assertEqual(renders, {}, "a finished walk waits on no render")
+
+    def test_a_failed_job_reds_its_own_station_and_leaves_the_rest_as_engraved(self):
+        cases = (
+            # a reply that failed behind a voice note, in a room that reads aloud
+            ([("j1", "c1", "m1", "transcribe", "done", self.T0, self.T1, "daily"),
+              ("j2", "c1", "m1", "ask_claude", "processing", self.T2, self.T2, "daily")],
+             "j2", 1, "voice",
+             [("transcribe", "done"), ("reply", "bad"), ("speak", "wait")]),
+            # the speech that failed behind a posted answer
+            ([("j1", "c1", "m1", "ask_claude", "done", self.T0, self.T1, "daily"),
+              ("j2", "c1", "m1", "speak_reply", "processing", self.T2, self.T2, "daily")],
+             "j2", 1, "chat", [("reply", "done"), ("speak", "bad")]),
+            # a first link that failed outright
+            ([("j1", "c1", "m1", "transcribe", "processing", self.T0, self.T1, "daily")],
+             "j1", None, "voice", [("transcribe", "bad"), ("reply", "wait")]),
+            # a typed `!new` whose room job failed
+            ([("j1", "c1", "m1", "create_room", "processing", self.T0, self.T1, "dnd")],
+             "j1", None, "room", [("room", "bad"), ("reply", "wait")]),
+        )
+        for rows, failing, tts, kind, walk in cases:
+            with self.subTest(walk=walk), tempfile.TemporaryDirectory() as tmp:
+                path = _oai_db(self, tmp, rows, tts=tts)
+                at = self._close(path, failing, status="failed", ago=3)
+                (row,) = self._jobs(path)["jobs"]
+                self.assertEqual((row["key"], row["kind"], row["ended"]), ("c1:m1", kind, at))
+                self.assertEqual(self._walk(row), walk)
+
+    def test_a_first_link_that_chains_nothing_ends_red_where_it_stopped(self):
+        """Daniel, 2026-10-01: a message that ends without an answer is red, on the wall's
+        ordinary three minutes — the room has already been told. The verdict is the worker's
+        own result (the backend's branches in src/api/router.py), read here, never guessed."""
+        cases = (("transcribe", {"rejected": True}, None, "transcribe", "voice"),
+                 ("transcribe", {"transcription": ""}, None, "transcribe", "voice"),
+                 ("create_room", {"title": "Planning"}, None, "room", "room"),   # no sender
+                 ("create_room", {"rejected": True}, '{"audio_filename": "a.ogg"}',
+                  "transcribe", "voice"))
+        for jtype, result, payload, head, kind in cases:
+            with self.subTest(jtype=jtype, result=result), tempfile.TemporaryDirectory() as tmp:
+                path = _oai_db(self, tmp, [
+                    ("j1", "c1", "m1", jtype, "processing", self.T0, self.T1, "daily")], tts=1)
+                if payload:
+                    self._set(path, "j1", "payload", payload)
+                at = self._close(path, "j1", result=result, ago=2)
+                (row,) = self._jobs(path)["jobs"]
+                self.assertEqual((row["key"], row["kind"], row["ended"], row["lane"]),
+                                 ("c1:m1", kind, at, "transcribe"))
+                self.assertEqual(self._walk(row),
+                                 [(head, "bad"), ("reply", "wait"), ("speak", "wait")])
+
+    def test_an_end_nobody_recorded_draws_nothing(self):
+        """A reply that was promised and never came, and a result that cannot be read: how
+        the message ended is unread, and a verdict made up here would be the wall lying."""
+        for label, result, raw, ago in (
+                ("promised, never chained", {"transcription": "late"}, None,
+                 hs._OAI_HANDOFF_S + 5),
+                ("a result that is not JSON", {"transcription": "x"}, "not json", 2),
+                ("a result that is not an object", {"transcription": "x"}, "[1, 2]", 2)):
+            with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
+                path = _oai_db(self, tmp, [
+                    ("j1", "c1", "m1", "transcribe", "processing", self.T0, self.T1, "daily")])
+                self._close(path, "j1", result=result, ago=ago)
+                if raw:
+                    self._set(path, "j1", "result", raw)
+                self.assertEqual(self._jobs(path)["jobs"], [])
+
+    def test_a_message_with_a_link_still_open_has_not_ended(self):
+        """The reply closed and its speech is queued: the message walks on, and nothing
+        says `ended`. The second case is a state the backend does not write today — its
+        reaper requeues only `processing` rows, which carry no end stamp — and it is pinned
+        because a pending job is an open job whatever stamp it carries."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _oai_db(self, tmp, [
+                ("j1", "c1", "m1", "ask_claude", "processing", self.T0, self.T1, "daily"),
+                ("j2", "c1", "m1", "speak_reply", "pending", self.T2, None, "daily")], tts=1)
+            self._close(path, "j1", result={"response_text": "hi"}, ago=5)
+            (row,) = self._jobs(path)["jobs"]
+            self.assertNotIn("ended", row)
+            self.assertEqual(self._walk(row), [("reply", "done"), ("speak", "wait")])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _oai_db(self, tmp, [
+                ("j1", "c1", "m1", "ask_claude", "processing", self.T0, self.T1, "daily")])
+            self._close(path, "j1", result={"response_text": "hi"}, ago=5)
+            self._set(path, "j1", "status", "pending")        # open again, the stamp left behind
+            (row,) = self._jobs(path)["jobs"]
+            self.assertNotIn("ended", row)
+
+    def test_a_message_held_mid_handoff_is_one_row_and_has_not_ended(self):
+        """The reply is closed and its speech job is not written yet: the hold draws the walk
+        still going. The same message as a finished row beside it would be two rows under one
+        key — the lane ending and walking at once."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _oai_db(self, tmp, [
+                ("j1", "c1", "m1", "ask_claude", "processing", self.T0, self.T1, "daily")],
+                tts=1)
+            self._close(path, "j1", result={"response_text": "Here is the answer."}, ago=1)
+            rows = self._jobs(path)["jobs"]
+        self.assertEqual([(r["key"], "ended" in r) for r in rows], [("c1:m1", False)])
+        self.assertEqual(self._walk(rows[0]), [("reply", "done"), ("speak", "wait")])
+
+    def test_a_message_with_any_link_open_has_not_ended_whatever_its_furthest_says(self):
+        """Two jobs of one type under one message has never happened on msa2 (read
+        2026-10-01) — and if it does, the open one decides: a closed twin written later must
+        not end the message while the other still runs."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _oai_db(self, tmp, [
+                ("j1", "c1", "m1", "ask_claude", "processing", self.T0, self.T1, "daily"),
+                ("j2", "c1", "m1", "ask_claude", "processing", self.T2, self.T2, "daily")])
+            self._close(path, "j2", result={"response_text": "hi"}, ago=5)
+            rows = self._jobs(path)["jobs"]
+        self.assertEqual([(r["key"], "ended" in r) for r in rows], [("c1:m1", False)])
+
+    def test_finished_work_leaves_the_feed_after_the_window(self):
+        # Half a minute of room on each side: these stamps are written against the real
+        # clock and read back a moment later, on a builder that may be busy.
+        for ago, drawn in ((hs.FINISHED_KEEP_S - 30, 1), (hs.FINISHED_KEEP_S + 30, 0)):
+            with self.subTest(ago=ago), tempfile.TemporaryDirectory() as tmp:
+                path = _oai_db(self, tmp, [
+                    ("j1", "c1", "m1", "ask_claude", "processing", self.T0, self.T1, "daily"),
+                    ("b1", "cbrief", None, "email_digest", "processing", self.T0, self.T1,
+                     "briefing")])
+                self._close(path, "j1", result={"response_text": "hi"}, ago=ago)
+                self._close(path, "b1", result={"status": "ok"}, ago=ago)
+                self.assertEqual(len(self._jobs(path)["jobs"]), 2 * drawn)
+
+    def test_a_finished_strip_keeps_the_slot_its_walk_had(self):
+        """Rows are ordered by the MESSAGE's arrival, finished ones among them: a strip that
+        ends between two that are still walking stays between them."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _oai_db(self, tmp, [
+                ("j1", "c1", "m1", "ask_claude", "processing", self.T0, self.T1, "daily"),
+                ("j2", "c1", "m2", "ask_claude", "processing", self.T2, self.T2, "daily"),
+                ("j3", "c1", "m3", "ask_claude", "processing", self.T3, self.T3, "daily")])
+            self._close(path, "j2", result={"response_text": "hi"}, ago=30)
+            rows = self._jobs(path)["jobs"]
+        self.assertEqual([(r["key"], "ended" in r) for r in rows],
+                         [("c1:m1", False), ("c1:m2", True), ("c1:m3", False)])
+
+    def test_a_briefing_and_a_digest_end_as_their_own_rows(self):
+        """Each IS its own row (no message), keyed on its job as it was while it ran. The
+        briefing's reading is best-effort inside its one job, and the worker's result says
+        whether there was audio: none ends red at `speak`, and a result that says nothing
+        about audio — a no-op re-run — leaves the station unlit. A failed briefing failed
+        before its reading began (briefing.py raises only above it)."""
+        cases = (("briefing_assemble", "done", {"status": "ok", "audio": True},
+                  [("briefing", "done"), ("speak", "done")]),
+                 ("briefing_assemble", "done", {"status": "ok", "audio": False},
+                  [("briefing", "done"), ("speak", "bad")]),
+                 ("briefing_assemble", "done", {"status": "already_done"},
+                  [("briefing", "done"), ("speak", "wait")]),
+                 ("briefing_assemble", "failed", None,
+                  [("briefing", "bad"), ("speak", "wait")]),
+                 ("email_digest", "done", {"status": "ok"}, [("digest", "done")]),
+                 ("email_digest", "failed", None, [("digest", "bad")]))
+        for jtype, status, result, walk in cases:
+            with self.subTest(jtype=jtype, status=status, result=result), \
+                    tempfile.TemporaryDirectory() as tmp:
+                path = _oai_db(self, tmp, [
+                    ("b1", "cbrief", None, jtype, "processing", self.T0, self.T1, "briefing")])
+                (before,) = self._jobs(path)["jobs"]
+                at = self._close(path, "b1", status=status, result=result, ago=4)
+                renders = {}
+                (row,) = self._jobs(path, renders=renders)["jobs"]
+                self.assertEqual((row["key"], row["ended"], row["lane"]),
+                                 (before["key"], at, "claude"))
+                self.assertEqual(row["key"], "job:b1")
+                self.assertEqual(self._walk(row), walk)
+                self.assertEqual(renders, {})
+
+    def test_a_recording_job_never_ends_here(self):
+        """recording_* jobs are the story strip's `notes` act (recording-stats): excluded
+        while they run, and excluded when they end — one fact, one instrument."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _oai_db(self, tmp, [
+                ("r1", "c9", None, "recording_meeting", "processing", self.T0, self.T1,
+                 "meetings"),
+                ("r2", "c9", "m9", "recording_notes", "processing", self.T0, self.T1,
+                 "meetings")])
+            self._close(path, "r1", result={"status": "ok"}, ago=3)
+            self._close(path, "r2", status="failed", ago=3)
+            self.assertEqual(self._jobs(path)["jobs"], [])
+
+    def test_a_job_that_closes_between_two_reads_is_one_row(self):
+        """A read opens no transaction, so each SELECT sees its own snapshot of the queue: a
+        job the backend closes after the open-rows read and before the chain scan is open in
+        one and ended in the other, and shipped both ways it is two rows under one key — the
+        lane walking and ending at once (found in review, 2026-10-01). What this tick ships
+        as walking is not also shipped as ended; it ends on the next tick."""
+        import sqlite3
+        real = sqlite3.connect
+        case = self
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _oai_db(self, tmp, [
+                ("j1", "c1", "m1", "ask_claude", "processing", self.T0, self.T1, "daily"),
+                ("b1", "cbrief", None, "email_digest", "processing", self.T0, self.T1,
+                 "briefing")])
+
+            class Racing:
+                """The collector's connection, with the backend closing both jobs between its
+                first read and its second."""
+
+                def __init__(self, con):
+                    self.con, self.reads = con, 0
+
+                def execute(self, sql, *args):
+                    self.reads += 1
+                    if self.reads == 2:
+                        case._close(path, "j1", result={"response_text": "hi"}, ago=0,
+                                    connect=real)
+                        case._close(path, "b1", result={"status": "ok"}, ago=0, connect=real)
+                    return self.con.execute(sql, *args)
+
+                def close(self):
+                    self.con.close()
+
+            with mock.patch.object(hs.sqlite3, "connect",
+                                   lambda *a, **k: Racing(real(*a, **k))), \
+                    mock.patch.object(hs, "OBSIDIANAI_DB", path):
+                racing = hs.obsidianai_jobs([])["jobs"]
+            self.assertEqual(sorted((r["key"], "ended" in r) for r in racing),
+                             [("c1:m1", False), ("job:b1", False)])
+            settled = self._jobs(path)["jobs"]
+        self.assertEqual(sorted((r["key"], "ended" in r) for r in settled),
+                         [("c1:m1", True), ("job:b1", True)])
+
+    def test_a_typed_command_that_mentions_an_audio_filename_is_not_audio(self):
+        """The audio test is the exact one the open rows make. As a LIKE it had `_` matching
+        any character and ignored case, so a typed `!new` whose text merely mentions an
+        "audio filename" walked `room → reply` and ended as `transcribe` (found in review,
+        2026-10-01)."""
+        for text in ("what is the audio filename of the last take", "AUDIO_FILENAME?"):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as tmp:
+                path = _oai_db(self, tmp, [
+                    ("j1", "c1", "m1", "create_room", "processing", self.T0, self.T1, "dnd")])
+                self._set(path, "j1", "payload", json.dumps({"text": text}))
+                (walking,) = self._jobs(path)["jobs"]
+                self.assertEqual(self._walk(walking), [("room", "on"), ("reply", "wait")])
+                self._close(path, "j1", status="failed", ago=3)
+                (row,) = self._jobs(path)["jobs"]
+                self.assertEqual((row["kind"], self._walk(row)),
+                                 ("room", [("room", "bad"), ("reply", "wait")]))
+
+    def test_every_job_that_ended_inside_the_window_is_shipped_whatever_its_stamp(self):
+        """The read is bounded by time, in SQL, on the stamp's text — and `isoformat()` prints
+        a whole second with no fraction at all. Both shapes are inside the window, for a
+        message's reply and for a job that is its own row."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _oai_db(self, tmp, [
+                ("j1", "c1", "m1", "ask_claude", "processing", self.T0, self.T1, "daily"),
+                ("j2", "c1", "m2", "ask_claude", "processing", self.T2, self.T2, "daily"),
+                ("b1", "cbrief", None, "email_digest", "processing", self.T0, self.T1,
+                 "briefing"),
+                ("b2", "cbrief", None, "email_digest", "processing", self.T2, self.T2,
+                 "briefing")])
+            for jid, whole in (("j1", True), ("j2", False), ("b1", True), ("b2", False)):
+                self._close(path, jid, result={"response_text": "hi"},
+                            ago=hs.FINISHED_KEEP_S - 30, whole=whole)
+            rows = self._jobs(path)["jobs"]
+        self.assertEqual(sorted(r["key"] for r in rows if "ended" in r),
+                         ["c1:m1", "c1:m2", "job:b1", "job:b2"])
+
+    def test_the_window_is_cut_on_the_parsed_stamp_not_by_the_reads_slack(self):
+        """The read's own time bound is two seconds early on purpose — it only narrows what
+        is fetched. A job that ended one second past the window is inside that slack, and
+        must still not ship. The clock is pinned: a one-second margin on a real one flakes."""
+        from datetime import datetime, timezone
+        clock = 1_790_000_000
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _oai_db(self, tmp, [
+                ("b1", "cbrief", None, "email_digest", "processing", self.T0, self.T1,
+                 "briefing"),
+                ("b2", "cbrief", None, "email_digest", "processing", self.T0, self.T1,
+                 "briefing")])
+            for jid, ago in (("b1", hs.FINISHED_KEEP_S - 1), ("b2", hs.FINISHED_KEEP_S + 1)):
+                self._set(path, jid, "status", "done")
+                self._set(path, jid, "completed_at",
+                          datetime.fromtimestamp(clock - ago, timezone.utc).isoformat())
+            with mock.patch.object(hs.time, "time", return_value=float(clock)):
+                rows = self._jobs(path)["jobs"]
+        self.assertEqual([r["key"] for r in rows], ["job:b1"])
+
+    def test_past_the_guard_the_feed_says_what_it_left_out(self):
+        """Finished work is bounded by time; the count is only a guard against a queue that
+        closes jobs by the hundred, and it never binds in silence."""
+        with tempfile.TemporaryDirectory() as tmp:
+            n = hs.FINISHED_GUARD + 2
+            path = _oai_db(self, tmp, [
+                (f"b{i}", "cbrief", None, "email_digest", "processing", self.T0, self.T1,
+                 "briefing") for i in range(n)])
+            for i in range(n):
+                self._close(path, f"b{i}", result={"status": "ok"}, ago=10 + i)
+            deg = []
+            with mock.patch.object(hs, "OBSIDIANAI_DB", path):
+                rows = hs.obsidianai_jobs(deg)["jobs"]
+        self.assertEqual(len(rows), hs.FINISHED_GUARD)
+        self.assertNotIn(f"job:b{n - 1}", [r["key"] for r in rows])      # the oldest end
+        self.assertEqual(len(deg), 1)
+        self.assertIn(f"over {hs.FINISHED_GUARD} jobs ended", deg[0])
+
+
+class TestFinishedWork(unittest.TestCase):
+    """The one number every producer in this file shares with the wall, checked against the
+    wall's own file — the page in the sandbox, failing rather than skipping without it (the
+    $GPUQUEUE_PY rule)."""
+
+    def test_finished_work_stays_on_the_wire_longer_than_the_walls_lap(self):
+        """ADR-0081's amendment: the wall owns the length (DONE_LAP_S), a producer keeps its
+        finished record on the wire at least that long plus a tick. Raised on the page and
+        not here, every lap would end early and nothing would red — so the two are compared.
+        A minute of room: this collector's tick is ~5 s, and a watched wall polls at 5."""
+        import re
+        path = os.environ.get("HUB_APP_JS", "")
+        self.assertTrue(path and os.path.isfile(path), "HUB_APP_JS must point at app/hub/site/app.js")
+        with open(path) as fh:
+            m = re.search(r"^const DONE_LAP_S = (\d+) \* (\d+);", fh.read(), re.M)
+        self.assertIsNotNone(m, "app.js no longer declares DONE_LAP_S as `a * b`")
+        lap = int(m.group(1)) * int(m.group(2))
+        self.assertGreaterEqual(hs.FINISHED_KEEP_S, lap + 60)
 
 
 class TestObsidianaiContracts(unittest.TestCase):
@@ -1832,15 +2253,16 @@ class TestTtsJobs(unittest.TestCase):
         return datetime.fromtimestamp(self.NOW - ago, timezone.utc).isoformat()
 
     def _row(self, jid, status, target="briefing", model=None, engine=None, created_ago=100,
-             picked_ago=None, text="Guten Morgen, das ist privat.", filename=None):
+             picked_ago=None, text="Guten Morgen, das ist privat.", filename=None,
+             completed_ago=None):
         import sqlite3
         con = sqlite3.connect(self.db)
-        con.execute("INSERT INTO jobs (id, status, target, payload, created_at, picked_up_at, engine) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        con.execute("INSERT INTO jobs (id, status, target, payload, created_at, picked_up_at, "
+                    "engine, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     (jid, status, target,
                      json.dumps({"text": text, "model": model, "filename": filename}),
                      self._stamp(created_ago), None if picked_ago is None else self._stamp(picked_ago),
-                     engine))
+                     engine, None if completed_ago is None else self._stamp(completed_ago)))
         con.commit()
         con.close()
 
@@ -1927,10 +2349,150 @@ class TestTtsJobs(unittest.TestCase):
         _, deg = self._jobs()
         self.assertTrue(any("tts engine progress stale" in x for x in deg), deg)
 
-    def test_finished_jobs_draw_nothing(self):
-        self._row("eeee1111-x", "done", engine="higgs", picked_ago=60)
-        self._row("eeee2222-x", "failed", engine="higgs", picked_ago=60)
+    # -- a render that has just ended ([[hoststats-finished-work]]) -----------------------
+
+    def test_a_render_that_has_ended_keeps_its_lane_with_when_it_ended(self):
+        """The same id and label its walk had, so the wall completes the lane in place: every
+        station of its engine's walk done, and the portal's own `completed_at` as the end. No
+        progress file is read for it — a closed row needs none, and a missing one is no note."""
+        self._row("eeee1111-x", "done", engine="higgs", picked_ago=200, completed_ago=60)
+        self._row("eeee3333-x", "done", target="audiobook", model="kokoro", engine="kokoro",
+                  created_ago=90, picked_ago=80, completed_ago=20)
+        out, deg = self._jobs()
+        self.assertEqual(deg, [])
+        higgs, kokoro = out
+        self.assertEqual((higgs["id"], higgs["host"], higgs["label"], higgs["ended"]),
+                         ("tts/eeee1111", "msa2", "tts · briefing · higgs", self.NOW - 60))
+        self.assertEqual([(a["name"], a["st"]) for a in higgs["acts"]],
+                         [("queue", "done"), ("card", "done"), ("render", "done")])
+        self.assertEqual((kokoro["label"], kokoro["ended"]),
+                         ("tts · audiobook · kokoro", self.NOW - 20))
+        self.assertEqual([(a["name"], a["st"]) for a in kokoro["acts"]],
+                         [("queue", "done"), ("render", "done")])
+
+    def test_a_render_that_failed_ends_red_at_render(self):
+        """The row says whose fault it was, not where in the walk it stopped: `render` is the
+        station whose audio never came."""
+        self._row("eeee2222-x", "failed", engine="higgs", picked_ago=60, completed_ago=30)
+        (rec,), deg = self._jobs()
+        self.assertEqual(deg, [])
+        self.assertEqual(rec["ended"], self.NOW - 30)
+        self.assertEqual([(a["name"], a["st"]) for a in rec["acts"]],
+                         [("queue", "done"), ("card", "done"), ("render", "bad")])
+
+    def test_a_closed_row_outside_the_window_or_with_no_end_draws_nothing(self):
+        self._row("eeee4444-x", "done", engine="higgs", picked_ago=900,
+                  completed_ago=hs.FINISHED_KEEP_S + 1)
+        self._row("eeee5555-x", "done", engine="higgs", picked_ago=60)       # no completed_at
+        self._row("eeee6666-x", "failed", engine="higgs", picked_ago=60)
         self.assertEqual(self._jobs(), ([], []))
+        self._row("eeee7777-x", "done", engine="higgs", picked_ago=400,
+                  completed_ago=hs.FINISHED_KEEP_S - 1)
+        self.assertEqual([r["id"] for r in self._jobs()[0]], ["tts/eeee7777"])
+
+    def test_a_render_that_ends_keeps_the_slot_it_walked_in(self):
+        """Lanes ride in the order their jobs ARRIVED, finished ones among them — the portal is
+        one serial lane, so the render that ends is the oldest and must not drop below the
+        ones still queued."""
+        self._row("aaaa0001-x", "done", engine="higgs", created_ago=300, picked_ago=290,
+                  completed_ago=10)
+        self._row("aaaa0002-x", "processing", engine="kokoro", model="kokoro", created_ago=200,
+                  picked_ago=9)
+        self._row("aaaa0003-x", "pending", model="kokoro", created_ago=100)
+        out, _ = self._jobs()
+        self.assertEqual([(r["id"], "ended" in r) for r in out],
+                         [("tts/aaaa0001", True), ("tts/aaaa0002", False), ("tts/aaaa0003", False)])
+
+    def test_an_open_lane_stays_where_the_queue_put_it_whatever_its_stamp(self):
+        """Finished lanes are merged in by arrival, and the open ones must not move for it:
+        the key is `created_at` as the text the query orders by. Parsed to epochs, a stamp
+        that would not parse sorted as zero and the lane jumped to the front — found by
+        running random queues against the code before this change, 2026-10-01."""
+        import sqlite3
+        self._row("aaaa0001-x", "pending", model="kokoro", created_ago=300)
+        self._row("aaaa0002-x", "pending", model="kokoro", created_ago=200)
+        self._row("aaaa0003-x", "done", engine="kokoro", model="kokoro", created_ago=250,
+                  picked_ago=240, completed_ago=10)
+        con = sqlite3.connect(self.db)
+        con.execute("UPDATE jobs SET created_at = 'not-a-stamp' WHERE id = 'aaaa0001-x'")
+        con.commit()
+        con.close()
+        out, _ = self._jobs()
+        # the database's own order: text, so the unparseable stamp sorts after the dates
+        self.assertEqual([r["id"] for r in out],
+                         ["tts/aaaa0003", "tts/aaaa0002", "tts/aaaa0001"])
+
+    def test_every_render_that_ended_inside_the_window_is_drawn(self):
+        """Finished work is bounded by TIME. Bounded by count, a render that failed 100 s ago
+        left the feed behind twelve quick ones that finished after it — a red lane dropped
+        in silence inside its own three minutes (found in review, 2026-10-01)."""
+        self._row("ffff0000-x", "failed", engine="higgs", created_ago=400, picked_ago=390,
+                  completed_ago=100)
+        for i in range(14):
+            self._row(f"{i:04d}aaaa-x", "done", engine="kokoro", model="kokoro",
+                      created_ago=200 - i, picked_ago=190 - i, completed_ago=90 - i)
+        # ...and one closed on a fraction of a second: `isoformat()` prints a whole second
+        # with no fraction, so both shapes must compare inside the window as text
+        self._row("eeee9999-x", "done", engine="kokoro", model="kokoro", created_ago=150.5,
+                  picked_ago=140.5, completed_ago=120.5)
+        out, deg = self._jobs()
+        self.assertEqual(deg, [])
+        self.assertEqual(len(out), 16)
+        red = [r for r in out if r["id"] == "tts/ffff0000"]
+        self.assertEqual([a["st"] for a in red[0]["acts"]], ["done", "done", "bad"])
+        self.assertIn("tts/eeee9999", [r["id"] for r in out])
+
+    def test_past_the_guard_the_feed_says_what_it_left_out(self):
+        for i in range(hs.FINISHED_GUARD + 3):
+            self._row(f"{i:04d}aaaa-x", "done", engine="kokoro", model="kokoro",
+                      created_ago=280 - i, picked_ago=270 - i, completed_ago=260 - i)
+        out, deg = self._jobs()
+        self.assertEqual(len(out), hs.FINISHED_GUARD)
+        self.assertNotIn("tts/0000aaaa", [r["id"] for r in out])     # the oldest end
+        self.assertEqual(len(deg), 1)
+        self.assertIn(f"over {hs.FINISHED_GUARD} renders ended", deg[0])
+
+    def test_a_render_that_closes_between_two_reads_is_one_lane(self):
+        """The open rows and the closed rows are two reads, each on its own snapshot: a row
+        the portal closes in between is in both. It stays the walking lane for this tick."""
+        import sqlite3
+        real = sqlite3.connect
+        self._row("aaaa0001-x", "processing", engine="kokoro", model="kokoro", created_ago=50,
+                  picked_ago=40)
+        db, done = self.db, self._stamp(0)
+
+        class Racing:
+            """The collector's connection; the portal closes the row after the open-rows read
+            (the schema probe is the first statement, the open rows the second)."""
+
+            def __init__(self, con):
+                self.con, self.reads = con, 0
+
+            def execute(self, sql, *args):
+                self.reads += 1
+                if self.reads == 3:
+                    w = real(db)
+                    w.execute("UPDATE jobs SET status = 'done', completed_at = ? "
+                              "WHERE id = 'aaaa0001-x'", (done,))
+                    w.commit()
+                    w.close()
+                return self.con.execute(sql, *args)
+
+            def close(self):
+                self.con.close()
+
+        with mock.patch.object(hs.sqlite3, "connect", lambda *a, **k: Racing(real(*a, **k))):
+            racing, _ = self._jobs()
+        self.assertEqual([(r["id"], "ended" in r) for r in racing], [("tts/aaaa0001", False)])
+        settled, _ = self._jobs()
+        self.assertEqual([(r["id"], "ended" in r) for r in settled], [("tts/aaaa0001", True)])
+
+    def test_the_text_of_a_finished_render_never_reaches_the_wall(self):
+        self._row("ffff2222-x", "done", engine="kokoro", model="kokoro", picked_ago=50,
+                  completed_ago=5, text="Mein Geheimnis 4711")
+        out, _ = self._jobs()
+        self.assertEqual(len(out), 1)
+        self.assertNotIn("4711", json.dumps(out))
 
     def test_the_text_a_person_asked_for_never_reaches_the_wall(self):
         self._row("ffff1111-x", "processing", engine="kokoro", picked_ago=5, text="Mein Geheimnis 4711")

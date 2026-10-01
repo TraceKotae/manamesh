@@ -726,6 +726,11 @@
               env.OBSIDIANAI_LANES_PY = "${./app/obsidianai/src/worker/lanes.py}";
               env.OBSIDIANAI_SPEAK_REPLY_PY = "${./app/obsidianai/src/worker/handlers/speak_reply.py}";
               env.OBSIDIANAI_BRIEFING_PY = "${./app/obsidianai/src/worker/handlers/briefing.py}";
+              # ...and the page's own lap length. A producer keeps finished work on the wire
+              # at least the wall's DONE_LAP_S plus a tick (ADR-0081's amendment); hoststats
+              # and statuspage-stats each hold their window against the constant in the file
+              # that owns it, and FAIL without it ([[hoststats-finished-work]]).
+              env.HUB_APP_JS = "${./app/hub/site/app.js}";
             } ''
             for suite in ${./hosts/msa2/hoststats} ${./hosts/msa2/kestra-stats} \
                          ${./hosts/msa2/ci-stats} ${./hosts/msa2/hub-demand} \

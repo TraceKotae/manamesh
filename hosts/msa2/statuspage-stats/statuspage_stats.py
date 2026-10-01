@@ -34,9 +34,11 @@ Four verdicts per page, in the payload and on the journal line:
 
 What becomes a lane (Daniel, 2026-09-15):
   * every UNRESOLVED incident, whatever its impact — no hue by impact; it is work in flight
-  * a RESOLVED incident for LAP_S after it resolved, every station lit — the landed lap's
-    answer to "did it end?". summary.json lists only unresolved incidents, so the
-    resolution is read from incidents.json, once, when a lane we were showing disappears
+  * a RESOLVED incident, FINISHED: every station lit and `ended`, the moment it resolved. The
+    wall holds that lane three minutes from the end and then drops it — the ending every lane
+    shares (ADR-0081's amendment, [[hoststats-finished-work]]); here the record only stays on
+    the wire, KEEP_S. summary.json lists only unresolved incidents, so the resolution is
+    read from incidents.json, once, when a lane we were showing disappears
   * a non-operational COMPONENT, trackless, only while no incident is open on its page.
     NetBird's incidents name no components (`components: null` on the 2026-09-15 one), so
     an incident cannot be matched to the component it degrades — and while one is open,
@@ -64,7 +66,12 @@ SCHEMA = "statuspage-stats/v1"
 # is past it: the contract has no skip state (ADR-0081 owes one to the press only), and
 # "passed" is what the vendor's own next status asserts.
 STATIONS = ("investigating", "identified", "monitoring", "resolved")
-LAP_S = 600    # a resolved incident keeps its lane this long — the landed lap's ~10 min
+# How long a resolved incident's record stays ON THE WIRE. It carries `ended` and the wall owns
+# the lap — three minutes from that end, on hoststats' clock — so this only has to outlast the
+# lap plus one tick of this collector (2 min, statuspage-stats.nix). Until 2026-10-01 it WAS
+# the lap: ten minutes, timed here. The gate holds it above the page's own constant
+# ($HUB_APP_JS, test_statuspage_stats.TestLap).
+KEEP_S = 600
 HOLD_S = 600   # a failed read re-shows the last good one this long, then says unread
 FETCH_TIMEOUT_S = 10
 MAX_BYTES = 1 << 20   # incidents.json was 48.7 kB on 2026-09-15; a MiB is not a status page
@@ -254,7 +261,8 @@ def resolved_at(inc: dict) -> int | None:
     return times[-1] if times else None
 
 
-def incident_record(page: str, inc: dict, degraded: list[str]) -> dict:
+def incident_record(page: str, inc: dict, degraded: list[str],
+                    ended: float | None = None) -> dict:
     # ⭐ The id is the INCIDENT's, the identity of the work (ADR-0081): every update the
     # vendor posts is the same lane, and a resolution turns that lane into its lap in place.
     rec = {"id": f"{page}-incident-{inc['id']}", "host": page, "label": inc["name"]}
@@ -265,7 +273,22 @@ def incident_record(page: str, inc: dict, degraded: list[str]) -> dict:
         return {**rec, "acts": [], "note": f'status "{inc["status"]}"'}
     rec["acts"] = acts
     if inc["status"] == "resolved":
-        rec["note"] = "resolved"   # every act done leaves the default note empty
+        # FINISHED (ADR-0081's amendment). The wall times the lap from `ended` and leads the
+        # verdict with this word: "✓ resolved · 14:02".
+        # ⭐ `ended` is the end THIS COLLECTOR recorded for the lap (`lanes` hands it over):
+        # the vendor's resolution where its history was read, the run that saw the incident
+        # leave the unresolved list where it was not. It is never searched for among the
+        # updates of a lap — an incident that resolved, reopened and then left the list
+        # with its history unreadable still carries its FIRST resolution there, which put
+        # `ended` forty minutes back and the lap never drew (found in review, 2026-10-01).
+        # A record built with no lap behind it reads its walk's LAST update, and only when
+        # that update is the resolution.
+        rec["note"] = "resolved"
+        if ended is None:
+            last = inc["updates"][-1] if inc["updates"] else None
+            ended = last["at"] if last and last["status"] == "resolved" else None
+        if ended is not None:
+            rec["ended"] = int(ended)
     return rec
 
 
@@ -286,7 +309,10 @@ def lanes(page: str, incidents: list[dict], components: list[dict], laps: dict,
         jobs.append(incident_record(page, inc, degraded))
     for iid, lap in laps.items():
         if iid not in open_ids:
-            jobs.append(incident_record(page, {**lap["incident"], "status": "resolved"}, degraded))
+            # `until` was stamped KEEP_S past the end this collector knew: the resolution,
+            # or the run that saw the incident gone when the history could not be read.
+            jobs.append(incident_record(page, {**lap["incident"], "status": "resolved"}, degraded,
+                                        ended=lap["until"] - KEEP_S))
     if not open_ids:
         jobs += [component_record(page, c) for c in components if c["status"] != "operational"]
     return jobs
@@ -327,6 +353,24 @@ def prior(state: object) -> tuple[dict | None, dict]:
     return last, laps
 
 
+def none_open(doc: object) -> object:
+    """summary.json with its `incidents` list in place when the vendor left it out.
+
+    NetBird's page OMITS the key while nothing is open (read 2026-10-01 under "All Systems
+    Operational": the document's keys were `components`, `page`, `status`). The first cut read
+    that as a document that was not the page, so every Gatus red with the vendor healthy put
+    "status page unreadable (no incidents list)" in the wall's attention zone — and the last
+    open incident resolving, which empties the list, could never become its lap. The page is
+    still told by what that document carried: its `page` object and its `components` list.
+    With both present, an absent or null `incidents` says none is open. Anything else in the
+    list's place, and any document without those two, stays a refusal.
+    """
+    if isinstance(doc, dict) and doc.get("incidents") is None \
+            and isinstance(doc.get("page"), dict) and isinstance(doc.get("components"), list):
+        return {**doc, "incidents": []}
+    return doc
+
+
 def read_page(page: str, url: str, gate: str, state: object, now: float,
               fetch=fetch_json) -> tuple[list[dict], dict, list[str], dict]:
     """(jobs, verdict, degraded notes, next state) for one page."""
@@ -344,7 +388,7 @@ def read_page(page: str, url: str, gate: str, state: object, now: float,
     try:
         doc = fetch(f"{url}/api/v2/summary.json")
         notes: list[str] = []
-        incidents = parse_list(doc, "incidents", parse_incident, page, notes)
+        incidents = parse_list(none_open(doc), "incidents", parse_incident, page, notes)
         components = parse_list(doc, "components", parse_component, page, notes)
     except SourceError as e:
         if fresh:
@@ -373,20 +417,20 @@ def read_page(page: str, url: str, gate: str, state: object, now: float,
             if history is None:
                 # The summary says it is no longer unresolved; WHEN is unread, so the lap
                 # runs from the moment we saw it go.
-                laps[inc["id"]] = {"until": now + LAP_S, "incident": inc}
+                laps[inc["id"]] = {"until": now + KEEP_S, "incident": inc}
                 continue
             h = history.get(inc["id"])
             if h is None or h["status"] != "resolved":
                 continue   # withdrawn, or not resolved after all: nothing true to lap
             at = resolved_at(h)
-            until = (at if at is not None else now) + LAP_S
+            until = (at if at is not None else now) + KEEP_S
             if until > now:
                 laps[inc["id"]] = {"until": until, "incident": h}
     # A resolved incident the summary still lists laps from its own resolution.
     for inc in incidents:
         at = resolved_at(inc) if inc["status"] == "resolved" else None
-        if at is not None and at + LAP_S > now:
-            laps.setdefault(inc["id"], {"until": at + LAP_S, "incident": inc})
+        if at is not None and at + KEEP_S > now:
+            laps.setdefault(inc["id"], {"until": at + KEEP_S, "incident": inc})
     open_now = [i for i in incidents if i["status"] != "resolved"]
     laps = {k: v for k, v in laps.items() if k not in {i["id"] for i in open_now}}
     return (lanes(page, incidents, components, laps, degraded), verdict, degraded,

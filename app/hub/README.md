@@ -847,9 +847,14 @@ its work finished, failed or its collector missed a tick. How a producer hands i
 contract's `ended` (below). The header counts the laps apart from running work
 (`2 running · 3 done`), and so does the hot-box note: a lap claims nothing on the dials. Not a
 lap: a failure that needs a hand — the red gate, a quarantine — stays until it is fixed.
-`check.py --scenario laps` and `lapshot` gate the rule. The producers still to adopt it are
-[[wall-finished-work]]'s sessions; until then obsidianai, speech, whisper and recordings leave
-the moment they end, and the status page holds its resolved incidents ten minutes on its own.
+`check.py --scenario laps` and `lapshot` gate the rule. The producers behind hoststats hand
+their finished work over since [[hoststats-finished-work]] — obsidianai's messages, the speech
+portal's renders, the Pi round and the status page, each described below — and `check.py
+--scenario ends` gates them from the collectors' own output. What has ended is bounded by
+time, never by a count: every row that ended inside five minutes is on the feed, and past a
+guard of fifty the feed says in `degraded` what it left out. Still to adopt it, and leaving
+the moment they end: a recording session and its track strip, an unclaimed whisper job, and
+msa2's timers, backups and kestra flows ([[wall-finished-work]]'s remaining sessions).
 
 ⭐ **A lane's key is the WORK, not the record that reports it** ([[hub-oai-pipeline-split]],
 2026-08-24). `syncList` reconciles by key, so changing one tears the lane down and builds
@@ -895,6 +900,39 @@ left behind. The briefing is a claude-lane job, and the wall names the usage gat
 station **unless that station is `speak`**: the gate holds Claude work, never a render
 (`check.py --scenario bots` pins the other side — a briefing parked on the gate still says so).
 The procedure-side view is `docs/runbook-briefing.md`.
+
+⭐ **A message ends where its chain does** ([[hoststats-finished-work]]). hoststats keeps a
+message's row on the feed for five minutes after its chain closes, under the same `key`, with
+`ended` — the last link's own `completed_at`, read from obsidianai's queue. The end is the
+work's own stamp and not something a tick saw, so a message answered while nobody watched
+still shows its lap to a wall opened inside it. A chain has ended when no job of the message
+is open and none is being handed over: the reply in a room that does not read aloud, the
+speech in one that does, a briefing or a digest by its one job. The verdict is the worker's,
+never worked out by the collector:
+
+- a `failed` job crosses its own station;
+- a first link whose result says no reply will come — a voice note the worker could not make
+  out, nothing heard, a room with no sender — is red at that station, `reply` and `speak` left
+  unlit because nothing ran there (Daniel, 2026-10-01: red, on the ordinary three minutes; the
+  room has already been told);
+- a briefing delivered without its reading (`audio: false` in its result) is red at `speak`;
+- a reply that was promised and never came inside the handoff bound, and a result that cannot
+  be read, draw nothing. How those ended is unread, and neither has happened on msa2.
+
+The page's builder reads `ended` and draws `lapOf`, the lap every finished lane shares. One
+row per key: a message that still has a job open, or is held between two jobs, is drawn
+walking and never also as ended — which also covers a job that closes between two of the
+collector's reads.
+
+⚠ **An unclaimed whisper job has no lap yet, on purpose.** whisper says how its last job
+ended but not whose it was, and both claims land late: obsidianai's only once the audio's
+length is known, which is after the model has loaded — about four seconds of a six-second
+voice note — and a session's only on recording-stats' 55 s tick. A lap for "the job last
+seen unclaimed" was built and taken out again before it merged: it would have drawn most
+short voice notes and most recording takes a second time, as `whisper · audio.wav ✓ done`
+beside the strip that owns them. Today those same late claims cost one tick of an extra
+lane. The ending waits for [[recording-finished-work]], where the claim is made exact; the
+feed already carries what that needs, the transcribe act's `tracks[].file`.
 
 #### the job contract — what a producer emits (ADR-0081)
 
@@ -968,6 +1006,12 @@ Two of its properties are worth knowing before touching either side:
   drill healed at 15:09Z still read `pi_round.verdict: red` at 16:58Z. Keyed on the facts,
   a healed box drops out by itself and a real revert persists. `check.py --scenario
   piround` gates the render half; `test_pi_round_jobs.py` gates the mapping.
+- **At its verdict the round holds as one set** ([[hoststats-finished-work]]; Daniel,
+  2026-09-29). The boxes that committed keep their records five minutes with `ended` — the
+  verdict's own stamp, the press's last write to the round — and the word `committed`, so
+  the four lanes read `✓ committed · 20:50` and leave together three minutes after it. A
+  reverted or failed box is not a lap: it stays, red, until it is healed, and a box healed
+  after a red verdict still just leaves, because nothing stamps when it did.
 
 ⭐ **The speech portal is the second real producer, and it cost this file nothing either**
 ([[gpu-work-on-the-wall]], 2026-09-13). hoststats' `tts_jobs` reads the portal's queue DB and the
@@ -976,7 +1020,10 @@ fixed per engine from arrival to answer so no lane reshapes: Higgs `queue → ca
 counted in pieces (`k/n`, it fills); Kokoro `queue → render`, where a vendor server answering one POST
 has no numerator at all, so it orbits and the note carries elapsed time. The join between the row and
 the render is by construction — one serial portal lane, one `processing` row — and the job's text is
-never selected. `check.py --scenario ttslanes` gates the shapes.
+never selected. `check.py --scenario ttslanes` gates the shapes. A row the portal has closed stays
+five minutes under the same id with `ended`, its `completed_at`: every station of its engine's walk
+ticked, or `render` crossed when it failed — the row says whose fault a failure was, not where in
+the walk it stopped ([[hoststats-finished-work]]).
 
 ⭐ **A vendor's status page is the third producer, and it cost this file nothing too**
 ([[netbird-status-on-wall]], 2026-09-15). That morning NetBird's management service went down:
@@ -985,8 +1032,14 @@ already said so. `statuspage-stats` (`hosts/msa2/statuspage-stats.nix`) reads a 
 page and emits contract records hoststats relays into `jobs`. An open incident is a lane whose host
 is the vendor — `netbird · Unavailability of Management service` — walking `investigating ·
 identified · monitoring · resolved`: the station it is in orbits and the default note ticks from its
-update; a station the vendor skipped reads passed. A resolved incident stays ~10 min with every
-station lit and the note `resolved`. A non-operational component draws trackless with its status as
+update; a station the vendor skipped reads passed. A resolved incident is finished work: its record
+carries `ended`, the vendor's own resolution, and the wall holds it three minutes as `✓ resolved ·
+14:02` with every station lit — the collector only keeps the record on the wire, ten minutes
+([[hoststats-finished-work]]; until then it drew ten minutes on the collector's own clock).
+⚠ The lap is timed from the vendor's resolution and the collector looks every two minutes, so
+the lane holds what is LEFT of its three minutes when the resolution is read — as little as
+one — and nothing at all when a held read delayed it past them. A
+non-operational component draws trackless with its status as
 the note, and only while no incident is open on that page — NetBird's incidents name no components,
 so the two cannot be joined. No hue by impact: an incident is work someone is on (Daniel).
 
@@ -998,6 +1051,14 @@ reaches it over the mesh, which a control-plane outage can take away. A page it 
 last reading up to 10 min, then says so in `degraded` (attention's feeds row) rather than drawing an
 all-clear. `check.py --scenario netbird` gates the shapes, built by the collector's own record
 builders; the gate, the hold and the lap are its unit tests.
+
+⚠ **NetBird's summary carries no `incidents` key while nothing is open** (read 2026-10-01: its keys
+were `components`, `page`, `status`). The collector reads that as none open — the page is told by
+its `components` list — and anything else in the list's place stays a refusal. Until
+[[hoststats-finished-work]] it read the missing key as a document that was not the page: every
+Gatus red with NetBird healthy put `status page unreadable (no incidents list)` in attention's feeds
+row, and the last open incident resolving, which is exactly the summary that drops the key, could
+never become its lap. The fixture that pins it is that day's document.
 
 ⭐ **A job waiting for the card reads as waiting, everywhere it is drawn.** One job has the card at a
 time and a wait behind a long render is accepted (ADR-0083 §4 as amended), so a waiting whisper job
@@ -1590,7 +1651,21 @@ catches a stage table drifted from `hoststats.pi_round_jobs`, which the mapping'
 tests cannot see. Its assertions were forced red the same way: breaking the dark box to
 `bad` and giving the download a `k/n` fails exactly the two that name them.
 
-⚠ **Do not verify either of these with a screenshot.** Measured 2026-08-28: under
+⭐ **`ends` is built by the collectors themselves** ([[hoststats-finished-work]]). It asks how
+every producer behind hoststats ends — a message answered and read aloud, a reply that failed,
+a voice note that got no answer, a briefing without its reading, a render done and one
+failed, a Pi round at its verdict — and none of its records is written by
+hand: `preview.py` builds obsidianai's and the speech portal's queues from their own
+migrations and runs hoststats' own producers over them, so each assertion reads producer and
+page together. A producer that changes what it ships, or a page that reads it differently,
+fails here by name; a hand-copied fixture would have kept passing. It also holds work that
+ended 200 s ago and is still on the wire, which must draw nothing — the fixture refuses to
+build if the collector has stopped carrying it. Every assertion in it went
+red at least once against a deliberate break before it was trusted — breaks in the page and
+breaks in the collectors, each seen through this scenario. It needs the repo beside it: the
+two migration directories and `hosts/msa2/hoststats`.
+
+⚠ **Do not verify any of these with a screenshot.** Measured 2026-08-28: under
 `--virtual-time-budget` the in-flight zone had drawn no lanes at all at 45 s of virtual
 time — on the *existing* `jobs` scenario as much as on `piround` — while `check.py` read
 every lane out of the DOM and passed. Virtual time fast-forwards the gesture queue's

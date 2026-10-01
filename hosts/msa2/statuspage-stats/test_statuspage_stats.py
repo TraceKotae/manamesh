@@ -278,8 +278,55 @@ class TestRead(unittest.TestCase):
         self.assertEqual(lane["host"], "netbird")
         self.assertEqual(lane["label"], "Unavailability of Management service")
         self.assertNotIn("note", lane)   # the wall's default note ticks the elapsed
+        self.assertNotIn("ended", lane)  # ...and an open incident has not ended
         self.assertEqual(state["pages"][PAGE]["last"]["at"], NOW)
         json.dumps(payload), json.dumps(state)   # both are files
+
+    # status.netbird.io's summary.json as it read on 2026-10-01T19:33Z, "All Systems
+    # Operational" — verbatim but for six of its eight components: NO `incidents` key at all.
+    ALL_CLEAR = {
+        "page": {"id": "01K6EBK7WC5BXG2F51WQ5826NR", "name": "NetBird",
+                 "url": "https://status.netbird.io/", "updated_at": "2025-11-06T22:07:23Z"},
+        "status": {"description": "All Systems Operational", "indicator": "none"},
+        "components": [
+            {"id": "01K6EBK812MSTFNEESV0HEYNH0", "name": "Management Service",
+             "status": "operational", "group_id": None, "group": None, "only_show_if_degraded": None},
+            {"id": "01K6EBK812QCFM0Q66MM3N97TK", "name": "Signal Service",
+             "status": "operational", "group_id": None, "group": None, "only_show_if_degraded": None}]}
+
+    def test_a_summary_with_no_incidents_key_is_an_all_clear_not_an_unreadable_page(self):
+        """The vendor leaves `incidents` out while nothing is open. Read as "not the page", it
+        put `status page unreadable (no incidents list)` in the wall's attention zone on every
+        Gatus red with NetBird healthy — measured live 2026-10-01, `hosts_msa2` red for an
+        unrelated unit. The page is told by its `components`; null reads as absent does."""
+        for label, doc in (("absent", self.ALL_CLEAR),
+                           ("null", {**self.ALL_CLEAR, "incidents": None})):
+            with self.subTest(label):
+                payload, state = sp.run([(PAGE, URL)], GATUS, {}, NOW,
+                                        Fetch(gatus=gatus(False), summary=doc))
+                self.assertEqual(payload["pages"][PAGE], {"verdict": "read"})
+                self.assertEqual((payload["jobs"], payload["degraded"]), ([], []))
+                self.assertEqual(state["pages"][PAGE]["last"]["incidents"], [])
+
+    def test_with_no_incidents_key_a_degraded_component_still_draws(self):
+        doc = copy.deepcopy(self.ALL_CLEAR)
+        doc["components"][1]["status"] = "partial_outage"
+        payload, _ = sp.run([(PAGE, URL)], GATUS, {}, NOW, Fetch(gatus=gatus(False), summary=doc))
+        self.assertEqual([(j["label"], j["note"]) for j in payload["jobs"]],
+                         [("Signal Service", "partial outage")])
+
+    def test_something_else_in_place_of_the_list_is_still_a_refusal(self):
+        """Absent means none open only on a document that IS the page. A string where the list
+        belongs, or no `components` to tell the page by, stays unread — never an all-clear."""
+        no_page = {k: v for k, v in self.ALL_CLEAR.items() if k != "page"}
+        for doc, why in (({**self.ALL_CLEAR, "incidents": "none"}, "no incidents list"),
+                         ({"page": {"id": "p"}}, "no incidents list"),
+                         ({"components": []}, "no incidents list"),
+                         (no_page, "no incidents list"),
+                         ({"error": "rate limited"}, "no incidents list")):
+            payload, _ = sp.run([(PAGE, URL)], GATUS, {}, NOW, Fetch(gatus=gatus(False), summary=doc))
+            self.assertEqual(payload["pages"][PAGE], {"verdict": "unread", "why": why}, doc)
+            self.assertEqual(payload["jobs"], [])
 
     def test_a_degraded_component_draws_trackless_while_nothing_is_open(self):
         comps = COMPONENTS + [component("Packages Service", "maintenance_window")]
@@ -362,12 +409,16 @@ class TestLap(unittest.TestCase):
         self.assertEqual(lap["id"], f"netbird-incident-{LIVE_ID}")   # same key: no respawn
         self.assertEqual([a["st"] for a in lap["acts"]], ["done"] * 4)
         self.assertEqual(lap["note"], "resolved")
-        self.assertEqual(state["pages"][PAGE]["laps"][LIVE_ID]["until"], self.RESOLVED_AT + sp.LAP_S)
+        # ⭐ FINISHED, at the vendor's own resolution: the wall times its three minutes from
+        # this, on hoststats' clock, and this collector only keeps the record on the wire.
+        self.assertEqual(lap["ended"], self.RESOLVED_AT)
+        self.assertEqual(state["pages"][PAGE]["laps"][LIVE_ID]["until"], self.RESOLVED_AT + sp.KEEP_S)
         # …it stays through a green, and leaves on time.
-        still, state3 = sp.run([(PAGE, URL)], GATUS, state, self.RESOLVED_AT + sp.LAP_S - 1,
+        still, state3 = sp.run([(PAGE, URL)], GATUS, state, self.RESOLVED_AT + sp.KEEP_S - 1,
                                Fetch(gatus=gatus(True)))
-        self.assertEqual([j["note"] for j in still["jobs"]], ["resolved"])
-        gone, _ = sp.run([(PAGE, URL)], GATUS, state3, self.RESOLVED_AT + sp.LAP_S,
+        self.assertEqual([(j["note"], j["ended"]) for j in still["jobs"]],
+                         [("resolved", self.RESOLVED_AT)])
+        gone, _ = sp.run([(PAGE, URL)], GATUS, state3, self.RESOLVED_AT + sp.KEEP_S,
                          Fetch(gatus=gatus(True)))
         self.assertEqual(gone["jobs"], [])
 
@@ -379,7 +430,7 @@ class TestLap(unittest.TestCase):
 
     def test_an_old_resolution_gets_no_lap(self):
         payload, _, _ = self.red_then(NOW + 240, summary=summary([], ALL_OK),
-                                      history=history(self.resolved_live(at=NOW - sp.LAP_S - 60)))
+                                      history=history(self.resolved_live(at=NOW - sp.KEEP_S - 60)))
         self.assertEqual(payload["jobs"], [])
 
     def test_history_unreadable_laps_from_the_moment_it_went(self):
@@ -387,7 +438,74 @@ class TestLap(unittest.TestCase):
                                           history=sp.SourceError("HTTP 503"))
         self.assertEqual([j["note"] for j in payload["jobs"]], ["resolved"])
         self.assertEqual(payload["pages"][PAGE]["history"], "unreadable (HTTP 503)")
-        self.assertEqual(state["pages"][PAGE]["laps"][LIVE_ID]["until"], NOW + 240 + sp.LAP_S)
+        self.assertEqual(state["pages"][PAGE]["laps"][LIVE_ID]["until"], NOW + 240 + sp.KEEP_S)
+        # WHEN it resolved is unread, so its end is the run that saw it gone — and it is the
+        # same end on the next run, read back out of the state.
+        self.assertEqual(payload["jobs"][0]["ended"], NOW + 240)
+        again, _ = sp.run([(PAGE, URL)], GATUS, state, NOW + 360, Fetch(gatus=gatus(True)))
+        self.assertEqual([j["ended"] for j in again["jobs"]], [NOW + 240])
+
+    def test_a_reopened_incident_that_goes_unread_ends_when_it_was_seen_gone(self):
+        """It resolved once, was reopened, and then left the unresolved list on a run that
+        could not read the history. Its updates still carry that FIRST resolution, three
+        quarters of an hour old; taken as the end, the lap was over before it began and the
+        record sat on the wire drawing nothing (found in review, 2026-10-01). What this
+        collector knows of the end is the run that saw it go."""
+        reopened = copy.deepcopy(LIVE)
+        reopened["incident_updates"] = _updates(("investigating", "2026-09-15T08:10:00Z"),
+                                                ("resolved", "2026-09-15T07:33:00Z"),
+                                                ("investigating", "2026-09-15T07:00:00Z"))
+        _, state = sp.run([(PAGE, URL)], GATUS, {}, NOW,
+                          Fetch(gatus=gatus(False), summary=summary([reopened])))
+        payload, state2 = sp.run([(PAGE, URL)], GATUS, state, NOW + 240,
+                                 Fetch(gatus=gatus(False), summary=summary([], ALL_OK),
+                                       history=sp.SourceError("HTTP 503")))
+        self.assertEqual([(j["note"], j["ended"]) for j in payload["jobs"]],
+                         [("resolved", NOW + 240)])
+        again, _ = sp.run([(PAGE, URL)], GATUS, state2, NOW + 360, Fetch(gatus=gatus(True)))
+        self.assertEqual([j["ended"] for j in again["jobs"]], [NOW + 240])
+
+    def test_a_record_with_no_lap_behind_it_ends_at_its_last_update_only_if_that_resolved(self):
+        """`incident_record` called by itself (the render gate's fixture does): the end is
+        the walk's last update when that is the resolution, and no end at all otherwise —
+        never an earlier resolution of a walk that went on."""
+        walk = sp.parse_incident({"id": "x", "name": "n", "status": "resolved",
+                                  "incident_updates": _updates(
+                                      ("resolved", "2026-09-15T08:10:00Z"),
+                                      ("investigating", "2026-09-15T08:00:00Z"))})
+        self.assertEqual(sp.incident_record(PAGE, walk, [])["ended"], E("2026-09-15T08:10:00Z"))
+        went_on = sp.parse_incident({"id": "x", "name": "n", "status": "resolved",
+                                     "incident_updates": _updates(
+                                         ("monitoring", "2026-09-15T08:20:00Z"),
+                                         ("resolved", "2026-09-15T08:10:00Z"))})
+        self.assertNotIn("ended", sp.incident_record(PAGE, went_on, []))
+        self.assertEqual(sp.incident_record(PAGE, went_on, [], ended=NOW)["ended"], NOW)
+
+    def test_the_last_open_incident_resolving_becomes_its_lap(self):
+        """The vendor drops the `incidents` key the moment nothing is open — which is exactly
+        the summary that follows the last resolution. Read as unreadable, that run HELD the
+        incident as still open and never reached the history: the lap could not happen."""
+        all_clear = summary([], ALL_OK)
+        del all_clear["incidents"]
+        payload, _, f = self.red_then(NOW + 240, summary=all_clear,
+                                      history=history(self.resolved_live()))
+        self.assertEqual(payload["pages"][PAGE], {"verdict": "read"})
+        self.assertEqual([(j["note"], j["ended"]) for j in payload["jobs"]],
+                         [("resolved", self.RESOLVED_AT)])
+        self.assertTrue([c for c in f.calls if c.endswith(HISTORY_PATH)])
+
+    def test_a_resolved_record_stays_on_the_wire_longer_than_the_walls_lap(self):
+        """ADR-0081's amendment: the wall owns the length (app.js DONE_LAP_S); this collector
+        keeps the record at least that long plus one of its own ticks — 2 min
+        (statuspage-stats.nix `OnUnitInactiveSec`). The page in the sandbox, failing rather
+        than skipping without it: raised there and not here, the lap would end early."""
+        import re
+        path = os.environ.get("HUB_APP_JS", "")
+        self.assertTrue(path and os.path.isfile(path), "HUB_APP_JS must point at app/hub/site/app.js")
+        with open(path) as fh:
+            m = re.search(r"^const DONE_LAP_S = (\d+) \* (\d+);", fh.read(), re.M)
+        self.assertIsNotNone(m, "app.js no longer declares DONE_LAP_S as `a * b`")
+        self.assertGreaterEqual(sp.KEEP_S, int(m.group(1)) * int(m.group(2)) + 120)
 
     def test_withdrawn_or_unresolved_in_history_gets_no_lap(self):
         withdrawn, _, _ = self.red_then(NOW + 240, summary=summary([], ALL_OK), history=history(SIGNAL))

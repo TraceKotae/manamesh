@@ -1811,7 +1811,8 @@ function forgeModel(d, mem) {
     }
   }
 
-  // -- obsidianai's bots ([[obsidianai-wall-card]]): one strip per open MESSAGE,
+  // -- obsidianai's bots ([[obsidianai-wall-card]]): one strip per MESSAGE — while it
+  // walks, and for its lap after it ends —
   // and the walks DIFFER by kind — a voice message is transcribe → reply (two
   // chained db jobs, joined collector-side), a text message is reply alone, a
   // digest its own single station. A room that reads its answers aloud ends every
@@ -1827,6 +1828,24 @@ function forgeModel(d, mem) {
   // build a new one beside it — on the wall, one pipeline closing and a second
   // spawning with its first station already full.
   for (const j of d.obsidianai?.jobs ?? []) {
+    // The label speaks HUMAN identity, never a kind slug and never an id
+    // (Daniel 2026-08-12): the Matrix room's title when the conversation has
+    // one, the vault when it is a named one, the service name otherwise.
+    const who = j.room ?? (j.vault && j.vault !== "daily" ? j.vault : "obsidianai");
+    // ⭐ A message whose chain has ENDED ([[hoststats-finished-work]]). The collector keeps
+    // the row, under the key its walk had, with `ended` and the verdict in its acts — a
+    // failed job's station `bad`, and so the first station of a voice note the worker could
+    // not make out (Daniel, 2026-10-01: red, on the ordinary three minutes). The lap is the
+    // one every finished lane shares (lapOf): the lane completes in place, and stations the
+    // walk never reached stay unlit, because nothing ran there.
+    if (j.ended != null) {
+      const lap = lapOf(j.ended, j.acts, null, lapAt);
+      if (lap) {
+        strips.push({ key: `oai-${j.key}`, host: "msa2", label: `oai · ${who.slice(0, 26)}`,
+          cells: actCells(j.acts, now), ...lap });
+      }
+      continue;
+    }
     const cur = curAct(j.acts);
     const bits = [j.kind];
     if (cur?.st === "on") {
@@ -1853,10 +1872,6 @@ function forgeModel(d, mem) {
       // claude-lane job, but its `speak` station queues at the speech portal.
       if (j.lane === "claude" && cur.name !== "speak") bits.push(...gateNote(d.obsidianai?.gate, now));
     }
-    // The label speaks HUMAN identity, never a kind slug and never an id
-    // (Daniel 2026-08-12): the Matrix room's title when the conversation has
-    // one, the vault when it is a named one, the service name otherwise.
-    const who = j.room ?? (j.vault && j.vault !== "daily" ? j.vault : "obsidianai");
     // Same parked/queued split as the recording strip, and it is the shared one now:
     // a message between its transcribe and its reply has walked, and keeps its shape
     // while it waits. ⭐ laneCls also reds a lane whose act FAILED, which this builder
@@ -1878,6 +1893,12 @@ function forgeModel(d, mem) {
   // hand-submitted file, a client not yet taught to the wall — still deserves a lane:
   // one station, whisper's own fraction. The key is the WORK (file + start), so a
   // second job with the same filename is a new lane, not a reused one.
+  // ⚠ This lane has NO lap yet, on purpose ([[hoststats-finished-work]]): whisper says how
+  // its last job ended but not whose it was, and the claims land late — obsidianai's only
+  // once the audio's length is known, after the model has loaded; a session's only on
+  // recording-stats' 55 s tick. A lap for "the job last seen unclaimed" drew most short
+  // voice notes and recording takes a second time, beside the strip that owns them. It
+  // waits for the session that makes the claim exact ([[recording-finished-work]]).
   const wj = d.whisper?.job;
   if (wj && !wj.claimed_by) {
     // Seconds decoded of seconds of audio: counted work, so the contract carries it

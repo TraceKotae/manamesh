@@ -801,7 +801,15 @@ def scenario_storm(fx):
 
 def scenario_stormgroup(fx):
     """One group down entirely — a single host dying, and the verdict's `all in
-    <group>` branch, which exists so the count is not printed twice."""
+    <group>` branch, which exists so the count is not printed twice.
+
+    Every OTHER probe is made green first, because "one group down" is the state and a
+    capture is whatever the estate was doing: taken while another row was red (`hosts_msa2`
+    on 2026-09-15 and again on 2026-10-01) it became one group and a bit, the verdict read
+    `6 down · deploy 5 · hosts 1`, and the scenario's own assertion failed on untouched main."""
+    for e in fx.get("estate", []):
+        for r in e.get("results") or []:
+            r["success"] = True
     return _redden(fx, 10_000, group="deploy")
 
 
@@ -1013,6 +1021,160 @@ def scenario_lapshot(fx):
         if row.get("delivery"):
             row["main_sha"] = row["deploy_sha"] = "a" * 40
     host["cpu_pct"] = 96.0
+    return fx
+
+
+def _hoststats_collector():
+    """hoststats itself, loaded from its own file — the statuspage rule
+    (`_statuspage_collector`): the finished work `ends` draws is what ITS producers emit
+    for queues this harness builds, so the page is checked against the collector's real
+    output rather than against a copy of its shape written here."""
+    path = os.path.join(HERE, "..", "..", "..", "hosts", "msa2", "hoststats", "hoststats.py")
+    spec = importlib.util.spec_from_file_location("hoststats", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _queue_db(path, migrations):
+    """An empty queue database as its pod builds it: that service's OWN migrations, so a
+    column the collector names is the column the service has."""
+    import sqlite3
+    con = sqlite3.connect(path)
+    d = os.path.join(HERE, "..", "..", *migrations)
+    for name in sorted(f for f in os.listdir(d) if f.endswith(".sql")):
+        with open(os.path.join(d, name)) as fh:
+            con.executescript(fh.read())
+    return con
+
+
+def scenario_ends(fx):
+    """How the producers behind hoststats END ([[hoststats-finished-work]]): every lane's
+    three minutes after its work stops, green or red — and nothing here is a hand-written
+    record. Two queue databases are built from obsidianai's and the speech portal's own
+    migrations and read by hoststats' own producers, so what the page draws is what they
+    emit.
+
+      oai · Guitar practice plan       a voice note answered and read aloud, ended 60 s
+                                       ago: three stations ticked, "✓ done"
+      oai · Avernus session planning   a reply still being written — a LIVE lane, between
+                                       two finished ones, and it must keep that place
+      oai · Weekend trip               a reply that failed 45 s ago: red, "reply failed"
+      oai · Tax return                 a voice note the worker could not make out: red at
+                                       `transcribe`, `reply` and `speak` never lit
+      oai · briefing                   the morning report delivered and its reading failed
+                                       (`audio: false`): red at `speak`
+      oai · Old chat                   answered 200 s ago and still on the wire: its lap
+                                       is OVER — nothing
+      tts · ephemeral · higgs          a render done 60 s ago: its lane, stations ticked
+      tts · audiobook · kokoro         a render that failed 45 s ago: red at `render`
+      tts · briefing · higgs           done 200 s ago: nothing
+      pi round · 8826dec2 (×4)         a round whose verdict came 60 s ago: the committed
+                                       set, each on its own box, "✓ committed"
+
+    Never together on the estate; they share one page so one check reads every ending.
+    Every other source is emptied so the header's count is exact.
+    """
+    import tempfile
+    from datetime import datetime, timezone
+
+    hs = _hoststats_collector()
+    host = fx["host"]
+    now = _now()
+
+    def at(ago):
+        return None if ago is None else datetime.fromtimestamp(now - ago, timezone.utc).isoformat()
+
+    def result(value):
+        return None if value is None else json.dumps(value)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        # -- obsidianai: (id, conversation, message, type, status, created, picked,
+        #    completed — each in seconds ago — vault, result)
+        con = _queue_db(os.path.join(tmp, "assistant.db"),
+                        ("obsidianai", "src", "db", "migrations"))
+        for cid, title, vault, tts in (("c-guitar", "Guitar practice plan", "daily", 1),
+                                       ("c-avernus", "Avernus session planning", "avernus", None),
+                                       ("c-trip", "Weekend trip", "daily", None),
+                                       ("c-tax", "Tax return", "daily", 1),
+                                       ("c-old", "Old chat", "daily", None)):
+            con.execute("INSERT INTO conversations (id, created_at, updated_at, room_title, "
+                        "vault_id, tts) VALUES (?, ?, ?, ?, ?, ?)",
+                        (cid, at(900), at(900), title, vault, tts))
+        for row in (
+                ("g1", "c-guitar", "m1", "transcribe", "done", 200, 199, 170, "daily",
+                 {"transcription": "…"}),
+                ("g2", "c-guitar", "m1", "ask_claude", "done", 170, 169, 100, "daily",
+                 {"response_text": "…"}),
+                ("g3", "c-guitar", "m1", "speak_reply", "done", 100, 99, 60, "daily",
+                 {"audio_path": "/data/speech-replies/g3.opus"}),
+                ("a1", "c-avernus", "m2", "ask_claude", "processing", 150, 149, None, "avernus",
+                 None),
+                ("t1", "c-trip", "m3", "ask_claude", "failed", 140, 139, 45, "daily", None),
+                ("x1", "c-tax", "m4", "transcribe", "done", 120, 119, 30, "daily",
+                 {"rejected": True}),
+                ("b1", "c-brief", None, "briefing_assemble", "done", 110, 109, 50, "briefing",
+                 {"status": "ok", "audio": False}),
+                ("o1", "c-old", "m5", "ask_claude", "done", 400, 399, 200, "daily",
+                 {"response_text": "…"})):
+            jid, conv, msg, jtype, status, created, picked, done, vault, res = row
+            con.execute("INSERT INTO jobs (id, conversation_id, message_id, type, status, "
+                        "created_at, picked_up_at, completed_at, vault_id, payload, result) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?)",
+                        (jid, conv, msg, jtype, status, at(created), at(picked), at(done),
+                         vault, result(res)))
+        con.commit()
+        con.close()
+
+        # -- the speech portal: (id, status, target, engine, created, picked, completed)
+        con = _queue_db(os.path.join(tmp, "tts.db"), ("tts", "app", "migrations"))
+        for jid, status, target, engine, created, picked, done in (
+                ("aaaa1111-e", "done", "ephemeral", "higgs", 200, 199, 60),
+                ("bbbb2222-a", "failed", "audiobook", "kokoro", 120, 119, 45),
+                ("cccc3333-b", "done", "briefing", "higgs", 500, 499, 200)):
+            con.execute("INSERT INTO jobs (id, status, target, payload, created_at, "
+                        "picked_up_at, completed_at, engine) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (jid, status, target, json.dumps({"text": "…", "model": engine}),
+                         at(created), at(picked), at(done), engine))
+        con.commit()
+        con.close()
+
+        hs.OBSIDIANAI_DB = os.path.join(tmp, "assistant.db")
+        hs.OBSIDIANAI_GATE = os.path.join(tmp, "no-usage-gate.json")
+        hs.TTS_DB = os.path.join(tmp, "tts.db")
+        hs.TTS_ENGINE_STATE = os.path.join(tmp, "no-engine.json")
+        degraded: list[str] = []
+        host["obsidianai"] = hs.obsidianai_jobs(degraded, None, {})
+        tts = hs.tts_jobs(degraded, now=now)
+        assert not degraded, degraded   # two readable queues, nothing in flight on the card
+
+    # ⭐ The scenario's own premise, checked where it is built: the work that ended 200 s ago
+    # is STILL ON THE WIRE. The page must draw nothing for it, and a fixture that had
+    # quietly stopped carrying it would let that assertion pass for the wrong reason.
+    over = {j["key"] for j in host["obsidianai"]["jobs"] if j.get("ended") == now - 200}
+    assert over == {"c-old:m5"}, f"the over-age message is not on the wire: {over}"
+    assert [j["id"] for j in tts if j.get("ended") == now - 200] == ["tts/cccc3333"], tts
+    host["whisper"] = {"job": None, "last": None, "engine": None}
+
+    # -- the Pi round, concluded green a minute ago: the committed set holds together.
+    press = {"pi_round": {"started": _iso(now - 2400), "updated": _iso(now - 60),
+                          "verdict": "green",
+                          "boxes": {box: {"stage": "committed", "tip": "8826dec2" + "0" * 32,
+                                          "note": "booted into its new system"}
+                                    for box in ("buildpi", "forgepi", "wallpi", "watchpi")}}}
+    host["jobs"] = hs.pi_round_jobs(press, {}, {}, now=now) + tts
+
+    host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
+                      "quarantined": None}
+    host["ci"] = {"gitlab": [{**idle_row("manamesh"), "recent": []},
+                             {**idle_row("edgewalk"), "recent": []},
+                             forge_row(recent=[])]}
+    host["recordings"] = {"sessions": []}
+    host.setdefault("kestra_jobs", {}).update({"running": []})
+    host["kopia_active"] = []
+    for t in host.get("timers") or []:
+        t["running"] = False
+    _pull_timer(host)
     return fx
 
 
@@ -1325,7 +1487,7 @@ SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "landed": scenario_landed, "waiting": scenario_waiting,
              "recording": scenario_recording, "gc": scenario_gc,
              "bots": scenario_bots, "done": scenario_done, "laps": scenario_laps,
-             "lapshot": scenario_lapshot,
+             "lapshot": scenario_lapshot, "ends": scenario_ends,
              "jobs": scenario_jobs, "piround": scenario_piround,
              "ttslanes": scenario_ttslanes, "speak": scenario_speak,
              "netbird": scenario_netbird,
