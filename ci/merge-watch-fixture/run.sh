@@ -202,6 +202,28 @@ check "land: two commits are squashed into one" 0 "LANDED: !7 as $S"
 is "  …the squash commit is not the branch's head" "$([ "$S" != "$P" ] && echo differs)" differs
 is "  …and --message is its message" "$(forge log -1 --format=%s main)" "hub: the squash subject"
 
+# The forge squashes under the merge request's title alone when it is given no message — one
+# commit included — and the commit's body and trailers are then gone for good.
+world
+(
+    cd "$W/repo" && git switch -qc feature && echo more >>docs/a.md && git add -A \
+        && git commit -qm "$(printf 'docs: the commit says this\n\nA body the landing must keep.\n\nCo-Authored-By: someone <someone@forge.test>')" \
+        && git switch -q main
+) || exit 2
+P=$(git -C "$W/repo" rev-parse refs/heads/feature)
+run land feature --title 'docs: the merge request says something else'
+check "one commit keeps its own message, whatever the title says" 0 "LANDED: !7 as $P"
+is "  …its subject, body and trailer are on main" "$(forge log -1 --format=%B main | grep -c -E '^docs: the commit says this$|^A body the landing must keep\.$|^Co-Authored-By: someone')" 3
+
+world
+change feature docs/a.md
+change feature docs/a.md
+run land feature --title t
+check "several commits and no --message: refused before anything is pushed" 2 "REFUSED: feature has 2 commits and no --message" "nothing pushed"
+is "  …nothing pushed" "$(forge rev-parse --verify --quiet refs/heads/feature || echo absent)" absent
+run mr feature --title t
+check "  …and mr, which merges nothing, asks for none" 0 "GREEN"
+
 world
 change feature hosts/msa2/system
 run mr feature --title 'msa2: gate only'

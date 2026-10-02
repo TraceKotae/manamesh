@@ -38,13 +38,16 @@ replaces the watcher every session used to write by hand. It prints one verdict 
 nothing else, so run it in the background and read the line it ends on.
 
 - **Run:** `tools/merge-watch.sh land <branch> --title "…" [--description FILE]
-  [--message FILE]` — `--message` is the squash commit's message. `mr <branch> --title "…"`
-  stops at the merge request's gate and merges nothing; `watch <full sha>` follows a
-  commit that is already on main. `--all` waits for all three boxes; `--anyway` merges
-  although the estate is not in sync or the boxes are in their quiet hours. Run it bare
-  and in the background, never through a pipe, which hides its exit code. It keeps no
-  state of its own and asks the forge where the landing stands, so the same command run
-  again continues it and never merges twice: that is what `UNFINISHED` asks for.
+  [--message FILE]`. `--message` is the squash commit's message: a branch of one commit
+  keeps its own message without it, and a branch of several is refused without it — left
+  to itself the forge squashes under the merge request's title alone, and the commits'
+  bodies and trailers are gone. `mr <branch> --title "…"` stops at the merge request's
+  gate and merges nothing; `watch <full sha>` follows a commit that is already on main.
+  `--all` waits for all three boxes; `--anyway` merges although the estate is not in sync
+  or the boxes are in their quiet hours. Run it bare and in the background, never through
+  a pipe, which hides its exit code. It keeps no state of its own and asks the forge where
+  the landing stands, so the same command run again continues it and never merges twice:
+  that is what `UNFINISHED` asks for.
 - **Answers:** the last line on stdout is the verdict and the exit code is its class —
   `LANDED` or `GREEN` 0, `RED` 1, `REFUSED` 2, `HELD` 3, `STALLED` 4, `STAGED` 5,
   `UNFINISHED` 6 — and every line says whether the merge happened. Evidence, when there

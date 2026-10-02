@@ -239,10 +239,14 @@ case "$method $r" in
                 ;;
         esac
         "${G[@]}" merge-base --is-ancestor "$main" "$head" || fail 405 "405 Method Not Allowed"
-        if [ "$("${G[@]}" rev-list --count "$main..$head")" = 1 ]; then
-            s=$head # one commit: main fast-forwards to it and no new commit is made
+        # The forge's own rule, measured on !1034: with no squash message the squash commit gets
+        # the merge request's TITLE and nothing else, and one commit is left as it was pushed
+        # only when the message asked for is that commit's own.
+        msg=$(jq -r --arg t "$(cat "$W/mr/title")" '.squash_commit_message // $t' "$input")
+        if [ "$("${G[@]}" rev-list --count "$main..$head")" = 1 ] && [ "$msg" = "$("${G[@]}" cat-file commit "$head" | sed '1,/^$/d')" ]; then
+            s=$head
         else
-            s=$("${G[@]}" commit-tree "$head^{tree}" -p "$main" -m "$(jq -r --arg t "$(cat "$W/mr/title")" '.squash_commit_message // $t' "$input")")
+            s=$("${G[@]}" commit-tree "$head^{tree}" -p "$main" -m "$msg")
         fi
         [ "$how" = no-move ] || "${G[@]}" update-ref refs/heads/main "$s"
         "${G[@]}" update-ref -d "refs/heads/$branch"

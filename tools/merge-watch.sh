@@ -12,7 +12,8 @@
 #   merge-watch.sh land  <branch> [--title T] [--description FILE] [--message FILE] [--all] [--anyway]
 #       the above where still needed; then wait until the estate is in sync, merge (squashed,
 #       pinned to the pushed commit), follow main's gate and the `deploy` fast-forward, and
-#       wait for the boxes to say they applied it. --message is the squash commit's message.
+#       wait for the boxes to say they applied it. --message is the squash commit's message: a
+#       branch of one commit keeps its own without it, a branch of several is refused without it.
 #   merge-watch.sh watch <full sha> [--all]
 #       the part after the merge, for a commit that is already on main.
 #   merge-watch.sh --self-test
@@ -663,12 +664,8 @@ do_merge() { # the merge, pinned to the pushed commit; main's tip read back
     local rc sends=0 t0 m0 dms answer
     need_tips
     m0=$MAIN_TIP
-    if [ -n "$MSG_FILE" ]; then
-        jq -n --arg sha "$P" --rawfile m "$MSG_FILE" \
-            '{sha: $sha, squash: true, should_remove_source_branch: true, squash_commit_message: $m}' >"$RUN/merge.req"
-    else
-        jq -n --arg sha "$P" '{sha: $sha, squash: true, should_remove_source_branch: true}' >"$RUN/merge.req"
-    fi
+    jq -n --arg sha "$P" --rawfile m "$RUN/squash.msg" \
+        '{sha: $sha, squash: true, should_remove_source_branch: true, squash_commit_message: $m}' >"$RUN/merge.req"
     while :; do
         api "$RUN/merge.json" -X PUT "projects/$ENC/merge_requests/$IID/merge" -H 'Content-Type: application/json' --input "$RUN/merge.req"
         rc=$?
@@ -876,6 +873,21 @@ if git merge-base --is-ancestor "$P" "$MAIN_TIP"; then
     verdict 2 "REFUSED: $BRANCH's commit ${P:0:8} is already on main, with no merge request of this branch to show for it — 'watch $P' follows it"
 fi
 git merge-base --is-ancestor "$MAIN_TIP" "$P" || main_moved
+
+# The squash commit's message is the agent's to give. Left to the forge it is the merge
+# request's title and nothing else: the commits' bodies and trailers are gone for good, which is
+# how this tool's own first landing lost its commit message (!1034). So one commit keeps its own
+# message — sent back as the squash message, which leaves the commit as it was pushed — and
+# several commits need --message.
+if [ "$verb" = land ]; then
+    if [ -n "$MSG_FILE" ]; then
+        cp "$MSG_FILE" "$RUN/squash.msg"
+    elif [ "$(git rev-list --count "$MAIN_TIP..$P")" = 1 ]; then
+        git cat-file commit "$P" | sed '1,/^$/d' >"$RUN/squash.msg"
+    else
+        verdict 2 "REFUSED: $BRANCH has $(git rev-list --count "$MAIN_TIP..$P") commits and no --message: squashed, they would land under the merge request's title alone, their bodies and trailers gone — give --message FILE; nothing pushed, nothing merged"
+    fi
+fi
 
 # A change to the gate's own config is linted before it is pushed: a config that does not load
 # is a pipeline that fails with no jobs and no reason given.
