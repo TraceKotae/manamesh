@@ -81,15 +81,13 @@ land-enqueue:
   script:
     - python -m app.cli land-enqueue
 
-# publish — MAIN-branch job: the agent's vault/** push triggers it (nothing
-# restarts; the vault container serves /var/lib/sites RO). Same build as the split
-# ci/recording-publish.yml: the repo's own quartz.config.ts / quartz.layout.ts /
-# quartz-plugins/ overlay the baked Quartz tree of the store-built quartz-builder image
-# (app/quartz-builder/image.nix; meeting-minutes has none — stock config + a title from
-# CAMPAIGN, whose CustomOgImages emitter still fetches two Google fonts at build time);
-# the pipeline OWNS baseUrl by sed, and switches analytics off whatever the settings say —
-# the stock ones switch Plausible on, which this site served until 2026-10-02
-# ([[meetings-site-analytics]]).
+# publish — MAIN-branch job: the agent's vault/** push triggers it (nothing restarts; the vault
+# container serves /var/lib/sites RO). Built with Quartz v5 since 2026-10-03 ([[quartz-v5-pilot]]):
+# the store-built `quartz:ci` image (app/quartz/image.nix) and its one script, `quartz-publish`
+# (app/quartz/README.md) — meeting-minutes ships no settings, so the publish takes upstream's
+# defaults with a title from CAMPAIGN, owns the address, switches analytics off, serves the fonts
+# and libraries from the site, refuses any fault Quartz reports with exit 0, and rsyncs only a site
+# its three guards passed. The other two templates' publish jobs are still Quartz v4's.
 publish:
   stage: publish
   needs: []
@@ -99,12 +97,10 @@ publish:
       changes:
         paths:
           - vault/**/*
-          - quartz.config.ts
-          - quartz.layout.ts
-          - quartz-plugins/**/*
+          - quartz.config.yaml
   image:
-    name: quartz-builder:ci   # loaded: app/quartz-builder/image.nix — docker-loaded onto msa2's daemon by hosts/msa2/ci-images.nix
-    pull_policy: never        # never pulled from anywhere — a missing load fails the job by name
+    name: quartz:ci   # loaded: app/quartz/image.nix — docker-loaded onto msa2's daemon by hosts/msa2/ci-images.nix
+    pull_policy: never  # never pulled from anywhere — a missing load fails the job by name
   timeout: 1h
   variables:
     GIT_LFS_SKIP_SMUDGE: "1"   # the checkout stays pointer-only: recordings are never smudged
@@ -112,19 +108,4 @@ publish:
     # vault/'s own LFS files (images, PDFs), and nothing else — --include keeps recordings/ out
     # ([[publish-lfs-pointers]]; the image carries git-lfs and its filter config).
     - git lfs pull --include="vault/**"
-    - case "$SITE" in dndlog) HOST=dndlog.manamesh.org;; vault) HOST=vault.manamesh.org;; *) echo "unknown SITE '$SITE'" >&2; exit 1;; esac
-    - cp -aL /opt/quartz /tmp/quartz   # the baked tree (Quartz + node_modules), dereferenced — Quartz writes its transpile cache beside its own files
-    - 'if [ -f quartz.config.ts ]; then cp quartz.config.ts /tmp/quartz/quartz.config.ts; else sed -i "s|pageTitle:.*|pageTitle: \"$CAMPAIGN\",|" /tmp/quartz/quartz.config.ts; fi'
-    - if [ -f quartz.layout.ts ]; then cp quartz.layout.ts /tmp/quartz/quartz.layout.ts; fi
-    - 'if [ -d quartz-plugins ]; then cp quartz-plugins/*.ts /tmp/quartz/quartz/plugins/transformers/; for f in quartz-plugins/*.ts; do echo "export * from \"./$(basename "$f" .ts)\"" >> /tmp/quartz/quartz/plugins/transformers/index.ts; done; fi'
-    - 'sed -i "s|baseUrl:.*|baseUrl: \"$HOST/$SLUG\",|" /tmp/quartz/quartz.config.ts'
-    # No published site loads analytics, whatever the repo's settings say: one line appended to the
-    # settings sets it to null after everything above ([[meetings-site-analytics]]; the stock
-    # settings switch Plausible on). A settings file of a shape the tool does not know fails HERE.
-    - quartz-no-analytics /tmp/quartz
-    - cd /tmp/quartz && node quartz/bootstrap-cli.mjs build -d "$CI_PROJECT_DIR/vault" -o /tmp/quartz/public
-    - lfs-pointer-guard /tmp/quartz/public   # a pointer that survived fails HERE, before the served site is touched
-    - analytics-guard /tmp/quartz/public     # so does an analytics loader in the site's script files
-    - mkdir -p "/var/lib/sites/$SITE/$SLUG"
-    - rsync -a --delete /tmp/quartz/public/ "/var/lib/sites/$SITE/$SLUG/"
-    - echo "published $CI_PROJECT_PATH vault/ -> https://$HOST/$SLUG/"
+    - quartz-publish

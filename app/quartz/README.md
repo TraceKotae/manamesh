@@ -11,10 +11,10 @@ the move is [[quartz-v5]], one group of sites at a time.
 
 ## Which sites it builds
 
-None yet. The meetings site (`vault.manamesh.org/meetings/`) is the first: its publish job in
-`ci/recording-meetings.yml` moves to `quartz:ci` in the change after the one that loads this image
-([[quartz-v5-pilot]]) — a job that names something new in an image lands after the image, never
-with it. The other six sites stay on v4 until their sessions move them.
+The meetings site (`vault.manamesh.org/meetings/`), whose publish job in `ci/recording-meetings.yml`
+names `quartz:ci` ([[quartz-v5-pilot]]); that template is included by meeting-minutes alone. It moved
+in the change after the one that loaded this image — a job that names something new in an image
+lands after the image, never with it. The other six sites stay on v4 until their sessions move them.
 
 ## How a site is published
 
