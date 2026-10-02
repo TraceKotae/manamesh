@@ -1,23 +1,12 @@
 #!/usr/bin/env bash
-# ci/merge-watch-fixture/nix — a stand-in evaluator for tools/merge-watch.sh's self-test.
+# ci/merge-watch-fixture/nix — a tripwire, first on PATH in tools/merge-watch.sh's self-test.
 #
-# The tool asks one thing of nix: a box's system derivation at a commit, and its quiet hours
-# (`nix eval --json git+file://<repo>?rev=<commit>#nixosConfigurations.<box>.config --apply …`).
-# Here a box's "system" is the tree of hosts/<box>/ at that commit, so a commit changes a box
-# exactly when it touches that folder. knobs/nix = fail makes every evaluation fail.
+# The tool starts no nix. It runs on the admin stations, where an evaluation freezes nixsurfer
+# ([[merge-watch-no-eval]]), and what it once evaluated here it reads off the gate instead. So
+# this stands where a real nix would be found: a call is written down and fails, and the runner
+# ends on the count — it proves first, with a call of its own, that the count can be anything
+# but zero.
 set -u
-W=${MW_WORLD:?the fixture runner sets it}
-[ "$(cat "$W/knobs/nix" 2>/dev/null)" != fail ] || { echo "error: the stand-in was told to fail" >&2 && exit 1; }
-inst=""
-for a in "$@"; do
-    case $a in git+file://*) inst=$a ;; esac
-done
-[ -n "$inst" ] || { echo "nix stand-in: no git+file installable in: $*" >&2 && exit 2; }
-repo=${inst#git+file://}
-repo=${repo%%\?*}
-rev=${inst#*rev=}
-rev=${rev%%#*}
-box=${inst#*nixosConfigurations.}
-box=${box%%.*}
-tree=$(git -C "$repo" rev-parse --verify --quiet "$rev:hosts/$box") || { echo "error: no hosts/$box at $rev" >&2 && exit 1; }
-printf '{"drv":"/nix/store/%s-nixos-system-%s.drv","quietFrom":3,"quietUntil":6}\n' "$tree" "$box"
+echo "nix $*" >>"${MW_NIX_CALLS:?the fixture runner sets it}"
+echo "nix tripwire: tools/merge-watch.sh must start no nix, and this was asked for: nix $*" >&2
+exit 1

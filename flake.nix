@@ -150,6 +150,10 @@
       # just evaluates it — so a commit that evaluates but fails to build (e.g. a sops
       # manifest referencing a missing key) never fast-forwards `deploy`. Plain flake
       # check only eval-checks nixosConfigurations, which is not enough.
+      # The three names are read once more, off flake-check's log: tools/merge-watch.sh
+      # takes `checking derivation checks.x86_64-linux.<box>...` and the path nix prints
+      # after it as the box's system at that commit ([[merge-watch-no-eval]]). A renamed
+      # check is a box the tool awaits on every landing, its record unread.
       checks.x86_64-linux = {
         msa2  = self.nixosConfigurations.msa2.config.system.build.toplevel;
         nas   = self.nixosConfigurations.nas.config.system.build.toplevel;
@@ -695,30 +699,51 @@
         # The landing watcher's own gate ([[merge-watch]]): tools/merge-watch.sh is the
         # code every landing is now watched by, and its sad paths cannot be fired on the
         # live estate — a red main gate pauses deploys, a quarantine rolls a box back. So
-        # every ending is fired HERE, against a stand-in forge, hub and evaluator
+        # every ending is fired HERE, against a stand-in forge and hub
         # (ci/merge-watch-fixture/), and the estate-sync hint it leans on before each merge
         # is read on doctored feeds in the same run. shellcheck rides along: nothing else
         # runs it over tools/*.sh.
         #
-        # ⚠ The inputs are the three paths below and nothing else, on purpose: the check is
-        # rebuilt only when the tool, the hint or the fixture changes, so a prose-only
-        # landing does not pay its ~2 minutes (board-stats-agreement above copies the whole
-        # tree, and reruns on every commit). The sandbox has no network, which is the
-        # second half of the proof: nothing in the self-test can be reading the estate.
+        # The tool starts no nix — an evaluation freezes an admin station
+        # ([[merge-watch-no-eval]]) — so the one thing it still needs evaluated is evaluated
+        # HERE: the boxes' quiet hours. It reads the two defaults off
+        # modules/deploy-poke.nix as text; `quietHours` is what msa2, nas and kopia
+        # evaluate them to, and the self-test is red unless the two agree — on one window
+        # for all three, so a box that overrides its hours is red as well.
+        #
+        # ⚠ The inputs are the four paths below and those hours, and nothing else, on
+        # purpose: the check is rebuilt only when the tool, the hint, the fixture or the
+        # module changes, so a prose-only landing does not pay its minutes
+        # (board-stats-agreement above copies the whole tree, and reruns on every commit).
+        # The sandbox has no network, which is the second half of the proof: nothing in
+        # the self-test can be reading the estate.
         merge-watch-selftest =
-          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            quietHours = pkgs.lib.unique (map
+              (h:
+                let poke = self.nixosConfigurations.${h}.config.manamesh.deployPoke;
+                in "${toString poke.quietFromHourUtc} ${toString poke.quietUntilHourUtc}")
+              [ "msa2" "nas" "kopia" ]);
           in pkgs.runCommand "merge-watch-selftest"
             { nativeBuildInputs = [ pkgs.bash pkgs.git pkgs.jq pkgs.coreutils pkgs.gnused
                                     pkgs.gnugrep pkgs.gawk pkgs.findutils
-                                    pkgs.shellcheck ]; } ''
-            mkdir -p tree/tools tree/ci
+                                    pkgs.shellcheck ];
+              # read by ci/merge-watch-fixture/run.sh: "3 6", or "3 6;4 7" when boxes differ
+              MW_QUIET_EVALUATED = pkgs.lib.concatStringsSep ";" quietHours; } ''
+            mkdir -p tree/tools tree/ci tree/modules
             cp ${./tools/merge-watch.sh} tree/tools/merge-watch.sh
             cp ${./tools/estate-sync.sh} tree/tools/estate-sync.sh
+            cp ${./modules/deploy-poke.nix} tree/modules/deploy-poke.nix
             cp -r ${./ci/merge-watch-fixture} tree/ci/merge-watch-fixture
             chmod -R u+w tree
             shellcheck tree/tools/merge-watch.sh tree/tools/estate-sync.sh \
               tree/ci/merge-watch-fixture/run.sh tree/ci/merge-watch-fixture/glab \
               tree/ci/merge-watch-fixture/curl tree/ci/merge-watch-fixture/nix
+            # without the evaluated hours the self-test passes and says "not compared": here
+            # that is a comparison that could not look, so it is refused before it runs
+            test -n "$MW_QUIET_EVALUATED" \
+              || { echo "merge-watch-selftest: the boxes' evaluated quiet hours did not reach this build"; exit 1; }
             HOME=$TMPDIR bash tree/tools/merge-watch.sh --self-test
             touch $out
           '';

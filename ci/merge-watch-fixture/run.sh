@@ -4,21 +4,30 @@
 # The watcher is code, so it gets a gate like any other ([[merge-watch]]): each way a landing
 # can end is made to happen here against a throwaway forge, and the exit code and the verdict
 # line are compared with what that ending documents. Nothing is real except git, jq and the
-# tool: `glab`, `curl` and `nix` are the stand-ins beside this file, put first on PATH, and each
+# tool: `glab` and `curl` are the stand-ins beside this file, put first on PATH, and each
 # world is a bare repo that plays the forge plus a clone the tool runs in. No network, so it
 # runs inside a nix build (flake.nix, checks.merge-watch-selftest) as well as at a workstation
 # (`tools/merge-watch.sh --self-test`). The stand-ins get this bash as their shebang: the nix
 # sandbox has no /usr/bin/env, and a stand-in that cannot start makes every "must fail" pass.
 #
+# The third file on that PATH is `nix`, and it is a tripwire: the tool must start no nix on an
+# admin station ([[merge-watch-no-eval]]), so a call is written down and this run ends on the
+# count — after it has tripped the wire once itself, to see that a call does get counted.
+#
 #   bash run.sh <repo root>          MW_SELFTEST_VERBOSE=1 prints each case as it passes
+#   MW_QUIET_EVALUATED="<from> <until>" — what msa2, nas and kopia evaluate their quiet hours to.
+#   The gate sets it (flake.nix), and the tool's reading of the module is then held to it.
 set -u
 SRC=${1:?usage: run.sh <repo root>}
 FIX=$SRC/ci/merge-watch-fixture
 for t in git jq timeout sed awk comm paste realpath; do
     command -v "$t" >/dev/null 2>&1 || { echo "merge-watch self-test: $t is not on PATH" && exit 2; }
 done
+[ -r "$SRC/modules/deploy-poke.nix" ] || { echo "merge-watch self-test: $SRC/modules/deploy-poke.nix is missing: the quiet hours are read off it" && exit 2; }
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
+export MW_NIX_CALLS=$T/nix-calls
+: >"$MW_NIX_CALLS"
 export GIT_AUTHOR_NAME=fixture GIT_AUTHOR_EMAIL=fixture@forge.test
 export GIT_COMMITTER_NAME=fixture GIT_COMMITTER_EMAIL=fixture@forge.test
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
@@ -41,15 +50,42 @@ world() { # a fresh forge, a clone of it, and every box in sync on main's tip
     git init -q -b main "$W/repo"
     (
         cd "$W/repo" || exit 1
-        mkdir -p tools ci docs netbird hosts/msa2 hosts/nas hosts/kopia
+        mkdir -p tools ci docs netbird modules hosts/msa2 hosts/nas hosts/kopia
         cp "$SRC/tools/merge-watch.sh" "$SRC/tools/estate-sync.sh" tools/
         for h in msa2 nas kopia; do echo 1 >"hosts/$h/system"; done
         echo 'stages: [gate]' >ci/forge-gate.yml
         echo a >docs/a.md
         echo a >netbird/a.tf
+        # The module the tool reads the quiet hours off. Its hours are on purpose not the
+        # estate's: a tool that carried the numbers itself would hold at the wrong ones here.
+        cat >modules/deploy-poke.nix <<'EOF'
+{ lib, ... }:
+{
+  options.manamesh.deployPoke = {
+    quietFromHourUtc = lib.mkOption {
+      type = lib.types.int;
+      default = 2;
+      description = "Start of the window (UTC hour, inclusive).";
+    };
+
+    quietUntilHourUtc = lib.mkOption {
+      type = lib.types.int;
+      default = 5;
+      description = "End of the quiet window (UTC hour, exclusive).";
+    };
+  };
+}
+EOF
         git add -A && git commit -qm 'the estate' && git remote add origin "$W/origin.git" && git push -q origin main main:deploy
     ) || { echo "merge-watch self-test: could not build a world" && exit 2; }
     C0=$(git -C "$W/repo" rev-parse HEAD)
+    # main's own pipeline for that commit, green: the gate's record of what every box runs
+    mkdir -p "$W/pipes/99"
+    echo "$C0" >"$W/pipes/99/sha"
+    echo main >"$W/pipes/99/ref"
+    echo success >"$W/pipes/99/seq"
+    : >"$W/pipes/99/kind"
+    date +%s >"$W/pipes/99/created"
     for h in msa2 nas kopia; do
         echo "$C0" >"$W/hosts/$h/applied"
         : >"$W/hosts/$h/staged"
@@ -123,6 +159,13 @@ is() { # is <name> <got> <want>
     fi
 }
 
+# ---- the tripwire: a call to nix is counted, so the count this run ends on can be believed ----
+world
+"$W/bin/nix" eval --json 'the wire, tripped on purpose' >/dev/null 2>&1
+is "the tripwire: a call to nix fails" "$?" 1
+is "  …and is written down" "$(wc -l <"$MW_NIX_CALLS")" 1
+: >"$MW_NIX_CALLS"
+
 # ---- arguments: anything it does not understand is refused, and nothing is touched --------
 world
 long=$(printf 'x%.0s' {1..256})
@@ -170,6 +213,7 @@ check "land: one commit, msa2 only" 0 "LANDED: !7 as $P" "msa2 applied (seen "
 is "  …the verdict is the only line on stdout" "$(wc -l <"$W/out")" 1
 is "  …and nothing on stderr without --progress" "$(wc -c <"$W/err")" 0
 is "  …nas and kopia are not awaited" "$(grep -c 'nas, kopia not awaited: this change does not alter their system' "$W/out")" 1
+is "  …on the gate's word: two of its logs were read, the commit's and the one the boxes run" "$(calls '/jobs/.*/trace$')" 2
 is "  …exactly one merge call" "$(calls 'PUT .*/merge$')" 1
 is "  …no CI lint for a change that leaves the gate's config alone" "$(calls 'POST .*/ci/lint')" 0
 is "  …main fast-forwarded to the pushed commit" "$(forge rev-parse main)" "$P"
@@ -245,12 +289,35 @@ world
 change feature docs/a.md
 run land feature --title 'docs' --all
 check "--all waits for all three" 0 "LANDED" "kopia applied (seen "
+is "  …and asks the gate nothing" "$(calls '/jobs/.*/trace$')" 0
+
+# A record the tool cannot read is never taken for "no change": the box is awaited, and the line
+# says which commit's record was missing. A nix that words its lines differently is one way there.
+world
+change feature docs/a.md
+knob gate-log "reworded:$P"
+run land feature --title 'docs'
+check "the gate's log does not hold the commit's systems: its boxes are awaited" 0 "LANDED" "nas, kopia awaited: the gate's record of ${P:0:8} is unread"
 
 world
 change feature docs/a.md
-knob nix fail
+knob gate-log "reworded:$C0"
 run land feature --title 'docs'
-check "a box that could not be evaluated is awaited" 0 "LANDED" "kopia awaited: its system could not be evaluated"
+check "…nor the systems of the commit a box runs: awaited again" 0 "LANDED" "nas, kopia awaited: the gate's record of ${C0:0:8} is unread"
+
+world
+change feature docs/a.md
+knob gate-log "other:$P"
+run land feature --title 'docs'
+check "a path in the log that is not that box's system is no record of it" 0 "LANDED" "nas, kopia awaited: the gate's record of ${P:0:8} is unread"
+
+world
+change feature docs/a.md
+echo "$NOWHERE" >"$W/hosts/nas/applied"
+echo apply:2 >"$W/hosts/nas/mode"
+knob gate-log "reworded:$C0"
+run land feature --title 'docs' --anyway
+check "two boxes awaited for two reasons: each is named with its own" 0 "LANDED" "nas awaited: the gate's record of ${NOWHERE:0:8} is unread, kopia awaited: the gate's record of ${C0:0:8} is unread"
 
 world
 change feature docs/a.md
@@ -461,9 +528,34 @@ world
 change feature docs/a.md
 ENVV=(MW_HOUR_UTC=4)
 run land feature --title t
-check "quiet hours: held, with the hours the boxes themselves declare" 3 "HELD: the boxes apply nothing between 03:00 and 06:00 UTC" "nothing merged"
+check "quiet hours: held, with the hours the module declares" 3 "HELD: the boxes apply nothing between 02:00 and 05:00 UTC" "nothing merged"
 run land feature --anyway
 check "quiet hours, --anyway" 0 "LANDED"
+
+world
+change feature docs/a.md
+ENVV=(MW_HOUR_UTC=2)
+run land feature --title t
+check "quiet hours begin with their first hour" 3 "HELD: the boxes apply nothing between 02:00 and 05:00 UTC"
+is "  …no merge call" "$(calls 'PUT .*/merge$')" 0
+
+world
+change feature docs/a.md
+ENVV=(MW_HOUR_UTC=5)
+run land feature --title t
+check "…and are over at their end hour: a merge at 05:00 is not held" 0 "LANDED" "" "quiet hours: 02:00–05:00 UTC"
+
+# A module the tool can no longer read the two defaults off: it does not hold, and says so on
+# the line. The gate is where this is caught on the estate — the last block of this file.
+world
+(
+    cd "$W/repo" && git switch -qc feature && sed -i 's/default = \([0-9]*\);/default = quiet.h\1;/' modules/deploy-poke.nix \
+        && git add -A && git commit -qm 'the module, its defaults no longer numbers' && git switch -q main
+) || exit 2
+P=$(git -C "$W/repo" rev-parse refs/heads/feature)
+ENVV=(MW_HOUR_UTC=4)
+run land feature --title t
+check "quiet hours it cannot read: not held, and the line says so" 0 "LANDED" "the boxes' quiet hours are unread, so a merge inside them is not held"
 
 world
 change feature docs/a.md
@@ -525,6 +617,8 @@ knob merge on-top
 run land feature --title t
 check "another change lands on top: its pipeline is followed, deploy carries ours" 0 "LANDED: !7 as $P"
 is "  …main's tip is the other commit" "$([ "$(forge rev-parse main)" != "$P" ] && echo other)" other
+run watch "$P"
+check "  …and its own pipeline, buried by the next, holds no record of it: the boxes are awaited" 0 "LANDED: $P" "nas, kopia awaited: the gate's record of ${P:0:8} is unread"
 
 world
 change feature docs/a.md
@@ -600,7 +694,7 @@ world
 change feature docs/a.md
 knob feed-down 6
 run land feature --title t --anyway
-check "a hub that comes back: unread never became a verdict" 0 "LANDED"
+check "a hub that comes back: unread never became a verdict" 0 "LANDED" "nas, kopia awaited: the running commit is unread"
 
 world
 change feature docs/a.md
@@ -647,8 +741,42 @@ is "estate-sync: a forge that does not answer" "$(sync | grep -c '^OK')$(sync | 
 git -C "$W/repo" remote set-url origin "$W/origin.git"
 is "estate-sync: and in sync again once everything answers" "$(sync | cut -c1-18)" "OK: estate in sync"
 
+# ---- the quiet hours of the estate's own module, held to what the boxes evaluate to -----------
+# The worlds above prove the tool reads the hours off a module. This one carries the module the
+# estate runs, so a change to it that the tool can no longer read is red here, and in the gate —
+# where flake.nix hands over what msa2, nas and kopia evaluate their hours to — the reading has
+# to be exactly that. A workstation evaluates nothing, so there the reading only has to exist.
+world
+(
+    cd "$W/repo" && git switch -qc feature && cp "$SRC/modules/deploy-poke.nix" modules/deploy-poke.nix \
+        && git add -A && git commit -qm "the estate's own module" && git switch -q main
+) || exit 2
+P=$(git -C "$W/repo" rev-parse refs/heads/feature)
+run land feature --title t
+hours=$(cat "$W"/state/*/log 2>/dev/null | sed -n 's/.* quiet hours: \([0-9][0-9]\):00–\([0-9][0-9]\):00 UTC .*/\1 \2/p' | head -n 1)
+check "the estate's own module: the tool reads its quiet hours" 0 "LANDED" "" "quiet hours: "
+is "  …no note on the line that they were unread" "$(grep -c 'quiet hours are unread' "$W/out")" 0
+window="${hours% *}:00–${hours#* }:00 UTC"
+if [ -n "${MW_QUIET_EVALUATED-}" ]; then
+    case $MW_QUIET_EVALUATED in
+        *";"*) want="one window for all three boxes, and they evaluate to: $MW_QUIET_EVALUATED" ;;
+        *)
+            # shellcheck disable=SC2086 # the word-splitting is the point: two hours
+            want=$(printf '%02d %02d' $MW_QUIET_EVALUATED 2>/dev/null)
+            ;;
+    esac
+    is "  …and they are what msa2, nas and kopia evaluate to, one window for all three" "$hours" "$want"
+    compared="its quiet hours, $window, are what the boxes evaluate to"
+else
+    is "  …two hours, which only the gate compares with what the boxes evaluate to" "$(grep -c -E '^[0-9]{2} [0-9]{2}$' <<<"$hours")" 1
+    compared="its quiet hours, $window, were not compared with the boxes': nothing evaluates here, the gate does"
+fi
+
+# ---- and none of it started nix -----------------------------------------------------------------
+is "no run above started nix" "$(wc -l <"$MW_NIX_CALLS") $(tr '\n' ';' <"$MW_NIX_CALLS")" "0 "
+
 if [ "$fail" != 0 ]; then
     echo "merge-watch self-test: FAILED — $fail wrong, $pass right"
     exit 1
 fi
-echo "merge-watch self-test: OK — $pass checks; every ending fired once against a stand-in forge, hub and evaluator"
+echo "merge-watch self-test: OK — $pass checks; every ending fired once against a stand-in forge and hub, and none started nix; $compared"

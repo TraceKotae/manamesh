@@ -34,11 +34,19 @@
 #   6 UNFINISHED       the run's own ceiling: nothing is wrong, run the same command again
 #
 # WHICH BOXES. msa2 is always awaited. nas and kopia are awaited only when this commit gives
-# them a different system than the one they run: their system derivation is evaluated at both
-# commits and compared (a few seconds each, while the gate runs). --all awaits all three, and a
-# box that could not be evaluated is awaited. Before a merge the whole estate must be in sync
-# whatever the scope (tools/estate-sync.sh): one change lands at a time, and a box that is still
-# applying the previous one ignores the next poke (modules/deploy-poke.nix, deploy-pull.nix).
+# them a different system than the one they run — and that is read off the gate, never worked
+# out here. `nix flake check` names each box's system derivation in flake-check's log on every
+# pipeline (flake.nix makes the three systems checks), so the commit's pipeline is compared with
+# the pipeline of the commit the box runs: a few reads of the forge. --all awaits all three, and
+# a box whose record could not be read is awaited. Before a merge the whole estate must be in
+# sync whatever the scope (tools/estate-sync.sh): one change lands at a time, and a box that is
+# still applying the previous one ignores the next poke (modules/deploy-poke.nix, deploy-pull.nix).
+#
+# NO NIX. This runs on the admin stations, and an evaluation freezes nixsurfer
+# ([[merge-watch-no-eval]]): the tool starts no nix at all, and its self-test fails if it does.
+# What it used to evaluate, the gate has evaluated already — the boxes' systems above, and the
+# boxes' quiet hours, which are read as text where they are declared (modules/deploy-poke.nix)
+# and held to what msa2, nas and kopia evaluate to by the self-test's flake check.
 #
 # WHAT IT HOLDS TO. Each was paid for at least once; the stories are in the task's Log.
 #   * The commit that counts is the one PUSHED: the full sha of the local branch, never the
@@ -88,14 +96,13 @@ DEPLOY_BOUND=${MW_DEPLOY_BOUND_S:-180}  # a green gate moves `deploy`
 FROZEN=${MW_FROZEN_S:-180}              # the feed's own stamp moves
 LATE=${MW_LATE_S:-300}                  # a box is late enough to ask what became of its poke
 HOST_BOUND=${MW_HOST_BOUND_S:-2400}     # … and late enough that its half-hour timer had its turn
-EVAL_BOUND=${MW_EVAL_S:-120}            # one evaluation of one box's system
 CREATE_PAUSE=${MW_CREATE_PAUSE_S:-2}    # between tries at opening a merge request
 EXCERPT=8                               # lines of a failed job's own output in the verdict
 
 PROGRESS=0 ALL=0 ANYWAY=0 TITLE="" DESC_FILE="" MSG_FILE="" opts=""
 BRANCH="" P="" IID="" S="" MERGED_AT="" MERGE_SENT=0 note="" LOG=/dev/null
 MAIN_TIP="" DEPLOY_TIP="" HTTP=000 PIPE="" PIPE_DONE="" FOLLOWED="" GATE_FROM=0
-SCOPE_PID="" SCOPE_TAKEN=0 SKIP_NOTE="" QUIET_FROM="" QUIET_UNTIL="" POKE=""
+SCOPE_TAKEN=0 SKIP_NOTE="" QUIET_FROM="" QUIET_UNTIL="" QUIET_NOTE="" POKE="" DRV="" PIPE_OF=""
 AWAIT=(msa2)
 
 usage() {
@@ -228,7 +235,6 @@ verdict() { # verdict <exit code> <the line> [evidence…] — evidence first, t
     [ "$rc" = 0 ] || line="$line (log: $LOG)"
     log "exit $rc: $line"
     printf '%s\n' "$line"
-    [ -z "$SCOPE_PID" ] || kill "$SCOPE_PID" 2>/dev/null
     exit "$rc"
 }
 nap() { # between two reads; the run's ceiling is checked here and nowhere else
@@ -318,10 +324,13 @@ has() { # carries, with unread read as "not yet"
     return 1
 }
 
+trace_clean() { # trace_clean <trace file> — a job's log as the job wrote it: the runner's stamps and colours left out
+    sed -e 's/\r//g' -e 's/\x1b\[[0-9;]*[A-Za-z]//g' "$1" \
+        | sed -E 's/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z [0-9a-f]{2}[OE][ +]//'
+}
 excerpt() { # excerpt <trace file> — the last lines the job's own script wrote, the runner's preamble left out
     local clean
-    clean=$(sed -e 's/\r//g' -e 's/\x1b\[[0-9;]*[A-Za-z]//g' "$1" \
-        | sed -E 's/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z [0-9a-f]{2}[OE][ +]//' \
+    clean=$(trace_clean "$1" \
         | grep -vE '^(Executing "step_script" stage|Using (default image|effective pull policy|docker image))')
     {
         awk '/section_start:[0-9]+:step_script/ { on = 1; next } /section_end:[0-9]+:step_script/ { on = 0 } on' <<<"$clean" \
@@ -466,83 +475,125 @@ poke_note() { # what became of the forge's poke for this fast-forward, read off 
 
 # ------------------------------------------------------------------ which boxes
 
-scope_eval() { # scope_eval <commit> <box> <base|head> — the box's system at that commit, and its quiet hours
-    timeout "$EVAL_BOUND" nix eval --json "git+file://$ROOT?rev=$1#nixosConfigurations.$2.config" --apply \
-        'c: { drv = c.system.build.toplevel.drvPath; quietFrom = c.manamesh.deployPoke.quietFromHourUtc; quietUntil = c.manamesh.deployPoke.quietUntilHourUtc; }' \
-        >"$RUN/scope/$2.$3.json" 2>>"$RUN/scope/eval.err"
+# The gate has evaluated already what this used to evaluate on the station. flake-check's log
+# holds, for every check of the flake, `checking derivation checks.x86_64-linux.<name>...` and
+# then `derivation evaluated to <path>` — and the three boxes' systems are checks (flake.nix).
+# gate_systems <pipeline> leaves `<box> <path>` lines in $RUN/scope/systems-<pipeline>; a job or
+# a log it could not read leaves that file empty. The file is the memory: one asking a pipeline.
+gate_systems() {
+    local id=$1 jid out=$RUN/scope/systems-$1
+    [ ! -e "$out" ] || return 0
+    : >"$out"
+    api "$RUN/scope/jobs-$id.json" "projects/$ENC/pipelines/$id/jobs?per_page=100" || return 0
+    jid=$(jq -r '[.[] | select(.name == "flake-check" and .status == "success")][0].id // empty' "$RUN/scope/jobs-$id.json")
+    [ -n "$jid" ] || return 0
+    glab api --hostname "$HOST" "projects/$ENC/jobs/$jid/trace" >"$RUN/scope/trace-$id" 2>>"$LOG" || return 0
+    # nix may put an evaluation warning between the two lines; the next `checking` ends the wait
+    trace_clean "$RUN/scope/trace-$id" | awk '
+        /^checking / { box = "" }
+        /^checking derivation checks\.x86_64-linux\.[a-z0-9]+\.\.\.$/ {
+            box = $3
+            sub(/^checks\.x86_64-linux\./, "", box)
+            sub(/\.\.\.$/, "", box)
+        }
+        box != "" && /^derivation evaluated to \/nix\/store\// {
+            print box, $4
+            box = ""
+        }' >"$out"
 }
-scope_job() { # prints one line per box: <box> skip | <box> await <why>
-    local head=$1 h base a b f=$RUN/scope/feed.json
-    if ! command -v nix >/dev/null 2>&1; then
-        printf '%s await nix-is-not-on-PATH\n' nas kopia
-        return
+declare -A MAIN_PIPE=()
+main_pipe_of() { # main_pipe_of <commit> — $PIPE_OF: main's push pipeline for it. 1: the forge has none, or is unread
+    PIPE_OF=${MAIN_PIPE[$1]-}
+    [ -z "$PIPE_OF" ] || return 0
+    api "$RUN/scope/pipe-$1.json" "projects/$ENC/pipelines?ref=main&sha=$1&source=push&per_page=1" || return 1
+    PIPE_OF=$(jq -r '.[0].id // empty' "$RUN/scope/pipe-$1.json")
+    [ -n "$PIPE_OF" ] || return 1
+    MAIN_PIPE[$1]=$PIPE_OF
+}
+# system_at <box> <commit> [<its pipeline>] — $DRV: the box's system derivation as the gate
+# evaluated it at that commit, empty when unread. Without a pipeline it is main's for the commit.
+# A path that is not a system of that box is unread too: this compares systems and nothing else.
+system_at() {
+    local h=$1 id=${3-}
+    DRV=""
+    if [ -z "$id" ]; then
+        main_pipe_of "$2" || return 0
+        id=$PIPE_OF
     fi
-    for _ in 1 2 3; do
-        if feed_read "$f"; then break; fi
-        sleep "$POLL"
-    done
-    git fetch --quiet origin main deploy 2>/dev/null
-    for h in nas kopia; do
-        (
-            scope_eval "$head" "$h" head &
-            if [ "$ALL" = 1 ]; then
-                wait
-                echo "$h await asked"
-                exit
-            fi
-            # what the box will otherwise run: the commit it staged, else the one it applied
-            base=$(jq -r --arg h "$h" '(.fleet // {})[$h] | (.staged // .applied) // "unread"' "$f" 2>/dev/null) || base=unread
-            if [ "${#base}" != 40 ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-                wait
-                echo "$h await its-own-commit-is-unread"
-                exit
-            fi
-            [ "$base" = "$head" ] || scope_eval "$base" "$h" base
-            wait
-            b=$(jq -r '.drv // empty' "$RUN/scope/$h.head.json" 2>/dev/null)
-            if [ "$base" = "$head" ]; then a=$b; else a=$(jq -r '.drv // empty' "$RUN/scope/$h.base.json" 2>/dev/null); fi
-            if [ -z "$a" ] || [ -z "$b" ]; then
-                echo "$h await its-system-could-not-be-evaluated"
-            elif [ "$a" = "$b" ]; then
-                echo "$h skip"
-            else
-                echo "$h await changed"
-            fi
-        ) &
-    done
-    wait
+    gate_systems "$id"
+    DRV=$(awk -v h="$h" '$1 == h { print $2; exit }' "$RUN/scope/systems-$id")
+    case $DRV in /nix/store/*-nixos-system-"$h"-*.drv) ;; *) DRV="" ;; esac
 }
-scope_start() { # scope_start <commit> — in the background, while a gate runs
-    mkdir -p "$RUN/scope"
-    scope_job "$1" >"$RUN/scope/result" 2>>"$LOG" &
-    SCOPE_PID=$!
-}
-scope_take() { # the answer: who is awaited, who is not and why, and the boxes' quiet hours
-    local h what why skipped=() unproven=() f
+scope_take() { # scope_take <commit> [<its pipeline>] — who is awaited, who is not and why
+    local head=$1 hp=${2-} h i base a b why f=$RUN/scope/feed.json skipped=() unproven=() ubox=() uwhy=()
     [ "$SCOPE_TAKEN" = 0 ] || return 0
     SCOPE_TAKEN=1
-    [ -z "$SCOPE_PID" ] || wait "$SCOPE_PID" 2>/dev/null
-    SCOPE_PID=""
+    mkdir -p "$RUN/scope"
+    if [ "$ALL" = 1 ]; then
+        AWAIT+=(nas kopia)
+        say "awaited: ${AWAIT[*]}"
+        return 0
+    fi
+    for i in 1 2 3; do
+        if feed_read "$f"; then break; fi
+        [ "$i" = 3 ] || sleep "$POLL"
+    done
     for h in nas kopia; do
-        what=$(awk -v h="$h" '$1 == h { print $2; exit }' "$RUN/scope/result" 2>/dev/null)
-        why=$(awk -v h="$h" '$1 == h { print $3; exit }' "$RUN/scope/result" 2>/dev/null)
-        if [ "$what" = skip ]; then
+        # what the box will otherwise run: the commit it staged, else the one it applied
+        base=$(jq -r --arg h "$h" '(.fleet // {})[$h] | (.staged // .applied) // "unread"' "$f" 2>/dev/null) || base=unread
+        why="" a="" b=""
+        if [ "${#base}" != 40 ]; then
+            why="the running commit is unread"
+        elif [ "$base" != "$head" ]; then
+            system_at "$h" "$head" "$hp"
+            b=$DRV
+            if [ -z "$b" ]; then
+                why="the gate's record of ${head:0:8} is unread"
+            else
+                system_at "$h" "$base"
+                a=$DRV
+                if [ -z "$a" ]; then
+                    why="the gate's record of ${base:0:8} is unread"
+                elif [ "$a" != "$b" ]; then
+                    why=changed
+                fi
+            fi
+            log "scope: $h runs ${base:0:8}; the gate's record gives it ${b:-nothing} at ${head:0:8}${b:+ and ${a:-nothing} at ${base:0:8}}"
+        fi
+        if [ -z "$why" ]; then
             skipped+=("$h")
             continue
         fi
         AWAIT+=("$h")
-        case ${why:-unread} in changed | asked) ;; *) unproven+=("$h awaited: ${why//-/ }") ;; esac
-        log "scope: $h awaited (${why:-no answer})"
+        [ "$why" = changed ] || ubox+=("$h") uwhy+=("$why")
+        log "scope: $h awaited ($why)"
     done
+    # one reason for both boxes is said once
+    if [ ${#ubox[@]} = 2 ] && [ "${uwhy[0]}" = "${uwhy[1]}" ]; then
+        unproven=("$(list "${ubox[@]}") awaited: ${uwhy[0]}")
+    else
+        for i in "${!ubox[@]}"; do unproven+=("${ubox[$i]} awaited: ${uwhy[$i]}"); done
+    fi
     [ ${#skipped[@]} = 0 ] || SKIP_NOTE="$(list "${skipped[@]}") not awaited: this change does not alter their system"
     [ ${#unproven[@]} = 0 ] || SKIP_NOTE="${SKIP_NOTE:+$SKIP_NOTE; }$(list "${unproven[@]}")"
-    for f in "$RUN"/scope/*.head.json; do
-        [ -s "$f" ] || continue
-        QUIET_FROM=$(jq -r '.quietFrom // empty' "$f" 2>/dev/null)
-        QUIET_UNTIL=$(jq -r '.quietUntil // empty' "$f" 2>/dev/null)
-        [ -z "$QUIET_FROM" ] || break
-    done
     say "awaited: ${AWAIT[*]}${SKIP_NOTE:+ ($SKIP_NOTE)}"
+}
+# The boxes' quiet hours, read where they are declared: the two option defaults in
+# modules/deploy-poke.nix at <commit>, as text. Nothing is evaluated here. The gate holds this
+# reading to what msa2, nas and kopia evaluate to (flake.nix, merge-watch-selftest), so a default
+# one box overrides, or a module this can no longer read, is red there. 1 = unread.
+quiet_read() {
+    local src o v
+    QUIET_FROM="" QUIET_UNTIL=""
+    src=$(git show "$1:modules/deploy-poke.nix" 2>>"$LOG") || return 1
+    for o in quietFromHourUtc quietUntilHourUtc; do
+        v=$(awk -v o="$o" '
+            $1 == o && $2 == "=" && $3 == "lib.mkOption" { on = 1; next }
+            on && $1 == "};" { exit }
+            on && $1 == "default" && $2 == "=" && $3 ~ /^[0-9]+;$/ { print $3 + 0; exit }' <<<"$src")
+        [ -n "$v" ] || return 1
+        if [ "$o" = quietFromHourUtc ]; then QUIET_FROM=$v; else QUIET_UNTIL=$v; fi
+    done
 }
 unwatched() { # consumers of this commit that no box's `applied` speaks for
     local files out=()
@@ -634,8 +685,8 @@ premerge() { # everything that must hold before the merge is sent
         fi
         nap
     done
-    scope_take
     if [ "$ANYWAY" = 1 ]; then
+        scope_take "$P" "$PIPE"
         log "--anyway: merging without waiting for the estate; estate-sync said: $(bash "$ROOT/tools/estate-sync.sh" 2>&1 | tr '\n' ' ')"
         return 0
     fi
@@ -652,12 +703,18 @@ premerge() { # everything that must hold before the merge is sent
         need_tips
         [ "$MAIN_TIP" = "$based" ] || main_moved
     done
-    if [ -n "$QUIET_FROM" ] && [ -n "$QUIET_UNTIL" ]; then
+    if quiet_read "$P"; then
+        say "quiet hours: $(printf '%02d' "$QUIET_FROM"):00–$(printf '%02d' "$QUIET_UNTIL"):00 UTC (modules/deploy-poke.nix at ${P:0:8})"
         hour=${MW_HOUR_UTC:-$(date -u +%-H)}
         if [ "$hour" -ge "$QUIET_FROM" ] && [ "$hour" -lt "$QUIET_UNTIL" ]; then
             verdict 3 "HELD: the boxes apply nothing between $(printf '%02d' "$QUIET_FROM"):00 and $(printf '%02d' "$QUIET_UNTIL"):00 UTC, and it is $(date -u +%H:%M) — $(merged_note); --anyway merges now and it lands when the window ends"
         fi
+    else
+        QUIET_NOTE="the boxes' quiet hours are unread, so a merge inside them is not held"
+        say "$QUIET_NOTE (modules/deploy-poke.nix at ${P:0:8})"
     fi
+    # the estate is in sync here, so the commit each box runs is the one this change is cut from
+    scope_take "$P" "$PIPE"
 }
 
 do_merge() { # the merge, pinned to the pushed commit; main's tip read back
@@ -716,6 +773,7 @@ landed() {
     [ -z "$PIPE_DONE" ] || parts+=("gate green ${PIPE_DONE:11:8}Z")
     for h in "${AWAIT[@]}"; do parts+=("$h applied (seen ${SEEN[$h]})"); done
     [ -z "$SKIP_NOTE" ] || parts+=("$SKIP_NOTE")
+    [ -z "$QUIET_NOTE" ] || parts+=("$QUIET_NOTE")
     notes=$(unwatched)
     [ -z "$notes" ] || parts+=("not watched: $notes")
     local out="" x
@@ -754,7 +812,7 @@ landing() { # main's gate, the `deploy` fast-forward, the boxes — for $S, whic
     fi
     t_ff=$(epoch "$PIPE_DONE") || t_ff=$T_MERGE
     say "deploy carries ${S:0:8}"
-    scope_take # before the fetch below: the background answer fetches too, and two at once collide
+    scope_take "$S" # for a run that did not take it before a merge: 'watch', and 'land' on a merged request
     git fetch --quiet origin main >>"$LOG" 2>&1
 
     declare -A SEEN=()
@@ -842,7 +900,6 @@ if [ "$verb" = watch ]; then
         nap
     done
     git fetch --quiet origin main >>"$LOG" 2>&1
-    scope_start "$S"
     landing
 fi
 
@@ -861,7 +918,6 @@ if [ -n "$IID" ]; then
     MERGED_AT=$(mr '.merged_at // empty')
     say "!$IID is already merged as ${S:0:8}: following its landing"
     git fetch --quiet origin main >>"$LOG" 2>&1
-    scope_start "$S"
     landing
 fi
 
@@ -928,7 +984,6 @@ while :; do # right after a push the forge still shows the old head for a few se
     fi
     nap
 done
-[ "$verb" != land ] || scope_start "$P"
 
 GATE_FROM=$(date +%s)
 until gate mr "$P"; do

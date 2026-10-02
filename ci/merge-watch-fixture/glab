@@ -7,6 +7,11 @@
 # (knobs/<name>) that make it misbehave on purpose. Every call is appended to $MW_WORLD/calls, so
 # the runner can count what the tool sent. Errors keep glab's own shape — the body on stdout,
 # `glab: … (HTTP nnn)` on stderr, exit 1 — and carry no HTTP code at all when the forge is dark.
+#
+# A green pipeline's flake-check log is where the tool reads which boxes a commit changes, so it
+# is served in the forge's own shape (flake_check_log below). Here a box's "system" is the tree
+# of hosts/<box>/ at the pipeline's commit: a commit changes a box exactly when it touches that
+# folder. knobs/gate-log makes one commit's log unreadable for the tool, in two ways.
 set -u
 W=${MW_WORLD:?the fixture runner sets it}
 G=(git -C "$W/origin.git")
@@ -78,11 +83,12 @@ pipe_of() { # pipe_of <sha> <mr|main> — its pipeline's id, nothing when it has
         fi
     done
 }
-newest_main() {
-    local d best=""
+newest_main() { # by number, never by the order the directory lists them in: 99 sorts after 101
+    local d id best=""
     for d in "$W"/pipes/*/; do
         [ -f "$d/ref" ] && [ "$(cat "$d/ref")" = main ] || continue
-        best=$(basename "$d")
+        id=$(basename "$d")
+        if [ -z "$best" ] || [ "$id" -gt "$best" ]; then best=$id; fi
     done
     echo "$best"
 }
@@ -129,6 +135,40 @@ jobs_json() {
         *:canceled) printf '[%s]\n' "$(job "$a" flake-check canceled false '' yes)" ;;
         *) printf '[%s]\n' "$(job "$a" flake-check running false '' yes)" ;;
     esac
+}
+LN=0
+ts() { # the runner's stamp in front of every line of a log: a time, the stream, a space
+    LN=$((LN + 1))
+    printf '2026-01-01T00:00:%02d.000000Z %s ' "$LN" "$1"
+}
+# flake-check's log for a green pipeline, as the forge serves it (read off pipeline 3261,
+# 2026-10-02): nix's own lines are on stderr (`01E`), and for each check it prints `checking
+# derivation checks.x86_64-linux.<name>...` and then `derivation evaluated to <path>`. An
+# evaluation warning sits between nas's two lines: nix prints one where it meets it.
+# knobs/gate-log = reworded:<sha> — nix words its second line differently in that commit's
+# pipelines; other:<sha> — the three checks are no longer the boxes' systems there.
+flake_check_log() {
+    local sha=$1 h tree said="derivation evaluated to" what=nixos-system
+    case $(knob gate-log) in
+        "reworded:$sha") said="evaluated the derivation" ;;
+        "other:$sha") what=some-check-of ;;
+    esac
+    ts 00O && printf 'section_start:1:step_script\r\033[0K\n'
+    ts 01O && printf '\033[32;1m$ nix flake check --print-build-logs\033[0;m\n'
+    ts 01E && printf "checking flake output 'checks'...\n"
+    for h in msa2 nas kopia; do
+        tree=$("${G[@]}" rev-parse --verify --quiet "$sha:hosts/$h") || tree=absent
+        ts 01E && printf 'checking derivation checks.x86_64-linux.%s...\n' "$h"
+        if [ "$h" = nas ]; then
+            ts 01E && printf "evaluation warning: 'system' has been renamed to/replaced by 'stdenv.hostPlatform.system'\n"
+        fi
+        ts 01E && printf '%s /nix/store/%s-%s-%s-26.05.fixture.drv\n' "$said" "$tree" "$what" "$h"
+    done
+    ts 01E && printf 'checking derivation checks.x86_64-linux.merge-watch-selftest...\n'
+    ts 01E && printf '%s /nix/store/%s-merge-watch-selftest.drv\n' "$said" "$sha"
+    ts 01E && printf 'all checks passed!\n'
+    ts 00O && printf 'section_end:2:step_script\r\033[0K\n'
+    ts 00O && printf '\033[32;1mJob succeeded\033[0;m\n'
 }
 main_pipe() { # the forge makes a push pipeline for main's tip
     local t
@@ -296,6 +336,13 @@ case "$method $r" in
         pipe_json "$id"
         ;;
     "GET /jobs/"*"/trace")
+        # a job's id is its pipeline's and one more digit; a green pipeline's log is flake-check's
+        id=${r#/jobs/}
+        id=$((${id%%/*} / 10))
+        if [ "$(head -n 1 "$W/pipes/$id/seq" 2>/dev/null)" = success ]; then
+            flake_check_log "$(cat "$W/pipes/$id/sha")"
+            exit 0
+        fi
         printf '2026-01-01T00:00:00.000000Z 00O section_start:1:step_script\r\033[0K\n'
         printf '2026-01-01T00:00:01.000000Z 01O \033[32;1m$ tools/reflint.sh\033[0;m\n'
         printf '2026-01-01T00:00:02.000000Z 01O reflint: docs/a.md: dead link (../gone.md)\n'

@@ -54,37 +54,35 @@ nothing else, so run it in the background and read the line it ends on.
   is any, is printed above the verdict; the rest of what it read is in the log the line
   names, under `~/.local/state/merge-watch/`. `--progress` shows each step on stderr.
 - **Which boxes:** msa2 always; nas and kopia only when the change gives them a different
-  system than the one they run. It evaluates both to find out, which needs `nix`; a box
-  it could not evaluate is awaited. Before any merge it waits for all three to be in sync
+  system than the one they run. It reads that off the gate: `flake-check`'s log names each
+  box's system on every pipeline, and the tool compares the change's pipeline with the
+  pipeline of the commit the box runs. A box whose record it could not read is awaited,
+  and the verdict names the commit whose record was missing — which is also what a nix
+  upgrade that words those log lines differently would look like: every landing awaiting
+  all three, slower and never wrong. Before any merge it waits for all three to be in sync
   (`estate-sync.sh`), whatever the change: one change lands at a time.
-- **On nixsurfer it must evaluate nothing** — an evaluation freezes the Surface (Daniel,
-  2026-10-02) — and no flag asks for that: `--all` still evaluates each box once, for its
-  quiet hours. Until `merge-watch-no-eval` lands,
-  run it there with `nix` off its `PATH`:
-
-  ```sh
-  d=$(mktemp -d); for f in /run/current-system/sw/bin/*; do [ "${f##*/}" = nix ] || ln -s "$f" "$d/"; done
-  PATH=${PATH//\/run\/current-system\/sw\/bin/$d} tools/merge-watch.sh land …
-  ```
-
-  It then awaits all three boxes — its line says `nix is not on PATH` — and it does not
-  know the boxes' quiet hours (`modules/deploy-poke.nix`), so it will not hold a merge made
-  inside them.
+- **Starts no `nix`,** on either admin station — an evaluation freezes nixsurfer — so it
+  runs bare on both. What a landing needs evaluated, the gate has evaluated. The boxes'
+  quiet hours it reads as text, the two defaults in
+  [`modules/deploy-poke.nix`](../modules/deploy-poke.nix), and it answers `HELD` instead
+  of merging inside them.
 - **Refuses, and never does itself:** a branch that is behind main — the line says how
   far, and which files both sides touch; the rebase is the agent's to look at — a gate
   config that fails the forge's lint, a merge past a red pipeline, a push to `deploy`, a
   force-push.
-- **Reads:** the forge through `glab api` and `git ls-remote origin`, the hub's
-  `/api/host`, the `deploy_<box>` rows through `status.manamesh.org`, and the forge's
-  poke delivery log when a box is late.
+- **Reads:** the forge through `glab api` and `git ls-remote origin` — `flake-check`'s
+  log of two pipelines among it — the hub's `/api/host`, the `deploy_<box>` rows through
+  `status.manamesh.org`, and the forge's poke delivery log when a box is late.
 - **Cannot see:** whether the change works — `applied` is the box's word that it switched
   and passed its health check, nothing more. watchpi's reconcile and msa2's GitLab: the
   verdict says "not watched" when the change touches what they read. Any CI file but the
   forge gate's own, which is the only one it lints. The five box repos, which it refuses.
 - **Runs in the gate:** the flake check `merge-watch-selftest` runs its `--self-test` —
-  every ending fired once against a stand-in forge, hub and evaluator
-  ([`ci/merge-watch-fixture/`](../ci/merge-watch-fixture/run.sh)) — and shellcheck over
-  it and `estate-sync.sh`. The check is rebuilt only when one of them changes.
+  every ending fired once against a stand-in forge and hub
+  ([`ci/merge-watch-fixture/`](../ci/merge-watch-fixture/run.sh)), beside a `nix` that
+  fails the run if anything calls it — and shellcheck over it and `estate-sync.sh`. The
+  same check holds the quiet hours the tool reads to the ones msa2, nas and kopia
+  evaluate to. It is rebuilt only when one of those changes.
 - Plain bash with `git`, `glab`, `jq` and `curl`.
 
 ### `tools/estate-sync.sh` — has the estate caught up with the repo?
