@@ -1,10 +1,10 @@
 # tools/ — the repo's own tools
 
 These are the small programs this repository carries for working on itself: the task
-board, a check of whether the estate has caught up with the repo, and the checks the
-forge's gate runs on every change. Each entry says what the tool answers, how it answers,
-and what it cannot see — read that last part before trusting a quiet result. The commands
-an agent runs on the estate's own boxes are listed at the end.
+board, the tool that lands a change, a check of whether the estate has caught up with the
+repo, and the checks the forge's gate runs on every change. Each entry says what the tool
+answers, how it answers, and what it cannot see — read that last part before trusting a
+quiet result. The commands an agent runs on the estate's own boxes are listed at the end.
 
 Every tool here refuses an argument it does not take: it prints its usage and exits 2
 before reading anything, so a typo never runs a different check than the one asked for.
