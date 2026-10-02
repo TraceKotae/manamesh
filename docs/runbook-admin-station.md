@@ -24,10 +24,16 @@ the PIN and a touch every time (ADR-0090) — both keys are registered there.
 | decrypt/edit sops secrets | yes, with a YubiKey | yes, with a YubiKey |
 | merge on both GitLabs | yes | yes |
 | reads the hub + Gatus (`estate-sync.sh`) | yes | yes (ADR-0089) |
+| opens every service page (`acc_*` groups) | yes | yes — the same groups as nixmain since 2026-10-02 (ADR-0089's amendment) |
 | routes through the Mullvad exit | no, deliberately | no, deliberately (ADR-0037) |
 
 Neither admin station may join `acc_exit`: the exit pod runs on msa2, so an msa2-down
 incident would take an admin station's internet away exactly when it is needed to fix msa2.
+
+The two stations hold the same mesh groups, so either one can open a service to check it
+after changing it. What neither reaches — a ping, Gatus on watchpi directly, the control
+daemons on msa2, the server-to-server doors — stays closed, and nixsurfer cannot log into
+nixmain: that grant runs one way, by design (ADR-0089's amendment).
 
 ## Day to day
 
@@ -180,10 +186,12 @@ The order matters, because each step is what makes the next one provable.
 3. **An SSH key** for the machine (`ssh-keygen -t ed25519`, no passphrase — what guards it is
    the machine, see the store above), and its public half into `modules/base.nix` for the flake
    hosts, plus each standalone box's own repo, one landing at a time.
-4. **Mesh reach:** add the peer to `admin`'s `peers` list in `netbird/groups.tf`, and to
-   `acc_hub` and `acc_status`. ⚠️ **Read the live membership first** — a declared `peers` list
-   makes Terraform own the whole group, and a member the list omits is stripped on the next
-   reconcile.
+4. **Mesh reach:** add the peer to `admin`'s `peers` list in `netbird/groups.tf`, and to every
+   other group the stations are in — an admin station holds the same groups as the others
+   (ADR-0089's amendment), and nothing in the gate checks it. The file says which groups:
+   `grep -n 'data.netbird_peer.nixmain.id' netbird/groups.tf`. Never `acc_exit`. ⚠️ **Read the
+   live membership first** — a declared `peers` list makes Terraform own the whole group, and a
+   member the list omits is stripped on the next reconcile.
 5. **Forge tokens**, minted by Daniel in the browser and pasted at `glab auth login`'s hidden
    prompt on the machine itself. Never through an agent: a token that reaches a transcript has
    to be rotated.
@@ -197,11 +205,16 @@ A lost or stolen admin station costs a revocation, not a re-key, and that is by 
 admin station is a sops recipient, so no manamesh secret is readable on its disk. (NixMain's
 host key was one until 2026-10-01; it left with ADR-0009's amendment of that day.)
 
-1. Remove its peer from `admin`, `acc_hub`, `acc_status` and its `frd_me_*` group in
-   `netbird/groups.tf`, and merge. The mesh reconcile applies it within ~30 minutes; to cut it
-   off *now*, delete the peer in the NetBird dashboard — break-glass, and the next reconcile
-   re-asserts the declared state (this repo's ADR-0022, the mesh auto-reconcile — not
-   nixsurfer's ADR-0022 above; the two repos number independently).
+1. Remove its peer from **every** group that lists it in `netbird/groups.tf` — `admin`, every
+   service group and the nix cache's — and merge. The file says which lines:
+   `grep -n 'data.netbird_peer.me_nixsurfer.id' netbird/groups.tf` for the Surface,
+   `'data.netbird_peer.nixmain.id'` for the desktop. This is "Revoke one machine" in
+   [`new-user-onboarding.md`](../new-user-onboarding.md), which also has the cleanup that
+   follows: deleting the peer and dropping its `frd_me_*` group, key and output. The mesh
+   reconcile applies it within ~30 minutes; to cut it off *now*, delete the peer in the
+   NetBird dashboard — break-glass, and the next reconcile re-asserts the declared state
+   (this repo's ADR-0022, the mesh auto-reconcile — not nixsurfer's ADR-0022 above; the two
+   repos number independently).
 2. Delete its key line from `modules/base.nix` and from each standalone box's repo.
 3. Revoke its two forge tokens on each GitLab.
 4. If it held a GitHub CLI token — nixsurfer does, and nixmain has one too — revoke the GitHub

@@ -4,6 +4,8 @@
   of 2026-09-20; the build is [[nixsurfer-admin-mesh]].
 - Date: 2026-09-20
 - Deciders: Daniel
+- Amended: 2026-10-02 — the two admin stations hold the same mesh groups: nixsurfer joined the
+  four service groups it lacked (the Amendment at the end).
 - Amends: [0013](0013-access-control-model.md) (`admin` gains a declared membership, and a second
   member), [0037](0037-mullvad-exit-node.md) (its keep-the-admin-machine-out-of-`acc_exit` rule now
   covers two machines)
@@ -101,3 +103,38 @@ touches a key he carries.
   sequencing instead: the key and tokens exist now and the store follows in the same day's work
   ([[nixsurfer-credential-store]]). The gap is real and bounded, and it is named here rather than
   left implicit — until that store lands, the Surface's disk holds an admin key in the clear.
+
+## Amendment (2026-10-02): the two stations hold the same groups ([[nixsurfer-station-parity]])
+
+Decision 3 gave nixsurfer the two operator pages a merge needs and left its other memberships
+where its months as a personal laptop had put them. Four service groups NixMain holds stayed
+closed to it: `acc_dndlog` (the campaign sites), `acc_ntfy` (the alert channel),
+`acc_foundryvtt` (the game table) and `acc_craig` (the recording dashboard). It bit within two
+weeks: a research session on 2026-10-01 could not read the two campaign sites from nixsurfer,
+and the session of 2026-10-02 re-published them from it and could not open them, so their
+proof was the job logs and the files on msa2.
+
+Daniel, 2026-10-02, on the four: *"all four"*. On reach neither station has: *"no, getting
+the groups on equal footing with nixmain is enough"*.
+
+1. **An admin station holds every mesh group the other admin station holds.** nixsurfer joins
+   the four. Which groups that means is asked of the file, never of a list written here:
+   `grep -n 'data.netbird_peer.nixmain.id' netbird/groups.tf`.
+2. **`acc_exit` stays closed to both** — decision 4, unchanged.
+3. **Nothing wider.** What neither station reaches stays closed: a ping, Gatus on watchpi
+   directly, msa2's control daemons, the server-to-server doors. And nixsurfer still cannot
+   log into NixMain; that grant runs one way (Daniel: *"by design, not to be changed"*).
+4. **Nothing enforces rule 1.** It is this section, the comment on `admin` in
+   `netbird/groups.tf` and the command in `docs/runbook-admin-station.md`; a group that names
+   one station and not the other passes the gate. The agent proposed leaving it at that and
+   named a gate check as the enforcing version; Daniel: *"ok"*.
+
+Two of the four cost something, and both costs are ones NixMain already carried. ntfy has no
+login, so every member of `acc_ntfy` can publish any topic — an alert to Daniel's phone
+included — and nixsurfer is now one more. `acc_foundryvtt` is a seat per device
+([ADR-0028](0028-livekit-foundry-av-stack.md)); nixsurfer's is a seat for checking, not for
+play — Foundry has no Gatus row, so a peer in the group is the only way to prove the door.
+
+The runbook's steps for a new and for a lost station named three groups — `admin`, `acc_hub`,
+`acc_status` — and were short from the day they were written: followed as written, a lost
+Surface stayed in every other service group it held. Both steps now run the command instead.

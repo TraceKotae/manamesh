@@ -29,7 +29,7 @@ Four ways a build starts, and no others:
   `systemctl start nixcache-summon` and reads the exit code as its verdict.
 - **The poke**: publish anything to the mesh-only topic —
   `curl -d go https://ntfy.manamesh.org/manamesh-builders` — from any peer that can reach
-  ntfy (nixmain, the phone). msa2's `nixcache-poke` subscription starts a summon per
+  ntfy (either admin station, the phone). msa2's `nixcache-poke` subscription starts a summon per
   message. This is the path for hand-landed commits — and since 2026-08-18
   ([[pi-deploy-poke]]) both Pi repos publish it automatically: push-to-main webhooks on
   `architecture/wallpi` (forge) and `manamesh/forgepi` (msa2's GitLab) summon the builder

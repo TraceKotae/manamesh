@@ -45,8 +45,9 @@ There is **no app-level auth** (`auth-default-access: read-write` — the whispe
 static-site precedent, ADR-0004/0013; the invariants check pins it). Three grants, all
 `scar_ntfy:443` (`netbird/policies.tf`):
 
-- `acc_ntfy` — Daniel's devices only (`nixmain`, `daniel-pixel6`): his ops channel,
-  never friend-facing. The empty `user.db` keeps per-topic auth a purely additive
+- `acc_ntfy` — Daniel's devices only (the two admin stations `nixmain` and `nixsurfer`,
+  and `daniel-pixel6`): his ops channel, never friend-facing. With no login, each of
+  them can publish any topic. The empty `user.db` keeps per-topic auth a purely additive
   tightening if that ever changes.
 - `srv_acc_monitor` — the Pi: Gatus's `/v1/health` probe and its alert publishes.
 - `srv_acc_ntfy` — machine publishers *and* subscribers (one rule covers both — subscribe

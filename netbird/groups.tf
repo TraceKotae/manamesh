@@ -142,8 +142,9 @@ resource "netbird_group" "frd_me_winmain" { # Daniel's Windows PC ("WinMain"), n
 # "archsurfer" via an in-place OS rebuild on the same hardware (fresh OS = fresh WireGuard identity =
 # a new peer; the WinMain-vs-nixmain precedent). Friend contract like every personal device (frd_me_*):
 # identity ONLY at enrolment, and admin was WITHHELD then — since 2026-09-20 this peer is the estate's
-# SECOND admin station and is named in admin.peers above (ADR-0089). Capability is the acc_* .peers
-# appends below (granted in PR-2, the approval gate).
+# SECOND admin station and is named in admin.peers below (ADR-0089), and since 2026-10-02 it holds
+# every group nixmain holds (that ADR's amendment). Capability is the acc_* .peers appends below
+# (granted in PR-2, the approval gate).
 resource "netbird_group" "frd_me_nixsurfer" { # Daniel's NixOS laptop (was archsurfer/Arch)
   name = "frd_me_nixsurfer"
   lifecycle { create_before_destroy = true }
@@ -173,6 +174,9 @@ resource "netbird_group" "srv_acc_kopia" { # -> host_kopia:51515
 # ⚠ A `peers` list makes tofu own the WHOLE membership: read the LIVE list before editing this
 # (measured 2026-09-20 via GET /api/groups: nixmain alone, peers_count=1), because a member the
 # list omits is stripped on the next reconcile — the srv_acc_whisper lesson, recorded below.
+# An admin station holds every group the other one holds (ADR-0089, amended 2026-10-02): a peer
+# added here also joins each group `grep -n 'data.netbird_peer.nixmain.id' groups.tf` lists, and a
+# peer removed here leaves them all. acc_exit stays closed to both. No gate job checks this.
 resource "netbird_group" "admin" { # -> hosts:22
   name = "admin"
   peers = sort([
@@ -344,8 +348,11 @@ resource "netbird_group" "srv_acc_whisper" {
 # retag the already-enrolled nixmain); append friend peers as they land. Box/infra admin stays on
 # admin -> hosts:22, never conflated (ADR-0013).
 resource "netbird_group" "acc_craig" {
-  name  = "acc_craig"
-  peers = sort([data.netbird_peer.nixmain.id])
+  name = "acc_craig"
+  peers = sort([
+    data.netbird_peer.nixmain.id,
+    data.netbird_peer.me_nixsurfer.id, # the second admin station (ADR-0089, amended 2026-10-02) — the dashboard and downloads, as on nixmain
+  ])
   lifecycle { create_before_destroy = true }
 }
 
@@ -361,6 +368,7 @@ resource "netbird_group" "acc_dndlog" {
     data.netbird_peer.nixmain.id,
     data.netbird_peer.kira_mainpc.id, # first player onboarded to the campaign sites (2026-06-13)
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (DM reads the player campaign sites)
+    data.netbird_peer.me_nixsurfer.id,  # the second admin station (ADR-0089, amended 2026-10-02) — reads the campaign sites the publish jobs write
     data.netbird_peer.sven_mainpc.id, # Sven reads both campaign sites (2026-09-12, after his table seat)
     data.netbird_peer.milo_laptop.id, # Milo reads both campaign sites (2026-09-12, after his table seat)
     data.netbird_peer.robin_mainpc.id,   # Robin reads both campaign sites (2026-09-12): all three of her
@@ -611,11 +619,14 @@ resource "netbird_group" "srv_acc_kestra" {
 # reach whichever world is currently enabled — the worlds swap, the people don't. Distinct
 # from acc_livekit (A/V is per-person-all-devices; the game client is per-SEAT): Robin
 # plays from her PC only. Split into per-world groups only if player sets ever diverge
-# (the one-acc_dndlog precedent).
+# (the one-acc_dndlog precedent). nixsurfer's seat is one for CHECKING, not for play: Foundry
+# has no Gatus row (ADR-0052), so a peer in this group is the only probe of the door, and an
+# admin station holds every group the other holds (ADR-0089, amended 2026-10-02).
 resource "netbird_group" "acc_foundryvtt" {
   name = "acc_foundryvtt"
   peers = sort([
     data.netbird_peer.nixmain.id,
+    data.netbird_peer.me_nixsurfer.id, # the second admin station — the in-group probe of the door, as nixmain was for Milo's seat
     data.netbird_peer.daniel_pixel6.id,
     data.netbird_peer.robin_mainpc.id,
     data.netbird_peer.kira_mainpc.id, # second player at the table (per-seat: her PC)
@@ -627,15 +638,17 @@ resource "netbird_group" "acc_foundryvtt" {
 }
 
 # acc_ntfy -> scar_ntfy:443 (Phase 9, ADR-0033) — the alert PUSH server. Daniel's devices
-# ONLY (nixmain + daniel-pixel6): ntfy is his ops channel, never friend-facing (the acc_vault
-# audience + posture). The Pi publishes alerts here too, but as a MACHINE via
+# ONLY (the two admin stations + daniel-pixel6): ntfy is his ops channel, never friend-facing
+# (the acc_vault audience + posture). The Pi publishes alerts here too, but as a MACHINE via
 # srv_acc_monitor -> scar_ntfy:443 (Increment 2), not in this human group. Declarative
-# membership (both peers enrolled long ago; auto_groups can't retag them).
+# membership (all three enrolled long ago; auto_groups can't retag them). ntfy has no login, so
+# a member can publish ANY topic — an alert to Daniel's phone included (the ⚠ on srv_acc_ntfy).
 resource "netbird_group" "acc_ntfy" {
   name = "acc_ntfy"
   peers = sort([
     data.netbird_peer.nixmain.id,
     data.netbird_peer.daniel_pixel6.id,
+    data.netbird_peer.me_nixsurfer.id, # the second admin station (ADR-0089, amended 2026-10-02) — reads the alert and press topics, sends the builder poke
   ])
   lifecycle { create_before_destroy = true }
 }
