@@ -44,8 +44,9 @@ composite-system case, `docs/README.md` "The estate graph").
    the job runs on the store-built `quartz-builder:ci` image (`app/quartz-builder`,
    Quartz + its `node_modules` baked in, docker-loaded onto msa2 by
    `hosts/msa2/ci-images.nix`), fetches `vault/`'s own LFS files (images, PDFs — never
-   the recordings), builds the vault, refuses to publish if any LFS pointer is left in the
-   built site, and rsyncs the site into
+   the recordings), switches analytics off in the site's settings whatever the repo's own
+   say, builds the vault, refuses to publish if an LFS pointer or an analytics loader is
+   left in the built site, and rsyncs the site into
    `/var/lib/sites/<site>/<slug>/`, which the dndlog/vault containers serve read-only —
    content updates never touch a pod (`app/dndlog/README.md`, `app/vault/README.md`).
 

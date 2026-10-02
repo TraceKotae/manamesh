@@ -92,6 +92,24 @@ over the tree, and `analytics-guard /tmp/quartz/public` before `rsync`, beside
 `lfs-pointer-guard` — so a settings file the tool does not know, or a built site that still
 carries a loader, fails the job and the served site stays as it was.
 
+## Re-publishing a site
+
+A site is rebuilt by a push to its repo's `main` that touches `vault/**` or the settings files —
+or by a pipeline made on `main` by hand, which needs no commit, because `rules: changes` counts
+as true for a pipeline that no push made:
+
+```sh
+glab api --hostname gitlab.manamesh.org -X POST "projects/campaigns%2F<repo>/pipeline?ref=main"
+```
+
+The job log is the receipt: the image line with `pull policy of [never]`,
+`quartz-no-analytics: analytics switched off`, Quartz's `Emitted N files`, and both guards'
+lines. The served files under `/var/lib/sites/<site>/<slug>/` on msa2 then carry the job's
+time. A change to the image or to a publish template reaches a site only at its next publish,
+so a session that changes either re-publishes every site and reads each log (2026-09-24,
+2026-10-02). The publishing repos are the `campaigns/` projects whose `.gitlab-ci.yml` includes
+one of the three templates; `SITE` and `SLUG` there say where each one lands.
+
 ## What the job still reaches
 
 Every job reaches the content repo's own GitLab for the `vault/` LFS pull (above) — the
