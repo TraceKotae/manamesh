@@ -57,6 +57,19 @@ nothing else, so run it in the background and read the line it ends on.
   system than the one they run. It evaluates both to find out, which needs `nix`; a box
   it could not evaluate is awaited. Before any merge it waits for all three to be in sync
   (`estate-sync.sh`), whatever the change: one change lands at a time.
+- **On nixsurfer it must evaluate nothing** — an evaluation freezes the Surface (Daniel,
+  2026-10-02) — and no flag asks for that: `--all` still evaluates each box once, for its
+  quiet hours. Until `merge-watch-no-eval` lands,
+  run it there with `nix` off its `PATH`:
+
+  ```sh
+  d=$(mktemp -d); for f in /run/current-system/sw/bin/*; do [ "${f##*/}" = nix ] || ln -s "$f" "$d/"; done
+  PATH=${PATH//\/run\/current-system\/sw\/bin/$d} tools/merge-watch.sh land …
+  ```
+
+  It then awaits all three boxes — its line says `nix is not on PATH` — and it does not
+  know the boxes' quiet hours (`modules/deploy-poke.nix`), so it will not hold a merge made
+  inside them.
 - **Refuses, and never does itself:** a branch that is behind main — the line says how
   far, and which files both sides touch; the rebase is the agent's to look at — a gate
   config that fails the forge's lint, a merge past a red pipeline, a push to `deploy`, a

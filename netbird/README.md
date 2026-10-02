@@ -82,5 +82,18 @@ for `accessible_peers_count`**: it reads `0` for every peer on `/api/peers`, inc
 that demonstrably reach services, so the list endpoint does not populate it at all. It is
 unread, never "this peer can reach nothing".
 
+**Without the API** — a dump needs the token: a YubiKey touch on a station, or root on
+watchpi — the applier's own record answers most of it ([[nixsurfer-station-parity]]). On watchpi,
+`sudo systemctl start manamesh-reconcile`, then read that run in the unit's journal: the plan
+names every object it will write and every element it adds or removes, the apply ends
+`Resources: N added, M changed, K destroyed`, the run ends `reconcile: complete at <sha>`, and
+`/var/lib/manamesh/state/tofu-applied` holds that sha in full. Start it a second time:
+`No changes` says the mesh matches the repo on every field the provider models, and the same
+line on the tick before the merge is the before-state. Leave the refresh lines out when
+reading — `grep -v -E 'Refreshing state|Reading\.\.\.|Read complete'` — because a run writes
+hundreds of them ahead of its plan (357 on 2026-10-02), and a `head` over the journal comes
+back with no plan in it. What this cannot see is a field the provider does not model on the
+objects it wrote; that is what the dumps are for.
+
 The daily `manamesh-drift-plan` on watchpi is the standing drift signal; [[mesh-drift-gatus]]
 gives it a Gatus row.
