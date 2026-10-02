@@ -17,24 +17,28 @@ container on — and the templates name it with `pull_policy: never`. No registr
 Rollback is the previous generation's loader. `checks.quartz-builder-fixture` builds a
 two-page vault with the same tree in the gate, at a subpath `baseUrl`, and asserts the site it
 emits (relative links, the subpath in every absolute URL, no root-absolute `/static/`
-reference — the v5 failure shape).
+reference — the failure shape of the July v5 cut).
 
 ## Versions — what moves, what holds
 
-- **Quartz** is `rev` + `hash` in `image.nix`, with `trackedBranch = "v4"` beside them.
-  "Latest" in Quartz's own practice is the head of the major's branch (upgrading is a branch
-  pull; tags are rare snapshots — v4.5.2 sits 46 commits behind the v4 head), so the press
-  moves the rev to that branch head once the git-rev walker class lands (session 33,
-  [[craig-upstream-on-press]]); until then it is one readable line. `package.json` and
+- **Quartz** is `quartzRev` + `quartzHash` in `image.nix`, with `trackedRef = "branch:v4"`
+  beside them. "Latest" in Quartz's own practice is the head of the major's branch (upgrading
+  is a branch pull; tags are rare snapshots — v4.5.2 sits 46 commits behind the v4 head), so
+  the press moves the rev to that branch head (the git-rev walker class, live since
+  2026-09-04, [[craig-upstream-on-press]]). `package.json` and
   `package-lock.json` here are the pinned rev's, byte for byte — the build `cmp`s them against
   the source and fails on drift, so a rev move refreshes both files with it.
 - **Node** is the package set's `nodejs-slim_22` (upstream's `.node-version` is 22 on every
   branch) and moves with every press.
-- **A major holds.** v5 is a hold with a reason, not a pending bump: its explorer and search
-  fetch an absolute `/static/contentIndex.json` (404 under `vault.manamesh.org/<slug>` — the
-  2026-07-16 cut was reverted the same day), its config is YAML with a plugin lockfile, and all
-  six content repos are v4-shaped. A major flips by a session that migrates the content repos
-  and passes the fixture check, like a postgres major.
+- **A major holds.** v5 is a hold with a reason, not a pending bump, and the reason was
+  re-checked on 2026-10-01 ([[quartz-v5]]). The absolute `/static/contentIndex.json` fetch
+  that reverted the 2026-07-16 cut (404 under `vault.manamesh.org/<slug>`) was a fault of the
+  `v5.0.0` tag that cut pinned: upstream fixed it two days after the tag, and v5's branch head
+  serves under a subpath without it. The plugin lockfile left v5's tree in July; its config is
+  still YAML. What holds the pin is the move itself: every content repo speaks v4's config
+  dialect, one carries a v4 plugin, and the fixture check asserts v4's shape. A major flips by
+  a session that migrates the content repos and passes the fixture check, like a postgres
+  major — that work is queued as [[quartz-v5]].
 
 ## LFS files under `vault/`
 
