@@ -85,8 +85,12 @@ Quartz, the guard — and then fires every other exit: the stock settings withou
 refused by name (`plausible.io`); one site per provider in the tree's own list, each on a host
 of its own, is refused, so a provider upstream adds fails the gate until the markers know it; a
 provider on its own host followed by the settings step builds clean of that host; and both
-tools' refusals answer 2. The publish jobs do not call the two tools yet — the image lands
-first, as `lfs-pointer-guard` did.
+tools' refusals answer 2.
+
+All three publish jobs run `quartz-no-analytics /tmp/quartz` after the repo's settings are laid
+over the tree, and `analytics-guard /tmp/quartz/public` before `rsync`, beside
+`lfs-pointer-guard` — so a settings file the tool does not know, or a built site that still
+carries a loader, fails the job and the served site stays as it was.
 
 ## What the job still reaches
 

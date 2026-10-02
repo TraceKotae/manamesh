@@ -25,7 +25,10 @@
 # are TRANSFORMER plugins landed at quartz/plugins/transformers/ + barrel-exported.
 # The checkout skips LFS; the job pulls vault/'s own LFS files (images, PDFs) and nothing else,
 # and `lfs-pointer-guard` refuses a built site that still holds a pointer, before rsync
-# ([[publish-lfs-pointers]], app/quartz-builder/README.md).
+# ([[publish-lfs-pointers]], app/quartz-builder/README.md). No published site loads analytics:
+# `quartz-no-analytics` switches it off in the settings before the build, whatever the repo's
+# own say, and `analytics-guard` refuses a built site whose script files carry a loader
+# ([[meetings-site-analytics]]).
 
 workflow:
   rules:
@@ -60,8 +63,13 @@ publish:
     - if [ -f quartz.layout.ts ]; then cp quartz.layout.ts /tmp/quartz/quartz.layout.ts; fi
     - 'if [ -d quartz-plugins ]; then cp quartz-plugins/*.ts /tmp/quartz/quartz/plugins/transformers/; for f in quartz-plugins/*.ts; do echo "export * from \"./$(basename "$f" .ts)\"" >> /tmp/quartz/quartz/plugins/transformers/index.ts; done; fi'
     - 'sed -i "s|baseUrl:.*|baseUrl: \"$HOST/$SLUG\",|" /tmp/quartz/quartz.config.ts'
+    # No published site loads analytics, whatever the repo's settings say: one line appended to the
+    # settings sets it to null after everything above ([[meetings-site-analytics]]; the stock
+    # settings switch Plausible on). A settings file of a shape the tool does not know fails HERE.
+    - quartz-no-analytics /tmp/quartz
     - cd /tmp/quartz && node quartz/bootstrap-cli.mjs build -d "$CI_PROJECT_DIR/vault" -o /tmp/quartz/public
     - lfs-pointer-guard /tmp/quartz/public   # a pointer that survived fails HERE, before the served site is touched
+    - analytics-guard /tmp/quartz/public     # so does an analytics loader in the site's script files
     - mkdir -p "/var/lib/sites/$SITE/$SLUG"
     - rsync -a --delete /tmp/quartz/public/ "/var/lib/sites/$SITE/$SLUG/"
     - echo "published $CI_PROJECT_PATH vault/ -> https://$HOST/$SLUG/"

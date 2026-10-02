@@ -87,7 +87,9 @@ land-enqueue:
 # quartz-plugins/ overlay the baked Quartz tree of the store-built quartz-builder image
 # (app/quartz-builder/image.nix; meeting-minutes has none — stock config + a title from
 # CAMPAIGN, whose CustomOgImages emitter still fetches two Google fonts at build time);
-# the pipeline OWNS baseUrl by sed.
+# the pipeline OWNS baseUrl by sed, and switches analytics off whatever the settings say —
+# the stock ones switch Plausible on, which this site served until 2026-10-02
+# ([[meetings-site-analytics]]).
 publish:
   stage: publish
   needs: []
@@ -116,8 +118,13 @@ publish:
     - if [ -f quartz.layout.ts ]; then cp quartz.layout.ts /tmp/quartz/quartz.layout.ts; fi
     - 'if [ -d quartz-plugins ]; then cp quartz-plugins/*.ts /tmp/quartz/quartz/plugins/transformers/; for f in quartz-plugins/*.ts; do echo "export * from \"./$(basename "$f" .ts)\"" >> /tmp/quartz/quartz/plugins/transformers/index.ts; done; fi'
     - 'sed -i "s|baseUrl:.*|baseUrl: \"$HOST/$SLUG\",|" /tmp/quartz/quartz.config.ts'
+    # No published site loads analytics, whatever the repo's settings say: one line appended to the
+    # settings sets it to null after everything above ([[meetings-site-analytics]]; the stock
+    # settings switch Plausible on). A settings file of a shape the tool does not know fails HERE.
+    - quartz-no-analytics /tmp/quartz
     - cd /tmp/quartz && node quartz/bootstrap-cli.mjs build -d "$CI_PROJECT_DIR/vault" -o /tmp/quartz/public
     - lfs-pointer-guard /tmp/quartz/public   # a pointer that survived fails HERE, before the served site is touched
+    - analytics-guard /tmp/quartz/public     # so does an analytics loader in the site's script files
     - mkdir -p "/var/lib/sites/$SITE/$SLUG"
     - rsync -a --delete /tmp/quartz/public/ "/var/lib/sites/$SITE/$SLUG/"
     - echo "published $CI_PROJECT_PATH vault/ -> https://$HOST/$SLUG/"
