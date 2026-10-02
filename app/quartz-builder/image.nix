@@ -182,6 +182,106 @@ let
     '';
   };
 
+  # NO ANALYTICS ([[meetings-site-analytics]], 2026-10-02): Quartz's stock settings switch
+  # Plausible on, and the meetings site — the one repo with no settings of its own — made every
+  # reader's browser load plausible.io's script. No published site loads analytics, and the two
+  # tools below are how: one switches the setting off in the settings, one reads the built site.
+  #
+  # quartz-no-analytics <quartz tree>: appends ONE line to the tree's quartz.config.ts that sets
+  # `analytics` to null after whatever the file said, so a repo's own value never reaches the
+  # build. In the settings and not in Quartz's code (Daniel, 2026-10-02: "lets do it in settings
+  # - v5 proof"): v5's settings are YAML, the image that bakes v5 ships this NAME for its own
+  # dialect, and the publish jobs' line stays as it is. exit 0 = switched off; 2 = could not —
+  # no settings file, or one that does not end in the single `export default config` every v4
+  # config has (the stock one and all six repos', read 2026-10-02) — and then nothing is written.
+  noAnalytics = pkgs.writeShellApplication {
+    name = "quartz-no-analytics";
+    runtimeInputs = [ pkgs.gnugrep pkgs.coreutils ];
+    text = ''
+      tree=''${1:?usage: quartz-no-analytics <quartz tree>}
+      cfg=$tree/quartz.config.ts
+      if [ ! -f "$cfg" ]; then
+        echo "quartz-no-analytics: $cfg is missing — nothing switched off" >&2
+        exit 2
+      fi
+      rc=0
+      n=$(grep -c -E '^[[:space:]]*export[[:space:]]+default([[:space:]]|$)' "$cfg") || rc=$?
+      if [ "$rc" -gt 1 ]; then
+        echo "quartz-no-analytics: grep failed (exit $rc) on $cfg — nothing switched off" >&2
+        exit 2
+      fi
+      if [ "$n" != 1 ] || ! grep -q -E '^export default config[[:space:]]*;?[[:space:]]*$' "$cfg"; then
+        echo "quartz-no-analytics: $cfg does not end in exactly one 'export default config' ($n 'export default' line(s)) — nothing switched off" >&2
+        exit 2
+      fi
+      printf '\n// quartz-no-analytics (manamesh, app/quartz-builder): no published site loads analytics, whatever the settings above say\nconfig.configuration.analytics = null\n' >> "$cfg"
+      echo "quartz-no-analytics: analytics switched off in $cfg"
+    '';
+  };
+
+  # What an analytics loader looks like in a built site. Quartz writes every provider's loader
+  # into the site's script files (quartz/plugins/emitters/componentResources.ts — the chain is
+  # byte-identical in the v4 pin and v5's head 97a2d05, read 2026-10-02), and seven of the eleven
+  # providers take a host from the settings, so a list of hosts alone would miss them: each
+  # provider is named here by its default host AND by a string its loader carries on any host.
+  # checks.quartz-builder-fixture builds one site per provider the tree's settings admit, each on
+  # a host of its own, and requires this list to catch every one — a provider upstream adds
+  # later fails the gate there until it has a line here.
+  analyticsMarkers = pkgs.writeText "analytics-markers" ''
+    plausible.io
+    /js/script.manual.js
+    googletagmanager.com
+    analytics.umami.is
+    data-website-id
+    gc.zgo.at
+    goatcounter
+    posthog
+    tinylytics
+    withcabin.com
+    /hello.js
+    clarity.ms
+    matomo.php
+    _vercel/insights
+    rybbit.io
+    data-site-id
+  '';
+
+  # analytics-guard <dir>: exit 0 = no script file under <dir> carries an analytics loader;
+  # 1 = some do (file and marker named); 2 = could not look (not a directory, no script file
+  # at all — a Quartz site always has two — or grep failed) — never read as clean. It reads
+  # script files only: a note that mentions plausible.io in its text is not a loader.
+  analyticsGuard = pkgs.writeShellApplication {
+    name = "analytics-guard";
+    runtimeInputs = [ pkgs.findutils pkgs.gnugrep pkgs.coreutils pkgs.gnused ];
+    text = ''
+      dir=''${1:?usage: analytics-guard <dir>}
+      if [ ! -d "$dir" ]; then
+        echo "analytics-guard: $dir is not a directory — nothing read" >&2
+        exit 2
+      fi
+      rc=0
+      n=$(find "$dir" -type f \( -name '*.js' -o -name '*.mjs' \) | wc -l) || rc=$?
+      if [ "$rc" != 0 ]; then
+        echo "analytics-guard: could not list $dir (exit $rc) — nothing read" >&2
+        exit 2
+      fi
+      if [ "$n" = 0 ]; then
+        echo "analytics-guard: no script file under $dir — nothing read" >&2
+        exit 2
+      fi
+      rc=0
+      hits=$(grep -rHoF -f ${analyticsMarkers} --include='*.js' --include='*.mjs' -- "$dir") || rc=$?
+      case $rc in
+        0) echo "analytics-guard: an analytics loader in the built site under $dir (file:marker):" >&2
+           printf '%s\n' "$hits" | sort -u | sed -n 1,10p >&2
+           exit 1 ;;
+        1) echo "analytics-guard: no analytics loader in $n script file(s) under $dir" ;;
+        *) echo "analytics-guard: grep failed (exit $rc) under $dir — nothing read" >&2
+           exit 2 ;;
+      esac
+    '';
+  };
+
   contents = [
     nodejs
     pkgs.bashInteractive   # the runner's job shell
@@ -193,6 +293,8 @@ let
     pkgs.gitMinimal        # the vault/ LFS pull (header) — no perl, no docs
     pkgs.git-lfs
     lfsPointerGuard
+    noAnalytics
+    analyticsGuard
     quartz
     etc
   ];
@@ -225,7 +327,7 @@ in pkgs.dockerTools.streamLayeredImage {
   # the CA declaration below at eval — the sandbox cannot make the fetch, so it checks that the
   # mechanism is DECLARED (the CLAUDE.md rule: assert existence where effect is unobservable).
   passthru = {
-    inherit quartz nodejs etc lfsPointerGuard;
+    inherit quartz nodejs etc lfsPointerGuard noAnalytics analyticsGuard;
     caDeclared = builtins.elem pkgs.cacert contents
       && builtins.elem "SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt" config.Env;
   };

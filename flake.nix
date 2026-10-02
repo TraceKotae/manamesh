@@ -850,8 +850,19 @@
             cd quartz
             sed -i 's|baseUrl:.*|baseUrl: "vault.manamesh.org/fixture",|' quartz.config.ts
             sed -i '/Plugin.CustomOgImages()/d' quartz.config.ts
+            cp quartz.config.ts ../stock.config.ts   # the stock settings — analytics ON (Plausible)
             export HOME=$TMPDIR
+            fail() { echo "quartz-builder-fixture: $*" >&2; exit 1; }
+            noAnalytics=${image.passthru.noAnalytics}/bin/quartz-no-analytics
+            analyticsGuard=${image.passthru.analyticsGuard}/bin/analytics-guard
+
+            # The site below is built the way the publish jobs build one: the settings step
+            # first ([[meetings-site-analytics]]), then Quartz, then the guard on what came out.
+            # The stock settings switch Plausible on, so this is the meetings site's case — if
+            # the step stops working, the guard refuses the site HERE.
+            $noAnalytics .
             node quartz/bootstrap-cli.mjs build -d ../vault -o public
+            $analyticsGuard public
             test -s public/index.html && test -s public/Second.html && test -s public/static/contentIndex.json
             grep -q 'href="./Second"' public/index.html
             grep -q 'vault.manamesh.org/fixture/index.xml' public/index.html
@@ -885,6 +896,65 @@
             mkdir empty
             rc=0; $guard empty || rc=$?
             [ "$rc" = 2 ] || { echo "quartz-builder-fixture: the guard answered $rc on an empty directory, want 2" >&2; exit 1; }
+
+            # No analytics ([[meetings-site-analytics]]), every exit fired. The site above went
+            # through the settings step and passed; these are the same build with one thing
+            # changed each time.
+            # 1. The stock settings with the step left out — what the meetings site was until
+            #    2026-10-02: refused, and the refusal names plausible.io.
+            cp ../stock.config.ts quartz.config.ts
+            node quartz/bootstrap-cli.mjs build -d ../vault -o ../site-stock
+            rc=0; $analyticsGuard ../site-stock 2> ../guard-stock.log || rc=$?
+            [ "$rc" = 1 ] || fail "analytics-guard answered $rc on a stock-settings site, want 1"
+            grep -q 'plausible\.io' ../guard-stock.log || fail "the refusal of a stock-settings site does not name plausible.io: $(cat ../guard-stock.log)"
+
+            # 2. Every provider this tree's settings admit, each on a host of its own: the
+            #    guard sees each one. The list is read from the tree, so a provider upstream
+            #    adds fails here until analyticsMarkers (app/quartz-builder/image.nix) knows it.
+            providers=$(sed -n 's/^ *provider: "\([a-z0-9-]*\)".*/\1/p' quartz/cfg.ts | sort -u)
+            [ -n "$providers" ] || fail "no analytics provider read from quartz/cfg.ts — the provider walk has nothing to walk"
+            set_provider() {
+              cp ../stock.config.ts quartz.config.ts
+              printf 'config.configuration.analytics = { provider: "%s", host: "analytics-fixture.invalid", scriptSrc: "https://analytics-fixture.invalid/count.js", websiteId: "fixture", siteId: "1", tagId: "G-FIXTURE", apiKey: "fixture", projectId: "fixture" } as any\n' "$1" >> quartz.config.ts
+            }
+            for p in $providers; do
+              set_provider "$p"
+              node quartz/bootstrap-cli.mjs build -d ../vault -o "../site-$p" > "../build-$p.log" 2>&1 || { cat "../build-$p.log" >&2; fail "the build with provider $p failed"; }
+              rc=0; $analyticsGuard "../site-$p" 2> "../guard-$p.log" || rc=$?
+              [ "$rc" = 1 ] || fail "analytics-guard answered $rc on a site built with provider $p, want 1 — analyticsMarkers has no line that sees it"
+              echo "provider $p: refused — $(sed -n 2p "../guard-$p.log")"
+            done
+            echo "analytics-guard refused all $(echo "$providers" | wc -w) providers: $(echo $providers)"
+
+            # 3. Whatever the settings say: a provider on a host of its own, then the settings
+            #    step. The built site carries neither a loader nor the host — and the same
+            #    settings WITHOUT the step do carry the host (site-matomo above), so the grep
+            #    that finds nothing here has been seen finding it.
+            grep -rq 'analytics-fixture\.invalid' ../site-matomo || fail "the matomo site does not carry its host — the control for the settings step cannot see"
+            set_provider matomo
+            $noAnalytics .
+            node quartz/bootstrap-cli.mjs build -d ../vault -o ../site-matomo-off
+            $analyticsGuard ../site-matomo-off
+            if grep -rl 'analytics-fixture\.invalid' ../site-matomo-off; then
+              fail "quartz-no-analytics ran and the built site still carries the provider's host"
+            fi
+
+            # 4. The two tools' own refusals. The settings step: no settings file, and a
+            #    settings file of a shape it does not know — exit 2, and nothing written.
+            mkdir ../no-settings
+            rc=0; $noAnalytics ../no-settings || rc=$?
+            [ "$rc" = 2 ] || fail "quartz-no-analytics answered $rc on a tree with no settings file, want 2"
+            mkdir ../odd-settings
+            printf 'export default { configuration: {} }\n' > ../odd-settings/quartz.config.ts
+            cp ../odd-settings/quartz.config.ts ../odd-settings.before
+            rc=0; $noAnalytics ../odd-settings || rc=$?
+            [ "$rc" = 2 ] || fail "quartz-no-analytics answered $rc on a settings file with no 'export default config', want 2"
+            cmp -s ../odd-settings.before ../odd-settings/quartz.config.ts || fail "quartz-no-analytics refused a settings file and changed it anyway"
+            #    The guard: a directory with no script file is unread, never clean.
+            rc=0; $analyticsGuard empty || rc=$?
+            [ "$rc" = 2 ] || fail "analytics-guard answered $rc on a directory with no script file, want 2"
+            rc=0; $analyticsGuard ../not-there || rc=$?
+            [ "$rc" = 2 ] || fail "analytics-guard answered $rc on a missing directory, want 2"
             touch $out
           '';
 

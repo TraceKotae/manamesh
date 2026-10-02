@@ -2,7 +2,8 @@
 
 A **CI-only tool image** (no compose, no sidecar, no unit of its own): Quartz's source tree at
 one pinned commit with its `node_modules` baked in at `/opt/quartz`, plus slim node 22, bash,
-coreutils, sed, grep, rsync, a CA bundle, git + git-lfs and `lfs-pointer-guard`. The `publish` jobs of `ci/recording-publish.yml`,
+coreutils, sed, grep, rsync, a CA bundle, git + git-lfs, `lfs-pointer-guard`, `quartz-no-analytics`
+and `analytics-guard`. The `publish` jobs of `ci/recording-publish.yml`,
 `ci/recording-pipeline.yml` and `ci/recording-meetings.yml` run on it: they copy the tree
 (`cp -aL /opt/quartz /tmp/quartz`), overlay the content repo's `quartz.config.ts` /
 `quartz.layout.ts` / `quartz-plugins/` exactly as they always did, and build with
@@ -54,6 +55,38 @@ pointer, 1 when some are (it names them), 2 when it could not look (missing or e
 grep failure). The jobs run it on `public/` before `rsync`, so a pointer that survives any route
 fails the job and the served site stays as it was. `checks.quartz-builder-fixture` fires all
 three exits and asserts the gitconfig against git-lfs itself (an empty config must fail).
+
+## No analytics
+
+No published site loads analytics. Quartz's stock settings switch Plausible on, and the meetings
+site — the one repo with no settings of its own — made every reader's browser load
+`plausible.io`'s script ([[meetings-site-analytics]]). The image carries two tools against that.
+The switch is made in the settings and not in Quartz's code (Daniel, 2026-10-02), so the same
+step carries to v5, whose settings are YAML: the image that bakes v5 ships the same name for its
+own dialect.
+
+- `quartz-no-analytics <quartz tree>` appends one line to the tree's `quartz.config.ts` that sets
+  `analytics` to null after whatever the file said, so a repo's own value never reaches the
+  build. Exit 0 when it did; exit 2, with nothing written, when there is no settings file or it
+  does not end in the single `export default config` line every v4 config has.
+- `analytics-guard <dir>` reads a built site's script files, which is where Quartz writes every
+  provider's loader, for the strings in `analyticsMarkers` (`image.nix`). Seven of Quartz's
+  eleven providers take a host from the settings, so each provider is named by its default host
+  and by a string its loader carries on any host. Exit 0 when none is there, 1 when one is (it
+  names the file and the marker), 2 when it could not look — no such directory, no script file
+  in it, or a failed grep.
+
+**What the guard cannot see:** a loader that other code puts on a page — a repo's own plugin, a
+script written into a note as HTML. It reads script files only, so a note that mentions
+plausible.io in its text passes.
+
+`checks.quartz-builder-fixture` builds its site the way a publish job does — the settings step,
+Quartz, the guard — and then fires every other exit: the stock settings without the step are
+refused by name (`plausible.io`); one site per provider in the tree's own list, each on a host
+of its own, is refused, so a provider upstream adds fails the gate until the markers know it; a
+provider on its own host followed by the settings step builds clean of that host; and both
+tools' refusals answer 2. The publish jobs do not call the two tools yet — the image lands
+first, as `lfs-pointer-guard` did.
 
 ## What the job still reaches
 
