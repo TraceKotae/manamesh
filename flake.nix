@@ -692,6 +692,37 @@
             touch $out
           '';
 
+        # The landing watcher's own gate ([[merge-watch]]): tools/merge-watch.sh is the
+        # code every landing is now watched by, and its sad paths cannot be fired on the
+        # live estate — a red main gate pauses deploys, a quarantine rolls a box back. So
+        # every ending is fired HERE, against a stand-in forge, hub and evaluator
+        # (ci/merge-watch-fixture/), and the estate-sync hint it leans on before each merge
+        # is read on doctored feeds in the same run. shellcheck rides along: nothing else
+        # runs it over tools/*.sh.
+        #
+        # ⚠ The inputs are the three paths below and nothing else, on purpose: the check is
+        # rebuilt only when the tool, the hint or the fixture changes, so a prose-only
+        # landing does not pay its ~2 minutes (board-stats-agreement above copies the whole
+        # tree, and reruns on every commit). The sandbox has no network, which is the
+        # second half of the proof: nothing in the self-test can be reading the estate.
+        merge-watch-selftest =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "merge-watch-selftest"
+            { nativeBuildInputs = [ pkgs.bash pkgs.git pkgs.jq pkgs.coreutils pkgs.gnused
+                                    pkgs.gnugrep pkgs.gawk pkgs.findutils
+                                    pkgs.shellcheck ]; } ''
+            mkdir -p tree/tools tree/ci
+            cp ${./tools/merge-watch.sh} tree/tools/merge-watch.sh
+            cp ${./tools/estate-sync.sh} tree/tools/estate-sync.sh
+            cp -r ${./ci/merge-watch-fixture} tree/ci/merge-watch-fixture
+            chmod -R u+w tree
+            shellcheck tree/tools/merge-watch.sh tree/tools/estate-sync.sh \
+              tree/ci/merge-watch-fixture/run.sh tree/ci/merge-watch-fixture/glab \
+              tree/ci/merge-watch-fixture/curl tree/ci/merge-watch-fixture/nix
+            HOME=$TMPDIR bash tree/tools/merge-watch.sh --self-test
+            touch $out
+          '';
+
         # The hub's read collectors. Each one decides what a wall panel says about the
         # estate, and every pinned behaviour is a way it could lie quietly: a dead
         # collector leaving ghost jobs pulsing, a re-run-green workflow still showing

@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# ci/merge-watch-fixture/curl — a stand-in for the hub's feed and for Gatus, for
+# tools/merge-watch.sh's self-test (and for tools/estate-sync.sh, which reads the same feed).
+#
+# The feed is made at each read from the world on disk ($MW_WORLD): `deploy`'s tip is the
+# forge's (origin.git), and each box (hosts/<box>/) reacts to a tip it has not handled yet
+# according to its mode — apply:N, quarantine:N, stage:N (N more reads of the feed first) or
+# stuck. So a landing unfolds read by read, with no clock in it. Knobs: feed (garbage | empty |
+# frozen), feed-down and feed-garbage (a count of reads that fail, or that answer with something
+# that is not the feed), busy (msa2's apply unit reads as running); hosts/<box>/dark is a count
+# of reads for which that box's row is not live.
+set -u
+W=${MW_WORLD:?the fixture runner sets it}
+
+rd() { cat "$1" 2>/dev/null || true; }
+knob() { rd "$W/knobs/$1"; }
+out="" url=""
+while [ $# -gt 0 ]; do
+    case $1 in
+        -o) out=$2 && shift 2 ;;
+        --max-time) shift 2 ;;
+        -*) shift ;;
+        *) url=$1 && shift ;;
+    esac
+done
+emit() { if [ -n "$out" ]; then cat >"$out"; else cat; fi; }
+down() {
+    echo "curl: (22) The requested URL returned error: 502" >&2
+    exit 22
+}
+tip=$(git -C "$W/origin.git" rev-parse refs/heads/deploy)
+
+feed() {
+    local n stamp h d mode left live fleet="{}" deploy=null apply=inactive
+    case $(knob feed) in
+        garbage) echo 'the hub is restarting' | emit && exit 0 ;;
+        empty) : | emit && exit 0 ;;
+    esac
+    n=$(knob feed-down)
+    if [ -n "$n" ] && [ "$n" -gt 0 ]; then
+        echo $((n - 1)) >"$W/knobs/feed-down"
+        down
+    fi
+    n=$(knob feed-garbage)
+    if [ -n "$n" ] && [ "$n" -gt 0 ]; then
+        echo $((n - 1)) >"$W/knobs/feed-garbage"
+        echo 'the hub is restarting' | emit && exit 0
+    fi
+    n=$(($(knob feed-reads) + 1))
+    echo "$n" >"$W/knobs/feed-reads"
+    stamp=$(date -u -d "@$((1767225600 + n))" +%FT%TZ)
+    [ "$(knob feed)" != frozen ] || stamp=2026-01-01T00:00:00Z
+    for h in msa2 nas kopia; do
+        d=$W/hosts/$h
+        mode=$(cat "$d/mode")
+        if [ "$(knob feed)" != frozen ] && [ "$(rd "$d/applied")" != "$tip" ] && [ "$(rd "$d/staged")" != "$tip" ] && [ "$(rd "$d/quarantined")" != "$tip" ]; then
+            if [ "$(rd "$d/tip")" != "$tip" ]; then # deploy moved: the box takes ${mode#*:} more reads to act on it
+                echo "$tip" >"$d/tip"
+                echo "${mode#*:}" >"$d/left"
+            fi
+            left=$(cat "$d/left")
+            if [ "${mode%%:*}" = stuck ]; then
+                :
+            elif [ "$left" -gt 0 ]; then
+                echo $((left - 1)) >"$d/left"
+            else
+                case ${mode%%:*} in
+                    apply) echo "$tip" >"$d/applied" && : >"$d/quarantined" ;; # a healthy apply clears an older quarantine
+                    quarantine) echo "$tip" >"$d/quarantined" ;;
+                    stage) echo "$tip" >"$d/staged" ;;
+                esac
+            fi
+        fi
+        [ ! -e "$d/absent" ] || continue
+        live=$(rd "$d/live")
+        left=$(rd "$d/dark")
+        if [ -n "$left" ] && [ "$left" -gt 0 ]; then # its row is the cache, not the box, for this many reads
+            echo $((left - 1)) >"$d/dark"
+            live=false
+        fi
+        row=$(jq -cn --arg a "$(rd "$d/applied")" --arg s "$(rd "$d/staged")" --arg q "$(rd "$d/quarantined")" \
+            --arg live "$live" --arg at "$stamp" '
+            def v(x): if x == "" then null else x end;
+            {applied: v($a), staged: v($s), staged_since: null, quarantined: v($q), at: $at, live: ($live == "true")}')
+        if [ "$h" = msa2 ]; then
+            deploy=$(jq -c 'del(.at, .live)' <<<"$row")
+        else
+            fleet=$(jq -c --arg h "$h" --argjson r "$row" '.[$h] = $r' <<<"$fleet")
+        fi
+    done
+    [ -z "$(knob busy)" ] || apply=activating
+    jq -cn --arg stamp "$stamp" --argjson deploy "$deploy" --argjson fleet "$fleet" --arg apply "$apply" \
+        '{schema: "hoststats/v6", collected_at: $stamp, host: "msa2", deploy: $deploy, fleet: $fleet,
+          units: {deploy_pull: "inactive", deploy_apply: $apply}, update_press: null}' | emit
+}
+
+gatus() { # gatus/<box>: ok | red:<error text> | red-old:<error text> | down — {tip} is deploy's tip, shortened
+    local h spec ok=true text="" at
+    h=${url#*/deploy_}
+    h=${h%%/*}
+    spec=$(rd "$W/gatus/$h")
+    at=$(date +%s)
+    case ${spec:-ok} in
+        down) down ;;
+        red:*) ok=false text=${spec#red:} ;;
+        red-old:*) ok=false text=${spec#red-old:} at=$((at - 86400)) ;;
+    esac
+    jq -cn --arg h "$h" --argjson ok "$ok" --arg text "${text//\{tip\}/${tip:0:8}}" \
+        --arg old "$(date -u -d "@$((at - 90000))" +%FT%T.123456789Z)" --arg ts "$(date -u -d "@$at" +%FT%T.123456789Z)" \
+        '{name: $h, group: "deploy", key: "deploy_\($h)",
+          results: [{success: true, timestamp: $old, errors: []},
+                    {success: $ok, timestamp: $ts, errors: (if $text == "" then [] else [$text] end)}]}' | emit
+}
+
+case $url in
+    */api/host) feed ;;
+    */deploy_*/statuses*) gatus ;;
+    *) down ;;
+esac

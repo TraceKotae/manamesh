@@ -80,6 +80,12 @@
 # `nixpkgs#` was a cached convenience; in a container it would fetch UNSTABLE nixpkgs
 # per cold run. The tofu job's pin rationale, made uniform.
 #
+# EDITING THIS FILE: a config that does not load is a pipeline that FAILED with no jobs
+# and no `yaml_errors` — nothing says why. tools/merge-watch.sh lints a change to this
+# file against the forge (`POST /projects/:id/ci/lint`) before it pushes it; any other
+# CI file is linted by hand the same way. Multi-command steps are a literal block
+# (`- |`): a plain YAML scalar cannot contain `: `.
+#
 # SECRET-LESS BY DEFAULT, with ONE NAMED EXCEPTION. nix never decrypts sops (secrets
 # decrypt at host activation, ADR-0009), and advance-deploy pushes with CI_JOB_TOKEN —
 # enabled by the project's ci_push_repository_for_job_token_allowed opt-in (the

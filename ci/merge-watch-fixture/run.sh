@@ -1,0 +1,632 @@
+#!/usr/bin/env bash
+# ci/merge-watch-fixture/run.sh — tools/merge-watch.sh's own gate: every ending, fired once.
+#
+# The watcher is code, so it gets a gate like any other ([[merge-watch]]): each way a landing
+# can end is made to happen here against a throwaway forge, and the exit code and the verdict
+# line are compared with what that ending documents. Nothing is real except git, jq and the
+# tool: `glab`, `curl` and `nix` are the stand-ins beside this file, put first on PATH, and each
+# world is a bare repo that plays the forge plus a clone the tool runs in. No network, so it
+# runs inside a nix build (flake.nix, checks.merge-watch-selftest) as well as at a workstation
+# (`tools/merge-watch.sh --self-test`). The stand-ins get this bash as their shebang: the nix
+# sandbox has no /usr/bin/env, and a stand-in that cannot start makes every "must fail" pass.
+#
+#   bash run.sh <repo root>          MW_SELFTEST_VERBOSE=1 prints each case as it passes
+set -u
+SRC=${1:?usage: run.sh <repo root>}
+FIX=$SRC/ci/merge-watch-fixture
+for t in git jq timeout sed awk comm paste realpath; do
+    command -v "$t" >/dev/null 2>&1 || { echo "merge-watch self-test: $t is not on PATH" && exit 2; }
+done
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+export GIT_AUTHOR_NAME=fixture GIT_AUTHOR_EMAIL=fixture@forge.test
+export GIT_COMMITTER_NAME=fixture GIT_COMMITTER_EMAIL=fixture@forge.test
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+pass=0 fail=0 N=0 W="" RC=0 P="" C0=""
+ENVV=()
+NOWHERE=0000000000000000000000000000000000000001 # a full sha no repo here holds
+
+world() { # a fresh forge, a clone of it, and every box in sync on main's tip
+    local s h
+    N=$((N + 1)) W=$T/w$N ENVV=()
+    mkdir -p "$W"/{bin,knobs,mr,pipes,gatus,state,home} "$W"/hosts/{msa2,nas,kopia}
+    for s in glab curl nix; do
+        {
+            printf '#!%s\n' "$BASH"
+            tail -n +2 "$FIX/$s"
+        } >"$W/bin/$s"
+        chmod +x "$W/bin/$s"
+    done
+    git init -q --bare -b main "$W/origin.git"
+    git init -q -b main "$W/repo"
+    (
+        cd "$W/repo" || exit 1
+        mkdir -p tools ci docs netbird hosts/msa2 hosts/nas hosts/kopia
+        cp "$SRC/tools/merge-watch.sh" "$SRC/tools/estate-sync.sh" tools/
+        for h in msa2 nas kopia; do echo 1 >"hosts/$h/system"; done
+        echo 'stages: [gate]' >ci/forge-gate.yml
+        echo a >docs/a.md
+        echo a >netbird/a.tf
+        git add -A && git commit -qm 'the estate' && git remote add origin "$W/origin.git" && git push -q origin main main:deploy
+    ) || { echo "merge-watch self-test: could not build a world" && exit 2; }
+    C0=$(git -C "$W/repo" rev-parse HEAD)
+    for h in msa2 nas kopia; do
+        echo "$C0" >"$W/hosts/$h/applied"
+        : >"$W/hosts/$h/staged"
+        : >"$W/hosts/$h/quarantined"
+        echo apply:1 >"$W/hosts/$h/mode"
+        echo true >"$W/hosts/$h/live"
+        echo ok >"$W/gatus/$h"
+    done
+    echo none >"$W/mr/state"
+}
+change() { # change <branch> <file>… — a commit on <branch> (cut from main when new); main stays checked out
+    local b=$1 f
+    shift
+    (
+        cd "$W/repo" || exit 1
+        git switch -q "$b" 2>/dev/null || git switch -qc "$b"
+        for f in "$@"; do
+            mkdir -p "$(dirname "$f")"
+            echo "$RANDOM$RANDOM" >>"$f"
+        done
+        git add -A && git commit -qm "change $*" && git switch -q main
+    ) || { echo "merge-watch self-test: could not commit on $b" && exit 2; }
+    P=$(git -C "$W/repo" rev-parse "refs/heads/$b")
+}
+foreign() { # foreign <file> — someone else's commit reaches the forge's main
+    [ -d "$W/other" ] || git clone -q "$W/origin.git" "$W/other"
+    (cd "$W/other" && git pull -q origin main && echo "$RANDOM" >>"$1" && git add -A && git commit -qm "someone else: $1" && git push -q origin main:main) \
+        || { echo "merge-watch self-test: could not land a foreign commit" && exit 2; }
+}
+knob() { echo "$2" >"$W/knobs/$1"; }
+forge() { git -C "$W/origin.git" "$@"; }
+calls() { grep -c -- "$1" "$W/calls" 2>/dev/null || true; }
+run() { # run <arguments…> — the tool, in the world's clone, against the stand-ins
+    (
+        cd "$W/repo" || exit 1
+        env PATH="$W/bin:$PATH" HOME="$W/home" MW_WORLD="$W" MW_STATE_DIR="$W/state" MW_ORIGIN_URL="$W/origin.git" \
+            HUB_API=http://hub.test/api/host MW_GATUS=http://gatus.test/endpoints \
+            MW_POLL_S=0 MW_CREATE_PAUSE_S=0 MW_CEILING_S=30 MW_HOUR_UTC=12 "${ENVV[@]}" \
+            bash tools/merge-watch.sh "$@"
+    ) >"$W/out" 2>"$W/err"
+    RC=$?
+}
+sync() { (cd "$W/repo" && env PATH="$W/bin:$PATH" MW_WORLD="$W" HUB_API=http://hub.test/api/host bash tools/estate-sync.sh) 2>&1; }
+# check <name> <exit code> <text the verdict line carries> [<text on stdout anywhere>] [<text in the log>]
+# The fifth is how "this was waited on, never judged" is proven without a clock: the world
+# resolves after a set number of reads, the run ends LANDED, and its log holds the waiting line.
+check() {
+    local name=$1 want=$2 text=$3 also=${4-} waited=${5-} last
+    last=$(tail -n 1 "$W/out")
+    if [ "$RC" = "$want" ] && [[ $last == *"$text"* ]] && { [ -z "$also" ] || grep -qF -- "$also" "$W/out"; } \
+        && { [ -z "$waited" ] || cat "$W"/state/*/log 2>/dev/null | grep -qF -- "$waited"; }; then
+        pass=$((pass + 1))
+        [ "${MW_SELFTEST_VERBOSE:-0}" != 1 ] || printf 'ok    %-58s %s\n' "$name" "${last:0:120}"
+    else
+        fail=$((fail + 1))
+        printf 'WRONG %s\n      exit %s, wanted %s, with "%s" on the verdict line%s%s\n' "$name" "$RC" "$want" "$text" \
+            "${also:+ and \"$also\" on stdout}" "${waited:+ and \"$waited\" in the log}"
+        sed 's/^/      out| /' "$W/out"
+        tail -n 4 "$W/err" | sed 's/^/      err| /'
+        cat "$W"/state/*/log 2>/dev/null | tail -n 14 | sed 's/^/      log| /'
+    fi
+    rm -rf "$W"/state/*
+}
+is() { # is <name> <got> <want>
+    if [ "$2" = "$3" ]; then
+        pass=$((pass + 1))
+        [ "${MW_SELFTEST_VERBOSE:-0}" != 1 ] || printf 'ok    %s\n' "$1"
+    else
+        fail=$((fail + 1))
+        printf 'WRONG %s\n      got:  %s\n      want: %s\n' "$1" "$2" "$3"
+    fi
+}
+
+# ---- arguments: anything it does not understand is refused, and nothing is touched --------
+world
+long=$(printf 'x%.0s' {1..256})
+dashes=$(printf '—%.0s' {1..200}) # 600 bytes, 200 characters: the forge counts characters
+while IFS='|' read -r args text; do
+    # shellcheck disable=SC2086 # the word-splitting is the point: each row is an argument list
+    run $args
+    check "arguments: ${args:0:60}" 2 "$text"
+    is "  …a refusal, by its first word" "$(cut -c1-9 "$W/out")" "REFUSED: "
+done <<EOF
+|no command
+bogus|unknown command 'bogus'
+land|'land' needs a branch
+watch|'watch' needs a full sha
+watch abc123|watch takes the full 40-character sha
+watch ${NOWHERE%1}Z|is not a sha
+land main|'main' is not a branch to land
+land deploy|'deploy' is not a branch to land
+land b --bogus|unknown argument '--bogus'
+land b --title|--title needs a value
+mr b --all|'mr' does not take --all
+mr b --message $W/out|'mr' does not take --message
+watch $NOWHERE --title x|'watch' does not take --title
+land b --ceiling soon|--ceiling is whole seconds
+land b --description $W/absent|--description: cannot read
+land b --message $W/absent|--message: '$W/absent' is missing or empty
+land b --title $long|longer than the 255 characters
+land b --title $dashes|there is no local branch 'b'
+--self-test extra|--self-test takes no argument
+land nosuchbranch|there is no local branch 'nosuchbranch'
+EOF
+is "arguments: one line on stdout, the usage on stderr" "$(wc -l <"$W/out") $(grep -c '^usage:' "$W/err")" "1 0"
+run bogus
+is "arguments: a refusal prints the usage on stderr" "$(grep -c '^usage:' "$W/err")" 1
+ENVV=(MW_ORIGIN_URL=https://elsewhere.test/other.git)
+change feature docs/a.md
+run land feature --title t
+check "a repo that is not manamesh on the forge" 2 "REFUSED: this lands architecture/manamesh"
+
+# ---- the green path --------------------------------------------------------------------------
+world
+change feature hosts/msa2/system
+run land feature --title 'msa2: one commit'
+check "land: one commit, msa2 only" 0 "LANDED: !7 as $P" "msa2 applied (seen "
+is "  …the verdict is the only line on stdout" "$(wc -l <"$W/out")" 1
+is "  …and nothing on stderr without --progress" "$(wc -c <"$W/err")" 0
+is "  …nas and kopia are not awaited" "$(grep -c 'nas, kopia not awaited: this change does not alter their system' "$W/out")" 1
+is "  …exactly one merge call" "$(calls 'PUT .*/merge$')" 1
+is "  …no CI lint for a change that leaves the gate's config alone" "$(calls 'POST .*/ci/lint')" 0
+is "  …main fast-forwarded to the pushed commit" "$(forge rev-parse main)" "$P"
+is "  …the branch left the forge" "$(forge rev-parse --verify --quiet refs/heads/feature || echo gone)" gone
+run land feature
+check "land again after it landed: picked up, nothing sent twice" 0 "LANDED: !7 as $P"
+is "  …still one merge call" "$(calls 'PUT .*/merge$')" 1
+is "  …the branch was not pushed back" "$(forge rev-parse --verify --quiet refs/heads/feature || echo gone)" gone
+run mr feature
+check "mr on a merged branch" 2 "REFUSED: !7 is already merged, as $P"
+run watch "$P"
+check "watch: a commit that has landed" 0 "LANDED: $P — "
+run watch "$NOWHERE"
+check "watch: a commit the forge does not have" 2 "REFUSED: the forge has no commit $NOWHERE"
+change elsewhere docs/a.md
+git -C "$W/repo" push -q origin elsewhere
+run watch "$P"
+check "watch: a commit that is not on main" 2 "REFUSED: $P is not on main"
+run land feature --progress
+is "--progress: the steps go to stderr, the verdict stays alone on stdout" "$(wc -l <"$W/out") $(grep -c 'awaited: msa2' "$W/err")" "1 1"
+rm -rf "$W"/state/*
+
+world
+change feature hosts/msa2/system
+change feature docs/a.md
+printf 'hub: the squash subject\n\nIts body.\n' >"$W/msg"
+run land feature --title 'hub: two commits' --message "$W/msg"
+S=$(forge rev-parse main)
+check "land: two commits are squashed into one" 0 "LANDED: !7 as $S"
+is "  …the squash commit is not the branch's head" "$([ "$S" != "$P" ] && echo differs)" differs
+is "  …and --message is its message" "$(forge log -1 --format=%s main)" "hub: the squash subject"
+
+world
+change feature hosts/msa2/system
+run mr feature --title 'msa2: gate only'
+check "mr: the gate's verdict, nothing merged" 0 "GREEN: !7's gate passed for $P" "nothing merged"
+is "  …no merge call" "$(calls 'PUT .*/merge$')" 0
+run mr feature
+check "mr again: finds its merge request, opens no second one" 0 "GREEN: !7's gate passed for $P"
+is "  …one merge request opened" "$(calls 'POST .*/merge_requests$')" 1
+
+# ---- which boxes ---------------------------------------------------------------------------
+world
+change feature hosts/nas/system
+echo apply:3 >"$W/hosts/nas/mode"
+run land feature --title 'nas: a change'
+check "a change to nas waits for nas" 0 "LANDED" "nas applied (seen "
+is "  …and not for kopia" "$(grep -c 'kopia not awaited' "$W/out")" 1
+
+world
+change feature docs/a.md
+run land feature --title 'docs' --all
+check "--all waits for all three" 0 "LANDED" "kopia applied (seen "
+
+world
+change feature docs/a.md
+knob nix fail
+run land feature --title 'docs'
+check "a box that could not be evaluated is awaited" 0 "LANDED" "kopia awaited: its system could not be evaluated"
+
+world
+change feature docs/a.md
+echo 8 >"$W/hosts/kopia/dark"
+run land feature --title 'docs' --all --anyway
+check "a box with no live row is unread until it has one" 0 "LANDED" "kopia applied (seen " "kopia (no live row in the feed)"
+
+world
+change feature netbird/a.tf
+run land feature --title 'mesh: a policy'
+check "what the boxes do not speak for is named" 0 "LANDED" "not watched: watchpi's reconcile, every 30 min"
+
+# ---- before the push -------------------------------------------------------------------------
+world
+change feature docs/a.md
+foreign docs/a.md
+run land feature --title t
+check "main moved: refused before anything is pushed" 2 "REFUSED: main moved — feature is 1 commit(s) behind main" "both sides touch: docs/a.md"
+is "  …nothing pushed" "$(forge rev-parse --verify --quiet refs/heads/feature || echo absent)" absent
+is "  …no merge request opened" "$(calls 'POST .*/merge_requests$')" 0
+
+world
+change feature ci/forge-gate.yml
+knob lint invalid
+run land feature --title t
+check "a gate config that fails the forge's lint" 2 "REFUSED: ci/forge-gate.yml does not pass the forge's CI lint" "scirpt"
+is "  …nothing pushed" "$(forge rev-parse --verify --quiet refs/heads/feature || echo absent)" absent
+knob lint valid
+run land feature --title t
+check "a gate config that passes it lands" 0 "LANDED"
+
+world
+change feature docs/a.md
+run land feature
+check "no merge request and no title to open one with" 2 "REFUSED: feature has no open merge request, and there is no --title"
+
+world
+change feature docs/a.md
+knob create-400 2
+run land feature --title t
+check "the forge not having the branch yet: the create is tried again" 0 "LANDED"
+is "  …three creates" "$(calls 'POST .*/merge_requests$')" 3
+
+world
+change feature docs/a.md
+knob create-fail 422
+run land feature --title t
+check "a create the forge refuses is read back, never believed" 2 "REFUSED: the forge opened no merge request for feature (HTTP 422"
+
+world
+change feature docs/a.md
+run mr feature --title t
+knob dup-mr yes
+run land feature
+check "two open merge requests for one branch" 2 "REFUSED: feature has more than one open merge request into main (!7, !8)"
+
+# ---- the pushed commit, and no other ----------------------------------------------------------
+world
+change feature docs/a.md
+run mr feature --title t
+old=$P
+change feature docs/a.md
+echo "$old" >"$W/mr/prevhead"
+knob head-lag 3
+knob mr-pipe 'running failed'
+run mr feature
+check "a stale head: the old commit's green is not the new commit's verdict" 1 "RED: the merge request's gate — !7 pipeline 101 is failed at ref-lint" "nothing merged"
+
+world
+change feature docs/a.md
+knob mr-pipe failed
+run mr feature --title t
+check "a red gate (for the next case)" 1 "RED: the merge request's gate"
+old=$P
+change feature docs/a.md
+echo "$old" >"$W/mr/prevhead"
+knob head-lag 3
+knob mr-pipe success
+run mr feature
+check "a stale head, the other way: the old commit's red is not the new one's" 0 "GREEN: !7's gate passed for $P"
+
+world
+change feature docs/a.md
+run mr feature --title t
+change feature docs/a.md
+knob head-lag all
+ENVV=(MW_HEAD_BOUND_S=1)
+run mr feature
+check "the merge request never shows the pushed commit" 4 "STALLED: !7's head is"
+
+world
+change feature docs/a.md
+knob mr-pipe running
+knob move-head-after 3
+run land feature --title t
+check "someone pushes to the branch while its gate runs" 2 "REFUSED: !7's head moved to" "nothing merged"
+
+# ---- the merge request's gate ---------------------------------------------------------------
+world
+change feature docs/a.md
+knob mr-pipe running
+knob mr-jobs failed-early
+run land feature --title t
+check "a job fails while the pipeline still runs: red at once" 1 "RED: the merge request's gate — !7 pipeline 100 is still running, and already failed at ref-lint; nothing merged" "reflint: FAIL"
+is "  …the excerpt is the job's own output, not the runner's epilogue" "$(grep -c 'Job failed\|section_' "$W/out")" 0
+is "  …the verdict is the last line, evidence above it" "$(tail -n 1 "$W/out" | cut -c1-4) $(head -n 1 "$W/out" | cut -c1-10)" "RED:   ref-lint"
+is "  …no merge call" "$(calls 'PUT .*/merge$')" 0
+
+for st in canceled skipped; do
+    world
+    change feature docs/a.md
+    knob mr-pipe "$st"
+    run land feature --title t
+    check "a $st pipeline" 1 "RED: the merge request's gate — !7 pipeline 100 is $st"
+done
+
+world
+change feature docs/a.md
+knob mr-pipe failed
+knob mr-jobs no-jobs
+knob yaml-errors 'jobs config should contain at least one visible job'
+run land feature --title t
+check "a pipeline that failed with no jobs: the CI config" 1 "RED: the merge request's gate" "the CI config did not load (yaml_errors: jobs config should contain"
+
+world
+change feature docs/a.md
+knob mr-jobs allowed
+run mr feature --title t
+check "a job that may fail does not red the gate" 0 "GREEN"
+
+world
+change feature docs/a.md
+knob mr-pipe 'running running success'
+knob mr-jobs runner-blip
+run mr feature --title t
+check "a job the runner lost is retried by the gate, and is no verdict" 0 "GREEN"
+
+world
+change feature docs/a.md
+knob mr-pipe manual
+run mr feature --title t
+check "a pipeline waiting for a hand" 1 "is waiting for a manual action"
+
+world
+change feature docs/a.md
+knob mr-pipe hatching
+run mr feature --title t
+check "a pipeline state it does not know is not waited on" 1 "in a state this tool does not know ('hatching')"
+
+world
+change feature docs/a.md
+knob no-mr-pipe yes
+ENVV=(MW_NOPIPE_BOUND_S=1)
+run mr feature --title t
+check "the forge makes no pipeline" 4 "STALLED: the forge has made no pipeline for ${P:0:8}"
+
+world
+change feature docs/a.md
+knob mr-pipe pending
+knob mr-jobs no-runner
+knob pipe-age 4000
+run mr feature --title t
+check "no runner takes a job" 4 "STALLED: no job of pipeline 100 has started in 66 min"
+
+# ---- a forge that does not answer -------------------------------------------------------------
+world
+change feature docs/a.md
+knob forge-down all
+ENVV=(MW_CEILING_S=1)
+run land feature --title t
+check "a dark forge is unread, never a verdict" 6 "UNFINISHED: the forge is not answering" "nothing merged"
+
+world
+change feature docs/a.md
+knob forge-down 7
+run land feature --title t
+check "a forge that comes back" 0 "LANDED"
+
+world
+change feature docs/a.md
+knob forge-auth yes
+run land feature --title t
+check "a forge that says no" 2 "REFUSED: the forge answered HTTP 401" "is glab logged in"
+
+# ---- before the merge -------------------------------------------------------------------------
+world
+change feature docs/a.md
+echo "$NOWHERE" >"$W/hosts/nas/applied"
+echo stuck >"$W/hosts/nas/mode"
+ENVV=(MW_HOLD_S=1)
+run land feature --title t
+check "the estate is not in sync: held, nothing merged" 3 "HELD: the estate is not in sync" "WARN: nas: applied 0000000"
+is "  …no merge call" "$(calls 'PUT .*/merge$')" 0
+echo quarantine:0 >"$W/hosts/msa2/mode"
+ENVV=()
+run land feature --anyway
+check "--anyway merges all the same, and what follows is still watched" 1 "RED: msa2 rolled" "merged as" "--anyway: merging without waiting for the estate"
+is "  …one merge call" "$(calls 'PUT .*/merge$')" 1
+
+world
+change feature docs/a.md
+echo "$NOWHERE" >"$W/hosts/nas/applied"
+echo apply:2 >"$W/hosts/nas/mode"
+run land feature --title t
+check "a box that is still applying the previous change is waited for" 0 "LANDED"
+
+world
+change feature docs/a.md
+ENVV=(MW_HOUR_UTC=4)
+run land feature --title t
+check "quiet hours: held, with the hours the boxes themselves declare" 3 "HELD: the boxes apply nothing between 03:00 and 06:00 UTC" "nothing merged"
+run land feature --anyway
+check "quiet hours, --anyway" 0 "LANDED"
+
+world
+change feature docs/a.md
+knob dms draft_status
+run land feature --title t
+check "a draft: the forge's own word, never merge_status" 2 "REFUSED: the forge will not merge !7: draft_status"
+
+# ---- the merge --------------------------------------------------------------------------------
+world
+change feature docs/a.md
+knob merge race
+run land feature --title t
+check "main moved between the gate and the merge" 2 "REFUSED: main moved — feature is 1 commit(s) behind main" "nothing merged"
+
+world
+change feature docs/a.md
+knob merge refuse:discussions_not_resolved
+run land feature --title t
+check "the forge refuses the merge: its reason, verbatim" 2 "REFUSED: the forge refused to merge !7 (HTTP 405): discussions_not_resolved — nothing merged"
+
+world
+change feature docs/a.md
+knob merge lost-reply
+run land feature --title t
+check "the merge's answer is lost and it merged: read, not sent again" 0 "LANDED"
+is "  …one merge call" "$(calls 'PUT .*/merge$')" 1
+
+world
+change feature docs/a.md
+knob merge dark-once
+run land feature --title t
+check "the merge call never arrives: still open, so it is sent again" 0 "LANDED"
+is "  …two merge calls" "$(calls 'PUT .*/merge$')" 2
+
+world
+change feature docs/a.md
+knob merge no-move
+ENVV=(MW_MOVE_BOUND_S=1)
+run land feature --title t
+check "merged, says the forge, and main never moved" 1 "RED: !7 reads merged as ${P:0:8}, and main is still at ${C0:0:8}"
+
+# ---- main's gate and deploy ---------------------------------------------------------------------
+world
+change feature docs/a.md
+knob main-pipe 'running failed'
+run land feature --title t
+check "main's gate goes red" 1 "RED: main's gate — pipeline 101 is failed at ref-lint; merged as ${P:0:8}, and deploys are paused" "reflint: FAIL"
+
+world
+change feature docs/a.md
+knob advance no
+ENVV=(MW_DEPLOY_BOUND_S=1)
+run land feature --title t
+check "a green gate that does not move deploy" 1 "RED: main's gate is green (pipeline 101) and deploy is still ${C0:0:8}"
+
+world
+change feature docs/a.md
+knob merge on-top
+run land feature --title t
+check "another change lands on top: its pipeline is followed, deploy carries ours" 0 "LANDED: !7 as $P"
+is "  …main's tip is the other commit" "$([ "$(forge rev-parse main)" != "$P" ] && echo other)" other
+
+world
+change feature docs/a.md
+knob merge on-top
+knob main-pipe failed
+run land feature --title t
+check "…and that pipeline goes red" 1 "RED: main's gate — pipeline 102, for " "which landed on top"
+
+# ---- the boxes ----------------------------------------------------------------------------------
+world
+change feature docs/a.md
+echo quarantine:1 >"$W/hosts/msa2/mode"
+run land feature --title t
+check "a box rolls it back" 1 "RED: msa2 rolled ${P:0:8} back and quarantined it — merged as ${P:0:8}"
+
+world
+change feature docs/a.md
+echo "$C0" >"$W/hosts/msa2/quarantined"
+echo apply:2 >"$W/hosts/msa2/mode"
+run land feature --title t --anyway
+check "a leftover quarantine of an older commit is not this landing's" 0 "LANDED"
+
+world
+change feature docs/a.md
+echo stage:1 >"$W/hosts/msa2/mode"
+run land feature --title t
+check "a box stages it" 5 "STAGED: msa2 staged it and a reboot is owed" "merged as"
+
+world
+change feature docs/a.md
+echo stuck >"$W/hosts/msa2/mode"
+echo 'red:state-mismatch-applied-0123abcd-target-{tip}' >"$W/gatus/msa2"
+run land feature --title t
+check "a box pushes a failed verdict that names the commit" 1 "RED: msa2 pushed a failed deploy verdict: state-mismatch-applied-0123abcd-target-${P:0:8}"
+
+world
+change feature docs/a.md
+echo stuck >"$W/hosts/msa2/mode"
+echo 'red:preflight-deferred-gitlab-backup-{tip}' >"$W/gatus/msa2"
+run land feature --title t
+check "a box defers it at its pre-switch check" 4 "STALLED: msa2 deferred it at its pre-switch check"
+
+for spec in 'red-old:quarantined-{tip}-see-journalctl' 'red:quarantined-0123abcd-see-journalctl' down; do
+    world
+    change feature docs/a.md
+    echo apply:4 >"$W/hosts/msa2/mode"
+    echo "$spec" >"$W/gatus/msa2"
+    run land feature --title t
+    check "a red that is older than the merge, names another commit, or is unread ($spec)" 0 "LANDED" "" "the boxes: msa2 (applied ${C0:0:8})"
+done
+
+world
+change feature docs/a.md
+echo apply:4 >"$W/hosts/msa2/mode"
+knob busy yes
+run land feature --title t
+check "a box that is still applying says so" 0 "LANDED" "" "the boxes: msa2 (applied ${C0:0:8}, its apply is running)"
+
+world
+foreign docs/a.md
+knob feed-garbage 6
+run watch "$(forge rev-parse main)"
+check "a hub that answers with something that is not the feed is unread" 0 "LANDED" "" "the hub's feed is unread"
+
+world
+change feature docs/a.md
+echo stuck >"$W/hosts/msa2/mode"
+ENVV=(MW_CEILING_S=15 MW_POLL_S=1)
+run land feature --title t
+check "the ceiling: nothing is wrong, and the line says where the landing stands" 6 "UNFINISHED: the boxes: msa2 (applied ${C0:0:8}) — merged as ${P:0:8}; the run's 15s are up, run the same command again"
+
+world
+change feature docs/a.md
+knob feed-down 6
+run land feature --title t --anyway
+check "a hub that comes back: unread never became a verdict" 0 "LANDED"
+
+world
+change feature docs/a.md
+knob feed frozen
+ENVV=(MW_FROZEN_S=1)
+run land feature --title t
+check "the feed answers and its own stamp never moves" 1 "RED: the hub's feed froze" "merged as"
+
+for poke in 200 429 none; do
+    world
+    change feature docs/a.md
+    echo stuck >"$W/hosts/msa2/mode"
+    knob poke "$poke"
+    ENVV=(MW_LATE_S=0 MW_HOST_BOUND_S=1)
+    run land feature --title t
+    case $poke in
+        200) text="the forge's poke was delivered at" ;;
+        429) text="the forge's poke got HTTP 429 at" ;;
+        none) text="the forge sent no poke for it" ;;
+    esac
+    check "a box that never applies: what became of its poke ($poke)" 4 "STALLED: 0 min after deploy moved, still waiting on msa2 (applied ${C0:0:8}); $text"
+done
+
+# ---- tools/estate-sync.sh: what it could not read is UNKNOWN, never OK ------------------------
+world
+is "estate-sync: an estate in sync" "$(sync | cut -c1-18)" "OK: estate in sync"
+knob feed garbage
+is "estate-sync: an answer that is not the feed" "$(sync | grep -c '^OK')$(sync | grep -c '^UNKNOWN: the hub answered')" 01
+knob feed ''
+touch "$W/hosts/kopia/absent"
+is "estate-sync: a box missing from the feed" "$(sync | grep -c '^OK')$(sync | grep -c '^UNKNOWN: kopia')" 01
+rm "$W/hosts/kopia/absent"
+echo stuck >"$W/hosts/msa2/mode"
+: >"$W/hosts/msa2/applied"
+is "estate-sync: a box with no applied commit" "$(sync | grep -c '^OK')$(sync | grep -c '^UNKNOWN: msa2')" 01
+echo "$C0" >"$W/hosts/msa2/applied"
+echo false >"$W/hosts/kopia/live"
+is "estate-sync: a box whose row is not live" "$(sync | grep -c '^OK')$(sync | grep -c '^UNKNOWN: kopia')" 01
+echo true >"$W/hosts/kopia/live"
+knob feed-down 2
+is "estate-sync: a hub that does not answer" "$(sync | grep -c '^OK')$(sync | grep -c '^UNKNOWN: hub unreachable')" 01
+git -C "$W/repo" remote set-url origin "$W/no-such-forge.git"
+is "estate-sync: a forge that does not answer" "$(sync | grep -c '^OK')$(sync | grep -c '^UNKNOWN: forge unreachable')" 01
+git -C "$W/repo" remote set-url origin "$W/origin.git"
+is "estate-sync: and in sync again once everything answers" "$(sync | cut -c1-18)" "OK: estate in sync"
+
+if [ "$fail" != 0 ]; then
+    echo "merge-watch self-test: FAILED — $fail wrong, $pass right"
+    exit 1
+fi
+echo "merge-watch self-test: OK — $pass checks; every ending fired once against a stand-in forge, hub and evaluator"

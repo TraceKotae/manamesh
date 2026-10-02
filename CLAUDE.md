@@ -57,8 +57,9 @@ ADR. Investigation is sized to the task at hand — and it is never the thing to
   is consumption, not file type: CI workflows, `tools/`, `control/` files and anything
   nix-built keep full verification.
 - **One change in flight, estate-wide** — merge, watch it land, verify, only then the
-  next. That is a live fact, never a file's (worktrees cannot see each other): read
-  `tools/estate-sync.sh` before merging; its `UNKNOWN` is not OK (`tools/README.md`).
+  next. That is a live fact, never a file's (worktrees cannot see each other):
+  `tools/merge-watch.sh` waits for `tools/estate-sync.sh`'s OK on all three boxes before
+  it merges; its `UNKNOWN` is not OK (`tools/README.md`).
 - **Docs ship with the change.** An MR that alters behavior updates the front-door README
   of what it touched in the same MR (placement law: `docs/README.md`) — merged without
   docs is unfinished the same way merged without verification is.
@@ -251,20 +252,13 @@ everything else lands where the placement law puts it (the last rule under "Sess
   with `-o short-monotonic`.
 - Run `date -u` before writing any timestamp into docs, MRs or logs — never narrate time
   from memory or a plan.
-- **A broken CI config is a pipeline that FAILED with no jobs and no `yaml_errors`.** Lint
-  a CI edit against `POST /projects/:id/ci/lint` before pushing, and write multi-command
-  steps as a literal block (`- |`) — a plain YAML scalar cannot contain `: `.
-- **A babysit watcher watches for FAILURE with the same priority as success**, in its own
-  file, in bash (zsh does not word-split `set -- $line`): it enumerates its failure states
-  (unit `failed`, a refusing line naming the awaited rev, a dead pipeline) and exits at
-  once on any of them with the journal attached — the timeout is the backstop for hangs,
-  never the failure detector. It keys a recovery on an observation NEWER than the trigger,
-  matches the tool's verdict string (`estate in sync`) and never an operand, and watches a
-  landing from a side that needs no login: an ssh poll IS a scheduled login, a live switch
-  fails on a user manager mid-teardown, and any account something logs into on a schedule
-  sets `linger = true`.
-- **Merge race-safe and sha-pinned** (`glab api -X PUT … -f squash=true -f sha=<head>`,
-  the head read from the MR, never from the checkout); title the MR yourself (`--fill`
-  titles a two-commit branch after the branch, and the squash commit inherits that); read
-  the branch tip back — manamesh merges fast-forward, so its squash commit is main's new
-  tip; a merge-method repo (watchpi, buildpi) adds a merge commit on top.
+- **manamesh lands through `tools/merge-watch.sh`** — its entry in `tools/README.md` is
+  the manual: one command from a committed branch to the boxes having applied it, one
+  verdict as its last line, the exit code its class. Run it bare and in the background,
+  and again when it says `UNFINISHED`; never write a landing watcher by hand. A box repo
+  still lands by hand: the merge pinned to the MR's head (`sha=`), the title your own,
+  main's tip read back — watchpi, buildpi and forgepi add a merge commit on the squash.
+- **Any other watcher** — a reboot, a press, a Pi landing — watches for FAILURE with the
+  same priority as success and exits on it at once; its timeout is the backstop for
+  hangs, never the failure detector. It keys on an observation NEWER than its trigger and
+  reads from a side that needs no login: an ssh poll IS a scheduled login.

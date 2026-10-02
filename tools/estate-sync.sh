@@ -19,7 +19,7 @@
 # anything: an argument it does not understand is a refusal, never something to drop.
 set -uo pipefail
 if (($# > 0)); then echo "estate-sync: refused — it takes no arguments, not: $*" >&2; exit 2; fi
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 2
 
 HUB=${HUB_API:-https://hub.manamesh.org/api/host}
 TIMEOUT=${SYNC_TIMEOUT:-8}
@@ -43,29 +43,43 @@ fi
 # --- hub: host deploy states + the press --------------------------------------
 if ! command -v jq >/dev/null 2>&1; then
     unk "jq missing — host deploy states and the press not read"
-elif body=$(curl -fsS --max-time "$TIMEOUT" "$HUB" 2>/dev/null) && [[ -n $body ]]; then
+elif ! body=$(curl -fsS --max-time "$TIMEOUT" "$HUB" 2>/dev/null) || [[ -z $body ]]; then
+    unk "hub unreachable ($HUB) — host deploy states and the press not read"
+elif ! jq -e 'type == "object" and (.collected_at | type == "string")' <<<"$body" >/dev/null 2>&1; then
+    # The hub answers while its container restarts, with something that is not the feed. A
+    # body jq cannot read left every check below silent, and silence here printed OK
+    # (measured 2026-10-02 on a doctored answer, [[merge-watch]]).
+    unk "the hub answered with something that is not the feed ($HUB) — host deploy states and the press not read"
+else
     # host <TAB> applied <TAB> staged <TAB> quarantined <TAB> live — absent values are
     # the literal "null", never empty: `read` collapses empty tab fields and the
     # columns shift (measured 2026-08-27: every host read "staged true").
+    seen=" "
     while IFS=$'\t' read -r h applied staged quarantined live; do
+        seen+="$h "
         if [[ $live == false ]]; then unk "$h: hub holds no live deploy state (last: applied $(short "$applied"))"; continue; fi
         if [[ $quarantined != null ]]; then warn "$h: quarantined $(short "$quarantined") — a landing was rolled back"; fi
         if [[ $staged != null ]]; then warn "$h: staged $(short "$staged"), reboot owed"; fi
-        if [[ -n $deploy && $applied != null && $applied != "$deploy" ]]; then
+        if [[ $applied == null ]]; then
+            unk "$h: the feed carries no applied commit for it"
+        elif [[ -n $deploy && $applied != "$deploy" ]]; then
             warn "$h: applied $(short "$applied"), deploy is $(short "$deploy") — converging (or stuck: check hosts_$h)"
         fi
     done < <(jq -r '
         def row(h; d; live): [h, (d.applied // "null"), (d.staged // "null"), (d.quarantined // "null"), live] | @tsv;
         row("msa2"; .deploy // {}; (.deploy != null)),
         ((.fleet // {}) | to_entries[] | row(.key; .value; (.value.live // false)))' <<<"$body" 2>/dev/null)
+    # The roster is this tool's own: a box the feed does not name was not read, and the OK
+    # line below names all three — a dead producer must never quietly shrink the fleet.
+    for h in msa2 nas kopia; do
+        [[ $seen == *" $h "* ]] || unk "$h: absent from the hub's feed — its deploy state not read"
+    done
     point=$(jq -r '.update_press.point // ""' <<<"$body" 2>/dev/null)
     verdict=$(jq -r '.update_press.verdict // ""' <<<"$body" 2>/dev/null)
     pipoint=$(jq -r '.update_press.pi_round.point // ""' <<<"$body" 2>/dev/null)
     piverdict=$(jq -r '.update_press.pi_round.verdict // ""' <<<"$body" 2>/dev/null)
     if [[ -n $point && -z $verdict ]]; then warn "press running at $point — one change in flight is the press"; fi
     if [[ -n $pipoint && -z $piverdict ]]; then warn "Pi round running at $pipoint"; fi
-else
-    unk "hub unreachable ($HUB) — host deploy states and the press not read"
 fi
 
 if ((warns == 0 && unknown == 0)); then

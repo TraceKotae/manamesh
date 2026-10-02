@@ -29,18 +29,65 @@ full list of its commands, is the task law: `docs/tasks/README.md`
   wall's board page with `tasks.sh list`, so the two cannot quietly disagree.
 - Plain bash and POSIX awk; no flake needed.
 
+### `tools/merge-watch.sh` — land a change and say how it ended
+
+One command takes a committed branch to "the boxes say they applied it": it pushes the
+branch, opens the merge request, follows its gate, waits for the estate to be in sync,
+merges, follows main's gate and the `deploy` fast-forward, and waits for the boxes. It
+replaces the watcher every session used to write by hand. It prints one verdict and
+nothing else, so run it in the background and read the line it ends on.
+
+- **Run:** `tools/merge-watch.sh land <branch> --title "…" [--description FILE]
+  [--message FILE]` — `--message` is the squash commit's message. `mr <branch> --title "…"`
+  stops at the merge request's gate and merges nothing; `watch <full sha>` follows a
+  commit that is already on main. `--all` waits for all three boxes; `--anyway` merges
+  although the estate is not in sync or the boxes are in their quiet hours. Run it bare
+  and in the background, never through a pipe, which hides its exit code. It keeps no
+  state of its own and asks the forge where the landing stands, so the same command run
+  again continues it and never merges twice: that is what `UNFINISHED` asks for.
+- **Answers:** the last line on stdout is the verdict and the exit code is its class —
+  `LANDED` or `GREEN` 0, `RED` 1, `REFUSED` 2, `HELD` 3, `STALLED` 4, `STAGED` 5,
+  `UNFINISHED` 6 — and every line says whether the merge happened. Evidence, when there
+  is any, is printed above the verdict; the rest of what it read is in the log the line
+  names, under `~/.local/state/merge-watch/`. `--progress` shows each step on stderr.
+- **Which boxes:** msa2 always; nas and kopia only when the change gives them a different
+  system than the one they run. It evaluates both to find out, which needs `nix`; a box
+  it could not evaluate is awaited. Before any merge it waits for all three to be in sync
+  (`estate-sync.sh`), whatever the change: one change lands at a time.
+- **Refuses, and never does itself:** a branch that is behind main — the line says how
+  far, and which files both sides touch; the rebase is the agent's to look at — a gate
+  config that fails the forge's lint, a merge past a red pipeline, a push to `deploy`, a
+  force-push.
+- **Reads:** the forge through `glab api` and `git ls-remote origin`, the hub's
+  `/api/host`, the `deploy_<box>` rows through `status.manamesh.org`, and the forge's
+  poke delivery log when a box is late.
+- **Cannot see:** whether the change works — `applied` is the box's word that it switched
+  and passed its health check, nothing more. watchpi's reconcile and msa2's GitLab: the
+  verdict says "not watched" when the change touches what they read. Any CI file but the
+  forge gate's own, which is the only one it lints. The five box repos, which it refuses.
+- **Runs in the gate:** the flake check `merge-watch-selftest` runs its `--self-test` —
+  every ending fired once against a stand-in forge, hub and evaluator
+  ([`ci/merge-watch-fixture/`](../ci/merge-watch-fixture/run.sh)) — and shellcheck over
+  it and `estate-sync.sh`. The check is rebuilt only when one of them changes.
+- Plain bash with `git`, `glab`, `jq` and `curl`.
+
 ### `tools/estate-sync.sh` — has the estate caught up with the repo?
 
-Asked before merging: is a change already landing somewhere? A hint for the session,
-never a gate — nothing reads its exit code.
+Asked before merging: is a change already landing somewhere? A hint, never a gate —
+nothing reads its exit code. `merge-watch.sh` asks it before every merge and waits for
+its `OK` line.
 
 - **Answers:** one `OK: estate in sync — …` line; or `WARN:` lines — `main` ≠ `deploy`
   (the gate is pending or red), a host still converging, staged (a reboot owed) or
   quarantined (a landing rolled back), a press or a Pi round running; or `UNKNOWN:`
-  lines — the forge or the hub could not be read, `jq` is missing, or a host has no live
-  deploy state. **UNKNOWN is not OK.** It always exits 0: the verdict is the printed line.
+  lines — the forge or the hub could not be read, the hub answered with something that
+  is not the feed, `jq` is missing, or a host has no live deploy state, no applied
+  commit, or no row at all. **UNKNOWN is not OK.** It always exits 0: the verdict is the
+  printed line.
 - **Reads:** the forge's `main` and `deploy` tips (`git ls-remote origin`) and the hub's
   `https://hub.manamesh.org/api/host`.
+- **Runs in the gate:** `merge-watch-selftest` reads it on doctored feeds and with the
+  forge and the hub unreachable — each `UNKNOWN` above but a missing `jq` is fired once.
 - **Cannot see:** the Pis. They land from their own repos through the Pi lane
   (ADR-0078); their facts are at the hub's `/api/host.pis`.
 
