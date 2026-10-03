@@ -21,7 +21,9 @@ the move is [[quartz-v5]], one group of sites at a time.
   `quartz.config.yaml` at its root the repo is built here (`publish`), without one by v4
   (`publish-v4`). A repo moves in one commit — the YAML in, `quartz.config.ts` and
   `quartz.layout.ts` out — and goes back with that commit's revert; no repo carries a switch that
-  outlives v4 ([[quartz-v5-vault-sites]]). Whether a repo has moved:
+  outlives v4 ([[quartz-v5-vault-sites]]). All four moved on 2026-10-03, and the way back was fired
+  once, on manamesh-vault: its revert put the v4 site back word for word, and the move was made
+  again. Whether a repo carries the file:
   `glab api --hostname gitlab.manamesh.org "projects/campaigns%2F<repo>/repository/files/quartz.config.yaml?ref=main" | jq -r .file_path`.
 
 The two campaign wikis (`ci/recording-publish.yml`) stay on v4 until their session moves them.
@@ -87,26 +89,40 @@ the properties panel, the favicon, the link-preview images and the CNAME file.
 `layout.byPageType.<type>.exclude` is compared with a plugin's whole source, so it names
 `"@quartz-community/explorer"`; the bare name upstream's default uses there excludes nothing.
 
-What a vault site still does differently under v5, measured on the four vaults before their move
-(2026-10-03, each built with this image's `quartz-publish` and opened beside the live v4 site in
-headless Chromium, a desktop and a phone, light and dark):
+What a vault site does differently under v5, measured on the four vaults on 2026-10-03 — each built
+with this image's `quartz-publish` and opened beside the live v4 site in headless Chromium (a desktop
+and a phone, light and dark), and after the move every page's text compared with the v4 page saved
+before it. The boxes sit where they sat and the colours are the same. The differences are Quartz
+v5's and its plugins' own; a setting was found for one of them, and it is named there:
 
 - **Addresses are lowercase.** A page whose path had a capital keeps a redirect page at its old
-  address; an old folder address (`/Briefing/`), tag address or file address answers 404 (Daniel,
-  2026-10-03, asked whether that may break on these four sites, which only he reads: *"ok"*).
-- **A `#2`-style reference is a tag** with a tag page of its own; v4 dropped tags made only of digits
-  (Daniel, 2026-10-03: *"accept"*).
+  address; an old folder address (`/Briefing/`), tag address or file address answers 403 or 404
+  (Daniel, 2026-10-03, asked whether that may break on these four sites, which only he reads: *"ok"*).
+- **A `#number` that ends a bold or italic span becomes a tag, and the span loses its bold or
+  italic**: `**… do #2**` shows its asterisks and a tag "2" with a tag page. Anywhere else a
+  `#number` stays text, as under v4. Daniel, 2026-10-03, to these references becoming tags:
+  *"accept"* — said before the lost bold was measured. The setting: `parseTags: false` in the
+  Obsidian plugin's options keeps the bold and makes no tag (measured on a probe build); then no
+  `#word` in a note's text is a tag either. Not set.
+- **`->`, `=>` and `<-` stay as typed.** v4 drew them as arrows.
+- **Two `~` can strike through what lies between them**: `about ~20 W here and (~€120) there`
+  strikes "20 W here and (". v4 left such tildes alone.
 - **A link written with a folder and a space shows the folder.** `[[Location/Cloud Peaks]]` reads
   "Location/Cloud Peaks" where v4 wrote "Cloud Peaks": the links plugin shortens a link's text only
-  when it equals the link's address, and a space makes the two differ. No setting changes it. Count
-  them in a repo: `grep -rhoE '\[\[[^]|]*/[^]|]* [^]|]*\]\]' --include='*.md' vault | wc -l`.
+  when it equals the link's address, and a space makes the two differ. Count them in a repo:
+  `grep -rhoE '\[\[[^]|]*/[^]|]* [^]|]*\]\]' --include='*.md' vault | wc -l`.
+- **`**## text**` shows its `##`.** v4 dropped it.
 - **A folder page is titled by its name**, without v4's "Folder: " in front.
 - **The last breadcrumb is the note's name as written**; v4 put spaces for its dashes. A long one
   wraps onto a second line on a phone.
 - **A character the site's fonts lack** — an arrow, a star — is drawn in the browser's default font:
   the fonts plugin sets the font variables to the family's name alone, without v4's list of fallbacks.
-- **A link written in another case than its note opens the note**, so a page can list backlinks it
-  did not have.
+- Two that are better: a closing quote after `?` or `…` points the right way, and a link written in
+  another case than its note opens the note, so a page can list backlinks it did not have.
+
+**Dates.** A note with no date in its frontmatter is dated by its file's time — under both versions
+the time in the runner's checkout, which the runner keeps between jobs. The move kept every page's
+date; a build from a fresh clone dates every such note that day.
 
 ## What Quartz reports and the publish refuses
 
