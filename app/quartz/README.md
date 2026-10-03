@@ -84,8 +84,11 @@ colours and footer link, and a new vault repo starts from it. What it changes: e
 page load; breadcrumbs are on every page, the index too; the search and the dark-mode button each
 have a line of their own; the explorer and the table of contents show on a desktop only, and no
 explorer on a folder or a tag page; a note's tags sit under its title; a note is dated by its
-frontmatter or its file, never by git; and what v5 adds is off or hidden — the reader-mode button,
-the properties panel, the favicon, the link-preview images and the CNAME file.
+frontmatter or its file, never by git; and what Quartz's defaults switch on that these sites never
+showed is off or hidden — the reader-mode button, the properties panel, the favicon, the
+link-preview images and the CNAME file. Only the properties panel is new in v5: stock v4 had the
+reader-mode button, the favicon and the link-preview images too, and these repos' own settings left
+them out.
 `layout.byPageType.<type>.exclude` is compared with a plugin's whole source, so it names
 `"@quartz-community/explorer"`; the bare name upstream's default uses there excludes nothing.
 
