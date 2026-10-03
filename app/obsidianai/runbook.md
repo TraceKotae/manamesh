@@ -243,6 +243,12 @@ host change (the forge gate runs the hermetic suite against the env the box runs
   `ssh root@msa2 'TZ=UTC journalctl -M obsidianai -u obsidianai-worker --since <date> | grep -c "lost a race (attempt"'`.
   The branches left for a human are on the forge:
   `glab api --hostname gitlab.manamesh.org "projects/campaigns%2F<repo>/repository/branches?search=ai/"`.
+- **Is a clone clean? Ask inside the container.** `git status` run on the host dies in a clone
+  where git has to re-read an LFS file — msa2's root has no `git-lfs`, and the clone's filter is
+  required — and a `| wc -l` behind it then says `0` (met 2026-10-03, right after a rebased
+  push). As the worker's user, without touching the index:
+  `ssh root@msa2 'systemd-run -M obsidianai --uid=claude --collect --wait --quiet -P --setenv=PATH=/run/current-system/sw/bin --setenv=GIT_OPTIONAL_LOCKS=0 --setenv=HOME=/tmp /run/current-system/sw/bin/git -C /data/vaults/<vault>/work status --porcelain'`.
+  The `rev-list` and `branch` reads above run no filter and are fine from the host.
 - **A sync that failed:** the reply's `⚠️ The vault could not be synced before this run (…)`
   line carries git's last line, and the journal the whole error under `Failed to pull vault
   for profile <id>`. `the files kept in Git LFS could not be fetched` means the notes are
