@@ -145,7 +145,10 @@ answer as written while it is paused, or waiting behind it — offered, and he c
 - **A worker restart mid-render renders the answer twice.** The startup sweep requeues the
   job and nothing remembers the first portal job. Restarts come with a converge or a press,
   and the cost is card time only, so this is noted rather than built for. Since 2026-10-03
-  the requeued job also has the answer rewritten a second time, one more model turn.
+  the requeued job also has the answer rewritten a second time, one more model turn, and that
+  stays (Daniel, 2026-10-03: *"left as is is ok here."*). An answer in flight is different: a
+  stop fails it and it is not run again, so that a restart never spends an agent's run twice
+  (`app/obsidianai/README.md`, beside the units' tie).
 - **A status poll that fails mid-wait ends the wait** (the portal restarting, a relay blip):
   the job fails with that error and the room says so.
 - **The check reads words, not meaning.** An answer that mixes the two languages evenly can get
