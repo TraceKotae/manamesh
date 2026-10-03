@@ -23,6 +23,7 @@ from vault.git_ops import (
     has_unpushed_commits,
     pull,
     set_sparse,
+    short_reason,
     tracked_files,
 )
 from vault_profiles import VaultProfile
@@ -70,7 +71,7 @@ def handle_ask_claude(
         )
 
     # 1. Sync vault: pull, fix symlinks, pull read-only mounts, stage attachments
-    user_text = _sync_vault(profile, vault_path, attachments, user_text)
+    user_text, sync_note = _sync_vault(profile, vault_path, attachments, user_text)
     # Only the focused case on the agent's disk, before anything reads the vault for it.
     _isolate_cases(profile)
     # The page the agent reads (its CLAUDE.md imports the tree) matches the notes as synced,
@@ -122,7 +123,7 @@ def handle_ask_claude(
     vault_changes, push_note = _commit_and_push(
         vault_path, user_text, mode, api_client, profile,
     )
-    push_note = "\n\n".join(n for n in (tree_note, push_note) if n) or None
+    push_note = "\n\n".join(n for n in (sync_note, tree_note, push_note) if n) or None
 
     # 6. The answer's links to notes — after the commit, so a note this run made is one
     response_text = _link_notes(response_text, config, profile)
@@ -179,14 +180,21 @@ def _sync_vault(
     vault_path: str,
     attachments: list[dict],
     user_text: str,
-) -> str:
+) -> tuple[str, str | None]:
     """Pull the writable vault, fix read-only mount symlinks, pull mounts,
-    and stage any attachments. Returns the (possibly updated) user_text."""
+    and stage any attachments. Returns the (possibly updated) user_text, and a
+    line for the reply when the pull failed: the run goes on with the notes as
+    they are on the box, and until 2026-10-03 only the journal said so."""
     # Pull the writable vault.
+    sync_note = None
     try:
         pull(vault_path)
-    except Exception:
+    except Exception as err:
         logger.exception("Failed to pull vault for profile %s", profile.id)
+        sync_note = (
+            "⚠️ The vault could not be synced before this run "
+            f"({short_reason(err)}), so I worked from the notes as they were here."
+        )
 
     # Defensively re-ensure each read-only mount's symlink exists (in the
     # agent's cwd — profile.mount_link). A `git pull` can remove it if the
@@ -269,7 +277,7 @@ def _sync_vault(
                 + ("it." if len(descriptions) == 1 else "them.")
             )
 
-    return user_text
+    return user_text, sync_note
 
 
 def _build_prompt(
@@ -377,7 +385,8 @@ def _commit_and_push(
     as the agent and the site see them (relative to profile.agent_cwd, with
     anything written OUTSIDE it flagged `outside_vault`), and a line for the
     reply when the push did not simply land — a conflict branch, GitLab
-    unreachable, or stranded commits delivered late."""
+    unreachable, stranded commits delivered late, or work that was put on top
+    of changes someone else pushed meanwhile."""
     if not has_uncommitted_changes(vault_path) and not has_unpushed_commits(vault_path):
         return [], None
 
@@ -389,7 +398,7 @@ def _commit_and_push(
     if not push_result.success:
         push_note = push_result.message
     else:
-        if push_result.pushed_pending:
+        if push_result.pushed_pending or push_result.rebased:
             push_note = f"\u2139\ufe0f {push_result.message}."
         try:
             api_client.trigger_reindex(vault_id=profile.id)

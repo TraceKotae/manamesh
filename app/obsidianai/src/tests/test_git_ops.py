@@ -403,11 +403,38 @@ def test_sparse_reasserted_on_nonsparse_existing_clone(origin_repo, tmp_path, mo
     assert not (clone / "app" / "foo" / "secrets.yaml").exists()
 
 
-# --- pull(): LFS-smudge skip + dirty-tree self-heal (ADR-0038 Stage 3) ----------
-# The unsplit meeting-minutes recording vault still carries recordings/ audio
-# (recordings/** filter=lfs). pull(lfs=False) must SKIP the smudge (the per-command
-# token has no separate LFS credential) and, if a leftover-dirty worktree blocks the
-# fast-forward, reset HARD to fresh origin/main so the next job's diff-scope is true.
+# --- no git command downloads LFS content; pull()'s dirty-tree self-heal -----------
+# The token rides on the URL a git command is handed, so the download git-lfs starts
+# inside a checkout has no credential and the move dies halfway (the 2026-09-06 meetings
+# wedge). The skip was carried call site by call site until 2026-10-03; now `_run_git`
+# sets it for every command, and the real-LFS tests further down prove what it buys.
+
+
+def test_every_git_command_runs_with_the_lfs_smudge_skipped(monkeypatch):
+    seen = []
+
+    def fake_run(cmd, **kwargs):
+        seen.append(kwargs["env"])
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(git_ops.subprocess, "run", fake_run)
+    monkeypatch.setenv("GIT_LFS_SKIP_SMUDGE", "0")           # even a unit that says otherwise
+    monkeypatch.setenv("OBSIDIANAI_KEPT", "yes")
+    git_ops._run_git("/clone", "reset", "--hard", "x")
+    git_ops._run_git("/clone", "commit-tree", "t", env_extra={"GIT_AUTHOR_NAME": "ObsidianAI"})
+    assert [e["GIT_LFS_SKIP_SMUDGE"] for e in seen] == ["1", "1"]
+    assert seen[1]["GIT_AUTHOR_NAME"] == "ObsidianAI"         # what a caller adds is added
+    assert seen[0]["OBSIDIANAI_KEPT"] == "yes"                # and the unit's own env is kept
+
+
+def test_a_failed_git_command_keeps_its_exit_code_and_stdout(monkeypatch):
+    # merge-tree answers a conflict with exit 1 and names the files on stdout.
+    monkeypatch.setattr(git_ops.subprocess, "run", lambda cmd, **k: subprocess.CompletedProcess(
+        cmd, 1, stdout="tree\0vault/a.md\0\0", stderr="conflict"))
+    with pytest.raises(git_ops.GitError) as failed:
+        git_ops._run_git("/clone", "merge-tree", "--write-tree")
+    assert failed.value.returncode == 1 and failed.value.stdout == "tree\0vault/a.md\0\0"
+
 
 _TREE_OPS = ("fetch", "merge", "reset", "rebase")   # the ops that touch the worktree/network
 
@@ -416,7 +443,7 @@ def _stub_pull_git(monkeypatch, fail_ff: bool):
     calls = []
 
     def fake_run_git(cwd, *args, timeout=None, env_extra=None):
-        calls.append((args, env_extra))
+        calls.append(args)
         if fail_ff and args[:2] == ("merge", "--ff-only"):
             raise git_ops.GitError(
                 "error: The following untracked working tree files would be "
@@ -426,6 +453,9 @@ def _stub_pull_git(monkeypatch, fail_ff: bool):
             return "main\n"
         if args[:2] == ("rev-list", "--count"):
             return "0\n"
+        if args[:2] == ("lfs", "pull"):
+            raise git_ops.GitError("git lfs pull https://***@host/x.git failed (rc=2): "
+                                   "error: failed to fetch some objects from 'https://***@host/x.git'")
         return ""
 
     monkeypatch.setattr(git_ops, "_run_git", fake_run_git)
@@ -434,49 +464,61 @@ def _stub_pull_git(monkeypatch, fail_ff: bool):
     return calls
 
 
-def test_pull_no_lfs_skips_smudge_and_resets_dirty_tree(monkeypatch):
+def test_pull_no_lfs_resets_a_dirty_tree_and_fetches_no_lfs(monkeypatch):
     calls = _stub_pull_git(monkeypatch, fail_ff=True)
     monkeypatch.setattr(git_ops, "_lfs_pull",
                         lambda *a, **k: pytest.fail("lfs pull must be skipped when lfs=False"))
 
     git_ops.pull("/clone", token_env="OBSIDIANAI_GITLAB_TOKEN", lfs=False)
 
-    skip = {"GIT_LFS_SKIP_SMUDGE": "1"}
-    tree = [(a, env) for (a, env) in calls if a[0] in _TREE_OPS]
-    assert all(env == skip for (_, env) in tree), tree     # every worktree/network op skips smudge
-    assert [a[0] for (a, _) in tree] == ["fetch", "merge", "reset"]  # ff failed -> reset
+    assert [a[0] for a in calls if a[0] in _TREE_OPS] == ["fetch", "merge", "reset"]  # ff failed -> reset
     # reset_clean: the hard reset, then the untracked debris swept (2026-09-06)
-    assert [a[:2] for (a, _) in calls[-2:]] == [("reset", "--hard"), ("clean", "-fd")]
+    assert [a[:2] for a in calls[-2:]] == [("reset", "--hard"), ("clean", "-fd")]
 
 
 def test_pull_clean_ff_no_reset(monkeypatch):
     calls = _stub_pull_git(monkeypatch, fail_ff=False)
     monkeypatch.setattr(git_ops, "_lfs_pull", lambda *a, **k: None)
     git_ops.pull("/clone", lfs=False)
-    tree = [a[0] for (a, _) in calls if a[0] in _TREE_OPS]
-    assert tree == ["fetch", "merge"]                       # clean ff -> no reset
+    assert [a[0] for a in calls if a[0] in _TREE_OPS] == ["fetch", "merge"]   # clean ff -> no reset
 
 
-def test_pull_with_lfs_does_not_skip_smudge(monkeypatch):
+def test_pull_with_lfs_fetches_the_lfs_files_after_the_move(monkeypatch):
     calls = _stub_pull_git(monkeypatch, fail_ff=False)
-    pulled = {"lfs": False}
-    monkeypatch.setattr(git_ops, "_lfs_pull", lambda *a, **k: pulled.__setitem__("lfs", True))
+    pulled = []
+    monkeypatch.setattr(git_ops, "_lfs_pull", lambda *a, **k: pulled.append(len(calls)))
     git_ops.pull("/clone", lfs=True)
-    fetch = next(env for (a, env) in calls if a[0] == "fetch")
-    assert fetch is None              # lfs=True keeps the smudge filter (env_extra=None)
-    assert pulled["lfs"] is True      # and pulls the LFS blobs
+    assert pulled == [len(calls)]     # once, and after the fetch and the merge
 
 
-# --- two push failures, two answers (2026-09-04) -------------------------------
-# A push GitLab REFUSES (`! [rejected]`) parks the work on ai/conflict-*; a push
-# that never REACHES GitLab keeps the commit on local main for the next call.
-# Measured live: a message that arrived as gitlab went down for a press took the
-# conflict-branch path, whose own push failed the same way, and the clone was
-# left parked on the conflict branch with the note committed but never pushed.
+def test_an_lfs_fetch_that_fails_is_the_pulls_failure(monkeypatch):
+    # It was a warning ("LFS may not be configured yet"), and the vault kept a pointer where a
+    # run expects a PDF with nothing said. Now the pull fails by name, scrubbed.
+    _stub_pull_git(monkeypatch, fail_ff=False)
+    with pytest.raises(git_ops.GitError) as failed:
+        git_ops.pull("/clone", lfs=True)
+    assert "the files kept in Git LFS could not be fetched" in str(failed.value)
+    assert "failed to fetch some objects" in str(failed.value) and "AUTH" not in str(failed.value)
+
+
+# --- a push that does not land has three answers ---------------------------------
+# It lost a race (`! [rejected]`): the work goes on top of the forge's new main and is
+# pushed again (2026-10-03, [[obsidianai-push-rebase]]). It cannot go there, or GitLab
+# itself refused it (`! [remote rejected]`): ai/conflict-*. It never REACHED GitLab: the
+# commit stays on local main for the next call (2026-09-04 — measured live: a message
+# that arrived as gitlab went down for a press took the conflict-branch path, whose own
+# push failed the same way, and the clone was left parked on the conflict branch with
+# the note committed but never pushed).
+
+_LOST_RACE = "! [rejected]        HEAD -> main (fetch first)\nerror: failed to push some refs"
+_REFUSED = ("remote: GitLab: You are not allowed to push code to protected branches on this project.\n"
+            "To https://gitlab.manamesh.org/campaigns/x.git\n"
+            " ! [remote rejected] HEAD -> main (pre-receive hook declined)\n"
+            "error: failed to push some refs to 'https://gitlab.manamesh.org/campaigns/x.git'")
 
 
 def test_is_rejected_tells_a_verdict_from_no_answer():
-    assert git_ops._is_rejected("! [rejected]        HEAD -> main (fetch first)\nerror: failed to push some refs")
+    assert git_ops._is_rejected(_LOST_RACE)
     assert git_ops._is_rejected("! [remote rejected] HEAD -> main (pre-receive hook declined)")
     assert not git_ops._is_rejected(
         "fatal: unable to access 'https://gitlab.manamesh.org/x.git/': "
@@ -485,14 +527,30 @@ def test_is_rejected_tells_a_verdict_from_no_answer():
     assert not git_ops._is_rejected("error: failed to push some refs to 'x'\nLFS: upload failed")
 
 
-def test_short_reason_is_the_last_line_without_the_git_prefix():
+def test_a_lost_race_is_told_from_gitlabs_own_refusal():
+    # Only the first is won by putting the work on top of the new main; a retry of the
+    # second would run to its bound every time.
+    assert git_ops._lost_race(_LOST_RACE)
+    assert git_ops._lost_race("! [rejected]        HEAD -> main (non-fast-forward)")
+    assert not git_ops._lost_race(_REFUSED)
+    assert git_ops._gitlab_words(_REFUSED) == (
+        "GitLab: You are not allowed to push code to protected branches on this project.")
+    assert git_ops._gitlab_words(" ! [remote rejected] HEAD -> main (pre-receive hook declined)") == (
+        "! [remote rejected] HEAD -> main (pre-receive hook declined)")
+
+
+def test_short_reason_is_the_last_line_without_the_git_prefix(monkeypatch):
     e = git_ops.GitError(
         "git push https://***@host/x.git HEAD:refs/heads/main failed (rc=128): "
         "fatal: unable to access 'https://host/x.git/': Could not connect to server"
     )
-    assert git_ops._short_reason(e) == (
+    assert git_ops.short_reason(e) == (
         "fatal: unable to access 'https://host/x.git/': Could not connect to server"
     )
+    # It is about to be posted in a room: scrubbed here too, whoever built the message.
+    monkeypatch.setenv("OBSIDIANAI_GITLAB_TOKEN", _TOK)
+    leaked = RuntimeError(f"boom\nfatal: unable to access 'https://oauth2:{_TOK}@host/x.git/'")
+    assert _TOK not in git_ops.short_reason(leaked)
 
 
 @pytest.fixture
@@ -588,21 +646,286 @@ def test_push_pending_at_worker_start(cloned_repo):
     assert git_ops.push_pending(str(work)) is None          # nothing left behind
 
 
-@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
-def test_rejected_push_parks_the_work_on_a_conflict_branch(cloned_repo):
-    work, bare, other = cloned_repo
-    (other / "vault" / "theirs.md").write_text("theirs\n")
-    _git(other, "add", "-A"); _git(other, "commit", "-q", "-m", "someone else")
+def _someone_else_pushes(other, message, files):
+    """Another writer of the vault's main — Obsidian, SilverBullet's worker, a pipeline."""
+    for rel, content in files.items():
+        target = other / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(content, bytes):
+            target.write_bytes(content)
+        else:
+            target.write_text(content)
+    _git(other, "add", "-A"); _git(other, "commit", "-q", "-m", message)
     _git(other, "push", "-q", "origin", "main")
+
+
+def _racing(monkeypatch, other, times):
+    """Someone else pushes main again just ahead of each of the worker's first `times`
+    pushes to it. Returns the count of pushes to main the worker made."""
+    real = git_ops._run_git
+    seen = {"pushes": 0}
+
+    def run(cwd, *args, **kw):
+        if args[:1] == ("push",) and args[-1] == "HEAD:refs/heads/main":
+            seen["pushes"] += 1
+            if seen["pushes"] <= times:
+                n = seen["pushes"]
+                _someone_else_pushes(other, f"someone else {n}", {f"vault/theirs-{n}.md": "theirs\n"})
+        return real(cwd, *args, **kw)
+
+    monkeypatch.setattr(git_ops, "_run_git", run)
+    return seen
+
+
+def _clean_on_main(work):
+    """The clone as the next job must find it: on main, nothing uncommitted, no rebase or
+    merge left half done."""
+    return (_current_branch(work) == "main" and git_ops.changed_paths(str(work)) == []
+            and not any((work / ".git" / d).exists() for d in ("rebase-merge", "rebase-apply", "MERGE_HEAD")))
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_a_lost_race_is_put_on_top_of_the_new_main_and_lands(cloned_repo):
+    # Until 2026-10-03 this parked the whole run on ai/conflict-* for a human to merge,
+    # although nothing conflicted — and a recording job's hours of agent work were run again.
+    work, bare, other = cloned_repo
+    _someone_else_pushes(other, "someone else", {"vault/theirs.md": "theirs\n"})
     (work / "vault" / "mine.md").write_text("mine\n")
     res = git_ops.commit_and_push(str(work), "AI: mine")
+    assert res.success and res.conflict_branch is None and res.committed
+    assert res.rebased == 1
+    assert res.message == "Pushed to main, on top of 1 change(s) made elsewhere while I worked"
+    assert _bare_log(bare)[:2] == ["AI: mine", "someone else"]   # theirs first, ours on top
+    assert res.changes == [{"action": "create", "path": "vault/mine.md"}]   # ours, not theirs
+    assert (work / "vault" / "theirs.md").exists() and (work / "vault" / "mine.md").exists()
+    assert git_ops.unpushed_commits(str(work)) == 0 and _clean_on_main(work)
+    assert _branches(work) == ["main"]
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_a_real_conflict_still_branches_the_work_off_and_names_the_note(cloned_repo):
+    work, bare, other = cloned_repo
+    _someone_else_pushes(other, "someone else", {"vault/index.md": "# home (theirs)\n",
+                                                 "vault/Über Größe.md": "theirs\n"})
+    (work / "vault" / "index.md").write_text("# home (mine)\n")
+    (work / "vault" / "Über Größe.md").write_text("mine\n")
+    (work / "vault" / "fine.md").write_text("no clash here\n")
+    res = git_ops.commit_and_push(str(work), "AI: mine")
     assert res.success is False and res.conflict_branch.startswith("ai/conflict-")
-    assert "someone else changed it" in res.message
+    # each path as it is on disk, and in the reply
+    assert res.message.startswith(
+        "I couldn't push to main: `vault/index.md`, `vault/Über Größe.md` changed there while I worked.")
+    assert f"branch `{res.conflict_branch}`" in res.message
     assert "AI: mine" in _bare_log(bare, res.conflict_branch)   # the work is on the forge
     assert _bare_log(bare)[0] == "someone else"                 # main untouched
-    assert _current_branch(work) == "main"
-    assert git_ops.unpushed_commits(str(work)) == 0             # local main == origin/main
-    assert (work / "vault" / "theirs.md").exists() and not (work / "vault" / "mine.md").exists()
+    assert git_ops.unpushed_commits(str(work)) == 0 and _clean_on_main(work)   # local main == the forge's
+    assert (work / "vault" / "index.md").read_text() == "# home (theirs)\n"
+    assert not (work / "vault" / "fine.md").exists()
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_a_conflict_changes_nothing_in_the_clone(cloned_repo):
+    # The rebase is computed in git's object store: a conflict is an answer, not a state the
+    # clone is left in — no `rebase --abort` to fail, nothing half-written on disk.
+    work, bare, other = cloned_repo
+    _someone_else_pushes(other, "someone else", {"vault/index.md": "# home (theirs)\n"})
+    (work / "vault" / "index.md").write_text("# home (mine)\n")
+    _git(work, "add", "-A"); _git(work, "commit", "-q", "-m", "AI: mine")
+    head = subprocess.run(["git", "-C", str(work), "rev-parse", "HEAD"],
+                          check=True, capture_output=True, text=True).stdout
+    git_ops._fetch_main(str(work), str(bare))
+    with pytest.raises(git_ops._Conflict) as conflict:
+        git_ops._rebase_onto_forge(str(work))
+    assert conflict.value.paths == ["vault/index.md"]
+    assert subprocess.run(["git", "-C", str(work), "rev-parse", "HEAD"],
+                          check=True, capture_output=True, text=True).stdout == head
+    assert (work / "vault" / "index.md").read_text() == "# home (mine)\n" and _clean_on_main(work)
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_main_moving_again_before_the_second_push_is_followed(cloned_repo, monkeypatch):
+    work, bare, other = cloned_repo
+    pushes = _racing(monkeypatch, other, times=2)
+    (work / "vault" / "mine.md").write_text("mine\n")
+    res = git_ops.commit_and_push(str(work), "AI: mine")
+    assert res.success and res.rebased == 2 and pushes["pushes"] == 3
+    assert _bare_log(bare)[:3] == ["AI: mine", "someone else 2", "someone else 1"]
+    assert git_ops.unpushed_commits(str(work)) == 0 and _clean_on_main(work)
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_a_main_that_never_stops_moving_branches_the_work_off(cloned_repo, monkeypatch):
+    # The bound (Daniel, 2026-10-03: "conflict branch"): the work is on the forge at once,
+    # already on top of an almost-current main, and a human merges it.
+    work, bare, other = cloned_repo
+    pushes = _racing(monkeypatch, other, times=99)
+    (work / "vault" / "mine.md").write_text("mine\n")
+    res = git_ops.commit_and_push(str(work), "AI: mine")
+    assert res.success is False and res.conflict_branch
+    assert pushes["pushes"] == git_ops.MAX_PUSH_REBASES + 1
+    assert res.message.startswith("I couldn't push to main: it changed 4 times in a row while I tried.")
+    assert _bare_log(bare, res.conflict_branch)[:2] == ["AI: mine", "someone else 3"]
+    assert "AI: mine" not in _bare_log(bare)
+    assert git_ops.unpushed_commits(str(work)) == 0 and _clean_on_main(work)
+
+
+def _gitlab_refuses(bare, *, only_main):
+    """A pre-receive hook in the forge's seat, speaking GitLab's words for a protected branch."""
+    hook = bare / "hooks" / "pre-receive"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text(
+        "#!/bin/sh\n"
+        "while read old new ref; do\n"
+        + ('  [ "$ref" = refs/heads/main ] || continue\n' if only_main else "")
+        + '  echo "GitLab: You are not allowed to push code to protected branches on this project." >&2\n'
+        "  exit 1\n"
+        "done\n")
+    hook.chmod(0o755)
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_gitlabs_own_refusal_is_not_retried_and_the_reply_names_it(cloned_repo, monkeypatch):
+    work, bare, _ = cloned_repo
+    _gitlab_refuses(bare, only_main=True)
+    monkeypatch.setattr(git_ops, "_rebase_onto_forge",
+                        lambda path: pytest.fail("a refusal by GitLab itself is not a race"))
+    (work / "vault" / "mine.md").write_text("mine\n")
+    res = git_ops.commit_and_push(str(work), "AI: mine")
+    assert res.success is False and res.conflict_branch
+    assert res.message.startswith(
+        "GitLab refused my push to main (GitLab: You are not allowed to push code to "
+        "protected branches on this project.). I've saved my changes to branch `ai/conflict-")
+    assert "AI: mine" in _bare_log(bare, res.conflict_branch)
+    assert _clean_on_main(work)
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_a_refusal_of_the_branch_too_keeps_the_commit_and_says_who_refused(cloned_repo):
+    # Before, this read "I couldn't reach GitLab" — which GitLab had just disproved.
+    work, bare, _ = cloned_repo
+    _gitlab_refuses(bare, only_main=False)
+    (work / "vault" / "mine.md").write_text("mine\n")
+    res = git_ops.commit_and_push(str(work), "AI: mine")
+    assert res.success is False and res.conflict_branch is None
+    assert res.message.startswith("GitLab refused to take this (GitLab: You are not allowed")
+    assert "committed here and will be pushed with the next request" in res.message
+    assert git_ops.unpushed_commits(str(work)) == 1 and _clean_on_main(work)
+    assert _branches(work) == ["main"]
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_gitlab_going_away_after_its_refusal_keeps_the_commit(cloned_repo, monkeypatch):
+    work, bare, other = cloned_repo
+    _someone_else_pushes(other, "someone else", {"vault/theirs.md": "theirs\n"})
+    real = git_ops._run_git
+
+    def run(cwd, *args, **kw):
+        if args[:1] == ("fetch",):
+            raise git_ops.GitError("git fetch failed (rc=128): fatal: unable to access "
+                                   "'https://host/x.git/': Could not connect to server")
+        return real(cwd, *args, **kw)
+
+    monkeypatch.setattr(git_ops, "_run_git", run)
+    (work / "vault" / "mine.md").write_text("mine\n")
+    res = git_ops.commit_and_push(str(work), "AI: mine")
+    assert res.success is False and res.conflict_branch is None
+    assert res.message.startswith("I couldn't reach GitLab to save this (fatal: unable to access")
+    assert git_ops.unpushed_commits(str(work)) == 1 and _clean_on_main(work)
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_a_rebase_that_fails_falls_back_to_the_branch_and_says_why(cloned_repo, monkeypatch):
+    # The replacement's own failure signal: if the machinery breaks (a git that words
+    # merge-tree differently after a press), the work still reaches the forge, by name.
+    work, bare, other = cloned_repo
+    _someone_else_pushes(other, "someone else", {"vault/theirs.md": "theirs\n"})
+
+    def broken(path):
+        raise git_ops.GitError("git merge-tree failed (rc=129): usage: git merge-tree ...\nfatal: unknown option")
+
+    monkeypatch.setattr(git_ops, "_rebase_onto_forge", broken)
+    (work / "vault" / "mine.md").write_text("mine\n")
+    res = git_ops.commit_and_push(str(work), "AI: mine")
+    assert res.success is False and res.conflict_branch
+    assert "putting my changes on top of it failed (fatal: unknown option)" in res.message
+    assert "AI: mine" in _bare_log(bare, res.conflict_branch) and _clean_on_main(work)
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_a_clone_with_debris_is_not_rebased(cloned_repo, monkeypatch):
+    # push_pending at the worker's start can meet a died job's files. `reset --keep` moves
+    # only a clean tree, so this keeps the old answer, whose return to main sweeps the debris.
+    work, bare, other = cloned_repo
+    _unreachable(work)
+    (work / "vault" / "mine.md").write_text("mine\n")
+    assert git_ops.commit_and_push(str(work), "AI: mine").success is False   # stranded
+    _git(work, "remote", "set-url", "origin", str(bare))
+    _someone_else_pushes(other, "someone else", {"vault/theirs.md": "theirs\n"})
+    (work / "vault" / "debris.md").write_text("a died job's\n")
+    monkeypatch.setattr(git_ops, "_rebase_onto_forge",
+                        lambda path: pytest.fail("a dirty clone is not moved"))
+    res = git_ops.push_pending(str(work))
+    assert res.success is False and res.conflict_branch
+    assert "holds files that were never committed" in res.message
+    assert "AI: mine" in _bare_log(bare, res.conflict_branch)
+    assert _clean_on_main(work) and not (work / "vault" / "debris.md").exists()
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_a_rebased_commit_keeps_its_author_date_and_whole_message(cloned_repo):
+    work, bare, other = cloned_repo
+    (work / "vault" / "mine.md").write_text("mine\n")
+    _git(work, "add", "-A")
+    subprocess.run(["git", "-C", str(work), "-c", "user.name=Earlier Run", "commit", "-q",
+                    "--date=2026-09-04T07:19:04+02:00", "-m", "AI: first line\n\nsecond paragraph"],
+                   check=True, capture_output=True, text=True)
+    _someone_else_pushes(other, "someone else", {"vault/theirs.md": "theirs\n"})
+    res = git_ops.push_pending(str(work))
+    assert res.success and res.rebased == 1 and res.pushed_pending == 1
+    landed = subprocess.run(["git", "-C", str(bare), "log", "-1", "--format=%an|%aI|%B", "main"],
+                            check=True, capture_output=True, text=True).stdout
+    assert landed == "Earlier Run|2026-09-04T07:19:04+02:00|AI: first line\n\nsecond paragraph\n\n"
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_a_change_main_already_holds_is_not_sent_again(cloned_repo):
+    work, bare, other = cloned_repo
+    _someone_else_pushes(other, "someone else wrote it too", {"vault/same.md": "same\n"})
+    (work / "vault" / "same.md").write_text("same\n")
+    res = git_ops.commit_and_push(str(work), "AI: mine")
+    assert res.success and res.message == "Nothing left to push: main already holds these changes"
+    assert _bare_log(bare)[0] == "someone else wrote it too" and "AI: mine" not in _bare_log(bare)
+    assert git_ops.unpushed_commits(str(work)) == 0 and _clean_on_main(work)
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_a_lost_race_in_an_isolated_clone_keeps_the_other_cases_off_the_disk(origin_repo, tmp_path, monkeypatch):
+    # The Research clone: only the focused case's files are on the agent's disk. Someone else
+    # changes a hidden case and adds a file to it; the run's push is put on top of that, and
+    # neither appears on disk.
+    monkeypatch.delenv("OBSIDIANAI_GITLAB_TOKEN", raising=False)
+    seed, bare = origin_repo
+    for rel in ("vault/cases/a/case-a.md", "vault/cases/a/a-note.md",
+                "vault/cases/b/case-b.md", "vault/cases/b/b-note.md"):
+        (seed / rel).parent.mkdir(parents=True, exist_ok=True)
+        (seed / rel).write_text("one\ntwo\nthree\n")
+    _git(seed, "add", "-A"); _git(seed, "commit", "-q", "-m", "cases"); _git(seed, "push", "-q", "origin", "main")
+    work = tmp_path / "work"
+    subprocess.run(["git", "clone", "-q", str(bare), str(work)], check=True, capture_output=True, text=True)
+    _git(work, "config", "user.email", "t@t"); _git(work, "config", "user.name", "t")
+    git_ops.set_sparse(str(work), ["/*", "!/vault/cases/*/*", "/vault/cases/*/case-*.md",
+                                   "/vault/cases/a/**"])
+    assert not (work / "vault/cases/b/b-note.md").exists()
+    _someone_else_pushes(seed, "someone else, in case b", {
+        "vault/cases/b/b-note.md": "one\ntwo (theirs)\nthree\n", "vault/cases/b/b-new.md": "new\n"})
+    (work / "vault/cases/a/a-note.md").write_text("one\ntwo (the run)\nthree\n")
+    res = git_ops.commit_and_push(str(work), "AI: in case a")
+    assert res.success and res.rebased == 1
+    assert _bare_log(bare)[:2] == ["AI: in case a", "someone else, in case b"]
+    on_disk = sorted(str(p.relative_to(work / "vault/cases")) for p in (work / "vault/cases").rglob("*.md"))
+    assert on_disk == ["a/a-note.md", "a/case-a.md", "b/case-b.md"]
+    assert (work / "vault/cases/a/a-note.md").read_text() == "one\ntwo (the run)\nthree\n"
+    assert _clean_on_main(work)
 
 
 @pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
@@ -739,20 +1062,200 @@ def test_pull_still_rebases_a_stranded_commit_on_a_clean_tree(cloned_repo):
     assert not [b for b in _branches(work) if b.startswith("ai/stranded-")]
 
 
-def test_conflict_branch_return_to_main_skips_the_lfs_smudge(monkeypatch):
+def test_conflict_branch_return_to_main_resets_and_sweeps(monkeypatch):
     # The exact step that wedged the meetings clone: the return to main after parking the
-    # work must never smudge (no LFS credential exists per command) and leaves a clean tree.
+    # work leaves a clean tree on the forge's main. That it never smudges is `_run_git`'s
+    # rule now, for this step as for every other (the tests under "real LFS" below).
     calls = []
 
     def fake_run_git(cwd, *args, timeout=None, env_extra=None):
-        calls.append((args, env_extra))
+        calls.append(args)
         return ""
     monkeypatch.setattr(git_ops, "_run_git", fake_run_git)
     res = git_ops._create_conflict_branch("/clone", "https://AUTH@host/x.git", changes=[])
     assert res.success is False and res.conflict_branch.startswith("ai/conflict-")
-    moves = [(a, env) for (a, env) in calls if a[0] in ("fetch", "reset", "clean")]
-    assert [a[0] for (a, _) in moves] == ["fetch", "reset", "clean"]
-    assert all(env == {"GIT_LFS_SKIP_SMUDGE": "1"} for (a, env) in moves if a[0] != "clean"), moves
+    assert [a[0] for a in calls if a[0] in ("fetch", "reset", "clean")] == ["fetch", "reset", "clean"]
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_pull_leaves_a_rebase_that_fails_to_the_push(cloned_repo, monkeypatch):
+    # A pull that raised from here would stop a recording job before any push, on every
+    # retry — the 2026-09-06 shape. The stranded commit stays; the push decides.
+    work, bare, other = cloned_repo
+    _unreachable(work)
+    (work / "vault" / "mine.md").write_text("mine\n")
+    git_ops.commit_and_push(str(work), "AI: mine")               # stranded
+    _git(work, "remote", "set-url", "origin", str(bare))
+    _someone_else_pushes(other, "someone else", {"vault/theirs.md": "theirs\n"})
+
+    def broken(path):
+        raise git_ops.GitError("git merge-tree failed (rc=129): fatal: unknown option")
+
+    monkeypatch.setattr(git_ops, "_rebase_onto_forge", broken)
+    git_ops.pull(str(work), lfs=False)                           # does not raise
+    assert git_ops.unpushed_commits(str(work)) == 1 and _clean_on_main(work)
+
+
+# --- real LFS: a PDF someone else pushed ------------------------------------------
+# Until 2026-10-03 the worker had committed every LFS file of the chat vaults itself, so
+# its clones never had to fetch one. The first PDF pushed from Obsidian, or by
+# SilverBullet's worker, would have stopped a vault's clone from syncing for good: git-lfs
+# downloads inside the checkout, through origin's URL, which carries no token.
+
+_HAS_LFS = _HAS_GIT and subprocess.run(
+    ["git", "lfs", "version"], capture_output=True).returncode == 0
+
+# The container's /etc/gitconfig (container.nix `programs.git.lfs.enable`): every clone
+# smudges, and a smudge that fails fails the checkout.
+_SYSTEM_GITCONFIG = (
+    '[filter "lfs"]\n'
+    "\tclean = git-lfs clean -- %f\n"
+    "\tsmudge = git-lfs smudge -- %f\n"
+    "\tprocess = git-lfs filter-process\n"
+    "\trequired = true\n"
+    "[user]\n\tname = t\n\temail = t@t\n"
+)
+
+
+def _pdf(tag: bytes) -> bytes:
+    return b"%PDF-1.7\n" + tag + b"\n" + bytes(range(256)) * 16
+
+
+def _is_pointer(path) -> bool:
+    return path.read_bytes().startswith(b"version https://git-lfs.github.com/spec/v1")
+
+
+@pytest.fixture
+def lfs_vault(tmp_path, monkeypatch):
+    """A vault that keeps its PDFs in LFS, another writer of its main, and the worker's
+    clone as ensure_vault makes it — with production's handicap. There, origin is the
+    clean URL, which GitLab serves no LFS to without a credential, and only the URL a
+    command is handed carries the token; here, origin points nowhere and only the URL
+    `_authed` returns is the real one. Returns (work, bare, other)."""
+    monkeypatch.delenv("OBSIDIANAI_GITLAB_TOKEN", raising=False)
+    monkeypatch.delenv("GIT_LFS_SKIP_SMUDGE", raising=False)
+    gitconfig = tmp_path / "gitconfig"
+    gitconfig.write_text(_SYSTEM_GITCONFIG)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(gitconfig))
+    bare = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)],
+                   check=True, capture_output=True, text=True)
+    real, nowhere = f"file://{bare}", f"file://{tmp_path}/nowhere.git"
+    other = tmp_path / "other"
+    (other / "vault").mkdir(parents=True)
+    _git(other, "init", "-q", "-b", "main")
+    _git(other, "lfs", "install", "--local")                 # its pre-push hook uploads
+    _git(other, "remote", "add", "origin", real)
+    (other / ".gitattributes").write_text("*.pdf filter=lfs diff=lfs merge=lfs -text\n")
+    _someone_else_pushes(other, "seed", {"vault/index.md": "# home\n",
+                                         "vault/laws/seeded.pdf": _pdf(b"seeded")})
+    monkeypatch.setattr(git_ops, "_authed",
+                        lambda url, token_env=git_ops.TOKEN_ENV: real if url == nowhere else url)
+    work = tmp_path / "work"
+    git_ops.ensure_vault(nowhere, str(work))
+    return work, bare, other
+
+
+@pytest.mark.skipif(not _HAS_LFS, reason="git-lfs not installed")
+def test_a_fresh_clone_of_an_lfs_vault_holds_its_files(lfs_vault):
+    # The clone checks out pointers like every move here; the content comes from the one
+    # request that carries the token.
+    work, _bare, _other = lfs_vault
+    assert (work / "vault" / "laws" / "seeded.pdf").read_bytes() == _pdf(b"seeded")
+    assert git_ops.changed_paths(str(work)) == []
+    assert git_ops._origin_url(str(work)).endswith("/nowhere.git")   # no working URL on disk
+
+
+@pytest.mark.skipif(not _HAS_LFS, reason="git-lfs not installed")
+def test_with_the_smudge_on_the_same_move_dies(lfs_vault):
+    # The control: this fixture really is the wedge. The move pull() makes, run the way it
+    # ran before the rule, dies as the meetings clone did on 2026-09-06 — and so does the
+    # reset the old code then fell back to.
+    work, bare, other = lfs_vault
+    _someone_else_pushes(other, "a PDF from Obsidian", {"vault/laws/new.pdf": _pdf(b"new")})
+    git_ops._fetch_main(str(work), f"file://{bare}")
+    smudging = {"GIT_LFS_SKIP_SMUDGE": "0"}
+    for move in (("merge", "--ff-only", git_ops.REMOTE_MAIN), ("reset", "--hard", git_ops.REMOTE_MAIN)):
+        with pytest.raises(git_ops.GitError, match="smudge filter lfs failed"):
+            git_ops._run_git(str(work), *move, env_extra=smudging)
+    assert not (work / "vault" / "laws" / "new.pdf").exists()        # and the clone never advanced
+
+
+@pytest.mark.skipif(not _HAS_LFS, reason="git-lfs not installed")
+def test_pull_takes_a_pdf_someone_else_pushed(lfs_vault):
+    work, _bare, other = lfs_vault
+    _someone_else_pushes(other, "a PDF from Obsidian", {"vault/laws/new.pdf": _pdf(b"new"),
+                                                        "vault/note.md": "beside it\n"})
+    git_ops.pull(str(work))
+    assert (work / "vault" / "laws" / "new.pdf").read_bytes() == _pdf(b"new")
+    assert (work / "vault" / "note.md").read_text() == "beside it\n"
+    assert git_ops.changed_paths(str(work)) == [] and _clean_on_main(work)
+
+
+@pytest.mark.skipif(not _HAS_LFS, reason="git-lfs not installed")
+def test_pull_without_lfs_leaves_the_pointer(lfs_vault):
+    # The recording vaults: the agent reads markdown, and the campaign's maps stay pointers.
+    work, _bare, other = lfs_vault
+    _someone_else_pushes(other, "a map", {"vault/laws/map.pdf": _pdf(b"map")})
+    git_ops.pull(str(work), lfs=False)
+    assert _is_pointer(work / "vault" / "laws" / "map.pdf")
+    assert git_ops.changed_paths(str(work)) == []
+
+
+@pytest.mark.skipif(not _HAS_LFS, reason="git-lfs not installed")
+def test_a_pdf_the_forge_cannot_serve_fails_the_pull_by_name(lfs_vault):
+    work, bare, other = lfs_vault
+    _someone_else_pushes(other, "a PDF", {"vault/laws/gone.pdf": _pdf(b"gone")})
+    for obj in (bare / "lfs" / "objects").rglob("*"):
+        if obj.is_file() and obj.read_bytes() == _pdf(b"gone"):
+            obj.unlink()                                             # the forge lost the object
+    with pytest.raises(git_ops.GitError, match="the files kept in Git LFS could not be fetched"):
+        git_ops.pull(str(work))
+    assert (work / "vault" / "laws" / "seeded.pdf").read_bytes() == _pdf(b"seeded")   # the rest stands
+
+
+@pytest.mark.skipif(not _HAS_LFS, reason="git-lfs not installed")
+def test_a_lost_race_with_pdfs_on_both_sides_lands(lfs_vault, tmp_path):
+    # The collision the Research goal expects: a run that filed a PDF, and a PDF dropped into
+    # SilverBullet while it ran.
+    work, bare, other = lfs_vault
+    _someone_else_pushes(other, "a PDF from SilverBullet", {"vault/laws/theirs.pdf": _pdf(b"theirs")})
+    (work / "vault" / "laws" / "mine.pdf").write_bytes(_pdf(b"mine"))
+    (work / "vault" / "mine.md").write_text("filed mine.pdf\n")
+    res = git_ops.commit_and_push(str(work), "AI: filed a law")
+    assert res.success and res.rebased == 1 and res.conflict_branch is None
+    assert _bare_log(bare)[:2] == ["AI: filed a law", "a PDF from SilverBullet"]
+    # The run's own PDF was never rewritten; someone else's is a pointer until the next pull.
+    assert (work / "vault" / "laws" / "mine.pdf").read_bytes() == _pdf(b"mine")
+    assert _is_pointer(work / "vault" / "laws" / "theirs.pdf")
+    assert git_ops.changed_paths(str(work)) == [] and _clean_on_main(work)
+    git_ops.pull(str(work))
+    assert (work / "vault" / "laws" / "theirs.pdf").read_bytes() == _pdf(b"theirs")
+    # And the forge holds both files whole: a second clone gets them.
+    fresh = tmp_path / "fresh"
+    git_ops.ensure_vault(f"file://{tmp_path}/nowhere.git", str(fresh))
+    assert (fresh / "vault" / "laws" / "mine.pdf").read_bytes() == _pdf(b"mine")
+    assert (fresh / "vault" / "laws" / "theirs.pdf").read_bytes() == _pdf(b"theirs")
+
+
+@pytest.mark.skipif(not _HAS_LFS, reason="git-lfs not installed")
+def test_the_isolation_that_follows_a_pull_takes_a_hidden_cases_pdf_off_the_disk(lfs_vault):
+    # `git lfs pull` writes every LFS file of the tree, a hidden case's included (measured
+    # 2026-10-03, git-lfs 3.7.1). The chat run isolates the cases AFTER it syncs
+    # (handle_ask_claude), and that is what takes the file off the agent's disk again.
+    work, _bare, other = lfs_vault
+    _someone_else_pushes(other, "two cases", {
+        "vault/cases/a/case-a.md": "a\n", "vault/cases/b/case-b.md": "b\n",
+        "vault/cases/b/contract.pdf": _pdf(b"case b's")})
+    patterns = ["/*", "!/vault/cases/*/*", "/vault/cases/*/case-*.md", "/vault/cases/a/**"]
+    git_ops.pull(str(work))
+    git_ops.set_sparse(str(work), patterns)
+    assert not (work / "vault" / "cases" / "b" / "contract.pdf").exists()
+    _someone_else_pushes(other, "more of case b", {"vault/cases/b/second.pdf": _pdf(b"second")})
+    git_ops.pull(str(work))                                           # the pull writes them …
+    git_ops.set_sparse(str(work), patterns)                           # … the isolation removes them
+    hidden = [p.name for p in (work / "vault" / "cases" / "b").iterdir()]
+    assert hidden == ["case-b.md"] and git_ops.changed_paths(str(work)) == []
 
 
 @pytest.mark.skipif(not _HAS_GIT, reason="git not installed")

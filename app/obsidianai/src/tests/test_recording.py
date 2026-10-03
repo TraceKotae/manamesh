@@ -562,7 +562,7 @@ def test_dirty_tree_after_sync_is_swept_before_the_agent_runs(tmp_path, monkeypa
     job = {"id": "j5", "type": "recording_notes", "payload": payload}
     out = recording.handle_recording_notes(job, object(), _config(), prof)
     assert out["status"] == "ok"
-    assert swept == [(str(work), {"lfs": False})]               # one sweep, smudge skipped
+    assert swept == [(str(work), {})]                           # one sweep
 
 
 def test_dirty_tree_that_will_not_sweep_refuses_to_run(tmp_path, monkeypatch):

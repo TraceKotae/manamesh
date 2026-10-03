@@ -188,7 +188,7 @@ def _run_recording_job(
     if leftover:
         logger.warning("Recording vault %s not clean after sync (%s); resetting to origin/main",
                        profile.id, leftover[:5])
-        reset_clean(vault_path, lfs=False)
+        reset_clean(vault_path)
         leftover = changed_paths(vault_path)
         if leftover:
             raise RuntimeError(

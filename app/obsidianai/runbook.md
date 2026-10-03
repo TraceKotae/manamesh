@@ -18,9 +18,11 @@ mode, Todoist), commits, and publishes a Quartz site to `vault.manamesh.org`.
    **Claude Code CLI** (the clone's `vault/` as cwd — `content_subdir`, README
    §The vault inside the repo — full tools, plan mode, fable-first/max — see
    "Model policy" below, `--resume` per room), then **commits & pushes**
-   (`ai/conflict-*` when GitLab refuses; a push that cannot reach GitLab keeps
-   the commit and the next request or worker start pushes it — README §Two push
-   failures), reindexes, and replies with footers (`📝/✏️ [[note]]`, `🔗 url`).
+   (a push that loses the race for `main` is put on top of it and pushed again;
+   `ai/conflict-*` on a real conflict or GitLab's own refusal; a push that cannot
+   reach GitLab keeps the commit and the next request or worker start pushes it —
+   README §A push that does not land), reindexes, and replies with footers
+   (`📝/✏️ [[note]]`, `🔗 url`).
 3. Voice → whisper (mesh, by-IP) → app-side anti-hallucination + Haiku
    display-cleanup → same flow.
 4. Ephemeral rooms older than 30 days (`ROOM_STALE_DAYS`) are kicked + purged;
@@ -232,6 +234,20 @@ host change (the forge gate runs the hermetic suite against the env the box runs
   — `0` and `main` is the healthy shape; a non-zero count with GitLab up means the worker has
   not run since (restart it, or send a message); any branch but `main` is the pre-fix
   parking state, which the next pull puts back on `main` by itself.
+- **A push that lost a race (2026-10-03):** the worker's journal has one line per rebase —
+  `Push to main lost a race (attempt N); the work is on top of the new main, pushing again`
+  — and the reply an `ℹ️ Pushed to main, on top of …` line. A branch instead says why in the
+  line before it: `… the work does not apply to the new main (<the notes>)`, `… lost the race
+  4 times in a row`, `… refused by GitLab itself: <its words>`, `… the rebase failed: <git>`
+  or `… is not clean`. Count the lost races since a date:
+  `ssh root@msa2 'TZ=UTC journalctl -M obsidianai -u obsidianai-worker --since <date> | grep -c "lost a race (attempt"'`.
+  The branches left for a human are on the forge:
+  `glab api --hostname gitlab.manamesh.org "projects/campaigns%2F<repo>/repository/branches?search=ai/"`.
+- **A sync that failed:** the reply's `⚠️ The vault could not be synced before this run (…)`
+  line carries git's last line, and the journal the whole error under `Failed to pull vault
+  for profile <id>`. `the files kept in Git LFS could not be fetched` means the notes are
+  current and a file kept in LFS is still its pointer — the forge lacks the object, or the
+  fetch could not reach it.
 - **VERIFY AFTER EVERY DEPLOY** (the deploy-loop lesson — rollback covers *activation* failures, not post-start breakage): check the two units' journal for room creation, the worker polling `/api/jobs/pending` (→ `204`, never `404`), git pushes landing as `ObsidianAI`-authored commits, and `grep -ciE 'error|traceback|glpat-|syt_'` → 0. `systemctl -M obsidianai --failed` must be empty (msa2's health publisher reads it the same way).
 - **Reach checks from inside the container** (absolute paths, `--collect`): `ssh root@msa2 "systemd-run -M obsidianai --collect --wait -P /run/current-system/sw/bin/curl -sk -o /dev/null -w '%{http_code}' https://gitlab.manamesh.org/"` (expect `302`); whisper `http://<whisper-ip>:8000/health` (`200`); matrix `https://matrix.manamesh.org/` (`404` is fine — a response). `netbird status -d` the same way shows the peers (same-host peers show as Relayed since ADR-0068 #2 — expected).
 
@@ -270,3 +286,21 @@ The vaults live in GitLab; `/var/lib/obsidianai` is reconstructible (re-clone + 
   everything) and every reply link carried a spurious `vault/` segment. One field
   (`content_subdir`) now places the cwd, the staging dir, the mounts, the index and the
   links; a rendered profile without it fails to load.
+
+## Field lessons (2026-10-03)
+
+- **A path that has only ever handled its own work is unproven for anyone else's.** The worker
+  had committed every LFS file of the chat vaults itself, so its clones never had to fetch one
+  — and could not have: the download git-lfs starts inside a checkout has no credential here.
+  Nothing was red, because nothing had asked. It was found by asking what a rebase would check
+  out when someone else had pushed a PDF, and fired in a rig before it was fixed. The rule now
+  sits where every git call passes (`_run_git`), not at the call sites that had already wedged
+  once.
+- **git exits 0 on a sparse-checkout that left files behind.** A file it believes modified
+  stays on disk with a warning on stderr, and a caller that reads only the exit code is told
+  the isolation was set. `set_sparse` refreshes the index first, which settles every file that
+  only *looked* modified (an LFS file written behind git's back); a file that really is
+  modified is still left, silently ([[obsidianai-isolation-left-files]]).
+- **A rebase computed outside the clone cannot leave the clone half-rebased.** Both September
+  wedges were multi-step moves of a clone that died between steps. The push-time rebase
+  touches the clone once, after everything that can fail has succeeded.

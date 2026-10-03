@@ -1599,11 +1599,16 @@
               # git: the git_ops suite drives real local repos (push classification,
               # the stranded-commit paths, sparse mirrors); without the binary those
               # tests skipif-away and the gate proves nothing about them (2026-09-04).
-              nativeBuildInputs = [ app.testEnv pkgs.git ];
+              # git-lfs, on the same terms: the tests of a PDF someone else pushed — the
+              # pull that takes it, the rebase with PDFs on both sides — need the real
+              # filter, and the worker's own PATH carries it (container.nix).
+              nativeBuildInputs = [ app.testEnv pkgs.git pkgs.git-lfs ];
             } ''
             export HOME=$TMPDIR
             # the tool-offer test skips without the CLI; here it must run
             test -x "$OBSIDIANAI_CLAUDE_CLI" || { echo "no CLI at '$OBSIDIANAI_CLAUDE_CLI'" >&2; exit 1; }
+            # and the LFS tests skip without git-lfs; here they must run
+            git lfs version > /dev/null || { echo "no git-lfs on PATH: the LFS tests would skip" >&2; exit 1; }
             # the shipped profiles file, so the schema gate reads what the box mounts
             export OBSIDIANAI_PROFILES_YAML=${./app/obsidianai/config/vault-profiles.yaml}
             cd ${./app/obsidianai/src}

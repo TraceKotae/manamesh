@@ -77,7 +77,7 @@ ephemeral room msg ─▶ ask_claude (resume that room's Claude Code session)
         ├─ pre-flight `git ls-remote`; `git pull --ff-only`; re-link ro mounts
         ├─ build context (turn 1: search-extract + FTS5 notes; resume: changed paths)
         ├─ run Claude Code: cwd=the clone's vault/, --tools (the room's set), --resume, plan mode, opus
-        ├─ worker commits + pushes (GitLab refuses → ai/conflict-*; unreachable → kept, retried); reindex FTS5
+        ├─ worker commits + pushes (main moved → put on top, pushed again; a real conflict → ai/conflict-*; unreachable → kept, retried); reindex FTS5
         ├─ reply with 📝/✏️ [[note]] + 🔗 published-url footers
         └─ !tts on? speak_reply (speech lane) ─▶ Opus rewrites the answer for listening
                  ─▶ tts portal, Higgs ─▶ 🔊 voice message after the text
@@ -145,7 +145,13 @@ hidden note finds nothing). With no case focused, only the main notes are there.
 call away — is the part a rule holds, not the disk. The tree page reads the clone through git, so
 it still draws every case, and the commit stages with `git add --sparse` (a plain `add .` exits 1
 on a file written where the checkout leaves nothing). A checkout that cannot be set refuses the
-run.
+run. The isolation is set after the sync, and that order matters: fetching the vault's LFS files
+writes every one of them, a hidden case's included, and the isolation takes them off the disk
+again — which git only does for a file it knows is unchanged, so `set_sparse` refreshes the
+index first (2026-10-03: without it, a PDF that reached the clone while its case was hidden
+stayed on the agent's disk). What git still leaves there is a file that really is modified — a
+run that died after writing into another case — and it leaves it without failing
+([[obsidianai-isolation-left-files]]).
 
 **A vault's own `CLAUDE.md`.** Claude Code loads `CLAUDE.md` from the agent's cwd and every
 folder above it, `@`-imports included, on every run and again on a resume (measured on
@@ -319,21 +325,43 @@ nothing; no vault has such a folder (2026-10-03). And when an answer's links can
 at all — the clone could not be listed — the answer is posted as the agent wrote it, and the
 worker's journal says `The links of an answer in vault <id> were not built`; nothing pages.
 
-### Two push failures, two answers
+### A push that does not land: three answers
 
-`worker/vault/git_ops.py`: a push GitLab **refuses** (`! [rejected]` — someone
-pushed `main` first) parks the work on `ai/conflict-<stamp>` for a human to merge
-and resets local `main` to the forge's; a push that never **reaches** GitLab keeps
-the commit on local `main`, says so in the reply, and the next request — or the
-worker's next start — pushes it (`origin/main..HEAD` is the clone's own record;
-`pull()` fetches into that ref, a successful push moves it). A clone found parked
-on a conflict branch is put back on `main` at the next pull, and stranded commits
-are rebased onto a `main` that moved meanwhile (a conflict aborts the rebase and
-the push branches the work off as before). Measured 2026-09-04: a message that
-arrived as gitlab went down for a press took the conflict-branch path, whose own
-push failed the same way; the job died between `checkout -b` and `checkout main`,
-the next request found the note already written and reported success with
-nothing pushed. Measured again 2026-09-06 ([[obsidianai-recording-clone-heal]]): two
+`worker/vault/git_ops.py`, for every writer — a chat run, a recording job, the briefing, the
+scanner, the worker's start:
+
+- **It lost a race** (`! [rejected]` — someone pushed `main` first). The work is put on top of
+  the forge's new `main` and pushed again, three times at most; the reply says
+  `ℹ️ Pushed to main, on top of N change(s) made elsewhere while I worked.` Until 2026-10-03
+  every lost race parked the whole run on a branch for a human to merge, conflict or not
+  ([[obsidianai-push-rebase]]) — and a recording job whose push lost was run again from the
+  start.
+- **It cannot go there, or GitLab itself refused it.** When both sides changed the same lines,
+  when `main` moved again after the third rebase, or when GitLab says no on its own
+  (`! [remote rejected]` — a hook, a protected branch; never retried), the work is parked on
+  `ai/conflict-<stamp>` and local `main` goes back to the forge's. The reply names why — the
+  notes that clash, or GitLab's own words — and the branch.
+- **It never reached GitLab.** The commit stays on local `main`, the reply says so, and the next
+  request — or the worker's next start — pushes it (`origin/main..HEAD` is the clone's own
+  record; `pull()` fetches into that ref, a successful push moves it).
+
+The rebase is computed in git's object store (`merge-tree`, `commit-tree`) and the clone's files
+move once, at the end (`reset --keep`). So a conflict is an answer and not a state: nothing on
+disk has changed, there is no half-done rebase for a restart to leave behind, only the files
+someone else changed are rewritten, and a case the isolation hides stays hidden. A clone with
+uncommitted files is not moved at all and takes the branch. If the rebase itself fails, the work
+takes the branch too and the reply carries git's reason — the failure signal of this path.
+`pull()` uses the same helper for commits an unreachable GitLab stranded.
+
+A sync that fails before a chat run says so as well:
+`⚠️ The vault could not be synced before this run (<git's last line>), so I worked from the notes
+as they were here.` The run still goes on; before 2026-10-03 only the journal knew.
+
+A clone found parked on a conflict branch is put back on `main` at the next pull. Where the
+third answer comes from, measured 2026-09-04: a message that arrived as gitlab went down for a
+press took the conflict-branch path, whose own push failed the same way; the job died between
+`checkout -b` and `checkout main`, the next request found the note already written and
+reported success with nothing pushed. Measured again 2026-09-06 ([[obsidianai-recording-clone-heal]]): two
 recordings landing at once had the meetings push refused, the conflict-branch return to
 `main` reset the clone **without** the LFS smudge skip, git-lfs asked for a credential the
 worker has none of and the reset died halfway — a stranded commit on a dirty tree; every
@@ -350,6 +378,31 @@ count): a re-ingested session starts a fresh attempt budget — under the all-ti
 the two sessions whose three failures were the wedge's were refused forever
 (2026-09-06, [[meetings-retranscribe]]).
 
+### LFS files come through one door (since 2026-10-03)
+
+No git command the worker runs downloads an LFS file: `_run_git` sets `GIT_LFS_SKIP_SMUDGE`
+for every one of them, so a pull, a reset or a rebase writes pointer text where an LFS file
+changed. The content is then fetched by `git lfs pull <url with the token>` — in the vaults
+that want it (the chat vaults; the recording vaults keep their pointers), and a fetch that
+fails fails the pull by name instead of warning.
+
+Why: the token rides only on the URL a git command is handed. The download git-lfs starts
+inside a checkout asks GitLab on its own, through origin's clean URL, and on these private
+repos gets no credential — the move dies halfway (`smudge filter lfs failed`) and so does
+every move after it. That was the 2026-09-06 wedge on the meetings vault, patched there one
+call site at a time. It waited in every vault: until 2026-10-03 the worker had committed
+every LFS file of the chat vaults itself (count them in a clone:
+`git log --diff-filter=A --format=%an -- '*.pdf' '*.png' '*.jpg' | sort | uniq -c`), so its
+clones never had to fetch one, and the first PDF pushed from Obsidian or by SilverBullet's
+worker would have stopped that vault's clone from syncing for good. The gate fires it: the
+suite builds a vault whose origin cannot serve LFS, has someone else push a PDF, and proves
+both that the old move dies there and that the pull now takes the file
+(`test_git_ops.py`, "real LFS"; git-lfs is in the gate's test environment for it, and the
+check fails without it rather than skipping).
+
+What it does not do: a PDF someone else pushed while a run was in flight is a pointer on the
+box from that run's rebased push until the next pull fetches it; nothing reads it in between.
+
 ## Deliberate ADR-0030 exceptions
 
 1. **`@obsidianai` is a second Synapse admin** (ephemeral-room lifecycle —
@@ -360,10 +413,10 @@ the two sessions whose three failures were the wedge's were refused forever
    uses (`config.sops.placeholder."claude_code_oauth_token"`), amending
    ADR-0027 to "the token lives only in the estate's AI pods, never in a CI
    variable, git, or the Nix store".
-3. **Co-writes `avernus-dm-vault`** with the recording pipeline — subtree split
-   (`session-analysis/` vs the prep subtrees) + `ai/conflict-*` on a push race
-   keep them apart; a genuine same-file race surfaces as a conflict branch,
-   never a clobber.
+3. **Co-writes `avernus-dm-vault`** with the recording pipeline — the subtree split
+   (`session-analysis/` vs the prep subtrees) keeps them apart, and a push that
+   loses the race is put on top of the other's (since 2026-10-03); a genuine
+   same-file race surfaces as an `ai/conflict-*` branch, never a clobber.
 4. **Bot rooms are unencrypted** (the bot has no olm) — exactly the use
    ADR-0029's E2EE-default-off protects.
 

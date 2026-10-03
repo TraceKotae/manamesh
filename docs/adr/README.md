@@ -33,7 +33,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0027](0027-recording-pipeline.md) | The recording pipeline: Craig → campaign repos → published sites | Accepted (amended by 0030, 0038) |
 | [0028](0028-livekit-foundry-av-stack.md) | The A/V stack: LiveKit SFU + Foundry world instances | Accepted (amended by 0052) |
 | [0029](0029-matrix-friends-only-comms.md) | Matrix: friends-only Synapse + Element X, calls on the estate SFU | Accepted (amended by 0030, 0048) |
-| [0030](0030-obsidianai-assistant.md) | obsidianai: agentic Matrix→Claude-Code vault assistant | Accepted (amended by 0034, 0038, 0055; amended 2026-09-16 — each run offered only its profile's tools, and no auto-memory) |
+| [0030](0030-obsidianai-assistant.md) | obsidianai: agentic Matrix→Claude-Code vault assistant | Accepted (amended by 0034, 0038, 0055; amended 2026-09-16 — each run offered only its profile's tools, and no auto-memory; amended 2026-10-03 — a push that loses the race for main is rebased and pushed again, and no git command downloads an LFS file) |
 | [0031](0031-custom-image-pin-bot.md) | Automated custom-image digest pins (pin-bot) | Superseded by 0073 (2026-08-18; was amended by 0049) |
 | [0032](0032-gitlab-ce-to-ee-migration.md) | GitLab CE → EE migration (same version, EE-Free) | Accepted |
 | [0033](0033-observability-gatus-ntfy.md) | Observability & alerting: Gatus on the Pi + ntfy + Mailgun | Accepted (supersedes 0015) |
@@ -41,7 +41,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0035](0035-vaultwarden-password-manager.md) | Vaultwarden: a self-hosted password manager on the mesh | Accepted |
 | [0036](0036-nextcloud-previews.md) | Nextcloud server-side previews + custom image (laptop-fleet thumbnails) | Accepted |
 | [0037](0037-mullvad-exit-node.md) | Mullvad exit node: opt-in egress obfuscation for Daniel's devices | Accepted (scoped exception to 0005; amended by [0089](0089-nixsurfer-second-admin-station.md)) |
-| [0038](0038-agentic-recording-notes.md) | Agentic recording notes via the obsidianai job portal | Accepted (amends 0027, 0030) |
+| [0038](0038-agentic-recording-notes.md) | Agentic recording notes via the obsidianai job portal | Accepted (amends 0027, 0030; amended 2026-10-03 — a lost push race is rebased, no longer a failed job) |
 | [0039](0039-msa2-igpu-vaapi.md) | msa2 integrated GPU (Radeon 610M) as a shared VAAPI host capability | Accepted |
 | [0040](0040-jellyfin-media-server.md) | Jellyfin: a self-hosted media server on the mesh | Accepted |
 | [0041](0041-kestra-orchestration.md) | Kestra: declarative workflow orchestration on the mesh | Accepted |

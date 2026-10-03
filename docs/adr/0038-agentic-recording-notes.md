@@ -10,6 +10,10 @@
   0030 (obsidianai generalises from "the Matrix assistant" into the estate's
   repo-jobs portal, of which the assistant and the recording pipeline are both
   clients)
+- Amended: 2026-10-03 — where this ADR says the `ai/conflict-*` fallback guards races, a race is
+  now rebased and pushed again, and the branch is for a real conflict (ADR-0030's amendment of
+  the same day): a recording job whose push lost the race no longer fails and runs its agent
+  again.
 
 ## Context
 

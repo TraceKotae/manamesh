@@ -52,6 +52,7 @@ _stub(
     has_unpushed_commits=lambda *a, **k: False,
     pull=lambda *a, **k: None,
     set_sparse=lambda *a, **k: None,
+    short_reason=lambda exc: str(exc).strip().splitlines()[-1],
     reset_clean=lambda *a, **k: None,
     file_landed_at=lambda *a, **k: None,
     tracked_files=lambda *a, **k: [],
@@ -108,9 +109,44 @@ def test_sync_vault_uses_pull(monkeypatch):
                         lambda *a, **k: rec.setdefault("ensure_called", True))
     monkeypatch.setattr(ask_claude, "pull",
                         lambda path, *a, **k: rec.update(pull_path=path))
-    ask_claude._sync_vault(_writable(), "/w", [], "hey")
+    text, note = ask_claude._sync_vault(_writable(), "/w", [], "hey")
     assert rec["pull_path"] == "/w"          # the vault is pulled
     assert "ensure_called" not in rec        # no mounts -> ensure_vault not called
+    assert (text, note) == ("hey", None)     # a pull that worked adds nothing to the reply
+
+
+def test_a_failed_sync_is_said_in_the_reply(monkeypatch):
+    # Until 2026-10-03 a pull that failed was a journal line and the run went on with the
+    # notes as they were, the room none the wiser. The run still goes on; the reply says so,
+    # with git's own last line (Daniel: "it should say so, yes").
+    def failing(path, *a, **k):
+        raise RuntimeError("git merge --ff-only refs/remotes/origin/main failed (rc=128): "
+                           "error: external filter failed\n"
+                           "fatal: vault/laws/new.pdf: smudge filter lfs failed")
+    monkeypatch.setattr(ask_claude, "pull", failing)
+    text, note = ask_claude._sync_vault(_writable(), "/w", [], "hey")
+    assert text == "hey"
+    assert note.startswith("⚠️ The vault could not be synced before this run")
+    assert "smudge filter lfs failed" in note and "as they were here" in note
+
+
+def test_the_sync_line_reaches_the_reply_ahead_of_the_push_line(monkeypatch):
+    monkeypatch.setattr(ask_claude, "check_remote", lambda *a, **k: True)
+    monkeypatch.setattr(ask_claude, "_sync_vault",
+                        lambda profile, path, att, text: (text, "⚠️ not synced (why)"))
+    monkeypatch.setattr(ask_claude, "_build_prompt",
+                        lambda *a, **k: ("prompt", [], "sid", True, None))
+    monkeypatch.setattr(ask_claude, "run_claude_code", lambda *a, **k: "The answer.")
+    monkeypatch.setattr(ask_claude, "_commit_and_push",
+                        lambda *a, **k: ([], "ℹ️ Pushed to main, on top of 1 change(s)."))
+    client = types.SimpleNamespace(get_conversation=lambda conv_id: {"model": "opus"})
+    job = {"id": "j1", "conversation_id": "c1", "payload": {"text": "hello"}}
+    out = ask_claude.handle_ask_claude(
+        job, client, types.SimpleNamespace(claude_code_path="claude", quartz_base_url=""),
+        _writable())
+    assert out["response_text"] == (
+        "The answer.\n\n⚠️ not synced (why)\n\n"
+        "ℹ️ Pushed to main, on top of 1 change(s).")
 
 
 def test_run_claude_code_honors_timeout(monkeypatch):
@@ -215,7 +251,7 @@ def test_attachments_are_staged_inside_the_vault(monkeypatch, tmp_path):
     monkeypatch.setattr(ask_claude.os.path, "join",
                         _join_redirecting("/data/attachments/incoming", str(incoming)))
     prof = _vaulted(worker_vault_path=str(work))
-    text = ask_claude._sync_vault(prof, str(work), [{
+    text, _note = ask_claude._sync_vault(prof, str(work), [{
         "staging_filename": "stg-1.pdf", "original_name": "invoice.pdf",
         "content_type": "application/pdf",
     }], "")
@@ -287,7 +323,7 @@ def test_commit_and_push_delivers_stranded_commits(monkeypatch):
     monkeypatch.setattr(ask_claude, "has_uncommitted_changes", lambda *a, **k: False)
     monkeypatch.setattr(ask_claude, "has_unpushed_commits", lambda *a, **k: True)
     monkeypatch.setattr(ask_claude, "commit_and_push", lambda *a, **k: types.SimpleNamespace(
-        success=True, pushed_pending=1, committed=False,
+        success=True, pushed_pending=1, rebased=0, committed=False,
         message="Pushed to main, including 1 earlier change(s) an unreachable GitLab had left behind",
         changes=[{"action": "create", "path": "vault/test.md"}],
     ))
@@ -296,6 +332,23 @@ def test_commit_and_push_delivers_stranded_commits(monkeypatch):
     changes, note = ask_claude._commit_and_push("/w", "hi", None, api, _vaulted())
     assert changes == [{"action": "create", "path": "test.md"}]
     assert "earlier change" in note and reindexed["v"] == "daily"
+
+
+def test_commit_and_push_says_when_the_work_went_on_top_of_someone_elses(monkeypatch):
+    """main moved while the run worked: the push was put on top of it and landed
+    ([[obsidianai-push-rebase]]). The reply says so; a push that simply landed says nothing."""
+    monkeypatch.setattr(ask_claude, "has_uncommitted_changes", lambda *a, **k: True)
+    landed = dict(success=True, pushed_pending=0, committed=True,
+                  changes=[{"action": "create", "path": "vault/test.md"}])
+    api = types.SimpleNamespace(trigger_reindex=lambda **k: None)
+    monkeypatch.setattr(ask_claude, "commit_and_push", lambda *a, **k: types.SimpleNamespace(
+        rebased=2, message="Pushed to main, on top of 2 change(s) made elsewhere while I worked",
+        **landed))
+    _changes, note = ask_claude._commit_and_push("/w", "hi", None, api, _vaulted())
+    assert note == "ℹ️ Pushed to main, on top of 2 change(s) made elsewhere while I worked."
+    monkeypatch.setattr(ask_claude, "commit_and_push", lambda *a, **k: types.SimpleNamespace(
+        rebased=0, message="Pushed to main", **landed))
+    assert ask_claude._commit_and_push("/w", "hi", None, api, _vaulted())[1] is None
 
 
 def test_commit_and_push_reports_unreachable_gitlab(monkeypatch):
@@ -319,7 +372,7 @@ def test_a_stopped_run_fails_the_job_with_the_reason_first(monkeypatch):
     # The room sees everything the run wrote, under the reason (Daniel 2026-09-24: "i
     # prefer to see everything"); the reason is the first line, which the hub shows.
     monkeypatch.setattr(ask_claude, "check_remote", lambda *a, **k: True)
-    monkeypatch.setattr(ask_claude, "_sync_vault", lambda profile, path, att, text: text)
+    monkeypatch.setattr(ask_claude, "_sync_vault", lambda profile, path, att, text: (text, None))
     monkeypatch.setattr(ask_claude, "_build_prompt",
                         lambda *a, **k: ("prompt", [], "sid", True, None))
 
