@@ -24,7 +24,7 @@ import pytest
 from pydantic import ValidationError
 
 from claude import runner  # noqa: E402 — worker root on sys.path (conftest)
-from handlers import create_room, transcribe  # noqa: E402
+from handlers import create_room, speak_reply, transcribe  # noqa: E402
 from vault_profiles import VaultProfile, load_profiles  # noqa: E402
 
 _SRC = Path(__file__).resolve().parents[1]
@@ -375,6 +375,17 @@ def test_search_terms_come_from_the_oneshot(monkeypatch):
     _record_oneshot(monkeypatch, context, RuntimeError("Claude Code timed out after 30s"))
     assert context.extract_search_terms_with_claude("the dragon", None, "claude")[
         "keywords"] == ["dragon"]
+
+
+def test_listening_versions_come_from_the_oneshot(monkeypatch):
+    calls = _record_oneshot(monkeypatch, speak_reply, "A table, **told** as sentences.")
+    assert speak_reply.listening_version("| a | b |", _CONFIG) == "A table, told as sentences."
+    assert calls == ["opus"]
+    # Its failure is the caller's to catch: the handler then reads the answer as written
+    # (tests/test_speak_reply.py).
+    _record_oneshot(monkeypatch, speak_reply, RuntimeError("Claude Code returned no text"))
+    with pytest.raises(RuntimeError, match="no text"):
+        speak_reply.listening_version("| a | b |", _CONFIG)
 
 
 # --- nothing but the runner starts the CLI -------------------------------------------

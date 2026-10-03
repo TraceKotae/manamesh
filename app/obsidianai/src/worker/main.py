@@ -139,10 +139,11 @@ def polling_loop(
 
     Claims only `job_types` (None = every type) and runs them FIFO. The
     claude lane passes the usage gate; the transcription and speech lanes
-    pass None — whisper and the speech engine are estate-local and the
-    transcription lane's haiku/opus one-shots are small and fail soft, so
-    voice messages keep transcribing and answers keep being read aloud while
-    the gate pauses claude-lane work.
+    pass None — whisper and the speech engine are estate-local, and the two
+    lanes' one-turn calls (the haiku/opus one-shots, the opus turn that
+    rewrites an answer for listening) are small and fail soft, so voice
+    messages keep transcribing and answers keep being read aloud while the
+    gate pauses claude-lane work.
 
     Each claimed job carries a `vault_id`. The dispatcher resolves it to
     a VaultProfile from the configured list and passes the profile to the

@@ -326,12 +326,15 @@ async def _complete_ask_claude(job, body, request, db, bot, ack_event_id) -> Non
     # answer's own job do — not the assistant message it reads. That id is the chain's identity:
     # the wall keys a message's strip on it, so the speech walks on as that strip's last station
     # instead of spawning a strip of its own ([[hub-oai-speak-stage]], hosts/msa2/hoststats).
+    #
+    # `changed` is how many files the run changed: the footers that name them are never read,
+    # and the speech ends on that count in one sentence ([[obsidianai-spoken-answers]]).
     conv = await db.get_conversation(job.conversation_id)
     if conv is not None and conv.tts:
         await db.create_job(
             conversation_id=job.conversation_id,
             job_type="speak_reply",
-            payload={"text": response_text},
+            payload={"text": response_text, "changed": len(vault_changes or [])},
             message_id=job.message_id,
             vault_id=job.vault_id,
         )
@@ -340,7 +343,10 @@ async def _complete_ask_claude(job, body, request, db, bot, ack_event_id) -> Non
 async def _complete_speak_reply(job, body, request, bot) -> None:
     """Post an answer read aloud (ADR-0087) into its room as a voice message, then delete
     the file the worker dropped for it. A result without audio (nothing speakable) posts
-    nothing; a failed post is logged, like a failed text post."""
+    nothing; a failed post is logged, like a failed text post. When the listening version
+    could not be written, the answer was read as written, and one line under the voice
+    message says so — a line of text, because a voice message's own caption is its `body`,
+    which a client's player need not show."""
     result = body.result or {}
     audio_path = result.get("audio_path")
     if not audio_path:
@@ -356,6 +362,10 @@ async def _complete_speak_reply(job, body, request, bot) -> None:
             sent = await bot.send_audio(path, room_id, "\U0001f50a The answer above, read aloud")
             if not sent:
                 logger.error("speak_reply %s: the voice message was not posted", job.id)
+            elif result.get("listening_error"):
+                await bot.send_message(
+                    "\U0001f508 Read as written: the listening version failed — "
+                    f"{_excerpt(result['listening_error'])}", room_id)
     except Exception:
         logger.exception("speak_reply %s: posting the voice message failed", job.id)
     finally:

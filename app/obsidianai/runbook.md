@@ -67,22 +67,35 @@ room it sets the default for new workspaces (README §Answers read aloud has the
 - **Is the lane running?** The worker's start line names it:
   `ssh root@msa2 'journalctl -M obsidianai -u obsidianai-worker -b | grep "speech lane"'` →
   `… | speech lane: speak_reply)`.
-- **One answer's trail:** the worker logs `Reading job <id> aloud: N chars, language=…, voice=…`
-  when it submits and `tts job <portal id> done (N bytes, target=ephemeral)` when the audio is back; the
-  job row keeps the receipt (`language`, `voice`, `chars`, `bytes`) or the error. msa2 has no
-  `sqlite3`, so read the queue with the app's own interpreter, read-only:
+- **One answer's trail:** the worker logs `Claude Code offered (one-shot opus): no tools; no
+  memory; model …` when the listening version is back (the model turn of ADR-0087's amendment),
+  `Reading job <id> aloud: N chars (listening version, the answer has M), language=…, voice=…`
+  when it submits, and `tts job <portal id> done (N bytes, target=ephemeral)` when the audio is
+  back. The job row keeps the receipt — `read` (`listening version` or `as written`),
+  `language`, `voice`, `chars`, `bytes`, and `spoken`, the text that was rendered — or the error.
+  msa2 has no `sqlite3`, so read the queue with the app's own interpreter, read-only:
   ```
   ssh root@msa2 'PY=$(systemctl -M obsidianai show obsidianai-api -p ExecStart --value | grep -o "/nix/store/[^ ;]*/bin/python" | head -1)
   "$PY" - <<"EOF"
   import sqlite3
   db = sqlite3.connect("file:/var/lib/obsidianai/assistant.db?mode=ro", uri=True)
-  for row in db.execute("select created_at, status, result, error from jobs where type = ? order by created_at desc limit 5", ("speak_reply",)):
+  q = ("select created_at, status, json_extract(result, ?), json_extract(result, ?), "
+       "json_extract(result, ?), error from jobs where type = ? order by created_at desc limit 5")
+  for row in db.execute(q, ("$.read", "$.chars", "$.listening_error", "speak_reply")):
       print(*row, sep=" | ")
   EOF'
   ```
+  Nothing checks that a listening version kept every fact, so the way to hold one against its
+  answer is to read both from the same row, in the same script: `select json_extract(payload,
+  ?), json_extract(result, ?) from jobs where id = ?` with `("$.text", "$.spoken", "<job id>")`.
   The portal's side of the same render — `engine`, `fault`, `error` — is its job row, asked from
   inside the container (the one peer here in `srv_acc_tts`; the IP is `ttsUrl` in `container.nix`):
   `ssh root@msa2 "systemd-run -M obsidianai --collect --wait -P /run/current-system/sw/bin/curl -s http://100.94.23.126:8000/jobs/<portal id>"`.
+- **A `🔈 Read as written` line under a voice message:** the model turn that rewrites the answer
+  for listening failed, and the answer was read with its markup stripped by rule instead. The
+  line carries the reason; the journal has it in full (`No listening version for job <id>
+  (<reason>)`) and the job row as `listening_error`. Under one answer it needs nothing. Under every
+  answer, the CLI or its login is failing, and the rooms' own answers fail on the same CLI.
 - **A `🔇 Couldn't read that answer aloud` line** is a failed `speak_reply` job, its reason cut to
   one line. An `engine` fault on the portal also reds `services_tts-lane` (card refusals, a dead
   engine); a poll that failed mid-wait (the portal restarting) is only in the room and the job row.

@@ -14,8 +14,10 @@ from collections.abc import Iterable
 TRANSCRIBE_LANE_TYPES = ("transcribe", "create_room")
 
 # A spoken answer waits its turn for the card, for as long as that takes, and no work that
-# needs no card may wait behind it; ungated, since the speech engine spends no Claude usage
-# (ADR-0087). A lane parallelises nothing ON the card: all GPU work is sequential by design, so
+# needs no card may wait behind it. Ungated: the speech engine spends no Claude usage, and the
+# one model turn that rewrites an answer for listening stays ungated by Daniel's call — a
+# speech job exists only behind an answer the gated lane already produced (ADR-0087 and its
+# amendment). A lane parallelises nothing ON the card: all GPU work is sequential by design, so
 # a render and whisper's transcriptions take turns there whichever lane submitted them.
 SPEECH_LANE_TYPES = ("speak_reply",)
 

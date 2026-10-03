@@ -1877,7 +1877,7 @@ class TestObsidianaiContracts(unittest.TestCase):
 
     def test_the_lanes_are_the_workers_own(self):
         """A type moved between the worker's lanes must move here too, or its strip carries the
-        wrong lane: a usage-gate note on speech that spends no Claude usage, or none on a reply
+        wrong lane: a usage-gate note on speech, which the gate never holds, or none on a reply
         the gate is holding."""
         self.assertEqual(hs._OAI_TRANSCRIBE_LANE,
                          tuple(self._literal("OBSIDIANAI_LANES_PY", "TRANSCRIBE_LANE_TYPES")))

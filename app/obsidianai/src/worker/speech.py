@@ -2,7 +2,9 @@
 for its language.
 
 Two consumers: the spoken morning briefing (handlers/briefing.py, ADR-0046) and the spoken
-workspace answers (handlers/speak_reply.py, ADR-0087).
+workspace answers (handlers/speak_reply.py, ADR-0087). An answer is rewritten for listening
+by a model first; `speech_text` strips whatever markup that rewrite still carries, and is
+what reads the answer as written when the rewrite fails.
 """
 from __future__ import annotations
 
@@ -37,6 +39,14 @@ def detect_language(text: str) -> str:
     german = sum(1 for w in words if w in _GERMAN or re.search(r"[äöüß]", w))
     english = sum(1 for w in words if w in _ENGLISH)
     return "de" if german > english else "en"
+
+
+def files_changed(count: int, language: str) -> str:
+    """How many files an answer's run changed, as the one sentence a spoken answer ends on
+    (Daniel, 2026-10-03: "3 files changed"), in the language its voice speaks."""
+    if language == "de":
+        return "1 Datei geändert." if count == 1 else f"{count} Dateien geändert."
+    return "1 file changed." if count == 1 else f"{count} files changed."
 
 
 def strip_for_speech(markdown: str) -> str:

@@ -1,9 +1,15 @@
 """speak_reply — a workspace answer, read aloud (ADR-0087).
 
 The router enqueues one after posting an answer's text in a room whose answers are read aloud
-(`!tts on`). This handler flattens the answer into prose, picks the voice by its language,
-has the speech portal render it on Higgs, and drops the audio on the shared /data volume; the
-router's completion posts it into the room as a voice message and deletes the file.
+(`!tts on`). This handler has the answer rewritten for listening — one Opus turn, offered no
+tools — picks the voice by the language of what will be spoken, has the speech portal render it
+on Higgs, and drops the audio on the shared /data volume; the router's completion posts it into
+the room as a voice message and deletes the file.
+
+The rewrite is best effort: when it fails, the answer is read as written, its markup stripped by
+rule (speech.py), and the job's result says so — the router then says it in one line under the
+voice message. Nothing checks that a rewrite kept every fact; the text in the room stays the
+record, and the result keeps what was spoken beside it.
 
 It runs in the speech lane (worker/lanes.py) — never behind a Claude job and never in front
 of one — because a render can wait a long time: the card takes one job at a time, whisper's
@@ -18,8 +24,10 @@ import logging
 import os
 
 from api_client import Bee1Client
+from claude.prompt import PROMPTS_DIR
+from claude.runner import run_claude_oneshot
 from config import Settings
-from speech import VOICES, detect_language, speech_text
+from speech import VOICES, detect_language, files_changed, speech_text
 from tts_client import TtsClient
 from vault_profiles import VaultProfile
 
@@ -42,6 +50,30 @@ WAIT_SECONDS = 21600
 # fails when its own copy differs — change both or neither.
 RENDER_FILENAME = "speak_reply-{job_id}"
 
+# The listening version ([[obsidianai-spoken-answers]]). Opus, Daniel's call: on six real
+# answers with tables Sonnet's version had a wrong or missing figure in two and Opus's in
+# none (ADR-0087's amendment). The ceiling catches a hung call — the rig's ran 3 to 40
+# seconds — and a call that reaches it is read as written, like every other failure.
+LISTENING_PROMPT = "spoken_answer.md"
+LISTENING_MODEL = "opus"
+LISTENING_TIMEOUT = 300
+
+
+def listening_version(answer: str, config: Settings) -> str:
+    """The answer as text written to be heard: one turn, no tools (the runner checks the
+    offer), so text an answer quotes from the web can at worst be read aloud. Whatever markup
+    the model still wrote is stripped by the rule the fallback uses. Raises when the call
+    fails or leaves nothing to say; the caller reads the answer as written instead."""
+    prompt = (PROMPTS_DIR / LISTENING_PROMPT).read_text(encoding="utf-8")
+    rewrite = run_claude_oneshot(
+        f"{prompt}\n<answer>\n{answer}\n</answer>", config.claude_code_path,
+        model=LISTENING_MODEL, timeout=LISTENING_TIMEOUT,
+    )
+    spoken = speech_text(rewrite)
+    if not spoken:
+        raise RuntimeError("the listening version had nothing speakable in it")
+    return spoken
+
 
 def handle_speak_reply(
     job: dict,
@@ -53,18 +85,37 @@ def handle_speak_reply(
     if isinstance(payload, str):
         payload = json.loads(payload)
 
-    spoken = speech_text(payload.get("text", ""))
-    if not spoken:
+    answer = payload.get("text", "")
+    as_written = speech_text(answer)
+    if not as_written:
         # e.g. an answer that is only a code block: nothing to render, nothing to post.
         return {"skipped": "no speakable text"}
     if not config.tts_url:
         raise RuntimeError("TTS_URL is not set, so there is no speech service to ask")
 
+    listening_error = None
+    try:
+        spoken = listening_version(answer, config)
+    except Exception as err:  # noqa: BLE001 — best effort: any failure reads the answer as written
+        listening_error = (str(err).strip().splitlines() or [type(err).__name__])[0]
+        # The runner's failures say everything in their message; anything else gets its traceback.
+        logger.warning(
+            "No listening version for job %s (%s); reading the answer as written",
+            job["id"], listening_error, exc_info=not isinstance(err, RuntimeError),
+        )
+        spoken = as_written
+
     language = detect_language(spoken)
     voice = VOICES[language]
+    # What git changed, in one sentence (Daniel: "3 files changed"): the footers that name the
+    # files stay text.
+    changed = payload.get("changed")
+    if isinstance(changed, int) and changed > 0:
+        spoken = f"{spoken}\n\n{files_changed(changed, language)}"
     logger.info(
-        "Reading job %s aloud: %d chars, language=%s, voice=%s",
-        job["id"], len(spoken), language, voice,
+        "Reading job %s aloud: %d chars (%s, the answer has %d), language=%s, voice=%s",
+        job["id"], len(spoken), "as written" if listening_error else "listening version",
+        len(answer), language, voice,
     )
     audio = TtsClient(config.tts_url).synthesise(
         spoken, target="ephemeral", model="higgs", voice=voice, fmt="opus",
@@ -75,7 +126,13 @@ def handle_speak_reply(
     path = os.path.join(AUDIO_DROP_DIR, f"{job['id']}.opus")
     with open(path, "wb") as f:
         f.write(audio)
-    return {
+    result = {
         "audio_path": path, "language": language, "voice": voice,
         "chars": len(spoken), "bytes": len(audio),
+        # Which text was read, and the text itself: the receipt to hold against the answer.
+        "read": "as written" if listening_error else "listening version",
+        "spoken": spoken,
     }
+    if listening_error:
+        result["listening_error"] = listening_error
+    return result

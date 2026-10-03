@@ -2,7 +2,7 @@
 flattened into prose, and the voice picked for its language. Pure functions, no I/O."""
 import pytest
 
-from speech import VOICES, detect_language, speech_text
+from speech import VOICES, detect_language, files_changed, speech_text
 
 
 class TestDetectLanguage:
@@ -35,6 +35,15 @@ class TestDetectLanguage:
     def test_every_language_it_can_answer_has_a_voice(self):
         assert set(VOICES) == {"de", "en"}
         assert VOICES["de"] == "pick_de_prose_04" and VOICES["en"] == "boson_mabel"
+
+
+class TestFilesChanged:
+    @pytest.mark.parametrize("count, language, sentence", [
+        (1, "en", "1 file changed."), (3, "en", "3 files changed."),
+        (1, "de", "1 Datei geändert."), (12, "de", "12 Dateien geändert."),
+    ])
+    def test_one_sentence_in_the_voices_language(self, count, language, sentence):
+        assert files_changed(count, language) == sentence
 
 
 class TestSpeechText:

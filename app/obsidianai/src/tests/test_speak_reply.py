@@ -1,11 +1,14 @@
 """ADR-0087: an answer read aloud, end to end short of the network — the router queues a
-speech job behind a room's text answer, the worker renders it through a fake portal, the
-router posts the audio and deletes the file, and a failure reaches the room as one line.
+speech job behind a room's text answer, the worker has it rewritten for listening and renders
+that through a fake portal, the router posts the audio and deletes the file, and a failure
+reaches the room as one line.
 
 Hermetic: real aiosqlite on a tmp file via asyncio.run (close guaranteed), a fake TtsClient,
-a recording stub bot, files under tmp_path standing in for the shared /data volume.
+a stand-in for the one model turn that writes the listening version, a recording stub bot,
+files under tmp_path standing in for the shared /data volume.
 """
 import asyncio
+import json
 import os
 import types
 from contextlib import asynccontextmanager
@@ -66,23 +69,47 @@ def fake_portal(monkeypatch, tmp_path):
     return _FakeTts
 
 
+class _Listening:
+    """The one model turn that writes the listening version, stood in for: `says` is what it
+    answers — text, or an exception to raise."""
+
+    def __init__(self):
+        self.says: str | Exception = "A listening version."
+        self.calls: list[dict] = []
+
+    def __call__(self, prompt, claude_path, *, model, timeout):
+        self.calls.append({"prompt": prompt, "cli": claude_path, "model": model, "timeout": timeout})
+        if isinstance(self.says, Exception):
+            raise self.says
+        return self.says
+
+
+@pytest.fixture
+def listening(monkeypatch):
+    fake = _Listening()
+    monkeypatch.setattr(speak_reply, "run_claude_oneshot", fake)
+    return fake
+
+
 def _config(tts_url="http://100.94.23.126:8000"):
-    return types.SimpleNamespace(tts_url=tts_url)
+    return types.SimpleNamespace(tts_url=tts_url, claude_code_path="claude")
 
 
-def _job(text, job_id="j1"):
-    return {"id": job_id, "payload": {"text": text}}
+def _job(text, job_id="j1", **payload):
+    return {"id": job_id, "payload": {"text": text, **payload}}
+
+
+ANSWER = "**Done.** I linked [[notes/Guitar]] to the plan for you."
+AS_WRITTEN = "Done. I linked Guitar to the plan for you."
 
 
 class TestHandler:
-    def test_renders_on_higgs_in_the_english_voice_and_drops_the_audio(self, fake_portal):
-        result = speak_reply.handle_speak_reply(
-            _job("**Done.** I linked [[notes/Guitar]] to the plan for you."),
-            None, _config(), _profile(),
-        )
+    def test_the_listening_version_is_what_the_portal_renders(self, fake_portal, listening):
+        listening.says = "Done. I linked your guitar note to the plan."
+        result = speak_reply.handle_speak_reply(_job(ANSWER), None, _config(), _profile())
         (url, text, kw), = fake_portal.calls
         assert url == "http://100.94.23.126:8000"
-        assert text == "Done. I linked Guitar to the plan for you."
+        assert text == "Done. I linked your guitar note to the plan."
         # The render is named after its job: that name is how the wall's `speak` station
         # finds the portal row ([[hub-oai-speak-stage]]).
         assert kw == {
@@ -93,30 +120,87 @@ class TestHandler:
         assert result["audio_path"].endswith("/speech-replies/j1.opus")
         with open(result["audio_path"], "rb") as f:
             assert f.read() == b"OggS-fake-opus"
+        # The receipt: which text was read, and the text itself.
+        assert result["read"] == "listening version" and "listening_error" not in result
+        assert result["spoken"] == text and result["chars"] == len(text)
 
-    def test_a_german_answer_gets_the_german_voice(self, fake_portal):
+    def test_the_model_is_asked_once_with_the_answer_as_it_was_written(self, fake_portal, listening):
+        speak_reply.handle_speak_reply(_job(ANSWER), None, _config(), _profile())
+        (call,) = listening.calls
+        assert call["model"] == "opus" and call["cli"] == "claude" and call["timeout"] == 300
+        # The shipped prompt, then the answer with its markup: the model reads the table,
+        # not the cells the stripping rule would leave of it.
+        shipped = (speak_reply.PROMPTS_DIR / speak_reply.LISTENING_PROMPT).read_text(encoding="utf-8")
+        assert "text-to-speech" in shipped
+        assert call["prompt"] == f"{shipped}\n<answer>\n{ANSWER}\n</answer>"
+
+    def test_markup_the_rewrite_still_carries_is_stripped(self, fake_portal, listening):
+        listening.says = "**Done.** See [the plan](https://x.example/plan) \U0001f4cb"
+        speak_reply.handle_speak_reply(_job(ANSWER), None, _config(), _profile())
+        assert fake_portal.calls[0][1] == "Done. See the plan"
+
+    def test_the_voice_follows_what_is_spoken(self, fake_portal, listening):
+        listening.says = "Ich habe die Notiz angelegt und mit dem Projekt verknüpft."
         result = speak_reply.handle_speak_reply(
-            _job("Ich habe die Notiz angelegt und mit dem Projekt verknüpft."),
-            None, _config(), _profile(),
+            _job("**Erledigt:** [[Notiz]] angelegt."), None, _config(), _profile(),
         )
         assert fake_portal.calls[0][2]["voice"] == "pick_de_prose_04"
         assert result["language"] == "de"
 
-    def test_nothing_speakable_asks_the_portal_nothing(self, fake_portal):
+    def test_a_failed_rewrite_reads_the_answer_as_written(self, fake_portal, listening):
+        listening.says = RuntimeError("Claude Code failed: Not logged in\nTraceback ...")
+        result = speak_reply.handle_speak_reply(_job(ANSWER), None, _config(), _profile())
+        assert fake_portal.calls[0][1] == AS_WRITTEN
+        assert result["read"] == "as written" and result["spoken"] == AS_WRITTEN
+        assert result["listening_error"] == "Claude Code failed: Not logged in"
+        assert result["audio_path"].endswith("/speech-replies/j1.opus")
+
+    def test_a_rewrite_with_nothing_to_say_reads_the_answer_as_written(self, fake_portal, listening):
+        listening.says = "```\nonly code\n```"
+        result = speak_reply.handle_speak_reply(_job(ANSWER), None, _config(), _profile())
+        assert fake_portal.calls[0][1] == AS_WRITTEN
+        assert result["read"] == "as written" and "nothing speakable" in result["listening_error"]
+
+    def test_nothing_speakable_asks_nobody(self, fake_portal, listening):
         result = speak_reply.handle_speak_reply(
             _job("```\nonly code\n```"), None, _config(), _profile(),
         )
         assert result == {"skipped": "no speakable text"}
-        assert fake_portal.calls == []
+        assert fake_portal.calls == [] and listening.calls == []
 
-    def test_without_a_portal_url_the_job_fails_by_name(self, fake_portal):
+    def test_without_a_portal_url_the_job_fails_by_name_before_any_model_turn(
+            self, fake_portal, listening):
         with pytest.raises(RuntimeError, match="TTS_URL"):
             speak_reply.handle_speak_reply(_job("hello there"), None, _config(""), _profile())
+        assert listening.calls == []
 
-    def test_a_portal_failure_fails_the_job(self, fake_portal):
+    def test_a_portal_failure_fails_the_job(self, fake_portal, listening):
         fake_portal.fail_with = TtsError("tts job x failed: card refused: no grant")
         with pytest.raises(TtsError, match="card refused"):
             speak_reply.handle_speak_reply(_job("hello there"), None, _config(), _profile())
+
+    @pytest.mark.parametrize("changed, says, ending", [
+        (3, "I updated your guitar note.", "3 files changed."),
+        (1, "I updated your guitar note.", "1 file changed."),
+        (3, "Ich habe die Notiz angelegt und mit dem Projekt verknüpft.", "3 Dateien geändert."),
+    ])
+    def test_the_speech_ends_on_how_many_files_changed(
+            self, fake_portal, listening, changed, says, ending):
+        listening.says = says
+        result = speak_reply.handle_speak_reply(
+            _job(ANSWER, changed=changed), None, _config(), _profile(),
+        )
+        assert fake_portal.calls[0][1] == f"{says}\n\n{ending}" == result["spoken"]
+
+    @pytest.mark.parametrize("payload", [{}, {"changed": 0}, {"changed": None}, {"changed": "3"}])
+    def test_no_changed_files_no_sentence(self, fake_portal, listening, payload):
+        speak_reply.handle_speak_reply(_job(ANSWER, **payload), None, _config(), _profile())
+        assert fake_portal.calls[0][1] == "A listening version."
+
+    def test_an_answer_read_as_written_ends_on_the_count_too(self, fake_portal, listening):
+        listening.says = RuntimeError("Claude Code timed out after 300 s before finishing")
+        speak_reply.handle_speak_reply(_job(ANSWER, changed=2), None, _config(), _profile())
+        assert fake_portal.calls[0][1] == f"{AS_WRITTEN}\n\n2 files changed."
 
 
 # --- the router ----------------------------------------------------------------
@@ -151,7 +235,7 @@ def _request(db, bot):
     )))
 
 
-async def _answered(db, bot, *, tts):
+async def _answered(db, bot, *, tts, changes=None):
     """A person's message, its answer job, and that job completed — the bot's own order: the
     message row first, then the job carrying it (bot/matrix_bot.py)."""
     conv = await db.create_conversation(vault_id="daily", matrix_room_id="!ws:hs", tts=tts)
@@ -159,7 +243,10 @@ async def _answered(db, bot, *, tts):
     job = await db.create_job(conv.id, "ask_claude", {"text": "q"}, message_id=asked.id,
                               vault_id="daily")
     await db.claim_job(job.id)
-    body = types.SimpleNamespace(result={"response_text": "Here is **the** answer."})
+    result = {"response_text": "Here is **the** answer."}
+    if changes is not None:
+        result["vault_changes"] = changes
+    body = types.SimpleNamespace(result=result)
     await router._complete_ask_claude(job, body, _request(db, bot), db, bot, None)
     return conv, asked
 
@@ -173,13 +260,28 @@ class TestRouterQueuesSpeech:
                 assert bot.texts == [("!ws:hs", "Here is **the** answer.")]
                 job = await db.get_pending_job(["speak_reply"])
                 assert job is not None and job.conversation_id == conv.id
-                assert '"Here is **the** answer."' in job.payload
+                # The answer as it was written, and how many files its run changed: none.
+                assert json.loads(job.payload) == {"text": "Here is **the** answer.", "changed": 0}
                 # The CHAIN's message, like every other link — never the assistant message it
                 # reads: the wall keys a message's strip on this id, and the speech drew as a
                 # strip of its own while it carried the answer's ([[hub-oai-speak-stage]]).
                 (assistant,) = [m for m in await db.get_conversation_messages(conv.id)
                                 if m.role == "assistant"]
                 assert job.message_id == asked.id != assistant.id
+        _run(go())
+
+    def test_the_speech_job_carries_how_many_files_the_run_changed(self, tmp_path):
+        async def go():
+            async with _fresh_db(tmp_path) as db:
+                bot = _Bot()
+                await _answered(db, bot, tts=True, changes=[
+                    {"action": "modify", "path": "hobbies/Guitar.md"},
+                    {"action": "create", "path": "hobbies/Chords.md"},
+                ])
+                # The footers name the files in the room's text; the speech gets the count.
+                assert "Guitar" in bot.texts[0][1] and "Chords" in bot.texts[0][1]
+                job = await db.get_pending_job(["speak_reply"])
+                assert json.loads(job.payload) == {"text": "Here is **the** answer.", "changed": 2}
         _run(go())
 
     def test_a_room_with_tts_off_gets_none(self, tmp_path):
@@ -218,6 +320,33 @@ class TestRouterPostsSpeech:
                 await router._complete_speak_reply(job, body, _request(db, bot), bot)
                 assert [(p, r) for p, r, _ in bot.audio] == [(os.path.realpath(path), "!ws:hs")]
                 assert not os.path.exists(path)
+                assert bot.texts == []      # a listening version was read: nothing to add
+        _run(go())
+
+    def test_an_answer_read_as_written_says_so_under_its_voice_message(self, tmp_path, shared_data):
+        async def go():
+            async with _fresh_db(tmp_path) as db:
+                bot, job, path = _Bot(), await _speech_job(db), self._audio(shared_data)
+                error = "Claude Code failed: Not logged in " + "x" * 400
+                body = types.SimpleNamespace(result={"audio_path": path, "listening_error": error})
+                await router._complete_speak_reply(job, body, _request(db, bot), bot)
+                assert len(bot.audio) == 1
+                ((room, text),) = bot.texts
+                assert room == "!ws:hs"
+                assert text.startswith(
+                    "\U0001f508 Read as written: the listening version failed — "
+                    "Claude Code failed: Not logged in")
+                assert len(text) < 270
+        _run(go())
+
+    def test_no_line_about_the_reading_when_the_voice_message_was_not_posted(
+            self, tmp_path, shared_data):
+        async def go():
+            async with _fresh_db(tmp_path) as db:
+                bot, job, path = _Bot(audio_ok=False), await _speech_job(db), self._audio(shared_data)
+                body = types.SimpleNamespace(result={"audio_path": path, "listening_error": "boom"})
+                await router._complete_speak_reply(job, body, _request(db, bot), bot)
+                assert bot.texts == [] and not os.path.exists(path)
         _run(go())
 
     def test_the_file_goes_even_when_posting_fails(self, tmp_path, shared_data):

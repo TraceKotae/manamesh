@@ -5,8 +5,8 @@ that builds the CLI command, curates the subprocess environment, and parses
 the stream-json output. The chat assistant (ask_claude), the agentic
 recording and briefing jobs call `run_claude_code`; they differ only in the
 assembled prompt, the per-profile knobs, and the timeout. The small one-turn
-calls (a room's title, a chat's search terms, a voice message's display text)
-call `run_claude_oneshot`. Nothing else starts the CLI
+calls (a room's title, a chat's search terms, a voice message's display text,
+an answer's listening version) call `run_claude_oneshot`. Nothing else starts the CLI
 (tests/test_runner_tools.py holds that).
 
 The cwd is `profile.agent_cwd`, so Claude operates inside that vault
@@ -433,7 +433,8 @@ def run_claude_oneshot(
 ) -> str:
     """One turn and no tools — the small calls: a room's title (create_room), a
     chat's search terms (vault/context.py), a voice message's display text
-    (transcribe.py). The curated environment, the worker's own cwd, the CLI's
+    (transcribe.py), an answer's listening version (speak_reply.py). The
+    curated environment, the worker's own cwd, the CLI's
     default effort. Returns the stripped final answer (the result line, as the
     json output these calls used to parse); raises RuntimeError when the run
     failed or said nothing, and each caller keeps its own fallback."""

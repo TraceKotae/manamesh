@@ -73,15 +73,16 @@ ephemeral room msg ─▶ ask_claude (resume that room's Claude Code session)
         ├─ run Claude Code: cwd=the clone's vault/, --tools (the room's set), --resume, plan mode, opus
         ├─ worker commits + pushes (GitLab refuses → ai/conflict-*; unreachable → kept, retried); reindex FTS5
         ├─ reply with 📝/✏️ [[note]] + 🔗 published-url footers
-        └─ !tts on? speak_reply (speech lane) ─▶ tts portal, Higgs ─▶ 🔊 voice message after the text
+        └─ !tts on? speak_reply (speech lane) ─▶ Opus rewrites the answer for listening
+                 ─▶ tts portal, Higgs ─▶ 🔊 voice message after the text
 ```
 
 **Three serial worker lanes behind one SQLite job queue** drive it (ADR-0055, ADR-0087;
 `src/worker/lanes.py`): the transcription lane (`transcribe`+`create_room` — whisper echo,
 workspace creation; never usage-gated) keeps draining while the usage-gated claude lane
 runs everything else, so a voice message transcribes even mid-way through a
-multi-hour recording job; the speech lane (`speak_reply`, never usage-gated) holds a
-render that waits for the card, so no answer and no new workspace waits behind it (on the card
+multi-hour recording job; the speech lane (`speak_reply`, never usage-gated, its one Opus turn
+included) holds a render that waits for the card, so no answer and no new workspace waits behind it (on the card
 itself a render and a transcription still take turns — all GPU work is sequential). Offline-tolerant: messages queue when the worker is
 down, drain FIFO per lane. The 30-day ephemeral-room cleanup and `!end` (purge
 the room, drop the CLI transcript) are kept verbatim. The
@@ -90,8 +91,8 @@ worker commits and pushes — Claude is told not to.
 **What each run may use.** A run is offered exactly the tools its vault profile names (`tools` in
 `config/vault-profiles.yaml` — Daniel's sets, pinned in `src/tests/test_runner_tools.py`): the chat
 rooms get Bash, the file tools and the web; the recording lanes Bash and the file tools; the email
-briefing only the file tools; the one-turn calls (a room's title, search terms, the voice echo) and
-the briefing's speech script nothing. `--tools` does the limiting; `--allowedTools`, which the
+briefing only the file tools; the one-turn calls (a room's title, search terms, the voice echo,
+an answer's listening version) and the briefing's speech script nothing. `--tools` does the limiting; `--allowedTools`, which the
 runner passed until 2026-09-16, restricts nothing under its `bypassPermissions`, so until then every
 lane was offered every tool. Each run fails when the CLI's init event names other tools than it
 asked for, and the gate's `obsidianai-tests` asks the CLI the worker runs, logged out, for every
@@ -199,11 +200,22 @@ voice message reading it. In a main room `!tts on`/`off` sets the default for wo
 afterwards (the `!model` shape: `spawn_tts:<vault>` in `worker_state`, `conversations.tts` per
 room, kept by `!new`).
 
-- **What is read:** the answer, never its footers — `src/worker/speech.py` drops code blocks,
-  reads `[[wikilinks]]` as note names and tables row by row, and strips links, emphasis and
-  emoji. An answer with nothing speakable left posts no audio.
-- **Which voice:** the answer's language decides — `pick_de_prose_04` for German, `boson_mabel`
-  for English (ADR-0085 §2) — by a count of words each language gives away; a tie is English.
+- **What is read:** a version of the answer written for listening, never its footers (since
+  2026-10-03, ADR-0087's amendment). Before the render, one Opus turn that is offered no tools
+  rewrites the answer (`listening_version` in `src/worker/handlers/speak_reply.py`). Its prompt,
+  `src/worker/claude/prompts/spoken_answer.md`, is short on purpose: it says the output goes
+  straight into a text-to-speech system and asks for everything the answer says, every figure
+  as it is. The speech ends on how many files the run changed ("3 files changed."), the count
+  the router passes with the job. An answer with nothing speakable posts no audio.
+- **When the rewrite fails**, the answer is read as written: `src/worker/speech.py` drops code
+  blocks, reads `[[wikilinks]]` as note names and tables row by row, and strips links, emphasis
+  and emoji. One line under the voice message says so: `🔈 Read as written: the listening
+  version failed — <reason>`.
+- **Nothing checks that a rewrite kept every fact.** The room's text is the record, and the job
+  row keeps what was spoken beside it (`spoken`, and `read`: which of the two texts it was).
+- **Which voice:** the language of what is spoken decides — `pick_de_prose_04` for German,
+  `boson_mabel` for English (ADR-0085 §2) — by a count of words each language gives away; a tie
+  is English.
 - **How:** `speak_reply` sends the portal `model: higgs`, `format: opus`, `target: ephemeral`,
   drops the audio in `/data/speech-replies/`, and the backend posts it (MSC3245) and deletes
   the file. The render takes its turn on the card with whisper's jobs, so a long transcribe

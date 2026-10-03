@@ -2,7 +2,8 @@
 
 - Status: Accepted — requested by Daniel on 2026-09-15; §3 (the voice) and §4 (the lane) are
   his choices from that session, §4 with his amendment that all work on the card is sequential,
-  and the rest is the design shown to him before the build
+  and the rest is the design shown to him before the build. Amended 2026-10-03: an answer is
+  rewritten for listening before it is read (the amendment below)
 - Date: 2026-09-15
 - Deciders: Daniel
 - Amends: [0055](0055-obsidianai-transcription-lane.md) (two worker lanes become three)
@@ -25,6 +26,12 @@ time estate-wide (ADR-0083 §4 as amended), while ADR-0055 puts every new job ty
 Claude lane.
 
 ## Decision
+
+> **Amended 2026-10-03 (the amendment below §5): what is read is no longer the answer with its
+> markup stripped.** One model turn rewrites the answer for listening first, and that is
+> rendered. §2's rule is what reads the answer when that turn fails; §3's "no extra AI call" is
+> true of the voice pick only; and §4's lane stays ungated although speech now spends Claude
+> usage.
 
 ### 1 · `!tts`, scoped exactly like `!model`
 
@@ -70,6 +77,66 @@ touched. The client waits up to 21 600 s, the portal's own ceiling for a render
 (ADR-0085 §7). The portal has no cancel, so a client that gave up sooner would leave the
 card rendering audio nobody fetches.
 
+## Amendment (2026-10-03): an answer is rewritten for listening before it is read ([[obsidianai-spoken-answers]])
+
+Read by §2's rule, a table came out as its cells in a row, and lists, figures and source lists
+as they stood on the page. Daniel, 2026-10-03: *"make voice replies tts friendly. right now it
+just reads out tables etc. A simple additional sonnet call to actually transform the answer into
+tts frienldly text that then gets read out instead of the full answer."*
+
+**What is read (§2).** Before the render, one model turn rewrites the answer as text to be
+heard, and the portal renders that. The room's text is unchanged. The turn gets the answer as it
+was written, markup included, and is offered no tools (`run_claude_oneshot`, the tool rule of
+ADR-0030's 2026-09-16 amendment), so text an answer quotes from the web can at worst be read
+aloud. §2's rule keeps two jobs: it strips whatever markup the rewrite still carries, and it is
+what reads the answer when the rewrite fails.
+
+**The prompt is short on purpose** (`prompts/spoken_answer.md`, two sentences and a line). It
+says where the output goes — straight into a text-to-speech system — and asks for everything the
+answer says, every figure as it is, in the answer's language. Daniel: *"Id rather keep the prompt simple, leaving
+some space for the model to interpret the text itself"*, and *"I think we can just tell opus that
+its output is being directly fed into a tts system."* Nothing is left out for brevity, his call
+too: *"lenght of the reply doesnt matter. What matters more is the "format". Tables, figures etc.
+dont go well with tts."*
+
+**The model is Opus** (Daniel: *"we will use opus"*), where he had first asked for Sonnet.
+Measured on 2026-10-03 on his own answers from the daily room, with the prompt that ships, each
+rewrite compared with its answer by a second model turn: of six answers with tables, Sonnet's
+rewrite had a wrong or missing figure in two, and Opus's in none, nor in three more. That
+comparison is a check, not proof: in an earlier round it missed a small slip.
+
+**The voice (§3)** is picked as before and without a model: the same count of telling words,
+taken over the text that is spoken.
+
+**The lane (§4) stays ungated** (Daniel: *"Ungated is fine."* — said while the call was still
+planned as Sonnet; he chose Opus after). §4's reason no longer holds, since each spoken answer
+now spends one Opus turn. What holds instead: a speech job exists only behind an answer the gated
+lane has already produced, so a paused gate lets through at most the rewrites of answers already
+in the room; and the turn fails soft, the ground ADR-0055 gives for its own one-turn calls.
+
+**When the rewrite fails (§5)** — the call errors, reaches its 300 s ceiling, or leaves nothing
+to say — the answer is read as written by §2's rule, and one line under the voice message says
+so: `🔈 Read as written: the listening version failed — <reason>`. It is a line of text and not
+the voice message's caption, because the caption is the event's `body`, which a client's
+voice-message player need not show. Fired on purpose before landing: with the CLI logged out, the
+handler read the answer as written and recorded `Claude Code failed: Not logged in`.
+
+**Nothing checks that a rewrite kept every fact.** The text in the room stays the record. The
+job's result keeps what was spoken (`spoken`) and which text that was (`read`), so the two can be
+held against each other afterwards.
+
+**The files a run changed** are named in the footers of the room's text, which are never read.
+The speech ends on their count in one sentence, in the language of its voice — "3 files
+changed.", "3 Dateien geändert." — from the count the router passes with the job. Daniel: *"If a
+"3 files changed" or something like that is possible easily for tts we take it."*
+
+**Not part of this:** how the engine speaks the text it is given. Daniel: *"We only focus on the
+input for tts, not its output quality."*
+
+Considered and not taken: **Sonnet**, on the measurement above; **a prompt of rules** for tables,
+numbers and sources, tried at 685 words and dropped at Daniel's word; **the gate** — reading the
+answer as written while it is paused, or waiting behind it — offered, and he chose ungated.
+
 ## Consequences
 
 - **obsidianai is Higgs's second production client**, after the briefing. Its renders share the
@@ -77,7 +144,8 @@ card rendering audio nobody fetches.
   recording transcribes, and a recording can wait behind a long answer.
 - **A worker restart mid-render renders the answer twice.** The startup sweep requeues the
   job and nothing remembers the first portal job. Restarts come with a converge or a press,
-  and the cost is card time only, so this is noted rather than built for.
+  and the cost is card time only, so this is noted rather than built for. Since 2026-10-03
+  the requeued job also has the answer rewritten a second time, one more model turn.
 - **A status poll that fails mid-wait ends the wait** (the portal restarting, a relay blip):
   the job fails with that error and the room says so.
 - **The check reads words, not meaning.** An answer that mixes the two languages evenly can get
