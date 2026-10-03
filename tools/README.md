@@ -138,9 +138,11 @@ the box that needs it activates. It reads public keys only, so it needs no YubiK
   `nix shell --inputs-from . nixpkgs#python3 nixpkgs#yq-go --command python3 tools/sops-recipients.py`
 - **Runs in the gate:** `sops-guard` — its `--self-test`, the repo, and the seeded
   `ci/sops-recipient-fixture/`.
-- **Cannot see:** the five box repos' secrets; each repo would need its own copy. And a
-  recipient listed twice: it compares sets, so a file re-keyed twice passes.
-  `sops-rekey.sh` below is what refuses to write one.
+- **Another repo:** `--root <its clone>` checks that repo's `.sops.yaml` and files — the
+  five box repos read cleanly (2026-10-03). Their own gates do not run it yet, so there it
+  is a check by hand.
+- **Cannot see:** a recipient listed twice: it compares sets, so a file re-keyed twice
+  passes. `sops-rekey.sh` below is what refuses to write one.
 
 ### `tools/sops-rekey.sh` — a key leaves: every file that lists it is re-keyed
 

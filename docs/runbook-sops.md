@@ -53,9 +53,9 @@ for neither.
 
    It compares every governed file against the rule `.sops.yaml` picks for it and names
    any key missing or extra. Run it before you commit; `sops-guard` runs the same check
-   at the gate. Where it does not exist yet (another repo, below), read the recipients
-   by eye — `yq '.sops.age[].recipient' <file>` — against that repo's `.sops.yaml`, and
-   treat any extra or missing key as re-encrypt before anything else happens.
+   at the gate. In another repo, point it at that repo: `--root <its clone>` reads that
+   repo's `.sops.yaml` and files the same way (all five box repos, 2026-10-03). Treat any
+   extra or missing key it names as re-encrypt before anything else happens.
 
 ## Editing this repo's secrets
 
@@ -67,9 +67,9 @@ creation rules match by path. Steps 3–6 still apply.
 `cd` into that repo, use ITS devShell if it has one (age-plugin-yubikey must be in
 PATH), pass `--config` explicitly, and run the recipient check against THAT repo's
 `.sops.yaml` when done. Never edit foreign secrets from this repo's directory — that is
-the mistake that opened [[sops-recipient-guard]]. ⚠ The five box repos have no recipient
-check of their own yet ([[sops-recipient-guard-box-repos]]), so there the reading is by
-eye and this rule is the only guard.
+the mistake that opened [[sops-recipient-guard]]. ⚠ The five box repos' own gates do not
+run the recipient check yet ([[sops-recipient-guard-box-repos]]), so run this repo's
+against them by hand (step 6, `--root`): nothing else will.
 
 ## When a recipient changes
 
@@ -110,6 +110,10 @@ on 2026-10-01 the dry activation listed fifteen pods, six containers and
 `foundryvtt-smoke-start`, and nothing on nas or kopia. No reboot. Pick the moment, and
 look at the hub for a recording or a job in flight first.
 
+In a box repo the landing is the box's ordinary one: a Pi switches and reboots once
+(tryboot), and nixci switches without a reboot — on 2026-10-03 the dry activations of all
+five re-keyed systems listed a dbus reload and nothing else.
+
 ### Before a re-key is merged
 
 On a branch nothing is at risk: git still holds every file as it was. The risk is the
@@ -121,12 +125,21 @@ So every reader opens the new files before the merge:
    `tools/sops-rekey.sh --list …` finds nothing left.
 2. **Each YubiKey, alone.** `sops decrypt <file> > /dev/null` with one key plugged in at a
    time. Use `secrets/nixmain-store.yaml` and `secrets/nixsurfer-store.yaml`: no machine
-   reads those two, so no other step proves them.
+   reads those two, so no other step proves them. The re-key itself never reads a new
+   file back — it decrypts the old one — so a YubiKey's copy in a new file is proven only
+   here. To be sure the decrypt came from the key you mean, give sops that key alone:
+   `SOPS_AGE_KEY_FILE` pointing at a file that holds only what `age-plugin-yubikey
+   --identity` prints with that key plugged in (a pointer to the key, not a secret).
 3. **Each flake host** builds the branch and dry-activates it. sops-nix decrypts for real
    in a dry activation — it renders a new generation under `/run/secrets.d/` and leaves
    `/run/secrets` pointing at the live one — so this proves the host opens every file it
    reads, lists what would restart, and comparing the two generations proves that no value
-   changed:
+   changed. ⚠ **The exit code is not the verdict.** `dry-activate` exits 0 when sops-nix
+   cannot decrypt — fired on wallpi on 2026-10-03 with a copy that lacked wallpi's own
+   entry: it printed `failed to decrypt … 0 successful groups required, got 0` and
+   `Activation script snippet 'setupSecrets' failed (1)`, wrote no new generation, and
+   exited 0. The verdict is that no such line was printed and that a new generation
+   appeared whose files equal the live ones, name by name and byte by byte:
 
        src=$(nix flake metadata --json . | jq -r .path)
        nix copy --no-check-sigs --to ssh://root@<host> "$src"
@@ -151,5 +164,18 @@ So every reader opens the new files before the merge:
 5. **watchpi** opens each file it reads with the `sops` its Gatus wrapper uses and its own
    key (`/var/lib/manamesh/age.key`), output discarded. After the landing, restart Gatus
    once, so the long-running reader has opened them too.
-6. **The break-glass copy**, when that key changed: the drill in
+6. **Each box with its own repo** — buildpi, wallpi, watchpi, forgepi and nixci, when
+   their repo is re-keyed — proves itself the way a flake host does, except that msa2
+   builds its system and the box only downloads it. The branch's tree goes to msa2
+   (`git archive <branch> | ssh root@msa2 'tar -x -C <dir>'`, so the station evaluates
+   nothing), msa2 builds `path:<dir>#nixosConfigurations.<box>.config.system.build.toplevel`
+   (for a Pi 5 with the vendor cache flags buildpi's `modules/pibuilder.nix` passes), and
+   the box fetches that system from the estate cache, which serves whatever is in msa2's
+   store: `sudo nix-store --realise <toplevel> --max-jobs 0` with
+   `http://nixcache.manamesh.org:5000` and its key as extra substituter — the Pi
+   self-update's own command; nixci has both in its settings. Then the dry activation and
+   the comparison, as root on the box (`daniel@<box>`, passwordless sudo). On 2026-10-03
+   msa2 built each of the five in 6–66 s (15–21 small derivations), and each box rendered
+   every secret equal to its live one.
+7. **The break-glass copy**, when that key changed: the drill in
    [`runbook-breakglass.md`](runbook-breakglass.md).
