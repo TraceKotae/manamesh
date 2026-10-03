@@ -1034,7 +1034,10 @@
         #      address the image does not carry, a directory with nothing to read;
         #   6. the vault sites' look (app/quartz/quartz.config.vault.yaml, [[quartz-v5-vault-sites]]):
         #      a site published with that file, and each difference it makes read back from the
-        #      pages against the same vault on upstream's defaults.
+        #      pages against the same vault on upstream's defaults;
+        #   7. obsidianai's links (app/obsidianai/src/note_links.py): the address it computes for a
+        #      note and the note it finds for a [[wikilink]], against the pages and the links Quartz
+        #      made of a vault of awkward names (app/quartz/links-check.py).
         quartz-fixture =
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
@@ -1043,7 +1046,7 @@
           in assert nixpkgs.lib.assertMsg p.caDeclared
             "app/quartz: the image must ship cacert and declare SSL_CERT_FILE — git-lfs and the OG-image font fetch use it";
           pkgs.runCommand "quartz-fixture"
-            { nativeBuildInputs = [ p.nodejs p.publish p.quartzSettings p.noAnalytics p.outsideGuard p.analyticsGuard ]; } ''
+            { nativeBuildInputs = [ p.nodejs p.publish p.quartzSettings p.noAnalytics p.outsideGuard p.analyticsGuard pkgs.python3 ]; } ''
             export HOME=$TMPDIR
             fail() { echo "quartz-fixture: $*" >&2; exit 1; }
             tree=${p.quartz}/opt/quartz
@@ -1232,6 +1235,43 @@
               --expect "":graph --expect "":search --expect "":explorer --expect second-note:katex --expect diagram:mermaid \
               || fail "site-probe refused the site published with the vault settings (above)"
             echo "the vault settings: every marked difference read back from the site"
+
+            # 7. obsidianai's links. It computes a note's address and the note a [[wikilink]] names
+            # in Python — Quartz's own two rules, written a second time. A vault of awkward names is
+            # published with the vault settings, and links-check compares what that file answers
+            # with the pages and the links Quartz made. Then the same check on a copy of the file
+            # that does not lowercase, which it must refuse by name, and on a vault with nothing
+            # in it, which it must call unread.
+            l=repos/links/vault
+            mkdir -p $l/Folder $l/Topic $l/A $l/B $l/Maps $l/Briefing $l/Cases/One
+            printf -- '---\ntitle: Links\n---\n\n- [[Second Note]]\n- [[second note]]\n- [[Deep Note]]\n- [[Folder/Deep Note]]\n- [[Deep Note|the deep one]]\n- [[Second Note#A Heading]]\n- [[Topic]]\n- [[Topic/Topic]]\n- [[R&D 100%%]]\n- [[Über Uns]]\n- [[One/Case One]]\n- [[A/Same]]\n- [[Same]]\n- [[Nope]]\n- [[Map One.png]]\n- [[2026-07-05]]\n' > $l/index.md
+            printf '# Second Note\n\n## A Heading\n\nText.\n' > "$l/Second Note.md"
+            printf '# Deep Note\n' > "$l/Folder/Deep Note.md"
+            printf '# A note named like its folder\n' > $l/Topic/Topic.md
+            printf '# An ampersand and a percent sign\n' > "$l/R&D 100%.md"
+            printf '# An umlaut\n' > "$l/Über Uns.md"
+            printf '# A question mark and a hash\n' > "$l/Was? Wie #1.md"
+            printf '# One of two\n' > $l/A/Same.md
+            printf '# The other\n' > $l/B/Same.md
+            printf '# Found by the end of its path\n' > "$l/Cases/One/Case One.md"
+            printf '# The morning briefing has this shape\n' > $l/Briefing/2026-07-05.md
+            cp "repos/site/vault/Maps/Map One.png" "$l/Maps/Map One.png"
+            cp --no-preserve=mode ${./app/quartz/quartz.config.vault.yaml} repos/links/quartz.config.yaml
+            (cd repos/links && SITE=vault SLUG=links quartz-publish --work "$TMPDIR/work" --root "$TMPDIR/sites") \
+              || fail "the publish of the links vault failed"
+            linkscheck() { python3 ${./app/quartz/links-check.py} "$@"; }
+            linkscheck ${./app/obsidianai/src/note_links.py} $l "$TMPDIR/sites/vault/links" \
+              || fail "obsidianai's note_links.py and Quartz disagree about an address or a link (above)"
+            mkdir wrong-rule && sed 's/\.lower()//' ${./app/obsidianai/src/note_links.py} > wrong-rule/note_links.py
+            if cmp -s wrong-rule/note_links.py ${./app/obsidianai/src/note_links.py}; then fail "the wrong copy of note_links.py is the right one — nothing was taken out of it"; fi
+            rc=0; linkscheck wrong-rule/note_links.py $l "$TMPDIR/sites/vault/links" 2> links-wrong.log || rc=$?
+            [ "$rc" = 1 ] || { cat links-wrong.log; fail "links-check answered $rc on a rule that does not lowercase, want 1"; }
+            grep -q '^links-check: Second Note.md: .*redirect page' links-wrong.log || { cat links-wrong.log; fail "links-check's refusal does not name Second Note.md as landing on a redirect page"; }
+            grep -q '^links-check: \[\[second note\]\]: note_links links nothing, Quartz links second-note.html' links-wrong.log || { cat links-wrong.log; fail "links-check's refusal does not name the link Quartz resolves and the wrong rule does not"; }
+            echo "links-check refused the rule that does not lowercase: $(grep -c '^links-check: ' links-wrong.log) line(s)"
+            mkdir no-notes
+            rc=0; linkscheck ${./app/obsidianai/src/note_links.py} no-notes "$TMPDIR/sites/vault/links" 2> /dev/null || rc=$?
+            [ "$rc" = 2 ] || fail "links-check answered $rc on a vault with nothing in it, want 2"
             touch $out
           '';
 

@@ -38,7 +38,5 @@ GIT:
 - File changes you make are committed and pushed to the vault repository automatically by the system after you finish. Do not ask whether to commit, and do not run git commit or git push yourself. You may still use read-only git commands (git log, git diff, git status, git show) when they help you understand history.
 
 QUARTZ SITE:
-- This vault is rendered as a website at {quartz_site_url}/
-- Vault paths map to URLs: `folder/note-name.md` → `{quartz_site_url}/folder/note-name`
-- When you mention a note you created or modified, include the web link so the user can view it on mobile. Format: `[note-name]({quartz_site_url}/folder/note-name)`
-- The site rebuilds from CI after each git push, so new or changed notes appear within a few minutes.
+- This vault is published as a website at {quartz_site_url}/ and rebuilt after each git push, so new or changed notes appear there within a few minutes.
+- When you mention a note in a reply, write it as a [[wikilink]], the way one note links another. The system turns it into a link to the note's page, and adds one for every note you created or modified — do not write web addresses for notes yourself.

@@ -775,3 +775,23 @@ def test_a_file_written_into_a_hidden_case_still_commits(origin_repo, monkeypatc
     files = subprocess.run(["git", "-C", str(bare), "ls-tree", "-r", "--name-only", "main"],
                            check=True, capture_output=True, text=True).stdout.split()
     assert {"vault/cases/b/b-new.md", "vault/cases/a/a-note.md", "vault/cases/b/b-y.md"} <= set(files)
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_tracked_files_lists_the_index_not_the_disk(origin_repo, monkeypatch):
+    # The notes an answer may link are what the publish job builds: every file git tracks below
+    # the vault — a case the sparse checkout keeps off the disk included, an untracked file not,
+    # and a name git would quote in its plain listing as it is.
+    monkeypatch.delenv("OBSIDIANAI_GITLAB_TOKEN", raising=False)
+    work, _bare = origin_repo
+    for rel in ("vault/cases/a/case-a.md", "vault/cases/b/b-y.md", "vault/Über uns.md"):
+        (work / rel).parent.mkdir(parents=True, exist_ok=True)
+        (work / rel).write_text("x\n")
+    assert git_ops.commit_and_push(str(work), "seed notes").success
+    git_ops.set_sparse(str(work), ["/*", "!/vault/cases/*/*", "/vault/cases/*/case-*.md",
+                                   "/vault/cases/a/**"])
+    assert not (work / "vault/cases/b/b-y.md").exists()
+    (work / "vault" / "not-added.md").write_text("x\n")
+    assert set(git_ops.tracked_files(str(work), "vault")) == {
+        "vault/cases/a/case-a.md", "vault/cases/b/b-y.md", "vault/Über uns.md"}
+    assert {"README.md", "vault/Über uns.md"} <= set(git_ops.tracked_files(str(work)))

@@ -80,7 +80,8 @@ the estate owns, as a YAML document so the file's comments survive:
 [`quartz.config.vault.yaml`](quartz.config.vault.yaml) is the look of Daniel's vault sites: upstream's
 defaults with the differences that make a v5 site look as these sites did under v4, each marked
 `# vault:` in the file. A vault repo carries a copy as its `quartz.config.yaml`, with its own title,
-colours and footer link, and a new vault repo starts from it. What it changes: every link is a full
+colours and footer link, and a new vault repo starts from it
+([`app/obsidianai/seed/`](../obsidianai/seed/README.md)). What it changes: every link is a full
 page load; breadcrumbs are on every page, the index too; the search and the dark-mode button each
 have a line of their own; the explorer and the table of contents show on a desktop only, and no
 explorer on a folder or a tag page; a note's tags sit under its title; a note is dated by its
@@ -113,6 +114,9 @@ holds the three reports and what to do here when one is fixed):
 - **Addresses are lowercase.** A page whose path had a capital keeps a redirect page at its old
   address; an old folder address (`/Briefing/`), tag address or file address answers 403 or 404
   (Daniel, 2026-10-03, asked whether that may break on these four sites, which only he reads: *"ok"*).
+  The links obsidianai posts into these sites are computed by the same rule, in its own code
+  ([`app/obsidianai/README.md`](../obsidianai/README.md), "Links to notes are built in code") —
+  the gate's test below holds that copy to Quartz.
 - **`->`, `=>` and `<-` stay as typed.** v4 drew them as arrows.
 - **Two `~` can strike through what lies between them**: `about ~20 W here and (~€120) there`
   strikes "20 W here and (". v4 left such tildes alone.
@@ -222,7 +226,19 @@ that is not installed, one that throws, two notes on one address, a font the sit
 the guards' own exits. Last it publishes a site with the vault sites' settings
 (`quartz.config.vault.yaml`) and reads each of that file's differences back from the pages, against
 the same vault on upstream's defaults — a mark upstream renames fails on that control, never passes
-for want of looking. It is rebuilt when the image, that file or the test changes.
+for want of looking.
+
+Its last step is for obsidianai, which computes a note's address and the note a `[[wikilink]]` names
+in Python (`app/obsidianai/src/note_links.py`) — Quartz's own two rules, written a second time. The
+test publishes a vault of awkward names (capitals, spaces, `&`, `%`, `?`, `#`, an umlaut, a note named
+like its folder, two notes of one name) and [`links-check.py`](links-check.py) compares: every file is
+served at the address that code gives it, as that note's own page and never a redirect page; and for
+each `[[wikilink]]` on the vault's index page, that code and Quartz open the same file, or neither
+opens one. Exit 0 agreed, 1 a difference (each named), 2 it could not look. The same step runs it on a
+copy of the Python file that does not lowercase and on a vault with nothing in it, and wants 1 and 2.
+
+The test is rebuilt when the image, the vault settings file, obsidianai's `note_links.py` or the
+test itself changes.
 
 ## Backup — EXEMPT
 

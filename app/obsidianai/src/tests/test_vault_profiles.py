@@ -320,8 +320,14 @@ class TestContentSubdir:
         assert p.content_subdir == "vault"                      # slashes trimmed
         assert str(p.agent_cwd) == "/data/vaults/daily/work/vault"
         assert p.content_rel("vault/journal/2026-09-04.md") == "journal/2026-09-04.md"
-        assert p.content_rel("quartz.config.ts") is None        # outside the vault
+        assert p.content_rel("quartz.config.yaml") is None      # outside the vault
         assert p.content_rel("vaultx/a.md") is None             # prefix, not a dir
+
+    def test_site_url(self):
+        p = _profile(quartz_render=True, quartz_slug="buddy", content_subdir="vault")
+        assert p.site_url("https://vault.manamesh.org/") == "https://vault.manamesh.org/buddy"
+        assert p.site_url("") == ""                             # no base configured
+        assert _profile().site_url("https://vault.manamesh.org") == ""   # publishes no site
 
     def test_rejects_dotdot(self):
         with pytest.raises(ValueError):

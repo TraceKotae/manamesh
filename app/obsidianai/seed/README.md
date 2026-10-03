@@ -1,49 +1,45 @@
-# obsidianai seed — restoring the obsidianbuddy vault
+# obsidianai seed — what a new vault repo starts from
 
-P1 of ADR-0030: bring the daily vault online at `vault.manamesh.org/buddy/`,
-**before** the bot exists, so the publish half is proven independently. The
-content is restored from the backup but the *publishing* is the estate's
-(Quartz → `/var/lib/sites`), so this is a re-platform, not a raw restore.
+A vault obsidianai works in is a repo under `campaigns/` on gitlab.manamesh.org: the notes
+under `vault/`, and at the root the few files that publish them as a site under
+`vault.manamesh.org`. The four live ones — obsidianbuddy, manamesh-vault, research-de and
+avernus-dm-vault — carry the same set, and a new one starts from it:
 
-## What's here
-- `restructure.sh` — history-preserving move of the backed-up vault into the
-  `vault/` layout the publish job expects, + the original Quartz theme lifted to
-  the repo root, + URL retargeting, + the publish stub. Runs read-only against
-  the backup (clones it).
-- `obsidianbuddy.gitlab-ci.yml` — the publish stub `restructure.sh` installs as
-  the new repo's `.gitlab-ci.yml` (`include`s `ci/recording-pipeline.yml`,
-  `SITE=vault SLUG=buddy`).
+| file at the repo's root | where it comes from | what changes in it |
+|---|---|---|
+| `.gitlab-ci.yml` | [`obsidianbuddy.gitlab-ci.yml`](obsidianbuddy.gitlab-ci.yml), the publish stub | `CAMPAIGN`, `SLUG` and the comment's names |
+| `quartz.config.yaml` | [`app/quartz/quartz.config.vault.yaml`](../../quartz/quartz.config.vault.yaml), the vault sites' look | `pageTitle`, the footer link, and the colours if the site has its own |
+| `.gitattributes`, `.gitignore`, `.nc-repo-sync` | a live vault repo | nothing — PDFs, images and other files go through Git LFS |
+| `vault/index.md` | written for it | the site's front page |
 
-## Operator steps (GitOps boundary — needs mesh + GitLab admin)
-1. **Create the project** `campaigns/obsidianbuddy` in the estate GitLab
-   (Private; same group as the campaign repos so the cross-project `include`,
-   the `pipeline` runner lane, and the `/var/lib/sites` rw mount all apply —
-   `runbook-phase8-campaigns.md` §P2.2).
-2. **Restructure + push:**
-   ```sh
-   app/obsidianai/seed/restructure.sh          # clones the backup, restructures, prints WORKDIR
-   cd <WORKDIR>
-   git remote add origin https://gitlab.manamesh.org/campaigns/obsidianbuddy.git
-   git push origin --all && git push origin --tags && git lfs push --all origin
-   ```
-3. **Grant access:** add the `obsidianai` bot user **Maintainer** on the project
-   (the worker pushes notes here in P4); confirm the `campaigns` group is on the
-   monorepo's CI job-token allowlist and the bot is **Reporter** on
-   `manamesh/manamesh` (already true for the campaigns bot — the `include`
-   resolves through it).
-4. **Verify the gate:** the push to `main` triggers a `publish` pipeline (only
-   that job runs); when green, `https://vault.manamesh.org/buddy/` serves the
-   restored vault from a mesh peer in `acc_vault`. `/avernus-dm/` + `/avernus/`
-   unchanged.
-5. **Merge the manamesh P1 PR** (the `sites/landing/profiles-vault.yaml` "buddy"
-   card) so the private landing links the now-live `/buddy/`.
+That is how research-de was made on 2026-09-24, from manamesh-vault's first commit
+([[obsidianai-research-room]]). A repo with a `quartz.config.yaml` is built by Quartz v5
+([`app/quartz/README.md`](../../quartz/README.md)); the publish owns the site's address, so
+`baseUrl` in the copy decides nothing. The gate publishes a fixture vault with the same settings
+file on every rebuild of the image, so a copy of it builds.
 
-## Notes
-- **History + LFS preserved** — the 26 image/PDF LFS objects come across via
-  `git lfs push --all`. For a clean single-commit seed instead, `git checkout
-  --orphan` before step 2 (loses the bot's audit trail).
-- **Theme** — the original `quartz.config.ts`/`quartz.layout.ts` are stock
-  Quartz v4 (v4.5.2-compatible); the publish job overlays them, preserving the
-  "Obsidian Buddy" look. If a future Quartz bump breaks them, delete both from
-  the repo root and the job falls back to stock + the `CAMPAIGN` title.
-- This is re-runnable for disaster recovery: re-seed from the backup, force-push.
+## Steps (they need the mesh and GitLab admin)
+
+1. **Create the project** `campaigns/<repo>` in the estate's GitLab — private, in the same
+   group as the other vault repos, so the cross-project `include`, the `pipeline` runner lane
+   and the `/var/lib/sites` mount all apply (`docs/runbook-phase8-campaigns.md`, P2.2).
+2. **Push the files above** as its first commit on `main`.
+3. **Check the access.** research-de needed no member of its own: it was created private, with
+   LFS on and `main` protected for Maintainers, and the worker pushes to it as the `campaigns`
+   group's bot.
+4. **Read the publish:** the push runs the `publish` job alone; when it is green,
+   `https://vault.manamesh.org/<slug>/` serves the front page to a peer in `acc_vault`.
+5. **The room** is a change in this repo, not in the vault: the vault's profile
+   (`config/vault-profiles.yaml`), its prompt, the test pins and its card on the landing page
+   (`sites/landing/profiles-vault.yaml`).
+
+## Where obsidianbuddy came from
+
+obsidianbuddy is older than the estate. In June 2026 it was restored from the old GitLab's
+backup by a one-off script, `restructure.sh`, which moved the notes under `vault/` and lifted
+the vault's Quartz v4 settings (`quartz.config.ts`, `quartz.layout.ts`) to the root. The script
+left this folder on 2026-10-03 with the v4 settings it wrote ([[quartz-v5-vault-sites]]); it is
+in git's history (`f74ff0e0`). It is not how a vault repo is recovered: the repos live in
+GitLab, and GitLab's backup holds them, notes and LFS files alike
+([`docs/runbook-backups.md`](../../../docs/runbook-backups.md)) — the old backup is the vault as
+it was in June.

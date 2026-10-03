@@ -377,9 +377,11 @@ def test_assemble_writes_note_speaks_and_pings(tmp_path, monkeypatch):
     assert client.audio and client.audio[0][2] == ["daily"]
     assert client.audio[0][0].endswith(".opus")
     assert Path(client.audio[0][0]).read_bytes() == b"OPUS"
-    # The text ping links the published note.
+    # The text ping links the published note at the page's own address — the site
+    # lowercases it, and /buddy/Briefing/<date> would be a redirect page.
     msg, vaults = client.notifications[0]
-    assert vaults == ["daily"] and f"/buddy/Briefing/{date}" in msg
+    assert vaults == ["daily"] and f"https://vault.manamesh.org/buddy/briefing/{date}" in msg
+    assert "/Briefing/" not in msg
     assert "audio unavailable" not in msg
     # Job file archived.
     assert not (work / "recording-jobs" / "pending" / f"{date}__briefing.json").exists()

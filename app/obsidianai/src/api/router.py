@@ -22,6 +22,7 @@ from api.schemas import (
     VaultSearchResult,
 )
 from bot.help import render_help
+from note_links import page_url
 from vault_profiles import get_profile_by_id
 
 logger = logging.getLogger(__name__)
@@ -377,11 +378,8 @@ def _format_ask_claude_message(
         settings = request.app.state.settings
         if settings.quartz_base_url and vault_id:
             profile = get_profile_by_id(_vault_profiles(request), vault_id)
-            if profile and profile.quartz_render and profile.quartz_slug:
-                quartz_url_prefix = (
-                    f"{settings.quartz_base_url.rstrip('/')}"
-                    f"/{profile.quartz_slug}"
-                )
+            if profile:
+                quartz_url_prefix = profile.site_url(settings.quartz_base_url)
 
         message += "\n\n"
         for change in vault_changes:
@@ -407,8 +405,9 @@ def _format_ask_claude_message(
                 and path.endswith(".md")
                 and action != "delete"
             ):
-                slug_path = path[:-3]
-                message += f"\U0001f517 [{slug_path}]({quartz_url_prefix}/{slug_path})\n"
+                # The page's own address, not the path: the site lowercases it and
+                # writes a dash for every space (note_links.py).
+                message += f"\U0001f517 [{path[:-3]}]({page_url(quartz_url_prefix, path)})\n"
 
     fetched_urls = result.get("fetched_urls")
     if fetched_urls:

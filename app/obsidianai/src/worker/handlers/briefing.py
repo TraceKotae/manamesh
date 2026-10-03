@@ -50,6 +50,7 @@ from handlers.recording import (
     _assert_diff_in_scope,
     _sync_recording_vault,
 )
+from note_links import page_url
 from speech import strip_for_speech
 from tts_client import TtsClient, TtsError
 from vault.git_ops import TOKEN_ENV, add_local_exclude, check_remote, commit_and_push
@@ -467,4 +468,6 @@ def _note_url(config: Settings, profile: VaultProfile, date: str) -> str:
     slug = getattr(profile, "quartz_slug", None) or "buddy"
     if not base:
         return f"{NOTE_DIR}/{date}.md"
-    return f"{base}/{slug}/Briefing/{date}"
+    # The note's page, at the address the site gives it (note_links.py): NOTE_DIR below
+    # the vault's root, in lowercase.
+    return page_url(f"{base}/{slug}", f"{NOTE_DIR.removeprefix('vault/')}/{date}.md")

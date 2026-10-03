@@ -281,6 +281,13 @@ class VaultProfile(BaseModel):
             return repo_rel[len(prefix):]
         return None
 
+    def site_url(self, base_url: str) -> str:
+        """This vault's published site under `base_url` (QUARTZ_BASE_URL), without a
+        trailing slash — "" for a vault that publishes none, or with no base set."""
+        if base_url and self.quartz_render and self.quartz_slug:
+            return f"{base_url.rstrip('/')}/{self.quartz_slug}"
+        return ""
+
     def mount_link(self, mount: ReadOnlyMount) -> tuple[Path, str | None]:
         """(absolute symlink path, clone-relative exclude pattern) for a mount.
         The link sits in the agent's cwd; the exclude pattern is what keeps it

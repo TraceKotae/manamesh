@@ -54,6 +54,7 @@ _stub(
     set_sparse=lambda *a, **k: None,
     reset_clean=lambda *a, **k: None,
     file_landed_at=lambda *a, **k: None,
+    tracked_files=lambda *a, **k: [],
 )
 
 from claude import runner  # noqa: E402 — the lifted Claude Code runner
@@ -238,8 +239,46 @@ def test_content_change_strips_vault_and_flags_strays():
     prof = _vaulted()
     assert ask_claude._content_change(prof, {"action": "create", "path": "vault/journal/x.md"}) == \
         {"action": "create", "path": "journal/x.md"}
-    stray = ask_claude._content_change(prof, {"action": "modify", "path": "quartz.config.ts"})
-    assert stray["outside_vault"] is True and stray["path"] == "quartz.config.ts"
+    stray = ask_claude._content_change(prof, {"action": "modify", "path": "quartz.config.yaml"})
+    assert stray["outside_vault"] is True and stray["path"] == "quartz.config.yaml"
+
+
+_SITES = types.SimpleNamespace(quartz_base_url="https://vault.manamesh.org")
+
+
+def test_link_notes_links_what_git_tracks_in_the_vault(monkeypatch):
+    # The answer's links are built from the clone's tracked files below the vault — the
+    # tree the publish job builds — so a file beside the vault is no note, and the
+    # address is the page's own (note_links.py; the rules themselves: test_note_links.py).
+    asked = []
+    monkeypatch.setattr(ask_claude, "tracked_files", lambda path, under: asked.append((path, under)) or [
+        "vault/hobbies/Bambu Lab.md", "vault/index.md", "quartz.config.yaml", "README.md",
+    ])
+    out = ask_claude._link_notes(
+        "Done: [[Bambu Lab]], not [[README]], and "
+        "https://vault.manamesh.org/buddy/Hobbies/Bambu-Lab too.", _SITES, _vaulted())
+    assert out == ("Done: [Bambu Lab](https://vault.manamesh.org/buddy/hobbies/bambu-lab), not "
+                   "[[README]], and https://vault.manamesh.org/buddy/hobbies/bambu-lab too.")
+    assert asked == [("/w", "vault")]
+
+
+def test_link_notes_leaves_a_vault_without_a_site_alone(monkeypatch):
+    monkeypatch.setattr(ask_claude, "tracked_files",
+                        lambda *a: pytest.fail("a vault with no site was listed"))
+    text = "See [[Bambu Lab]] at https://vault.manamesh.org/buddy/Hobbies/Bambu-Lab."
+    assert ask_claude._link_notes(text, _SITES, _writable()) == text            # publishes none
+    assert ask_claude._link_notes(
+        text, types.SimpleNamespace(quartz_base_url=""), _vaulted()) == text     # no base set
+
+
+def test_link_notes_failing_costs_the_links_not_the_answer(monkeypatch, caplog):
+    def boom(*a):
+        raise RuntimeError("git ls-files timed out after 60s")
+    monkeypatch.setattr(ask_claude, "tracked_files", boom)
+    text = "See [[Bambu Lab]]."
+    with caplog.at_level("ERROR"):
+        assert ask_claude._link_notes(text, _SITES, _vaulted()) == text
+    assert "links of an answer in vault daily were not built" in caplog.text
 
 
 def test_commit_and_push_delivers_stranded_commits(monkeypatch):

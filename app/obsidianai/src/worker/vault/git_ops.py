@@ -641,6 +641,14 @@ def changed_paths(path: str) -> list[str]:
     return paths
 
 
+def tracked_files(path: str, under: str = "") -> list[str]:
+    """Repo-relative paths of every file git tracks below `under` (the whole clone when
+    empty) — read from the index, so a file a sparse checkout keeps off the disk is listed
+    too, and nothing untracked or excluded is. What the publish job builds a site from."""
+    out = _run_git(path, "ls-files", "-z", "--", under or ".")
+    return [p for p in out.split("\0") if p]
+
+
 def check_remote(path: str, token_env: str = TOKEN_ENV) -> bool:
     """Return True if the git remote is reachable and authenticated.
 

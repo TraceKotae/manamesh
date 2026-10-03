@@ -254,6 +254,46 @@ beside the vault shows in the footer as `⚠️ … outside the vault (not publi
 The headless recording lanes leave the field unset: their handlers spell `vault/`
 themselves and read the transcript through a mount at the root.
 
+### Links to notes are built in code (since 2026-10-03)
+
+Three things link into a published vault site: the reply footer's `🔗` line, the morning
+briefing's ping, and what the agent itself writes in an answer. All three are built by
+`src/note_links.py`, and the agent is given no address rule (Daniel, 2026-10-03: *"yes in
+code is better. […] I dont think too much of that should be visibile in the prompt at all
+actually."*) — its prompt says only that the vault is a website and that a note is mentioned
+as a `[[wikilink]]`.
+
+- **A note's address** is the one Quartz v5 gives it: the path below `vault/` in lowercase,
+  a dash for every space, `.md` dropped. `vault/Briefing/2026-10-03.md` is
+  `…/buddy/briefing/2026-10-03`. The path as written opens a redirect page, and a path with a
+  space in it opens nothing.
+- **A `[[wikilink]]` in an answer** becomes a link to the note's page. The worker finds the
+  note the way the site does — the one file of that name, or the one whose path ends in it,
+  in any case; failing that, as a path from the vault's root — among the files git tracks
+  under `vault/`, after the run's commit. So a note the run just made is found, and so is a
+  case the sparse checkout keeps off the disk. A name with no page, or with two, stays as
+  written: no link is made to a page that is not there. `[[note#heading]]` links the note,
+  `[[note|shown]]` keeps its text, and an embed (`![[…]]`) and anything in code are left alone.
+- **An address the agent typed out** under `vault.manamesh.org` is rewritten to the page's
+  own. A conversation opened before the change keeps its old instruction to write the link
+  itself until it ends, because the prompt is given once, on the first turn.
+
+The lookup answers with the file, not with an address, so another surface over the same
+vault — the SilverBullet space of [[research-silverbullet]] — can build its own address from
+the same answer.
+
+**The two rules are Quartz's, written a second time**, and a press moves Quartz. The gate
+holds them together on every rebuild: `checks.quartz-fixture` publishes a vault of awkward
+names, and `app/quartz/links-check.py` compares this file's answers with the pages and the
+links Quartz made of it — then runs the same comparison on a copy of the file that does not
+lowercase, which it must refuse.
+
+**What it cannot see.** A folder the vault's `quartz.config.yaml` tells Quartz to leave out
+(`ignorePatterns`: `private`, `templates`) is not modelled, so a link into one would open
+nothing; no vault has such a folder (2026-10-03). And when an answer's links cannot be built
+at all — the clone could not be listed — the answer is posted as the agent wrote it, and the
+worker's journal says `The links of an answer in vault <id> were not built`; nothing pages.
+
 ### Two push failures, two answers
 
 `worker/vault/git_ops.py`: a push GitLab **refuses** (`! [rejected]` — someone
