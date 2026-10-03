@@ -795,3 +795,57 @@ def test_tracked_files_lists_the_index_not_the_disk(origin_repo, monkeypatch):
     assert set(git_ops.tracked_files(str(work), "vault")) == {
         "vault/cases/a/case-a.md", "vault/cases/b/b-y.md", "vault/Über uns.md"}
     assert {"README.md", "vault/Über uns.md"} <= set(git_ops.tracked_files(str(work)))
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_changes_are_paths_as_on_disk(tmp_path):
+    # What a reply's footer is built from. Git's plain listing QUOTES a name with a non-ASCII byte
+    # ("vault/\303\234ber Gr\303\266\303\237e.md"), and the quoted form read as a path outside
+    # the vault: the note got "outside the vault (not published)" and no link (measured
+    # 2026-10-03 in the dnd room). And a rename came out as one line holding both paths. Now:
+    # every path as it is on disk, and a rename as its two halves.
+    repo = tmp_path / "r"
+    (repo / "vault").mkdir(parents=True)
+    for name in ("Über Größe.md", "old name.md", "gone.md"):
+        (repo / "vault" / name).write_text("x\n")
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.email", "t@t")
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "seed")
+    (repo / "vault" / "Über Größe.md").write_text("changed\n")
+    (repo / "vault" / "R&D 100%.md").write_text("new\n")
+    (repo / "vault" / "Ünï \"quoted\".md").write_text("new\n")
+    _git(repo, "mv", "vault/old name.md", "vault/new name.md")
+    (repo / "vault" / "gone.md").unlink()
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "one run")
+    changes = {(c["action"], c["path"]) for c in git_ops.get_changed_files(str(repo))}
+    assert changes == {
+        ("modify", "vault/Über Größe.md"),
+        ("create", "vault/R&D 100%.md"),
+        ("create", 'vault/Ünï "quoted".md'),
+        ("delete", "vault/old name.md"),
+        ("create", "vault/new name.md"),
+        ("delete", "vault/gone.md"),
+    }
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_changed_paths_are_paths_as_on_disk(tmp_path):
+    # The same quoting in `git status`: an untracked or modified file with a non-ASCII name came
+    # back with its bytes spelled as octal escapes. As on disk now, a rename's destination still.
+    repo = tmp_path / "r"
+    (repo / "vault").mkdir(parents=True)
+    (repo / "vault" / "Größe.md").write_text("x\n")
+    (repo / "vault" / "old name.md").write_text("x\n")
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.email", "t@t")
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "seed")
+    (repo / "vault" / "Größe.md").write_text("changed\n")
+    (repo / "vault" / "Über uns.md").write_text("new\n")
+    _git(repo, "mv", "vault/old name.md", "vault/new name.md")
+    assert set(git_ops.changed_paths(str(repo))) == {
+        "vault/Größe.md", "vault/Über uns.md", "vault/new name.md"}

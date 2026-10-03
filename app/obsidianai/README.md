@@ -278,6 +278,13 @@ as a `[[wikilink]]`.
   own. A conversation opened before the change keeps its old instruction to write the link
   itself until it ends, because the prompt is given once, on the first turn.
 
+The footer's list of changed notes is read from git with every path as it is on disk
+(`git diff --name-status -z --no-renames`, `worker/vault/git_ops.py`): a note with an umlaut
+in its name gets its link like any other, and a renamed note shows as its old path deleted
+and its new one created. Git's plain listing quotes such a name, and until 2026-10-03 the
+quoted form was read as a path outside the vault — the footer said "outside the vault (not
+published)" and gave no link.
+
 The lookup answers with the file, not with an address, so another surface over the same
 vault — the SilverBullet space of [[research-silverbullet]] — can build its own address from
 the same answer.

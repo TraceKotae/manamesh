@@ -567,22 +567,23 @@ def _push_main(path: str, authed: str, *, committed: bool, stranded: int) -> Pus
 
 
 def _changes_since(path: str, base: str) -> list[dict]:
-    """{action, path} for every file that differs between `base` and HEAD."""
+    """{action, path} for every file that differs between `base` and HEAD, each path as it
+    is on disk. `-z`, because git's plain listing QUOTES a name with a non-ASCII byte
+    (`"vault/\\303\\234ber.md"`): read as a path, that lies outside the vault, and the reply's
+    footer said so and gave the note no link (measured 2026-10-03). `--no-renames`, so a
+    renamed note is its two halves — the old path deleted, the new one created — and not
+    one line holding both paths."""
     try:
-        output = _run_git(path, "diff", "--name-status", base, "HEAD")
+        output = _run_git(path, "diff", "--name-status", "-z", "--no-renames", base, "HEAD")
     except GitError:
         return []
+    fields = output.split("\0")
     changes = []
-    for line in output.strip().split("\n"):
-        if not line.strip():
-            continue
-        parts = line.split("\t", 1)
-        if len(parts) == 2:
-            status_code, filepath = parts
-            action = {"A": "create", "M": "modify", "D": "delete"}.get(
-                status_code, "modify"
-            )
-            changes.append({"action": action, "path": filepath})
+    for status_code, filepath in zip(fields[::2], fields[1::2]):
+        action = {"A": "create", "M": "modify", "D": "delete"}.get(
+            status_code, "modify"
+        )
+        changes.append({"action": action, "path": filepath})
     return changes
 
 
@@ -624,20 +625,20 @@ def changed_paths(path: str) -> list[str]:
     untracked, renamed). Used by the recording diff-scope guard to assert the
     agent only wrote inside the allowed roots before committing. A rename
     `old -> new` contributes the NEW path. .git/info/exclude'd entries (the
-    read-only mount symlinks) never appear here — `git status` honours it."""
-    out = _run_git(path, "status", "--porcelain")
+    read-only mount symlinks) never appear here — `git status` honours it.
+    `-z`: each path as it is on disk — the plain listing quotes a name with a
+    non-ASCII byte and spells its bytes as octal escapes."""
+    fields = _run_git(path, "status", "--porcelain", "-z").split("\0")
     paths: list[str] = []
-    for line in out.splitlines():
-        if not line.strip():
+    i = 0
+    while i < len(fields):
+        entry = fields[i]
+        i += 1
+        if len(entry) < 4:
             continue
-        entry = line[3:]  # strip the two XY status columns + the separating space
-        if " -> " in entry:  # rename/copy: take the destination
-            entry = entry.split(" -> ", 1)[1]
-        entry = entry.strip()
-        if entry.startswith('"') and entry.endswith('"'):
-            entry = entry[1:-1]  # git quotes paths with odd chars
-        if entry:
-            paths.append(entry)
+        if "R" in entry[:2] or "C" in entry[:2]:
+            i += 1  # rename/copy: this field is the destination, the next one its source
+        paths.append(entry[3:])  # strip the two XY status columns + the separating space
     return paths
 
 

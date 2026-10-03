@@ -155,6 +155,7 @@ def test_the_footer_links_the_page_not_the_path():
     msg = _format_ask_claude_message("answer", {"vault_changes": [
         {"action": "create", "path": "content/Location/Cloud Peaks.md"},
         {"action": "modify", "path": "content/NPC/Mad Maggie.md"},
+        {"action": "create", "path": "brainstorms/Link Test/Über Größe.md"},
         {"action": "delete", "path": "content/NPC/Gone.md"},
         {"action": "create", "path": "attachments/Map One.png"},
         {"action": "modify", "path": "quartz.config.yaml", "outside_vault": True},
@@ -163,7 +164,9 @@ def test_the_footer_links_the_page_not_the_path():
     # the text is the path Daniel knows the note by; the address is the page's own
     assert f"\U0001f517 [content/Location/Cloud Peaks]({site}/content/location/cloud-peaks)\n" in msg
     assert f"\U0001f517 [content/NPC/Mad Maggie]({site}/content/npc/mad-maggie)\n" in msg
-    assert msg.count("\U0001f517") == 2          # no link for a deleted note, a file or a stray
+    assert (f"\U0001f517 [brainstorms/Link Test/Über Größe]"
+            f"({site}/brainstorms/link-test/%C3%BCber-gr%C3%B6%C3%9Fe)\n") in msg
+    assert msg.count("\U0001f517") == 3          # no link for a deleted note, a file or a stray
     assert "\U0001f4c1 Location: content/Location/Cloud Peaks.md\n" in msg
     assert "outside the vault (not published): quartz.config.yaml" in msg
 
