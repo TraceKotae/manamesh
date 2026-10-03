@@ -1031,7 +1031,10 @@
         #   4. the publish refuses, leaving nothing served: v4 settings, a plugin that is not
         #      installed, a plugin that throws, two pages on one address, a font the site cannot serve;
         #   5. the tools' own refusals: no settings file, a CDN host planted in a page, a library
-        #      address the image does not carry, a directory with nothing to read.
+        #      address the image does not carry, a directory with nothing to read;
+        #   6. the vault sites' look (app/quartz/quartz.config.vault.yaml, [[quartz-v5-vault-sites]]):
+        #      a site published with that file, and each difference it makes read back from the
+        #      pages against the same vault on upstream's defaults.
         quartz-fixture =
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
@@ -1167,6 +1170,57 @@
             [ "$rc" = 2 ] || fail "outside-guard answered $rc on a directory with nothing to read, want 2"
             rc=0; outside-guard not-there /fixture || rc=$?
             [ "$rc" = 2 ] || fail "outside-guard answered $rc on a missing directory, want 2"
+
+            # 6. The vault sites' look. Every vault repo carries a copy of quartz.config.vault.yaml as
+            # its quartz.config.yaml; the fixture vault is published with THAT file, and each of its
+            # `# vault:` differences is read back from the pages — against step 1's site, the same
+            # vault on upstream's defaults, so a mark upstream renames fails on the control and a
+            # check never passes for want of looking.
+            mkdir -p repos/vaultlook && cp -r repos/site/vault repos/vaultlook/
+            cp --no-preserve=mode ${./app/quartz/quartz.config.vault.yaml} repos/vaultlook/quartz.config.yaml   # the store's copy is read-only; a checkout's is not
+            (cd repos/vaultlook && SITE=vault SLUG=vaultlook quartz-publish --work "$TMPDIR/work" --root "$TMPDIR/sites") \
+              || fail "the publish with the vault settings failed"
+            v=$TMPDIR/sites/vault/vaultlook
+            differs() {  # differs <page> <mark> <upstream's defaults write it: yes|no> <what the vault settings do>
+              local page=$1 mark=$2 control=$3 what=$4
+              if [ "$control" = yes ]; then
+                grep -q -- "$mark" "$s/$page" || fail "the control lost its mark: upstream's defaults no longer write $mark into $page ($what)"
+                if grep -q -- "$mark" "$v/$page"; then fail "the vault settings — $what — and $page still carries $mark"; fi
+              else
+                if grep -q -- "$mark" "$s/$page"; then fail "the control lost its mark: upstream's defaults now write $mark into $page ($what)"; fi
+                grep -q -- "$mark" "$v/$page" || fail "the vault settings — $what — and $page does not carry $mark"
+              fi
+            }
+            differs second-note.html readermode yes "no reader-mode button"
+            differs index.html note-properties yes "no properties panel"
+            differs index.html flex-component yes "the search and the dark-mode button each on a line of its own"
+            differs folder/index.html 'class="explorer' yes "no explorer on a folder page"
+            differs tags/alpha.html 'class="explorer' yes "no explorer on a tag page"
+            differs index.html breadcrumb-container no "breadcrumbs on the index page too"
+            differs index.html 'class="tags' no "a note's tags under its title"
+            differs second-note.html desktop-only no "the explorer and the table of contents on a desktop only"
+            grep -q 'class="explorer' "$v/second-note.html" || fail "the vault settings lost the explorer on a note's page"
+            grep -q 'href="https://vault.manamesh.org/"' "$v/index.html" || fail "the vault settings' footer link is not on the page"
+            for f in CNAME favicon.ico; do
+              test -e "$s/$f" || fail "the control lost its mark: upstream's defaults no longer write $f"
+              if test -e "$v/$f"; then fail "the vault settings switch $f off, and the site carries one"; fi
+            done
+            # Every link a full page load: the single-page router is the one script that listens for the
+            # browser's back button.
+            routers() {
+              local n=0 f
+              while IFS= read -r -d "" f; do
+                if grep -q popstate "$f"; then n=$((n + 1)); fi
+              done < <(find "$1" -path "$1/static/lib" -prune -o -name '*.js' -print0)
+              echo "$n"
+            }
+            [ "$(routers "$s")" -ge 1 ] || fail "the control lost its mark: no script of a default site listens for popstate"
+            [ "$(routers "$v")" = 0 ] || fail "the vault settings switch the single-page router off, and a script still listens for popstate"
+            node ${p.probe} --chromium "$chromium" --serve "$v" --prefix /vaultlook \
+              --page "" --page second-note --page diagram --page folder/ \
+              --expect "":graph --expect "":search --expect "":explorer --expect second-note:katex --expect diagram:mermaid \
+              || fail "site-probe refused the site published with the vault settings (above)"
+            echo "the vault settings: every marked difference read back from the site"
             touch $out
           '';
 

@@ -1,0 +1,293 @@
+# app/quartz/quartz.config.vault.yaml — the look of Daniel's vault sites under Quartz v5
+# (app/quartz/README.md, "Settings"; [[quartz-v5-vault-sites]]).
+#
+# A vault repo carries a copy of this file at its root as `quartz.config.yaml`, with its own title,
+# colours and footer link; a repo that carries one is built by Quartz v5. It is upstream's
+# `quartz.config.default.yaml` with the differences that make a v5 site look as the vault sites did
+# under v4 — each marked `# vault:` below. The gate's test publishes a site with THIS file and reads
+# the marked lines back from the pages (checks.quartz-fixture), so a Quartz move that changes what one
+# of them rests on stops at the press's gate, not at a publish.
+#
+# What the publish owns, whatever this file says: `baseUrl`, both `fontOrigin`s and `analytics`.
+configuration:
+  pageTitle: Vault                # vault: the repo's own title
+  pageTitleSuffix: ""
+  enableSPA: false                # vault: every link is a full page load, as under v4
+  enablePopovers: true
+  analytics: null                 # vault: none — the publish forces this
+  locale: en-US
+  baseUrl: vault.manamesh.org/vault   # the publish writes <host>/<SLUG> here
+  ignorePatterns:
+    - private
+    - templates
+    - .obsidian
+    - .quartz                     # vault: carried over from the v4 settings
+  theme:
+    fontOrigin: local             # vault: the site serves its own fonts — the publish forces this
+    cdnCaching: true
+    typography:
+      header: Schibsted Grotesk
+      body: Source Sans Pro
+      code: IBM Plex Mono
+    colors:                       # vault: a repo may carry its own (research-de, avernus-dm)
+      lightMode:
+        light: "#faf8f8"
+        lightgray: "#e5e5e5"
+        gray: "#b8b8b8"
+        darkgray: "#4e4e4e"
+        dark: "#2b2b2b"
+        secondary: "#284b63"
+        tertiary: "#84a59d"
+        highlight: rgba(143, 159, 169, 0.15)
+        textHighlight: "#fff23688"
+      darkMode:
+        light: "#161618"
+        lightgray: "#393639"
+        gray: "#646464"
+        darkgray: "#d4d4d4"
+        dark: "#ebebec"
+        secondary: "#7b97aa"
+        tertiary: "#84a59d"
+        highlight: rgba(143, 159, 169, 0.15)
+        textHighlight: "#b3aa0288"
+plugins:
+  - source: "@quartz-community/created-modified-date"
+    enabled: true
+    options:
+      defaultDateType: modified
+      priority:                   # vault: no `git`, as under v4
+        - frontmatter
+        - filesystem
+    order: 10
+  - source: "@quartz-community/syntax-highlighting"
+    enabled: true
+    options:
+      theme:
+        light: github-light
+        dark: github-dark
+      keepBackground: false
+    order: 20
+  - source: "@quartz-community/obsidian-flavored-markdown"
+    enabled: true
+    options:
+      enableInHtmlEmbed: false
+      enableCheckbox: false       # vault: a task's box is drawn, not clickable, as under v4
+    order: 30
+  - source: "@quartz-community/github-flavored-markdown"
+    enabled: true
+    order: 40
+  - source: "@quartz-community/table-of-contents"
+    enabled: true
+    order: 50
+    layout:
+      position: right
+      priority: 30
+      display: desktop-only       # vault: as under v4
+  - source: "@quartz-community/crawl-links"
+    enabled: true
+    options:
+      markdownLinkResolution: shortest
+    order: 60
+  - source: "@quartz-community/description"
+    enabled: true
+    order: 70
+  - source: "@quartz-community/latex"
+    enabled: true
+    options:
+      renderEngine: katex
+    order: 80
+  - source: "@quartz-community/citations"
+    enabled: false
+    order: 85
+  - source: "@quartz-community/hard-line-breaks"
+    enabled: false
+    order: 90
+  - source: "@quartz-community/ox-hugo"
+    enabled: false
+    order: 91
+  - source: "@quartz-community/roam"
+    enabled: false
+    order: 92
+  - source: "@quartz-community/quartz-fonts"
+    enabled: true
+  - source: "@quartz-themes/core"
+    enabled: false
+    options:
+      theme: tokyo-night
+      mode: both
+  - source: "@quartz-community/remove-draft"
+    enabled: true
+  - source: "@quartz-community/explicit-publish"
+    enabled: false
+  - source: "@quartz-community/alias-redirects"
+    enabled: true
+  - source: "@quartz-community/content-index"
+    enabled: true
+    options:
+      enableSiteMap: true
+      enableRSS: true
+  - source: "@quartz-community/favicon"
+    enabled: false                # vault: the v4 sites carried none
+  - source: "@quartz-community/og-image"
+    enabled: false                # vault: the v4 sites made no link-preview images
+  - source: "@quartz-community/cname"
+    enabled: false                # vault: the v4 sites wrote no CNAME file
+  - source: "@quartz-community/canvas-page"
+    enabled: true
+  - source: "@quartz-community/content-page"
+    enabled: true
+  - source: "@quartz-community/folder-page"
+    enabled: true
+  - source: "@quartz-community/tag-page"
+    enabled: true
+  - source: "@quartz-community/explorer"
+    enabled: true
+    layout:
+      position: left
+      priority: 50
+      display: desktop-only       # vault: as under v4 — and off the folder and tag pages (layout, below)
+  - source: "@quartz-community/graph"
+    enabled: true
+    layout:
+      position: right
+      priority: 10
+  - source: "@quartz-community/search"
+    enabled: true
+    layout:                       # vault: on its own line, not in upstream's toolbar row — as under v4
+      position: left
+      priority: 20
+  - source: "@quartz-community/backlinks"
+    enabled: true
+    layout:
+      position: right
+      priority: 50
+  - source: "@quartz-community/article-title"
+    enabled: true
+    layout:
+      position: beforeBody
+      priority: 10
+  - source: "@quartz-community/content-meta"
+    enabled: true
+    layout:
+      position: beforeBody
+      priority: 20
+  - source: "@quartz-community/tag-list"
+    enabled: true                 # vault: a note's tags under its title, as under v4
+    layout:
+      position: beforeBody
+      priority: 30
+  - source: "@quartz-community/page-title"
+    enabled: true
+    layout:
+      position: left
+      priority: 10
+  - source: "@quartz-community/darkmode"
+    enabled: true
+    layout:                       # vault: under the search, not beside it — as under v4
+      position: left
+      priority: 30
+  - source: "@quartz-community/reader-mode"
+    enabled: false                # vault: v5's own addition
+    layout:
+      position: left
+      priority: 35
+      group: toolbar
+  - source: "@quartz-community/breadcrumbs"
+    enabled: true
+    layout:                       # vault: on every page, the index too — as under v4
+      position: beforeBody
+      priority: 5
+  - source: "@quartz-community/comments"
+    enabled: false
+    options:
+      provider: giscus
+      options: {}
+    layout:
+      position: afterBody
+      priority: 10
+  - source: "@quartz-community/footer"
+    enabled: true
+    options:
+      links:                      # vault: the repo's own footer link
+        Daniel's vaults: https://vault.manamesh.org/
+    layout:
+      position: footer
+      priority: 50
+  - source: "@quartz-community/recent-notes"
+    enabled: false
+  - source: "@quartz-community/spacer"
+    enabled: true
+    options: {}
+    order: 25
+    layout:
+      position: left
+      priority: 15                # vault: before the search, so a phone shows title, gap, search, dark mode — as under v4
+      display: mobile-only
+  - source: "@quartz-community/bases-page"
+    enabled: true
+    options: {}
+    order: 50
+  - source: "@quartz-community/note-properties"
+    enabled: true                 # it is also what reads a note's frontmatter
+    options:
+      includeAll: false
+      includedProperties:
+        - description
+        - tags
+        - aliases
+      excludedProperties: []
+      hidePropertiesView: true    # vault: no properties panel on the page — v5's own addition
+      delimiters: ---
+      language: yaml
+    order: 5
+    layout:
+      position: beforeBody
+      priority: 15
+      display: all
+  - source: "@quartz-community/unlisted-pages"
+    enabled: true
+    options: {}
+    order: 45
+  - source: "@quartz-community/encrypted-pages"
+    enabled: true
+    options:
+      iterations: 600000
+      passwordField: password
+      unlistWhenEncrypted: false
+      outputPath: static/encryptedContentIndex.json
+    order: 900
+  - source: "@quartz-community/stacked-pages"
+    enabled: false
+    layout:
+      position: afterBody
+      priority: 50
+      display: all
+layout:
+  groups:
+    toolbar:
+      priority: 35
+      direction: row
+      gap: 0.5rem
+  byPageType:
+    "404":
+      positions:
+        beforeBody: []
+        left: []
+        right: []
+    content: {}
+    # vault: no explorer and no tag list on a folder or a tag page. `exclude` is compared with the
+    # plugin's whole source, so the bare name upstream's default uses here excludes nothing.
+    folder:
+      exclude:
+        - "@quartz-community/explorer"
+        - "@quartz-community/tag-list"
+      positions:
+        right: []
+    tag:
+      exclude:
+        - "@quartz-community/explorer"
+        - "@quartz-community/tag-list"
+      positions:
+        right: []
+    canvas: {}
+    bases: {}

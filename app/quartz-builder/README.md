@@ -3,8 +3,9 @@
 A **CI-only tool image** (no compose, no sidecar, no unit of its own): Quartz's source tree at
 one pinned commit with its `node_modules` baked in at `/opt/quartz`, plus slim node 22, bash,
 coreutils, sed, grep, rsync, a CA bundle, git + git-lfs, `lfs-pointer-guard`, `quartz-no-analytics`
-and `analytics-guard`. The `publish` jobs of `ci/recording-publish.yml`,
-`ci/recording-pipeline.yml` and `ci/recording-meetings.yml` run on it: they copy the tree
+and `analytics-guard`. The `publish` job of `ci/recording-publish.yml` and the `publish-v4` job
+of `ci/recording-pipeline.yml` run on it — the campaign wikis, and a vault repo that has not moved
+to Quartz v5 yet ([`app/quartz/`](../quartz/README.md), "Which sites it builds"): they copy the tree
 (`cp -aL /opt/quartz /tmp/quartz`), overlay the content repo's `quartz.config.ts` /
 `quartz.layout.ts` / `quartz-plugins/` exactly as they always did, and build with
 `node quartz/bootstrap-cli.mjs build`. Nothing is cloned or npm-installed at publish time any

@@ -22,7 +22,7 @@
 # `systemctl start gitlab-mirror.service` on msa2, went with the push unit).
 #
 # ⚠ Read 2026-09-03 ([[ci-tool-images-nix]]): this template is NOT inert — avernus-dm-vault,
-# obsidianbuddy, manamesh-vault and research-de (2026-09-24) include it for the main-branch `publish` job
+# obsidianbuddy, manamesh-vault and research-de (2026-09-24) include it for the main-branch publish jobs
 # below — but its session stages are DEAD: ADR-0038 retired notes/wikilink/analyze/finalize
 # from the tool (`python -m app.cli` knows transcribe and land-enqueue only), and no ingest
 # targets those repos. Kept as record; the image line follows the live templates.
@@ -136,26 +136,65 @@ finalize:
   script:
     - python -m app.cli finalize
 
-# publish — MAIN-branch job (P4.4): the finalize MERGE commit (deliberately
-# unskipped) triggers this; vault/** edits by hand land the same way. Builds
-# the repo's vault/ with the BAKED Quartz tree of the store-built quartz-builder
-# image (app/quartz-builder/image.nix — Quartz's version lives there; nothing is
-# cloned or npm-installed at publish time since 2026-09-03) and writes it STRAIGHT
-# into the served webroot (/var/lib/sites/$SITE/$SLUG/ — the pipeline lane's
-# rw mount; the dndlog/vault containers serve it RO, so publishing restarts
-# NOTHING). Per-repo theming: the repo's own quartz.config.ts /
-# quartz.layout.ts / quartz-plugins/ overlay the clone when present (meetings
-# has none — stock config + a title from CAMPAIGN); the pipeline OWNS
-# deployment addressing by sed-ing baseUrl to $SITE-host/$SLUG, because the
-# repo configs carry historical values (tailscale-era hardcodes, env shims).
-# It also switches analytics off in the settings, whatever the repo's own say,
-# and refuses a built site whose script files carry a loader
-# ([[meetings-site-analytics]], app/quartz-builder/README.md).
+# publish — the MAIN-branch jobs (P4.4): a push to main that touches vault/** or the repo's
+# Quartz settings rebuilds the site and writes it STRAIGHT into the served webroot
+# (/var/lib/sites/$SITE/$SLUG/ — the pipeline lane's rw mount; the dndlog/vault containers
+# serve it RO, so publishing restarts NOTHING).
+#
+# WHICH Quartz builds a repo is read off the repo itself ([[quartz-v5-vault-sites]]; Daniel,
+# 2026-10-03, to the repo's own settings file deciding instead of a variable each repo sets:
+# "agree."): a repo that carries `quartz.config.yaml` is built by Quartz v5 (`publish`), one
+# that does not is still built by v4 (`publish-v4`). So a repo moves in ONE
+# commit — the YAML in, v4's quartz.config.ts / quartz.layout.ts out — and goes back with that
+# commit's revert, and no repo carries a switch that outlives v4. `rules:exists` on a job is
+# answered from the repo the pipeline runs in, never from this template's own repo. `publish-v4`
+# and both `exists` lines leave when the last repo has moved ([[quartz-v4-leaves]]).
+
+# Quartz v5 — the store-built `quartz:ci` image (app/quartz/image.nix) and its one script,
+# `quartz-publish` (app/quartz/README.md): the repo's quartz.config.yaml laid over the image's
+# tree, the address owned by the publish, analytics off, the fonts and libraries served by the
+# site, every fault Quartz reports with exit 0 refused, and the rsync only after its three guards.
 publish:
   stage: publish
   needs: []
   tags: [pipeline]
   rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      exists:
+        - quartz.config.yaml
+      changes:
+        paths:
+          - vault/**/*
+          - quartz.config.yaml
+  image:
+    name: quartz:ci   # loaded: app/quartz/image.nix — docker-loaded onto msa2's daemon by hosts/msa2/ci-images.nix
+    pull_policy: never  # never pulled from anywhere — a missing load fails the job by name
+  timeout: 1h
+  variables:
+    GIT_LFS_SKIP_SMUDGE: "1"   # the checkout stays pointer-only: recordings are never smudged
+  script:
+    # vault/'s own LFS files (images, PDFs), and nothing else — --include keeps recordings/ out
+    # ([[publish-lfs-pointers]]; the image carries git-lfs and its filter config).
+    - git lfs pull --include="vault/**"
+    - quartz-publish
+
+# Quartz v4 — a repo that has not moved yet. Builds the repo's vault/ with the BAKED Quartz
+# tree of the store-built quartz-builder image (app/quartz-builder/image.nix — Quartz's version
+# lives there; nothing is cloned or npm-installed at publish time since 2026-09-03). Per-repo
+# theming: the repo's own quartz.config.ts / quartz.layout.ts / quartz-plugins/ overlay the
+# clone when present (stock config + a title from CAMPAIGN otherwise); the pipeline OWNS
+# deployment addressing by sed-ing baseUrl to $SITE-host/$SLUG, because the repo configs carry
+# historical values (tailscale-era hardcodes, env shims). It also switches analytics off in the
+# settings, whatever the repo's own say, and refuses a built site whose script files carry a
+# loader ([[meetings-site-analytics]], app/quartz-builder/README.md).
+publish-v4:
+  stage: publish
+  needs: []
+  tags: [pipeline]
+  rules:
+    - exists:
+        - quartz.config.yaml
+      when: never   # the repo has moved: `publish` above builds it
     - if: '$CI_COMMIT_BRANCH == "main"'
       changes:
         paths:

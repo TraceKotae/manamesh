@@ -11,10 +11,20 @@ the move is [[quartz-v5]], one group of sites at a time.
 
 ## Which sites it builds
 
-The meetings site (`vault.manamesh.org/meetings/`), whose publish job in `ci/recording-meetings.yml`
-names `quartz:ci` ([[quartz-v5-pilot]]); that template is included by meeting-minutes alone. It moved
-in the change after the one that loaded this image — a job that names something new in an image
-lands after the image, never with it. The other six sites stay on v4 until their sessions move them.
+- **The meetings site** (`vault.manamesh.org/meetings/`), whose publish job in
+  `ci/recording-meetings.yml` names `quartz:ci` ([[quartz-v5-pilot]]); that template is included by
+  meeting-minutes alone. It moved in the change after the one that loaded this image — a job that
+  names something new in an image lands after the image, never with it.
+- **A repo of `ci/recording-pipeline.yml` that carries a `quartz.config.yaml`.** That template is
+  shared by the four vault repos — obsidianbuddy, manamesh-vault, research-de and avernus-dm-vault —
+  so it carries two publish jobs and the repo's own file decides which one runs: with a
+  `quartz.config.yaml` at its root the repo is built here (`publish`), without one by v4
+  (`publish-v4`). A repo moves in one commit — the YAML in, `quartz.config.ts` and
+  `quartz.layout.ts` out — and goes back with that commit's revert; no repo carries a switch that
+  outlives v4 ([[quartz-v5-vault-sites]]). Whether a repo has moved:
+  `glab api --hostname gitlab.manamesh.org "projects/campaigns%2F<repo>/repository/files/quartz.config.yaml?ref=main" | jq -r .file_path`.
+
+The two campaign wikis (`ci/recording-publish.yml`) stay on v4 until their session moves them.
 
 ## How a site is published
 
@@ -62,6 +72,41 @@ the estate owns, as a YAML document so the file's comments survive:
 - **no analytics** — `configuration.analytics` is set to null whatever the settings say (Daniel,
   2026-10-02: *"yes lets do it in settings - v5 proof."*). The same step is installed as
   `quartz-no-analytics <tree>`, the name v4's switch has.
+
+### The vault sites' look
+
+[`quartz.config.vault.yaml`](quartz.config.vault.yaml) is the look of Daniel's vault sites: upstream's
+defaults with the differences that make a v5 site look as these sites did under v4, each marked
+`# vault:` in the file. A vault repo carries a copy as its `quartz.config.yaml`, with its own title,
+colours and footer link, and a new vault repo starts from it. What it changes: every link is a full
+page load; breadcrumbs are on every page, the index too; the search and the dark-mode button each
+have a line of their own; the explorer and the table of contents show on a desktop only, and no
+explorer on a folder or a tag page; a note's tags sit under its title; a note is dated by its
+frontmatter or its file, never by git; and what v5 adds is off or hidden — the reader-mode button,
+the properties panel, the favicon, the link-preview images and the CNAME file.
+`layout.byPageType.<type>.exclude` is compared with a plugin's whole source, so it names
+`"@quartz-community/explorer"`; the bare name upstream's default uses there excludes nothing.
+
+What a vault site still does differently under v5, measured on the four vaults before their move
+(2026-10-03, each built with this image's `quartz-publish` and opened beside the live v4 site in
+headless Chromium, a desktop and a phone, light and dark):
+
+- **Addresses are lowercase.** A page whose path had a capital keeps a redirect page at its old
+  address; an old folder address (`/Briefing/`), tag address or file address answers 404 (Daniel,
+  2026-10-03, asked whether that may break on these four sites, which only he reads: *"ok"*).
+- **A `#2`-style reference is a tag** with a tag page of its own; v4 dropped tags made only of digits
+  (Daniel, 2026-10-03: *"accept"*).
+- **A link written with a folder and a space shows the folder.** `[[Location/Cloud Peaks]]` reads
+  "Location/Cloud Peaks" where v4 wrote "Cloud Peaks": the links plugin shortens a link's text only
+  when it equals the link's address, and a space makes the two differ. No setting changes it. Count
+  them in a repo: `grep -rhoE '\[\[[^]|]*/[^]|]* [^]|]*\]\]' --include='*.md' vault | wc -l`.
+- **A folder page is titled by its name**, without v4's "Folder: " in front.
+- **The last breadcrumb is the note's name as written**; v4 put spaces for its dashes. A long one
+  wraps onto a second line on a phone.
+- **A character the site's fonts lack** — an arrow, a star — is drawn in the browser's default font:
+  the fonts plugin sets the font variables to the family's name alone, without v4's list of fallbacks.
+- **A link written in another case than its note opens the note**, so a page can list backlinks it
+  did not have.
 
 ## What Quartz reports and the publish refuses
 
@@ -149,7 +194,10 @@ sandbox, with no network, and opens what it wrote in headless Chromium. It asser
 upstream's), that every page asks only the site and draws what it should, and fires every refusal
 once: the stock defaults and each analytics provider of the tree's own list, v4 settings, a plugin
 that is not installed, one that throws, two notes on one address, a font the site cannot serve, and
-the guards' own exits. It is rebuilt when the image or the test changes.
+the guards' own exits. Last it publishes a site with the vault sites' settings
+(`quartz.config.vault.yaml`) and reads each of that file's differences back from the pages, against
+the same vault on upstream's defaults — a mark upstream renames fails on that control, never passes
+for want of looking. It is rebuilt when the image, that file or the test changes.
 
 ## Backup — EXEMPT
 
