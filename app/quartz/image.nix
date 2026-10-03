@@ -1,0 +1,218 @@
+# app/quartz/image.nix — the published sites' Quartz v5 image as a nix build ([[quartz-v5-pilot]], ADR-0075
+# and its 2026-10-02 amendment). The front door is app/quartz/README.md.
+#
+# Beside v4's image (app/quartz-builder/, `quartz-builder:ci`) until the last of the seven sites has
+# moved ([[quartz-v5]]): hosts/msa2/ci-images.nix docker-loads both onto msa2's daemon at every
+# converge, each under its own fixed tag, and a site moves when its publish job names `quartz:ci`.
+# The name is the one this image keeps when v4 has left (Daniel, 2026-10-02: "quartz:ci is good").
+# It has a folder of its own because the press refreshes a source pin's vendored files into the
+# recipe's own directory (update-press.py `copy_coupled`), so v5's package.json and lockfile cannot
+# share v4's.
+#
+# What it holds: Quartz v5's tree at ONE pinned commit with node_modules installed inside it, at
+# /opt/quartz; slim node 22; the files Quartz's plugins would load from a CDN (site-libs.nix); and the
+# publish — `quartz-publish` (publish.sh), its settings step (settings.mjs, also installed as
+# `quartz-no-analytics`), and three guards: `lfs-pointer-guard` and `analytics-guard`, shared with
+# v4's image (they live in its recipe until v4 leaves), and `outside-guard` (outside-guard.sh). A
+# publish job is the LFS pull and one line, `quartz-publish`; the gate's test runs the same script.
+#
+# THE BUILD is v4's recipe (app/quartz-builder/image.nix, whose header says why each line), with one
+# difference, measured on 2026-10-02: patchelf's rewrite corrupts sharp 0.35.4's bundled
+# libvips-cpp.so.8.18.6, and the tree then dies with a segfault at `import('sharp')` — so
+# node_modules/@img is left as shipped (its files load under the store's node, and carry their own
+# $ORIGIN run paths) and autoPatchelf runs on everything else. checks.quartz-fixture builds a site with
+# this tree, which imports sharp, on every rebuild.
+#
+# THE VERSION RULE is v4's: latest is the head of the major's branch (Quartz's own upgrade path is a
+# branch pull), so the press moves `quartzRev` + `quartzHash` + `quartzVersion` and refreshes the
+# vendored package.json and package-lock.json to the head of `v5` in one write. A head that breaks
+# the build or the gate's test stops that press at its gate (update-press.py, "point 2") — v4's
+# branch has not moved since April, v5's moves. The plugins are npm packages in that lockfile, so
+# they move with it.
+{ pkgs }:
+
+let
+  quartzSource = {
+    trackedSource = "github:jackyzha0/quartz";
+    trackedRef = "branch:v5";
+    revAttr = "quartzRev";
+    hashAttr = "quartzHash";
+    versionAttr = "quartzVersion";
+    coupledFiles = "package.json package-lock.json";
+  };
+  quartzRev = "97a2d05f80c4c50534959b1d0d41cc4b3895625e";
+  quartzHash = "sha256-O7y8S0bRO6xrMBlJ49D1LLaGlZULF3PmvF1gTzGbKfE=";
+  quartzVersion = "5.0.0-unstable-2026-09-20";
+
+  nodejs = pkgs.nodejs-slim_22;   # runtime: node only — no npm, no corepack, no python
+  nodejsFull = pkgs.nodejs_22;    # build time: npm for the offline install
+
+  src = pkgs.fetchFromGitHub {
+    owner = "jackyzha0";
+    repo = "quartz";
+    rev = quartzRev;
+    hash = quartzHash;
+  };
+
+  quartz = pkgs.stdenv.mkDerivation {
+    pname = "quartz";
+    inherit src;
+    version = quartzVersion;
+    passthru = { source = quartzSource; rev = quartzRev; };
+
+    npmDeps = pkgs.importNpmLock { npmRoot = ./.; };   # the vendored pair — never the derivation
+
+    nativeBuildInputs = [ nodejs nodejsFull pkgs.importNpmLock.npmConfigHook pkgs.autoPatchelfHook ];
+    buildInputs = [ pkgs.stdenv.cc.cc.lib ];
+
+    postPatch = ''
+      if ! cmp -s ${./package.json} package.json || ! cmp -s ${./package-lock.json} package-lock.json; then
+        echo "app/quartz: the vendored package.json / package-lock.json differ from ${quartzRev}'s — refresh them with the rev (the press does it in the same write)" >&2
+        exit 1
+      fi
+    '';
+
+    dontBuild = true;
+
+    preInstall = ''
+      find node_modules -maxdepth 2 -type d \( -name '*-musl' -o -name '*-musl-*' -o -name '*musl-x64' \) -exec rm -rf {} +
+      rm -f node_modules/.package-lock.json
+      rm -rf docs content   # upstream's own site and sample content; the job supplies the vault
+    '';
+
+    installPhase = ''
+      runHook preInstall
+      mkdir -p $out/opt/quartz
+      cp -a . $out/opt/quartz/
+      runHook postInstall
+    '';
+
+    # Everything but sharp's prebuilt libvips (header): the hook's own pass is off, and the same tool
+    # runs on each entry of node_modules but @img.
+    dontAutoPatchelf = true;
+    postFixup = ''
+      autoPatchelf -- $(find $out/opt/quartz/node_modules -mindepth 1 -maxdepth 1 ! -name '@img')
+    '';
+
+    disallowedReferences = [ nodejsFull pkgs.python3 ];
+  };
+
+  siteLibs = import ./site-libs.nix { inherit pkgs; };
+
+  # Shared with v4's image, so the two publish paths refuse the same things by the same code: the
+  # LFS pointer guard, the analytics guard and its markers, and /etc (root, and the LFS filter for the
+  # job's `git lfs pull`). They move here when v4 leaves ([[quartz-v4-leaves]]).
+  v4 = (import ../quartz-builder/image.nix { inherit pkgs; }).passthru;
+  inherit (v4) lfsPointerGuard analyticsGuard etc;
+
+  # The settings step (settings.mjs), and the name the v4 image's analytics switch has.
+  quartzSettings = pkgs.writeShellApplication {
+    name = "quartz-settings";
+    runtimeInputs = [ nodejs ];
+    text = ''exec node ${./settings.mjs} "$@"'';
+  };
+  noAnalytics = pkgs.writeShellApplication {
+    name = "quartz-no-analytics";
+    runtimeInputs = [ nodejs ];
+    text = ''
+      if [ $# -ne 1 ]; then
+        echo "usage: quartz-no-analytics <quartz tree>" >&2
+        exit 2
+      fi
+      exec node ${./settings.mjs} "$1" --no-analytics
+    '';
+  };
+
+  # The hosts a reader's browser must never be sent to by the site's own files — the CDNs Quartz's
+  # code and its plugins name, and the usual others. A host that is not here is what the gate's
+  # browser run finds (outside-guard.sh's header).
+  cdnHosts = pkgs.writeText "cdn-hosts" ''
+    cdn.jsdelivr.net
+    cdnjs.cloudflare.com
+    fonts.googleapis.com
+    fonts.gstatic.com
+    unpkg.com
+    esm.sh
+    cdn.skypack.dev
+    ga.jspm.io
+    code.jquery.com
+    ajax.googleapis.com
+    use.typekit.net
+    kit.fontawesome.com
+    use.fontawesome.com
+    stackpath.bootstrapcdn.com
+    maxcdn.bootstrapcdn.com
+    giscus.app
+    utteranc.es
+    api.iconify.design
+  '';
+  outsideGuard = pkgs.writeShellApplication {
+    name = "outside-guard";
+    runtimeInputs = [ pkgs.coreutils pkgs.findutils pkgs.gawk pkgs.gnused ];
+    text = builtins.replaceStrings [ "@cdnHosts@" ] [ "${cdnHosts}" ] (builtins.readFile ./outside-guard.sh);
+  };
+
+  publish = pkgs.writeShellApplication {
+    name = "quartz-publish";
+    runtimeInputs = [
+      nodejs pkgs.coreutils pkgs.findutils pkgs.gnused pkgs.gnugrep pkgs.rsync
+      quartzSettings noAnalytics lfsPointerGuard analyticsGuard outsideGuard
+    ];
+    text = builtins.replaceStrings
+      [ "@quartzTree@" "@siteLibs@" "@siteFonts@" ]
+      [ "${quartz}/opt/quartz" "${siteLibs}" (pkgs.lib.escapeShellArg (builtins.concatStringsSep "," siteLibs.families)) ]
+      (builtins.readFile ./publish.sh);
+  };
+
+  contents = [
+    nodejs
+    pkgs.bashInteractive   # the runner's job shell
+    pkgs.coreutils
+    pkgs.gnused
+    pkgs.gnugrep
+    pkgs.rsync
+    pkgs.cacert            # git/git-lfs over https; the OG-image plugin's font fetch at build time
+    pkgs.gitMinimal        # the vault/ LFS pull — no perl, no docs
+    pkgs.git-lfs
+    lfsPointerGuard
+    analyticsGuard
+    outsideGuard
+    quartzSettings
+    noAnalytics
+    publish
+    quartz
+    etc
+  ];
+
+  config = {
+    WorkingDir = "/opt/quartz";
+    Env = [
+      "PATH=/bin"
+      "HOME=/root"
+      "SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt"
+      "NIX_SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt"
+      "GIT_SSL_CAINFO=/etc/ssl/certs/ca-bundle.crt"
+    ];
+    # A bare `docker run` prints the publish's usage; CI always supplies its own command.
+    Cmd = [ "quartz-publish" "--help" ];
+  };
+
+in pkgs.dockerTools.streamLayeredImage {
+  name = "quartz";
+  tag = "ci";   # FIXED on purpose — hosts/msa2/ci-images.nix re-points it at every converge
+  inherit contents config;
+
+  # /tmp for the job's copy of the tree and root's home — dockerTools images ship neither.
+  fakeRootCommands = ''
+    mkdir -p tmp root
+    chmod 1777 tmp
+  '';
+
+  passthru = {
+    inherit quartz nodejs etc siteLibs publish quartzSettings noAnalytics outsideGuard
+      lfsPointerGuard analyticsGuard cdnHosts;
+    probe = ./site-probe.mjs;
+    caDeclared = builtins.elem pkgs.cacert contents
+      && builtins.elem "SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt" config.Env;
+  };
+}

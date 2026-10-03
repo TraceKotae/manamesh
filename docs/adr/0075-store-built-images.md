@@ -433,6 +433,28 @@ a `pullImage` recipe's own pin is either an attr some contract declares or carri
 lock). A new `fetchFromGitHub` with a typed rev now reds the gate on the day it is written,
 rather than being silently skipped by every press.
 
+## Amendment (2026-10-02): Quartz v5 beside v4, and the sites' own libraries
+
+**[[quartz-v5]]'s pilot ([[quartz-v5-pilot]]).** Quartz's `v5`, the recorded hold above, gets a
+recipe of its own rather than a hop: `app/quartz/image.nix`, tracking `branch:v5` under the same
+source contract, loaded as `quartz:ci` beside v4's `quartz-builder:ci` (Daniel, 2026-10-02:
+*"quartz:ci is good"*). The sites move one group at a time, each in its own change, because every
+content repo speaks v4's config dialect until its move; v4's `successorRef` stays reported until its
+recipe leaves ([[quartz-v4-leaves]]). The hold's July reason — the explorer and search fetching an
+absolute `/static/contentIndex.json` — was a fault of the `v5.0.0` tag that cut pinned, fixed upstream
+two days later and measured gone on the branch head (the goal's Briefing).
+
+**What a reader's browser fetches is served by the site** (Daniel, 2026-10-02: *"i actually prefer
+of having the dependancies loaded from inside the mesh"*, *"we host the stuff fetched in-mesh
+(font/graph etc.)"*). Quartz v5 and its plugins load fonts from Google, KaTeX and the graph's d3 and
+pixi.js from jsDelivr and Mermaid from cdnjs; the image carries those files and the publish points the
+pages at them (`app/quartz/README.md`, "Served from the site"). They are npm files, pinned by the
+`dist.integrity` npm publishes — a **sha512**, which the lint's source-hash tooth now reads too — and
+the press has no route for an npm file, so they carry `# lockstep:` markers and move by hand (Daniel,
+2026-10-03: *"yes, move them by hand and open the press task"*); the gate's test reds when a Quartz
+move makes a plugin ask for one the image does not carry. The route for npm files is
+[[press-npm-pins]], and the BPMN viewer [[bpmn-on-the-sites]] names would be the next of the kind.
+
 ## Consequences
 
 - **ADR-0073's twelve rules survive with two edits**: rule 4's `container@*` enumeration

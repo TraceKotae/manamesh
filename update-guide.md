@@ -36,6 +36,12 @@ behind" number below as a gap, not as a settled choice.
   the imagegen entry below).
 - **The Kestra engine**, held on 1.x until its 2.0 migration ([[kestra-2-migration]];
   ADR-0065's 2026-09-13 amendment; the kestra entry below).
+- **The published sites' libraries and fonts** — KaTeX, Mermaid, d3, pixi.js and three web
+  fonts, npm files the Quartz v5 image serves from the sites instead of a CDN
+  ([`app/quartz/site-libs.nix`](app/quartz/site-libs.nix)); the press has no route for an npm
+  file, and the gate reds when a Quartz move makes a plugin ask for one the image does not carry
+  (Daniel, 2026-10-03: *"yes, move them by hand and open the press task"* — [[press-npm-pins]];
+  ADR-0075's 2026-10-02 amendment).
 
 ## GitLab — both instances update by press ([[gitlab-update-path]], ADR-0075 amendment)
 
@@ -187,7 +193,7 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   the recipes: a name tag re-resolved, `3.12-alpine`, or the highest full match of a shape,
   `*.*.*` on the gate's `nixos/nix`), `# lockstep: <recipe>` (a recipe's literal copy —
   the gate's kestra and authentik jobs — moved with the recipe), `# loaded: <recipe>` (a store-built
-  image's FIXED tag the loader re-points — `dnd-worker:ci`, `quartz-builder:ci`, and the
+  image's FIXED tag the loader re-points — `dnd-worker:ci`, `quartz-builder:ci`, `quartz:ci`, and the
   Kestra flows' `localhost/kestra-task:exec` — moves with nixpkgs, never here),
   `# held: <reason>` (a digest a NAMED mechanism limit stops from moving — never resolved,
   but named HELD with its reason in every receipt so the gap stays visible). **No line
@@ -268,8 +274,9 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   as a derivation by the forge — a digest whose prefetch hash does not build cannot merge —
   and lands under the ladder like every other pin: backups first, then the reboot waves.
 - **Source pins move too, since 2026-09-04** ([[craig-upstream-on-press]], session 33 — the
-  fifth resolver, `resolve_sources`). Two images are compiled from somebody else's SOURCE at
-  a pinned rev: craig (its upstream tree, plus its fdkaac helper) and quartz-builder. Each
+  fifth resolver, `resolve_sources`). Three images are compiled from somebody else's SOURCE at
+  a pinned rev: craig (its upstream tree, plus its fdkaac helper), quartz-builder (Quartz v4) and
+  quartz (Quartz v5, `app/quartz/`, since 2026-10-02). Each
   declares a contract in its own `let` attrset — `trackedSource = "github:<owner>/<repo>"`,
   `trackedRef`, the names of the attrs the press rewrites (`revAttr`, `hashAttr`,
   `versionAttr`, `yarnHashAttr`), optional `coupledFiles`, `successorRef` and `submodules` —
@@ -283,8 +290,9 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   from the `yarn.lock` INSIDE the fetched tree, and `coupledFiles` copied out of it (quartz's
   vendored `package.json`/`package-lock.json`, whose build refuses to differ from the rev's).
   A `successorRef` is reported in every receipt and NEVER taken — craig's `master` (v3 since
-  2026-08-30, [[craig-v3-hop]]) and quartz's `v5` (the recorded hold) are migrations with
-  their own sessions. **Count the customers**:
+  2026-08-30, [[craig-v3-hop]]) and quartz-builder's `v5` are migrations with their own
+  sessions — v5 has its own recipe, which the sites move to one by one ([[quartz-v5]]).
+  **Count the customers**:
   `grep -rc 'trackedSource = ' app modules --include='*.nix' | grep -v ':0'`
   (2026-09-04: `app/quartz-builder/image.nix:1`, `app/craig/image.nix:2`).
   ⚠ **A source move is a REBUILD, not a pull** — its failure mode is a red gate that stops
@@ -805,8 +813,10 @@ What does **not** move is everything the code is built *on*.
       with `trackedBranch = "v4"` beside them (the press moves the rev to the v4 branch head
       once session 33's git-rev class lands; the vendored `package-lock.json` moves with it),
       node from the package set. The three publish templates' in-job `git clone -b v4.5.2` +
-      `npm ci` (a version nothing saw, fetched by tag name every publish) went with it. A
-      major (v5) is a hold with a reason in the recipe header, not a pending bump.
+      `npm ci` (a version nothing saw, fetched by tag name every publish) went with it. Since
+      2026-10-02 the next major builds beside it in its own recipe — `app/quartz/image.nix`,
+      `quartz:ci`, tracking `branch:v5` — and the sites move to it one group at a time
+      ([[quartz-v5]]); this box closes when v4 leaves ([[quartz-v4-leaves]]).
 - [x] **the Python app pins** — **SETTLED 2026-09-05, the box migrated itself away.**
       Its own check command now returns exactly ONE file, `app/dnd-worker/app/requirements.txt`,
       and that one is not a pin: `app/dnd-worker/image.nix` deliberately does not ship it

@@ -1014,6 +1014,162 @@
             touch $out
           '';
 
+        # quartz fixture — Quartz v5's publish image (app/quartz, [[quartz-v5-pilot]]): the image's own
+        # `quartz-publish`, the script every v5 publish job runs, on fixture repos in the sandbox (no
+        # network), then the site it wrote opened in headless Chromium. It asserts what the jobs rely
+        # on and fires every refusal once, so a Quartz move that changes what the publish rests on —
+        # a plugin's CDN address, the words Quartz reports a fault in, the address shape — fails HERE,
+        # at the press's gate, and never at a publish:
+        #   1. a repo with no settings (the meetings site) publishes under its sub-path: lowercase
+        #      addresses, a redirect page at each old one, the sub-path in every absolute address and
+        #      never upstream's own, the site's own fonts and libraries;
+        #   2. the browser: every page asks the site and nobody else, and the math, the diagram, the
+        #      graph, the search and the explorer are there — and a stock build is refused by the same
+        #      run, naming the CDN, so the probe's teeth are proven every time it is built;
+        #   3. analytics: the stock defaults refused by name, one site per provider of the tree's own
+        #      list refused, a provider on its own host published clean through the settings step;
+        #   4. the publish refuses, leaving nothing served: v4 settings, a plugin that is not
+        #      installed, a plugin that throws, two pages on one address, a font the site cannot serve;
+        #   5. the tools' own refusals: no settings file, a CDN host planted in a page, a library
+        #      address the image does not carry, a directory with nothing to read.
+        quartz-fixture =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            image = import ./app/quartz/image.nix { inherit pkgs; };
+            p = image.passthru;
+          in assert nixpkgs.lib.assertMsg p.caDeclared
+            "app/quartz: the image must ship cacert and declare SSL_CERT_FILE — git-lfs and the OG-image font fetch use it";
+          pkgs.runCommand "quartz-fixture"
+            { nativeBuildInputs = [ p.nodejs p.publish p.quartzSettings p.noAnalytics p.outsideGuard p.analyticsGuard ]; } ''
+            export HOME=$TMPDIR
+            fail() { echo "quartz-fixture: $*" >&2; exit 1; }
+            tree=${p.quartz}/opt/quartz
+            chromium=${pkgs.chromium}/bin/chromium
+            mkdir -p repos sites
+
+            # The fixture vault: a link to a note whose name has a capital and a space, math, a
+            # diagram, a note in a folder with a capital, and a file.
+            mkdir -p repos/site/vault/Folder repos/site/vault/Maps
+            printf -- '---\ntitle: Fixture\ntags: [Alpha]\n---\n\nLinks: [[Second Note]], [[Diagram]], [[Folder/Deep Note]].\n\n![[Maps/Map One.png]]\n' > repos/site/vault/index.md
+            printf -- '# Second Note\n\nBack to [[index]]. Math: $a^2+b^2=c^2$ and\n\n$$\n\\int_0^1 x^2\\,dx = \\tfrac{1}{3}\n$$\n' > "repos/site/vault/Second Note.md"
+            printf -- '# Diagram\n\n```mermaid\ngraph TD\n  A[Start] --> B{Choice}\n  B -->|yes| C[Done]\n```\n\nSee [[Second Note]].\n' > repos/site/vault/Diagram.md
+            printf -- '# Deep Note\n\nIn a folder. [[index]]\n' > "repos/site/vault/Folder/Deep Note.md"
+            printf '\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\xcf\xc0\xf0\x1f\x00\x05\x00\x01\xff\x89\x99=\x1d\x00\x00\x00\x00IEND\xaeB`\x82' > "repos/site/vault/Maps/Map One.png"
+
+            # 1. The meetings site's case: no settings in the repo.
+            (cd repos/site && SITE=vault SLUG=fixture CAMPAIGN=fixture quartz-publish --work "$TMPDIR/work" --root "$TMPDIR/sites") \
+              || fail "the publish of a repo with no settings failed"
+            s=$TMPDIR/sites/vault/fixture
+            for f in index.html second-note.html diagram.html folder/deep-note.html maps/map-one.png static/contentIndex.json \
+                     "static/lib/npm/katex@0.16.11/dist/katex.min.css" "static/lib/npm/d3@7/dist/d3.min.js" \
+                     "static/lib/npm/pixi.js@8/dist/pixi.js" "static/lib/cdnjs/mermaid/11.4.0/mermaid.esm.min.mjs"; do
+              test -s "$s/$f" || fail "the published site has no $f"
+            done
+            ls "$s"/static/fonts/*.woff2 > /dev/null || fail "the published site carries no fonts"
+            grep -q 'url=./second-note' "$s/Second-Note.html" || fail "the old address Second-Note has no redirect page to ./second-note"
+            grep -q 'href="./second-note"' "$s/index.html" || fail "index.html does not link ./second-note"
+            grep -q '<loc>https://vault.manamesh.org/fixture/second-note' "$s/sitemap.xml" || fail "the sitemap's addresses lack the sub-path"
+            grep -q '<link>https://vault.manamesh.org/fixture</link>' "$s/index.xml" || fail "the feed's address lacks the sub-path"
+            if grep -q 'quartz\.jzhao\.xyz' "$s/sitemap.xml"; then fail "the sitemap names upstream's address — the build used upstream's settings"; fi
+            if find "$s" -path "$s/static/lib" -prune -o -type f \( -name '*.html' -o -name '*.js' -o -name '*.css' \) -print0 | xargs -0 grep -l '"/static/'; then
+              fail "a root-absolute /static/ reference — it 404s under the sub-path (the July 2026 v5 cut)"
+            fi
+
+            # 2. The browser, on the site the publish wrote.
+            node ${p.probe} --chromium "$chromium" --serve "$s" --prefix /fixture \
+              --page "" --page second-note --page diagram --page folder/deep-note --page Second-Note \
+              --expect "":graph --expect "":search --expect "":explorer --expect second-note:katex --expect diagram:mermaid \
+              || fail "site-probe refused the published site (above)"
+            # ... and on a stock build of the same vault — upstream's defaults at our address, no publish
+            # step: refused, naming the CDN. The same site is step 3's stock case.
+            cp -aL "$tree" stocktree && chmod -R u+w stocktree
+            (cd stocktree \
+              && node -e 'const Y=require("yaml"),fs=require("fs"),d=Y.parseDocument(fs.readFileSync("quartz.config.default.yaml","utf8"));d.setIn(["configuration","baseUrl"],"vault.manamesh.org/fixture");fs.writeFileSync("quartz.config.yaml",d.toString())' \
+              && node quartz/bootstrap-cli.mjs build -d ../repos/site/vault -o ../stock > ../stock-build.log 2>&1) || { cat stock-build.log; fail "the stock build failed"; }
+            rc=0; node ${p.probe} --chromium "$chromium" --serve stock --prefix /fixture --page "" > probe-stock.log 2>&1 || rc=$?
+            [ "$rc" = 1 ] || { cat probe-stock.log; fail "site-probe answered $rc on a stock build, want 1"; }
+            grep -q 'cdn\.jsdelivr\.net' probe-stock.log || { cat probe-stock.log; fail "site-probe's refusal of a stock build does not name cdn.jsdelivr.net"; }
+            echo "site-probe refused the stock build: $(grep -c '^   http' probe-stock.log) outside request(s)"
+
+            # 3. Analytics. The stock defaults (Plausible) with no settings step: refused by name.
+            rc=0; analytics-guard stock 2> guard-stock.log || rc=$?
+            [ "$rc" = 1 ] || fail "analytics-guard answered $rc on a stock-defaults site, want 1"
+            grep -q 'plausible\.io' guard-stock.log || fail "the refusal of a stock-defaults site does not name plausible.io: $(cat guard-stock.log)"
+            # Every provider the tree's settings admit, each on a host of its own, is refused — read
+            # from the tree, so a provider upstream adds fails here until the markers know it.
+            providers=$(sed -n 's/^ *provider: "\([a-z0-9-]*\)".*/\1/p' "$tree/quartz/cfg.ts" | sort -u)
+            [ -n "$providers" ] || fail "no analytics provider read from quartz/cfg.ts — the provider walk has nothing to walk"
+            for pr in $providers; do
+              (cd stocktree && P="$pr" node -e 'const Y=require("yaml"),fs=require("fs"),d=Y.parseDocument(fs.readFileSync("quartz.config.default.yaml","utf8"));d.setIn(["configuration","baseUrl"],"vault.manamesh.org/fixture");d.setIn(["configuration","analytics"],d.createNode({provider:process.env.P,host:"https://analytics-fixture.invalid",scriptSrc:"https://analytics-fixture.invalid/count.js",websiteId:"fixture",siteId:"1",tagId:"G-FIXTURE",apiKey:"fixture",projectId:"fixture"}));fs.writeFileSync("quartz.config.yaml",d.toString())' \
+                && node quartz/bootstrap-cli.mjs build -d ../repos/site/vault -o "../site-$pr" > "../build-$pr.log" 2>&1) || { cat "build-$pr.log"; fail "the build with provider $pr failed"; }
+              rc=0; analytics-guard "site-$pr" 2> "guard-$pr.log" || rc=$?
+              [ "$rc" = 1 ] || fail "analytics-guard answered $rc on a site built with provider $pr, want 1 — the markers have no line that sees it"
+            done
+            echo "analytics-guard refused all $(echo "$providers" | wc -w) providers: $(echo $providers)"
+            # The same provider on its own host, through the publish: published clean of that host.
+            grep -rq 'analytics-fixture\.invalid' site-matomo || fail "the matomo site does not carry its host — the control cannot see"
+            mkdir -p repos/own && cp -r repos/site/vault repos/own/
+            (cd stocktree && node -e 'const Y=require("yaml"),fs=require("fs"),d=Y.parseDocument(fs.readFileSync("quartz.config.default.yaml","utf8"));d.setIn(["configuration","analytics"],d.createNode({provider:"matomo",host:"https://analytics-fixture.invalid",siteId:"1"}));fs.writeFileSync("../repos/own/quartz.config.yaml",d.toString())')
+            (cd repos/own && SITE=vault SLUG=own quartz-publish --work "$TMPDIR/work" --root "$TMPDIR/sites") || fail "the publish of a repo whose settings switch matomo on failed"
+            if grep -rl 'analytics-fixture\.invalid' "$TMPDIR/sites/vault/own"; then fail "the settings step ran and the site still carries the provider's host"; fi
+
+            # 4. The publish's refusals: each exits as named, says why, and serves nothing.
+            refused() {  # refused <repo> <want exit> <words> [extra quartz-publish args]
+              local name=$1 want=$2 words=$3; shift 3
+              local rc=0
+              (cd "repos/$name" && SITE=vault SLUG="case-$name" CAMPAIGN="$name" quartz-publish --work "$TMPDIR/work" --root "$TMPDIR/sites" "$@") > "$name.log" 2>&1 || rc=$?
+              [ "$rc" = "$want" ] || { cat "$name.log"; fail "the publish answered $rc on $name, want $want"; }
+              grep -q "$words" "$name.log" || { cat "$name.log"; fail "the publish's refusal of $name does not say '$words'"; }
+              [ ! -e "$TMPDIR/sites/vault/case-$name" ] || fail "the publish refused $name and served it anyway"
+              echo "refused as designed: $name ($rc) — $(grep -m1 -E 'REFUSED|cannot serve' "$name.log" | cut -c1-160)"
+            }
+            plain() { mkdir -p "repos/$1/vault"; printf '# Home\n\nA note.\n' > "repos/$1/vault/index.md"; }
+            withplugin() {  # withplugin <case> <source>
+              plain "$1"
+              (cd stocktree && S="$2" O="../repos/$1/quartz.config.yaml" node -e 'const Y=require("yaml"),fs=require("fs"),d=Y.parseDocument(fs.readFileSync("quartz.config.default.yaml","utf8"));d.get("plugins").add(d.createNode({source:process.env.S,enabled:true}));fs.writeFileSync(process.env.O,d.toString())')
+            }
+            plain v4; printf 'export default {}\n' > repos/v4/quartz.config.ts
+            refused v4 2 "Quartz v4's settings"
+            withplugin missing @quartz-community/no-such-plugin
+            refused missing 1 'Could not load plugin'
+            # A plugin that throws while loading, installed the way an npm plugin is (a scoped name, its
+            # package.json exported, its category declared) in a copy of the tree.
+            cp -aL "$tree" throwtree && chmod -R u+w throwtree
+            mkdir -p throwtree/node_modules/@fixture/thrower
+            printf '{"name":"@fixture/thrower","version":"1.0.0","type":"module","main":"index.js","exports":{".":"./index.js","./package.json":"./package.json"},"quartz":{"name":"thrower","category":"transformer","version":"1.0.0"}}\n' > throwtree/node_modules/@fixture/thrower/package.json
+            printf 'export default function FixtureThrower() { throw new Error("fixture: this plugin throws while loading") }\n' > throwtree/node_modules/@fixture/thrower/index.js
+            withplugin thrower @fixture/thrower
+            refused thrower 1 'Failed to instantiate plugin' --tree "$TMPDIR/throwtree"
+            rm -rf throwtree
+            plain collision; printf '# One\n' > repos/collision/vault/Foo.md; printf '# Two\n' > repos/collision/vault/foo.md
+            refused collision 1 'slug collision'
+            plain font
+            (cd stocktree && node -e 'const Y=require("yaml"),fs=require("fs"),d=Y.parseDocument(fs.readFileSync("quartz.config.default.yaml","utf8"));d.setIn(["configuration","theme","typography","header"],"Comic Sans MS");fs.writeFileSync("../repos/font/quartz.config.yaml",d.toString())')
+            refused font 2 'cannot serve: Comic Sans MS'
+
+            # 5. The tools' own refusals.
+            mkdir no-settings
+            rc=0; quartz-no-analytics no-settings || rc=$?
+            [ "$rc" = 2 ] || fail "quartz-no-analytics answered $rc on a tree with no settings file, want 2"
+            mkdir bad-settings && printf 'configuration: [unclosed\n' > bad-settings/quartz.config.yaml && cp bad-settings/quartz.config.yaml bad.before
+            ln -s "$tree/package.json" bad-settings/package.json && ln -s "$tree/node_modules" bad-settings/node_modules
+            rc=0; quartz-no-analytics bad-settings || rc=$?
+            [ "$rc" = 2 ] || fail "quartz-no-analytics answered $rc on settings that do not parse, want 2"
+            cmp -s bad.before bad-settings/quartz.config.yaml || fail "quartz-no-analytics refused a settings file and changed it anyway"
+            cp -r "$s" planted && printf '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/x@1/x.css">\n' >> planted/index.html
+            rc=0; outside-guard planted /fixture 2> planted.log || rc=$?
+            [ "$rc" = 1 ] && grep -q 'cdn\.jsdelivr\.net' planted.log || fail "outside-guard answered $rc on a page naming a CDN host, want 1 naming it: $(cat planted.log)"
+            cp -r "$s" unknown && printf '<script src="/fixture/static/lib/npm/nope@1/nope.js"></script>\n' >> unknown/index.html
+            rc=0; outside-guard unknown /fixture 2> unknown.log || rc=$?
+            [ "$rc" = 1 ] && grep -q 'nope@1' unknown.log || fail "outside-guard answered $rc on a library address the site does not carry, want 1 naming it: $(cat unknown.log)"
+            mkdir empty
+            rc=0; outside-guard empty /fixture || rc=$?
+            [ "$rc" = 2 ] || fail "outside-guard answered $rc on a directory with nothing to read, want 2"
+            rc=0; outside-guard not-there /fixture || rc=$?
+            [ "$rc" = 2 ] || fail "outside-guard answered $rc on a missing directory, want 2"
+            touch $out
+          '';
+
         # Kestra task image ([[kestra-task-images-loaded]], ADR-0075): the image every
         # script task in app/kestra-flows/ runs. Its effect is unobservable here — it
         # executes in a rootless podman inside a container on msa2 — so this asserts the

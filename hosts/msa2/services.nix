@@ -639,6 +639,10 @@
     # 2026-09-03): Quartz at a pinned rev with its node_modules baked in, loaded as
     # `quartz-builder:ci` for the publish jobs of ci/recording-{publish,pipeline,meetings}.yml.
     (import ../../app/quartz-builder/image.nix { inherit pkgs; })
+    # quartz — Quartz v5's publish image beside v4's ([[quartz-v5-pilot]], 2026-10-02): the same
+    # mold, its own name, `quartz:ci`, for the publish jobs that have moved to v5; v4's leaves when
+    # the last site has ([[quartz-v4-leaves]]).
+    (import ../../app/quartz/image.nix { inherit pkgs; })
   ];
 
   # craig — Phase 8: Craig-the-Discord-recorder, bog-standard upstream in a baked

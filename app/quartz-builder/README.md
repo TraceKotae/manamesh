@@ -31,15 +31,11 @@ reference — the failure shape of the July v5 cut).
   the source and fails on drift, so a rev move refreshes both files with it.
 - **Node** is the package set's `nodejs-slim_22` (upstream's `.node-version` is 22 on every
   branch) and moves with every press.
-- **A major holds.** v5 is a hold with a reason, not a pending bump, and the reason was
-  re-checked on 2026-10-01 ([[quartz-v5]]). The absolute `/static/contentIndex.json` fetch
-  that reverted the 2026-07-16 cut (404 under `vault.manamesh.org/<slug>`) was a fault of the
-  `v5.0.0` tag that cut pinned: upstream fixed it two days after the tag, and v5's branch head
-  serves under a subpath without it. The plugin lockfile left v5's tree in July; its config is
-  still YAML. What holds the pin is the move itself: every content repo speaks v4's config
-  dialect, one carries a v4 plugin, and the fixture check asserts v4's shape. A major flips by
-  a session that migrates the content repos and passes the fixture check, like a postgres
-  major — that work is queued as [[quartz-v5]].
+- **v5 builds beside this image.** Since 2026-10-02 Quartz v5 has its own image, `quartz:ci`
+  ([`app/quartz/`](../quartz/README.md)), and the sites move to it one group at a time, each in its
+  own change ([[quartz-v5]]) — every content repo speaks v4's config dialect until its move. This
+  image keeps building the rest and leaves with the last of them ([[quartz-v4-leaves]]); its
+  `successorRef` stays reported, never taken, until then.
 
 ## LFS files under `vault/`
 
@@ -94,21 +90,13 @@ carries a loader, fails the job and the served site stays as it was.
 
 ## Re-publishing a site
 
-A site is rebuilt by a push to its repo's `main` that touches `vault/**` or the settings files —
-or by a pipeline made on `main` by hand, which needs no commit, because `rules: changes` counts
-as true for a pipeline that no push made:
-
-```sh
-glab api --hostname gitlab.manamesh.org -X POST "projects/campaigns%2F<repo>/pipeline?ref=main"
-```
-
-The job log is the receipt: the image line with `pull policy of [never]`,
-`quartz-no-analytics: analytics switched off`, Quartz's `Emitted N files`, and both guards'
-lines. The served files under `/var/lib/sites/<site>/<slug>/` on msa2 then carry the job's
-time. A change to the image or to a publish template reaches a site only at its next publish,
-so a session that changes either re-publishes every site and reads each log (2026-09-24,
-2026-10-02). The publishing repos are the `campaigns/` projects whose `.gitlab-ci.yml` includes
-one of the three templates; `SITE` and `SLUG` there say where each one lands.
+How a site is rebuilt without a commit, and what a change to an image or a template owes the sites,
+is in [`app/quartz/README.md`](../quartz/README.md#re-publishing-a-site) — the same for both images.
+A v4 job's log is its receipt: the image line with `pull policy of [never]`,
+`quartz-no-analytics: analytics switched off`, Quartz's `Emitted N files`, and both guards' lines.
+The served files under `/var/lib/sites/<site>/<slug>/` on msa2 then carry the job's time. The
+publishing repos are the `campaigns/` projects whose `.gitlab-ci.yml` includes one of the three
+templates; `SITE` and `SLUG` there say where each one lands.
 
 ## What the job still reaches
 

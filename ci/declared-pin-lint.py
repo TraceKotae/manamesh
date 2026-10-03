@@ -149,8 +149,10 @@ def loaded_check(root: str, ln: dict) -> str:
     return ""
 
 
+# sha512 too: an npm file is pinned by the `dist.integrity` npm publishes, and that is a sha512
+# (app/quartz/site-libs.nix, 2026-10-02) — a source hash the sha256-only pattern could not see.
 SOURCE_HASH_RE = re.compile(
-    r'^\s*(?P<attr>[A-Za-z_][A-Za-z0-9_\'-]*)\s*=\s*"(?P<val>sha256-[A-Za-z0-9+/=]+)"\s*;'
+    r'^\s*(?P<attr>[A-Za-z_][A-Za-z0-9_\'-]*)\s*=\s*"(?P<val>sha(?:256|512)-[A-Za-z0-9+/=]+)"\s*;'
     r'(?P<rest>.*)$')
 SOURCE_MARKER_RE = re.compile(r"#\s*lockstep:\s*(?P<what>.+)$")
 
@@ -382,6 +384,16 @@ def self_test(press) -> int:
         "in 1", ""]))
     seed("app/src/bad.nix", 'let\n  h = "sha256-CCC=";\nin 1\n')
     seed("app/src/empty.nix", 'let\n  h = "sha256-DDD="; #  lockstep:   \nin 1\n')
+    # An npm file's sha512 integrity is a source hash like any other: marked, silent; bare, red.
+    seed("app/src/npm.nix", "\n".join([
+        "let",
+        '  a = { url = "u";',
+        '    hash = "sha512-EEE=="; # lockstep: the version a plugin names',
+        "  };",
+        '  b = { url = "u";',
+        '    hash = "sha512-FFF==";',
+        "  };",
+        "in 1", ""]))
     seed("app/src/refused.nix", "\n".join([
         "let", "  s = {", '    trackedSource = "github:o/r";',
         '    trackedRef = "branch:v1";', '    revAttr = "r";', "  };", "in 1", ""]))
@@ -406,6 +418,7 @@ def self_test(press) -> int:
             "%s: STALE WAIVER for gone/file.yml" % WAIVER,
             "app/src/bad.nix:2: undeclared source hash sha256-CCC=",
             "app/src/empty.nix:2: a lockstep source hash names what it moves with",
+            "app/src/npm.nix:6: undeclared source hash sha512-FFF==",
             "app/src/refused.nix: source contract refused by the press's own parser "
             "(source pin declares no hashAttr)"]
     expect("every rule fires exactly once on the seeded root (%d violations)" % len(v),
@@ -415,8 +428,8 @@ def self_test(press) -> int:
            (4, 2, 3, 1, 2))
     # A declared pin line and a `# lockstep:`-marked one are SILENT and still counted — the
     # rule is "every source hash has a home", not "every source hash moves".
-    expect("source hashes: all four seen, only the undeclared and the empty marker red",
-           stats["sources"], 4)
+    expect("source hashes: all six seen (two sha512), only the undeclared ones and the empty marker red",
+           stats["sources"], 6)
     seed(WAIVER, "# header\n")
     v2, _ = lint(root, press)
     expect("an unwaived digest in prose reds by file and line",
@@ -425,7 +438,7 @@ def self_test(press) -> int:
            any("some-fixture" in x for x in v + v2), False)
     seed("ci/a.yml", "ok:\n  image: python:3.12-alpine@%s  # tracked: 3.12-alpine\n" % D1)
     seed("docs/note.md", "clean\n")
-    for rel in ("app/src/bad.nix", "app/src/empty.nix", "app/src/refused.nix"):
+    for rel in ("app/src/bad.nix", "app/src/empty.nix", "app/src/refused.nix", "app/src/npm.nix"):
         seed(rel, 'let\n  h = "sha256-CCC="; # lockstep: goodRev\nin 1\n')
     v3, s3 = lint(root, press)
     expect("a clean root is green with the arc's floor (0 waived)", (v3, s3["waived"]), ([], 0))

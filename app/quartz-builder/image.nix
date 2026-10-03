@@ -6,7 +6,7 @@
 # pull_policy: never }`. It replaced two things at once on 2026-09-03: the in-job
 # `git clone -b v4.5.2` + `npm ci` every publish ran against GitHub and npmjs (a mutable tag name,
 # 17 s of a 22 s job, measured), and the parked Quartz v5 image the registry had built for a July
-# cutover that was reverted the same day (v5 breaks subpath serving) and nothing consumed.
+# cutover that was reverted the same day (that cut's v5 tag broke subpath serving) and nothing consumed.
 #
 # What it holds: Quartz's source tree at ONE pinned commit with node_modules installed inside it,
 # at /opt/quartz, and slim node 22. A publish job copies the tree — `cp -aL`, DEREFERENCING: the
@@ -39,11 +39,10 @@
 #     git-rev walker class, LIVE since session 33 ([[craig-upstream-on-press]]). The cutover
 #     pinned the v4.5.2 tag's commit for byte-parity with the job it replaced, and the first
 #     press after session 33 takes the 46 commits between it and the v4 head.
-#   * A MAJOR is a hold with a re-checked reason, never an autonomous hop: checks.quartz-builder-
-#     fixture must pass on the new major AND the six content repos must speak its config dialect.
-#     v5 is that hold today — its explorer and search fetch an absolute /static/contentIndex.json
-#     (404 under subpath serving; the 2026-07-16 revert), its config is YAML with a plugin
-#     lockfile, and every content repo is v4-shaped. The flip is a session, like a postgres major.
+#   * A MAJOR is a hold with a re-checked reason, never an autonomous hop. v5 got its own image
+#     instead (app/quartz/, `quartz:ci`, 2026-10-02): the sites move to it one group at a time, each
+#     in its own change, because every content repo speaks this major's config dialect
+#     ([[quartz-v5]]); this image leaves with the last of them ([[quartz-v4-leaves]]).
 #
 # THE BUILD, and why each line (measured 2026-09-03 across five scratch iterations):
 #   * ONE derivation: node_modules is installed INSIDE the tree by importNpmLock's npmConfigHook.
@@ -85,10 +84,9 @@ let
   # `quartzVersion` therefore takes nixpkgs' own shape for a branch-tracked package,
   # `<base>-unstable-<commit date>`; it is a label, and nothing keys on it.
   #
-  # `successorRef` is REPORTED in every receipt and never taken: v5 is the recorded hold —
-  # its explorer and search fetch an absolute /static/contentIndex.json (404 under subpath
-  # serving, the 2026-07-16 revert), its config is YAML with a plugin lockfile, and all six
-  # content repos are v4-shaped. The flip is a session, like a postgres major.
+  # `successorRef` is REPORTED in every receipt and never taken: v5 builds in its own image
+  # (app/quartz/image.nix, tracking `branch:v5`), and the sites move to it one by one — the
+  # successor line here stays until v4 leaves ([[quartz-v4-leaves]]).
   quartzSource = {
     trackedSource = "github:jackyzha0/quartz";
     trackedRef = "branch:v4";
