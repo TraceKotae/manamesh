@@ -98,13 +98,17 @@ set it"*). Under v5's defaults a `#number` that ends a bold or italic span becam
 span lost its bold — `**… do #2**` showed its asterisks and a tag "2" with a tag page — where v4
 left it text. With the setting the bold stays and no such tag page is made; the cost is that no
 `#word` in a note's text is a tag. A tag in a note's frontmatter still is. None of the four vaults
-carried a real one: the tag pages their v4 sites had came from references like `#3/4` too.
+carried a real one: the tag pages their v4 sites had came from references like `#3/4` too. The
+fault is reported upstream by someone else (`quartz-community/obsidian-flavored-markdown#11`); the
+setting can come out again when it is fixed, if `#word` tags are wanted.
 
 What a vault site does differently under v5, measured on the four vaults on 2026-10-03 — each built
 with this image's `quartz-publish` and opened beside the live v4 site in headless Chromium (a desktop
 and a phone, light and dark), and after the move every page's text compared with the v4 page saved
 before it. The boxes sit where they sat and the colours are the same. The differences are Quartz
-v5's and its plugins' own, and no setting was found for them:
+v5's and its plugins' own, and no setting was found for them; the folder in a link's text, the
+arrows and the tilde were reported to their plugins on 2026-10-03 ([[quartz-v5-upstream-reports]]
+holds the three reports and what to do here when one is fixed):
 
 - **Addresses are lowercase.** A page whose path had a capital keeps a redirect page at its old
   address; an old folder address (`/Briefing/`), tag address or file address answers 403 or 404
