@@ -72,6 +72,7 @@ plugins:
     options:
       enableInHtmlEmbed: false
       enableCheckbox: false       # vault: a task's box is drawn, not clickable, as under v4
+      parseTags: false            # vault: no `#word` in a note's text is a tag — a `#2` that ends bold text became one and took the bold
     order: 30
   - source: "@quartz-community/github-flavored-markdown"
     enabled: true
@@ -187,7 +188,7 @@ plugins:
       position: left
       priority: 30
   - source: "@quartz-community/reader-mode"
-    enabled: false                # vault: v5's own addition
+    enabled: false                # vault: these sites never showed the button
     layout:
       position: left
       priority: 35

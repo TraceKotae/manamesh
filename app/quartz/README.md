@@ -84,7 +84,8 @@ colours and footer link, and a new vault repo starts from it. What it changes: e
 page load; breadcrumbs are on every page, the index too; the search and the dark-mode button each
 have a line of their own; the explorer and the table of contents show on a desktop only, and no
 explorer on a folder or a tag page; a note's tags sit under its title; a note is dated by its
-frontmatter or its file, never by git; and what Quartz's defaults switch on that these sites never
+frontmatter or its file, never by git; no `#word` in a note's text is a tag (below); and what
+Quartz's defaults switch on that these sites never
 showed is off or hidden — the reader-mode button, the properties panel, the favicon, the
 link-preview images and the CNAME file. Only the properties panel is new in v5: stock v4 had the
 reader-mode button, the favicon and the link-preview images too, and these repos' own settings left
@@ -92,21 +93,22 @@ them out.
 `layout.byPageType.<type>.exclude` is compared with a plugin's whole source, so it names
 `"@quartz-community/explorer"`; the bare name upstream's default uses there excludes nothing.
 
+**Inline tags are off** (`parseTags: false` on the Obsidian plugin; Daniel, 2026-10-03: *"yes lets
+set it"*). Under v5's defaults a `#number` that ends a bold or italic span became a tag and the
+span lost its bold — `**… do #2**` showed its asterisks and a tag "2" with a tag page — where v4
+left it text. With the setting the bold stays and no such tag page is made; the cost is that no
+`#word` in a note's text is a tag. A tag in a note's frontmatter still is. None of the four vaults
+carried a real one: the tag pages their v4 sites had came from references like `#3/4` too.
+
 What a vault site does differently under v5, measured on the four vaults on 2026-10-03 — each built
 with this image's `quartz-publish` and opened beside the live v4 site in headless Chromium (a desktop
 and a phone, light and dark), and after the move every page's text compared with the v4 page saved
 before it. The boxes sit where they sat and the colours are the same. The differences are Quartz
-v5's and its plugins' own; a setting was found for one of them, and it is named there:
+v5's and its plugins' own, and no setting was found for them:
 
 - **Addresses are lowercase.** A page whose path had a capital keeps a redirect page at its old
   address; an old folder address (`/Briefing/`), tag address or file address answers 403 or 404
   (Daniel, 2026-10-03, asked whether that may break on these four sites, which only he reads: *"ok"*).
-- **A `#number` that ends a bold or italic span becomes a tag, and the span loses its bold or
-  italic**: `**… do #2**` shows its asterisks and a tag "2" with a tag page. Anywhere else a
-  `#number` stays text, as under v4. Daniel, 2026-10-03, to these references becoming tags:
-  *"accept"* — said before the lost bold was measured. The setting: `parseTags: false` in the
-  Obsidian plugin's options keeps the bold and makes no tag (measured on a probe build); then no
-  `#word` in a note's text is a tag either. Not set.
 - **`->`, `=>` and `<-` stay as typed.** v4 drew them as arrows.
 - **Two `~` can strike through what lies between them**: `about ~20 W here and (~€120) there`
   strikes "20 W here and (". v4 left such tildes alone.

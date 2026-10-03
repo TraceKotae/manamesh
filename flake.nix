@@ -1057,6 +1057,7 @@
             printf -- '# Second Note\n\nBack to [[index]]. Math: $a^2+b^2=c^2$ and\n\n$$\n\\int_0^1 x^2\\,dx = \\tfrac{1}{3}\n$$\n' > "repos/site/vault/Second Note.md"
             printf -- '# Diagram\n\n```mermaid\ngraph TD\n  A[Start] --> B{Choice}\n  B -->|yes| C[Done]\n```\n\nSee [[Second Note]].\n' > repos/site/vault/Diagram.md
             printf -- '# Deep Note\n\nIn a folder. [[index]]\n' > "repos/site/vault/Folder/Deep Note.md"
+            printf -- '# Inline\n\nAn inline #inlinetag in a sentence, and **bold that ends in #7**\n' > repos/site/vault/Inline.md
             printf '\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\xcf\xc0\xf0\x1f\x00\x05\x00\x01\xff\x89\x99=\x1d\x00\x00\x00\x00IEND\xaeB`\x82' > "repos/site/vault/Maps/Map One.png"
 
             # 1. The meetings site's case: no settings in the repo.
@@ -1183,6 +1184,9 @@
             v=$TMPDIR/sites/vault/vaultlook
             differs() {  # differs <page> <mark> <upstream's defaults write it: yes|no> <what the vault settings do>
               local page=$1 mark=$2 control=$3 what=$4
+              # a page that is not there has no mark either: unread, never clean
+              test -s "$s/$page" || fail "the control has no $page to read ($what)"
+              test -s "$v/$page" || fail "the vault settings' site has no $page to read ($what)"
               if [ "$control" = yes ]; then
                 grep -q -- "$mark" "$s/$page" || fail "the control lost its mark: upstream's defaults no longer write $mark into $page ($what)"
                 if grep -q -- "$mark" "$v/$page"; then fail "the vault settings — $what — and $page still carries $mark"; fi
@@ -1205,6 +1209,13 @@
               test -e "$s/$f" || fail "the control lost its mark: upstream's defaults no longer write $f"
               if test -e "$v/$f"; then fail "the vault settings switch $f off, and the site carries one"; fi
             done
+            # No `#word` in a note's text is a tag (parseTags: false) — and that keeps bold text that ends
+            # in a #number bold, which is why it is set. A tag from a note's frontmatter stays a tag:
+            # tags/alpha.html was read above.
+            test -e "$s/tags/inlinetag.html" || fail "the control lost its mark: upstream's defaults no longer make a tag page of an inline #tag"
+            if test -e "$v/tags/inlinetag.html"; then fail "the vault settings switch inline tags off, and the site has a tag page for one"; fi
+            grep -q '#inlinetag' "$v/inline.html" || fail "the vault settings' site does not show the inline #tag as the text it is"
+            grep -q '<strong>bold that ends in #7</strong>' "$v/inline.html" || fail "the vault settings' site lost the bold of text that ends in a #number"
             # Every link a full page load: the single-page router is the one script that listens for the
             # browser's back button.
             routers() {
