@@ -20,6 +20,7 @@
 #     state / memberships every run. Nothing else.
 #   * PASSWORDS ARE NEVER MANAGED. Creation sets a random throwaway + fires
 #     `send_reset_password_instructions` ONCE — the human sets their own from the invite link.
+#     A `bot = true` entry gets no mail at all: nobody signs in as it, so nobody holds its password.
 #     No account secret ever lives in git or sops. Display name is set at creation and then
 #     USER-OWNED — never re-asserted (so `root`'s "Administrator" and the existing "Daniel
 #     Moron" are left untouched).
@@ -120,6 +121,26 @@ let
       memberships = [
         { project = "manamesh/forgepi"; access = "maintainer"; }
         { project = "manamesh/nixci"; access = "maintainer"; }
+      ];
+    };
+    # silverbullet-sync — the worker that keeps a vault repo and its SilverBullet twin equal
+    # ([[silverbullet-sync]]; its pod is app/silverbullet-sync/). A service account nobody signs
+    # in as: `bot = true` sends no welcome mail, so the random password it is created with is
+    # held by no one, and its one credential is a personal access token — a DB-side object like
+    # every token on this instance, minted once and recorded in app/gitlab/README.md's table,
+    # its value in the pod's sops file. Maintainer, because research-de's `main` is protected
+    # and takes a push from nothing less; PROJECT-level on purpose — one line per repo it
+    # syncs, never the whole `campaigns` group, which the group tokens of obsidianai and the
+    # recording pipeline reach. A twin repo is created BEFORE its line merges here: the
+    # reconciler raises on a declared-but-missing project and would roll the deploy back.
+    "silverbullet-sync" = {
+      name = "silverbullet-sync";
+      email = "silverbullet-sync@manamesh.org";
+      admin = false;
+      enabled = true;
+      bot = true;
+      memberships = [
+        { project = "campaigns/research-de"; access = "maintainer"; }
       ];
     };
   };
@@ -483,8 +504,12 @@ in
           end
         end
 
-        # welcome invite (set-your-own-password mail) — CREATE only, and NON-fatal.
-        if created
+        # welcome invite (set-your-own-password mail) — CREATE only, and NON-fatal. Never for a
+        # `bot`: nobody signs in as it, and a reset link mailed to an address no one reads would
+        # be the one way anyone could.
+        if created && u["bot"]
+          puts "  #{uid} is a bot: no welcome mail, and its password is held by no one"
+        elsif created
           begin
             user.send_reset_password_instructions
             puts "  welcome mail sent to #{uid}"

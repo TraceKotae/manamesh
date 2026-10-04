@@ -12,7 +12,7 @@
 # would let one service's prune evict another's.
 #
 # Exempt services carry NO entry here (recorded in app/<svc>/README.md): claude, dndlog,
-# dnd-worker, gitlab-runner, hello, livekit, obsidianai, vault, whisper.
+# dnd-worker, gitlab-runner, hello, livekit, obsidianai, silverbullet-sync, vault, whisper.
 {
   options.manamesh.backups = {
     enable = lib.mkEnableOption ''

@@ -1,0 +1,146 @@
+# 92. silverbullet-sync: a vault repo and its SilverBullet twin, kept equal by a worker of its own
+
+- Status: Accepted — Daniel's calls of 2026-09-29, when [[research-silverbullet]] was designed (two
+  repos, a worker of its own named silverbullet-sync, woken by pushes with an hourly look behind
+  them, conflicts shown in the SilverBullet page), and of 2026-10-04, when it was built (its GitLab
+  identity — *"ok, you can mint. Make sure the result is declarative where it needs to be"*; the
+  rules of decisions 4, 5, 9 and 10 — *"ok as recommended"*). Two points in decision 8 are built
+  on the agent's reading, which he was shown and did not answer; they are marked there and are
+  his to overrule.
+- Date: 2026-10-04
+- Deciders: Daniel
+- Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, the default),
+  [0075](0075-store-built-images.md) (the image is a nix recipe),
+  [0091](0091-silverbullet-pages-written-together.md) (the SilverBullet it serves),
+  [0030](0030-obsidianai-assistant.md) (obsidianai, the other writer of a vault's `main`),
+  [0013](0013-access-control-model.md) (identity and capability groups),
+  [0068](0068-container-lan-default-deny.md) (what a container reaches besides the mesh),
+  [0033](0033-observability-gatus-ntfy.md) (the failure signals),
+  [0011](0011-backups-kopia.md) (backup, or an explicit exemption),
+  [0014](0014-storage-layout.md) (state on NVMe)
+
+## Context
+
+Daniel wants to edit a vault in three places: in SilverBullet, in the browser and on his phone; in
+Obsidian, through his own git checkout; and through obsidianai in Matrix — with the published site
+showing the vault repo's `main` (*"a delay would be ok here"*). Research DE is the first
+vault, the proof before every obsidianai vault gets the same.
+
+A vault repo keeps its notes in a folder, `vault/`, beside files of its own: the assistant's
+rules, the site's settings, the pipeline stub. SilverBullet manages only a space whose folder is
+the root of its repository — a space nested in a larger repo has its history read and is never
+committed or synced (2.11.1, `revisions/store.rs`). So SilverBullet gets a repo of its own whose
+root is the vault, the **twin**, and something has to keep the two equal.
+
+What that something stands between, read and measured for [[research-silverbullet]]'s Briefing:
+
+- SilverBullet commits about thirty seconds after typing stops, fetches, **merges** and pushes;
+  upstream calls its Git sync *"primarily a backup mechanism, it should not be considered for any
+  type of collaboration"*. A clash it meets itself leaves markers in the page.
+- obsidianai pulls before a run and pushes after it, and a push that loses the race for `main` is
+  put on top and pushed again. A pointer whose LFS object is not on GitLab fails its next pull.
+- A vault's PDFs and images are in Git LFS, routed by each repo's own `.gitattributes`.
+- ntfy has dropped a webhook's delivery under a rate limit while GitLab's hook stayed green.
+
+It is not a part of obsidianai, for three reasons: it has to keep running when obsidianai restarts
+with a landing or waits on its usage gate; the assistant's agent runs as obsidianai's user and
+must not reach the twin's token; and obsidianai is six job types already.
+
+## Decision
+
+1. **A worker of its own, in lane 2.** A pod on msa2 of two seats — the NetBird sidecar and the
+   worker — whose image is built from the package set: Python's standard library, git, git-lfs and
+   a certificate bundle. Docker is ADR-0080's default and nothing here is a big advantage for a
+   NixOS container. The worker runs as uid 1800 with a read-only root and no capabilities, and
+   **listens on nothing**.
+2. **Woken by pushes; one look an hour behind them.** Each repo of a vault gets a push webhook to
+   one ntfy topic, and the worker holds that topic's stream open. The message is never read: it
+   says only that something was pushed, and the pass asks the repos. Once an hour the worker
+   looks at every vault whether or not it heard anything. A pass that look had to start, on a
+   vault nothing was known to be waiting for, is counted as a push it never heard about.
+3. **A pass is git plumbing in the worker's own bare repository.** It fetches both sides and
+   compares every file three ways: the source's, the twin's, and the one both last agreed on. It
+   never checks a file out, so no filter runs and nobody's typing is interrupted. At most one
+   commit goes to each side, pushed as a plain fast-forward — never forced, never a merge commit.
+   The source is pushed first, and what the two sides then share moves into the agreed tree the
+   moment that push lands; a twin push that loses a race is answered by running the pass again
+   from the fetch. Renames are not detected: a rename is a delete and an add.
+4. **When both sides changed a file.** Different lines are merged (`git merge-file`). Lines that
+   clash become markers in the **twin's** copy, where SilverBullet shows them; the source keeps
+   its own version and never receives a marker line, and the file is **held** until the twin's
+   copy has none left — one opening or closing line is enough to keep it held, so a page half
+   cleaned up is not resolved. The clean copy then answers the source's version the markers
+   showed. A held page deleted or moved away in the twin is a delete against an edit, and the
+   source's version goes back. A file that cannot be merged by lines — a PDF, an image, any LFS
+   pointer, a text past the 32 MiB the worker reads — keeps the twin's version under its name
+   and gets the source's beside it as `<name>.conflicted-<8 hex>.<ext>`, on both sides:
+   SilverBullet's own naming for the same thing. An edit beats a delete.
+5. **A file that cannot cross is turned away alone, and named.** The rest of the pass goes on. The
+   cases: a twin page with a conflict-marker line the worker did not write; an LFS pointer whose
+   object the other side cannot give, or will not take; a file one side routes through Git LFS
+   and the other stores itself, either way round; a file on one side where the other has a
+   folder; anything that is not a plain file — a link, a repository inside the repository; a
+   source file under a name the twin keeps for itself (`Library`, `CONFIG.md`,
+   `.gitattributes`). Files decided together are turned away together: a clash's conflicted
+   copy that cannot cross takes the clash with it, so the twin's version never replaces a
+   source's that has nowhere to go. A case the worker has no rule for is a refusal, never a
+   guess. The pass as a whole is refused when a side's branch was rewritten or is gone, and when
+   it would leave either side with no file at all.
+6. **An LFS object crosses before the commit that names it.** The worker fetches the object from
+   the side that has it and uploads it to the other before it pushes; each side's own
+   `.gitattributes` decides what must be a pointer there, and neither file crosses.
+7. **Its GitLab identity is a declared account.** `silverbullet-sync` in
+   `hosts/msa2/gitlab-users.nix`, a bot nobody signs in as, Maintainer on each repo it syncs —
+   a vault's `main` is protected and takes a push from nothing less — and on no other. Its one
+   credential is a personal access token with `write_repository` alone and no expiry, a DB-side
+   object like every token on that instance: minted once, recorded in `app/gitlab/README.md`, its
+   value in the pod's sops file. git gets it from a credential helper that answers from the
+   worker's environment, for `gitlab.manamesh.org` only, so no URL, command line or file carries it.
+8. **Its mesh identity reaches two doors.** The group `scar_silverbullet_sync`, no policy's
+   destination. The peer joins `srv_acc_gitlab` and `srv_acc_ntfy` — both on `:443` — by a
+   declared append once it has enrolled, since both groups are peers-managed. *The agent's
+   reading, not Daniel's call:* the pod finds the two names through the mesh zone, its own group
+   in the zone's list as the CI runner's is, where kestra's pod pins the addresses; and "reaches
+   GitLab and ntfy and nothing else" is read as the mesh's two doors plus what every pod has — the
+   internet through docker's egress, which the sidecar needs, with the LAN, the other workloads
+   and msa2's own ports closed by ADR-0068's fence. A fence that kept one seat off the internet
+   would be the estate's first.
+9. **Its commits are the bot's and say whose work they carry.** One commit a side per pass,
+   `sync: N files from <the other side>`, listing the other side's commits by their own authors
+   and subjects, the files, and a `Synced-from:` trailer with the commit it was read at.
+10. **Its memory is one ref, and may be lost.** `refs/sync/state` in the worker's repository: a
+    commit whose tree is the agreed tree and whose message lists the held files. Without it every
+    difference reads as both sides having changed, so losing it costs a repeated conflict or a
+    deleted file coming back — never an edit. The state is therefore not backed up: an explicit
+    exemption (ADR-0011), recorded in the service's README.
+11. **What turns red.** docker's health mark on the worker — its own check, which reads the stamp
+    the loop writes and fails when the loop has not moved for twenty minutes — turns `hosts_msa2`
+    red, as does a crash loop. For everything a person should look at — a file turned away, a pass
+    that failed, a push never heard about — the worker writes `status.json` and a record of every
+    pass under its state folder. **Nothing reads those yet:** the Gatus row msa2 pushes from them
+    lands with the first vault, because until a vault is configured there is nothing they could
+    say.
+
+## Consequences
+
+- Every commit the worker makes on a vault's `main` that touches `vault/` is a publish, on the
+  pipeline runner's one slot, and SilverBullet commits as often as every thirty seconds of typing.
+  How that reads on the runner is watched when the first space is live ([[silverbullet-twin-writes]]).
+- A note that really holds a line beginning `<<<<<<< ` or `>>>>>>> ` — one that explains git, say —
+  never flows from the twin to the source: it is turned away by name until the line is gone. The
+  source may hold such a note, send it to the twin and go on editing it.
+- While a file is held, the source's later edits to it do not reach the twin; the twin's page
+  keeps showing the clash as it was, and the resolution is merged with those edits when it comes.
+- A file renamed on one side and edited on the other ends up as both: the edit under the old
+  name, the unedited text under the new one. Nothing is lost, and the duplicate is the sign.
+- A Maintainer token for a repo can push anything to its `main`. It carries no API scope, and the
+  account holds it for the repos declared and no others — narrower than the `campaigns` group
+  tokens obsidianai and the recording pipeline write with.
+- A member of `srv_acc_ntfy` can publish any topic, alerts included — the consequence Daniel
+  accepted on 2026-08-09 for every member of that group (`netbird/groups.tf`).
+- The worker's repository keeps every LFS object of both sides it has carried; it grows with the
+  vault's attachments and is never pruned by this ADR.
+- A twin has to be made with a `.gitattributes` that routes what its source's does. Until it has
+  one, every pointer bound for it is turned away — loudly, and nothing else is held up.
+- Until a vault is configured the worker holds its stream and syncs nothing; the list is
+  `app/silverbullet-sync/config.nix`, and Research DE enters it with its twin.

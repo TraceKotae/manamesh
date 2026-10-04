@@ -1,0 +1,143 @@
+---
+adr: [0092]
+---
+
+# app/silverbullet-sync — keeps a vault repo and its SilverBullet twin equal (no door)
+
+A vault's notes live in a folder of its repository, `vault/`, and SilverBullet can only manage a
+repository whose root is the notes. So a vault edited in SilverBullet has a second repository, its
+**twin**, and **silverbullet-sync** is the worker that keeps the two equal: what is written on one
+side reaches the other within seconds of the push, a PDF included. It never touches a file anyone
+is typing in — it works on git's objects in a repository of its own — and when both sides changed
+the same lines it shows the clash in the SilverBullet page and leaves the vault repo as it was
+([ADR-0092](../../docs/adr/0092-silverbullet-sync-vault-and-twin.md)).
+
+**It runs on msa2 and syncs nothing yet.** No vault is in its list (`config.nix`) until Research
+Germany's twin exists ([[research-silverbullet]]); until then the worker holds its stream and
+looks once an hour at an empty list.
+
+## What a pass does
+
+A push to a vault's repo or to its twin wakes a pass, and once an hour the worker looks whether or
+not it heard anything. A pass fetches both sides and compares every file three ways — the vault
+repo's, the twin's, and the one both last agreed on:
+
+- a file changed on one side goes to the other;
+- changed on both, its **lines are merged**;
+- lines that clash become **markers in the twin's page**, where SilverBullet shows them. The vault
+  repo keeps its own version until the page is saved clean, and the file is *held* until then;
+- a file that cannot be merged by lines — a PDF, an image — keeps the twin's version under its
+  name and gets the vault repo's beside it, as `<name>.conflicted-<8 hex>.<ext>`, on both sides;
+- an edit beats a delete.
+
+Each side gets at most one commit a pass, by `silverbullet-sync`, that names the commits it
+carries and their authors. The twin's own names — `Library`, `CONFIG.md`, `.gitattributes` — never
+reach the vault repo, and nothing beside `vault/` ever reaches the twin.
+
+## What it turns away
+
+A file that cannot cross is turned away **alone** — the rest of the pass goes on — and the pass's
+record names it and why:
+
+- a twin page with a conflict-marker line the worker did not write — one line that opens or closes
+  a conflict is enough, so a page half cleaned up is still turned away;
+- an LFS pointer whose file the other side cannot give, or will not take;
+- a file one side sends through Git LFS and the other stores itself;
+- a file on one side where the other has a folder of that name;
+- anything that is not a plain file: a link, a repository inside the repository;
+- a vault file under a name the twin keeps for itself.
+
+When a PDF changed on both sides and the copy that would keep the vault repo's version cannot
+cross, the PDF itself is turned away with it: the twin's version never replaces one that has
+nowhere to go.
+
+A whole pass is refused, and nothing pushed, when a side's branch was rewritten or is gone, or when
+the pass would leave either side with no file at all.
+
+## Shape
+
+One pod, two seats in one network namespace: the NetBird sidecar (peer `silverbullet-sync`) and the
+**worker**, as uid 1800 with a read-only root and no capabilities. Nothing listens. The image is
+built from the package set — Python's standard library, git, git-lfs, a certificate bundle
+(`image.nix`, `app.nix`).
+
+- **State** is `/var/lib/silverbullet-sync` on msa2's NVMe, `/data` in the seat: one bare
+  repository per vault (`vaults/<name>.git`), `status.json`, and `records/<name>.jsonl`.
+- **The settings** are `config.nix` — the list of vaults lives there and nowhere else — rendered
+  to one JSON file the seat mounts read-only. The worker refuses the whole file on a key it does
+  not know. Its header says what has to exist before a vault is added.
+- **The token** of its GitLab account is the seat's one secret, in its environment. git asks a
+  credential helper that answers from there, for `gitlab.manamesh.org` only: no URL, command
+  line or file under `/data` carries it.
+
+## Reading how it is
+
+On msa2, as root — the state folder is the worker's own, and these read what the worker wrote:
+
+```sh
+jq . /var/lib/silverbullet-sync/status.json                 # the loop, the stream, every vault's last pass
+tail -n 5 /var/lib/silverbullet-sync/records/<vault>.jsonl | jq .   # what the last passes did
+docker logs --tail 50 silverbullet-sync-worker             # one line per pass that did something
+docker exec silverbullet-sync-worker silverbullet-sync check   # can it reach what it needs, right now?
+```
+
+- `status.json`: `updated` is the loop's sign of life, rewritten about once a minute. `poke`
+  is the stream — `connected`, when the last message came. Each vault has its last pass
+  (`verdict`, `reason`, `held`, `refused`) and `missed`, the count of pushes the hourly look found
+  that no message had announced.
+- A record line is one pass: `to_source` and `to_twin` (the files it wrote to each side), `held`,
+  `refused` (path and why), `seen` (who committed to each side since the last pass, and how many
+  merge commits), and `notes`.
+- `check` asks every configured repo for its branches with the worker's own credential and opens
+  the stream once; `check <url>` asks one repo. It never prints the token, only whether it is set.
+- A held file is not a fault: it is a conflict waiting in the SilverBullet page. Save the page
+  without the marker lines and the next pass carries the result to the vault repo.
+- A refused file stays refused, and named, until its cause is gone; nothing has to be reset.
+
+## Failure signals
+
+- **The loop stops moving** → docker marks `silverbullet-sync-worker` unhealthy (the image's own
+  check, `silverbullet-sync health`, reads `status.json`'s stamp and fails past twenty minutes),
+  and `hosts_msa2` turns red (ADR-0033). A crash loop reds the same way.
+- **The gate** runs the worker's suite on throwaway repositories with real git and git-lfs
+  (`checks.silverbullet-sync`, `check.nix`), against the package the image ships, and fails when a
+  test is skipped or git-lfs is missing.
+- **It has no signal of its own yet for what a pass finds** — a file turned away, a pass that
+  failed, a push never heard about are written to `status.json` and the records, and nothing reads
+  them until msa2 pushes a Gatus row from them. That row lands with the first vault.
+
+## Trying it without docker
+
+The image can be run on a workstation that has nix and no docker, the way the seat runs it
+(`app/silverbullet/README.md` has the same for SilverBullet). Build `image.nix` with the flake's
+plain package set, run the stream script it gives into `tar -x`, unpack the layers `manifest.json`
+lists into one folder, and:
+
+```sh
+bwrap --bind rootfs / --dev /dev --proc /proc --tmpfs /tmp --bind data /data \
+  --ro-bind /nix/store/…-silverbullet-sync-config.json /etc/silverbullet-sync/config.json \
+  --ro-bind /etc/resolv.conf /etc/resolv.conf --remount-ro / \
+  --unshare-user --uid 1800 --gid 1800 --clearenv --setenv PATH /bin --setenv HOME /data/home \
+  --setenv SSL_CERT_FILE /etc/ssl/certs/ca-bundle.crt silverbullet-sync check
+```
+
+Measured that way on nixsurfer, 2026-10-04, before anything ran on msa2: git 2.54.0, git-lfs 3.7.1
+and Python 3.13.15 as uid 1800 on a read-only root; the stream on `ntfy.manamesh.org` answers 200
+and a message published to the topic shows as `last_poke` within the second; GitLab answers the
+worker's request, with no token in that sandbox, by refusing it. That is the station's network and
+its place on the mesh, not the pod's.
+
+The suite alone: `PYTHONPATH=src pytest src/tests` in a shell with pytest, git and git-lfs.
+
+## Backup (ADR-0011) — EXEMPT, deliberately
+
+**No Kopia source.** Everything under `/var/lib/silverbullet-sync` can be made again from the two
+repositories: the worker's bare repos are fetched copies, and its memory of what both sides last
+agreed on is one ref whose loss costs a repeated conflict or a deleted file coming back, never an
+edit (ADR-0092, decision 10). The vault and its twin are backed up with GitLab.
+
+## Image and updates
+
+`image.nix` has no pin: the worker's Python, git and git-lfs are nixpkgs' at the flake's lock, so
+every press moves them, and the gate reruns the suite against the moved versions before the press
+can land.

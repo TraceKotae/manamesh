@@ -333,6 +333,11 @@
     # (app/silverbullet/compose.yaml), continuing the 100-step convention (authentik 1600); it appears
     # nowhere else. 0700: the folder holds password hashes and session keys.
     "d /var/lib/silverbullet 0700 1700 1700 -"
+    # silverbullet-sync (ADR-0092): the worker's bare repositories — fetched copies of each vault repo
+    # and its twin — its status file and its records of every pass. uid 1800 is PINNED: the worker
+    # seat runs as 1800:1800 (app/silverbullet-sync/compose.yaml, the next 100-step). NVMe, and no
+    # Kopia source: all of it can be made again from the two repositories (the service's README).
+    "d /var/lib/silverbullet-sync 0700 1800 1800 -"
     # games platform (ADR-0045): factorio saves/mods/config-state. The app container runs as the
     # image's `factorio` user (845:845 — the ADR-0045 non-root hardening profile), so the tree is
     # pre-owned for it (the entrypoint's chown-as-root path is never taken). Saves are DB-class
@@ -1321,6 +1326,34 @@
       ${pkgs.docker}/bin/docker exec silverbullet-nginx nginx -s reload || true
     '';
   };
+
+  # silverbullet-sync — keeps a vault repo and its SilverBullet twin equal (app/silverbullet-sync/,
+  # ADR-0092). An egress pod: the sidecar and one worker seat, nothing listening and no nginx. State
+  # on msa2 NVMe at /var/lib/silverbullet-sync (tmpfiles above, 1800:1800), deliberately not backed
+  # up. Two secrets, one file: the mesh setup key, and the token of the worker's GitLab account
+  # (hosts/msa2/gitlab-users.nix declares the account; the token is a DB-side object, recorded in
+  # app/gitlab/README.md).
+  sops.secrets."silverbullet_sync_nb_setup_key".sopsFile = ../../app/silverbullet-sync/secrets.yaml;
+  sops.secrets."silverbullet_sync_gitlab_token".sopsFile = ../../app/silverbullet-sync/secrets.yaml;
+  sops.templates."silverbullet-sync-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."silverbullet_sync_nb_setup_key"}";
+  sops.templates."silverbullet-sync-app.env".content =
+    "SILVERBULLET_SYNC_GITLAB_TOKEN=${config.sops.placeholder."silverbullet_sync_gitlab_token"}";
+
+  manamesh.pods.silverbullet-sync = {
+    enable = true;
+    dir = ../../app/silverbullet-sync;
+    netbird.keyFile = config.sops.templates."silverbullet-sync-nb.env".path;
+    environmentFiles = [ config.sops.templates."silverbullet-sync-app.env".path ];
+    images = [ (import ../../app/silverbullet-sync/image.nix { inherit pkgs; }) ];
+  };
+
+  # The worker's settings ([[silverbullet-sync]]): the render of app/silverbullet-sync/config.nix, one
+  # JSON file the worker seat binds read-only — as a PATH IN THE UNIT, silverbullet's git-lfs shape
+  # above, so a changed list of vaults changes the unit and compose recreates the seat.
+  # checks.silverbullet-sync reads THIS value back through the worker's own loader.
+  systemd.services.manamesh-pod-silverbullet-sync.environment.SILVERBULLET_SYNC_CONFIG =
+    "${(import ../../app/silverbullet-sync/app.nix { inherit pkgs; }).configFile}";
 
   # kestra — workflow orchestration (app/kestra/, ADR-0041), replacing the unused n8n. H2S pod (the
   # nextcloud/n8n shape: sidecar + postgres + app + nginx). DB + Kestra internal storage on NVMe

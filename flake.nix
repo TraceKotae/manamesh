@@ -205,6 +205,19 @@
           compose = ./app/silverbullet/compose.yaml;
         };
 
+        # silverbullet-sync ([[silverbullet-sync]], ADR-0092) — the worker that keeps a vault repo
+        # and its SilverBullet twin equal: its suite on throwaway repositories with real git and
+        # git-lfs, run against the package its image ships; what the check adds to "the tests
+        # pass" is in its file's header. The settings it reads are the file msa2's own unit hands
+        # the pod (the silverbullet-git-lfs shape above): a unit that stops setting it fails
+        # here, by name.
+        silverbullet-sync = import ./app/silverbullet-sync/check.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          shippedConfig =
+            self.nixosConfigurations.msa2.config.systemd.services.manamesh-pod-silverbullet-sync.environment.SILVERBULLET_SYNC_CONFIG
+              or (throw "checks.silverbullet-sync: msa2's manamesh-pod-silverbullet-sync unit sets no SILVERBULLET_SYNC_CONFIG, which app/silverbullet-sync/compose.yaml binds into the worker seat (hosts/msa2/services.nix)");
+        };
+
         # vaultwarden's lane-1 INVARIANTS ([[service-shape-migrate-vaultwarden]]) — the
         # cheap half of tests/, asked by pure evaluation so the forge gate can actually run
         # it. The VM tests prove the BEHAVIOUR and cannot run here (docker executor, 3 GiB

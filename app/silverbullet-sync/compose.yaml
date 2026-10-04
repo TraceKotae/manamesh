@@ -1,0 +1,75 @@
+# app/silverbullet-sync/ — keeps a vault repo and its SilverBullet twin equal (ADR-0092).
+#
+# Two seats in the sidecar's ONE network namespace (ADR-0003), lane 2 (ADR-0080): the NetBird
+# sidecar and the worker. NO listener and no nginx: nothing reaches this pod, and its group is no
+# policy's destination. What the worker reaches is GitLab and ntfy, each on :443 — srv_acc_gitlab
+# and srv_acc_ntfy in netbird/groups.tf — and, like every pod, the internet through docker's own
+# egress, which the sidecar needs for the mesh; the LAN, the other workloads on msa2 and msa2's own
+# ports are closed to it by the container fence (ADR-0068).
+#
+# WHAT IT DOES: holds one ntfy topic's stream open; a push to a vault repo or to its twin wakes a
+# pass, and once an hour it looks whether or not it heard anything. A pass is git plumbing in a
+# bare repository of the worker's own under /data — it never checks a file out (README).
+#
+# Image store-built (ADR-0075): app/silverbullet-sync/image.nix, the worker and git from the
+# package set; the sidecar from the shared estate recipe. Every press moves both.
+
+services:
+  # NetBird sidecar — the pod's mesh identity (peer `silverbullet-sync`). Kernel-mode WireGuard is
+  # MANDATORY to serve a netns-sharing sibling (ADR-0003). Block mirrors app/meshcanary.
+  sidecar:
+    image: ${NETBIRD_IMAGE:?store-loaded sidecar (modules/netbird-sidecar-image.nix -> service-pod.nix, every pod)}
+    container_name: silverbullet-sync-sidecar
+    hostname: silverbullet-sync          # mesh peer name -> the netbird_peer "silverbullet-sync" data source
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set NB_SETUP_KEY (sops -> EnvironmentFile in services.nix)}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_USE_NETSTACK_MODE: "false"      # kernel mode required (netstack can't serve a sibling — ADR-0003)
+      NB_HOSTNAME: silverbullet-sync
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # create wt0 in the shared netns
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"   # kernel WireGuard fwmark routing
+    volumes:
+      - nb-state:/var/lib/netbird        # persist the peer identity across down/up
+    restart: unless-stopped
+
+  # The worker, as uid 1800 (a uid of its own, the 100-step convention: silverbullet 1700), with a
+  # read-only root, no capabilities and no way to gain one. It holds one secret, the token of its
+  # GitLab account, in its environment: git asks a credential helper that answers from there, for
+  # gitlab.manamesh.org alone, so no URL, command line or file under /data ever carries it
+  # (src/sbsync/git.py). The image's own HEALTHCHECK runs undeclared — the loop's sign of life —
+  # and docker's mark from it reds hosts_msa2 (ADR-0033).
+  worker:
+    image: ${SILVERBULLET_SYNC_IMAGE:?store-built image — set by the pod unit (modules/service-pod.nix images, ADR-0075)}
+    container_name: silverbullet-sync-worker
+    network_mode: "service:sidecar"      # one mesh identity for the pod
+    depends_on:
+      - sidecar
+    user: "1800:1800"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 2g
+    environment:
+      SILVERBULLET_SYNC_GITLAB_TOKEN: ${SILVERBULLET_SYNC_GITLAB_TOKEN:?set SILVERBULLET_SYNC_GITLAB_TOKEN (sops -> EnvironmentFile in services.nix)}
+    volumes:
+      # NVMe (1800:1800, tmpfiles): one bare repository per vault, the worker's record of every
+      # pass and its status file — read from the host, over this bind, by whoever asks how it is
+      - /var/lib/silverbullet-sync:/data
+      # the settings, one file from the store, read-only; the path arrives in the unit's
+      # environment, so a changed list of vaults recreates the seat
+      - ${SILVERBULLET_SYNC_CONFIG:?the settings (app/silverbullet-sync/config.nix -> services.nix)}:/etc/silverbullet-sync/config.json:ro
+    restart: unless-stopped
+    # NO `ports:` and nothing listening — the pod is reached by nobody.
+
+volumes:
+  nb-state:
