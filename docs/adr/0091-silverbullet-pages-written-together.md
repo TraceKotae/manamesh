@@ -17,8 +17,14 @@
   activate gate in the Dashboard on purpose: the test needs a person's sign-in inside `admin`'s browser
   session, `admin` is handed to nobody, and `admin` is also the way back in if the sign-on is wrong. Accounts
   are declared in `hosts/msa2/silverbullet-users.nix`, and one nobody declared fails the check.
+- Amended: 2026-10-04 — **git-lfs is bound into the seats, and the image stays the vendor's** (decision 8;
+  session 2 of [[research-silverbullet]]). The route had been a layer on the image — a departure from
+  decision 1 that Daniel had accepted on 2026-09-29 (*"yes to all"*); read and measured for the build, a
+  bound file needs no departure, and he took it: *"mount is ok"*, and to the setup seat refusing to start
+  the server without git-lfs: *"2. yes"*.
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, and its 2026-09-27 amendment),
   [0075](0075-store-built-images.md) (the store-built image),
+  [0088](0088-imagegen-comfyui-session-on-the-card.md) (§3, the vendor's image verbatim with read-only binds),
   [0013](0013-access-control-model.md) (capability groups),
   [0068](0068-container-lan-default-deny.md) (no LAN path from a container),
   [0090](0090-authentik-sign-in-service.md) (the sign-in service its people will use),
@@ -91,6 +97,25 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
 7. **Watched and backed up.** Gatus probes `/.ping` on the people's name; docker's health mark on the
    server reds `hosts_msa2` (ADR-0033); a refusing setup seat fails the pod's unit, which reds too.
    `/var/lib/silverbullet` is one Kopia source at 03:52 UTC with the pod stopped.
+8. **Git LFS is a file bound in, not a layer** (amended 2026-10-04). A space synced with a repo that keeps
+   files in Git LFS needs git-lfs, which the vendor's image lacks. The image is not changed: git-lfs is one
+   statically linked file from the nix store, bound read-only into the setup and server seats, and the
+   LFS filter is switched on by `GIT_CONFIG_*` settings in the server seat's environment. The setup seat
+   refuses to start the server when git-lfs does not run. Why not a layer, with what was read and measured
+   on 2026-10-04:
+   - nixpkgs' image builders take over only `Env` from a base image (ADR-0075 §Config overlay is
+     Env-only; `buildImage` does the same), so a layered recipe restates the vendor's config by hand —
+     entrypoint, health check, port, working directory — and upstream changed that config at three of its
+     last five minors: 2.7 dropped the declared volume, 2.10 changed the entrypoint and the health check,
+     2.11 the entrypoint again. Each would have held the press until someone restated it.
+   - The two guards for a restated config — the gate's parity check and the press's hold on drift — compare
+     everything but `Env`, and this image's labels carry its version, commit and build time. A layered image
+     built for the comparison differed from its base in the labels alone, which is every release.
+   - Both routes were run on the image's own files, as the pod's user with a read-only root: each commits a
+     routed file as a pointer, gives it back in a fresh clone and reaches GitLab's LFS endpoint over HTTPS
+     with the image's own certificates. The layer works; what separates them is that upkeep.
+   A static file because nixpkgs links git-lfs against the store's glibc, which the Alpine image does not
+   hold; with cgo off it is the shape upstream ships for Linux. The mold is imagegen's (ADR-0088 §3).
 
 ## Consequences
 
@@ -116,3 +141,8 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
   signs in by cookie as `admin`.
 - Upstream moves fast (a minor about monthly). The press takes each release; the setup seat's refusal is
   the guard against a release that changes the data folder's shape under it.
+- git-lfs moves with nixpkgs and is compiled by the gate and by msa2 whenever the package set moves it or
+  Go (decision 8) — about a minute, since no cache holds the static file. A git-lfs that does not run keeps
+  the whole pod down, Notes included: the setup seat's refusal, chosen over a server that commits LFS files
+  raw with nothing red. A release that ships git-lfs in the image makes the bound file a shadow at
+  `/usr/local/bin`, ahead of the image's own on its PATH, until it is taken out.

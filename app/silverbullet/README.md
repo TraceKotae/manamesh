@@ -66,8 +66,9 @@ and nginx on :443.
 - **setup** runs before the server on every start. On an empty data folder it creates `admin` and the
   space, and writes the primary URL `https://silverbullet.manamesh.org` into `server.json` (the address
   sign-ins go through — required for single sign-on) with the Runtime API off. On every start it
-  **refuses** unless the folder is multi-space, has users, and still names that primary URL, and the client
-  secret is present — then the server does not start and `manamesh-pod-silverbullet.service` fails. Then it
+  **refuses** unless the folder is multi-space, has users, and still names that primary URL, the client
+  secret is present, and git-lfs runs (§Git LFS) — then the server does not start and
+  `manamesh-pod-silverbullet.service` fails. Then it
   writes `authentication.json`, the sign-on through Authentik (§Accounts). SilverBullet never starts on an empty folder, whose
   setup page would take the first visitor as its administrator.
 - **SilverBullet** listens on `127.0.0.1:3000` only, as uid 1700, read-only root, no capabilities.
@@ -78,6 +79,29 @@ and nginx on :443.
   on `/.events` unbuffered, and caps uploads at 100 MiB.
 - The image is the **slim** variant: the browser app is the same, without the experimental Runtime API
   and its Chromium.
+
+## Git LFS
+
+A space can be synced with a git repository, and the estate's vault repos keep their PDFs and images in
+Git LFS. So that such a space holds the files themselves and commits them as LFS pointers, the server
+has **git-lfs**. No space uses it yet: Notes has no remote and no `.gitattributes`, and git calls
+git-lfs only for a file `.gitattributes` routes to it. The Research space will be the first
+([[research-silverbullet]]).
+
+- **Where it comes from.** The vendor's image has git and no git-lfs, and the image is not changed.
+  git-lfs is one statically linked file from the nix store (`git-lfs.nix`), bound read-only into the
+  setup and server seats at `/usr/local/bin/git-lfs`. Why a bound file and not a layer on the image is
+  that file's header and ADR-0091's 2026-10-04 amendment.
+- **How it is switched on.** Four `GIT_CONFIG_*` settings in the server seat's environment
+  (`compose.yaml`) — the ones `git lfs install` would write, which it cannot here: the root is read-only.
+  With them SilverBullet's own commits store a routed file as a pointer; without them the same file is
+  committed raw and nothing fails.
+- **Not here:** the hooks an LFS push needs. They live in each space's repo (`git lfs install --local`)
+  and come with the space that syncs.
+- **Check it:** `docker logs silverbullet-setup` ends with the git-lfs version that answered at this
+  start; `docker exec silverbullet-app git lfs version` and
+  `docker exec silverbullet-app git config --show-origin --get filter.lfs.process` (the origin reads
+  `command line:`, git's word for a setting from its environment).
 
 ## Failure signals
 
@@ -90,7 +114,11 @@ and nginx on :443.
   The forge gate fires its verdicts on seeded inputs every pipeline (`--self-test`). A pod that does not
   answer within three minutes is a `DEFER` line, and the next run tries again.
 - **A refusing setup seat** fails `manamesh-pod-silverbullet.service` (`1-failed-units` on `hosts_msa2`); its reason is
-  the last line of `docker logs silverbullet-setup`.
+  the last line of `docker logs silverbullet-setup`. A git-lfs that does not run is one of its reasons, so it
+  keeps Notes down too — chosen over a server that commits LFS files raw with nothing red.
+- **The gate** holds Git LFS before a change lands: `checks.silverbullet-git-lfs` takes the file msa2's unit
+  binds and the settings from `compose.yaml`, commits through them, and fails when a seat does not bind the
+  file, when the settings are missing or decide nothing, or when the file is not static (`git-lfs-check.nix`).
 
 ## Backup and restore
 
@@ -103,3 +131,7 @@ when the pod is back. Restore: stop the pod, restore the source, start the pod.
 `app/silverbullet/image.nix` tracks `*.*.*-slim`, so the press takes every release. A new release that
 changes the data folder's shape under the setup seat's checks stops the pod rather than starting it on
 something it does not recognise.
+
+git-lfs is not in the image and has no pin: `git-lfs.nix` builds it from the package set, so it moves
+with nixpkgs on every press. It is not in cache.nixos.org as a static file, so the gate and msa2 compile
+it when the package set moves git-lfs or Go — about a minute.

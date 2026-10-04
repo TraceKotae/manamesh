@@ -1302,6 +1302,13 @@
     ];
   };
 
+  # git-lfs for the pod ([[silverbullet-git-lfs]], ADR-0091 amended 2026-10-04): one static file the
+  # setup and server seats bind read-only — as a PATH IN THE UNIT, imagegen's shape above, so a moved
+  # package set changes the unit and compose recreates the seats (a fixed host path would stay stale
+  # in a running one). Why a file and not a layer on the vendor's image: app/silverbullet/git-lfs.nix.
+  systemd.services.manamesh-pod-silverbullet.environment.SILVERBULLET_GIT_LFS =
+    "${import ../../app/silverbullet/git-lfs.nix { inherit pkgs; }}/bin/git-lfs";
+
   # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
   systemd.paths.silverbullet-cert-reload = {
     wantedBy = [ "multi-user.target" ];

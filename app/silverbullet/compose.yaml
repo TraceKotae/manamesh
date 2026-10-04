@@ -13,6 +13,11 @@
 #
 # Images store-loaded (ADR-0075; lane 2 per ADR-0080): SilverBullet from app/silverbullet/image.nix, nginx
 # + sidecar from the shared estate recipes. The press moves the recipe on every run.
+#
+# GIT LFS ([[silverbullet-git-lfs]], ADR-0091 amended 2026-10-04): the vendor's image has git and no
+# git-lfs. It is bound into the setup and server seats as one static file from the store
+# (app/silverbullet/git-lfs.nix — the image itself stays the vendor's), and the server seat's environment
+# switches the LFS filter on. A space with no `.gitattributes` — Notes — never calls it.
 
 services:
   # NetBird sidecar — the pod's mesh identity (peer name `silverbullet`). Kernel-mode WireGuard is MANDATORY
@@ -54,6 +59,10 @@ services:
   #     activate gate in the Dashboard is skipped on purpose — the local admin is the way back in, and a
   #     real sign-in is the test (Daniel, 2026-09-28: "1. ok"). A Dashboard change to it lasts until the
   #     pod's next start. No secret -> REFUSES.
+  #   * every start -> REFUSES unless git-lfs runs (Daniel, 2026-10-04: "2. yes"), and its ok line names
+  #     the version that answered. Without git-lfs a space whose repo keeps files in LFS would go on
+  #     working with nothing red: measured 2026-10-04, git with no LFS filter set commits such a file raw
+  #     and exits 0. The price is that a broken git-lfs keeps Notes down too.
   setup:
     image: ${SILVERBULLET_IMAGE:?store-loaded image (app/silverbullet/image.nix -> services.nix images)}
     container_name: silverbullet-setup
@@ -89,13 +98,17 @@ services:
         case "$$SB_OIDC_CLIENT_SECRET" in
           *[!0-9a-f]*|"") echo "setup: REFUSE — the OIDC client secret is missing or not hex"; exit 1 ;;
         esac
+        lfs=$$(git lfs version 2>&1) \
+          || { echo "setup: REFUSE — git-lfs does not run: $$(echo "$$lfs" | head -n 1)"; exit 1; }
         umask 077
         printf '{\n  "revision": 1,\n  "enabled": true,\n  "active": {\n    "providerId": "%s",\n    "issuer": "%s",\n    "centralOrigin": "%s",\n    "clientId": "silverbullet",\n    "clientSecret": "%s",\n    "workspaceDomain": "",\n    "buttonLabel": "Sign in with manamesh"\n  },\n  "draft": null,\n  "testedRevision": 1\n}\n' \
           "$$OIDC_PROVIDER_ID" "$$OIDC_ISSUER" "$$PRIMARY_URL" "$$SB_OIDC_CLIENT_SECRET" > /data/authentication.json.new
         mv /data/authentication.json.new /data/authentication.json
-        echo "setup: ok — single sign-on through $$OIDC_ISSUER, provider $$OIDC_PROVIDER_ID"
+        echo "setup: ok — single sign-on through $$OIDC_ISSUER, provider $$OIDC_PROVIDER_ID; $$lfs"
     volumes:
       - /var/lib/silverbullet:/data      # NVMe (1700:1700, tmpfiles)
+      # git-lfs — the same file the server seat binds, so the refusal above tests what the server will run
+      - ${SILVERBULLET_GIT_LFS:?git-lfs, one static file (app/silverbullet/git-lfs.nix -> services.nix)}:/usr/local/bin/git-lfs:ro
     restart: "no"
 
   # SilverBullet — the server, as uid 1700 (a uid of its own, the 100-step convention: authentik 1600).
@@ -119,8 +132,27 @@ services:
     environment:
       SB_HOSTNAME: 127.0.0.1
       SB_PORT: "3000"
+      # Git LFS's filter — the four settings `git lfs install` writes — as configuration git reads from its
+      # environment (GIT_CONFIG_COUNT): the root is read-only and HOME is `/`, so there is no file to
+      # write them into, and SilverBullet's git inherits the server's environment. Measured 2026-10-04:
+      # with them a file `.gitattributes` routes to LFS is committed as a pointer, and when git-lfs cannot
+      # run the commit fails (`git add` exits 128); without them the same file is committed raw, exit 0.
+      # The hooks an LFS push needs live in each space's repo (`git lfs install --local`) and come with
+      # the space. checks.silverbullet-git-lfs reads THESE lines and commits through them.
+      GIT_CONFIG_COUNT: "4"
+      GIT_CONFIG_KEY_0: filter.lfs.clean
+      GIT_CONFIG_VALUE_0: git-lfs clean -- %f
+      GIT_CONFIG_KEY_1: filter.lfs.smudge
+      GIT_CONFIG_VALUE_1: git-lfs smudge -- %f
+      GIT_CONFIG_KEY_2: filter.lfs.process
+      GIT_CONFIG_VALUE_2: git-lfs filter-process
+      GIT_CONFIG_KEY_3: filter.lfs.required
+      GIT_CONFIG_VALUE_3: "true"
     volumes:
       - /var/lib/silverbullet:/data      # NVMe — users, spaces, sessions, each space's pages and git history
+      # git-lfs, one static file from the store, read-only. /usr/local/bin is on the image's PATH and
+      # empty in it; the path arrives in the unit's environment, so a moved package set recreates the seat.
+      - ${SILVERBULLET_GIT_LFS:?git-lfs, one static file (app/silverbullet/git-lfs.nix -> services.nix)}:/usr/local/bin/git-lfs:ro
     restart: unless-stopped
 
   # nginx — terminates the *.manamesh.org wildcard (RO mount) and reverse-proxies SilverBullet on loopback —

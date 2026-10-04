@@ -192,6 +192,19 @@
             touch $out
           '';
 
+        # SilverBullet's Git LFS ([[silverbullet-git-lfs]], ADR-0091 amended 2026-10-04) — the other
+        # answer to "the estate adds something to a vendor's image": the image stays verbatim and the
+        # pod binds one static file, so there is no config to restate and no parity to hold. What the
+        # check holds instead is in its file's header. The file to test is read from msa2's own unit,
+        # so this is what the pod binds; a unit that stops setting it fails here, by name.
+        silverbullet-git-lfs = import ./app/silverbullet/git-lfs-check.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          gitLfs =
+            self.nixosConfigurations.msa2.config.systemd.services.manamesh-pod-silverbullet.environment.SILVERBULLET_GIT_LFS
+              or (throw "checks.silverbullet-git-lfs: msa2's manamesh-pod-silverbullet unit sets no SILVERBULLET_GIT_LFS, which app/silverbullet/compose.yaml binds into two seats (hosts/msa2/services.nix)");
+          compose = ./app/silverbullet/compose.yaml;
+        };
+
         # vaultwarden's lane-1 INVARIANTS ([[service-shape-migrate-vaultwarden]]) — the
         # cheap half of tests/, asked by pure evaluation so the forge gate can actually run
         # it. The VM tests prove the BEHAVIOUR and cannot run here (docker executor, 3 GiB
