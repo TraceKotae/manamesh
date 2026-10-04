@@ -325,6 +325,10 @@ resource "netbird_group" "srv_acc_gitlab" {
     # failed", 2026-08-21 21:47Z: srv_acc_forge covers only the forge, and
     # nothing granted buildpi -> scar_gitlab. Peers-managed append, same lesson.
     data.netbird_peer.buildpi.id,
+    # the silverbullet-sync worker — fetches and pushes a vault repo and its SilverBullet twin,
+    # git and Git LFS over HTTPS (ADR-0092). Post-enrollment append, the obsidianai lesson above:
+    # its key seeds scar_silverbullet_sync alone.
+    data.netbird_peer.silverbullet_sync.id,
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -992,6 +996,9 @@ resource "netbird_group" "srv_acc_ntfy" {
     data.netbird_peer.forgepi.id,    # poke subscriber, same — listens on forgepi-deploy
     data.netbird_peer.obsidianai.id, # poke SUBSCRIBER (2026-08-27, [[recording-pipeline-pokes]]): its recording scanner listens on obsidianai-scan; the content repos' push-to-main hooks on msa2's GitLab (gitlab-users.nix) publish it
     data.netbird_peer.buildpi.id,    # Pi-lane orchestrator (2026-08-21, ADR-0078): SUBSCRIBES manamesh-builders (build trigger) and PUBLISHES manamesh-pibuilder (msa2's fetch poke) — reverses the 2026-08-21-morning "no ntfy membership" call, deliberately: the orchestrator is the summoned-not-polled shape that call preserved
+    # poke SUBSCRIBER ([[silverbullet-sync]], ADR-0092): its worker holds the silverbullet-sync
+    # topic's stream open; the push hooks of a vault repo and its twin on msa2's GitLab publish it
+    data.netbird_peer.silverbullet_sync.id,
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -1280,10 +1287,11 @@ resource "netbird_group" "acc_silverbullet" {
 # scar_silverbullet_sync -> the silverbullet-sync pod's sidecar (app/silverbullet-sync/, lane 2) — the
 # sidecar and one worker seat, and NO listener: nothing reaches this peer, so the group is no policy's
 # destination and is the peer's identity alone (ADR-0013). Attribute-less, seeded solely by the
-# scar-silverbullet-sync key. What the worker reaches — GitLab and ntfy, each on :443 — lands once the
-# peer has enrolled, as appends to the peers-managed srv_acc_gitlab and srv_acc_ntfy above (obsidianai's
+# scar-silverbullet-sync key. What the worker reaches — GitLab and ntfy, each on :443 — it has as a
+# member of the peers-managed srv_acc_gitlab and srv_acc_ntfy above, appended after it enrolled (obsidianai's
 # lines there are the mold). The group receives the mesh zone (dns.tf), so the pod resolves those two
 # names without a pinned address.
+data "netbird_peer" "silverbullet_sync" { name = "silverbullet-sync" } # the worker's sidecar, enrolled once its pod landed
 resource "netbird_group" "scar_silverbullet_sync" {
   name = "scar_silverbullet_sync"
   lifecycle { create_before_destroy = true }

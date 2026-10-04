@@ -1,4 +1,5 @@
 ---
+consumes: [gitlab, ntfy]
 adr: [0092]
 ---
 

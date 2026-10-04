@@ -120,5 +120,5 @@ systemctl -M ntfy reload nginx                # what the cert path unit runs
 <!-- graph:begin -->
 ## Estate graph
 
-- Consumed by: [gitlab](../gitlab/README.md), [kestra](../kestra/README.md), [obsidianai](../obsidianai/README.md)
+- Consumed by: [gitlab](../gitlab/README.md), [kestra](../kestra/README.md), [obsidianai](../obsidianai/README.md), [silverbullet-sync](../silverbullet-sync/README.md)
 <!-- graph:end -->
