@@ -907,3 +907,21 @@ resource "netbird_setup_key" "silverbullet" {
     netbird_group.scar_silverbullet.id,
   ]
 }
+
+# silverbullet-sync — the worker's sidecar (app/silverbullet-sync/, [[silverbullet-sync]]). No door and no
+# DNS record of its own; a persistent peer all the same, because its identity lives in the pod's nb-state
+# volume and must not be removed while the pod is down. One-off, spent at the first enrollment. It seeds
+# scar_silverbullet_sync alone: srv_acc_gitlab and srv_acc_ntfy are peers-managed, and the reconcile
+# strips a seed into either within minutes (the srv_acc_whisper lesson) — the peer joins them by a
+# declared append once it exists.
+# Source-of-truth for NB_SETUP_KEY -> sops app/silverbullet-sync/secrets.yaml.
+resource "netbird_setup_key" "silverbullet_sync" {
+  name           = "scar-silverbullet-sync"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_silverbullet_sync.id,
+  ]
+}

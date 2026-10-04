@@ -318,3 +318,11 @@ output "setup_key_silverbullet" {
   value     = netbird_setup_key.silverbullet.key
   sensitive = true
 }
+
+# silverbullet-sync — the worker that keeps a vault repo and its SilverBullet twin equal
+# ([[silverbullet-sync]]). Read on the Pi (`sudo manamesh-tofu output -raw setup_key_silverbullet_sync`)
+# after the identity applies, then into app/silverbullet-sync/secrets.yaml (sops).
+output "setup_key_silverbullet_sync" {
+  value     = netbird_setup_key.silverbullet_sync.key
+  sensitive = true
+}

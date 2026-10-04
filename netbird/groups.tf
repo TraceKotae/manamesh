@@ -1274,3 +1274,17 @@ resource "netbird_group" "acc_silverbullet" {
   ])
   lifecycle { create_before_destroy = true }
 }
+
+# ---- silverbullet-sync ([[silverbullet-sync]]): keeps a vault repo and its SilverBullet twin equal ----
+
+# scar_silverbullet_sync -> the silverbullet-sync pod's sidecar (app/silverbullet-sync/, lane 2) — the
+# sidecar and one worker seat, and NO listener: nothing reaches this peer, so the group is no policy's
+# destination and is the peer's identity alone (ADR-0013). Attribute-less, seeded solely by the
+# scar-silverbullet-sync key. What the worker reaches — GitLab and ntfy, each on :443 — lands once the
+# peer has enrolled, as appends to the peers-managed srv_acc_gitlab and srv_acc_ntfy above (obsidianai's
+# lines there are the mold). The group receives the mesh zone (dns.tf), so the pod resolves those two
+# names without a pinned address.
+resource "netbird_group" "scar_silverbullet_sync" {
+  name = "scar_silverbullet_sync"
+  lifecycle { create_before_destroy = true }
+}
