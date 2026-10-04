@@ -96,8 +96,10 @@ git-lfs only for a file `.gitattributes` routes to it. The Research space will b
   (`compose.yaml`) — the ones `git lfs install` would write, which it cannot here: the root is read-only.
   With them SilverBullet's own commits store a routed file as a pointer; without them the same file is
   committed raw and nothing fails.
-- **Not here:** the hooks an LFS push needs. They live in each space's repo (`git lfs install --local`)
-  and come with the space that syncs.
+- **The hooks an LFS push needs** are per repo, and nothing here installs them: git-lfs writes its four
+  hooks into a repo itself the first time its filter runs there. Measured in a rig on 2026-10-04 — after
+  SilverBullet's first commit of a routed file, the space's repo had `pre-push`, `post-checkout`,
+  `post-commit` and `post-merge`. Notes has none.
 - **Check it:** `docker logs silverbullet-setup` ends with the git-lfs version that answered at this
   start; `docker exec silverbullet-app git lfs version` and
   `docker exec silverbullet-app git config --show-origin --get filter.lfs.process` (the origin reads
