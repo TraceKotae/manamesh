@@ -64,9 +64,12 @@ built from the package set — Python's standard library, git, git-lfs, a certif
 
 - **State** is `/var/lib/silverbullet-sync` on msa2's NVMe, `/data` in the seat: one bare
   repository per vault (`vaults/<name>.git`), `status.json`, and `records/<name>.jsonl`.
-- **The settings** are `config.nix` — the list of vaults lives there and nowhere else — rendered
-  to one JSON file the seat mounts read-only. The worker refuses the whole file on a key it does
-  not know. Its header says what has to exist before a vault is added.
+- **The settings** are `config.nix`, rendered to one JSON file the seat mounts read-only. The
+  worker refuses the whole file on a key it does not know.
+- **The list of vaults** is `vaults.nix`: each vault's two repos, named by their path on GitLab,
+  and nothing else spells them. GitLab's side reads it today — the account's access and the push
+  hooks (`hosts/msa2/gitlab-users.nix`); the worker's own settings take it when Research goes
+  live. Its header says what has to exist before a vault is added.
 - **The token** of its GitLab account is the seat's one secret, in its environment. git asks a
   credential helper that answers from there, for `gitlab.manamesh.org` only: no URL, command
   line or file under `/data` carries it.
@@ -77,9 +80,16 @@ built from the package set — Python's standard library, git, git-lfs, a certif
   GitLab and ntfy, each on `:443`, both through the relay (containers on one box never talk
   directly, ADR-0068). Its group, `scar_silverbullet_sync`, is no policy's destination, so
   nothing reaches the pod; the only listeners in it are the sidecar's own.
-- **In GitLab** its account is Maintainer on the repos listed in `hosts/msa2/gitlab-users.nix` and
-  on no other — a repo it is not a member of answers "could not be found" — and its token has no
-  API scope.
+- **In GitLab** its account is Maintainer on both repos of every vault in `vaults.nix` — a vault's
+  `main` takes a push from nothing less — and Reporter on the monorepo mirror
+  `manamesh/manamesh`. The second is what gets its commits published: a vault repo's pipeline
+  includes its jobs from that project, and GitLab reads an include as whoever pushed, so without
+  it an edit that came from a twin would never reach the site. A repo it is not a member of
+  answers "could not be found", and its token has no API scope.
+- **What wakes it** is a push hook on each of those repos, asserted from the same list by
+  `hosts/msa2/gitlab-users.nix`. The hook sends a fixed body, `{"poke":"push"}`, in place of
+  GitLab's own message: that one carries the whole push — commit texts, file names, authors'
+  addresses — and a topic on ntfy can be read for hours by every workload that reaches ntfy.
 - **Beside the mesh** it has what every pod has: the internet, through docker's egress, which the
   sidecar needs. The LAN, the other workloads on msa2 and msa2's own ports do not answer it.
 - **For about a minute after each start** its stream runs through msa2's own mesh identity, until

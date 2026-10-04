@@ -43,6 +43,24 @@
 # => SKIP (converge next switch — a failed unit at switch time would trip the rollback for a
 # perfectly good slow first boot; the NC/Matrix lesson).
 let
+  # silverbullet-sync's vaults (ADR-0092) — the one list, in the worker's own folder. Read here
+  # twice, so a vault's repos are spelled nowhere in this file: the worker's account below is
+  # Maintainer on both repos of every entry, and each of those repos gets a push webhook to the
+  # worker's topic (the `sync pokes` block in the driver). The topic is the worker's own setting,
+  # read from where it is set.
+  syncSides = lib.concatMap (v: [ v.source v.twin ]) (import ../../app/silverbullet-sync/vaults.nix);
+  syncPokes = {
+    url = (import ../../app/silverbullet-sync/config.nix).poke_url;
+    # What the hook sends INSTEAD of GitLab's payload. A push event carries the whole push —
+    # every commit's text, the names of the files it touched, its author's address — and an ntfy
+    # topic keeps a message for hours, readable by every workload that reaches ntfy
+    # (auth-default-access: read-write, app/ntfy/container.nix). The worker never reads the
+    # message, so it gets one that says nothing: measured 2026-10-04 on a scratch topic, a
+    # subscriber sees these 15 bytes and no more.
+    body = builtins.toJSON { poke = "push"; };
+    repos = map (side: { path = side.project; branch = side.branch or "main"; }) syncSides;
+  };
+
   # access-level names map to Gitlab::Access in the driver (guest 10 .. owner 50).
   users = {
     # root — the omnibus installer admin (GITLAB_ROOT_PASSWORD, app/gitlab/compose.yaml).
@@ -128,20 +146,30 @@ let
     # in as: `bot = true` sends no welcome mail, so the random password it is created with is
     # held by no one, and its one credential is a personal access token — a DB-side object like
     # every token on this instance, minted once and recorded in app/gitlab/README.md's table,
-    # its value in the pod's sops file. Maintainer, because research-de's `main` is protected
-    # and takes a push from nothing less; PROJECT-level on purpose — one line per repo it
-    # syncs, never the whole `campaigns` group, which the group tokens of obsidianai and the
-    # recording pipeline reach. A twin repo is created BEFORE its line merges here: the
-    # reconciler raises on a declared-but-missing project and would roll the deploy back.
+    # its value in the pod's sops file. Maintainer, because a vault's `main` is protected and
+    # takes a push from nothing less; PROJECT-level on purpose — the repos of the worker's own
+    # list (`syncSides` above) and no other, never the whole `campaigns` group, which the group
+    # tokens of obsidianai and the recording pipeline reach. A twin repo is created BEFORE its
+    # entry lands in that list: the reconciler raises on a declared-but-missing project and
+    # would roll the deploy back.
     "silverbullet-sync" = {
       name = "silverbullet-sync";
       email = "silverbullet-sync@manamesh.org";
       admin = false;
       enabled = true;
       bot = true;
-      memberships = [
-        { project = "campaigns/research-de"; access = "maintainer"; }
-      ];
+      memberships =
+        map (side: { project = side.project; access = "maintainer"; }) syncSides
+        ++ [
+          # Reporter on the monorepo mirror, so a commit the worker pushes to a vault's `main`
+          # is PUBLISHED: a vault repo's pipeline is one `include:` of ci/recording-pipeline.yml
+          # from this project, and GitLab resolves an include as the user who pushed
+          # (docs/runbook-phase8-campaigns.md, step 5 — the campaigns bots hold the same level
+          # through the group's share). Without it the pipeline of every edit that came from a
+          # twin fails before any job, and the site stays as it was. What it opens: the worker's
+          # token can read this mirror, the code the estate already deploys; Reporter cannot push.
+          { project = "manamesh/manamesh"; access = "reporter"; }
+        ];
     };
   };
 
@@ -227,6 +255,7 @@ in
       ${docker} exec -i \
         -e USERS_JSON=${lib.escapeShellArg (builtins.toJSON users)} \
         -e OAUTH_APPS_JSON=${lib.escapeShellArg (builtins.toJSON oauthApps)} \
+        -e SYNC_POKES_JSON=${lib.escapeShellArg (builtins.toJSON syncPokes)} \
         -e EDGEWALK_HOOK_URL \
         gitlab gitlab-rails runner - <<'RUBY'
       require "json"
@@ -421,6 +450,55 @@ in
         if hook.persisted? && (hook.recent_failures.to_i > 0 || !hook.disabled_until.nil?)
           hook.update!(recent_failures: 0, disabled_until: nil)
           puts "#{path} enqueue-poke webhook re-armed (was backing off after delivery failures)"
+        end
+      end
+
+      # --- sync pokes ([[silverbullet-sync]], ADR-0092 decision 2): a push to a vault's repo or
+      #     to its SilverBullet twin -> the topic the silverbullet-sync worker holds open. ---
+      # The repos, their branch, the topic and the body all arrive from nix (SYNC_POKES_JSON: the
+      # worker's own list of vaults and its own setting), so nothing of a vault is spelled here.
+      # The enqueue-poke's posture — the subscriber never reads the message — with one thing
+      # more: custom_webhook_template makes the message EMPTY of the push, not merely unread.
+      # A push the worker never hears is its own row's red (the hourly look counts it): a hook's
+      # alert_status is not the signal here either.
+      SYNC_POKES = JSON.parse(ENV.fetch("SYNC_POKES_JSON"))
+      SYNC_POKES["repos"].each do |repo|
+        path = repo["path"]
+        proj = Project.find_by_full_path(path)
+        if proj.nil?
+          puts "#{path} not found; skipping sync-poke webhook assert"
+          next
+        end
+        hook = proj.hooks.find { |h| h.url.to_s == SYNC_POKES["url"] } || proj.hooks.new
+        sync_want = {
+          url: SYNC_POKES["url"],
+          push_events: true,
+          push_events_branch_filter: repo["branch"],   # the vault lives on one branch; ai/conflict-* is noise
+          custom_webhook_template: SYNC_POKES["body"],
+          pipeline_events: false,
+          job_events: false,
+          tag_push_events: false,
+          merge_requests_events: false,
+          issues_events: false,
+          confidential_issues_events: false,
+          note_events: false,
+          wiki_page_events: false,
+          deployment_events: false,
+          releases_events: false,
+          enable_ssl_verification: true   # real ACME wildcard on ntfy-nginx; never disable this
+        }
+        sync_drift = sync_want.reject { |k, v| hook.persisted? && hook.public_send(k) == v }
+        if sync_drift.empty?
+          puts "#{path} sync-poke webhook already converged"
+        else
+          sync_drift.each { |k, v| hook.public_send("#{k}=", v) }
+          hook.save!
+          puts "#{path} sync-poke webhook asserted: #{sync_drift.keys.join(", ")}"
+        end
+        # Re-arm on switch (the doorbell precedent).
+        if hook.persisted? && (hook.recent_failures.to_i > 0 || !hook.disabled_until.nil?)
+          hook.update!(recent_failures: 0, disabled_until: nil)
+          puts "#{path} sync-poke webhook re-armed (was backing off after delivery failures)"
         end
       end
 

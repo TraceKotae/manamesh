@@ -9,6 +9,10 @@
   his to overrule.
 - Date: 2026-10-04
 - Deciders: Daniel
+- Amended: 2026-10-04 — **the account also reads the monorepo mirror, and the hooks send a fixed
+  body** (decisions 2 and 7; session 4 of [[research-silverbullet]], Daniel: *"2. ok"* to the
+  two grants). Both were found while the first vault was prepared, before the worker had pushed
+  a commit.
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, the default),
   [0075](0075-store-built-images.md) (the image is a nix recipe),
   [0091](0091-silverbullet-pages-written-together.md) (the SilverBullet it serves),
@@ -55,7 +59,10 @@ must not reach the twin's token; and obsidianai is six job types already.
    **listens on nothing**.
 2. **Woken by pushes; one look an hour behind them.** Each repo of a vault gets a push webhook to
    one ntfy topic, and the worker holds that topic's stream open. The message is never read: it
-   says only that something was pushed, and the pass asks the repos. Once an hour the worker
+   says only that something was pushed, and the pass asks the repos. It says nothing else
+   either — the hook sends a fixed body (`custom_webhook_template`) in place of GitLab's push
+   event, which names every commit, file and author of the push and would lie on the topic for
+   hours, readable by every workload that reaches ntfy. Once an hour the worker
    looks at every vault whether or not it heard anything. A pass that look had to start, on a
    vault nothing was known to be waiting for, is counted as a push it never heard about.
 3. **A pass is git plumbing in the worker's own bare repository.** It fetches both sides and
@@ -91,7 +98,11 @@ must not reach the twin's token; and obsidianai is six job types already.
    `.gitattributes` decides what must be a pointer there, and neither file crosses.
 7. **Its GitLab identity is a declared account.** `silverbullet-sync` in
    `hosts/msa2/gitlab-users.nix`, a bot nobody signs in as, Maintainer on each repo it syncs —
-   a vault's `main` is protected and takes a push from nothing less — and on no other. Its one
+   a vault's `main` is protected and takes a push from nothing less — and Reporter on the
+   monorepo mirror `manamesh/manamesh`, because a vault repo's pipeline includes its jobs from
+   there and GitLab resolves an include as the user who pushed: without it no commit of the
+   worker's is ever published. The repos come from the worker's own list of vaults
+   (`app/silverbullet-sync/vaults.nix`), which the hooks are asserted from too. Its one
    credential is a personal access token with `write_repository` alone and no expiry, a DB-side
    object like every token on that instance: minted once, recorded in `app/gitlab/README.md`, its
    value in the pod's sops file. git gets it from a credential helper that answers from the
@@ -135,7 +146,11 @@ must not reach the twin's token; and obsidianai is six job types already.
   name, the unedited text under the new one. Nothing is lost, and the duplicate is the sign.
 - A Maintainer token for a repo can push anything to its `main`. It carries no API scope, and the
   account holds it for the repos declared and no others — narrower than the `campaigns` group
-  tokens obsidianai and the recording pipeline write with.
+  tokens obsidianai and the recording pipeline write with. The same token can read the monorepo
+  mirror, the code the estate already deploys, and cannot push it.
+- A twin lives in the `campaigns` group beside its vault repo, so that group's access tokens
+  reach it as they reach the vault repo — obsidianai's among them. Nothing is in their reach
+  through the twin that is not through the vault repo itself.
 - A member of `srv_acc_ntfy` can publish any topic, alerts included — the consequence Daniel
   accepted on 2026-08-09 for every member of that group (`netbird/groups.tf`).
 - The worker's repository keeps every LFS object of both sides it has carried; it grows with the
