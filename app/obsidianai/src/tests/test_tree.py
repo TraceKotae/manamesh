@@ -1,4 +1,5 @@
-"""The construction tree the worker generates (worker/vault/tree.py, [[obsidianai-research-tree]]).
+"""The construction tree (worker/vault/tree.py, the drawing; worker/vault/cases.py, the clone's
+side of it; [[obsidianai-research-tree]], [[research-tree-follows-main]]).
 
 Only research_de names one (Daniel: "Its the only repo that needs this"). The whole page
 is generated from the notes — cases are folders plus their main note's properties, forks
@@ -11,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from handlers import ask_claude
-from vault import tree
+from vault import cases, tree
 from vault_profiles import VaultProfile, load_profiles
 
 _SRC = Path(__file__).resolve().parent.parent
@@ -59,7 +60,7 @@ def vault(tmp_path):
 
 
 def _page(root: Path) -> str:
-    tree.redraw(root / "construction-tree.md", root)
+    cases.redraw(root / "construction-tree.md", root)
     return (root / "construction-tree.md").read_text()
 
 
@@ -90,7 +91,7 @@ def test_the_page_is_generated_whole_from_the_notes(vault):
 
 def test_a_redraw_is_stable_and_whatever_is_written_on_the_page_is_replaced(vault):
     first = _page(vault)
-    assert tree.redraw(vault / "construction-tree.md", vault) is False
+    assert cases.redraw(vault / "construction-tree.md", vault) is False
     (vault / "construction-tree.md").write_text(first.replace("seeds-only", "we chose this"))
     assert _page(vault) == first
 
@@ -169,12 +170,41 @@ def test_mermaid_labels_cannot_break_the_block(vault):
     assert "#quot;quoted#quot; #lt;b#gt;name#lt;/b#gt;?" in line
 
 
+def test_the_drawing_needs_no_disk_only_the_files_and_a_way_to_read_one(vault):
+    """What silverbullet-sync hands it are git's objects (app/silverbullet-sync): the same
+    files drawn from a plain mapping give the page the clone's folder gives, byte for byte —
+    dot files left out, a file that is not text read as nothing."""
+    page = _page(vault)
+    notes = {str(p.relative_to(vault)): p.read_text() for p in vault.rglob("*") if p.is_file()}
+    notes[".obsidian/workspace.md"] = '---\nfork: "never drawn?"\noptions: [x]\nstate: open\n---\n'
+    notes["laws/bgb.pdf"] = None
+    assert tree.render(notes, notes.get, skip="construction-tree.md") == page
+    assert tree.render(reversed(list(notes)), notes.get, skip="construction-tree.md") == page
+
+
+def test_no_note_puts_a_line_break_on_the_page(vault):
+    """A question written as a folded or block scalar ends in a line break, and a block may
+    hold lines of its own. Drawn as it is, what follows the break would start a line of the
+    page: here a conflict marker, which silverbullet-sync never lets into the vault's repo."""
+    _write(vault, "legal/folded.md",
+           '---\nfork: >\n  A long question,\n  folded?\noptions: [x]\nstate: open\n---\n')
+    _write(vault, "legal/block.md",
+           '---\nfork: |\n  Which line?\n  <<<<<<< mine\noptions: [x]\nstate: |\n  half\n  # open\n---\n')
+    page = _page(vault)
+    text = _text(page)
+    assert "◇ A long question, folded?" in text
+    assert "◇ Which line? <<<<<<< mine" in text
+    assert "⚠ state half # open — a fork is open or closed" in text
+    assert not [line for line in page.splitlines() if line.startswith(("<<<<<<<", ">>>>>>>", "# open"))]
+    assert page.count("```") == 4                          # the two drawings, opened and closed
+
+
 def test_an_empty_vault_draws_an_empty_tree_and_a_missing_one_is_a_reason(tmp_path):
     root = tmp_path / "vault"
     root.mkdir()
     assert "(no forks and no cases yet)" in _page(root)
-    with pytest.raises(tree.TreeNotDrawn, match="is missing"):
-        tree.redraw(tmp_path / "gone" / "construction-tree.md", tmp_path / "gone")
+    with pytest.raises(cases.TreeNotDrawn, match="is missing"):
+        cases.redraw(tmp_path / "gone" / "construction-tree.md", tmp_path / "gone")
 
 
 # --- the handler -----------------------------------------------------------------------
@@ -204,6 +234,16 @@ def test_the_handler_says_why_a_tree_was_not_drawn(tmp_path, monkeypatch):
     monkeypatch.setattr(ask_claude, "redraw", broken)
     note = ask_claude._redraw_tree(_profile(tmp_path, construction_tree="construction-tree.md"))
     assert note == "⚠️ The construction tree was not redrawn: ZeroDivisionError: a bug."
+
+
+def test_the_handler_puts_back_the_page_of_a_profile_that_names_one(tmp_path, monkeypatch):
+    asked = []
+    monkeypatch.setattr(ask_claude, "put_back", lambda path, rel: asked.append((path, rel)))
+    ask_claude._put_tree_back(_profile(tmp_path))
+    assert asked == []
+    ask_claude._put_tree_back(_profile(tmp_path, construction_tree="construction-tree.md"))
+    ask_claude._put_tree_back(_profile(tmp_path, construction_tree="maps/tree.md", content_subdir=""))
+    assert asked == [(str(tmp_path), "vault/construction-tree.md"), (str(tmp_path), "maps/tree.md")]
 
 
 @pytest.mark.parametrize("bad", ["/abs.md", "../up.md", "tree.txt"])
@@ -244,7 +284,7 @@ def _isolated(tmp_path, vault_fixture, focus):
     _git(repo, "config", "user.name", "t")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "seed")
-    _git(repo, "sparse-checkout", "set", "--no-cone", *tree.isolation_patterns("vault", focus))
+    _git(repo, "sparse-checkout", "set", "--no-cone", *cases.isolation_patterns("vault", focus))
     return repo
 
 
@@ -264,28 +304,28 @@ def test_the_page_still_draws_every_case_from_an_isolated_clone(tmp_path, vault)
     full = _page(vault)
     repo = _isolated(tmp_path, vault, None)
     assert not (vault / "cases/raised-beds/raised-beds-frost-dates.md").exists()
-    tree.redraw(vault / "construction-tree.md", vault, git_repo=repo)
+    cases.redraw(vault / "construction-tree.md", vault, git_repo=repo)
     assert (vault / "construction-tree.md").read_text() == full        # the fork note, the files: all there
     (vault / "legal/materials.md").unlink()                             # a run deletes a visible note
-    tree.redraw(vault / "construction-tree.md", vault, git_repo=repo)
+    cases.redraw(vault / "construction-tree.md", vault, git_repo=repo)
     assert "Material" not in (vault / "construction-tree.md").read_text()
 
 
 def test_the_focused_case_is_the_one_marked(vault):
-    assert tree.focused_case(vault) is None
+    assert cases.focused_case(vault) is None
     _write(vault, "cases/raised-beds/case-raised-beds.md", _case(option="permit", extra="focus: true\n"))
-    assert tree.focused_case(vault) == "raised-beds"
+    assert cases.focused_case(vault) == "raised-beds"
     _write(vault, "cases/lawn-meadow/case-lawn-meadow.md",
            _case(extra="focus: true\n"))
-    assert tree.focused_case(vault) is None                              # two: none is guessed
+    assert cases.focused_case(vault) is None                              # two: none is guessed
 
 
 def test_isolation_patterns_refuse_a_slug_that_is_a_pattern():
-    assert tree.isolation_patterns("vault", "raised-beds")[-1] == "/vault/cases/raised-beds/**"
-    assert tree.isolation_patterns("", None) == [
+    assert cases.isolation_patterns("vault", "raised-beds")[-1] == "/vault/cases/raised-beds/**"
+    assert cases.isolation_patterns("", None) == [
         "/*", "!/cases/*/*", "/cases/*/case-*.md", "!/archive/*/*", "/archive/*/case-*.md"]
     with pytest.raises(ValueError, match="plain slug"):
-        tree.isolation_patterns("vault", "*")
+        cases.isolation_patterns("vault", "*")
 
 
 def test_the_handler_refuses_a_run_it_could_not_isolate(tmp_path, vault, monkeypatch):

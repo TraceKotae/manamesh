@@ -36,6 +36,31 @@ Each side gets at most one commit a pass, by `silverbullet-sync`, that names the
 carries and their authors. The twin's own names — `Library`, `CONFIG.md`, `.gitattributes` — never
 reach the vault repo, and nothing beside `vault/` ever reaches the twin.
 
+## The tree page
+
+A vault may keep a **construction tree**: a note drawn whole from the vault's other notes — its
+forks and cases — that nobody writes by hand (`app/obsidianai/README.md`, "The construction tree",
+has what it shows). For a vault whose entry in `vaults.nix` names that note (`tree`), the worker
+draws it in the same pass as the sync, so the page follows every change to the vault's `main`,
+whoever made it and on whichever side. **No vault names one yet** ([[research-tree-follows-main]]).
+
+- It is drawn from what the vault repo will hold when the pass is done, and the **same page** goes
+  to both sides in the pass's one commit each. A note held with a clash in the twin is therefore
+  drawn as the vault repo has it.
+- The page is the worker's own: it is never merged and never held, and whatever either side wrote
+  on it — or a side deleting it — is answered by the drawing.
+- A commit that carries files and the page is `sync: N files from <the other side>; <page>
+  redrawn`; a commit of the page alone is `tree: <page> redrawn`.
+- A pass that has drawn the page leaves the next one nothing to do: each push of the worker's
+  wakes one more pass through the other repo's hook, and that pass draws the same bytes.
+- **obsidianai draws the same page for its runs and never commits it.** The drawing is one file,
+  `app/obsidianai/src/worker/vault/tree.py`, and this worker's package carries that very file
+  (`app.nix`) — so the two cannot draw different pages. It needs PyYAML, the one package in the
+  image beside Python's standard library.
+- A drawing that fails costs the pass only the page: both sides keep the one they have, the rest
+  syncs, and the row turns red (`<vault>:tree-not-drawn`, below). A page that cannot be written
+  to a side — a folder of its name is there — is turned away by name like any file.
+
 ## What it turns away
 
 A file that cannot cross is turned away **alone** — the rest of the pass goes on — and the pass's
@@ -60,7 +85,7 @@ the pass would leave either side with no file at all.
 
 One pod, two seats in one network namespace: the NetBird sidecar (peer `silverbullet-sync`) and the
 **worker**, as uid 1800 with a read-only root and no capabilities. Nothing listens. The image is
-built from the package set — Python's standard library, git, git-lfs, a certificate bundle
+built from the package set — Python with PyYAML, git, git-lfs, a certificate bundle
 (`image.nix`, `app.nix`).
 
 - **State** is `/var/lib/silverbullet-sync` on msa2's NVMe, `/data` in the seat: one bare
@@ -68,7 +93,8 @@ built from the package set — Python's standard library, git, git-lfs, a certif
 - **The settings** are `config.nix`, rendered to one JSON file the seat mounts read-only. The
   worker refuses the whole file on a key it does not know.
 - **The list of vaults** is `vaults.nix`: each vault's two repos, named by their path on GitLab,
-  and nothing else spells them. Two files read it — `config.nix`, for the addresses the worker
+  and its tree page if it has one; nothing else spells them. Two files read it — `config.nix`,
+  for the addresses the worker
   fetches and pushes, and `hosts/msa2/gitlab-users.nix`, for the account's access and the push
   hooks — so one entry gives a vault all three. Its header says what has to exist before a vault
   is added: the twin repo, with its `.gitattributes`.
@@ -132,7 +158,8 @@ docker exec silverbullet-sync-worker silverbullet-sync check   # can it reach wh
   is the stream — `connected`, when the last message came. Each vault has its last pass
   (`trigger`, `verdict`, `reason`, `held`, `refused`); `failing_since` and `failing_passes` while
   its passes keep failing; `missed`, the count of pushes the hourly look found that no message
-  had announced; and `late`, the count of those whose message came within the minute after.
+  had announced; `late`, the count of those whose message came within the minute after; and
+  `tree_fault`, why its tree page was not drawn, empty when it was.
 - A record line is one pass: `to_source` and `to_twin` (the files it wrote to each side), `held`,
   `refused` (path and why), `seen` (who committed to each side since the last pass, and how many
   merge commits), and `notes`.
@@ -153,6 +180,7 @@ docker exec silverbullet-sync-worker silverbullet-sync check   # can it reach wh
   | `<vault>:turned-away-N` | N files the last pass could not carry across ("What it turns away") |
   | `<vault>:pass-refused` | the last pass refused to run: a branch rewritten or gone, a side left empty |
   | `<vault>:failing-Nm` | passes have failed for N minutes — more than twenty, which is longer than GitLab is away at a press |
+  | `<vault>:tree-not-drawn` | the last pass that got that far could not draw the vault's tree page ("The tree page"); the sync went on. Why is `tree_fault` in `status.json` and in the pass's record |
   | `<vault>:push-unheard` | the hourly look found a push no message had announced; stays for two hours, so a hook that stays broken stays red |
   | `loop-stalled-Nm` | the loop's stamp is older than twenty minutes |
   | `status-unread-…`, `status-schema` | the reporter could not read what the loop wrote |
@@ -196,7 +224,8 @@ and a message published to the topic shows as `last_poke` within the second; Git
 worker's request, with no token in that sandbox, by refusing it. That is the station's network and
 its place on the mesh, not the pod's.
 
-The suite alone: `PYTHONPATH=src pytest src/tests` in a shell with pytest, git and git-lfs.
+The suite alone: `PYTHONPATH=src pytest src/tests` in a shell with pytest, PyYAML, git and
+git-lfs; it loads the drawing from obsidianai's folder, where the gate takes it from the package.
 
 ## Backup (ADR-0011) — EXEMPT, deliberately
 
@@ -207,6 +236,6 @@ edit (ADR-0092, decision 10). The vault and its twin are backed up with GitLab.
 
 ## Image and updates
 
-`image.nix` has no pin: the worker's Python, git and git-lfs are nixpkgs' at the flake's lock, so
-every press moves them, and the gate reruns the suite against the moved versions before the press
-can land.
+`image.nix` has no pin: the worker's Python, PyYAML, git and git-lfs are nixpkgs' at the flake's
+lock, so every press moves them, and the gate reruns the suite against the moved versions before
+the press can land.

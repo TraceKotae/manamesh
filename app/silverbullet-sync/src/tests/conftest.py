@@ -14,10 +14,38 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import atexit
+import importlib.util
+import sys
+import tempfile
+
 import pytest
 
-from sbsync.git import Repo
-from sbsync.sync import Side, Vault, sync
+
+def _package_with_the_drawing() -> None:
+    """tree.py, the drawing of a vault's tree page, is obsidianai's file. The package the image
+    ships carries it (app.nix), and the gate runs this suite against that package. A run from the
+    source folder — `PYTHONPATH=src pytest src/tests` — puts the package together the same way,
+    out of links, and hands it on to the worker this suite starts as a process of its own."""
+    folder = Path(importlib.util.find_spec("sbsync").submodule_search_locations[0])
+    if (folder / "tree.py").exists():
+        return
+    drawing = (Path(__file__).resolve().parents[3] / "obsidianai" / "src" / "worker" / "vault"
+               / "tree.py")
+    built = Path(tempfile.mkdtemp(prefix="sbsync-package-"))
+    atexit.register(shutil.rmtree, built, True)
+    (built / "sbsync").mkdir()
+    for source in [*folder.glob("*.py"), drawing]:
+        (built / "sbsync" / source.name).symlink_to(source)
+    sys.path.insert(0, str(built))
+    os.environ["PYTHONPATH"] = os.pathsep.join(
+        filter(None, [str(built), os.environ.get("PYTHONPATH")]))
+
+
+_package_with_the_drawing()
+
+from sbsync.git import Repo  # noqa: E402
+from sbsync.sync import Side, Vault, sync  # noqa: E402
 
 if shutil.which("git") is None or subprocess.run(
         ["git", "lfs", "version"], capture_output=True).returncode != 0:

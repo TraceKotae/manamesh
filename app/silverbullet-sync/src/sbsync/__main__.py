@@ -109,7 +109,8 @@ def cmd_config(cfg: configmod.Config) -> int:
         print(f"credential for {cfg.credential['origin']} from ${cfg.credential['token_env']}")
     for v in cfg.vaults:
         print(f"vault {v.name}: {v.source.url} [{v.source.subdir or '/'}] <-> {v.twin.url}; "
-              f"the twin's own: {', '.join(v.twin_only) or 'none'}")
+              f"the twin's own: {', '.join(v.twin_only) or 'none'}"
+              + (f"; draws {v.tree}" if v.tree else ""))
     if not cfg.vaults:
         print("no vault is configured: the worker holds its stream and syncs nothing")
     return 0

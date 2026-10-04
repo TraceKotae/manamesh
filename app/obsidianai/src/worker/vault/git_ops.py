@@ -267,7 +267,7 @@ def _apply_sparse(path: str, sparse_exclude) -> None:
 
 def set_sparse(path: str, patterns: list[str]) -> None:
     """Set a clone's non-cone sparse-checkout to exactly `patterns` — the case isolation's
-    shape (vault/tree.py isolation_patterns). Files the patterns leave out go from the disk
+    shape (vault/cases.py isolation_patterns). Files the patterns leave out go from the disk
     and stay in git.
 
     The index is refreshed first. git takes a left-out file off the disk only when it knows
@@ -805,6 +805,25 @@ def changed_paths(path: str) -> list[str]:
             i += 1  # rename/copy: this field is the destination, the next one its source
         paths.append(entry[3:])  # strip the two XY status columns + the separating space
     return paths
+
+
+def put_back(path: str, relpath: str) -> None:
+    """Make one file what the clone's last commit holds — in the index and on disk —
+    whatever was written over it since; a file that commit does not hold is taken off the
+    disk and out of the index. For a page the worker draws for a run and must not commit
+    (handlers/ask_claude.py `_put_tree_back`)."""
+    try:
+        _run_git(path, "cat-file", "-e", f"HEAD:{relpath}")
+    except GitError as e:
+        if e.returncode != 128:   # 128 is git's "HEAD holds no such path"; a timeout is a fault
+            raise
+        _run_git(path, "rm", "-q", "--cached", "--ignore-unmatch", "--", relpath)
+        try:
+            os.remove(os.path.join(path, relpath))
+        except FileNotFoundError:
+            pass
+        return
+    _run_git(path, "checkout", "HEAD", "--", relpath)
 
 
 def tracked_files(path: str, under: str = "") -> list[str]:

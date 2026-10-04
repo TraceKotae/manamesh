@@ -17,6 +17,14 @@
   a lost one** (decisions 2 and 11; the same session, Daniel: *"1. all in one"* for the two
   changes to the worker, *"6. as you recommend"* for where the verdict lives, *"7. ok"* for
   what turns the row red).
+- Amended: 2026-10-04 — **the worker draws a vault's construction tree, and is the page's one
+  committer** (decision 12, and decisions 1, 9 and 11; session 5 of [[research-silverbullet]]).
+  Daniel's calls of 2026-09-29 — *"Good thats the shape then."* for the tree with this worker,
+  *"yes, after every change to main is ok."* — and of 2026-10-04, each to a numbered question:
+  the drawing stays obsidianai's file and this worker's package copies it (*"1. ok copy s
+  recommended"*); PyYAML joins the image (*"2. ok, yes"*); the page is drawn as `main` has it
+  when the sides differ (*"3. as your read"*); a drawing fault turns the row red
+  (*"4. feel free to red/drill"*).
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, the default),
   [0075](0075-store-built-images.md) (the image is a nix recipe),
   [0091](0091-silverbullet-pages-written-together.md) (the SilverBullet it serves),
@@ -57,8 +65,9 @@ must not reach the twin's token; and obsidianai is six job types already.
 ## Decision
 
 1. **A worker of its own, in lane 2.** A pod on msa2 of two seats — the NetBird sidecar and the
-   worker — whose image is built from the package set: Python's standard library, git, git-lfs and
-   a certificate bundle. Docker is ADR-0080's default and nothing here is a big advantage for a
+   worker — whose image is built from the package set: Python's standard library and PyYAML (for
+   decision 12 alone), git, git-lfs and a certificate bundle. Docker is ADR-0080's default and
+   nothing here is a big advantage for a
    NixOS container. The worker runs as uid 1800 with a read-only root and no capabilities, and
    **listens on nothing**.
 2. **Woken by pushes; one look an hour behind them.** Each repo of a vault gets a push webhook to
@@ -130,7 +139,9 @@ must not reach the twin's token; and obsidianai is six job types already.
    would be the estate's first.
 9. **Its commits are the bot's and say whose work they carry.** One commit a side per pass,
    `sync: N files from <the other side>`, listing the other side's commits by their own authors
-   and subjects, the files, and a `Synced-from:` trailer with the commit it was read at.
+   and subjects, the files, and a `Synced-from:` trailer with the commit it was read at. A tree
+   page drawn in the pass (decision 12) came from neither side: the subject ends `; <page>
+   redrawn`, and a commit of the page alone is `tree: <page> redrawn`.
 10. **Its memory is one ref, and may be lost.** `refs/sync/state` in the worker's repository: a
     commit whose tree is the agreed tree and whose message lists the held files. Without it every
     difference reads as both sides having changed, so losing it costs a repeated conflict or a
@@ -144,18 +155,43 @@ must not reach the twin's token; and obsidianai is six job types already.
     turned away, a pass refused, passes failing for more than twenty minutes — longer than
     msa2's GitLab is away at a press, which is why a failed pass has to be tried again before its
     verdict means anything — a push never heard about, for two hours after it was found, a loop
-    that stopped stamping, and a status that cannot be read. A held file is not a fault. The row
+    that stopped stamping, a tree page that could not be drawn (decision 12), and a status that
+    cannot be read. A held file is not a fault. The row
     names a vault and a count and never a file: its text travels on to ntfy and by mail. **The
     verdict is the worker's own command**, in the package the image carries and run by msa2's
     reporter from the store, where the estate's other pushed rows keep a checker beside their
     reporter: those read another program's files, and here the file's writer and its reader are
     one package with one suite.
 
+12. **The worker draws a vault's construction tree, in the same pass, and nobody else commits
+    it.** A vault's entry in the list may name a tree page: a note generated whole from the
+    vault's other notes (obsidianai's `worker/vault/tree.py`). Until this decision obsidianai drew
+    and committed it inside its own runs, so a case changed from SilverBullet or Obsidian left the
+    page — and the site — stale until the next message in the room. Now the page is drawn in the
+    pass that syncs, from what the source will hold when the pass is done, and the same page goes
+    to both sides in the pass's one commit each. It is the worker's own file: never merged, never
+    held, and whatever either side wrote on it is replaced. Where the sides differ — a note held
+    with a clash in the twin — the page shows the source's version, because `main` is what the
+    site shows. obsidianai keeps drawing the page into its clone before a run, so its agent reads
+    a current one even when this worker is behind, and never commits it: two committers of one
+    generated file would clash on it whenever a run's push is put on top of the other's, with no
+    note changed. **The drawing is one file that both programs run.** It stays in obsidianai's
+    folder and this worker's package copies it at build — a departure from "an app's folder holds
+    what it ships", taken so that the two cannot draw different pages; the copies ADR-0079 keeps
+    in step by hand were the alternative. The file reads the vault through what its caller hands
+    it and imports nothing of either program, which the package's build asserts. A drawing that
+    fails costs the pass only the page: the rest syncs, both sides keep the page they have, and
+    the row is red until a pass draws it.
+
 ## Consequences
 
 - Every commit the worker makes on a vault's `main` that touches `vault/` is a publish, on the
   pipeline runner's one slot, and SilverBullet commits as often as every thirty seconds of typing.
   How that reads on the runner is watched when the first space is live ([[silverbullet-twin-writes]]).
+- A change to a fork or a case made in Obsidian or by obsidianai is published twice: once by the
+  writer's own push and once, seconds later, by the worker's commit of the redrawn page. A change
+  made in SilverBullet is published once — the worker's commit carries the note and the page.
+- A change to the drawing lands in both programs with one merge, and restarts both.
 - A note that really holds a line beginning `<<<<<<< ` or `>>>>>>> ` — one that explains git, say —
   never flows from the twin to the source: it is turned away by name until the line is gone. The
   source may hold such a note, send it to the twin and go on editing it.

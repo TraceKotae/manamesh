@@ -269,6 +269,72 @@ def test_changed_paths_reports_every_state(tmp_path):
 
 
 @pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_put_back_makes_a_file_what_the_last_commit_holds(tmp_path):
+    """The page the worker draws for a run and must not commit ([[research-tree-follows-main]]):
+    whatever was done to it — written over, staged, deleted — it is the committed file again,
+    and nothing else in the clone is touched."""
+    repo = tmp_path / "r"
+    (repo / "vault").mkdir(parents=True)
+    page, note = repo / "vault" / "tree.md", repo / "vault" / "note.md"
+    page.write_text("committed\n")
+    note.write_text("n\n")
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.email", "t@t")
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "seed")
+    note.write_text("the run's work\n")
+
+    page.write_text("drawn for the run\n")                 # written over
+    git_ops.put_back(str(repo), "vault/tree.md")
+    assert page.read_text() == "committed\n"
+    page.write_text("the agent wrote here\n")              # written over and staged
+    _git(repo, "add", "-A")
+    git_ops.put_back(str(repo), "vault/tree.md")
+    assert page.read_text() == "committed\n"
+    page.unlink()                                          # deleted
+    git_ops.put_back(str(repo), "vault/tree.md")
+    assert page.read_text() == "committed\n"
+    assert git_ops.changed_paths(str(repo)) == ["vault/note.md"]   # the run's work is all that is left
+    assert note.read_text() == "the run's work\n"
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_put_back_takes_away_a_file_the_last_commit_does_not_hold(tmp_path):
+    """A vault whose `main` has no tree page yet: the drawing is not this worker's to add."""
+    repo = tmp_path / "r"
+    (repo / "vault").mkdir(parents=True)
+    (repo / "vault" / "note.md").write_text("n\n")
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.email", "t@t")
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "seed")
+    page = repo / "vault" / "tree.md"
+
+    git_ops.put_back(str(repo), "vault/tree.md")           # nothing there: nothing to do
+    page.write_text("drawn\n")                             # untracked
+    git_ops.put_back(str(repo), "vault/tree.md")
+    assert not page.exists()
+    page.write_text("drawn\n")                             # and staged
+    _git(repo, "add", "-A")
+    git_ops.put_back(str(repo), "vault/tree.md")
+    assert not page.exists() and git_ops.changed_paths(str(repo)) == []
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_put_back_names_a_fault_instead_of_reading_it_as_no_such_file(tmp_path):
+    """Only git's own "the commit holds no such path" takes the file away."""
+    not_a_repo = tmp_path / "plain"
+    (not_a_repo / "vault").mkdir(parents=True)
+    page = not_a_repo / "vault" / "tree.md"
+    page.write_text("kept\n")
+    with pytest.raises(git_ops.GitError):
+        git_ops.put_back(str(not_a_repo), "vault/tree.md")
+    assert page.read_text() == "kept\n"
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
 def test_changed_paths_rename_takes_destination(tmp_path):
     repo = tmp_path / "r"
     (repo / "recording-jobs" / "pending").mkdir(parents=True)

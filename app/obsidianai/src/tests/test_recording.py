@@ -46,6 +46,7 @@ _stub(
     ensure_scan_clone=lambda *a, **k: None,
     get_changed_files=lambda *a, **k: [],
     pull=lambda *a, **k: None,
+    put_back=lambda *a, **k: None,
     set_sparse=lambda *a, **k: None,
     reset_clean=lambda *a, **k: None,
     file_landed_at=lambda *a, **k: None,

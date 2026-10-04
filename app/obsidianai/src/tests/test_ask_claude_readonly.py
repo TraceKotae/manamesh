@@ -51,6 +51,7 @@ _stub(
     has_uncommitted_changes=lambda *a, **k: False,
     has_unpushed_commits=lambda *a, **k: False,
     pull=lambda *a, **k: None,
+    put_back=lambda *a, **k: None,
     set_sparse=lambda *a, **k: None,
     short_reason=lambda exc: str(exc).strip().splitlines()[-1],
     reset_clean=lambda *a, **k: None,
@@ -147,6 +148,53 @@ def test_the_sync_line_reaches_the_reply_ahead_of_the_push_line(monkeypatch):
     assert out["response_text"] == (
         "The answer.\n\n⚠️ not synced (why)\n\n"
         "ℹ️ Pushed to main, on top of 1 change(s).")
+
+
+def test_the_tree_page_is_drawn_for_the_run_and_put_back_before_the_commit(monkeypatch):
+    """silverbullet-sync commits the tree page; this worker draws it for the agent and takes
+    the drawing off again ([[research-tree-follows-main]]). The order is the guarantee: put
+    back before the pull (a run that died left its drawing), drawn after it, put back again
+    before the commit — and a tree that could not be drawn is said in the reply."""
+    order = []
+    monkeypatch.setattr(ask_claude, "check_remote", lambda *a, **k: True)
+    monkeypatch.setattr(ask_claude, "put_back", lambda path, rel: order.append(("put back", path, rel)))
+    monkeypatch.setattr(ask_claude, "_sync_vault",
+                        lambda profile, path, att, text: order.append("pull") or (text, None))
+    monkeypatch.setattr(ask_claude, "redraw",
+                        lambda path, root, git_repo: order.append(("draw", str(path), str(root))))
+    monkeypatch.setattr(ask_claude, "_build_prompt",
+                        lambda *a, **k: ("prompt", [], "sid", True, None))
+    monkeypatch.setattr(ask_claude, "run_claude_code", lambda *a, **k: order.append("run") or "The answer.")
+    monkeypatch.setattr(ask_claude, "_commit_and_push", lambda *a, **k: order.append("commit") or ([], None))
+    client = types.SimpleNamespace(get_conversation=lambda conv_id: {"model": "opus"})
+    job = {"id": "j1", "conversation_id": "c1", "payload": {"text": "hello"}}
+    config = types.SimpleNamespace(claude_code_path="claude", quartz_base_url="")
+    profile = _writable(content_subdir="vault", construction_tree="construction-tree.md")
+
+    out = ask_claude.handle_ask_claude(job, client, config, profile)
+    back = ("put back", "/w", "vault/construction-tree.md")
+    assert order == [back, "pull", ("draw", "/w/vault/construction-tree.md", "/w/vault"),
+                     "run", back, "commit"]
+    assert out["response_text"] == "The answer."
+
+    def not_drawn(*_):
+        raise ask_claude.TreeNotDrawn("the vault /w/vault is missing")
+    monkeypatch.setattr(ask_claude, "redraw", not_drawn)
+    out = ask_claude.handle_ask_claude(job, client, config, profile)
+    assert out["response_text"] == (
+        "The answer.\n\n⚠️ The construction tree was not redrawn: the vault /w/vault is missing.")
+
+    # a profile that names no tree: nothing is drawn and nothing put back
+    del order[:]
+    ask_claude.handle_ask_claude(job, client, config, _writable())
+    assert order == ["pull", "run", "commit"]
+
+    # a page that could not be put back costs the run nothing
+    def broken(*_):
+        raise RuntimeError("git said no")
+    monkeypatch.setattr(ask_claude, "put_back", broken)
+    monkeypatch.setattr(ask_claude, "redraw", lambda *a: False)
+    assert ask_claude.handle_ask_claude(job, client, config, profile)["response_text"] == "The answer."
 
 
 def test_run_claude_code_honors_timeout(monkeypatch):

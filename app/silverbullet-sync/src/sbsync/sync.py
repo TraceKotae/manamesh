@@ -17,7 +17,11 @@ The rules, each of them Daniel's call (ADR-0092):
     `<name>.conflicted-<8 hex>.<ext>`, on both sides;
   * an edit beats a delete;
   * a file that cannot cross is REFUSED alone — the rest of the pass goes on, and the record names
-    it. Nothing is dropped quietly: a case the worker has no rule for is a refusal.
+    it. Nothing is dropped quietly: a case the worker has no rule for is a refusal;
+  * a vault that names a TREE PAGE has it drawn in the same pass (decision 12): from the notes as
+    the source will hold them when the pass is done, the same page for both sides, in the one
+    commit each side gets. The page is the worker's own — never merged, never held, and whatever
+    either side wrote on it is replaced. The drawing is tree.py, the file obsidianai draws with.
 
 What the worker remembers is one ref in its repository, `refs/sync/state`: a commit whose tree is the
 agreed tree and whose message lists the held files. Losing it costs a repeated conflict or a deleted
@@ -30,7 +34,7 @@ import datetime
 import json
 from dataclasses import dataclass, field
 
-from . import content
+from . import content, tree
 from .git import EMPTY_BLOB, REGULAR, Entry, GitError, PushRefused, PushRejected, Repo
 
 STATE_REF = "refs/sync/state"
@@ -65,6 +69,9 @@ class Vault:
     twin_only: list[str] = field(default_factory=lambda: ["Library", "CONFIG.md", ".gitattributes"])
     # paths below the vault that stay where they are, on either side
     source_only: list[str] = field(default_factory=list)
+    # the vault's construction tree, a note the worker draws from the others after every change
+    # (tree.py); empty: this vault has none, and the name is a file like any other
+    tree: str = ""
 
 
 @dataclass
@@ -114,14 +121,16 @@ class Record:
     refused: dict[str, str] = field(default_factory=dict)    # path -> why
     notes: list[str] = field(default_factory=list)
     seen: dict = field(default_factory=dict)                 # who wrote each side since last pass
+    tree_fault: str = ""             # why the tree page was not drawn; empty: it was, or there is none
 
     def dump(self) -> dict:
         return dict(self.__dict__)
 
     @property
     def clean(self) -> bool:
-        """Nothing for a person to look at: the pass ran to its end and refused no file."""
-        return self.verdict in ("idle", "synced") and not self.refused
+        """Nothing for a person to look at: the pass ran to its end, refused no file and drew
+        the tree page it had to draw."""
+        return self.verdict in ("idle", "synced") and not self.refused and not self.tree_fault
 
 
 class VaultRefused(Exception):
@@ -312,6 +321,8 @@ class _Pass:
         # decided together with it — and the round runs again.
         on_source, on_twin = set(root.values()), set(t_all.values())
         for _ in range(MAX_GUARD_ROUNDS):
+            # in every round: a file a guard turned away changes what the source will hold
+            self._draw(s_new, t_new, a_private, a, t, refused)
             whole_source, whole_twin = {**s_new, **a_private}, {**t_new, **t_private}
             again = self._clashing_names(whole_source, whole_twin)
             if not again:
@@ -343,6 +354,12 @@ class _Pass:
                         new_holds[q] = holds[q]
         else:
             raise VaultRefused("turning one file away kept uncovering another; nothing was pushed")
+
+        if record.tree_fault:
+            note = (f"the tree page {vault.tree} was not drawn ({record.tree_fault}); each side "
+                    "keeps the page it has")
+            if note not in record.notes:
+                record.notes.append(note)
 
         if a and not s_new:
             raise VaultRefused("the pass would leave the source's vault empty; nothing was pushed")
@@ -401,6 +418,9 @@ class _Pass:
             _put(t_new, p, entry)
 
         for p in sorted(every):
+            if p == self.vault.tree:
+                keep(p)         # the worker's own page: drawn after this, never merged or held
+                continue
             b_, a_, t_ = base.get(p), a.get(p), t.get(p)
             hold = holds.get(p)
             if hold is not None:
@@ -478,6 +498,52 @@ class _Pass:
         _put(s_new, p, a_)
         _put(t_new, p, Entry(t_.mode, merged))
         new_holds[p] = Hold(a_, merged, False, now_iso())
+
+    # -- the tree page -----------------------------------------------------------------------
+
+    def _draw(self, s_new, t_new, a_private, a, t, refused) -> None:
+        """The vault's tree page, drawn from what the SOURCE will hold when this pass is done —
+        the vault's `main`, which the site shows — and handed to both sides as the same file. A
+        page held with a clash in the twin is therefore drawn as the source has it.
+
+        A drawing that fails costs the pass nothing but the page: each side keeps the one it
+        has, the rest syncs, and the record says why (`tree_fault`). A page a guard has turned
+        away is not drawn again in the rounds after."""
+        page = self.vault.tree
+        if not page or page in refused:
+            return
+        notes = {p: e for p, e in {**s_new, **a_private}.items() if p != page}
+        try:
+            data = self._render(notes, page).encode("utf-8")
+        except GitError:
+            raise                               # git itself failing is the pass's failure
+        except Exception as e:                  # a fault of the drawing's own
+            self.record.tree_fault = f"{type(e).__name__}: {e}"[:300]
+            _put(s_new, page, a.get(page))
+            _put(t_new, page, t.get(page))
+            return
+        self.record.tree_fault = ""
+        entry = Entry("100644", self.repo.write_blob(data))
+        self.sizes[entry.oid] = len(data)
+        s_new[page] = t_new[page] = entry
+
+    def _render(self, notes: dict[str, Entry], page: str) -> str:
+        """tree.py's page for these files. It reads notes only (`.md`), so those are fetched
+        in one command; a note that is not a plain text file — a link, an LFS pointer, bytes
+        that are not UTF-8 — is one it cannot read, as on a disk."""
+        blobs = self.repo.blobs(
+            e.oid for p, e in notes.items()
+            if p.endswith(".md") and e.mode in REGULAR and self._size(e) <= content.TEXT_MAX)
+
+        def read(rel: str) -> str | None:
+            data = blobs.get(notes[rel].oid) if notes[rel].mode in REGULAR else None
+            if data is None or content.parse_pointer(data):
+                return None
+            try:
+                return data.decode("utf-8")
+            except UnicodeDecodeError:
+                return None
+        return tree.render(notes, read, skip=page)
 
     # -- guards ------------------------------------------------------------------------------
 
@@ -586,8 +652,17 @@ class _Pass:
         """The commit says where its files came from: the other side's commits it carries, by
         their own authors and subjects, and the commit it was read at. `was` is where that side
         stood when this pass began — so the list is whole even on a second attempt, when the
-        worker's own commit of the first one is in the range and is left out."""
-        lines = [f"sync: {len(paths)} file{'s' if len(paths) != 1 else ''} from {origin}", ""]
+        worker's own commit of the first one is in the range and is left out. The tree page came
+        from neither side: it is named as redrawn, and a commit of it alone says only that."""
+        page = self.vault.tree
+        drawn = bool(page) and page in paths
+        paths = [p for p in paths if not (drawn and p == page)]
+        if paths:
+            subject = (f"sync: {len(paths)} file{'s' if len(paths) != 1 else ''} from {origin}"
+                       + (f"; {page} redrawn" if drawn else ""))
+        else:
+            subject = f"tree: {page} redrawn"
+        lines = [subject, ""]
         carried = []
         if now and was and was != now and self.repo.has_object(was):
             for line in self.repo.out("log", "--format=%h%x00%ae%x00%an%x00%s",

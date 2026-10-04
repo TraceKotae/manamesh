@@ -182,6 +182,26 @@ class Repo:
         data = self.run("cat-file", "blob", oid).stdout
         return data if limit is None else data[:limit]
 
+    def blobs(self, oids: Iterable[str]) -> dict[str, bytes]:
+        """Many blobs in one command — a vault's notes, read for its tree page."""
+        oids = sorted(set(oids))
+        if not oids:
+            return {}
+        out = self.run("cat-file", "--batch", input="".join(o + "\n" for o in oids).encode()).stdout
+        found: dict[str, bytes] = {}
+        at = 0
+        for oid in oids:
+            end = out.find(b"\n", at)
+            head = out[at:end].split() if end >= 0 else []
+            if len(head) != 3 or head[1] != b"blob":
+                # `<oid> missing`, or another kind of object: never read as an empty note
+                raise GitError(["cat-file", "--batch"], 0, b"",
+                               f"{oid} is not a blob git could hand over".encode())
+            size = int(head[2])
+            found[oid] = out[end + 1:end + 1 + size]
+            at = end + 1 + size + 1
+        return found
+
     def blob_size(self, oid: str) -> int:
         return int(self.out("cat-file", "-s", oid))
 

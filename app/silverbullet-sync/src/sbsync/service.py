@@ -10,8 +10,8 @@ then at growing distances, instead of standing as the vault's last word until on
 What it leaves on disk, for a person and for msa2's reporter:
 
   status.json          one object, rewritten whole: the liveness stamp (`updated`), the subscription,
-                       and for every vault its last pass, since when its passes have been failing
-                       and its count of unheard pushes
+                       and for every vault its last pass, since when its passes have been failing,
+                       its count of unheard pushes and why its tree page was not drawn, if it was not
   records/<vault>.jsonl  one line per pass that did or found anything — the commits it carried, whose
                        they were, what it held and what it turned away
 
@@ -80,7 +80,8 @@ class Service:
         self.last_sweep: str | None = None
         self.vaults: dict[str, dict] = {
             v.name: {"missed": 0, "last_missed": None, "late": 0,
-                     "failing_since": None, "failing_passes": 0} for v in config.vaults}
+                     "failing_since": None, "failing_passes": 0, "tree_fault": ""}
+            for v in config.vaults}
         self._pending: dict[str, bool] = {}
         self._left: dict[str, tuple] = {}     # where the last pass that ended left both sides
         self._retry: dict[str, float] = {}    # a vault whose pass failed -> when it is tried again
@@ -161,9 +162,15 @@ class Service:
             records.append(record)
             seen = self.vaults[vault.name]
             moved = record.verdict == "synced"
+            # a pass may write the tree page alone, and that is no push anyone made
+            only_tree = bool(vault.tree) and (
+                set(record.to_source) | set(record.to_twin)) <= {vault.tree}
             if looking and moved:
                 # nothing was known to be waiting, nothing woke the worker, and there was work
-                if heard:
+                if unannounced is False and only_tree:
+                    record.notes.append("nobody pushed: the hourly look found only the tree "
+                                        "page to redraw")
+                elif heard:
                     seen["late"] += 1
                     record.notes.append("the hourly look was ahead of this push's message, "
                                         "which came within the minute")
@@ -176,10 +183,15 @@ class Service:
                     seen["missed"] += 1
                     seen["last_missed"] = record.ended
                     record.notes.append("the hourly look found a push no message announced")
-            # known to be waiting: a pass that did not end, or a file turned away — a file that
-            # crosses later (its LFS object arrived, which fires no push hook) is not a push unheard
+            # known to be waiting: a pass that did not end, a file turned away or a tree page
+            # not drawn — a file that crosses later (its LFS object arrived, which fires no push
+            # hook) is not a push unheard
             self._pending[vault.name] = (record.verdict not in ("idle", "synced")
-                                         or bool(record.refused))
+                                         or bool(record.refused) or bool(record.tree_fault))
+            if record.verdict in ("idle", "synced"):
+                # only a pass that got as far as the drawing says anything about it: one that
+                # failed on the way must not clear a fault it never looked at
+                seen["tree_fault"] = record.tree_fault
             # where this pass left both sides. A look reads it only after a pass that ended clean
             # — anything else is known to be waiting — and that pass is the one that wrote it.
             self._left[vault.name] = (record.src_after, record.twin_after)
@@ -198,14 +210,16 @@ class Service:
             })
             if moved:
                 seen["last_change"] = record.ended
-            if record.verdict != "idle" or record.refused or record.held or record.notes:
+            if (record.verdict != "idle" or record.refused or record.held or record.notes
+                    or record.tree_fault):
                 self._record(record)
-            if record.verdict != "idle" or record.refused:
+            if record.verdict != "idle" or record.refused or record.tree_fault:
                 log(f"{vault.name}: {trigger} -> {record.verdict}"
                     + (f" ({record.reason})" if record.reason else "")
                     + f"; to source {len(record.to_source)}, to twin {len(record.to_twin)}"
                     + (f"; held {sorted(record.held)}" if record.held else "")
-                    + (f"; turned away {sorted(record.refused)}" if record.refused else ""))
+                    + (f"; turned away {sorted(record.refused)}" if record.refused else "")
+                    + (f"; tree page not drawn ({record.tree_fault})" if record.tree_fault else ""))
             self.stamp()
         if trigger == "sweep":
             self.last_sweep = syncmod.now_iso()
@@ -311,6 +325,8 @@ def verdict(status_path: str, clock=time.time) -> list[str]:
       <vault>:pass-refused     the last pass refused to run: a branch rewritten, a side left empty
       <vault>:turned-away-<n>  n files the last pass could not carry across
       <vault>:failing-<n>m     passes have failed for n minutes, longer than FAILING_MAX
+      <vault>:tree-not-drawn   the last pass that got that far could not draw the vault's tree
+                               page; the sync went on, and both sides keep the page they had
       <vault>:push-unheard     the hourly look found a push no message announced, within its
                                last two looks — so a hook that stays broken stays red
     """
@@ -335,6 +351,8 @@ def verdict(status_path: str, clock=time.time) -> list[str]:
                 failing = now - _epoch(vault["failing_since"])
                 if failing > FAILING_MAX:
                     found.append(f"{name}:failing-{failing // 60}m")
+            if vault.get("tree_fault"):
+                found.append(f"{name}:tree-not-drawn")
             if vault.get("last_missed") and now - _epoch(vault["last_missed"]) < looks:
                 found.append(f"{name}:push-unheard")
         return found

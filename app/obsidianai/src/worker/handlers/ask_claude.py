@@ -12,7 +12,7 @@ from note_links import Notes, link_reply
 from usage_gate import FABLE_MODEL
 from vault.context import build_vault_context, extract_search_terms_with_claude, get_recent_notes
 from vault.entities import build_entity_index_from_vault, format_entity_index
-from vault.tree import TreeNotDrawn, focused_case, isolation_patterns, redraw
+from vault.cases import TreeNotDrawn, focused_case, isolation_patterns, redraw
 from vault.git_ops import (
     TOKEN_ENV,
     add_local_exclude,
@@ -22,6 +22,7 @@ from vault.git_ops import (
     has_uncommitted_changes,
     has_unpushed_commits,
     pull,
+    put_back,
     set_sparse,
     short_reason,
     tracked_files,
@@ -70,13 +71,17 @@ def handle_ask_claude(
             "Please try again when gitlab.manamesh.org is back online."
         )
 
-    # 1. Sync vault: pull, fix symlinks, pull read-only mounts, stage attachments
+    # 1. Sync vault: pull, fix symlinks, pull read-only mounts, stage attachments.
+    # First the tree page as the last commit has it: a run that died left its drawing there,
+    # and the pull is about to bring the page another worker commits.
+    _put_tree_back(profile)
     user_text, sync_note = _sync_vault(profile, vault_path, attachments, user_text)
     # Only the focused case on the agent's disk, before anything reads the vault for it.
     _isolate_cases(profile)
     # The page the agent reads (its CLAUDE.md imports the tree) matches the notes as synced,
-    # so a ⚠ from an edit made elsewhere reaches this run.
-    _redraw_tree(profile)
+    # so a ⚠ from an edit made elsewhere reaches this run — also when silverbullet-sync, which
+    # commits the page, is behind.
+    tree_note = _redraw_tree(profile)
 
     # 2. Resolve the room's model (ADR-0051): the conversation carries the
     # room's choice ("fable"/"opus"; None = pre-feature room -> "fable", the
@@ -118,8 +123,9 @@ def handle_ask_claude(
         except OSError:
             logger.warning("Failed to clean up fetch log %s", fetch_log_path)
 
-    # 5. Commit/push vault changes
-    tree_note = _redraw_tree(profile)
+    # 5. Commit/push vault changes — never the tree page, which is silverbullet-sync's to
+    # commit: it redraws it from this run's push, seconds later.
+    _put_tree_back(profile)
     vault_changes, push_note = _commit_and_push(
         vault_path, user_text, mode, api_client, profile,
     )
@@ -154,10 +160,10 @@ def _isolate_cases(profile: VaultProfile) -> None:
 
 
 def _redraw_tree(profile: VaultProfile) -> str | None:
-    """Redraw the profile's construction tree, if it names one (worker/vault/tree.py).
-    Returns a line for the reply when the tree could not be drawn; None otherwise. The
-    page is the worker's, never the agent's: whatever the run wrote on it is replaced
-    here, before the commit."""
+    """Draw the profile's construction tree into the clone for this run, if it names one
+    (worker/vault/cases.py `redraw`). Returns a line for the reply when the tree could not
+    be drawn — the agent then read the page as `main` had it; None otherwise. The drawing
+    is for the agent to read and is never committed: `_put_tree_back` takes it off again."""
     if not profile.construction_tree:
         return None
     path = profile.agent_cwd / profile.construction_tree
@@ -173,6 +179,24 @@ def _redraw_tree(profile: VaultProfile) -> str | None:
     except Exception as err:   # a bug in the drawing must not cost the run its commit
         logger.exception("Drawing the construction tree for vault %s failed", profile.id)
         return f"\u26a0\ufe0f The construction tree was not redrawn: {type(err).__name__}: {err}."
+
+
+def _put_tree_back(profile: VaultProfile) -> None:
+    """Make the tree page what the clone's last commit holds: the drawing made for a run,
+    and anything the run wrote on the page, gone. silverbullet-sync commits the page after
+    every change to `main` (ADR-0092 decision 12). A run that committed it too would have
+    rewritten a file that worker rewrites, and a push put on top of that worker's commit
+    would clash on the page with no note changed — the work would go to `ai/conflict-*`.
+    Called before the vault is pulled and again before the commit; a failure costs the run
+    nothing but that guarantee, and the journal says so."""
+    if not profile.construction_tree:
+        return
+    rel = "/".join(p for p in (profile.content_subdir, profile.construction_tree) if p)
+    try:
+        put_back(str(profile.worker_vault_path), rel)
+    except Exception:   # the run's work is worth more than the page's tidiness
+        logger.exception("The construction tree of vault %s was not put back to what the "
+                         "last commit holds; this run's commit may carry it", profile.id)
 
 
 def _sync_vault(

@@ -56,6 +56,21 @@ def _side(raw: dict, where: str, origin: str | None) -> Side:
     return Side(url, raw.get("branch", "main"), raw.get("label", ""), subdir)
 
 
+def _tree(page, where: str, vault: Vault) -> str:
+    """The vault's tree page: a note inside the vault that both sides hold. A name the twin keeps
+    for itself, a path that stays on one side, a dot path — which SilverBullet never lists and the
+    drawing never reads — would each make it a page only one side sees."""
+    parts = page.split("/") if isinstance(page, str) else []
+    if (not parts or not page.endswith(".md")
+            or any(not p or p == ".." or p.startswith(".") for p in parts)):
+        raise ConfigError(f"{where}: a .md note inside the vault, by its path from the vault's root")
+    private = [n for n in vault.twin_only if parts[0] == n] + [
+        n for n in vault.source_only if page == n or page.startswith(n + "/")]
+    if private:
+        raise ConfigError(f"{where}: {page} lies under {private[0]}, which stays on one side")
+    return page
+
+
 def parse(raw: dict) -> Config:
     _only(raw, "config", {"state_dir", "identity", "poke_url", "sweep_seconds", "credential",
                           "vaults"}, {"state_dir", "identity"})
@@ -77,7 +92,7 @@ def parse(raw: dict) -> Config:
     vaults, seen = [], set()
     for i, v in enumerate(raw.get("vaults", [])):
         where = f"vaults[{i}]"
-        _only(v, where, {"name", "source", "twin", "twin_only", "source_only"},
+        _only(v, where, {"name", "source", "twin", "twin_only", "source_only", "tree"},
               {"name", "source", "twin"})
         if not isinstance(v["name"], str) or not _NAME.match(v["name"]):
             raise ConfigError(f"{where}: name must be lower-case letters, digits and dashes")
@@ -100,6 +115,8 @@ def parse(raw: dict) -> Config:
                 setattr(vault, key, [n.strip("/") for n in names])
         if any("/" in n for n in vault.twin_only):
             raise ConfigError(f"{where}.twin_only: top-level names only")
+        if "tree" in v:
+            vault.tree = _tree(v["tree"], f"{where}.tree", vault)
         vaults.append(vault)
     return Config(raw["state_dir"], raw["identity"]["name"], raw["identity"]["email"],
                   poke_url, sweep, credential, vaults)
