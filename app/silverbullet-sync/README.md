@@ -71,6 +71,21 @@ built from the package set — Python's standard library, git, git-lfs, a certif
   credential helper that answers from there, for `gitlab.manamesh.org` only: no URL, command
   line or file under `/data` carries it.
 
+## Reach
+
+- **On the mesh** its peer holds two capabilities, `srv_acc_gitlab` and `srv_acc_ntfy`, and no other:
+  GitLab and ntfy, each on `:443`, both through the relay (containers on one box never talk
+  directly, ADR-0068). Its group, `scar_silverbullet_sync`, is no policy's destination, so
+  nothing reaches the pod; the only listeners in it are the sidecar's own.
+- **In GitLab** its account is Maintainer on the repos listed in `hosts/msa2/gitlab-users.nix` and
+  on no other — a repo it is not a member of answers "could not be found" — and its token has no
+  API scope.
+- **Beside the mesh** it has what every pod has: the internet, through docker's egress, which the
+  sidecar needs. The LAN, the other workloads on msa2 and msa2's own ports do not answer it.
+- **For about a minute after each start** its stream runs through msa2's own mesh identity, until
+  the sidecar has made the pod's interface — a gap in the container fence, not in this pod
+  ([[container-mesh-as-host]]).
+
 ## Reading how it is
 
 On msa2, as root — the state folder is the worker's own, and these read what the worker wrote:
