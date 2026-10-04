@@ -221,3 +221,7 @@ must not reach the twin's token; and obsidianai is six job types already.
 - The vaults are one list, `app/silverbullet-sync/vaults.nix`, read by the worker's settings and
   by the accounts unit; Research DE is its first entry, since 2026-10-04. With no entry the
   worker holds its stream and syncs nothing.
+- A tree page has two names that must agree: the vault's entry in that list, and obsidianai's
+  profile, which draws the page for its runs. The worker's suite reads both files as they ship
+  and fails on a page obsidianai draws that no vault names, and on two names that differ.
+  Research DE's is `construction-tree.md`, since 2026-10-04.

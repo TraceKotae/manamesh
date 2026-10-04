@@ -402,3 +402,36 @@ def test_a_tree_page_only_one_side_would_hold_is_refused(tmp_path, page, words):
     with pytest.raises(configmod.ConfigError) as refused:
         settings(tmp_path, [{**a_vault(), "tree": page, "source_only": ["kept"]}])
     assert words in str(refused.value)
+
+
+# ---- the page's two names ------------------------------------------------------------------------
+
+def test_the_page_obsidianai_draws_is_the_page_this_worker_commits():
+    """A vault's tree page is named in two files: obsidianai's profile, which draws it for a run
+    and never commits it, and this worker's list, which commits it. A profile that names a page
+    this worker does not draw leaves the page on `main` to nobody; two different names, or two
+    different folders, are two pages. The gate hands this test both files as they ship."""
+    import yaml
+    shipped = os.environ.get("SILVERBULLET_SYNC_SHIPPED_CONFIG")
+    profiles = os.environ.get("SILVERBULLET_SYNC_OBSIDIANAI_PROFILES")
+    if not (shipped and profiles):
+        pytest.skip("no shipped settings and profiles given (the gate gives them)")
+    by_repo = {v.source.url: v for v in configmod.load(shipped).vaults}
+    with open(profiles, encoding="utf-8") as fh:
+        drawing = [p for p in yaml.safe_load(fh) if p.get("construction_tree")]
+    assert drawing, "no profile draws a tree page: this test would hold nothing"
+    for profile in drawing:
+        vault = by_repo.get(profile["git_url"])
+        assert vault is not None and vault.tree, (
+            f"obsidianai's profile {profile['id']} draws {profile['construction_tree']} and never "
+            "commits it, and no vault of silverbullet-sync's names that page: nobody commits it")
+        assert (vault.source.subdir, vault.tree) == (
+            profile.get("content_subdir", ""), profile["construction_tree"]), (
+            f"{profile['id']}: obsidianai draws {profile.get('content_subdir', '')}/"
+            f"{profile['construction_tree']}, silverbullet-sync commits "
+            f"{vault.source.subdir}/{vault.tree}")
+    for vault in by_repo.values():
+        if vault.tree:
+            assert any(p["git_url"] == vault.source.url for p in drawing), (
+                f"{vault.name}: silverbullet-sync commits {vault.tree}, and obsidianai, which "
+                "writes the same repo, would commit over it: its profile names no such page")

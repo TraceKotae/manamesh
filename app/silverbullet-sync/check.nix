@@ -9,7 +9,10 @@
 #   * git-lfs must be on PATH and no test may be skipped: the suite's LFS cases are the proof
 #     that an object crosses with its pointer, and a skipped proof is a green that proves nothing;
 #   * the settings file msa2's unit hands the pod is read through the worker's own command, and a
-#     file that is off must be refused by it.
+#     file that is off must be refused by it;
+#   * a vault's tree page is named twice — here, where it is committed, and in obsidianai's
+#     profiles, where it is drawn for a run and never committed — and the suite holds the two to
+#     each other: a page obsidianai draws that this worker does not commit is nobody's on `main`.
 #
 # The suite takes about five minutes, most of it `test_crash.py` — a pass killed at each of its
 # eight steps and run again, for every flow — and `test_fuzz.py`'s seeded random writers. It is
@@ -39,6 +42,7 @@ pkgs.runCommand "silverbullet-sync-tests"
 
   export PYTHONPATH=${app.package}/lib
   export SILVERBULLET_SYNC_SHIPPED_CONFIG=$shippedConfig
+  export SILVERBULLET_SYNC_OBSIDIANAI_PROFILES=${../obsidianai/config/vault-profiles.yaml}
   ( cd ${./src/tests} && python3 -m pytest -q -p no:cacheprovider -rs . ) | tee $TMPDIR/pytest.log
   if grep -q -E '[0-9]+ skipped' $TMPDIR/pytest.log; then
     fail "a test was skipped here, where every one must run"

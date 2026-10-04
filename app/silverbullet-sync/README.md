@@ -42,7 +42,8 @@ A vault may keep a **construction tree**: a note drawn whole from the vault's ot
 forks and cases — that nobody writes by hand (`app/obsidianai/README.md`, "The construction tree",
 has what it shows). For a vault whose entry in `vaults.nix` names that note (`tree`), the worker
 draws it in the same pass as the sync, so the page follows every change to the vault's `main`,
-whoever made it and on whichever side. **No vault names one yet** ([[research-tree-follows-main]]).
+whoever made it and on whichever side. **Research DE names `construction-tree.md`**, since
+2026-10-04 ([[research-tree-follows-main]]).
 
 - It is drawn from what the vault repo will hold when the pass is done, and the **same page** goes
   to both sides in the pass's one commit each. A note held with a clash in the twin is therefore
@@ -56,7 +57,9 @@ whoever made it and on whichever side. **No vault names one yet** ([[research-tr
 - **obsidianai draws the same page for its runs and never commits it.** The drawing is one file,
   `app/obsidianai/src/worker/vault/tree.py`, and this worker's package carries that very file
   (`app.nix`) — so the two cannot draw different pages. It needs PyYAML, the one package in the
-  image beside Python's standard library.
+  image beside Python's standard library. The page's name is written twice, in `vaults.nix` and
+  in obsidianai's profile (`construction_tree`), and the gate fails when the two differ or when
+  obsidianai draws a page no vault here names.
 - A drawing that fails costs the pass only the page: both sides keep the one they have, the rest
   syncs, and the row turns red (`<vault>:tree-not-drawn`, below). A page that cannot be written
   to a side — a folder of its name is there — is turned away by name like any file.

@@ -1270,7 +1270,8 @@ external-endpoints:
   # and POSTs success=false with one token per finding: a file a pass had to turn away
   # (<vault>:turned-away-N), a pass it refused to run (:pass-refused), passes failing for more than
   # 20 min — longer than GitLab is away at a press — (:failing-Nm), a push the hourly look found that
-  # no message had announced, for two hours after (:push-unheard), a loop that stopped stamping
+  # no message had announced, for two hours after (:push-unheard), a vault's construction tree it
+  # could not draw (:tree-not-drawn), a loop that stopped stamping
   # (loop-stalled-Nm) and a status file it could not read (status-unread-…). A held file — a clash
   # waiting in the SilverBullet page — is not a finding. The tokens name a vault and a count, never
   # a file: what was turned away and why is read on msa2 (app/silverbullet-sync/README.md, "Reading
@@ -1285,11 +1286,11 @@ external-endpoints:
       - type: email
         failure-threshold: 1
         success-threshold: 1
-        description: "silverbullet-sync found something a person should look at: a file it could not carry between a vault repo and its SilverBullet twin, a pass that keeps failing, or a push it never heard about. Read it on msa2: app/silverbullet-sync/README.md, 'Reading how it is'."
+        description: "silverbullet-sync found something a person should look at: a file it could not carry between a vault repo and its SilverBullet twin, a pass that keeps failing, a push it never heard about, or a construction tree it could not draw. Read it on msa2: app/silverbullet-sync/README.md, 'Reading how it is'."
       - type: ntfy
         failure-threshold: 1
         success-threshold: 1
-        description: "vault and twin: a file turned away, a failing pass or an unheard push — see app/silverbullet-sync/README.md"
+        description: "vault and twin: a file turned away, a failing pass, an unheard push or a tree not drawn — see app/silverbullet-sync/README.md"
 
   # authentik-sign-in: Authentik's FLOW WALK (ADR-0090) — it signs in at both doors inside the worker with
   # throwaway accounts (password + phone code, the admin door's hardware-key question, the links, the reset)

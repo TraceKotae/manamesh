@@ -3,7 +3,11 @@
 # A vault is two repos on msa2's GitLab, each named here by its path there: `source`, which keeps
 # the notes in a folder (`subdir`), and `twin`, whose root is that folder — the repo a SilverBullet
 # space is a clone of. `label` is the name a conflict's markers and the worker's commit messages
-# give that side; `branch` is `main` unless said.
+# give that side; `branch` is `main` unless said. `tree`, on a vault that has one, is its
+# construction tree: a note, by its path from the vault's root, that the worker draws from the
+# other notes in every pass and is the only one to commit (ADR-0092 decision 12). obsidianai
+# draws the same note for its runs under the name its profile gives (`construction_tree`,
+# app/obsidianai/config/vault-profiles.yaml), and the gate holds the two names to each other.
 #
 # Nothing else spells a vault's repos. Two files read this list:
 #
@@ -32,5 +36,6 @@
       project = "campaigns/research-de-sb";
       label = "SilverBullet";
     };
+    tree = "construction-tree.md";
   }
 ]
