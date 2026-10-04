@@ -188,9 +188,12 @@ must not reach the twin's token; and obsidianai is six job types already.
 - Every commit the worker makes on a vault's `main` that touches `vault/` is a publish, on the
   pipeline runner's one slot, and SilverBullet commits as often as every thirty seconds of typing.
   How that reads on the runner is watched when the first space is live ([[silverbullet-twin-writes]]).
-- A change to a fork or a case made in Obsidian or by obsidianai is published twice: once by the
-  writer's own push and once, seconds later, by the worker's commit of the redrawn page. A change
-  made in SilverBullet is published once — the worker's commit carries the note and the page.
+- A change to a fork or a case made in Obsidian or by obsidianai starts two publishes: the
+  writer's own push, and seconds later the worker's commit of the redrawn page. Measured on
+  2026-10-04, the worker's commit came 1.7 s after the push and GitLab cancelled the first
+  pipeline for the second; a first publish that has got further by then runs to its end as
+  well. A change made in SilverBullet starts one — the worker's commit carries the note and
+  the page.
 - A change to the drawing lands in both programs with one merge, and restarts both.
 - A note that really holds a line beginning `<<<<<<< ` or `>>>>>>> ` — one that explains git, say —
   never flows from the twin to the source: it is turned away by name until the line is gone. The
