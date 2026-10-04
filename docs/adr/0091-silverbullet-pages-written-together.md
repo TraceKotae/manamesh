@@ -143,6 +143,8 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
   the guard against a release that changes the data folder's shape under it.
 - git-lfs moves with nixpkgs and is compiled by the gate and by msa2 whenever the package set moves it or
   Go (decision 8) — about a minute, since no cache holds the static file. A git-lfs that does not run keeps
-  the whole pod down, Notes included: the setup seat's refusal, chosen over a server that commits LFS files
-  raw with nothing red. A release that ships git-lfs in the image makes the bound file a shadow at
+  the whole pod down, Notes included: the setup seat's refusal, chosen over a server that stays green while
+  a space's history stops — measured 2026-10-04, with the settings set and no git-lfs to run, the server
+  answers its probes as before and skips every auto-commit in a space that routes a file to LFS, behind one
+  WARN line. A release that ships git-lfs in the image makes the bound file a shadow at
   `/usr/local/bin`, ahead of the image's own on its PATH, until it is taken out.

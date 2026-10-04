@@ -117,10 +117,33 @@ git-lfs only for a file `.gitattributes` routes to it. The Research space will b
   answer within three minutes is a `DEFER` line, and the next run tries again.
 - **A refusing setup seat** fails `manamesh-pod-silverbullet.service` (`1-failed-units` on `hosts_msa2`); its reason is
   the last line of `docker logs silverbullet-setup`. A git-lfs that does not run is one of its reasons, so it
-  keeps Notes down too — chosen over a server that commits LFS files raw with nothing red.
+  keeps Notes down too — chosen over a server that stays green while a space's history stops. Measured in a
+  rig on 2026-10-04, with the settings set and no git-lfs to run: the server answers `/.ping` and its health
+  check as before and skips every auto-commit in a space that routes a file to LFS, the pages' too, with
+  one line in its log — `WARN … History auto-commit skipped: …`.
 - **The gate** holds Git LFS before a change lands: `checks.silverbullet-git-lfs` takes the file msa2's unit
   binds and the settings from `compose.yaml`, commits through them, and fails when a seat does not bind the
   file, when the settings are missing or decide nothing, or when the file is not static (`git-lfs-check.nix`).
+
+## Trying the image without docker
+
+The seats can be tried on a workstation that has nix and no docker — how git-lfs was proven before it
+landed. The recipe's output is the vendor's image as a docker archive: build it with the flake's plain
+package set (never a host's system on nixsurfer), unpack its layers into one folder in the order its
+`manifest.json` lists them, and run that folder under bubblewrap the way the seats run:
+
+```sh
+bwrap --bind rootfs / --dev /dev --proc /proc --tmpfs /tmp --bind data /data \
+  --ro-bind /nix/store/…-git-lfs-…/bin/git-lfs /usr/local/bin/git-lfs \
+  --remount-ro / --unshare-user --uid 1700 --gid 1700 --unshare-net --clearenv \
+  --setenv HOME / --setenv PATH /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+  /bin/sh
+```
+
+The server runs there too, on the sandbox's own loopback: `/silverbullet setup /data --admin … --space …
+--at /`, then `/silverbullet /data`. A file dropped into a space's folder is committed about half a minute
+later as `External`. It is not docker: the bind into a read-only container and the seats' hardening were
+proven in a throwaway container on msa2, from the pod's own image with `--network none`.
 
 ## Backup and restore
 

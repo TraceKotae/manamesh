@@ -60,9 +60,11 @@ services:
   #     real sign-in is the test (Daniel, 2026-09-28: "1. ok"). A Dashboard change to it lasts until the
   #     pod's next start. No secret -> REFUSES.
   #   * every start -> REFUSES unless git-lfs runs (Daniel, 2026-10-04: "2. yes"), and its ok line names
-  #     the version that answered. Without git-lfs a space whose repo keeps files in LFS would go on
-  #     working with nothing red: measured 2026-10-04, git with no LFS filter set commits such a file raw
-  #     and exits 0. The price is that a broken git-lfs keeps Notes down too.
+  #     the version that answered. A server whose git-lfs cannot run stays green and stops keeping
+  #     history: measured in a rig, 2026-10-04, with the settings below set and no git-lfs to run, it
+  #     answers /.ping and its health check as before and skips every auto-commit in a space that routes
+  #     a file to LFS, the pages' too, behind one WARN line (`History auto-commit skipped`). The price of
+  #     refusing is that a broken git-lfs keeps Notes down too.
   setup:
     image: ${SILVERBULLET_IMAGE:?store-loaded image (app/silverbullet/image.nix -> services.nix images)}
     container_name: silverbullet-setup
@@ -137,8 +139,9 @@ services:
       # write them into, and SilverBullet's git inherits the server's environment. Measured 2026-10-04:
       # with them a file `.gitattributes` routes to LFS is committed as a pointer, and when git-lfs cannot
       # run the commit fails (`git add` exits 128); without them the same file is committed raw, exit 0.
-      # The hooks an LFS push needs live in each space's repo (`git lfs install --local`) and come with
-      # the space. checks.silverbullet-git-lfs reads THESE lines and commits through them.
+      # The hooks an LFS push needs are per repo, and nothing here installs them: git-lfs writes them into
+      # a repo itself the first time its filter runs there (measured in a rig, 2026-10-04; Notes has
+      # none). checks.silverbullet-git-lfs reads THESE lines and commits through them.
       GIT_CONFIG_COUNT: "4"
       GIT_CONFIG_KEY_0: filter.lfs.clean
       GIT_CONFIG_VALUE_0: git-lfs clean -- %f
