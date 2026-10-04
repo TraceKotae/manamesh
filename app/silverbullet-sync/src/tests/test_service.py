@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import urllib.error
 
 import pytest
@@ -78,6 +79,15 @@ def test_an_open_or_keepalive_never_becomes_the_since_and_a_seen_message_never_w
     assert poke.wait(30, threading.Event())               # woken by m2, not by m1 again
     assert poke.pokes == 2 and server.asked[1].endswith("since=m1")
     assert poke._since == "m2" and not server.streams[0:] and poke._seen == ["m1", "m2"]
+
+
+def test_the_stream_keeps_when_ntfy_took_the_message():
+    server = Server(Stream([OPEN, dict(message("m1"), time=900)]), Stream([OPEN, message("m2")]))
+    poke = pokemod.Poke("https://ntfy.example/topic", opener=server, clock=lambda: 1000)
+    assert poke.wait(30, threading.Event())
+    assert poke.last_published == 900 and poke.state()["last_published"] == 900
+    assert poke.wait(30, threading.Event())
+    assert poke.last_published == 1000                    # ntfy gave no time: the moment it came
 
 
 def test_a_stream_that_cannot_be_opened_is_a_state_not_an_error(monkeypatch):
@@ -165,6 +175,152 @@ def test_work_left_over_from_a_failed_pass_is_not_a_push_never_heard(tmp_path):
     assert service.vaults["research-de"]["verdict"] == "synced"
 
 
+# ---- a failed pass is tried again ----------------------------------------------------------------
+
+def test_a_failed_pass_is_due_again_soon_and_the_status_says_since_when(tmp_path):
+    verdicts = ["failed", "deferred", "failed", "failed", "failed", "synced"]
+    ends = iter(range(1, 60))
+
+    def run(repo, vault, trigger):                    # every pass ends a minute after the last
+        record = Record(vault.name, trigger, "2026-10-04T00:00:00Z",
+                        ended=f"2026-10-04T00:{next(ends):02d}:00Z")
+        record.verdict = verdicts.pop(0)
+        return record
+
+    service = servicemod.Service(settings(tmp_path, [a_vault()]), run_sync=run)
+    seen, waits = service.vaults["research-de"], []
+    for _ in range(5):
+        service.pass_all("poke")
+        waits.append(round(service._retry["research-de"] - time.monotonic()))
+        assert seen["failing_since"] == "2026-10-04T00:01:00Z"      # the FIRST failure, kept
+    assert waits == [60, 120, 300, 600, 600] and seen["failing_passes"] == 5
+    service.pass_all("retry")
+    assert service._retry == {} and seen["failing_since"] is None and seen["failing_passes"] == 0
+    status = json.loads((tmp_path / "state" / "status.json").read_text())
+    assert status["vaults"]["research-de"]["failing_since"] is None
+    assert status["vaults"]["research-de"]["trigger"] == "retry"
+
+
+def test_a_pass_that_was_refused_is_not_tried_again(tmp_path):
+    service = servicemod.Service(settings(tmp_path, [a_vault()]), run_sync=fake_sync(["refused"]))
+    service.pass_all("poke")
+    assert service._retry == {} and service.vaults["research-de"]["failing_since"] is None
+
+
+def recorded_sync(ran, verdict_for):
+    def run(repo, vault, trigger):
+        ran.append((vault.name, trigger))
+        record = Record(vault.name, trigger, "2026-10-04T00:00:00Z", ended="2026-10-04T00:00:01Z")
+        record.verdict = verdict_for(vault.name, trigger, len(ran))
+        return record
+    return run
+
+
+def test_the_loop_gives_a_failed_pass_its_turn_before_the_hour(tmp_path, monkeypatch):
+    stop, ran, waits = threading.Event(), [], []
+    verdicts = {1: "failed", 2: "failed", 3: "synced"}
+    service = servicemod.Service(settings(tmp_path, [a_vault()]),
+                                 run_sync=recorded_sync(ran, lambda v, t, n: verdicts[n]))
+
+    def wait(seconds, stopping):
+        waits.append(round(seconds))
+        if len(waits) == 3:
+            stop.set()
+        return False
+
+    monkeypatch.setattr(service, "_wait", wait)
+    service.run(stop)
+    assert [trigger for _, trigger in ran] == ["start", "retry", "retry"]
+    assert waits == [60, 120, 3600]            # a minute, two, and then nothing but the hour
+
+
+def test_only_the_vault_whose_pass_failed_is_tried_again(tmp_path, monkeypatch):
+    stop, ran = threading.Event(), []
+    service = servicemod.Service(
+        settings(tmp_path, [a_vault("first"), a_vault("second")]),
+        run_sync=recorded_sync(ran, lambda v, t, n: "failed" if (v, t) == ("second", "start")
+                               else "idle"))
+    calls = []
+
+    def wait(seconds, stopping):
+        calls.append(seconds)
+        if len(calls) == 2:
+            stop.set()
+        return False
+
+    monkeypatch.setattr(service, "_wait", wait)
+    service.run(stop)
+    assert ran == [("first", "start"), ("second", "start"), ("second", "retry")]
+
+
+# ---- the hourly look waits for a message that is on its way --------------------------------------
+
+def with_a_stream(tmp_path, server, verdicts):
+    cfg = settings(tmp_path, [a_vault()], poke_url="https://ntfy.example/topic")
+    return servicemod.Service(cfg, opener=server, clock=lambda: 1000, run_sync=fake_sync(verdicts))
+
+
+def last_record(tmp_path):
+    return (tmp_path / "state" / "records" / "research-de.jsonl").read_text().splitlines()[-1]
+
+
+def test_a_push_whose_message_is_a_moment_late_is_not_a_push_never_heard(tmp_path):
+    service = with_a_stream(tmp_path, Server(Stream([OPEN, message("m1")])), ["synced"])
+    service.pass_all("sweep", threading.Event())
+    seen = service.vaults["research-de"]
+    assert seen["missed"] == 0 and seen["last_missed"] is None and seen["late"] == 1
+    assert service._owed                               # the message it took is owed its own pass
+    assert "came within the minute" in last_record(tmp_path)
+
+
+def test_a_message_ntfy_took_long_ago_does_not_excuse_the_look(tmp_path):
+    replayed = dict(message("m1"), time=1000 - servicemod.FRESH - 1)
+    service = with_a_stream(tmp_path, Server(Stream([OPEN, replayed])), ["synced"])
+    service.pass_all("sweep", threading.Event())
+    seen = service.vaults["research-de"]
+    assert seen["missed"] == 1 and seen["late"] == 0 and service._owed
+    assert "no message announced" in last_record(tmp_path)
+
+
+def test_with_no_message_within_the_minute_the_push_was_never_heard(tmp_path, monkeypatch):
+    monkeypatch.setattr(servicemod, "GRACE", 0.2)
+    monkeypatch.setattr(pokemod, "RETRY", 0.01)
+    silent = Server(*[Stream([OPEN], then=TimeoutError()) for _ in range(200)])
+    service = with_a_stream(tmp_path, silent, ["synced"])
+    began = time.monotonic()
+    service.pass_all("sweep", threading.Event())
+    assert time.monotonic() - began >= 0.2             # it did wait
+    assert service.vaults["research-de"]["missed"] == 1 and not service._owed
+
+
+def test_a_pass_by_hand_does_not_wait_for_a_message(tmp_path):
+    service = with_a_stream(tmp_path, Server(Stream([OPEN, message("m1")])), ["synced"])
+    service.pass_all("sweep")                          # no loop behind it: nothing to wait with
+    assert service.vaults["research-de"]["missed"] == 1 and service.poke.pokes == 0
+
+
+def test_a_message_the_look_took_gets_a_pass_of_its_own(tmp_path, monkeypatch):
+    stop, ran = threading.Event(), []
+    verdicts = {1: "idle", 2: "synced", 3: "idle"}
+    service = servicemod.Service(settings(tmp_path, [a_vault()], sweep_seconds=60),
+                                 run_sync=recorded_sync(ran, lambda v, t, n: verdicts[n]))
+
+    def took_one(stopping):
+        service._owed = True
+        return True
+
+    def wait(seconds, stopping):
+        if ran[-1][1] != "start":
+            stop.set()
+        return False
+
+    monkeypatch.setattr(service, "_message_on_its_way", took_one)
+    monkeypatch.setattr(service, "_wait", wait)
+    service.run(stop)
+    assert [trigger for _, trigger in ran] == ["start", "sweep", "poke"] and not service._owed
+    assert service.vaults["research-de"]["late"] == 1
+
+
 def test_an_idle_pass_leaves_no_record_and_a_pass_that_did_something_leaves_one(tmp_path):
     service = servicemod.Service(settings(tmp_path, [a_vault()]),
                                  run_sync=fake_sync(["idle", "synced", "failed"]))
@@ -201,6 +357,95 @@ def test_a_status_that_cannot_be_read_is_not_alive(tmp_path):
     assert not alive and "schema" in why
 
 
+# ---- the verdict ---------------------------------------------------------------------------------
+
+NOW = servicemod._epoch("2026-10-04T12:00:00Z")
+
+
+def ago(seconds):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - seconds))
+
+
+def a_status(tmp_path, vault=None, **top):
+    status = {"schema": servicemod.STATUS_SCHEMA, "updated": NOW, "started": ago(9000),
+              "poke": None, "sweep": {"every": 3600, "last": ago(60)},
+              "vaults": {"research-de": {
+                  "missed": 0, "last_missed": None, "late": 0, "failing_since": None,
+                  "failing_passes": 0, "verdict": "idle", "reason": "", "held": {}, "refused": {},
+                  **(vault or {})}}}
+    status.update(top)
+    path = tmp_path / "status.json"
+    path.write_text(json.dumps(status))
+    return str(path)
+
+
+@pytest.mark.parametrize("vault,at,found", [
+    ({}, 0, []),
+    # a clash waiting in the SilverBullet page is nobody's fault
+    ({"held": {"index.md": ago(7200)}}, 0, []),
+    ({"refused": {"laws/a.pdf": "why", "laws/b.pdf": "why"}}, 0, ["research-de:turned-away-2"]),
+    ({"verdict": "refused", "reason": "the twin's branch was rewritten"}, 0,
+     ["research-de:pass-refused"]),
+    # GitLab away for a press: failing, and not yet anyone's to look at
+    ({"verdict": "failed", "failing_since": ago(servicemod.FAILING_MAX), "failing_passes": 4}, 0, []),
+    ({"verdict": "failed", "failing_since": ago(servicemod.FAILING_MAX + 61), "failing_passes": 5},
+     0, ["research-de:failing-21m"]),
+    ({"verdict": "deferred", "failing_since": ago(3000), "failing_passes": 7}, 0,
+     ["research-de:failing-50m"]),
+    # red through the next hourly look, so a hook that stays broken never clears between two
+    ({"missed": 1, "last_missed": ago(60)}, 0, ["research-de:push-unheard"]),
+    ({"missed": 1, "last_missed": ago(7199)}, 0, ["research-de:push-unheard"]),
+    ({"missed": 1, "last_missed": ago(7200)}, 0, []),
+    ({}, servicemod.HEALTH_MAX_AGE, []),
+    ({}, servicemod.HEALTH_MAX_AGE + 1, ["loop-stalled-20m"]),
+    ({"refused": {"x.md": "why"}, "missed": 2, "last_missed": ago(10)}, 4000,
+     ["loop-stalled-66m", "research-de:turned-away-1", "research-de:push-unheard"]),
+])
+def test_the_verdict_names_what_a_person_should_look_at(tmp_path, vault, at, found):
+    said = servicemod.verdict(a_status(tmp_path, vault), clock=lambda: NOW + at)
+    assert said == found
+    assert ".pdf" not in ",".join(said) and "rewritten" not in ",".join(said)   # no name, no words
+
+
+@pytest.mark.parametrize("write,why", [
+    (None, "status-unread-FileNotFoundError"),
+    ("{ not json", "status-unread-JSONDecodeError"),
+    ('{"schema": "something/else", "updated": 0}', "status-schema"),
+    ('{"schema": "%s"}' % servicemod.STATUS_SCHEMA, "status-unread-KeyError"),
+    ('[1, 2]', "status-unread-AttributeError"),
+])
+def test_a_status_that_cannot_be_read_is_a_finding_never_an_empty_answer(tmp_path, write, why):
+    path = tmp_path / "status.json"
+    if write is not None:
+        path.write_text(write)
+    assert servicemod.verdict(str(path), clock=lambda: NOW) == [why]
+
+
+@pytest.mark.parametrize("vault,why", [
+    ({"failing_since": "yesterday"}, "status-unread-ValueError"),
+    ({"last_missed": 5}, "status-unread-TypeError"),
+])
+def test_a_time_the_verdict_cannot_read_is_not_passed_over(tmp_path, vault, why):
+    assert servicemod.verdict(a_status(tmp_path, vault), clock=lambda: NOW) == [why]
+
+
+def test_the_verdict_reads_what_the_loop_itself_wrote(tmp_path):
+    began = servicemod._epoch("2026-10-04T00:00:01Z")      # when fake_sync's passes end
+    now = [began]
+    service = servicemod.Service(settings(tmp_path, [a_vault()]), clock=lambda: now[0],
+                                 run_sync=fake_sync(["failed", "failed", "synced", "synced"]))
+    path = str(tmp_path / "state" / "status.json")
+    service.pass_all("poke")
+    assert servicemod.verdict(path, clock=lambda: began + 600) == []
+    now[0] = began + servicemod.FAILING_MAX + 50
+    service.pass_all("retry")                             # still failing, and the loop is alive
+    assert servicemod.verdict(path, clock=lambda: now[0]) == ["research-de:failing-20m"]
+    service.pass_all("retry")                             # it went through
+    assert servicemod.verdict(path, clock=lambda: now[0]) == []
+    service.pass_all("sweep")                             # work nobody announced
+    assert servicemod.verdict(path, clock=lambda: now[0]) == ["research-de:push-unheard"]
+
+
 def test_the_loop_runs_a_pass_at_start_on_a_message_and_at_the_hourly_look(tmp_path, monkeypatch):
     stop = threading.Event()
     passes = []
@@ -215,7 +460,7 @@ def test_the_loop_runs_a_pass_at_start_on_a_message_and_at_the_hourly_look(tmp_p
             return False
 
     monkeypatch.setattr(service, "_wait", wait)
-    monkeypatch.setattr(service, "pass_all", lambda trigger: passes.append(trigger))
+    monkeypatch.setattr(service, "pass_all", lambda trigger, *more, **kw: passes.append(trigger))
     service.run(stop)
     assert passes == ["start", "poke", "sweep"]
 
@@ -402,6 +647,27 @@ def test_health_answers_from_the_status_file(tmp_path, capsys):
     servicemod.Service(configmod.parse(raw)).stamp()
     assert cli.main(["--config", path, "health"]) == 0
     assert "alive" in capsys.readouterr().out
+
+
+def test_verdict_prints_its_findings_or_nothing_and_needs_no_settings_for_a_file(tmp_path, capsys):
+    turned_away = a_status(tmp_path, {"refused": {"a.pdf": "why"}}, updated=int(time.time()))
+    assert cli.main(["--config", str(tmp_path / "no-such-settings.json"), "verdict",
+                     turned_away]) == 0
+    assert capsys.readouterr().out == "research-de:turned-away-1\n"
+    assert cli.main(["verdict", a_status(tmp_path, updated=int(time.time()))]) == 0
+    assert capsys.readouterr().out == "\n"                 # nothing to look at: an empty line
+    assert cli.main(["verdict", str(tmp_path / "missing.json")]) == 0
+    assert capsys.readouterr().out == "status-unread-FileNotFoundError\n"
+
+
+def test_verdict_without_a_file_reads_the_state_folder_of_the_settings(tmp_path, capsys):
+    raw = {"state_dir": str(tmp_path / "state"), "identity": {"name": "n", "email": "e@x"}}
+    path = write_settings(tmp_path, raw)
+    assert cli.main(["--config", path, "verdict"]) == 0
+    assert capsys.readouterr().out == "status-unread-FileNotFoundError\n"
+    servicemod.Service(configmod.parse(raw)).stamp()
+    assert cli.main(["--config", path, "verdict"]) == 0
+    assert capsys.readouterr().out == "\n"
 
 
 def test_refused_settings_end_the_command_with_2(tmp_path, capsys):

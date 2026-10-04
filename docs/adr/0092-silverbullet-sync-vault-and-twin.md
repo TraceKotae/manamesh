@@ -13,6 +13,10 @@
   body** (decisions 2 and 7; session 4 of [[research-silverbullet]], Daniel: *"2. ok"* to the
   two grants). Both were found while the first vault was prepared, before the worker had pushed
   a commit.
+- Amended: 2026-10-04 — **the row exists; a failed pass is tried again, and a late message is not
+  a lost one** (decisions 2 and 11; the same session, Daniel: *"1. all in one"* for the two
+  changes to the worker, *"6. as you recommend"* for where the verdict lives, *"7. ok"* for
+  what turns the row red).
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, the default),
   [0075](0075-store-built-images.md) (the image is a nix recipe),
   [0091](0091-silverbullet-pages-written-together.md) (the SilverBullet it serves),
@@ -64,7 +68,12 @@ must not reach the twin's token; and obsidianai is six job types already.
    event, which names every commit, file and author of the push and would lie on the topic for
    hours, readable by every workload that reaches ntfy. Once an hour the worker
    looks at every vault whether or not it heard anything. A pass that look had to start, on a
-   vault nothing was known to be waiting for, is counted as a push it never heard about.
+   vault nothing was known to be waiting for, is counted as a push it never heard about — after
+   the look has waited a minute for the message: a push made in the second before the look still
+   has one on its way, and SilverBullet pushes every thirty seconds of typing. A message that
+   comes then is late, not lost, unless ntfy took it more than two minutes earlier: that one was
+   replayed after the stream had been down, which is the fault the count is there to show.
+   A pass that failed is tried again by itself, after one minute, two, five and then every ten.
 3. **A pass is git plumbing in the worker's own bare repository.** It fetches both sides and
    compares every file three ways: the source's, the twin's, and the one both last agreed on. It
    never checks a file out, so no filter runs and nobody's typing is interrupted. At most one
@@ -126,11 +135,18 @@ must not reach the twin's token; and obsidianai is six job types already.
     exemption (ADR-0011), recorded in the service's README.
 11. **What turns red.** docker's health mark on the worker — its own check, which reads the stamp
     the loop writes and fails when the loop has not moved for twenty minutes — turns `hosts_msa2`
-    red, as does a crash loop. For everything a person should look at — a file turned away, a pass
-    that failed, a push never heard about — the worker writes `status.json` and a record of every
-    pass under its state folder. **Nothing reads those yet:** the Gatus row msa2 pushes from them
-    lands with the first vault, because until a vault is configured there is nothing they could
-    say.
+    red, as does a crash loop. For everything a person should look at, the worker writes
+    `status.json` and a record of every pass under its state folder, and msa2 pushes the Gatus
+    row `services_silverbullet-sync` from the first every five minutes. It is red on a file
+    turned away, a pass refused, passes failing for more than twenty minutes — longer than
+    msa2's GitLab is away at a press, which is why a failed pass has to be tried again before its
+    verdict means anything — a push never heard about, for two hours after it was found, a loop
+    that stopped stamping, and a status that cannot be read. A held file is not a fault. The row
+    names a vault and a count and never a file: its text travels on to ntfy and by mail. **The
+    verdict is the worker's own command**, in the package the image carries and run by msa2's
+    reporter from the store, where the estate's other pushed rows keep a checker beside their
+    reporter: those read another program's files, and here the file's writer and its reader are
+    one package with one suite.
 
 ## Consequences
 

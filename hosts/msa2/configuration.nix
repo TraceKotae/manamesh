@@ -40,6 +40,7 @@
     ./imagegen-lane-reporter.nix # push imagegen's session health (abandoned / wedged / engine-ended session, self-test) to Gatus (ADR-0088 §5)
     ./meshcanary-reporter.nix # bounce the meshcanary sidecar + push fresh-handshake health to Gatus (ADR-0072)
     ./ytqueue-lane-reporter.nix # push ytqueue queue health (wedged serial lane) to Gatus (ADR-0042)
+    ./silverbullet-sync-reporter.nix # push what silverbullet-sync's passes found (a file turned away, a failing pass, an unheard push) to Gatus (ADR-0092)
     ./games-control.nix # games platform: master switch + the start/stop/status daemon (ADR-0045)
     ./nixcache.nix # estate nix build + binary cache: msa2 builds fleet closures on summon, harmonia serves them (ADR-0060)
     ./pibuilder-fetch.nix # Pi lane, publish half: pull buildpi's finished Pi systems, root, serve via harmonia (ADR-0078)

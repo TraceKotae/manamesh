@@ -40,6 +40,9 @@ class Poke:
         self.connected = False
         self.connected_since: int | None = None
         self.last_poke: int | None = None
+        # when ntfy took the last message, by ntfy's own word: a message replayed from its cache
+        # after a gap arrives now and was published long ago
+        self.last_published: int | None = None
         self.pokes = 0
         self.failures = 0
         self.last_error: str | None = None
@@ -47,7 +50,7 @@ class Poke:
     def state(self) -> dict:
         return {"url": self.url, "connected": self.connected,
                 "connected_since": self.connected_since, "last_poke": self.last_poke,
-                "pokes": self.pokes, "failures": self.failures, "last_error": self.last_error}
+                "last_published": self.last_published, "pokes": self.pokes, "failures": self.failures, "last_error": self.last_error}
 
     def _mark(self, connected: bool, error: str | None = None) -> None:
         if connected and not self.connected:
@@ -106,6 +109,9 @@ class Poke:
                     self._seen.append(ident)
                     del self._seen[:-SEEN_MAX]
                     self.last_poke = int(self._clock())
+                    published = event.get("time")
+                    self.last_published = (published if isinstance(published, int)
+                                           and not isinstance(published, bool) else self.last_poke)
                     self.pokes += 1
                     self._on_change()
                     return True

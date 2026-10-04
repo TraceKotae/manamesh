@@ -6,6 +6,9 @@
            configured one) is asked for its branches with the worker's own credential, and the
            stream is opened once. Summoned by hand: it uses the reach it tests.
   health   is the loop alive? read from status.json; the container's health check
+  verdict  is there anything a person should look at? read from status.json, or from the file
+           given — msa2's reporter gives it the file, and needs no settings for that. Prints one
+           token per finding, comma-separated, and nothing when there is none; always exits 0
   config   read the settings and say what they are; exit 2 when they are refused
 """
 from __future__ import annotations
@@ -94,6 +97,11 @@ def cmd_health(cfg: configmod.Config) -> int:
     return 0 if alive else 1
 
 
+def cmd_verdict(status_path: str) -> int:
+    print(",".join(servicemod.verdict(status_path)))
+    return 0
+
+
 def cmd_config(cfg: configmod.Config) -> int:
     print(f"state in {cfg.state_dir}; commits as {cfg.name} <{cfg.email}>")
     print(f"stream: {cfg.poke_url or 'off'}; a look every {cfg.sweep_seconds}s")
@@ -117,8 +125,14 @@ def main(argv: list[str] | None = None) -> int:
         sub.add_parser(name)
     check = sub.add_parser("check")
     check.add_argument("urls", nargs="*")
+    verdict = sub.add_parser("verdict")
+    verdict.add_argument("status", nargs="?")
     args = parser.parse_args(argv)
+    if args.command == "verdict" and args.status:
+        return cmd_verdict(args.status)          # a file was given: no settings are read
     cfg = _load(args.config)
+    if args.command == "verdict":
+        return cmd_verdict(os.path.join(cfg.state_dir, "status.json"))
     if args.command == "check":
         return cmd_check(cfg, args.urls)
     return {"run": cmd_run, "once": cmd_once, "health": cmd_health,

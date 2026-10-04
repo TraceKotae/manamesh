@@ -20,8 +20,9 @@ looks once an hour at an empty list.
 ## What a pass does
 
 A push to a vault's repo or to its twin wakes a pass, and once an hour the worker looks whether or
-not it heard anything. A pass fetches both sides and compares every file three ways — the vault
-repo's, the twin's, and the one both last agreed on:
+not it heard anything. A pass that failed — GitLab away, a push refused — is tried again by itself:
+a minute later, then after two, five, and every ten. A pass fetches both sides and compares every
+file three ways — the vault repo's, the twin's, and the one both last agreed on:
 
 - a file changed on one side goes to the other;
 - changed on both, its **lines are merged**;
@@ -98,19 +99,26 @@ built from the package set — Python's standard library, git, git-lfs, a certif
 
 ## Reading how it is
 
-On msa2, as root — the state folder is the worker's own, and these read what the worker wrote:
+On msa2, as root — the state folder is the worker's own, and these read what the worker wrote.
+msa2 has no `jq`; the seat has Python, and `status.json` is written indented:
 
 ```sh
-jq . /var/lib/silverbullet-sync/status.json                 # the loop, the stream, every vault's last pass
-tail -n 5 /var/lib/silverbullet-sync/records/<vault>.jsonl | jq .   # what the last passes did
+docker exec silverbullet-sync-worker silverbullet-sync verdict   # anything to look at? nothing printed = no
+cat /var/lib/silverbullet-sync/status.json                  # the loop, the stream, every vault's last pass
+docker exec silverbullet-sync-worker sh -c \
+  'tail -n 3 /data/records/<vault>.jsonl | python3 -m json.tool --json-lines'   # what the last passes did
 docker logs --tail 50 silverbullet-sync-worker             # one line per pass that did something
 docker exec silverbullet-sync-worker silverbullet-sync check   # can it reach what it needs, right now?
 ```
 
+- `verdict` is what the Gatus row is pushed from: one token per finding (the list is under
+  "Failure signals"), and an empty line when there is none. It names a vault and a count; which
+  file and why is in the two files below.
 - `status.json`: `updated` is the loop's sign of life, rewritten about once a minute. `poke`
   is the stream — `connected`, when the last message came. Each vault has its last pass
-  (`verdict`, `reason`, `held`, `refused`) and `missed`, the count of pushes the hourly look found
-  that no message had announced.
+  (`trigger`, `verdict`, `reason`, `held`, `refused`); `failing_since` and `failing_passes` while
+  its passes keep failing; `missed`, the count of pushes the hourly look found that no message
+  had announced; and `late`, the count of those whose message came within the minute after.
 - A record line is one pass: `to_source` and `to_twin` (the files it wrote to each side), `held`,
   `refused` (path and why), `seen` (who committed to each side since the last pass, and how many
   merge commits), and `notes`.
@@ -122,15 +130,30 @@ docker exec silverbullet-sync-worker silverbullet-sync check   # can it reach wh
 
 ## Failure signals
 
+- **What a pass finds** → the Gatus row `services_silverbullet-sync`, pushed every five minutes by
+  msa2's `silverbullet-sync-reporter` (`hosts/msa2/silverbullet-sync-reporter.nix`) from the
+  worker's own `verdict` over `status.json`. Red, with one token per finding:
+
+  | token | what it means |
+  |---|---|
+  | `<vault>:turned-away-N` | N files the last pass could not carry across ("What it turns away") |
+  | `<vault>:pass-refused` | the last pass refused to run: a branch rewritten or gone, a side left empty |
+  | `<vault>:failing-Nm` | passes have failed for N minutes — more than twenty, which is longer than GitLab is away at a press |
+  | `<vault>:push-unheard` | the hourly look found a push no message had announced; stays for two hours, so a hook that stays broken stays red |
+  | `loop-stalled-Nm` | the loop's stamp is older than twenty minutes |
+  | `status-unread-…`, `status-schema` | the reporter could not read what the loop wrote |
+
+  A held file is not a finding. A message that reaches the worker within a minute of the hourly
+  look is late, not lost, and is counted in `late` instead — unless ntfy took it more than two
+  minutes earlier, which is a stream that was down. A row with no push for 16 minutes is msa2 or
+  the reporter itself.
 - **The loop stops moving** → docker marks `silverbullet-sync-worker` unhealthy (the image's own
   check, `silverbullet-sync health`, reads `status.json`'s stamp and fails past twenty minutes),
-  and `hosts_msa2` turns red (ADR-0033). A crash loop reds the same way.
+  and `hosts_msa2` turns red (ADR-0033). A crash loop reds the same way. The row above says
+  `loop-stalled` at the same age.
 - **The gate** runs the worker's suite on throwaway repositories with real git and git-lfs
   (`checks.silverbullet-sync`, `check.nix`), against the package the image ships, and fails when a
   test is skipped or git-lfs is missing.
-- **It has no signal of its own yet for what a pass finds** — a file turned away, a pass that
-  failed, a push never heard about are written to `status.json` and the records, and nothing reads
-  them until msa2 pushes a Gatus row from them. That row lands with the first vault.
 
 ## Trying it without docker
 

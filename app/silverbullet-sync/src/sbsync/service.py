@@ -1,20 +1,25 @@
 """The worker's loop: wait for a push, sync, and write down what happened.
 
-Two things wake a pass. A message on the ntfy topic — a webhook's way of saying "something was
-pushed" — wakes one at once. And once an hour the worker looks at every vault whether or not it
-heard anything: ntfy has dropped deliveries under a rate limit while the webhook stayed green, so a
-pass the hourly look had to start, on a vault nothing was known to be pending for, is counted as a
-push the worker never heard about.
+Three things wake a pass. A message on the ntfy topic — a webhook's way of saying "something was
+pushed" — wakes one at once. Once an hour the worker looks at every vault whether or not it heard
+anything: ntfy has dropped deliveries under a rate limit while the webhook stayed green, so a pass
+the hourly look had to start, on a vault nothing was known to be pending for, is counted as a push
+the worker never heard about. And a pass that FAILED is tried again by itself, a minute later and
+then at growing distances, instead of standing as the vault's last word until one of the other two.
 
 What it leaves on disk, for a person and for msa2's reporter:
 
   status.json          one object, rewritten whole: the liveness stamp (`updated`), the subscription,
-                       and for every vault its last pass and its count of unheard pushes
+                       and for every vault its last pass, since when its passes have been failing
+                       and its count of unheard pushes
   records/<vault>.jsonl  one line per pass that did or found anything — the commits it carried, whose
                        they were, what it held and what it turned away
+
+`verdict` reads the first of those and says what a person should look at.
 """
 from __future__ import annotations
 
+import calendar
 import json
 import os
 import threading
@@ -34,6 +39,25 @@ STAMP_EVERY = 15
 IDLE_SLICE = 60
 RECORD_MAX_BYTES = 4 * 1024 * 1024
 
+# A pass that failed — GitLab did not answer, a push was refused, a side kept moving — is tried
+# again without waiting for the next push or for the hour: after one minute, then two, then five,
+# then every ten. msa2's GitLab is away for a quarter of an hour at every press and for minutes
+# after every boot, and the worker starts beside it; a failure nobody tried again would stay a
+# vault's last verdict for up to an hour. A pass REFUSED is not tried again: only a push or a
+# person changes what it refused, and a push wakes a pass.
+RETRY_AFTER = (60, 120, 300, 600)
+RETRIED = ("failed", "deferred")
+# How long passes may go on failing before `verdict` names it: longer than GitLab is away at a press.
+FAILING_MAX = 1200
+
+# The hourly look found work no message announced. Before that counts as a push never heard, its
+# message gets a minute to arrive: a push made in the second before the look still has one on its
+# way, and SilverBullet pushes every thirty seconds of typing. The message counts only if ntfy took
+# it within the last two minutes — one replayed from ntfy's cache after the stream was down is a
+# push heard too late, which is the fault the count is there to show.
+GRACE = 60
+FRESH = 120
+
 
 def log(message: str) -> None:
     print(f"{syncmod.now_iso()} {message}", flush=True)
@@ -47,9 +71,12 @@ class Service:
         self._stamped = 0.0
         self.started = syncmod.now_iso()
         self.last_sweep: str | None = None
-        self.vaults: dict[str, dict] = {v.name: {"missed": 0, "last_missed": None}
-                                        for v in config.vaults}
+        self.vaults: dict[str, dict] = {
+            v.name: {"missed": 0, "last_missed": None, "late": 0,
+                     "failing_since": None, "failing_passes": 0} for v in config.vaults}
         self._pending: dict[str, bool] = {}
+        self._retry: dict[str, float] = {}    # a vault whose pass failed -> when it is tried again
+        self._owed = False                    # a message was taken while a look waited for one
         os.makedirs(os.path.join(config.state_dir, "records"), exist_ok=True)
         os.makedirs(os.path.join(config.state_dir, "vaults"), exist_ok=True)
         os.makedirs(os.path.join(config.state_dir, "home"), exist_ok=True)
@@ -109,23 +136,41 @@ class Service:
         repo.on_step = lambda: self.stamp(force=False)
         return repo
 
-    def pass_all(self, trigger: str) -> list[syncmod.Record]:
+    def pass_all(self, trigger: str, stop: threading.Event | None = None,
+                 only: set[str] | None = None) -> list[syncmod.Record]:
+        """A pass over every vault, or over `only` those named. `stop` is the loop's: with it the
+        hourly look can wait for a message that is still on its way."""
         records = []
         for vault in self.config.vaults:
+            if only is not None and vault.name not in only:
+                continue
             record = self._sync(self.repo_for(vault.name), vault, trigger)
             records.append(record)
             seen = self.vaults[vault.name]
             moved = record.verdict == "synced"
             if trigger == "sweep" and moved and not self._pending.get(vault.name):
-                # nothing was known to be waiting, nothing woke the worker, and there was work:
-                # a push it never heard about
-                seen["missed"] += 1
-                seen["last_missed"] = record.ended
-                record.notes.append("the hourly look found a push no message announced")
+                # nothing was known to be waiting, nothing woke the worker, and there was work
+                if self._message_on_its_way(stop):
+                    seen["late"] += 1
+                    record.notes.append("the hourly look was ahead of this push's message, "
+                                        "which came within the minute")
+                else:
+                    # a push it never heard about
+                    seen["missed"] += 1
+                    seen["last_missed"] = record.ended
+                    record.notes.append("the hourly look found a push no message announced")
             # known to be waiting: a pass that did not end, or a file turned away — a file that
             # crosses later (its LFS object arrived, which fires no push hook) is not a push unheard
             self._pending[vault.name] = (record.verdict not in ("idle", "synced")
                                          or bool(record.refused))
+            if record.verdict in RETRIED:
+                seen["failing_passes"] += 1
+                seen["failing_since"] = seen["failing_since"] or record.ended
+                wait = RETRY_AFTER[min(seen["failing_passes"], len(RETRY_AFTER)) - 1]
+                self._retry[vault.name] = time.monotonic() + wait
+            else:
+                seen["failing_passes"], seen["failing_since"] = 0, None
+                self._retry.pop(vault.name, None)
             seen.update({
                 "last_pass": record.ended, "trigger": trigger, "verdict": record.verdict,
                 "reason": record.reason, "held": record.held, "refused": record.refused,
@@ -147,21 +192,42 @@ class Service:
         self.stamp()
         return records
 
+    def _message_on_its_way(self, stop: threading.Event | None) -> bool:
+        """The hourly look found work nobody announced: is its message only late? Waits up to
+        GRACE for one. A message taken here is owed a pass of its own, fresh or not."""
+        if self.poke is None or stop is None:
+            return False
+        if not self.poke.wait(GRACE, stop):
+            return False
+        self._owed = True
+        return self._clock() - (self.poke.last_published or 0) <= FRESH
+
     # ---- the loop --------------------------------------------------------------------------
 
     def run(self, stop: threading.Event) -> None:
         log(f"started: {len(self.config.vaults)} vault(s), "
             f"stream {self.config.poke_url or 'off'}, a look every {self.config.sweep_seconds}s")
         self.stamp()
-        self.pass_all("start")
+        self.pass_all("start", stop)
         next_sweep = time.monotonic() + self.config.sweep_seconds
         while not stop.is_set():
-            wait = max(0.0, next_sweep - time.monotonic())
-            if self._wait(wait, stop):
-                self.pass_all("poke")
-            elif not stop.is_set():
-                self.pass_all("sweep")
+            # what the wait is for is settled before it: the hourly look, or a failed pass's turn
+            retry_at = min(self._retry.values(), default=None)
+            looking = retry_at is None or next_sweep <= retry_at
+            until = next_sweep if looking else retry_at
+            if self._wait(max(0.0, until - time.monotonic()), stop):
+                self.pass_all("poke", stop)
+            elif stop.is_set():
+                break
+            elif looking:
+                self.pass_all("sweep", stop)
                 next_sweep = time.monotonic() + self.config.sweep_seconds
+                if self._owed:                # the look took a message while it waited for one
+                    self._owed = False
+                    self.pass_all("poke", stop)
+            else:
+                self.pass_all("retry", stop,
+                              only={name for name, at in self._retry.items() if at <= until})
 
     def _wait(self, seconds: float, stop: threading.Event) -> bool:
         """True when a message arrived, False when the time is up."""
@@ -188,3 +254,53 @@ def health(state_dir: str, clock=time.time) -> tuple[bool, str]:
     if age > HEALTH_MAX_AGE:
         return False, f"the loop last moved {age}s ago"
     return True, f"alive, stamped {age}s ago"
+
+
+def _epoch(stamp: str) -> int:
+    return calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ"))
+
+
+def verdict(status_path: str, clock=time.time) -> list[str]:
+    """What a person should look at, read from what the loop itself wrote. Empty: nothing.
+
+    msa2's reporter hands these to Gatus as its row's error and Gatus sends them on to ntfy and
+    by mail, so each is a short token made of the vault's name, a kind and a number — never a
+    file's name and never git's words, which stay on msa2 in status.json and the records. A status
+    that cannot be read is a finding, never an empty answer. A held file is not one: it is a clash
+    waiting in the SilverBullet page.
+
+      status-unread-<why>      the file is not there, is not JSON, or misses what this reads
+      status-schema            it was written by another version of the worker
+      loop-stalled-<n>m        the loop's stamp is older than its own health check allows
+      <vault>:pass-refused     the last pass refused to run: a branch rewritten, a side left empty
+      <vault>:turned-away-<n>  n files the last pass could not carry across
+      <vault>:failing-<n>m     passes have failed for n minutes, longer than FAILING_MAX
+      <vault>:push-unheard     the hourly look found a push no message announced, within its
+                               last two looks — so a hook that stays broken stays red
+    """
+    try:
+        with open(status_path, encoding="utf-8") as fh:
+            status = json.load(fh)
+        if status.get("schema") != STATUS_SCHEMA:
+            return ["status-schema"]
+        now = int(clock())
+        found = []
+        age = now - int(status["updated"])
+        if age > HEALTH_MAX_AGE:
+            found.append(f"loop-stalled-{age // 60}m")
+        looks = 2 * int(status["sweep"]["every"])
+        for name in sorted(status["vaults"]):
+            vault = status["vaults"][name]
+            if vault.get("verdict") == "refused":
+                found.append(f"{name}:pass-refused")
+            if vault.get("refused"):
+                found.append(f"{name}:turned-away-{len(vault['refused'])}")
+            if vault.get("failing_since"):
+                failing = now - _epoch(vault["failing_since"])
+                if failing > FAILING_MAX:
+                    found.append(f"{name}:failing-{failing // 60}m")
+            if vault.get("last_missed") and now - _epoch(vault["last_missed"]) < looks:
+                found.append(f"{name}:push-unheard")
+        return found
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        return [f"status-unread-{type(e).__name__}"]

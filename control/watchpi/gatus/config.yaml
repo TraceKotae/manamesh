@@ -1263,6 +1263,34 @@ external-endpoints:
         failure-threshold: 1
         success-threshold: 1
 
+  # silverbullet-sync — what its passes found (ADR-0092 decision 11, the tts-lane mold): the worker
+  # that keeps a vault repo and its SilverBullet twin equal has no door, so nothing can PULL it, and
+  # docker's health mark (-> hosts_msa2) says only that its loop moves. msa2's
+  # `silverbullet-sync-reporter` runs the worker's own `verdict` over the status file the loop writes
+  # and POSTs success=false with one token per finding: a file a pass had to turn away
+  # (<vault>:turned-away-N), a pass it refused to run (:pass-refused), passes failing for more than
+  # 20 min — longer than GitLab is away at a press — (:failing-Nm), a push the hourly look found that
+  # no message had announced, for two hours after (:push-unheard), a loop that stopped stamping
+  # (loop-stalled-Nm) and a status file it could not read (status-unread-…). A held file — a clash
+  # waiting in the SilverBullet page — is not a finding. The tokens name a vault and a count, never
+  # a file: what was turned away and why is read on msa2 (app/silverbullet-sync/README.md, "Reading
+  # how it is"). A missed heartbeat = msa2 down / reporter wedged. Push key =
+  # services_silverbullet-sync.
+  - name: silverbullet-sync
+    group: services
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 16m          # reporter pushes every ~5m; >16m gap (3 misses) = msa2 down / reporter wedged
+    alerts:
+      - type: email
+        failure-threshold: 1
+        success-threshold: 1
+        description: "silverbullet-sync found something a person should look at: a file it could not carry between a vault repo and its SilverBullet twin, a pass that keeps failing, or a push it never heard about. Read it on msa2: app/silverbullet-sync/README.md, 'Reading how it is'."
+      - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
+        description: "vault and twin: a file turned away, a failing pass or an unheard push — see app/silverbullet-sync/README.md"
+
   # authentik-sign-in: Authentik's FLOW WALK (ADR-0090) — it signs in at both doors inside the worker with
   # throwaway accounts (password + phone code, the admin door's hardware-key question, the links, the reset)
   # whenever the pod comes up on something new: at msa2's boot, where the press's version moves take effect,
