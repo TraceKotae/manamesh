@@ -13,9 +13,9 @@ is typing in — it works on git's objects in a repository of its own — and wh
 the same lines it shows the clash in the SilverBullet page and leaves the vault repo as it was
 ([ADR-0092](../../docs/adr/0092-silverbullet-sync-vault-and-twin.md)).
 
-**It runs on msa2 and syncs nothing yet.** No vault is in its list (`config.nix`) until Research
-Germany's twin exists ([[research-silverbullet]]); until then the worker holds its stream and
-looks once an hour at an empty list.
+**It runs on msa2 and syncs one vault, Research DE:** `campaigns/research-de`'s `vault/` and
+its twin `campaigns/research-de-sb`. No SilverBullet space is a clone of that twin yet, so today
+the twin is written by the worker alone ([[research-silverbullet]]).
 
 ## What a pass does
 
@@ -68,9 +68,10 @@ built from the package set — Python's standard library, git, git-lfs, a certif
 - **The settings** are `config.nix`, rendered to one JSON file the seat mounts read-only. The
   worker refuses the whole file on a key it does not know.
 - **The list of vaults** is `vaults.nix`: each vault's two repos, named by their path on GitLab,
-  and nothing else spells them. GitLab's side reads it today — the account's access and the push
-  hooks (`hosts/msa2/gitlab-users.nix`); the worker's own settings take it when Research goes
-  live. Its header says what has to exist before a vault is added.
+  and nothing else spells them. Two files read it — `config.nix`, for the addresses the worker
+  fetches and pushes, and `hosts/msa2/gitlab-users.nix`, for the account's access and the push
+  hooks — so one entry gives a vault all three. Its header says what has to exist before a vault
+  is added: the twin repo, with its `.gitattributes`.
 - **The token** of its GitLab account is the seat's one secret, in its environment. git asks a
   credential helper that answers from there, for `gitlab.manamesh.org` only: no URL, command
   line or file under `/data` carries it.

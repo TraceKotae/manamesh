@@ -1,24 +1,18 @@
-# silverbullet-sync's settings — the one place the list of vaults lives.
+# silverbullet-sync's settings.
 #
 # Rendered to JSON (app.nix `configFile`), bound read-only into the pod, and read by the worker's
 # own loader, which refuses the whole file on any key it does not know (src/sbsync/config.py).
 # The gate reads the same file through the same loader.
 #
-# A vault is two repos on msa2's GitLab: `source`, which keeps the notes in a folder, and `twin`,
-# whose root is that folder — the repo a SilverBullet space is a clone of. An entry:
-#
-#   { name = "research-de";
-#     source = { url = "https://gitlab.manamesh.org/campaigns/research-de.git";
-#                subdir = "vault"; label = "research-de"; };
-#     twin = { url = "https://gitlab.manamesh.org/campaigns/research-de-sb.git";
-#              label = "SilverBullet"; };
-#   }
-#
-# `label` is the name a conflict's markers and the worker's commit messages give that side.
-# `twin_only` (default: Library, CONFIG.md, .gitattributes) are the top-level names the twin keeps
-# for itself. Before an entry lands here, three things exist: the twin repo, with a
-# `.gitattributes` that routes what the source's routes; the worker's account as Maintainer on
-# both repos (hosts/msa2/gitlab-users.nix); and a push webhook on both to `poke_url`.
+# The vaults are ./vaults.nix, the one list: it names each repo by its path on GitLab, because
+# hosts/msa2/gitlab-users.nix gives the worker's account its access and each repo its push hook
+# from the same list. Here a path becomes the address the worker fetches and pushes. `twin_only`
+# (default: Library, CONFIG.md, .gitattributes) are the top-level names a twin keeps for itself.
+let
+  origin = "https://gitlab.manamesh.org";
+  # a side of a vault as the worker reads it: its address in place of its path
+  side = s: removeAttrs s [ "project" ] // { url = "${origin}/${s.project}.git"; };
+in
 {
   state_dir = "/data";
   identity = {
@@ -31,11 +25,9 @@
   sweep_seconds = 3600;
   # the token is offered to this origin and to no other; a vault's repos must sit under it
   credential = {
-    origin = "https://gitlab.manamesh.org";
+    inherit origin;
     username = "oauth2";
     token_env = "SILVERBULLET_SYNC_GITLAB_TOKEN";
   };
-  # None yet: the worker holds its stream and syncs nothing. Research enters with its twin
-  # ([[research-silverbullet]], session 4).
-  vaults = [ ];
+  vaults = map (v: v // { source = side v.source; twin = side v.twin; }) (import ./vaults.nix);
 }

@@ -1,8 +1,8 @@
 """The worker's settings: one JSON file, read at start, refused whole when any part of it is off.
 
-The file is rendered by nix from `app/silverbullet-sync/config.nix` — the list of vaults lives there
-once — and the gate reads the same file through this loader, so a setting the worker would refuse
-on msa2 fails in the gate first. A key this loader does not know is an error, never ignored: a
+The file is rendered by nix from `app/silverbullet-sync/config.nix` — its vaults from the one list,
+`vaults.nix` — and the gate reads the same file through this loader, so a setting the worker would
+refuse on msa2 fails in the gate first. A key this loader does not know is an error, never ignored: a
 misspelled `twin_only` would otherwise send a twin's own files to the source without a word.
 """
 from __future__ import annotations

@@ -173,5 +173,6 @@ must not reach the twin's token; and obsidianai is six job types already.
   vault's attachments and is never pruned by this ADR.
 - A twin has to be made with a `.gitattributes` that routes what its source's does. Until it has
   one, every pointer bound for it is turned away — loudly, and nothing else is held up.
-- Until a vault is configured the worker holds its stream and syncs nothing; the list is
-  `app/silverbullet-sync/config.nix`, and Research DE enters it with its twin.
+- The vaults are one list, `app/silverbullet-sync/vaults.nix`, read by the worker's settings and
+  by the accounts unit; Research DE is its first entry, since 2026-10-04. With no entry the
+  worker holds its stream and syncs nothing.

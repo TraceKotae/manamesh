@@ -5,14 +5,21 @@
 # space is a clone of. `label` is the name a conflict's markers and the worker's commit messages
 # give that side; `branch` is `main` unless said.
 #
-# Nothing else spells a vault's repos. hosts/msa2/gitlab-users.nix reads this list: the worker's
-# account is Maintainer on both repos of every entry, and each repo gets a push webhook to the
-# worker's topic. The worker's own settings (config.nix) do NOT read it yet — its list of vaults
-# is empty until Research's access and hooks are proven from inside the pod.
+# Nothing else spells a vault's repos. Two files read this list:
+#
+#   * hosts/msa2/gitlab-users.nix — the worker's account is Maintainer on both repos of every
+#     entry, and each repo gets a push webhook to the worker's topic;
+#   * config.nix — the worker's own settings, where a path becomes the address it fetches.
+#
+# So one entry gives a vault its access, its wake-up and its sync in one landing. On msa2 the
+# worker's seat may then start before the accounts unit has given it the access: its first pass
+# fails, and is tried again a minute later (src/sbsync/service.py). Research was landed in two
+# steps instead — access and hooks first, proven from inside the pod, then the sync — because
+# it was the first.
 #
 # What has to be there BEFORE an entry lands is the twin repo itself, with a `.gitattributes`
 # that routes what the source's routes: the accounts unit fails on a repo that does not exist,
-# and that rolls msa2's landing back.
+# and that rolls msa2's landing back. A twin without that file has every PDF turned away by name.
 [
   {
     name = "research-de";
