@@ -10,6 +10,7 @@ import pytest
 
 from sbsync import __main__ as cli
 from sbsync import config as configmod
+from sbsync import git as gitmod
 from sbsync import poke as pokemod
 from sbsync import service as servicemod
 from sbsync import sync as syncmod
@@ -737,6 +738,41 @@ def test_git_gets_the_token_from_the_environment_for_its_origin_and_for_no_other
     # the token is in exactly one place: its own variable
     holders = [k for k, v in repo.env.items() if "glpat-not-a-real-one" in v]
     assert holders == ["SBSYNC_TEST_TOKEN"]
+
+
+def test_git_gives_up_on_a_connection_that_is_there_and_carries_nothing(tmp_path, monkeypatch):
+    """What a pass meets in the pod's first minute: its connection to GitLab stays established
+    and is answered by nobody. git gives it up itself, long before the worker's own bound."""
+    import socket
+
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    held = []
+
+    def take_the_request_and_say_nothing():
+        conn, _ = listener.accept()
+        held.append(conn)
+        conn.recv(4096)
+
+    threading.Thread(target=take_the_request_and_say_nothing, daemon=True).start()
+    monkeypatch.setattr(gitmod, "STALL_SECONDS", 2)
+    (tmp_path / "home").mkdir()
+    repo = Repo(str(tmp_path / "probe.git"), name="silverbullet-sync", email="s@example.org",
+                home=str(tmp_path / "home"))
+    repo.init()
+    began = time.monotonic()
+    try:
+        with pytest.raises(GitError) as gave_up:
+            repo.run("ls-remote", f"http://127.0.0.1:{listener.getsockname()[1]}/vault.git",
+                     timeout=30)
+    finally:
+        listener.close()
+        for conn in held:
+            conn.close()
+    assert time.monotonic() - began < 20
+    assert "timed out after" not in str(gave_up.value)      # git's own word, not the worker's kill
+    assert "too slow" in str(gave_up.value).lower()
 
 
 # ---- the command ---------------------------------------------------------------------------------

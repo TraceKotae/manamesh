@@ -176,10 +176,12 @@ must not reach the twin's token; and obsidianai is six job types already.
   vault's attachments and is never pruned by this ADR.
 - A twin has to be made with a `.gitattributes` that routes what its source's does. Until it has
   one, every pointer bound for it is turned away — loudly, and nothing else is held up.
-- For about six minutes after every start of the pod the worker syncs nothing: its first pass
-  begins over msa2's own mesh identity and hangs when the pod's interface arrives
-  ([[container-mesh-as-host]]), and the retry carries it. Pushes made meanwhile are announced
-  again when the stream opens. The cure is the container fence's, not this worker's.
+- For the first minutes after every start of the pod the worker syncs nothing: its first pass
+  begins over msa2's own mesh identity and its connection is answered by nobody once the pod's
+  interface arrives ([[container-mesh-as-host]]). git gives such a connection up after a minute
+  and the retry carries the pass; before git was told to, that took six and a half minutes.
+  Pushes made meanwhile are announced again when the stream opens. The cure is the container
+  fence's; the worker only stops waiting sooner.
 - The vaults are one list, `app/silverbullet-sync/vaults.nix`, read by the worker's settings and
   by the accounts unit; Research DE is its first entry, since 2026-10-04. With no entry the
   worker holds its stream and syncs nothing.

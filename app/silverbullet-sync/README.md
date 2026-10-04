@@ -94,14 +94,17 @@ built from the package set — Python's standard library, git, git-lfs, a certif
   addresses — and a topic on ntfy can be read for hours by every workload that reaches ntfy.
 - **Beside the mesh** it has what every pod has: the internet, through docker's egress, which the
   sidecar needs. The LAN, the other workloads on msa2 and msa2's own ports do not answer it.
-- **For about six minutes after each start of the pod it syncs nothing.** Until the sidecar has
-  made the pod's own mesh interface, the worker's first requests leave through msa2's mesh
-  identity — a gap in the container fence, not in this pod ([[container-mesh-as-host]]). When the
-  interface arrives, the connection the first pass was fetching over dies without a word; git
-  waits out its five minutes, the pass fails, and the retry a minute later goes through.
-  Measured at the first start with a vault, 2026-10-04: started 15:27:35Z, failed 15:32:35Z,
-  synced 15:34:15Z. Nothing is lost — every push made meanwhile is announced again when the
-  stream opens — and the row stays green, since twenty minutes of failing are far off.
+- **For the first minutes after each start of the pod it syncs nothing.** Until the sidecar has
+  made the pod's own mesh interface, the worker's first requests leave from the pod's bridge
+  address, through msa2's mesh identity — a gap in the container fence, not in this pod
+  ([[container-mesh-as-host]]). When the interface takes the route, the connection the first
+  pass is using stays open and is answered by nobody. git gives a connection up that has
+  carried nothing for a minute (`http.lowSpeedTime`, set in `src/sbsync/git.py`), the pass
+  fails, and the retry a minute later goes through the pod's own interface. Before git was told
+  to give up it waited out the worker's five-minute bound: measured twice on 2026-10-04, six and
+  a half minutes from start to the first pass that went through (15:27:35Z → 15:34:15Z,
+  16:38:22Z → 16:44:54Z). Nothing is lost — every push made meanwhile is announced again when
+  the stream opens — and the row stays green, since twenty minutes of failing are far off.
 
 ## Reading how it is
 

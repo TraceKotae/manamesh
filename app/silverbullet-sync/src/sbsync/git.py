@@ -23,6 +23,13 @@ REGULAR = ("100644", "100755")
 LOCAL_TIMEOUT = 60
 NET_TIMEOUT = 300
 LFS_TIMEOUT = 900
+# A connection that is there and carries nothing is given up by git itself after this long, where
+# the bound above would wait out its five minutes. That is what a pass meets in the pod's first
+# minute: its connection to GitLab is made from the pod's bridge address, through msa2, and when
+# the sidecar's own mesh interface takes the route the connection stays established and nobody
+# answers it (measured 2026-10-04: ESTAB, retransmitting, from 172.16.16.2 to GitLab's mesh
+# address). git-lfs has the same rule of its own (lfs.activitytimeout, 30 s).
+STALL_SECONDS = 60
 
 
 class Entry(NamedTuple):
@@ -78,6 +85,9 @@ class Repo:
             # a note keeps the line ends it has: blobs cross as they are
             ("core.autocrlf", "false"),
             ("advice.detachedHead", "false"),
+            # curl's low-speed rule: under one byte a second for STALL_SECONDS ends the transfer
+            ("http.lowSpeedLimit", "1"),
+            ("http.lowSpeedTime", str(STALL_SECONDS)),
         ]
         if credential and credential.get("token_env"):
             # The token stays in the worker's environment. git asks this helper, which answers
