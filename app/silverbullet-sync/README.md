@@ -94,20 +94,27 @@ built from the package set — Python's standard library, git, git-lfs, a certif
   addresses — and a topic on ntfy can be read for hours by every workload that reaches ntfy.
 - **Beside the mesh** it has what every pod has: the internet, through docker's egress, which the
   sidecar needs. The LAN, the other workloads on msa2 and msa2's own ports do not answer it.
-- **For about a minute after each start** its stream runs through msa2's own mesh identity, until
-  the sidecar has made the pod's interface — a gap in the container fence, not in this pod
-  ([[container-mesh-as-host]]).
+- **For about six minutes after each start of the pod it syncs nothing.** Until the sidecar has
+  made the pod's own mesh interface, the worker's first requests leave through msa2's mesh
+  identity — a gap in the container fence, not in this pod ([[container-mesh-as-host]]). When the
+  interface arrives, the connection the first pass was fetching over dies without a word; git
+  waits out its five minutes, the pass fails, and the retry a minute later goes through.
+  Measured at the first start with a vault, 2026-10-04: started 15:27:35Z, failed 15:32:35Z,
+  synced 15:34:15Z. Nothing is lost — every push made meanwhile is announced again when the
+  stream opens — and the row stays green, since twenty minutes of failing are far off.
 
 ## Reading how it is
 
 On msa2, as root — the state folder is the worker's own, and these read what the worker wrote.
-msa2 has no `jq`; the seat has Python, and `status.json` is written indented:
+msa2 has no `jq` and no Python of its own; the seat has Python and neither `tail` nor `cat`. So
+the files are read on the host and, where it helps, laid out by the seat's Python. Each line
+below was run on msa2 as written:
 
 ```sh
-docker exec silverbullet-sync-worker silverbullet-sync verdict   # anything to look at? nothing printed = no
+docker exec silverbullet-sync-worker silverbullet-sync verdict   # anything to look at? an empty line = no
 cat /var/lib/silverbullet-sync/status.json                  # the loop, the stream, every vault's last pass
-docker exec silverbullet-sync-worker sh -c \
-  'tail -n 3 /data/records/<vault>.jsonl | python3 -m json.tool --json-lines'   # what the last passes did
+tail -n 3 /var/lib/silverbullet-sync/records/<vault>.jsonl \
+  | docker exec -i silverbullet-sync-worker python3 -m json.tool --json-lines   # what the last passes did
 docker logs --tail 50 silverbullet-sync-worker             # one line per pass that did something
 docker exec silverbullet-sync-worker silverbullet-sync check   # can it reach what it needs, right now?
 ```
@@ -144,10 +151,16 @@ docker exec silverbullet-sync-worker silverbullet-sync check   # can it reach wh
   | `loop-stalled-Nm` | the loop's stamp is older than twenty minutes |
   | `status-unread-…`, `status-schema` | the reporter could not read what the loop wrote |
 
-  A held file is not a finding. A message that reaches the worker within a minute of the hourly
-  look is late, not lost, and is counted in `late` instead — unless ntfy took it more than two
-  minutes earlier, which is a stream that was down. A row with no push for 16 minutes is msa2 or
-  the reporter itself.
+  A held file is not a finding. A row with no push for 16 minutes is msa2 or the reporter itself.
+
+  How a push comes to count as unheard: the hourly look first asks both repos where they stand.
+  If a side has moved since the last pass and no message announced it, the look waits a minute
+  for the message **before** it syncs — afterwards its own push to the other side would fire
+  that side's hook, and a message does not say which repo sent it. A message that comes in that
+  minute makes the push late, not lost, and is counted in `late` — unless ntfy took it more than
+  two minutes earlier, which is a stream that was down. `missed`, `late` and the failing count
+  live in the loop's memory: a restart of the seat sets them to zero, and a `push-unheard` with
+  them.
 - **The loop stops moving** → docker marks `silverbullet-sync-worker` unhealthy (the image's own
   check, `silverbullet-sync health`, reads `status.json`'s stamp and fails past twenty minutes),
   and `hosts_msa2` turns red (ADR-0033). A crash loop reds the same way. The row above says

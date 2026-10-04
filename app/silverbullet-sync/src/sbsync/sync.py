@@ -169,6 +169,16 @@ def save_state(repo: Repo, state: State) -> None:
 
 # ---- the pass -------------------------------------------------------------------------------------
 
+def heads(repo: Repo, vault: Vault) -> tuple[str | None, str | None]:
+    """Where both sides stand right now, asked without fetching anything: (source, twin). Raises
+    GitError when a side does not answer — not knowing is not the same as nothing having moved."""
+    repo.init()
+    repo.set_remote("source", vault.source.url)
+    repo.set_remote("twin", vault.twin.url)
+    return (repo.remote_head("source", vault.source.branch),
+            repo.remote_head("twin", vault.twin.branch))
+
+
 def sync(repo: Repo, vault: Vault, trigger: str = "poke") -> Record:
     """Run a pass to its end and say what it did. Never raises: a failure is a verdict."""
     record = Record(vault.name, trigger, now_iso())

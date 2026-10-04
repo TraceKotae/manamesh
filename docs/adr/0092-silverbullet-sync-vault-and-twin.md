@@ -68,11 +68,14 @@ must not reach the twin's token; and obsidianai is six job types already.
    event, which names every commit, file and author of the push and would lie on the topic for
    hours, readable by every workload that reaches ntfy. Once an hour the worker
    looks at every vault whether or not it heard anything. A pass that look had to start, on a
-   vault nothing was known to be waiting for, is counted as a push it never heard about — after
-   the look has waited a minute for the message: a push made in the second before the look still
-   has one on its way, and SilverBullet pushes every thirty seconds of typing. A message that
-   comes then is late, not lost, unless ntfy took it more than two minutes earlier: that one was
-   replayed after the stream had been down, which is the fault the count is there to show.
+   vault nothing was known to be waiting for, is counted as a push it never heard about. The look
+   first asks both repos where they stand, and where a side has moved that no message announced
+   it waits a minute for the message: a push made in the second before the look still has one on
+   its way, and SilverBullet pushes every thirty seconds of typing. A message that comes then is
+   late, not lost, unless ntfy took it more than two minutes earlier: that one was replayed after
+   the stream had been down, which is the fault the count is there to show. **The wait comes
+   before the look syncs, never after:** carrying the push across fires the other repo's hook,
+   and since a message says nothing, that echo would excuse every push whose own hook is broken.
    A pass that failed is tried again by itself, after one minute, two, five and then every ten.
 3. **A pass is git plumbing in the worker's own bare repository.** It fetches both sides and
    compares every file three ways: the source's, the twin's, and the one both last agreed on. It
@@ -173,6 +176,10 @@ must not reach the twin's token; and obsidianai is six job types already.
   vault's attachments and is never pruned by this ADR.
 - A twin has to be made with a `.gitattributes` that routes what its source's does. Until it has
   one, every pointer bound for it is turned away — loudly, and nothing else is held up.
+- For about six minutes after every start of the pod the worker syncs nothing: its first pass
+  begins over msa2's own mesh identity and hangs when the pod's interface arrives
+  ([[container-mesh-as-host]]), and the retry carries it. Pushes made meanwhile are announced
+  again when the stream opens. The cure is the container fence's, not this worker's.
 - The vaults are one list, `app/silverbullet-sync/vaults.nix`, read by the worker's settings and
   by the accounts unit; Research DE is its first entry, since 2026-10-04. With no entry the
   worker holds its stream and syncs nothing.

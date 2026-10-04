@@ -12,6 +12,7 @@ from sbsync import __main__ as cli
 from sbsync import config as configmod
 from sbsync import poke as pokemod
 from sbsync import service as servicemod
+from sbsync import sync as syncmod
 from sbsync.git import GitError, Repo
 from sbsync.sync import Record
 
@@ -143,6 +144,7 @@ def fake_sync(verdicts):
 
     def run(repo, vault, trigger):
         record = Record(vault.name, trigger, "2026-10-04T00:00:00Z", ended="2026-10-04T00:00:01Z")
+        record.src_after, record.twin_after = "s1", "t1"      # where every stand-in pass leaves them
         record.verdict = queue.pop(0)
         if record.verdict == "synced":
             record.to_source = ["a.md"]
@@ -152,8 +154,27 @@ def fake_sync(verdicts):
     return run
 
 
+def stands_at(*heads):
+    """A stand-in for asking both sides where they stand."""
+    def peek(repo, vault):
+        return heads
+    return peek
+
+
+SAME = stands_at("s1", "t1")          # where fake_sync's passes leave them
+MOVED = stands_at("s1", "t2")         # the twin has a commit the worker has not seen
+
+
+def never_asked(repo, vault):
+    raise AssertionError("the look had nothing to ask the repos for")
+
+
+def no_answer(repo, vault):
+    raise GitError(["ls-remote"], 128, b"", b"could not resolve host")
+
+
 def test_work_the_hourly_look_finds_unannounced_is_counted_as_a_push_never_heard(tmp_path):
-    service = servicemod.Service(settings(tmp_path, [a_vault()]),
+    service = servicemod.Service(settings(tmp_path, [a_vault()]), peek=MOVED,
                                  run_sync=fake_sync(["synced", "idle", "synced", "synced"]))
     service.pass_all("start")           # work at start: the worker was down, not deaf
     service.pass_all("sweep")           # nothing to do
@@ -167,7 +188,7 @@ def test_work_the_hourly_look_finds_unannounced_is_counted_as_a_push_never_heard
 
 
 def test_work_left_over_from_a_failed_pass_is_not_a_push_never_heard(tmp_path):
-    service = servicemod.Service(settings(tmp_path, [a_vault()]),
+    service = servicemod.Service(settings(tmp_path, [a_vault()]), peek=never_asked,
                                  run_sync=fake_sync(["failed", "synced"]))
     service.pass_all("poke")
     service.pass_all("sweep")           # the look finishes what the failed pass could not
@@ -255,9 +276,13 @@ def test_only_the_vault_whose_pass_failed_is_tried_again(tmp_path, monkeypatch):
 
 # ---- the hourly look waits for a message that is on its way --------------------------------------
 
-def with_a_stream(tmp_path, server, verdicts):
+def with_a_stream(tmp_path, server, verdicts, peek=MOVED):
+    """A service that holds a stream and has ended one pass, so it knows where it left both sides."""
     cfg = settings(tmp_path, [a_vault()], poke_url="https://ntfy.example/topic")
-    return servicemod.Service(cfg, opener=server, clock=lambda: 1000, run_sync=fake_sync(verdicts))
+    service = servicemod.Service(cfg, opener=server, clock=lambda: 1000, peek=peek,
+                                 run_sync=fake_sync(["idle", *verdicts]))
+    service.pass_all("start")
+    return service
 
 
 def last_record(tmp_path):
@@ -293,6 +318,59 @@ def test_with_no_message_within_the_minute_the_push_was_never_heard(tmp_path, mo
     assert service.vaults["research-de"]["missed"] == 1 and not service._owed
 
 
+def test_the_look_waits_before_it_syncs_so_the_echo_of_its_own_push_excuses_nothing(tmp_path):
+    """The look carries an unannounced push to the other side, and that push fires the other
+    side's hook. A message says nothing of which repo sent it: had the look waited AFTER its
+    pass, this echo would have excused the push whose own hook is broken."""
+    order = []
+
+    def run(repo, vault, trigger):
+        order.append("pass")
+        record = Record(vault.name, trigger, "2026-10-04T00:00:00Z", ended="2026-10-04T00:00:01Z")
+        record.src_after, record.twin_after = "s1", "t1"
+        record.verdict = "idle" if trigger == "start" else "synced"
+        return record
+
+    cfg = settings(tmp_path, [a_vault()], poke_url="https://ntfy.example/topic")
+    service = servicemod.Service(cfg, opener=Server(), clock=lambda: 1000, peek=MOVED, run_sync=run)
+    echo = [False, True]                               # silence, then the echo of the look's push
+
+    def wait(seconds, stopping):
+        order.append("wait")
+        return echo.pop(0)
+
+    service.poke.wait = wait
+    service.pass_all("start")
+    service.pass_all("sweep", threading.Event())
+    assert order == ["pass", "wait", "pass"]           # nothing listens after the pass
+    seen = service.vaults["research-de"]
+    assert seen["missed"] == 1 and seen["late"] == 0 and echo == [True]
+
+
+def test_work_pushed_in_the_moment_of_the_look_is_late_and_nothing_is_waited_for(tmp_path):
+    service = with_a_stream(tmp_path, Server(Stream([OPEN, message("m1")])), ["synced"], peek=SAME)
+    service.pass_all("sweep", threading.Event())
+    seen = service.vaults["research-de"]
+    assert seen["late"] == 1 and seen["missed"] == 0
+    assert service.poke.pokes == 0 and not service._owed       # the stream was never read
+    assert "in the moment of the hourly look" in last_record(tmp_path)
+
+
+def test_a_side_that_does_not_answer_the_look_excuses_nothing(tmp_path):
+    service = with_a_stream(tmp_path, Server(Stream([OPEN, message("m1")])), ["synced"],
+                            peek=no_answer)
+    service.pass_all("sweep", threading.Event())
+    assert service.vaults["research-de"]["missed"] == 1 and service.poke.pokes == 0
+
+
+def test_a_look_before_any_pass_has_ended_asks_nothing_and_excuses_nothing(tmp_path):
+    cfg = settings(tmp_path, [a_vault()], poke_url="https://ntfy.example/topic")
+    service = servicemod.Service(cfg, opener=Server(Stream([OPEN, message("m1")])),
+                                 clock=lambda: 1000, peek=never_asked, run_sync=fake_sync(["synced"]))
+    service.pass_all("sweep", threading.Event())
+    assert service.vaults["research-de"]["missed"] == 1 and service.poke.pokes == 0
+
+
 def test_a_pass_by_hand_does_not_wait_for_a_message(tmp_path):
     service = with_a_stream(tmp_path, Server(Stream([OPEN, message("m1")])), ["synced"])
     service.pass_all("sweep")                          # no loop behind it: nothing to wait with
@@ -302,7 +380,7 @@ def test_a_pass_by_hand_does_not_wait_for_a_message(tmp_path):
 def test_a_message_the_look_took_gets_a_pass_of_its_own(tmp_path, monkeypatch):
     stop, ran = threading.Event(), []
     verdicts = {1: "idle", 2: "synced", 3: "idle"}
-    service = servicemod.Service(settings(tmp_path, [a_vault()], sweep_seconds=60),
+    service = servicemod.Service(settings(tmp_path, [a_vault()], sweep_seconds=60), peek=MOVED,
                                  run_sync=recorded_sync(ran, lambda v, t, n: verdicts[n]))
 
     def took_one(stopping):
@@ -319,6 +397,36 @@ def test_a_message_the_look_took_gets_a_pass_of_its_own(tmp_path, monkeypatch):
     service.run(stop)
     assert [trigger for _, trigger in ran] == ["start", "sweep", "poke"] and not service._owed
     assert service.vaults["research-de"]["late"] == 1
+
+
+def test_asking_both_sides_where_they_stand_fetches_nothing(world):
+    assert syncmod.heads(world.repo, world.vault) == (world.head(world.source_bare),
+                                                      world.head(world.twin_bare))
+    assert world.repo.resolve(syncmod.SRC_REF) is None         # asked, not fetched
+    world.vault.twin.url = f"file://{world.tmp}/nowhere.git"
+    with pytest.raises(GitError):                              # no answer is not "nothing moved"
+        syncmod.heads(world.repo, world.vault)
+
+
+def test_the_hourly_look_on_real_repos_counts_the_push_nobody_announced_and_no_other(world):
+    raw = {"state_dir": str(world.tmp / "state"),
+           "identity": {"name": "silverbullet-sync", "email": "silverbullet-sync@manamesh.org"},
+           "vaults": [{"name": "research-de",
+                       "source": {"url": world.vault.source.url, "subdir": "vault"},
+                       "twin": {"url": world.vault.twin.url}}]}
+    service = servicemod.Service(configmod.parse(raw))
+    seen = service.vaults["research-de"]
+    service.pass_all("start")                          # the fill
+    service.pass_all("sweep")                          # nothing moved since: nothing to count
+    assert seen["missed"] == 0 and seen["late"] == 0
+    world.tw.write({"notes/typed.md": "typed in SilverBullet\n"})
+    service.pass_all("sweep")                          # a side moved, and there is no stream
+    assert seen["missed"] == 1 and world.equal()
+    # where the look left both sides is where they stand, its own push to the source included
+    assert service._left["research-de"] == (world.head(world.source_bare),
+                                            world.head(world.twin_bare))
+    service.pass_all("sweep")                          # the look's own push is where it left it
+    assert seen["missed"] == 1 and seen["late"] == 0
 
 
 def test_an_idle_pass_leaves_no_record_and_a_pass_that_did_something_leaves_one(tmp_path):
@@ -432,7 +540,7 @@ def test_a_time_the_verdict_cannot_read_is_not_passed_over(tmp_path, vault, why)
 def test_the_verdict_reads_what_the_loop_itself_wrote(tmp_path):
     began = servicemod._epoch("2026-10-04T00:00:01Z")      # when fake_sync's passes end
     now = [began]
-    service = servicemod.Service(settings(tmp_path, [a_vault()]), clock=lambda: now[0],
+    service = servicemod.Service(settings(tmp_path, [a_vault()]), clock=lambda: now[0], peek=MOVED,
                                  run_sync=fake_sync(["failed", "failed", "synced", "synced"]))
     path = str(tmp_path / "state" / "status.json")
     service.pass_all("poke")

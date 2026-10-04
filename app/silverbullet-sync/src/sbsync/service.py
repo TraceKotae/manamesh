@@ -27,7 +27,7 @@ import time
 
 from . import sync as syncmod
 from .config import Config
-from .git import Repo
+from .git import GitError, Repo
 from .poke import Poke
 
 STATUS_SCHEMA = "silverbullet-sync/status/v1"
@@ -50,11 +50,16 @@ RETRIED = ("failed", "deferred")
 # How long passes may go on failing before `verdict` names it: longer than GitLab is away at a press.
 FAILING_MAX = 1200
 
-# The hourly look found work no message announced. Before that counts as a push never heard, its
-# message gets a minute to arrive: a push made in the second before the look still has one on its
-# way, and SilverBullet pushes every thirty seconds of typing. The message counts only if ntfy took
-# it within the last two minutes — one replayed from ntfy's cache after the stream was down is a
-# push heard too late, which is the fault the count is there to show.
+# The hourly look finds a side that has moved since the last pass, and no message announced it.
+# Before that counts as a push never heard, its message gets a minute to arrive: a push made in the
+# second before the look still has one on its way, and SilverBullet pushes every thirty seconds of
+# typing. The message counts only if ntfy took it within the last two minutes — one replayed from
+# ntfy's cache after the stream was down is a push heard too late, which is the fault the count is
+# there to show.
+#
+# The look waits BEFORE it syncs, never after. Its own push to the other side fires that side's
+# hook, and a message says nothing of which repo sent it: waited for afterwards, that echo would
+# excuse every push whose own hook is broken — the one fault the count exists for.
 GRACE = 60
 FRESH = 120
 
@@ -64,10 +69,12 @@ def log(message: str) -> None:
 
 
 class Service:
-    def __init__(self, config: Config, opener=None, clock=time.time, run_sync=syncmod.sync):
+    def __init__(self, config: Config, opener=None, clock=time.time, run_sync=syncmod.sync,
+                 peek=syncmod.heads):
         self.config = config
         self._clock = clock
         self._sync = run_sync
+        self._peek = peek
         self._stamped = 0.0
         self.started = syncmod.now_iso()
         self.last_sweep: str | None = None
@@ -75,6 +82,7 @@ class Service:
             v.name: {"missed": 0, "last_missed": None, "late": 0,
                      "failing_since": None, "failing_passes": 0} for v in config.vaults}
         self._pending: dict[str, bool] = {}
+        self._left: dict[str, tuple] = {}     # where the last pass that ended left both sides
         self._retry: dict[str, float] = {}    # a vault whose pass failed -> when it is tried again
         self._owed = False                    # a message was taken while a look waited for one
         os.makedirs(os.path.join(config.state_dir, "records"), exist_ok=True)
@@ -144,16 +152,25 @@ class Service:
         for vault in self.config.vaults:
             if only is not None and vault.name not in only:
                 continue
-            record = self._sync(self.repo_for(vault.name), vault, trigger)
+            repo = self.repo_for(vault.name)
+            # the hourly look, on a vault nothing is known to be waiting for: has a side moved
+            # that no message announced — and if so, is its message only late?
+            looking = trigger == "sweep" and not self._pending.get(vault.name)
+            unannounced, heard = self._before_the_look(repo, vault, stop) if looking else (None, False)
+            record = self._sync(repo, vault, trigger)
             records.append(record)
             seen = self.vaults[vault.name]
             moved = record.verdict == "synced"
-            if trigger == "sweep" and moved and not self._pending.get(vault.name):
+            if looking and moved:
                 # nothing was known to be waiting, nothing woke the worker, and there was work
-                if self._message_on_its_way(stop):
+                if heard:
                     seen["late"] += 1
                     record.notes.append("the hourly look was ahead of this push's message, "
                                         "which came within the minute")
+                elif unannounced is False:
+                    seen["late"] += 1
+                    record.notes.append("pushed in the moment of the hourly look: both sides "
+                                        "stood where the last pass had left them as it began")
                 else:
                     # a push it never heard about
                     seen["missed"] += 1
@@ -163,6 +180,9 @@ class Service:
             # crosses later (its LFS object arrived, which fires no push hook) is not a push unheard
             self._pending[vault.name] = (record.verdict not in ("idle", "synced")
                                          or bool(record.refused))
+            # where this pass left both sides. A look reads it only after a pass that ended clean
+            # — anything else is known to be waiting — and that pass is the one that wrote it.
+            self._left[vault.name] = (record.src_after, record.twin_after)
             if record.verdict in RETRIED:
                 seen["failing_passes"] += 1
                 seen["failing_since"] = seen["failing_since"] or record.ended
@@ -192,9 +212,25 @@ class Service:
         self.stamp()
         return records
 
+    def _before_the_look(self, repo: Repo, vault: syncmod.Vault,
+                         stop: threading.Event | None) -> tuple[bool | None, bool]:
+        """Before the hourly look syncs a vault: (has a side moved since the last pass, was its
+        message heard after all). The first is None when that could not be told — no pass has
+        ended yet, or a side did not answer — and then work the look finds counts as unheard."""
+        left = self._left.get(vault.name)
+        if left is None:
+            return None, False
+        try:
+            now = self._peek(repo, vault)
+        except GitError:
+            return None, False
+        if tuple(now) == tuple(left):
+            return False, False
+        return True, self._message_on_its_way(stop)
+
     def _message_on_its_way(self, stop: threading.Event | None) -> bool:
-        """The hourly look found work nobody announced: is its message only late? Waits up to
-        GRACE for one. A message taken here is owed a pass of its own, fresh or not."""
+        """A side moved and nobody announced it: is its message only late? Waits up to GRACE for
+        one. A message taken here is owed a pass of its own, fresh or not."""
         if self.poke is None or stop is None:
             return False
         if not self.poke.wait(GRACE, stop):
