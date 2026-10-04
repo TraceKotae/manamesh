@@ -103,8 +103,11 @@ built from the package set — Python's standard library, git, git-lfs, a certif
   fails, and the retry a minute later goes through the pod's own interface. Before git was told
   to give up it waited out the worker's five-minute bound: measured twice on 2026-10-04, six and
   a half minutes from start to the first pass that went through (15:27:35Z → 15:34:15Z,
-  16:38:22Z → 16:44:54Z). Nothing is lost — every push made meanwhile is announced again when
-  the stream opens — and the row stays green, since twenty minutes of failing are far off.
+  16:38:22Z → 16:44:54Z). A start can also be refused at once — 17:50:22Z, `Failed to connect …
+  after 1 ms` — and then the retry alone carries it: syncing again 61 s later. That third start
+  is the only one since git was told to give up, so the rule has a test and no sighting on msa2
+  yet. Nothing is lost — every push made meanwhile is announced again when the stream opens —
+  and the row stays green, since twenty minutes of failing are far off.
 
 ## Reading how it is
 
