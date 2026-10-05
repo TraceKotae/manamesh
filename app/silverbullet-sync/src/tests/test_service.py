@@ -12,6 +12,7 @@ from sbsync import __main__ as cli
 from sbsync import config as configmod
 from sbsync import git as gitmod
 from sbsync import poke as pokemod
+from sbsync import route as routemod
 from sbsync import service as servicemod
 from sbsync import sync as syncmod
 from sbsync.git import GitError, Repo
@@ -516,6 +517,37 @@ def test_the_verdict_names_what_a_person_should_look_at(tmp_path, vault, at, fou
     assert ".pdf" not in ",".join(said) and "rewritten" not in ",".join(said)   # no name, no words
 
 
+@pytest.mark.parametrize("route,found", [
+    (None, []),                                   # the wait is switched off, or an older loop wrote this
+    ({"ready": True, "awaited_since": None, "why": "", "waited": 1.3}, []),
+    # went on without an answer from a host: the passes and the stream have their own red
+    ({"ready": True, "awaited_since": None, "why": "no-answer:ntfy.manamesh.org", "waited": 31.5}, []),
+    # a start: the interface takes a second or two
+    ({"ready": False, "awaited_since": ago(2), "why": "default-route:gitlab.manamesh.org",
+      "waited": 2.0}, []),
+    ({"ready": False, "awaited_since": ago(servicemod.AWAITED_MAX), "why": "default-route:x",
+      "waited": 1200.0}, []),
+    ({"ready": False, "awaited_since": ago(servicemod.AWAITED_MAX + 61), "why": "no-route:x",
+      "waited": 1261.0}, ["no-interface-21m"]),
+    ({"ready": False, "awaited_since": ago(7300), "why": "unresolved:gitlab.manamesh.org",
+      "waited": 7300.0}, ["no-interface-121m"]),
+])
+def test_a_wait_for_the_interface_that_does_not_end_is_a_finding(tmp_path, route, found):
+    said = servicemod.verdict(a_status(tmp_path, route=route), clock=lambda: NOW)
+    assert said == found
+    assert "manamesh.org" not in ",".join(said)             # which host is in the file, not on the row
+
+
+@pytest.mark.parametrize("route,why", [
+    ({"ready": False, "awaited_since": None}, "status-unread-TypeError"),
+    ({"ready": False, "awaited_since": "a while"}, "status-unread-ValueError"),
+    ({"awaited_since": ago(5000)}, "status-unread-KeyError"),
+    ("waiting", "status-unread-TypeError"),
+])
+def test_a_wait_the_verdict_cannot_read_is_not_passed_over(tmp_path, route, why):
+    assert servicemod.verdict(a_status(tmp_path, route=route), clock=lambda: NOW) == [why]
+
+
 @pytest.mark.parametrize("write,why", [
     (None, "status-unread-FileNotFoundError"),
     ("{ not json", "status-unread-JSONDecodeError"),
@@ -695,6 +727,8 @@ def test_good_settings_are_read():
     (["poke_url"], "http://ntfy.manamesh.org/x", "https://"),
     (["credential", "origin"], "http://gitlab.manamesh.org", "https://"),
     (["extra"], 1, "unknown key(s) extra"),
+    (["wait_for_interface"], "false", "true or false"),
+    (["wait_for_interface"], 1, "true or false"),
 ])
 def test_settings_that_are_off_are_refused_by_name(path, value, words):
     with pytest.raises(configmod.ConfigError) as refused:
@@ -717,6 +751,11 @@ def test_the_settings_the_box_runs_with_are_read_by_this_loader():
     cfg = configmod.load(shipped)
     assert cfg.name == "silverbullet-sync" and cfg.poke_url.startswith("https://ntfy.manamesh.org/")
     assert cfg.credential["origin"] == "https://gitlab.manamesh.org"
+    # the pod's loop asks nothing before its pod has a way of its own to both hosts: without the
+    # switch its first request leaves by the pod's street, where msa2 drops it, and a start costs
+    # minutes (route.py). A settings file that loses the line fails here, before it lands.
+    assert cfg.wait_for_interface is True
+    assert routemod.targets(cfg) == [("gitlab.manamesh.org", 443), ("ntfy.manamesh.org", 443)]
 
 
 # ---- the credential ------------------------------------------------------------------------------

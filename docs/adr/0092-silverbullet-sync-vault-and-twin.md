@@ -47,6 +47,16 @@
   SilverBullet of its pushes with a token of a SilverBullet account; on 2026-10-05 he took msa2's host
   for that instead (*"Call 2 - host as recommended provided the isolation remains as described."*,
   [ADR-0091](0091-silverbullet-pages-written-together.md) decision 10).
+- Amended: 2026-10-05 — **the worker asks nothing until its pod has an interface of its own**
+  (decision 11, Consequences; session 9 of [[research-silverbullet]],
+  [[silverbullet-sync-waits-for-its-interface]]). The amendment above had the wait in a one-shot
+  seat, the words Daniel said yes to. Put to him again with what that costs — a one-shot that
+  waits fails the pod's unit when the mesh is slow, where the worker today keeps trying, and the
+  fence's rules do not need the interface to exist — he took the worker waiting itself, the
+  one-shot only installing the rules: *"3. as recommended"*. So the loop waits before its first
+  pass until the kernel would send to GitLab and to ntfy from another address than the pod's
+  default route gives, asks each to accept one connection, and only then passes; a wait that
+  does not end is a red of its own. The fence is the next landing and its own amendment.
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, the default),
   [0075](0075-store-built-images.md) (the image is a nix recipe),
   [0091](0091-silverbullet-pages-written-together.md) (the SilverBullet it serves),
@@ -184,8 +194,9 @@ must not reach the twin's token; and obsidianai is six job types already.
     turned away, a pass refused, passes failing for more than twenty minutes — longer than
     msa2's GitLab is away at a press, which is why a failed pass has to be tried again before its
     verdict means anything — a push never heard about, for two hours after it was found, a loop
-    that stopped stamping, a tree page that could not be drawn (decision 12), and a status that
-    cannot be read. A held file is not a fault. The row
+    that stopped stamping, a tree page that could not be drawn (decision 12), a wait for the
+    pod's own interface that has lasted more than twenty minutes (amended 2026-10-05,
+    `no-interface-Nm`), and a status that cannot be read. A held file is not a fault. The row
     names a vault and a count and never a file: its text travels on to ntfy and by mail. **The
     verdict is the worker's own command**, in the package the image carries and run by msa2's
     reporter from the store, where the estate's other pushed rows keep a checker beside their
@@ -253,7 +264,10 @@ must not reach the twin's token; and obsidianai is six job types already.
   since ADR-0068 amendment #4 — a container's request for a mesh address is dropped unless it
   leaves by the container's own mesh interface, so the worker's first pass no longer begins as
   msa2. It begins as nothing: the connection is never made, and the retry carries the pass.
-  `app/silverbullet-sync/README.md`, "Reach", has what a start costs now.)*
+  `app/silverbullet-sync/README.md`, "Reach", has what a start costs now.)* *(Amended
+  2026-10-05, the same day: the worker no longer makes that request. It waits for a route of its
+  pod's own before its first pass — the header's amendment — so what a start costs is the time
+  the interface and its peers take.)*
 - The worker's record of a pass has a second reader that reads nothing: msa2's path unit starts a
   look at the SilverBullet space the moment `records/<vault>.jsonl` is closed after a write. So a
   line has to be appended for every pass that pushed a twin — which the loop does for every pass

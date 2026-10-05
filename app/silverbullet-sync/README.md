@@ -146,25 +146,39 @@ built from the package set — Python with PyYAML, git, git-lfs, a certificate b
   the worker's uid inside the pod's own namespace — and is not yet:
   [[sync-worker-seat-off-the-internet]] is the change, and until it lands the seat reaches
   what every pod reaches.
-- **After each start of the pod it syncs nothing until its first retry.** Until the sidecar has
-  made the pod's own mesh interface, the worker's first requests leave from the pod's bridge
-  address, by the pod's default route. Since 2026-10-05 msa2 drops them there (the container
-  fence's fourth chain, ADR-0068 amendment #4): the first pass's connection is never made, the
-  pass fails, and the retry goes through the pod's own interface. How long the failing takes
-  depends on a race, measured on the first two starts under that chain, 2026-10-05, each with
-  the request to GitLab in msa2's kernel log as dropped in the seat's first second
+- **After a start the worker asks nothing until its pod has an interface of its own.** It starts
+  in the same second as the sidecar that makes the pod's mesh interface. Before its first pass it
+  asks the kernel, for GitLab and for ntfy, which address a request to that host would be sent
+  from — a route lookup that sends nothing — and waits as long as the answer is the address of
+  the pod's default route, its bridge address. Once both hosts have a source of the pod's own it
+  asks each to accept one connection, and then makes its first pass (`src/sbsync/route.py`;
+  the switch is `wait_for_interface` in `config.nix`, and the suite fails when the pod's settings
+  lose it). `status.json` has the wait as `route`.
+  - A host with a route of its own that does not accept — GitLab away at a press, ntfy down —
+    holds the first pass for half a minute and no longer: the passes and the stream have their
+    own retries, and the hourly look syncs without the stream.
+  - No route of its own — a name that does not resolve, no route at all, the default route's —
+    is waited for as long as it takes, because a request made then leaves the way msa2 drops it.
+    After twenty minutes the row says `no-interface-Nm` ("Failure signals").
+  - A worker restarted alone into a namespace that already has the interface waits for nothing:
+    measured 2026-10-05, 18:38:04Z, before this was built, its first pass went through in the
+    second after its start.
+  *What a start cost before, and why.* Until the sidecar has made the interface, a request for a
+  mesh address leaves from the pod's bridge address, by the pod's default route. Since 2026-10-05
+  msa2 drops it there (the container fence's fourth chain, ADR-0068 amendment #4), so the first
+  pass's connection was never made and the retry, a minute after the pass had failed, carried
+  it. How long the failing took was a race, measured on the three starts under that chain, each
+  with the request to GitLab in msa2's kernel log as dropped in the seat's first second
   (`manamesh-mesh-deny: … SRC=172.16.16.2 DST=100.94.197.53 DPT=443`):
   - 15:53:58Z — the request's second try, a second later, met the pod's new route before the
     agent had a session for it and failed at once (`Failed to connect … after 1006 ms`); the
-    stream was open in that second and the retry went through at 15:55:31Z: **93 seconds**.
-  - 16:21:01Z — the agent was quicker, the second try and every one after it went out of the
-    pod's interface with the street's address on it, and the far side dropped them unanswered
-    until the kernel gave up (`Failed to connect … after 134919 ms`); the stream opened
-    16:23:16Z and the retry went through at 16:24:47Z: **3 minutes 46 seconds**.
-  Nothing is lost either way — every push made meanwhile is announced again when the stream
-  opens — and the row stays green, since twenty minutes of failing are far off. The cure is
-  for the worker not to dial before its pod has the interface
-  ([[silverbullet-sync-waits-for-its-interface]]).
+    retry went through at 15:55:31Z: **93 seconds**.
+  - 16:21:01Z and 18:38:35Z — the agent was quicker, the second try and every one after it went
+    out of the pod's interface with the bridge address on it, and the far side dropped them
+    unanswered until the kernel gave up (`Failed to connect … after 134919 ms`, `… after 133838
+    ms`); the retries went through at 16:24:47Z and 18:42:21Z: **3 minutes 46 seconds**, twice.
+  Nothing was lost in any of them — every push made meanwhile is announced again when the
+  stream opens — and the row stayed green.
   *Before the fence had that chain*, msa2 forwarded those first requests and they arrived as
   msa2, with msa2's grants. When the pod's interface took the route, the connection the first
   pass was using stayed open and was answered by nobody. git gives a connection up that has
@@ -194,7 +208,10 @@ docker exec silverbullet-sync-worker silverbullet-sync check   # can it reach wh
   "Failure signals"), and an empty line when there is none. It names a vault and a count; which
   file and why is in the two files below.
 - `status.json`: `updated` is the loop's sign of life, rewritten about once a minute. `poke`
-  is the stream — `connected`, when the last message came. Each vault has its last pass
+  is the stream — `connected`, when the last message came. `route` is the wait before the first
+  pass ("Reach"): `ready`, the seconds it `waited`, and `why` — what was still missing at the last
+  look, as `default-route:<host>`, `unresolved:<host>`, `no-route:<host>` or `no-answer:<host>`;
+  while it waits, `awaited_since` says since when. Each vault has its last pass
   (`trigger`, `verdict`, `reason`, `held`, `refused`); `failing_since` and `failing_passes` while
   its passes keep failing; `missed`, the count of pushes the hourly look found that no message
   had announced; `late`, the count of those whose message came within the minute after; and
@@ -222,6 +239,7 @@ docker exec silverbullet-sync-worker silverbullet-sync check   # can it reach wh
   | `<vault>:tree-not-drawn` | the last pass that got that far could not draw the vault's tree page ("The tree page"); the sync went on. Why is `tree_fault` in `status.json` and in the pass's record |
   | `<vault>:push-unheard` | the hourly look found a push no message had announced; stays for two hours, so a hook that stays broken stays red |
   | `loop-stalled-Nm` | the loop's stamp is older than twenty minutes |
+  | `no-interface-Nm` | the loop has waited N minutes — more than twenty — for a route of its pod's own to GitLab and ntfy, and has asked nothing ("Reach"); which host and what is missing is `route.why` in `status.json` |
   | `status-unread-…`, `status-schema` | the reporter could not read what the loop wrote |
 
   A held file is not a finding. A row with no push for 16 minutes is msa2 or the reporter itself.

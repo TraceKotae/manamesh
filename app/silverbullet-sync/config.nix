@@ -23,6 +23,12 @@ in
   poke_url = "https://ntfy.manamesh.org/silverbullet-sync";
   # the look that catches a push no message announced
   sweep_seconds = 3600;
+  # The loop asks nothing — not GitLab, not the stream — until both hosts are reached by a route
+  # of the pod's own. The worker starts in the same second as the sidecar that makes the pod's
+  # mesh interface; a request made before it exists leaves by the pod's street, where msa2 drops
+  # it (ADR-0068 amendment #4), and the start then cost one and a half to nearly four minutes
+  # (src/sbsync/route.py; README, "Reach"). The suite holds that this stays switched on.
+  wait_for_interface = true;
   # the token is offered to this origin and to no other; a vault's repos must sit under it
   credential = {
     inherit origin;

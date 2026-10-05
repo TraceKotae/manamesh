@@ -16,6 +16,10 @@ What it leaves on disk, for a person and for msa2's reporter:
                        they were, what it held and what it turned away
 
 `verdict` reads the first of those and says what a person should look at.
+
+Before its first pass the loop waits until its pod has a way of its own to the hosts it asks
+(route.py), where the settings switch that on. The wait is in status.json too — `route` — and a
+wait that does not end is a finding like any other.
 """
 from __future__ import annotations
 
@@ -25,6 +29,7 @@ import os
 import threading
 import time
 
+from . import route as routemod
 from . import sync as syncmod
 from .config import Config
 from .git import GitError, Repo
@@ -49,6 +54,9 @@ RETRY_AFTER = (60, 120, 300, 600)
 RETRIED = ("failed", "deferred")
 # How long passes may go on failing before `verdict` names it: longer than GitLab is away at a press.
 FAILING_MAX = 1200
+# How long the loop may wait for its pod's own interface before `verdict` names it. The interface
+# is there a second or two after a start; twenty minutes without one is a pod with no mesh.
+AWAITED_MAX = 1200
 
 # The hourly look finds a side that has moved since the last pass, and no message announced it.
 # Before that counts as a push never heard, its message gets a minute to arrive: a push made in the
@@ -70,11 +78,13 @@ def log(message: str) -> None:
 
 class Service:
     def __init__(self, config: Config, opener=None, clock=time.time, run_sync=syncmod.sync,
-                 peek=syncmod.heads):
+                 peek=syncmod.heads, await_route=routemod.wait):
         self.config = config
         self._clock = clock
         self._sync = run_sync
         self._peek = peek
+        self._await_route = await_route
+        self.route: dict | None = None        # the wait before the first pass; None: not waited
         self._stamped = 0.0
         self.started = syncmod.now_iso()
         self.last_sweep: str | None = None
@@ -106,6 +116,7 @@ class Service:
             "updated": int(self._clock()),
             "started": self.started,
             "poke": self.poke.state() if self.poke else None,
+            "route": self.route,
             "sweep": {"every": self.config.sweep_seconds, "last": self.last_sweep},
             "vaults": self.vaults,
         }
@@ -254,10 +265,38 @@ class Service:
 
     # ---- the loop --------------------------------------------------------------------------
 
+    def _await_interface(self, stop: threading.Event) -> bool:
+        """Before the first pass: wait until every host the settings name is reached by a route
+        of the pod's own, and nothing is asked before (route.py). False when `stop` ended it."""
+        hosts = routemod.targets(self.config) if self.config.wait_for_interface else []
+        if not hosts:
+            return True
+        self.route = {"ready": False, "awaited_since": syncmod.now_iso(), "why": "", "waited": 0.0}
+        said: list[str] = []
+
+        def on_look(seen, waited: float) -> None:
+            self.route.update(why=seen.why, waited=round(waited, 1))
+            if said != [seen.why]:
+                said[:] = [seen.why]
+                log(f"waiting for the pod's own interface before the first request ({seen.why})")
+                self.stamp()
+            else:
+                self.stamp(force=False)
+
+        go_on, waited, why = self._await_route(hosts, stop, on_look=on_look)
+        if not go_on:
+            return False
+        self.route = {"ready": True, "awaited_since": None, "why": why, "waited": round(waited, 1)}
+        log(f"the pod's own interface carries {len(hosts)} host(s) after {waited:.1f}s"
+            + (f"; {why} for {routemod.ANSWER_WAIT:.0f}s, going on" if why else ""))
+        return True
+
     def run(self, stop: threading.Event) -> None:
         log(f"started: {len(self.config.vaults)} vault(s), "
             f"stream {self.config.poke_url or 'off'}, a look every {self.config.sweep_seconds}s")
         self.stamp()
+        if not self._await_interface(stop):
+            return
         self.pass_all("start", stop)
         next_sweep = time.monotonic() + self.config.sweep_seconds
         while not stop.is_set():
@@ -322,6 +361,8 @@ def verdict(status_path: str, clock=time.time) -> list[str]:
       status-unread-<why>      the file is not there, is not JSON, or misses what this reads
       status-schema            it was written by another version of the worker
       loop-stalled-<n>m        the loop's stamp is older than its own health check allows
+      no-interface-<n>m        the loop has waited n minutes, longer than AWAITED_MAX, for a route
+                               of its pod's own to the hosts it asks, and has asked nothing
       <vault>:pass-refused     the last pass refused to run: a branch rewritten, a side left empty
       <vault>:turned-away-<n>  n files the last pass could not carry across
       <vault>:failing-<n>m     passes have failed for n minutes, longer than FAILING_MAX
@@ -340,6 +381,11 @@ def verdict(status_path: str, clock=time.time) -> list[str]:
         age = now - int(status["updated"])
         if age > HEALTH_MAX_AGE:
             found.append(f"loop-stalled-{age // 60}m")
+        route = status.get("route")
+        if route and not route["ready"]:
+            awaited = now - _epoch(route["awaited_since"])
+            if awaited > AWAITED_MAX:
+                found.append(f"no-interface-{awaited // 60}m")
         looks = 2 * int(status["sweep"]["every"])
         for name in sorted(status["vaults"]):
             vault = status["vaults"][name]

@@ -29,6 +29,9 @@ class Config:
     sweep_seconds: int = 3600
     credential: dict | None = None
     vaults: list[Vault] = field(default_factory=list)
+    # the loop asks nothing until every https host above is reached by a route of the pod's own
+    # (route.py). Off by default: a workstation and the suite have no interface to wait for.
+    wait_for_interface: bool = False
 
 
 def _only(raw: dict, where: str, allowed: set[str], required: set[str] = frozenset()) -> None:
@@ -73,7 +76,7 @@ def _tree(page, where: str, vault: Vault) -> str:
 
 def parse(raw: dict) -> Config:
     _only(raw, "config", {"state_dir", "identity", "poke_url", "sweep_seconds", "credential",
-                          "vaults"}, {"state_dir", "identity"})
+                          "vaults", "wait_for_interface"}, {"state_dir", "identity"})
     _only(raw["identity"], "identity", {"name", "email"}, {"name", "email"})
     credential = raw.get("credential")
     origin = None
@@ -89,6 +92,10 @@ def parse(raw: dict) -> Config:
     poke_url = raw.get("poke_url", "")
     if poke_url and not poke_url.startswith("https://"):
         raise ConfigError("poke_url must be an https:// address, or empty")
+    wait_for_interface = raw.get("wait_for_interface", False)
+    if not isinstance(wait_for_interface, bool):
+        # "false" in quotes would read as true, and the wait would be on where it was switched off
+        raise ConfigError("wait_for_interface must be true or false")
     vaults, seen = [], set()
     for i, v in enumerate(raw.get("vaults", [])):
         where = f"vaults[{i}]"
@@ -119,7 +126,7 @@ def parse(raw: dict) -> Config:
             vault.tree = _tree(v["tree"], f"{where}.tree", vault)
         vaults.append(vault)
     return Config(raw["state_dir"], raw["identity"]["name"], raw["identity"]["email"],
-                  poke_url, sweep, credential, vaults)
+                  poke_url, sweep, credential, vaults, wait_for_interface)
 
 
 def load(path: str) -> Config:
