@@ -106,6 +106,14 @@ built from the package set — Python with PyYAML, git, git-lfs, a certificate b
 - **The token** of its GitLab account is the seat's one secret, in its environment. git asks a
   credential helper that answers from there, for `gitlab.manamesh.org` only: no URL, command
   line or file under `/data` carries it.
+- **The worker is not the seat's first process**: docker's own init is (`init: true` in
+  `compose.yaml`). git and git-lfs start helpers and do not always wait for them, a helper that
+  outlives its parent is handed to the seat's first process, and the worker collects none.
+  Without the init they piled up as defunct processes — 149 in the 18.5 hours after one start,
+  measured 2026-10-05 — against the seat's limit of 256 processes, after which git cannot be
+  started at all. To read it on msa2: `docker top silverbullet-sync-worker -eo stat,comm`
+  lists the seat's processes — the init, the worker, and whatever git is running this second;
+  a line that begins with `Z` is a defunct one, and none should outlive a pass.
 
 ## Reach
 
@@ -135,11 +143,15 @@ built from the package set — Python with PyYAML, git, git-lfs, a certificate b
   made the pod's own mesh interface, the worker's first requests leave from the pod's bridge
   address, by the pod's default route. Since 2026-10-05 msa2 drops them there (the container
   fence's fourth chain, ADR-0068 amendment #4): the first pass's connection is never made, the
-  pass fails when its attempt gives up, and the retry a minute later goes through the pod's own
-  interface. What a start costs now is measured at that landing and written in
-  [[container-mesh-as-host]]'s Log; this paragraph gets the figure with the session's close.
-  Nothing is lost either way — every push made meanwhile is announced again when the stream
-  opens — and the row stays green, since twenty minutes of failing are far off.
+  pass fails, and the retry goes through the pod's own interface. Measured on the first start
+  under that chain, 2026-10-05: the seat started 15:53:58Z, msa2's kernel logged its request to
+  GitLab as dropped in that second (`manamesh-mesh-deny: … SRC=172.16.16.2 DST=100.94.197.53
+  DPT=443`), the pass failed one second later — `Failed to connect to gitlab.manamesh.org:443
+  after 1006 ms`, the dropped request's second try having met the pod's new route — the stream
+  was open at 15:53:59Z, and the retry was an idle pass at 15:55:31Z: 93 seconds from the start
+  to the first pass that went through. Nothing is lost — every push made meanwhile is announced
+  again when the stream opens — and the row stays green, since twenty minutes of failing are
+  far off.
   *Before the fence had that chain*, msa2 forwarded those first requests and they arrived as
   msa2, with msa2's grants. When the pod's interface took the route, the connection the first
   pass was using stayed open and was answered by nobody. git gives a connection up that has

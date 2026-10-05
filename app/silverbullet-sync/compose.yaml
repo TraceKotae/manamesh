@@ -43,10 +43,16 @@ services:
   # gitlab.manamesh.org alone, so no URL, command line or file under /data ever carries it
   # (src/sbsync/git.py). The image's own HEALTHCHECK runs undeclared — the loop's sign of life —
   # and docker's mark from it reds hosts_msa2 (ADR-0033).
+  # `init: true`: the worker is not the seat's first process. git and git-lfs start helpers of
+  # their own and do not always wait for them; a helper that outlives its parent is handed to
+  # the seat's first process, and the worker never collects it. Measured 2026-10-05, 18.5 h
+  # after a start: 149 defunct `git` under the worker, 150 of the seat's 256 processes used —
+  # half a day from no git at all. docker's init collects them (README, "Shape").
   worker:
     image: ${SILVERBULLET_SYNC_IMAGE:?store-built image — set by the pod unit (modules/service-pod.nix images, ADR-0075)}
     container_name: silverbullet-sync-worker
     network_mode: "service:sidecar"      # one mesh identity for the pod
+    init: true
     depends_on:
       - sidecar
     user: "1800:1800"

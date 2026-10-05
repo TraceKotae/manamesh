@@ -60,5 +60,15 @@ pkgs.runCommand "silverbullet-sync-tests"
 
   test -x ${image} || fail "the image recipe gave no stream script"
 
+  # the worker's seat runs under docker's init. Without one the worker is the seat's first
+  # process and inherits every helper git leaves behind, which it never collects: 149 defunct
+  # processes in 18.5 hours on msa2 (2026-10-05), against the seat's limit of 256. The effect
+  # needs hours to show, so what is held here is that the mechanism is declared.
+  python3 - ${./compose.yaml} <<'PY' || fail "compose.yaml: the worker's seat does not set 'init: true'"
+import sys, yaml
+seat = yaml.safe_load(open(sys.argv[1]))["services"]["worker"]
+sys.exit(0 if seat.get("init") is True else 1)
+PY
+
   touch $out
 ''
