@@ -412,7 +412,9 @@
         # leg reachable from every pod. What is pinned is the verdict for an address
         # nobody wrote down. The third chain (the host itself, ADR-0068 #3) is its own
         # unit, walked the same way — with the mesh port as evaluated, so the suite also
-        # checks that the one door is the port the host's agent listens on.
+        # checks that the one door is the port the host's agent listens on. The fourth
+        # (the mesh as msa2, #4) is walked with the mesh interface as evaluated, and the
+        # unit's preStop is read too: a chain its stop leaves behind is red.
         container-egress-policy-test =
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
@@ -421,12 +423,18 @@
               msa2.systemd.services.manamesh-container-egress.script;
             hostRendered = pkgs.writeText "manamesh-host-doors-rules"
               msa2.systemd.services.manamesh-host-doors.script;
+            stopRendered = pkgs.writeText "manamesh-container-egress-prestop"
+              msa2.systemd.services.manamesh-container-egress.preStop;
           in pkgs.runCommand "container-egress-policy-test"
             {
               env.PYTHONDONTWRITEBYTECODE = "1";
               env.EGRESS_RULES = rendered;
+              env.EGRESS_PRESTOP = stopRendered;
               env.HOST_RULES = hostRendered;
               env.MESH_PORT = toString msa2.manamesh.netbirdHost.wireguardPort;
+              # msa2's own mesh interface, as its NetBird client is declared: the fourth
+              # chain keys on it, and the suite checks the rules name THIS one.
+              env.MESH_IFACE = msa2.services.netbird.clients.mesh.interface;
               # The chains the module says it installs, as the fence's reporter is handed
               # them: the suite holds this list and the two scripts to each other.
               env.FENCE_HOOKS = nixpkgs.lib.concatMapStringsSep " "

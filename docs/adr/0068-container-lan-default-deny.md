@@ -242,9 +242,9 @@ interface, and it arrived as msa2, with every grant of msa2's host peer: the ssh
 forgepi and buildpi, GitLab, the forge, ntfy, Jellyfin, Kestra's door, Gatus (`netbird/`, read
 2026-10-05). Measured on msa2 that day: `FORWARD` accepts by default, docker masquerades a street's
 packets out of any interface but its own bridge, msa2's mesh interface carries `100.94.0.0/16`, and
-msa2 forwards no IPv6. The policy check itself pins the hole as correct until the chain lands —
-`test_the_mesh` requires a container's packet to `100.94.182.150:8080` to pass, as "where NetBird
-policy is the boundary".
+msa2 forwards no IPv6. The policy check itself had pinned the hole as correct — `test_the_mesh`
+required a container's packet to `100.94.182.150:8080` to pass, as "where NetBird policy is the
+boundary".
 **Who used the path:** the mesh canary, on every tick, without anyone knowing (ADR-0072's amendment
 of the same day) — the reason this is more than tidiness; and silverbullet-sync's first second
 after each start. Nothing else is known to: Kestra's four sandbox tasks with a network call public
@@ -266,5 +266,46 @@ msa2 is the fence holding; a look that could not be made pushes nothing for ten 
 red by name after. Until then nothing read a fence back — [[container-fence-docker-stop]]'s
 missing chains would have gone unseen — and the row is that task's "seen" half; keeping the chains
 up whatever docker does stays that task's. The row lands red, `reached-as-host`, because the hole
-is open: its red is fired by the fault itself. **The second step is the chain, in the landing
-after this one.**)*
+is open: its red is fired by the fault itself — `reached-as-host` from its first look, 15:31:55Z,
+and on the row from 15:37:03Z, once the Pi had loaded it. **The second step is the chain,
+`MANAMESH-MESH`,** beside the first two in `DOCKER-USER`. A packet is a container's when it
+carries a pool address (`-s 172.16.0.0/12`) or arrives on a container's interface (`br-+`,
+`docker0`, `ve-+`) — an address is only what the sender says, the third chain's lesson; it is
+bound for the mesh when it names the mesh's address space (`-d 100.64.0.0/10`, the shared space
+NetBird draws from, wider than the estate's own block for the first chain's reason) or would
+leave by msa2's mesh interface, whatever the address — read from the host's NetBird client as
+declared, never typed. Every pairing of the two drops behind a log line,
+`manamesh-mesh-deny:`, and the rule walk pins that no deny is narrowed, none is negated, every
+pairing is present and nothing is ever returned or accepted: there is no exception, because
+there is no packet to except. What a pod sends into its own mesh interface never passes this
+box's `FORWARD` with a mesh address on it — it leaves the pod's namespace as WireGuard to a
+relay or a peer's public address — so a packet from container-land that msa2 is asked to forward
+to the mesh is always a borrowed identity. The log is sampled per flow (source, destination and
+port, six lines an hour each, 256 flows at most), where its siblings share one budget: the
+fence's own reporter knocks at this chain every five minutes on purpose. **Measured before it
+landed, msa2, 15:34Z:** a plain container on docker's default bridge, a seat on the CI street and
+a Kestra task with `networkMode: bridge` each got an answer from Gatus, the NAS's ssh port,
+GitLab, ntfy, the forge and Kestra's door; a lane-1 cable got none — its masquerade is keyed on
+the uplink, so its packets left msa2's mesh interface with their own source and the far peer
+dropped them. **In the rig** (`hosts/msa2/container-egress/rig.sh`, committed with this
+amendment: a rootless namespace on an admin station in msa2's shape, the unit's rendered scripts
+run for real): all seven kinds of container-to-mesh request answered before the unit ran and
+none after — the four seats, a source the pool does not hold, an address outside the mesh's
+space leaving by the mesh interface, an address in it leaving by the uplink — while the
+internet from a pod and from a cable, and msa2's own request, stayed answered; a second run left
+one hook per chain; the unit's stop left no chain and no jump. **What the chain does not do,
+said rather than implied:** it takes a new connection and not one already open — NetBird keeps a
+rule above `DOCKER-USER` that accepts established traffic leaving by the mesh interface, and
+in the rig a connection opened before the unit ran carried one more exchange after it; and it is
+IPv4, like the first two, complete while msa2 forwards no IPv6 — which the row now reads on
+every look. It shares the first two chains' unit, so a hand stop of docker takes it away with
+them ([[container-fence-docker-stop]]), and the row says so. Not this chain's: what arrives from
+the mesh for a container, which NetBird's own table and docker's raw table each drop already
+(read on msa2 the same day). **What it costs a seat that dials in its first second:** before,
+its first connection was answered as msa2 and went dead under it when its own routes arrived;
+now the connection is never made, and the seat waits out its own connect timeout before its
+retry — the price of dropping over refusing, taken with that call. **Closed with it,**
+[[kestra-sandbox-mesh-fence]] (Daniel: *"yes we can close it."*): the same hole seen from Kestra
+on 2026-08-09; ADR-0041 and ADR-0044 each gain a line. Rollback is
+`manamesh.containerEgress.meshFence = false`. Tasks: [[container-mesh-as-host]],
+[[meshcanary-answered-through-msa2]].)*

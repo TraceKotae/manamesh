@@ -97,3 +97,8 @@ rootless-podman execution sidecar), live at `kestra.manamesh.org`. Key choices:
 - Webhook triggers cannot serve public events (mesh-internal only) — accepted for zero public ingress.
 - Per-flow outbound mesh grants (matrix/nextcloud/gitlab) are added on demand, not up front; an `@kestra`
   Matrix bot is minted only when a flow first needs it.
+
+*(Amended 2026-10-05 — the exec sandbox's "off the mesh" held for its default, `--network none`,
+and not for a task given `networkMode: bridge`, which reached the mesh as msa2 until that day;
+ADR-0044's amendment of the same date has the measurement, and ADR-0068 amendment #4 the cure —
+the container fence, for every container on msa2, not a rule of Kestra's.)*

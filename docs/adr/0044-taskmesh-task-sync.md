@@ -238,3 +238,18 @@ in hub files or as Todoist labels, the echo machinery cannot fight over a user l
 happens to collide with a List name, and a tag-only repair produces no hub commit. One known
 cost: renaming a ClickUp List orphans its old tag (no longer recognized as reserved) — it leaks
 as an ordinary tag until deleted by hand.
+
+*(Amended 2026-10-05 — **the per-task network override was wider than this ADR says, and since
+that day it is what it says.** "Public NAT egress only … no route to 100.94/16" was never true of
+a task with `networkMode: bridge`: such a task leaves from the exec sandbox's street address, and
+msa2 forwarded and masqueraded a request for a mesh address out of msa2's own mesh interface, so
+it arrived as msa2. Measured 2026-08-09 ([[kestra-sandbox-mesh-fence]]: the forge and Gatus
+answered) and again on 2026-10-05 before the cure, from a task nested in `kestra-exec` exactly as
+a flow runs one: Gatus, the NAS's ssh port, GitLab, ntfy, the forge and Kestra's own door all
+answered. No flow needed it — the four tasks that carry the override call Google, Todoist and
+ClickUp, read from the flows and from taskmesh's code that day — but every one of them held it.
+ADR-0068 amendment #4 closes it for every container on msa2 at once: a request from
+container-land for the mesh is dropped unless it leaves by the container's own mesh interface,
+and a sandbox task has none. What stays as it was: a bridge task still RESOLVES mesh names,
+through msa2's resolver ([[investigate-host-mesh-dns]]) — it can find what it can no longer
+reach. Daniel, 2026-10-05, on closing that task with the fence: *"yes we can close it."*)*

@@ -235,7 +235,11 @@ must not reach the twin's token; and obsidianai is six job types already.
   interface arrives ([[container-mesh-as-host]]). git gives such a connection up after a minute
   and the retry carries the pass; before git was told to, that took six and a half minutes.
   Pushes made meanwhile are announced again when the stream opens. The cure is the container
-  fence's; the worker only stops waiting sooner.
+  fence's; the worker only stops waiting sooner. *(Amended 2026-10-05: the fence has that cure
+  since ADR-0068 amendment #4 — a container's request for a mesh address is dropped unless it
+  leaves by the container's own mesh interface, so the worker's first pass no longer begins as
+  msa2. It begins as nothing: the connection is never made, and the retry carries the pass.
+  `app/silverbullet-sync/README.md`, "Reach", has what a start costs now.)*
 - The worker's record of a pass has a second reader that reads nothing: msa2's path unit starts a
   look at the SilverBullet space the moment `records/<vault>.jsonl` is closed after a write. So a
   line has to be appended for every pass that pushed a twin — which the loop does for every pass

@@ -131,20 +131,23 @@ built from the package set — Python with PyYAML, git, git-lfs, a certificate b
   sidecar needs. The LAN, the other workloads on msa2 and msa2's own ports do not answer it.
   Whether this one seat should be kept off the internet is being looked at
   ([[sync-worker-internet-fence]]).
-- **For the first minutes after each start of the pod it syncs nothing.** Until the sidecar has
+- **After each start of the pod it syncs nothing until its first retry.** Until the sidecar has
   made the pod's own mesh interface, the worker's first requests leave from the pod's bridge
-  address, through msa2's mesh identity — a gap in the container fence, not in this pod
-  ([[container-mesh-as-host]]). When the interface takes the route, the connection the first
-  pass is using stays open and is answered by nobody. git gives a connection up that has
-  carried nothing for a minute (`http.lowSpeedTime`, set in `src/sbsync/git.py`), the pass
-  fails, and the retry a minute later goes through the pod's own interface. Before git was told
-  to give up it waited out the worker's five-minute bound: measured twice on 2026-10-04, six and
+  address, by the pod's default route. Since 2026-10-05 msa2 drops them there (the container
+  fence's fourth chain, ADR-0068 amendment #4): the first pass's connection is never made, the
+  pass fails when its attempt gives up, and the retry a minute later goes through the pod's own
+  interface. What a start costs now is measured at that landing and written in
+  [[container-mesh-as-host]]'s Log; this paragraph gets the figure with the session's close.
+  Nothing is lost either way — every push made meanwhile is announced again when the stream
+  opens — and the row stays green, since twenty minutes of failing are far off.
+  *Before the fence had that chain*, msa2 forwarded those first requests and they arrived as
+  msa2, with msa2's grants. When the pod's interface took the route, the connection the first
+  pass was using stayed open and was answered by nobody. git gives a connection up that has
+  carried nothing for a minute (`http.lowSpeedTime`, set in `src/sbsync/git.py`); before it was
+  told to, it waited out the worker's five-minute bound: measured twice on 2026-10-04, six and
   a half minutes from start to the first pass that went through (15:27:35Z → 15:34:15Z,
-  16:38:22Z → 16:44:54Z). A start can also be refused at once — 17:50:22Z, `Failed to connect …
-  after 1 ms` — and then the retry alone carries it: syncing again 61 s later. That third start
-  is the only one since git was told to give up, so the rule has a test and no sighting on msa2
-  yet. Nothing is lost — every push made meanwhile is announced again when the stream opens —
-  and the row stays green, since twenty minutes of failing are far off.
+  16:38:22Z → 16:44:54Z). A third start that day was refused at once — 17:50:22Z, `Failed to
+  connect … after 1 ms` — and the retry alone carried it, syncing again 61 s later.
 
 ## Reading how it is
 

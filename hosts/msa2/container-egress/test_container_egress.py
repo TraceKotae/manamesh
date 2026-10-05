@@ -197,14 +197,22 @@ class TestContainersGetNoP2P(unittest.TestCase):
 
 
 class TestWhatMustNotBeTouched(unittest.TestCase):
-    """The three paths a pod legitimately has. Breaking any of these is an outage."""
+    """The paths a pod legitimately has. Breaking any of these is an outage."""
 
     def test_the_internet(self):
         self.assertEqual(verdict("1.1.1.1", "tcp", 443)[0], "FALLTHROUGH")
         self.assertEqual(verdict("8.8.8.8", "udp", 53)[0], "FALLTHROUGH")
 
-    def test_the_mesh(self):
-        # 100.94.0.0/16, where NetBird policy is the boundary and remains so.
+    def test_the_mesh_as_a_pod_really_sends_it(self):
+        # What a pod sends into its OWN mesh interface leaves its namespace as WireGuard to
+        # a relay or a peer's public address — the internet, as far as this box forwards it.
+        # ⚠ Until 2026-10-05 this test was `test_the_mesh` and required a container's packet
+        # to 100.94.182.150:8080 — a MESH address — to fall through, "where NetBird policy is
+        # the boundary and remains so". That packet is a container reaching the mesh as msa2,
+        # with msa2's grants and none of its own; the mesh canary was answered that way for
+        # eight weeks. It is the fourth chain's to drop, and test_mesh_fence.py walks it. The
+        # first two chains still say nothing about it, which is all this line may claim:
+        self.assertEqual(verdict("35.190.0.1", "udp", 443)[0], "FALLTHROUGH")
         self.assertEqual(verdict("100.94.182.150", "tcp", 8080)[0], "FALLTHROUGH")
 
     def test_container_to_container(self):

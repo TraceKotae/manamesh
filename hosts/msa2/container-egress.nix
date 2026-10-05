@@ -1,4 +1,5 @@
-# hosts/msa2/container-egress.nix — a container may not reach private address space.
+# hosts/msa2/container-egress.nix — a container may not reach private address space, its
+# neighbours, its host, or the mesh as its host. Four chains; each has its own section below.
 #
 # The estate rule this enforces: a pod's paths are the internet and the mesh ports
 # NetBird grants it. The LAN in between is not one of them — and until this file existed
@@ -157,23 +158,94 @@
 # container starts on a boot without it, and an assertion fails the build if a lane-1
 # container would arrive on anything but its own ve- cable.
 #
+# ⭐⭐ THE FOURTH CHAIN — THE MESH, AS MSA2 (amended 2026-10-05, ADR-0068 #4).
+# The three chains above close the LAN, the other workloads and msa2's own doors. None named
+# the mesh, and FORWARD accepts what nothing drops. So a container with no mesh interface of
+# its own — a Kestra sandbox task, a CI job, any seat in the second before its sidecar has
+# made one — sent a request for a mesh address out by its default route, msa2 forwarded it
+# and docker masqueraded it out of msa2's OWN mesh interface, and it arrived as msa2, with
+# every grant of msa2's host peer and none of its own. Measured 2026-10-05, before this chain:
+#
+#     docker0, a plain container  ->  Gatus :8080, nas :22, GitLab, ntfy, the forge, Kestra  ALL ANSWERED
+#     the CI street               ->  the same six                                           ALL ANSWERED
+#     a Kestra bridge task        ->  the same six                                           ALL ANSWERED
+#     a lane-1 cable              ->  the same six                                           none (below)
+#
+# The one thing that turned out to lean on it was the mesh canary: its request was answered
+# through msa2's established tunnel on every tick for eight weeks, which is what a signal
+# outage would have looked like too (hosts/msa2/meshcanary-probe.nix). And the policy check
+# beside this file REQUIRED the hole: `test_the_mesh` asserted that a container's packet to
+# 100.94.182.150:8080 falls through, as "where NetBird policy is the boundary". It is — for
+# a packet that enters the mesh through a peer of its own. What a pod sends into its own mesh
+# interface never passes this box's FORWARD with a mesh address on it: it leaves the pod's
+# namespace as WireGuard to a relay or to a peer's public address. A packet from
+# container-land that msa2 is asked to forward to the mesh is always a borrowed identity, so
+# MANAMESH-MESH has no exception, as the first chain has none.
+#
+# What it keys on, and why each key is doubled:
+#   * WHOSE PACKET — a pool address (-s 172.16/12), or any container's interface (br-+,
+#     docker0, ve-+). An address is only what the sender says: the third chain's lesson.
+#   * WHERE TO — the mesh's address space (-d 100.64.0.0/10, the shared space NetBird draws
+#     from; the estate's block is 100.94.0.0/16 inside it), or msa2's own mesh interface,
+#     whatever the address. ⭐ Daniel, 2026-10-05: "both". The interface is read from the
+#     host's NetBird client as declared, never typed here.
+# Every pairing drops behind a log line (`manamesh-mesh-deny:`). ⭐ Daniel, the same day, to
+# refusing instead — an answer would spare a starting seat its wait: "dropped is better from
+# a security point correct? if yes -> drop". It is: msa2 answers nothing, and a deny here is
+# never narrowed by protocol, which a reset for TCP would have needed.
+#
+# The log is sampled PER FLOW, not from one shared budget like its siblings': the fence's
+# own reporter knocks at this chain every five minutes on purpose, and would otherwise be
+# every line it ever wrote.
+#
+# ⭐ What to expect in that log, so it does not read as a fault:
+#   * `SRC=172.17.0.x DST=100.94.182.150 DPT=8080` every five minutes — the reporter's knock,
+#     the chain's own receipt (the row `mesh_container-fence` is what it concludes).
+#   * `DST=100.100.100.200 DPT=80` at every sidecar's start — the NetBird agent asking a
+#     cloud's metadata address, which sits in the shared space and leaves by the uplink.
+#   * a seat's street address to GitLab, ntfy or another mesh service in the second after its
+#     pod starts — a seat that dialled before its sidecar had made the interface. Before this
+#     chain that first connection was answered as msa2 and then went dead under the seat when
+#     its own routes arrived (silverbullet-sync, 2026-10-04: six and a half minutes without a
+#     sync); now it is never made, and what the seat does next is its own retry.
+# Anything else is a container asking for the mesh as its host, and worth reading.
+#
+# Untouched by construction: the internet and the WireGuard and relay packets that ARE a
+# pod's mesh traffic (public addresses), the host's own lanes (OUTPUT never passes FORWARD —
+# msa2's pushes to Gatus, its NFS mount, its backups), and what ARRIVES from the mesh, which
+# others drop: NetBird's own table refuses to forward what comes in on the mesh interface
+# unless it answers a connection, and docker's raw table drops a packet for a container's
+# address that arrives on any interface but its bridge (both read on msa2, 2026-10-05).
+#
 # LIMITS, stated rather than implied.
+#   * The fourth chain takes a NEW connection, not one that is already open: NetBird keeps a
+#     rule above DOCKER-USER that accepts established traffic leaving by the mesh interface
+#     (read on msa2 and fired in the rig, 2026-10-05). A connection a container held through
+#     msa2 when the chain landed lived on until it closed; none can begin since.
+#   * A lane-1 cable never had this path in practice — its masquerade is keyed on the uplink,
+#     so its packets left msa2's mesh interface with their own source and the far peer's
+#     WireGuard dropped them (measured: no answer before the chain either). The chain drops
+#     them all the same, here, where it can be read.
 #   * KNOWN GAP, measured 2026-09-29 in a VM: a hand `systemctl stop docker` unhooks the first
 #     two chains (this unit is PartOf docker), and they stay off when docker comes back — by
 #     hand or by any docker call waking its socket — until the next boot. Lane-1 containers
-#     run on without them meanwhile. A restart or a crash of dockerd is fine. The third chain
-#     is its own unit and stays. [[container-fence-docker-stop]] is the fix. Since 2026-10-05 a
+#     run on without them meanwhile, and the fourth chain goes with the first two. A restart
+#     or a crash of dockerd is fine. The third chain is its own unit and stays. [[container-fence-docker-stop]] is the fix. Since 2026-10-05 a
 #     missing chain is at least SEEN: the row `mesh_container-fence` (below, READ BACK).
 #   * The first two chains are FORWARD-path only. `network_mode: host` containers bypass
 #     all three — they ARE the host — as does the host itself: omada-stats is a host timer
 #     and is deliberately unaffected — it still reaches the OC200 and the gateway.
 #   * The host's own addresses are the third chain's, never the first two's: a packet to
 #     one of them is delivered locally and does not traverse FORWARD.
-#   * The first two chains are IPv4 only, and that is currently complete: no docker network
-#     on msa2 has IPv6 enabled (verified 2026-08-03), so a bridged container has no v6 path
-#     off its bridge — its only v6 address is the mesh ULA on wt0. If docker IPv6 is ever
-#     turned on, they need an ip6tables twin; the v6 FORWARD policy is ACCEPT today. The
-#     third chain has its twin already — a cable's link-local reaches the host.
+#   * The forwarding chains — the first, second and fourth — are IPv4 only, and that is
+#     currently complete: no docker network on msa2 has IPv6 enabled (verified 2026-08-03), so
+#     a bridged container has no v6 path off its bridge — its only v6 address is the mesh ULA
+#     on wt0 — and msa2 forwards no IPv6 at all (`net.ipv6.conf.all.forwarding = 0`, measured
+#     2026-10-05). If docker IPv6 is ever turned on, they need an ip6tables twin; the v6
+#     FORWARD policy is ACCEPT today. That condition is no longer only written here: the
+#     fence's reporter reads the switch on every look and the row turns red,
+#     `ipv6-forwarding-on`, the day it is on. The third chain has its twin already — a
+#     cable's link-local reaches the host.
 #   * Keyed on the SOURCE being a docker pool, which ADR-0063 pins to 172.16/12. An
 #     assertion below fails the build if a declared pool escapes `containerSources`, so
 #     the two cannot drift apart silently.
@@ -183,9 +255,10 @@
 # as msa2 the whole time — the mesh canary was answered that way on every tick. So
 # hosts/msa2/container-fence-reporter.nix looks every five minutes: each chain in `hooks`
 # below is asked for where it hangs, one real request is fired from a throwaway container at
-# a mesh address, and msa2's IPv6 forwarding is read (the first two chains are IPv4, complete
-# only while that is off). What it finds is the Gatus row `mesh_container-fence`. `hooks` is
-# this module's own word for what it installs; the policy check holds it to the two scripts.
+# a mesh address — the fourth chain's own packet, every look — and msa2's IPv6 forwarding is
+# read (the forwarding chains are IPv4, complete only while that is off). What it finds is
+# the Gatus row `mesh_container-fence`. `hooks` is this module's own word for what it
+# installs; the policy check holds it to the two scripts.
 #
 # OPS.
 #   journalctl -u container-fence-reporter -n 5           # the last looks, one line each
@@ -195,6 +268,10 @@
 #   journalctl -k --since -24h | grep manamesh-veth-deny  # local paths denied (sampled)
 #   iptables -S MANAMESH-HOST; ip6tables -S MANAMESH-HOST # the host itself (ADR-0068 #3)
 #   journalctl -k --since -24h | grep manamesh-host-deny  # calls to the host refused (sampled)
+#   iptables -nvxL MANAMESH-MESH                          # the mesh as msa2 (ADR-0068 #4), with
+#                                                         # what each pairing has dropped
+#   journalctl -k --since -24h | grep manamesh-mesh-deny  # who asked (sampled per flow)
+#   hosts/msa2/container-egress/rig.sh start.sh stop.sh   # real packets, off the box (its header)
 #   docker exec gitlab-sidecar netbird status -d          # no peer P2P over a LAN address;
 #                                                         # msa2's own agent is, over the
 #                                                         # mesh's port (#3)
@@ -284,6 +361,39 @@ let
           -m comment --comment "manamesh: a container may not call its host" -j DROP'' ]
   ) (hostMatches family);
 
+  # The fourth chain (header: THE FOURTH CHAIN). A packet is a container's when it carries a
+  # pool address OR arrives on a container's interface — the third chain's two keys, for the
+  # third chain's reason: an address is only what the sender says. It is bound for the mesh
+  # when it names the mesh's address space OR would leave by msa2's own mesh interface, which
+  # is read from the host's NetBird client as declared (modules/netbird-host.nix) and never
+  # typed here. Every pairing of the two gets a sampled LOG and a DROP, the first pair that
+  # matches being the one line a packet writes.
+  meshChain = "MANAMESH-MESH";
+  hostMeshInterface = config.services.netbird.clients.mesh.interface;
+  meshFrom = map (src: "-s ${src}") cfg.containerSources
+    ++ map (i: "-i ${i}") containerInterfaces;
+  meshTo = map (space: "-d ${space}") cfg.meshSpaces
+    ++ [ "-o ${hostMeshInterface}" ];
+  meshMatches = lib.concatMap (from: map (to: "${from} ${to}") meshTo) meshFrom;
+  # Sampled PER FLOW, where the first three chains share one budget: the fence's own reporter
+  # knocks here every five minutes on purpose, and under a shared 6/hour it alone would be
+  # every line this chain ever wrote. hashlimit keeps a budget for each source, destination
+  # and port (6 an hour, three at once, an hour's memory by its default), for at most 256
+  # flows at a time — a container sweeping the mesh's space fills the table and is then
+  # dropped unlogged, which bounds what it can write to the journal.
+  meshRules =
+    lib.concatMap (m:
+      lib.optional cfg.logDenied
+        ''iptables -A ${meshChain} ${m} \
+            -m hashlimit --hashlimit-upto 6/hour --hashlimit-burst 3 \
+            --hashlimit-mode srcip,dstip,dstport --hashlimit-name manamesh-mesh \
+            --hashlimit-htable-max 256 \
+            -m comment --comment "manamesh: sampled record of a container reaching for the mesh as its host" \
+            -j LOG --log-prefix "manamesh-mesh-deny: " --log-level 4''
+      ++ [ ''iptables -A ${meshChain} ${m} \
+            -m comment --comment "manamesh: a container reaches the mesh by its own interface or not at all" -j DROP'' ]
+    ) meshMatches;
+
   # A lane-1 container that arrives on anything but its own ve-<name> cable would call its
   # host unfenced — the chain keys on the cable's name.
   offCable = lib.filter (n:
@@ -338,6 +448,30 @@ in
       '';
     };
 
+    meshFence = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Drop what a container sends for the mesh THROUGH msa2 — to the mesh's address space,
+        or out of msa2's own mesh interface (the MANAMESH-MESH chain; header: THE FOURTH
+        CHAIN). A container then reaches the mesh by its own mesh interface, under its own
+        peer's policies, or not at all. Off is the rollback lever, not a mode.
+      '';
+    };
+
+    meshSpaces = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ "100.64.0.0/10" ];
+      description = ''
+        The address space the mesh hands out, denied to container-originated traffic that
+        msa2 would forward. `100.64.0.0/10` is the whole shared space NetBird draws from; the
+        estate's own block is `100.94.0.0/16` inside it (measured on msa2, 2026-10-05), and
+        the wider one is named for the first chain's reason: cover the space, not the
+        inventory. The chain keys on msa2's mesh interface as well, so a network NetBird
+        routes there one day is covered whatever its addresses.
+      '';
+    };
+
     hostDoors = lib.mkOption {
       type = lib.types.bool;
       default = true;
@@ -356,6 +490,7 @@ in
       default = lib.optionals cfg.enable (
         [ { family = "iptables"; parent = "DOCKER-USER"; chain = chain; } ]
         ++ lib.optional cfg.vethIsolation { family = "iptables"; parent = "DOCKER-USER"; chain = vethChain; }
+        ++ lib.optional cfg.meshFence { family = "iptables"; parent = "DOCKER-USER"; chain = meshChain; }
         ++ lib.optionals cfg.hostDoors (map
           (family: { inherit family; parent = "INPUT"; chain = hostChain; })
           [ "iptables" "ip6tables" ])
@@ -471,6 +606,22 @@ in
           iptables -F ${vethChain} 2>/dev/null || true
           iptables -X ${vethChain} 2>/dev/null || true
         ''}
+
+        # The fourth chain, rebuilt the same way. Hooked at the top like the first: all
+        # three only ever DROP, so their order decides nothing, and position 1 exists
+        # whatever the other levers say.
+        ${lib.optionalString cfg.meshFence ''
+          iptables -N ${meshChain} 2>/dev/null || iptables -F ${meshChain}
+          ${lib.concatStringsSep "\n" meshRules}
+          iptables -C DOCKER-USER -j ${meshChain} 2>/dev/null \
+            || iptables -I DOCKER-USER 1 -j ${meshChain}
+        ''}
+        ${lib.optionalString (!cfg.meshFence) ''
+          # meshFence is off: leave no stale copy of the chain behind.
+          iptables -D DOCKER-USER -j ${meshChain} 2>/dev/null || true
+          iptables -F ${meshChain} 2>/dev/null || true
+          iptables -X ${meshChain} 2>/dev/null || true
+        ''}
       '';
       # Leaving the rules in place on stop would make a `systemctl stop` look like it did
       # nothing; unhooking makes the switch honest and keeps a rollback clean.
@@ -481,6 +632,9 @@ in
         iptables -D DOCKER-USER -j ${vethChain} 2>/dev/null || true
         iptables -F ${vethChain} 2>/dev/null || true
         iptables -X ${vethChain} 2>/dev/null || true
+        iptables -D DOCKER-USER -j ${meshChain} 2>/dev/null || true
+        iptables -F ${meshChain} 2>/dev/null || true
+        iptables -X ${meshChain} 2>/dev/null || true
       '';
     };
 
