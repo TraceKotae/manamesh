@@ -118,8 +118,10 @@ before the unit was built, and the same probe is run again after every change to
 ([[silverbullet-research-space]]'s Log has each run). What the same look finds is the space's failure
 signal (§Failure signals).
 
-**A further space on a hostname of its own** is four entries, the first of them landed before the
-others — until a space is bound to a name, the name leads to Notes:
+**A further space on a hostname of its own** is four entries, in three landings. The space comes
+first — until a space is bound to a name, the name leads to Notes — and the Gatus row a landing after
+the name's record: landed together on 2026-10-05, the row was red for ten minutes with "no such host",
+because the Pi's resolver kept the answer it had got in the seconds before the record existed.
 
 1. the space, in `hosts/msa2/silverbullet-users.nix`, and its name on nginx's two `server_name` lines
    (`config/nginx.conf`);

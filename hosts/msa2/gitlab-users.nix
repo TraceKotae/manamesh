@@ -190,7 +190,12 @@ let
       name = "silverbullet";
       email = "silverbullet@manamesh.org";
       admin = false;
-      enabled = true;
+      # ⚠ A DRILL, for the length of one landing ([[silverbullet-route-failure-signal]], session 7 of
+      # [[research-silverbullet]]; Daniel, 2026-10-05: "take the declared one as it fits the estates
+      # philosophy better."): the account is blocked on purpose, so that GitLab refuses the token the
+      # SilverBullet server pushes with and the row services_silverbullet-spaces turns red for it. The
+      # next landing sets it back to true.
+      enabled = false;
       bot = true;
       memberships = map (twin: { project = twin.project; access = "maintainer"; }) syncTwins;
     };
