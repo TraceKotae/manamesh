@@ -78,6 +78,19 @@
   chose for msa2's chain (*"3. both"*); IPv6 is refused whole; the worker asks before every
   pass, where the question put to him said every start; and the rules are read from outside as
   well, which he was not asked.
+- Amended: 2026-10-05 — **the fence lets out what the tunnel makes of the worker's packets**
+  (decision 8; the same session, an hour after the amendment above). The fence as it first
+  landed (!1101, 22:52Z) cut the worker off from GitLab and ntfy: the pod's mesh interface is a
+  WireGuard tunnel, a packet let into it comes out again as an encrypted UDP packet for the
+  peer's endpoint — the agent's proxy on loopback, for a relayed peer — and the kernel counts
+  that outer packet as the worker's too, so the last rule refused it. Measured on the live pod
+  with counting rules: four packets into the interface, four UDP packets with NetBird's mark
+  `0x1bd00` out by loopback, four refusals. The rig that had passed those rules had a plain
+  cable under the mesh interface's name. One rule more: UDP that carries that mark is accepted
+  for the worker's uid, in both families. It widens nothing — the worker has no capability and
+  cannot mark a packet, so what the rule lets out is what the first rule let in, wrapped — and
+  it was put into the live pod by hand at 22:56Z, four minutes after the landing, until this
+  landed. The rig has a real tunnel now and fails on the rules as they first landed.
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, the default),
   [0075](0075-store-built-images.md) (the image is a nix recipe),
   [0091](0091-silverbullet-pages-written-together.md) (the SilverBullet it serves),
@@ -196,7 +209,8 @@ must not reach the twin's token; and obsidianai is six job types already.
    *(Amended 2026-10-05, built — the header's last amendment. This decision now reads: the
    worker's seat reaches GitLab and ntfy on the mesh and nothing else. The pod's namespace
    holds a chain of rules for what uid 1800 sends — accepted to the mesh's address space out of
-   the pod's mesh interface, refused everywhere else, loopback and IPv6 included — installed by
+   the pod's mesh interface, and as the marked UDP packets the tunnel makes of those, refused
+   everywhere else, loopback and IPv6 included — installed by
    a seat that runs once before the worker and reads them back. The sidecar, as root, keeps the
    internet it needs. The worker has no resolver: the pod's own is the agent's and answers
    public names, so the two hosts' mesh addresses are pinned in the pod and the image looks

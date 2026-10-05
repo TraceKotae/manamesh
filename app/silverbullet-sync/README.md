@@ -212,7 +212,15 @@ the notes, the PDFs or the token — and no way to fetch anything from outside i
 - to the mesh's address space, out of the pod's mesh interface — accepted. Both keys: the
   interface alone would carry the worker's packets to the internet on the day NetBird routes
   one through it;
-- everything else — refused, at once: the internet, docker's bridge, loopback, and IPv6 whole.
+- what the tunnel makes of such a packet — accepted too: UDP that carries the agent's mark
+  (`0x1bd00`). The mesh interface is a WireGuard tunnel: a packet let into it comes out again
+  encrypted, as a UDP packet for the peer's endpoint — for a relayed peer the agent's own proxy
+  on loopback — and the kernel still counts that outer packet as the worker's. The worker cannot
+  mark a packet itself; that needs a capability. **Without this rule the worker reaches nothing
+  at all**: the fence first landed without it and cut the worker off from GitLab and ntfy for
+  four minutes (2026-10-05, 22:52Z to 22:56Z);
+- everything else — refused, at once: the internet, docker's bridge, loopback, and IPv6 but for
+  what the tunnel wraps.
 
 The sidecar shares the namespace and needs the internet for the mesh. It runs as root, and the
 rules do not name it. The worker has no capability: it cannot change the rules, nor list them.
@@ -261,10 +269,13 @@ its job, and still reaches ntfy, where every peer that reaches ntfy can read a t
 takes away the way out of the mesh, not what the worker may do inside it.
 
 **Trying the rules:** `fence-rig.sh` beside this file runs the seat's rendered script for real
-in a rootless network namespace on an admin station — a pod, an internet and a mesh in miniature
-— and asks each kind of address as uid 1800 and as root, before and after. It checks every row
-and names the first that is wrong; its header says how to run it and what it cannot show. Run it
-before a change to `fence.nix` lands: the gate holds the declaration, and cannot fire a packet.
+in a rootless network namespace on an admin station — a pod, an internet and a mesh in miniature,
+the mesh behind a real WireGuard tunnel with the agent's mark and a proxy on loopback, as the pod
+has it for a relayed peer — and asks each kind of address as uid 1800 and as root, before and
+after. It checks every row and says when one is wrong; its header says how to run it and what it
+cannot show. Run it before a change to `fence.nix` lands: the gate holds the declaration, and
+cannot fire a packet. Its first form had a plain cable where the tunnel is and passed the rules
+that failed on msa2; run against those rules now, it fails on the two rows that broke.
 
 ## Reading how it is
 

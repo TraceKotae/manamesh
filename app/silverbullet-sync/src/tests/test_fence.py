@@ -282,13 +282,17 @@ def test_check_says_whether_the_seat_is_off_the_internet(tmp_path, monkeypatch, 
 # has run in — copied from ../../fence-rig.sh's run of 2026-10-05, with the policy lines and the
 # chain's own line that a whole listing has around them.
 
+WRAPPED = "-A WORKER-FENCE -p udp -m mark --mark 0x1bd00 -j ACCEPT"     # what the tunnel sends
 WANTED = {
     "chain": "WORKER-FENCE", "uid": 1800, "mesh_if": "wt0", "mesh_spaces": ["100.64.0.0/10"],
+    "tunnel_mark": "0x1bd00",
     "v4": ["-A OUTPUT -m owner --uid-owner 1800 -j WORKER-FENCE",
            "-A WORKER-FENCE -d 100.64.0.0/10 -o wt0 -j ACCEPT",
+           WRAPPED,
            "-A WORKER-FENCE -p tcp -j REJECT --reject-with tcp-reset",
            "-A WORKER-FENCE -j REJECT --reject-with icmp-admin-prohibited"],
     "v6": ["-A OUTPUT -m owner --uid-owner 1800 -j WORKER-FENCE",
+           WRAPPED,
            "-A WORKER-FENCE -p tcp -j REJECT --reject-with tcp-reset",
            "-A WORKER-FENCE -j REJECT --reject-with icmp6-adm-prohibited"],
 }
@@ -335,6 +339,12 @@ def test_other_peoples_chains_beside_the_fence_are_nobodys_business():
     # the mesh rule without its address space: the interface alone, an exit route's way out
     (listing([WANTED["v4"][0], "-A WORKER-FENCE -o wt0 -j ACCEPT", *WANTED["v4"][2:]]), V6,
      ["fence-rules-differ"]),
+    # the rules as they first landed, 2026-10-05: nothing for what the tunnel wraps, and the
+    # worker reached no host at all — closed, and a fence nobody wrote
+    (listing([line for line in WANTED["v4"] if line != WRAPPED]), V6, ["fence-rules-differ"]),
+    # any marked UDP accepted is not THE mark accepted
+    (listing([WANTED["v4"][0], WANTED["v4"][1], WRAPPED.replace("0x1bd00", "0x1"), *WANTED["v4"][3:]]),
+     V6, ["fence-rules-differ"]),
     # the rules in another order refuse the mesh before they accept it
     (listing([WANTED["v4"][0], *reversed(WANTED["v4"][1:])]), V6, ["fence-rules-differ"]),
     (V4, listing(WANTED["v6"][:-1]), ["fence-rules-differ"]),
@@ -402,8 +412,12 @@ def test_on_paper_the_rules_accept_the_mesh_by_both_keys_and_refuse_everything_e
     hook, *rules = wanted["v4"]
     assert hook == f"-A OUTPUT -m owner --uid-owner {wanted['uid']} -j {chain}"
     accepts = [rule for rule in rules if rule.endswith("-j ACCEPT")]
-    # the address space AND the interface, one rule a space: neither key alone lets a packet out
-    assert accepts == [f"-A {chain} -d {space} -o {wanted['mesh_if']} -j ACCEPT" for space in spaces]
+    # the address space AND the interface, one rule a space: neither key alone lets a packet out.
+    # Then what the tunnel makes of such a packet — UDP with the agent's mark, a mark the worker
+    # has no capability to set — and no third thing
+    wrapped = f"-A {chain} -p udp -m mark --mark {wanted['tunnel_mark']} -j ACCEPT"
+    assert int(wanted["tunnel_mark"], 16) > 0
+    assert accepts == [f"-A {chain} -d {space} -o {wanted['mesh_if']} -j ACCEPT" for space in spaces] + [wrapped]
     assert rules[:len(accepts)] == accepts
     for space in spaces:
         assert ipaddress.ip_network(space).is_private or ipaddress.ip_network(space).subnet_of(
@@ -411,9 +425,10 @@ def test_on_paper_the_rules_accept_the_mesh_by_both_keys_and_refuse_everything_e
     # after them nothing is accepted, and the last rule refuses whatever is left, unconditionally
     assert all(" -j REJECT " in rule for rule in rules[len(accepts):])
     assert rules[-1].startswith(f"-A {chain} -j REJECT ")
-    # IPv6: the worker needs none of it, so nothing is accepted at all
+    # IPv6: the worker needs none of it, so nothing is accepted but what the tunnel wraps
     hook6, *rules6 = wanted["v6"]
-    assert hook6 == hook and rules6 and all(" -j REJECT " in rule for rule in rules6)
+    assert hook6 == hook and rules6[0] == wrapped
+    assert len(rules6) > 1 and all(" -j REJECT " in rule for rule in rules6[1:])
     assert rules6[-1].startswith(f"-A {chain} -j REJECT ")
 
 
