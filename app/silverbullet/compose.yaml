@@ -5,11 +5,12 @@
 # namespace. SilverBullet listens on 127.0.0.1:3000 only; nginx on :443 is the only mesh-facing listener
 # (acc_silverbullet -> :443). Lifecycle is whole-stack (ADR-0003).
 #
-# WHAT IT IS: a small Rust server holding one space of Markdown pages; the app itself runs in the browser,
-# keeps a full copy of the space and works offline once installed. Its own login guards everything: one
+# WHAT IT IS: a small Rust server holding spaces of Markdown pages; the app itself runs in the browser,
+# keeps a full copy of a space and works offline once installed. Its own login guards everything: one
 # local administrator for recovery (the password in sops, never handed out), people through Authentik,
-# each account declared ([[silverbullet-sso]]). Each space keeps its own git history, committed by the
-# server; the data folder is backed up nightly with the pod stopped (modules/backup-jobs.nix `silverbullet`).
+# each account and each space declared ([[silverbullet-sso]], hosts/msa2/silverbullet-users.nix). Each
+# space keeps its own git history, committed by the server; the data folder is backed up nightly with
+# the pod stopped (modules/backup-jobs.nix `silverbullet`).
 #
 # Images store-loaded (ADR-0075; lane 2 per ADR-0080): SilverBullet from app/silverbullet/image.nix, nginx
 # + sidecar from the shared estate recipes. The press moves the recipe on every run.

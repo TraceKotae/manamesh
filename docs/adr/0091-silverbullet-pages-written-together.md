@@ -30,6 +30,12 @@
   and the refusal rebuilt in the same landing, once the agent had found the one of 2026-09-28 walked past
   (*"nginx as per your recommendation."*). The token is in the server seat's environment alone, read by
   git through a helper that answers for GitLab's origin only.
+- Amended: 2026-10-05 — **spaces are declared with the accounts, and the second one is a vault's notes on
+  a hostname of its own** (decision 5, Consequences; session 7 of [[research-silverbullet]]). Daniel's
+  calls of 2026-09-29 for the space — *"lets go with sb-research.manamesh.org (sb meaning silverbullet)"*,
+  *"Research DE"*, *"only me for now"* — and of 2026-10-05 for the session that built it (*"1. yes"*).
+  The same day he answered the two points of the `/.proxy` rebuild that had been the agent's choices:
+  *"refuse .. everywhere and keept the gate taking the names from netbird"* (Consequences).
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, and its 2026-09-27 amendment),
   [0075](0075-store-built-images.md) (the store-built image),
   [0088](0088-imagegen-comfyui-session-on-the-card.md) (§3, the vendor's image verbatim with read-only binds),
@@ -95,6 +101,20 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
 5. **One space, closed to visitors.** The space at `/` gives visitors without an account nothing, runs
    no shell, and keeps its history locally (upstream's managed revisions); Kopia is its off-box copy. Any
    further space gets its own hostname, upstream's hardened profile for a group not fully trusted.
+   Amended 2026-10-05 — **spaces are declared, and the second one is a vault's notes.** Every space is an
+   entry in `hosts/msa2/silverbullet-users.nix` beside the accounts; the accounts unit makes a declared
+   space that is missing and fails on one nobody declared, as it does for accounts. *Research DE* is
+   bound to `sb-research.manamesh.org` and has Daniel as its only member. Its folder is a clone of the
+   vault's twin repo ([ADR-0092](0092-silverbullet-sync-vault-and-twin.md)), which SilverBullet's own Git
+   sync commits and pushes (decision 9). Read at 2.11.1 and fired in a rig with the pod's image before
+   anything was built: SilverBullet never clones, it adopts the clone it finds in a space's folder; a
+   space is created over an existing folder through the Dashboard's API; and Git sync is switched on only
+   by the Dashboard's own draft, connection check and apply. So the unit makes the clone — inside the
+   server's seat, where git has the token and Git LFS, and neither leaves it — creates the space over it,
+   and connects its sync with the server's credentials. A folder that is there is never changed, and a
+   space whose hostname or folder differs from its entry is a failure, never rewritten: which name leads
+   to which pages is a person's decision. The name is one more `server_name` on the pod's one nginx
+   block, so the `/.proxy` refusals of Consequences hold for it with no second copy.
 6. **Who reaches it.** `acc_silverbullet -> scar_silverbullet:443`, Daniel's four devices until the people
    he writes with are named — each a member of the group and an account in the same MR. Reaching the page
    is not an account, but write access runs code in the others' browsers, so a member is an access
@@ -191,10 +211,17 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
   refusal knows it. What it cannot see is how a later SilverBullet reads a request: the rules are
   2.11.1's, read at its source and measured in the rig, and a release that fetched a new class of target
   over plain http would pass it. A second `server` block — a space on its own hostname — needs the same
-  two refusals, and the test fails until it is taught the block. **Two points of this rebuild are the
-  agent's choices and not yet Daniel's calls:** that a `..` behind a plainly written host is passed on,
-  where he had been told it would be refused, and that the gate takes the names from `netbird/dns.tf`,
-  which he had not asked for. [[silverbullet-route-calls-left-open]] holds both until he answers.
+  two refusals, and the test fails until it is taught the block. Two points of this rebuild were the
+  agent's choices, and Daniel answered both on 2026-10-05 (*"refuse .. everywhere and keept the gate
+  taking the names from netbird"*): the gate keeps taking the names from `netbird/dns.tf`, and a `..` is
+  to be refused wherever it stands in a `/.proxy` address. Today one behind a plainly written host is
+  still passed on, as built; [[silverbullet-route-calls-left-open]] stays open until that change has landed.
+- **Notes answers on every hostname no space is bound to** (amended 2026-10-05). A request for a host the
+  server does not know falls to the spaces bound by path on the primary name (2.11.1,
+  `multi/registry.rs`). Measured on the live pod on 2026-10-05, before the second space existed: asked for
+  as `sb-research.manamesh.org`, it answered as Notes. A name therefore leads to its space only while the
+  binding stands, and `/.ping` cannot tell which space answered. The accounts unit asks each declared name
+  for the app's manifest, which gives the space's name without a login, and fails when another answers.
 - SilverBullet's own session outlives an account turned off at Authentik (it never asks Authentik again
   after a sign-in): taking someone's access away means both — `enabled = false` in the declaration ends their
   SilverBullet sessions, which is why it is declared here too.

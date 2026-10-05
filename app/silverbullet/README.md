@@ -9,7 +9,8 @@ adr: [0091]
 edit in the browser, on a phone too, and offline once the page is installed as an app. It runs at
 `https://silverbullet.manamesh.org`, reachable only over the mesh
 ([ADR-0091](../../docs/adr/0091-silverbullet-pages-written-together.md)). Daniel's own notes stay in
-Obsidian.
+Obsidian. A second space, **Research DE**, holds the notes of that vault, so they can be edited here
+beside Obsidian and obsidianai ([[research-silverbullet]]).
 
 ## Who can reach it, and who can sign in
 
@@ -32,10 +33,11 @@ Obsidian.
 
 **Every account is declared in `hosts/msa2/silverbullet-users.nix`** — the estate's users contract. The
 `silverbullet-users` unit signs in as `admin` at every switch that changes it, at boot and hourly; creates a
-declared account that is missing; turns accounts off and on from `enabled`; makes the space's members exactly
-the declared, enabled accounts, each a writer — and **fails when an account exists that no entry declares**,
-one made in the Dashboard included, when anyone but `admin` is an administrator or has a password, or when an
-account holds an API token. A failed run turns `hosts_msa2` red.
+declared account that is missing; turns accounts off and on from `enabled`; makes each space's members exactly
+the enabled accounts its entry lists, each a writer — and **fails when an account or a space exists that no
+entry declares**, one made in the Dashboard included, when anyone but `admin` is an administrator or has a
+password, or when an account holds an API token. A failed run turns `hosts_msa2` red. The same unit makes and
+asserts the spaces (§The spaces).
 
 - A declared account signs in through Authentik only, and its **first sign-in binds it for good** to the
   Authentik account whose address it expects. SilverBullet compares the part before the @ exactly, so the
@@ -50,14 +52,49 @@ account holds an API token. A failed run turns `hosts_msa2` red.
   Dashboard's *Authentication* page lasts until the pod's next start. The check reds when the active provider
   is not the declared one.
 
-## The space
+## The spaces
 
-One space, `Notes`, at `/`. Visitors without an account get nothing, no shell commands run, and every
-change is committed to the space's own git history a short while after editing stops, under the editing
-account's name (`/var/lib/silverbullet/spaces/<id>/.git`). Earlier versions of a page are in the app's
-*Revisions*. Accounts, spaces and access are set in the Dashboard at `/.dashboard`, as `admin`, and kept
-in the data folder's JSON files — which the server reads at start and overwrites on the next change, so
-a hand edit happens only with the pod stopped.
+Two spaces, each declared in `hosts/msa2/silverbullet-users.nix` beside the accounts. In both, visitors
+without an account get nothing, no shell commands run, and every change is committed to the space's own
+git history a short while after editing stops, under the editing account's name. Earlier versions of a
+page are in the app's *Revisions*.
+
+- **Notes**, at `/` of `silverbullet.manamesh.org`: pages written together, with no repository behind
+  them (`/var/lib/silverbullet/spaces/<id>`).
+- **Research DE**, bound to a hostname of its own, `sb-research.manamesh.org`: the notes of the
+  Research DE vault. Its folder, `/var/lib/silverbullet/spaces/research-de`, is a clone of the
+  vault's twin repo `campaigns/research-de-sb`, and SilverBullet's own Git sync commits, merges and
+  pushes it (§GitLab). `silverbullet-sync` carries what it pushes into the vault's own repo, and what
+  Obsidian and obsidianai push there back into the twin (`app/silverbullet-sync/README.md`). Daniel is
+  its only member.
+
+**A hostname no space is bound to is answered by Notes.** SilverBullet sends every name it does not know
+to the space at `/` (2.11.1, `multi/registry.rs`). Measured on the live pod on 2026-10-05, before the
+Research space existed: asked for as `sb-research.manamesh.org`, it answered as Notes. So `/.ping` does
+not say which space a name leads to. The name in the app's manifest does, and it needs no login:
+`/.client/manifest.json`, `name`. The accounts unit asks every declared name that question.
+
+**How a space comes to be.** The `silverbullet-users` unit makes a declared space that is missing and
+asserts one that is there (§Accounts says when it runs):
+
+1. A space kept equal with a repository gets its folder first: a clone, made inside the server's seat
+   (`docker exec silverbullet-app git clone …`), where git has the GitLab token and Git LFS. SilverBullet
+   never clones; it adopts the clone it finds in a space's folder. A folder that is already there is
+   never touched: the unit asserts that it is a repository whose root it is, from the declared address,
+   on the declared branch, with Git LFS's hooks.
+2. The space is created over that folder and bound to its hostname, and the name is asked which space
+   answers there.
+3. Its Git sync is connected with the server's credentials, by the Dashboard's own three steps — a
+   draft, the connection check on it, apply — and looks at the repository by itself once an hour.
+
+A hostname or a folder that differs from the entry is a FAIL and is never rewritten: which name leads to
+which pages is declared by a person. The unit's verdicts for a space are in its journal beside the
+accounts' (§Failure signals).
+
+Accounts and spaces are kept in the data folder's JSON files, which the server reads at start and
+overwrites on the next change, so a hand edit happens only with the pod stopped. What the Dashboard at
+`/.dashboard` would set is declared instead; a change made there, as `admin`, lasts until the unit's next
+run finds it.
 
 ## Shape
 
@@ -119,9 +156,9 @@ device (ADR-0091).
 
 A space can be synced with a git repository, and the estate's vault repos keep their PDFs and images in
 Git LFS. So that such a space holds the files themselves and commits them as LFS pointers, the server
-has **git-lfs**. No space uses it yet: Notes has no remote and no `.gitattributes`, and git calls
-git-lfs only for a file `.gitattributes` routes to it. The Research space will be the first
-([[research-silverbullet]]).
+has **git-lfs**. The Research space is the first to use it: its repository's `.gitattributes` routes
+PDFs, images and more to LFS ([[research-silverbullet]]). Notes has no remote and no `.gitattributes`, and
+git calls git-lfs only for a file `.gitattributes` routes to it.
 
 - **Where it comes from.** The vendor's image has git and no git-lfs, and the image is not changed.
   git-lfs is one statically linked file from the nix store (`git-lfs.nix`), bound read-only into the
@@ -134,7 +171,8 @@ git-lfs only for a file `.gitattributes` routes to it. The Research space will b
 - **The hooks an LFS push needs** are per repo, and nothing here installs them: git-lfs writes its four
   hooks into a repo itself the first time its filter runs there. Measured in a rig on 2026-10-04 — after
   SilverBullet's first commit of a routed file, the space's repo had `pre-push`, `post-checkout`,
-  `post-commit` and `post-merge`. Notes has none.
+  `post-commit` and `post-merge`. Notes has none. A space's clone gets them when it is cloned, and the
+  accounts unit fails on a clone that routes a file to LFS and has no `pre-push` hook.
 - **Check it:** `docker logs silverbullet-setup` ends with the git-lfs version that answered at this
   start; `docker exec silverbullet-app git lfs version` and
   `docker exec silverbullet-app git config --show-origin --get filter.lfs.process` (the origin reads
@@ -168,9 +206,10 @@ a twin and has no access to a vault's own repo (ADR-0091, decision 9).
   under `/data`, which is not `noexec`. This is how the route was proven on 2026-10-05: a note and a PDF
   pushed to the twin's `main` from the seat, back in a fresh clone with the same checksum, and on
   research-de through silverbullet-sync 4.5 s later.
-- **No space uses it yet, and it has no failure signal of its own.** Nothing syncs through it until the
-  Research space exists; a token that stops working first shows there, as commits that are never pushed
-  ([[silverbullet-research-space]]). That it then turns something red is still to be fired
+- **The Research space syncs through it, and the route has no failure signal of its own yet.** A token
+  that stops working shows there as commits that are never pushed, and as pushes of others that never
+  arrive in the space; nothing turns red for either until the space's own row exists
+  ([[silverbullet-research-space]]). That a refused token then turns it red is still to be fired
   ([[silverbullet-route-failure-signal]]).
 - **A new token:** revoke the old one and mint again (`app/gitlab/README.md`'s row has the call), then
   put the value into the sops file — a new value in an existing file needs a YubiKey touch
@@ -182,10 +221,14 @@ a twin and has no access to a vault's own repo (ADR-0091, decision 9).
   `OK` — and pages by email and ntfy.
 - **docker's health mark** on `silverbullet-app` (the image's own check) turns `hosts_msa2` red
   (ADR-0033), as does a crash loop.
-- **The accounts check** (`silverbullet-users`, and its hourly twin) failing turns `hosts_msa2` red
-  (`1-failed-units`); its verdicts are in `journalctl -u silverbullet-users -u silverbullet-users-hourly`.
+- **The accounts and spaces check** (`silverbullet-users`, and its hourly twin) failing turns `hosts_msa2`
+  red (`1-failed-units`); its verdicts are in `journalctl -u silverbullet-users -u silverbullet-users-hourly`.
   The forge gate fires its verdicts on seeded inputs every pipeline (`--self-test`). A pod that does not
-  answer within three minutes is a `DEFER` line, and the next run tries again.
+  answer within three minutes is a `DEFER` line, and the next run tries again; so is a repository whose
+  server is away when a space's folder is first cloned or its sync first connected. Before it landed the
+  check was run whole against the pod's image in a rig (§Trying the image without docker): a first run, a
+  second that found nothing to do, and each refusal — a space nobody declared, a paused sync, another
+  hostname, a repository that does not exist, a folder that is no clone.
 - **A refusing setup seat** fails `manamesh-pod-silverbullet.service` (`1-failed-units` on `hosts_msa2`); its reason is
   the last line of `docker logs silverbullet-setup`. A git-lfs that does not run is one of its reasons, so it
   keeps Notes down too — chosen over a server that stays green while a space's history stops. Measured in a
@@ -223,6 +266,13 @@ The server runs there too, on the sandbox's own loopback: `/silverbullet setup /
 --at /`, then `/silverbullet /data`. A file dropped into a space's folder is committed about half a minute
 later as `External`. It is not docker: the bind into a read-only container and the seats' hardening were
 proven in a throwaway container on msa2, from the pod's own image with `--network none`.
+
+The accounts check runs there against the real server, with three more things in the sandbox: the store
+(`--ro-bind /nix /nix`, for a Python and an nginx), an nginx that ends TLS on a port above 1024 with a
+certificate made for the rig, and a bare repository as the "twin". The check takes the rig's port and
+its seat from the bundle (`"port"`, and `"seat": []` — the sandbox is the seat), and curl takes the
+rig's certificate from `CURL_CA_BUNDLE`. With the server's `primaryUrl` set, the Dashboard's API answers
+only a request that names the primary host over https, which is why the rig needs the TLS front.
 
 ## Backup and restore
 

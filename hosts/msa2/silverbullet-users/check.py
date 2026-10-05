@@ -1,9 +1,11 @@
-"""SilverBullet's accounts, declared and asserted (ADR-0091; hosts/msa2/silverbullet-users.nix).
+"""SilverBullet's accounts and spaces, declared and asserted (ADR-0091; hosts/msa2/silverbullet-users.nix).
 
 Runs ON msa2 as root: `python3 check.py < bundle.json`. stdin is the bundle the unit built from the repo:
-{"users": {name: {"email", "fullName", "enabled"}}, "space": <name>, "provider_id": <uuid>,
-"issuer": <url>, "password_file": <path>, "address": <the pod's address>}. It signs in as the local
-administrator `admin` through the pod's nginx — the name silverbullet.manamesh.org resolved to the pod's
+{"users": {name: {"email", "fullName", "enabled"}}, "spaces": {name: {"binding", "members", and for a
+space kept equal with a repository: "folder", "sync": {"url", "branch", "pullIntervalSecs"}}},
+"provider_id": <uuid>, "issuer": <url>, "password_file": <path>, "address": <the pod's address>,
+"seat": <the command that runs a program inside the server's seat>}. It signs in as the local
+administrator `admin` through the pod's nginx — the name silverbullet.manamesh.org led to the pod's
 docker address, so the request is the one a browser makes — with curl's own cookie jar in a temp dir, and
 the password handed to curl on stdin, never on a command line. An argument it does not know is a refusal
 (exit 2), never something to drop.
@@ -18,7 +20,22 @@ What it does, one line per verdict (OK / CONVERGED / NOTE / FAIL / DEFER):
      (Daniel, 2026-09-28: SilverBullet's access is declared, like Authentik's); `admin` is the only
      administrator and the only one with a password; every declared account signs in through the declared
      provider and expects the declared address; nobody holds an API token (a token skips Authentik);
-  5. converges the space's members to the declared, enabled accounts, each a writer, and asserts it.
+  5. asserts: every space is declared — one made in the Dashboard reds like an account made there;
+  6. for each declared space, in this order:
+       a. one kept equal with a repository has its folder made first: a clone of that repository, made
+          INSIDE the server's seat (`seat`), where git has the GitLab token and Git LFS — SilverBullet
+          itself never clones, it adopts the clone it finds (2.11.1; measured in a rig, 2026-10-05). A
+          folder that is there is never touched: it is asserted — a repository whose root it is, the
+          declared origin and branch, and Git LFS's hooks when it routes a file to LFS;
+       b. the space is created when missing (a NOTE) and asserted: its binding and folder, closed to
+          visitors, no shell, not read-only, running. A binding or folder that differs is a FAIL, never
+          rewritten: which hostname leads to which folder is a person's decision;
+       c. its hostname is asked, without a login, which space answers there — Notes answers on every
+          hostname no space is bound to, so only the name the app's manifest gives proves the binding;
+       d. Git sync is connected when it never was, or its interval differs — the Dashboard's own draft,
+          check and apply, with the server's credentials — and asserted. A sync someone paused, or one
+          that leads elsewhere, is a FAIL;
+       e. its members are converged to the declared, enabled accounts, each a writer, and asserted.
 
 Exit 0 = every line OK/CONVERGED/NOTE, or a DEFER; exit 1 = at least one FAIL; exit 2 = arguments refused.
 
@@ -34,7 +51,7 @@ import tempfile
 import time
 
 HOST = "silverbullet.manamesh.org"
-READY_BUDGET = 180  # seconds; the unit's start timeout is 300
+READY_BUDGET = 180  # seconds; the unit's start timeout allows for it, a clone and a connection check
 FAILED, DEFERRED = [], []
 
 
@@ -96,16 +113,150 @@ def account_verdicts(listed: dict, declared: dict, provider_id: str) -> list[tup
     return out
 
 
-def wanted_members(declared: dict) -> dict:
-    return {n: {"role": "write"} for n, d in sorted(declared.items()) if d["enabled"]}
+def wanted_members(space: dict, users: dict) -> dict:
+    """A space's members as the server takes them: its declared members that are enabled accounts."""
+    return {n: {"role": "write"} for n in sorted(space["members"]) if users[n]["enabled"]}
 
 
-def members_verdict(members: dict, declared: dict) -> tuple[str, str]:
+def members_verdict(name: str, members: dict, space: dict, users: dict) -> tuple[str, str]:
     held = {n: (m or {}).get("role", "write") for n, m in (members or {}).items()}
-    want = {n: "write" for n in wanted_members(declared)}
+    want = {n: "write" for n in wanted_members(space, users)}
     if held == want:
-        return "OK", f"the space's members are the declared, enabled accounts, each a writer ({sorted(want)})"
-    return "FAIL", f"the space's members are {held}, not {want}"
+        return "OK", f"{name!r}: its members are the declared, enabled accounts, each a writer ({sorted(want)})"
+    return "FAIL", f"{name!r}: its members are {held}, not {want}"
+
+
+def spaces_found(listed: dict, declared: dict) -> tuple[list[tuple[str, str]], dict[str, str], list[str]]:
+    """Every space against the declaration, as GET /.dashboard/api/admin/spaces lists them, by name:
+    -> (verdicts, name -> id for each declared space that is there once, the declared ones missing)."""
+    by_name: dict[str, list[str]] = {}
+    for sid, s in listed.items():
+        by_name.setdefault(s.get("name"), []).append(sid)
+    out, ids, missing = [], {}, []
+    undeclared = sorted(str(n) for n in by_name if n not in declared)
+    if undeclared:
+        out.append(("FAIL", f"spaces no entry declares: {undeclared} — declare them in "
+                            "hosts/msa2/silverbullet-users.nix, or delete them in the Dashboard as admin"))
+    else:
+        out.append(("OK", f"every space is declared ({len(declared)} declared)"))
+    for name in sorted(declared):
+        held = by_name.get(name, [])
+        if len(held) > 1:
+            out.append(("FAIL", f"{name!r} is {len(held)} spaces ({sorted(held)}) — one name, one space"))
+        elif held:
+            ids[name] = held[0]
+        else:
+            missing.append(name)
+    return out, ids, missing
+
+
+def space_verdict(name: str, listed: dict, declared: dict) -> tuple[str, str]:
+    """One space as listed against its entry. Nothing here is converged: a binding or a folder that
+    differs decides which hostname leads to which pages, and that is declared by a person."""
+    wrong = []
+    if listed.get("binding") != declared["binding"]:
+        wrong.append(f"binding {listed.get('binding')!r}, declared {declared['binding']!r}")
+    if "folder" in declared and listed.get("folder") != declared["folder"]:
+        wrong.append(f"folder {listed.get('folder')!r}, declared {declared['folder']!r}")
+    if "sync" in declared and listed.get("revisions") != "managed":
+        wrong.append(f"history {listed.get('revisions')!r} — Git sync needs it managed")
+    if listed.get("access") != "none":
+        wrong.append(f"open to visitors ({listed.get('access')!r})")
+    if listed.get("readOnly"):
+        wrong.append("read-only")
+    if (listed.get("shell") or {}).get("enabled"):
+        wrong.append("shell commands on")
+    state = listed.get("status") or {}
+    if state.get("state") != "running":
+        wrong.append(f"not running ({state.get('state')!r}: {state.get('reason', 'no reason given')})")
+    if wrong:
+        return "FAIL", f"{name!r} is not as declared: " + "; ".join(wrong)
+    return "OK", f"{name!r}: bound to {declared['binding']}, closed to visitors, no shell, running"
+
+
+def space_body(name: str, declared: dict, users: dict) -> dict:
+    """What creates a declared space that is missing. One kept equal with a repository is made over
+    the clone that is already in its folder, so it gets no first page of the server's own."""
+    body = {"name": name, "binding": declared["binding"], "revisions": "managed", "access": "none",
+            "members": wanted_members(declared, users)}
+    if "folder" in declared:
+        body["folder"] = declared["folder"]
+    if "sync" in declared:
+        body["seedIndex"] = False
+    return body
+
+
+def clone_plan(name: str, facts: dict, declared: dict, data_dir: str = "/data") -> tuple[str, str]:
+    """A synced space's folder, as the seat reports it (`clone_facts`) -> ("ok" | "clone" | "fail", line).
+    A folder that is there is never changed: whatever is wrong with it is said, and a person looks."""
+    path = f"{data_dir}/{declared['folder']}"
+    sync = declared["sync"]
+    if facts.get("exists") != "yes" or (facts.get("empty") == "yes" and facts.get("repo") != "yes"):
+        return "clone", f"{name!r}: no folder at {path} yet"
+    if facts.get("repo") != "yes":
+        return "fail", f"{name!r}: {path} holds files and is not a repository — nothing was changed"
+    wrong = []
+    if facts.get("toplevel") != path:
+        wrong.append(f"its repository's root is {facts.get('toplevel')!r}: SilverBullet syncs only a space "
+                     "whose folder is the root")
+    if facts.get("origin") != sync["url"]:
+        wrong.append(f"its origin is {facts.get('origin')!r}, declared {sync['url']!r}")
+    if facts.get("branch") != sync["branch"]:
+        wrong.append(f"it is on {facts.get('branch')!r}, declared {sync['branch']!r}")
+    if facts.get("lfs") == "yes" and facts.get("hooks") != "yes":
+        wrong.append("it routes files to Git LFS and has no pre-push hook: a push would upload no file")
+    if wrong:
+        return "fail", f"{name!r}: the clone at {path} is not as declared — " + "; ".join(wrong)
+    return "ok", (f"{name!r}: {path} is a clone of {sync['url']} on {sync['branch']}"
+                  + (", with Git LFS's hooks" if facts.get("lfs") == "yes" else ""))
+
+
+def clone_failure(stderr: str) -> tuple[str, str]:
+    """git's words for a clone that failed -> DEFER when the repository's server was away, else FAIL."""
+    words = stderr.strip().splitlines()
+    first = (words[0] if words else "git said nothing")[:200]
+    away = ("could not resolve host", "failed to connect", "timed out", "connection refused",
+            "operation too slow", "returned error: 502", "returned error: 503", "returned error: 504")
+    if any(a in stderr.lower() for a in away):
+        return "DEFER", f"the repository's server did not answer ({first}) — no folder made; the next run tries again"
+    return "FAIL", f"the clone failed ({first}) — no folder made"
+
+
+def sync_plan(name: str, status: dict, sync: dict) -> tuple[str, str]:
+    """GET /.dashboard/api/admin/spaces/<id>/git against the declaration -> ("ok" | "connect" | "fail", line).
+    Only a sync that was never connected, or whose interval differs, is connected here."""
+    if status.get("paused"):
+        return "fail", f"{name!r}: Git sync is paused — resume it in the Dashboard, or say here why it rests"
+    mode = status.get("credentialMode")
+    if mode == "off":
+        return "connect", f"{name!r}: Git sync was never connected"
+    if mode != "manual":
+        return "fail", f"{name!r}: Git sync runs in mode {mode!r} — the declared one is the server's credentials"
+    if status.get("remoteUrl") != sync["url"] or status.get("branch") != sync["branch"]:
+        return "fail", (f"{name!r}: Git sync leads to {status.get('remoteUrl')!r} on {status.get('branch')!r}, "
+                        f"declared {sync['url']!r} on {sync['branch']!r}")
+    if not status.get("enabled"):
+        return "fail", f"{name!r}: Git sync is connected and not enabled"
+    if status.get("pullIntervalSecs") != sync["pullIntervalSecs"]:
+        return "connect", (f"{name!r}: Git sync looks every {status.get('pullIntervalSecs')} s, declared "
+                           f"{sync['pullIntervalSecs']} s")
+    return "ok", (f"{name!r}: Git sync with {sync['url']} on {sync['branch']}, the server's credentials, "
+                  f"its own look every {sync['pullIntervalSecs']} s")
+
+
+def connection_verdict(name: str, test: dict) -> tuple[str, str]:
+    """The Dashboard's connection check on a draft -> ("apply" | "defer" | "fail", line)."""
+    test = test or {}
+    kind = test.get("kind")
+    if kind == "unreachable":
+        return "defer", f"{name!r}: the repository's server did not answer the connection check — not connected; the next run tries again"
+    if kind not in ("ok", "behind") or not test.get("reachable"):
+        return "fail", f"{name!r}: the connection check answered {kind!r} ({str(test.get('message'))[:200]})"
+    if test.get("unrelated"):
+        return "fail", f"{name!r}: the folder's history and the repository's are unrelated — it is not a clone of it"
+    if not test.get("writable"):
+        return "fail", f"{name!r}: the repository can be read and not pushed ({str(test.get('message'))[:200]})"
+    return "apply", f"{name!r}: the connection check passed ({kind}, {test.get('behind', 0)} behind, {test.get('ahead', 0)} ahead)"
 
 
 def self_test() -> int:
@@ -144,11 +295,99 @@ def self_test() -> int:
     expect("accounts: another address -> FAIL", verdicts({**good, "daniel": sso("D@x")})[3], "FAIL")
     expect("accounts: a token -> FAIL", verdicts({**good, "admin": {**good["admin"], "tokens": {"t": {}}}})[4], "FAIL")
 
-    expect("members: the enabled, declared writers", wanted_members(dec), {"daniel": {"role": "write"}})
-    expect("members: as declared -> OK", members_verdict({"daniel": {"role": "write"}}, dec)[0], "OK")
-    expect("members: none -> FAIL", members_verdict({}, dec)[0], "FAIL")
-    expect("members: a reader -> FAIL", members_verdict({"daniel": {"role": "read"}}, dec)[0], "FAIL")
-    expect("members: a turned-off one kept -> FAIL", members_verdict({"daniel": {}, "gone": {}}, dec)[0], "FAIL")
+    plain = {"binding": {"prefix": ""}, "members": ["daniel", "gone"]}
+    twin = {"url": "https://g/x-sb.git", "branch": "main", "pullIntervalSecs": 3600}
+    synced = {"binding": {"host": "sb-x.example"}, "members": ["daniel"], "folder": "spaces/x", "sync": twin}
+    spaces = {"Notes": plain, "X": synced}
+
+    expect("members: the enabled, declared writers", wanted_members(plain, dec), {"daniel": {"role": "write"}})
+    member = lambda held: members_verdict("Notes", held, plain, dec)[0]  # noqa: E731
+    expect("members: as declared -> OK", member({"daniel": {"role": "write"}}), "OK")
+    expect("members: none -> FAIL", member({}), "FAIL")
+    expect("members: a reader -> FAIL", member({"daniel": {"role": "read"}}), "FAIL")
+    expect("members: a turned-off one kept -> FAIL", member({"daniel": {}, "gone": {}}), "FAIL")
+    expect("members: an account of another space -> FAIL", members_verdict("X", {"daniel": {}, "gone": {}}, synced, {**dec, "gone": {**dec["gone"], "enabled": True}})[0], "FAIL")
+
+    as_listed = lambda d, **over: {  # noqa: E731
+        "name": "?", "binding": d["binding"], "folder": d.get("folder", "spaces/some-id"), "revisions": "managed",
+        "access": "none", "readOnly": False, "shell": {"enabled": False}, "status": {"state": "running"}, **over}
+    both = {"id-n": {**as_listed(plain), "name": "Notes"}, "id-x": {**as_listed(synced), "name": "X"}}
+    found = spaces_found(both, spaces)
+    expect("spaces: both there -> OK, both ids, none missing", ([v for v, _ in found[0]], found[1], found[2]), (["OK"], {"Notes": "id-n", "X": "id-x"}, []))
+    found = spaces_found({"id-n": both["id-n"]}, spaces)
+    expect("spaces: a declared one missing -> to create", (found[1], found[2]), ({"Notes": "id-n"}, ["X"]))
+    expect("spaces: one nobody declared -> FAIL", spaces_found({**both, "id-e": {"name": "Eve's"}}, spaces)[0][0][0], "FAIL")
+    found = spaces_found({**both, "id-2": {"name": "X"}}, spaces)
+    expect("spaces: one name twice -> FAIL, and no id for it", ([v for v, _ in found[0]], found[1]), (["OK", "FAIL"], {"Notes": "id-n"}))
+
+    one = lambda **over: space_verdict("X", as_listed(synced, **over), synced)[0]  # noqa: E731
+    expect("space: as declared -> OK", one(), "OK")
+    expect("space: Notes, whose folder nobody declared -> OK", space_verdict("Notes", as_listed(plain), plain)[0], "OK")
+    expect("space: another hostname -> FAIL", one(binding={"host": "elsewhere.example"}), "FAIL")
+    expect("space: bound to a path where a hostname is declared -> FAIL", one(binding={"prefix": ""}), "FAIL")
+    expect("space: another folder -> FAIL", one(folder="spaces/y"), "FAIL")
+    expect("space: history not managed -> FAIL", one(revisions="disabled"), "FAIL")
+    expect("space: open to visitors -> FAIL", one(access="read"), "FAIL")
+    expect("space: read-only -> FAIL", one(readOnly=True), "FAIL")
+    expect("space: shell on -> FAIL", one(shell={"enabled": True}), "FAIL")
+    expect("space: errored -> FAIL", one(status={"state": "errored", "reason": "space folder does not exist"}), "FAIL")
+    expect("space: no status -> FAIL", one(status=None), "FAIL")
+
+    expect("create: a synced space is made over its folder, with no first page", space_body("X", synced, dec),
+           {"name": "X", "binding": {"host": "sb-x.example"}, "revisions": "managed", "access": "none",
+            "members": {"daniel": {"role": "write"}}, "folder": "spaces/x", "seedIndex": False})
+    expect("create: a plain space names no folder", sorted(space_body("Notes", plain, dec)),
+           ["access", "binding", "members", "name", "revisions"])
+
+    clone = {"exists": "yes", "empty": "no", "repo": "yes", "toplevel": "/data/spaces/x",
+             "origin": "https://g/x-sb.git", "branch": "main", "lfs": "yes", "hooks": "yes"}
+    plan = lambda **over: clone_plan("X", {**clone, **over}, synced)[0]  # noqa: E731
+    expect("clone: as declared -> ok", plan(), "ok")
+    expect("clone: no folder -> clone", clone_plan("X", {"exists": "no"}, synced)[0], "clone")
+    expect("clone: an empty folder -> clone", clone_plan("X", {"exists": "yes", "empty": "yes", "repo": "no"}, synced)[0], "clone")
+    expect("clone: files and no repository -> fail", clone_plan("X", {"exists": "yes", "empty": "no", "repo": "no"}, synced)[0], "fail")
+    expect("clone: nothing read back -> clone is NOT ok", clone_plan("X", {}, synced)[0], "clone")
+    expect("clone: inside a larger repository -> fail", plan(toplevel="/data"), "fail")
+    expect("clone: another origin -> fail", plan(origin="https://g/other.git"), "fail")
+    expect("clone: another branch -> fail", plan(branch="side"), "fail")
+    expect("clone: a detached head -> fail", plan(branch=""), "fail")
+    expect("clone: LFS routed and no hook -> fail", plan(hooks="no"), "fail")
+    expect("clone: no LFS, no hook -> ok", plan(lfs="no", hooks="no"), "ok")
+
+    expect("clone failed: the server away -> DEFER", clone_failure("fatal: unable to access 'https://g/': Failed to connect to g port 443 after 3 ms")[0], "DEFER")
+    expect("clone failed: a name that does not resolve -> DEFER", clone_failure("fatal: unable to access 'https://g/': Could not resolve host: g")[0], "DEFER")
+    expect("clone failed: a connection nobody answers -> DEFER", clone_failure("error: RPC failed; curl 28 Operation too slow. Less than 1 bytes/sec transferred the last 60 seconds")[0], "DEFER")
+    expect("clone failed: GitLab starting -> DEFER", clone_failure("fatal: unable to access 'https://g/': The requested URL returned error: 502")[0], "DEFER")
+    expect("clone failed: refused -> FAIL", clone_failure("remote: HTTP Basic: Access denied\nfatal: Authentication failed for 'https://g/'")[0], "FAIL")
+    expect("clone failed: no such repository -> FAIL", clone_failure("remote: The project you were looking for could not be found")[0], "FAIL")
+    expect("clone failed: git silent -> FAIL", clone_failure("")[0], "FAIL")
+
+    live = {"credentialMode": "manual", "enabled": True, "paused": False, "remoteUrl": "https://g/x-sb.git",
+            "branch": "main", "pullIntervalSecs": 3600}
+    syn = lambda **over: sync_plan("X", {**live, **over}, twin)[0]  # noqa: E731
+    expect("sync: as declared -> ok", syn(), "ok")
+    expect("sync: never connected -> connect", syn(credentialMode="off", enabled=False), "connect")
+    expect("sync: another interval -> connect", syn(pullIntervalSecs=300), "connect")
+    expect("sync: paused -> fail", syn(paused=True), "fail")
+    expect("sync: paused and never connected -> fail", syn(paused=True, credentialMode="off"), "fail")
+    expect("sync: a deploy key -> fail", syn(credentialMode="key"), "fail")
+    expect("sync: another repository -> fail", syn(remoteUrl="https://g/other.git"), "fail")
+    expect("sync: another branch -> fail", syn(branch="side"), "fail")
+    expect("sync: connected and not enabled -> fail", syn(enabled=False), "fail")
+    expect("sync: nothing read back -> fail", sync_plan("X", {}, twin)[0], "fail")
+
+    checked = {"kind": "ok", "reachable": True, "writable": True, "unrelated": False, "ahead": 0, "behind": 0}
+    con = lambda **over: connection_verdict("X", {**checked, **over})[0]  # noqa: E731
+    expect("connection: ok -> apply", con(), "apply")
+    expect("connection: behind -> apply", con(kind="behind", behind=2), "apply")
+    expect("connection: the server away -> defer", con(kind="unreachable", reachable=False), "defer")
+    expect("connection: refused -> fail", con(kind="authFailed", reachable=False), "fail")
+    expect("connection: no such repository -> fail", con(kind="notFound", reachable=False), "fail")
+    expect("connection: an empty repository -> fail", con(kind="emptyRepo"), "fail")
+    expect("connection: unrelated histories -> fail", con(kind="behind", unrelated=True), "fail")
+    expect("connection: read and not pushed -> fail", con(writable=False), "fail")
+    expect("connection: a kind this does not know -> fail", con(kind="somethingNew"), "fail")
+    expect("connection: no result -> fail", connection_verdict("X", None)[0], "fail")
 
     print(f"self-test: {len(bad) and 'FAIL' or 'OK'} — {len(bad)} failure(s) {bad}", flush=True)
     return 1 if bad else 0
@@ -157,16 +396,18 @@ def self_test() -> int:
 # ---- the live part --------------------------------------------------------------------------------
 
 class Api:
-    """curl through the pod's nginx as a browser would: the pod's name, TLS, a cookie jar of its own."""
+    """curl through the pod's nginx as a browser would: a name, TLS, a cookie jar of its own. `port` is
+    443; a rig on a workstation, which cannot listen there, names its own."""
 
-    def __init__(self, address: str, jar: str):
-        self.base = [
-            "curl", "-sS", "--max-time", "30", "--resolve", f"{HOST}:443:{address}",
-            "-b", jar, "-c", jar, "-o", "-", "-w", "\n%{http_code}",
-        ]
+    def __init__(self, address: str, jar: str, port: int = 443):
+        self.target = f"{address}:{port}"
+        self.jar = jar
 
-    def call(self, method: str, path: str, body=None) -> tuple[int, object]:
-        args = self.base + ["-X", method, f"https://{HOST}{path}"]
+    def call(self, method: str, path: str, body=None, host: str = HOST, timeout: int = 30) -> tuple[int, object]:
+        args = ["curl", "-sS", "--max-time", str(timeout), "--connect-to", f"{host}:443:{self.target}",
+                "-o", "-", "-w", "\n%{http_code}", "-X", method, f"https://{host}{path}"]
+        if host == HOST:  # the administrator's session is the primary name's alone
+            args += ["-b", self.jar, "-c", self.jar]
         data = None
         if body is not None:
             args += ["-H", "Content-Type: application/json", "--data-binary", "@-"]
@@ -181,18 +422,115 @@ class Api:
             parsed = text[:200]
         return int(code), parsed
 
-    def ok(self, method: str, path: str, body=None):
-        code, parsed = self.call(method, path, body)
+    def ok(self, method: str, path: str, body=None, timeout: int = 30):
+        code, parsed = self.call(method, path, body, timeout=timeout)
         if code != 200 or (isinstance(parsed, dict) and parsed.get("status") == "error"):
-            raise RuntimeError(f"{method} {path} -> {code} {str(parsed)[:200]}")
+            raise RuntimeError(f"{method} {path} -> {code} {str(parsed)[:300]}")
         return parsed
 
 
+# What the seat is asked about a synced space's folder: one `key=value` line each, read by clone_plan.
+CLONE_FACTS = r"""
+d=$1
+[ -e "$d" ] || { echo exists=no; exit 0; }
+echo exists=yes
+if [ -z "$(ls -A "$d" 2>/dev/null)" ]; then echo empty=yes; else echo empty=no; fi
+git -C "$d" rev-parse --git-dir >/dev/null 2>&1 || { echo repo=no; exit 0; }
+echo repo=yes
+echo "toplevel=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)"
+echo "origin=$(git -C "$d" remote get-url origin 2>/dev/null)"
+echo "branch=$(git -C "$d" symbolic-ref --short HEAD 2>/dev/null)"
+if grep -qs 'filter=lfs' "$d/.gitattributes"; then echo lfs=yes; else echo lfs=no; fi
+if [ -x "$d/.git/hooks/pre-push" ]; then echo hooks=yes; else echo hooks=no; fi
+"""
+
+# The clone: made beside its place and moved there whole, so a clone that dies half-way is never the
+# folder a space is then created over. git gives up a connection that carries nothing for a minute
+# (curl's low-speed rule, silverbullet-sync's setting): a pod's first connection after a start can be
+# made before its own mesh interface is there and is then answered by nobody ([[container-mesh-as-host]]).
+CLONE = r"""
+d=$1; url=$2; branch=$3; tmp="$d.cloning"
+rm -rf "$tmp"
+mkdir -p "$(dirname "$d")"
+git -c http.lowSpeedLimit=1 -c http.lowSpeedTime=60 clone --quiet --branch "$branch" "$url" "$tmp" \
+  || { rc=$?; rm -rf "$tmp"; exit "$rc"; }
+if [ -d "$d" ]; then rmdir "$d" || { rm -rf "$tmp"; exit 70; }; fi
+mv "$tmp" "$d"
+"""
+
+
+def in_seat(seat: list, script: str, *args: str, timeout: int = 600) -> subprocess.CompletedProcess:
+    """Run a script inside the server's seat — its user, its git, its environment (the GitLab token and
+    Git LFS's settings never leave it)."""
+    return subprocess.run([*seat, "sh", "-c", script, "sh", *args], capture_output=True, text=True, timeout=timeout)
+
+
+def clone_facts(seat: list, path: str) -> dict:
+    r = in_seat(seat, CLONE_FACTS, path, timeout=60)
+    if r.returncode != 0:
+        raise RuntimeError(f"the seat could not be asked about {path}: exit {r.returncode}, {r.stderr.strip()[:200]}")
+    return dict(line.split("=", 1) for line in r.stdout.splitlines() if "=" in line)
+
+
+def ensure_clone(seat: list, name: str, declared: dict) -> bool:
+    """-> may the space be created over this folder."""
+    path = f"/data/{declared['folder']}"
+    sync = declared["sync"]
+    plan, line = clone_plan(name, clone_facts(seat, path), declared)
+    if plan == "clone":
+        r = in_seat(seat, CLONE, path, sync["url"], sync["branch"])
+        if r.returncode != 0:
+            verdict, why = clone_failure(r.stderr)
+            say(verdict, f"{name!r}: {why}")
+            return False
+        say("NOTE", f"{name!r}: {path} cloned from {sync['url']}")
+        plan, line = clone_plan(name, clone_facts(seat, path), declared)
+        if plan == "clone":
+            plan, line = "fail", f"{name!r}: the clone ran and {path} is still not there"
+    say("OK" if plan == "ok" else "FAIL", line)
+    return plan == "ok"
+
+
+def ensure_sync(api: Api, name: str, sid: str, sync: dict) -> None:
+    base = f"/.dashboard/api/admin/spaces/{sid}/git"
+    plan, line = sync_plan(name, api.ok("GET", base), sync)
+    if plan == "connect":
+        # the Dashboard's own three steps (2.11.1): a draft, the connection check on it, apply
+        draft = api.ok("POST", f"{base}/draft", {})
+        draft = api.ok("PUT", f"{base}/draft/{draft['id']}", {
+            "version": draft["version"], "url": sync["url"], "mode": "manual",
+            "pullIntervalSecs": sync["pullIntervalSecs"]})
+        draft = api.ok("POST", f"{base}/draft/{draft['id']}/test", {"version": draft["version"]}, timeout=660)
+        step, why = connection_verdict(name, draft.get("test"))
+        if step != "apply":
+            api.call("DELETE", f"{base}/draft/{draft['id']}")
+            say("DEFER" if step == "defer" else "FAIL", why)
+            return
+        api.ok("POST", f"{base}/draft/{draft['id']}/apply", {"version": draft["version"]}, timeout=120)
+        say("CONVERGED", f"{line} -> connected ({why})")
+        plan, line = sync_plan(name, api.ok("GET", base), sync)
+        if plan == "connect":
+            plan, line = "fail", f"{line} — after it was connected"
+    say("OK" if plan == "ok" else "FAIL", line)
+
+
+def answers_as(api: Api, name: str, declared: dict) -> tuple[str, str]:
+    """Which space answers on the declared name, asked as anyone may ask it: the app's manifest."""
+    host = declared["binding"].get("host", HOST)
+    path = declared["binding"].get("prefix", "") + "/.client/manifest.json"
+    code, manifest = api.call("GET", path, host=host)
+    answered = manifest.get("name") if isinstance(manifest, dict) else None
+    if code == 200 and answered == name:
+        return "OK", f"{name!r}: https://{host}{declared['binding'].get('prefix', '')}/ answers as it"
+    return "FAIL", (f"{name!r}: https://{host}{declared['binding'].get('prefix', '')}/ answers as {answered!r} "
+                    f"({code}) — a hostname no space is bound to is answered by the space at /")
+
+
 def main(bundle: dict) -> None:
-    declared, space = bundle["users"], bundle["space"]
+    declared, spaces = bundle["users"], bundle["spaces"]
     provider_id, issuer = bundle["provider_id"], bundle["issuer"]
     with tempfile.TemporaryDirectory() as tmp:
-        api = Api(bundle["address"], os.path.join(tmp, "jar"))
+        api = Api(bundle["address"], os.path.join(tmp, "jar"), bundle.get("port", 443))
         started = time.monotonic()
         while True:  # a switch that restarts the pod runs this right after: wait for it, bounded
             try:
@@ -230,17 +568,34 @@ def main(bundle: dict) -> None:
         for verdict in account_verdicts(listed, declared, provider_id):
             say(*verdict)
 
-        spaces = api.ok("GET", "/.dashboard/api/admin/spaces")
-        ids = [sid for sid, s in spaces.items() if s.get("name") == space]
-        if len(ids) != 1:
-            say("FAIL", f"the space {space!r} is not exactly one space ({ids}) — members not checked")
-            return
-        members = spaces[ids[0]].get("members") or {}
-        if members_verdict(members, declared)[0] != "OK":
-            api.ok("PATCH", f"/.dashboard/api/admin/spaces/{ids[0]}", {"members": wanted_members(declared)})
-            say("CONVERGED", f"the space {space!r}: members {sorted(members)} -> {sorted(wanted_members(declared))}")
-            members = api.ok("GET", "/.dashboard/api/admin/spaces")[ids[0]].get("members") or {}
-        say(*members_verdict(members, declared))
+        verdicts, ids, missing = spaces_found(api.ok("GET", "/.dashboard/api/admin/spaces"), spaces)
+        for verdict in verdicts:
+            say(*verdict)
+        for name in sorted(spaces):
+            d = spaces[name]
+            if "sync" in d and not ensure_clone(bundle["seat"], name, d):
+                continue  # no folder to stand on: the space is neither made nor asked
+            if name in missing:
+                ids[name] = api.ok("POST", "/.dashboard/api/admin/spaces", space_body(name, d, declared))["id"]
+                say("NOTE", f"{name!r} created, bound to {d['binding']}"
+                            + (f", over the clone in {d['folder']}" if "sync" in d else ""))
+            if name not in ids:
+                continue  # one name on several spaces: said above, and none of them is touched
+            sid = ids[name]
+            held = api.ok("GET", "/.dashboard/api/admin/spaces")[sid]  # the list carries each space's status
+            verdict = space_verdict(name, held, d)
+            say(*verdict)
+            if verdict[0] != "OK":
+                continue  # a space that is not the declared one is not converged further
+            say(*answers_as(api, name, d))
+            if "sync" in d:
+                ensure_sync(api, name, sid, d["sync"])
+            members = held.get("members") or {}
+            if members_verdict(name, members, d, declared)[0] != "OK":
+                api.ok("PATCH", f"/.dashboard/api/admin/spaces/{sid}", {"members": wanted_members(d, declared)})
+                say("CONVERGED", f"{name!r}: members {sorted(members)} -> {sorted(wanted_members(d, declared))}")
+                members = api.ok("GET", "/.dashboard/api/admin/spaces")[sid].get("members") or {}
+            say(*members_verdict(name, members, d, declared))
         api.call("GET", "/.dashboard/api/logout")
 
 
