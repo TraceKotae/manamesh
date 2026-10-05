@@ -136,22 +136,33 @@ built from the package set — Python with PyYAML, git, git-lfs, a certificate b
   space the moment the worker has appended a pass to `records/<vault>.jsonl` — and never reads that
   file (`app/silverbullet/README.md`, "The spaces"; ADR-0091 decision 10).
 - **Beside the mesh** it has what every pod has: the internet, through docker's egress, which the
-  sidecar needs. The LAN, the other workloads on msa2 and msa2's own ports do not answer it.
-  Whether this one seat should be kept off the internet is being looked at
-  ([[sync-worker-internet-fence]]).
+  sidecar needs. The LAN, the other workloads on msa2 and msa2's own ports do not answer it,
+  and since 2026-10-05 neither does a mesh address it asks for by any way but the pod's own
+  interface (ADR-0068 amendment #4). The worker itself uses none of the internet: read on msa2
+  that day, its one open connection was the stream to ntfy over the mesh, every connection to
+  a public address was the NetBird agent's, and its resolver is the agent's. Whether its seat
+  should therefore be kept off the internet — shown to be possible with a rule on the worker's
+  uid inside the pod's own namespace — is an open question, Daniel's to settle
+  ([[sync-worker-internet-fence]] has what was measured).
 - **After each start of the pod it syncs nothing until its first retry.** Until the sidecar has
   made the pod's own mesh interface, the worker's first requests leave from the pod's bridge
   address, by the pod's default route. Since 2026-10-05 msa2 drops them there (the container
   fence's fourth chain, ADR-0068 amendment #4): the first pass's connection is never made, the
-  pass fails, and the retry goes through the pod's own interface. Measured on the first start
-  under that chain, 2026-10-05: the seat started 15:53:58Z, msa2's kernel logged its request to
-  GitLab as dropped in that second (`manamesh-mesh-deny: … SRC=172.16.16.2 DST=100.94.197.53
-  DPT=443`), the pass failed one second later — `Failed to connect to gitlab.manamesh.org:443
-  after 1006 ms`, the dropped request's second try having met the pod's new route — the stream
-  was open at 15:53:59Z, and the retry was an idle pass at 15:55:31Z: 93 seconds from the start
-  to the first pass that went through. Nothing is lost — every push made meanwhile is announced
-  again when the stream opens — and the row stays green, since twenty minutes of failing are
-  far off.
+  pass fails, and the retry goes through the pod's own interface. How long the failing takes
+  depends on a race, measured on the first two starts under that chain, 2026-10-05, each with
+  the request to GitLab in msa2's kernel log as dropped in the seat's first second
+  (`manamesh-mesh-deny: … SRC=172.16.16.2 DST=100.94.197.53 DPT=443`):
+  - 15:53:58Z — the request's second try, a second later, met the pod's new route before the
+    agent had a session for it and failed at once (`Failed to connect … after 1006 ms`); the
+    stream was open in that second and the retry went through at 15:55:31Z: **93 seconds**.
+  - 16:21:01Z — the agent was quicker, the second try and every one after it went out of the
+    pod's interface with the street's address on it, and the far side dropped them unanswered
+    until the kernel gave up (`Failed to connect … after 134919 ms`); the stream opened
+    16:23:16Z and the retry went through at 16:24:47Z: **3 minutes 46 seconds**.
+  Nothing is lost either way — every push made meanwhile is announced again when the stream
+  opens — and the row stays green, since twenty minutes of failing are far off. The cure is
+  for the worker not to dial before its pod has the interface
+  ([[silverbullet-sync-waits-for-its-interface]]).
   *Before the fence had that chain*, msa2 forwarded those first requests and they arrived as
   msa2, with msa2's grants. When the pod's interface took the route, the connection the first
   pass was using stayed open and was answered by nobody. git gives a connection up that has

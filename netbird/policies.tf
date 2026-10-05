@@ -880,10 +880,15 @@ resource "netbird_policy" "srv_acc_gatus_tcp" {
     bidirectional = false
     sources = [
       netbird_group.hosts.id,
-      netbird_group.scar_status.id,     # the status pod reverse-proxies the Gatus dashboard (Increment 4)
-      netbird_group.scar_kestra.id,     # the taskmesh heartbeat push (ADR-0044)
-      netbird_group.scar_hub.id,        # the hub dashboard's estate-rollup card proxies /api/estate -> Gatus (ADR-0062)
-      netbird_group.scar_meshcanary.id, # the brokering canary probes /health over a fresh tunnel (ADR-0072)
+      netbird_group.scar_status.id, # the status pod reverse-proxies the Gatus dashboard (Increment 4)
+      netbird_group.scar_kestra.id, # the taskmesh heartbeat push (ADR-0044)
+      netbird_group.scar_hub.id,    # the hub dashboard's estate-rollup card proxies /api/estate -> Gatus (ADR-0062)
+      # ⚠ A DRILL, for the length of one landing ([[meshcanary-answered-through-msa2]], session 8 of
+      # [[research-silverbullet]]; Daniel, 2026-10-05: "ok, yes"): the canary's own way to Gatus is
+      # taken away on purpose, while msa2's stays. The tile mesh_handshake-canary must turn red —
+      # `no-fresh-handshake-in-120s` — and page; until that day it would have stayed green, answered
+      # through msa2. The next landing puts this line back:
+      #   netbird_group.scar_meshcanary.id, # the brokering canary probes /health over a fresh tunnel (ADR-0072)
     ]
     destinations = [netbird_group.frd_me_watchpi.id]
   }
