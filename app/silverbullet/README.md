@@ -105,6 +105,17 @@ git-lfs only for a file `.gitattributes` routes to it. The Research space will b
   `docker exec silverbullet-app git config --show-origin --get filter.lfs.process` (the origin reads
   `command line:`, git's word for a setting from its environment).
 
+## GitLab
+
+A space that is synced with a vault's twin repo ([[research-silverbullet]]) is pushed by SilverBullet's
+own server, so the server has an account on msa2's GitLab: **`silverbullet`**, a bot nobody signs in as,
+declared in `hosts/msa2/gitlab-users.nix`. It is Maintainer on the twin repos listed in
+`app/silverbullet-sync/vaults.nix` — `campaigns/research-de-sb` today — and on nothing else: it can push
+a twin and has no access to a vault's own repo (ADR-0091, decision 9).
+
+No space uses it yet, and the pod cannot reach GitLab yet: the route there and the account's token are
+the next steps of [[silverbullet-gitlab-route]].
+
 ## Failure signals
 
 - **Gatus** `services_silverbullet` probes `/.ping` through nginx every two minutes — 200 with the body

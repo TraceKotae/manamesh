@@ -49,6 +49,9 @@ let
   # worker's topic (the `sync pokes` block in the driver). The topic is the worker's own setting,
   # read from where it is set.
   syncSides = lib.concatMap (v: [ v.source v.twin ]) (import ../../app/silverbullet-sync/vaults.nix);
+  # The twins alone, from the same list: the repos SilverBullet's own server pushes, as the
+  # `silverbullet` account below.
+  syncTwins = map (v: v.twin) (import ../../app/silverbullet-sync/vaults.nix);
   syncPokes = {
     url = (import ../../app/silverbullet-sync/config.nix).poke_url;
     # What the hook sends INSTEAD of GitLab's payload. A push event carries the whole push —
@@ -170,6 +173,26 @@ let
           # token can read this mirror, the code the estate already deploys; Reporter cannot push.
           { project = "manamesh/manamesh"; access = "reporter"; }
         ];
+    };
+    # silverbullet — SilverBullet's own server ([[silverbullet-gitlab-route]]; its pod is
+    # app/silverbullet/). A space whose folder is a clone of a twin is committed and pushed by
+    # SilverBullet itself, and this is the account it pushes as (ADR-0091 decision 9): a bot
+    # nobody signs in as, the `silverbullet-sync` mold above. Maintainer, because a twin's
+    # `main` is protected and takes a push from nothing less — on the TWINS of the worker's
+    # list (`syncTwins` above) and on nothing else: never a vault's own repo, which only the
+    # sync worker carries a twin's edits into, and never the monorepo mirror, since a twin has
+    # no pipeline. So a vault added to that list gives SilverBullet its access with no new
+    # credential. Its one credential is a personal access token, a DB-side object minted once
+    # and recorded in app/gitlab/README.md's table. Unlike the worker's account, which was made
+    # by hand and adopted, the unit CREATES this one at the switch that first declares it — the
+    # create path, run on this instance in a rolled-back transaction first (2026-10-05).
+    silverbullet = {
+      name = "silverbullet";
+      email = "silverbullet@manamesh.org";
+      admin = false;
+      enabled = true;
+      bot = true;
+      memberships = map (twin: { project = twin.project; access = "maintainer"; }) syncTwins;
     };
   };
 

@@ -22,6 +22,10 @@
   decision 1 that Daniel had accepted on 2026-09-29 (*"yes to all"*); read and measured for the build, a
   bound file needs no departure, and he took it: *"mount is ok"*, and to the setup seat refusing to start
   the server without git-lfs: *"2. yes"*.
+- Amended: 2026-10-05 — **the server pushes a twin itself, as a GitLab account of its own** (decision 9;
+  session 6 of [[research-silverbullet]], Daniel: *"1. yes, declared bot is good"*). The account is
+  declared; the pod's route to GitLab and the token's place in it are that session's next landings, and
+  this amendment grows with them.
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, and its 2026-09-27 amendment),
   [0075](0075-store-built-images.md) (the store-built image),
   [0088](0088-imagegen-comfyui-session-on-the-card.md) (§3, the vendor's image verbatim with read-only binds),
@@ -116,6 +120,17 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
      with the image's own certificates. The layer works; what separates them is that upkeep.
    A static file because nixpkgs links git-lfs against the store's glibc, which the Alpine image does not
    hold; with cgo off it is the shape upstream ships for Linux. The mold is imagegen's (ADR-0088 §3).
+9. **SilverBullet pushes a twin itself, as a GitLab account of its own** (amended 2026-10-05). A space
+   whose folder is a clone of a vault's twin repo ([ADR-0092](0092-silverbullet-sync-vault-and-twin.md)) is
+   committed and pushed by SilverBullet's own Git sync, which runs git in the server's environment. Its
+   GitLab identity is a declared account: `silverbullet` in `hosts/msa2/gitlab-users.nix`, a bot nobody
+   signs in as, Maintainer on the twins of `app/silverbullet-sync/vaults.nix` — a twin's `main` takes a push
+   from nothing less — and on nothing else: not on a vault's own repo, which only silverbullet-sync carries
+   a twin's edits into, and not on the monorepo mirror, since a twin has no pipeline. Its one credential is
+   a personal access token with `write_repository` alone and no expiry. A project access token on the one
+   twin was the alternative — narrower by construction, and Daniel's own login could mint it — but every
+   further vault would need a token of its own and a credential helper that picks between them, where one
+   account's access grows with the list of vaults.
 
 ## Consequences
 
