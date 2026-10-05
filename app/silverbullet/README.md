@@ -162,6 +162,12 @@ a twin and has no access to a vault's own repo (ADR-0091, decision 9).
   https://gitlab.manamesh.org/campaigns/research-de-sb.git` lists the twin's `main`, and
   `docker exec silverbullet-app git config --show-origin --get
   credential.https://gitlab.manamesh.org.helper` names the setting, its origin `command line:`.
+- **Trying git in the seat by hand:** its `/tmp` is mounted `noexec`, so a clone made there gets
+  git-lfs's hooks and cannot run them — git says each "was ignored because it's not set as executable".
+  Upload a routed file with `git lfs push origin <branch>` before the `git push`. A space's own folder is
+  under `/data`, which is not `noexec`. This is how the route was proven on 2026-10-05: a note and a PDF
+  pushed to the twin's `main` from the seat, back in a fresh clone with the same checksum, and on
+  research-de through silverbullet-sync 4.5 s later.
 - **No space uses it yet, and it has no failure signal of its own.** Nothing syncs through it until the
   Research space exists; a token that stops working first shows there, as commits that are never pushed
   ([[silverbullet-research-space]]).
