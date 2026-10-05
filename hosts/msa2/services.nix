@@ -1362,6 +1362,13 @@
   systemd.services.manamesh-pod-silverbullet-sync.environment.SILVERBULLET_SYNC_CONFIG =
     "${(import ../../app/silverbullet-sync/app.nix { inherit pkgs; }).configFile}";
 
+  # The worker's fence ([[sync-worker-seat-off-the-internet]]): the script the pod's `fence` seat
+  # runs before the worker starts, rendered by app/silverbullet-sync/fence.nix with this box's
+  # mesh address space (./silverbullet-sync-fence.nix) — the same shape, a path in the unit, so
+  # changed rules recreate the seat. The reporter reads the same rendering back as data.
+  systemd.services.manamesh-pod-silverbullet-sync.environment.SILVERBULLET_SYNC_FENCE =
+    "${(import ./silverbullet-sync-fence.nix { inherit config pkgs; }).script}";
+
   # kestra — workflow orchestration (app/kestra/, ADR-0041), replacing the unused n8n. H2S pod (the
   # nextcloud/n8n shape: sidecar + postgres + app + nginx). DB + Kestra internal storage on NVMe
   # (/var/lib/kestra, tmpfiles above); nothing on the NAS. Daniel-only inbound (acc_kestra -> :443). The

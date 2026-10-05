@@ -8,7 +8,12 @@
 #   * a passwd entry for uid 1800 — git and git-lfs both ask who is running them;
 #   * /tmp (a tmpfs in compose) and the two mount points, /data and /etc/silverbullet-sync;
 #   * the CA bundle's path, for git, git-lfs and Python alike — GitLab and ntfy present the
-#     estate's Let's Encrypt wildcard.
+#     estate's Let's Encrypt wildcard;
+#   * where a name is looked up: /etc/hosts and nowhere else (`nsswitch.conf`, `hosts: files`).
+#     The seat has no resolver — its fence refuses it the pod's own (./fence.nix), which answers
+#     public names too — and GitLab's and ntfy's addresses are pinned into the pod's hosts file
+#     (compose.yaml). With no nsswitch.conf glibc asks DNS first and reads the file only when
+#     DNS is unavailable, which a refused query is not: every lookup would fail.
 # git needs no config file here: the worker hands every command its settings in the environment
 # (src/sbsync/git.py), so the image, the gate's sandbox and a workstation run the same git.
 { pkgs }:
@@ -19,11 +24,15 @@ let
     mkdir -p $out/etc
     printf 'root:x:0:0:root:/root:/bin/sh\nsync:x:1800:1800:silverbullet-sync:/data/home:/bin/sh\n' > $out/etc/passwd
     printf 'root:x:0:\nsync:x:1800:\n' > $out/etc/group
+    printf 'passwd: files\ngroup: files\nhosts: files\n' > $out/etc/nsswitch.conf
   '';
 in
 pkgs.dockerTools.streamLayeredImage {
   name = "silverbullet-sync";
   # tag: omitted on purpose — content-derived (ADR-0075).
+
+  # the files this image names for itself, for checks.silverbullet-sync to read
+  passthru = { inherit etc; };
 
   contents = [
     app.appRoot

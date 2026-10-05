@@ -88,10 +88,16 @@ the pass would leave either side with no file at all.
 
 ## Shape
 
-One pod, two seats in one network namespace: the NetBird sidecar (peer `silverbullet-sync`) and the
-**worker**, as uid 1800 with a read-only root and no capabilities. Nothing listens. The image is
-built from the package set — Python with PyYAML, git, git-lfs, a certificate bundle
-(`image.nix`, `app.nix`).
+One pod, three seats in one network namespace: the NetBird sidecar (peer `silverbullet-sync`), the
+**worker**, as uid 1800 with a read-only root and no capabilities, and **`fence`**, which runs once
+before the worker and installs the rules that keep the worker's seat on the mesh ("The fence").
+Nothing listens. The image is built from the package set — Python with PyYAML, git, git-lfs, a
+certificate bundle (`image.nix`, `app.nix`).
+
+- **The worker's seat has no resolver.** GitLab's and ntfy's mesh addresses are pinned in the pod
+  (`extra_hosts` on the sidecar in `compose.yaml` — every seat shares the sidecar's hosts file),
+  and the image looks a name up in that file and nowhere else (`nsswitch.conf`, `hosts: files`,
+  in `image.nix`). "The fence" says why, and what to do when a pin goes stale.
 
 - **State** is `/var/lib/silverbullet-sync` on msa2's NVMe, `/data` in the seat: one bare
   repository per vault (`vaults/<name>.git`), `status.json`, and `records/<name>.jsonl`.
@@ -136,16 +142,11 @@ built from the package set — Python with PyYAML, git, git-lfs, a certificate b
   that is a clone of a twin hears of this worker's pushes through msa2, which starts a look at the
   space the moment the worker has appended a pass to `records/<vault>.jsonl` — and never reads that
   file (`app/silverbullet/README.md`, "The spaces"; ADR-0091 decision 10).
-- **Beside the mesh** it has what every pod has: the internet, through docker's egress, which the
-  sidecar needs. The LAN, the other workloads on msa2 and msa2's own ports do not answer it,
-  and since 2026-10-05 neither does a mesh address it asks for by any way but the pod's own
-  interface (ADR-0068 amendment #4). The worker itself uses none of the internet: read on msa2
-  that day, its one open connection was the stream to ntfy over the mesh, every connection to
-  a public address was the NetBird agent's, and its resolver is the agent's. So its seat is to
-  be kept off the internet — Daniel's call of 2026-10-05, shown to be possible with a rule on
-  the worker's uid inside the pod's own namespace — and is not yet:
-  [[sync-worker-seat-off-the-internet]] is the change, and until it lands the seat reaches
-  what every pod reaches.
+- **Beside the mesh the worker reaches nothing** — not the internet, not loopback, not a
+  resolver. The pod as a whole has what every pod has: the internet through docker's egress,
+  which the sidecar needs, with the LAN, the other workloads on msa2 and msa2's own ports closed
+  by the container fence (ADR-0068). The worker's seat is kept out of that by rules of the
+  pod's own, keyed on its uid ("The fence", below).
 - **After a start the worker asks nothing until its pod has an interface of its own.** It starts
   in the same second as the sidecar that makes the pod's mesh interface. Before its first pass it
   asks the kernel, for GitLab and for ntfy, which address a request to that host would be sent
@@ -163,6 +164,15 @@ built from the package set — Python with PyYAML, git, git-lfs, a certificate b
   - A worker restarted alone into a namespace that already has the interface waits for nothing:
     measured 2026-10-05, 18:38:04Z, before this was built, its first pass went through in the
     second after its start.
+  - **What a start costs now**, measured on msa2 the evening it landed, 2026-10-05, on three
+    starts of the pod (the worker's own at 22:18:44Z, 22:20:27Z and 22:20:35Z): 1.1 seconds of
+    waiting each time — first `default-route`, then `no-answer` while the agent had its
+    interface and not yet its peers — and the first pass through two to three seconds after the
+    worker had started. No request for GitLab's or ntfy's address was in msa2's log of dropped
+    requests. What that log still shows at a start is three tries for `100.100.100.200:80` from
+    the pod's bridge address. The streets of other pods show the same address there when their
+    sidecars start, and the worker's code names no such host, so it is read as the NetBird
+    agent's own — read, not measured.
   *What a start cost before, and why.* Until the sidecar has made the interface, a request for a
   mesh address leaves from the pod's bridge address, by the pod's default route. Since 2026-10-05
   msa2 drops it there (the container fence's fourth chain, ADR-0068 amendment #4), so the first
@@ -188,6 +198,74 @@ built from the package set — Python with PyYAML, git, git-lfs, a certificate b
   16:38:22Z → 16:44:54Z). A third start that day was refused at once — 17:50:22Z, `Failed to
   connect … after 1 ms` — and the retry alone carried it, syncing again 61 s later.
 
+## The fence
+
+The worker's seat reaches the mesh and nothing else (Daniel, 2026-10-05; ADR-0092 decision 8). It
+holds the token that writes both repos of a vault, and it reads what Obsidian, SilverBullet and
+obsidianai's agent wrote. A worker that was taken over is to have no way out of the mesh — for
+the notes, the PDFs or the token — and no way to fetch anything from outside it.
+
+**What keeps it so** is a chain of firewall rules in the pod's own network namespace,
+`WORKER-FENCE`, hung first in that namespace's OUTPUT chain for whatever uid 1800 sends
+(`fence.nix` has each rule and its reason):
+
+- to the mesh's address space, out of the pod's mesh interface — accepted. Both keys: the
+  interface alone would carry the worker's packets to the internet on the day NetBird routes
+  one through it;
+- everything else — refused, at once: the internet, docker's bridge, loopback, and IPv6 whole.
+
+The sidecar shares the namespace and needs the internet for the mesh. It runs as root, and the
+rules do not name it. The worker has no capability: it cannot change the rules, nor list them.
+
+**Why loopback, and why the worker has no resolver.** The pod's resolver is the NetBird agent's,
+listening on the pod's own mesh address, and it answers public names as well as the mesh's —
+measured from inside the seat on 2026-10-05, `example.com` in 16 ms. A name that is asked is a
+few bytes sent to a server of someone's choosing, so a fence that left the worker its resolver
+would have left the token a way out. GitLab's and ntfy's addresses are therefore pinned in the
+pod, as Kestra's pod pins the same two, and the worker's image looks names up in that file alone
+("Shape"). **When GitLab's or ntfy's peer is enrolled anew, its mesh address changes**: the
+worker's passes fail, the row says `failing-Nm` after twenty minutes, and the cure is the pin
+in `compose.yaml` — `getent hosts gitlab.manamesh.org` on an admin station names the address.
+The gate fails when the settings name a host that is not pinned, or one pinned outside the mesh.
+
+**Who installs the rules:** the pod's `fence` seat — the sidecar's own image, for its iptables,
+run once as root with `NET_ADMIN` and no other capability. It builds the chain in one
+transaction, hangs it, reads both back, and ends well only when they read as written. The worker
+is not started before it has (`depends_on` in `compose.yaml`); a seat that ends badly leaves
+the worker unstarted and fails the pod's unit by name.
+
+**The gap that seat leaves, and what stands in it.** It runs when the pod is brought up and at
+no other time — and docker makes a pod's namespace anew whenever its sidecar is restarted
+*alone*. Measured on msa2, 2026-10-05: the worker is then left in the old namespace with no
+interface at all, which is closed; a restart of the worker's container after that puts it into
+the new one, where nobody installed anything. So two more things look, from two sides:
+
+- **the worker asks.** Before every pass, and first of all when it starts, it tries a
+  connection to two public addresses, of two parties (`off_the_internet` in `config.nix`). While
+  either accepts, it makes no pass — it runs no git and reads no repository — and the row says
+  `fence-open`, at once. It asks again a minute later, and goes on by itself when neither does;
+- **msa2 reads the rules**, every five minutes, in the namespace the worker's own process is in
+  — never the sidecar's, which after such a restart is another one — and holds the listing to
+  the very lines `fence.nix` wrote: `fence-not-hooked`, `fence-rules-differ`, `fence-unread`
+  ("Failure signals").
+
+An answer is proof that the seat is open. No answer is not proof of a fence — an uplink that is
+down is as silent — which is why both look.
+
+**The cure for every one of them is to restart the pod as a whole**:
+`systemctl restart manamesh-pod-silverbullet-sync` on msa2. The seat runs again, in the namespace
+the pod then has. Never restart the worker's container alone.
+
+**What the fence does not close.** The worker still writes both repos of every vault, which is
+its job, and still reaches ntfy, where every peer that reaches ntfy can read a topic. The fence
+takes away the way out of the mesh, not what the worker may do inside it.
+
+**Trying the rules:** `fence-rig.sh` beside this file runs the seat's rendered script for real
+in a rootless network namespace on an admin station — a pod, an internet and a mesh in miniature
+— and asks each kind of address as uid 1800 and as root, before and after. It checks every row
+and names the first that is wrong; its header says how to run it and what it cannot show. Run it
+before a change to `fence.nix` lands: the gate holds the declaration, and cannot fire a packet.
+
 ## Reading how it is
 
 On msa2, as root — the state folder is the worker's own, and these read what the worker wrote.
@@ -211,7 +289,9 @@ docker exec silverbullet-sync-worker silverbullet-sync check   # can it reach wh
   is the stream — `connected`, when the last message came. `route` is the wait before the first
   pass ("Reach"): `ready`, the seconds it `waited`, and `why` — what was still missing at the last
   look, as `default-route:<host>`, `unresolved:<host>`, `no-route:<host>` or `no-answer:<host>`;
-  while it waits, `awaited_since` says since when. Each vault has its last pass
+  while it waits, `awaited_since` says since when. `fence` is the last asking of the outside
+  ("The fence"): when it `asked`, which address `answered` — none, when the seat is as it should
+  be — and `open_since`, set while one does. Each vault has its last pass
   (`trigger`, `verdict`, `reason`, `held`, `refused`); `failing_since` and `failing_passes` while
   its passes keep failing; `missed`, the count of pushes the hourly look found that no message
   had announced; `late`, the count of those whose message came within the minute after; and
@@ -240,6 +320,10 @@ docker exec silverbullet-sync-worker silverbullet-sync check   # can it reach wh
   | `<vault>:push-unheard` | the hourly look found a push no message had announced; stays for two hours, so a hook that stays broken stays red |
   | `loop-stalled-Nm` | the loop's stamp is older than twenty minutes |
   | `no-interface-Nm` | the loop has waited N minutes — more than twenty — for a route of its pod's own to GitLab and ntfy, and has asked nothing ("Reach"); which host and what is missing is `route.why` in `status.json` |
+  | `fence-open` | a public address accepted a connection from the worker's seat at its last asking: no pass is made until none does ("The fence"). At once, with no grace |
+  | `fence-not-hooked` | read by msa2 in the worker's namespace: the fence's chain does not hang first in OUTPUT for the worker's uid — it is not there, or a rule stands above it |
+  | `fence-rules-differ` | it hangs there, and holds other rules than `fence.nix` wrote |
+  | `fence-unread` | the worker runs and msa2 could not list the rules where it is |
   | `status-unread-…`, `status-schema` | the reporter could not read what the loop wrote |
 
   A held file is not a finding. A row with no push for 16 minutes is msa2 or the reporter itself.
@@ -252,6 +336,15 @@ docker exec silverbullet-sync-worker silverbullet-sync check   # can it reach wh
   two minutes earlier, which is a stream that was down. `missed`, `late` and the failing count
   live in the loop's memory: a restart of the seat sets them to zero, and a `push-unheard` with
   them.
+- **The fence's rules, read from outside** → the same row, three tokens of the table above. The
+  reporter enters the worker's own namespace and hands what `iptables -S` and `ip6tables -S`
+  print there to the worker's `fence-verdict`, with the rules as `fence.nix` renders them. A
+  worker that is not running is behind no fence and syncs nothing: nothing is said of the fence
+  then, and the two signals below say that it is down.
+- **The fence seat ends badly** — the rules could not be installed, or read back as something
+  else — → the worker is never started, the pod's unit `manamesh-pod-silverbullet-sync` fails, and
+  `hosts_msa2` turns red for a failed unit. `docker logs silverbullet-sync-fence` has the seat's
+  own words: what it wanted and what it read.
 - **The loop stops moving** → docker marks `silverbullet-sync-worker` unhealthy (the image's own
   check, `silverbullet-sync health`, reads `status.json`'s stamp and fails past twenty minutes),
   and `hosts_msa2` turns red (ADR-0033). A crash loop reds the same way. The row above says

@@ -11,6 +11,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
+from . import fence as fencemod
 from .sync import Side, Vault
 
 _NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
@@ -32,6 +33,9 @@ class Config:
     # the loop asks nothing until every https host above is reached by a route of the pod's own
     # (route.py). Off by default: a workstation and the suite have no interface to wait for.
     wait_for_interface: bool = False
+    # public addresses that must NOT accept a connection from this seat; the loop asks them before
+    # every pass and syncs nothing while one answers (fence.py). Empty: nothing is asked.
+    off_the_internet: list[tuple[str, int]] = field(default_factory=list)
 
 
 def _only(raw: dict, where: str, allowed: set[str], required: set[str] = frozenset()) -> None:
@@ -76,7 +80,8 @@ def _tree(page, where: str, vault: Vault) -> str:
 
 def parse(raw: dict) -> Config:
     _only(raw, "config", {"state_dir", "identity", "poke_url", "sweep_seconds", "credential",
-                          "vaults", "wait_for_interface"}, {"state_dir", "identity"})
+                          "vaults", "wait_for_interface", "off_the_internet"},
+          {"state_dir", "identity"})
     _only(raw["identity"], "identity", {"name", "email"}, {"name", "email"})
     credential = raw.get("credential")
     origin = None
@@ -96,6 +101,10 @@ def parse(raw: dict) -> Config:
     if not isinstance(wait_for_interface, bool):
         # "false" in quotes would read as true, and the wait would be on where it was switched off
         raise ConfigError("wait_for_interface must be true or false")
+    try:
+        off_the_internet = fencemod.parse(raw.get("off_the_internet", []))
+    except ValueError as e:
+        raise ConfigError(str(e)) from None
     vaults, seen = [], set()
     for i, v in enumerate(raw.get("vaults", [])):
         where = f"vaults[{i}]"
@@ -126,7 +135,7 @@ def parse(raw: dict) -> Config:
             vault.tree = _tree(v["tree"], f"{where}.tree", vault)
         vaults.append(vault)
     return Config(raw["state_dir"], raw["identity"]["name"], raw["identity"]["email"],
-                  poke_url, sweep, credential, vaults, wait_for_interface)
+                  poke_url, sweep, credential, vaults, wait_for_interface, off_the_internet)
 
 
 def load(path: str) -> Config:

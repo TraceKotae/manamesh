@@ -20,6 +20,10 @@ What it leaves on disk, for a person and for msa2's reporter:
 Before its first pass the loop waits until its pod has a way of its own to the hosts it asks
 (route.py), where the settings switch that on. The wait is in status.json too — `route` — and a
 wait that does not end is a finding like any other.
+
+And before EVERY pass the loop asks whether its seat is off the internet (fence.py), where the
+settings name addresses to ask. While one of them answers, no pass is made: `fence` in
+status.json says since when, and `verdict` names it at once.
 """
 from __future__ import annotations
 
@@ -29,6 +33,7 @@ import os
 import threading
 import time
 
+from . import fence as fencemod
 from . import route as routemod
 from . import sync as syncmod
 from .config import Config
@@ -78,13 +83,15 @@ def log(message: str) -> None:
 
 class Service:
     def __init__(self, config: Config, opener=None, clock=time.time, run_sync=syncmod.sync,
-                 peek=syncmod.heads, await_route=routemod.wait):
+                 peek=syncmod.heads, await_route=routemod.wait, ask_outside=fencemod.answered):
         self.config = config
         self._clock = clock
         self._sync = run_sync
         self._peek = peek
         self._await_route = await_route
+        self._ask_outside = ask_outside
         self.route: dict | None = None        # the wait before the first pass; None: not waited
+        self.fence: dict | None = None        # the last asking of the outside; None: never asked
         self._stamped = 0.0
         self.started = syncmod.now_iso()
         self.last_sweep: str | None = None
@@ -116,6 +123,7 @@ class Service:
             "updated": int(self._clock()),
             "started": self.started,
             "poke": self.poke.state() if self.poke else None,
+            "fence": self.fence,
             "route": self.route,
             "sweep": {"every": self.config.sweep_seconds, "last": self.last_sweep},
             "vaults": self.vaults,
@@ -156,10 +164,40 @@ class Service:
         repo.on_step = lambda: self.stamp(force=False)
         return repo
 
+    def off_the_internet(self) -> bool:
+        """Before a pass: may it be made? Not while a public address accepts a connection from
+        this seat — then the fence that keeps the worker on the mesh is not there (fence.py), and
+        no repository is read and no git is run until it is. Asked every time, never remembered."""
+        if not self.config.off_the_internet:
+            return True
+        hit = self._ask_outside(self.config.off_the_internet)
+        was_open = bool(self.fence and self.fence["open_since"])
+        now = syncmod.now_iso()
+        if hit is None:
+            if was_open:
+                log("the seat is off the internet again: passes go on")
+            self.fence = {"asked": now, "answered": None, "open_since": None}
+            return True
+        if not was_open:
+            log(f"NOT SYNCING: {hit} accepted a connection from this seat, which is to reach "
+                "the mesh and nothing else")
+        self.fence = {"asked": now, "answered": hit,
+                      "open_since": self.fence["open_since"] if was_open else now}
+        return False
+
     def pass_all(self, trigger: str, stop: threading.Event | None = None,
                  only: set[str] | None = None) -> list[syncmod.Record]:
         """A pass over every vault, or over `only` those named. `stop` is the loop's: with it the
         hourly look can wait for a message that is still on its way."""
+        if not self.off_the_internet():
+            # every vault is owed its pass: asked again in a minute, as a failed pass is, and
+            # known to be waiting — work found later is no push that nobody announced
+            for vault in self.config.vaults:
+                if only is None or vault.name in only:
+                    self._retry[vault.name] = time.monotonic() + RETRY_AFTER[0]
+                    self._pending[vault.name] = True
+            self.stamp()
+            return []
         records = []
         for vault in self.config.vaults:
             if only is not None and vault.name not in only:
@@ -294,6 +332,9 @@ class Service:
     def run(self, stop: threading.Event) -> None:
         log(f"started: {len(self.config.vaults)} vault(s), "
             f"stream {self.config.poke_url or 'off'}, a look every {self.config.sweep_seconds}s")
+        # asked first of all, and written down: a seat that reaches the internet is red at once,
+        # whatever the wait below finds — and asked again before every pass
+        self.off_the_internet()
         self.stamp()
         if not self._await_interface(stop):
             return
@@ -363,6 +404,9 @@ def verdict(status_path: str, clock=time.time) -> list[str]:
       loop-stalled-<n>m        the loop's stamp is older than its own health check allows
       no-interface-<n>m        the loop has waited n minutes, longer than AWAITED_MAX, for a route
                                of its pod's own to the hosts it asks, and has asked nothing
+      fence-open               a public address accepted a connection from the seat at the last
+                               asking: no pass is made until none does. At once, with no grace —
+                               there is no moment in which the seat is meant to reach one
       <vault>:pass-refused     the last pass refused to run: a branch rewritten, a side left empty
       <vault>:turned-away-<n>  n files the last pass could not carry across
       <vault>:failing-<n>m     passes have failed for n minutes, longer than FAILING_MAX
@@ -381,6 +425,9 @@ def verdict(status_path: str, clock=time.time) -> list[str]:
         age = now - int(status["updated"])
         if age > HEALTH_MAX_AGE:
             found.append(f"loop-stalled-{age // 60}m")
+        fence = status.get("fence")
+        if fence and fence["open_since"]:
+            found.append("fence-open")
         route = status.get("route")
         if route and not route["ready"]:
             awaited = now - _epoch(route["awaited_since"])

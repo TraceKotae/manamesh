@@ -12,7 +12,12 @@
 #     file that is off must be refused by it;
 #   * a vault's tree page is named twice — here, where it is committed, and in obsidianai's
 #     profiles, where it is drawn for a run and never committed — and the suite holds the two to
-#     each other: a page obsidianai draws that this worker does not commit is nobody's on `main`.
+#     each other: a page obsidianai draws that this worker does not commit is nobody's on `main`;
+#   * the worker's fence is several files that must agree (fence.nix, compose.yaml, image.nix,
+#     the settings), and each way they can come apart leaves a seat that is open or one that
+#     reaches nothing: the pod's declaration is read here and held to the rules as rendered.
+#     What the rules DO to a packet is not asked here — the forge's job containers cannot make a
+#     network namespace — but in ./fence-rig.sh, by hand.
 #
 # The suite takes about five minutes, most of it `test_crash.py` — a pass killed at each of its
 # eight steps and run again, for every flow — and `test_fuzz.py`'s seeded random writers. It is
@@ -21,9 +26,16 @@
 # The body takes that file as an argument (app/silverbullet/git-lfs-check.nix's shape): flake.nix
 # hands it the value from msa2's own unit, and a workstation that may not evaluate a host builds
 # the same body with app.nix's `configFile`.
-{ pkgs, shippedConfig }:
+{ pkgs
+, shippedConfig
+  # the script msa2's unit hands the pod's `fence` seat; a workstation gives none and the body
+  # reads fence.nix's own rendering, which differs only where the box names another address space
+, shippedFence ? null
+}:
 let
   app = import ./app.nix { inherit pkgs; };
+  fence = import ./fence.nix { inherit pkgs; };
+  fenceScript = if shippedFence == null then "${fence.script}" else shippedFence;
   # named below so the recipe is built here, with the plain package set, whether or not a pod
   # loads it yet: a recipe that does not build must not wait for the landing that enables it
   image = import ./image.nix { inherit pkgs; };
@@ -32,7 +44,9 @@ pkgs.runCommand "silverbullet-sync-tests"
 {
   env.PYTHONDONTWRITEBYTECODE = "1";
   nativeBuildInputs = [ app.testEnv ] ++ app.tools;
-  inherit shippedConfig;
+  inherit shippedConfig fenceScript;
+  fenceExpected = fence.expected;
+  imageEtc = image.etc;
 } ''
   set -o pipefail
   fail() { echo "silverbullet-sync check: $*" >&2; exit 1; }
@@ -43,6 +57,12 @@ pkgs.runCommand "silverbullet-sync-tests"
   export PYTHONPATH=${app.package}/lib
   export SILVERBULLET_SYNC_SHIPPED_CONFIG=$shippedConfig
   export SILVERBULLET_SYNC_OBSIDIANAI_PROFILES=${../obsidianai/config/vault-profiles.yaml}
+  # the fence as the pod has it: its rules as data, its script, the pod's declaration, and the
+  # file the image looks names up in (src/tests/test_fence.py, "the pod as it is declared")
+  export SILVERBULLET_SYNC_FENCE_EXPECTED=$fenceExpected
+  export SILVERBULLET_SYNC_FENCE_SCRIPT=$fenceScript
+  export SILVERBULLET_SYNC_COMPOSE=${./compose.yaml}
+  export SILVERBULLET_SYNC_NSSWITCH=$imageEtc/etc/nsswitch.conf
   ( cd ${./src/tests} && python3 -m pytest -q -p no:cacheprovider -rs . ) | tee $TMPDIR/pytest.log
   if grep -q -E '[0-9]+ skipped' $TMPDIR/pytest.log; then
     fail "a test was skipped here, where every one must run"
@@ -59,6 +79,10 @@ pkgs.runCommand "silverbullet-sync-tests"
   grep -q 'unknown key(s) vualts' $TMPDIR/off.err || fail "the refusal does not name the key"
 
   test -x ${image} || fail "the image recipe gave no stream script"
+
+  # the fence seat's script as the box renders it must at least be a shell script the seat's own
+  # sh can read — the sidecar's image is busybox's. What it does is ./fence-rig.sh's to show.
+  ${pkgs.busybox}/bin/busybox sh -n "$fenceScript" || fail "the fence's script does not parse"
 
   # the worker's seat runs under docker's init. Without one the worker is the seat's first
   # process and inherits every helper git leaves behind, which it never collects: 149 defunct

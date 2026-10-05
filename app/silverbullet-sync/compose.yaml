@@ -1,11 +1,13 @@
 # app/silverbullet-sync/ — keeps a vault repo and its SilverBullet twin equal (ADR-0092).
 #
-# Two seats in the sidecar's ONE network namespace (ADR-0003), lane 2 (ADR-0080): the NetBird
-# sidecar and the worker. NO listener and no nginx: nothing reaches this pod, and its group is no
-# policy's destination. What the worker reaches is GitLab and ntfy, each on :443 — srv_acc_gitlab
-# and srv_acc_ntfy in netbird/groups.tf — and, like every pod, the internet through docker's own
-# egress, which the sidecar needs for the mesh; the LAN, the other workloads on msa2 and msa2's own
-# ports are closed to it by the container fence (ADR-0068).
+# Three seats in the sidecar's ONE network namespace (ADR-0003), lane 2 (ADR-0080): the NetBird
+# sidecar, the worker, and `fence`, which runs once before the worker. NO listener and no nginx:
+# nothing reaches this pod, and its group is no policy's destination. What the worker reaches is
+# GitLab and ntfy, each on :443 — srv_acc_gitlab and srv_acc_ntfy in netbird/groups.tf — AND
+# NOTHING ELSE: the pod's namespace holds rules of its own for the worker's uid, which keep it off
+# the internet, off loopback and off every resolver, while the sidecar keeps the internet it needs
+# for the mesh (fence.nix; ADR-0092 decision 8). The LAN, the other workloads on msa2 and msa2's
+# own ports are closed to the whole pod by the container fence (ADR-0068).
 #
 # WHAT IT DOES: holds one ntfy topic's stream open; a push to a vault repo or to its twin wakes a
 # pass, and once an hour it looks whether or not it heard anything. A pass is git plumbing in a
@@ -35,7 +37,46 @@ services:
       net.ipv4.conf.all.src_valid_mark: "1"   # kernel WireGuard fwmark routing
     volumes:
       - nb-state:/var/lib/netbird        # persist the peer identity across down/up
+    # The two hosts the worker asks, by their mesh addresses (kestra's pod pins the same two;
+    # siblings share the namespace owner's /etc/hosts). THE WORKER HAS NO RESOLVER: its fence
+    # refuses it the pod's own, the NetBird agent's, which answers public names as well — a name
+    # asked is a few bytes sent out. Its image looks names up in this file alone (image.nix).
+    # RE-PIN when GitLab's or ntfy's peer is enrolled anew: the worker's passes then fail, and
+    # its row says so after twenty minutes. checks.silverbullet-sync fails when the settings
+    # name a host that is not pinned here.
+    extra_hosts:
+      - "gitlab.manamesh.org:100.94.197.53"
+      - "ntfy.manamesh.org:100.94.40.26"
     restart: unless-stopped
+
+  # The worker's fence: ONE RUN, before the worker starts. It installs the rules that keep what
+  # uid 1800 sends inside the mesh, reads them back, and ends 0 only when they read as written
+  # (fence.nix has the rules and why; the script is rendered there and arrives as a path in the
+  # unit's environment, the settings file's shape). The sidecar's own image, for its iptables;
+  # root with NET_ADMIN and no other capability, on a read-only root.
+  # It runs when the pod is brought up and at no other time. docker makes the namespace anew
+  # when the sidecar is restarted ALONE, and a worker restarted after that would be in a
+  # namespace nobody fenced — so the worker itself asks a public address before every pass and
+  # syncs nothing while one answers, and msa2's reporter reads the rules where the worker is
+  # (README, "The fence"). A pod that is restarted as a whole — its unit — is fenced again.
+  fence:
+    image: ${NETBIRD_IMAGE:?store-loaded sidecar (modules/netbird-sidecar-image.nix -> service-pod.nix, every pod)}
+    container_name: silverbullet-sync-fence
+    network_mode: "service:sidecar"      # the rules live in the pod's one namespace
+    depends_on:
+      - sidecar
+    restart: "no"                        # one run; again at every pod up
+    user: "0:0"
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    entrypoint: ["/bin/sh", "/fence.sh"]
+    volumes:
+      - ${SILVERBULLET_SYNC_FENCE:?the fence's script (app/silverbullet-sync/fence.nix -> services.nix)}:/fence.sh:ro
 
   # The worker, as uid 1800 (a uid of its own, the 100-step convention: silverbullet 1700), with a
   # read-only root, no capabilities and no way to gain one. It holds one secret, the token of its
@@ -54,7 +95,12 @@ services:
     network_mode: "service:sidecar"      # one mesh identity for the pod
     init: true
     depends_on:
-      - sidecar
+      sidecar:
+        condition: service_started
+      # never before its fence: a fence seat that ends badly leaves the worker unstarted and the
+      # pod's unit failed, by name
+      fence:
+        condition: service_completed_successfully
     user: "1800:1800"
     read_only: true
     tmpfs:

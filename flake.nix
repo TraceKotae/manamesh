@@ -229,6 +229,11 @@
           shippedConfig =
             self.nixosConfigurations.msa2.config.systemd.services.manamesh-pod-silverbullet-sync.environment.SILVERBULLET_SYNC_CONFIG
               or (throw "checks.silverbullet-sync: msa2's manamesh-pod-silverbullet-sync unit sets no SILVERBULLET_SYNC_CONFIG, which app/silverbullet-sync/compose.yaml binds into the worker seat (hosts/msa2/services.nix)");
+          # the script of the worker's fence, the same way: without it the pod's `fence` seat has
+          # nothing to run, compose refuses the pod, and the worker never starts
+          shippedFence =
+            self.nixosConfigurations.msa2.config.systemd.services.manamesh-pod-silverbullet-sync.environment.SILVERBULLET_SYNC_FENCE
+              or (throw "checks.silverbullet-sync: msa2's manamesh-pod-silverbullet-sync unit sets no SILVERBULLET_SYNC_FENCE, which app/silverbullet-sync/compose.yaml binds into the fence seat (hosts/msa2/services.nix)");
         };
 
         # vaultwarden's lane-1 INVARIANTS ([[service-shape-migrate-vaultwarden]]) — the

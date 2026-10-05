@@ -29,6 +29,12 @@ in
   # it (ADR-0068 amendment #4), and the start then cost one and a half to nearly four minutes
   # (src/sbsync/route.py; README, "Reach"). The suite holds that this stays switched on.
   wait_for_interface = true;
+  # Public addresses that must NOT accept a connection from the worker's seat. It is to reach the
+  # mesh and nothing else (./fence.nix): before every pass the loop asks these, and while one of
+  # them answers it syncs nothing and the row says `fence-open`. Addresses, never names — the
+  # seat has no resolver — and two of them, run by two parties: a fence that is there refuses
+  # both in the same millisecond, and one that is not is seen even when one of them is away.
+  off_the_internet = [ "1.1.1.1:443" "9.9.9.9:443" ];
   # the token is offered to this origin and to no other; a vault's repos must sit under it
   credential = {
     inherit origin;

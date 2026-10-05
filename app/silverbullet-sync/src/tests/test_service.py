@@ -729,6 +729,9 @@ def test_good_settings_are_read():
     (["extra"], 1, "unknown key(s) extra"),
     (["wait_for_interface"], "false", "true or false"),
     (["wait_for_interface"], 1, "true or false"),
+    (["off_the_internet"], "1.1.1.1:443", "a list of address:port"),
+    (["off_the_internet"], ["one.one.one.one:443"], "not an IPv4 address"),
+    (["off_the_internet"], ["100.94.197.53:443"], "not a public address"),
 ])
 def test_settings_that_are_off_are_refused_by_name(path, value, words):
     with pytest.raises(configmod.ConfigError) as refused:

@@ -317,3 +317,12 @@ got no answer at 15:52Z, the internet still did, the row went from `reached-as-h
 on its next look, and the first start of a seat under the chain was in the kernel's log as
 dropped. Tasks: [[container-mesh-as-host]], whose Log has every measurement, and
 [[meshcanary-answered-through-msa2]].)*
+
+*(Amended 2026-10-05 #5 — **a pointer: one pod fences one of its own seats.** This ADR's chains
+are msa2's and treat a pod as one sender. silverbullet-sync's pod carries rules of its own
+inside its network namespace, keyed on its worker's uid, which keep that seat off the internet,
+off loopback and off every resolver while its sidecar keeps what the mesh needs — ADR-0092's
+amendment of the same day, `app/silverbullet-sync/fence.nix`. They read this ADR's address space
+(`manamesh.containerEgress.meshSpaces`), refuse where these chains drop, because a refusal there
+never leaves the pod, and are that pod's alone (Daniel: *"2. this pod alone"*). Nothing in this
+ADR's chains changes.)*

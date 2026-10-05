@@ -9,6 +9,10 @@
   verdict  is there anything a person should look at? read from status.json, or from the file
            given — msa2's reporter gives it the file, and needs no settings for that. Prints one
            token per finding, comma-separated, and nothing when there is none; always exits 0
+  fence-verdict EXPECTED V4 V6
+           are the fence's rules in place? EXPECTED is fence.nix's file, V4 and V6 are what
+           `iptables -S` and `ip6tables -S` printed in the namespace the worker is in. msa2's
+           reporter runs it; it reads no settings. Tokens as `verdict` prints them; exits 0
   config   read the settings and say what they are; exit 2 when they are refused
 """
 from __future__ import annotations
@@ -22,6 +26,7 @@ import threading
 import urllib.request
 
 from . import config as configmod
+from . import fence as fencemod
 from . import service as servicemod
 from .git import GitError, Repo
 
@@ -52,7 +57,12 @@ def cmd_run(cfg: configmod.Config) -> int:
 
 
 def cmd_once(cfg: configmod.Config) -> int:
-    records = servicemod.Service(cfg).pass_all("hand")
+    service = servicemod.Service(cfg)
+    records = service.pass_all("hand")
+    if service.fence and service.fence["open_since"]:
+        print(f"no pass was made: {service.fence['answered']} accepted a connection from this "
+              "seat, which is to reach the mesh and nothing else", file=sys.stderr)
+        return 1
     for record in records:
         print(json.dumps(record.dump(), sort_keys=True))
     return 0 if all(r.clean for r in records) else 1
@@ -86,9 +96,30 @@ def cmd_check(cfg: configmod.Config, urls: list[str]) -> int:
         except Exception as e:                       # every way a URL can fail is a FAIL line
             ok = False
             print(f"FAIL  {cfg.poke_url}: {type(e).__name__}: {e}")
+    if cfg.off_the_internet:
+        hit = fencemod.answered(cfg.off_the_internet)
+        if hit:
+            ok = False
+            print(f"FAIL  the seat is to be off the internet, and {hit} accepted a connection")
+        else:
+            asked = ", ".join(f"{a}:{p}" for a, p in cfg.off_the_internet)
+            print(f"ok    off the internet: none of {asked} accepted a connection")
     if not urls and not cfg.poke_url:
         print("nothing to check: no repository given or configured, and no stream")
     return 0 if ok else 1
+
+
+def cmd_fence_verdict(expected: str, listing4: str, listing6: str) -> int:
+    def text(path: str) -> str:
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                return fh.read()
+        except OSError:
+            return ""                    # a listing that is not there is one nobody could take
+    with open(expected, encoding="utf-8") as fh:
+        wanted = json.load(fh)
+    print(",".join(fencemod.rules_verdict(wanted, text(listing4), text(listing6))))
+    return 0
 
 
 def cmd_health(cfg: configmod.Config) -> int:
@@ -128,9 +159,14 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("urls", nargs="*")
     verdict = sub.add_parser("verdict")
     verdict.add_argument("status", nargs="?")
+    fence = sub.add_parser("fence-verdict")
+    for name in ("expected", "listing4", "listing6"):
+        fence.add_argument(name)
     args = parser.parse_args(argv)
     if args.command == "verdict" and args.status:
         return cmd_verdict(args.status)          # a file was given: no settings are read
+    if args.command == "fence-verdict":
+        return cmd_fence_verdict(args.expected, args.listing4, args.listing6)
     cfg = _load(args.config)
     if args.command == "verdict":
         return cmd_verdict(os.path.join(cfg.state_dir, "status.json"))

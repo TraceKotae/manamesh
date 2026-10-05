@@ -15,6 +15,18 @@
 # (checks.silverbullet-sync). It prints one token per finding and nothing when there is none —
 # never a file's name, which would travel on to ntfy and mail.
 #
+# THE FENCE IS READ HERE TOO, from the other side ([[sync-worker-seat-off-the-internet]]). The
+# worker asks a public address before every pass and says `fence-open` when one answers — but no
+# answer is not proof of a fence, an uplink that is down is as silent. So this unit reads the
+# rules themselves, in the network namespace the WORKER is in — entered by the worker's own
+# process, never the sidecar's: after a sidecar restarted alone the two are different namespaces,
+# and the sidecar's is the one nobody fenced — and hands both listings to the worker's own
+# `fence-verdict` with the rules as ./silverbullet-sync-fence.nix renders them. Its tokens join
+# the row's: `fence-not-hooked`, `fence-rules-differ`, and `fence-unread` when a listing could
+# not be taken although the worker runs. A worker that is NOT running is behind no fence and
+# syncs nothing: nothing is said of the fence then, and `loop-stalled` and hosts_msa2 say that
+# it is down.
+#
 # Reuses GATUS_PUSH_TOKEN (declared in health-publisher.nix, co-imported on msa2).
 { config, pkgs, ... }:
 let
@@ -26,13 +38,15 @@ let
   status = "/var/lib/silverbullet-sync/status.json";
 
   app = import ../../app/silverbullet-sync/app.nix { inherit pkgs; };
+  fence = import ./silverbullet-sync-fence.nix { inherit config pkgs; };
+  worker = "silverbullet-sync-worker"; # the seat's container_name (app/silverbullet-sync/compose.yaml)
 in
 {
   systemd.services.silverbullet-sync-reporter = {
     description = "Push what silverbullet-sync's passes found to Gatus on the Pi (ADR-0092)";
     after = [ "network-online.target" ];
     wants = [ "network-online.target" ];
-    path = [ pkgs.curl pkgs.coreutils ];
+    path = [ pkgs.curl pkgs.coreutils pkgs.docker pkgs.iptables pkgs.util-linux ];
     serviceConfig.Type = "oneshot";
     script = ''
       set -uo pipefail
@@ -40,11 +54,24 @@ in
       # The exit status is read, not just the output (the gpu-hold-reporter rule): a verdict that
       # crashes prints nothing, and silence must never push green. A status file that is missing
       # or unreadable is NOT a crash — the verdict says so in a token of its own.
-      if err="$(${app.appRoot}/bin/silverbullet-sync verdict ${status} 2>/dev/null)"; then
-        if [ -z "$err" ]; then ok=true; else ok=false; fi
-      else
-        ok=false; err="checker-crashed"
-      fi
+      err="$(${app.appRoot}/bin/silverbullet-sync verdict ${status} 2>/dev/null)" \
+        || err="checker-crashed"
+      # The fence, where the worker is (header). `docker inspect` answers 0 for a seat that is
+      # not running and fails for one that does not exist: neither is a worker behind a fence.
+      pid="$(docker inspect -f '{{.State.Pid}}' ${worker} 2>/dev/null || true)"
+      case "$pid" in
+        ""|0|*[!0-9]*) ;;
+        *)
+          work="$(mktemp -d)"
+          nsenter -t "$pid" -n iptables -S > "$work/v4" 2>/dev/null || : > "$work/v4"
+          nsenter -t "$pid" -n ip6tables -S > "$work/v6" 2>/dev/null || : > "$work/v6"
+          found="$(${app.appRoot}/bin/silverbullet-sync fence-verdict ${fence.expected} "$work/v4" "$work/v6" 2>/dev/null)" \
+            || found="fence-checker-crashed"
+          rm -rf "$work"
+          [ -z "$found" ] || err="''${err:+$err,}$found"
+          ;;
+      esac
+      if [ -z "$err" ]; then ok=true; else ok=false; fi
       # Best-effort: a failed push (Pi unreachable) is itself caught by Gatus's heartbeat
       # (the dead-man's-switch), so swallow curl errors and NEVER fail this unit. The findings
       # are handed over url-encoded: a token carries a vault's name and a colon.

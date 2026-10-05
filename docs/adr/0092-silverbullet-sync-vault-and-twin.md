@@ -57,6 +57,27 @@
   pass until the kernel would send to GitLab and to ntfy from another address than the pod's
   default route gives, asks each to accept one connection, and only then passes; a wait that
   does not end is a red of its own. The fence is the next landing and its own amendment.
+- Amended: 2026-10-05 — **the worker's seat reaches the mesh and nothing else: built** (decision
+  8, decision 11, Consequences; session 9 of [[research-silverbullet]],
+  [[sync-worker-seat-off-the-internet]]). Daniel's calls, each to a question of the agent's: the
+  fence is this pod's alone and nothing the pod mold offers — *"2. this pod alone"*; the worker
+  itself refuses to sync when a public address answers it — *"4. as recommended"*; and, once the
+  session had measured that the pod's resolver answers public names from inside the seat, so
+  that a fence which left the worker its resolver would have left the token a way out a few
+  bytes a query: no resolver for the worker, GitLab's and ntfy's mesh addresses pinned in the
+  pod as Kestra's pod pins them, the seat sending into the mesh interface and nowhere else,
+  loopback included — *"B as recommended is ok."* That last call replaces, for this pod, his
+  *"9c) -> ok"* of the same day (the pod finds the two names through the mesh zone).
+  What is built: rules in the pod's own network namespace for what uid 1800 sends, defined once
+  (`app/silverbullet-sync/fence.nix`) and installed by a seat of the pod that runs once before
+  the worker; the worker asking two public addresses before every pass; and msa2's reporter
+  reading the rules in the namespace the worker is in. **The agent's choices inside those
+  calls, his to overrule:** the rules refuse where msa2's fence drops — a refusal here never
+  leaves the namespace, and tells the worker's own socket at once where a drop is a wait of
+  minutes inside git; the mesh is accepted by its address space *and* its interface, as he
+  chose for msa2's chain (*"3. both"*); IPv6 is refused whole; the worker asks before every
+  pass, where the question put to him said every start; and the rules are read from outside as
+  well, which he was not asked.
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, the default),
   [0075](0075-store-built-images.md) (the image is a nix recipe),
   [0091](0091-silverbullet-pages-written-together.md) (the SilverBullet it serves),
@@ -172,6 +193,18 @@ must not reach the twin's token; and obsidianai is six job types already.
    investigation Daniel asked for on 2026-10-05 ([[sync-worker-internet-fence]]), and the seat
    stays as built until it answers. *(Amended 2026-10-05: it answered the same day, and the
    answer is his — the seat is to be kept off the internet; see the header. Not built yet.)*
+   *(Amended 2026-10-05, built — the header's last amendment. This decision now reads: the
+   worker's seat reaches GitLab and ntfy on the mesh and nothing else. The pod's namespace
+   holds a chain of rules for what uid 1800 sends — accepted to the mesh's address space out of
+   the pod's mesh interface, refused everywhere else, loopback and IPv6 included — installed by
+   a seat that runs once before the worker and reads them back. The sidecar, as root, keeps the
+   internet it needs. The worker has no resolver: the pod's own is the agent's and answers
+   public names, so the two hosts' mesh addresses are pinned in the pod and the image looks
+   names up in that file alone, which replaces "through the mesh zone" above for this pod. The
+   seat runs only when the pod is brought up, and docker makes the namespace anew when the
+   sidecar restarts alone; against that the worker asks a public address before every pass and
+   syncs nothing while one answers, and msa2 reads the rules where the worker is. It is the
+   estate's first pod with rules of its own in its namespace, and this pod's alone.)*
    The two doors stay two: the worker has no account, no token
    and no route at SilverBullet (amended 2026-10-05). A space hears of the worker's pushes through
    msa2, which watches the file the worker appends its record of a pass to and never reads it
@@ -196,7 +229,10 @@ must not reach the twin's token; and obsidianai is six job types already.
     verdict means anything — a push never heard about, for two hours after it was found, a loop
     that stopped stamping, a tree page that could not be drawn (decision 12), a wait for the
     pod's own interface that has lasted more than twenty minutes (amended 2026-10-05,
-    `no-interface-Nm`), and a status that cannot be read. A held file is not a fault. The row
+    `no-interface-Nm`), a public address that answers the worker's seat (amended 2026-10-05,
+    `fence-open`, at once), the fence's rules read by msa2 in the worker's namespace and found
+    not hooked, different or unreadable (the same amendment), and a status that cannot be read.
+    A held file is not a fault. The row
     names a vault and a count and never a file: its text travels on to ntfy and by mail. **The
     verdict is the worker's own command**, in the package the image carries and run by msa2's
     reporter from the store, where the estate's other pushed rows keep a checker beside their
@@ -268,6 +304,17 @@ must not reach the twin's token; and obsidianai is six job types already.
   2026-10-05, the same day: the worker no longer makes that request. It waits for a route of its
   pod's own before its first pass — the header's amendment — so what a start costs is the time
   the interface and its peers take.)*
+- The two hosts the worker asks are pinned by address in the pod (amended 2026-10-05). When
+  GitLab's or ntfy's peer is enrolled anew its mesh address changes, the worker's passes fail,
+  and the row says so after twenty minutes; the pin in `compose.yaml` is the cure. The gate
+  holds that every host the settings name is pinned, and to an address in the mesh's space.
+- A fenced pod is cured as a whole. Its fence is installed when the pod is brought up; a
+  sidecar restarted alone leaves the worker without an interface, and a worker restarted alone
+  after that is in a namespace without rules, where it refuses to sync and the row is red.
+  `systemctl restart manamesh-pod-silverbullet-sync` puts both right (amended 2026-10-05).
+- What the fence does not close (amended 2026-10-05): the worker writes both repos of every
+  vault, and reaches ntfy, where every peer that reaches ntfy reads a topic. It takes away the
+  way out of the mesh, not what the worker may do inside it.
 - The worker's record of a pass has a second reader that reads nothing: msa2's path unit starts a
   look at the SilverBullet space the moment `records/<vault>.jsonl` is closed after a write. So a
   line has to be appended for every pass that pushed a twin — which the loop does for every pass
