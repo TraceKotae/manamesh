@@ -91,6 +91,14 @@
   cannot mark a packet, so what the rule lets out is what the first rule let in, wrapped — and
   it was put into the live pod by hand at 22:56Z, four minutes after the landing, until this
   landed. The rig has a real tunnel now and fails on the rules as they first landed.
+  **Landed 2026-10-05** as !1100 (the wait), !1101 (the fence) and !1102 (this repair), and read
+  back from msa2 the same night: a start of the pod costs one to three seconds where it had cost
+  up to four minutes; from inside the worker's seat GitLab and ntfy answer and both public
+  addresses, both resolvers and loopback are refused at once; a wait for the interface that did
+  not end, a hand-made rule in the fence's chain, and a worker restarted into a namespace
+  without rules each turned the row red by its own name, and the last was cured by restarting
+  the pod. Tasks: [[silverbullet-sync-waits-for-its-interface]] and
+  [[sync-worker-seat-off-the-internet]], whose Logs have every measurement.
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, the default),
   [0075](0075-store-built-images.md) (the image is a nix recipe),
   [0091](0091-silverbullet-pages-written-together.md) (the SilverBullet it serves),

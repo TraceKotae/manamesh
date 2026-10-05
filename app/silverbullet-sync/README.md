@@ -164,6 +164,10 @@ certificate bundle (`image.nix`, `app.nix`).
   - A worker restarted alone into a namespace that already has the interface waits for nothing:
     measured 2026-10-05, 18:38:04Z, before this was built, its first pass went through in the
     second after its start.
+  - **The wait that does not end**, fired on msa2 that evening: the pod's agent taken down and
+    the worker restarted alone at 22:22Z. It asked nothing for 21 minutes — no request of its
+    street in msa2's log — the row was red with `no-interface-21m` from 22:43:29Z, and two seconds
+    after the agent was back the worker went on by itself.
   - **What a start costs now**, measured on msa2 the evening it landed, 2026-10-05, on three
     starts of the pod (the worker's own at 22:18:44Z, 22:20:27Z and 22:20:35Z): 1.1 seconds of
     waiting each time — first `default-route`, then `no-answer` while the agent had its
@@ -264,6 +268,15 @@ down is as silent — which is why both look.
 `systemctl restart manamesh-pod-silverbullet-sync` on msa2. The seat runs again, in the namespace
 the pod then has. Never restart the worker's container alone.
 
+**As measured on msa2, 2026-10-05** ([[sync-worker-seat-off-the-internet]]'s Log has each). From
+inside the seat, where before the fence every one of these had answered: both public addresses
+refused in under a millisecond, the pod's resolver and docker's refused, `example.com` not found,
+GitLab answering in 53 ms and ntfy in 21, a Git LFS object of 1 MB fetched with the right
+checksum; the sidecar reaching the internet. A start of the pod behind the fence: the seat done
+in 70 ms, the worker's first pass through one second after its start. The sidecar restarted
+alone and the worker after it: `NOT SYNCING` in the worker's log, no pass, and the row red with
+`fence-open,fence-not-hooked`; the pod's unit restarted, and green within the minute.
+
 **What the fence does not close.** The worker still writes both repos of every vault, which is
 its job, and still reaches ntfy, where every peer that reaches ntfy can read a topic. The fence
 takes away the way out of the mesh, not what the worker may do inside it.
@@ -291,6 +304,9 @@ tail -n 3 /var/lib/silverbullet-sync/records/<vault>.jsonl \
   | docker exec -i silverbullet-sync-worker python3 -m json.tool --json-lines   # what the last passes did
 docker logs --tail 50 silverbullet-sync-worker             # one line per pass that did something
 docker exec silverbullet-sync-worker silverbullet-sync check   # can it reach what it needs, right now?
+docker logs silverbullet-sync-fence                          # what the fence seat installed and read back at the pod's last start
+nsenter -t "$(docker inspect -f '{{.State.Pid}}' silverbullet-sync-worker)" -n iptables -S    # the rules where the worker is
+docker start -a silverbullet-sync-fence                      # the seat again, by hand: 0, or 1 with what it wanted and what it read
 ```
 
 - `verdict` is what the Gatus row is pushed from: one token per finding (the list is under
@@ -312,6 +328,11 @@ docker exec silverbullet-sync-worker silverbullet-sync check   # can it reach wh
   merge commits), and `notes`.
 - `check` asks every configured repo for its branches with the worker's own credential and opens
   the stream once; `check <url>` asks one repo. It never prints the token, only whether it is set.
+  Its last line is the fence's: `ok    off the internet: none of … accepted a connection`, or a
+  `FAIL` that names the public address which did.
+- The rules are read from the worker's namespace, by its own process — after a sidecar restarted
+  alone the sidecar's namespace is another one. `ip6tables -S` there is the other family. Running
+  the seat again by hand installs the same rules over themselves and changes nothing.
 - A held file is not a fault: it is a conflict waiting in the SilverBullet page. Save the page
   without the marker lines and the next pass carries the result to the vault repo.
 - A refused file stays refused, and named, until its cause is gone; nothing has to be reset.
