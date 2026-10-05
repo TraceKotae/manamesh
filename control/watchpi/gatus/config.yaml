@@ -364,6 +364,24 @@ endpoints:
       - type: email
       - type: ntfy
 
+  # silverbullet-research: does the name sb-research.manamesh.org lead to the space "Research DE"?
+  # /.ping cannot say: SilverBullet answers a hostname no space is bound to with the space at /, Notes —
+  # measured on the live pod on 2026-10-05, before the space existed, when this name answered 200 as Notes
+  # (ADR-0091, Consequences). The app's manifest gives the space's name without a login, so that is what
+  # is asked: red when the name stops resolving, the door does not answer, or another space answers there
+  # — a binding that was lost or changed. Whether the space is level with its repository is the pushed
+  # row `silverbullet-spaces` below; this row is the name and the binding, seen from outside.
+  - name: silverbullet-research
+    group: services
+    url: "https://sb-research.manamesh.org/.client/manifest.json"
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY].name == pat(Research*Germany)"       # pat(): the name has a blank in it
+    alerts:
+      - type: email
+      - type: ntfy
+
   - name: craig
     group: services
     url: "https://craig.manamesh.org/"

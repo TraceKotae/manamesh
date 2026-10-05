@@ -470,3 +470,17 @@ resource "netbird_dns_record" "silverbullet" {
   type    = "A"
   content = data.netbird_peer.silverbullet.ip
 }
+
+# sb-research — the SilverBullet space "Research DE" on a hostname of its own (ADR-0091 decision 5;
+# [[silverbullet-research-space]]; Daniel, 2026-09-29: "lets go with sb-research.manamesh.org (sb meaning
+# silverbullet)"). A second name on the SAME peer and the same door: acc_silverbullet -> scar_silverbullet:443
+# reaches it, the pod's nginx answers it on its one block, and SilverBullet decides by the name which space
+# answers — the space is bound to this name in hosts/msa2/silverbullet-users.nix, which was landed FIRST:
+# a name no space is bound to is answered by the space at /, Notes. The Pi's Gatus asks this name which
+# space answers (control/watchpi/gatus/config.yaml, `silverbullet-research`).
+resource "netbird_dns_record" "sb_research" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "sb-research.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.silverbullet.ip
+}

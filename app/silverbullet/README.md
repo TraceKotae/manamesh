@@ -14,7 +14,8 @@ beside Obsidian and obsidianai ([[research-silverbullet]]).
 
 ## Who can reach it, and who can sign in
 
-- **Reaching the page** is `acc_silverbullet` in `netbird/groups.tf` — Daniel's four devices for now.
+- **Reaching the page** is `acc_silverbullet` in `netbird/groups.tf` — Daniel's four devices for now. The
+  group reaches the pod, so it reaches every space's name; who may open a space is its members (§The spaces).
 - **Signing in** is through Authentik: *Sign in with manamesh* on SilverBullet's sign-in page, then the
   Authentik password and phone code at `auth.manamesh.org` ([[silverbullet-sso]]). SilverBullet's server
   checks the sign-in there itself, through one of the pod's two ways out onto the mesh: Authentik's
@@ -25,9 +26,10 @@ beside Obsidian and obsidianai ([[research-silverbullet]]).
   handed to nobody.
 - **A new person** is four entries in one MR (`new-user-onboarding.md` §5): an Authentik account, their name
   in Authentik's `silverbullet` group, their devices in `acc_silverbullet`, and their account in
-  `hosts/msa2/silverbullet-users.nix`. Anyone with write access runs code in every other member's browser
-  (SilverBullet's Space Lua) and can make the server fetch for them (§What a writer's script may fetch),
-  so write access is an access decision, not a convenience.
+  `hosts/msa2/silverbullet-users.nix` — and there their name in the `members` of each space they are to
+  write in: an account that is no space's member opens none. Anyone with write access runs code in every
+  other member's browser (SilverBullet's Space Lua) and can make the server fetch for them (§What a
+  writer's script may fetch), so write access is an access decision, not a convenience.
 
 ## Accounts
 
@@ -61,7 +63,7 @@ page are in the app's *Revisions*.
 
 - **Notes**, at `/` of `silverbullet.manamesh.org`: pages written together, with no repository behind
   them (`/var/lib/silverbullet/spaces/<id>`).
-- **Research DE**, bound to a hostname of its own, `sb-research.manamesh.org`: the notes of the
+- **Research DE**, at `https://sb-research.manamesh.org`, a hostname of its own: the notes of the
   Research DE vault. Its folder, `/var/lib/silverbullet/spaces/research-de`, is a clone of the
   vault's twin repo `campaigns/research-de-sb`, and SilverBullet's own Git sync commits, merges and
   pushes it (§GitLab). `silverbullet-sync` carries what it pushes into the vault's own repo, and what
@@ -71,8 +73,13 @@ page are in the app's *Revisions*.
 **A hostname no space is bound to is answered by Notes.** SilverBullet sends every name it does not know
 to the space at `/` (2.11.1, `multi/registry.rs`). Measured on the live pod on 2026-10-05, before the
 Research space existed: asked for as `sb-research.manamesh.org`, it answered as Notes. So `/.ping` does
-not say which space a name leads to. The name in the app's manifest does, and it needs no login:
-`/.client/manifest.json`, `name`. The accounts unit asks every declared name that question.
+not say which space a name leads to. The name in the app's manifest does, and it needs no login. The
+accounts unit asks every declared name that question, and so does the Pi's Gatus for a space on a name of
+its own (§Failure signals):
+
+```sh
+curl -s https://sb-research.manamesh.org/.client/manifest.json | jq -r .name     # Research DE
+```
 
 **How a space comes to be.** The `silverbullet-users` unit makes a declared space that is missing and
 asserts one that is there (§Accounts says when it runs):
@@ -98,7 +105,10 @@ that with the space's repository. When the two differ it signs in as `admin` and
 own sync for the space, which waits and says what it did. The unit looks every five minutes, and at
 once when `silverbullet-sync` has finished a pass that did something — a path unit on the file the
 worker appends a line to, under its state folder on msa2's own disk. So a push by Obsidian or
-obsidianai reaches the page without waiting for either clock.
+obsidianai reaches the page without waiting for either clock. Measured on 2026-10-05 with a note pushed
+to the vault's repo: `silverbullet-sync` had it on the twin 2.3 s later, msa2's look started four
+milliseconds after the worker had closed its record, and the note stood in the space's folder 1.7 s
+after that — four seconds from the push.
 
 Nothing of `silverbullet-sync` reaches SilverBullet for this: no account, no token, no mesh route, and
 its container reaches neither msa2 nor this pod. msa2 never reads the file it watches; it learns from
@@ -107,6 +117,21 @@ That is the isolation ADR-0091's decision 10 rests on. It was measured from insi
 before the unit was built, and the same probe is run again after every change to this path
 ([[silverbullet-research-space]]'s Log has each run). What the same look finds is the space's failure
 signal (§Failure signals).
+
+**A further space on a hostname of its own** is four entries, the first of them landed before the
+others — until a space is bound to a name, the name leads to Notes:
+
+1. the space, in `hosts/msa2/silverbullet-users.nix`, and its name on nginx's two `server_name` lines
+   (`config/nginx.conf`);
+2. the name's record in `netbird/dns.tf`, on this pod's peer;
+3. a Gatus row that asks the name which space answers (`control/watchpi/gatus/config.yaml`,
+   `silverbullet-research` is the mold);
+4. for a space kept equal with a vault: the vault's entry in `app/silverbullet-sync/vaults.nix`, with its
+   twin repo made first (that file's header).
+
+Signing in on such a name needs nothing at Authentik: SilverBullet sends every sign-in through the
+primary name and back, and the one address Authentik accepts stays the primary's
+(`app/authentik/blueprints/60-silverbullet.yaml`).
 
 Accounts and spaces are kept in the data folder's JSON files, which the server reads at start and
 overwrites on the next change, so a hand edit happens only with the pod stopped. What the Dashboard at
@@ -236,6 +261,9 @@ a twin and has no access to a vault's own repo (ADR-0091, decision 9).
 
 - **Gatus** `services_silverbullet` probes `/.ping` through nginx every two minutes — 200 with the body
   `OK` — and pages by email and ntfy.
+- **Gatus** `services_silverbullet-research` asks `sb-research.manamesh.org` for the app's manifest every
+  two minutes and wants the space's name in it: red when the name does not resolve, the door does not
+  answer, or another space answers there (§The spaces).
 - **docker's health mark** on `silverbullet-app` (the image's own check) turns `hosts_msa2` red
   (ADR-0033), as does a crash loop.
 - **The accounts and spaces check** (`silverbullet-users`, and its hourly twin) failing turns `hosts_msa2`
