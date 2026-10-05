@@ -18,6 +18,11 @@
 # git-lfs. It is bound into the setup and server seats as one static file from the store
 # (app/silverbullet/git-lfs.nix — the image itself stays the vendor's), and the server seat's environment
 # switches the LFS filter on. A space with no `.gitattributes` — Notes — never calls it.
+#
+# GITLAB ([[silverbullet-gitlab-route]], ADR-0091 decision 9): a space that is a clone of a vault's twin
+# repo is pushed by the server itself, as the GitLab account `silverbullet`. The pod reaches GitLab on
+# :443 (srv_acc_gitlab), and the account's token is in the SERVER seat's environment and nowhere else —
+# git reads it through a credential helper that answers for https://gitlab.manamesh.org alone.
 
 services:
   # NetBird sidecar — the pod's mesh identity (peer name `silverbullet`). Kernel-mode WireGuard is MANDATORY
@@ -142,7 +147,7 @@ services:
       # The hooks an LFS push needs are per repo, and nothing here installs them: git-lfs writes them into
       # a repo itself the first time its filter runs there (measured in a rig, 2026-10-04; Notes has
       # none). checks.silverbullet-git-lfs reads THESE lines and commits through them.
-      GIT_CONFIG_COUNT: "4"
+      GIT_CONFIG_COUNT: "5"
       GIT_CONFIG_KEY_0: filter.lfs.clean
       GIT_CONFIG_VALUE_0: git-lfs clean -- %f
       GIT_CONFIG_KEY_1: filter.lfs.smudge
@@ -151,6 +156,19 @@ services:
       GIT_CONFIG_VALUE_2: git-lfs filter-process
       GIT_CONFIG_KEY_3: filter.lfs.required
       GIT_CONFIG_VALUE_3: "true"
+      # GitLab ([[silverbullet-gitlab-route]]): the token of the `silverbullet` account, which pushes the
+      # twins (hosts/msa2/gitlab-users.nix), and the one setting that lets git use it. The token is in
+      # THIS seat's environment and nowhere else — not the setup seat's, not nginx's, no URL, no command
+      # line, no file under /data: a `.git/config` is a file a member of the space might read. git asks
+      # the helper below, which answers from the environment, and git-lfs asks git. The setting's key
+      # names the one origin it answers for, scheme and host: a remote anywhere else gets nothing. It is
+      # silverbullet-sync's helper (app/silverbullet-sync/src/sbsync/git.py), which carried fetch, push
+      # and LFS there. `$$` is compose's spelling of `$`. git stops reading at GIT_CONFIG_COUNT, so a
+      # sixth setting with the count left at 5 would be ignored without a word:
+      # checks.silverbullet-git-lfs holds the count to the lines and asks the helper.
+      SILVERBULLET_GITLAB_TOKEN: ${SILVERBULLET_GITLAB_TOKEN:?set SILVERBULLET_GITLAB_TOKEN (sops -> EnvironmentFile in services.nix)}
+      GIT_CONFIG_KEY_4: credential.https://gitlab.manamesh.org.helper
+      GIT_CONFIG_VALUE_4: '!f() { test "$$1" = get || exit 0; echo "username=oauth2"; echo "password=$${SILVERBULLET_GITLAB_TOKEN}"; }; f'
     volumes:
       - /var/lib/silverbullet:/data      # NVMe — users, spaces, sessions, each space's pages and git history
       # git-lfs, one static file from the store, read-only. /usr/local/bin is on the image's PATH and

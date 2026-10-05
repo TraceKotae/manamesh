@@ -148,10 +148,26 @@ declared in `hosts/msa2/gitlab-users.nix`. It is Maintainer on the twin repos li
 `app/silverbullet-sync/vaults.nix` — `campaigns/research-de-sb` today — and on nothing else: it can push
 a twin and has no access to a vault's own repo (ADR-0091, decision 9).
 
-The pod reaches GitLab on `:443` as a member of `srv_acc_gitlab` (`netbird/groups.tf`), for git and
-Git LFS over HTTPS; it finds the name through the mesh zone, which it receives as a member of
-`srv_acc_authentik`. No space uses the route yet, and the server holds no token yet: that is the next
-step of [[silverbullet-gitlab-route]].
+- **The route.** The pod reaches GitLab on `:443` as a member of `srv_acc_gitlab` (`netbird/groups.tf`),
+  for git and Git LFS over HTTPS. It finds the name through the mesh zone, which it receives as a member
+  of `srv_acc_authentik`.
+- **The token** is the account's one credential: a personal access token with `write_repository` alone
+  and no expiry, recorded in `app/gitlab/README.md`'s table, its value in
+  `app/silverbullet/secrets-gitlab.yaml`. It is in the **server seat's** environment and nowhere else —
+  not the setup seat's, not nginx's, no file under `/data`.
+- **How git finds it.** One more `GIT_CONFIG_*` setting in the server seat (`compose.yaml`): a credential
+  helper that answers from the environment, for `https://gitlab.manamesh.org` and for no other origin.
+  git-lfs asks git. It is the helper silverbullet-sync runs.
+- **Check it** on msa2: `docker exec silverbullet-app git ls-remote
+  https://gitlab.manamesh.org/campaigns/research-de-sb.git` lists the twin's `main`, and
+  `docker exec silverbullet-app git config --show-origin --get
+  credential.https://gitlab.manamesh.org.helper` names the setting, its origin `command line:`.
+- **No space uses it yet, and it has no failure signal of its own.** Nothing syncs through it until the
+  Research space exists; a token that stops working first shows there, as commits that are never pushed
+  ([[silverbullet-research-space]]).
+- **A new token:** revoke the old one and mint again (`app/gitlab/README.md`'s row has the call), then
+  put the value into the sops file — a new value in an existing file needs a YubiKey touch
+  (`docs/runbook-sops.md`). The file is in the pod's folder, so its landing restarts the pod.
 
 ## Failure signals
 
@@ -172,6 +188,8 @@ step of [[silverbullet-gitlab-route]].
 - **The gate** holds Git LFS before a change lands: `checks.silverbullet-git-lfs` takes the file msa2's unit
   binds and the settings from `compose.yaml`, commits through them, and fails when a seat does not bind the
   file, when the settings are missing or decide nothing, or when the file is not static (`git-lfs-check.nix`).
+  The same check holds the GitLab credential: the count of the settings matches the lines, the token is
+  named in the server seat alone, and the helper answers git for GitLab's origin and for no other.
 - **The gate** holds the `/.proxy` refusal too: `checks.silverbullet-proxy-refusal` fires every shape at a
   real nginx with the config the pod mounts, on both nginx lines the estate runs, and takes the names to
   refuse from `netbird/dns.tf` for every mesh service this README's `consumes:` lists — a new grant for the

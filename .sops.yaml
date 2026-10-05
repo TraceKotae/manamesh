@@ -297,6 +297,13 @@ creation_rules:
   - path_regex: app/silverbullet/secrets-oidc\.yaml$
     key_groups:
       - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
+  # SilverBullet's GitLab token ([[silverbullet-gitlab-route]]) — the one credential of the `silverbullet`
+  # account, which pushes the twins. A NEW file by the same precedent, created in a session without the
+  # YubiKey. One reader, the pod on msa2; the admin set recovers. Fold into app/silverbullet/secrets.yaml
+  # at the next attended sops session.
+  - path_regex: app/silverbullet/secrets-gitlab\.yaml$
+    key_groups:
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # Per-service pod secrets co-located in app/<svc>/secrets.yaml (ADR-0009-amended /
   # onboarding §4). Every service pod runs on msa2, so msa2 is the unattended decryptor;
   # the admin set recovers. NOT the watch-tower — the Pi has no business with app secrets.

@@ -15,6 +15,12 @@
 #   3. with the settings and no git-lfs to run, `git add` fails — nothing is stored raw behind them;
 #   4. a repo with no `.gitattributes` — the Notes space's shape — commits as before and gets no
 #      `.git/lfs`.
+# Since 2026-10-05 the same settings carry the GitLab credential ([[silverbullet-gitlab-route]]):
+#   5. the count is the number of settings. git reads GIT_CONFIG_KEY_n and _VALUE_n for n below
+#      GIT_CONFIG_COUNT and nothing above it, so a setting added with the count left alone is
+#      ignored without a word;
+#   6. the token is named in the server seat's environment and in no other seat's, and the helper
+#      hands it to git for https://gitlab.manamesh.org and for no other origin.
 { pkgs, gitLfs, compose }:
 pkgs.runCommand "silverbullet-git-lfs"
   {
@@ -51,7 +57,22 @@ pkgs.runCommand "silverbullet-git-lfs"
   for key, value in settings.items():
       if not isinstance(value, str):
           sys.exit(f"{key} is {value!r} in compose.yaml, not a string: quote it")
-      print(f"export {key}={shlex.quote(value)}")
+  # 5. the count and the settings beside it
+  n = int(settings["GIT_CONFIG_COUNT"])
+  want = {"GIT_CONFIG_COUNT"} | {f"GIT_CONFIG_{part}_{i}" for i in range(n) for part in ("KEY", "VALUE")}
+  if set(settings) != want:
+      sys.exit(f"GIT_CONFIG_COUNT is {n}, but the settings beside it are not exactly KEY_0..{n - 1} and "
+               f"VALUE_0..{n - 1}: missing {sorted(want - set(settings))}, "
+               f"past the count and ignored by git {sorted(set(settings) - want)}")
+  # 6. the token is the server seat's alone
+  for seat, service in services.items():
+      names_it = "SILVERBULLET_GITLAB_TOKEN" in str(service.get("environment") or "")
+      if names_it != (seat == "silverbullet"):
+          sys.exit(f"the {seat} seat {'names' if names_it else 'does not name'} SILVERBULLET_GITLAB_TOKEN: "
+                   f"the token is for the server seat and no other")
+  for key, value in settings.items():
+      # `$$` is compose's spelling of `$`; the seat gets the value with one
+      print(f"export {key}={shlex.quote(value.replace('$$', '$'))}")
   PY
 
   # A repo whose .gitattributes routes *.zip to LFS, one 200 kB file committed; prints what history holds.
@@ -87,5 +108,16 @@ pkgs.runCommand "silverbullet-git-lfs"
   [ "$(git -C plain cat-file -s HEAD:b.zip)" = 5000 ] || fail "a repo with no .gitattributes did not commit its file as it is"
   [ ! -e plain/.git/lfs ] || fail "a repo with no .gitattributes was touched by git-lfs"
 
-  { cat version.txt; echo "settings: $(grep -c '^export ' lfs.env) from compose.yaml's server seat"; } > $out
+  # 6. The GitLab credential: the helper answers git from the environment for that one origin.
+  ask() { printf 'protocol=%s\nhost=%s\n\n' "$1" "$2" | ( . ./lfs.env; export SILVERBULLET_GITLAB_TOKEN=check-token GIT_TERMINAL_PROMPT=0; git credential fill 2>/dev/null ); }
+  got=$(ask https gitlab.manamesh.org) || fail "the settings give git no credential for https://gitlab.manamesh.org"
+  { grep -qx 'username=oauth2' <<<"$got" && grep -qx 'password=check-token' <<<"$got"; } \
+    || fail "the helper did not answer with the token from the environment"
+  for other in "https forge.manamesh.org" "http gitlab.manamesh.org" "https gitlab.manamesh.org.example.org" "https example.org"; do
+    # shellcheck disable=SC2086
+    if got=$(ask $other); then fail "the helper answered for $other: $(grep -c . <<<"$got") lines"; fi
+  done
+
+  { cat version.txt; echo "settings: $(grep -c '^export ' lfs.env) from compose.yaml's server seat"
+    echo "the GitLab credential: answered for https://gitlab.manamesh.org and for no other origin"; } > $out
 ''

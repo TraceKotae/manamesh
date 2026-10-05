@@ -1289,11 +1289,18 @@
     sopsFile = ../../app/silverbullet/secrets-oidc.yaml;
     restartUnits = [ "authentik-declarations.service" "manamesh-pod-silverbullet.service" ];
   };
+  # SilverBullet's GitLab token ([[silverbullet-gitlab-route]], ADR-0091 decision 9) — the one credential of
+  # the `silverbullet` account (hosts/msa2/gitlab-users.nix), which pushes the twins. Its own file, created
+  # without a decrypt like the OIDC secret's. One reader: the pod's server seat, through the env file
+  # below. The file sits in the pod's folder, so a new value restarts the pod by itself
+  # (modules/service-pod.nix).
+  sops.secrets."silverbullet_gitlab_token".sopsFile = ../../app/silverbullet/secrets-gitlab.yaml;
   sops.templates."silverbullet-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."silverbullet_nb_setup_key"}";
   sops.templates."silverbullet-app.env".content = ''
     SILVERBULLET_ADMIN_PASSWORD=${config.sops.placeholder."silverbullet_admin_password"}
     SILVERBULLET_OIDC_CLIENT_SECRET=${config.sops.placeholder."silverbullet_oidc_client_secret"}
+    SILVERBULLET_GITLAB_TOKEN=${config.sops.placeholder."silverbullet_gitlab_token"}
   '';
 
   manamesh.pods.silverbullet = {

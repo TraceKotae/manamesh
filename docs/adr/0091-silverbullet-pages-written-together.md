@@ -28,8 +28,8 @@
   bot is good"*); GitLab's two names refused to a writer's `/.proxy` and no other estate name, where the
   agent had proposed all of them (*"3. i think the two gitlab names only might be the better choice?"*);
   and the refusal rebuilt in the same landing, once the agent had found the one of 2026-09-28 walked past
-  (*"nginx as per your recommendation."*). The token's place in the pod is that session's next landing,
-  and this amendment grows with it.
+  (*"nginx as per your recommendation."*). The token is in the server seat's environment alone, read by
+  git through a helper that answers for GitLab's origin only.
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, and its 2026-09-27 amendment),
   [0075](0075-store-built-images.md) (the store-built image),
   [0088](0088-imagegen-comfyui-session-on-the-card.md) (§3, the vendor's image verbatim with read-only binds),
@@ -141,6 +141,14 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
    serves git on the mesh on that port alone, which rules out SilverBullet's deploy-key mode — SSH — and
    leaves its server-credentials mode. The route is the server's own and never a writer's: nginx refuses
    a `/.proxy` fetch to either name on GitLab's peer (Consequences).
+   The token's value is in a sops file of its own (`app/silverbullet/secrets-gitlab.yaml`) and reaches the
+   server seat's environment alone — not the setup seat's, not nginx's, no URL, no command line and no
+   file under `/data`. git reads it through a credential helper set in the seat's `GIT_CONFIG_*` lines,
+   which answers for `https://gitlab.manamesh.org` and for no other origin, and git-lfs asks git: the
+   helper silverbullet-sync runs (ADR-0092 decision 7). `checks.silverbullet-git-lfs` holds the count of
+   those settings to the lines — git ignores a setting past the count without a word — keeps the token
+   out of every other seat, and asks the helper for that origin and for others. The route has no failure
+   signal of its own while no space syncs through it; the first space brings one.
 
 ## Consequences
 
