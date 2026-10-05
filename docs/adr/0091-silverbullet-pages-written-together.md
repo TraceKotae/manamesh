@@ -175,8 +175,9 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
    helper silverbullet-sync runs (ADR-0092 decision 7). `checks.silverbullet-git-lfs` holds the count of
    those settings to the lines — git ignores a setting past the count without a word — keeps the token
    out of every other seat, and asks the helper for that origin and for others. The route has no failure
-   signal of its own while no space syncs through it; the first space brings one (decision 10), and that
-   a token GitLab refuses turns it red on msa2 is still to be fired ([[silverbullet-route-failure-signal]]).
+   signal of its own while no space syncs through it; the first space brings one (decision 10). That a
+   token GitLab refuses turns it red was fired on msa2 on 2026-10-05, with the account blocked for one
+   landing: the space's row was red at the first look after it ([[silverbullet-route-failure-signal]]).
 10. **msa2 tells a synced space when its repository has moved, and nobody is given a token** (amended
     2026-10-05). SilverBullet does not know that its repository has moved until it fetches — it compares
     its own head with what it last fetched — and by itself it fetches once an hour, the interval Daniel

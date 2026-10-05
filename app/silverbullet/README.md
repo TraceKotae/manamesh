@@ -253,8 +253,12 @@ a twin and has no access to a vault's own repo (ADR-0091, decision 9).
 - **The Research space syncs through it, and every look at the space proves the route** (§The spaces):
   the `silverbullet-spaces` unit asks GitLab for the twin's head with this very credential, so a token
   GitLab refuses, a grant that is gone or an account that is blocked turns the row
-  `services_silverbullet-spaces` red at the next look, as `route-refused` (§Failure signals). That it does
-  so on msa2 is still to be fired once on purpose ([[silverbullet-route-failure-signal]]).
+  `services_silverbullet-spaces` red at the next look, as `route-refused` (§Failure signals). Fired on
+  msa2 on 2026-10-05 with the account blocked for one landing: the row was red at the first look after
+  it. SilverBullet's own word for it is one line in the pod's log after every commit — `WARN … Git sync
+  failed for "/data/spaces/research-de": AuthFailed` — while it goes on answering its probes, and the
+  accounts check still says `OK` for the sync: the row is the only thing that tells
+  ([[silverbullet-route-failure-signal]]).
 - **A new token:** revoke the old one and mint again (`app/gitlab/README.md`'s row has the call), then
   put the value into the sops file — a new value in an existing file needs a YubiKey touch
   (`docs/runbook-sops.md`). The file is in the pod's folder, so its landing restarts the pod.
