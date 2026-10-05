@@ -4,9 +4,8 @@
   repos, a worker of its own named silverbullet-sync, woken by pushes with an hourly look behind
   them, conflicts shown in the SilverBullet page), and of 2026-10-04, when it was built (its GitLab
   identity — *"ok, you can mint. Make sure the result is declarative where it needs to be"*; the
-  rules of decisions 4, 5, 9 and 10 — *"ok as recommended"*). Two points in decision 8 are built
-  on the agent's reading, which he was shown and did not answer; they are marked there and are
-  his to overrule.
+  rules of decisions 4, 5, 9 and 10 — *"ok as recommended"*). Two points in decision 8 were built
+  on the agent's reading; he answered both on 2026-10-05 (the amendment of that day).
 - Date: 2026-10-04
 - Deciders: Daniel
 - Amended: 2026-10-04 — **the account also reads the monorepo mirror, and the hooks send a fixed
@@ -25,6 +24,12 @@
   recommended"*); PyYAML joins the image (*"2. ok, yes"*); the page is drawn as `main` has it
   when the sides differ (*"3. as your read"*); a drawing fault turns the row red
   (*"4. feel free to red/drill"*).
+- Amended: 2026-10-05 — **the choices the agent had made alone are Daniel's calls now**
+  ([[silverbullet-sync-calls-left-open]]): a held page deleted in the twin gets the source's
+  version back, as built (decision 4 — *"9a also ok"*); the pod finds GitLab and ntfy through the
+  mesh zone, as built (decision 8 — *"9c) -> ok"*); and the worker's reach to the internet stays
+  as every pod's while an investigation he asked for looks at fencing that one seat (decision 8
+  — *"… i think its worth a look"*, [[sync-worker-internet-fence]]).
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, the default),
   [0075](0075-store-built-images.md) (the image is a nix recipe),
   [0091](0091-silverbullet-pages-written-together.md) (the SilverBullet it serves),
@@ -130,13 +135,15 @@ must not reach the twin's token; and obsidianai is six job types already.
    worker's environment, for `gitlab.manamesh.org` only, so no URL, command line or file carries it.
 8. **Its mesh identity reaches two doors.** The group `scar_silverbullet_sync`, no policy's
    destination. The peer joins `srv_acc_gitlab` and `srv_acc_ntfy` — both on `:443` — by a
-   declared append once it has enrolled, since both groups are peers-managed. *The agent's
-   reading, not Daniel's call:* the pod finds the two names through the mesh zone, its own group
-   in the zone's list as the CI runner's is, where kestra's pod pins the addresses; and "reaches
-   GitLab and ntfy and nothing else" is read as the mesh's two doors plus what every pod has — the
-   internet through docker's egress, which the sidecar needs, with the LAN, the other workloads
-   and msa2's own ports closed by ADR-0068's fence. A fence that kept one seat off the internet
-   would be the estate's first.
+   declared append once it has enrolled, since both groups are peers-managed. The pod finds the
+   two names through the mesh zone, its own group in the zone's list as the CI runner's is, where
+   kestra's pod pins the addresses — the agent's choice when it was built, confirmed by Daniel on
+   2026-10-05. "Reaches GitLab and ntfy and nothing else" is built as the mesh's two doors plus
+   what every pod has: the internet through docker's egress, which the sidecar needs, with the
+   LAN, the other workloads and msa2's own ports closed by ADR-0068's fence. A fence that kept
+   one seat off the internet would be the estate's first; whether this seat gets one is an
+   investigation Daniel asked for on 2026-10-05 ([[sync-worker-internet-fence]]), and the seat
+   stays as built until it answers.
 9. **Its commits are the bot's and say whose work they carry.** One commit a side per pass,
    `sync: N files from <the other side>`, listing the other side's commits by their own authors
    and subjects, the files, and a `Synced-from:` trailer with the commit it was read at. A tree

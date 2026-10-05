@@ -123,6 +123,8 @@ built from the package set — Python with PyYAML, git, git-lfs, a certificate b
   addresses — and a topic on ntfy can be read for hours by every workload that reaches ntfy.
 - **Beside the mesh** it has what every pod has: the internet, through docker's egress, which the
   sidecar needs. The LAN, the other workloads on msa2 and msa2's own ports do not answer it.
+  Whether this one seat should be kept off the internet is being looked at
+  ([[sync-worker-internet-fence]]).
 - **For the first minutes after each start of the pod it syncs nothing.** Until the sidecar has
   made the pod's own mesh interface, the worker's first requests leave from the pod's bridge
   address, through msa2's mesh identity — a gap in the container fence, not in this pod
