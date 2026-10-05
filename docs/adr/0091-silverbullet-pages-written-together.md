@@ -148,7 +148,8 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
    helper silverbullet-sync runs (ADR-0092 decision 7). `checks.silverbullet-git-lfs` holds the count of
    those settings to the lines — git ignores a setting past the count without a word — keeps the token
    out of every other seat, and asks the helper for that origin and for others. The route has no failure
-   signal of its own while no space syncs through it; the first space brings one.
+   signal of its own while no space syncs through it; the first space brings one, and that a token GitLab
+   refuses turns it red is still to be fired ([[silverbullet-route-failure-signal]]).
 
 ## Consequences
 
@@ -190,7 +191,10 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
   refusal knows it. What it cannot see is how a later SilverBullet reads a request: the rules are
   2.11.1's, read at its source and measured in the rig, and a release that fetched a new class of target
   over plain http would pass it. A second `server` block — a space on its own hostname — needs the same
-  two refusals, and the test fails until it is taught the block.
+  two refusals, and the test fails until it is taught the block. **Two points of this rebuild are the
+  agent's choices and not yet Daniel's calls:** that a `..` behind a plainly written host is passed on,
+  where he had been told it would be refused, and that the gate takes the names from `netbird/dns.tf`,
+  which he had not asked for. [[silverbullet-route-calls-left-open]] holds both until he answers.
 - SilverBullet's own session outlives an account turned off at Authentik (it never asks Authentik again
   after a sign-in): taking someone's access away means both — `enabled = false` in the declaration ends their
   SilverBullet sessions, which is why it is declared here too.

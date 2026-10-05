@@ -170,7 +170,8 @@ a twin and has no access to a vault's own repo (ADR-0091, decision 9).
   research-de through silverbullet-sync 4.5 s later.
 - **No space uses it yet, and it has no failure signal of its own.** Nothing syncs through it until the
   Research space exists; a token that stops working first shows there, as commits that are never pushed
-  ([[silverbullet-research-space]]).
+  ([[silverbullet-research-space]]). That it then turns something red is still to be fired
+  ([[silverbullet-route-failure-signal]]).
 - **A new token:** revoke the old one and mint again (`app/gitlab/README.md`'s row has the call), then
   put the value into the sops file — a new value in an existing file needs a YubiKey touch
   (`docs/runbook-sops.md`). The file is in the pod's folder, so its landing restarts the pod.
