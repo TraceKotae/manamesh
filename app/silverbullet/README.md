@@ -217,6 +217,14 @@ git calls git-lfs only for a file `.gitattributes` routes to it.
   SilverBullet's first commit of a routed file, the space's repo had `pre-push`, `post-checkout`,
   `post-commit` and `post-merge`. Notes has none. A space's clone gets them when it is cloned, and the
   accounts unit fails on a clone that routes a file to LFS and has no `pre-push` hook.
+- **How large a file can be.** SilverBullet ends each git command of a sync after a minute, and a file
+  in Git LFS is downloaded inside its merge or uploaded inside its push (2.11.1, `revisions/git.rs`).
+  Measured on msa2 on 2026-10-05: 10 MB took about five seconds inward and eight outward, so tens of
+  megabytes cross and hundreds may not. A file that cannot cross shows as `behind` or `unpushed` on the
+  space's row (§Failure signals); it is then carried once by hand from the seat —
+  `docker exec silverbullet-app git -C /data/spaces/<folder> lfs pull`, or `… lfs push origin main` —
+  after which SilverBullet's own sync has nothing left to transfer. The browser's own caps come first:
+  a file pasted or dropped into a page may be 10 MiB.
 - **Check it:** `docker logs silverbullet-setup` ends with the git-lfs version that answered at this
   start; `docker exec silverbullet-app git lfs version` and
   `docker exec silverbullet-app git config --show-origin --get filter.lfs.process` (the origin reads

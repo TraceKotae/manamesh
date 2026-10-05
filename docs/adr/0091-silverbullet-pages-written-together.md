@@ -275,8 +275,9 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
 - **A sync's git commands are each ended after a minute** (2.11.1, `revisions/git.rs`; decision 10's
   reading). Fetch, merge and push run under that one bound, and a file in Git LFS is transferred inside
   them. A file whose transfer takes longer cannot cross by SilverBullet's own sync and shows as
-  `behind` or `unpushed` on the row; what crosses in a minute on msa2 is not measured yet
-  ([[silverbullet-twin-writes]]).
+  `behind` or `unpushed` on the row. Measured on msa2 on 2026-10-05: 10 MB took about five seconds
+  inward and eight outward, so the bound is far from a vault's PDFs and near for a recording
+  ([[silverbullet-twin-writes]] has what is then done by hand).
 - SilverBullet's own session outlives an account turned off at Authentik (it never asks Authentik again
   after a sign-in): taking someone's access away means both — `enabled = false` in the declaration ends their
   SilverBullet sessions, which is why it is declared here too.
