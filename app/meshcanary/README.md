@@ -20,6 +20,14 @@ every established tunnel stayed green and every ordinary probe with it.
 - **The verdict travels over msa2's own established tunnel**, which survives a brokering
   outage — so a red arrives as `success=false` on the `mesh_handshake-canary` tile, not
   merely a missed heartbeat.
+- **Its red was fired for real on 2026-10-05**, and this is how to fire it again: take
+  `netbird_group.scar_meshcanary.id` out of `srv_acc_gatus_tcp`'s sources in
+  `netbird/policies.tf` for one landing, and put it back with the next. The canary then has
+  its interface and nobody to send to while msa2 still reaches Gatus — the shape of a signal
+  outage. The tile said `no-fresh-handshake-in-120s` and paged within ten minutes of the
+  first landing, and was green again once the Pi had applied the second (its reconcile runs
+  every half hour, so allow that). Disconnecting the sidecar's bridge, the first drill, proves
+  less: it cuts every path at once.
 - **Nothing depends on this pod.** No inbound policy, no DNS record, no data. Its sidecar is
   the shared `pullImage` recipe every pod reads (`modules/netbird-sidecar-image.nix`), so it
   moves with the whole fleet or not at all. ⚠ **hello is not a version canary** — that role

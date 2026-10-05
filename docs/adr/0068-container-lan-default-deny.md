@@ -307,5 +307,9 @@ now the connection is never made, and the seat waits out its own connect timeout
 retry — the price of dropping over refusing, taken with that call. **Closed with it,**
 [[kestra-sandbox-mesh-fence]] (Daniel: *"yes we can close it."*): the same hole seen from Kestra
 on 2026-08-09; ADR-0041 and ADR-0044 each gain a line. Rollback is
-`manamesh.containerEgress.meshFence = false`. Tasks: [[container-mesh-as-host]],
+`manamesh.containerEgress.meshFence = false`. **Landed 2026-10-05** as !1092 (the row) and !1093
+(the chain), and read back from msa2 the same hour: the seats that had been answered at 15:34Z
+got no answer at 15:52Z, the internet still did, the row went from `reached-as-host` to green
+on its next look, and the first start of a seat under the chain was in the kernel's log as
+dropped. Tasks: [[container-mesh-as-host]], whose Log has every measurement, and
 [[meshcanary-answered-through-msa2]].)*

@@ -111,9 +111,10 @@ built from the package set — Python with PyYAML, git, git-lfs, a certificate b
   outlives its parent is handed to the seat's first process, and the worker collects none.
   Without the init they piled up as defunct processes — 149 in the 18.5 hours after one start,
   measured 2026-10-05 — against the seat's limit of 256 processes, after which git cannot be
-  started at all. To read it on msa2: `docker top silverbullet-sync-worker -eo stat,comm`
+  started at all. To read it on msa2: `docker top silverbullet-sync-worker -eo pid,stat,comm`
   lists the seat's processes — the init, the worker, and whatever git is running this second;
-  a line that begins with `Z` is a defunct one, and none should outlive a pass.
+  a `Z` in the second column is a defunct one, and none should outlive a pass. (Run there as
+  written, 2026-10-05; without `pid` docker refuses the list.)
 
 ## Reach
 

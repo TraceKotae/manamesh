@@ -116,10 +116,16 @@ interface name is typed here; without such a route in the 120 s the tile says
 `no-own-route-in-120s`, and with one and no answer `no-fresh-handshake-in-120s` as before. Every
 branch is fired at build against a stub docker (`checks.meshcanary-probe-tests`), the old
 behaviour among them: it fails eight of the nine cases. The probe does not lean on ADR-0068's
-fence, which has a lever and a known way to be unhooked. **Still owed, by the rule this ADR
-names itself:** the tile's red for "cannot broker" has never been fired — a drill that takes
-away the canary's own way to Gatus and leaves msa2's. Daniel, 2026-10-05, to that drill as two
-`netbird/` landings that take the canary's grant away and give it back: *"ok, yes"*; it is the
-last act of the same session, and [[meshcanary-answered-through-msa2]] is open until it has
-paged. A healthy tick is slower now, by the second the fresh agent needs: read it from the
-unit's own journal line, `meshcanary: fresh-handshake-ok`.)*
+fence, which has a lever and a known way to be unhooked. **The red this ADR owed itself, fired
+the same day** — the rule above says the tile must fire once on purpose, and its drill could not
+make the fault: two `netbird/` landings took `scar_meshcanary` out of `srv_acc_gatus_tcp`'s
+sources and put it back (Daniel: *"ok, yes"*). With its own way to Gatus gone and msa2's in
+place the canary kept management and signal and had no peer; the tick that began 16:40:14Z made
+every one of its tries over its own route, and the tile was red at 16:42:44Z,
+`no-fresh-handshake-in-120s`, the page naming the class in that second, while msa2's own rows
+stayed green. Five red ticks later the Pi had applied the grant again and the tile was green at
+17:07:44Z, in a tick that had begun without it. Until that day the same drill would have left
+the tile green. To fire it again, that is the drill: the canary's line in that policy, out for
+one landing. A healthy tick is slower than it was, by the seconds the fresh agent needs — about
+8.8 s where it had been 3.7; each tick's answer is the unit's own journal line,
+`meshcanary: fresh-handshake-ok`.)*
