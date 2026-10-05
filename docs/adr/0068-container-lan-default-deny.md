@@ -264,8 +264,12 @@ its mesh address while msa2 asks the same itself, and msa2's IPv6 forwarding is 
 forwarding chains are IPv4. Answered for the container is red; unanswered for it and answered for
 msa2 is the fence holding; a look that could not be made pushes nothing for ten minutes and is
 red by name after. Until then nothing read a fence back — [[container-fence-docker-stop]]'s
-missing chains would have gone unseen — and the row is that task's "seen" half; keeping the chains
-up whatever docker does stays that task's. The row lands red, `reached-as-host`, because the hole
+missing chains would have gone unseen — and the row would name them within a look. That does not
+settle that task: asked the same day whether the row is the "show up on msa2's health row" it
+calls for, Daniel left the task as written (*"lets go with c for now."*), so both of its halves —
+the chains kept up whatever docker does, and a missing one seen on msa2's own health row — stay
+that task's, and the row's `not-hooked` red has been fired at build only, never on msa2. The row
+lands red, `reached-as-host`, because the hole
 is open: its red is fired by the fault itself — `reached-as-host` from its first look, 15:31:55Z,
 and on the row from 15:37:03Z, once the Pi had loaded it. **The second step is the chain,
 `MANAMESH-MESH`,** beside the first two in `DOCKER-USER`. A packet is a container's when it

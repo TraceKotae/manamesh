@@ -230,8 +230,11 @@
 #     two chains (this unit is PartOf docker), and they stay off when docker comes back — by
 #     hand or by any docker call waking its socket — until the next boot. Lane-1 containers
 #     run on without them meanwhile, and the fourth chain goes with the first two. A restart
-#     or a crash of dockerd is fine. The third chain is its own unit and stays. [[container-fence-docker-stop]] is the fix. Since 2026-10-05 a
-#     missing chain is at least SEEN: the row `mesh_container-fence` (below, READ BACK).
+#     or a crash of dockerd is fine. The third chain is its own unit and stays.
+#     [[container-fence-docker-stop]] is the fix. Since 2026-10-05 a missing chain is at least
+#     named by the row `mesh_container-fence` (below, READ BACK) — which is not the fix, and
+#     not that task's "seen" half either: Daniel left the task as written that day, and it
+#     asks for msa2's own health row. The row's `not-hooked` red was fired at build only.
 #   * The first two chains are FORWARD-path only. `network_mode: host` containers bypass
 #     all three — they ARE the host — as does the host itself: omada-stats is a host timer
 #     and is deliberately unaffected — it still reaches the OC200 and the gateway.
