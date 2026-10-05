@@ -36,6 +36,13 @@
   *"Research DE"*, *"only me for now"* — and of 2026-10-05 for the session that built it (*"1. yes"*).
   The same day he answered the two points of the `/.proxy` rebuild that had been the agent's choices:
   *"refuse .. everywhere and keept the gate taking the names from netbird"* (Consequences).
+- Amended: 2026-10-05 — **msa2 tells a synced space when its repository has moved, and nobody is given a
+  token** (decision 10, Consequences; the same session). Daniel's call of 2026-09-29 had been that
+  silverbullet-sync tells SilverBullet itself, with a token of a SilverBullet account (*"2b it is."*). Read
+  at 2.11.1 for the build, that token could not be narrowed to the one call, and the agent proposed
+  msa2's host instead. He asked how the worker would then reach the host — *"I dont think a route in
+  between them should exist?"* — and, told that none does: *"Call 2 - host as recommended provided the
+  isolation remains as described."*
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, and its 2026-09-27 amendment),
   [0075](0075-store-built-images.md) (the store-built image),
   [0088](0088-imagegen-comfyui-session-on-the-card.md) (§3, the vendor's image verbatim with read-only binds),
@@ -168,8 +175,44 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
    helper silverbullet-sync runs (ADR-0092 decision 7). `checks.silverbullet-git-lfs` holds the count of
    those settings to the lines — git ignores a setting past the count without a word — keeps the token
    out of every other seat, and asks the helper for that origin and for others. The route has no failure
-   signal of its own while no space syncs through it; the first space brings one, and that a token GitLab
-   refuses turns it red is still to be fired ([[silverbullet-route-failure-signal]]).
+   signal of its own while no space syncs through it; the first space brings one (decision 10), and that
+   a token GitLab refuses turns it red on msa2 is still to be fired ([[silverbullet-route-failure-signal]]).
+10. **msa2 tells a synced space when its repository has moved, and nobody is given a token** (amended
+    2026-10-05). SilverBullet does not know that its repository has moved until it fetches — it compares
+    its own head with what it last fetched — and by itself it fetches once an hour, the interval Daniel
+    chose as a safety net (*"I prefer to react instead of poll at an intervall."*). His call of 2026-09-29
+    for the reaction was that silverbullet-sync, which makes most of those pushes, tells SilverBullet
+    with an API token of a SilverBullet account of its own. Read at 2.11.1 when it came to be built:
+    - an account's token has no scope and no expiry, and a member is a reader or a writer with nothing
+      between; the member's "sync now" needs a writer. The token would have been a full writer of the
+      space, in the worker's seat;
+    - that call answers at once and is dropped without a word while a sync is already running, where the
+      Dashboard's own sync for a space, which only the administrator may call, waits and says what it did;
+    - the account would have been the space's second member, and what a member of a synced space can
+      reach on the server is a question nobody has answered ([[silverbullet-file-api-reach]]);
+    - it needs an exception to "no account holds an API token" (decision 4) and a mesh route from the
+      worker's pod to this one.
+    So the worker is given nothing. msa2's `silverbullet-spaces` unit asks GitLab where the twin stands
+    — `git ls-remote`, run inside the server's seat with the server's own credential (decision 9) —
+    compares that with the space's repository, and when the two differ signs in as `admin`, as the
+    accounts check does, and calls the Dashboard's sync for the space. It looks every five minutes, and
+    at once when silverbullet-sync has finished a pass that did something: a path unit on the file the
+    worker appends a line to, under its state folder on msa2's own disk.
+    **The isolation this rests on, Daniel's condition:** nothing is sent from the worker; its container
+    reaches neither msa2 — a container calls its own host on the mesh's port and nowhere else (ADR-0068
+    #3) — nor this pod, on the bridge or over the mesh; msa2 never reads the file it watches, and asks
+    GitLab and the space for everything it acts on, so a worker that was taken over could cause looks
+    and decide nothing about them; the unit listens on nothing and no mesh policy was added. Measured
+    from inside the worker's seat on 2026-10-05, before the unit was built: GitLab and ntfy answer, and
+    neither msa2's addresses nor this pod's do. The same probe is run again after every change to this
+    path, and has to give the same answers ([[silverbullet-research-space]]'s Log has each run).
+    **The same look is the space's failure signal** (decision 7's missing half for a synced space): the
+    Gatus row `services_silverbullet-spaces`, red when GitLab refuses the credential, when it has not
+    answered for more than twenty minutes, when the space has been behind its repository, ahead of it or
+    uncommitted for more than twenty, when a merge has been left open for more than an hour, when the
+    folder is no repository, and when the seat could not be asked. It reads the work's own state — the
+    two repositories — and never a log. git is run for it inside the seat as the server's user, never
+    as root on msa2: a repository's own config names programs git runs.
 
 ## Consequences
 
@@ -222,6 +265,17 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
   as `sb-research.manamesh.org`, it answered as Notes. A name therefore leads to its space only while the
   binding stands, and `/.ping` cannot tell which space answered. The accounts unit asks each declared name
   for the app's manifest, which gives the space's name without a login, and fails when another answers.
+- **What the host's part costs** (amended 2026-10-05, decision 10). `admin`'s password is read by one
+  more unit on msa2, which signs in whenever a space is not level — a handful of times a day, each a
+  session that is ended again. The Dashboard's sync and status calls are in no upstream document; a
+  release that moves them leaves a space behind, which is the row's red after twenty minutes, never a
+  quiet pass. And the path unit rests on silverbullet-sync appending a line to a vault's record for
+  every pass that pushed: if it stopped, a push would wait for the next five-minute look.
+- **A sync's git commands are each ended after a minute** (2.11.1, `revisions/git.rs`; decision 10's
+  reading). Fetch, merge and push run under that one bound, and a file in Git LFS is transferred inside
+  them. A file whose transfer takes longer cannot cross by SilverBullet's own sync and shows as
+  `behind` or `unpushed` on the row; what crosses in a minute on msa2 is not measured yet
+  ([[silverbullet-twin-writes]]).
 - SilverBullet's own session outlives an account turned off at Authentik (it never asks Authentik again
   after a sign-in): taking someone's access away means both — `enabled = false` in the declaration ends their
   SilverBullet sessions, which is why it is declared here too.

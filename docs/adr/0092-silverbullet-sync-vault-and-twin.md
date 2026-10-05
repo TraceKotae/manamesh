@@ -30,6 +30,11 @@
   mesh zone, as built (decision 8 — *"9c) -> ok"*); and the worker's reach to the internet stays
   as every pod's while an investigation he asked for looks at fencing that one seat (decision 8
   — *"… i think its worth a look"*, [[sync-worker-internet-fence]]).
+- Amended: 2026-10-05 — **the worker is given no way into SilverBullet** (decision 8, Consequences;
+  session 7 of [[research-silverbullet]]). Daniel's call of 2026-09-29 had been that this worker tells
+  SilverBullet of its pushes with a token of a SilverBullet account; on 2026-10-05 he took msa2's host
+  for that instead (*"Call 2 - host as recommended provided the isolation remains as described."*,
+  [ADR-0091](0091-silverbullet-pages-written-together.md) decision 10).
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, the default),
   [0075](0075-store-built-images.md) (the image is a nix recipe),
   [0091](0091-silverbullet-pages-written-together.md) (the SilverBullet it serves),
@@ -143,7 +148,10 @@ must not reach the twin's token; and obsidianai is six job types already.
    LAN, the other workloads and msa2's own ports closed by ADR-0068's fence. A fence that kept
    one seat off the internet would be the estate's first; whether this seat gets one is an
    investigation Daniel asked for on 2026-10-05 ([[sync-worker-internet-fence]]), and the seat
-   stays as built until it answers.
+   stays as built until it answers. The two doors stay two: the worker has no account, no token
+   and no route at SilverBullet (amended 2026-10-05). A space hears of the worker's pushes through
+   msa2, which watches the file the worker appends its record of a pass to and never reads it
+   (ADR-0091 decision 10).
 9. **Its commits are the bot's and say whose work they carry.** One commit a side per pass,
    `sync: N files from <the other side>`, listing the other side's commits by their own authors
    and subjects, the files, and a `Synced-from:` trailer with the commit it was read at. A tree
@@ -228,6 +236,11 @@ must not reach the twin's token; and obsidianai is six job types already.
   and the retry carries the pass; before git was told to, that took six and a half minutes.
   Pushes made meanwhile are announced again when the stream opens. The cure is the container
   fence's; the worker only stops waiting sooner.
+- The worker's record of a pass has a second reader that reads nothing: msa2's path unit starts a
+  look at the SilverBullet space the moment `records/<vault>.jsonl` is closed after a write. So a
+  line has to be appended for every pass that pushed a twin — which the loop does for every pass
+  that did or found anything. A change that stopped writing it would leave a push waiting for
+  msa2's next five-minute look, and nothing else.
 - The vaults are one list, `app/silverbullet-sync/vaults.nix`, read by the worker's settings and
   by the accounts unit; Research DE is its first entry, since 2026-10-04. With no entry the
   worker holds its stream and syncs nothing.

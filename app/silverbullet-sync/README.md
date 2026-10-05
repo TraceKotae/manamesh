@@ -123,6 +123,10 @@ built from the package set — Python with PyYAML, git, git-lfs, a certificate b
   `hosts/msa2/gitlab-users.nix`. The hook sends a fixed body, `{"poke":"push"}`, in place of
   GitLab's own message: that one carries the whole push — commit texts, file names, authors'
   addresses — and a topic on ntfy can be read for hours by every workload that reaches ntfy.
+- **Of SilverBullet it reaches nothing**: no account, no token, no mesh route to its pod. The space
+  that is a clone of a twin hears of this worker's pushes through msa2, which starts a look at the
+  space the moment the worker has appended a pass to `records/<vault>.jsonl` — and never reads that
+  file (`app/silverbullet/README.md`, "The spaces"; ADR-0091 decision 10).
 - **Beside the mesh** it has what every pod has: the internet, through docker's egress, which the
   sidecar needs. The LAN, the other workloads on msa2 and msa2's own ports do not answer it.
   Whether this one seat should be kept off the internet is being looked at

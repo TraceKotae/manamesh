@@ -58,7 +58,7 @@ let
   # by SilverBullet's own Git sync: `folder` is where its clone lives under the data folder, and
   # `pullIntervalSecs` is how often SilverBullet looks at the repo by itself — hourly: its own look is the
   # safety net, never the way a push is meant to arrive (Daniel, 2026-09-29: "I prefer to react instead of
-  # poll at an intervall.").
+  # poll at an intervall."). What tells it is the `silverbullet-spaces` unit at the foot of this file.
   spaces = {
     # Notes — the space the setup seat made at the first start, at / of silverbullet.manamesh.org. It also
     # answers on every hostname no space is bound to (2.11.1, multi/registry.rs), which is why the check asks
@@ -84,9 +84,9 @@ let
         "hosts/msa2/silverbullet-users.nix: the space `${name}` lists a member that is no account in `users`";
       removeAttrs s [ "sync" ] // lib.optionalAttrs (s ? sync) {
         sync = {
+          inherit (s.sync) vault pullIntervalSecs;
           url = (twinOf s.sync.vault).url;
           branch = (twinOf s.sync.vault).branch or "main";
-          inherit (s.sync) pullIntervalSecs;
         };
       })
     spaces;
@@ -122,6 +122,38 @@ let
   # check, which it allows ten minutes (2.11.1, multi/git_connection.rs) — a run that needs none of them takes
   # seconds
   timeout = 1200;
+
+  # ---- the spaces that are kept equal with a repository, watched (ADR-0091 decision 10) ----------------
+  #
+  # SilverBullet does not know that its repository has moved until it fetches, and by itself it fetches
+  # once an hour. silverbullet-sync pushes the twin whenever Obsidian or obsidianai wrote the vault, and
+  # nothing of that worker reaches SilverBullet — no account, no token, no mesh route (Daniel, 2026-10-05:
+  # "host as recommended provided the isolation remains as described."). So msa2 itself looks: the
+  # `silverbullet-spaces` unit asks GitLab where the twin stands — from inside the server's seat, with the
+  # server's own credential — compares that with the space's repository, and when the two differ signs in
+  # as the administrator and calls the Dashboard's own sync, which waits and says what it did. What the
+  # look finds is the space's failure signal, the Gatus row `services_silverbullet-spaces`.
+  #
+  # WHEN: every five minutes, the row's heartbeat and the fallback — and at once when silverbullet-sync has
+  # finished a pass that did something, through a path unit on the file the worker appends a line to
+  # (`records/<vault>.jsonl` under its state folder, which is on msa2's own disk). THE FILE IS NEVER READ:
+  # the unit learns from it only that it is time to look, and everything it then acts on it asks for
+  # itself (recording-ingest's poke, hosts/msa2/recording-ingest.nix). A worker that wrote the file a
+  # thousand times would get a thousand looks, and no say in what any of them does.
+  #
+  # The path units are ordinary ones (the cert-reload shape in services.nix): the file is on the root
+  # disk, behind no mount, so nothing orders them after the mesh and no cycle can close.
+  synced = lib.filterAttrs (_: s: s ? sync) rendered;
+  watchBundle = pkgs.writeText "silverbullet-spaces.json" (builtins.toJSON {
+    spaces = lib.mapAttrs (_: s: { inherit (s) folder sync; }) synced;
+    seat = [ "docker" "exec" "silverbullet-app" ];
+    password_file = config.sops.secrets.silverbullet_admin_password.path;
+    state_file = "/run/silverbullet-spaces/state.json";
+  });
+  watchScript = ./silverbullet-users/watch.py;
+  # the worker's state folder as msa2 holds it (tmpfiles in services.nix; the pod binds it as /data)
+  recordOf = vault: "/var/lib/silverbullet-sync/records/${vault}.jsonl";
+  pi = "100.94.182.150"; # the Pi's Gatus on wt0:8080, by address (the reporters' shape)
 in
 {
   systemd.services.silverbullet-users = common // {
@@ -150,6 +182,78 @@ in
       OnActiveSec = "20min";
       OnUnitActiveSec = "1h";
       RandomizedDelaySec = "5min";
+    };
+  };
+
+  systemd.services.silverbullet-spaces = {
+    description = "SilverBullet's synced spaces: level with their repositories? tell SilverBullet, tell Gatus (ADR-0091)";
+    after = [ "network-online.target" "manamesh-pod-silverbullet.service" ];
+    wants = [ "network-online.target" ];
+    path = [ pkgs.docker pkgs.curl pkgs.jq pkgs.python3 pkgs.coreutils ];
+    serviceConfig = {
+      Type = "oneshot";
+      # a look takes seconds; one that tells SilverBullet to sync waits for it, and the server ends each
+      # git command of a sync after a minute
+      TimeoutStartSec = 900;
+      # since when each space has not been level: kept between looks, gone with a reboot — after which
+      # every condition's twenty minutes start again
+      RuntimeDirectory = "silverbullet-spaces";
+      RuntimeDirectoryPreserve = true;
+    };
+    script = ''
+      set -uo pipefail
+      tok="$(cat ${config.sops.secrets.GATUS_PUSH_TOKEN.path})"
+      addr=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' silverbullet-sidecar 2>/dev/null)
+      if [ "$(docker inspect -f '{{.State.Running}}' silverbullet-app 2>/dev/null)" != true ] || [ -z "$addr" ]; then
+        # The backup job stops the pod nightly, and every landing that changes it restarts it. A pod that
+        # is down is `services_silverbullet`'s to report; this row is pushed nothing, and its heartbeat
+        # is the bound on how long that may last.
+        echo "unread: silverbullet-app is not running — nothing pushed"
+        exit 0
+      fi
+      # The exit status is read, not just the output (the gpu-hold-reporter rule): a look that crashes
+      # must never push green, and neither must one whose last line is none of its three.
+      if out="$(jq --arg address "$addr" '. + {address: $address}' ${watchBundle} | python3 ${watchScript})"; then
+        last="$(printf '%s\n' "$out" | tail -n 1)"
+      else
+        last="red checker-crashed"
+      fi
+      printf '%s\n' "$out"
+      case "$last" in
+        green) ok=true; err="" ;;
+        "red "*) ok=false; err="''${last#red }" ;;
+        "unread "*) echo "nothing pushed: $last"; exit 0 ;;
+        *) ok=false; err="checker-said-nothing" ;;
+      esac
+      # Best-effort, the reporters' shape: a push that fails is caught by the row's heartbeat, so curl's
+      # errors are swallowed and this unit never fails for them.
+      curl -fsS -m 10 -X POST -G -H "Authorization: Bearer $tok" \
+        --data-urlencode "success=$ok" --data-urlencode "error=$err" \
+        "http://${pi}:8080/api/v1/endpoints/services_silverbullet-spaces/external" \
+        >/dev/null 2>&1 || true
+    '';
+  };
+
+  systemd.timers.silverbullet-spaces = {
+    wantedBy = [ "timers.target" ];
+    # OnActiveSec (NOT OnBootSec) — never fire into a mid-switch window (the gitlab-mirror #47 lesson).
+    timerConfig = {
+      OnActiveSec = "3min";
+      OnUnitActiveSec = "5min";
+      RandomizedDelaySec = "20s";
+    };
+  };
+
+  # One watch for every synced space's vault: the worker appends a line to that vault's record after each
+  # pass that did or found something, and closing the file is what starts the look. A path unit reads
+  # `active (waiting)` whether or not it can ever fire, so this one was fired on purpose after it landed
+  # ([[silverbullet-research-space]]'s Log).
+  systemd.paths.silverbullet-spaces = {
+    description = "Look at SilverBullet's synced spaces the moment silverbullet-sync has written a pass";
+    wantedBy = [ "multi-user.target" ];
+    pathConfig = {
+      PathChanged = lib.mapAttrsToList (_: s: recordOf s.sync.vault) synced;
+      Unit = "silverbullet-spaces.service";
     };
   };
 }

@@ -91,6 +91,23 @@ A hostname or a folder that differs from the entry is a FAIL and is never rewrit
 which pages is declared by a person. The unit's verdicts for a space are in its journal beside the
 accounts' (§Failure signals).
 
+**How a synced space hears that its repository has moved.** SilverBullet does not know until it fetches,
+and by itself it fetches once an hour. So msa2 looks for it: the `silverbullet-spaces` unit asks GitLab
+where the twin stands — from inside the server's seat, with the server's own credential — and compares
+that with the space's repository. When the two differ it signs in as `admin` and calls the Dashboard's
+own sync for the space, which waits and says what it did. The unit looks every five minutes, and at
+once when `silverbullet-sync` has finished a pass that did something — a path unit on the file the
+worker appends a line to, under its state folder on msa2's own disk. So a push by Obsidian or
+obsidianai reaches the page without waiting for either clock.
+
+Nothing of `silverbullet-sync` reaches SilverBullet for this: no account, no token, no mesh route, and
+its container reaches neither msa2 nor this pod. msa2 never reads the file it watches; it learns from
+it only that it is time to look, and asks GitLab and the space itself for everything it then acts on.
+That is the isolation ADR-0091's decision 10 rests on. It was measured from inside the worker's seat
+before the unit was built, and the same probe is run again after every change to this path
+([[silverbullet-research-space]]'s Log has each run). What the same look finds is the space's failure
+signal (§Failure signals).
+
 Accounts and spaces are kept in the data folder's JSON files, which the server reads at start and
 overwrites on the next change, so a hand edit happens only with the pod stopped. What the Dashboard at
 `/.dashboard` would set is declared instead; a change made there, as `admin`, lasts until the unit's next
@@ -206,11 +223,11 @@ a twin and has no access to a vault's own repo (ADR-0091, decision 9).
   under `/data`, which is not `noexec`. This is how the route was proven on 2026-10-05: a note and a PDF
   pushed to the twin's `main` from the seat, back in a fresh clone with the same checksum, and on
   research-de through silverbullet-sync 4.5 s later.
-- **The Research space syncs through it, and the route has no failure signal of its own yet.** A token
-  that stops working shows there as commits that are never pushed, and as pushes of others that never
-  arrive in the space; nothing turns red for either until the space's own row exists
-  ([[silverbullet-research-space]]). That a refused token then turns it red is still to be fired
-  ([[silverbullet-route-failure-signal]]).
+- **The Research space syncs through it, and every look at the space proves the route** (§The spaces):
+  the `silverbullet-spaces` unit asks GitLab for the twin's head with this very credential, so a token
+  GitLab refuses, a grant that is gone or an account that is blocked turns the row
+  `services_silverbullet-spaces` red at the next look, as `route-refused` (§Failure signals). That it does
+  so on msa2 is still to be fired once on purpose ([[silverbullet-route-failure-signal]]).
 - **A new token:** revoke the old one and mint again (`app/gitlab/README.md`'s row has the call), then
   put the value into the sops file — a new value in an existing file needs a YubiKey touch
   (`docs/runbook-sops.md`). The file is in the pod's folder, so its landing restarts the pod.
@@ -229,6 +246,40 @@ a twin and has no access to a vault's own repo (ADR-0091, decision 9).
   check was run whole against the pod's image in a rig (§Trying the image without docker): a first run, a
   second that found nothing to do, and each refusal — a space nobody declared, a paused sync, another
   hostname, a repository that does not exist, a folder that is no clone.
+- **A synced space and its repository are not level** → the Gatus row `services_silverbullet-spaces`, pushed
+  by msa2's `silverbullet-spaces` unit (`hosts/msa2/silverbullet-users.nix`, `silverbullet-users/watch.py`)
+  every five minutes and after every pass of `silverbullet-sync` that did something. Red, with one token
+  per finding — a vault's name, a kind and a number, never a file's name:
+
+  | token | what it means |
+  |---|---|
+  | `<vault>:route-refused` | GitLab refuses the server's credential, or no longer knows the repository — at once |
+  | `<vault>:route-away-Nm` | GitLab has not answered for N minutes — more than twenty, which is longer than it is away at a press |
+  | `<vault>:behind-Nm` | the repository holds commits the space does not, for more than twenty minutes, though SilverBullet was told to sync at every look |
+  | `<vault>:unpushed-Nm` | the space holds commits the repository does not, for more than twenty minutes |
+  | `<vault>:uncommitted-Nm` | pages changed in the space and were not committed for more than twenty minutes: its history has stopped |
+  | `<vault>:conflict-open-Nm` | a merge has been waiting in the space for more than an hour |
+  | `<vault>:not-a-clone` | the space's folder is not there, or is no repository of its own |
+  | `<vault>:unread-Nm` | the server's seat could not be asked for more than twenty minutes |
+
+  A merge that has been open for less than an hour is not a finding: it is a clash waiting in the page,
+  and while it waits SilverBullet neither commits, fetches nor pushes that space, so the unit says the
+  one thing and none of its echoes. While the pod is stopped — the nightly backup, a landing — the unit
+  pushes nothing, and the row's heartbeat (16 minutes) is the bound on that. Each look writes what it saw
+  into the journal, heads cut short and no file named:
+
+  ```sh
+  journalctl -u silverbullet-spaces -n 12 -o cat       # the last looks: where the space and its repository stood
+  systemctl start silverbullet-spaces                   # look now
+  cat /run/silverbullet-spaces/state.json               # since when a condition has held (epoch seconds; null = it does not)
+  docker exec silverbullet-app git -C /data/spaces/research-de status    # the space's own repository, as the server's user
+  ```
+
+  Never run git as root on msa2 in a space's folder: a repository's own config names programs git runs.
+  The forge gate fires the unit's verdicts on seeded inputs (`watch.py --self-test`), and before it landed
+  the script was run against the pod's image in a rig: level, behind and told to sync, a push the
+  repository refused, a clash left open and then saved clean, a repository that does not answer, a seat
+  that cannot be asked — each to the token above.
 - **A refusing setup seat** fails `manamesh-pod-silverbullet.service` (`1-failed-units` on `hosts_msa2`); its reason is
   the last line of `docker logs silverbullet-setup`. A git-lfs that does not run is one of its reasons, so it
   keeps Notes down too — chosen over a server that stays green while a space's history stops. Measured in a
