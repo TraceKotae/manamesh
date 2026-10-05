@@ -30,6 +30,18 @@
   mesh zone, as built (decision 8 — *"9c) -> ok"*); and the worker's reach to the internet stays
   as every pod's while an investigation he asked for looks at fencing that one seat (decision 8
   — *"… i think its worth a look"*, [[sync-worker-internet-fence]]).
+- Amended: 2026-10-05 — **the worker's seat is to be kept off the internet** (decision 8). The
+  investigation named above looked: on msa2 the worker's one open connection was the stream to
+  ntfy over the pod's own mesh interface, every connection of the pod to a public address was
+  the NetBird agent's, and the worker's resolver is the agent's; and in a rig a rule on the
+  worker's uid inside the pod's own network namespace kept it off the internet and off docker's
+  resolver while the sidecar kept both ([[sync-worker-internet-fence]]'s Log has each
+  measurement, and what a fence would and would not bring). Daniel, to fencing it as a change
+  of its own, built as a one-shot seat that also waits for the pod's mesh interface: *"1. yes"*.
+  Decided, not built: [[sync-worker-seat-off-the-internet]] is the change and ships this ADR's
+  next amendment with what it builds; until it lands decision 8 stands as written — the seat
+  reaches what every pod reaches. Left open by his answer: this pod alone, or something the pod
+  mold offers.
 - Amended: 2026-10-05 — **the worker is given no way into SilverBullet** (decision 8, Consequences;
   session 7 of [[research-silverbullet]]). Daniel's call of 2026-09-29 had been that this worker tells
   SilverBullet of its pushes with a token of a SilverBullet account; on 2026-10-05 he took msa2's host
@@ -148,7 +160,9 @@ must not reach the twin's token; and obsidianai is six job types already.
    LAN, the other workloads and msa2's own ports closed by ADR-0068's fence. A fence that kept
    one seat off the internet would be the estate's first; whether this seat gets one is an
    investigation Daniel asked for on 2026-10-05 ([[sync-worker-internet-fence]]), and the seat
-   stays as built until it answers. The two doors stay two: the worker has no account, no token
+   stays as built until it answers. *(Amended 2026-10-05: it answered the same day, and the
+   answer is his — the seat is to be kept off the internet; see the header. Not built yet.)*
+   The two doors stay two: the worker has no account, no token
    and no route at SilverBullet (amended 2026-10-05). A space hears of the worker's pushes through
    msa2, which watches the file the worker appends its record of a pass to and never reads it
    (ADR-0091 decision 10).

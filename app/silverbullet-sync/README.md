@@ -141,10 +141,11 @@ built from the package set — Python with PyYAML, git, git-lfs, a certificate b
   and since 2026-10-05 neither does a mesh address it asks for by any way but the pod's own
   interface (ADR-0068 amendment #4). The worker itself uses none of the internet: read on msa2
   that day, its one open connection was the stream to ntfy over the mesh, every connection to
-  a public address was the NetBird agent's, and its resolver is the agent's. Whether its seat
-  should therefore be kept off the internet — shown to be possible with a rule on the worker's
-  uid inside the pod's own namespace — is an open question, Daniel's to settle
-  ([[sync-worker-internet-fence]] has what was measured).
+  a public address was the NetBird agent's, and its resolver is the agent's. So its seat is to
+  be kept off the internet — Daniel's call of 2026-10-05, shown to be possible with a rule on
+  the worker's uid inside the pod's own namespace — and is not yet:
+  [[sync-worker-seat-off-the-internet]] is the change, and until it lands the seat reaches
+  what every pod reaches.
 - **After each start of the pod it syncs nothing until its first retry.** Until the sidecar has
   made the pod's own mesh interface, the worker's first requests leave from the pod's bridge
   address, by the pod's default route. Since 2026-10-05 msa2 drops them there (the container
