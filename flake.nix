@@ -427,11 +427,42 @@
               env.EGRESS_RULES = rendered;
               env.HOST_RULES = hostRendered;
               env.MESH_PORT = toString msa2.manamesh.netbirdHost.wireguardPort;
+              # The chains the module says it installs, as the fence's reporter is handed
+              # them: the suite holds this list and the two scripts to each other.
+              env.FENCE_HOOKS = nixpkgs.lib.concatMapStringsSep " "
+                (h: "${h.family}:${h.parent}:${h.chain}") msa2.manamesh.containerEgress.hooks;
             } ''
             cd ${./hosts/msa2/container-egress}
             ${pkgs.python3}/bin/python3 -m unittest discover -v .
             touch $out
           '';
+
+        # The fence's own failure signal (the row mesh_container-fence, ADR-0068): every
+        # answer of the look fired against a stand-in for msa2 — a container that reaches
+        # the mesh as msa2, a chain that lost its hook, a docker that could not run the
+        # knock, a far end that answers nobody, and the bound on a look that cannot be made.
+        # None of it can be summoned on the estate without opening the fence.
+        container-fence-check-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "container-fence-check-tests"
+            { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
+            cd ${./hosts/msa2/container-fence-check}
+            ${pkgs.python3}/bin/python3 -m unittest discover -v .
+            touch $out
+          '';
+
+        # ...and the one branch its reporter's shell adds: a checker that crashed is said on
+        # the row at once, and the unit never fails over a push.
+        container-fence-reporter-tests = import ./hosts/msa2/container-fence-reporter-tests.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        };
+
+        # The mesh canary's probe (ADR-0072), every branch against a stub docker — above all
+        # the one that was the live behaviour until 2026-10-05: a request that is answered
+        # while the canary has no route of its own must not be made, let alone count.
+        meshcanary-probe-tests = import ./hosts/msa2/meshcanary-probe-tests.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        };
 
         # manamesh-stop-pods (session 2 of [[estate-safe-shutdown]]): the unit that
         # switches every service off, for the press, the reaper and a hand shutdown. Its

@@ -162,7 +162,8 @@
 #     two chains (this unit is PartOf docker), and they stay off when docker comes back — by
 #     hand or by any docker call waking its socket — until the next boot. Lane-1 containers
 #     run on without them meanwhile. A restart or a crash of dockerd is fine. The third chain
-#     is its own unit and stays. [[container-fence-docker-stop]] is the fix.
+#     is its own unit and stays. [[container-fence-docker-stop]] is the fix. Since 2026-10-05 a
+#     missing chain is at least SEEN: the row `mesh_container-fence` (below, READ BACK).
 #   * The first two chains are FORWARD-path only. `network_mode: host` containers bypass
 #     all three — they ARE the host — as does the host itself: omada-stats is a host timer
 #     and is deliberately unaffected — it still reaches the OC200 and the gateway.
@@ -177,7 +178,17 @@
 #     assertion below fails the build if a declared pool escapes `containerSources`, so
 #     the two cannot drift apart silently.
 #
+# ⭐⭐ READ BACK (2026-10-05, ADR-0068 #4). For two months nothing asked the live box whether
+# any of this was in place, and a container with no mesh interface of its own reached the mesh
+# as msa2 the whole time — the mesh canary was answered that way on every tick. So
+# hosts/msa2/container-fence-reporter.nix looks every five minutes: each chain in `hooks`
+# below is asked for where it hangs, one real request is fired from a throwaway container at
+# a mesh address, and msa2's IPv6 forwarding is read (the first two chains are IPv4, complete
+# only while that is off). What it finds is the Gatus row `mesh_container-fence`. `hooks` is
+# this module's own word for what it installs; the policy check holds it to the two scripts.
+#
 # OPS.
+#   journalctl -u container-fence-reporter -n 5           # the last looks, one line each
 #   iptables -S MANAMESH-LAN                              # the live policy, in order
 #   iptables -S MANAMESH-VETH                             # the cable half (ADR-0068 #2)
 #   journalctl -k --since -24h | grep manamesh-lan-deny   # what was denied (sampled)
@@ -335,6 +346,26 @@ in
         port, IPv4 and IPv6 — except the mesh's own port (the MANAMESH-HOST chain, in its
         own unit; header: THE THIRD CHAIN). The host still answers: a reply to a call it
         made passes. Off is the rollback lever, not a mode.
+      '';
+    };
+
+    hooks = lib.mkOption {
+      type = lib.types.listOf (lib.types.attrsOf lib.types.str);
+      readOnly = true;
+      internal = true;
+      default = lib.optionals cfg.enable (
+        [ { family = "iptables"; parent = "DOCKER-USER"; chain = chain; } ]
+        ++ lib.optional cfg.vethIsolation { family = "iptables"; parent = "DOCKER-USER"; chain = vethChain; }
+        ++ lib.optionals cfg.hostDoors (map
+          (family: { inherit family; parent = "INPUT"; chain = hostChain; })
+          [ "iptables" "ip6tables" ])
+      );
+      description = ''
+        Every chain this module installs, with the chain it hangs from and its family — the
+        list `hosts/msa2/container-fence-reporter.nix` asks the live box for on every look
+        (the row `mesh_container-fence`). Read-only: it follows the levers above, so a chain
+        added here is watched without an edit there, and the policy check holds this list
+        and the two unit scripts to each other.
       '';
     };
 

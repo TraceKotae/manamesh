@@ -231,3 +231,40 @@ the three chains touches that lane. Still open, recorded rather than implied: wh
 accepts from the LAN is [[host-lan-accept-list]]'s, and nixci's gate runs its containers beside the
 same open `:22` — [[nixci-container-host-door-deny]], a change in nixci's repo.
 Task: [[container-host-door-deny]].)*
+
+*(Amended 2026-10-05 #4 — **a container reaches the mesh through its own mesh interface or not at
+all, and the fence is read back.** Session 8 of [[research-silverbullet]], task
+[[container-mesh-as-host]]. The three chains above close the LAN, the other workloads and msa2's own
+doors; none names the mesh. So a container with no mesh interface of its own — a Kestra sandbox
+task, a CI job, any seat in the second before its sidecar has made one — sent a request for a mesh
+address out by its default route, msa2 forwarded and masqueraded it out of msa2's own mesh
+interface, and it arrived as msa2, with every grant of msa2's host peer: the ssh port of nas, kopia,
+forgepi and buildpi, GitLab, the forge, ntfy, Jellyfin, Kestra's door, Gatus (`netbird/`, read
+2026-10-05). Measured on msa2 that day: `FORWARD` accepts by default, docker masquerades a street's
+packets out of any interface but its own bridge, msa2's mesh interface carries `100.94.0.0/16`, and
+msa2 forwards no IPv6. The policy check itself pins the hole as correct until the chain lands —
+`test_the_mesh` requires a container's packet to `100.94.182.150:8080` to pass, as "where NetBird
+policy is the boundary".
+**Who used the path:** the mesh canary, on every tick, without anyone knowing (ADR-0072's amendment
+of the same day) — the reason this is more than tidiness; and silverbullet-sync's first second
+after each start. Nothing else is known to: Kestra's four sandbox tasks with a network call public
+hosts only, CI jobs reach GitLab, the registry, whisper and claude through street aliases, the pin
+job and the flow that needed the forge went with the update train on 2026-08-18, and a read-only
+watch of msa2's connection table from 15:07Z named no other source. **Daniel's calls, 2026-10-05,
+his words:** the fence drops and does not refuse — *"dropped is better from a security point
+correct? if yes -> drop"*, and it is: msa2 answers nothing, and the chain stays under its siblings'
+rule that a deny is never narrowed; it keys on the mesh's address space and on msa2's mesh
+interface — *"both"*; it lands in two steps, seen first — *"two is ok"*; and it gets a standing
+probe that may page him — *"ye, ping me as much as you need."* **The first step, landed with this
+amendment: the fence is read back.** msa2's `container-fence-reporter` looks every five minutes and
+pushes the row `mesh_container-fence`: every chain this module declares is asked for where it
+hangs (the module's own list, `manamesh.containerEgress.hooks`, which the policy check holds to
+the two unit scripts), a throwaway container on docker's default bridge asks Gatus on the Pi by
+its mesh address while msa2 asks the same itself, and msa2's IPv6 forwarding is read, since the
+forwarding chains are IPv4. Answered for the container is red; unanswered for it and answered for
+msa2 is the fence holding; a look that could not be made pushes nothing for ten minutes and is
+red by name after. Until then nothing read a fence back — [[container-fence-docker-stop]]'s
+missing chains would have gone unseen — and the row is that task's "seen" half; keeping the chains
+up whatever docker does stays that task's. The row lands red, `reached-as-host`, because the hole
+is open: its red is fired by the fault itself. **The second step is the chain, in the landing
+after this one.**)*

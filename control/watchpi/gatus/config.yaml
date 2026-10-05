@@ -1191,6 +1191,32 @@ external-endpoints:
         success-threshold: 1
         description: "Mesh brokering canary red: a freshly restarted peer could not reach Gatus within 120s, so NetBird signal likely cannot broker new connections. Established tunnels stay up — services look green while any restarted or waking peer is cut off. Do NOT restart mesh-facing pods during this condition (a restart trades a working tunnel for an unbrokerable one). ADR-0072."
 
+  # msa2's container fence, asked whether it holds (ADR-0068): msa2's `container-fence-reporter`
+  # looks every ~5m — each chain the fence's module declares is asked for where it hangs, and a
+  # throwaway container with no mesh interface of its own asks THIS box for /health by its mesh
+  # address while msa2 asks the same itself. Red = a container reached the mesh as msa2
+  # (`reached-as-host`), a chain is not in place (`not-hooked-<chain>`), msa2 forwards IPv6
+  # (`ipv6-forwarding-on`), or the look could not be made for over ten minutes (`unread-…`);
+  # an unreadable look younger than that pushes nothing. Until 2026-10-05 nothing read the
+  # fence back: the mesh canary above was answered through msa2 for eight weeks. Threshold 1/1:
+  # every look is a whole verdict of its own, and the checker holds its own ten minutes before
+  # it calls an unreadable look red. A missed heartbeat = the reporter is not running (or msa2
+  # is down — hosts_msa2 covers that too). Push key = mesh_container-fence.
+  - name: container-fence
+    group: mesh
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 16m
+    alerts:
+      - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
+        description: "msa2's container fence does not hold: a container reached the mesh as msa2, or a fence chain is not in place (the error names which)"
+      - type: email
+        failure-threshold: 1
+        success-threshold: 1
+        description: "Container fence red on msa2 (ADR-0068). reached-as-host: a container with no mesh interface of its own was answered by a mesh address through msa2 — it holds every grant of msa2's own peer. not-hooked-<chain>: that chain of hosts/msa2/container-egress.nix is not in the firewall (a hand stop of docker takes two away until the next boot). ipv6-forwarding-on: msa2 forwards IPv6, which the forwarding chains do not cover. unread-…: the look itself could not be made. Read `journalctl -u container-fence-reporter` on msa2; `systemctl restart manamesh-container-egress` puts the docker-side chains back."
+
   # the R9700's hold health (ADR-0083 §5): msa2's `gpu-hold-reporter` reads hoststats' snapshot
   # every ~5m — never the card, which has exactly ONE reader on this estate — and POSTs
   # success=false when a wake FAILED (runtime_status=error, dgpu.md rule 3: no recovery but a

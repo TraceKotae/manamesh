@@ -95,3 +95,31 @@ the verdict out-of-band:
   the reporter's restarts), watch red + page naming the class, reconnect, watch green.
 - A `mesh_handshake-canary` red with `hosts_msa2` green and deploy tiles green reads:
   the estate is fine, **do not restart anything mesh-facing** until it clears.
+
+*(Amended 2026-10-05 — **the probe had never asked what this ADR says it asks; a try now
+counts only over the canary's own route.** Found in the orientation of session 8 of
+[[research-silverbullet]], which was about to close the path behind it ([[container-mesh-as-host]],
+ADR-0068 amendment #4). The reporter restarted the sidecar and asked Gatus from inside it at
+once. Measured on msa2 that day: at the 14:36Z tick the reporter had finished, green pushed, at
+14:36:40.892Z; the restarted agent had its routes at 14:36:41.255Z and carried its first packet
+to its peer at 14:36:41.793Z. The request had left by the pod's default route, been forwarded by
+msa2 and gone out of msa2's own mesh interface over msa2's established tunnel — msa2's connection
+table held it, from the canary's street address, completed. All 520 runs the journal still held
+(from 2026-10-03 19:15Z) took 3.7–4.3 s, where a first try that fails costs five seconds more;
+[[mesh-handshake-canary]]'s record has 3.3 s ticks on the first day, 2026-08-12, so it was very
+likely so from the start — inferred, since nothing older can be read. A signal outage, the one
+fault this canary exists for, would have left the tile green. The drill above could not tell:
+disconnecting the bridge cuts the canary's own tunnel and the path through msa2 alike. **What
+changed:** the probe is `hosts/msa2/meshcanary-probe.nix`, and a try is made only once the route
+to Gatus leaves by another interface than the pod's default route — asked that way so that no
+interface name is typed here; without such a route in the 120 s the tile says
+`no-own-route-in-120s`, and with one and no answer `no-fresh-handshake-in-120s` as before. Every
+branch is fired at build against a stub docker (`checks.meshcanary-probe-tests`), the old
+behaviour among them: it fails eight of the nine cases. The probe does not lean on ADR-0068's
+fence, which has a lever and a known way to be unhooked. **Still owed, by the rule this ADR
+names itself:** the tile's red for "cannot broker" has never been fired — a drill that takes
+away the canary's own way to Gatus and leaves msa2's. Daniel, 2026-10-05, to that drill as two
+`netbird/` landings that take the canary's grant away and give it back: *"ok, yes"*; it is the
+last act of the same session, and [[meshcanary-answered-through-msa2]] is open until it has
+paged. A healthy tick is slower now, by the second the fresh agent needs: read it from the
+unit's own journal line, `meshcanary: fresh-handshake-ok`.)*

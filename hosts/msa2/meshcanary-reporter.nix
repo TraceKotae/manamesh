@@ -7,7 +7,12 @@
 #   * `docker restart meshcanary-sidecar`  -> agent state gone, wt0 recreated: the next
 #     connection MUST be brokered through signal (relay-only per ADR-0068 — still brokered;
 #     the outage had relays 4/4 green, which is exactly why relays-up is not the property)
-#   * wget Gatus /health from inside its netns, retrying up to 120 s -> the capability check
+#   * wget Gatus /health from inside its netns, retrying up to 120 s -> the capability check.
+#     A try counts only once the route to Gatus is the canary's OWN: until 2026-10-05 the
+#     first try ran before the fresh agent had an interface and was answered through msa2's
+#     established tunnel, so the canary had never tested a fresh one. The probe is
+#     ./meshcanary-probe.nix, which has the measurement, and its branches are fired at build
+#     (checks.meshcanary-probe-tests).
 #   * the verdict pushes from the HOST's own established tunnel -> a red arrives as
 #     success=false with an error string, not merely a missed heartbeat; msa2 itself losing
 #     the mesh is caught by the tile's 16m dead-man (and by hosts_msa2).
@@ -16,13 +21,14 @@
 { config, pkgs, ... }:
 let
   pi = "100.94.182.150"; # rpi5 control node (Gatus :8080 on wt0); no DNS record -> by IP (the whisper-IP precedent)
+  probe = import ./meshcanary-probe.nix { docker = "docker"; inherit pi; };
 in
 {
   systemd.services.meshcanary-reporter = {
     description = "Bounce the meshcanary sidecar and push fresh-handshake health to Gatus (ADR-0072)";
     after = [ "network-online.target" "manamesh-pod-meshcanary.service" ];
     wants = [ "network-online.target" ];
-    path = [ pkgs.docker pkgs.curl pkgs.coreutils ];
+    path = [ pkgs.docker pkgs.curl pkgs.coreutils pkgs.gnused ];
     serviceConfig = {
       Type = "oneshot";
       # The broker wait below can legitimately run ~140 s; the oneshot default (90 s) would
@@ -32,24 +38,10 @@ in
     script = ''
       set -uo pipefail
       tok="$(cat ${config.sops.secrets.GATUS_PUSH_TOKEN.path})"
-      err=""
       # The restart IS the probe: a fresh agent must re-broker every connection via signal.
-      if ! docker restart -t 5 meshcanary-sidecar >/dev/null 2>&1; then
-        err="canary-restart-failed"
-      else
-        up=""
-        for _ in $(seq 1 24); do
-          if docker exec meshcanary-sidecar wget -q -O /dev/null -T 5 "http://${pi}:8080/health" >/dev/null 2>&1; then
-            up=1
-            break
-          fi
-          sleep 5
-        done
-        if [ -z "$up" ]; then
-          err="no-fresh-handshake-in-120s"
-        fi
-      fi
+      ${probe}
       if [ -z "$err" ]; then ok=true; else ok=false; fi
+      echo "meshcanary: ''${err:-fresh-handshake-ok}"
       # Best-effort: a failed push (Pi unreachable) is itself caught by Gatus's heartbeat
       # (the dead-man's-switch), so swallow curl errors and NEVER fail this unit.
       curl -fsS -m 10 -X POST -H "Authorization: Bearer $tok" \

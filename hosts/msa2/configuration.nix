@@ -39,6 +39,7 @@
     ./gpu-hold-reporter.nix # push the R9700's hold health (failed wake / awake with nobody holding it) to Gatus (ADR-0083 §5)
     ./imagegen-lane-reporter.nix # push imagegen's session health (abandoned / wedged / engine-ended session, self-test) to Gatus (ADR-0088 §5)
     ./meshcanary-reporter.nix # bounce the meshcanary sidecar + push fresh-handshake health to Gatus (ADR-0072)
+    ./container-fence-reporter.nix # ask the container fence whether it holds — its hooks, one real knock — and push that to Gatus (ADR-0068)
     ./ytqueue-lane-reporter.nix # push ytqueue queue health (wedged serial lane) to Gatus (ADR-0042)
     ./silverbullet-sync-reporter.nix # push what silverbullet-sync's passes found (a file turned away, a failing pass, an unheard push) to Gatus (ADR-0092)
     ./games-control.nix # games platform: master switch + the start/stop/status daemon (ADR-0045)

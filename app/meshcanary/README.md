@@ -7,7 +7,16 @@ every established tunnel stayed green and every ordinary probe with it.
 
 - **The restart is the probe.** A restarted agent loses its in-memory state and must
   re-broker every connection through NetBird's signal plane. The reporter then runs
-  `docker exec meshcanary-sidecar wget …/health` against Gatus on rpi5 (up to 120 s).
+  `docker exec meshcanary-sidecar wget …/health` against Gatus on the Pi (up to 120 s).
+- **A try counts only over the canary's own route** (since 2026-10-05; ADR-0072's amendment
+  of that day has the measurement). Until then the first try ran before the fresh agent had
+  an interface and was answered through msa2's own established tunnel, so the tile was green
+  whatever the signal plane did. The probe (`hosts/msa2/meshcanary-probe.nix`) asks the
+  sidecar where the route to Gatus leaves, and makes no request while that is the pod's
+  default route. What the tile can say: `no-own-route-in-120s` (the fresh agent never got a
+  route of its own), `no-fresh-handshake-in-120s` (it did, and nothing answered over it),
+  `canary-restart-failed`. Each tick's answer is one line in the unit's journal:
+  `journalctl -u meshcanary-reporter -n 5` on msa2.
 - **The verdict travels over msa2's own established tunnel**, which survives a brokering
   outage — so a red arrives as `success=false` on the `mesh_handshake-canary` tile, not
   merely a missed heartbeat.
