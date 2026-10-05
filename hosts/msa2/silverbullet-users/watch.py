@@ -34,8 +34,9 @@ The last line on stdout is the verdict the unit hands to Gatus; every line befor
                                  than it is away at a press
       <vault>:behind-<n>m        the repository holds commits the space does not, for n minutes
       <vault>:unpushed-<n>m      the space holds commits the repository does not, for n minutes
-      <vault>:uncommitted-<n>m   pages changed in the space and were not committed, for n minutes: its
-                                 history has stopped
+      <vault>:uncommitted-<n>m   files changed in the space and were not committed, for n minutes —
+                                 more than 75, which is longer than SilverBullet's own hourly sweep
+                                 for what its auto-commit missed: its history has stopped
       <vault>:conflict-open-<n>m a merge has been waiting in the space for n minutes — more than an hour;
                                  under that it is a clash waiting in the page, not a fault
       <vault>:unread-<n>m        the seat could not be asked for n minutes
@@ -62,6 +63,12 @@ HOST = "silverbullet.manamesh.org"
 PATIENCE = 1200
 # A merge left open is a clash waiting in the page; after an hour nobody is resolving it.
 CONFLICT_PATIENCE = 3600
+# Files not committed are given longer than SilverBullet's own net for them, its hourly sweep. Its
+# auto-commit misses files that are written while a commit and its sync run: on the space's first day
+# three of twenty-six files of two library installs stayed uncommitted until they were touched
+# (2026-10-05, [[silverbullet-research-space]]). A page for what the sweep heals teaches nothing; files
+# still uncommitted after it mean the history has stopped.
+UNCOMMITTED_PATIENCE = 4500
 # The space's own push follows its commit within seconds; before this it is not helped along.
 OWN_PUSH = 60
 # The Dashboard's sync answers `idle` at once when the server is already syncing — and that sync may
@@ -147,7 +154,8 @@ def verdict(vault: str, obs: dict, since: dict, now: int) -> list[str]:
     if obs.get("route") == "refused":
         found.append(f"{vault}:route-refused")
     for key, token, patience in (("away", "route-away", PATIENCE), ("behind", "behind", PATIENCE),
-                                 ("unpushed", "unpushed", PATIENCE), ("uncommitted", "uncommitted", PATIENCE),
+                                 ("unpushed", "unpushed", PATIENCE),
+                                 ("uncommitted", "uncommitted", UNCOMMITTED_PATIENCE),
                                  ("merging", "conflict-open", CONFLICT_PATIENCE)):
         if since.get(key) and now - since[key] > patience:
             found.append(f"{vault}:{token}-{(now - since[key]) // 60}m")
@@ -227,7 +235,8 @@ def self_test() -> int:
     expect("verdict: behind at exactly the patience -> nothing yet", v(behind=now - PATIENCE), [])
     expect("verdict: behind for long -> behind", v(behind=ago(21)), ["x:behind-21m"])
     expect("verdict: unpushed for long -> unpushed", v(unpushed=ago(40)), ["x:unpushed-40m"])
-    expect("verdict: uncommitted for long -> uncommitted", v(uncommitted=ago(30)), ["x:uncommitted-30m"])
+    expect("verdict: uncommitted for half an hour -> nothing: the hourly sweep has not had its turn", v(uncommitted=ago(30)), [])
+    expect("verdict: uncommitted past the sweep -> uncommitted", v(uncommitted=ago(80)), ["x:uncommitted-80m"])
     expect("verdict: a merge open half an hour -> nothing: a clash waiting in the page", v(merging=ago(30)), [])
     expect("verdict: a merge open past the hour -> conflict-open", v(merging=ago(61)), ["x:conflict-open-61m"])
     expect("verdict: refused and unpushed for long -> both", v({**level, "route": "refused"}, unpushed=ago(22)),

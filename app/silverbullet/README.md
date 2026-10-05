@@ -70,6 +70,23 @@ page are in the app's *Revisions*.
   Obsidian and obsidianai push there back into the twin (`app/silverbullet-sync/README.md`). Daniel is
   its only member.
 
+**What the Research space holds beside the vault's notes** is `Library/`, a name the twin keeps for
+itself: `silverbullet-sync` never carries it into the vault's repo. Two libraries are installed there,
+each a page of Space Lua with its files beside it, and all of it is served from the space — nothing is
+loaded from outside when a page is viewed:
+
+- **Diagrams**, upstream's own (`silverbulletmd/silverbullet-diagram`): a Mermaid block draws in the
+  editor, and the vault's `construction-tree` is one. Its bundle, Mermaid 11.4.0, is
+  `Library/silverbullet-diagram/mermaid.bundle.js` (2.4 MB), fetched once from esm.sh through the pod by
+  the command *Mermaid: Download bundle for offline use*. Without that file every viewer's browser
+  would load Mermaid from esm.sh itself.
+- **Math**, a community library (`MrMugame/silverbullet-math`): KaTeX, with its fonts.
+
+Daniel installed both on 2026-10-05 with the Library Manager, which fetches a library's page from GitHub
+through the pod's `/.proxy`; *Library: Update All* fetches them again from their repositories' `main`.
+A library is code that runs in the browser of everyone who opens the space, so installing or updating
+one is trusting its repository that day.
+
 **A hostname no space is bound to is answered by Notes.** SilverBullet sends every name it does not know
 to the space at `/` (2.11.1, `multi/registry.rs`). Measured on the live pod on 2026-10-05, before the
 Research space existed: asked for as `sb-research.manamesh.org`, it answered as Notes. So `/.ping` does
@@ -299,7 +316,7 @@ a twin and has no access to a vault's own repo (ADR-0091, decision 9).
   | `<vault>:route-away-Nm` | GitLab has not answered for N minutes — more than twenty, which is longer than it is away at a press |
   | `<vault>:behind-Nm` | the repository holds commits the space does not, for more than twenty minutes, though SilverBullet was told to sync at every look |
   | `<vault>:unpushed-Nm` | the space holds commits the repository does not, for more than twenty minutes |
-  | `<vault>:uncommitted-Nm` | pages changed in the space and were not committed for more than twenty minutes: its history has stopped |
+  | `<vault>:uncommitted-Nm` | files changed in the space and were not committed for more than 75 minutes — longer than SilverBullet's own hourly sweep for what its auto-commit missed: its history has stopped |
   | `<vault>:conflict-open-Nm` | a merge has been waiting in the space for more than an hour |
   | `<vault>:not-a-clone` | the space's folder is not there, or is no repository of its own |
   | `<vault>:unread-Nm` | the server's seat could not be asked for more than twenty minutes |
@@ -316,6 +333,12 @@ a twin and has no access to a vault's own repo (ADR-0091, decision 9).
   cat /run/silverbullet-spaces/state.json               # since when a condition has held (epoch seconds; null = it does not)
   docker exec silverbullet-app git -C /data/spaces/research-de status    # the space's own repository, as the server's user
   ```
+
+  **SilverBullet's auto-commit can miss a file.** On 2026-10-05 three of the twenty-six files of two
+  library installs — written while a commit and its sync were running — stayed uncommitted, with no
+  line in the pod's log. Touched from the seat (`docker exec silverbullet-app touch <file>`), they were
+  committed thirty seconds later. SilverBullet sweeps for such files by itself once an hour, which is
+  why `uncommitted` waits 75 minutes; that sweep has not been seen on msa2 yet.
 
   Never run git as root on msa2 in a space's folder: a repository's own config names programs git runs.
   The forge gate fires the unit's verdicts on seeded inputs (`watch.py --self-test`), and before it landed

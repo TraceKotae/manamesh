@@ -209,9 +209,11 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
     path, and has to give the same answers ([[silverbullet-research-space]]'s Log has each run).
     **The same look is the space's failure signal** (decision 7's missing half for a synced space): the
     Gatus row `services_silverbullet-spaces`, red when GitLab refuses the credential, when it has not
-    answered for more than twenty minutes, when the space has been behind its repository, ahead of it or
-    uncommitted for more than twenty, when a merge has been left open for more than an hour, when the
-    folder is no repository, and when the seat could not be asked. It reads the work's own state — the
+    answered for more than twenty minutes, when the space has been behind its repository or ahead of it
+    for more than twenty, when files have stayed uncommitted for more than 75 — longer than SilverBullet's
+    own hourly sweep, since its auto-commit was seen to miss files on the space's first day — when a
+    merge has been left open for more than an hour, when the folder is no repository, and when the seat
+    could not be asked for more than twenty. It reads the work's own state — the
     two repositories — and never a log. git is run for it inside the seat as the server's user, never
     as root on msa2: a repository's own config names programs git runs.
 
