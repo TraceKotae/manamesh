@@ -1,5 +1,5 @@
 ---
-consumes: [authentik]
+consumes: [authentik, gitlab]
 adr: [0091]
 ---
 
@@ -16,16 +16,17 @@ Obsidian.
 - **Reaching the page** is `acc_silverbullet` in `netbird/groups.tf` — Daniel's four devices for now.
 - **Signing in** is through Authentik: *Sign in with manamesh* on SilverBullet's sign-in page, then the
   Authentik password and phone code at `auth.manamesh.org` ([[silverbullet-sso]]). SilverBullet's server
-  checks the sign-in there itself — the pod's one way out onto the mesh is Authentik's people's door,
-  `auth.manamesh.org:443` (`srv_acc_authentik` in `netbird/groups.tf`). Nothing but the sign-in page and
+  checks the sign-in there itself, through one of the pod's two ways out onto the mesh: Authentik's
+  people's door, `auth.manamesh.org:443` (`srv_acc_authentik` in `netbird/groups.tf`). The other is
+  GitLab (§GitLab). Nothing but the sign-in page and
   `/.ping` answers without a sign-in. The local administrator `admin` stays, for recovery and for the
   accounts check; its password is `silverbullet_admin_password` in `app/silverbullet/secrets.yaml` and is
   handed to nobody.
 - **A new person** is four entries in one MR (`new-user-onboarding.md` §5): an Authentik account, their name
   in Authentik's `silverbullet` group, their devices in `acc_silverbullet`, and their account in
   `hosts/msa2/silverbullet-users.nix`. Anyone with write access runs code in every other member's browser
-  (SilverBullet's Space Lua) and can make the server fetch any address it reaches, so write access is an
-  access decision, not a convenience.
+  (SilverBullet's Space Lua) and can make the server fetch for them (§What a writer's script may fetch),
+  so write access is an access decision, not a convenience.
 
 ## Accounts
 
@@ -73,12 +74,46 @@ and nginx on :443.
   setup page would take the first visitor as its administrator.
 - **SilverBullet** listens on `127.0.0.1:3000` only, as uid 1700, read-only root, no capabilities.
 - **nginx** terminates TLS, always sets `X-Forwarded-Proto` (the server believes it from anyone, so
-  nobody else may reach the server), hides `X-Space-Path`, refuses `/.setup` and any `/.proxy` fetch
-  that would go out as plain http (a raw IP or `localhost` — it reaches the pod's own loopback, behind nginx's
-  back; msa2's own ports are closed to every container, ADR-0068 #3), streams the live updates
-  on `/.events` unbuffered, and caps uploads at 100 MiB.
+  nobody else may reach the server), hides `X-Space-Path`, refuses `/.setup`, streams the live updates
+  on `/.events` unbuffered, caps uploads at 100 MiB — and decides which of a writer's fetches the server
+  is handed (next section).
 - The image is the **slim** variant: the browser app is the same, without the experimental Runtime API
   and its Chromium.
+
+## What a writer's script may fetch
+
+A writer's scripts can fetch through the server (`/.proxy/<host>/…`), and the fetch leaves from inside
+the pod. nginx hands the server such a request only when the host is **written plainly** — a name of
+letters, digits, hyphens and dots, with an optional port — and never for:
+
+- a target the server would fetch over plain http — `localhost`, `127.…`, any dotted IPv4,
+  `host.docker.internal`. It reaches the pod's own loopback: the server itself, behind nginx's back.
+- `gitlab.manamesh.org` and `registry.manamesh.org`. The pod reaches GitLab for its own git (§GitLab),
+  and that route is the server's, not a writer's.
+
+Everything else that begins with `/.proxy` is refused as well, with a 403: a host with an encoded byte,
+a `user@`, a bracket, a bare number or a punycode label, and a `/.proxy` that is not at the front of the
+request. A public host is written plainly, so libraries from GitHub, Mermaid and URI imports work as
+before. Authentik's people's door stays reachable this way — a door every writer opens from their own
+device (ADR-0091).
+
+- **Why it reads the request as it was sent.** The first refusal was an nginx `location`. nginx compares
+  a location with the path after tidying it — a `..` resolved, `%XX` decoded — and passes the request on
+  untidied, and the server takes its host from the request as sent. So `/.proxy/127.0.0.1:3000/../.ping`
+  walked past it, and so did the same address in full-width digits: measured on 2026-10-05 in a rig, the
+  server fetched its own loopback for a signed-in writer. The refusal is now one `map` over the request
+  as sent (`config/nginx.conf`); a host written plainly is one nginx and the server read alike.
+- **A second `server` block needs both refusals** — the `if` at its top and the `/.proxy/` location; the
+  `map` is shared. A space on its own hostname is the case, and the gate's test expects exactly one
+  block today, so it fails until it is taught the second.
+- **Check it** from a device that reaches the page, without a login: nginx answers 403 where the server
+  would ask for a login with 401.
+
+  ```sh
+  curl -s -o /dev/null -w '%{http_code}\n' --path-as-is https://silverbullet.manamesh.org/.proxy/gitlab.manamesh.org/   # 403
+  curl -s -o /dev/null -w '%{http_code}\n' --path-as-is https://silverbullet.manamesh.org/.proxy/127.0.0.1:3000/../.ping # 403
+  curl -s -o /dev/null -w '%{http_code}\n' --path-as-is https://silverbullet.manamesh.org/.proxy/example.com/           # 401
+  ```
 
 ## Git LFS
 
@@ -113,8 +148,10 @@ declared in `hosts/msa2/gitlab-users.nix`. It is Maintainer on the twin repos li
 `app/silverbullet-sync/vaults.nix` — `campaigns/research-de-sb` today — and on nothing else: it can push
 a twin and has no access to a vault's own repo (ADR-0091, decision 9).
 
-No space uses it yet, and the pod cannot reach GitLab yet: the route there and the account's token are
-the next steps of [[silverbullet-gitlab-route]].
+The pod reaches GitLab on `:443` as a member of `srv_acc_gitlab` (`netbird/groups.tf`), for git and
+Git LFS over HTTPS; it finds the name through the mesh zone, which it receives as a member of
+`srv_acc_authentik`. No space uses the route yet, and the server holds no token yet: that is the next
+step of [[silverbullet-gitlab-route]].
 
 ## Failure signals
 
@@ -135,6 +172,12 @@ the next steps of [[silverbullet-gitlab-route]].
 - **The gate** holds Git LFS before a change lands: `checks.silverbullet-git-lfs` takes the file msa2's unit
   binds and the settings from `compose.yaml`, commits through them, and fails when a seat does not bind the
   file, when the settings are missing or decide nothing, or when the file is not static (`git-lfs-check.nix`).
+- **The gate** holds the `/.proxy` refusal too: `checks.silverbullet-proxy-refusal` fires every shape at a
+  real nginx with the config the pod mounts, on both nginx lines the estate runs, and takes the names to
+  refuse from `netbird/dns.tf` for every mesh service this README's `consumes:` lists — a new grant for the
+  pod, or a third name on GitLab's peer, is red until the refusal knows it (`proxy-refusal-check.nix`,
+  `tools/proxy-refusal-test.sh`). It cannot see how a later SilverBullet reads a request: the rules are
+  2.11.1's.
 
 ## Trying the image without docker
 

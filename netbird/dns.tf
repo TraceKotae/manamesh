@@ -57,7 +57,7 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.acc_imagegen.id,       # Daniel's four devices resolve imagegen.manamesh.org (ComfyUI on the card, ADR-0088)
     netbird_group.acc_authentik.id,      # the sign-in service's people resolve auth.manamesh.org (ADR-0090); the admin stations resolve auth-admin through `admin`
     netbird_group.acc_silverbullet.id,   # Daniel's four devices resolve silverbullet.manamesh.org (pages written together, ADR-0091)
-    netbird_group.srv_acc_authentik.id,  # the apps' servers resolve auth.manamesh.org, the issuer (OIDC's server side, [[silverbullet-sso]])
+    netbird_group.srv_acc_authentik.id,  # the apps' servers resolve auth.manamesh.org, the issuer (OIDC's server side, [[silverbullet-sso]]) — and it is through this membership that the SilverBullet pod resolves gitlab.manamesh.org for its twins' git ([[silverbullet-gitlab-route]])
     # the silverbullet-sync worker resolves gitlab.manamesh.org and ntfy.manamesh.org, the two names it
     # calls ([[silverbullet-sync]]) — its own group, the runner's and the forge pod's shape above:
     # srv_acc_gitlab and srv_acc_ntfy give reach and do not carry the zone

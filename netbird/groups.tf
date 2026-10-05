@@ -329,6 +329,13 @@ resource "netbird_group" "srv_acc_gitlab" {
     # git and Git LFS over HTTPS (ADR-0092). Post-enrollment append, the obsidianai lesson above:
     # its key seeds scar_silverbullet_sync alone.
     data.netbird_peer.silverbullet_sync.id,
+    # the SilverBullet pod — its server commits and pushes a space whose folder is a clone of a
+    # vault's twin repo, git and Git LFS over HTTPS (ADR-0091 decision 9,
+    # [[silverbullet-gitlab-route]]). The grant is the SERVER's: the pod's nginx refuses a
+    # writer's /.proxy to both names on GitLab's peer, and the gate takes those names from dns.tf
+    # (app/silverbullet/proxy-refusal-check.nix). Post-enrollment append, the obsidianai lesson
+    # above: its key seeds scar_silverbullet alone (data source in dns.tf).
+    data.netbird_peer.silverbullet.id,
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -1244,8 +1251,9 @@ resource "netbird_group" "acc_authentik_admin" {
 
 # scar_silverbullet -> the SilverBullet pod's sidecar (app/silverbullet/, lane 2) — sidecar +
 # SilverBullet + nginx, nginx terminating the wildcard on :443. Attribute-less, seeded solely by the
-# scar-silverbullet key (the scar_* convention) — the policy DESTINATION. The pod consumes nothing over
-# the mesh but Authentik's people's door, as srv_acc_authentik below.
+# scar-silverbullet key (the scar_* convention) — the policy DESTINATION. Over the mesh the pod
+# consumes two doors: Authentik's people's door, as srv_acc_authentik below, and GitLab on :443 for
+# its twins' git, as a member of srv_acc_gitlab above ([[silverbullet-gitlab-route]]).
 resource "netbird_group" "scar_silverbullet" {
   name = "scar_silverbullet"
   lifecycle { create_before_destroy = true }

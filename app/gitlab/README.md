@@ -129,5 +129,5 @@ the gitlab window is coordinated; always restore the **same night's** pair.
 <!-- graph:begin -->
 ## Estate graph
 
-- Consumed by: [dnd-pipeline](../../docs/dnd-pipeline/README.md) (git), [gitlab-runner](../gitlab-runner/README.md), [kestra](../kestra/README.md), [obsidianai](../obsidianai/README.md), [silverbullet-sync](../silverbullet-sync/README.md)
+- Consumed by: [dnd-pipeline](../../docs/dnd-pipeline/README.md) (git), [gitlab-runner](../gitlab-runner/README.md), [kestra](../kestra/README.md), [obsidianai](../obsidianai/README.md), [silverbullet](../silverbullet/README.md), [silverbullet-sync](../silverbullet-sync/README.md)
 <!-- graph:end -->

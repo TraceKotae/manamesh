@@ -22,10 +22,14 @@
   decision 1 that Daniel had accepted on 2026-09-29 (*"yes to all"*); read and measured for the build, a
   bound file needs no departure, and he took it: *"mount is ok"*, and to the setup seat refusing to start
   the server without git-lfs: *"2. yes"*.
-- Amended: 2026-10-05 — **the server pushes a twin itself, as a GitLab account of its own** (decision 9;
-  session 6 of [[research-silverbullet]], Daniel: *"1. yes, declared bot is good"*). The account is
-  declared; the pod's route to GitLab and the token's place in it are that session's next landings, and
-  this amendment grows with them.
+- Amended: 2026-10-05 — **the server pushes a twin itself: a GitLab account of its own, a second route
+  out, and the `/.proxy` refusal rebuilt** (decisions 6 and 9, Consequences; session 6 of
+  [[research-silverbullet]]). Daniel's calls: the account over a project access token (*"1. yes, declared
+  bot is good"*); GitLab's two names refused to a writer's `/.proxy` and no other estate name, where the
+  agent had proposed all of them (*"3. i think the two gitlab names only might be the better choice?"*);
+  and the refusal rebuilt in the same landing, once the agent had found the one of 2026-09-28 walked past
+  (*"nginx as per your recommendation."*). The token's place in the pod is that session's next landing,
+  and this amendment grows with it.
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, and its 2026-09-27 amendment),
   [0075](0075-store-built-images.md) (the store-built image),
   [0088](0088-imagegen-comfyui-session-on-the-card.md) (§3, the vendor's image verbatim with read-only binds),
@@ -94,10 +98,12 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
 6. **Who reaches it.** `acc_silverbullet -> scar_silverbullet:443`, Daniel's four devices until the people
    he writes with are named — each a member of the group and an account in the same MR. Reaching the page
    is not an account, but write access runs code in the others' browsers, so a member is an access
-   decision. The pod's one outbound mesh rule is `srv_acc_authentik -> scar_authentik:443` (amended
+   decision. The pod has two outbound mesh rules. `srv_acc_authentik -> scar_authentik:443` (amended
    2026-09-28): SilverBullet's server fetches the issuer's discovery document and keys and exchanges the
    sign-in code at `auth.manamesh.org` — the people's door, by that name, because Authentik builds the
-   issuer from the request's host. The group receives the mesh zone so the pod can resolve it.
+   issuer from the request's host. The group receives the mesh zone so the pod can resolve it. And
+   `srv_acc_gitlab -> scar_gitlab:443` (amended 2026-10-05): the server's own git and Git LFS for a space
+   it syncs with a twin (decision 9).
 7. **Watched and backed up.** Gatus probes `/.ping` on the people's name; docker's health mark on the
    server reds `hosts_msa2` (ADR-0033); a refusing setup seat fails the pod's unit, which reds too.
    `/var/lib/silverbullet` is one Kopia source at 03:52 UTC with the pod stopped.
@@ -131,6 +137,10 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
    twin was the alternative — narrower by construction, and Daniel's own login could mint it — but every
    further vault would need a token of its own and a credential helper that picks between them, where one
    account's access grows with the list of vaults.
+   The pod reaches GitLab as a member of `srv_acc_gitlab`, on `:443`: git and Git LFS over HTTPS. GitLab
+   serves git on the mesh on that port alone, which rules out SilverBullet's deploy-key mode — SSH — and
+   leaves its server-credentials mode. The route is the server's own and never a writer's: nginx refuses
+   a `/.proxy` fetch to either name on GitLab's peer (Consequences).
 
 ## Consequences
 
@@ -147,6 +157,32 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
   only, so a plain-http target no longer reaches the host's doors; the refusal stays for the pod's own
   loopback — the server itself, behind nginx's back. Since the sign-in path (amended 2026-09-28) Authentik's people's door is
   on that list too — a door every writer can already open from their own device.
+- **The refusal of 2026-09-28 could be walked past, and was rebuilt** (amended 2026-10-05). It was an
+  nginx `location`, which nginx compares with the path after decoding it and resolving `.` and `..` — and
+  then passes the request on as it was sent, where the server takes its host from the first segment
+  behind `/.proxy/`. Measured on 2026-10-05, in a rig with the pod's image, nginx 1.31.6 and a signed-in
+  writer: `/.proxy/127.0.0.1:3000/../.ping`, and the same address with `127` in full-width digits, both
+  passed nginx, and the server fetched its own loopback — the answer came back with the data folder's
+  path, which nginx hides. Nothing was open to anyone but Daniel: his four devices are the only ones that
+  reach the page. Since 2026-10-05 the verdict is read from the request as it was sent. nginx hands the
+  server a `/.proxy` request only when its host is written plainly — letters, digits and hyphens in labels
+  joined by dots, the last label starting with a letter, an optional port — so that nginx and the server
+  read the same host whatever comes behind it; and never for a target the server would fetch over plain
+  http, nor for a name on GitLab's peer, which the pod reaches since the same day (decision 9). GitLab's
+  two names and no other estate name was Daniel's call; Authentik's door stays as the bullet above has it.
+  A name outside the list cannot stand in for one on it: the server checks the certificate, the estate's
+  wildcard covers only names under `manamesh.org`, and which of those lead to GitLab's peer is read from
+  `netbird/dns.tf`. What is refused beside the names is whatever a second reader could take differently —
+  an encoded byte in the host, a `user@`, a bracket, a bare number, a punycode label, a `/.proxy` that is
+  not at the front — which costs a writer's script nothing it could use: a public host is written plainly.
+  `checks.silverbullet-proxy-refusal` fires every shape at a real nginx with the pod's own config, on both
+  nginx lines the estate runs; requires the old refusal to let the walk-arounds through, so the test
+  keeps seeing the hole; and takes the names to refuse from `netbird/dns.tf` for every mesh service the
+  pod's front door lists, so a new grant for the pod or a third name on GitLab's peer is red until the
+  refusal knows it. What it cannot see is how a later SilverBullet reads a request: the rules are
+  2.11.1's, read at its source and measured in the rig, and a release that fetched a new class of target
+  over plain http would pass it. A second `server` block — a space on its own hostname — needs the same
+  two refusals, and the test fails until it is taught the block.
 - SilverBullet's own session outlives an account turned off at Authentik (it never asks Authentik again
   after a sign-in): taking someone's access away means both — `enabled = false` in the declaration ends their
   SilverBullet sessions, which is why it is declared here too.

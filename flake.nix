@@ -205,6 +205,19 @@
           compose = ./app/silverbullet/compose.yaml;
         };
 
+        # SilverBullet's /.proxy refusal ([[silverbullet-gitlab-route]], ADR-0091 amended 2026-10-05):
+        # what a writer's fetch through the server is never handed — a plain-http target, and the
+        # names of a mesh service the pod reaches for its own work. Its first form was a `location`
+        # that a `..` walked past; this one is fired at a real nginx, shape by shape, and takes the
+        # names from netbird/dns.tf. What it holds is in its file's header.
+        silverbullet-proxy-refusal = import ./app/silverbullet/proxy-refusal-check.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          conf = ./app/silverbullet/config/nginx.conf;
+          test = ./app/silverbullet/tools/proxy-refusal-test.sh;
+          readme = ./app/silverbullet/README.md;
+          dns = ./netbird/dns.tf;
+        };
+
         # silverbullet-sync ([[silverbullet-sync]], ADR-0092) — the worker that keeps a vault repo
         # and its SilverBullet twin equal: its suite on throwaway repositories with real git and
         # git-lfs, run against the package its image ships; what the check adds to "the tests
