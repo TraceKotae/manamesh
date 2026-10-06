@@ -334,6 +334,11 @@ a twin and has no access to a vault's own repo (ADR-0091, decision 9).
   docker exec silverbullet-app git -C /data/spaces/research-de status    # the space's own repository, as the server's user
   ```
 
+  `git status` there counts against the clone's `origin/main`, which SilverBullet moves only when it
+  has pushed itself — it fetches by address — so after pushes that came in from the vault it says
+  `ahead N` on a space that is level. Read on 2026-10-06: `ahead 5`, with the space at the
+  repository's head. The look's line in the journal is the one that asks GitLab.
+
   **SilverBullet's auto-commit can miss a file.** On 2026-10-05 three of the twenty-six files of two
   library installs — written while a commit and its sync were running — stayed uncommitted, with no
   line in the pod's log. Touched from the seat (`docker exec silverbullet-app touch <file>`), they were

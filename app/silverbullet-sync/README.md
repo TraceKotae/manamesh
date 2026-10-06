@@ -120,7 +120,11 @@ certificate bundle (`image.nix`, `app.nix`).
   started at all. To read it on msa2: `docker top silverbullet-sync-worker -eo pid,stat,comm`
   lists the seat's processes — the init, the worker, and whatever git is running this second;
   a `Z` in the second column is a defunct one, and none should outlive a pass. (Run there as
-  written, 2026-10-05; without `pid` docker refuses the list.)
+  written, 2026-10-05; without `pid` docker refuses the list.) Read on 2026-10-06, nine and a
+  half hours after a start and after passes that had carried notes and PDFs both ways: the init
+  and the worker, none defunct, and the seat had never held more than 22 processes at once —
+  `pids.peak` beside `pids.current` and `pids.max`, in
+  `/sys/fs/cgroup/system.slice/docker-<the container's id>.scope/`.
 
 ## Reach
 
