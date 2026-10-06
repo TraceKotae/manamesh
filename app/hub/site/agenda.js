@@ -225,18 +225,21 @@ function renderUpNext() {
 // Todoist ships `due` verbatim: "2026-08-02" for a date-only task, a full datetime for a
 // timed one. Overdue is therefore a DAY comparison for date-only tasks (a task due today
 // at no particular time is not overdue at 09:00) and a moment comparison for timed ones.
+// One task's place against now: "overdue", "today", "later" — or "none", for no date.
+function dueState(t, now, today) {
+  if (!t.due) return "none";
+  if (t.due_at) return t.due_at < now ? "overdue" : dayKey(t.due_at) === today ? "today" : "later";
+  const k = String(t.due).slice(0, 10);
+  return k < today ? "overdue" : k === today ? "today" : "later";
+}
+
 function classifyTasks(d) {
   const now = Date.now() / 1000;
   const today = dayKey(now);
   const out = { overdue: [], today: [], rest: [] };
   for (const t of d?.tasks ?? []) {
-    if (!t.due) { out.rest.push(t); continue; }
-    if (t.due_at) {
-      (t.due_at < now ? out.overdue : dayKey(t.due_at) === today ? out.today : out.rest).push(t);
-    } else {
-      const k = String(t.due).slice(0, 10);
-      (k < today ? out.overdue : k === today ? out.today : out.rest).push(t);
-    }
+    const s = dueState(t, now, today);
+    (s === "overdue" ? out.overdue : s === "today" ? out.today : out.rest).push(t);
   }
   return out;
 }
@@ -262,6 +265,87 @@ function freeHoursToday() {
   return Math.max(0, (end - now - busy) / 3600);
 }
 
+// ---------------------------------------------------------------- which list
+//
+// The list shows what is due unless a project's button is pressed. `due` is the wall's
+// resting read; every Todoist project with an open task gets a button beside it, because
+// a task that is not due yet is on no other part of this page (Daniel, 2026-10-06: every
+// project but the archived ones, and none while it is empty).
+//
+// The choice lives in memory and nowhere else, on purpose: a reload, a deploy and the
+// wall's own return home all come back to `due`, so the panel never rests on a list
+// somebody tapped an hour ago.
+let view = "due";
+const DUE_ROWS = 12;
+
+const openProjects = (d) => (d?.projects ?? []).filter((p) => p.open > 0);
+
+let viewsDrawn = "";
+function renderViews(nDue) {
+  const ps = openProjects(snap);
+  // One button is not a choice: with no project to switch to — none has an open task,
+  // or the feed could not read them — the row stays empty and the list is `due`.
+  const chips = ps.length
+    ? [{ id: "due", name: "due", n: nDue }, ...ps.map((p) => ({ id: p.id, name: p.name, n: p.open }))]
+    : [];
+  const html = chips.map((c) => `
+    <button class="viewchip${c.id === view ? " current" : ""}" type="button"
+            data-view="${esc(c.id)}" aria-pressed="${c.id === view}">
+      <span class="viewname">${esc(c.name)}</span><span class="viewn">${esc(c.n)}</span>
+    </button>`).join("");
+  // Rewritten only when it changed: the page re-renders every 30 s, and replacing a
+  // button between a finger's down and its up swallows the tap.
+  if (html !== viewsDrawn) {
+    $("views").innerHTML = html;
+    viewsDrawn = html;
+  }
+}
+
+// A day further out than today, kept as short as the when-column is wide: "tomorrow",
+// then "8 Oct", and "8 Oct 27" once it is another year.
+//
+// A day key is a calendar date, so its arithmetic is done at noon UTC — the same date in
+// Berlin summer and winter, and a day that is 23 or 25 hours long there cannot shift it.
+function dayLabel(t, now) {
+  const k = t.due_at ? dayKey(t.due_at) : String(t.due).slice(0, 10);
+  const today = dayKey(now);
+  const noon = (key) => Date.parse(`${key}T12:00:00Z`);
+  if (k === new Date(noon(today) + 86400e3).toISOString().slice(0, 10)) return "tomorrow";
+  const opts = { day: "numeric", month: "short", timeZone: TZ };
+  if (k.slice(0, 4) !== today.slice(0, 4)) opts.year = "2-digit";
+  return new Date(noon(k)).toLocaleDateString("en-GB", opts);
+}
+
+// A project's rows in the order they come due, undated ones last. The feed already
+// orders them by Todoist's date string; this re-sorts with what only the page knows —
+// the Berlin day — so a task timed just after midnight lands on its own day, and within
+// a day the timed ones lead. The sort is stable, so undated rows keep the feed's order,
+// which is the project's manual one.
+function projectRows(p, now, today) {
+  const key = (t) => !t.due ? [1, "", 0]
+    : t.due_at ? [0, dayKey(t.due_at), t.due_at]
+      : [0, String(t.due).slice(0, 10), Number.MAX_SAFE_INTEGER];
+  return p.tasks.map((t) => ({ t, k: key(t), state: dueState(t, now, today) }))
+    .sort((a, b) => a.k[0] - b.k[0] || (a.k[1] > b.k[1]) - (a.k[1] < b.k[1]) || a.k[2] - b.k[2]);
+}
+
+// One row, the same in every list — so the ✓ and the red of an overdue task mean the
+// same thing wherever the task is read.
+function taskRow(t, state, now) {
+  const over = state === "overdue";
+  const when = over ? "overdue"
+    : state === "today" ? (t.due_at ? hhmm(t.due_at) : "today")
+      : state === "later" ? dayLabel(t, now) : "no date";
+  return `
+    <div class="task${over ? " over" : ""}${t.priority === 4 ? " p4" : ""}${closing.has(t.id) ? " done" : ""}"
+         data-id="${esc(t.id)}">
+      <span class="taskwhen">${esc(when)}</span>
+      <span class="taskwhat">${esc(t.title)}</span>
+      <button class="tick" type="button" data-close="${esc(t.id)}"
+              aria-label="mark done: ${esc(t.title)}">✓</button>
+    </div>`;
+}
+
 function renderTasks() {
   const c = classifyTasks(snap);
   $("n-overdue").textContent = c.overdue.length;
@@ -269,17 +353,40 @@ function renderTasks() {
   $("n-today").textContent = c.today.length;
   $("n-free").textContent = freeHoursToday().toFixed(1);
 
-  // Overdue first — it is the only part of this page that is genuinely a problem.
-  const rows = [...c.overdue.map((t) => ({ ...t, over: true })), ...c.today];
-  $("tasklist").innerHTML = rows.slice(0, 12).map((t) => `
-    <div class="task${t.over ? " over" : ""}${t.priority === 4 ? " p4" : ""}${closing.has(t.id) ? " done" : ""}"
-         data-id="${esc(t.id)}">
-      <span class="taskwhen">${esc(t.over ? "overdue" : t.due_at ? hhmm(t.due_at) : "today")}</span>
-      <span class="taskwhat">${esc(t.title)}</span>
-      <button class="tick" type="button" data-close="${esc(t.id)}"
-              aria-label="mark done: ${esc(t.title)}">✓</button>
-    </div>`).join("") || `<div class="taskempty">nothing due · clear</div>`;
+  const now = Date.now() / 1000;
+  // A project that emptied, or a feed that could not read the projects this time, has no
+  // list to show — the view goes back to `due` rather than drawing a blank.
+  const proj = openProjects(snap).find((p) => p.id === view);
+  if (!proj) view = "due";
+  renderViews(c.overdue.length + c.today.length);
+
+  let rows, shown, tail = "";
+  if (proj) {
+    // A project is shown whole: this page scrolls, and the rows past the fold are the
+    // ones the due list could never show. What the FEED left out it says by count.
+    rows = projectRows(proj, now, dayKey(now)).map((r) => taskRow(r.t, r.state, now));
+    shown = rows.length;
+    if (proj.open > shown) tail = `+${proj.open - shown} more in Todoist`;
+  } else {
+    // Overdue first — it is the only part of this page that is genuinely a problem.
+    rows = [...c.overdue.map((t) => taskRow(t, "overdue", now)),
+      ...c.today.map((t) => taskRow(t, "today", now))];
+    shown = Math.min(rows.length, DUE_ROWS);
+    // The resting list stays short enough to read from across the room, and says how
+    // many rows that cost. Until 2026-10-06 it dropped them without a word.
+    if (rows.length > shown) tail = `+${rows.length - shown} more`;
+  }
+  $("tasklist").innerHTML =
+    (rows.slice(0, shown).join("") || `<div class="taskempty">nothing due · clear</div>`)
+    + (tail ? `<div class="taskmore">${esc(tail)}</div>` : "");
 }
+
+$("views").addEventListener("click", (e) => {
+  const chip = e.target.closest("[data-view]");
+  if (!chip || !snap) return;
+  view = chip.getAttribute("data-view");
+  renderTasks();
+});
 
 // ---------------------------------------------------------------- closing a task
 //
@@ -294,11 +401,14 @@ function renderTasks() {
 // strikes immediately and `closing` holds it struck across re-renders — and if the POST
 // fails the row un-strikes and says so, because an optimistic UI that silently keeps a
 // failed close is worse than no button at all.
-const closing = new Set();
+//
+// id -> null while the POST is in flight, then { seen, n }: the snapshot the page was
+// showing when Todoist took the close, and how many newer ones it has fetched since.
+const closing = new Map();
 
 async function closeTask(id, row) {
   if (!id || closing.has(id)) return;
-  closing.add(id);
+  closing.set(id, null);
   row?.classList.add("done");
   try {
     const r = await fetch(`/api/tasks/${encodeURIComponent(id)}/close`,
@@ -307,11 +417,29 @@ async function closeTask(id, row) {
     // Do NOT re-poll immediately: Todoist has it, but our own 5-min collector has not
     // re-read it yet, so an early refresh would resurrect the row we just struck. The
     // next scheduled poll (or the one after) drops it for real.
+    closing.set(id, { seen: snap?.collected_at ?? null, n: 0 });
   } catch {
     closing.delete(id);
     row?.classList.remove("done");
     row?.classList.add("failed");
     setTimeout(() => row?.classList.remove("failed"), 4000);
+  }
+}
+
+// A struck row is let go once the page has fetched TWO newer snapshots since Todoist took
+// the close. The first may have been written just before the tap and only fetched after
+// it; the second was written after that fetch, and the collector leaves five minutes
+// between two runs, so it has read Todoist since the close. From then on the feed is the
+// truth again: the task is gone — or it is a recurring one, back with its next date, or
+// something reopened it, and a row struck for good would hide both. In the due list a
+// closed task simply leaves; in a project's list a recurring one never does.
+// Counted in snapshots rather than seconds because the wall's clock is a Pi's.
+function settleClosed() {
+  for (const [id, c] of closing) {
+    if (!c || c.seen === snap.collected_at) continue;
+    c.seen = snap.collected_at;
+    c.n += 1;
+    if (c.n >= 2) closing.delete(id);
   }
 }
 
@@ -332,6 +460,7 @@ function renderAll() {
 async function pollAgenda() {
   try {
     snap = await getJSON("/api/agenda");
+    settleClosed();
     // 5 min writer; grey past ~3x that, the app.js staleness rule.
     const age = ageSeconds(snap.collected_at);
     const stale = age == null || age > 900;

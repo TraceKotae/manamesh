@@ -1,9 +1,10 @@
 { config, lib, pkgs, ... }:
-# hosts/msa2/agenda-stats.nix — the day + the task counts for the hub's agenda page.
+# hosts/msa2/agenda-stats.nix — the day + the tasks for the hub's agenda page.
 #
 # The kestra-stats mold: a host timer refreshes /var/lib/agenda-stats/latest.json
-# (schema agenda-stats/v1) and the hub pod bind-mounts it read-only. Two differences
-# from that precedent, both deliberate:
+# (schema agenda-stats/v2 — v2 added `projects`, each Todoist project's open tasks, beside
+# the due list) and the hub container binds it read-only. Two differences from that
+# precedent, both deliberate:
 #
 #   * It does NOT relay through hoststats. kestra-stats does, to keep the pod's route
 #     allowlist at three — but /api/host is polled every 10 s by the wall, and folding a
@@ -78,8 +79,10 @@ in
       serviceConfig = {
         Type = "oneshot";
         StateDirectory = "agenda-stats";
-        # Two public APIs with a 20 s timeout each, plus paging headroom.
-        TimeoutStartSec = "120s";
+        # Five reads at a 20 s timeout each — Google's token and events, Todoist's due
+        # list, projects and open tasks — is 100 s if every one hangs to its limit; the
+        # rest is paging headroom.
+        TimeoutStartSec = "150s";
         # The clearest case in the estate: /api/agenda is fetched by exactly ONE page,
         # so its demand is unambiguous. Closed page ⇒ no Google call, no Todoist call.
         # `--min-interval` is what makes the path unit below safe: the page re-polls

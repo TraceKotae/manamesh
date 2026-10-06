@@ -544,6 +544,27 @@ html.nocursor, html.nocursor * { cursor: none; }
 .tallyl { font-family: var(--legend); font-weight: 600; font-size: 10px;
           letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
 
+/* Which list the card shows: `due`, or one Todoist project. The buttons sit BESIDE the
+   tallies, in the width the three numerals leave empty, so the switch costs the list no
+   row above the fold; on a narrow window they wrap underneath. Wall targets — 44px tall,
+   the tick's material (well + engraved rule), and the chosen one is marked the way the
+   rail marks the current page: ink and a hairline, never a hue. */
+.taskhead { display: flex; flex-wrap: wrap; align-items: center;
+            justify-content: space-between; gap: 14px 24px; margin-bottom: 4px; }
+.taskhead .tallies { margin-bottom: 0; }
+.views { display: flex; flex-wrap: wrap; gap: 8px; }
+.viewchip { display: flex; align-items: center; gap: 9px; min-height: 44px;
+            padding: 0 16px; border: 0; border-radius: 9px; background: var(--well);
+            box-shadow: inset 0 0 0 1px var(--rule); color: var(--dim); cursor: pointer;
+            font-family: var(--legend); font-weight: 600; font-size: 12px;
+            letter-spacing: .14em; text-transform: uppercase;
+            -webkit-tap-highlight-color: transparent; }
+.viewname { max-width: 32ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viewn { font-family: var(--mono); font-weight: 400; font-size: 11px; letter-spacing: 0; }
+.viewchip.current { color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink-2); }
+.viewchip:active { color: var(--ink); }
+.viewchip:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
 .tasklist { display: flex; flex-direction: column; }
 .task { display: flex; align-items: baseline; gap: 10px; padding: 9px 0;
         border-top: 1px solid var(--rule); }
@@ -557,6 +578,11 @@ html.nocursor, html.nocursor * { cursor: none; }
 .task.p4 .taskwhat { color: var(--ink); }
 .taskempty { padding: 10px 0; font-family: var(--legend); font-weight: 600; font-size: 12px;
              letter-spacing: .18em; text-transform: uppercase; color: var(--dim); }
+/* What a list left out, as a count: the due list past its twelve rows, a project past
+   what the feed carries. A caption under the last row, never a row of its own kind. */
+.taskmore { padding: 13px 0 2px; border-top: 1px solid var(--rule);
+            font-family: var(--legend); font-weight: 600; font-size: 11px;
+            letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
 
 /* The panel's ONE control (ADR-0067). A wall target, so it is finger-sized and always
    visible — no hover-to-reveal, the wall has no pointer. Engraved like everything else:

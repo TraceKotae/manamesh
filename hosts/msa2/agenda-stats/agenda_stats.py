@@ -13,6 +13,13 @@ Verified before this was written, because both were assumptions worth killing:
   * Todoist REST v2 is DEAD (shut down 2026-02-10, ADR-0044); unified v1 is the only
     surface. `GET /api/v1/tasks/filter?query=today | overdue` answers 200 with
     {"results": [...], "next_cursor": ...} — one call, server-side filtering.
+  * `GET /api/v1/projects` and `GET /api/v1/tasks` (every open task) answer in the same
+    {"results", "next_cursor"} shape, and a task's `id` and `project_id` are the same
+    16-character strings the close verb already takes (measured 2026-10-06).
+
+Since v2 the snapshot also carries `projects` — each Todoist project with its open tasks —
+because the due list alone hides everything that is not due yet. The due list is still
+its own filtered call, so a project's cap can never cut a task that is due.
 
 The omada/kestra-stats file-contract mold: a host timer writes
 /var/lib/agenda-stats/latest.json and the hub pod only reads it. Unlike kestra-stats
@@ -27,6 +34,9 @@ headers keep every token out of argv entirely — /proc/<pid>/cmdline is world-r
 Failure shape is PER SOURCE: calendar down still ships tasks and vice versa, each with a
 `degraded` note, because half a day is worth more on a wall than a stale whole one. Only
 the collector itself dying leaves a stale file — which the page reports via collected_at.
+Todoist's two reads are isolated from each other the same way: the project lists failing
+costs the project lists (`projects: null`, unread — never an empty list) and not the due
+list, and the other way round.
 
 Deliberately dumb about time: it ships epochs and raw due strings and does NO Berlin-time
 reasoning. Curation stays page-side (the kestra-stats `cron` precedent) — the page already
@@ -45,7 +55,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-SCHEMA = "agenda-stats/v1"
+SCHEMA = "agenda-stats/v2"
 
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 CAL_API = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
@@ -57,6 +67,13 @@ TODOIST_API = "https://api.todoist.com/api/v1"
 # late at night — which is exactly when a rolling window stops showing today.
 WINDOW_BACK_H = 2
 WINDOW_FWD_H = 36
+
+# A project ships at most this many of its open tasks, beside the true count: the page
+# fetches this file every minute, and the count is what lets it say what was left out.
+PROJECT_ROWS = 100
+# The two listed reads stop after this many pages of 200. Reaching the bound fails the
+# read by name — a list cut there would be a wrong count that looks like a right one.
+LIST_PAGES = 5
 
 TIMEOUT = 20
 
@@ -184,21 +201,24 @@ def parse_tasks(payload: dict) -> list[dict]:
     `checked` items are already closed; they must not reach a wall that exists to show
     what is left.
     """
-    out = []
-    for t in payload.get("results", []):
-        if t.get("checked") or t.get("is_deleted"):
-            continue
-        due = t.get("due") or {}
-        raw = due.get("date")
-        out.append({
-            "id": t.get("id"),
-            "title": (t.get("content") or "").strip(),
-            "due": raw,
-            "due_at": _epoch(raw) if raw and "T" in str(raw) else None,
-            "priority": t.get("priority"),
-            "recurring": bool(due.get("is_recurring")),
-        })
-    return out
+    return [row for row in map(_task_row, payload.get("results", [])) if row]
+
+
+def _task_row(t: dict) -> dict | None:
+    """One task as the page reads it — the due list and the project lists share the row,
+    so a ✓ and a due label mean the same in both. None for a closed or deleted task."""
+    if t.get("checked") or t.get("is_deleted"):
+        return None
+    due = t.get("due") or {}
+    raw = due.get("date")
+    return {
+        "id": t.get("id"),
+        "title": (t.get("content") or "").strip(),
+        "due": raw,
+        "due_at": _epoch(raw) if raw and "T" in str(raw) else None,
+        "priority": t.get("priority"),
+        "recurring": bool(due.get("is_recurring")),
+    }
 
 
 def fetch_tasks(token: str) -> list[dict]:
@@ -221,6 +241,67 @@ def fetch_tasks(token: str) -> list[dict]:
         if not cursor:
             break
     return out
+
+
+def _listed(token: str, path: str) -> list[dict]:
+    """Every row of a cursor-paged list (`/projects`, `/tasks`) — or a SourceError.
+
+    Stricter than the due filter above, on purpose: a project's open count is drawn on
+    the wall as a number. So an answer without a `results` list fails the read instead of
+    reading as "none", and so does a list longer than the page bound.
+    """
+    rows: list[dict] = []
+    cursor = None
+    for _ in range(LIST_PAGES):
+        params = {"limit": "200"}
+        if cursor:
+            params["cursor"] = cursor
+        payload = _get_json(f"{TODOIST_API}{path}?" + urllib.parse.urlencode(params),
+                            {"Authorization": "Bearer " + token})
+        if not isinstance(payload, dict) or not isinstance(payload.get("results"), list):
+            raise SourceError(f"{path} answered without a results list")
+        rows += payload["results"]
+        cursor = payload.get("next_cursor")
+        if not cursor:
+            return rows
+    raise SourceError(f"{path} is longer than {LIST_PAGES * 200} rows — not read to its end")
+
+
+def parse_projects(projects: list[dict], tasks: list[dict]) -> list[dict]:
+    """/projects + every open task -> [{id, name, open, tasks}], in Todoist's own order.
+
+    Every project but the archived ones (Daniel, 2026-10-06: it is about the tasks, not
+    the project). An EMPTY project ships too, with `open: 0` — whether it earns a button
+    is the page's call, like every other piece of curation.
+
+    `open` is the true count and `tasks` at most PROJECT_ROWS of them, so the page can
+    say what the cap left out. The cap cuts the far end: rows are ordered by Todoist's
+    own `due` string — ISO, so it orders as text and needs no clock — and undated ones
+    follow in the project's manual order. That is ordering, not time reasoning: which
+    row is overdue stays the page's to decide.
+    """
+    rows: dict = {}
+    for t in tasks:
+        row = _task_row(t)
+        if row:
+            rows.setdefault(t.get("project_id"), []).append(
+                (row["due"] is None, str(row["due"] or ""), t.get("child_order") or 0, row))
+    out = []
+    live = [p for p in projects if not (p.get("is_archived") or p.get("is_deleted"))]
+    for p in sorted(live, key=lambda p: (not p.get("inbox_project"), p.get("child_order") or 0)):
+        mine = [r[-1] for r in sorted(rows.get(p.get("id"), []), key=lambda r: r[:3])]
+        out.append({
+            "id": p.get("id"),
+            "name": (p.get("name") or "").strip(),
+            "open": len(mine),
+            "tasks": mine[:PROJECT_ROWS],
+        })
+    return out
+
+
+def fetch_projects(token: str) -> list[dict]:
+    """Two listed reads: the projects, and every open task to hang under them."""
+    return parse_projects(_listed(token, "/projects"), _listed(token, "/tasks"))
 
 
 # ---------------------------------------------------------------- plumbing
@@ -285,6 +366,9 @@ def snapshot(now: datetime | None = None) -> dict:
         },
         "events": [],
         "tasks": [],
+        # Unread until read: null is "could not look", and an empty list would say
+        # "Todoist has no projects", which the page would draw as nothing to switch to.
+        "projects": None,
         "degraded": [],
     }
 
@@ -298,9 +382,21 @@ def snapshot(now: datetime | None = None) -> dict:
         snap["degraded"].append(f"calendar: {exc}")
 
     try:
-        snap["tasks"] = fetch_tasks(env_b64("AGENDA_TODOIST_TOKEN_B64"))
+        todoist = env_b64("AGENDA_TODOIST_TOKEN_B64")
     except (SourceError, KeyError) as exc:
         snap["degraded"].append(f"todoist: {exc}")
+        return snap
+
+    # One token, two reads, each failing alone: the project lists are new and the due
+    # list is what the wall has always shown — neither may take the other down.
+    try:
+        snap["tasks"] = fetch_tasks(todoist)
+    except SourceError as exc:
+        snap["degraded"].append(f"todoist: {exc}")
+    try:
+        snap["projects"] = fetch_projects(todoist)
+    except SourceError as exc:
+        snap["degraded"].append(f"todoist-projects: {exc}")
 
     return snap
 

@@ -178,8 +178,8 @@ advance.
   rows were as fresh as the dials. The snapshot's `degraded` list renders on the
   network shelf chip — amber, first entry — since 2026-08-31, when blank WAN dials
   went 12 h with the reason unrendered in the payload) and `/var/lib/agenda-stats/latest.json` (5 min timer,
-  `hosts/msa2/agenda-stats.nix`, schema `agenda-stats/v1` — the agenda page's calendar +
-  Todoist feed; it deliberately does NOT relay through hoststats the way kestra-stats
+  `hosts/msa2/agenda-stats.nix`, schema `agenda-stats/v2` — the agenda page's calendar +
+  Todoist feed, since v2 with each project's open tasks; it deliberately does NOT relay through hoststats the way kestra-stats
   does, because `/api/host` is a 5 s poll and a day's schedule has no business riding
   that cadence) — plus one nginx reverse-proxy of the Pi's Gatus
   statuses (`/api/estate`, the app/status precedent).
@@ -1461,8 +1461,9 @@ gate, a quarantine) are red strips already.
 ### the agenda page (`agenda.html`)
 
 The second full page: **the day**. One source, `/api/agenda`
-(`hosts/msa2/agenda-stats.nix`, 5 min) — Google Calendar plus Todoist's due/overdue
-list. The calendar carries appointments *and task work*, because Reclaim.ai time-blocks
+(`hosts/msa2/agenda-stats.nix`, 5 min) — Google Calendar, Todoist's due/overdue list
+and every Todoist project's open tasks (*the task card's lists*, below).
+The calendar carries appointments *and task work*, because Reclaim.ai time-blocks
 every ClickUp task onto it; ADR-0044 is why it is ClickUp and not Todoist that feeds
 Reclaim (Todoist has no start-date concept). Verified rather than assumed before any of
 this was written: **Reclaim writes to the PRIMARY calendar as the user** — 63 events and
@@ -1488,6 +1489,44 @@ browser zone is UTC. Two traps encoded there — an **all-day event is a banner,
 block** (as a block a birthday reads as eight hours of busy and an empty day looks
 committed), and **overdue is a day comparison for date-only tasks**, a moment comparison
 for timed ones.
+
+**The task card's lists.** The card shows what is due today or overdue, and a row of
+buttons beside the tallies swaps that list for one Todoist project's open tasks — the
+only place on the page a task that is not due yet can be read. A ✓ closes a task from
+any list, and the three tallies always count the whole due list, whichever list is
+shown.
+
+- **Which buttons.** `due`, then every Todoist project that has an open task, in
+  Todoist's own order, each with its count. An archived project never appears and an
+  empty one has no button (Daniel, 2026-10-06: *"all of them, except archived ones. Is
+  more about the tasks, not the project."* — *"Hide them unless there is entries in
+  them."*). With no project to switch to there are no buttons at all.
+- **`due` is the resting list.** The choice lives in the page's memory only, so a
+  reload, a deploy and the wall's return home all come back to `due`; so does a project
+  that empties while it is shown.
+- **A project is shown whole**, in the order its tasks come due and undated ones last —
+  the page scrolls, and the rows past the fold are exactly the ones the due list could
+  never show. Rows read `overdue`, `today` or a time, `tomorrow`, then the day (`23
+  Oct`, with the year once it is another one), and `no date`.
+- **What a list leaves out is a count.** The due list draws twelve rows and says `+18
+  more`; until 2026-10-06 it dropped the rest without a word. The feed carries at most
+  100 tasks per project beside the true count, so a longer project ends in `+N more in
+  Todoist`.
+- **A closed row is let go after two newer snapshots.** The row is struck at the tap
+  and held struck until the page has fetched two snapshots newer than the close: the
+  first may have been written just before the tap. After that the feed decides again.
+  It matters in a project's list, where a recurring task never leaves — it comes back
+  with its next date, and a row struck for good would hide that. Counted in snapshots,
+  not seconds, because the wall's clock is a Pi's.
+- **The feed's two Todoist reads fail apart.** The due list is still its own filtered
+  call; the projects and their tasks are two listed reads. If those fail, `projects` is
+  `null` — unread, never an empty list — the due list ships, there are no buttons, and
+  the card's age reads `todoist-projects down`. A file written by the older collector
+  has no `projects` at all and reads the same way, without the fault.
+
+`check.py --scenario agenda` fires all of it in a browser — the taps, a close Todoist
+takes and one it refuses, the feed moving on poll by poll — and needs no captured
+fixture, because it builds its feed from today's date.
 
 The kiosk's resting page is the home screen, so any other page **returns home after 60
 minutes idle**. Gated on the wall alone — a desktop tab that yanks itself home would be

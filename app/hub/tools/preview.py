@@ -42,7 +42,9 @@ import os
 import re
 import sys
 import time
+from datetime import datetime, timedelta
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from zoneinfo import ZoneInfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SITE = os.path.join(HERE, "..", "site")
@@ -1828,6 +1830,123 @@ def scenario_whisperlastbare(fx):
     return fx
 
 
+# -- the agenda page: agenda-stats/v2, built whole ------------------------------------
+#
+# Built rather than captured, unlike the home screen's scenarios: every row's label on
+# this page depends on TODAY, so a captured feed asserts something different each day.
+# The dates below are offsets from the Berlin day the page itself reckons in. (A run that
+# straddles Berlin midnight reads one row a day off — once a day, for the seconds the
+# render takes.)
+
+BERLIN = ZoneInfo("Europe/Berlin")
+
+
+def _agenda_task(tid, title, due=None, at=None, priority=1, recurring=False):
+    """One row in the shape hosts/msa2/agenda-stats ships (`_task_row`)."""
+    return {"id": tid, "title": title, "due": due, "due_at": at,
+            "priority": priority, "recurring": recurring}
+
+
+def _agenda_feed(fx):
+    """The v2 feed: a due list longer than its twelve rows, and three projects — one with
+    every kind of date, one the feed capped, one empty."""
+    today = datetime.now(BERLIN).date()
+    day = lambda n: (today + timedelta(days=n)).isoformat()                    # noqa: E731
+
+    def timed(tid, title, days, hour, minute):
+        """A task timed in Berlin, shipped the way Todoist ships it: a UTC string."""
+        at = datetime.combine(today + timedelta(days=days), datetime.min.time(),
+                              tzinfo=BERLIN) + timedelta(hours=hour, minutes=minute)
+        utc = at.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return _agenda_task(tid, title, utc, at=int(at.timestamp()))
+
+    old = _agenda_task("o1", "Teppiche aus dem Keller holen", day(-400))
+    urgent = _agenda_task("o2", "Mahnung beantworten", day(-3), priority=4)
+    now = _agenda_task("t1", "Restmüll runterbringen", day(0))
+    fill = [_agenda_task(f"f{i:02d}", f"Überfällige Kleinigkeit {i}", day(-20 + i))
+            for i in range(1, 13)]
+    # In the order the collector ships — by Todoist's string. Two rows sit where a page
+    # reckoning in Berlin days must MOVE or RELABEL them: `l0` is timed, so it leads its
+    # day although its string sorts after the dateless `l1`; `l2` is 00:30 Berlin, whose
+    # UTC string still carries the day before.
+    inbox = [
+        old, urgent, now,
+        _agenda_task("m1", "Paket abholen", day(1)),
+        _agenda_task("l1", "Zahnarzt anrufen", day(2)),
+        timed("l0", "Handwerker kommt", 2, 12, 0),
+        timed("l2", "Wecker: Zug nach Hamburg", 3, 0, 30),
+        _agenda_task("l3", "Geschenk besorgen", day(3)),
+        _agenda_task("r1", "Pflanzen gießen", day(5), recurring=True),
+        _agenda_task("l4", "Steuerunterlagen", day(7)),
+        _agenda_task("y1", "TÜV", day(400)),
+        _agenda_task("u1", "Irgendwann: Keller aufräumen"),
+        _agenda_task("u2", "Irgendwann: Fotos sortieren"),
+    ]
+    security = [_agenda_task("s1", "YubiKey-Inventur", day(4)),
+                _agenda_task("s2", "Passwörter rotieren", day(6)),
+                _agenda_task("s3", "Backup-Restore proben", day(8)),
+                _agenda_task("bad1", "Ein Close, den Todoist ablehnt", day(9))]
+    return {
+        "schema": "agenda-stats/v2",
+        "collected_at": _iso(_now() - 40),
+        "window": (fx.get("agenda") or {}).get("window", {}),
+        "events": (fx.get("agenda") or {}).get("events", []),
+        "tasks": [old, urgent, *fill, now, _agenda_task("f13", "Heute fällig", day(0))],
+        "projects": [
+            {"id": "pInbox", "name": "Inbox", "open": len(inbox), "tasks": inbox},
+            {"id": "pWork", "name": "Arbeit", "open": 0, "tasks": []},
+            # 9 open, 4 shipped: what the collector's cap looks like from the page.
+            {"id": "pSec", "name": "manamesh-security", "open": 9, "tasks": security},
+        ],
+        "degraded": [],
+    }
+
+
+def scenario_agenda(fx):
+    """The agenda page's project lists — and a feed that moves on, poll by poll.
+
+    /api/agenda answers a SEQUENCE here, because the two things worth proving only exist
+    across polls: a struck row is let go after two newer snapshots (and not after one, and
+    not after the same one fetched again), and a project that empties takes its button
+    and its list with it. Poll 1 and 2 are one snapshot; 3 is newer and still shows the
+    recurring task on its old date; 4 has it on its next date; 5 has the second project
+    empty.
+    """
+    a = _agenda_feed(fx)
+    b = copy.deepcopy(a)
+    b["collected_at"] = _iso(_now() - 30)
+    c = copy.deepcopy(b)
+    c["collected_at"] = _iso(_now() - 20)
+    again = next(t for t in c["projects"][0]["tasks"] if t["id"] == "r1")
+    again["due"] = (datetime.now(BERLIN).date() + timedelta(days=12)).isoformat()
+    d = copy.deepcopy(c)
+    d["collected_at"] = _iso(_now() - 10)
+    d["projects"][2].update(open=0, tasks=[])
+    fx["agenda"] = a
+    fx["_agenda_seq"] = [a, a, b, c, d]
+    return fx
+
+
+def scenario_agendaunread(fx):
+    """The project lists could not be read — the due list ships, and the page says which
+    half is down instead of drawing "no projects"."""
+    feed = _agenda_feed(fx)
+    feed["projects"] = None
+    feed["degraded"] = ["todoist-projects: HTTP 502: "]
+    fx["agenda"] = feed
+    return fx
+
+
+def scenario_agendav1(fx):
+    """The feed an agenda-stats/v1 collector wrote — no `projects` key at all. What the
+    page reads from the old file in the minutes between a landing and its first run."""
+    feed = _agenda_feed(fx)
+    del feed["projects"]
+    feed["schema"] = "agenda-stats/v1"
+    fx["agenda"] = feed
+    return fx
+
+
 SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "whisperjob": scenario_whisperjob, "whisperlast": scenario_whisperlast,
              "whisperlastunread": scenario_whisperlastunread,
@@ -1852,14 +1971,16 @@ SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "updatestale": scenario_updatestale,
              "updateoverdue": scenario_updateoverdue,
              "boardunread": scenario_boardunread,
-             "boardstale": scenario_boardstale}
+             "boardstale": scenario_boardstale,
+             "agenda": scenario_agenda, "agendaunread": scenario_agendaunread,
+             "agendav1": scenario_agendav1}
 
 
 # ---------------------------------------------------------------- server
 
 
 def build_handler(fixtures: dict, csp: str):
-    hits = {"host": 0}
+    hits = {"host": 0, "agenda": 0}
 
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *a, **kw):
@@ -1885,6 +2006,12 @@ def build_handler(fixtures: dict, csp: str):
                     hits["host"] += 1
                     if hits["host"] > fixtures.get("_flip_after", 2):
                         payload = fixtures["_host2"]
+                # The agenda feed as a sequence: poll N answers with the Nth snapshot,
+                # and the last one from then on (scenario_agenda says why).
+                if route == "agenda" and "_agenda_seq" in fixtures:
+                    seq = fixtures["_agenda_seq"]
+                    payload = seq[min(hits["agenda"], len(seq) - 1)]
+                    hits["agenda"] += 1
                 # The reel (--scenario reel) rewrites the payload per poll, off a
                 # wall clock. Deep-copied first: the reel mutates, and mutating the
                 # loaded fixture would make every lap start from the last one.

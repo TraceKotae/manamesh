@@ -1,7 +1,9 @@
 <!doctype html>
 <!-- app/hub/site/agenda.html — the day. Second full page of the panel (ADR-0062 context).
      Fed by ONE source, /api/agenda (hosts/msa2/agenda-stats.nix, 5 min): Google Calendar
-     plus Todoist's due/overdue list. The calendar carries appointments AND task work,
+     plus Todoist's due/overdue list and, since agenda-stats/v2, every Todoist project's
+     open tasks — the buttons beside the tallies swap the list between `due` and one
+     project. The calendar carries appointments AND task work,
      because Reclaim.ai time-blocks every ClickUp task onto it — verified, not assumed:
      Reclaim writes to the PRIMARY calendar as the user (63 events / 468 "reclaim" matches
      over 7 days, and calendarList holds no separate Reclaim calendar).
@@ -92,16 +94,21 @@
 
       <section class="card" id="card-tasks">
         <h2 class="legend">tasks</h2>
-        <div class="tallies">
-          <div class="tally" id="tally-overdue">
-            <span class="tallyn" id="n-overdue">–</span><span class="tallyl">overdue</span>
+        <div class="taskhead">
+          <div class="tallies">
+            <div class="tally" id="tally-overdue">
+              <span class="tallyn" id="n-overdue">–</span><span class="tallyl">overdue</span>
+            </div>
+            <div class="tally">
+              <span class="tallyn" id="n-today">–</span><span class="tallyl">due today</span>
+            </div>
+            <div class="tally">
+              <span class="tallyn" id="n-free">–</span><span class="tallyl">hours free</span>
+            </div>
           </div>
-          <div class="tally">
-            <span class="tallyn" id="n-today">–</span><span class="tallyl">due today</span>
-          </div>
-          <div class="tally">
-            <span class="tallyn" id="n-free">–</span><span class="tallyl">hours free</span>
-          </div>
+          <!-- Which list is shown: `due`, or one Todoist project. Filled by agenda.js, and
+               left empty while the feed carries no project with an open task. -->
+          <div class="views" id="views"></div>
         </div>
         <h3 class="sublegend">the list</h3>
         <div class="tasklist" id="tasklist"></div>

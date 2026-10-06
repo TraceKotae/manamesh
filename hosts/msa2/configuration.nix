@@ -151,8 +151,9 @@
 
   # The agenda page's feed: /var/lib/agenda-stats/latest.json every 5 min — today's
   # Google Calendar (where Reclaim.ai time-blocks every ClickUp task, so the calendar
-  # carries appointments AND task work) plus Todoist's due/overdue list. Reuses the
-  # mailmesh calendar.readonly token and the taskmesh Todoist token; no new secrets.
+  # carries appointments AND task work) plus Todoist's due/overdue list and every
+  # Todoist project's open tasks. Reuses the mailmesh calendar.readonly token and the
+  # taskmesh Todoist token; no new secrets.
   # Unlike kestraStats it does NOT relay through hoststats — /api/host is a 10 s poll.
   manamesh.agendaStats.enable = true;
 

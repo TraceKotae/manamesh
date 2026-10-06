@@ -2,6 +2,8 @@
 """check — assert the wall still holds its SHAPE, in the browser the pod serves to.
 
     python3 app/hub/tools/check.py --fixtures <dir> [--scenario storm] [--chromium PATH]
+    # the agenda page's own pass builds its feed itself — any directory will do:
+    python3 app/hub/tools/check.py --fixtures <dir> --scenario agenda
     # every scenario that carries assertions, against fixtures captured from the pod:
     for r in host omada estate agenda board; do
       curl -fsS https://hub.manamesh.org/api/$r -o fixtures/$r.json; done
@@ -745,6 +747,103 @@ setTimeout(() => {
 """
 
 
+AGENDA_PROBE_JS = r"""
+// Served as /_agenda.js beside an in-memory copy of agenda.html — external for the same
+// reason the board's probe is: `script-src 'self'` drops an inline one.
+const out = { ok: true };
+const emit = (o) => { document.getElementById("CHECK").textContent = "CHECK " + JSON.stringify(o); };
+const el = (id) => document.getElementById(id);
+const box = (e) => e.getBoundingClientRect();
+const mid = (e) => box(e).top + box(e).height / 2;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function read() {
+  const chips = [...document.querySelectorAll("#views .viewchip")];
+  const tallies = document.querySelector("#card-tasks .tallies");
+  return {
+    chips: chips.map((b) => ({
+      id: b.dataset.view,
+      name: b.querySelector(".viewname").textContent,
+      n: b.querySelector(".viewn").textContent,
+      current: b.classList.contains("current"),
+      pressed: b.getAttribute("aria-pressed"),
+      h: Math.round(box(b).height),
+      cut: b.querySelector(".viewname").scrollWidth > b.querySelector(".viewname").clientWidth,
+    })),
+    rows: [...document.querySelectorAll("#tasklist .task")].map((r) => ({
+      id: r.dataset.id,
+      when: r.querySelector(".taskwhen").textContent,
+      over: r.classList.contains("over"),
+      done: r.classList.contains("done"),
+      failed: r.classList.contains("failed"),
+      tick: !!r.querySelector("button.tick[data-close]"),
+    })),
+    more: document.querySelector("#tasklist .taskmore")?.textContent ?? null,
+    tallies: [el("n-overdue").textContent, el("n-today").textContent],
+    age: el("agenda-age").textContent.trim(),
+    ageBad: el("agenda-age").classList.contains("bad"),
+    // Where the buttons sit: level with the tallies, to their right, inside the card.
+    level: chips.length ? Math.round(Math.abs(mid(el("views")) - mid(tallies))) : null,
+    inCard: chips.length ? box(el("views")).left >= box(tallies).right
+      && box(el("views")).right <= box(el("card-tasks")).right + 1 : null,
+    docOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+  };
+}
+
+const chip = (id) => document.querySelector(`#views .viewchip[data-view="${id}"]`);
+const tick = (id) => document.querySelector(`#tasklist .tick[data-close="${id}"]`);
+const posted = async () => (await fetch("/_closed", { cache: "no-store" })).json();
+async function until(test, what) {
+  for (let i = 0; i < 100; i++) {
+    if (await test()) return;
+    await sleep(30);
+  }
+  throw new Error("never happened: " + what);
+}
+
+(async () => {
+  try {
+    await until(() => el("agenda-age").textContent.trim() !== "", "the first poll");
+    out.rest = read();
+    if (!new URLSearchParams(location.search).get("walk")) { emit(out); return; }
+
+    chip("pInbox").click();
+    out.inbox = read();
+
+    // The one write, both ways: a recurring task the stand-in takes, then one it
+    // refuses. The refusal is awaited on the glass, and it reached the wire after the
+    // first close was answered — so by then the page has taken that answer too.
+    tick("r1").click();
+    await until(async () => (await posted()).includes("r1"), "the close of r1");
+    chip("pSec").click();
+    tick("bad1").click();
+    await until(() => document.querySelector('#tasklist .task[data-id="bad1"].failed'),
+      "the refusal of bad1");
+    out.refused = read();
+    out.posted = await posted();
+
+    chip("pInbox").click();
+    out.struck = read();
+    await pollAgenda();           // poll 2 — the SAME snapshot, fetched again
+    out.same = read();
+    await pollAgenda();           // poll 3 — one newer
+    out.one = read();
+    await pollAgenda();           // poll 4 — two newer: the recurring task is back
+    out.two = read();
+
+    chip("pSec").click();
+    out.sec = read();
+    await pollAgenda();           // poll 5 — that project has emptied
+    out.emptied = read();
+  } catch (e) {
+    out.ok = false;
+    out.error = String(e);
+  }
+  emit(out);
+})();
+"""
+
+
 def _probed(site, name, script):
     """A page with the probe stapled on, in memory — site/ is never written to."""
     with open(os.path.join(site, name)) as fh:
@@ -756,27 +855,54 @@ def _probed(site, name, script):
 
 
 def build_handler(fixtures, csp):
-    """preview.py's handler plus four synthetic routes — nothing touches site/."""
+    """preview.py's handler plus the probed pages and their scripts — nothing touches
+    site/ — and a stand-in for the one write the agenda page makes."""
     base = preview.build_handler(fixtures, csp)
     site = os.path.abspath(preview.SITE)
     pages = {"/_check.html": _probed(site, "index.html", "/_check.js"),
-             "/_board.html": _probed(site, "board.html", "/_board.js")}
-    scripts = {"/_check.js": PROBE_JS, "/_board.js": BOARD_PROBE_JS}
+             "/_board.html": _probed(site, "board.html", "/_board.js"),
+             "/_agenda.html": _probed(site, "agenda.html", "/_agenda.js")}
+    scripts = {"/_check.js": PROBE_JS, "/_board.js": BOARD_PROBE_JS,
+               "/_agenda.js": AGENDA_PROBE_JS}
+    closes = []        # every task id a page asked to close, in the order it asked
 
     class Handler(base):
+        def _send(self, code, ctype, body):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
         def do_GET(self):
             route = self.path.split("?")[0]
             if route in pages or route in scripts:
                 html = route in pages
                 body = (pages[route] if html else scripts[route]).encode()
                 ctype = "text/html" if html else "text/javascript"
-                self.send_response(200)
-                self.send_header("Content-Type", f"{ctype}; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                self._send(200, f"{ctype}; charset=utf-8", body)
+                return
+            if route == "/_closed":
+                self._send(200, "application/json", json.dumps(closes).encode())
                 return
             super().do_GET()
+
+        def do_POST(self):
+            # agenda-control's one verb, stood in for: it takes any close but one whose
+            # id starts `bad`, which it answers the way the daemon answers a close
+            # Todoist refused. Every other POST stays what it was without this method —
+            # a 501 — because the home screen's two-tap checks assert their refusal
+            # branch against exactly that.
+            m = re.fullmatch(r"/api/tasks/([A-Za-z0-9_-]{1,48})/close", self.path)
+            if not m:
+                self.send_error(501, "Unsupported method ('POST')")
+                return
+            closes.append(m.group(1))
+            if m.group(1).startswith("bad"):
+                self._send(502, "application/json", b'{"error": "todoist HTTP 500: "}')
+            else:
+                self._send(200, "application/json",
+                           json.dumps({"closed": m.group(1), "sync": "coalesced"}).encode())
 
     return Handler
 
@@ -2389,6 +2515,166 @@ def run_board(fixtures_dir, chromium) -> int:
     return failed
 
 
+# ── the agenda page ────────────────────────────────────────────────────────────
+#
+# The page's one piece of state — which list is shown — and its one write. Every
+# assertion below is a way the card could be wrong while looking right: a project's list
+# quietly cut at the due list's twelve rows, a row filed under the UTC day instead of
+# the Berlin one, a closed task that stays struck for good, a button for a list that
+# could not be read.
+
+AGENDA_SCENARIOS = ("agenda", "agendaunread", "agendav1")
+INBOX_ORDER = ["o1", "o2", "t1", "m1", "l0", "l1", "l2", "l3", "r1", "l4", "y1", "u1", "u2"]
+DUE_TAIL = "+4 more"                     # 16 due in the fixture, 12 drawn
+
+
+def _day_label(offset):
+    """What the page should call the day `offset` days out — as a pattern, because the
+    month's short name is the browser's to choose (ICU says `Sept`, python says `Sep`)."""
+    today = preview.datetime.now(preview.BERLIN).date()
+    d = today + preview.timedelta(days=offset)
+    year = f" {d.year % 100:02d}" if d.year != today.year else ""
+    return re.compile(rf"{d.day} [A-Z][a-z]{{2,3}}{year}")
+
+
+def _rows(v):
+    return {row["id"]: row for row in v["rows"]}
+
+
+def assert_agenda_rest(v, r, chips):
+    """The resting card: the due list, and the buttons (or none)."""
+    got = [(c["id"], c["name"], c["n"]) for c in v["chips"]]
+    r.check("the buttons are `due` and each project with an open task", got == chips,
+            f"{got}")
+    r.check("the list at rest is the due list, overdue first, twelve rows",
+            len(v["rows"]) == 12 and [x["id"] for x in v["rows"][:2]] == ["o1", "o2"]
+            and all(x["over"] for x in v["rows"]),
+            f"{len(v['rows'])} rows, first {[x['id'] for x in v['rows'][:2]]}")
+    r.check("and it says how many rows that cost", v["more"] == DUE_TAIL, repr(v["more"]))
+    r.check("the tallies count the whole due list", v["tallies"] == ["14", "2"],
+            f"{v['tallies']}")
+    r.check("every row carries its ✓", all(x["tick"] for x in v["rows"]),
+            f"{sum(x['tick'] for x in v['rows'])} of {len(v['rows'])}")
+    r.check("nothing overflows the page", not v["docOverflow"], "")
+
+
+def assert_agenda(m, r, scenario):
+    rest = m["rest"]
+    if scenario == "agendaunread":
+        # ⚠ "Could not look" is not "no projects": no button is offered for a list
+        # that was not read, and the page names which half of the feed is down.
+        assert_agenda_rest(rest, r, [])
+        r.check("an unread project feed is named", rest["age"] == "todoist-projects down"
+                and rest["ageBad"], f"age={rest['age']!r} bad={rest['ageBad']}")
+        return
+    if scenario == "agendav1":
+        assert_agenda_rest(rest, r, [])
+        r.check("the old feed is not a fault", not rest["ageBad"], f"age={rest['age']!r}")
+        return
+
+    # An empty project (Arbeit) has no button; `due` is the one that is pressed.
+    assert_agenda_rest(rest, r, [("due", "due", "16"),
+                                 ("pInbox", "Inbox", str(len(INBOX_ORDER))),
+                                 ("pSec", "manamesh-security", "9")])
+    cur = [c["id"] for c in rest["chips"] if c["current"] and c["pressed"] == "true"]
+    r.check("`due` is the pressed one at rest", cur == ["due"], f"{cur}")
+    r.check("the buttons are wall targets, and no name is cut",
+            all(c["h"] >= 44 and not c["cut"] for c in rest["chips"]),
+            f"{[(c['name'], c['h'], c['cut']) for c in rest['chips']]}")
+    r.check("they sit beside the tallies, inside the card",
+            rest["level"] is not None and rest["level"] <= 12 and rest["inCard"],
+            f"centres {rest['level']}px apart, inCard={rest['inCard']}")
+
+    # ── a project's list ──
+    box = m["inbox"]
+    cur = [c["id"] for c in box["chips"] if c["current"] and c["pressed"] == "true"]
+    r.check("a tap moves the pressed state to that project", cur == ["pInbox"], f"{cur}")
+    ids = [x["id"] for x in box["rows"]]
+    # ⭐ THIRTEEN rows, past the due list's twelve, with no count line: a project is
+    # shown whole. And `l0` leads its day although the feed shipped it after `l1`.
+    r.check("a project is shown whole, in the order it comes due", ids == INBOX_ORDER
+            and box["more"] is None, f"{ids} more={box['more']!r}")
+    rows = _rows(box)
+    words = {"o1": "overdue", "o2": "overdue", "t1": "today", "m1": "tomorrow",
+             "u1": "no date", "u2": "no date"}
+    off = [f"{k}={rows[k]['when']!r}" if k in rows else f"{k} is not drawn"
+           for k, w in words.items() if rows.get(k, {}).get("when") != w]
+    r.check("overdue, today, tomorrow and undated are said in words", not off,
+            "; ".join(off) or f"{len(words)} rows")
+    # ⭐ `l2` is 00:30 Berlin three days out; its UTC string carries the day before.
+    days = {"l0": 2, "l1": 2, "l2": 3, "l3": 3, "r1": 5, "l4": 7, "y1": 400}
+    off = [f"{k}={rows[k]['when']!r} want {_day_label(n).pattern}" if k in rows
+           else f"{k} is not drawn" for k, n in days.items()
+           if not _day_label(n).fullmatch(rows.get(k, {}).get("when", ""))]
+    r.check("a later row is labelled with its BERLIN day, the year only when it differs",
+            not off, "; ".join(off) or
+            f"l2={rows['l2']['when']!r} y1={rows['y1']['when']!r}")
+    r.check("only what is overdue is drawn overdue",
+            [x["id"] for x in box["rows"] if x["over"]] == ["o1", "o2"],
+            f"{[x['id'] for x in box['rows'] if x['over']]}")
+
+    # ── the write, from a project's list ──
+    r.check("the ✓ posts the task's own id, from any list", m["posted"] == ["r1", "bad1"],
+            f"{m['posted']}")
+    bad = _rows(m["refused"]).get("bad1", {})
+    r.check("a refused close un-strikes and says so",
+            bad.get("failed") is True and bad.get("done") is False, f"{bad}")
+    sec = m["sec"]
+    # ⚠ Read again after the list has been drawn afresh, twice over. The row above is the
+    # one the tap touched; a page that only un-struck THAT element and kept the task in
+    # its books would strike it again at the next render, for good — a failed close kept
+    # silently, which is the one thing this button must never do.
+    again = _rows(sec).get("bad1", {})
+    r.check("…and it stays un-struck when the list is drawn again",
+            again.get("done") is False, f"{again}")
+    r.check("what the feed left out of a project is a count",
+            [x["id"] for x in sec["rows"]] == ["s1", "s2", "s3", "bad1"]
+            and sec["more"] == "+5 more in Todoist", f"{len(sec['rows'])} rows, {sec['more']!r}")
+
+    # ── letting a struck row go ──
+    def struck(name):
+        return _rows(m[name]).get("r1", {}).get("done")
+    r.check("a closed row stays struck across a change of list", struck("struck") is True,
+            f"{struck('struck')}")
+    r.check("…and through the SAME snapshot fetched again", struck("same") is True,
+            f"{struck('same')}")
+    r.check("…and through one newer snapshot", struck("one") is True, f"{struck('one')}")
+    back = _rows(m["two"]).get("r1", {})
+    r.check("after two newer snapshots a recurring task is back, on its next date",
+            back.get("done") is False and bool(_day_label(12).fullmatch(back.get("when", ""))),
+            f"{back}")
+
+    # ── a project that empties ──
+    gone = m["emptied"]
+    r.check("a project that empties takes its button, and the list goes back to `due`",
+            [(c["id"], c["current"]) for c in gone["chips"]] == [("due", True), ("pInbox", False)]
+            and len(gone["rows"]) == 12 and gone["more"] == DUE_TAIL,
+            f"{[(c['id'], c['current']) for c in gone['chips']]} {len(gone['rows'])} rows")
+
+
+def run_agenda(fixtures_dir, chromium) -> int:
+    failed = 0
+    for scenario in AGENDA_SCENARIOS:
+        fixtures = load_fixtures(scenario, fixtures_dir)
+        port = free_port()
+        srv = ThreadingHTTPServer(("127.0.0.1", port),
+                                  build_handler(fixtures, preview.production_csp()))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            url = f"http://127.0.0.1:{port}/_agenda.html"
+            m = render(chromium, url + ("?walk=1" if scenario == "agenda" else ""))
+        finally:
+            srv.shutdown()
+        print(f"  agenda   {scenario}")
+        r = Result()
+        if not m.get("ok", True):
+            r.check("the probe ran without throwing", False, m.get("error", "?"))
+        else:
+            assert_agenda(m, r, scenario)
+        failed += r.failed
+    return failed
+
+
 def run_static() -> int:
     """The passes that need no browser — so they can run where chromium cannot.
 
@@ -2408,7 +2694,7 @@ def main(argv=None) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--fixtures", metavar="DIR")
     ap.add_argument("--scenario", default="all",
-                    help=f"one of: all, {', '.join(PLAN)}")
+                    help=f"one of: all, agenda (that page's own pass), {', '.join(PLAN)}")
     ap.add_argument("--chromium", help="path to a chromium binary")
     ap.add_argument("--static", action="store_true",
                     help="only the passes that need no browser (and no fixtures)")
@@ -2422,20 +2708,26 @@ def main(argv=None) -> int:
         print(f"{failed} assertion(s) FAILED" if failed else "every static assertion held")
         return 1 if failed else 0
 
-    names = list(PLAN) if args.scenario == "all" else [args.scenario]
+    # The agenda page's pass runs alone under its own name: it builds its feed itself,
+    # so it needs no captured fixture — an empty --fixtures directory will do.
+    names = [] if args.scenario == "agenda" else \
+        list(PLAN) if args.scenario == "all" else [args.scenario]
     for n in names:
         if n not in PLAN:
-            sys.exit(f"no assertions for scenario {n!r} (have: {', '.join(PLAN)})")
+            sys.exit(f"no assertions for scenario {n!r} (have: {', '.join(PLAN)}, agenda)")
 
     chromium = find_chromium(args.chromium)
     failed = 0
     for n in names:
         failed += run_scenario(n, args.fixtures, chromium, PLAN[n][1])
+    if args.scenario == "agenda":
+        failed += run_agenda(args.fixtures, chromium)
     if args.scenario == "all":
         failed += run_motion(args.fixtures, chromium)
         failed += run_press_close(args.fixtures, chromium)
         failed += run_no_nan(args.fixtures, chromium)
         failed += run_board(args.fixtures, chromium)
+        failed += run_agenda(args.fixtures, chromium)
         failed += run_static()
 
     print()

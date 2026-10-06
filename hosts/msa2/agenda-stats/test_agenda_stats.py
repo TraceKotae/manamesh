@@ -12,6 +12,9 @@ Pinned behaviours — each one is a way the wall could lie:
     inverted against ClickUp and Todoist's own docs contradict themselves)
   * per-source failure is isolated — a dead Google token still ships task counts
   * the snapshot never contains a token, even when a source fails loudly
+  * the project lists (v2): archived projects stay out, a count is the true count even
+    when the rows are capped, and a read that failed ships `null` — never an empty list,
+    which the page would draw as "nothing to switch to"
 """
 
 import json
@@ -24,6 +27,17 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import agenda_stats as ag  # noqa: E402
+
+
+def _no_network(*_args, **_kwargs):
+    raise AssertionError("a unit test reached for the network — mock the fetch it came from")
+
+
+# Every outbound call in the collector goes through _get_json, so this is the one place a
+# forgotten mock can be refused. Without it a snapshot test that mocks one fetch and not
+# its new sibling still passes: in the build sandbox the stray call fails, the source
+# degrades quietly, and nothing the test asserts notices.
+ag._get_json = _no_network
 
 
 class TestParseEvents(unittest.TestCase):
@@ -122,6 +136,125 @@ class TestParseTasks(unittest.TestCase):
         self.assertFalse(by_id["1"]["recurring"])
 
 
+class TestParseProjects(unittest.TestCase):
+    # The shapes `GET /api/v1/projects` and `GET /api/v1/tasks` returned on 2026-10-06,
+    # cut down to the keys the collector reads.
+    PROJECTS = [
+        {"id": "pSec", "name": "manamesh-security", "child_order": 2,
+         "inbox_project": False, "is_archived": False, "is_deleted": False},
+        {"id": "pWork", "name": "Arbeit", "child_order": 1,
+         "inbox_project": False, "is_archived": False, "is_deleted": False},
+        {"id": "pInbox", "name": "Inbox", "child_order": 0,
+         "inbox_project": True, "is_archived": False, "is_deleted": False},
+        {"id": "pOld", "name": "Umzug 2024", "child_order": 3,
+         "inbox_project": False, "is_archived": True, "is_deleted": False},
+        {"id": "pGone", "name": "Deleted", "child_order": 4,
+         "inbox_project": False, "is_archived": False, "is_deleted": True},
+    ]
+
+    @staticmethod
+    def task(tid, project, due=None, order=0, **over):
+        t = {"id": tid, "content": f"task {tid}", "project_id": project, "checked": False,
+             "is_deleted": False, "priority": 1, "child_order": order,
+             "due": {"date": due, "is_recurring": False} if due else None}
+        t.update(over)
+        return t
+
+    def test_every_project_but_the_archived(self):
+        out = ag.parse_projects(self.PROJECTS, [self.task("a", "pOld", "2026-10-07")])
+        # Inbox first, then Todoist's own order; an archived or deleted project is not
+        # a list anyone asked to see, and its tasks do not move in with a neighbour.
+        self.assertEqual([p["name"] for p in out], ["Inbox", "Arbeit", "manamesh-security"])
+        self.assertEqual([p["open"] for p in out], [0, 0, 0])
+
+    def test_an_empty_project_ships_with_a_zero(self):
+        # Whether it earns a button is the page's call; the feed just says what is there.
+        out = ag.parse_projects(self.PROJECTS, [self.task("a", "pInbox", "2026-10-07")])
+        work = next(p for p in out if p["name"] == "Arbeit")
+        self.assertEqual((work["open"], work["tasks"]), (0, []))
+        self.assertEqual(sorted(work), ["id", "name", "open", "tasks"])
+
+    def test_tasks_hang_under_their_own_project_in_the_due_lists_shape(self):
+        tasks = [self.task("a", "pInbox", "2026-10-07"),
+                 self.task("b", "pSec", "2026-10-09T14:00:00", priority=4),
+                 self.task("c", "pInbox", "2026-10-06", checked=True),
+                 self.task("d", "pInbox", "2026-10-06", is_deleted=True)]
+        by_name = {p["name"]: p for p in ag.parse_projects(self.PROJECTS, tasks)}
+        self.assertEqual([t["id"] for t in by_name["Inbox"]["tasks"]], ["a"])
+        self.assertEqual(by_name["Inbox"]["open"], 1)
+        row = by_name["manamesh-security"]["tasks"][0]
+        # The same row the due list ships, key for key — one ✓ and one label rule for both.
+        self.assertEqual(row, ag.parse_tasks({"results": [tasks[1]]})[0])
+        self.assertEqual(row["priority"], 4)
+        self.assertIsNotNone(row["due_at"])
+
+    def test_rows_run_soonest_first_and_undated_last_in_manual_order(self):
+        tasks = [self.task("late", "pInbox", "2026-12-24"),
+                 self.task("free2", "pInbox", order=7),
+                 self.task("soon", "pInbox", "2026-10-07"),
+                 self.task("free1", "pInbox", order=2),
+                 self.task("timed", "pInbox", "2026-10-07T09:30:00")]
+        inbox = ag.parse_projects(self.PROJECTS, tasks)[0]
+        self.assertEqual([t["id"] for t in inbox["tasks"]],
+                         ["soon", "timed", "late", "free1", "free2"])
+
+    def test_the_cap_cuts_the_far_end_and_the_count_stays_true(self):
+        n = ag.PROJECT_ROWS + 7
+        # Handed over latest-first, so the order is the collector's doing.
+        tasks = [self.task(f"t{i:03d}", "pInbox", f"2027-01-01T00:{i // 60:02d}:{i % 60:02d}")
+                 for i in reversed(range(n))]
+        inbox = ag.parse_projects(self.PROJECTS, tasks)[0]
+        self.assertEqual(inbox["open"], n)
+        self.assertEqual(len(inbox["tasks"]), ag.PROJECT_ROWS)
+        self.assertEqual(inbox["tasks"][0]["id"], "t000")
+        self.assertEqual(inbox["tasks"][-1]["id"], f"t{ag.PROJECT_ROWS - 1:03d}")
+
+
+class TestListedReads(unittest.TestCase):
+    def test_follows_the_cursor_to_the_end(self):
+        pages = [{"results": [{"id": "1"}, {"id": "2"}], "next_cursor": "c1"},
+                 {"results": [{"id": "3"}], "next_cursor": None}]
+        with mock.patch.object(ag, "_get_json", side_effect=pages) as get:
+            rows = ag._listed("tok", "/tasks")
+        self.assertEqual([r["id"] for r in rows], ["1", "2", "3"])
+        self.assertIn("cursor=c1", get.call_args_list[1].args[0])
+        self.assertNotIn("cursor", get.call_args_list[0].args[0])
+        # The token rides a header, never the URL.
+        self.assertNotIn("tok", get.call_args_list[0].args[0])
+        self.assertEqual(get.call_args_list[0].args[1], {"Authorization": "Bearer tok"})
+
+    def test_a_list_longer_than_the_bound_fails_by_name(self):
+        # Cut at the bound it would be a wrong count that looks like a right one.
+        endless = {"results": [{"id": "x"}], "next_cursor": "more"}
+        with mock.patch.object(ag, "_get_json", return_value=endless) as get:
+            with self.assertRaises(ag.SourceError) as cm:
+                ag._listed("tok", "/tasks")
+        self.assertEqual(get.call_count, ag.LIST_PAGES)
+        self.assertIn("/tasks", str(cm.exception))
+        self.assertIn("not read to its end", str(cm.exception))
+
+    def test_an_answer_without_a_results_list_is_a_failed_read(self):
+        # REST v2 answered with a bare list; an API that changes shape again must not
+        # read as "no projects".
+        for odd in ([{"id": "1"}], {"error": "nope"}, {"results": None}):
+            with mock.patch.object(ag, "_get_json", return_value=odd):
+                with self.assertRaises(ag.SourceError):
+                    ag._listed("tok", "/projects")
+
+    def test_fetch_projects_is_the_two_reads_joined(self):
+        answers = {"/projects": [{"results": TestParseProjects.PROJECTS, "next_cursor": None}],
+                   "/tasks": [{"results": [TestParseProjects.task("a", "pSec", "2026-10-07")],
+                               "next_cursor": None}]}
+
+        def get(url, headers, data=None):
+            return answers[url.split("/api/v1")[1].split("?")[0]].pop(0)
+
+        with mock.patch.object(ag, "_get_json", side_effect=get):
+            out = ag.fetch_projects("tok")
+        self.assertEqual([(p["name"], p["open"]) for p in out],
+                         [("Inbox", 0), ("Arbeit", 0), ("manamesh-security", 1)])
+
+
 class TestSnapshotIsolation(unittest.TestCase):
     # _B64 because these sops keys are shared with Kestra and hold base64 (see env_b64).
     ENV = {
@@ -134,10 +267,12 @@ class TestSnapshotIsolation(unittest.TestCase):
     def test_dead_calendar_still_ships_tasks(self):
         with mock.patch.dict(os.environ, self.ENV, clear=False), \
              mock.patch.object(ag, "access_token", side_effect=ag.SourceError("HTTP 400: invalid_grant")), \
-             mock.patch.object(ag, "fetch_tasks", return_value=[{"id": "1", "title": "t"}]):
+             mock.patch.object(ag, "fetch_tasks", return_value=[{"id": "1", "title": "t"}]), \
+             mock.patch.object(ag, "fetch_projects", return_value=[{"id": "p"}]):
             snap = ag.snapshot(datetime(2026, 8, 2, 12, tzinfo=timezone.utc))
         self.assertEqual(snap["events"], [])
         self.assertEqual(len(snap["tasks"]), 1)
+        self.assertEqual(len(snap["projects"]), 1)
         self.assertEqual(len(snap["degraded"]), 1)
         self.assertIn("calendar:", snap["degraded"][0])
 
@@ -145,11 +280,54 @@ class TestSnapshotIsolation(unittest.TestCase):
         with mock.patch.dict(os.environ, self.ENV, clear=False), \
              mock.patch.object(ag, "access_token", return_value="at"), \
              mock.patch.object(ag, "fetch_events", return_value=[{"title": "e"}]), \
-             mock.patch.object(ag, "fetch_tasks", side_effect=ag.SourceError("HTTP 403")):
+             mock.patch.object(ag, "fetch_tasks", side_effect=ag.SourceError("HTTP 403")), \
+             mock.patch.object(ag, "fetch_projects", side_effect=ag.SourceError("HTTP 403")):
             snap = ag.snapshot(datetime(2026, 8, 2, 12, tzinfo=timezone.utc))
         self.assertEqual(len(snap["events"]), 1)
         self.assertEqual(snap["tasks"], [])
         self.assertIn("todoist:", snap["degraded"][0])
+
+    def test_dead_project_read_still_ships_the_due_list(self):
+        # The project lists are the new read; the due list is what the wall has always
+        # shown. A fault in the first must cost the first alone — and say which.
+        with mock.patch.dict(os.environ, self.ENV, clear=False), \
+             mock.patch.object(ag, "access_token", return_value="at"), \
+             mock.patch.object(ag, "fetch_events", return_value=[]), \
+             mock.patch.object(ag, "fetch_tasks", return_value=[{"id": "1", "title": "t"}]), \
+             mock.patch.object(ag, "fetch_projects", side_effect=ag.SourceError("HTTP 502: ")):
+            snap = ag.snapshot(datetime(2026, 8, 2, 12, tzinfo=timezone.utc))
+        self.assertEqual(len(snap["tasks"]), 1)
+        self.assertEqual(snap["degraded"], ["todoist-projects: HTTP 502: "])
+
+    def test_unread_projects_are_null_never_an_empty_list(self):
+        # [] says "Todoist has no projects"; the page draws that as nothing to switch
+        # to. A read that failed must not be able to say it.
+        with mock.patch.dict(os.environ, self.ENV, clear=False), \
+             mock.patch.object(ag, "access_token", return_value="at"), \
+             mock.patch.object(ag, "fetch_events", return_value=[]), \
+             mock.patch.object(ag, "fetch_tasks", return_value=[]), \
+             mock.patch.object(ag, "fetch_projects", side_effect=ag.SourceError("boom")):
+            unread = ag.snapshot(datetime(2026, 8, 2, 12, tzinfo=timezone.utc))
+        with mock.patch.dict(os.environ, self.ENV, clear=False), \
+             mock.patch.object(ag, "access_token", return_value="at"), \
+             mock.patch.object(ag, "fetch_events", return_value=[]), \
+             mock.patch.object(ag, "fetch_tasks", return_value=[]), \
+             mock.patch.object(ag, "fetch_projects", return_value=[]):
+            read = ag.snapshot(datetime(2026, 8, 2, 12, tzinfo=timezone.utc))
+        self.assertIsNone(unread["projects"])
+        self.assertEqual(read["projects"], [])
+        self.assertEqual(read["degraded"], [])
+
+    def test_dead_due_read_still_ships_the_project_lists(self):
+        with mock.patch.dict(os.environ, self.ENV, clear=False), \
+             mock.patch.object(ag, "access_token", return_value="at"), \
+             mock.patch.object(ag, "fetch_events", return_value=[]), \
+             mock.patch.object(ag, "fetch_tasks", side_effect=ag.SourceError("HTTP 502: ")), \
+             mock.patch.object(ag, "fetch_projects", return_value=[{"id": "p"}]):
+            snap = ag.snapshot(datetime(2026, 8, 2, 12, tzinfo=timezone.utc))
+        self.assertEqual(snap["tasks"], [])
+        self.assertEqual(snap["projects"], [{"id": "p"}])
+        self.assertEqual(snap["degraded"], ["todoist: HTTP 502: "])
 
     def test_missing_secret_degrades_rather_than_crashes(self):
         # A half-rendered env file must not take the timer down in a crash loop.
@@ -157,15 +335,21 @@ class TestSnapshotIsolation(unittest.TestCase):
              mock.patch.object(ag, "fetch_tasks", return_value=[]):
             snap = ag.snapshot(datetime(2026, 8, 2, 12, tzinfo=timezone.utc))
         self.assertTrue(any("calendar:" in d for d in snap["degraded"]))
+        # One missing token is one fault, named once — and neither Todoist read ran.
+        self.assertEqual([d.split(":")[0] for d in snap["degraded"]], ["calendar", "todoist"])
+        self.assertEqual(snap["tasks"], [])
+        self.assertIsNone(snap["projects"])
 
     def test_no_token_ever_reaches_the_snapshot(self):
         # The degraded strings are rendered on the wall; a token in an error body
         # would be published to every acc_hub viewer.
         with mock.patch.dict(os.environ, self.ENV, clear=False), \
              mock.patch.object(ag, "access_token", side_effect=ag.SourceError("boom")), \
-             mock.patch.object(ag, "fetch_tasks", side_effect=ag.SourceError("boom")):
+             mock.patch.object(ag, "fetch_tasks", side_effect=ag.SourceError("boom")), \
+             mock.patch.object(ag, "fetch_projects", side_effect=ag.SourceError("boom")):
             snap = ag.snapshot(datetime(2026, 8, 2, 12, tzinfo=timezone.utc))
         blob = json.dumps(snap)
+        self.assertEqual(len(snap["degraded"]), 3)
         self.assertNotIn("rtok-SECRET", blob)
         self.assertNotIn("ttok-SECRET", blob)
 
@@ -174,7 +358,8 @@ class TestSnapshotIsolation(unittest.TestCase):
         with mock.patch.dict(os.environ, self.ENV, clear=False), \
              mock.patch.object(ag, "access_token", return_value="at"), \
              mock.patch.object(ag, "fetch_events", return_value=[]), \
-             mock.patch.object(ag, "fetch_tasks", return_value=[]):
+             mock.patch.object(ag, "fetch_tasks", return_value=[]), \
+             mock.patch.object(ag, "fetch_projects", return_value=[]):
             snap = ag.snapshot(now)
         self.assertEqual(now.timestamp() - snap["window"]["from"], ag.WINDOW_BACK_H * 3600)
         self.assertEqual(snap["window"]["to"] - now.timestamp(), ag.WINDOW_FWD_H * 3600)
@@ -221,7 +406,8 @@ class TestBase64Secrets(unittest.TestCase):
                "AGENDA_CALENDAR_REFRESH_TOKEN_B64": "x",
                "AGENDA_TODOIST_TOKEN_B64": "dHRvaw=="}
         with mock.patch.dict(os.environ, env, clear=False), \
-             mock.patch.object(ag, "fetch_tasks", return_value=[{"id": "1"}]):
+             mock.patch.object(ag, "fetch_tasks", return_value=[{"id": "1"}]), \
+             mock.patch.object(ag, "fetch_projects", return_value=[]):
             snap = ag.snapshot(datetime(2026, 8, 2, 12, tzinfo=timezone.utc))
         self.assertEqual(snap["events"], [])
         self.assertEqual(len(snap["tasks"]), 1)
