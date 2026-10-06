@@ -275,7 +275,10 @@ GitLab answering in 53 ms and ntfy in 21, a Git LFS object of 1 MB fetched with 
 checksum; the sidecar reaching the internet. A start of the pod behind the fence: the seat done
 in 70 ms, the worker's first pass through one second after its start. The sidecar restarted
 alone and the worker after it: `NOT SYNCING` in the worker's log, no pass, and the row red with
-`fence-open,fence-not-hooked`; the pod's unit restarted, and green within the minute.
+`fence-open,fence-not-hooked`; the pod's unit restarted, and green within the minute. And a
+person's edit behind it, 2026-10-06: a note and a PDF pushed to the vault repo were on the twin
+2.5 s later, a line and a second PDF pushed to the twin on the vault repo 2.8 s later, each PDF
+with its checksum in the other side's LFS store.
 
 **What the fence does not close.** The worker still writes both repos of every vault, which is
 its job, and still reaches ntfy, where every peer that reaches ntfy can read a topic. The fence

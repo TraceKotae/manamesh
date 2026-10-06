@@ -99,6 +99,13 @@
   without rules each turned the row red by its own name, and the last was cured by restarting
   the pod. Tasks: [[silverbullet-sync-waits-for-its-interface]] and
   [[sync-worker-seat-off-the-internet]], whose Logs have every measurement.
+- Amended: 2026-10-06 — **three of the fence's choices the agent had made alone are Daniel's
+  calls now**: it refuses where msa2's fence drops, the worker asks a public address before
+  every pass and not only when it starts, and the rules are read from outside as well as asked
+  about from inside — *"3. ok, accept"*. Still the agent's, his to overrule: the mesh accepted by
+  its address space and its interface both, IPv6 refused, and the wait's half minute for a host
+  that does not accept. The same morning, at his *"2. yes"*, an edit and a PDF crossed both ways
+  behind the fence through the real vault, in under three seconds each.
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, the default),
   [0075](0075-store-built-images.md) (the image is a nix recipe),
   [0091](0091-silverbullet-pages-written-together.md) (the SilverBullet it serves),
