@@ -1124,7 +1124,17 @@ lever.
 scheduled flow's failure pages. `wall-probe` (`app/kestra-flows/wall-probe.yaml`) waits as
 long as it is told and then passes or fails as it is told; it has no schedule and no
 `errors:` block, so a red run reaches nobody — the one red lap on this wall that can be
-staged for nothing.
+staged for nothing. Start it with **Execute** in Kestra's UI, or with a `POST` to
+`/api/v1/executions/manamesh/wall-probe` carrying the form fields `seconds` and `verdict`,
+the credentials handed to curl on stdin the way kestra-stats does it. About 150 s shows
+the lane while it runs; 75 s is usually seen only as its lap.
+
+Seen on the live wall the day it landed, 2026-10-06, with two runs of 150 s: a green one
+and a red one, each a lane from its second minute and a lap from Kestra's own end stamp,
+gone at the first payload three minutes past it. The red one started no message and
+reddened no Gatus row. Proven in the build and on Kestra's real record, and not yet seen
+on the wall: a run that ends with warnings, a child riding its parent, a doorbell's child
+and a run somebody kills ([[wall-holds-first-live]]).
 
 `check.py --scenario kestra` gates the shapes from kestra-stats' own `snapshot()`, relayed
 by hoststats' own relay; the rules above are the collector's unit tests. What Kestra's
