@@ -90,13 +90,18 @@ one is trusting its repository that day.
 **A hostname no space is bound to is answered by Notes.** SilverBullet sends every name it does not know
 to the space at `/` (2.11.1, `multi/registry.rs`). Measured on the live pod on 2026-10-05, before the
 Research space existed: asked for as `sb-research.manamesh.org`, it answered as Notes. So `/.ping` does
-not say which space a name leads to. The name in the app's manifest does, and it needs no login. The
-accounts unit asks every declared name that question, and so does the Pi's Gatus for a space on a name of
-its own (§Failure signals):
+not say which space a name leads to. The sign-in page does: it names the space it is for, and it needs
+no login. The accounts unit asks every declared name that question, and so does the Pi's Gatus for a
+space on a name of its own (§Failure signals):
 
 ```sh
-curl -s https://sb-research.manamesh.org/.client/manifest.json | jq -r .name     # Research DE
+curl -s https://sb-research.manamesh.org/.auth | grep -o 'data-space-name="[^"]*"'    # data-space-name="Research DE"
 ```
+
+Both read the app's manifest until 2026-10-06. SilverBullet 2.12.0 gives the manifest only to someone
+who is signed in — it answers 401 without a login, where 2.11.1 gave the space's name to anyone — so
+what a check reads without a login is the sign-in page, on both releases
+([[silverbullet-manifest-needs-login]]).
 
 **How a space comes to be.** The `silverbullet-users` unit makes a declared space that is missing and
 asserts one that is there (§Accounts says when it runs):
@@ -292,19 +297,22 @@ a twin and has no access to a vault's own repo (ADR-0091, decision 9).
 
 - **Gatus** `services_silverbullet` probes `/.ping` through nginx every two minutes — 200 with the body
   `OK` — and pages by email and ntfy.
-- **Gatus** `services_silverbullet-research` asks `sb-research.manamesh.org` for the app's manifest every
+- **Gatus** `services_silverbullet-research` asks `sb-research.manamesh.org` for its sign-in page every
   two minutes and wants the space's name in it: red when the name does not resolve, the door does not
-  answer, or another space answers there (§The spaces).
+  answer, another space answers there, or the page names no space (§The spaces).
 - **docker's health mark** on `silverbullet-app` (the image's own check) turns `hosts_msa2` red
   (ADR-0033), as does a crash loop.
 - **The accounts and spaces check** (`silverbullet-users`, and its hourly twin) failing turns `hosts_msa2`
   red (`1-failed-units`); its verdicts are in `journalctl -u silverbullet-users -u silverbullet-users-hourly`.
   The forge gate fires its verdicts on seeded inputs every pipeline (`--self-test`). A pod that does not
   answer within three minutes is a `DEFER` line, and the next run tries again; so is a repository whose
-  server is away when a space's folder is first cloned or its sync first connected. Before it landed the
-  check was run whole against the pod's image in a rig (§Trying the image without docker): a first run, a
-  second that found nothing to do, and each refusal — a space nobody declared, a paused sync, another
-  hostname, a repository that does not exist, a folder that is no clone.
+  server is away when a space's folder is first cloned or its sync first connected. A name that another
+  space answers on is a FAIL that names that space; a name whose sign-in page names no space is a FAIL
+  that says it was not read — the check could not look, which is neither a wrong binding nor fine. Before
+  it landed the check was run whole against the pod's image in a rig (§Trying the image without docker):
+  a first run, a second that found nothing to do, and each refusal — a space nobody declared, a paused
+  sync, another hostname, a repository that does not exist, a folder that is no clone. It was run whole
+  there again on 2026-10-06, against 2.11.1 and against 2.12.0, with the look beside it.
 - **A synced space and its repository are not level** → the Gatus row `services_silverbullet-spaces`, pushed
   by msa2's `silverbullet-spaces` unit (`hosts/msa2/silverbullet-users.nix`, `silverbullet-users/watch.py`)
   every five minutes and after every pass of `silverbullet-sync` that did something. Red, with one token
@@ -394,6 +402,15 @@ certificate made for the rig, and a bare repository as the "twin". The check tak
 its seat from the bundle (`"port"`, and `"seat": []` — the sandbox is the seat), and curl takes the
 rig's certificate from `CURL_CA_BUNDLE`. With the server's `primaryUrl` set, the Dashboard's API answers
 only a request that names the primary host over https, which is why the rig needs the TLS front.
+
+The look (`watch.py`) runs there the same way, from a bundle with the same `"port"` and `"seat": []`.
+So does the Pi's Gatus, for a row that reads a page: its binary from the store, the rig's names in a
+hosts file bound over `/etc/hosts`, the rig's certificate in `SSL_CERT_FILE`, and a config of the row's
+own conditions with no `alerting:` block, so nothing can page. A rig that is to answer as the pod does
+runs the pod's own files: the setup seat's script and both seats' environments read out of
+`compose.yaml` (`$$` is compose's spelling of `$`), and `config/nginx.conf` with only its `listen` lines
+and certificate paths changed. A third name on that nginx, bound to no space, shows what a lost binding
+looks like: Notes answers there.
 
 ## Backup and restore
 

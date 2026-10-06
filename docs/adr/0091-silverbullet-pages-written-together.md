@@ -267,7 +267,14 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
   `multi/registry.rs`). Measured on the live pod on 2026-10-05, before the second space existed: asked for
   as `sb-research.manamesh.org`, it answered as Notes. A name therefore leads to its space only while the
   binding stands, and `/.ping` cannot tell which space answered. The accounts unit asks each declared name
-  for the app's manifest, which gives the space's name without a login, and fails when another answers.
+  for its sign-in page, which names the space it is for without a login, and fails when another answers
+  or the page names none; the Pi's Gatus asks a space's own hostname the same. Both read the app's
+  manifest until 2026-10-06 (amended that day): 2.12.0 answers the manifest with 401 to anyone who is not
+  signed in, where 2.11.1 gave the space's name — measured in a rig with both images — and a press that
+  took 2.12 would have ended red on a SilverBullet that works ([[silverbullet-manifest-needs-login]]).
+  What a check may read without a login is upstream's to change again; the sign-in page's attribute is
+  one its own server tests hold, and a page that stops naming the space turns both red — the accounts
+  check in words that say it could not look, never as a binding that is wrong.
 - **What the host's part costs** (amended 2026-10-05, decision 10). `admin`'s password is read by one
   more unit on msa2, which signs in whenever a space is not level — a handful of times a day, each a
   session that is ended again. The Dashboard's sync and status calls are in no upstream document; a

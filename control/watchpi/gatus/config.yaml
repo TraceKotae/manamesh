@@ -367,17 +367,23 @@ endpoints:
   # silverbullet-research: does the name sb-research.manamesh.org lead to the space "Research DE"?
   # /.ping cannot say: SilverBullet answers a hostname no space is bound to with the space at /, Notes —
   # measured on the live pod on 2026-10-05, before the space existed, when this name answered 200 as Notes
-  # (ADR-0091, Consequences). The app's manifest gives the space's name without a login, so that is what
-  # is asked: red when the name stops resolving, the door does not answer, or another space answers there
-  # — a binding that was lost or changed. Whether the space is level with its repository is the pushed
-  # row `silverbullet-spaces` below; this row is the name and the binding, seen from outside.
+  # (ADR-0091, Consequences). The sign-in page says which space it is for without a login, in an attribute
+  # of its own that upstream's server tests hold (`data-space-name`), so that is what is asked: red when
+  # the name stops resolving, the door does not answer, another space answers there — a binding that was
+  # lost or changed — or the page names no space at all. Whether the space is level with its repository
+  # is the pushed row `silverbullet-spaces` below; this row is the name and the binding, seen from outside.
+  # It read the app's manifest until 2026-10-06: SilverBullet 2.12.0 gives that only to someone signed in
+  # ([[silverbullet-manifest-needs-login]]). The pattern is matched against the whole page. It was fired
+  # off the Pi before it landed, by the Pi's Gatus version of that day (5.36.0), against the live pod and
+  # against 2.12.0 in a rig: green on this name, red on the primary name (Notes), on a name no space is
+  # bound to, and on a page that names none.
   - name: silverbullet-research
     group: services
-    url: "https://sb-research.manamesh.org/.client/manifest.json"
+    url: "https://sb-research.manamesh.org/.auth"
     interval: 2m
     conditions:
       - "[STATUS] == 200"
-      - "[BODY].name == pat(Research*Germany)"       # pat(): the name has a blank in it
+      - '[BODY] == pat(*data-space-name="Research DE"*)'
     alerts:
       - type: email
       - type: ntfy

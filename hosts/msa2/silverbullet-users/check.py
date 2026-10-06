@@ -31,7 +31,9 @@ What it does, one line per verdict (OK / CONVERGED / NOTE / FAIL / DEFER):
           visitors, no shell, not read-only, running. A binding or folder that differs is a FAIL, never
           rewritten: which hostname leads to which folder is a person's decision;
        c. its hostname is asked, without a login, which space answers there — Notes answers on every
-          hostname no space is bound to, so only the name the app's manifest gives proves the binding;
+          hostname no space is bound to, so only the name the sign-in page gives proves the binding (the
+          app's manifest gave it too until 2.12.0, which hands that to nobody who is not signed in). A
+          page that names no space is a FAIL of its own wording: the check could not look;
        d. Git sync is connected when it never was, or its interval differs — the Dashboard's own draft,
           check and apply, with the server's credentials — and asserted. A sync someone paused, or one
           that leads elsewhere, is a FAIL;
@@ -43,8 +45,10 @@ Exit 0 = every line OK/CONVERGED/NOTE, or a DEFER; exit 1 = at least one FAIL; e
 every branch of the pure verdicts below on seeded inputs and exits 1 naming any that misbehaves.
 """
 
+import html
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -172,6 +176,27 @@ def space_verdict(name: str, listed: dict, declared: dict) -> tuple[str, str]:
     if wrong:
         return "FAIL", f"{name!r} is not as declared: " + "; ".join(wrong)
     return "OK", f"{name!r}: bound to {declared['binding']}, closed to visitors, no shell, running"
+
+
+# Where the sign-in page says which space it is for: an attribute of its own, its value HTML-escaped
+# (upstream's client/.client/auth.html; the server's own tests hold it — handlers/auth.rs, the same at
+# 2.11.1 and 2.12.0).
+SPACE_NAME = re.compile(r'data-space-name="([^"]*)"')
+
+
+def binding_verdict(name: str, where: str, code: int, page) -> tuple[str, str]:
+    """A declared name's sign-in page, as anyone gets it -> does the declared space answer there. Three
+    answers: the declared space; another space; and a page that names none — which is this check unable
+    to look, and is said as that, never as a binding that is wrong and never as fine."""
+    named = SPACE_NAME.search(page) if isinstance(page, str) else None
+    if code != 200 or named is None:
+        return "FAIL", (f"{name!r}: which space answers at {where} was not read — its sign-in page (/.auth) "
+                        f"answered {code}" + ("" if named else " and names no space"))
+    answered = html.unescape(named.group(1))
+    if answered == name:
+        return "OK", f"{name!r}: {where} answers as it"
+    return "FAIL", (f"{name!r}: {where} answers as {answered!r}, not as it — a hostname no space is bound to "
+                    "is answered by the space at /")
 
 
 def space_body(name: str, declared: dict, users: dict) -> dict:
@@ -333,6 +358,21 @@ def self_test() -> int:
     expect("space: errored -> FAIL", one(status={"state": "errored", "reason": "space folder does not exist"}), "FAIL")
     expect("space: no status -> FAIL", one(status=None), "FAIL")
 
+    signin = lambda n: (f'<title>Login to {n}</title>\n<div\n  id="root"\n  data-space-name="{n}"\n'  # noqa: E731
+                        '  data-encryption-salt="c2FsdA=="\n></div>')
+    bound = lambda code, page: binding_verdict("X & Y", "https://sb-x.example/", code, page)  # noqa: E731
+    unread = lambda v: (v[0], "was not read" in v[1])  # noqa: E731
+    expect("binding: the declared space answers, its name escaped in the page -> OK", bound(200, signin("X &amp; Y"))[0], "OK")
+    expect("binding: another space answers -> FAIL, and names it",
+           (lambda v: (v[0], "answers as 'Notes'" in v[1]))(bound(200, signin("Notes"))), ("FAIL", True))
+    expect("binding: a nameless space answers -> FAIL as another space", unread(bound(200, signin(""))), ("FAIL", False))
+    expect("binding: a page that names the space in its title alone -> FAIL as not read",
+           unread(bound(200, "<title>Login to X &amp; Y</title>")), ("FAIL", True))
+    expect("binding: a login asked for, as 2.12 answers for the manifest -> FAIL as not read", unread(bound(401, "Unauthorized")), ("FAIL", True))
+    expect("binding: sent elsewhere -> FAIL as not read", unread(bound(302, "")), ("FAIL", True))
+    expect("binding: the right page under another status -> FAIL as not read", unread(bound(503, signin("X &amp; Y"))), ("FAIL", True))
+    expect("binding: nothing came back -> FAIL as not read", unread(bound(200, None)), ("FAIL", True))
+
     expect("create: a synced space is made over its folder, with no first page", space_body("X", synced, dec),
            {"name": "X", "binding": {"host": "sb-x.example"}, "revisions": "managed", "access": "none",
             "members": {"daniel": {"role": "write"}}, "folder": "spaces/x", "seedIndex": False})
@@ -403,10 +443,10 @@ class Api:
         self.target = f"{address}:{port}"
         self.jar = jar
 
-    def call(self, method: str, path: str, body=None, host: str = HOST, timeout: int = 30) -> tuple[int, object]:
+    def _curl(self, method: str, path: str, host: str, jar: bool, body=None, timeout: int = 30) -> tuple[int, str]:
         args = ["curl", "-sS", "--max-time", str(timeout), "--connect-to", f"{host}:443:{self.target}",
                 "-o", "-", "-w", "\n%{http_code}", "-X", method, f"https://{host}{path}"]
-        if host == HOST:  # the administrator's session is the primary name's alone
+        if jar:
             args += ["-b", self.jar, "-c", self.jar]
         data = None
         if body is not None:
@@ -416,11 +456,21 @@ class Api:
         if r.returncode != 0:
             raise RuntimeError(f"curl {method} {path} exited {r.returncode}: {r.stderr.strip()[:200]}")
         text, _, code = r.stdout.rpartition("\n")
+        return int(code), text
+
+    def call(self, method: str, path: str, body=None, host: str = HOST, timeout: int = 30) -> tuple[int, object]:
+        # the administrator's session is the primary name's alone
+        code, text = self._curl(method, path, host, host == HOST, body, timeout)
         try:
             parsed = json.loads(text) if text.strip() else None
         except ValueError:
             parsed = text[:200]
-        return int(code), parsed
+        return code, parsed
+
+    def page(self, path: str, host: str) -> tuple[int, str]:
+        """A page as anyone gets it: no cookie on any name, the primary one included, and the whole body
+        — `call` keeps 200 characters of an answer that is not JSON."""
+        return self._curl("GET", path, host, False)
 
     def ok(self, method: str, path: str, body=None, timeout: int = 30):
         code, parsed = self.call(method, path, body, timeout=timeout)
@@ -515,15 +565,11 @@ def ensure_sync(api: Api, name: str, sid: str, sync: dict) -> None:
 
 
 def answers_as(api: Api, name: str, declared: dict) -> tuple[str, str]:
-    """Which space answers on the declared name, asked as anyone may ask it: the app's manifest."""
+    """Which space answers on the declared name, asked as anyone may ask it: the sign-in page."""
     host = declared["binding"].get("host", HOST)
-    path = declared["binding"].get("prefix", "") + "/.client/manifest.json"
-    code, manifest = api.call("GET", path, host=host)
-    answered = manifest.get("name") if isinstance(manifest, dict) else None
-    if code == 200 and answered == name:
-        return "OK", f"{name!r}: https://{host}{declared['binding'].get('prefix', '')}/ answers as it"
-    return "FAIL", (f"{name!r}: https://{host}{declared['binding'].get('prefix', '')}/ answers as {answered!r} "
-                    f"({code}) — a hostname no space is bound to is answered by the space at /")
+    prefix = declared["binding"].get("prefix", "")
+    code, page = api.page(prefix + "/.auth", host)
+    return binding_verdict(name, f"https://{host}{prefix}/", code, page)
 
 
 def main(bundle: dict) -> None:
