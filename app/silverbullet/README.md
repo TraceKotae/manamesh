@@ -85,7 +85,9 @@ loaded from outside when a page is viewed:
 Daniel installed both on 2026-10-05 with the Library Manager, which fetches a library's page from GitHub
 through the pod's `/.proxy`; *Library: Update All* fetches them again from their repositories' `main`.
 A library is code that runs in the browser of everyone who opens the space, so installing or updating
-one is trusting its repository that day.
+one is trusting its repository that day. An installed page keeps the checksum of the page it came from
+(`share.hash` in its header), and an update that finds the same page writes nothing: run once on
+2026-10-06, it fetched both pages and left all 26 files as they were.
 
 **A hostname no space is bound to is answered by Notes.** SilverBullet sends every name it does not know
 to the space at `/` (2.11.1, `multi/registry.rs`). Measured on the live pod on 2026-10-05, before the
@@ -345,7 +347,19 @@ a twin and has no access to a vault's own repo (ADR-0091, decision 9).
   `git status` there counts against the clone's `origin/main`, which SilverBullet moves only when it
   has pushed itself — it fetches by address — so after pushes that came in from the vault it says
   `ahead N` on a space that is level. Read on 2026-10-06: `ahead 5`, with the space at the
-  repository's head. The look's line in the journal is the one that asks GitLab.
+  repository's head. The look's line in the journal is the one that asks GitLab. Since 2.12.0 the
+  Dashboard counts the same way: it said "7 ahead" for a level space that day, and 0 after
+  SilverBullet's own next sync.
+
+  **After every start of the pod the Dashboard says the space's sync failed** — *"Sync failed — check
+  the space's git settings."* — and the row stays green. SilverBullet syncs a connected space once in
+  its first second, before the pod has its mesh interface (`WARN … Git sync failed … Failed to connect
+  to gitlab.manamesh.org:443` in the pod's log), and keeps that as the space's status until its next
+  sync: a commit after an edit, its own hourly look, or msa2's look when the heads differ. While the
+  space and its repository are level msa2's look tells it nothing, so nothing clears the message.
+  Measured on 2026-10-06: the status was `error` from the start at 11:33:08Z until 12:07:34Z, when the
+  look's own call, made by hand, answered `idle`. Nothing is lost while it stands
+  ([[silverbullet-sync-failed-after-start]]).
 
   **SilverBullet's auto-commit can miss a file.** On 2026-10-05 three of the twenty-six files of two
   library installs — written while a commit and its sync were running — stayed uncommitted, with no
@@ -445,6 +459,19 @@ setup seat that refuses the folder fails the switch, which msa2 then rolls back 
 check is not started by an image that moves alone — its unit restarts for its declarations and its script
 — so it is started by hand afterwards, `systemctl start silverbullet-users-hourly`, or runs with the hour.
 Before the MR the release is tried on a copy of the data folder (§Trying the image without docker).
+Measured at that move: the pod was away for seven seconds, and of the data folder's stored settings one
+value changed, `admin`'s `lastLogin`.
+
+**After a release has moved, a browser may go on running the old client.** The page is served by its
+service worker from the browser's own cache, compares its version with the one the server names
+(`X-Server-Version` on `/.ping`), and says *"A new version of SilverBullet client is available. A reload
+or two is required to update."* On 2026-10-06 Daniel's browser took the new client on the primary name,
+where he had signed out — signing out removes the worker — and on `sb-research.manamesh.org` did not
+through five reloads: the pod's log has no request for `/service_worker.js` from that name until his
+**hard reload** (Ctrl+Shift+R), which fetched it. Upstream's own way out is `?resetClient=1` on any
+address of the space: it wipes the browser's copy and its worker and syncs again, and edits that have
+not reached the server are lost with it. Each name has a worker of its own, and so has each device; a
+phone's installed app has not been looked at ([[silverbullet-client-stale-after-move]]).
 
 What this page cites from 2.11.1's source — `handlers/proxy.rs`, `handlers/fs.rs`, `multi/registry.rs`,
 `revisions/git.rs` and `server-common/src/space/disk.rs` — is unchanged in 2.12.0: the same files,
