@@ -358,15 +358,18 @@ a twin and has no access to a vault's own repo (ADR-0091, decision 9).
   Dashboard counts the same way: it said "7 ahead" for a level space that day, and 0 after
   SilverBullet's own next sync.
 
-  **After every start of the pod the Dashboard says the space's sync failed** — *"Sync failed — check
-  the space's git settings."* — and the row stays green. SilverBullet syncs a connected space once in
-  its first second, before the pod has its mesh interface (`WARN … Git sync failed … Failed to connect
-  to gitlab.manamesh.org:443` in the pod's log), and keeps that as the space's status until its next
-  sync: a commit after an edit, its own hourly look, or msa2's look when the heads differ. While the
-  space and its repository are level msa2's look tells it nothing, so nothing clears the message.
-  Measured on 2026-10-06: the status was `error` from the start at 11:33:08Z until 12:07:34Z, when the
-  look's own call, made by hand, answered `idle`. Nothing is lost while it stands
-  ([[silverbullet-sync-failed-after-start]]).
+  **After a start of the pod the Dashboard can say the space's sync failed** — *"Sync failed — check
+  the space's git settings."* — while the row stays green. SilverBullet syncs a connected space once in
+  its first second. When that comes before the pod has its mesh interface the attempt fails (`WARN …
+  Git sync failed … Failed to connect to gitlab.manamesh.org:443` in the pod's log), and the server
+  keeps that as the space's status until its next sync: a commit after an edit, its own look an hour
+  after its last attempt, or msa2's look when the heads differ. While the space and its repository are
+  level msa2's look tells it nothing, so for that hour nothing clears the message. It is a race, not
+  every start. Measured on 2026-10-06: the starts of 10:38:38Z and 11:33:08Z failed — the status was
+  `error` from 11:33:08Z until 12:07:34Z, when the look's own call, made by hand, answered `idle` —
+  and the start of 15:39:59Z did not: its attempt succeeded 0.4 s later, with no WARN. SilverBullet's
+  own look was seen the same day, at 14:40:14Z, an hour after its previous sync. Nothing is lost while
+  the message stands ([[silverbullet-sync-failed-after-start]]).
 
   **SilverBullet's auto-commit can miss a file.** On 2026-10-05 three of the twenty-six files of two
   library installs — written while a commit and its sync were running — stayed uncommitted, with no
