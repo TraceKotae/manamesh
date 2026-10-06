@@ -365,7 +365,10 @@ a twin and has no access to a vault's own repo (ADR-0091, decision 9).
   library installs — written while a commit and its sync were running — stayed uncommitted, with no
   line in the pod's log. Touched from the seat (`docker exec silverbullet-app touch <file>`), they were
   committed thirty seconds later. SilverBullet sweeps for such files by itself once an hour, which is
-  why `uncommitted` waits 75 minutes; that sweep has not been seen on msa2 yet.
+  why `uncommitted` waits 75 minutes. Seen on msa2 on 2026-10-06, in Notes, on 2.12.0: an empty
+  quick note the browser had saved at 12:36:56Z was committed at 13:33:08Z as `External | Periodic
+  sweep`, and the server said why — `WARN … History sweep found 1 uncommitted change(s) the watcher
+  never reported (…); committing`. That was two hours to the second after the server's start.
 
   Never run git as root on msa2 in a space's folder: a repository's own config names programs git runs.
   The forge gate fires the unit's verdicts on seeded inputs (`watch.py --self-test`), and before it landed
