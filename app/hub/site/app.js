@@ -1778,20 +1778,48 @@ function forgeModel(d, mem) {
       // so a budget hold never reads as a stuck scanner.
       if (cur.name === "notes") bits.push(...gateNote(d.obsidianai?.gate, now));
     }
-    strips.push({ key: `rec-${s.session}`, host: "msa2", cls: laneCls(s.acts),
-      label: `rec · ${s.channel ?? s.repo ?? "?"}`, cells,
-      note: bits.join(" · ") });
+    // ⭐ A session that has ENDED ([[recording-finished-work]]). recording-stats keeps the
+    // row, under the session it walked as, with `ended` and the verdict in its acts — all
+    // five done once its notes are published, `publish` crossed when that failed,
+    // `transcribe` crossed when the transcription failed after its retries. The lap is the
+    // one every finished lane shares (lapOf): the strip completes in place, and a station
+    // nothing ran at stays unlit.
+    if (s.ended != null) {
+      const lap = lapOf(s.ended, s.acts, null, lapAt);
+      if (lap) {
+        strips.push({ key: `rec-${s.session}`, host: "msa2",
+          label: `rec · ${s.channel ?? s.repo ?? "?"}`, cells, ...lap });
+      }
+    } else {
+      strips.push({ key: `rec-${s.session}`, host: "msa2", cls: laneCls(s.acts),
+        label: `rec · ${s.channel ?? s.repo ?? "?"}`, cells,
+        note: bits.join(" · ") });
+    }
 
     // The transcription as its own JOB lane, one station per track (Daniel
     // 2026-08-26: "spawn one job with 7 checkpoints" over "whisper 5/7 on one bar").
     // The pipe above answers where the SESSION is in its story; this answers what
-    // whisper is doing — a second track, in-flight only, gone with the act. Stations
-    // are the speakers (the collector's mirror of dnd-worker's filename parse); the
-    // lit one fills whisper's own `p` and pulses without it. The strip key is the
+    // whisper is doing — a second track, while the act runs and for its lap after.
+    // Stations are the speakers (the collector's mirror of dnd-worker's filename parse);
+    // the lit one fills whisper's own `p` and pulses without it. The strip key is the
     // session — the WORK's identity ([[hub-oai-pipeline-split]]), so a retried
     // pipeline does not respawn the lane.
     const tr = (s.acts ?? []).find((a) => a.name === "transcribe");
-    if (tr?.st === "on" && tr.tracks?.length) {
+    const trackActs = (tracks) => tracks.map((t) => ({ name: t.name.slice(0, 12), st: t.st,
+                                                      p: t.p }));
+    // ⭐ The transcription's own end rides the act ([[recording-finished-work]]): `ended`
+    // is when its pipeline finished, and every track carries its last state — all done,
+    // or the one it stopped on crossed and the rest unlit. The strip holds its lap from
+    // THAT end, while the session's strip above walks on to its notes.
+    if (tr?.ended != null && tr.tracks?.length) {
+      const acts = trackActs(tr.tracks);
+      const lap = lapOf(tr.ended, acts, null, lapAt);
+      if (lap) {
+        strips.push({ key: `whisper-${s.session}`, host: "msa2",
+          label: `whisper · ${s.channel ?? s.repo ?? "?"}`,
+          cells: actCells(acts, now), ...lap });
+      }
+    } else if (tr?.st === "on" && tr.tracks?.length) {
       const k = tr.tracks.filter((t) => t.st === "done").length;
       const lit = tr.tracks[k];
       const tb = [s.session.slice(0, 10)];
@@ -1805,8 +1833,7 @@ function forgeModel(d, mem) {
       } else tb.push("merging");
       strips.push({ key: `whisper-${s.session}`, host: "msa2",
         label: `whisper · ${s.channel ?? s.repo ?? "?"}`,
-        cells: actCells(tr.tracks.map((t) => ({ name: t.name.slice(0, 12), st: t.st,
-                                                p: t.p })), now),
+        cells: actCells(trackActs(tr.tracks), now),
         note: tb.join(" · ") });
     }
   }
@@ -1893,12 +1920,14 @@ function forgeModel(d, mem) {
   // hand-submitted file, a client not yet taught to the wall — still deserves a lane:
   // one station, whisper's own fraction. The key is the WORK (file + start), so a
   // second job with the same filename is a new lane, not a reused one.
-  // ⚠ This lane has NO lap yet, on purpose ([[hoststats-finished-work]]): whisper says how
-  // its last job ended but not whose it was, and the claims land late — obsidianai's only
-  // once the audio's length is known, after the model has loaded; a session's only on
-  // recording-stats' 55 s tick. A lap for "the job last seen unclaimed" drew most short
-  // voice notes and recording takes a second time, beside the strip that owns them. It
-  // waits for the session that makes the claim exact ([[recording-finished-work]]).
+  // ⭐ Its lap is whisper's LAST job, and only when hoststats has said it was nobody's
+  // ([[recording-finished-work]]). whisper says how a job ended and not whose it was, so
+  // the collector asks the records that cover the job's own start to finish
+  // (hoststats.claim_last) and stamps the answer: `claimed_by` names an owner, whose own
+  // strip shows the ending; `unread` means it could not tell, and a lane nobody could
+  // attribute is not drawn. The key must be THERE and null — a feed from before this
+  // change carries no `claimed_by` at all, and drawing on its absence would lap every
+  // voice note a second time, which is the misfire this lane was held back for.
   const wj = d.whisper?.job;
   if (wj && !wj.claimed_by) {
     // Seconds decoded of seconds of audio: counted work, so the contract carries it
@@ -1916,6 +1945,19 @@ function forgeModel(d, mem) {
       note: waiting ? cardWait(wj.waiting_since, wj.card_queue_ahead, now)
         : known ? `${fmtDur(wj.processed_s ?? 0)} of ${fmtDur(wj.duration_s)}`
           : `transcribing${began != null ? ` ${fmtDur(now - began)}` : ""}` });
+  }
+  const wl = d.whisper?.last;
+  if (wl && wl.finished != null && "claimed_by" in wl && wl.claimed_by == null && !wl.unread) {
+    // Under the key its walk had (file + start), so the lane completes in place. whisper
+    // keeps ONE last job: a second hand-run job that ends inside these three minutes
+    // takes the first one's place here.
+    const acts = [{ name: "transcribe", st: wl.ok ? "done" : "bad" }];
+    const lap = lapOf(wl.finished, acts, null, lapAt);
+    if (lap) {
+      strips.push({ key: `whisper-${wl.file}-${wl.started ?? 0}`, host: "msa2",
+        label: `whisper · ${String(wl.file ?? "?").slice(0, 26)}`,
+        cells: actCells(acts, now), ...lap });
+    }
   }
 
   // -- the landing strip: estate · soak — the delivery tail of the

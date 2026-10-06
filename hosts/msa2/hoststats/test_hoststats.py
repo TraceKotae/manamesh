@@ -964,7 +964,11 @@ class TestObsidianaiJobs(unittest.TestCase):
                 out = hs.obsidianai_jobs([], w)
             self.assertNotIn("k", out["jobs"][0]["acts"][0])
             self.assertIsNone(w["job"]["claimed_by"])
-            # No duration yet (the moment before `info` arrives): no fraction, no claim.
+            # No duration yet (the moment before `info` arrives): no fraction — and the
+            # job is CLAIMED all the same. whisper learns the length only once the model has
+            # loaded, four seconds of a six-second voice note (measured 2026-09-30); a claim
+            # that waited for it left most of a short note unclaimed, and the wall drew it a
+            # second time as `whisper · audio.wav` ([[recording-finished-work]]).
             wpath = self._whisper_file(tmp, {"file": "audio.wav", "processed_s": 0.0,
                                              "duration_s": None})
             with mock.patch.object(hs, "OBSIDIANAI_DB", db), \
@@ -972,6 +976,21 @@ class TestObsidianaiJobs(unittest.TestCase):
                 w = hs.whisper_job([])
                 out = hs.obsidianai_jobs([], w)
             self.assertNotIn("k", out["jobs"][0]["acts"][0])
+            self.assertEqual(out["jobs"][0]["acts"][0]["st"], "on")
+            self.assertEqual(w["job"]["claimed_by"], "obsidianai")
+        # ...but only while exactly one transcribe act is on: with none, an `audio.wav` is
+        # somebody else's upload and stays unclaimed.
+        with tempfile.TemporaryDirectory() as tmp:
+            db = self._db(tmp, [
+                ("j1", "c1", "m1", "ask_claude", "processing",
+                 "2026-08-12T10:00:00+00:00", "2026-08-12T10:00:01+00:00", "daily"),
+            ])
+            wpath = self._whisper_file(tmp, {"file": "audio.wav", "processed_s": 0.0,
+                                             "duration_s": None})
+            with mock.patch.object(hs, "OBSIDIANAI_DB", db), \
+                 mock.patch.object(hs, "WHISPER_STATE", wpath):
+                w = hs.whisper_job([])
+                hs.obsidianai_jobs([], w)
             self.assertIsNone(w["job"]["claimed_by"])
 
     def test_recording_session_claims_its_track_and_leaves_others(self):
@@ -988,6 +1007,30 @@ class TestObsidianaiJobs(unittest.TestCase):
         self.assertIsNone(w["job"]["claimed_by"])
         hs.claim_by_recordings(None, recs)                       # idle: no-op
         hs.claim_by_recordings(w, None)                          # no relay: no-op
+
+    def test_a_session_claims_every_track_it_holds_not_only_the_one_it_last_saw(self):
+        """[[recording-finished-work]]: recording-stats renews `cur` on its 55 s tick, whisper
+        moves to the next track whenever it likes and hoststats looks every five seconds —
+        so a claim read from `cur` left each new track unclaimed for up to a tick, drawn a
+        second time as `whisper · <file>`. The claim is the session's track list."""
+        tracks = [{"name": "dan", "file": "1-dan_0.flac", "st": "done"},
+                  {"name": "robin", "file": "2-robin_0.flac", "st": "on"},
+                  {"name": "senor", "file": "3-senor_0.flac", "st": "wait"}]
+        recs = {"sessions": [{"session": "s", "acts": [
+            {"name": "transcribe", "st": "on", "cur": {"file": "2-robin_0.flac"},
+             "tracks": tracks}]}]}
+        w = {"job": {"file": "3-senor_0.flac", "claimed_by": None}, "last": None}
+        hs.claim_by_recordings(w, recs)
+        self.assertEqual(w["job"]["claimed_by"], "recordings")
+        w = {"job": {"file": "4-stranger_0.flac", "claimed_by": None}, "last": None}
+        hs.claim_by_recordings(w, recs)
+        self.assertIsNone(w["job"]["claimed_by"])
+        # a transcription that has ENDED claims no running job: its tracks are for
+        # claim_last, and the same file running again is a new job
+        recs["sessions"][0]["acts"][0].update(st="done", ended=1)
+        w = {"job": {"file": "3-senor_0.flac", "claimed_by": None}, "last": None}
+        hs.claim_by_recordings(w, recs)
+        self.assertIsNone(w["job"]["claimed_by"])
 
     def test_snapshot_survives_a_whisper_job_beside_a_session(self):
         """The regression that shipped 2026-08-26: snapshot() must not die in cpu_pct
@@ -1836,6 +1879,168 @@ class TestObsidianaiFinished(unittest.TestCase):
         self.assertNotIn(f"job:b{n - 1}", [r["key"] for r in rows])      # the oldest end
         self.assertEqual(len(deg), 1)
         self.assertIn(f"over {hs.FINISHED_GUARD} jobs ended", deg[0])
+
+
+class TestWhoseTheLastJobWas(unittest.TestCase):
+    """claim_last ([[recording-finished-work]]): whisper says how its last job ended and not
+    whose it was, and the wall draws a finished job as a lane of its own only when it was
+    nobody's. Every case is the lane drawn twice — the misfire this lap was once built
+    with and taken out for — or a verdict where the collector could not look."""
+
+    T0 = 1_791_000_000          # the job began here and ran ten seconds
+
+    def _last(self, file="clip.wav", **more):
+        return {"job": None, "engine": None,
+                "last": {"file": file, "started": self.T0, "finished": self.T0 + 10,
+                         "ok": True, **more}}
+
+    def _recs(self, acts=(), looked=20, read=True):
+        from datetime import datetime, timezone
+        at = datetime.fromtimestamp(self.T0 + looked, timezone.utc)
+        return {"sessions": [{"session": "s", "acts": list(acts)}] if acts else [],
+                "collected_at": at.isoformat(timespec="seconds").replace("+00:00", "Z"),
+                "pipelines_read": read}
+
+    def _claim(self, w, recs, db=None, now=None):
+        with mock.patch.object(hs, "OBSIDIANAI_DB", db or "/nonexistent/assistant.db"):
+            hs.claim_last(w, recs, now=self.T0 + 30 if now is None else now)
+        return w["last"]
+
+    def test_nobodys_when_a_snapshot_taken_after_it_began_shows_no_session(self):
+        last = self._claim(self._last(), self._recs())
+        self.assertIn("claimed_by", last)
+        self.assertIsNone(last["claimed_by"])
+        self.assertNotIn("unread", last)
+
+    def test_a_sessions_track_is_the_sessions_running_or_just_ended(self):
+        tracks = [{"name": "dan", "file": "1-dan_0.flac", "st": "done"}]
+        for act in ({"name": "transcribe", "st": "on", "tracks": tracks},
+                    {"name": "transcribe", "st": "done", "ended": self.T0 + 12, "tracks": tracks}):
+            last = self._claim(self._last("1-dan_0.flac"), self._recs([act]))
+            self.assertEqual(last["claimed_by"], "recordings", act["st"])
+            self.assertNotIn("unread", last)
+        # a transcribe act that is neither running nor inside its lap holds no tracks to ask
+        last = self._claim(self._last("1-dan_0.flac"), self._recs([
+            {"name": "transcribe", "st": "done"}]))
+        self.assertIsNone(last["claimed_by"])
+        self.assertNotIn("unread", last)
+
+    def test_unread_when_the_collector_could_not_have_seen_its_session(self):
+        """A track's job runs INSIDE its session's pipeline, so only a snapshot collected
+        AFTER the job began, with every pipelines page read, can say there was no session.
+        Anything less is `unread`: the wall draws nothing, and a tick later it knows."""
+        tracks_unknown = [{"name": "transcribe", "st": "on"}]       # the tree read failed
+        for why, recs in (
+                ("collected before the job began", self._recs(looked=-5)),
+                ("collected the second it began", self._recs(looked=0)),
+                ("a pipelines page was not read", self._recs(read=False)),
+                ("no relay at all", None),
+                ("no collection time", dict(self._recs(), collected_at=None)),
+                ("a transcription whose tracks nobody listed", self._recs(tracks_unknown))):
+            last = self._claim(self._last(), recs)
+            self.assertIsNone(last["claimed_by"], why)
+            self.assertIs(last.get("unread"), True, why)
+        # ...but a positive claim needs none of that: the track list names the file
+        tracks = [{"name": "dan", "file": "1-dan_0.flac", "st": "on"}]
+        last = self._claim(self._last("1-dan_0.flac"),
+                           self._recs([{"name": "transcribe", "st": "on", "tracks": tracks}],
+                                      looked=-5, read=False))
+        self.assertEqual(last["claimed_by"], "recordings")
+        self.assertNotIn("unread", last)
+
+    def test_a_job_with_no_start_is_unread_and_one_outside_the_window_is_not_stamped(self):
+        w = self._last()
+        del w["last"]["started"]
+        self.assertIs(self._claim(w, self._recs())["unread"], True)
+        old = self._claim(self._last(), self._recs(), now=self.T0 + 10 + hs.FINISHED_KEEP_S)
+        self.assertNotIn("claimed_by", old)         # the page draws only on a key that is there
+        hs.claim_last(None, self._recs())           # whisper not deployed: no-op
+        hs.claim_last({"job": None, "last": None}, self._recs())    # never ran a job: no-op
+
+    def _queue(self, tmp, picked, done):
+        """obsidianai's queue holding one transcribe job claimed at T0+picked and closed at
+        T0+done (None: still open) — built from the assistant's own migrations."""
+        from datetime import datetime, timezone
+        iso = lambda off: datetime.fromtimestamp(self.T0 + off, timezone.utc).isoformat()
+        db = _oai_db(self, tmp, [("j1", "c1", "m1", "transcribe",
+                                  "processing" if done is None else "done",
+                                  iso(picked - 1), iso(picked), "daily")])
+        if done is not None:
+            import sqlite3
+            con = sqlite3.connect(db)
+            con.execute("UPDATE jobs SET completed_at=? WHERE id='j1'", (iso(done),))
+            con.commit()
+            con.close()
+        return db
+
+    def test_a_voice_note_is_obsidianais_by_its_queues_own_span(self):
+        """`audio.wav`, and obsidianai's queue holds a transcribing job from before the upload
+        began until after whisper answered: its job, open or closed by now. The span is
+        the WORK's — picked_up_at and completed_at — never what a tick saw."""
+        with tempfile.TemporaryDirectory() as tmp:
+            for picked, done, whose in ((-3, None, "obsidianai"),       # handler still on its tail
+                                        (-3, 14, "obsidianai"),         # closed since
+                                        (-3, 4, None),                  # closed BEFORE whisper finished
+                                        (5, None, None)):               # claimed after the upload began
+                db = self._queue(tmp, picked, done)
+                last = self._claim(self._last("audio.wav"), self._recs(), db=db)
+                self.assertEqual(last["claimed_by"], whose, (picked, done))
+                self.assertNotIn("unread", last)
+                os.unlink(db)
+            # any other file name is never asked of the queue
+            db = self._queue(tmp, -3, None)
+            self.assertIsNone(self._claim(self._last("clip.wav"), self._recs(), db=db)["claimed_by"])
+            # a queue that cannot be read: unread, never "nobody's"
+            with open(db, "w") as fh:
+                fh.write("not a database")
+            last = self._claim(self._last("audio.wav"), self._recs(), db=db)
+            self.assertIsNone(last["claimed_by"])
+            self.assertIs(last["unread"], True)
+
+    def test_the_relay_names_when_the_collector_looked_and_whether_it_could(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "recording-stats.json")
+            with open(path, "w") as fh:
+                json.dump({"schema": "recording-stats/v2", "collected_at": "2026-10-06T10:42:58Z",
+                           "degraded": [], "pipelines_read": True, "repos": {"x": {}},
+                           "sessions": [{"session": "s", "acts": []}]}, fh)
+            with mock.patch.object(hs, "RECORDING_STATS", path):
+                out = hs.recording_stats([])
+            self.assertEqual(out, {"sessions": [{"session": "s", "acts": []}],
+                                   "collected_at": "2026-10-06T10:42:58Z",
+                                   "pipelines_read": True})
+            # a snapshot from before the key existed could not say: not read
+            with open(path, "w") as fh:
+                json.dump({"schema": "recording-stats/v1", "degraded": [], "sessions": []}, fh)
+            with mock.patch.object(hs, "RECORDING_STATS", path):
+                self.assertIs(hs.recording_stats([])["pipelines_read"], False)
+
+    def test_snapshot_stamps_the_last_job(self):
+        """The real snapshot() with the two inputs faked at their file boundaries: a job
+        that ended seconds ago, a fresh recordings snapshot that shows no session — the
+        feed says it was nobody's, which is what the page draws its lap on."""
+        from datetime import datetime, timezone
+        with tempfile.TemporaryDirectory() as tmp:
+            now = int(time.time())
+            wpath = os.path.join(tmp, "job.json")
+            with open(wpath, "w") as fh:
+                json.dump({"schema": "whisper-job/v1", "updated": now, "job": None,
+                           "last": {"file": "clip.wav", "started": now - 20,
+                                    "finished": now - 8, "ok": False}}, fh)
+            rpath = os.path.join(tmp, "recording-stats.json")
+            with open(rpath, "w") as fh:
+                json.dump({"schema": "recording-stats/v2", "degraded": [], "sessions": [],
+                           "pipelines_read": True,
+                           "collected_at": datetime.fromtimestamp(now - 2, timezone.utc)
+                           .isoformat(timespec="seconds").replace("+00:00", "Z")}, fh)
+            with mock.patch.object(hs, "WHISPER_STATE", wpath), \
+                 mock.patch.object(hs, "RECORDING_STATS", rpath), \
+                 mock.patch.object(hs, "OBSIDIANAI_DB", os.path.join(tmp, "none.db")):
+                snap = hs.snapshot(os.path.join(tmp, "latest.json"))
+            last = snap["whisper"]["last"]
+            self.assertIn("claimed_by", last)
+            self.assertIsNone(last["claimed_by"])
+            self.assertNotIn("unread", last)
 
 
 class TestFinishedWork(unittest.TestCase):

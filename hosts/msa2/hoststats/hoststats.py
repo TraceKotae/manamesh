@@ -569,8 +569,11 @@ def recording_stats(degraded: list[str]) -> dict | None:
     Same contract as kestra_jobs above: a live collector always writes FRESH files, so
     a stale mtime means the COLLECTOR died — report and drop rather than leave a
     session strip walking acts that finished half an hour ago. Absent = not deployed
-    yet: silent. The relay NAMES its key (`sessions`) rather than forwarding the blob —
-    the collector's `repos` carry-forward cache and `timing` are its own business.
+    yet: silent. The relay NAMES its keys rather than forwarding the blob — the
+    collector's `repos` carry-forward cache and `timing` are its own business. Beside
+    `sessions` it names the two things `claim_last` asks before it calls a finished
+    whisper job nobody's: when the collector looked (`collected_at`) and whether it could
+    read every pipelines page that tick (`pipelines_read`).
     """
     try:
         if time.time() - os.stat(RECORDING_STATS).st_mtime > 600:
@@ -585,7 +588,9 @@ def recording_stats(degraded: list[str]) -> dict | None:
         return None
     for note in data.get("degraded", []):
         degraded.append(f"recordings: {note}")
-    return {"sessions": data.get("sessions", [])}
+    return {"sessions": data.get("sessions", []),
+            "collected_at": data.get("collected_at"),
+            "pipelines_read": data.get("pipelines_read") is True}
 
 
 def statuspage_jobs(degraded: list[str]) -> list[dict]:
@@ -900,10 +905,32 @@ def whisper_job(degraded: list[str]) -> dict | None:
     return {"job": job, "last": last, "engine": engine}
 
 
+def _session_tracks(recordings: dict | None):
+    """Every transcription the feed carries — one a session is in, or one that has just
+    ended — as `(act, files)`, `files` being the track names it holds or None when the
+    collector could not list them."""
+    for session in (recordings or {}).get("sessions") or []:
+        for act in session.get("acts") or []:
+            if act.get("name") != "transcribe":
+                continue
+            if act.get("st") != "on" and act.get("ended") is None:
+                continue
+            tracks = act.get("tracks")
+            yield act, ({t.get("file") for t in tracks} if isinstance(tracks, list) else None)
+
+
 def claim_by_recordings(whisper: dict | None, recordings: dict | None) -> None:
-    """Stamp whisper's job `claimed_by = "recordings"` when a live session's transcribe
-    act names that file as the track it is decoding (recording-stats' own attribution,
-    relayed as `cur`). Its own function ON PURPOSE: the first cut inlined this loop in
+    """Stamp whisper's job `claimed_by = "recordings"` when a session being transcribed
+    holds that file among its tracks.
+
+    ⭐ The claim is the session's TRACK LIST (`tracks[].file`), which recording-stats ships
+    from the first tick it sees the pipeline — not its own attribution (`cur`), which it
+    can only renew on its 55 s tick: read from `cur`, every change of track left the new
+    one unclaimed for up to a tick, and the wall drew it a second time as a
+    `whisper · <file>` lane beside the strip that owns it ([[recording-finished-work]]).
+    `cur` still claims for a session whose track list could not be read.
+
+    Its own function ON PURPOSE: the first cut inlined this loop in
     snapshot() as `for a in acts`, and Python's loop variable leaked over the CPU sample
     `a` taken at the top of snapshot() — every tick with a whisper job AND a session on
     the feed died in cpu_pct with `KeyError: 0`, and the hub served a stale snapshot
@@ -913,12 +940,97 @@ def claim_by_recordings(whisper: dict | None, recordings: dict | None) -> None:
     job = (whisper or {}).get("job")
     if not job or job.get("claimed_by") is not None:
         return
-    for session in (recordings or {}).get("sessions") or []:
-        for act in session.get("acts") or []:
-            if act.get("name") == "transcribe" and act.get("st") == "on" \
-                    and (act.get("cur") or {}).get("file") == job.get("file"):
-                job["claimed_by"] = "recordings"
-                return
+    for act, files in _session_tracks(recordings):
+        if act.get("st") == "on" and (job.get("file") in (files or ())
+                                      or (act.get("cur") or {}).get("file") == job.get("file")):
+            job["claimed_by"] = "recordings"
+            return
+
+
+def oai_owned(started: int, finished: int) -> bool | None:
+    """Whether obsidianai was transcribing across `started`–`finished`: a `transcribe` job,
+    or a `create_room` (its handler transcribes a first voice message), claimed before
+    the span began and not closed before it ended. The worker runs one such job at a
+    time and whisper one job at a time, so a span inside that window was its upload.
+
+    None when the queue could not be asked — unread, never "no". Absent db = obsidianai is
+    not on this box: no. Two seconds of slack either side: whisper stamps whole seconds.
+    """
+    if not os.path.exists(OBSIDIANAI_DB):
+        return False
+    lo = datetime.fromtimestamp(started + 2, timezone.utc).isoformat()
+    hi = datetime.fromtimestamp(finished - 2, timezone.utc).isoformat()
+    try:
+        con = sqlite3.connect(f"file:{OBSIDIANAI_DB}?mode=ro", uri=True, timeout=2)
+        try:
+            return con.execute(
+                "SELECT 1 FROM jobs WHERE type IN ('transcribe', 'create_room') "
+                "AND picked_up_at IS NOT NULL AND picked_up_at <= ? "
+                "AND (completed_at IS NULL OR completed_at >= ?) LIMIT 1",
+                (lo, hi)).fetchone() is not None
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return None
+
+
+def claim_last(whisper: dict | None, recordings: dict | None,
+               now: float | None = None) -> None:
+    """Say whose whisper's LAST job was, on the job: `claimed_by` — `"recordings"`,
+    `"obsidianai"`, or None for nobody's — and `unread` when that could not be told.
+
+    whisper says how its last job ended (`finished`, `ok`) and nothing about who sent it,
+    and the wall may draw a finished job as a lane of its own only when it is nobody's:
+    a session's track ends on the session's own strip, a voice note on its message's.
+    A lap for "the job last seen unclaimed" was built once and taken out — both claims
+    used to land late, so most short jobs ended unclaimed and drew twice
+    ([[hoststats-finished-work]]). So the question is asked of records that cover the
+    job's own start to finish, never of what a tick happened to see:
+
+      * obsidianai's — `audio.wav`, and its queue holds a transcribing job across the
+        span (`oai_owned`);
+      * a session's — a transcription on the feed, running or just ended, holds the file
+        among its tracks. recording-stats keeps an ended one on the wire five minutes
+        with its tracks, longer than the three this lap can run;
+      * nobody's — only when that could have been seen. A track's job runs INSIDE its
+        session's pipeline, so a recording-stats snapshot collected after the job began,
+        with every pipelines page read, shows the session if there is one. An older
+        snapshot, an unread page, a transcription whose track list could not be listed,
+        a queue that could not be asked: `unread`, and the wall draws nothing. The defer
+        is bounded by recording-stats' tick — a hand-run job shorter than that gets its
+        lap up to a tick late, and never a second lane.
+
+    Stamped only inside the wire window: older than that the wall draws nothing anyway.
+    """
+    last = (whisper or {}).get("last")
+    if not isinstance(last, dict):
+        return
+    started, finished = last.get("started"), last.get("finished")
+    now = time.time() if now is None else now
+    if not isinstance(finished, int) or now - finished >= FINISHED_KEEP_S:
+        return
+    last["claimed_by"] = None
+    if not isinstance(started, int):
+        last["unread"] = True       # no span to ask about
+        return
+    unread = False
+    if last.get("file") == "audio.wav":
+        owned = oai_owned(started, finished)
+        if owned:
+            last["claimed_by"] = "obsidianai"
+            return
+        unread = owned is None
+    for _act, files in _session_tracks(recordings):
+        if files is None:
+            unread = True           # a transcription whose tracks nobody could list
+        elif last.get("file") in files:
+            last["claimed_by"] = "recordings"
+            return
+    looked = _iso_epoch(str((recordings or {}).get("collected_at") or "").replace("Z", "+00:00"))
+    if not (recordings or {}).get("pipelines_read") or looked is None or looked <= started:
+        unread = True
+    if unread:
+        last["unread"] = True
 
 
 def obsidianai_jobs(degraded: list[str], whisper: dict | None = None,
@@ -1143,10 +1255,17 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None,
                            "card_wait": job.get("card_queue_ahead")})
             job["claimed_by"] = "obsidianai"
             waiting = True
-        elif len(lit) == 1 and isinstance(dur, (int, float)) and dur > 0:
-            lit[0]["k"] = float(job.get("processed_s") or 0)
-            lit[0]["n"] = float(dur)
+        elif len(lit) == 1:
+            # ⭐ The claim does not wait for the audio's length. whisper learns that only
+            # once the model has loaded — four seconds of a six-second voice note,
+            # measured 2026-09-30 — and a claim that waited for it left most of a short
+            # note's life unclaimed, drawn a second time as `whisper · audio.wav`
+            # ([[recording-finished-work]]). The FILL still needs the length; until then
+            # the station is on with nothing to count.
             job["claimed_by"] = "obsidianai"
+            if isinstance(dur, (int, float)) and dur > 0:
+                lit[0]["k"] = float(job.get("processed_s") or 0)
+                lit[0]["n"] = float(dur)
     # After whisper returns, the act stays `on` for the handler's own tail — Haiku
     # cleanup, room creation — with no whisper job to fill from, and the cell fell
     # back to pulsing (Daniel, 2026-08-26: "switched to a spinner mid-transcription").
@@ -2285,10 +2404,12 @@ def snapshot(output: str | None = None) -> dict:
     prev_snapshot = read_prev(output)
     heavy = heavy_lane(prev_snapshot, degraded)
     # whisper's job, read once; claims are recorded on it by the lanes that own it
-    # (obsidianai below; a recording session via recording-stats' own `cur`).
+    # (obsidianai below; a recording session by its track list) — and on its LAST job,
+    # which draws a lap of its own only when it was nobody's (claim_last).
     whisper = whisper_job(degraded)
     recordings = recording_stats(degraded)
     claim_by_recordings(whisper, recordings)
+    claim_last(whisper, recordings)
 
     # Both are read ONCE and shared: `jobs` is derived from the same press state and
     # manifest the wall gets raw, so a lane can never disagree with the card beside

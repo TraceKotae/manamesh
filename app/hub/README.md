@@ -689,7 +689,8 @@ speaker — Daniel's call: the job with its checkpoints, not one bar reading 5/7
 rule is general — *"transcription of ANY kind in whisper → show progress"*: hoststats
 reads whisper's job file once, obsidianai's voice message fills its transcribe act
 from it (`k/n` in seconds), and a job nobody claims draws its own one-station
-`whisper · <file>` lane. `whisper.job.claimed_by` says who owns it, so it draws once.)
+`whisper · <file>` lane. `whisper.job.claimed_by` says who owns it, so it draws once —
+a session by its track list, obsidianai by its one transcribe station being on.)
 
 Until 2026-08-23 both re-anchored only within `CATCHUP_MAX` (9 points) and hard-set
 anything larger with `transition: none`. A whisper job reports in chunks far bigger than
@@ -849,12 +850,16 @@ contract's `ended` (below). The header counts the laps apart from running work
 lap: a failure that needs a hand — the red gate, a quarantine — stays until it is fixed.
 `check.py --scenario laps` and `lapshot` gate the rule. The producers behind hoststats hand
 their finished work over since [[hoststats-finished-work]] — obsidianai's messages, the speech
-portal's renders, the Pi round and the status page, each described below — and `check.py
---scenario ends` gates them from the collectors' own output. What has ended is bounded by
-time, never by a count: every row that ended inside five minutes is on the feed, and past a
-guard of fifty the feed says in `degraded` what it left out. Still to adopt it, and leaving
-the moment they end: a recording session and its track strip, an unclaimed whisper job, and
-msa2's timers, backups and kestra flows ([[wall-finished-work]]'s remaining sessions).
+portal's renders, the Pi round and the status page — and a recording session, its track
+strip and a whisper job that was nobody's since [[recording-finished-work]]; each is described
+below, and `check.py --scenario ends` gates them from the collectors' own output. What has
+ended is bounded by time, never by a count: every row that ended inside five minutes is on
+the feed, and past a guard of fifty the feed says in `degraded` what it left out. Still to
+adopt it, and leaving the moment they end: msa2's timers, backups and kestra flows
+([[timers-kestra-finished-work]]), and a publish that belongs to no recording — a note
+written by hand or by a chat, whose pipeline draws as a bare `rec · <repo>` strip on the
+meetings repo if a tick catches its few seconds ([[publish-refusal-unseen]] is where a
+publish gets a lane of its own).
 
 ⭐ **A lane's key is the WORK, not the record that reports it** ([[hub-oai-pipeline-split]],
 2026-08-24). `syncList` reconciles by key, so changing one tears the lane down and builds
@@ -924,15 +929,78 @@ row per key: a message that still has a job open, or is held between two jobs, i
 walking and never also as ended — which also covers a job that closes between two of the
 collector's reads.
 
-⚠ **An unclaimed whisper job has no lap yet, on purpose.** whisper says how its last job
-ended but not whose it was, and both claims land late: obsidianai's only once the audio's
-length is known, which is after the model has loaded — about four seconds of a six-second
-voice note — and a session's only on recording-stats' 55 s tick. A lap for "the job last
-seen unclaimed" was built and taken out again before it merged: it would have drawn most
-short voice notes and most recording takes a second time, as `whisper · audio.wav ✓ done`
-beside the strip that owns them. Today those same late claims cost one tick of an extra
-lane. The ending waits for [[recording-finished-work]], where the claim is made exact; the
-feed already carries what that needs, the transcribe act's `tracks[].file`.
+⭐ **A recording ends where its last part does** ([[recording-finished-work]]). recording-stats
+used to read only pipelines that were still running, so a session that finished and one that
+failed left the wall the same way: the row was simply gone. It now keeps the row on the feed
+for five minutes after the session ends, under the same session, with `ended` and the verdict
+in its acts, and the page's builder draws `lapOf`. The end is never what a tick saw — the
+collector looks every 55 s and a publish runs for five — it is the stamp the work left:
+GitLab's on a finished pipeline, obsidianai's `completed_at` on a closed job. Three records
+can close a session, and nothing else does:
+
+- **its publish.** The pipeline its notes commit's *push* started on `main`, or — when the
+  next push overtook it and GitLab cancelled it unstarted — the first pipeline after it that
+  passed, which built the same notes. Passed: all five stations ticked. Failed: red at
+  `publish`. For avernus and pirates this pipeline runs in the campaign's *content* repo,
+  which the collector did not read before; until then their `publish` station could not
+  light at all. A publish started by hand is nobody's: it runs on main's tip, whose commit
+  is the last session's notes until something else is pushed, so read by its title the
+  site's rebuild of 2026-10-03 was the publish of a session from 2026-09-09. It lights no
+  session's station while it runs and ends none.
+- **a recording job obsidianai has closed, with nothing left open.** In practice a campaign's
+  analysis, which lives in the DM vault's queue and often closes after the notes were
+  published: the session ends then, and `publish` is ticked from a pipeline that finished
+  well before. A notes job that failed is not an end — its file stays in `pending/`, the
+  strip stays `notes · failed ×N` and it is retried; a file in `failed/` stays red until
+  someone moves it.
+- **a transcription that failed after its retries.** Red at `transcribe`, nothing lit after
+  it. A transcription that passed never ends a session: its own last job queued the notes.
+
+Not a verdict, and drawn as nothing: a pipeline somebody cancelled; an end no record states;
+and GitLab's `failed` pipeline with no job in it, which a push that publishes nothing leaves
+behind ([[publish-zero-job-pipelines]]) — a failed row counts only once one of its jobs
+failed. One row per key: a session with a job-file pending, a job open or a pipeline running
+is drawn walking and never also as ended.
+
+The **track strip** ends on its own clock. The `transcribe` act carries the pipeline's end
+as its own `ended`, with every track's last state, so `whisper · <repo>` holds its lap from
+the moment the transcription finished — every speaker ticked — while the session's strip
+walks on to its notes. A transcription that failed crosses the speaker it stopped on (the
+dnd-worker's last checkpoint commit says how far it got) and leaves the rest unlit; where
+that cannot be read, no stations are drawn rather than guessed.
+
+⚠ The lap is timed from the work's end and the collector looks every 55 s, so a strip turns
+green up to a tick late and holds what is left of its three minutes — the status page's
+rule. The lever for a tighter one is the collector's tick ([[recording-stats-transcribe-tick]]).
+
+⭐ **A finished whisper job draws a lane of its own only when it was nobody's**
+([[recording-finished-work]]). whisper says how its last job ended and nothing about who sent
+it, and a lap for "the job last seen unclaimed" was built once and taken out before it
+merged: both claims used to land late, so most short voice notes and recording takes ended
+unclaimed and would have drawn a second time beside the strip that owns them. Two things
+changed. The claims on a RUNNING job no longer wait: a session claims every file in its
+track list (not only the track recording-stats last saw it on, which lagged a tick at every
+change of track), and obsidianai claims `audio.wav` the moment one transcribe station is on
+(not once the audio's length is known, which is after the model has loaded). And whose the
+LAST job was is asked of records that cover the job's own start to finish
+(`hoststats.claim_last`), stamped on `whisper.last` as `claimed_by`:
+
+- **obsidianai's** — `audio.wav`, and its queue holds a transcribing job from before the
+  upload began until after whisper answered;
+- **a session's** — a transcription on the feed, running or inside its five minutes, holds
+  the file among its tracks;
+- **nobody's** — only when that could have been seen: a track's job runs inside its
+  session's pipeline, so a recording-stats snapshot collected after the job began, with
+  every pipelines page read, shows the session if there is one. Anything less — an older
+  snapshot, an unread page, a track list that could not be listed, a queue that could not
+  be asked — is `unread`, and the page draws nothing.
+
+So the lane never draws twice, and the cost is bounded: a hand-run job shorter than the
+collector's tick gets its lap up to 55 s late. The page draws only on a `claimed_by` that is
+there and null; a feed without the key says nothing, and is not read as "nobody's". whisper
+keeps one last job, so a second hand-run job that ends inside the three minutes takes the
+first one's place. Still as before: a session's very first tick, before recording-stats has
+seen its pipeline, can show its first track as a `whisper · <file>` lane for up to 55 s.
 
 #### the job contract — what a producer emits (ADR-0081)
 
@@ -1663,7 +1731,21 @@ ended 200 s ago and is still on the wire, which must draw nothing — the fixtur
 build if the collector has stopped carrying it. Every assertion in it went
 red at least once against a deliberate break before it was trusted — breaks in the page and
 breaks in the collectors, each seen through this scenario. It needs the repo beside it: the
-two migration directories and `hosts/msa2/hoststats`.
+two migration directories, `hosts/msa2/hoststats` and `hosts/msa2/recording-stats`.
+
+Recordings end in the same scenario ([[recording-finished-work]]), and their half is built the
+same way one level further out: the harness answers GitLab's API in the shapes measured on
+gitlab.manamesh.org — the pipelines list, a pipeline's jobs, a commit's title, a session
+folder's tree — recording-stats' own `snapshot()` reads and judges it beside the same queue,
+and hoststats' own relay forwards the result. Five sessions end five ways, one per repo
+because a strip is labelled by its repo: transcribed and walking on while its track strip
+holds its lap, published from a content repo, failed on its second track, published red,
+and published 200 s ago. whisper's last job
+there is the track that failed, which hoststats' own `claim_last` gives to the session — so
+no `whisper · <file>` lane may draw for it. Its three siblings ask the other answers of the
+same function with nothing else in flight: **`whisperlast`** (nobody's — the lane holds its
+lap), **`whisperlastunread`** (the collector could not tell — nothing) and
+**`whisperlastbare`** (a feed with no `claimed_by` key at all — nothing).
 
 ⚠ **Do not verify any of these with a screenshot.** Measured 2026-08-28: under
 `--virtual-time-budget` the in-flight zone had drawn no lanes at all at 45 s of virtual

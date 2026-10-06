@@ -1036,6 +1036,144 @@ def _hoststats_collector():
     return mod
 
 
+def _recording_collector():
+    """recording-stats itself, loaded from its own file (the `_hoststats_collector` rule):
+    how a recording ENDS is what ITS `snapshot()` says for a GitLab and a queue this harness
+    builds, relayed by hoststats' own relay — never a session row written here by hand."""
+    path = os.path.join(HERE, "..", "..", "..", "hosts", "msa2", "recording-stats",
+                        "recording_stats.py")
+    spec = importlib.util.spec_from_file_location("recording_stats", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+# The five sessions `ends` draws its recordings from — one per repo, because a strip is
+# labelled by its repo and the check reads lanes by label.
+ENDS_SESSIONS = {"meetings": "2026-10-06_meetWALKS001", "avernus": "2026-10-06_avrnDONE0002",
+                 "pirates": "2026-10-06_pratFAIL0003", "one-shots": "2026-10-06_shotPUBF0004",
+                 "old-campaign": "2026-10-06_goneOVER0005"}
+ENDS_PIRATE_TRACKS = ["1-daniel_0.flac", "2-robin_0.flac", "3-player6_0.flac"]
+
+
+def _ends_recordings(hs, tmp, now):
+    """`recordings` as hoststats relays it, for five sessions that ended five ways.
+
+    GitLab is answered here in the shapes measured on gitlab.manamesh.org on 2026-10-06 —
+    the pipelines LIST (no `finished_at`: the end is `updated_at`), a pipeline's jobs, a
+    commit's title, a session folder's tree — and obsidianai's closed recording jobs are
+    rows in the queue the caller built from its migrations. recording-stats' own
+    `snapshot()` reads both and judges; hoststats' own relay names what it forwards.
+    """
+    import re
+    import urllib.parse
+
+    rs = _recording_collector()
+    M, A, P, O, X = (ENDS_SESSIONS[k] for k in ("meetings", "avernus", "pirates",
+                                                "one-shots", "old-campaign"))
+    repos = [
+        {"id": "campaigns/meeting-minutes", "label": "meetings", "default": True},
+        {"id": "campaigns/descent-into-avernus-recordings", "label": "avernus",
+         "match": ["avernus"], "queue": "campaigns/descent-into-avernus"},
+        {"id": "campaigns/pirate-campaign-recordings", "label": "pirates",
+         "match": ["pirate"], "queue": "campaigns/pirate-campaign"},
+        {"id": "campaigns/one-shots", "label": "one-shots"},
+        {"id": "campaigns/old-campaign", "label": "old-campaign"},
+    ]
+
+    def row(pid, ref, status, ago):
+        return {"id": pid, "ref": ref, "status": status, "sha": f"sha{pid}",
+                "web_url": f"https://gitlab.manamesh.org/p/{pid}",
+                "created_at": _iso(now - ago - 90), "updated_at": _iso(now - ago)}
+
+    pages = {
+        # its transcription passed a minute ago and its notes wait in the queue; the
+        # checkpoint pushes left their skipped rows above the pipeline, as they do
+        "campaigns/meeting-minutes": [row(104, f"session/{M}", "skipped", 61),
+                                      row(103, "main", "skipped", 62),
+                                      row(102, f"session/{M}", "skipped", 80),
+                                      row(101, f"session/{M}", "success", 60)],
+        # transcribed long ago; its notes were published 50 s ago — in the CONTENT repo
+        "campaigns/descent-into-avernus-recordings": [row(201, f"session/{A}", "success", 1500)],
+        "campaigns/descent-into-avernus": [row(211, "main", "success", 50),
+                                           row(210, "main", "skipped", 1499)],
+        # its transcription failed 45 s ago, on the second of three tracks
+        "campaigns/pirate-campaign-recordings": [row(302, f"session/{P}", "skipped", 70),
+                                                 row(301, f"session/{P}", "failed", 45)],
+        "campaigns/pirate-campaign": [],
+        # its publish ran and failed 40 s ago
+        "campaigns/one-shots": [row(402, "main", "failed", 40),
+                                row(401, f"session/{O}", "success", 900)],
+        # published 200 s ago: still on the wire, and its lap is over
+        "campaigns/old-campaign": [row(502, "main", "success", 200),
+                                   row(501, f"session/{X}", "success", 1200)],
+    }
+    jobs = {301: [{"name": "transcribe", "status": "failed"},
+                  {"name": "land-enqueue", "status": "skipped"}],
+            402: [{"name": "publish", "status": "failed"}]}
+    titles = {"sha211": f"notes: session {A} (agentic, ADR-0038)",
+              "sha402": f"meeting: session {O} (agentic, ADR-0038)",
+              "sha502": f"meeting: session {X} (agentic, ADR-0038)"}
+    trees = {"sha101": ["raw.dat", "1-daniel_0.flac", "2-robin_0.flac"],
+             "sha301": ["raw.dat", *ENDS_PIRATE_TRACKS]}
+    tips = {f"session/{P}": f"transcribe({P}): track 1-daniel_0 [1/3]"}
+    pending = {"campaigns/meeting-minutes": f"{M}__meeting.json"}
+
+    def gitlab(url, headers, cond=None):
+        path, _, query = url.partition("?")
+        q = urllib.parse.parse_qs(query)
+        project = urllib.parse.unquote(re.search(r"/projects/([^/]+)/", path).group(1))
+        if path.endswith("/pipelines"):
+            return pages[project]
+        m = re.search(r"/pipelines/(\d+)/jobs$", path)
+        if m:
+            return jobs[int(m.group(1))]
+        m = re.search(r"/repository/commits/([^/]+)$", path)
+        if m:
+            return {"title": titles[m.group(1)]}
+        if path.endswith("/repository/commits") and "path" in q:
+            return [{"committed_date": _iso(now - 65)}]
+        if path.endswith("/repository/commits"):
+            return [{"title": tips[q["ref_name"][0]]}]
+        if path.endswith("/repository/tree") and q["path"][0].startswith("recordings/"):
+            return [{"name": n, "type": "blob"} for n in trees[q["ref"][0]]]
+        if path.endswith("/repository/tree") and q["path"][0] == "recording-jobs/pending" \
+                and project in pending:
+            return [{"name": pending[project], "type": "blob"}]
+        raise rs.SourceError("HTTP 404: none")      # an empty queue dir
+
+    share = os.path.join(tmp, "share")
+    os.makedirs(share)
+    env = {"GITLAB_URL": "https://gitlab.manamesh.org", "GL_TOKEN_CAMPAIGNS": "fixture",
+           "RECORDING_REPOS": json.dumps(repos), "SHARE_DIR": share,
+           "OBSIDIANAI_DB": os.path.join(tmp, "assistant.db"),
+           "WHISPER_STATE": os.path.join(tmp, "no-whisper.json"),
+           "SCAN_POKE_STATE": os.path.join(tmp, "no-poke.json")}
+    kept, real = dict(os.environ), rs._get_json
+    os.environ.update(env)
+    rs._get_json = gitlab
+    try:
+        snap = rs.snapshot()
+    finally:
+        rs._get_json = real
+        os.environ.clear()
+        os.environ.update(kept)
+    assert not snap["degraded"] and snap["pipelines_read"], snap["degraded"]
+    # The scenario's premise, checked where it is built (the rule the queues follow below):
+    # the session that ended 200 s ago is STILL ON THE WIRE, so the page drawing nothing
+    # for it is the page's doing.
+    over = [r["session"] for r in snap["sessions"] if r.get("ended") == now - 200]
+    assert over == [X], f"the over-age session is not on the wire: {over}"
+    path = os.path.join(tmp, "recording-stats.json")
+    with open(path, "w") as fh:
+        json.dump(snap, fh)
+    hs.RECORDING_STATS = path
+    degraded: list[str] = []
+    relayed = hs.recording_stats(degraded)
+    assert relayed is not None and not degraded, degraded
+    return relayed
+
+
 def _queue_db(path, migrations):
     """An empty queue database as its pod builds it: that service's OWN migrations, so a
     column the collector names is the column the service has."""
@@ -1071,6 +1209,24 @@ def scenario_ends(fx):
       tts · briefing · higgs           done 200 s ago: nothing
       pi round · 8826dec2 (×4)         a round whose verdict came 60 s ago: the committed
                                        set, each on its own box, "✓ committed"
+
+    ...and how a RECORDING ends ([[recording-finished-work]]), from recording-stats' own
+    `snapshot()` over a GitLab this harness answers (`_ends_recordings`):
+
+      rec · meetings                   transcribed a minute ago, its notes job failed once
+                                       and waits for its retry: a LIVE strip that names
+                                       the failure — the session walks on
+      whisper · meetings               ...while its track strip holds its lap: both
+                                       speakers ticked, "✓ done"
+      rec · avernus                    notes published 50 s ago, by a pipeline in the
+                                       CONTENT repo: all five stations ticked
+      rec · pirates                    the transcription failed 45 s ago: red at
+                                       `transcribe`, nothing lit after it
+      whisper · pirates                ...red at the second speaker, the third unlit
+      rec · one-shots                  the publish ran and failed 40 s ago: red at `publish`
+      rec · old-campaign               published 200 s ago, still on the wire: nothing
+      whisper's last job               the track pirates failed on — a SESSION's, by
+                                       hoststats' own claim, so no `whisper · <file>` lane
 
     Never together on the estate; they share one page so one check reads every ending.
     Every other source is emptied so the header's count is exact.
@@ -1123,6 +1279,23 @@ def scenario_ends(fx):
                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?)",
                         (jid, conv, msg, jtype, status, at(created), at(picked), at(done),
                          vault, result(res)))
+        # -- the recording jobs obsidianai has closed: recording-stats reads the same queue
+        #    (hoststats leaves `recording_%` to it), and a session's end is the stamp here
+        #    — and for the meeting still walking, a notes job that FAILED thirty seconds ago
+        #    and waits for its retry: a closed job newer than its transcription, on a
+        #    session whose job-file is still pending. It must stay ONE walking row.
+        for n, (label, kind, status, done) in enumerate((("avernus", "notes", "done", 58),
+                                                         ("one-shots", "meeting", "done", 48),
+                                                         ("old-campaign", "meeting", "done", 210),
+                                                         ("meetings", "meeting", "failed", 30))):
+            name = f"recording-jobs/pending/{ENDS_SESSIONS[label]}__{kind}.json"
+            con.execute("INSERT INTO jobs (id, conversation_id, type, status, created_at, "
+                        "picked_up_at, completed_at, vault_id, payload, result, error) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (f"r{n}", f"c-rec-{label}", f"recording_{kind}", status, at(done + 400),
+                         at(done + 390), at(done), label, json.dumps({"job_file": name}),
+                         json.dumps({"status": "ok"}) if status == "done" else None,
+                         None if status == "done" else "push rejected: main moved"))
         con.commit()
         con.close()
 
@@ -1147,6 +1320,15 @@ def scenario_ends(fx):
         host["obsidianai"] = hs.obsidianai_jobs(degraded, None, {})
         tts = hs.tts_jobs(degraded, now=now)
         assert not degraded, degraded   # two readable queues, nothing in flight on the card
+        host["recordings"] = _ends_recordings(hs, tmp, now)
+        # whisper's last job is the track the pirates' transcription failed on. hoststats'
+        # own claim says whose it was — the session's — and that is why no lane of its own
+        # may draw for it: the lap this lane was once built with drew exactly this twice.
+        host["whisper"] = {"job": None, "engine": None,
+                           "last": {"file": ENDS_PIRATE_TRACKS[1], "started": now - 70,
+                                    "finished": now - 45, "ok": False}}
+        hs.claim_last(host["whisper"], host["recordings"], now=now)
+        assert host["whisper"]["last"].get("claimed_by") == "recordings", host["whisper"]
 
     # ⭐ The scenario's own premise, checked where it is built: the work that ended 200 s ago
     # is STILL ON THE WIRE. The page must draw nothing for it, and a fixture that had
@@ -1154,7 +1336,6 @@ def scenario_ends(fx):
     over = {j["key"] for j in host["obsidianai"]["jobs"] if j.get("ended") == now - 200}
     assert over == {"c-old:m5"}, f"the over-age message is not on the wire: {over}"
     assert [j["id"] for j in tts if j.get("ended") == now - 200] == ["tts/cccc3333"], tts
-    host["whisper"] = {"job": None, "last": None, "engine": None}
 
     # -- the Pi round, concluded green a minute ago: the committed set holds together.
     press = {"pi_round": {"started": _iso(now - 2400), "updated": _iso(now - 60),
@@ -1169,7 +1350,6 @@ def scenario_ends(fx):
     host["ci"] = {"gitlab": [{**idle_row("manamesh"), "recent": []},
                              {**idle_row("edgewalk"), "recent": []},
                              forge_row(recent=[])]}
-    host["recordings"] = {"sessions": []}
     host.setdefault("kestra_jobs", {}).update({"running": []})
     host["kopia_active"] = []
     for t in host.get("timers") or []:
@@ -1475,8 +1655,63 @@ def scenario_whisperjob(fx):
     return fx
 
 
+WHISPER_LAST_FILE = "interview-2026-10-06.flac"
+
+
+def _whisper_last(fx, looked):
+    """whisper's LAST job with nothing else in flight ([[recording-finished-work]]): a
+    hand-run file that ended 40 s ago after 55 s of work. Whose it was is hoststats' own
+    answer (`claim_last`), given a recordings relay collected `looked` seconds after the
+    job began — or, with `looked` None, no answer at all: the feed as it was before the
+    collector stamped one."""
+    hs = _hoststats_collector()
+    host = fx["host"]
+    now = _now()
+    host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
+                      "quarantined": None}
+    host["obsidianai"] = {"jobs": [], "queue": {"claude": 0, "transcribe": 0}}
+    host["recordings"] = {"sessions": [], "pipelines_read": True,
+                          "collected_at": _iso(now - 95 + (looked or 0))}
+    host["whisper"] = {"job": None, "engine": None,
+                       "last": {"file": WHISPER_LAST_FILE, "size_b": 40_000_000,
+                                "started": now - 95, "finished": now - 40, "ok": True,
+                                "duration_s": 1260.0, "processed_s": 1260.0}}
+    if looked is not None:
+        hs.OBSIDIANAI_DB = "/nonexistent/assistant.db"
+        hs.claim_last(host["whisper"], host["recordings"], now=now)
+    _pull_timer(host)
+    return fx
+
+
+def scenario_whisperlast(fx):
+    """Nobody's: the collector looked after the job began and no session holds the file.
+    Its lane holds its lap — one station ticked, "✓ done"."""
+    fx = _whisper_last(fx, looked=60)
+    assert fx["host"]["whisper"]["last"].get("claimed_by", "absent") is None
+    assert "unread" not in fx["host"]["whisper"]["last"]
+    return fx
+
+
+def scenario_whisperlastunread(fx):
+    """Unread: the only recordings snapshot is older than the job, so the collector cannot
+    say no session owned it. Nothing draws."""
+    fx = _whisper_last(fx, looked=-30)
+    assert fx["host"]["whisper"]["last"].get("unread") is True
+    return fx
+
+
+def scenario_whisperlastbare(fx):
+    """A feed from before the collector stamped the last job: no `claimed_by` key at all.
+    Nothing draws — a lap drawn on the key's ABSENCE would lap every voice note twice."""
+    fx = _whisper_last(fx, looked=None)
+    assert "claimed_by" not in fx["host"]["whisper"]["last"]
+    return fx
+
+
 SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
-             "whisperjob": scenario_whisperjob,
+             "whisperjob": scenario_whisperjob, "whisperlast": scenario_whisperlast,
+             "whisperlastunread": scenario_whisperlastunread,
+             "whisperlastbare": scenario_whisperlastbare,
              "reel": scenario_reel, "press": scenario_press,
              "pressstale": scenario_pressstale,
              "renderfault": scenario_renderfault,

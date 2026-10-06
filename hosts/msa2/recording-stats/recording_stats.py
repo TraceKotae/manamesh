@@ -63,12 +63,35 @@ queue db at /var/lib/obsidianai/assistant.db, opened read-only, and whisper's jo
 file at /var/lib/whisper/state/job.json (the pod's bind mount — the same mold: the
 msa2 host holds no srv_acc_whisper grant, and needs none).
 
+⭐ HOW A SESSION ENDED ([[recording-finished-work]], ADR-0081's amendment). A session
+nothing says is still walking used to be simply not a row, so a finished one and a
+failed one left the wall the same way. Now the collector reads how it ended and ships
+the row once more with `ended` (epoch seconds), its verdict in its acts, for
+FINISHED_KEEP_S — the wall draws it three minutes and owns that length. The end is
+never what a tick saw: it is the stamp the work itself left — GitLab's on a finished
+pipeline, obsidianai's `completed_at` on a closed job — so a session that ended while
+nobody watched still shows its lap to a wall opened inside it. Three records close a
+session, and `assemble` says which one counts when (`_publish_verdict`, the ending
+block): its publish pipeline, a closed notes or analysis job with nothing left open,
+or a transcription that failed after its retries. The transcription's own end rides
+the `transcribe` act the same way — `ended`, and every track's last state — so its
+track strip holds its lap while the session walks on to its notes.
+
 ⭐ Every GitLab read is conditional (the ci_stats.py discipline; helpers copied, not
 imported — the unittest suites run standalone per directory; keep them in step). On
-304 the per-repo section carries forward from the previous snapshot's `repos` cache.
-⚠ Checkpoint pushes during transcription use `-o ci.skip` and can leave "skipped"
-pipeline records — LIVE_PIPELINE excludes them by construction, but any future read
-of finished pipelines must filter `status != skipped` (the ci_stats lesson).
+304 the per-repo section carries forward from the previous snapshot's `repos` cache —
+but only a snapshot written under this SCHEMA: one written by other code was judged
+by other code, and a 304 would carry its verdicts past the landing that changed them
+(ci-stats lost the gate's first lap that way, 2026-09-29).
+⚠ Checkpoint pushes during transcription use `-o ci.skip` and leave "skipped"
+pipeline records, NEWER than the pipeline that made them — nine for one session,
+measured 2026-10-06. LIVE_PIPELINE excludes them by construction and so does every
+read of finished pipelines here; and the page is a hundred rows, because at ten a
+session with as many tracks pushed its own running pipeline off it.
+⚠ `failed` in the list is not always a failure: a push that publishes nothing leaves
+a pipeline GitLab marks failed with no job in it ([[publish-zero-job-pipelines]]),
+and a publish the next push overtook is `canceled` without ever starting. A failed
+row is a verdict only once its jobs say one of them failed (`_pipeline_ran`).
 
 Failure shape is PER SOURCE: a dead GitLab still ships the share/db acts, each
 failure a `degraded` note naming what died. The file is always FRESH — only the
@@ -88,14 +111,36 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-SCHEMA = "recording-stats/v1"
+# v2 (2026-10-06, [[recording-finished-work]]): a session row may carry `ended`, a
+# `transcribe` act its own `ended` and final tracks, and the snapshot says whether every
+# pipelines page was read (`pipelines_read`). The bump is also how the change reaches
+# what is already cached: snapshot() reuses a previous snapshot only under its own SCHEMA.
+SCHEMA = "recording-stats/v2"
 
 TIMEOUT = 20
 # GitLab's own scope names for a pipeline that has not finished (skipped is finished).
 LIVE_PIPELINE = ("running", "pending", "created", "waiting_for_resource", "preparing",
                  "scheduled")
-PIPELINES_PER_PAGE = 10
+# One page of a project's newest pipelines is the whole read, running and finished alike
+# (the ci-stats mold: no second call). A hundred, because every checkpoint push leaves a
+# `skipped` row newer than the pipeline that pushed it: at ten, a session with as many
+# tracks — or two sessions at once — pushed its own running pipeline off the page.
+PIPELINES_PER_PAGE = 100
 TREE_PER_PAGE = 100
+# ⭐ How long finished work stays ON THE WIRE — the wall's lap (DONE_LAP_S, three minutes)
+# plus room for this collector's 55 s tick and hoststats' relay, never the lap itself:
+# the wall owns that. The gate holds this above the page's own constant ($HUB_APP_JS,
+# TestFinishedWork): raised there and not here, every lap would end early with nothing red.
+FINISHED_KEEP_S = 300
+# How far back a finished pipeline still says how one of a session's acts ended. Longer
+# than the wire window on purpose: a campaign's analysis job can close long after the
+# notes were published, and the session ends THEN — with a publish station that still
+# has to read done, from a pipeline that finished well before.
+EVIDENCE_WINDOW_S = 24 * 3600
+# The transcribe job's own timeout (70 h, ci/recording-transcribe.yml) and some queueing:
+# a pipeline older than this cannot still be running, so a page whose oldest row is older
+# hides no live one.
+LIVE_HORIZON_S = 72 * 3600
 # Mirror of hosts/msa2/recording-ingest.nix's quiescence gate: a session folder is
 # pushed once its newest mtime is this old (plus up to a 15-min timer tick — the
 # fallback since [[recording-pokes-relax-fallbacks]]; cooks are poked).
@@ -587,39 +632,116 @@ def _pending_rows(cache: dict) -> list[dict]:
 
 # ---------------------------------------------------------------- gitlab (campaigns)
 
-def collect_repo(base: str, repo: dict, token: str, cond: Conditional,
-                 prev: dict | None, degraded: list[str]) -> dict:
-    """One campaign repo -> {"pipelines": [...], "pending": [...], "failed": [...]}.
-
-    Each section carries forward from the previous snapshot on 304; a failed read
-    degrades THIS repo's section and ships the siblings (the ci_stats failure shape).
-    """
-    pid = urllib.parse.quote(str(repo["id"]), safe="")
-    # The git-as-queue lives on the CONTENT repo (`queue`), which for the split
-    # campaigns is not the repo the pipelines run in; unset = the same repo.
-    qid = urllib.parse.quote(str(repo.get("queue") or repo["id"]), safe="")
-    headers = {"PRIVATE-TOKEN": token}
-    out = {"pipelines": (prev or {}).get("pipelines", []),
-           "pending": _pending_rows(prev or {}),
-           "failed": (prev or {}).get("failed", [])}
-    label = repo.get("label", repo["id"])
-
+def _stamp(epoch) -> str:
+    """`_hhmm` with its date: a note about a page that reaches back days needs the day."""
     try:
-        payload = _get_json(
-            f"{base}/api/v4/projects/{pid}/pipelines?per_page={PIPELINES_PER_PAGE}",
-            headers, cond)
-        live = []
-        for p in payload:
-            if p.get("status") not in LIVE_PIPELINE:
-                continue
-            row = {"ref": p.get("ref"), "status": p.get("status"), "id": p.get("id"),
+        return datetime.fromtimestamp(int(epoch), timezone.utc).strftime("%m-%d %H:%MZ")
+    except (TypeError, ValueError, OSError, OverflowError):
+        return "?"
+
+
+def _audio_names(tree: list) -> list[str]:
+    """A session folder's track list: the audio blobs, name-sorted (find_audio_tracks)."""
+    return sorted(t["name"] for t in tree if t.get("type") == "blob"
+                  and os.path.splitext(t.get("name", ""))[1].lower() in AUDIO_EXTENSIONS)
+
+
+def _tracks_url(base: str, pid: str, sess: str, ref: str) -> str:
+    return (f"{base}/api/v4/projects/{pid}/repository/tree"
+            f"?path={urllib.parse.quote('recordings/' + sess, safe='')}"
+            f"&ref={urllib.parse.quote(ref, safe='')}&per_page={TREE_PER_PAGE}")
+
+
+def _pipeline_ran(base: str, pid: str, pipeline_id, headers: dict) -> bool:
+    """Whether a `failed` pipeline is a failure of WORK: one of its jobs failed.
+
+    GitLab also says `failed` of a pipeline it created with no job in it — a push to main
+    that touches nothing the publish job watches ([[publish-zero-job-pipelines]]; measured
+    2026-10-06 in meeting-minutes and both campaign content repos, `started_at` null,
+    jobs []). That is nobody's failure and must never red a session. Retried attempts are
+    left out by the API's default, so a transcribe that failed twice and then passed
+    reads as it ended."""
+    jobs = _get_json(f"{base}/api/v4/projects/{pid}/pipelines/{pipeline_id}/jobs"
+                     f"?per_page={TREE_PER_PAGE}", headers)
+    return any(isinstance(j, dict) and j.get("status") == "failed" for j in jobs)
+
+
+def _commit_session(base: str, pid: str, sha: str, headers: dict) -> str | None:
+    """The session a commit's title names, or None when it names none. The notes handler
+    writes `notes: session <s> (agentic, ADR-0038)` (app/obsidianai recording.py)."""
+    c = _get_json(f"{base}/api/v4/projects/{pid}/repository/commits/{sha}", headers)
+    m = SESSION_ANY_RE.search(str(c.get("title", "")))
+    return m.group(0) if m else None
+
+
+def _tracks_done(base: str, pid: str, ref: str, headers: dict, total: int) -> int:
+    """How many tracks a transcription that has STOPPED got through, from the newest commit
+    on its branch: the dnd-worker's own checkpoint subject (`track <stem> [i/total]`), all
+    of them once it committed the merged transcript, none before the first checkpoint."""
+    commits = _get_json(f"{base}/api/v4/projects/{pid}/repository/commits"
+                        f"?ref_name={urllib.parse.quote(ref, safe='')}&per_page=1", headers)
+    title = str(commits[0].get("title", "")) if commits else ""
+    m = TRACK_RE.search(title)
+    if m:
+        return int(m.group(1))
+    return total if "merged transcript" in title else 0
+
+
+def _judge_page(payload: list, base: str, pid: str, headers: dict, cond: Conditional,
+                prev_live: list, prev_finished: list, now: int, content: bool,
+                label: str, degraded: list[str]) -> tuple[list, list, bool]:
+    """One pipelines page (newest first) -> (live rows, finished rows, retry?).
+
+    `content` is the content repo of a split campaign: only its `main` is read — that is
+    where a session's notes are published — and only for pipelines a session's own commit
+    started; any other push to a vault is not a recording.
+
+    A FINISHED row is evidence of how an act ended, kept EVIDENCE_WINDOW_S:
+      * `skipped` is never one — a checkpoint push's residue, no work and no verdict;
+      * on a session branch only the NEWEST pipeline that is not `skipped` counts, and
+        only as `success` or `failed`: a re-run buries the run before it, and a run
+        somebody cancelled is a mind changed, not a verdict (the ci-stats judgments);
+      * on `main` every one counts, `canceled` included — a publish the next push
+        overtook was published by that next pipeline, and `_publish_verdict` needs to
+        know where the session's own stood in the line.
+    ⭐ A `main` pipeline is a session's OWN publish only when a PUSH started it. One
+    started by hand (`api`, `web` — a re-publish, the press) runs on main's tip, and the
+    tip's commit is the last session's notes for as long as nothing else is pushed: read
+    by its title, #1881 on meeting-minutes (2026-10-03, the day the site was rebuilt by
+    hand) was the publish of a session from 2026-09-09, and that session would have ended
+    a second time, three weeks late. Such a pipeline names no session — it still counts
+    in the line, as one that published whatever main held.
+    What the list does not say is read ONCE per row and kept with it (`real` — a job of
+    it failed; `session` — whose publish it is; `tracks` and `k` — the track strip's
+    ending), from the previous snapshot when the row was already there. These reads are
+    unconditional on purpose: their answers never change, and a 304 for a row this
+    snapshot has no answer for would leave nothing to carry forward. `retry` is true when
+    one of them failed: the caller forgets the page's ETag, so the next tick asks again
+    instead of living with a row nobody finished reading.
+    """
+    was_live = {r.get("id"): r for r in prev_live or []}
+    was_finished = {r.get("id"): r for r in prev_finished or []}
+    live, finished, retry = [], [], False
+    seen: set[str] = set()      # session branches that already showed a pipeline that ran
+    for p in payload:
+        ref, status = str(p.get("ref", "")), p.get("status")
+        is_session = ref.startswith("session/") and not content
+        if not is_session and ref != "main":
+            continue
+        # GitLab names how a pipeline was started; a list without the column (an older
+        # one) reads as a push, the gate strip's own rule in the page.
+        pushed = p.get("source") in (None, "push")
+        if status in LIVE_PIPELINE:
+            row = {"ref": p.get("ref"), "status": status, "id": p.get("id"),
                    "sha": p.get("sha"), "url": p.get("web_url"),
                    "since": _epoch(p.get("created_at"))}
-            # The transcribe act's REAL numerator: the newest commit subject on the
-            # session branch is "transcribe(<s>): track <stem> [i/total]" while the
-            # dnd-worker checkpoints. One conditional read per LIVE session pipeline.
-            if str(p.get("ref", "")).startswith("session/"):
-                bref = urllib.parse.quote(str(p["ref"]), safe="")
+            old = was_live.get(p.get("id")) or {}
+            if is_session:
+                seen.add(ref)
+                # The transcribe act's REAL numerator: the newest commit subject on the
+                # session branch is "transcribe(<s>): track <stem> [i/total]" while the
+                # dnd-worker checkpoints. One conditional read per LIVE session pipeline.
+                bref = urllib.parse.quote(ref, safe="")
                 try:
                     commits = _get_json(
                         f"{base}/api/v4/projects/{pid}/repository/commits"
@@ -628,8 +750,6 @@ def collect_repo(base: str, repo: dict, token: str, cond: Conditional,
                     if m:
                         row["k"], row["n"] = int(m.group(1)), int(m.group(2))
                 except NotModified:
-                    old = next((q for q in out["pipelines"]
-                                if q.get("ref") == row["ref"]), {})
                     row["k"], row["n"] = old.get("k"), old.get("n")
                 except SourceError:
                     pass    # progress is garnish; the act itself still shows
@@ -637,24 +757,16 @@ def collect_repo(base: str, repo: dict, token: str, cond: Conditional,
                 # whisper job — which knows only the file it was handed — can be
                 # attributed to this session, and `n` exists before the first
                 # checkpoint commit. One conditional read per live session.
-                sess = str(p["ref"]).removeprefix("session/")
                 try:
-                    tree = _get_json(
-                        f"{base}/api/v4/projects/{pid}/repository/tree"
-                        f"?path={urllib.parse.quote('recordings/' + sess, safe='')}"
-                        f"&ref={bref}&per_page={TREE_PER_PAGE}", headers, cond)
-                    row["tracks"] = sorted(
-                        t["name"] for t in tree if t.get("type") == "blob"
-                        and os.path.splitext(t.get("name", ""))[1].lower()
-                        in AUDIO_EXTENSIONS)
+                    row["tracks"] = _audio_names(_get_json(
+                        _tracks_url(base, pid, ref.removeprefix("session/"), ref),
+                        headers, cond))
                 except NotModified:
-                    old = next((q for q in out["pipelines"]
-                                if q.get("ref") == row["ref"]), {})
                     if old.get("tracks") is not None:
                         row["tracks"] = old["tracks"]
                 except SourceError:
                     pass    # same: garnish
-            elif p.get("ref") == "main" and p.get("sha"):
+            elif p.get("sha") and pushed:
                 # A live main pipeline is the publish act; its commit title names the
                 # session when the notes handler pushed it. No match -> repo-wide row.
                 try:
@@ -664,14 +776,122 @@ def collect_repo(base: str, repo: dict, token: str, cond: Conditional,
                     m = SESSION_ANY_RE.search(str(c.get("title", "")))
                     if m:
                         row["session"] = m.group(0)
-                except (NotModified, SourceError):
+                except NotModified:
+                    if old.get("session"):
+                        row["session"] = old["session"]
+                except SourceError:
                     pass
+            if content and not row.get("session"):
+                continue    # a push to the vault that is no session's publish
             live.append(row)
-        out["pipelines"] = live
-    except NotModified:
-        pass
-    except SourceError as exc:
-        degraded.append(f"{label} pipelines: {exc}")
+            continue
+        if status == "skipped":
+            continue
+        if is_session:
+            newest = ref not in seen
+            seen.add(ref)
+            if not newest or status not in ("success", "failed"):
+                continue
+        elif status not in ("success", "failed", "canceled"):
+            continue
+        at = _epoch(p.get("updated_at") or p.get("created_at"))
+        if at is None or now - at > EVIDENCE_WINDOW_S:
+            continue
+        was = was_finished.get(p.get("id")) or {}
+        if was.get("status") != status:
+            was = {}
+        row = {**was, "ref": p.get("ref"), "status": status, "id": p.get("id"),
+               "sha": p.get("sha"), "url": p.get("web_url"), "at": at}
+        try:
+            if status == "failed" and "real" not in row:
+                row["real"] = _pipeline_ran(base, pid, p.get("id"), headers)
+            if not is_session and "session" not in row:
+                row["session"] = (_commit_session(base, pid, p["sha"], headers)
+                                  if p.get("sha") and pushed else None)
+            # The track strip's ending, only while the transcription's own lap can run.
+            if is_session and now - at < FINISHED_KEEP_S and "tracks" not in row:
+                seen_live = (was_live.get(p.get("id")) or {}).get("tracks")
+                row["tracks"] = list(seen_live) if seen_live is not None else _audio_names(
+                    _get_json(_tracks_url(base, pid, ref.removeprefix("session/"),
+                                          p.get("sha") or ref), headers))
+        except SourceError as exc:
+            retry = True
+            degraded.append(f"{label} pipeline #{p.get('id')} unread ({exc}) — "
+                            "its ending is not drawn until it is")
+        if is_session and row.get("real") and "tracks" in row and "k" not in row:
+            try:
+                row["k"] = _tracks_done(base, pid, ref, headers, len(row["tracks"]))
+            except SourceError:
+                row["k"] = None     # the branch is gone: where it stopped is unread
+        finished.append(row)
+    return live, finished, retry
+
+
+def _page_floor(payload: list) -> int | None:
+    """When the page is FULL, the creation time of its oldest row — everything older was
+    not read. None when the page holds every pipeline the project has."""
+    if len(payload) < PIPELINES_PER_PAGE:
+        return None
+    return _epoch((payload[-1] or {}).get("created_at"))
+
+
+def collect_repo(base: str, repo: dict, token: str, cond: Conditional,
+                 prev: dict | None, degraded: list[str], now: int | None = None) -> dict:
+    """One campaign repo -> its cache section: `pipelines` and `finished` (the repo the
+    session branches run in), `content_pipelines` and `content_finished` (the content
+    repo's `main`, when that is another repo), `pending`, `failed`, and `pipelines_ok`.
+
+    Each section carries forward from the previous snapshot on 304; a failed read
+    degrades THIS repo's section and ships the siblings (the ci_stats failure shape).
+    """
+    if now is None:
+        now = int(datetime.now(timezone.utc).timestamp())
+    prev = prev or {}
+    pid = urllib.parse.quote(str(repo["id"]), safe="")
+    # The git-as-queue lives on the CONTENT repo (`queue`), which for the split
+    # campaigns is not the repo the pipelines run in; unset = the same repo.
+    qid = urllib.parse.quote(str(repo.get("queue") or repo["id"]), safe="")
+    headers = {"PRIVATE-TOKEN": token}
+    out = {"pipelines": prev.get("pipelines", []),
+           "finished": prev.get("finished", []),
+           "floor": prev.get("floor"),
+           "content_pipelines": prev.get("content_pipelines", []),
+           "content_finished": prev.get("content_finished", []),
+           "content_floor": prev.get("content_floor"),
+           "pending": _pending_rows(prev),
+           "failed": prev.get("failed", []),
+           "pipelines_ok": True}
+    label = repo.get("label", repo["id"])
+
+    # The publish of a split campaign runs in its CONTENT repo: the -recordings twin's
+    # `main` only ever gets `skipped` rows (measured 2026-10-06), so reading it alone left
+    # the publish station of avernus and pirates dark and their end unreadable.
+    pages = [(pid, "", False)]
+    if qid != pid:
+        pages.append((qid, "content_", True))
+    for project, key, content in pages:
+        url = f"{base}/api/v4/projects/{project}/pipelines?per_page={PIPELINES_PER_PAGE}"
+        try:
+            payload = _get_json(url, headers, cond)
+            live, finished, retry = _judge_page(
+                payload, base, project, headers, cond, out[f"{key}pipelines"],
+                out[f"{key}finished"], now, content, label, degraded)
+            out[f"{key}pipelines"], out[f"{key}finished"] = live, finished
+            out[f"{key}floor"] = _page_floor(payload)
+            if retry:
+                cond.forget(url)
+        except NotModified:
+            pass
+        except SourceError as exc:
+            out["pipelines_ok"] = False
+            degraded.append(f"{label} {'content ' if content else ''}pipelines: {exc}")
+        # A full page reaches back only so far, and a pipeline can run for three days: one
+        # older than the page's oldest row could still be running, unseen. Said rather
+        # than assumed away — in ordinary weeks a hundred rows go back far longer.
+        floor = out[f"{key}floor"]
+        if isinstance(floor, int) and now - floor < LIVE_HORIZON_S:
+            degraded.append(f"{label}: {PIPELINES_PER_PAGE} pipelines since {_stamp(floor)} "
+                            "— one still running from before then would be unread")
 
     for section, path in (("pending", "recording-jobs/pending"),
                           ("failed", "recording-jobs/failed")):
@@ -721,6 +941,33 @@ def collect_repo(base: str, repo: dict, token: str, cond: Conditional,
 
 # ---------------------------------------------------------------- assembly
 
+def _publish_verdict(rows: list[dict], sess: str) -> tuple[str, int] | None:
+    """How a session's notes were published — `("done" | "bad", when)` — from its repo's
+    finished `main` pipelines, or None when none of them says.
+
+    Its OWN pipeline is the one its notes commit's PUSH started (the commit's title
+    names the session; the newest such, when the notes ran twice — collect_repo gives
+    `session` to pushed pipelines only). That one is not always the one
+    that published it: when a second push lands while it still waits, GitLab cancels it
+    for the newer pipeline, which builds a `main` that holds both commits — six meeting
+    notes landing in ten minutes on 2026-09-06 left five publishes `canceled` and one
+    that ran. `main` only moves forward, so every pipeline at or after the session's own
+    built its notes too, and the verdict is the first of those that PASSED: from then on
+    they are on the site, whatever a later push did. With none passed yet it is the
+    newest that failed — a job of it failed (`real`), never a pipeline GitLab made with
+    no job in it. With neither, nothing has published them yet and nothing says so here.
+    """
+    own = [r["id"] for r in rows if r.get("session") == sess]
+    if not own:
+        return None
+    line = sorted((r for r in rows if r["id"] >= max(own)), key=lambda r: r["id"])
+    passed = next((r for r in line if r.get("status") == "success"), None)
+    if passed is not None:
+        return "done", passed["at"]
+    failed = [r for r in line if r.get("status") == "failed" and r.get("real") is True]
+    return ("bad", failed[-1]["at"]) if failed else None
+
+
 def assemble(share: list[dict], repos: dict[str, dict], jobs: list[dict],
              repo_rows: list[dict], now: int,
              whisper: dict | None = None, poke: dict | None = None,
@@ -731,7 +978,9 @@ def assemble(share: list[dict], repos: dict[str, dict], jobs: list[dict],
 
     An act with any live signal is `on` (or `bad`); everything left of the
     furthest signal is `done`, everything right is `wait` — the pipe device's
-    monotonic walk. A session no source knows is over and simply not a row.
+    monotonic walk. A session no source says is still walking is a row once more
+    when a record says how it ENDED, with `ended` and the verdict in its acts (the
+    ending block below); with no such record it is not a row at all.
     `whisper` is the running job from whisper_job(), attributed here by filename.
     `poke` is scan_poke()'s state (None = absent or stale), `timer_next` the
     ingest timer's next fire and `ingest_last_start` the ingest unit's last start:
@@ -783,7 +1032,9 @@ def assemble(share: list[dict], repos: dict[str, dict], jobs: list[dict],
                                    else ingest_eta(settle, timer_next)}
 
     for label, cache in repos.items():
-        for p in cache.get("pipelines", []):
+        # A split campaign's publish runs on its content repo's `main`: the same walk,
+        # read from the second page (collect_repo).
+        for p in [*(cache.get("pipelines") or []), *(cache.get("content_pipelines") or [])]:
             ref = str(p.get("ref", ""))
             if ref.startswith("session/"):
                 sess = ref.removeprefix("session/")
@@ -903,6 +1154,95 @@ def assemble(share: list[dict], repos: dict[str, dict], jobs: list[dict],
             walk.append(t)
         act["tracks"] = walk
 
+    # ⭐ How a session ENDED ([[recording-finished-work]]). Everything above is what is
+    # still walking; a session none of it names has stopped, and these are the records
+    # that say how — each the work's own, with its own stamp:
+    #   T  its session pipeline, finished: `success`, or `failed` with a job that failed
+    #   N  its recording jobs obsidianai has closed (`verdicts`: the newest per job-file)
+    #   P  the publish of its notes (`_publish_verdict`)
+    transcriptions: dict[str, tuple[str, dict]] = {}
+    publishes: dict[str, list[dict]] = {}
+    for label, cache in repos.items():
+        for f in [*(cache.get("finished") or []), *(cache.get("content_finished") or [])]:
+            ref = str(f.get("ref", ""))
+            if not isinstance(f.get("at"), int) or not isinstance(f.get("id"), int):
+                continue
+            if ref == "main":
+                publishes.setdefault(label, []).append(f)
+            elif ref.startswith("session/") and (f.get("status") == "success"
+                                                 or f.get("real") is True):
+                # A `failed` row nobody could read the jobs of is no verdict yet, and one
+                # with no failed job never ran (collect_repo's `real`).
+                transcriptions[ref.removeprefix("session/")] = (label, f)
+    closed: dict[str, list[dict]] = {}
+    for name, v in (verdicts or {}).items():
+        m = SESSION_ANY_RE.search(name)
+        if m and isinstance(v.get("at"), int):
+            closed.setdefault(m.group(0), []).append(v)
+    named = {f.get("session") for rows in publishes.values() for f in rows} - {None}
+
+    for sess in sorted((set(transcriptions) | set(closed) | named) - set(sessions)):
+        label, t = transcriptions.get(sess, (None, None))
+        # A session is re-run under its own name, so a record older than its newest
+        # transcription belongs to an earlier run and says nothing about this one.
+        since = t["at"] if t else None
+        known: dict[str, dict] = {}
+        stamps: list[int] = []
+        if t is not None:
+            known["transcribe"] = {"st": "bad" if t["status"] == "failed" else "done"}
+            if t["status"] == "failed":
+                # The one pipeline that ends a session by itself: nothing follows a
+                # transcription that failed. A success never does — its own last job
+                # queued the notes, so the story goes on.
+                stamps.append(t["at"])
+        jobs_closed = [v for v in closed.get(sess, []) if since is None or v["at"] >= since]
+        if jobs_closed:
+            # The worker's own word. A notes job that failed leaves its file in pending/,
+            # which is still walking and never reaches here; what does is a job whose
+            # file this collector does not read — a campaign's analysis, in the DM vault.
+            known["notes"] = {"st": "bad" if any(v.get("st") == "failed" for v in jobs_closed)
+                              else "done"}
+            stamps.append(max(v["at"] for v in jobs_closed))
+        for lab, rows in publishes.items():
+            pub = _publish_verdict(rows, sess)
+            if pub and (since is None or pub[1] >= since):
+                known["publish"] = {"st": pub[0]}
+                stamps.append(pub[1])
+                label = label or lab
+        # No stamp, no end: a record that does not close anything draws nothing. No repo
+        # either — the end came from a job alone, with no pipeline left to say where the
+        # session lived — and a lane with no home is not drawn rather than drawn as `?`.
+        if not stamps or label is None or now - max(stamps) >= FINISHED_KEEP_S:
+            continue
+        r = row(sess)
+        r["repo"] = label
+        r["acts"].update(known)
+        r["ended"] = max(stamps)
+
+    # The TRANSCRIPTION's own ending, on the act: the track strip is a lane of its own and
+    # holds its lap from the pipeline's end while the session walks on to its notes — or
+    # ended above. Only on a walk that is past the act, so the act stays where the walk
+    # put it; a run that failed crosses the track it stopped on and leaves the rest unlit,
+    # and one that failed after its last track (the landing job) leaves every track done.
+    for sess, (_label, t) in transcriptions.items():
+        r = sessions.get(sess)
+        if r is None or now - t["at"] >= FINISHED_KEEP_S:
+            continue
+        act = r["acts"].get("transcribe")
+        if act is None and ("notes" in r["acts"] or "publish" in r["acts"]):
+            act = r["acts"]["transcribe"] = {"st": "done"}
+        if act is None or act.get("st") not in ("done", "bad"):
+            continue
+        act["ended"] = t["at"]
+        if t.get("url"):
+            act["url"] = t["url"]
+        files = t.get("tracks")
+        stopped = len(files or []) if t["status"] == "success" else t.get("k")
+        if files and isinstance(stopped, int):
+            act["tracks"] = [{"name": _speaker(f), "file": f,
+                              "st": "done" if i < stopped else "bad" if i == stopped else "wait"}
+                             for i, f in enumerate(files)]
+
     out = []
     for sess in sorted(sessions, reverse=True):
         r = sessions[sess]
@@ -915,8 +1255,11 @@ def assemble(share: list[dict], repos: dict[str, dict], jobs: list[dict],
                 acts.append({"name": name, **a})
             else:
                 acts.append({"name": name, "st": "done" if i < furthest else "wait"})
-        out.append({"session": r["session"], "channel": r["channel"],
-                    "repo": r["repo"], "acts": acts})
+        o = {"session": r["session"], "channel": r["channel"],
+             "repo": r["repo"], "acts": acts}
+        if r.get("ended") is not None:
+            o["ended"] = r["ended"]
+        out.append(o)
     return out
 
 
@@ -960,9 +1303,15 @@ def snapshot(output: str | None = None, state_dir: str | None = None) -> dict:
     degraded: list[str] = []
     now = int(datetime.now(timezone.utc).timestamp())
     snap: dict = {"schema": SCHEMA, "collected_at": _now(), "degraded": degraded,
-                  "sessions": [], "repos": {}}
+                  "sessions": [], "repos": {}, "pipelines_read": False}
 
     prev = read_snapshot(output)
+    # ⭐ A previous snapshot is reused only under its own SCHEMA. Its `repos` cache holds
+    # rows this code's predecessor judged, and with the ETags still remembered every page
+    # would answer 304 and carry those verdicts on — the first run after a landing has to
+    # read and judge everything again (ci-stats' lost first lap, 2026-09-29).
+    if prev is not None and prev.get("schema") != SCHEMA:
+        prev = None
     cond = Conditional(f"{state_dir}/etags.json" if state_dir else None,
                        enabled=prev is not None)
 
@@ -996,7 +1345,11 @@ def snapshot(output: str | None = None, state_dir: str | None = None) -> dict:
             label = r.get("label", r["id"])
             snap["repos"][label] = collect_repo(
                 base, r, token, cond, (prev or {}).get("repos", {}).get(label),
-                degraded)
+                degraded, now)
+        # Whether THIS tick read every pipelines page (a 304 is a read). hoststats asks it
+        # before it calls a finished whisper job nobody's: a session the collector could
+        # not look for is not a session that is absent.
+        snap["pipelines_read"] = all(c.get("pipelines_ok") for c in snap["repos"].values())
 
     settling = [s for s in share if not s.get("cooking")]
     timer_next = ingest_timer_next() if settling else None

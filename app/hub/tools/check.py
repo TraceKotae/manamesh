@@ -1340,8 +1340,88 @@ def assert_ends(m, r):
                 and rows[j]["note"].startswith("✓ committed · ") for j in pis)
             and len({rows[j]["note"] for j in pis}) == 1,
             str({j: (rows[j]["host"], rows[j]["note"]) for j in pis}))
+    # -- recordings ([[recording-finished-work]]): recording-stats' own snapshot of a GitLab
+    #    the harness answers, relayed by hoststats — through the two builders this page
+    #    still carries for a session and its track strip.
+    rec = {j: rows.get(j) for j in ("rec · meetings", "whisper · meetings", "rec · avernus",
+                                    "rec · pirates", "whisper · pirates", "rec · one-shots")}
+    lost = [j for j, row in rec.items() if row is None]
+    r.check("ends: every recording lane inside its three minutes drew", not lost, f"missing {lost}")
+    r.check("ends: a session published more than three minutes ago draws nothing, though it "
+            "is still on the wire", "rec · old-campaign" not in rows, "still drawn")
+    if not lost:
+        ACTS = ["cook", "ingest", "transcribe", "notes", "publish"]
+        done = rec["rec · avernus"]
+        r.check("ends: a published session ticks all five stations and says it is done",
+                done["names"] == ACTS and done["st"] == ["ok"] * 5
+                and "done" in done["cls"].split() and done["note"].startswith("✓ done · "),
+                f"{done['names']} {done['st']} {done['cls']!r} {done['note']!r}")
+        failed = rec["rec · pirates"]
+        r.check("ends: a transcription that failed is red at transcribe, nothing lit after it",
+                failed["st"] == ["ok", "ok", "bad", "wait", "wait"]
+                and "bad" in failed["cls"].split()
+                and failed["note"].startswith("transcribe failed · "),
+                f"{failed['st']} {failed['cls']!r} {failed['note']!r}")
+        tracks = rec["whisper · pirates"]
+        r.check("ends: its track strip is red at the speaker it stopped on, the next unlit",
+                tracks["names"] == ["daniel", "robin", "senor_spacco"]
+                and tracks["st"] == ["ok", "bad", "wait"] and "bad" in tracks["cls"].split()
+                and tracks["note"].startswith("robin failed · "),
+                f"{tracks['names']} {tracks['st']} {tracks['cls']!r} {tracks['note']!r}")
+        unpub = rec["rec · one-shots"]
+        r.check("ends: a publish that ran and failed is red at publish",
+                unpub["st"] == ["ok", "ok", "ok", "ok", "bad"]
+                and unpub["note"].startswith("publish failed · "),
+                f"{unpub['st']} {unpub['note']!r}")
+        # ⭐ The transcription has ended and the session has not: two lanes, two answers.
+        walking, strip = rec["rec · meetings"], rec["whisper · meetings"]
+        # ...and its notes job has already failed once: a closed job, newer than the
+        # transcription, on a session whose job-file is still pending. One row per key —
+        # it is drawn walking, naming the failure, and never also as an ending.
+        r.check("ends: a session whose transcription just passed walks on — a live lane, "
+                "though a job of it has closed",
+                not {"done", "bad"} & set(walking["cls"].split())
+                and walking["st"] == ["ok", "ok", "ok", "wait", "wait"]
+                and "notes · failed ×1 · push rejected" in walking["note"],
+                f"{walking['cls']!r} {walking['st']} {walking['note']!r}")
+        r.check("ends: ...while its track strip holds its lap, both speakers ticked",
+                strip["names"] == ["daniel", "robin"] and strip["st"] == ["ok", "ok"]
+                and "done" in strip["cls"].split() and strip["note"].startswith("✓ done · "),
+                f"{strip['names']} {strip['st']} {strip['cls']!r} {strip['note']!r}")
+        recs = [j for j in order if j.startswith(("rec · ", "whisper · "))]
+        r.check("ends: the recordings keep the collector's order, a track strip under its session",
+                recs == ["rec · one-shots", "rec · pirates", "whisper · pirates",
+                         "rec · meetings", "whisper · meetings", "rec · avernus"], str(recs))
+    # whisper's last job was the track pirates failed on: hoststats says a session owned it
+    # (the fixture refuses to build otherwise), so it must not ALSO draw as its own lane.
+    twice = [j for j in rows if j.startswith("whisper · ") and j not in rec]
+    r.check("ends: a session's finished track draws no whisper lane of its own", not twice,
+            f"drawn twice: {twice}")
     r.check("ends: the header counts running and done apart",
-            n.get("count") == "1 running · 10 done", repr(n.get("count")))
+            n.get("count") == "2 running · 15 done", repr(n.get("count")))
+
+
+def assert_whisperlast(m, r, drawn):
+    """whisper's LAST job, alone ([[recording-finished-work]]): its lane holds a lap only
+    when hoststats has said the job was nobody's. `drawn` False covers the two feeds that
+    must draw NOTHING — the collector could not tell (`unread`), and a feed from before it
+    stamped anything, where the key is absent: a lap drawn on that absence would draw
+    every voice note and every recording track a second time."""
+    rows = {row["job"]: row for row in (m.get("nodes") or {}).get("rows") or []}
+    lane = rows.get("whisper · interview-2026-10-06.flac")
+    if not drawn:
+        r.check("whisperlast: a finished job nobody could attribute draws no lane",
+                lane is None, repr(lane and (lane["cls"], lane["note"])))
+        return
+    r.check("whisperlast: a finished job that was nobody's holds its lap", lane is not None,
+            f"lanes: {sorted(rows)}")
+    if lane is None:
+        return
+    r.check("whisperlast: one station ticked, the lane done, the minute it ended",
+            lane["names"] == ["transcribe"] and lane["st"] == ["ok"]
+            and "done" in lane["cls"].split() and lane["note"].startswith("✓ done · ")
+            and lane["host"] == "msa2",
+            f"{lane['names']} {lane['st']} {lane['cls']!r} {lane['note']!r} {lane['host']!r}")
 
 
 def assert_ttslanes(m, r):
@@ -1746,6 +1826,9 @@ PLAN = {
     "laps": (assert_laps, False),
     "lapshot": (assert_lapshot, False),
     "ends": (assert_ends, False),
+    "whisperlast": (lambda m, r: assert_whisperlast(m, r, True), False),
+    "whisperlastunread": (lambda m, r: assert_whisperlast(m, r, False), False),
+    "whisperlastbare": (lambda m, r: assert_whisperlast(m, r, False), False),
     "ttslanes": (assert_ttslanes, False),
     "speak": (assert_speak, False),
     "bots": (assert_bots, False),

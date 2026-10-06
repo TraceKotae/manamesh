@@ -4,13 +4,21 @@
 # transcription pipeline, cook to published site).
 #
 # The ci-stats mold exactly: a 60 s demand-gated oneshot writes
-# /var/lib/recording-stats/latest.json (schema recording-stats/v1) and hoststats
+# /var/lib/recording-stats/latest.json (schema recording-stats/v2) and hoststats
 # RELAYS it into its own snapshot as `recordings` — the hub pod keeps its four-route
 # allowlist and the zone keeps ONE source at ONE cadence.
 #
+# Since [[recording-finished-work]] it also says how a session ENDED: the row stays on
+# the feed five minutes with `ended` and its verdict, read from GitLab's own record of
+# the finished pipeline and obsidianai's of the closed job, so the wall holds every
+# recording three minutes, green or red (app/hub/README.md, "A recording ends where
+# its last part does").
+#
 # Sources: the share tree (/tank/recordings/craig — the exporter's output = the
 # ingest queue), the campaigns GitLab group (ONE `hub-recstats` group token,
-# read_api/Reporter, app/gitlab/README.md; push verified 403 at mint), the git-as-
+# read_api/Reporter, app/gitlab/README.md; push verified 403 at mint) — each repo's
+# pipelines, and for a split campaign its CONTENT repo's too, where its notes are
+# published (`queue` below) — the git-as-
 # queue dirs (recording-jobs/{pending,failed} on main), obsidianai's queue db
 # read host-side read-only (/var/lib/obsidianai — the tts-lane-reporter precedent)
 # and whisper's running-job file (/var/lib/whisper/state — the same mold; it carries
@@ -88,8 +96,11 @@ in
         # `default = true` is the anything-else row (meetings). Keep the two in step.
         # `queue` = the CONTENT repo whose main carries recording-jobs/ (ADR-0038
         # split): the -recordings twins have no queue at all (measured 2026-08-27),
-        # so without it the notes act was blind for both D&D campaigns. Unset = same
-        # repo (meetings is content == recordings == itself).
+        # so without it the notes act was blind for both D&D campaigns. It is also
+        # where the campaign's notes are PUBLISHED, so its `main` pipelines are read
+        # for the publish act and the session's end (measured 2026-10-06: the twins'
+        # own `main` only ever gets skipped rows). Unset = same repo (meetings is
+        # content == recordings == itself).
         { id = "campaigns/descent-into-avernus-recordings"; label = "avernus"; match = [ "avernus" ]; queue = "campaigns/descent-into-avernus"; }
         { id = "campaigns/pirate-campaign-recordings"; label = "pirates"; match = [ "pirate" ]; queue = "campaigns/pirate-campaign"; }
         { id = "campaigns/meeting-minutes"; label = "meetings"; default = true; }
