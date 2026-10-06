@@ -34,13 +34,42 @@ Below them the page is a COLUMN read top-down, ordered by what the first look wa
 | 3 | **gpu vram** | the R9700's memory as one bar, segmented by HOLDER, with a dim remainder for the used VRAM no process accounts for; the names sit under the bar. Beside the bar, the card's **temperature and load** while something holds it (Daniel, 2026-09-13), graded against the card's own critical limit — load never is; under the names, the **jobs waiting** for the card, oldest first ([[gpu-work-on-the-wall]]). Its own area directly under `in flight` and above the shelf (Daniel, 2026-09-06). **ABSENT MEANS ASLEEP** — the card sleeps ~97 % of the time and that is the wanted state, so an empty area is the green signal. `unread` is NOT absent: it draws a line, because a dead collector must not look like a quiet card. The reading can never wake the card (ADR-0083 §5, and the `gpu` block above). While imagegen holds or waits for the card, the area's one control sits under the names — **end imagegen**, two taps to end its session outright ([[imagegen-wall-release]]); `check.py --scenario imagegen` fires both taps. |
 | 4 | **what stands** | the shelf: one chip per subsystem — estate · forge · **update everything** · backups · cleanup · pi builder · network. Healthy is ONE LINE; a subsystem in trouble grows in place and brings its detail with it. Directly under the zone at Daniel's ask, not at the foot: it is the resting-state twin of what is running. The update chip is also the estate's ONE standing CONTROL — see below. |
 | 5 | **waiting on you** | in-flight where the ESTATE is not the bottleneck — Daniel is: open MRs. It held the press button and a red-press row until 2026-08-23; both moved to the shelf's update chip, because this pane HIDES when it is empty and an action that disappears is an action you cannot find. |
-| 6 | **expected load** | not "upcoming timers" — upcoming COST: what will land on a box in the next hour and take something from it. |
+| 6 | **expected load** | not "upcoming timers" — upcoming COST: what will land on a box in the next hour and take something from it. What counts is measured, not listed (below). |
 
 **Zones 5 and 6 share one row** (2026-08-23): both hide themselves when empty, so flex
 gives three states for nothing — gone when neither has content, one pane full-width when
 only one does, 50/50 when both do. Rank survives as POSITION rather than stacking, waiting
 on you at the left. The rule that falls out of it, and the reason the update control moved:
 **nothing permanent may live in a pane that disappears.**
+
+⭐ **Expected load shows load, not noise** ([[expected-load-shows-load]]; Daniel, 2026-10-06:
+*"make the expected load show load and not noise"*). Until then a timer the page's map did
+not know was announced by NAME, and a kestra flow by its schedule — so on that day the pane
+held, around the clock, four reconcilers and an hourly sync whose last runs had taken under
+1 s, under 1 s, 1 s, 6 s and 35 s. Now one bar decides, and it is the same bar in all three
+places a row can show — announced here, drawn while it runs, held three minutes after it ends:
+
+- **declared load always counts**: the rows the map names `major` (estate cleanup, SSD trim,
+  the speed test) and the backups. They pause a service or saturate the line however long
+  they take;
+- **anything else counts when its own last run took a minute or longer** (`LOAD_MIN_S`).
+  The length is `took_s` on the timer's row — hoststats reads it from systemd's record of
+  that run, see *a timer's run ends* below. While it runs, a unit nobody declared appears
+  once that run is a minute old, so an unknown unit still shows itself, by what it does
+  and not by what it is called;
+- **a length nobody has read is not a minute**: a unit that has not run since boot, one
+  whose last start was skipped, a timer naming a unit systemd does not know, and any feed
+  older than `hoststats/v7` announce nothing;
+- **known plumbing stays out however long it runs**: a map entry with no label, and a name
+  ending in `-stats`, `-reporter`, `-verify`, `-watch` or `-probe`. Their failures are the
+  spine's to say;
+- **kestra's schedule is announced nowhere for now.** A cadence is not a cost: in the 24 h
+  to 2026-10-06 msa2 ran 578 flows, the longest 46 s. A flow that runs a minute or longer
+  comes back when kestra-stats ships what a run took ([[wall-finished-work]]'s next session).
+
+On that day's records the bar keeps exactly what the map already called major — 66 s to
+11 min — and the forge's backup; the longest thing it leaves out is a collector at 31 s.
+`check.py --scenario load` gates it, from hoststats' own parsers.
 
 ⭐ **update everything** is the shelf's one interactive chip, and the only control the page
 always offers (the gpu area's *end imagegen* appears only while imagegen holds the card). Two-tap to fire (arm 5 s, then run), `tap:false` while a run is live because the
@@ -65,9 +94,9 @@ one, so **every home-only override in `app.css` is scoped `.home`** (index.html'
 carries it). New class names unique to the column carry no prefix.
 
 Hand-rolled static page in the ADR-0058 games mold — vanilla JS, no build step, no update lane
-(`site/` is the whole UI). Job curation (labels + what counts as plumbing) lives in
-`site/app.js` on purpose: tweaks ride the ETag self-reload to the wall, never a host
-switch. That has paid off twice — the Kestra feed and then the CI feed each landed
+(`site/` is the whole UI). Job curation (labels, what counts as plumbing, and the bar for
+load) lives in `site/app.js` on purpose: tweaks ride the ETag self-reload to the wall, never
+a host switch. That has paid off twice — the Kestra feed and then the CI feed each landed
 **collector-side only**, because the renderer had been written to their shape in
 advance.
 
@@ -854,12 +883,13 @@ portal's renders, the Pi round and the status page — and a recording session, 
 strip and a whisper job that was nobody's since [[recording-finished-work]]; each is described
 below, and `check.py --scenario ends` gates them from the collectors' own output. What has
 ended is bounded by time, never by a count: every row that ended inside five minutes is on
-the feed, and past a guard of fifty the feed says in `degraded` what it left out. Still to
-adopt it, and leaving the moment they end: msa2's timers, backups and kestra flows
-([[timers-kestra-finished-work]]), and a publish that belongs to no recording — a note
-written by hand or by a chat, whose pipeline draws as a bare `rec · <repo>` strip on the
-meetings repo if a tick catches its few seconds ([[publish-refusal-unseen]] is where a
-publish gets a lane of its own).
+the feed, and past a guard of fifty the feed says in `degraded` what it left out. msa2's
+timer units and its backups hold theirs since [[timers-kestra-finished-work]], from
+systemd's own record of the run (*a timer's run ends*, below; `check.py --scenario load`).
+Still to adopt it, and leaving the moment they end: kestra's flows (the same task's second
+half), and a publish that belongs to no recording — a note written by hand or by a chat,
+whose pipeline draws as a bare `rec · <repo>` strip on the meetings repo if a tick catches
+its few seconds ([[publish-refusal-unseen]] is where a publish gets a lane of its own).
 
 ⭐ **A lane's key is the WORK, not the record that reports it** ([[hub-oai-pipeline-split]],
 2026-08-24). `syncList` reconciles by key, so changing one tears the lane down and builds
@@ -1002,6 +1032,56 @@ keeps one last job, so a second hand-run job that ends inside the three minutes 
 first one's place. Still as before: a session's very first tick, before recording-stats has
 seen its pipeline, can show its first track as a `whisper · <file>` lane for up to 55 s.
 
+⭐ **A timer's run ends where systemd says it did** ([[timers-kestra-finished-work]]). A
+running timer or backup used to draw as a bare row and leave the moment it stopped, and
+nothing said how it had ended. hoststats now asks systemd, each tick, for every
+timer-started unit's own record of its last run — one `systemctl show` for all of them,
+a tenth of a second for msa2's 54 — and each `timers` row carries what that record says:
+
+- `running` and `since` while a run is going;
+- `ended`, `ok` and `result` for five minutes after it ended — when, whether the unit exited
+  clean, and systemd's own word for how (`success`, `exit-code`, `timeout`, …);
+- `took_s`, how long that run took, for as long as the record lasts. It is what the bar for
+  load reads (*expected load shows load*, above).
+
+The page's builder (`jobRows`) holds the row three minutes with `lapOf`, the lap every
+finished lane shares: `✓ done · 14:02`, or red, `failed (exit-code) · 14:02`. What that
+record is, and is not:
+
+- **It is the unit's, not the trigger's.** A run started by its timer, by hand, by a poke or
+  by the press leaves the same record, so all of them draw and end the same way (measured
+  2026-10-06: a backup started by hand at 10:38Z under a timer that last fired at 03:52Z).
+- **Green means the unit exited 0** — the unit's own word, nothing the collector judged.
+  For a unit built to exit 0 whatever happens that word says nothing; the one such builder
+  on msa2 is `nixcache-build`, and it is not asked. Its runs go through `nixcache-summon`,
+  which exits with the build's verdict, and that is the unit the `nixcache builder` row
+  reads.
+- **A name systemd does not know answers `Result=success`.** A record counts only when the
+  unit is `loaded`.
+- **A skipped start is not a run.** A unit whose own `ExecCondition` turned the start away
+  records `exec-condition` with fresh stamps and no work — the demand-gated collectors leave
+  one at every tick while nobody is looking. It ends nothing and has no length.
+- **One call, so one row per key.** `running` and `ended` are two readings of one record and
+  cannot both be true; two calls would be two snapshots, and a job closes between them. A
+  read that fails ships `running: null` and says `timer run records unavailable` in
+  `degraded` — it does not say "not running".
+- **systemd forgets a unit nothing holds.** A timer keeps its unit loaded, so its record
+  lasts until the next boot. A unit started only by hand or by another unit is unloaded when
+  it stops and its record goes with it (`nixcache-build`'s stamps read empty the day after it
+  ran). That is why the rows are the timer inventory, and why a reboot empties every lap.
+
+**The backups stay one row** (Daniel, 2026-10-06: *"agree"*, to the agent's proposal). While
+any backup runs it names the ones running. When the last of them ends it holds three minutes
+from that end under the same key: green when every backup that ended inside those minutes
+exited clean, red and naming the one that did not (`gitlab failed · 03:21`). A backup that
+failed earlier in a long night is not in that lap; the shelf's backups chip and Gatus's
+`backups_nightly` are where it stays said. `kopia_active` left the feed with this — every
+kopia unit that runs is a backup timer's.
+
+⚠ Red is proven in the build only (`check.py --scenario load`, and hoststats' unit tests
+over records in systemd's own format): on the day it landed every unit on msa2 had last
+exited clean.
+
 #### the job contract — what a producer emits (ADR-0081)
 
 Since 2026-08-28 a lane is not something the display is taught, one producer at a time.
@@ -1045,6 +1125,7 @@ The producer is wrong and the wall says so.
 
 `jobRows` survives for msa2's timers and kestra flows, which have no numerator to report
 and draw as trackless lanes; each one leaves that loop as its producer joins the contract.
+The timer rows hold their lap there meanwhile, built by the page from the row's own `ended`.
 The press is a contract producer whose renderer stays specialised — its band is a valley
 profile, not a lane — and it owes the contract per-station stamps and an explicit skip
 state (ADR-0081; the producer change lands with [[hub-press-optics]]).
@@ -1652,6 +1733,12 @@ the head's inner shape — run both.**
 Running it in CI is queued and deliberately not done: [[hub-render-gate]] weighs a
 headless chromium on nixci's serial slots against the class it would close.
 
+⚠ **A browser that never started looks like a page that threw**, so the check now says
+which: `the browser exited 1 before it drew anything — its last words: …`. Met 2026-10-06 on
+a workstation shell that exported `LD_LIBRARY_PATH`: the pinned chromium died on a glibc it
+did not ship with, on every scenario, unmodified main included. `env -u LD_LIBRARY_PATH
+python3 app/hub/tools/check.py …` is the run that works there.
+
 ### previewing a change (`tools/preview.py`)
 
 This page has now shipped visibly broken to the wall twice for the same reason — the
@@ -1718,6 +1805,21 @@ design — this is the one that must never page), and a `reverted` box that must
 catches a stage table drifted from `hoststats.pi_round_jobs`, which the mapping's own unit
 tests cannot see. Its assertions were forced red the same way: breaking the dark box to
 `bad` and giving the download a `k/n` fails exactly the two that name them.
+
+⭐ **`load` is `ends`' sibling for msa2's timers**, and it is built the same way: no row in it
+is written by hand. `preview.scenario_load` hands hoststats' own parsers the two outputs
+systemd gives the collector — the timer list and each unit's record, in systemd's format —
+and the page draws what they emit. Seventeen units on one screen: declared load that ended
+clean, failed and is still running; the cache builder after a failed build; units nobody
+declared, on both sides of the minute, running and ended; plumbing that ran long; a skipped
+start; a unit systemd does not know; and three backups, one of them failed, one outside its
+three minutes. It asserts both panes — which rows expected load announces and which lanes
+the zone draws — and both as *nothing else*: a plumbing row that leaks draws under whatever
+label its map entry has, none, and a check that looked for it by name passed over it (found
+by breaking the rule on purpose). `loadrun` is the one case a still life needs twice: a
+backup still running beside one that just failed must be one live row, not a lap. Twenty-nine
+deliberate breaks were run against the pair and the collector's tests, one at a time, and
+each went red at the check named for it.
 
 ⭐ **`ends` is built by the collectors themselves** ([[hoststats-finished-work]]). It asks how
 every producer behind hoststats ends — a message answered and read aloud, a reply that failed,

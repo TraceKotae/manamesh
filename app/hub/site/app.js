@@ -1093,11 +1093,22 @@ async function pollEstate() {
 //
 // FILTERED to load-relevant work (round 3, Daniel: "whats interesting to me is
 // mainly stuff that can slow down msa2"): known-routine plumbing renders
-// NOWHERE (the map below classifies it away), and the queue keeps only major
-// jobs + daily-or-rarer kestra flows — WINDOWED to the next hour since
-// 2026-08-04 (round 4): the day belongs to the agenda page; this card answers
-// what is about to touch the box. A timer the map doesn't know still
-// surfaces raw as major (self-surfacing, never silently hidden).
+// NOWHERE (the map below classifies it away), and the queue is WINDOWED to the
+// next hour since 2026-08-04 (round 4): the day belongs to the agenda page; this
+// card answers what is about to touch the box.
+//
+// ⭐ What counts as load is MEASURED since 2026-10-06 ([[expected-load-shows-load]];
+// Daniel: "make the expected load show load and not noise"). The rows the map names
+// `major` and the backups always count: they pause a service or saturate the line
+// however long they take. Any other timer counts only when its unit's own last run
+// took LOAD_MIN_S or longer — hoststats' `took_s`, systemd's record of that run — and
+// that one bar decides all three places a row can show: announced in expected load,
+// drawn while it runs (once the run itself is that old), held three minutes after it
+// ends. Until then a timer the map did not know surfaced BY NAME, as major, which is
+// how a reconciler that runs every five minutes for under a second came to sit in
+// expected load around the clock — four such rows by that October. A unit nobody has
+// classified still shows itself, by what it does: the first run that lasts a minute
+// draws, and is announced from then on.
 //
 // Every row NAMES a piece of work. Container CPU used to earn rows of its own —
 // any container over ≥50% of a core — which is how `gitlab · 100% cpu` reached
@@ -1108,13 +1119,23 @@ async function pollEstate() {
 // rule stood in for (whisper, kokoro) are owed probes that name the work
 // instead — queued as docs/tasks/hub-lane-probes.md.
 const TIMERS = {
-  // major — can slow the box / pauses services; these render.
+  // major — can slow the box / pauses services; these always count as load.
   "estate-gc.timer": { label: "estate cleanup", impact: "frees old generations + images", major: true },
   "fstrim.timer": { label: "SSD trim", impact: "brief I/O load", major: true },
   "speedtest.timer": { label: "WAN speed baseline", impact: "line saturated ~1 min", major: true },
-  "nixcache-build.timer": { label: "nixcache builder", major: true, runningOnly: true },
-  // known-routine plumbing — classified so it renders NOWHERE (neither queue
-  // nor running); an unlisted unit is NOT plumbing and surfaces as major.
+  // Named, and measured like any unit the map does not know. Every build runs through
+  // `nixcache-summon` — started by this weekly timer, a poke, the press or a hand — and
+  // that unit exits with the build's own verdict (hosts/msa2/nixcache.nix), so its lap is
+  // honest. Not `major`: a summon that finds every target current takes seconds, and one
+  // follows every landing. `runningOnly` as before: whether the weekly one will build
+  // anything is not known ahead.
+  // (This line was keyed `nixcache-build.timer` until 2026-10-06 — a timer that left on
+  // 2026-08-18, so the key matched nothing and a running build drew no row at all: the
+  // acme-renew shape below, the other way round.)
+  "nixcache-renovate-summon.timer": { label: "nixcache builder", runningOnly: true },
+  // known-routine plumbing — an entry with no label, so it renders NOWHERE (neither
+  // queue nor running) however long a run takes; an unlisted unit is NOT plumbing and
+  // shows once its own run lasts LOAD_MIN_S.
   // The deploy tick renders nowhere as a QUEUE row — every five minutes forever is
   // the definition of plumbing — but the delivery card below reads its `next`
   // directly, because "when does my merge reach the hosts" is a real question.
@@ -1159,20 +1180,12 @@ const TIMERS = {
 // load, which is exactly the kind of unit that must keep surfacing.
 const PLUMBING_SUFFIX = /-(stats|reporter|verify|watch|probe)\.timer$/;
 
-// A kestra trigger joins the queue at hourly-or-rarer cadence (Daniel
-// 2026-08-04: "everything thats 60min+ gets a row" — taskmesh-sync entered
-// running-now unannounced under the old sub-DAILY rule). An hour is an event;
-// minutes are plumbing: only the MINUTE field decides — a wildcard/step/list
-// there means more than once an hour, out; a fixed minute is in, hour ranges
-// and all ("0 0-2,5-23" is the hourly sync shape).
-// Unknown/missing cron stays visible (self-surfacing). Running executions are
-// NOT filtered — real work shows regardless of its schedule.
-function subHourly(cron) {
-  if (!cron) return false;
-  const f = String(cron).trim().split(/\s+/);
-  if (f.length < 2) return false;
-  return /[*/,-]/.test(f[0]);
-}
+// How long a run has to last before a timer nobody declared counts as load: long enough
+// to be felt on the box and seen from the sofa. One minute was the agent's proposal
+// (Daniel, 2026-10-06: "yes"). On msa2 that day everything undeclared had last run for
+// under 50 s — the two collectors that take longest, 31 s and 22 s — and the declared
+// rows for 66 s to 11 min.
+const LOAD_MIN_S = 60;
 
 const fmtT = (s) => new Date(s * 1000).toLocaleTimeString("de-DE",
   { hour: "2-digit", minute: "2-digit", timeZone: TZ });
@@ -1181,12 +1194,17 @@ const fmtT = (s) => new Date(s * 1000).toLocaleTimeString("de-DE",
 // and a wall card listing tomorrow 05:05 at noon was schedule cosplay.
 const SCHED_WINDOW_S = 3600;
 
-// -> { running, queue } — everything that renders is load-relevant;
-// classification happened above. Pipelines render NOWHERE here since the strip
-// redesign — running AND queued, they are the in-flight zone's whole subject
-// (one fact, one instrument), and deploy APPLY is its landing strip.
+// -> { running, queue } — everything that renders is load; classification happened
+// above and at the bar. `running` is the in-flight zone's rows: a unit mid-run, and one
+// whose run has just ENDED, for its three minutes (`fin`, with the lap's class and note —
+// [[timers-kestra-finished-work]]). Pipelines render NOWHERE here since the strip
+// redesign — running AND queued, they are the in-flight zone's whole subject (one fact,
+// one instrument), and deploy APPLY is its landing strip.
 function jobRows(d) {
   const now = Date.now() / 1000;
+  // A run's age and a lap are read on the PAYLOAD's clock, like every lap: the wall Pi
+  // has no RTC, and the 1 Hz re-render of one payload must not move the answer.
+  const at = payloadClock(d, now);
   const timers = (d.timers ?? []).filter((t) => t.unit);
   const running = [];
   const queue = [];
@@ -1196,19 +1214,32 @@ function jobRows(d) {
   // of the same name would be a trap worth avoiding.
   const asMin = (s) => Math.max(0, Math.round(s / 60));
 
-  // Backups collapse into ONE row either way. While any snapshot runs, name
-  // the actual services (kopia_active); the rest of the day it's one queued
-  // line for the whole window.
-  const kopia = (d.kopia_active ?? []).filter(
-    (u) => u.endsWith(".service") && u !== "kopia-connect.service");
-  const backupTimers = timers.filter((t) => t.unit.startsWith("kopia-backup-"));
-  if (kopia.length || backupTimers.some((t) => t.running)) {
-    const names = kopia.map((u) => u.replace("kopia-backup-", "").replace(".service", ""));
-    running.push({ label: `backup: ${names.join(", ") || "…"}` });
-  } else if (backupTimers.length) {
-    const at = Math.min(...backupTimers.map((t) => t.next).filter(Boolean));
-    if (Number.isFinite(at) && at < now + SCHED_WINDOW_S) {
-      queue.push({ at, label: `nightly backups · ${backupTimers.length} services`,
+  // Backups collapse into ONE row either way (the agent's proposal; Daniel, 2026-10-06:
+  // "agree"). While any snapshot runs it names the services running; the rest of the day
+  // it is one queued line for the whole window. Every backup is a timer's unit, so each
+  // row below carries its own record and `running` and `ended` cannot disagree.
+  // ⭐ When the last running backup ends the row HOLDS, under the same key, for three
+  // minutes from that end: green when every backup that ended inside those minutes
+  // exited clean, red and naming the one that did not. A backup that failed earlier in
+  // a long night is not in it — the shelf's backups chip and Gatus's backups_nightly
+  // are where that one stays said.
+  const backups = timers.filter((t) => t.unit.startsWith("kopia-backup-"));
+  const svc = (t) => t.unit.replace("kopia-backup-", "").replace(/\.timer$/, "");
+  const on = backups.filter((t) => t.running);
+  if (on.length) {
+    running.push({ key: "job|backups", label: `backup: ${on.map(svc).join(", ")}` });
+  } else {
+    const ended = backups.filter((t) => typeof t.ended === "number" && inLap(t.ended, at))
+      .sort((a, b) => a.ended - b.ended);
+    const lap = ended.length ? lapOf(ended[ended.length - 1].ended,
+      ended.map((t) => ({ name: svc(t), st: t.ok ? "done" : "bad" })), null, at) : null;
+    if (lap) {
+      running.push({ key: "job|backups", label: `backup: ${ended.map(svc).join(", ")}`,
+        ...lap });
+    }
+    const next = Math.min(...backups.map((t) => t.next).filter(Boolean));
+    if (Number.isFinite(next) && next < now + SCHED_WINDOW_S) {
+      queue.push({ at: next, label: `nightly backups · ${backups.length} services`,
         impact: "services pause briefly" });
     }
   }
@@ -1216,8 +1247,8 @@ function jobRows(d) {
   for (const t of timers) {
     if (t.unit.startsWith("kopia-backup-")) continue;
     const k = TIMERS[t.unit];
-    if (k && !k.major) continue; // known-routine plumbing: renders nowhere
-    // ⭐ The "acme-renew shape", fixed as a CLASS instead of a fourth map entry. Three
+    // Known-routine plumbing renders nowhere: a map entry with no label, or —
+    // ⭐ the "acme-renew shape", fixed as a CLASS instead of a fourth map entry. Three
     // separate comments in the table above record the same incident: a collector lands,
     // nobody adds it to TIMERS, and it self-surfaces amber on the wall. A unit whose
     // name ENDS in one of these is a collector, a reporter or a checker by
@@ -1226,28 +1257,51 @@ function jobRows(d) {
     // that turns out to be heavy can be promoted by name.
     // Caught on the wall the day the relayout landed: meshcanary-reporter and
     // gitlab-runner-verify were both sitting amber in `expected load`.
-    if (!k && PLUMBING_SUFFIX.test(t.unit)) continue;
+    if (k ? !k.label : PLUMBING_SUFFIX.test(t.unit)) continue;
+    const key = `job|${t.unit}`;
     const row = { label: k ? k.label : t.unit.replace(/\.timer$/, ""),
       impact: k?.impact ?? "", raw: !k };
-    if (t.running) running.push(row);
-    else if (!k?.runningOnly && t.next && t.next < now + SCHED_WINDOW_S) {
+    // ⭐ The bar. Declared load counts whatever it takes; anything else by what its own
+    // last run took. A length nobody has read (no run since boot, a feed from before
+    // hoststats/v7) is not a minute, so an unknown unit stays quiet until it has shown
+    // otherwise — and it shows by running: the row below appears once the run itself
+    // is LOAD_MIN_S old, whatever the unit is.
+    const load = !!k?.major || t.took_s >= LOAD_MIN_S;
+    if (t.running) {
+      if (k?.major || (typeof t.since === "number" && at - t.since >= LOAD_MIN_S)) {
+        running.push({ key, ...row });
+      }
+      continue;
+    }
+    // Its run has ended: the lap every finished lane shares, green or red by the unit's
+    // own exit (`ok`), under the key the running row had. The collector ships `ended`
+    // only for a real run — a skipped start and a unit systemd does not know have none.
+    if (load && typeof t.ended === "number") {
+      const lap = lapOf(t.ended, [{ name: "run", st: t.ok ? "done" : "bad" }],
+        t.ok ? null : `failed${t.result ? ` (${t.result})` : ""}`, at);
+      if (lap) running.push({ key, ...row, ...lap });
+    }
+    if (load && !k?.runningOnly && t.next && t.next < now + SCHED_WINDOW_S) {
       queue.push({ ...row, at: t.next });
     }
   }
 
   // Not timer-driven, but very much running work when active. The CI rows that
   // used to join them (2026-08-02) render on the zone's pipes now; kestra flows
-  // are the box's own work and stay.
+  // are the box's own work and stay. These rows still leave the moment a flow stops:
+  // how a flow ended is the next session of [[wall-finished-work]].
   for (const j of d.kestra_jobs?.running ?? []) {
-    running.push({ label: `kestra: ${j.flow ?? j.id ?? "?"}` });
+    const label = `kestra: ${j.flow ?? j.id ?? "?"}`;
+    running.push({ key: `job|${label}`, label });
   }
 
-  for (const j of d.kestra_jobs?.next ?? []) {
-    if (subHourly(j.cron)) continue; // minute-cadence plumbing out, hourly+ in
-    if (j.at && j.at < now + SCHED_WINDOW_S) {
-      queue.push({ at: j.at, label: `kestra: ${j.flow ?? "?"}`, impact: j.impact ?? "" });
-    }
-  }
+  // ⭐ Kestra's schedule is announced NOWHERE for now ([[expected-load-shows-load]]). It
+  // used to join the queue at hourly-or-rarer cadence (Daniel, 2026-08-04: "everything
+  // thats 60min+ gets a row"), read off the trigger's cron — and a cadence is not a
+  // cost: measured on msa2 over the 24 h to 2026-10-06, 578 runs, the longest 46 s, and
+  // the hourly sync that sat in expected load around the clock took 35 s. The bar above
+  // needs what a flow's last run took, which kestra-stats does not ship yet; a flow that
+  // runs a minute or longer comes back with the session that measures it.
 
   queue.sort((a, b) => a.at - b.at);
   return { running, queue };
@@ -2633,9 +2687,12 @@ function renderHost(d, tick = false) {
   // These have no acts yet — a running timer with no numerator gets NO track rather
   // than a bar pretending to measure something. Each one that learns to report joins
   // the contract lanes below instead, and this loop shrinks.
+  // A row whose run has ENDED arrives with its lap (`fin`): the same key, so the lane
+  // completes in place, receded and green or red, its note the verdict and the minute.
   for (const r of jobs.running) {
-    lanes.push({ key: `job|${r.label}`, host: "msa2", job: r.label,
-                 note: r.impact ?? "", kind: "none" });
+    lanes.push({ key: r.key, host: "msa2", job: r.label, kind: "none",
+                 note: r.fin ? r.note : r.impact ?? "",
+                 ...(r.fin ? { cls: r.cls, fin: true } : {}) });
   }
   // …and everything that already speaks the contract (ADR-0081), with no code here
   // that knows what any of it is.

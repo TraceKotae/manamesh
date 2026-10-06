@@ -862,29 +862,6 @@ def scenario_dark(fx):
     return fx
 
 
-def scenario_waiting(fx):
-    """Scheduled flows on an idle estate — the activity column's shelf classes
-    (Daniel 2026-08-04: "everything thats 60min+ gets a row"): hourly rides,
-    minute-cadence plumbing stays out, a daily briefing waits for its window."""
-    host = fx["host"]
-    host.setdefault("kestra_jobs", {}).update({"running": [],
-        "next": [
-            {"flow": "taskmesh-sync", "cron": "0 0-2,5-23 * * *",
-             "at": _now() + 25 * 60},
-            {"flow": "gmail-sort", "cron": "*/5 0-2,5-23 * * *",
-             "at": _now() + 3 * 60},
-            {"flow": "morning-briefing", "cron": "37 6 * * *",
-             "at": _now() + 14 * 3600}]})
-    host["ci"] = {"gitlab": [
-        idle_row("manamesh"), idle_row("edgewalk"),
-        forge_row(mrs={"open": 3})]}
-    host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
-                      "quarantined": None}
-    host["kopia_active"] = []
-    _pull_timer(host)
-    return fx
-
-
 def scenario_landed(fx):
     """A landing mid-soak on the wall's own settle clock: two clean polls on
     one applied sha, then the `_host2` flip lands a NEW sha — the landing
@@ -1358,6 +1335,149 @@ def scenario_ends(fx):
     return fx
 
 
+def _show_block(unit, state="inactive", sub="dead", result="success", began=None,
+                ended=None, load="loaded"):
+    """One unit as `systemctl show … --timestamp=unix` prints it: the blocks hoststats'
+    own parser reads (msa2's format, 2026-10-06). A stamp systemd never set prints as
+    nothing."""
+    stamp = lambda v: "" if v is None else f"@{int(v)}"  # noqa: E731
+    return (f"Id={unit}\nLoadState={load}\nActiveState={state}\nSubState={sub}\n"
+            f"InactiveExitTimestamp={stamp(began)}\nInactiveEnterTimestamp={stamp(ended)}\n"
+            f"Result={result}\n")
+
+
+def _load_timers(hs, now, units):
+    """`timers` as hoststats ships it, from systemd's own two outputs: the timer list and
+    each unit's record, joined by hoststats' parsers. `units` is (timer stem, service,
+    minutes to its next firing or None, the record's keywords) — never a row written here
+    by hand, so what the page draws is what the collector emits."""
+    listed = json.dumps([{"unit": f"{stem}.timer", "activates": service,
+                          "next": None if mins is None else (now + mins * 60) * 1_000_000,
+                          "last": (now - 3600) * 1_000_000}
+                         for stem, service, mins, _ in units])
+    shown = "\n".join(_show_block(service, **rec) for _, service, _, rec in units
+                      if rec is not None)
+    return hs.parse_timers(listed, hs.parse_unit_runs(shown), now=now)
+
+
+def _load_quiet(host):
+    """Every other source emptied, so the zone's header counts only what `load` builds."""
+    host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
+                      "quarantined": None}
+    host["ci"] = {"gitlab": [{**idle_row("manamesh"), "recent": []},
+                             {**idle_row("edgewalk"), "recent": []},
+                             forge_row(recent=[])]}
+    host["jobs"] = []
+    host["recordings"] = {"sessions": []}
+    host["obsidianai"] = {"jobs": [], "queue": {"claude": 0, "transcribe": 0, "speech": 0}}
+    host["whisper"] = {"job": None, "last": None, "engine": None}
+    host.pop("kopia_active", None)
+
+
+def scenario_load(fx):
+    """What counts as LOAD, and how a timer's run ENDS ([[expected-load-shows-load]],
+    [[timers-kestra-finished-work]]) — the timer rows are hoststats' own, parsed from the
+    two outputs systemd gives it (`_load_timers`).
+
+    Declared in the page's map, so they count whatever they take:
+      WAN speed baseline    ended 60 s ago, clean, after 66 s: its lap, "✓ done"
+      estate cleanup        FAILED 45 s ago after 10 s: red however short, and still
+                            announced for its next run in 28 min
+      SSD trim              running for 20 s: drawn from its first second
+    Named and measured:
+      nixcache builder      a summon that built for 21 min and exited 1, 50 s ago: red.
+                            Due again in 15 min and NOT announced (`runningOnly`)
+    Nobody declared them — the bar decides, a minute:
+      pibuilder-fetch       running for 90 s: it shows itself
+      silverbullet-spaces   running for 3 s: nothing
+      silverbullet-users-hourly   ended 30 s ago after 1 s, due in 20 min: no lap, and
+                            NOT announced — the row that sat in expected load all day
+      authentik-declarations-hourly   failed 40 s ago after 6 s, due in 25 min: nothing.
+                            A quick unit's failure is the spine's to say
+      long-rebuild          ended 70 s ago after 5 min, due in 32 min: its lap, and
+                            announced — an unknown unit that showed what it costs
+      old-rebuild           the same, ended 200 s ago: still on the wire, lap OVER
+    Plumbing by the map or by its name's ending, however long it runs:
+      omada-stats           ended 10 s ago after 90 s, due in 5 min: nowhere
+      meshcanary-reporter   running for two minutes: nowhere
+    What systemd could not vouch for:
+      agenda-stats          its last start was skipped by its own gate: no run at all
+      ghost                 a timer naming a unit systemd does not know — which answers
+                            Result=success for it. Due in 10 min: nothing, nowhere
+    The backups, one row:
+      backup: forge, gitlab forge ended clean 100 s ago, gitlab FAILED 40 s ago, nothing
+                            running: one red lap naming gitlab. nextcloud ended 250 s
+                            ago — on the wire, outside the three minutes, not named.
+                            The nightly window opens in 40 min: one line in the queue
+    Kestra's schedule (the hourly sync in 25 min, a daily flow) is announced nowhere.
+    """
+    hs = _hoststats_collector()
+    host = fx["host"]
+    now = _now()
+    ran = lambda ago, took, **kw: {"began": now - ago - took, "ended": now - ago, **kw}  # noqa: E731
+    going = lambda secs: {"state": "activating", "sub": "start", "began": now - secs,  # noqa: E731
+                          "ended": now - 86400}
+    failed = {"state": "failed", "sub": "failed", "result": "exit-code"}
+    host["timers"] = _load_timers(hs, now, [
+        ("speedtest", "speedtest.service", None, ran(60, 66)),
+        ("estate-gc", "estate-gc.service", 28, ran(45, 10, **failed)),
+        ("fstrim", "fstrim.service", None, going(20)),
+        ("nixcache-renovate-summon", "nixcache-summon.service", 15, ran(50, 1260, **failed)),
+        ("pibuilder-fetch", "pibuilder-fetch.service", None, going(90)),
+        ("silverbullet-spaces", "silverbullet-spaces.service", None, going(3)),
+        ("silverbullet-users-hourly", "silverbullet-users-hourly.service", 20, ran(30, 1)),
+        ("authentik-declarations-hourly", "authentik-declarations-hourly.service", 25,
+         ran(40, 6, **failed)),
+        ("long-rebuild", "long-rebuild.service", 32, ran(70, 300)),
+        ("old-rebuild", "old-rebuild.service", None, ran(200, 300)),
+        ("omada-stats", "omada-stats.service", 5, ran(10, 90)),
+        ("meshcanary-reporter", "meshcanary-reporter.service", None, going(120)),
+        ("agenda-stats", "agenda-stats.service", 4,
+         {"result": "exec-condition", "began": now - 3, "ended": now - 3}),
+        ("ghost", "ghost.service", 10, {"load": "not-found"}),
+        ("kopia-backup-forge", "kopia-backup-forge.service", 40, ran(100, 210)),
+        ("kopia-backup-gitlab", "kopia-backup-gitlab.service", 55, ran(40, 47, **failed)),
+        ("kopia-backup-nextcloud", "kopia-backup-nextcloud.service", 42, ran(250, 40)),
+    ])
+    rows = {t["unit"]: t for t in host["timers"]}
+    # ⭐ The scenario's own premises, checked where it is built — each is a row the page
+    # must draw NOTHING for, and a fixture that had quietly stopped carrying the fact
+    # would let that assertion pass for the wrong reason.
+    assert rows["old-rebuild.timer"].get("ended") == now - 200, rows["old-rebuild.timer"]
+    assert rows["kopia-backup-nextcloud.timer"].get("ended") == now - 250
+    assert rows["silverbullet-users-hourly.timer"].get("took_s") == 1
+    assert rows["omada-stats.timer"].get("took_s") == 90
+    assert "ended" not in rows["agenda-stats.timer"] and "took_s" not in rows["ghost.timer"]
+    host["kestra_jobs"] = {"running": [], "next": [
+        {"flow": "taskmesh-sync", "trigger": "hourly", "cron": "0 0-2,5-23 * * *",
+         "at": now + 25 * 60},
+        {"flow": "calendar-agenda", "trigger": "daily_morning", "cron": "35 6 * * *",
+         "at": now + 50 * 60}]}
+    _load_quiet(host)
+    return fx
+
+
+def scenario_loadrun(fx):
+    """`load`'s other half: while a backup RUNS, the row is that run and nothing else —
+    gitlab failed 40 s ago, but forge is still snapshotting, so one row per key says
+    `backup: forge`, live, and holds no lap. And a kestra flow that a tick caught still
+    draws as it did (how a flow ends is the goal's next session)."""
+    fx = scenario_load(fx)
+    hs = _hoststats_collector()
+    host = fx["host"]
+    now = _now()
+    host["timers"] = _load_timers(hs, now, [
+        ("kopia-backup-forge", "kopia-backup-forge.service", None,
+         {"state": "activating", "sub": "start", "began": now - 100, "ended": now - 86400}),
+        ("kopia-backup-gitlab", "kopia-backup-gitlab.service", None,
+         {"state": "failed", "sub": "failed", "result": "exit-code",
+          "began": now - 87, "ended": now - 40}),
+    ])
+    host["kestra_jobs"] = {"running": [{"flow": "taskmesh-sync", "namespace": "manamesh",
+                                        "started_at": _iso(now - 20)}], "next": []}
+    return fx
+
+
 def scenario_renderfault(fx):
     """The freeze class, fired on purpose ([[hub-wall-render-freeze]]): two
     clean polls draw scenario_gate's live walk, then /api/host flips to a
@@ -1719,10 +1839,11 @@ SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "gpu": scenario_gpu, "gpuidle": scenario_gpuidle,
              "gpuunread": scenario_gpuunread, "gpuhot": scenario_gpuhot,
              "imagegen": scenario_imagegen,
-             "landed": scenario_landed, "waiting": scenario_waiting,
+             "landed": scenario_landed,
              "recording": scenario_recording, "gc": scenario_gc,
              "bots": scenario_bots, "done": scenario_done, "laps": scenario_laps,
              "lapshot": scenario_lapshot, "ends": scenario_ends,
+             "load": scenario_load, "loadrun": scenario_loadrun,
              "jobs": scenario_jobs, "piround": scenario_piround,
              "ttslanes": scenario_ttslanes, "speak": scenario_speak,
              "netbird": scenario_netbird,

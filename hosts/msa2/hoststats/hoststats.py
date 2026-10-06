@@ -2,9 +2,15 @@
 """hoststats — msa2's own vitals + job board as a stable JSON snapshot (hub dashboard).
 
 Stdlib only (the omada-stats / games-control house style). The output file IS the
-contract (schema `hoststats/v6`): /var/lib/hoststats/latest.json, refreshed by a
+contract (schema `hoststats/v7`): /var/lib/hoststats/latest.json, refreshed by a
 ~5 s timer and bind-mounted read-only into the hub pod — the same file-contract
 pattern as /var/lib/omada-stats/latest.json (no mesh hop, no bearer plumbing).
+
+v7 (2026-10-06) gives every `timers` row its unit's own record — `running` and `since`,
+or `ended`, `ok` and `result`, and `took_s` — read from systemd in one call, and drops
+`kopia_active`, which the backup rows now answer ([[timers-kestra-finished-work]],
+[[expected-load-shows-load]]). A v6 capture on today's page draws its timer rows as it
+did and holds no lap for them.
 
 v5 (2026-08-24) renames the obsidianai rows' `id` to `key` and makes it the MESSAGE's
 identity rather than the db job's ([[hub-oai-pipeline-split]], obsidianai_jobs below).
@@ -26,9 +32,11 @@ What the hub's "msa2 job board" card renders from this:
   * vitals: cpu%, load, ram, swap, temperature, uptime, root + tank usage
   * the /tank NFS canary — a frozen NAS mount is ITS OWN signal here, not mystery
     load (a nas reboot freezes NC/Matrix/GitLab/Craig; stat-with-timeout catches it)
-  * "running now": deploy loop, kopia backups, the nixcache builder, omada-stats age
-  * "upcoming": the FULL systemd timer inventory (the page curates, so curation
-    changes ride the site's ETag reload instead of a host switch)
+  * "running now": the deploy loop, the update press and the other watched units
+    (`units`), omada-stats age
+  * the FULL systemd timer inventory, each row with its unit's last run — mid-run, or
+    ended and how, and how long it took (the page curates what counts as load, so
+    curation changes ride the site's ETag reload instead of a host switch)
   * delivery: this host's GitOps position (applied / staged / quarantined shas) and a
     relay of ci-stats — the forge gate and the GitLab pipelines. Both ride /api/host
     because they belong beside the running jobs at the same 5 s cadence.
@@ -46,11 +54,10 @@ What the hub's "msa2 job board" card renders from this:
     named by the vendor as their host ([[netbird-status-on-wall]]).
   * finished work ([[hoststats-finished-work]]): what has just ENDED stays on the feed
     FINISHED_KEEP_S with `ended` and its verdict in its acts, so the wall holds every lane
-    three minutes, green or red — obsidianai's messages, the speech portal's renders and
-    the Pi round at its verdict. Additive to v6: a capture from before it draws on today's
-    page exactly as it did. NOT whisper's unclaimed job: nothing here knows whose a job
-    was once it has ended (the claims below land late), so its ending waits for the
-    session that makes the claim exact ([[recording-finished-work]]).
+    three minutes, green or red — obsidianai's messages, the speech portal's renders, the
+    Pi round at its verdict, a whisper job that was nobody's ([[recording-finished-work]]),
+    and msa2's timer units, the backups among them, whose `ended` and `ok` ride their
+    `timers` row ([[timers-kestra-finished-work]]).
 
 The `containers` section (docker ps + a ~1.5 s docker-stats sample) is NOT collected
 since v4: nothing on the wall has read it since the ranking left on 2026-08-11, and
@@ -79,7 +86,7 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 
-SCHEMA = "hoststats/v6"
+SCHEMA = "hoststats/v7"
 # How long the heavy lane's answer stays good. Disk and pool numbers move on the
 # scale of backups and downloads, not seconds — and the expensive probes (the kopia
 # box's 2 s timeout when it sleeps, a frozen tank's 2 s child) must not ride a 5 s
@@ -426,67 +433,157 @@ def unit_state(unit: str) -> str:
         return "unknown"
 
 
-def kopia_active() -> list[str]:
-    """Backup SERVICE units currently running.
+# ⭐ What systemd keeps about a unit's LAST RUN, asked for by name
+# ([[timers-kestra-finished-work]]). The two stamps are when the unit last left `inactive`
+# (the run began) and when it came back to it (the run ended, its stop commands included),
+# and `Result` is how that run ended. `--timestamp=unix` prints them as `@<epoch>`; without
+# it they are local-time prose. A hand start, a poke and a press leave the same record a
+# timer does, because the record is the unit's and not the trigger's (measured on msa2,
+# 2026-10-06: a backup started by hand at 10:38Z under a timer that last fired at 03:52Z).
+_RUN_PROPS = ("Id", "LoadState", "ActiveState", "SubState", "Result",
+              "InactiveExitTimestamp", "InactiveEnterTimestamp")
+# A run that has begun and not ended. A oneshot is `activating` for the whole of its run;
+# `active` with `exited` is a unit at rest that asked to stay listed, not one at work.
+_RUN_GOING = ("activating", "deactivating", "reloading")
+# This collector reads the system from inside its own run, so its own unit is mid-run at
+# every read — the wall showed "vitals refresh" pulsing around the clock (Daniel,
+# 2026-08-01). It is never asked about.
+_SELF_UNIT = "hoststats.service"
 
-    --type=service is load-bearing: the bare glob also matches the nine
-    kopia-backup-*.timer units, which are active-waiting around the clock — the
-    board showed "backup: craig.timer" permanently until 2026-08-01 (craig sorts
-    first). kopia-connect is session plumbing, not a running backup.
+
+def _unit_stamp(value: str | None) -> int | None:
+    """`@1791300000` -> 1791300000. systemd prints nothing for a stamp it never set."""
+    value = (value or "").strip()
+    return int(value[1:]) if value.startswith("@") and value[1:].isdigit() else None
+
+
+def parse_unit_runs(text: str) -> dict[str, dict]:
+    """`systemctl show <units> -p … --timestamp=unix` -> {unit: its last run}.
+
+    One block per unit, a blank line between. For each unit systemd KNOWS, one of:
+
+      {"running": True, "since": epoch}            a run that has begun and not ended
+      {"running": False, "ended": epoch, "ok": bool,
+       "result": "success" | "exit-code" | …,
+       "took_s": seconds}                          its last run, ended — `ok` is the unit's
+                                                   own exit, nothing this collector judged
+      {"running": False}                           no run to speak of: never started since
+                                                   boot, or its last attempt was a skip
+
+    ⭐ A name systemd does not know answers `LoadState=not-found` WITH `Result=success` — a
+    guessed name reads as a clean run — so a block that is not `loaded` yields nothing.
+
+    ⭐ A skipped attempt is not a run. A unit whose own `ExecCondition` turned the start
+    away records `Result=exec-condition` with fresh stamps and no work behind them: the
+    demand-gated collectors leave one at every tick while nobody is looking (measured the
+    same day: two of them, each three seconds old). It ends nothing and has no length.
     """
+    runs: dict[str, dict] = {}
+    for block in text.split("\n\n"):
+        props = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+        unit = props.get("Id")
+        if not unit or props.get("LoadState") != "loaded":
+            continue
+        state, sub = props.get("ActiveState"), props.get("SubState")
+        began = _unit_stamp(props.get("InactiveExitTimestamp"))
+        if state in _RUN_GOING or (state == "active" and sub != "exited"):
+            runs[unit] = {"running": True, "since": began}
+            continue
+        ended = _unit_stamp(props.get("InactiveEnterTimestamp"))
+        result = props.get("Result") or None
+        if state == "active" or ended is None or result == "exec-condition":
+            runs[unit] = {"running": False}
+            continue
+        runs[unit] = {"running": False, "ended": ended, "ok": result == "success",
+                      "result": result,
+                      "took_s": ended - began if began is not None and ended >= began else None}
+    return runs
+
+
+def unit_runs(units: list, degraded: list[str]) -> dict[str, dict] | None:
+    """The last run of each named unit, in ONE systemctl call (0.1 s for msa2's 54 timer
+    units, measured 2026-10-06).
+
+    One call is the point: a row's `running` and its `ended` are two readings of ONE record,
+    so the feed's rule — what a tick ships as walking it does not also ship as ended — holds
+    by construction. Two calls are two snapshots, and a job closes between them.
+
+    None when systemd could not be asked. The rows then claim nothing about any run, and
+    `degraded` says so: a probe that could not look reports unread, never "not running".
+    """
+    names = sorted({u for u in units if isinstance(u, str) and u and u != _SELF_UNIT})
+    if not names:
+        return {}
     try:
-        out = _run(["systemctl", "list-units", "kopia-*", "--type=service",
-                    "--state=active,activating", "--plain", "--no-legend"], timeout=5)
-        units = [l.split()[0] for l in out.stdout.splitlines() if l.strip()]
-        return [u for u in units if u != "kopia-connect.service"]
+        out = _run(["systemctl", "show", *names, "--timestamp=unix",
+                    "-p", ",".join(_RUN_PROPS)], timeout=5)
     except (subprocess.TimeoutExpired, OSError):
-        return []
+        degraded.append("timer run records unavailable")
+        return None
+    runs = parse_unit_runs(out.stdout)
+    if not runs:
+        # Asked about units a timer names, and systemd described none of them: the call
+        # failed, or this systemd does not print what was asked for.
+        degraded.append("timer run records unavailable")
+        return None
+    return runs
 
 
-def parse_timers(text: str, active: set[str] | None = None) -> list[dict]:
-    """`systemctl list-timers --output=json` -> [{unit, activates, next, last, running}].
+def parse_timers(text: str, runs: dict[str, dict] | None = None,
+                 now: float | None = None) -> list[dict]:
+    """`systemctl list-timers --output=json` -> [{unit, activates, next, last, running, …}].
 
-    systemd reports realtime µs; a timer with nothing scheduled yields null/0 ->
-    None. `running` = the activated service is active RIGHT NOW — the jobs
-    card's "fed by the schedule" indicator (a row lights up while its service
-    runs, then drops back into the queue). Epochs stay epochs (seconds):
-    rendering, curation and the big/routine tiers are the PAGE's job, so the
-    full inventory ships as data.
+    systemd reports realtime µs; a timer with nothing scheduled yields null/0 -> None.
+    Epochs stay epochs (seconds): rendering, curation and what counts as load are the
+    PAGE's job, so the full inventory ships as data.
+
+    What the activated unit's own record adds (`runs`, from unit_runs):
+
+      running   its service is mid-run right now; None when systemd could not be asked
+      since     …and when that run began
+      ended, ok, result
+                when its last run ended and how — for FINISHED_KEEP_S after it, the window
+                every finished thing gets on this feed. The wall holds the row three
+                minutes, green or red (ADR-0081's amendment); `ok` is the unit's own exit.
+                A run that ended while nobody watched still shows, because the end is
+                systemd's record of the run and not something a tick saw
+      took_s    how long its last finished run took — whenever that is known, in the
+                window or long after: it is what tells load from noise on the wall
+                ([[expected-load-shows-load]])
+
+    A timer whose unit systemd does not know, has not run since boot, or only skipped,
+    carries none of them.
     """
     def s(v):
         return int(v / 1_000_000) if isinstance(v, (int, float)) and v > 0 else None
-    return [{"unit": t.get("unit"), "activates": t.get("activates"),
-             "next": s(t.get("next")), "last": s(t.get("last")),
-             "running": bool(active) and t.get("activates") in active}
-            for t in json.loads(text)]
-
-
-def active_services() -> set[str]:
-    """Currently active/activating service unit names, in ONE systemctl call.
-
-    Only consulted for timer-activated units — all oneshots on this host, so
-    membership means "mid-run", not a long-lived daemon false-positive. The
-    one systematic false positive is US: this collector observes the system
-    from inside its own service, so hoststats.service is always active here —
-    the wall showed "vitals refresh" pulsing around the clock (Daniel,
-    2026-08-01) — and gets excluded.
-    """
-    try:
-        out = _run(["systemctl", "list-units", "--type=service",
-                    "--state=active,activating", "--plain", "--no-legend"], timeout=5)
-        return {u for l in out.stdout.splitlines() if l.strip()
-                and (u := l.split()[0]) != "hoststats.service"}
-    except (subprocess.TimeoutExpired, OSError):
-        return set()
+    now = time.time() if now is None else now
+    rows = []
+    for t in json.loads(text):
+        row = {"unit": t.get("unit"), "activates": t.get("activates"),
+               "next": s(t.get("next")), "last": s(t.get("last")),
+               "running": None if runs is None else False}
+        run = (runs or {}).get(t.get("activates"))
+        if run and run["running"]:
+            row["running"] = True
+            if run.get("since") is not None:
+                row["since"] = run["since"]
+        elif run and run.get("ended") is not None:
+            if run.get("took_s") is not None:
+                row["took_s"] = run["took_s"]
+            if now - run["ended"] < FINISHED_KEEP_S:
+                row.update(ended=run["ended"], ok=run["ok"], result=run["result"])
+        rows.append(row)
+    return rows
 
 
 def list_timers(degraded: list[str]) -> list[dict]:
     try:
         out = _run(["systemctl", "list-timers", "--all", "--output=json"], timeout=5)
-        return parse_timers(out.stdout, active_services())
+        units = [t.get("activates") for t in json.loads(out.stdout)]
     except (subprocess.TimeoutExpired, OSError, ValueError):
         degraded.append("timer inventory unavailable")
         return []
+    return parse_timers(out.stdout, unit_runs(units, degraded))
 
 
 def read_nas_pool(degraded: list[str]) -> dict | None:
@@ -2462,7 +2559,8 @@ def snapshot(output: str | None = None) -> dict:
         "jobs": (pi_round_jobs(press, heavy.get("pis"), pib) + tts
                  + statuspage_jobs(degraded)),
         "units": units,
-        "kopia_active": kopia_active(),
+        # No `kopia_active` since v7: a backup is a timer's unit like any other, and the
+        # rows below carry each one's own record — running, and how its last run ended.
         "timers": list_timers(degraded),
         "omada_age_s": omada_age,
     }

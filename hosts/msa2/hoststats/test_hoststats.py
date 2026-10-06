@@ -125,23 +125,114 @@ class TestTank(unittest.TestCase):
         self.assertEqual(got["used_pct"], 75.0)
 
 
-class TestKopiaActive(unittest.TestCase):
-    def test_service_type_requested_and_connect_filtered(self):
-        # The regression this pins: without --type=service the glob matches the
-        # nine always-active kopia-backup-*.timer units and the board showed
-        # "backup: craig.timer" around the clock.
-        seen = {}
+def _unit_block(unit, state="inactive", sub="dead", result="success", began=None, ended=None,
+                load="loaded"):
+    """One unit as `systemctl show … --timestamp=unix` prints it — the property ORDER is
+    systemd's, not the order asked for, and a stamp it never set prints as nothing (the
+    blocks below are msa2's own, 2026-10-06, cut to the properties hoststats asks for)."""
+    stamp = lambda v: "" if v is None else f"@{v}"  # noqa: E731
+    return (f"Id={unit}\nLoadState={load}\nActiveState={state}\nSubState={sub}\n"
+            f"InactiveExitTimestamp={stamp(began)}\nInactiveEnterTimestamp={stamp(ended)}\n"
+            f"Result={result}\n")
+
+
+class TestUnitRuns(unittest.TestCase):
+    """What systemd says about each timer unit's LAST RUN ([[timers-kestra-finished-work]])."""
+    T = 1791300000
+
+    def _runs(self, *blocks):
+        return hs.parse_unit_runs("\n".join(blocks))
+
+    def test_a_run_that_ended_carries_its_end_its_exit_and_its_length(self):
+        got = self._runs(_unit_block("speedtest.service", began=self.T - 100, ended=self.T - 34))
+        self.assertEqual(got, {"speedtest.service": {
+            "running": False, "ended": self.T - 34, "ok": True, "result": "success",
+            "took_s": 66}})
+
+    def test_a_run_that_failed_is_red_in_the_units_own_word(self):
+        got = self._runs(_unit_block("estate-gc.service", state="failed", sub="failed",
+                                     result="exit-code", began=self.T - 50, ended=self.T - 40))
+        run = got["estate-gc.service"]
+        self.assertFalse(run["ok"])
+        self.assertEqual((run["result"], run["ended"], run["took_s"]),
+                         ("exit-code", self.T - 40, 10))
+
+    def test_a_run_in_flight_says_since_when_and_nothing_about_an_end(self):
+        # A oneshot is `activating` for the whole of its run. Its InactiveEnter stamp is
+        # still the PREVIOUS run's end, and must not become this row's `ended`: one row
+        # per key, what is walking is not also ended.
+        got = self._runs(_unit_block("fstrim.service", state="activating", sub="start",
+                                     began=self.T - 90, ended=self.T - 604800))
+        self.assertEqual(got, {"fstrim.service": {"running": True, "since": self.T - 90}})
+        for state, sub in (("deactivating", "stop-post"), ("active", "running")):
+            with self.subTest(state=state):
+                run = self._runs(_unit_block("x.service", state=state, sub=sub,
+                                             began=self.T - 5))["x.service"]
+                self.assertEqual(run, {"running": True, "since": self.T - 5})
+
+    def test_a_name_systemd_does_not_know_is_not_a_clean_run(self):
+        # ⭐ The trap: `not-found` answers Result=success. msa2's own answer for a made-up
+        # name, 2026-10-06.
+        got = self._runs(_unit_block("no-such-unit-xyz.service", load="not-found"),
+                         _unit_block("speedtest.service", began=self.T - 100, ended=self.T - 34))
+        self.assertEqual(sorted(got), ["speedtest.service"])
+
+    def test_a_skipped_attempt_is_not_a_run(self):
+        # agenda-stats on msa2, turned away by its demand gate three seconds before the
+        # read: fresh stamps, Result=exec-condition, no work. It ends nothing.
+        got = self._runs(_unit_block("agenda-stats.service", result="exec-condition",
+                                     began=self.T - 3, ended=self.T - 3))
+        self.assertEqual(got, {"agenda-stats.service": {"running": False}})
+
+    def test_a_unit_that_has_not_run_since_boot_has_no_end(self):
+        # nixcache-build on msa2: loaded, Result=success, and no stamp at all.
+        got = self._runs(_unit_block("nixcache-build.service"))
+        self.assertEqual(got, {"nixcache-build.service": {"running": False}})
+
+    def test_a_unit_at_rest_that_stays_listed_is_neither_running_nor_ended(self):
+        got = self._runs(_unit_block("kopia-connect.service", state="active", sub="exited",
+                                     began=self.T - 900, ended=self.T - 86400))
+        self.assertEqual(got, {"kopia-connect.service": {"running": False}})
+
+    def test_one_call_asks_for_every_unit_once_and_never_for_itself(self):
+        seen = []
 
         def fake_run(cmd, timeout):
-            seen["cmd"] = cmd
-            out = ("kopia-connect.service loaded active exited  Connect\n"
-                   "kopia-backup-matrix.service loaded activating start Nightly\n")
-            return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
+            seen.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, stderr="", stdout=_unit_block(
+                "speedtest.service", began=self.T - 100, ended=self.T - 34))
 
+        degraded = []
         with mock.patch.object(hs, "_run", side_effect=fake_run):
-            got = hs.kopia_active()
-        self.assertIn("--type=service", seen["cmd"])
-        self.assertEqual(got, ["kopia-backup-matrix.service"])
+            got = hs.unit_runs(["speedtest.service", "hoststats.service", None,
+                                "fstrim.service", "speedtest.service"], degraded)
+        self.assertEqual(len(seen), 1, "one snapshot: running and ended are one record")
+        cmd = seen[0]
+        self.assertEqual(cmd[:2], ["systemctl", "show"])
+        self.assertEqual([a for a in cmd if a.endswith(".service")],
+                         ["fstrim.service", "speedtest.service"])
+        # Without it the stamps are local-time prose and nothing parses.
+        self.assertIn("--timestamp=unix", cmd)
+        self.assertEqual(sorted(got), ["speedtest.service"])
+        self.assertEqual(degraded, [])
+
+    def test_a_read_that_could_not_look_is_unread_and_says_so(self):
+        def timeout(cmd, timeout):
+            raise subprocess.TimeoutExpired(cmd, timeout)
+
+        def silent(cmd, timeout):
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="unknown option")
+
+        for name, fake in (("timeout", timeout), ("nothing printed", silent)):
+            with self.subTest(name):
+                degraded = []
+                with mock.patch.object(hs, "_run", side_effect=fake):
+                    self.assertIsNone(hs.unit_runs(["speedtest.service"], degraded))
+                self.assertEqual(degraded, ["timer run records unavailable"])
+
+    def test_no_units_is_nothing_to_ask(self):
+        with mock.patch.object(hs, "_run", side_effect=AssertionError("must not be called")):
+            self.assertEqual(hs.unit_runs([None, "hoststats.service"], []), {})
 
 
 class TestFleet(unittest.TestCase):
@@ -186,7 +277,7 @@ class TestTimers(unittest.TestCase):
              "activates": "manamesh-deploy-pull.service"},
             {"next": None, "last": 0, "unit": "dead.timer", "activates": "dead.service"},
         ])
-        got = hs.parse_timers(text)
+        got = hs.parse_timers(text, {})
         self.assertEqual(got[0], {"unit": "manamesh-deploy-pull.timer",
                                   "activates": "manamesh-deploy-pull.service",
                                   "next": 1785616800, "last": 1785616500,
@@ -194,27 +285,108 @@ class TestTimers(unittest.TestCase):
         self.assertEqual(got[1]["next"], None)
         self.assertEqual(got[1]["last"], None)
 
-    def test_collector_never_observes_itself_as_running(self):
-        # hoststats snapshots from INSIDE its own service run — without the
-        # exclusion the wall showed "vitals refresh" pulsing forever.
-        def fake_run(cmd, timeout):
-            out = ("hoststats.service loaded active running Refresh\n"
-                   "nix-gc.service loaded active running GC\n")
-            return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
-        with mock.patch.object(hs, "_run", side_effect=fake_run):
-            got = hs.active_services()
-        self.assertEqual(got, {"nix-gc.service"})
+    T = 1791300000
 
-    def test_running_flag_lights_while_the_service_is_active(self):
-        text = json.dumps([
-            {"next": 1785616800000000, "unit": "kopia-backup-matrix.timer",
-             "activates": "kopia-backup-matrix.service"},
-            {"next": 1785616900000000, "unit": "nix-gc.timer",
-             "activates": "nix-gc.service"},
-        ])
-        got = hs.parse_timers(text, {"kopia-backup-matrix.service", "nginx.service"})
-        self.assertTrue(got[0]["running"])
-        self.assertFalse(got[1]["running"])
+    def _timers(self, *units):
+        return json.dumps([{"next": (self.T + 3600) * 1_000_000, "unit": f"{u}.timer",
+                            "activates": f"{u}.service"} for u in units])
+
+    def test_a_row_claims_nothing_about_a_run_systemd_was_not_asked_about(self):
+        # `running: False` would be a claim. A read that could not look ships null, and the
+        # page draws no row from it — `degraded` carries the note (unit_runs).
+        got = hs.parse_timers(self._timers("fstrim"), None, now=self.T)
+        self.assertEqual(got[0], {"unit": "fstrim.timer", "activates": "fstrim.service",
+                                  "next": self.T + 3600, "last": None, "running": None})
+
+    def test_a_running_unit_lights_its_row_and_says_since_when(self):
+        runs = {"kopia-backup-matrix.service": {"running": True, "since": self.T - 17},
+                "nginx.service": {"running": True, "since": self.T - 99}}
+        got = hs.parse_timers(self._timers("kopia-backup-matrix", "nix-gc"), runs, now=self.T)
+        self.assertEqual((got[0]["running"], got[0]["since"]), (True, self.T - 17))
+        # One row per key: what is walking is not also ended.
+        self.assertFalse({"ended", "ok", "result", "took_s"} & set(got[0]))
+        self.assertEqual(got[1]["running"], False)
+        self.assertNotIn("since", got[1])
+
+    def test_a_finished_run_rides_its_row_for_the_window_and_its_length_for_good(self):
+        """`ended` and the verdict are finished work and leave the feed with the window
+        every producer here keeps; `took_s` is what tells load from noise and stays."""
+        def row(ago):
+            runs = {"fstrim.service": {"running": False, "ended": self.T - ago, "ok": True,
+                                       "result": "success", "took_s": 651}}
+            return hs.parse_timers(self._timers("fstrim"), runs, now=self.T)[0]
+
+        inside, outside = row(hs.FINISHED_KEEP_S - 30), row(hs.FINISHED_KEEP_S + 30)
+        self.assertEqual((inside["ended"], inside["ok"], inside["result"], inside["took_s"]),
+                         (self.T - hs.FINISHED_KEEP_S + 30, True, "success", 651))
+        self.assertFalse({"ended", "ok", "result"} & set(outside))
+        self.assertEqual(outside["took_s"], 651)
+        self.assertIs(outside["running"], False)
+
+    def test_a_failed_run_ships_red_with_the_units_own_word(self):
+        runs = {"estate-gc.service": {"running": False, "ended": self.T - 40, "ok": False,
+                                      "result": "exit-code", "took_s": 10}}
+        got = hs.parse_timers(self._timers("estate-gc"), runs, now=self.T)[0]
+        self.assertEqual((got["ok"], got["result"]), (False, "exit-code"))
+
+    def test_a_skip_and_a_unit_that_never_ran_add_nothing_to_the_row(self):
+        runs = {"agenda-stats.service": {"running": False}}
+        got = hs.parse_timers(self._timers("agenda-stats", "gone"), runs, now=self.T)
+        for row in got:
+            self.assertEqual(set(row), {"unit", "activates", "next", "last", "running"})
+            self.assertIs(row["running"], False)
+
+    def test_the_inventory_and_the_records_are_two_calls_and_the_rows_join_them(self):
+        """list_timers end to end, over systemd's own two outputs: what a timer row says
+        about a run is what the unit's record said, and the collector's own unit is never
+        asked about (the wall showed "vitals refresh" pulsing around the clock)."""
+        listed = self._timers("speedtest", "fstrim", "hoststats")
+        calls = []
+
+        def fake_run(cmd, timeout):
+            calls.append(cmd)
+            if "list-timers" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout=listed, stderr="")
+            return subprocess.CompletedProcess(cmd, 0, stderr="", stdout="\n".join((
+                _unit_block("fstrim.service", state="activating", sub="start",
+                            began=self.T - 90, ended=self.T - 604800),
+                _unit_block("speedtest.service", began=self.T - 100, ended=self.T - 34))))
+
+        degraded = []
+        with mock.patch.object(hs, "_run", side_effect=fake_run), \
+                mock.patch.object(hs.time, "time", return_value=self.T):
+            got = {t["unit"]: t for t in hs.list_timers(degraded)}
+        self.assertEqual(degraded, [])
+        self.assertEqual(len(calls), 2)
+        self.assertNotIn("hoststats.service", calls[1])
+        self.assertEqual((got["speedtest.timer"]["ended"], got["speedtest.timer"]["ok"],
+                          got["speedtest.timer"]["took_s"]), (self.T - 34, True, 66))
+        self.assertEqual((got["fstrim.timer"]["running"], got["fstrim.timer"]["since"]),
+                         (True, self.T - 90))
+        self.assertIs(got["hoststats.timer"]["running"], False)
+
+    def test_an_inventory_without_its_records_keeps_the_schedule_and_claims_no_run(self):
+        listed = self._timers("speedtest")
+
+        def fake_run(cmd, timeout):
+            if "list-timers" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout=listed, stderr="")
+            raise subprocess.TimeoutExpired(cmd, timeout)
+
+        degraded = []
+        with mock.patch.object(hs, "_run", side_effect=fake_run):
+            got = hs.list_timers(degraded)
+        self.assertEqual(degraded, ["timer run records unavailable"])
+        self.assertEqual((got[0]["next"], got[0]["running"]), (self.T + 3600, None))
+
+    def test_no_inventory_is_no_rows_and_says_so(self):
+        def fake_run(cmd, timeout):
+            return subprocess.CompletedProcess(cmd, 0, stdout="not json", stderr="")
+
+        degraded = []
+        with mock.patch.object(hs, "_run", side_effect=fake_run):
+            self.assertEqual(hs.list_timers(degraded), [])
+        self.assertEqual(degraded, ["timer inventory unavailable"])
 
 
 class TestKopiaBox(unittest.TestCase):

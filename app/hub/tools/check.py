@@ -556,6 +556,14 @@ const measure = () => ({
     nextHidden: document.getElementById("pane-next").classList.contains("hidden"),
     mineW: Math.round(document.getElementById("pane-mine").getBoundingClientRect().width),
     nextW: Math.round(document.getElementById("pane-next").getBoundingClientRect().width),
+    // What expected load ANNOUNCES, row by row ([[expected-load-shows-load]]). Which rows
+    // are in it is the pane's whole contract, and `nextHidden` cannot tell a pane holding
+    // the right three from one holding the wrong three. Through setText, so the settled
+    // value is `dataset.txt`.
+    next: [...document.querySelectorAll("#nextlist .jobrow")].map((el) => {
+      const txt = (sel) => { const e = el.querySelector(sel); return e ? (e.dataset.txt ?? e.textContent) : ""; };
+      return { what: txt(".what"), impact: txt(".impact"), raw: el.classList.contains("raw") };
+    }),
   },
 });
 
@@ -1264,6 +1272,104 @@ def assert_lapshot(m, r):
             n.get("count") == "6 done", repr(n.get("count")))
 
 
+def assert_load(m, r):
+    """What counts as load, and how a timer's run ends ([[expected-load-shows-load]],
+    [[timers-kestra-finished-work]]). The timer rows are hoststats' own, parsed from the
+    two outputs systemd gives it (preview.scenario_load), so each check reads the
+    collector and the page together.
+
+    Settled DOM only: what must be gone ended 200 s before the fixture was built, and what
+    must not have appeared yet began 3 s before it.
+    """
+    n = m.get("nodes") or {}
+    rows = {row["job"]: row for row in n.get("rows") or []}
+    nxt = (m.get("panes") or {}).get("next") or []
+    announced = [row["what"] for row in nxt]
+
+    # -- expected load: load, and not noise
+    r.check("load: expected load announces declared load, measured load and the backups",
+            announced == ["estate cleanup", "long-rebuild", "nightly backups · 3 services"],
+            repr(announced))
+    # ⭐ Asked as "nothing ELSE", never as a list of names to look for: a plumbing row that
+    # leaks draws under whatever label its map entry has — none — and a check that looked
+    # for `omada-stats` by name passed over it (found by breaking the rule on purpose).
+    noise = [w for w in announced
+             if w not in ("estate cleanup", "long-rebuild", "nightly backups · 3 services")]
+    r.check("load: nothing else is announced — not a quick run, a skip, plumbing or a "
+            "unit systemd does not know", not noise, f"announced: {noise}")
+    r.check("load: kestra's schedule is announced nowhere",
+            not [w for w in announced if w.startswith("kestra")], repr(announced))
+    r.check("load: the cache builder is never announced, however long it last built",
+            "nixcache builder" not in announced, repr(announced))
+    raw = {row["what"]: row["raw"] for row in nxt}
+    r.check("load: a unit nobody declared is marked as such where it is announced",
+            raw.get("long-rebuild") is True and raw.get("estate cleanup") is False, str(raw))
+
+    # -- in flight: the run, then its three minutes
+    drawn = ["WAN speed baseline", "estate cleanup", "SSD trim", "nixcache builder",
+             "pibuilder-fetch", "long-rebuild", "backup: forge, gitlab"]
+    missing = [j for j in drawn if j not in rows]
+    r.check("load: every run that counts drew, running or inside its three minutes",
+            not missing, f"missing {missing}; drew {sorted(rows)}")
+    r.check("load: a run that ended more than three minutes ago draws nothing, though it "
+            "is still on the wire", "old-rebuild" not in rows, repr(sorted(rows)))
+    quiet = sorted(j for j in rows if j not in drawn and j != "old-rebuild")
+    r.check("load: nothing else drew — not a run under a minute, plumbing, a skip or a "
+            "unit systemd does not know", not quiet, f"drawn: {quiet}")
+    if missing:
+        return
+    cls = {j: rows[j]["cls"].split() for j in drawn}
+    green, red = ["WAN speed baseline", "long-rebuild"], ["estate cleanup", "nixcache builder",
+                                                          "backup: forge, gitlab"]
+    live = ["SSD trim", "pibuilder-fetch"]
+    r.check("load: a clean exit holds green and a failed one red",
+            all("done" in cls[j] for j in green) and all("bad" in cls[j] for j in red),
+            str({j: " ".join(c) for j, c in cls.items()}))
+    r.check("load: a running row is neither",
+            not any({"done", "bad"} & set(cls[j]) for j in live),
+            str({j: " ".join(cls[j]) for j in live}))
+    r.check("load: a finished timer says it is done, and when",
+            rows["WAN speed baseline"]["note"].startswith("✓ done · "),
+            repr(rows["WAN speed baseline"]["note"]))
+    r.check("load: a failed timer says so in the unit's own word",
+            rows["estate cleanup"]["note"].startswith("failed (exit-code) · ")
+            and rows["nixcache builder"]["note"].startswith("failed (exit-code) · "),
+            f'{rows["estate cleanup"]["note"]!r} {rows["nixcache builder"]["note"]!r}')
+    r.check("load: a running declared row keeps what it costs as its note",
+            rows["SSD trim"]["note"] == "brief I/O load", repr(rows["SSD trim"]["note"]))
+    # ⭐ The one row for every backup: red when one of those that just ended failed, and it
+    # names that one — never the backup that ended outside the three minutes.
+    backup = rows["backup: forge, gitlab"]
+    r.check("load: the backup row names the backup that failed",
+            backup["note"].startswith("gitlab failed · "), repr(backup["note"]))
+    r.check("load: every one of these rows is msa2's, and none draws a track",
+            all(rows[j]["host"] == "msa2" and rows[j]["names"] == [] for j in drawn),
+            str({j: (rows[j]["host"], rows[j]["names"]) for j in drawn}))
+    r.check("load: the header counts running and done apart",
+            n.get("count") == "2 running · 5 done", repr(n.get("count")))
+
+
+def assert_loadrun(m, r):
+    """One row per key ([[timers-kestra-finished-work]]): while a backup runs the row is
+    that run. gitlab failed forty seconds before the fixture was built and forge is still
+    snapshotting — the row must not be a lap, and must not be two rows."""
+    n = m.get("nodes") or {}
+    rows = [row for row in n.get("rows") or []]
+    backups = [row for row in rows if row["job"].startswith("backup:")]
+    r.check("loadrun: a running backup is one live row, naming what runs",
+            [row["job"] for row in backups] == ["backup: forge"]
+            and not {"done", "bad"} & set(backups[0]["cls"].split()),
+            repr([(row["job"], row["cls"]) for row in backups]))
+    kestra = [row for row in rows if row["job"] == "kestra: taskmesh-sync"]
+    r.check("loadrun: a running kestra flow still draws its row",
+            len(kestra) == 1 and not {"done", "bad"} & set(kestra[0]["cls"].split()),
+            repr([(row["job"], row["cls"]) for row in kestra]))
+    r.check("loadrun: nothing is announced — no schedule is inside the hour",
+            (m.get("panes") or {}).get("next") == [], repr((m.get("panes") or {}).get("next")))
+    r.check("loadrun: the header counts two running and nothing done",
+            n.get("count") == "2 running", repr(n.get("count")))
+
+
 def assert_ends(m, r):
     """How the producers behind hoststats end ([[hoststats-finished-work]]): the fixture is
     the COLLECTOR's own output for queues the harness builds (preview.scenario_ends), so each
@@ -1826,6 +1932,8 @@ PLAN = {
     "laps": (assert_laps, False),
     "lapshot": (assert_lapshot, False),
     "ends": (assert_ends, False),
+    "load": (assert_load, False),
+    "loadrun": (assert_loadrun, False),
     "whisperlast": (lambda m, r: assert_whisperlast(m, r, True), False),
     "whisperlastunread": (lambda m, r: assert_whisperlast(m, r, False), False),
     "whisperlastbare": (lambda m, r: assert_whisperlast(m, r, False), False),
@@ -2068,9 +2176,16 @@ def render(chromium: str, url: str, motion: bool = False) -> dict:
     if not motion:
         argv.append("--force-prefers-reduced-motion")
     argv += ["--window-size=1920,1080", "--virtual-time-budget=12000", "--dump-dom", url]
-    out = subprocess.run(argv, capture_output=True, text=True, timeout=180).stdout
-    m = re.search(r"CHECK (\{.*\})", out, re.S)
+    run = subprocess.run(argv, capture_output=True, text=True, timeout=180)
+    m = re.search(r"CHECK (\{.*\})", run.stdout, re.S)
     if not m:
+        # A browser that never STARTED reports the same silence as a page that threw, and
+        # only its own last words tell the two apart (2026-10-06: a shell that exported
+        # LD_LIBRARY_PATH, and a chromium that died on a glibc it did not ship with — on
+        # every scenario, unmodified main included).
+        if run.returncode != 0 and not run.stdout.strip():
+            sys.exit(f"the browser exited {run.returncode} before it drew anything — its "
+                     f"last words: {run.stderr.strip()[-400:] or '(none)'}")
         sys.exit("the probe never reported — is the page throwing? "
                  "re-run preview.py on the same fixtures and open the console")
     return json.loads(m.group(1))
