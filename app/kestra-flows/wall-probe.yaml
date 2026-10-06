@@ -1,0 +1,47 @@
+# wall-probe — a run of a chosen length that ends the way it is told to.
+#
+# WHY IT EXISTS (Daniel, 2026-10-06; docs/tasks/timers-kestra-finished-work.md). The wall
+# draws a flow as a lane only once a run has lasted a minute, and holds it three minutes
+# after it ends, green or red (app/hub/README.md, "a kestra flow ends where Kestra says it
+# did"). Nothing on the estate runs that long on demand: the hourly sync takes half a
+# minute, and the archive only when there is a build to archive. And nothing can be made to
+# fail cheaply — every scheduled flow's `errors:` tells Matrix and pushes a red heartbeat
+# to Gatus, which pages. This flow is the lane's drill: it waits, then passes or fails.
+#
+# ⭐ NO `errors:` BLOCK AND NO TRIGGER, ON PURPOSE. A red run here reaches nobody: no
+# message, no heartbeat, no page — only the wall, which is the thing being looked at. Give
+# it either and it stops being free to fire. It is started by hand (Execute in the UI) or
+# through the API, never by a schedule.
+#
+# `seconds` under 60 is a run under the wall's bar: it draws nothing, which is also worth
+# seeing. About 150 shows the lane WHILE it runs — the collector looks once a minute, so a
+# run of 75 s is usually seen only as its lap.
+id: wall-probe
+namespace: manamesh
+description: Wait `seconds`, then end as `verdict` says — the drill for the wall's kestra lane. Pages nobody when it fails.
+
+labels:
+  service: hub
+  owner: daniel
+
+inputs:
+  - id: seconds
+    type: INT
+    defaults: 75
+  - id: verdict
+    type: SELECT
+    values: ["pass", "fail"]
+    defaults: pass
+
+tasks:
+  - id: wait
+    type: io.kestra.plugin.core.flow.Sleep
+    duration: "PT{{ inputs.seconds }}S"
+
+  - id: end
+    type: io.kestra.plugin.core.flow.If
+    condition: "{{ inputs.verdict == 'fail' }}"
+    then:
+      - id: fail
+        type: io.kestra.plugin.core.execution.Fail
+        errorMessage: "wall-probe was asked to fail. Nothing is wrong."

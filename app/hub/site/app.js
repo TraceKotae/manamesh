@@ -1194,12 +1194,13 @@ const fmtT = (s) => new Date(s * 1000).toLocaleTimeString("de-DE",
 // and a wall card listing tomorrow 05:05 at noon was schedule cosplay.
 const SCHED_WINDOW_S = 3600;
 
-// -> { running, queue } — everything that renders is load; classification happened
-// above and at the bar. `running` is the in-flight zone's rows: a unit mid-run, and one
-// whose run has just ENDED, for its three minutes (`fin`, with the lap's class and note —
-// [[timers-kestra-finished-work]]). Pipelines render NOWHERE here since the strip
-// redesign — running AND queued, they are the in-flight zone's whole subject (one fact,
-// one instrument), and deploy APPLY is its landing strip.
+// -> { running, queue } — msa2's timer units, the backups among them. Everything that
+// renders is load; classification happened above and at the bar. `running` is the
+// in-flight zone's rows: a unit mid-run, and one whose run has just ENDED, for its three
+// minutes (`fin`, with the lap's class and note — [[timers-kestra-finished-work]]).
+// Pipelines render NOWHERE here since the strip redesign — running AND queued, they are
+// the in-flight zone's whole subject (one fact, one instrument), and deploy APPLY is its
+// landing strip.
 function jobRows(d) {
   const now = Date.now() / 1000;
   // A run's age and a lap are read on the PAYLOAD's clock, like every lap: the wall Pi
@@ -1286,22 +1287,18 @@ function jobRows(d) {
     }
   }
 
-  // Not timer-driven, but very much running work when active. The CI rows that
-  // used to join them (2026-08-02) render on the zone's pipes now; kestra flows
-  // are the box's own work and stay. These rows still leave the moment a flow stops:
-  // how a flow ended is the next session of [[wall-finished-work]].
-  for (const j of d.kestra_jobs?.running ?? []) {
-    const label = `kestra: ${j.flow ?? j.id ?? "?"}`;
-    running.push({ key: `job|${label}`, label });
-  }
-
-  // ⭐ Kestra's schedule is announced NOWHERE for now ([[expected-load-shows-load]]). It
-  // used to join the queue at hourly-or-rarer cadence (Daniel, 2026-08-04: "everything
-  // thats 60min+ gets a row"), read off the trigger's cron — and a cadence is not a
-  // cost: measured on msa2 over the 24 h to 2026-10-06, 578 runs, the longest 46 s, and
-  // the hourly sync that sat in expected load around the clock took 35 s. The bar above
-  // needs what a flow's last run took, which kestra-stats does not ship yet; a flow that
-  // runs a minute or longer comes back with the session that measures it.
+  // Kestra's flows left this function on 2026-10-06 ([[timers-kestra-finished-work]]):
+  // kestra-stats writes a run as a contract lane once it has lasted LOAD_MIN_S — the bar
+  // above, applied in the collector and held equal to this constant by the gate — and
+  // keeps it on the wire when it ends, so `contractLanes` draws it and its lap with no
+  // code here. Until then every flow a tick caught drew as a bare row and vanished.
+  //
+  // ⭐ Kestra's schedule is announced NOWHERE, and is no longer on the feed (Daniel,
+  // 2026-10-06, on the agent's proposal). It used to join the queue at hourly-or-rarer
+  // cadence, read off the trigger's cron — and a cadence is not a cost. Nor does a flow's
+  // last run say what its next will take: measured on msa2, 651 hourly syncs in thirty
+  // days, seven of them a minute or longer, and each of the seven followed by a short one.
+  // A flow shows itself by running long, and holds its three minutes after.
 
   queue.sort((a, b) => a.at - b.at);
   return { running, queue };
@@ -1580,8 +1577,8 @@ function lapOf(ended, acts, note, at) {
 }
 
 // Every contract-shaped job, whatever produced it — and NOTHING in this function knows
-// what any of them are. That is the whole of the contract's promise: kestra, kopia and
-// the nix builders become a collector change and no hub change at all.
+// what any of them are. That is the whole of the contract's promise: kopia and the nix
+// builders become a collector change and no hub change at all, as kestra's flows did.
 //
 // A record with no `host` draws "?" rather than borrowing msa2's name. The producer is
 // wrong and the wall says so — the alternative is the bug this contract replaced, where
@@ -2669,8 +2666,8 @@ function renderHost(d, tick = false) {
   lastPress = renderPressBand(d);
 
   // Every long-running thing becomes ONE lane list, whatever produced it. Pipelines
-  // arrive as stations. A running timer or flow has no numerator at all, so it gets
-  // NO track rather than a bar pretending to measure something.
+  // arrive as stations. A running timer has no numerator at all, so it gets NO track
+  // rather than a bar pretending to measure something.
   const jobs = jobRows(d);
   const lanes = (model.mode === "live" ? model.strips : []).map(laneFromStrip);
   // The landed LAP survives the relayout: for ~10 minutes after a change settles the
@@ -2682,11 +2679,11 @@ function renderHost(d, tick = false) {
     lanes.push({ key: "landed", host: "estate", job: model.landedLine,
                  note: "", cls: "done", fin: true, kind: "none" });
   }
-  // The timer/kestra rows: msa2's own units by construction (its timer grid, its
-  // kopia services, its kestra pod), so the host is a fact here and not a guess.
-  // These have no acts yet — a running timer with no numerator gets NO track rather
-  // than a bar pretending to measure something. Each one that learns to report joins
-  // the contract lanes below instead, and this loop shrinks.
+  // The timer rows: msa2's own units by construction (its timer grid, its kopia
+  // services), so the host is a fact here and not a guess. These have no acts yet — a
+  // running timer with no numerator gets NO track rather than a bar pretending to
+  // measure something. Each one that learns to report joins the contract lanes below
+  // instead, and this loop shrinks: kestra's flows left it on 2026-10-06.
   // A row whose run has ENDED arrives with its lap (`fin`): the same key, so the lane
   // completes in place, receded and green or red, its note the verdict and the minute.
   for (const r of jobs.running) {

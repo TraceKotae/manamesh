@@ -63,9 +63,11 @@ places a row can show — announced here, drawn while it runs, held three minute
 - **known plumbing stays out however long it runs**: a map entry with no label, and a name
   ending in `-stats`, `-reporter`, `-verify`, `-watch` or `-probe`. Their failures are the
   spine's to say;
-- **kestra's schedule is announced nowhere for now.** A cadence is not a cost: in the 24 h
-  to 2026-10-06 msa2 ran 578 flows, the longest 46 s. A flow that runs a minute or longer
-  comes back when kestra-stats ships what a run took ([[wall-finished-work]]'s next session).
+- **kestra's schedule is announced nowhere, and is not on the feed** (Daniel, 2026-10-06,
+  on the agent's proposal). A cadence is not a cost, and what a flow's last run took does
+  not say what its next will: of 651 hourly syncs in thirty days seven took a minute or
+  longer, and each of the seven was followed by a short one. A flow shows itself by running
+  long, and holds its three minutes after — *a kestra flow ends*, below.
 
 On that day's records the bar keeps exactly what the map already called major — 66 s to
 11 min — and the forge's backup; the longest thing it leaves out is a collector at 31 s.
@@ -157,7 +159,7 @@ advance.
   non-blocking lock.
 - **Every data card is still read-only.** Each is a host
   file-contract bind-mounted read-only — `/var/lib/hoststats/latest.json` (~5 s timer,
-  `hosts/msa2/hoststats.nix`, schema `hoststats/v6` — two lanes since v4: vitals every tick,
+  `hosts/msa2/hoststats.nix`, schema `hoststats/v8` — two lanes since v4: vitals every tick,
   the heavy disk/pool/backup probes on a 60 s in-script TTL stamped `heavy_at`; it also relays the other boxes'
   storage truth: `nas_pool` read off the tank NFS mount that nas writes onto, and
   `kopia_box` polled from wt0:8731 with a cached fallback, and `pis` — each Pi's own
@@ -185,7 +187,7 @@ advance.
   statuses (`/api/estate`, the app/status precedent).
   Two feeds ride INSIDE hoststats rather than earning routes of their own, because
   they belong beside the running jobs at the same 5 s cadence: `kestra-stats`
-  (running flows and the schedule) and `ci-stats`
+  (Kestra's runs past a minute, as contract lanes in `jobs`) and `ci-stats`
   (`hosts/msa2/ci-stats.nix`, schema `ci-stats/v5` — the forge gate and the in-house
   GitLab pipelines, two instances: per-stage detail on every LIVE pipeline, the
   delivery row's main/deploy gap + red gate rows + gate median, since v3 its
@@ -859,9 +861,9 @@ states, and the third is absence:
 | **hidden** | `display:none`. An idle, fresh estate has no strip at all. |
 
 Since 2026-08-22 those strips are **lanes** in one list rather than a zone of their own:
-a pipeline arrives as a lane whose track is its stations, a running timer or flow as a
-lane with NO track (it has no numerator, and a bar pretending otherwise would be a lie),
-and the landed lap as a quiet `done` lane. Every lane names its HOST first, because
+a pipeline arrives as a lane whose track is its stations, a running timer as a lane
+with NO track (it has no numerator, and a bar pretending otherwise would be a lie), a
+kestra flow as one station that orbits, and the landed lap as a quiet `done` lane. Every lane names its HOST first, because
 "which box is busy" is half the question the wall is asked.
 
 ⭐ **Finished work holds three minutes, one way** ([[hub-finished-lap]], 2026-09-29; Daniel:
@@ -885,9 +887,11 @@ below, and `check.py --scenario ends` gates them from the collectors' own output
 ended is bounded by time, never by a count: every row that ended inside five minutes is on
 the feed, and past a guard of fifty the feed says in `degraded` what it left out. msa2's
 timer units and its backups hold theirs since [[timers-kestra-finished-work]], from
-systemd's own record of the run (*a timer's run ends*, below; `check.py --scenario load`).
-Still to adopt it, and leaving the moment they end: kestra's flows (the same task's second
-half), and a publish that belongs to no recording — a note written by hand or by a chat,
+systemd's own record of the run (*a timer's run ends*, below; `check.py --scenario load`),
+and kestra's flows from Kestra's own record of each run (*a kestra flow ends*, below;
+`check.py --scenario kestra`).
+Still to adopt it, and leaving the moment it ends: a publish that belongs to no recording
+— a note written by hand or by a chat,
 whose pipeline draws as a bare `rec · <repo>` strip on the meetings repo if a tick catches
 its few seconds ([[publish-refusal-unseen]] is where a publish gets a lane of its own).
 
@@ -1082,6 +1086,52 @@ kopia unit that runs is a backup timer's.
 over records in systemd's own format): on the day it landed every unit on msa2 had last
 exited clean.
 
+⭐ **A kestra flow ends where Kestra says it did** ([[timers-kestra-finished-work]]; Daniel's
+calls of 2026-10-06, each on the agent's proposal). Until then every flow a tick happened to
+catch drew as a bare row — the half-minute hourly sync among them — and left the moment it
+stopped, with nothing said about how it ended. kestra-stats (`hosts/msa2/kestra-stats.nix`)
+now writes a run as a contract lane, `kestra · <flow>` with one station, and hoststats
+relays it into `jobs`. This file has no kestra code left.
+
+- **The bar is the timers' bar, a minute.** A run in flight is a lane once it was a minute
+  old when the collector looked; a run that ended is one when it took a minute. Everything
+  shorter draws nowhere — on msa2 that is nearly every run. The collector applies the bar,
+  because a contract record arrives with nothing here to judge it, and the gate holds its
+  number equal to this page's `LOAD_MIN_S`.
+- **How it ended is Kestra's own word.** `SUCCESS` is green, `✓ done · 14:02`. `FAILED` is
+  red, `run failed · 14:02`. `WARNING` is green and says so, `✓ done, with warnings ·
+  14:02`: it is what a failure the flow itself allows leaves behind — an expired artifact
+  in the archive — and no flow's `errors:` fires on it. `KILLED` and `CANCELLED` are no
+  verdict, the rule a cancelled pipeline has: somebody stopped the run, or an overlapping
+  one was turned away, and its lane leaves without a lap.
+- **The end is Kestra's stamp**, kept on the wire five minutes, so a run that ended while
+  nobody watched still shows what is left of its lap to a wall opened inside it.
+- **A child rides its parent.** A run another flow started draws only when its parent is
+  not on the wall: the archive's children are `edgewalk-artifacts`' lane, while a run a
+  webhook flow started draws as itself, because the doorbell ended in half a second. A
+  parent that swallows a child's failure by design is green; the child's own `errors:` has
+  told Matrix.
+- **One row per run.** The lane's key is the execution, so a run restarted in place walks
+  on under it. The collector asks for the runs in flight first and the ended ones second,
+  and a run both answers hold is the ended one.
+
+⚠ The collector looks every 55 s, so a lane first shows between one and two minutes into a
+run, a run of one to two minutes is usually seen only as its lap, and a lap turns up to a
+tick late and holds what is left of its three minutes — the recordings' rule, and the same
+lever.
+
+**Firing it on purpose.** Nothing on the estate runs past a minute on demand, and every
+scheduled flow's failure pages. `wall-probe` (`app/kestra-flows/wall-probe.yaml`) waits as
+long as it is told and then passes or fails as it is told; it has no schedule and no
+`errors:` block, so a red run reaches nobody — the one red lap on this wall that can be
+staged for nothing.
+
+`check.py --scenario kestra` gates the shapes from kestra-stats' own `snapshot()`, relayed
+by hoststats' own relay; the rules above are the collector's unit tests. What Kestra's
+search does that is easy to get wrong — it answers for eight days unless told otherwise,
+bounds every time filter by a run's START, and sorts durations as text — is written at the
+top of `kestra_stats.py`.
+
 #### the job contract — what a producer emits (ADR-0081)
 
 Since 2026-08-28 a lane is not something the display is taught, one producer at a time.
@@ -1123,8 +1173,9 @@ derived at render time from `since`, `k/n` and `eta`.
 ⭐ **A record with no `host` draws `?`** rather than borrowing the relaying box's name.
 The producer is wrong and the wall says so.
 
-`jobRows` survives for msa2's timers and kestra flows, which have no numerator to report
-and draw as trackless lanes; each one leaves that loop as its producer joins the contract.
+`jobRows` survives for msa2's timers, which have no numerator to report and draw as
+trackless lanes; each one leaves that loop as its producer joins the contract, as kestra's
+flows did on 2026-10-06 (*a kestra flow ends*, above).
 The timer rows hold their lap there meanwhile, built by the page from the row's own `ended`.
 The press is a contract producer whose renderer stays specialised — its band is a valley
 profile, not a lane — and it owes the contract per-station stamps and an explicit skip

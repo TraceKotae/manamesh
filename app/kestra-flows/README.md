@@ -30,3 +30,18 @@ image *tag* (`python:3.13-alpine`), ours does not carry one, and its 3.13 fallba
 to be right. Setting `pythonVersion:` in a flow would only create a second home for a
 version nixpkgs already owns; it stays unset on purpose, and it affects nothing unless a
 task declares `dependencies:` (none does).
+
+## `wall-probe` — the one flow that exists to be run by hand
+
+Most flows here do the estate's work on a schedule. `wall-probe` does nothing: it waits
+for as long as it is told and then passes or fails as it is told. It is the drill for the
+wall's kestra lane, which draws a flow only once a run has lasted a minute and holds it
+three minutes after it ends, green or red (`app/hub/README.md`, *a kestra flow ends where
+Kestra says it did*).
+
+It has **no schedule and no `errors:` block, on purpose**: every other flow's failure tells
+Matrix and reds a Gatus heartbeat, so none of them can be failed for a look. A red
+`wall-probe` reaches nobody — keep it that way. Start it with **Execute** in the UI, or
+through the API from msa2 the way `agenda-control` rings taskmesh
+(`hosts/msa2/agenda-control/agenda_control.py`, `ring_taskmesh`). Its inputs: `seconds`
+(default 75; about 150 to see the lane while it runs) and `verdict` (`pass` or `fail`).

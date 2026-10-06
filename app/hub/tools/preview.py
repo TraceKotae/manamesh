@@ -845,7 +845,8 @@ def scenario_idle(fx):
     """The resting state this panel is designed around: nothing wrong, nothing
     on — and since the rebuild, NO ZONE AT ALL. The ledger holds the facts."""
     host = fx["host"]
-    host.setdefault("kestra_jobs", {}).update({"running": []})
+    host["jobs"] = [j for j in (host.get("jobs") or [])
+                    if not str(j.get("id", "")).startswith("kestra/")]
     host["ci"] = {"gitlab": [idle_row("manamesh"), idle_row("edgewalk"),
                              forge_row(mrs={"open": 2})]}
     host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
@@ -980,7 +981,6 @@ def scenario_laps(fx):
     host["recordings"] = {"sessions": []}
     host["obsidianai"] = {"jobs": [], "queue": {"claude": 0, "transcribe": 0, "speech": 0}}
     host["whisper"] = {"job": None, "last": None, "engine": None}
-    host.setdefault("kestra_jobs", {}).update({"running": []})
     host["kopia_active"] = []
     for t in host.get("timers") or []:
         t["running"] = False
@@ -1329,7 +1329,6 @@ def scenario_ends(fx):
     host["ci"] = {"gitlab": [{**idle_row("manamesh"), "recent": []},
                              {**idle_row("edgewalk"), "recent": []},
                              forge_row(recent=[])]}
-    host.setdefault("kestra_jobs", {}).update({"running": []})
     host["kopia_active"] = []
     for t in host.get("timers") or []:
         t["running"] = False
@@ -1411,7 +1410,8 @@ def scenario_load(fx):
                             running: one red lap naming gitlab. nextcloud ended 250 s
                             ago — on the wire, outside the three minutes, not named.
                             The nightly window opens in 40 min: one line in the queue
-    Kestra's schedule (the hourly sync in 25 min, a daily flow) is announced nowhere.
+    Kestra's flows are not here: they are contract lanes with a scenario of their own
+    (`kestra`), and their schedule is on the feed no more.
     """
     hs = _hoststats_collector()
     host = fx["host"]
@@ -1450,11 +1450,6 @@ def scenario_load(fx):
     assert rows["silverbullet-users-hourly.timer"].get("took_s") == 1
     assert rows["omada-stats.timer"].get("took_s") == 90
     assert "ended" not in rows["agenda-stats.timer"] and "took_s" not in rows["ghost.timer"]
-    host["kestra_jobs"] = {"running": [], "next": [
-        {"flow": "taskmesh-sync", "trigger": "hourly", "cron": "0 0-2,5-23 * * *",
-         "at": now + 25 * 60},
-        {"flow": "calendar-agenda", "trigger": "daily_morning", "cron": "35 6 * * *",
-         "at": now + 50 * 60}]}
     _load_quiet(host)
     return fx
 
@@ -1462,8 +1457,7 @@ def scenario_load(fx):
 def scenario_loadrun(fx):
     """`load`'s other half: while a backup RUNS, the row is that run and nothing else —
     gitlab failed 40 s ago, but forge is still snapshotting, so one row per key says
-    `backup: forge`, live, and holds no lap. And a kestra flow that a tick caught still
-    draws as it did (how a flow ends is the goal's next session)."""
+    `backup: forge`, live, and holds no lap."""
     fx = scenario_load(fx)
     hs = _hoststats_collector()
     host = fx["host"]
@@ -1475,8 +1469,118 @@ def scenario_loadrun(fx):
          {"state": "failed", "sub": "failed", "result": "exit-code",
           "began": now - 87, "ended": now - 40}),
     ])
-    host["kestra_jobs"] = {"running": [{"flow": "taskmesh-sync", "namespace": "manamesh",
-                                        "started_at": _iso(now - 20)}], "next": []}
+    return fx
+
+
+def _kestra_collector():
+    """kestra-stats itself, loaded from its own file (the `_statuspage_collector` rule):
+    the lanes `kestra` draws are what ITS `snapshot()` writes for the two search answers
+    this harness gives it, relayed by hoststats' own relay — never a record written here."""
+    path = os.path.join(HERE, "..", "..", "..", "hosts", "msa2", "kestra-stats",
+                        "kestra_stats.py")
+    spec = importlib.util.spec_from_file_location("kestra_stats", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _kestra_run(rid, flow, state, began, took=None, parent=None):
+    """One execution as Kestra's executions/search returns it (1.3.37, the keys read on
+    msa2 on 2026-10-06): `began` is its start as an epoch, `took` its length — None while
+    it is in flight. A run another flow started names that run in its trigger."""
+    from datetime import datetime, timezone
+    stamp = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat().replace("+00:00", "Z")  # noqa: E731
+    state_doc = {"current": state, "startDate": stamp(began),
+                 "histories": [{"state": "CREATED", "date": stamp(began)}]}
+    if took is not None:
+        state_doc.update({"endDate": stamp(began + took), "duration": f"PT{took}S"})
+    run = {"id": rid, "namespace": "manamesh", "flowId": flow, "flowRevision": 1,
+           "state": state_doc, "originalId": rid, "deleted": False, "taskRunList": [],
+           "labels": [{"key": "system.correlationId", "value": parent or rid}]}
+    run["trigger"] = ({"id": "one", "type": "io.kestra.plugin.core.flow.Subflow",
+                       "variables": {"executionId": parent, "taskId": "one"}} if parent else
+                      {"id": "tick", "type": "io.kestra.plugin.core.trigger.Schedule",
+                       "variables": {"date": stamp(began)}})
+    return run
+
+
+def scenario_kestra(fx):
+    """Kestra's flows as lanes, and how a run ENDS ([[timers-kestra-finished-work]]) — and
+    nothing here is a hand-written record: two search answers in Kestra's own shape go
+    through kestra-stats' own `snapshot()` and hoststats' own relay.
+
+    In flight:
+      kestra · edgewalk-artifacts   running for 12 min: a live lane, one station, orbiting
+        edgewalk-archive-one        its child, running for 5 min: NOTHING — it rides the
+                                    parent's lane
+      taskmesh-sync                 running for 20 s: nothing — under the bar, a minute
+      kestra · media-rescan         running for 130 s, started by a doorbell that ended in
+                                    0.4 s: it draws as itself
+    Ended:
+      kestra · wall-probe           passed 60 s ago after 75 s: its lap, "✓ done"
+      kestra · exec-heartbeat       FAILED 45 s ago after 71 s: red, "run failed"
+        matrix-notify               the message its `errors:` sent, 0.5 s: nothing
+      kestra · calendar-agenda      ended with WARNINGS 50 s ago after 90 s: green, and
+                                    it says so
+      gmail-sort                    KILLED 40 s ago after ten minutes: no verdict, nothing
+      games-reaper                  CANCELLED 30 s ago (an overlap turned away): nothing
+      taskmesh-smoke                passed 20 s ago after 35 s: nothing — under the bar
+      old-flow                      passed 200 s ago after 5 min: still on the wire, its
+                                    lap is OVER
+    Nothing of Kestra's is announced in expected load. Every other source is emptied so
+    the header's count is exact.
+    """
+    import tempfile
+
+    ks = _kestra_collector()
+    hs = _hoststats_collector()
+    host = fx["host"]
+    now = _now()
+    going = lambda rid, flow, secs, **kw: _kestra_run(rid, flow, "RUNNING", now - secs, **kw)  # noqa: E731
+    gone = lambda rid, flow, state, ago, took, **kw: _kestra_run(  # noqa: E731
+        rid, flow, state, now - ago - took, took, **kw)
+    in_flight = [going("ARCHIVE", "edgewalk-artifacts", 720),
+                 going("ARCHIVE-1", "edgewalk-archive-one", 300, parent="ARCHIVE"),
+                 going("SYNC", "taskmesh-sync", 20),
+                 going("RESCAN", "media-rescan", 130, parent="BELL")]
+    # Newest end first, as the collector asks for them.
+    finished = [gone("SMOKE", "taskmesh-smoke", "SUCCESS", 20, 35),
+                gone("REAPER", "games-reaper", "CANCELLED", 30, 0.1),
+                gone("SORT", "gmail-sort", "KILLED", 40, 600),
+                gone("HEART", "exec-heartbeat", "FAILED", 45, 71),
+                gone("NOTIFY", "matrix-notify", "SUCCESS", 45.2, 0.5, parent="HEART"),
+                gone("AGENDA", "calendar-agenda", "WARNING", 50, 90),
+                gone("PROBE", "wall-probe", "SUCCESS", 60, 75),
+                gone("BELL", "media-rescan-hook", "SUCCESS", 129.6, 0.4),
+                gone("OLD", "old-flow", "SUCCESS", 200, 300)]
+
+    def answer(base, resolve, user, password, states, size, sort):
+        return (in_flight, len(in_flight)) if states == ks.IN_FLIGHT else (finished, 89081)
+
+    ks.search = answer
+    env = {"KESTRA_URL": "https://kestra.invalid", "KESTRA_RESOLVE": "kestra.invalid:443:192.0.2.1",
+           "KESTRA_USER": "nobody", "KESTRA_PASSWORD": "none"}
+    kept = {k: os.environ.get(k) for k in env}
+    os.environ.update(env)
+    try:
+        snap = ks.snapshot(now)
+    finally:
+        for k, v in kept.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    assert not snap["degraded"], snap["degraded"]
+    # ⭐ The scenario's own premise, checked where it is built: the run that ended 200 s
+    # ago is STILL ON THE WIRE. The page must draw nothing for it, and a fixture that had
+    # quietly stopped carrying it would let that assertion pass for the wrong reason.
+    assert [j["id"] for j in snap["jobs"] if j.get("ended") == now - 200] == ["kestra/OLD"], snap
+
+    _load_quiet(host)
+    host["timers"] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        hs.KESTRA_STATS = os.path.join(tmp, "latest.json")
+        ks.emit(snap, hs.KESTRA_STATS)
+        degraded: list[str] = []
+        host["jobs"] = hs.kestra_jobs(degraded)
+        assert not degraded, degraded
     return fx
 
 
@@ -1963,6 +2067,7 @@ SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "bots": scenario_bots, "done": scenario_done, "laps": scenario_laps,
              "lapshot": scenario_lapshot, "ends": scenario_ends,
              "load": scenario_load, "loadrun": scenario_loadrun,
+             "kestra": scenario_kestra,
              "jobs": scenario_jobs, "piround": scenario_piround,
              "ttslanes": scenario_ttslanes, "speak": scenario_speak,
              "netbird": scenario_netbird,

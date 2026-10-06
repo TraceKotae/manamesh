@@ -1423,8 +1423,6 @@ def assert_load(m, r):
              if w not in ("estate cleanup", "long-rebuild", "nightly backups · 3 services")]
     r.check("load: nothing else is announced — not a quick run, a skip, plumbing or a "
             "unit systemd does not know", not noise, f"announced: {noise}")
-    r.check("load: kestra's schedule is announced nowhere",
-            not [w for w in announced if w.startswith("kestra")], repr(announced))
     r.check("load: the cache builder is never announced, however long it last built",
             "nixcache builder" not in announced, repr(announced))
     raw = {row["what"]: row["raw"] for row in nxt}
@@ -1486,14 +1484,79 @@ def assert_loadrun(m, r):
             [row["job"] for row in backups] == ["backup: forge"]
             and not {"done", "bad"} & set(backups[0]["cls"].split()),
             repr([(row["job"], row["cls"]) for row in backups]))
-    kestra = [row for row in rows if row["job"] == "kestra: taskmesh-sync"]
-    r.check("loadrun: a running kestra flow still draws its row",
-            len(kestra) == 1 and not {"done", "bad"} & set(kestra[0]["cls"].split()),
-            repr([(row["job"], row["cls"]) for row in kestra]))
     r.check("loadrun: nothing is announced — no schedule is inside the hour",
             (m.get("panes") or {}).get("next") == [], repr((m.get("panes") or {}).get("next")))
-    r.check("loadrun: the header counts two running and nothing done",
-            n.get("count") == "2 running", repr(n.get("count")))
+    r.check("loadrun: the header counts one running and nothing done",
+            n.get("count") == "1 running", repr(n.get("count")))
+
+
+def assert_kestra(m, r):
+    """Kestra's flows as lanes, and how a run ends ([[timers-kestra-finished-work]]). The
+    fixture is kestra-stats' own `snapshot()` for two search answers in Kestra's shape,
+    relayed by hoststats' own relay (preview.scenario_kestra) — so each check reads the
+    collector and the page together, and the page has no kestra code to read.
+
+    Settled DOM only: what must be gone ended 200 s before the fixture was built, and what
+    must not have appeared yet began 20 s before it.
+    """
+    n = m.get("nodes") or {}
+    order = [row["job"] for row in n.get("rows") or []]
+    rows = {row["job"]: row for row in n.get("rows") or []}
+    live = ["kestra · edgewalk-artifacts", "kestra · media-rescan"]
+    green = ["kestra · calendar-agenda", "kestra · wall-probe"]
+    red = ["kestra · exec-heartbeat"]
+    drawn = live + green + red
+    missing = [j for j in drawn if j not in rows]
+    r.check("kestra: every run past a minute drew, running or inside its three minutes",
+            not missing, f"missing {missing}; drew {sorted(rows)}")
+    # ⭐ Asked as "nothing ELSE", never as a list of names to look for (`load`'s lesson).
+    quiet = sorted(j for j in rows if j not in drawn)
+    r.check("kestra: nothing else drew — not a run under a minute, a waited-on child, a "
+            "doorbell, a killed or a cancelled run, or a lap that is over",
+            not quiet, f"drawn: {quiet}")
+    announced = [row["what"] for row in (m.get("panes") or {}).get("next") or []]
+    r.check("kestra: nothing is announced in expected load", announced == [], repr(announced))
+    if missing:
+        return
+    cls = {j: rows[j]["cls"].split() for j in drawn}
+    r.check("kestra: a run that passed holds green and one that failed red",
+            all("done" in cls[j] for j in green) and all("bad" in cls[j] for j in red),
+            str({j: " ".join(c) for j, c in cls.items()}))
+    r.check("kestra: a running flow is neither",
+            not any({"done", "bad"} & set(cls[j]) for j in live),
+            str({j: " ".join(cls[j]) for j in live}))
+    # One station, and no numerator behind it: it orbits rather than filling, and the
+    # note is the wall's own — the station and how long, never prose from the collector.
+    archive = rows["kestra · edgewalk-artifacts"]
+    r.check("kestra: a running flow is one station that orbits, with how long it has run",
+            archive["names"] == ["run"] and archive["st"] == ["run"]
+            and archive["indet"] == [True] and archive["note"] == "run · 12m",
+            f"{archive['names']} {archive['st']} {archive['indet']} {archive['note']!r}")
+    probe = rows["kestra · wall-probe"]
+    r.check("kestra: a flow that passed ticks its station and says it is done, and when",
+            probe["st"] == ["ok"] and probe["note"].startswith("✓ done · "),
+            f"{probe['st']} {probe['note']!r}")
+    heart = rows["kestra · exec-heartbeat"]
+    r.check("kestra: a flow that failed crosses its station and says so",
+            heart["st"] == ["bad"] and heart["note"].startswith("run failed · "),
+            f"{heart['st']} {heart['note']!r}")
+    # Daniel, 2026-10-06: WARNING is what a failure the flow allows leaves — green, and
+    # it says so in Kestra's sense rather than passing as a clean run.
+    agenda = rows["kestra · calendar-agenda"]
+    r.check("kestra: a flow that ended with warnings is green and says so",
+            agenda["st"] == ["ok"] and agenda["note"].startswith("✓ done, with warnings · "),
+            f"{agenda['st']} {agenda['note']!r}")
+    r.check("kestra: every lane is msa2's",
+            all(rows[j]["host"] == "msa2" for j in drawn),
+            str({j: rows[j]["host"] for j in drawn}))
+    # Oldest start first, whatever a run's state: a lane keeps the slot it walked in when
+    # it ends, and the doorbell's child sits among the laps that began before it.
+    r.check("kestra: a finished lane keeps its slot among the ones still running",
+            order == ["kestra · edgewalk-artifacts", "kestra · calendar-agenda",
+                      "kestra · wall-probe", "kestra · media-rescan", "kestra · exec-heartbeat"],
+            repr(order))
+    r.check("kestra: the header counts running and done apart",
+            n.get("count") == "2 running · 3 done", repr(n.get("count")))
 
 
 def assert_ends(m, r):
@@ -2060,6 +2123,7 @@ PLAN = {
     "ends": (assert_ends, False),
     "load": (assert_load, False),
     "loadrun": (assert_loadrun, False),
+    "kestra": (assert_kestra, False),
     "whisperlast": (lambda m, r: assert_whisperlast(m, r, True), False),
     "whisperlastunread": (lambda m, r: assert_whisperlast(m, r, False), False),
     "whisperlastbare": (lambda m, r: assert_whisperlast(m, r, False), False),

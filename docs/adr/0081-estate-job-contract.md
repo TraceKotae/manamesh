@@ -138,7 +138,14 @@ fixes the shape so that when it lands it is not a seventh dialect.
   (2026-08-28) — a failure branch that has never executed is unshipped code.
 - **`jobRows` is not deleted.** Its rows are msa2 timers and kestra flows with no
   numerator to report; they keep drawing as trackless lanes and each one leaves that loop
-  as its producer joins the contract.
+  as its producer joins the contract. [amended 2026-10-06: kestra's flows joined
+  ([[timers-kestra-finished-work]]) — kestra-stats writes a run as a record with one
+  station and keeps it on the wire when it ends, and the loop holds msa2's timers only.
+  One thing the contract had not met before: these records are filtered by a number the
+  page owns — a run is load once it has lasted the page's `LOAD_MIN_S` — and a contract
+  record reaches the wall with no page code to judge it. Daniel's call, on the agent's
+  proposal: the collector applies the bar, and the gate holds its copy of the number equal
+  to the page's.]
 
 ## Amendment (2026-09-29): finished work holds three minutes, and the wall owns how long
 

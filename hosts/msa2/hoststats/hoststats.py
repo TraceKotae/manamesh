@@ -2,9 +2,15 @@
 """hoststats — msa2's own vitals + job board as a stable JSON snapshot (hub dashboard).
 
 Stdlib only (the omada-stats / games-control house style). The output file IS the
-contract (schema `hoststats/v7`): /var/lib/hoststats/latest.json, refreshed by a
+contract (schema `hoststats/v8`): /var/lib/hoststats/latest.json, refreshed by a
 ~5 s timer and bind-mounted read-only into the hub pod — the same file-contract
 pattern as /var/lib/omada-stats/latest.json (no mesh hop, no bearer plumbing).
+
+v8 (2026-10-06) drops `kestra_jobs`: kestra-stats writes contract lanes now, a run past
+the page's bar for load and one that has just ended, and they join `jobs`
+([[timers-kestra-finished-work]]). The flows a tick caught and the schedule are on the
+feed no more — nothing read the second. A page from before it reads the missing key as
+no flows and draws the lanes through the contract, as it draws every other producer's.
 
 v7 (2026-10-06) gives every `timers` row its unit's own record — `running` and `since`,
 or `ended`, `ok` and `result`, and `took_s` — read from systemd in one call, and drops
@@ -48,16 +54,18 @@ What the hub's "msa2 job board" card renders from this:
   * backups: per-job last-success stamps (the home screen's "oldest backup" line)
   * jobs: the estate's job contract (ADR-0081) — records the wall draws as lanes with
     no code that knows what they are. `pi_round_jobs` is its first producer and the
-    only one naming a box other than msa2; the queued collectors (kestra, kopia, nix
-    builds) append here the same way and need no hub change at all. `statuspage_jobs`
-    relays a collector whose records are lanes already: a vendor's open incidents,
-    named by the vendor as their host ([[netbird-status-on-wall]]).
+    only one naming a box other than msa2; the queued collectors (kopia, nix builds)
+    append here the same way and need no hub change at all. `statuspage_jobs` and
+    `kestra_jobs` relay collectors whose records are lanes already: a vendor's open
+    incidents, named by the vendor as their host ([[netbird-status-on-wall]]), and
+    Kestra's runs past the bar for load ([[timers-kestra-finished-work]]).
   * finished work ([[hoststats-finished-work]]): what has just ENDED stays on the feed
     FINISHED_KEEP_S with `ended` and its verdict in its acts, so the wall holds every lane
     three minutes, green or red — obsidianai's messages, the speech portal's renders, the
     Pi round at its verdict, a whisper job that was nobody's ([[recording-finished-work]]),
-    and msa2's timer units, the backups among them, whose `ended` and `ok` ride their
-    `timers` row ([[timers-kestra-finished-work]]).
+    msa2's timer units, the backups among them, whose `ended` and `ok` ride their
+    `timers` row, and a Kestra run, which kestra-stats keeps on its own wire
+    ([[timers-kestra-finished-work]]).
 
 The `containers` section (docker ps + a ~1.5 s docker-stats sample) is NOT collected
 since v4: nothing on the wall has read it since the ranking left on 2026-08-11, and
@@ -86,7 +94,7 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 
-SCHEMA = "hoststats/v7"
+SCHEMA = "hoststats/v8"
 # How long the heavy lane's answer stays good. Disk and pool numbers move on the
 # scale of backups and downloads, not seconds — and the expensive probes (the kopia
 # box's 2 s timeout when it sleeps, a frozen tank's 2 s child) must not ride a 5 s
@@ -125,8 +133,8 @@ PIHEALTH_URLS = {
     "buildpi": "http://100.94.82.208:8733/latest.json",
 }
 PIHEALTH_CACHE = "/var/lib/hoststats/pihealth-cache.json"
-# Kestra jobs, written by the kestra-stats collector (1-min timer) — relayed
-# so the jobs card has ONE source and the hub pod keeps its route allowlist.
+# Kestra's runs, written by the kestra-stats collector (1-min timer) as contract lanes —
+# relayed into `jobs`, so the wall has ONE source and the hub pod keeps its route allowlist.
 KESTRA_STATS = "/var/lib/kestra-stats/latest.json"
 # Forge gate + GitLab pipelines (hosts/msa2/ci-stats.nix, 1-min timer). Relayed
 # for the same reason and on the same terms as kestra-stats above.
@@ -608,28 +616,49 @@ def read_nas_pool(degraded: list[str]) -> dict | None:
         return None
 
 
-def kestra_jobs(degraded: list[str]) -> dict | None:
-    """Relay the kestra-stats snapshot for the jobs card.
-
-    A live collector always writes FRESH files (kestra-down = empty lists +
-    its own degraded note), so a stale mtime here means the COLLECTOR died —
-    report and drop rather than show ghost jobs on the wall. Absent = not
-    deployed / first boot: silent.
-    """
+def _relay_lanes(path: str, name: str, degraded: list[str]) -> list[dict]:
+    """A sibling collector's contract lanes, for `jobs` — the relay `kestra_jobs` and
+    `statuspage_jobs` share. The records are ADR-0081 lanes already and pass through as
+    records. What is not a record is a payload this relay does not understand, and it
+    says so rather than quietly drawing less."""
     try:
-        if time.time() - os.stat(KESTRA_STATS).st_mtime > 600:
-            degraded.append("kestra stats stale (collector dead?)")
-            return None
-        with open(KESTRA_STATS) as fh:
+        if time.time() - os.stat(path).st_mtime > 600:
+            degraded.append(f"{name} stats stale (collector dead?)")
+            return []
+        with open(path) as fh:
             data = json.load(fh)
     except OSError:
-        return None
+        return []
     except ValueError:
-        degraded.append("kestra stats unparseable")
-        return None
-    for note in data.get("degraded", []):
-        degraded.append(f"kestra: {note}")
-    return {"running": data.get("running", []), "next": data.get("next", [])}
+        degraded.append(f"{name} stats unparseable")
+        return []
+    if not isinstance(data, dict) or not isinstance(data.get("jobs"), list):
+        degraded.append(f"{name} stats: no jobs list")
+        return []
+    notes = data.get("degraded")
+    for note in notes if isinstance(notes, list) else []:
+        degraded.append(f"{name}: {note}")
+    records = [j for j in data["jobs"] if isinstance(j, dict)]
+    if len(records) != len(data["jobs"]):
+        degraded.append(f"{name} stats: an entry that is not a record was dropped")
+    return records
+
+
+def kestra_jobs(degraded: list[str]) -> list[dict]:
+    """Relay kestra-stats' lanes into `jobs` ([[timers-kestra-finished-work]]).
+
+    A live collector always writes FRESH files (kestra-down = no lanes +
+    its own degraded note), so a stale mtime here means the COLLECTOR died —
+    report and drop rather than show ghost runs on the wall. Absent = not
+    deployed / first boot: silent.
+
+    Which runs are lanes is kestra-stats' to say — past the bar for load, or just ended
+    having passed it — and how long an ended one draws is the wall's: this only carries
+    them. Until hoststats/v8 it relayed `running` and `next` as a section of their own.
+    A file from that collector has no `jobs` list and is named as one, for the one tick
+    between this relay landing and the collector's first run.
+    """
+    return _relay_lanes(KESTRA_STATS, "kestra", degraded)
 
 
 def ci_stats(degraded: list[str]) -> dict | None:
@@ -697,32 +726,8 @@ def statuspage_jobs(degraded: list[str]) -> list[dict]:
     green one too, which sent nothing to the vendor and says `skipped` — so a stale mtime
     means the COLLECTOR died: report and drop rather than keep an incident walking on the
     wall after it resolved. Absent = not deployed yet: silent.
-
-    The records are ADR-0081 lanes already and pass through as records. What is not a
-    record is a payload this relay does not understand, and it says so rather than
-    quietly drawing less.
     """
-    try:
-        if time.time() - os.stat(STATUSPAGE_STATS).st_mtime > 600:
-            degraded.append("statuspage stats stale (collector dead?)")
-            return []
-        with open(STATUSPAGE_STATS) as fh:
-            data = json.load(fh)
-    except OSError:
-        return []
-    except ValueError:
-        degraded.append("statuspage stats unparseable")
-        return []
-    if not isinstance(data, dict) or not isinstance(data.get("jobs"), list):
-        degraded.append("statuspage stats: no jobs list")
-        return []
-    notes = data.get("degraded")
-    for note in notes if isinstance(notes, list) else []:
-        degraded.append(f"statuspage: {note}")
-    records = [j for j in data["jobs"] if isinstance(j, dict)]
-    if len(records) != len(data["jobs"]):
-        degraded.append("statuspage stats: an entry that is not a record was dropped")
-    return records
+    return _relay_lanes(STATUSPAGE_STATS, "statuspage", degraded)
 
 
 # The message-bot kinds; recording_* jobs are deliberately EXCLUDED here — they are
@@ -2540,7 +2545,6 @@ def snapshot(output: str | None = None) -> dict:
         **heavy,
         "fleet": fleet_block(heavy.get("nas_pool"), heavy.get("kopia_box")),
         "gc": gc_block(degraded, heavy.get("nas_pool"), heavy.get("kopia_box")),
-        "kestra_jobs": kestra_jobs(degraded),
         "ci": ci_stats(degraded),
         "recordings": recordings,
         "obsidianai": oai,
@@ -2553,11 +2557,11 @@ def snapshot(output: str | None = None) -> dict:
         "update_press": press,
         "pibuilder": pib,
         # ADR-0081's generic lane path. The Pi round and the speech portal produce here
-        # ([[gpu-work-on-the-wall]]), a vendor's status page is relayed in
-        # ([[netbird-status-on-wall]]); the queued collectors (kestra, kopia, nix builds)
-        # append the same way and need no hub change at all.
+        # ([[gpu-work-on-the-wall]]); a vendor's status page ([[netbird-status-on-wall]])
+        # and Kestra's runs ([[timers-kestra-finished-work]]) are relayed in; the queued
+        # collectors (kopia, nix builds) append the same way and need no hub change at all.
         "jobs": (pi_round_jobs(press, heavy.get("pis"), pib) + tts
-                 + statuspage_jobs(degraded)),
+                 + statuspage_jobs(degraded) + kestra_jobs(degraded)),
         "units": units,
         # No `kopia_active` since v7: a backup is a timer's unit like any other, and the
         # rows below carry each one's own record — running, and how its last run ended.

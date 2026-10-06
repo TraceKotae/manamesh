@@ -625,49 +625,83 @@ class TestUpdatePressState(unittest.TestCase):
 
 
 class TestKestraJobs(unittest.TestCase):
+    """The relay of kestra-stats' lanes ([[timers-kestra-finished-work]]): records into
+    `jobs`, the status page's mold — and no section of their own since hoststats/v8."""
+
+    LIVE = {"id": "kestra/G519cQuQgGYZiLjKz9xSk", "host": "msa2",
+            "label": "kestra · edgewalk-artifacts",
+            "acts": [{"name": "run", "st": "on", "since": 1791316000}]}
+    ENDED = {"id": "kestra/2za4bXP3FkeXaMDfbaOisC", "host": "msa2",
+             "label": "kestra · exec-heartbeat", "acts": [{"name": "run", "st": "bad"}],
+             "ended": 1791316930}
+
     def _write(self, d, payload, age_s=0):
         path = os.path.join(d, "latest.json")
-        json.dump(payload, open(path, "w"))
+        with open(path, "w") as fh:
+            fh.write(payload if isinstance(payload, str) else json.dumps(payload))
         if age_s:
             t = os.stat(path).st_mtime - age_s
             os.utime(path, (t, t))
         return path
 
-    def test_fresh_file_relays_running_and_next(self):
-        with tempfile.TemporaryDirectory() as d:
-            path = self._write(d, {"running": [{"flow": "edgewalk-artifacts"}],
-                                   "next": [{"flow": "gmail-sort", "at": 1785645180}],
-                                   "degraded": []})
-            with mock.patch.object(hs, "KESTRA_STATS", path):
-                degraded = []
-                got = hs.kestra_jobs(degraded)
-            self.assertEqual(got["running"][0]["flow"], "edgewalk-artifacts")
-            self.assertEqual(degraded, [])
+    def relay(self, path):
+        degraded = []
+        with mock.patch.object(hs, "KESTRA_STATS", path):
+            return hs.kestra_jobs(degraded), degraded
 
-    def test_stale_file_degrades_and_drops_ghost_jobs(self):
+    def test_fresh_lanes_pass_through_as_records(self):
         with tempfile.TemporaryDirectory() as d:
-            path = self._write(d, {"running": [{"flow": "ghost"}], "next": []}, age_s=700)
-            with mock.patch.object(hs, "KESTRA_STATS", path):
-                degraded = []
-                got = hs.kestra_jobs(degraded)
-            self.assertIsNone(got)
-            self.assertTrue(any("stale" in x for x in degraded))
+            got, degraded = self.relay(self._write(d, {
+                "schema": "kestra-stats/v2", "jobs": [self.LIVE, self.ENDED], "degraded": []}))
+        self.assertEqual(got, [self.LIVE, self.ENDED])
+        self.assertEqual(degraded, [])
+
+    def test_stale_file_degrades_and_drops_ghost_runs(self):
+        """A dead collector must not keep a run walking on the wall after it ended."""
+        with tempfile.TemporaryDirectory() as d:
+            got, degraded = self.relay(self._write(d, {"jobs": [self.LIVE]}, age_s=700))
+        self.assertEqual(got, [])
+        self.assertEqual(degraded, ["kestra stats stale (collector dead?)"])
 
     def test_collector_degraded_notes_propagate(self):
         with tempfile.TemporaryDirectory() as d:
-            path = self._write(d, {"running": [], "next": [],
-                                   "degraded": ["curl exit 7"]})
-            with mock.patch.object(hs, "KESTRA_STATS", path):
-                degraded = []
-                got = hs.kestra_jobs(degraded)
-            self.assertEqual(got, {"running": [], "next": []})
-            self.assertTrue(any("kestra: curl exit 7" in x for x in degraded))
+            got, degraded = self.relay(self._write(d, {"jobs": [], "degraded": ["curl exit 7"]}))
+        self.assertEqual(got, [])
+        self.assertEqual(degraded, ["kestra: curl exit 7"])
 
-    def test_absent_is_silent(self):
-        with mock.patch.object(hs, "KESTRA_STATS", "/nonexistent/x.json"):
-            degraded = []
-            self.assertIsNone(hs.kestra_jobs(degraded))
-            self.assertEqual(degraded, [])
+    def test_absent_is_silent_and_garbage_is_named(self):
+        self.assertEqual(self.relay("/nonexistent/x.json"), ([], []))
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(self.relay(self._write(d, "{half")),
+                             ([], ["kestra stats unparseable"]))
+            got, degraded = self.relay(self._write(d, {"jobs": [self.LIVE, "lane"]}))
+        self.assertEqual(got, [self.LIVE])
+        self.assertEqual(degraded, ["kestra stats: an entry that is not a record was dropped"])
+
+    def test_the_file_the_older_collector_wrote_is_named_not_drawn(self):
+        """kestra-stats/v1 shipped `running` and `next` and no `jobs`. The relay meets one
+        such file — the tick between its own landing and the collector's first run — and
+        says what it is rather than reading it as a quiet Kestra."""
+        with tempfile.TemporaryDirectory() as d:
+            got, degraded = self.relay(self._write(d, {
+                "schema": "kestra-stats/v1", "running": [{"flow": "taskmesh-sync"}],
+                "next": [{"flow": "gmail-sort", "at": 1785645180}], "degraded": []}))
+        self.assertEqual(got, [])
+        self.assertEqual(degraded, ["kestra stats: no jobs list"])
+
+    def test_snapshot_appends_the_lanes_to_jobs_and_keeps_no_section(self):
+        """Drives the REAL snapshot(): the lanes reach `jobs` beside the other producers,
+        and `kestra_jobs` is not re-injected as an empty section the wall could read for
+        ever from a producer that no longer writes it (the ci_stats github lesson)."""
+        with tempfile.TemporaryDirectory() as d:
+            path = self._write(d, {"jobs": [self.LIVE, self.ENDED], "degraded": []})
+            with mock.patch.object(hs, "KESTRA_STATS", path), \
+                 mock.patch.object(hs, "OBSIDIANAI_DB", os.path.join(d, "none.db")):
+                snap = hs.snapshot(os.path.join(d, "hoststats.json"))
+        self.assertIn(self.LIVE, snap["jobs"])
+        self.assertIn(self.ENDED, snap["jobs"])
+        self.assertNotIn("kestra_jobs", snap)
+        self.assertEqual(snap["schema"], "hoststats/v8")
 
 
 class TestNasPool(unittest.TestCase):
