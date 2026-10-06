@@ -412,6 +412,20 @@ runs the pod's own files: the setup seat's script and both seats' environments r
 and certificate paths changed. A third name on that nginx, bound to no space, shows what a lost binding
 looks like: Notes answers there.
 
+**A release against the data folder msa2 has.** The same rig runs on a copy of `/var/lib/silverbullet`:
+tarred from msa2 while the synced space is level (`ssh root@msa2 'tar -C /var/lib/silverbullet -cf - .'`),
+into a folder that lives in memory — on NixMain `/tmp` is one, `findmnt -T /tmp` says — and deleted when
+the runs are over, because it holds the vault's notes, the accounts and the sign-on's client secret. One
+value is changed in the copy: `admin`'s `passwordHash` in `users.json`, to the one a rig-made folder has,
+so the accounts check signs in with the rig's password and the estate's never leaves msa2. The check is
+given msa2's own declarations — the bundle its unit's script names (`systemctl show silverbullet-users -p
+ExecStart --value`) — with the rig's `"port"`, `"seat": []` and password file. The rig has no network, so
+the space's own sync finds no GitLab and the server says so once at its start. What such a run shows is
+the release starting on the real folder, what it changes there, and the release before it starting on
+what is left. Run on 2026-10-06 before 2.12.0 was moved: the check's sixteen lines were OK in both of its
+runs, 2.12.0 changed one stored value — `admin`'s `lastLogin`, the check's own sign-in — and 2.11.1 started
+on that folder again and passed the same.
+
 ## Backup and restore
 
 `/var/lib/silverbullet` — users, sessions, the space and its history — is one Kopia source, backed up at
@@ -423,6 +437,18 @@ when the pod is back. Restore: stop the pod, restore the source, start the pod.
 `app/silverbullet/image.nix` tracks `*.*.*-slim`, so the press takes every release. A new release that
 changes the data folder's shape under the setup seat's checks stops the pod rather than starting it on
 something it does not recognise.
+
+**A release moved by hand** — on a day nothing presses, or ahead of a press, as 2.12.0 was on 2026-10-06
+([[silverbullet-manifest-needs-login]]) — is the recipe's three pin lines in one MR; the recipe's header
+has the command that gives them. On msa2 it is a live switch: the pod is restarted on the new image, and a
+setup seat that refuses the folder fails the switch, which msa2 then rolls back by itself. The accounts
+check is not started by an image that moves alone — its unit restarts for its declarations and its script
+— so it is started by hand afterwards, `systemctl start silverbullet-users-hourly`, or runs with the hour.
+Before the MR the release is tried on a copy of the data folder (§Trying the image without docker).
+
+What this page cites from 2.11.1's source — `handlers/proxy.rs`, `handlers/fs.rs`, `multi/registry.rs`,
+`revisions/git.rs` and `server-common/src/space/disk.rs` — is unchanged in 2.12.0: the same files,
+compared one by one on 2026-10-06.
 
 git-lfs is not in the image and has no pin: `git-lfs.nix` builds it from the package set, so it moves
 with nixpkgs on every press. It is not in cache.nixos.org as a static file, so the gate and msa2 compile
