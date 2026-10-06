@@ -1506,12 +1506,12 @@ shown.
   that empties while it is shown.
 - **A project is shown whole**, in the order its tasks come due and undated ones last —
   the page scrolls, and the rows past the fold are exactly the ones the due list could
-  never show. Rows read `overdue`, `today` or a time, `tomorrow`, then the day (`23
-  Oct`, with the year once it is another one), and `no date`.
-- **What a list leaves out is a count.** The due list draws twelve rows and says `+18
-  more`; until 2026-10-06 it dropped the rest without a word. The feed carries at most
-  100 tasks per project beside the true count, so a longer project ends in `+N more in
-  Todoist`.
+  never show. Rows read `overdue`, `today` or a time, `tomorrow`, then the day
+  (`23 Oct`, with the year once it is another one), and `no date`.
+- **What a list leaves out is a count.** The due list draws twelve rows and ends in
+  `+N more`; until 2026-10-06 it dropped the rest without a word. The feed carries at
+  most 100 tasks per project beside the true count, so a longer project ends in
+  `+N more in Todoist`.
 - **A closed row is let go after two newer snapshots.** The row is struck at the tap
   and held struck until the page has fetched two snapshots newer than the close: the
   first may have been written just before the tap. After that the feed decides again.
