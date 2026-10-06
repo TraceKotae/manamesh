@@ -120,6 +120,37 @@ exporter's own pattern):
 Human WebDAV drops trickle with FRESH mtimes — the quiescence gate covers
 those; this staging dance is for tooling only.
 
+### A test session, in and out again
+
+For proving something on the wall or in the pipeline with a recording that is not one —
+done once on 2026-10-06 ([[recording-finished-work]]'s Log has the run, minute by minute).
+It runs the real pipeline, so it leaves a real session in `campaigns/meeting-minutes`
+unless it is taken out again:
+
+- **In.** A folder `<YYYY-MM-DD>_<id>` (letters and digits after the underscore) with
+  the tracks as `<n>-<speaker>_0.flac` and an `info.txt` whose `Channel:` line names the
+  note. Unpack it under `craig/manual/<hint>/` on msa2 with **fresh** mtimes
+  (`tar xzmf - -C …`, the `m`): then it is a drop like a human's, the gate holds it ten
+  minutes and the ingest timer collects it — up to 25 minutes in all, and the wall shows
+  the wait. A hint that names no campaign routes to meeting-minutes, the lightest: one
+  repo, no analysis job.
+- **How long.** Two tracks of twelve seconds: transcription 15 s on the card, the notes
+  job 10 s, the publish 8 s — the whole walk under a minute, most of it between two ticks
+  of the wall's collector.
+- **Out.** One new commit on the repo's `main` that removes what the session added, by
+  hand from an admin station; nothing rewrites history. `git diff --stat <the tip before>
+  origin/main` lists what it added — audio and `info.txt` under `recordings/<s>/`, the
+  transcript and its per-track files under `transcripts/<s>/`, the note under `vault/`,
+  the job-file under `recording-jobs/done/` — and after `git rm` the staged tree must
+  equal the old tip's (`git diff --cached --stat <the tip before>` prints nothing).
+  ⚠ **The commit's title must not carry the session's name.** recording-stats reads the
+  title of a commit pushed to `main` to decide whose publish its pipeline is; a title
+  naming the session ends that session a second time on the wall. The body may name it.
+  The push publishes: the site is rebuilt without the note. Then `rmdir` the empty hint
+  folder on the share.
+- **What stays,** as for every session: its commits, its `session/<s>` branch and merged
+  request, its LFS objects, and one closed job in obsidianai's queue.
+
 ## Pipeline operations (P3)
 
 The template is `ci/recording-pipeline.yml` (mirror main resolves the
