@@ -331,3 +331,16 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
   answers its probes as before and skips every auto-commit in a space that routes a file to LFS, behind one
   WARN line. A release that ships git-lfs in the image makes the bound file a shadow at
   `/usr/local/bin`, ahead of the image's own on its PATH, until it is taken out.
+- **What the file API serves a member of a synced space** (measured 2026-10-06 on a rig from the pod's
+  own 2.12.0 image, [[silverbullet-file-api-reach]]). `/.fs` enforces lexical containment only —
+  `safe_path` refuses an absolute path or a `..` (every spelling fired, all refused), so no member
+  escapes the space folder — but it does not gate a dot-folder on a read or a write by exact path, only
+  on the listing. A read member thus reads the space's whole `.git/` (history, objects, reflog, remote
+  URL; not the push token, which is in the seat's environment, not `.git/config`). A write member can
+  overwrite `.git/config` and `.gitattributes`, and the server seat's own sync then runs the git
+  merge/filter driver placed there as uid 1700 — the seat that holds the push token (a hook lands
+  non-executable and is ignored; the drivers are the vector). So write access to a synced space is code
+  execution as the server seat: a member is an access decision (decision 6), and a synced space stays
+  single-member until the fence lands — path A, [[silverbullet-file-api-write-fence]]: nginx refuses
+  file-API writes to `/.fs/.git/…` and `.gitattributes`, which the browser editor never needs. Nil
+  exposure today — Daniel is the only member.

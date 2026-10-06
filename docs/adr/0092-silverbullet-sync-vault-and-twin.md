@@ -356,3 +356,12 @@ must not reach the twin's token; and obsidianai is six job types already.
   profile, which draws the page for its runs. The worker's suite reads both files as they ship
   and fails on a page obsidianai draws that no vault names, and on two names that differ.
   Research DE's is `construction-tree.md`, since 2026-10-04.
+- **A space-lua block from the vault runs in a member's browser** (measured 2026-10-06,
+  [[silverbullet-space-lua-from-vault]]). The worker carries vault content into the twin as-is, and
+  SilverBullet runs every `space-lua` block (fenced and inline `${…}`) in the browser of whoever opens
+  the space — so a block authored on the vault side, by obsidianai's agent or anyone who pushes the
+  vault, runs in a member's browser. The file-API fence (ADR-0091, [[silverbullet-file-api-write-fence]])
+  keeps that from reaching the server seat, but it is still code in a member's browser. Daniel's call
+  (2026-10-06): no guard now — Research is single-member and its vault is his own — and a worker guard
+  that turns away a vault-side `space-lua` block is [[silverbullet-sync-space-lua-fence]], a precondition
+  of widening ([[silverbullet-twins-every-vault]]); it would amend decision 5.

@@ -227,6 +227,28 @@ device (ADR-0091).
   curl -s -o /dev/null -w '%{http_code}\n' --path-as-is https://silverbullet.manamesh.org/.proxy/example.com/           # 401
   ```
 
+## What a member of a synced space reaches (file API)
+
+A synced space's own git repository lives in a dot-folder inside the space's folder, and the file API
+(`/.fs`) resolves a path by lexical containment alone: the server refuses an absolute path or a `..`
+(`safe_path` — measured 2026-10-06 against every `..` spelling, all refused, so no member escapes the
+space folder to another space or to server state), but it does **not** hide a dot-folder from a read or
+a write by exact path — only from the listing. So, on a synced space:
+
+- **A read member** reads the twin's whole `.git/` by path — history, objects, reflog, the remote URL —
+  though `GET /.fs` lists none of it. The GitLab push token is not among it: it lives in the server
+  seat's environment, not in `.git/config` (§GitLab).
+- **A write member** can overwrite `.git/config` and `.gitattributes`, and the server seat's own Git
+  sync (merge, checkout) then runs any git **merge or filter driver** placed there — as the seat's uid,
+  the one that holds the push token. (A hook written through the file API lands non-executable and git
+  ignores it; the config/attributes drivers are the vector.) So **write access to a synced space is
+  code execution as the server seat** — which is why a member is an access decision (§Who can reach it),
+  and why a synced space stays single-member until the fence lands.
+
+The fence is [[silverbullet-file-api-write-fence]]: nginx refuses file-API writes to `/.fs/.git/…` and
+`.gitattributes` on the pod (the editor never writes them; sync uses git directly). Measured on a rig
+from the pod's own 2.12.0 image, [[silverbullet-file-api-reach]].
+
 ## Git LFS
 
 A space can be synced with a git repository, and the estate's vault repos keep their PDFs and images in
