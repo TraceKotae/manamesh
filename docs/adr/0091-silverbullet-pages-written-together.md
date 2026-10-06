@@ -43,6 +43,18 @@
   msa2's host instead. He asked how the worker would then reach the host — *"I dont think a route in
   between them should exist?"* — and, told that none does: *"Call 2 - host as recommended provided the
   isolation remains as described."*
+- Amended: 2026-10-06 — **a `..` is refused wherever it stands in the path of a `/.proxy` address**
+  (Consequences; session 13 of [[research-silverbullet]], [[silverbullet-route-calls-left-open]]).
+  Daniel's call of 2026-10-05 (*"refuse .. everywhere"*), built a day later. What counts as one was the
+  agent's reading, put to him before the build: a `..` that is a whole segment of the path, however it
+  is spelled, and the query left alone. He answered with what the refusal is for — *"inside of all
+  silverbullet sites (just research as the pilot right now) in order to avoid malicious scripts going
+  places they should not"* — and to the reading with the rest of the plan: *"The rest sounds good to me."*
+  **Wider than that reading, the agent's choices in the build and his to overrule:** two dots count as
+  standing by themselves beside anything that is not a letter, a digit, `-`, `_`, `~` or a dot, not only
+  beside a slash; and a single encoded dot, the escapes `%32`, `%45`, `%65` and an encoded tab or line
+  break are refused anywhere in the path, because the server decodes the path before a URL reader parses
+  it, so a `..` has more spellings than `%2e%2e`.
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, and its 2026-09-27 amendment),
   [0075](0075-store-built-images.md) (the store-built image),
   [0088](0088-imagegen-comfyui-session-on-the-card.md) (§3, the vendor's image verbatim with read-only binds),
@@ -260,8 +272,24 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
   two refusals, and the test fails until it is taught the block. Two points of this rebuild were the
   agent's choices, and Daniel answered both on 2026-10-05 (*"refuse .. everywhere and keept the gate
   taking the names from netbird"*): the gate keeps taking the names from `netbird/dns.tf`, and a `..` is
-  to be refused wherever it stands in a `/.proxy` address. Today one behind a plainly written host is
-  still passed on, as built; [[silverbullet-route-calls-left-open]] stays open until that change has landed.
+  to be refused wherever it stands in a `/.proxy` address.
+- **A `..` is refused wherever it stands in the path of a `/.proxy` address** (amended 2026-10-06; until
+  then one behind a plainly written host was passed on as sent). Such a `..` never changed which host is
+  fetched, and a browser resolves one before it sends, so the refusal costs a writer's script nothing;
+  it is there so that no reader of the path — the server's today, a later release's, the host that is
+  fetched — is handed one to resolve. Two more lines of the `map` carry it. The first refuses two dots
+  that stand by themselves: no letter, digit, dot, `-`, `_` or `~` directly before or after them, an
+  escape counting as none of those. That covers every way a `..` can be a segment without a list of what
+  a reader takes for a slash or for the path's end; dots inside a name — `a...b`, `v1..v2` — pass, and
+  so does the query, where nobody resolves one. The second refuses a spelling that hides one, and rests
+  on how the server reads a path: 2.12.0 decodes it once and hands the result to a URL reader that takes
+  `%2e` for a dot and deletes tabs and line breaks (`handlers/proxy.rs`, axum's `Path`, the `url` crate —
+  read on 2026-10-06, not fired). So an encoded dot is refused at any depth of encoding, with the escapes
+  `%2e` can be made of and an encoded tab or line break. An escape that is not one never reaches the
+  `map`: nginx answers 400, which the check holds on both nginx lines. The check fires each spelling and
+  each thing that must pass, and was red three ways before it merged: without the first line, without
+  the second, and with the first reaching into the query. The limit named above stands for the second
+  line alone — a release whose reader found a dot in a new spelling would pass the check.
 - **Notes answers on every hostname no space is bound to** (amended 2026-10-05). A request for a host the
   server does not know falls to the spaces bound by path on the primary name (2.11.1,
   `multi/registry.rs`). Measured on the live pod on 2026-10-05, before the second space existed: asked for

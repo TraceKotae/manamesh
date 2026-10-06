@@ -222,6 +222,48 @@ check "$seat" refused '/space/.proxy/example.com/x'
 check "$seat" refused 'http://silverbullet.manamesh.org/x/../.proxy/gitlab.manamesh.org/x'
 check "$seat" refused 'http://silverbullet.manamesh.org/.proxy/gitlab.manamesh.org/../../x'
 
+# --- a `..` behind a plainly written host: refused wherever it stands in the path ---------------
+# (Daniel, 2026-10-05; until 2026-10-06 the first two of these were handed to the server as sent)
+check "$seat" refused '/.proxy/example.com/a/../b'
+check "$seat" refused '/.proxy/example.com/a/../../../b'
+check "$seat" refused '/.proxy/example.com/..'
+check "$seat" refused '/.proxy/example.com/../x'
+check "$seat" refused '/.proxy/example.com/a/b/..'
+check "$seat" refused '/.proxy/example.com/a/..?q=1'
+check "$seat" refused '/.proxy/example.com:8443/v1/../v2'
+check "$seat" refused '/.proxy/Example.COM./a/../b'
+check "$seat" refused 'http://silverbullet.manamesh.org/.proxy/example.com/a/../b'
+# the door that stays open to a writer is open without one too
+check "$seat" refused '/.proxy/auth.manamesh.org/application/../x'
+# what a reader may take for a slash, or for the end of the path
+check "$seat" refused '/.proxy/example.com/a%2F..%2Fb'
+check "$seat" refused '/.proxy/example.com/a%2f..'
+check "$seat" refused '/.proxy/example.com/a\..\b'
+check "$seat" refused '/.proxy/example.com/a%5C..%5Cb'
+check "$seat" refused '/.proxy/example.com/a%252F..%252Fb'
+check "$seat" refused '/.proxy/example.com/a/..%3Fq=1'
+check "$seat" refused '/.proxy/example.com/a/..%23x'
+check "$seat" refused '/.proxy/example.com/a/..#x'
+check "$seat" refused '/.proxy/example.com/a/..%20'
+check "$seat" refused '/.proxy/example.com/a/..;x/b'
+# an encoded dot, at any depth of encoding, and the escapes `%2e` can be made of
+check "$seat" refused '/.proxy/example.com/a/%2e%2e/b'
+check "$seat" refused '/.proxy/example.com/a/%2E%2E/b'
+check "$seat" refused '/.proxy/example.com/a/.%2e/b'
+check "$seat" refused '/.proxy/example.com/a/%2e./b'
+check "$seat" refused '/.proxy/example.com/a/%252e%252e/b'
+check "$seat" refused '/.proxy/example.com/a/%25252E%25252E/b'
+check "$seat" refused '/.proxy/example.com/a/%25%32%65%25%32%45/b'
+check "$seat" refused '/.proxy/example.com/a/file%2Etxt'
+# a tab or a line break between the dots, which the server's URL reader deletes
+check "$seat" refused '/.proxy/example.com/a/.%09./b'
+check "$seat" refused '/.proxy/example.com/a/.%0A./b'
+check "$seat" refused '/.proxy/example.com/a/.%0d./b'
+# an escape that is not one is nginx's own to turn away, before the map is asked
+check "$seat" refused '/.proxy/example.com/a/%2%65%2%65/b' 400
+check "$seat" refused '/.proxy/example.com/a/%%32e%%32e/b' 400
+check "$seat" refused '/.proxy/example.com/a/%2%09e%2%09e/b' 400
+
 # --- passed: a plainly written host, handed to the server exactly as it was sent ----------------
 check "$seat" passed '/.proxy/example.com/x'
 check "$seat" passed '/.proxy/example.com'
@@ -230,11 +272,20 @@ check "$seat" passed '/.proxy/raw.githubusercontent.com/silverbulletmd/silverbul
 check "$seat" passed '/.proxy/esm.sh/mermaid@11.4.0?bundle'
 check "$seat" passed '/.proxy/api.example.com:8443/v1?a=1&b=/.proxy/gitlab.manamesh.org/'
 check "$seat" passed '/.proxy/example.com/a%20b/c%2Fd?q=%2e%2e'
-check "$seat" passed '/.proxy/example.com/a/../b'
-check "$seat" passed '/.proxy/example.com/a/../../../b'
 check "$seat" passed '/.proxy/example.com/.proxy/gitlab.manamesh.org/x'
 check "$seat" passed '/.proxy/gitlab.manamesh.org.example.com/x'
 check "$seat" passed '/.proxy/notgitlab.manamesh.org/x'
+# dots inside a name are no `..`, a single dot is none, and nobody resolves one in the query
+check "$seat" passed '/.proxy/github.com/silverbulletmd/silverbullet/compare/2.11.1...2.12.0'
+check "$seat" passed '/.proxy/example.com/a/v1..v2/b'
+check "$seat" passed '/.proxy/example.com/a/..b/c'
+check "$seat" passed '/.proxy/example.com/a/b../c'
+check "$seat" passed '/.proxy/example.com/a/.../b'
+check "$seat" passed '/.proxy/example.com/a/./b'
+check "$seat" passed '/.proxy/example.com/x?path=../y&range=1..5'
+check "$seat" passed '/.proxy/example.com/x?../y'
+# an escape somebody does write: a tilde, a percent sign, a letter outside ASCII
+check "$seat" passed '/.proxy/example.com/%7Euser/100%25/caf%C3%A9.md'
 # Authentik's people's door stays as ADR-0091 has it: a door every writer opens from their own device
 check "$seat" passed '/.proxy/auth.manamesh.org/application/o/silverbullet/'
 

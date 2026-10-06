@@ -195,6 +195,12 @@ letters, digits, hyphens and dots, with an optional port — and never for:
   `host.docker.internal`. It reaches the pod's own loopback: the server itself, behind nginx's back.
 - `gitlab.manamesh.org` and `registry.manamesh.org`. The pod reaches GitLab for its own git (§GitLab),
   and that route is the server's, not a writer's.
+- an address with a `..` in its path, wherever it stands and however it is spelled: `/../`, `%2e%2e`,
+  beside a backslash or an encoded slash, with a tab between the dots. Behind a plainly written host a
+  `..` cannot change which host is fetched, and a browser resolves one before it sends, so a script
+  loses nothing; it is refused so that no reader of the path is handed one to resolve (Daniel's call,
+  ADR-0091; since 2026-10-06). Dots inside a name pass — `a...b`, `v1..v2` — and so does anything in
+  the query. Every spelling it knows, and why, is the comment above the `map` in `config/nginx.conf`.
 
 Everything else that begins with `/.proxy` is refused as well, with a 403: a host with an encoded byte,
 a `user@`, a bracket, a bare number or a punycode label, and a `/.proxy` that is not at the front of the
@@ -217,6 +223,7 @@ device (ADR-0091).
   ```sh
   curl -s -o /dev/null -w '%{http_code}\n' --path-as-is https://silverbullet.manamesh.org/.proxy/gitlab.manamesh.org/   # 403
   curl -s -o /dev/null -w '%{http_code}\n' --path-as-is https://silverbullet.manamesh.org/.proxy/127.0.0.1:3000/../.ping # 403
+  curl -s -o /dev/null -w '%{http_code}\n' --path-as-is https://silverbullet.manamesh.org/.proxy/example.com/a/../b      # 403
   curl -s -o /dev/null -w '%{http_code}\n' --path-as-is https://silverbullet.manamesh.org/.proxy/example.com/           # 401
   ```
 
