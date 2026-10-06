@@ -117,8 +117,9 @@
   quartz_render: true
   quartz_slug: infra            # -> vault.manamesh.org/infra/ (repo SLUG=infra SITE=vault)
 
-# Research DE (Daniel 2026-09-24, [[obsidianai-research-room]]): research notes and
-# their sources, resting on the German laws kept
+# Research DE (Daniel 2026-09-24, [[obsidianai-research-room]]): research notes —
+# their sources and a process book, since 2026-10-06
+# ([[obsidianai-research-prompt-new-direction]]) — resting on the German laws kept
 # in vault/laws/ as their official PDFs, each with a pdftotext copy beside it that Grep
 # searches (poppler-utils is on the worker's PATH for that, and for the CLI's page-range
 # PDF reads). A chat room shaped like infra, minus the config mount; campaigns/research-de

@@ -174,6 +174,33 @@ section names it as the one vault file that is instructions (Daniel's, changed o
 asks); a `CLAUDE.md` inside a read-only mount stays data. Every room's prompt also carries
 DECISIONS: only Daniel's own words settle a question, quoted with the date.
 
+**Which of the two a rule goes into** (since 2026-10-06,
+[[obsidianai-research-prompt-new-direction]]). A room's prompt is handed to a conversation
+once, inside its first turn's text (`handlers/ask_claude.py` `_build_prompt`; a later turn
+resumes the session and is given the message and the names of the notes changed last, no
+prompt). So a changed prompt reaches only the conversations opened after it has landed: a
+workspace room opened before keeps the prompt it was opened with until `!end` or its 30-day
+cleanup. The vault's `CLAUDE.md` reaches every run,
+an open conversation's next message included, and the room changes it when Daniel asks — a
+prompt changes only by a landing of this repo. The Research prompt is therefore a short frame
+— the role, the language, how the laws are kept — and says that `CLAUDE.md` has the last word
+on the vault's subject and on its structure: what the subject is, and the rules Daniel still
+tunes, live there.
+
+**What holds the tree in place** (read 2026-10-06 for Daniel's question — *"Rotating it out
+fully would be a mistake."*). Three layers hold it, not equally. This repo's code draws the
+page and keeps the cases apart, and the gate pins both switches to the Research profile
+(`tests/test_tree.py`), so neither a prompt nor the room can take them away. The vault's
+`CLAUDE.md` holds the forms of a fork and a case and, since that day, what the tree is for: a
+question with more than one workable answer is a fork, the assistant proposes it, and Daniel
+says when it opens. The room's prompt holds two sentences — the structure is in `CLAUDE.md`,
+the page is never edited — and no rule of the tree's own, at his call (*"keep the promts
+relatively open"*). What nothing holds: the drawing checks the forks and cases that exist,
+never whether a question reached the tree — a note that is neither a fork nor in a case's
+folder is drawn nowhere, all of `process-book/` among them — and the tree reaches a run through
+the one `@vault/construction-tree.md` line at the end of `CLAUDE.md`, which no code looks for
+([[obsidianai-tree-import-guard]]).
+
 **How long a run may go, and how it ends** (since 2026-09-24, [[obsidianai-long-runs]]). Every
 run — the chat rooms, the recording lanes, the briefing — gets the same two limits: 500 turns and
 4 hours (`worker/claude/runner.py`; no profile sets its own, Daniel's call). They are there to catch a
@@ -262,7 +289,7 @@ room, kept by `!new`).
 | **dnd** | `campaigns/descent-into-avernus` (live) | **ro** mount → `avernus-dm-vault/vault/_player/` | (players: `dndlog/avernus/`) |
 | **infra** | `campaigns/manamesh-vault` (new) | rw — infra brainstorms & architecture notes | `vault.manamesh.org/infra/` |
 | **infra** | `manamesh/manamesh` (the monorepo mirror) | **ro** mount → `manamesh-vault/vault/_config/` — sparse, secret-excluded, never pushes/publishes (ADR-0034) | (none — config cross-reference) |
-| **research_de** ("Research DE") | `campaigns/research-de` (new 2026-09-24) | rw — research notes and their sources; `vault/laws/` holds the laws as PDFs + `.txt` copies (§PDFs above); its rules in the repo's `CLAUDE.md`, its construction tree drawn for each run and committed by silverbullet-sync (§The construction tree) | `vault.manamesh.org/research-de/` |
+| **research_de** ("Research DE") | `campaigns/research-de` (new 2026-09-24) | rw — research notes: their sources + a process book (described in the repo's `CLAUDE.md`); `vault/laws/` holds the laws as PDFs + `.txt` copies (§PDFs above); its rules in the repo's `CLAUDE.md`, its construction tree drawn for each run and committed by silverbullet-sync (§The construction tree) | `vault.manamesh.org/research-de/` |
 
 The worker clones/pulls/pushes the vaults itself (faithful to the original; not
 via CI). Each push to a repo's `main` touching `vault/**` triggers the existing
