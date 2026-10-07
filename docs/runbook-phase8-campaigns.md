@@ -245,3 +245,8 @@ notification level does NOT cover pipeline events. Daniel's own user
 
 Root's notification address is a dead placeholder (@example.com) by design —
 do not point estate mail at root.
+
+Still delivering on 2026-10-07: a session pipeline failed on purpose in `meeting-minutes`
+(#2061, 07:28Z, a drill) and GitLab's mail about it reached Daniel. That mail is one message
+per failure. The state that stays until somebody acts is Gatus's `recording-lane` row
+([`dnd-pipeline/README.md`](dnd-pipeline/README.md), "When the recording lane is red").

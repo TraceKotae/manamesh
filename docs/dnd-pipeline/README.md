@@ -76,7 +76,10 @@ until the session is re-run or given up. msa2 asks the campaigns GitLab every fi
 (`hosts/msa2/recording-lane-reporter.nix`; the rules and what they cannot see are the header
 of `hosts/msa2/recording-lane-check/recording_lane_check.py`; the decision is ADR-0027's
 amendment of 2026-10-07). A failure reaches the row within about seven minutes: the reporter
-waits two minutes before it takes an ended pipeline as final, and looks every five.
+waits two minutes before it takes an ended pipeline as final, and looks every five. GitLab
+itself also mails Daniel once when a session pipeline fails
+([`../runbook-phase8-campaigns.md`](../runbook-phase8-campaigns.md), "Failure-email wiring");
+that is a message, and this row is the state.
 
 The alert carries one token per stuck session, `<campaign>:<session>:<what>`:
 

@@ -181,8 +181,9 @@ page that old rows fall off.
 **Cleared by the act, read from the same places:** a re-run that passes; the job-file leaving
 `failed/`; the session branch being deleted; or a file named for the session in the queue
 repo's `recording-jobs/given-up/`, so that giving a session up never requires deleting its
-audio. That last gesture is the agent's proposal, built so; Daniel's word on it is in
-`recording-failure-unannounced`'s Log.
+audio. That last gesture was the agent's proposal and is Daniel's decision: asked whether it
+is the one he wants, after both drills of 2026-10-07 had used it, he answered *"yes to all,
+working as intended"*.
 
 **Failure signals.** A GitLab that cannot be read is neither fine nor a stuck session: the
 reporter pushes nothing, and the row's heartbeat — 36 minutes, since a press takes GitLab away
