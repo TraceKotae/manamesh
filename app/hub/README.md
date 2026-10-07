@@ -989,6 +989,9 @@ can close a session, and nothing else does:
   someone moves it.
 - **a transcription that failed after its retries.** Red at `transcribe`, nothing lit after
   it. A transcription that passed never ends a session: its own last job queued the notes.
+  The red leaves with the lap. What stays, and pages, is Gatus's `recording-lane` row
+  ([`docs/dnd-pipeline/README.md`](../../docs/dnd-pipeline/README.md), "When the recording
+  lane is red").
 
 Not a verdict, and drawn as nothing: a pipeline somebody cancelled; an end no record states;
 and GitLab's `failed` pipeline with no job in it, which a push that publishes nothing leaves

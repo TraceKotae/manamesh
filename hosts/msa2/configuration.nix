@@ -41,6 +41,7 @@
     ./meshcanary-reporter.nix # bounce the meshcanary sidecar + push fresh-handshake health to Gatus (ADR-0072)
     ./container-fence-reporter.nix # ask the container fence whether it holds — its hooks, one real knock — and push that to Gatus (ADR-0068)
     ./ytqueue-lane-reporter.nix # push ytqueue queue health (wedged serial lane) to Gatus (ADR-0042)
+    ./recording-lane-reporter.nix # push whether a recorded session is stuck for good (a failed transcription, notes never asked for or given up on) to Gatus (ADR-0027)
     ./silverbullet-sync-reporter.nix # push what silverbullet-sync's passes found (a file turned away, a failing pass, an unheard push) to Gatus (ADR-0092)
     ./games-control.nix # games platform: master switch + the start/stop/status daemon (ADR-0045)
     ./nixcache.nix # estate nix build + binary cache: msa2 builds fleet closures on summon, harmonia serves them (ADR-0060)

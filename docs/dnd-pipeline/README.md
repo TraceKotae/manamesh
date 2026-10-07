@@ -66,6 +66,51 @@ runner lane itself, egress = plain internet through a pod's own netns.
   (read 2026-09-03; research-de since 2026-09-24), its session stages dead.
 - kestra and tts — no recording flows, no narration; nothing rides them today.
 
+## When the recording lane is red
+
+One Gatus row, `services_recording-lane`, says whether a recorded session is stuck for good:
+it has stopped at a point where nothing is running any more, and it will get no transcript,
+or no notes, until somebody acts. The wall shows a failed transcription red for three
+minutes, and only while it is being watched; this row stays red, and pages by mail and ntfy,
+until the session is re-run or given up. msa2 asks the campaigns GitLab every five minutes
+(`hosts/msa2/recording-lane-reporter.nix`; the rules and what they cannot see are the header
+of `hosts/msa2/recording-lane-check/recording_lane_check.py`; the decision is ADR-0027's
+amendment of 2026-10-07).
+
+The alert carries one token per stuck session, `<campaign>:<session>:<what>`:
+
+| `<what>` | What happened | Where to look |
+|---|---|---|
+| `transcribe-failed` | The transcription failed after GitLab's two retries, and the session branch never merged. | The `transcribe` job's log in the session's pipeline; it names the error. |
+| `land-enqueue-failed` | The transcript could not be landed on main, or it landed and the job-file that asks for notes was never written. | The `land-enqueue` job's log. |
+| `pipeline-failed` | The pipeline failed and none of its jobs says why. | The pipeline. |
+| `canceled` | Somebody cancelled the pipeline and nothing ran after it. | — |
+| `no-pipeline` | The branch was pushed and no pipeline ran for it within fifteen minutes. | The runner lane: `gitlab-runner-verify` on msa2, the `hosts_msa2` row. |
+| `not-landed` | The pipeline passed and the branch is still not merged. | The `land-enqueue` job's log. |
+| `notes-failed`, `analysis-failed` | obsidianai tried the job three times and moved its file to `recording-jobs/failed/`. | The worker's journal; `jobs` in obsidianai's database keeps each attempt's error. |
+
+The row turns green again by itself, at the reporter's next look, once one of these is true:
+
+- **The session was re-run and passed.** For a transcription: Retry on the failed job in
+  GitLab, or the re-ingest in [`../runbook-phase8-campaigns.md`](../runbook-phase8-campaigns.md).
+  For notes: move the file from `recording-jobs/failed/` back to `recording-jobs/pending/` on
+  main; its failures are counted afresh from that commit (ADR-0038).
+- **The session was given up, and keeps its audio.** A file named for the session,
+  `recording-jobs/given-up/<date>_<id>`, with any content, on main of the repo that holds
+  the queue — the campaign's content repo, and for meetings the one repo. For notes,
+  deleting the file from `failed/` does the same.
+- **The session branch was deleted.** If it never merged, that takes its audio with it.
+
+**When GitLab cannot be read, the row says nothing** — neither red nor green — because a
+press takes GitLab away for a quarter of an hour, and a row that paged for that would be
+ignored. If it lasts 36 minutes the row turns red as a missed heartbeat. The reporter's
+journal on msa2 says which read failed, and which of its three answers every run gave:
+`journalctl -u recording-lane-reporter`.
+
+What the row does not see: a job-file that waits in `pending/` (obsidianai down, the usage
+gate, a long queue — the wall names it while it is watched), a pipeline that never leaves
+`pending`, and a publish that was refused (the task `publish-refusal-unseen`).
+
 ## Operating notes
 
 - End-to-end latency is no longer the portal's hourly scan: the exporter pokes ingest and

@@ -155,3 +155,41 @@ is never a silent one. The notes scanner's hourly grid was deliberately NOT rela
 an N-hourly epoch grid lands on 07:00 only for N ∈ {1, 7}, and ADR-0046's morning
 briefing pickup rides that tick — five `git fetch`es an hour are the cheaper side of
 that trade.
+
+## Amendment 2026-10-07 — a session stuck for good is announced (recording-failure-unannounced)
+
+A transcription that failed after its retries left one trace: a red pipeline in the campaign
+repo. Since 2026-10-06 the wall shows it red for three minutes — Daniel's rule for every lane
+— and only while somebody looks. The notes leg had a lasting half already, a job-file in
+`recording-jobs/failed/` and one Matrix message, drawn by the same on-demand collector. So a
+session could sit without its transcript or its notes with nothing on the estate saying so.
+
+**One Gatus row says it, and stays red until somebody acts** (Daniel, 2026-10-07: a Gatus row
+from a reporter on msa2 that covers a notes job moved to `failed/` as well; the publish leg is
+not in it). `services_recording-lane` is pushed every five minutes by `recording-lane-reporter`
+on msa2 — ADR-0033's host push in the tts-lane mold, its verdict in
+`hosts/msa2/recording-lane-check`. It has a timer of its own because the wall's collector runs
+only while the wall is watched.
+
+**It asks each stage for the mark it leaves, not the pipeline list for its history.** A session
+walks branch → transcript on main → job-file → notes. Stuck is: a session branch that never
+merged, with no pipeline still walking; a transcript that landed with no job-file anywhere in
+its queue, its pipeline having failed in `land-enqueue`; a job-file in `failed/`. Each stays
+true however old it is, which "until somebody acts" needs — a list of failed pipelines is a
+page that old rows fall off.
+
+**Cleared by the act, read from the same places:** a re-run that passes; the job-file leaving
+`failed/`; the session branch being deleted; or a file named for the session in the queue
+repo's `recording-jobs/given-up/`, so that giving a session up never requires deleting its
+audio. That last gesture is the agent's proposal, built so; Daniel's word on it is in
+`recording-failure-unannounced`'s Log.
+
+**Failure signals.** A GitLab that cannot be read is neither fine nor a stuck session: the
+reporter pushes nothing, and the row's heartbeat — 36 minutes, since a press takes GitLab away
+for a quarter of an hour — is the bound. A checker that crashes pushes red by name. The string
+the row carries names a campaign, a session id and one of a fixed set of words, never a
+channel, a note or an error text, because it travels to ntfy and through Mailgun (ADR-0023).
+
+**Not covered:** the publish leg (the task `publish-refusal-unseen`), a job-file that waits in
+`pending/`, and a pipeline that never leaves `pending`. Reading the row and clearing it:
+`docs/dnd-pipeline/README.md`, "When the recording lane is red".

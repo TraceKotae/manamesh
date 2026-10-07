@@ -659,6 +659,35 @@
             touch $out
           '';
 
+        # recording-lane-check unit tests (the `services_recording-lane` verdict — ADR-0027's
+        # 2026-10-07 amendment, the tts-lane-check mold). What the row says cannot be staged
+        # cheaply on the estate — a transcription failing after its retries, a landing that
+        # loses a race, a GitLab answering 502 for one request of ten — so every verdict is
+        # fired against a stand-in GitLab, and above all the third answer: a read that failed
+        # is UNREAD, never "nothing stuck".
+        #
+        # ⚠ THE PRODUCERS ARE HANDED IN, and the suite fails rather than skips without them
+        # (the tts-lane-check rule): the pipeline's job names are read out of the two CI
+        # templates, the queue's directories and job-file suffixes out of obsidianai's scanner
+        # and recording handler, and the pipeline states that are still walking out of the
+        # wall's collector. A rename in any of them reds here instead of turning the row green
+        # for ever.
+        recording-lane-check-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "recording-lane-check-tests"
+            {
+              env.PYTHONDONTWRITEBYTECODE = "1";
+              env.CI_MEETINGS_YML = "${./ci/recording-meetings.yml}";
+              env.CI_TRANSCRIBE_YML = "${./ci/recording-transcribe.yml}";
+              env.RECORDING_SCAN_PY = "${./app/obsidianai/src/worker/recording_scan.py}";
+              env.RECORDING_HANDLER_PY = "${./app/obsidianai/src/worker/handlers/recording.py}";
+              env.RECORDING_STATS_PY = "${./hosts/msa2/recording-stats/recording_stats.py}";
+            } ''
+            cd ${./hosts/msa2/recording-lane-check}
+            ${pkgs.python3}/bin/python3 -m unittest discover -v .
+            touch $out
+          '';
+
         # board-stats unit tests (the hub's board page). Its agreement with the real tool
         # is the check below; these pin the shapes docs/tasks/ does not currently hold —
         # an unreadable checkout, a walk that is not a prefix, a malformed session
