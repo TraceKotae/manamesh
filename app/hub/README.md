@@ -1005,7 +1005,8 @@ that cannot be read, no stations are drawn rather than guessed.
 
 ⚠ The lap is timed from the work's end and the collector looks every 55 s, so a strip turns
 green up to a tick late and holds what is left of its three minutes — the status page's
-rule. The lever for a tighter one is the collector's tick ([[recording-stats-transcribe-tick]]).
+rule. The lever for a tighter one is the collector's tick; nothing is queued for it
+([[recording-stats-transcribe-tick]], dropped 2026-10-07 at Daniel's call).
 
 ⭐ **A finished whisper job draws a lane of its own only when it was nobody's**
 ([[recording-finished-work]]). whisper says how its last job ended and nothing about who sent
