@@ -65,6 +65,17 @@ Bare peer names resolve over NetBird DNS — `getent hosts msa2`.
 SSH is for verification, not mutation: let the reconcile loops converge, and close root
 sessions afterwards.
 
+**Trying an estate build on NixMain.** NixMain's desktop shell exports `LD_LIBRARY_PATH` with
+a library of its own, newer system (`…-alsa-lib-…/lib`), and a program built from the estate's
+release nixpkgs that picks it up dies on `GLIBC_2.4x' not found` — a python environment at
+`import av`, a pinned chromium at start. Run such a program as `env -u LD_LIBRARY_PATH …`. It
+is the workstation's shell and says nothing about the build.
+
+**A session's scratch folder is in RAM.** An agent session keeps its working files under
+`/tmp`, which is a tmpfs on both stations, so a reboot takes them — on NixMain that includes
+every switch to Windows. What has to outlive the evening goes into the task's Log, into the
+merge request that carries the work, or under `~/.local/state/`.
+
 ## nixsurfer's credential store
 
 nixsurfer travels in a bag, so the things on it that open the estate do not sit on its disk.

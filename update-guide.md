@@ -1161,6 +1161,30 @@ the task's Log. Same landing: every Python unit on every host narrates unbuffere
 (`modules/base.nix`) — until then the press journal lost every line after its last 8 KB flush
 to the 5.8 reboot, which is why no full press's ladder had ever reached `journalctl`.
 
+### A press red at its gate — the fix, and a rehearsal of the gate ([[whisper-decoder-release-set]])
+
+A red at `3-gate` has touched nothing: no merge, no staging, no reboot, and every merge request
+stays open for the next press to refresh. The press unit has failed, so `hosts_msa2` reads
+`1-failed-units` until the next press starts or a landing's switch resets the unit (the fix's own
+landing did, 2026-10-07). The fix lands on `main` like any change, and the next press resolves
+from `main` again.
+
+The failed job stops at its first error, so whatever stood behind it in the build is unread. To
+read it before pressing again, rehearse the gate — `main` with the press's own commit on top, as
+a draft merge request that merges nothing:
+
+```sh
+git fetch origin && git switch -c rehearsal/<name> origin/main
+git cherry-pick -x origin/press/update      # the lock, the moved recipes and image lines
+tools/merge-watch.sh mr rehearsal/<name> --title "Draft: rehearsal, not to be merged — …" --ceiling 7200
+```
+
+Its verdict is the gate the press met, on top of the fix, and nixci's cache then holds that lock's
+closure. `--ceiling` because the tool's own 25 minutes are shorter than a press's gate. Close the
+merge request and delete the branch afterwards. It is not a press: nothing is staged, and the next
+press resolves anew. Measured 2026-10-07: the press's gate ran 40 min 48 s before it failed at
+whisper's binding, the rehearsal 37 min 16 s to green ([[gate-heavy-derivations]]).
+
 ### A landing quarantined mid-press — clearing it by hand, when the cause is known to be gone
 
 A press reds `4-staged` or `6-finalize` when msa2 quarantines the landing
