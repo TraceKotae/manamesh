@@ -52,18 +52,28 @@
       # R9700 ([[whisper-card-lane]], ADR-0084): 26.05's 4.7.2 has no `rocmSupport` at all,
       # unstable's 4.8.2 does, and stable's python binding follows this one attribute because
       # it inherits pname/version/src from `ctranslate2-cpp = pkgs.ctranslate2`. gfx1201 only:
-      # rocmSupport otherwise multiplies the compile by the whole gfx list. This is exactly
-      # the override the engine search's rig built on msa2 (`fw-rocm.nix`), i.e. the
-      # derivation every card-side measurement in the record ran on. CUDA off explicitly:
+      # rocmSupport otherwise multiplies the compile by the whole gfx list. The override is
+      # the one the engine search's rig built on msa2 (`fw-rocm.nix`). CUDA off explicitly:
       # the package marks CUDA+ROCm together as broken. ⚠ No public cache carries this
       # variant — the forge gate compiles it (ci/forge-gate.yml, flake-check's timeout).
+      #
+      # ⚠ A LIBRARY CROSSES AS A RECIPE, NEVER AS A BUILT PACKAGE (ADR-0019, amended
+      # 2026-10-07). The three programs above are taken BUILT from unstable: each runs as its
+      # own process, on its own libc. `ctranslate2` is loaded INTO the release's python, so it
+      # is unstable's recipe built in THIS package set — the release's compiler, glibc and
+      # ROCm. Until 2026-10-07 it was `unstable.ctranslate2.override { … }`, unstable's own
+      # build linked into the release's python, and that held only while both sets shared a
+      # glibc: unstable went to 2.44 with the release on 2.42, the binding's import check
+      # failed (`GLIBC_2.43' not found`), and a press stopped at its gate with nothing touched
+      # ([[whisper-decoder-release-set]]). That import check is this line's failure signal;
+      # a recipe the release set cannot evaluate or compile reds the gate the same way.
       fromUnstable = _final: prev:
         let
           unstable = import nixpkgs-unstable { inherit (prev) system config; };
         in
         {
           inherit (unstable) netbird claude-code ntfy-sh;
-          ctranslate2 = unstable.ctranslate2.override {
+          ctranslate2 = prev.callPackage "${nixpkgs-unstable}/pkgs/by-name/ct/ctranslate2/package.nix" {
             rocmSupport = true;
             withCUDA = false;
             rocmGpuTargets = [ "gfx1201" ];

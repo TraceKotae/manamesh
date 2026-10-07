@@ -9,6 +9,8 @@
   never the channel. `claude-code` is unfree; `hosts/msa2/configuration.nix` allows
   exactly that name (the first unfree package in any host closure — the same binary the
   docker pod installed from npm, so only the eval gate is new).
+  **Amended 2026-10-07 (Daniel): a library crosses as a recipe, never as a built package**
+  — the amendment at the end ([[whisper-decoder-release-set]]).
 - Date: 2026-06-07
 - Deciders: Daniel
 
@@ -43,3 +45,44 @@ Keep the stable NixOS `services.netbird` module; set **`services.netbird.ui.enab
 - **Stay on 25.11 netbird (0.60.2)** — rejected: too far behind upstream for the mesh's core client.
 - **Track nixpkgs-unstable for the whole system** — rejected: unnecessary churn/risk across everything to get one fresh package.
 - **Build netbird from source / its own flake** — rejected: an unstable overlay is simpler and cache-backed.
+
+## Amendment (2026-10-07): a library crosses as a recipe, never as a built package ([[whisper-decoder-release-set]])
+
+The overlay hands two kinds of thing from unstable to the release's package set, and until
+this day it handed both the same way. A **program** — `netbird`, `claude-code`, `ntfy-sh` —
+is taken built: it runs as its own process and brings its own libc, so nothing of the
+release's links it. A **library** is loaded into a process the release built, and a library
+built in another package set is built against that set's glibc.
+
+`ctranslate2` (ADR-0084) is a library: the release's python binding loads it. It was taken
+built — `unstable.ctranslate2.override { … }` — and that held from 2026-09-09 only because
+both sets shipped glibc 2.42. Measured 2026-10-07: unstable `7dd199b0` ships glibc 2.44 and
+gcc 16.2.0, the release `2efa67fd` glibc 2.42 and gcc 15.3.0. The binding's import check
+failed with `GLIBC_2.43' not found (required by …/libctranslate2.so.4)`, and the press of
+17:20Z stopped red at its gate with nothing touched.
+
+**Decision (Daniel, 2026-10-07: *"A it is"*).** A library takes unstable's **recipe** and is
+built here:
+
+```nix
+ctranslate2 = prev.callPackage "${nixpkgs-unstable}/pkgs/by-name/ct/ctranslate2/package.nix" { … };
+```
+
+Its version and its options are unstable's; its compiler, its glibc and its dependencies —
+ROCm among them — are the release's. "By name, never the channel" stands: one more name,
+taken as an expression instead of as a build.
+
+Weighed and not taken: the whole whisper python environment from unstable — sound, since
+one set then builds everything in the process, but it moves whisper to python 3.14, fastapi
+0.141 and a decoder compiled by gcc 16 in one step, and it answers [[apps-from-unstable]]'s
+question for one service ahead of that session; and holding the unstable input back for one
+press — the fix would still be owed before the next.
+
+Consequences. The decoder stops moving with unstable's toolchain: it moves when the recipe
+does, or the release's own dependencies. The ROCm closure it brings — 2.6 GiB to fetch — is
+therefore no longer downloaded again at every toolchain merge in unstable. ROCm is 7.2.3 in
+both sets on this day, so the version the card runs did not change with the decision. The
+failure signals are the gate's, each a red with nothing touched: the binding's import
+check, and an evaluation or compile error by name when unstable's recipe asks for something
+the release does not have. No check walks the overlay for a library taken built; the rule
+is written at the overlay in `flake.nix`, where the next name is added.

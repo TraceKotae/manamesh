@@ -1,7 +1,8 @@
 # The whisper image as a nix derivation (ADR-0075) — the estate's first store-built
 # image, and since 2026-09-09 its first GPU consumer's ([[whisper-card-lane]], ADR-0084):
-# the python env carries CTranslate2 WITH HIP for gfx1201, pulled by name from the
-# unstable input in flake.nix's `fromUnstable` overlay (stable's 4.7.2 has no ROCm option),
+# the python env carries CTranslate2 WITH HIP for gfx1201 — unstable's recipe built in the
+# release's package set by flake.nix's `fromUnstable` overlay (stable's 4.7.2 has no ROCm
+# option; a library is never taken built from another set, see there),
 # so the image is ~4.4 GiB of ROCm userspace heavier and the forge gate compiles the
 # library itself (no public cache has this variant). dockerTools.streamLayeredImage: the store never holds the tar (the drv output
 # is a stream script), the tag is content-derived (the tag IS the pin), and the pod

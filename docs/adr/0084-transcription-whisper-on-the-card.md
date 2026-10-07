@@ -2,7 +2,9 @@
 
 - Status: Accepted — decided by Daniel across the engine search's six sessions (2026-09-06
   to 2026-09-09) and the shape session of 2026-09-09; built in the same session
-  ([[whisper-card-lane]]).
+  ([[whisper-card-lane]]). [amended 2026-10-07, Daniel's call: the HIP library is
+  unstable's recipe built in the release's package set, no longer unstable's own build —
+  §3's first bullet.]
 - Date: 2026-09-09
 - Deciders: Daniel
 - Amends: [0027](0027-recording-pipeline.md) (the pipeline's whisper call no longer forces
@@ -81,10 +83,15 @@ is the one the pod already has. Lane 1 stays available as a later pure shape mig
 after the street move ([[ci-street-runner-only]]); a vendor image is the right lane for a
 torch-class engine, which this is not.
 
-- **CTranslate2 with HIP by name from the unstable input** (`flake.nix` `fromUnstable`,
-  ADR-0019's rule): 26.05's 4.7.2 has no ROCm option; unstable's 4.8.2 does, gfx1201 only,
-  CUDA off. Stable's python binding follows the one attribute. It is the override the
-  bench's rig built, so the derivation is the one that was measured.
+- **CTranslate2 with HIP, unstable's recipe built in the release's package set** (`flake.nix`
+  `fromUnstable`, ADR-0019's rule and its 2026-10-07 amendment): 26.05's 4.7.2 has no ROCm
+  option; unstable's 4.8.2 does, gfx1201 only, CUDA off. Stable's python binding follows the
+  one attribute. The override is the one the bench's rig built. [amended 2026-10-07, Daniel's
+  call ([[whisper-decoder-release-set]]): until then the library was taken BUILT from
+  unstable and linked into the release's python — the derivation that was measured, for as
+  long as unstable's toolchain stood still. Unstable went to glibc 2.44 with the release on
+  2.42, and the binding could no longer load it. The library is now compiled by the
+  release's gcc against the release's glibc and ROCm — 7.2.3 in both sets that day.]
 - **The model lives in a child process** (ADR-0083 §2): spawned on the first job, quit
   **30 minutes** after its last — the value declared once in `hosts/msa2/dgpu.nix`
   (`manamesh.gpu.dgpu.holdMinutes`) and rendered into the pod — and exiting on its
