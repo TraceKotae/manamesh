@@ -178,6 +178,123 @@ def test_transcribe_noop_when_transcript_committed(campaign, monkeypatch):
     assert _bare_log_subjects(campaign.bare, BRANCH) == before
 
 
+# A track that holds audio and comes back as nothing ([[transcribe-audio-comes-back-empty]]).
+# whisper answers 200, 0.0 s and no segments for a file it decoded nothing of — and for the
+# empty container Craig leaves when nobody spoke. The first fails the stage; the second
+# keeps its transcript and its note (Daniel, 2026-10-07).
+
+def _came_back_empty(path: Path, speaker: str) -> TranscriptionResult:
+    return TranscriptionResult(speaker=speaker, text="", segments=[], language="de", duration=0.0)
+
+
+def _resize_track(campaign, name: str, size: int) -> None:
+    """One of the session's tracks is `size` bytes on the branch, as ingest pushed it."""
+    def writer(side):
+        (side / "recordings" / SESSION / name).write_bytes(b"\x00" * size)
+
+    _commit_on_branch(campaign.tmp, campaign.bare, BRANCH, f"fixture: {name} is {size} bytes", writer)
+
+
+def _stage_commits(campaign) -> list[str]:
+    return [s for s in _bare_log_subjects(campaign.bare, BRANCH) if s.startswith("transcribe(")]
+
+
+def test_transcribe_refuses_a_track_with_audio_that_comes_back_empty(campaign, monkeypatch):
+    _resize_track(campaign, "2-bob_0.flac", cli.EMPTY_TRACK_MAX_BYTES + 1)
+    calls = []
+
+    def fake(path, speaker):
+        calls.append(speaker)
+        return _came_back_empty(path, speaker) if speaker == "bob" else _fake_track(path, speaker)
+
+    monkeypatch.setattr(transcribe, "transcribe_track", fake)
+    with pytest.raises(cli.StageError, match=r"^2-bob_0\.flac: 4097 bytes of audio came back"):
+        cli.cmd_transcribe()
+
+    # The track before it is checkpointed; the refused one never is, and nothing is merged.
+    assert _stage_commits(campaign) == [f"transcribe({SESSION}): track 1-alice_0 [1/2]"]
+    tdir = campaign.work / "transcripts" / SESSION
+    assert not (tdir / "tracks" / "2-bob_0.json").exists()
+    assert not (tdir / "transcript.txt").exists()
+
+    # So GitLab's retry asks whisper for that track again, and a good answer goes through.
+    monkeypatch.setattr(
+        transcribe, "transcribe_track",
+        lambda path, speaker: calls.append(f"retry-{speaker}") or _fake_track(path, speaker),
+    )
+    cli.cmd_transcribe()
+    assert calls == ["alice", "bob", "retry-bob"]
+    assert (tdir / "transcript.txt").is_file()
+
+
+def test_the_job_fails_by_name_when_audio_comes_back_empty(campaign, monkeypatch, caplog):
+    _resize_track(campaign, "1-alice_0.flac", 3_447_665)
+    monkeypatch.setattr(transcribe, "transcribe_track", _came_back_empty)
+    with caplog.at_level("ERROR", logger="pipeline"):
+        assert cli.main(["transcribe"]) == 1
+    assert ("transcribe: 1-alice_0.flac: 3447665 bytes of audio came back from whisper as 0.0 s"
+            in caplog.text)
+
+
+def test_transcribe_keeps_a_recording_nobody_spoke_in(campaign, monkeypatch):
+    """Both tracks are empty containers (the fixture's are 11 bytes; Craig's is 65): they
+    come back as 0.0 s too, and the session keeps its empty transcript for its note."""
+    monkeypatch.setattr(transcribe, "transcribe_track", _came_back_empty)
+    cli.cmd_transcribe()
+    assert (campaign.work / "transcripts" / SESSION / "transcript.txt").read_text() == "\n"
+    assert _stage_commits(campaign)[0] == f"transcribe({SESSION}): merged transcript (0 chars, 2 tracks)"
+
+
+def test_the_empty_container_bound_is_the_last_size_that_passes(campaign, monkeypatch):
+    _resize_track(campaign, "1-alice_0.flac", cli.EMPTY_TRACK_MAX_BYTES)
+    monkeypatch.setattr(transcribe, "transcribe_track", _came_back_empty)
+    cli.cmd_transcribe()
+    assert (campaign.work / "transcripts" / SESSION / "transcript.txt").is_file()
+
+
+def test_transcribe_passes_audio_in_which_nothing_was_said(campaign, monkeypatch):
+    """A minute of an open microphone: whisper decoded it and heard no speech. Not this rule's."""
+    _resize_track(campaign, "1-alice_0.flac", 500_000)
+    monkeypatch.setattr(
+        transcribe, "transcribe_track",
+        lambda path, speaker: TranscriptionResult(
+            speaker=speaker, text="", segments=[], language="de", duration=61.5),
+    )
+    cli.cmd_transcribe()
+    assert (campaign.work / "transcripts" / SESSION / "transcript.txt").read_text() == "\n"
+
+
+def test_transcribe_passes_speech_whose_length_whisper_did_not_say(campaign, monkeypatch):
+    """Segments are speech, whatever the reply's `duration` says or leaves out (the client
+    reads a missing one as 0): only an answer with neither is "nothing decoded"."""
+    _resize_track(campaign, "1-alice_0.flac", 500_000)
+
+    def no_length(path, speaker):
+        return TranscriptionResult(
+            speaker=speaker, text="hi", language="de", duration=0.0,
+            segments=[Segment(start=0.0, end=0.5, text="hi", speaker=speaker)])
+
+    monkeypatch.setattr(transcribe, "transcribe_track", no_length)
+    cli.cmd_transcribe()
+    assert "**alice:**" in (campaign.work / "transcripts" / SESSION / "transcript.txt").read_text()
+
+
+def test_transcribe_refuses_an_empty_checkpoint_of_a_track_with_audio(campaign, monkeypatch):
+    """A checkpoint from before the rule — what the pointer-fed image wrote in September."""
+    def writer(side):
+        (side / "recordings" / SESSION / "1-alice_0.flac").write_bytes(b"\x00" * 878_998)
+        tracks = side / "transcripts" / SESSION / "tracks"
+        tracks.mkdir(parents=True)
+        (tracks / "1-alice_0.json").write_text(json.dumps(
+            {"speaker": "alice", "text": "", "language": "de", "duration": 0.0, "segments": []}))
+
+    _commit_on_branch(campaign.tmp, campaign.bare, BRANCH, "fixture: a checkpoint of nothing", writer)
+    monkeypatch.setattr(transcribe, "transcribe_track", _fake_track)
+    with pytest.raises(cli.StageError, match=r"^1-alice_0\.flac: 878998 bytes of audio came back"):
+        cli.cmd_transcribe()
+    assert not (campaign.work / "transcripts" / SESSION / "transcript.txt").exists()
+
+
 # ---------------------------------------------------------------------------
 # land+enqueue (ADR-0038) — the agentic-notes trigger. The notes/wikilink/
 # analyze/finalize stages were retired to the obsidianai portal (Stage 3), so

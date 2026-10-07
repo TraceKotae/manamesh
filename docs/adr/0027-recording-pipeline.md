@@ -193,3 +193,22 @@ channel, a note or an error text, because it travels to ntfy and through Mailgun
 **Not covered:** the publish leg (the task `publish-refusal-unseen`), a job-file that waits in
 `pending/`, and a pipeline that never leaves `pending`. Reading the row and clearing it:
 `docs/dnd-pipeline/README.md`, "When the recording lane is red".
+
+## Amendment 2026-10-07 — audio that comes back as nothing fails the transcription (transcribe-audio-comes-back-empty)
+
+For four days in September 2026 the tool image handed whisper an LFS pointer instead of each
+track. whisper answered 200 with `duration: 0.0` and no segments, the stage wrote a one-byte
+transcript, the notes said nothing was said, and every step was green. The pointer is refused
+before whisper since 2026-09-06; whatever else makes a real track come back as nothing would
+have passed the same way.
+
+**The symptom is refused now, not only its one known cause** (Daniel, 2026-10-07: *"I want the
+guard where a track that holds real audio comes back empty fails the job"*). A track larger
+than an empty container — 4096 bytes — whose answer has no segments and no length fails the
+`transcribe` job, naming the track, before its checkpoint is written, so GitLab's retries ask
+whisper again. The session it leaves is the recording lane's row to announce.
+
+**A recording nobody spoke in is not a fault** (Daniel, the same day: *"nothing was said is
+probably the best"*). Craig leaves a 65-byte empty track for it; that comes back as 0.0 s too,
+keeps its empty transcript and gets its note, as before. What tells the two apart is what was
+stored, never what came back.

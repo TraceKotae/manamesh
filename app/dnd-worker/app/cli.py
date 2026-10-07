@@ -47,6 +47,13 @@ logger = logging.getLogger("pipeline")
 
 TRANSCRIPT_NAME = "transcript.txt"
 
+# A track no larger than this holds no audio: it is an empty container. Craig's cook
+# leaves one — `1.flac`, 65 bytes of FLAC header — for a recording nobody spoke in
+# (measured on meeting-minutes: 2026-08-11_WaGlFhbp5xpQ, 2026-08-27_fKJPJFBbAmWp); the
+# smallest spoken track on record there is 325 KB for sixteen seconds. Bytes, not a
+# header field, so the rule is the same for every extension find_audio_tracks takes.
+EMPTY_TRACK_MAX_BYTES = 4096
+
 
 class StageError(Exception):
     """The stage cannot proceed; message is the operator-facing reason."""
@@ -106,6 +113,33 @@ def _write_atomic(path: Path, content: str) -> None:
 # transcribe
 # ---------------------------------------------------------------------------
 
+def _refuse_audio_that_came_back_empty(track: Path, result) -> None:
+    """A track that holds audio and comes back as nothing fails the stage, by name.
+
+    whisper answers 200 with `duration: 0.0` and no segments for a file it decoded
+    nothing of. For four days in September 2026 that file was an LFS pointer handed
+    over instead of the audio, every transcript was one byte, every note said nothing
+    was said, and every step was green ([[recording-silent-failures]]). The pointer is
+    refused before whisper now (gitrepo.lfs_pull); this refuses the SYMPTOM, whatever
+    the next cause is.
+
+    A recording nobody spoke in gives the same answer and is not a fault: its track is
+    an empty container, and it keeps its (empty) transcript and its note — Daniel,
+    2026-10-07: "nothing was said is probably the best". What tells the two apart is
+    what was stored, never what came back, so the size is the test.
+    """
+    if result.segments or result.duration:
+        return
+    size = track.stat().st_size
+    if size <= EMPTY_TRACK_MAX_BYTES:
+        return
+    raise StageError(
+        f"{track.name}: {size} bytes of audio came back from whisper as 0.0 s with no "
+        f"speech — nothing of it was decoded. (A track nobody spoke in is an empty "
+        f"container of at most {EMPTY_TRACK_MAX_BYTES} bytes, and passes.)"
+    )
+
+
 def cmd_transcribe() -> None:
     repo = repo_root()
     session, _, _ = session_from_branch()
@@ -144,10 +178,17 @@ def cmd_transcribe() -> None:
         ckpt = tracks_sub / f"{track.stem}.json"
         if ckpt.is_file():
             logger.info(f"{session}: track {track.stem} already transcribed, skipping [{i}/{total}]")
-            results.append(result_from_dict(json.loads(ckpt.read_text(encoding="utf-8"))))
+            result = result_from_dict(json.loads(ckpt.read_text(encoding="utf-8")))
+            # A checkpoint written before this rule existed says the same thing a fresh
+            # answer would, and is refused the same way: the runbook's re-ingest starts
+            # the session without it.
+            _refuse_audio_that_came_back_empty(track, result)
+            results.append(result)
             continue
         speaker = transcribe.parse_speaker_from_filename(track.name)
         result = transcribe.transcribe_track(track, speaker)
+        # BEFORE the checkpoint: a checkpoint makes every retry skip the track.
+        _refuse_audio_that_came_back_empty(track, result)
         _write_atomic(ckpt, json.dumps(result_to_dict(result), ensure_ascii=False))
         rel = str(ckpt.relative_to(repo))
         gitrepo.commit(repo, f"transcribe({session}): track {track.stem} [{i}/{total}]", [rel])

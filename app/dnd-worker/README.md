@@ -44,7 +44,7 @@ one track or LLM call that was in flight.
 
 | Stage | does | skip-when | commit subject |
 |---|---|---|---|
-| `transcribe` | targeted LFS pull (audio, never raw.dat; a track still a pointer afterwards fails the stage) → one whisper POST per track → per-track JSON checkpoint → merge+corrections+collapse | `transcripts/<s>/transcript.txt` committed; per track: its `tracks/<track>.json` | `transcribe(<s>): …` |
+| `transcribe` | targeted LFS pull (audio, never raw.dat; a track still a pointer afterwards fails the stage) → one whisper POST per track (a track that holds audio and comes back as 0.0 s with no speech fails the stage, before its checkpoint; an empty container of at most 4096 bytes is a recording nobody spoke in, and passes) → per-track JSON checkpoint → merge+corrections+collapse | `transcripts/<s>/transcript.txt` committed; per track: its `tracks/<track>.json` | `transcribe(<s>): …` |
 | `land-enqueue` | merge `session/*` → main (lands the transcript; "already merged" is decided by the branch tip being ON main, never by an MR's state — a re-created branch has its first run's merged MR under the same name), then drop the agentic job-file(s) into the portal's git-as-queue: `recording_notes` (or `recording_meeting` for meetings) into the content repo, and — per `config.ANALYSIS_MODES` — `recording_analysis` into the DM vault | job-file already present (unchanged ⇒ no push) | `enqueue(<s>): <kind> job` |
 
 The LLM work then happens on the obsidianai portal: its scanner polls each
