@@ -13,7 +13,7 @@ landing:render:
       changes:
         paths:
           - sites/landing/**/*
-  image: python:3.12-alpine@sha256:4c47124a8391cb7a9f571164147d154777cf012a4ece5f86097130d7a4478111  # tracked: 3.12-alpine
+  image: python:3.12-alpine@sha256:1b668429b3511ab407d8e00648891631b0b1a4d7e15e3ca70f38ab5b91ad4ab4  # tracked: 3.12-alpine
   script:
     - pip install --no-cache-dir --quiet pyyaml
     - python sites/landing/render.py

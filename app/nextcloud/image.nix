@@ -81,10 +81,10 @@ let
 
   base = pkgs.dockerTools.pullImage {
     imageName = "nextcloud";
-    imageDigest = "sha256:99758608767ddd6f6679786daa10f2ba1e234e8329e2ea265da69cf36beadd2b";
-    hash = "sha256-6HK5Hdvh/g4xOw1fLvUE7kBjHq7j3+khTsSVa6/nLoU=";
+    imageDigest = "sha256:413619a84235de613b9fa1dc9428d366ffdf124a489981d72f38e5ebbcbae2db";
+    hash = "sha256-IKcAnZdqy4wNH0+ZmcwNvp7g5CyDA5WmEEU8dmzViwM=";
     finalImageName = "nextcloud-base";
-    finalImageTag = "35.0.1-fpm-99758608767d";
+    finalImageTag = "35.0.1-fpm-413619a84235";
     os = "linux";
     arch = "amd64";
   };
