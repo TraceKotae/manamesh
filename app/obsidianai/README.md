@@ -387,7 +387,9 @@ addresses are built from one answer.
   a file of another kind), an extension it does not take for one. The port was run beside
   SilverBullet's own functions on 2026-10-09 — `plug-api/lib/ref.ts` of the 2.12.0 source, on
   143 paths — and agreed on every one: 126 it opens by the address built here, 17 its own
-  address does not lead back to either.
+  address does not lead back to either. The same day the pod's own image, in a rig with a
+  headless browser, opened all 67 notes of a scratch space of awkward names at the addresses
+  built here, and every address of a real answer in the Research room.
 - **An answer that is read aloud carries none of them.** A link's text is what is read, so the
   speech job takes the `edit` links out before the answer is rewritten for listening or read
   as written (`worker/handlers/speak_reply.py`).
