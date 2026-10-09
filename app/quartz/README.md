@@ -228,14 +228,21 @@ the guards' own exits. Last it publishes a site with the vault sites' settings
 the same vault on upstream's defaults — a mark upstream renames fails on that control, never passes
 for want of looking.
 
-Its last step is for obsidianai, which computes a note's address and the note a `[[wikilink]]` names
-in Python (`app/obsidianai/src/note_links.py`) — Quartz's own two rules, written a second time. The
-test publishes a vault of awkward names (capitals, spaces, `&`, `%`, `?`, `#`, an umlaut, a note named
-like its folder, two notes of one name) and [`links-check.py`](links-check.py) compares: every file is
-served at the address that code gives it, as that note's own page and never a redirect page; and for
-each `[[wikilink]]` on the vault's index page, that code and Quartz open the same file, or neither
-opens one. Exit 0 agreed, 1 a difference (each named), 2 it could not look. The same step runs it on a
-copy of the Python file that does not lowercase and on a vault with nothing in it, and wants 1 and 2.
+Its last step is for obsidianai, which computes a note's address in Python
+(`app/obsidianai/src/note_links.py`) — Quartz's own rule, written a second time — and finds the note a
+`[[wikilink]]` names by Obsidian's rule, with Quartz's reading where Obsidian finds nothing
+([`app/obsidianai/README.md`](../obsidianai/README.md), "Links to notes are built in code"). The test
+publishes a vault of awkward names (capitals, spaces, `&`, `%`, `?`, `#`, an umlaut, notes named like
+their folder, notes that share a name) and [`links-check.py`](links-check.py) compares: every file is
+served at the address that code gives it, as that note's own page and never a redirect page; and each
+`[[wikilink]]` on the vault's index page stands to Quartz's own link as it is declared to — the same
+page or none (every line not listed), a page only Obsidian's rule finds, one only Quartz links, or
+another page. The declarations are the `relations` file the test writes beside the vault. A link
+whose relation is not the declared one is a difference in either direction, so a Quartz that starts
+to resolve a name it left without a page reds here too. Exit 0 as declared, 1 a difference (each
+named), 2 it could not look. The same step runs it on a copy of the Python file that does not
+lowercase, on a copy whose lookup is the site's alone, with no relation declared, with a declared
+link the index lacks, and on a vault with nothing in it, and wants 1, 1, 1, 2 and 2.
 
 The test is rebuilt when the image, the vault settings file, obsidianai's `note_links.py` or the
 test itself changes.

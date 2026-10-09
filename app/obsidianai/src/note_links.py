@@ -1,4 +1,4 @@
-"""Links to a vault's notes, built in code: one address rule and one resolver.
+"""Links to a vault's notes, built in code: one lookup and one address rule.
 
 Three places post a link into a published vault site — the reply footer (api/router.py),
 the morning briefing's ping (worker/handlers/briefing.py) and the agent's own text
@@ -7,21 +7,42 @@ address rule: it names a note the way a note does, as a `[[wikilink]]`, and `lin
 finds the note and writes the link (Daniel, 2026-10-03: "yes in code is better. […] I dont
 think too much of that should be visibile in the prompt at all actually.").
 
-Both rules are Quartz v5's own (`@quartz-community/utils`, `path.js`), because the site is
-where the link has to open:
+**The lookup is Obsidian's** (Daniel, 2026-10-03: "we can find out how obsidian searches for
+links and use that same resolver logic"): `Notes.resolve` answers with the note Obsidian
+itself would open for a name. Its source is closed and its pick among several notes of one
+name is documented nowhere, so the rule was measured — Obsidian's own resolver asked for
+every link of a vault of awkward names (tools/obsidian-probe/; the answers are
+tests/obsidian_links.json, which the suite holds this file to):
 
-  * `quartz_slug` is `slugifyFilePath`: a file's address is its path in lowercase with every
-    space a dash — so `Briefing/2026-10-03.md` is served at `briefing/2026-10-03`.
-  * `Notes.resolve` is `transformLink` under the vault sites' `markdownLinkResolution:
-    shortest`: a link names the one file of that name, or the one file whose path ends in
-    it, in any case; failing that it is read as a path from the vault's root.
+  * a link names a file by its NAME, in any case: a note without its `.md`, any other file
+    with its extension. No dash stands for a space, and a folder's name finds nothing;
+  * a path from the vault's root that names a file is that file, whatever else shares its
+    name — the root outranks the folder a link is written in;
+  * otherwise every file whose path ENDS in the link is weighed — a plain ending, `ne/Case
+    One` finds `Cases/One/Case One.md` — those under the linking note's folder first, and of
+    those the shortest path wins;
+  * two candidates of one length are told apart only by the order they appeared in while
+    Obsidian ran, which no list of files carries. Such a link gets NO link here (Daniel,
+    2026-10-09, to exactly this: "as proposed").
 
-`Notes.resolve` answers with the FILE, not with an address, so another surface that shows
-the same vault can build its own address from the same answer.
+Where Obsidian opens nothing, the site's own reading is kept (`Notes._site`, Quartz v5's
+`transformLink` under `markdownLinkResolution: shortest`): a dash for a space, a folder's
+name for its index note — so nothing that linked before this rule stopped linking (Daniel,
+2026-10-09: "as prposed above").
+
+**The address is the site's** (`@quartz-community/utils`, `path.js`): `quartz_slug` is
+`slugifyFilePath` — a file's address is its path in lowercase with every space a dash, so
+`Briefing/2026-10-03.md` is served at `briefing/2026-10-03`.
+
+`Notes.resolve` answers with the FILE, not with an address: a file's address never depends
+on how it was found, and another surface that shows the same vault builds its own from the
+same answer.
 
 A second copy of rules that a press moves with Quartz would drift unseen, so the gate holds
 the two together: `checks.quartz-fixture` publishes a vault of awkward names and compares
-what this file answers with the pages and the links Quartz made (app/quartz/links-check.py).
+what this file answers with the pages and the links Quartz made (app/quartz/links-check.py)
+— link by link, each with the relation it is declared to have: the same page, a page only
+Obsidian's rule finds, or a different one.
 
 Stdlib only — that check imports this file alone.
 """
@@ -74,21 +95,74 @@ def page_url(site: str, path: str) -> str:
     return f"{site.rstrip('/')}/{quote(_address(quartz_slug(path)), safe='/')}"
 
 
+def _units(path: str) -> int:
+    """A path's length as Obsidian counts it: JavaScript's, in UTF-16 units."""
+    return len(path.encode("utf-16-le")) // 2
+
+
 class Notes:
-    """A vault's published files, looked up the way the site resolves a link."""
+    """A vault's published files, and the file a link names."""
 
     def __init__(self, paths: Iterable[str]):
         # Quartz builds every file whose name has a dot in it, and none below a dot folder
-        # (quartz/util/glob.ts: globby's `**/*.*`, dot files off).
+        # (quartz/util/glob.ts: globby's `**/*.*`, dot files off). Obsidian lists no dot
+        # folder either, and none of its links finds a file without an extension.
         self._by_slug: dict[str, str] = {}
-        for path in paths:
+        self._by_name: dict[str, list[str]] = {}
+        for path in dict.fromkeys(paths):
             parts = path.split("/")
             if "." in parts[-1] and not any(p.startswith(".") for p in parts):
                 self._by_slug.setdefault(quartz_slug(path), path)
+                self._by_name.setdefault(parts[-1].lower(), []).append(path)
 
-    def resolve(self, target: str) -> str | None:
-        """The file a link's target names (the text before any `#` or `|`), or None when
-        the site has no one page for it — two files of that name, or none."""
+    @staticmethod
+    def _rank(path: str, folder: str) -> tuple[bool, int]:
+        """What Obsidian weighs a candidate by: under the linking note's folder first — a
+        plain beginning of the path, so from `B/` a file under `Briefing/` counts too — then
+        the shorter path."""
+        return (not path.lower().startswith(folder), _units(path))
+
+    def candidates(self, target: str, source: str = "") -> list[str]:
+        """Every file Obsidian weighs for a link, best first, as a vault it has just opened
+        ranks them. `target` is the link's text before any `#` or `|`, exactly as written;
+        `source` is the note the link stands in, by its path — none for an answer in a room,
+        which Obsidian reads as a note at the vault's root."""
+        if target == "":
+            return [source] if source else []          # `[[#heading]]`: the note itself
+        parts = target.removeprefix("/").split("/")
+        if parts[0] in (".", ".."):                    # from the linking note's folder
+            at = source.split("/")[:-1]
+            while parts and parts[0] in (".", ".."):
+                if parts.pop(0) == ".." and at:
+                    at.pop()
+            parts = at + parts
+        if not parts or any(p in (".", "..") for p in parts):
+            return []
+        link = "/".join(parts).lower()
+        name = parts[-1].lower()
+        named = [*self._by_name.get(name, ()), *self._by_name.get(name + ".md", ())]
+        for path in named:
+            if path.lower() in (link, link + ".md"):
+                return [path]                          # its path from the root: nothing outranks it
+        folder = source.rsplit("/", 1)[0].lower() if "/" in source else ""
+        ending = [p for p in named if p.lower().endswith((link, link + ".md"))]
+        return sorted(ending, key=lambda p: (self._rank(p, folder), p.count("/"), p))
+
+    def resolve(self, target: str, source: str = "") -> str | None:
+        """The file a link names — the note Obsidian would open — or None: nothing by that
+        name, or two candidates that only a running Obsidian could tell apart. Where
+        Obsidian finds nothing at all, the site's own reading of the link is the answer."""
+        ranked = self.candidates(target, source)
+        if not ranked:
+            return self._site(target)
+        folder = source.rsplit("/", 1)[0].lower() if "/" in source else ""
+        if len(ranked) > 1 and self._rank(ranked[0], folder) == self._rank(ranked[1], folder):
+            return None
+        return ranked[0]
+
+    def _site(self, target: str) -> str | None:
+        """The file the published site links for a target, or None when it has no one page
+        for it — two files of that name, or none."""
         target = target.strip()
         if not target or any(part in (".", "..") for part in target.split("/")):
             return None
@@ -145,9 +219,10 @@ def _canonical(match: re.Match) -> str:
 
 
 def link_reply(text: str, notes: Notes, site: str, base: str) -> str:
-    """An answer as the room gets it. A `[[wikilink]]` that names one published file becomes
-    a link to its page on `site`, this vault's own; one that names none, or two, stays as
-    written — never a link to a page that is not there. And an address under `base`, where
+    """An answer as the room gets it. A `[[wikilink]]` becomes a link to the page, on `site`,
+    of the note Obsidian would open for it; one that names no file, or files Obsidian's
+    choice between cannot be known, stays as written — never a link to a page that is not
+    there, or to the wrong one. And an address under `base`, where
     every vault site is served, that the agent typed out itself is rewritten to the page's
     real address, whatever capitals or spaces it was typed with: a conversation opened
     before the agent stopped being given an address rule keeps that rule until it ends."""

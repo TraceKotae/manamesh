@@ -1158,8 +1158,9 @@
         #      a site published with that file, and each difference it makes read back from the
         #      pages against the same vault on upstream's defaults;
         #   7. obsidianai's links (app/obsidianai/src/note_links.py): the address it computes for a
-        #      note and the note it finds for a [[wikilink]], against the pages and the links Quartz
-        #      made of a vault of awkward names (app/quartz/links-check.py).
+        #      note, against the pages Quartz made of a vault of awkward names, and the note it finds
+        #      for a [[wikilink]] — Obsidian's rule — against Quartz's own link, each by the relation
+        #      it is declared to have (app/quartz/links-check.py).
         quartz-fixture =
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
@@ -1358,15 +1359,22 @@
               || fail "site-probe refused the site published with the vault settings (above)"
             echo "the vault settings: every marked difference read back from the site"
 
-            # 7. obsidianai's links. It computes a note's address and the note a [[wikilink]] names
-            # in Python — Quartz's own two rules, written a second time. A vault of awkward names is
+            # 7. obsidianai's links. It computes a note's address in Python — Quartz's own rule,
+            # written a second time — and finds the note a [[wikilink]] names by Obsidian's rule,
+            # with Quartz's reading where Obsidian finds nothing. A vault of awkward names is
             # published with the vault settings, and links-check compares what that file answers
-            # with the pages and the links Quartz made. Then the same check on a copy of the file
-            # that does not lowercase, which it must refuse by name, and on a vault with nothing
-            # in it, which it must call unread.
+            # with the pages Quartz made, and each link with Quartz's own by the relation declared
+            # for it below: a page only Obsidian's rule finds (a nested note named like its folder,
+            # a name two notes share), one only Quartz links (two candidates of one length, which
+            # Obsidian settles by the order they appeared in), another page than Quartz's. So a
+            # Quartz that starts or stops resolving one of them reds here, in either direction.
+            # Then every refusal once: a copy of the file that does not lowercase, a copy whose
+            # lookup is the site's alone, no relation declared, a declared link the vault lacks,
+            # and a vault with nothing in it, which it must call unread.
             l=repos/links/vault
-            mkdir -p $l/Folder $l/Topic $l/A $l/B $l/Maps $l/Briefing $l/Cases/One
-            printf -- '---\ntitle: Links\n---\n\n- [[Second Note]]\n- [[second note]]\n- [[Deep Note]]\n- [[Folder/Deep Note]]\n- [[Deep Note|the deep one]]\n- [[Second Note#A Heading]]\n- [[Topic]]\n- [[Topic/Topic]]\n- [[R&D 100%%]]\n- [[Über Uns]]\n- [[One/Case One]]\n- [[A/Same]]\n- [[Same]]\n- [[Nope]]\n- [[Map One.png]]\n- [[2026-07-05]]\n' > $l/index.md
+            mkdir -p $l/Folder $l/Topic $l/A $l/B $l/Maps $l/Briefing $l/Cases/One \
+              $l/Sub/Nested $l/journal $l/Twin $l/Else $l/Pick $l/Elsewhere
+            printf -- '---\ntitle: Links\n---\n\n- [[Second Note]]\n- [[second note]]\n- [[Deep Note]]\n- [[Folder/Deep Note]]\n- [[Deep Note|the deep one]]\n- [[Second Note#A Heading]]\n- [[Topic]]\n- [[Topic/Topic]]\n- [[R&D 100%%]]\n- [[Über Uns]]\n- [[One/Case One]]\n- [[A/Same]]\n- [[Same]]\n- [[Nope]]\n- [[Map One.png]]\n- [[2026-07-05]]\n- [[Nested]]\n- [[Nested/Nested]]\n- [[Sub/Nested]]\n- [[Twin]]\n- [[Pick]]\n- [[second-note]]\n' > $l/index.md
             printf '# Second Note\n\n## A Heading\n\nText.\n' > "$l/Second Note.md"
             printf '# Deep Note\n' > "$l/Folder/Deep Note.md"
             printf '# A note named like its folder\n' > $l/Topic/Topic.md
@@ -1377,20 +1385,53 @@
             printf '# The other\n' > $l/B/Same.md
             printf '# Found by the end of its path\n' > "$l/Cases/One/Case One.md"
             printf '# The morning briefing has this shape\n' > $l/Briefing/2026-07-05.md
+            printf '# The journal has a note of the same name, on a shorter path\n' > $l/journal/2026-07-05.md
+            printf '# Named like its folder, one folder down\n' > $l/Sub/Nested/Nested.md
+            printf '# Named like its folder\n' > $l/Twin/Twin.md
+            printf '# The same name on a path of the same length\n' > $l/Else/Twin.md
+            printf '# Named like its folder, on the shorter path\n' > $l/Pick/Pick.md
+            printf '# The same name on a longer path\n' > $l/Elsewhere/Pick.md
+            printf '%s\n' 'obsidian-only [[Nested]]' 'obsidian-only [[Nested/Nested]]' 'obsidian-only [[2026-07-05]]' \
+              'site-only [[Twin]]' 'other-page [[Pick]]' > repos/links/relations
             cp "repos/site/vault/Maps/Map One.png" "$l/Maps/Map One.png"
             cp --no-preserve=mode ${./app/quartz/quartz.config.vault.yaml} repos/links/quartz.config.yaml
             (cd repos/links && SITE=vault SLUG=links quartz-publish --work "$TMPDIR/work" --root "$TMPDIR/sites") \
               || fail "the publish of the links vault failed"
             linkscheck() { python3 ${./app/quartz/links-check.py} "$@"; }
-            linkscheck ${./app/obsidianai/src/note_links.py} $l "$TMPDIR/sites/vault/links" \
-              || fail "obsidianai's note_links.py and Quartz disagree about an address or a link (above)"
+            linkscheck ${./app/obsidianai/src/note_links.py} $l "$TMPDIR/sites/vault/links" repos/links/relations \
+              || fail "obsidianai's note_links.py and Quartz stand otherwise to each other than declared, on an address or a link (above)"
             mkdir wrong-rule && sed 's/\.lower()//' ${./app/obsidianai/src/note_links.py} > wrong-rule/note_links.py
             if cmp -s wrong-rule/note_links.py ${./app/obsidianai/src/note_links.py}; then fail "the wrong copy of note_links.py is the right one — nothing was taken out of it"; fi
-            rc=0; linkscheck wrong-rule/note_links.py $l "$TMPDIR/sites/vault/links" 2> links-wrong.log || rc=$?
+            rc=0; linkscheck wrong-rule/note_links.py $l "$TMPDIR/sites/vault/links" repos/links/relations 2> links-wrong.log || rc=$?
             [ "$rc" = 1 ] || { cat links-wrong.log; fail "links-check answered $rc on a rule that does not lowercase, want 1"; }
             grep -q '^links-check: Second Note.md: .*redirect page' links-wrong.log || { cat links-wrong.log; fail "links-check's refusal does not name Second Note.md as landing on a redirect page"; }
             grep -q '^links-check: \[\[second note\]\]: note_links links nothing, Quartz links second-note.html' links-wrong.log || { cat links-wrong.log; fail "links-check's refusal does not name the link Quartz resolves and the wrong rule does not"; }
             echo "links-check refused the rule that does not lowercase: $(grep -c '^links-check: ' links-wrong.log) line(s)"
+            # the lookup as it was until 2026-10-09 — the site's reading alone — against the same declarations
+            mkdir site-alone && sed 's/ranked = self\.candidates(target, source)/ranked = []/' ${./app/obsidianai/src/note_links.py} > site-alone/note_links.py
+            if cmp -s site-alone/note_links.py ${./app/obsidianai/src/note_links.py}; then fail "the site-alone copy of note_links.py is the right one — nothing was taken out of it"; fi
+            rc=0; linkscheck site-alone/note_links.py $l "$TMPDIR/sites/vault/links" repos/links/relations 2> links-site-alone.log || rc=$?
+            [ "$rc" = 1 ] || { cat links-site-alone.log; fail "links-check answered $rc on a lookup that is the site's alone, want 1"; }
+            for want in '[[Nested]]: neither links a page — declared obsidian-only' \
+                        '[[2026-07-05]]: neither links a page — declared obsidian-only' \
+                        '[[Twin]]: both link else/twin.html — declared site-only' \
+                        '[[Pick]]: both link elsewhere/pick.html — declared other-page'; do
+              grep -qF "links-check: $want" links-site-alone.log || { cat links-site-alone.log; fail "links-check's refusal of the site-alone lookup does not say: $want"; }
+            done
+            echo "links-check refused the lookup that is the site's alone: $(grep -c '^links-check: ' links-site-alone.log) line(s)"
+            # no relation declared: each of the three kinds is named as it is observed
+            rc=0; linkscheck ${./app/obsidianai/src/note_links.py} $l "$TMPDIR/sites/vault/links" 2> links-undeclared.log || rc=$?
+            [ "$rc" = 1 ] || { cat links-undeclared.log; fail "links-check answered $rc with no relation declared, want 1"; }
+            for want in "[[Nested]]: note_links links sub/nested/index.html, Quartz's own link opens nothing" \
+                        "[[2026-07-05]]: note_links links journal/2026-07-05.html, Quartz's own link opens nothing" \
+                        '[[Twin]]: note_links links nothing, Quartz links else/twin.html' \
+                        '[[Pick]]: note_links links pick/index.html, Quartz elsewhere/pick.html'; do
+              grep -qF "links-check: $want" links-undeclared.log || { cat links-undeclared.log; fail "links-check, with no relation declared, does not say: $want"; }
+            done
+            echo "links-check refused the undeclared relations: $(grep -c '^links-check: ' links-undeclared.log) line(s)"
+            printf '%s\n' 'obsidian-only [[Not In The Index]]' > relations-stray
+            rc=0; linkscheck ${./app/obsidianai/src/note_links.py} $l "$TMPDIR/sites/vault/links" relations-stray 2> /dev/null || rc=$?
+            [ "$rc" = 2 ] || fail "links-check answered $rc on a declared link the vault's index does not have, want 2"
             mkdir no-notes
             rc=0; linkscheck ${./app/obsidianai/src/note_links.py} no-notes "$TMPDIR/sites/vault/links" 2> /dev/null || rc=$?
             [ "$rc" = 2 ] || fail "links-check answered $rc on a vault with nothing in it, want 2"

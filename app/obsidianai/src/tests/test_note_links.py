@@ -1,11 +1,15 @@
-"""Links to a vault's notes (note_links.py): the address rule, the resolver, an answer once
+"""Links to a vault's notes (note_links.py): the address rule, the lookup, an answer once
 its links are built, and the reply footer that uses the same rule.
 
-Pure — no git, no network. What cannot be proven here is that the two rules ARE Quartz's:
+Pure — no git, no network. The lookup is held to Obsidian's own answers, measured from the
+app and kept beside this file (obsidian_links.json; tools/obsidian-probe/ asks them again).
+What cannot be proven here is that the address rule and the fallback ARE Quartz's:
 `checks.quartz-fixture` publishes a vault and compares this file's answers with the pages
 and links Quartz made (app/quartz/links-check.py), so a press that moves Quartz reds there.
 """
+import json
 import types
+from pathlib import Path
 
 import pytest
 
@@ -53,6 +57,7 @@ def _notes():
         "index.md", "Second Note.md", "Folder/Deep Note.md", "Topic/Topic.md",
         "A/Same.md", "B/Same.md", "R&D 100%.md", "Maps/Map One.png",
         "cases/a/case-a.md", "cases/a/index.md",
+        "Sub/Nested/Nested.md", "Briefing/2026-07-05.md", "journal/2026-07-05.md",
         ".obsidian/app.json", ".obsidian/Hidden.md", "no-extension",   # none of them published
     ])
 
@@ -67,19 +72,84 @@ def _notes():
     ("R&D 100%", "R&D 100%.md"),
     ("Map One.png", "Maps/Map One.png"),            # a file, by name with its extension
     ("Topic/Topic", "Topic/Topic.md"),
-    ("Topic", "Topic/Topic.md"),                    # a folder's own note
-    ("cases/a/", "cases/a/index.md"),
-    ("index", "index.md"),
+    ("Topic", "Topic/Topic.md"),                    # a note named like its folder
+    ("Nested", "Sub/Nested/Nested.md"),             # … and one folder further down
+    ("Nested/Nested", "Sub/Nested/Nested.md"),
+    ("index", "index.md"),                          # the root's, though another folder has one
+    ("cases/a/index", "cases/a/index.md"),
     ("A/Same", "A/Same.md"),
-    ("Same", None),                                 # two files: the site has no one page
+    ("2026-07-05", "journal/2026-07-05.md"),        # two notes of one name: the shorter path
+    ("Briefing/2026-07-05", "Briefing/2026-07-05.md"),
+    ("Same", None),                                 # … of one length: only a running Obsidian knows
+    ("../Second Note", "Second Note.md"),           # nothing lies above the root
+    ("./Deep Note", "Folder/Deep Note.md"),
     ("Nope", None),
     ("Hidden", None),                               # below a dot folder: not published
     ("no-extension", None),
-    ("../Second Note", None),
     ("", None),
+    # where Obsidian opens nothing, the site's own reading of the link
+    ("second-note", "Second Note.md"),              # a dash for a space
+    ("cases/a/", "cases/a/index.md"),               # a folder for its index note
+    ("Sub/Nested", "Sub/Nested/Nested.md"),         # … or for the note named like it
+    (" Second Note ", "Second Note.md"),
 ])
 def test_resolve(target, path):
     assert _notes().resolve(target) == path
+
+
+ORACLE = json.loads((Path(__file__).parent / "obsidian_links.json").read_text(encoding="utf-8"))
+
+
+def _rank(path, source):
+    folder = source.rsplit("/", 1)[0].lower() if "/" in source else ""
+    return (not path.lower().startswith(folder), len(path.encode("utf-16-le")) // 2)
+
+
+def test_the_candidates_are_obsidians_own():
+    """Every link of the measured table, from every linking note: the files Obsidian weighs,
+    in the order a vault it has just opened ranks them."""
+    notes = Notes(ORACLE["files"])
+    asked, wrong = 0, []
+    for source, row in ORACLE["answers"].items():
+        for link, theirs in row.items():
+            asked += 1
+            ours = notes.candidates(link, source)
+            if ours != theirs:
+                wrong.append(f"[[{link}]] from {source or 'no note'}: Obsidian {theirs}, here {ours}")
+    assert asked == len(ORACLE["sources"]) * len(ORACLE["links"]) > 1500
+    assert not wrong, "\n".join(wrong[:20])
+
+
+def test_the_lookup_opens_what_obsidian_opens():
+    """`resolve` is Obsidian's first candidate — except where the two best are of one length
+    under one folder, which Obsidian settles by the order the files appeared in: no link."""
+    notes = Notes(ORACLE["files"])
+    settled = unsettled = nothing = 0
+    for source, row in ORACLE["answers"].items():
+        for link, theirs in row.items():
+            ours = notes.resolve(link, source)
+            if not theirs:
+                nothing += 1                       # the site's reading may still find a page
+                assert ours is None or ours in ORACLE["files"]
+            elif len(theirs) > 1 and _rank(theirs[0], source) == _rank(theirs[1], source):
+                unsettled += 1
+                assert ours is None, f"[[{link}]] from {source or 'no note'}: {theirs[:2]} are one length, linked {ours}"
+            else:
+                settled += 1
+                assert ours == theirs[0], f"[[{link}]] from {source or 'no note'}: Obsidian {theirs[0]}, here {ours}"
+    assert settled > 800 and unsettled > 50 and nothing > 200, (settled, unsettled, nothing)
+
+
+def test_the_table_holds_what_it_was_measured_for():
+    answers = ORACLE["answers"]
+    assert answers[""]["Nested"] == ["Sub/Nested/Nested.md"]                 # named like its folder
+    assert answers[""]["2026-07-05"] == ["journal/2026-07-05.md", "Briefing/2026-07-05.md"]
+    assert answers["Briefing/x.md"]["2026-07-05"][0] == "Briefing/2026-07-05.md"
+    assert answers["C/x.md"]["Same2"] == ["Same2.md"]                        # the root outranks the folder
+    assert answers[""]["ne/Case One"] == ["Cases/One/Case One.md"]           # a plain ending
+    assert answers["B/x.md"]["2026-07-05"][0] == "Briefing/2026-07-05.md"    # … and a plain beginning
+    assert answers[""]["second-note"] == answers[""]["laws"] == answers[""]["Sub/Nested"] == []
+    assert "created" not in ORACLE["how"] and "appeared" in ORACLE["not_from_a_file_list"]
 
 
 def _linked(text):
@@ -94,6 +164,9 @@ def test_a_wikilink_becomes_a_link_to_the_page():
     assert _linked("[[Map One.png]]") == f"[Map One.png]({SITE}/maps/map-one.png)"
     # as a table cell writes it, the pipe escaped
     assert _linked("| [[Second Note\\|two]] |") == f"| [two]({SITE}/second-note) |"
+    # the two the site's own rule leaves without a page, and Obsidian opens
+    assert _linked("[[Nested]]") == f"[Nested]({SITE}/sub/nested/)"
+    assert _linked("[[2026-07-05]]") == f"[2026-07-05]({SITE}/journal/2026-07-05)"
 
 
 def test_a_wikilink_without_one_page_stays_as_written():

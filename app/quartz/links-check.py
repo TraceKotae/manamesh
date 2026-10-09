@@ -3,20 +3,32 @@
 
 obsidianai posts links into the vault sites and computes them in Python
 (app/obsidianai/src/note_links.py): a file's address, and the file a `[[wikilink]]` names.
-Both are Quartz's rules, written a second time — and a press moves Quartz. This reads a
-vault and the site Quartz built from it, and compares:
+The address rule is Quartz's, written a second time — and a press moves Quartz. The lookup
+is Obsidian's, with Quartz's own reading where Obsidian finds nothing, so the two agree on
+most links and part on a few known kinds. This reads a vault and the site Quartz built from
+it, and compares:
 
   1. every file of the vault: the address note_links gives it serves that file's own page —
      Quartz's `<body data-slug>` says which page it is — and never a redirect page;
   2. every `- [[wikilink]]` line of the vault's index.md, against the link Quartz made of
-     the same line in index.html: both open the same file, or neither opens one.
+     the same line in index.html, by the relation the line is DECLARED to have:
 
-    links-check.py NOTE_LINKS.py VAULT SITE
+        same            both open the same page, or neither opens one (every line not listed)
+        obsidian-only   note_links links a page, Quartz's own link opens nothing
+        site-only       Quartz links a page, note_links links nothing
+        other-page      both link a page, and not the same one
 
-Exit 0: all of it agrees (the counts are printed). 1: a difference, each named. 2: it could
-not look — no vault, no site, no link line, or the two link lists differ in length — which
-is never read as agreement. The gate runs it in checks.quartz-fixture, on a right copy of
-note_links.py and on a wrong one.
+    links-check.py NOTE_LINKS.py VAULT SITE [RELATIONS]
+
+RELATIONS is a file of `relation [[wikilink]]` lines. A line whose relation is not the one
+declared is a difference — in either direction: a link Quartz starts to resolve reds here
+as surely as one it stops resolving.
+
+Exit 0: all of it is as declared (the counts are printed). 1: a difference, each named. 2: it
+could not look — no vault, no site, no link line, the two link lists differ in length, or a
+declared link that index.md does not have — which is never read as agreement. The gate runs
+it in checks.quartz-fixture: on the right note_links.py, on a copy that does not lowercase,
+on a copy whose lookup is the site's alone, and with no relation declared.
 """
 import html
 import importlib.util
@@ -49,11 +61,31 @@ def is_redirect(page: Path) -> bool:
     return page.suffix == ".html" and 'http-equiv="refresh"' in page.read_text(encoding="utf-8")
 
 
+RELATIONS = ("same", "obsidian-only", "site-only", "other-page")
+
+
+def declared_relations(path: Path | None) -> dict[str, str]:
+    """`relation [[wikilink]]` per line; a `#` line and an empty one are skipped."""
+    declared: dict[str, str] = {}
+    if path is None:
+        return declared
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        relation, _, link = line.strip().partition(" ")
+        if relation not in RELATIONS or relation == "same" or not re.fullmatch(r"\[\[[^\n]*\]\]", link.strip()):
+            unread(f"{path}: {line!r} is not `obsidian-only|site-only|other-page [[wikilink]]`")
+        declared[link.strip()] = relation
+    return declared
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) != 4:
-        unread("usage: links-check.py NOTE_LINKS.py VAULT SITE")
+    if len(argv) not in (4, 5):
+        unread("usage: links-check.py NOTE_LINKS.py VAULT SITE [RELATIONS]")
     module, vault, site = Path(argv[1]), Path(argv[2]), Path(argv[3])
-    for must, what in ((module.is_file(), module), (vault.is_dir(), vault), (site.is_dir(), site)):
+    relations = Path(argv[4]) if len(argv) == 5 else None
+    for must, what in ((module.is_file(), module), (vault.is_dir(), vault), (site.is_dir(), site),
+                       (relations is None or relations.is_file(), relations)):
         if not must:
             unread(f"{what} is not there")
     spec = importlib.util.spec_from_file_location("note_links", module)
@@ -95,23 +127,36 @@ def main(argv: list[str]) -> int:
     if not written or len(written) != len(made):
         unread(f"index.md has {len(written)} link line(s) and Quartz's index.html {len(made)} link(s)")
     notes = nl.Notes(files)
+    declared = declared_relations(relations)
+    for link in declared:
+        if link not in written:
+            unread(f"{relations} declares {link}, and index.md has no such line")
+    seen = dict.fromkeys(RELATIONS, 0)
     for link, href in zip(written, made):
         theirs = served(site, html.unescape(href))
         ours_text = nl.link_reply(link, notes, SITE_URL, "https://sites.invalid")
         if ours_text == link:
-            if theirs is not None:
-                differences.append(f"{link}: note_links links nothing, Quartz links {theirs.relative_to(site)}")
-            continue
-        url = re.fullmatch(r"\[[^\]]*\]\(([^)]*)\)", ours_text)
-        if not url:
-            unread(f"{link} became {ours_text!r}, which is not one Markdown link")
-        ours = opened(url.group(1))
-        if ours is None or is_redirect(ours):
-            differences.append(f"{link}: note_links links {url.group(1)[len(SITE_URL):]}, which is no page")
+            ours = None
+        else:
+            url = re.fullmatch(r"\[[^\]]*\]\(([^)]*)\)", ours_text)
+            if not url:
+                unread(f"{link} became {ours_text!r}, which is not one Markdown link")
+            ours = opened(url.group(1))
+            if ours is None or is_redirect(ours):
+                differences.append(f"{link}: note_links links {url.group(1)[len(SITE_URL):]}, which is no page")
+                continue
+        if ours == theirs:
+            relation, what = "same", ("both link " + str(ours.relative_to(site)) if ours else "neither links a page")
         elif theirs is None:
-            differences.append(f"{link}: note_links links {ours.relative_to(site)}, Quartz's own link opens nothing")
-        elif ours != theirs:
-            differences.append(f"{link}: note_links links {ours.relative_to(site)}, Quartz {theirs.relative_to(site)}")
+            relation, what = "obsidian-only", f"note_links links {ours.relative_to(site)}, Quartz's own link opens nothing"
+        elif ours is None:
+            relation, what = "site-only", f"note_links links nothing, Quartz links {theirs.relative_to(site)}"
+        else:
+            relation, what = "other-page", f"note_links links {ours.relative_to(site)}, Quartz {theirs.relative_to(site)}"
+        seen[relation] += 1
+        want = declared.get(link, "same")
+        if relation != want:
+            differences.append(f"{link}: {what}" + ("" if want == "same" else f" — declared {want}"))
 
     for line in differences:
         print(f"links-check: {line}", file=sys.stderr)
@@ -119,8 +164,9 @@ def main(argv: list[str]) -> int:
         print("links-check: REFUSED — " f"{len(differences)} difference(s) between note_links.py and the site Quartz built",
               file=sys.stderr)
         return 1
-    print(f"links-check: {len(files)} file(s) at the addresses note_links.py gives them, "
-          f"and {len(written)} link(s) as Quartz made them")
+    print(f"links-check: {len(files)} file(s) at the addresses note_links.py gives them, and "
+          f"{len(written)} link(s) as declared beside Quartz's own — "
+          + ", ".join(f"{n} {r}" for r, n in seen.items()))
     return 0
 
 

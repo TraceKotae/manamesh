@@ -329,13 +329,26 @@ as a `[[wikilink]]`.
   a dash for every space, `.md` dropped. `vault/Briefing/2026-10-03.md` is
   `…/buddy/briefing/2026-10-03`. The path as written opens a redirect page, and a path with a
   space in it opens nothing.
-- **A `[[wikilink]]` in an answer** becomes a link to the note's page. The worker finds the
-  note the way the site does — the one file of that name, or the one whose path ends in it,
-  in any case; failing that, as a path from the vault's root — among the files git tracks
-  under `vault/`, after the run's commit. So a note the run just made is found, and so is a
-  case the sparse checkout keeps off the disk. A name with no page, or with two, stays as
-  written: no link is made to a page that is not there. `[[note#heading]]` links the note,
-  `[[note|shown]]` keeps its text, and an embed (`![[…]]`) and anything in code are left alone.
+- **A `[[wikilink]]` in an answer** becomes a link to the page of the note Obsidian itself
+  would open for it (since 2026-10-09; Daniel, 2026-10-03: *"id rather have this rock solid"*).
+  The worker looks among the files git tracks under `vault/`, after the run's commit — so a
+  note the run just made is found, and so is a case the sparse checkout keeps off the disk —
+  by Obsidian's own rule:
+  - a name finds the file of that name, in any case: a note without its `.md`, any other file
+    with its extension;
+  - a path from the vault's root finds that file, whatever else shares its name;
+  - a name several notes share finds the one on the shortest path — `[[2026-07-05]]` is
+    `journal/2026-07-05.md` before `Briefing/2026-07-05.md` — and the end of a path finds the
+    file whose path ends that way;
+  - **two candidates on paths of one length get no link.** Obsidian settles those by the order
+    the files appeared in while it ran, which no list of files carries (Daniel, 2026-10-09, to
+    leaving that class unlinked: *"as proposed"*).
+
+  Where Obsidian opens nothing, the site's own reading of the link is kept — a dash typed for
+  a space, a folder's name for its index note — so nothing that linked before stopped linking
+  (Daniel, 2026-10-09). A name with no file stays as written: no link is made to a page that is
+  not there. `[[note#heading]]` links the note, `[[note|shown]]` keeps its text, and an embed
+  (`![[…]]`) and anything in code are left alone.
 - **An address the agent typed out** under `vault.manamesh.org` is rewritten to the page's
   own. A conversation opened before the change keeps its old instruction to write the link
   itself until it ends, because the prompt is given once, on the first turn.
@@ -351,11 +364,48 @@ The lookup answers with the file, not with an address, so another surface over t
 vault — the SilverBullet space of [[research-silverbullet]] — can build its own address from
 the same answer.
 
-**The two rules are Quartz's, written a second time**, and a press moves Quartz. The gate
-holds them together on every rebuild: `checks.quartz-fixture` publishes a vault of awkward
-names, and `app/quartz/links-check.py` compares this file's answers with the pages and the
-links Quartz made of it — then runs the same comparison on a copy of the file that does not
-lowercase, which it must refuse.
+**Obsidian's rule was measured, not read.** Its source is closed, and how it chooses among
+several notes of one name is documented nowhere. `tools/obsidian-probe/` starts Obsidian on a
+scratch vault of awkward names, in a throwaway profile, and asks its own resolver
+(`app.metadataCache.getLinkpathDest`) for every link from every linking note. The answers of
+Obsidian 1.13.7, taken on 2026-10-09, are `src/tests/obsidian_links.json`, and the suite holds
+the lookup to every one of them. What the measurement showed beside the rule:
+
+- a vault built in the reverse order, and a second start on the same vault, gave the same
+  answers — on a vault it has just opened, Obsidian's choice follows from the files' paths;
+- two notes of one path length that were created while Obsidian ran kept the order they were
+  made in until a restart. That is why such a pair gets no link here;
+- the root outranks the linking note's own folder, a path's ending is matched as plain text
+  (`ne/Case One` finds `Cases/One/Case One.md`), and so is the linking note's folder (from a note
+  in `B/`, a candidate under `Briefing/` counts as a neighbour);
+- in reading view a link written with a path shows the path: `[[Folder/Deep Note]]` reads
+  "Folder/Deep Note".
+
+Asking again, on a station that has Obsidian and a desktop — it opens a window, and neither
+reads nor changes the settings and vaults of whoever runs it:
+
+```sh
+python3 app/obsidianai/tools/obsidian-probe/obsidian_probe.py <a new, empty folder> answers.json
+```
+
+`--reverse` builds the vault backwards, `--reuse` starts again on the folder a run left, `--live`
+creates the two same-length notes in the running app. Obsidian is a workstation program and no
+press moves it, so nothing reds when a later version resolves otherwise: the table names the
+version it was measured on, and `obsidian --version` on the station names the one in use.
+
+**The address rule and the fallback are Quartz's, written a second time**, and a press moves
+Quartz. The gate holds them together on every rebuild: `checks.quartz-fixture` publishes a
+vault of awkward names, and `app/quartz/links-check.py` compares this file's answers with the
+pages Quartz made, and each link with Quartz's own by the relation declared for it — the same
+page, a page only Obsidian's rule finds, one only Quartz links, another page. A Quartz that
+starts or stops resolving one of them reds there, in either direction. The same step runs the
+comparison on a copy of the file that does not lowercase, on a copy whose lookup is the site's
+alone, and with no relation declared, and each of those it must refuse by name.
+
+**What it does not reach: a link written inside a note.** Obsidian, the site and a SilverBullet
+space each resolve a note's own links by their own rule. They agree wherever one note answers
+to the name and part where several share it — the site links no page there — and for a nested
+note named like its folder. [[note-links-read-differently]] has the count and what is open.
 
 **What it cannot see.** A folder the vault's `quartz.config.yaml` tells Quartz to leave out
 (`ignorePatterns`: `private`, `templates`) is not modelled, so a link into one would open
