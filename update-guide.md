@@ -1048,6 +1048,14 @@ and a local `.claude/worktrees/` checkout trips both.
 
 ## During a press — reading the board (measured 2026-08-20/21, Daniel's option-4 call)
 
+**Read Gatus before the button.** `6-gatus` waits 30 minutes for *every* row to be green,
+whatever made it red, and point 0 does not look at Gatus. A row that is red before the press
+for a reason a reboot does not clear therefore ends the run red at `6-gatus`, with the
+landing complete and the Pi round never started. On 2026-10-09 `hosts_msa2` had read
+`root-disk-90pct` for twenty hours when the button was pressed; only msa2's own cleanup,
+started by hand inside the drain (`systemctl start estate-gc.service`: 92 s, 21 G), let that
+run end green ([[press-one-run-proof]]'s closing Log).
+
 Converge-window reds are **load, not outage**: a box switching its own generation
 starves its publisher (watchpi's measured worst case: 7m38s converge on 1 GB, Gatus
 starved, multi-row red storm, self-cleared), and heartbeat rows lapse during the
