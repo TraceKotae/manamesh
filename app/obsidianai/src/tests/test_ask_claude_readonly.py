@@ -327,7 +327,7 @@ def test_content_change_strips_vault_and_flags_strays():
     assert stray["outside_vault"] is True and stray["path"] == "quartz.config.yaml"
 
 
-_SITES = types.SimpleNamespace(quartz_base_url="https://vault.manamesh.org")
+_SITES = types.SimpleNamespace(quartz_base_url="https://vault.manamesh.org", silverbullet_spaces={})
 
 
 def test_link_notes_links_what_git_tracks_in_the_vault(monkeypatch):
@@ -344,6 +344,19 @@ def test_link_notes_links_what_git_tracks_in_the_vault(monkeypatch):
     assert out == ("Done: [Bambu Lab](https://vault.manamesh.org/buddy/hobbies/bambu-lab), not "
                    "[[README]], and https://vault.manamesh.org/buddy/hobbies/bambu-lab too.")
     assert asked == [("/w", "vault")]
+
+
+def test_link_notes_adds_the_way_into_the_vaults_space(monkeypatch):
+    # A vault that a SilverBullet space shows — the unit's SILVERBULLET_SPACES names it by its
+    # repo — gets an `edit` link behind each note: the note's page in the space.
+    monkeypatch.setattr(ask_claude, "tracked_files", lambda path, under: ["vault/hobbies/Bambu Lab.md"])
+    prof = _vaulted()
+    spaced = types.SimpleNamespace(
+        quartz_base_url="https://vault.manamesh.org",
+        silverbullet_spaces={prof.git_url: {"url": "https://sb-x.manamesh.org", "subdir": "vault"}})
+    assert ask_claude._link_notes("Done: [[Bambu Lab]].", spaced, prof) == (
+        "Done: [Bambu Lab](https://vault.manamesh.org/buddy/hobbies/bambu-lab)"
+        " ([edit](https://sb-x.manamesh.org/hobbies/Bambu%20Lab)).")
 
 
 def test_link_notes_leaves_a_vault_without_a_site_alone(monkeypatch):

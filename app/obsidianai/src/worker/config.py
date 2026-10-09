@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     # Claude Code
     claude_code_path: str = "claude"
     quartz_base_url: str = ""  # Public URL for Quartz sites, used in system prompt
+    # The SilverBullet spaces that show a vault's notes, by the vault repo's address (JSON in
+    # SILVERBULLET_SPACES; the backend's config.py says what it holds).
+    silverbullet_spaces: dict[str, dict[str, str]] = {}
     # claude-usage — the estate usage-meter mesh service (GET ${url}/usage). Empty =>
     # the usage gate fails open. Set via compose to http://<claude-usage mesh-ip>:8080.
     claude_usage_url: str = ""

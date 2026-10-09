@@ -329,6 +329,17 @@ class TestContentSubdir:
         assert p.site_url("") == ""                             # no base configured
         assert _profile().site_url("https://vault.manamesh.org") == ""   # publishes no site
 
+    def test_space_url(self):
+        p = _profile(quartz_render=True, quartz_slug="buddy", content_subdir="vault")
+        space = {"url": "https://sb-x.manamesh.org/", "subdir": "vault"}
+        assert p.space_url({p.git_url: space}) == "https://sb-x.manamesh.org"
+        assert p.space_url({}) == ""                            # most vaults have no space
+        assert p.space_url({"https://gitlab.manamesh.org/other/repo.git": space}) == ""
+        # a space whose root is another folder of the repo shows other pages under these paths
+        assert p.space_url({p.git_url: {**space, "subdir": ""}}) == ""
+        assert p.space_url({p.git_url: {**space, "subdir": "notes"}}) == ""
+        assert _profile().space_url({_profile().git_url: {**space, "subdir": ""}}) == "https://sb-x.manamesh.org"
+
     def test_rejects_dotdot(self):
         with pytest.raises(ValueError):
             _profile(content_subdir="../elsewhere")
@@ -378,6 +389,36 @@ def test_shipped_profiles_validate_and_rendered_ones_name_their_vault():
     assert rendered == {"daily": "vault", "dnd": "vault", "infra": "vault", "research_de": "vault"}
     headless = {p.id for p in profiles if not p.matrix_presence}
     assert all(p.content_subdir == "" for p in profiles if p.id in headless)
+
+
+def test_every_declared_space_shows_a_vault_the_assistant_has():
+    """SILVERBULLET_SPACES is rendered from the spaces' own declaration and names a vault by its
+    repo's address; a profile finds its space by its `git_url` and the folder its notes are in.
+    Two spellings of one repo, or a space rooted in another folder, would cost every `edit` link
+    without a sound — so each declared space must be found by a chat profile, at an https
+    address of its own. The gate hands in the worker unit's own setting (flake.nix,
+    `obsidianai-tests`); a bare `pytest tests/` has none to read."""
+    import json
+    from urllib.parse import urlsplit
+
+    handed = os.environ.get("OBSIDIANAI_SILVERBULLET_SPACES")
+    if handed is None:
+        pytest.skip("OBSIDIANAI_SILVERBULLET_SPACES is the worker unit's setting; the gate hands it in")
+    spaces = json.loads(handed)
+    shipped = Path(os.environ.get("OBSIDIANAI_PROFILES_YAML")
+                   or Path(__file__).resolve().parents[2] / "config" / "vault-profiles.yaml")
+    profiles = load_profiles(shipped)
+    for repo, space in spaces.items():
+        url = urlsplit(space["url"])
+        assert url.scheme == "https" and url.netloc and url.path in ("", "/") and not url.query, \
+            f"the space for {repo} is at {space['url']!r}: want https and a hostname of its own"
+        found = [p.id for p in profiles if p.quartz_render and p.space_url(spaces) == space["url"].rstrip("/")
+                 and p.git_url == repo]
+        assert found, (f"no chat profile finds the space declared for {repo} (folder {space.get('subdir')!r}): "
+                       "its answers would carry no edit link")
+    # the proof vault: the space this was built for is there
+    research = next(p for p in profiles if p.id == "research_de")
+    assert research.space_url(spaces), "the Research vault's space is not among the declared ones"
 
 
 def test_every_shipped_profile_names_a_prompt_that_exists():

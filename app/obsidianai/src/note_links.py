@@ -38,6 +38,19 @@ name for its index note — so nothing that linked before this rule stopped link
 on how it was found, and another surface that shows the same vault builds its own from the
 same answer.
 
+**A second address, into a SilverBullet space** (Daniel, 2026-10-06, which link an answer
+shows: "both"; 2026-10-09, how the two stand: the name opens the site and a short `edit`
+behind it opens the space). A vault that a space shows — its twin's root is the vault's
+(ADR-0092) — gets `space_url`: the space's address, then the file's path with `.md` dropped,
+any other extension kept, percent-encoded. That is SilverBullet 2.12.0's own rule, read at
+its source (`client/navigator.ts` `pathToURI`, `plug-api/lib/ref.ts`) and ported with the
+grammar it parses an address back with — because some names it cannot open at all: one with
+`@ # | < > $` in it, and a note whose name ends in a dot and letters or digits (`Note
+v2.1.md`), which it reads as a file of another kind. Such a file gets the site's link alone.
+Nothing in the gate runs SilverBullet yet, so a press that moves it could change this rule
+unseen ([[silverbullet-image-in-gate]] is where the standing check belongs); a wrong address
+there opens an empty new page, not an error.
+
 A second copy of rules that a press moves with Quartz would drift unseen, so the gate holds
 the two together: `checks.quartz-fixture` publishes a vault of awkward names and compares
 what this file answers with the pages and the links Quartz made (app/quartz/links-check.py)
@@ -93,6 +106,41 @@ def page_url(site: str, path: str) -> str:
     """The page of the vault file `path` (relative to the vault's root) on the site at
     `site` — its address without a redirect page in between."""
     return f"{site.rstrip('/')}/{quote(_address(quartz_slug(path)), safe='/')}"
+
+
+# SilverBullet 2.12.0, plug-api/lib/ref.ts — `refRegex`, the one grammar it parses a link and
+# an address with: an optional `^`, the path, then a position, a header or an anchor.
+_SB_REF = re.compile(
+    r"^(?P<meta>\^)?"
+    r"(?P<path>(?!.*\.[a-zA-Z0-9]+\.md$)(?!/?(\.|\^))(?!.*(?:/|^)\.{1,2}(?:/|$)|.*/{2})"
+    r"(?!.*(?:\]\]|\[\[))[^@#|<>$]*)"
+    r"(?P<details>@\d+|@[Ll]\d+(?:[Cc]\d+)?|#\s*.*|\$[A-Za-z_][A-Za-z0-9_/:-]*)?$")
+
+
+def _sb_file(name: str) -> str | None:
+    """The file SilverBullet opens for a name in an address (`parseToRef`, `normalizePath`):
+    the name itself when it ends in an extension — a dot, then letters and digits only —
+    and the note `<name>.md` otherwise. None when the name is no plain path to it."""
+    if "\n" in name or "\r" in name:
+        return None
+    ref = _SB_REF.match(name)
+    if not ref or ref.group("meta") or ref.group("details") is not None:
+        return None
+    path = ref.group("path").removeprefix("/")
+    dot = path.rfind(".")
+    extension = 1 <= dot < len(path) - 1 and all(c.isascii() and c.isalnum() for c in path[dot + 1:])
+    return path if extension or not path else path + ".md"
+
+
+def space_url(space: str, path: str, index: str = "index.md") -> str | None:
+    """The page of the vault file `path` in the SilverBullet space at `space` — whose root is
+    the vault's — or None when SilverBullet has no address that opens it. `index` is the
+    space's index page, which is the space's address itself."""
+    name = path[:-3] if path.split(".")[-1].lower() == "md" else path
+    if not path or _sb_file(name) != path:
+        return None
+    space = space.rstrip("/")
+    return f"{space}/" if path == index else f"{space}/{quote(name, safe='/')}"
 
 
 def _units(path: str) -> int:
@@ -192,14 +240,29 @@ _WIKILINK = re.compile(r"(!?)\[\[([^\[\]|#\n]*)(#[^\[\]|\n]*)?(?:\|([^\[\]\n]*))
 _URL_END = r"\s<>\[\]()\"'`*|"
 
 
-def _wikilink(match: re.Match, notes: Notes, site: str) -> str:
+def _edit(space: str, path: str) -> str:
+    """` ([edit](…))` behind a link to a note: its page in the space, where it is edited —
+    nothing for a vault without a space, or a file SilverBullet cannot open."""
+    address = space_url(space, path) if space else None
+    return f" ([edit]({address}))" if address else ""
+
+
+def without_edit_links(text: str, space: str) -> str:
+    """A posted answer without the `edit` links `link_reply` put behind its notes — for
+    whatever reads the answer aloud. Only a link into `space` is taken out."""
+    if not space:
+        return text
+    return re.sub(r" \(\[edit\]\(" + re.escape(space.rstrip("/")) + r"/[^)\s]*\)\)", "", text)
+
+
+def _wikilink(match: re.Match, notes: Notes, site: str, space: str) -> str:
     embed, target, _heading, shown = match.groups()
     target = target.strip().rstrip("\\")     # `[[note\|shown]]`, as a table cell writes it
     path = None if embed else notes.resolve(target)
     if path is None:
         return match.group(0)
     name = target.rstrip("/").rsplit("/", 1)[-1].removesuffix(".md")
-    return f"[{(shown or '').strip() or name}]({page_url(site, path)})"
+    return f"[{(shown or '').strip() or name}]({page_url(site, path)}){_edit(space, path)}"
 
 
 def _canonical(match: re.Match) -> str:
@@ -218,11 +281,12 @@ def _canonical(match: re.Match) -> str:
     return f"{base}/{site}/{quote(address, safe='/')}{rest[cut:]}{sentence}"
 
 
-def link_reply(text: str, notes: Notes, site: str, base: str) -> str:
+def link_reply(text: str, notes: Notes, site: str, base: str, space: str = "") -> str:
     """An answer as the room gets it. A `[[wikilink]]` becomes a link to the page, on `site`,
-    of the note Obsidian would open for it; one that names no file, or files Obsidian's
-    choice between cannot be known, stays as written — never a link to a page that is not
-    there, or to the wrong one. And an address under `base`, where
+    of the note Obsidian would open for it — and, for a vault that a SilverBullet space at
+    `space` shows, an `edit` link behind it to the note's page there. One that names no
+    file, or files Obsidian's choice between cannot be known, stays as written — never a
+    link to a page that is not there, or to the wrong one. And an address under `base`, where
     every vault site is served, that the agent typed out itself is rewritten to the page's
     real address, whatever capitals or spaces it was typed with: a conversation opened
     before the agent stopped being given an address rule keeps that rule until it ends."""
@@ -230,7 +294,7 @@ def link_reply(text: str, notes: Notes, site: str, base: str) -> str:
     out, at = [], 0
     for code in [*_CODE.finditer(text), None]:
         prose = text[at: code.start() if code else len(text)]
-        prose = _WIKILINK.sub(lambda m: _wikilink(m, notes, site), prose)
+        prose = _WIKILINK.sub(lambda m: _wikilink(m, notes, site, space), prose)
         out.append(typed.sub(_canonical, prose))
         if code:
             out.append(code.group(0))

@@ -360,9 +360,44 @@ and its new one created. Git's plain listing quotes such a name, and until 2026-
 quoted form was read as a path outside the vault — the footer said "outside the vault (not
 published)" and gave no link.
 
-The lookup answers with the file, not with an address, so another surface over the same
-vault — the SilverBullet space of [[research-silverbullet]] — can build its own address from
-the same answer.
+**A second link, into the vault's SilverBullet space** (since 2026-10-09). A vault that a
+SilverBullet space shows — Research DE is the first, [[research-silverbullet]] — gets an
+`edit` link behind every note an answer names, and behind every changed note in the footer:
+`[example-page](…/research-de/legal/example-page) ([edit](https://sb-research.manamesh.org/legal/example-page))`.
+The note's name opens the site, where it is read; `edit` opens the same note in the space,
+where it is written (Daniel, 2026-10-06, which link an answer shows: *"both"*; 2026-10-09, how
+the two stand: *"5. A"*). The lookup answers with the file, not with an address, so both
+addresses are built from one answer.
+
+- **Which space** is written in no file of obsidianai. The units' `SILVERBULLET_SPACES` is
+  rendered at build time from the spaces' own declaration (`hosts/msa2/silverbullet-users.nix`,
+  through the option in `modules/silverbullet-vault-spaces.nix`): every synced space on a
+  hostname of its own, by the address of the vault repo it shows and the folder of that repo
+  that is its root. A profile finds its space by its `git_url` and the folder its notes are in.
+  So a further vault's space brings its links with its declaration, and the gate holds that
+  each declared space is found by a chat profile (`tests/test_vault_profiles.py`, fired red on
+  2026-10-09 with a repo no profile has, a space rooted in another folder, an `http` address
+  and an empty list).
+- **The address** is SilverBullet's own (2.12.0, `client/navigator.ts`, `plug-api/lib/ref.ts`):
+  the space's address, then the file's path as it is written, `.md` dropped, any other
+  extension kept, percent-encoded; the root's index page is the space's address alone. No
+  lowercase and no dash: `Folder/Deep Note.md` is `…/Folder/Deep%20Note`.
+- **A file SilverBullet cannot open gets the site's link alone**: a name with `@ # | < > $` in
+  it, a note whose name ends in a dot and letters or digits (`Note v2.1.md`, which it reads as
+  a file of another kind), an extension it does not take for one. The port was run beside
+  SilverBullet's own functions on 2026-10-09 — `plug-api/lib/ref.ts` of the 2.12.0 source, on
+  143 paths — and agreed on every one: 126 it opens by the address built here, 17 its own
+  address does not lead back to either.
+- **An answer that is read aloud carries none of them.** A link's text is what is read, so the
+  speech job takes the `edit` links out before the answer is rewritten for listening or read
+  as written (`worker/handlers/speak_reply.py`).
+
+**What the space's link cannot promise.** A note the run has just made is in the space about
+four seconds after its push (measured 2026-10-05: through silverbullet-sync to the twin, and
+from there into the space), and a link followed before that — or to a file the sync is holding
+back — finds no such page there. And nothing in the gate runs SilverBullet yet, so a press that
+moves it could change its address rule unseen: [[silverbullet-image-in-gate]] is where that
+check belongs (Daniel, 2026-10-09, to going without it until then: *"6. accept is ok"*).
 
 **Obsidian's rule was measured, not read.** Its source is closed, and how it chooses among
 several notes of one name is documented nowhere. `tools/obsidian-probe/` starts Obsidian on a

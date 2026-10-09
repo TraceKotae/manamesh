@@ -155,6 +155,11 @@ because the Pi's resolver kept the answer it had got in the seconds before the r
 4. for a space kept equal with a vault: the vault's entry in `app/silverbullet-sync/vaults.nix`, with its
    twin repo made first (that file's header).
 
+Nothing more is needed for the links into it: a synced space on a hostname of its own is handed to the
+vault assistant by its declaration (`modules/silverbullet-vault-spaces.nix`), and from that landing on
+an answer in the vault's room carries an `edit` link into the space behind every note it names
+([`app/obsidianai/README.md`](../obsidianai/README.md), "Links to notes are built in code").
+
 Signing in on such a name needs nothing at Authentik: SilverBullet sends every sign-in through the
 primary name and back, and the one address Authentik accepts stays the primary's
 (`app/authentik/blueprints/60-silverbullet.yaml`).

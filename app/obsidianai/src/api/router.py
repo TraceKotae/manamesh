@@ -22,7 +22,7 @@ from api.schemas import (
     VaultSearchResult,
 )
 from bot.help import render_help
-from note_links import page_url
+from note_links import page_url, space_url
 from vault_profiles import get_profile_by_id
 
 logger = logging.getLogger(__name__)
@@ -384,12 +384,13 @@ def _format_ask_claude_message(
     vault_changes = result.get("vault_changes")
 
     if vault_changes:
-        quartz_url_prefix = ""
+        quartz_url_prefix = space = ""
         settings = request.app.state.settings
         if settings.quartz_base_url and vault_id:
             profile = get_profile_by_id(_vault_profiles(request), vault_id)
             if profile:
                 quartz_url_prefix = profile.site_url(settings.quartz_base_url)
+                space = profile.space_url(settings.silverbullet_spaces)
 
         message += "\n\n"
         for change in vault_changes:
@@ -416,8 +417,12 @@ def _format_ask_claude_message(
                 and action != "delete"
             ):
                 # The page's own address, not the path: the site lowercases it and
-                # writes a dash for every space (note_links.py).
-                message += f"\U0001f517 [{path[:-3]}]({page_url(quartz_url_prefix, path)})\n"
+                # writes a dash for every space (note_links.py). Behind it, where the
+                # vault has a SilverBullet space, the note's page there — as an answer's
+                # own links have it.
+                edit = space_url(space, path) if space else None
+                message += (f"\U0001f517 [{path[:-3]}]({page_url(quartz_url_prefix, path)})"
+                            + (f" ([edit]({edit}))" if edit else "") + "\n")
 
     fetched_urls = result.get("fetched_urls")
     if fetched_urls:

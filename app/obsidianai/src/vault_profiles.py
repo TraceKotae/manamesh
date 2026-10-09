@@ -289,6 +289,20 @@ class VaultProfile(BaseModel):
             return f"{base_url.rstrip('/')}/{self.quartz_slug}"
         return ""
 
+    def space_url(self, spaces: dict[str, dict[str, str]]) -> str:
+        """The SilverBullet space that shows this vault's notes, without a trailing slash —
+        "" for a vault that has none. `spaces` is the SILVERBULLET_SPACES setting: the
+        synced spaces by the address of the vault repo each shows, rendered at build time
+        from the spaces' own declaration (hosts/msa2/silverbullet-users.nix), so no file
+        of this program names a space. A space's root is one folder of that repo; when
+        that is not the folder this profile's notes are in, a path here would be another
+        page there, and the answer is "" — the gate holds that this never happens
+        (tests/test_vault_profiles.py)."""
+        space = spaces.get(self.git_url) or {}
+        if space.get("url") and space.get("subdir", "") == self.content_subdir:
+            return space["url"].rstrip("/")
+        return ""
+
     def mount_link(self, mount: ReadOnlyMount) -> tuple[Path, str | None]:
         """(absolute symlink path, clone-relative exclude pattern) for a mount.
         The link sits in the agent's cwd; the exclude pattern is what keeps it

@@ -89,10 +89,17 @@ let
     PYTHONUNBUFFERED = "1";
     VAULT_PROFILES_PATH = "${vaultProfiles}";
     QUARTZ_BASE_URL = "https://vault.manamesh.org";
+    # The SilverBullet spaces that show a vault's notes, by the vault repo's address — from the
+    # spaces' own declaration (hosts/msa2/silverbullet-users.nix, through the option of
+    # modules/silverbullet-vault-spaces.nix), so no file of obsidianai names a space. An answer puts
+    # an `edit` link into the space behind each note it names (src/note_links.py).
+    SILVERBULLET_SPACES = builtins.toJSON config.manamesh.silverbullet.vaultSpaces;
     CLAUDE_USAGE_URL = claudeUsageUrl;
   };
 in
 {
+  imports = [ ../../modules/silverbullet-vault-spaces.nix ];
+
   containers.obsidianai = {
     autoStart = true;
     privateNetwork = true;

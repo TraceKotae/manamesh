@@ -55,6 +55,15 @@
   beside a slash; and a single encoded dot, the escapes `%32`, `%45`, `%65` and an encoded tab or line
   break are refused anywhere in the path, because the server decodes the path before a URL reader parses
   it, so a `..` has more spellings than `%2e%2e`.
+- Amended: 2026-10-09 — **the vault assistant's answers link into a synced space, and it holds the
+  space's address alone** (session 15 of [[research-silverbullet]], [[obsidianai-silverbullet-links]];
+  Daniel, 2026-10-06, which link an answer shows: *"both"*; 2026-10-09, how the two stand: *"5. A"* — the
+  note's name opens the published site, a short `edit` behind it the note's page in the space). Which
+  space shows which vault is one option, `manamesh.silverbullet.vaultSpaces`
+  (`modules/silverbullet-vault-spaces.nix`), set from the spaces' declaration and read by the
+  assistant's container, so a space's hostname is typed once. A link is text in a room message: the
+  assistant gets no account, no token and no route at SilverBullet, as the sync worker has none
+  (decision 10).
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, and its 2026-09-27 amendment),
   [0075](0075-store-built-images.md) (the store-built image),
   [0088](0088-imagegen-comfyui-session-on-the-card.md) (§3, the vendor's image verbatim with read-only binds),

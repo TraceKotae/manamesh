@@ -27,6 +27,7 @@ from api_client import Bee1Client
 from claude.prompt import PROMPTS_DIR
 from claude.runner import run_claude_oneshot
 from config import Settings
+from note_links import without_edit_links
 from speech import VOICES, detect_language, files_changed, speech_text
 from tts_client import TtsClient
 from vault_profiles import VaultProfile
@@ -85,7 +86,9 @@ def handle_speak_reply(
     if isinstance(payload, str):
         payload = json.loads(payload)
 
-    answer = payload.get("text", "")
+    # The posted answer, without the `edit` links behind its notes: a link's text is read
+    # aloud, and "edit" after every note's name is nothing to hear.
+    answer = without_edit_links(payload.get("text", ""), profile.space_url(config.silverbullet_spaces))
     as_written = speech_text(answer)
     if not as_written:
         # e.g. an answer that is only a code block: nothing to render, nothing to post.

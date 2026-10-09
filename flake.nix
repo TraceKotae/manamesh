@@ -1759,6 +1759,9 @@
               # The CLI exactly as the worker unit names it (obsidianai-invariants pins that to
               # the container's own claude-code).
               env.OBSIDIANAI_CLAUDE_CLI = worker.environment.CLAUDE_CODE_PATH;
+              # The spaces the worker unit is handed, as it is handed them: the suite holds each to
+              # a vault the assistant has (tests/test_vault_profiles.py).
+              env.OBSIDIANAI_SILVERBULLET_SPACES = worker.environment.SILVERBULLET_SPACES;
               # git: the git_ops suite drives real local repos (push classification,
               # the stranded-commit paths, sparse mirrors); without the binary those
               # tests skipif-away and the gate proves nothing about them (2026-09-04).
@@ -1772,6 +1775,8 @@
             test -x "$OBSIDIANAI_CLAUDE_CLI" || { echo "no CLI at '$OBSIDIANAI_CLAUDE_CLI'" >&2; exit 1; }
             # and the LFS tests skip without git-lfs; here they must run
             git lfs version > /dev/null || { echo "no git-lfs on PATH: the LFS tests would skip" >&2; exit 1; }
+            # and the spaces' test skips without the unit's own setting; here it must run
+            test -n "$OBSIDIANAI_SILVERBULLET_SPACES" || { echo "the worker unit names no SILVERBULLET_SPACES" >&2; exit 1; }
             # the shipped profiles file, so the schema gate reads what the box mounts
             export OBSIDIANAI_PROFILES_YAML=${./app/obsidianai/config/vault-profiles.yaml}
             cd ${./app/obsidianai/src}

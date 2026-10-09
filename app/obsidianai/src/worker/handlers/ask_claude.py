@@ -434,7 +434,8 @@ def _commit_and_push(
 
 def _link_notes(text: str, config: Settings, profile: VaultProfile) -> str:
     """The answer with its links to notes built in code (note_links.py): a `[[wikilink]]`
-    becomes a link to the note's page, and an address the agent typed out is put right.
+    becomes a link to the note's page — with an `edit` link into the vault's SilverBullet
+    space behind it, where it has one — and an address the agent typed out is put right.
     The notes are the files git tracks in the vault — what the publish job builds, the
     cases a sparse checkout keeps off the disk included. A vault that publishes no site
     is left as written, and so is an answer whose links could not be built: the journal
@@ -445,7 +446,8 @@ def _link_notes(text: str, config: Settings, profile: VaultProfile) -> str:
     try:
         tracked = tracked_files(str(profile.worker_vault_path), profile.content_subdir)
         notes = Notes(rel for rel in map(profile.content_rel, tracked) if rel)
-        return link_reply(text, notes, site, config.quartz_base_url)
+        return link_reply(text, notes, site, config.quartz_base_url,
+                          profile.space_url(config.silverbullet_spaces))
     except Exception:   # the answer is worth more than its links
         logger.exception("The links of an answer in vault %s were not built", profile.id)
         return text

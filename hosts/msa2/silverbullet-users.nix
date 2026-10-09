@@ -46,11 +46,12 @@ let
   # read through the worker's own settings, where a repo's path on GitLab becomes its address. A synced space
   # names its vault and its repository is that vault's twin: nothing here spells a repo.
   syncVaults = (import ../../app/silverbullet-sync/config.nix).vaults;
-  twinOf = vault:
+  vaultOf = vault:
     let found = lib.filter (v: v.name == vault) syncVaults;
     in if found == [ ] then
       throw "hosts/msa2/silverbullet-users.nix: a space names the vault `${vault}`, and app/silverbullet-sync/vaults.nix has none of that name"
-    else (lib.head found).twin;
+    else lib.head found;
+  twinOf = vault: (vaultOf vault).twin;
 
   # The spaces. `binding` is SilverBullet's own word for where a space answers: `prefix` on the primary name,
   # or `host`, a name of its own — upstream's hardened profile, and ADR-0091 decision 5 for every space but the
@@ -90,6 +91,18 @@ let
         };
       })
     spaces;
+
+  # Which space shows which vault, for whoever links into one (modules/silverbullet-vault-spaces.nix —
+  # obsidianai's answers): each synced space on a hostname of its own, by the address of its vault's own
+  # repo, with the folder of that repo that is the space's root. Derived here, so a space's hostname is
+  # typed once: in `spaces` above.
+  vaultSpaces = lib.listToAttrs (lib.concatMap
+    (s: lib.optional (s ? sync && s.binding ? host) (
+      lib.nameValuePair (vaultOf s.sync.vault).source.url {
+        url = "https://${s.binding.host}";
+        subdir = (vaultOf s.sync.vault).source.subdir or "";
+      }))
+    (lib.attrValues spaces));
 
   bundle = pkgs.writeText "silverbullet-users.json" (builtins.toJSON {
     inherit users;
@@ -156,6 +169,9 @@ let
   pi = "100.94.182.150"; # the Pi's Gatus on wt0:8080, by address (the reporters' shape)
 in
 {
+  imports = [ ../../modules/silverbullet-vault-spaces.nix ];
+  manamesh.silverbullet.vaultSpaces = vaultSpaces;
+
   systemd.services.silverbullet-users = common // {
     description = "SilverBullet's accounts and spaces: create the declared, assert that no other exists (ADR-0091)";
     wantedBy = [ "multi-user.target" ];

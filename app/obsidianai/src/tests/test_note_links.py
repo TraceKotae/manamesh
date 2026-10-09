@@ -13,11 +13,12 @@ from pathlib import Path
 
 import pytest
 
-from note_links import Notes, link_reply, page_url, quartz_slug
+from note_links import Notes, link_reply, page_url, quartz_slug, space_url, without_edit_links
 from vault_profiles import VaultProfile
 
 BASE = "https://vault.manamesh.org"
 SITE = f"{BASE}/buddy"
+SPACE = "https://sb-research.manamesh.org"
 
 
 @pytest.mark.parametrize("path, slug", [
@@ -50,6 +51,33 @@ def test_quartz_slug(path, slug):
 def test_page_url(path, url):
     assert page_url(SITE, path) == url
     assert page_url(SITE + "/", path) == url
+
+
+@pytest.mark.parametrize("path, url", [
+    ("legal/example-page.md", f"{SPACE}/legal/example-page"),
+    ("index.md", f"{SPACE}/"),                                 # the index page is the space itself
+    ("laws/index.md", f"{SPACE}/laws/index"),                  # … the root's alone
+    ("Folder/Deep Note.md", f"{SPACE}/Folder/Deep%20Note"),    # as written: no lowercase, no dash
+    ("Topic/Topic.md", f"{SPACE}/Topic/Topic"),                # a note named like its folder is a page like any
+    ("Über Uns.md", f"{SPACE}/%C3%9Cber%20Uns"),
+    ("R&D 100%.md", f"{SPACE}/R%26D%20100%25"),
+    ("Notes (old)/A, b.md", f"{SPACE}/Notes%20%28old%29/A%2C%20b"),   # nothing a Markdown link trips on
+    ("laws/ao.pdf", f"{SPACE}/laws/ao.pdf"),                   # a file keeps its extension
+    ("Maps/Map One.png", f"{SPACE}/Maps/Map%20One.png"),
+    ("v1.2/Notes.md", f"{SPACE}/v1.2/Notes"),                  # a dot in a folder's name is no extension
+    # what SilverBullet 2.12 has no address for
+    ("Note v2.1.md", None),                                    # it reads `Note v2.1` as a file of kind `.1`
+    ("2026.10.09.md", None),
+    ("Was? Wie #1.md", None),                                  # `#` begins a header
+    ("mail@home.md", None), ("a|b.md", None), ("cost $5.md", None), ("a<b>.md", None),
+    ("^meta.md", None), (".hidden.md", None), ("a//b.md", None), ("a/../b.md", None),
+    ("Loud.MD", None),                                         # it would look for Loud.md
+    ("archive.tar-gz", None),                                  # no extension it takes for one
+    ("", None),
+])
+def test_space_url(path, url):
+    assert space_url(SPACE, path) == url
+    assert space_url(SPACE + "/", path) == url
 
 
 def _notes():
@@ -203,6 +231,36 @@ def test_a_right_address_and_a_foreign_one_are_unchanged(url):
     assert _linked(f"see {url} here") == f"see {url} here"
 
 
+def test_a_vault_with_a_space_gets_an_edit_link_behind_each_note():
+    out = link_reply("See [[Second Note]] and [[Map One.png|the map]].", _notes(), SITE, BASE, SPACE)
+    assert out == (f"See [Second Note]({SITE}/second-note) ([edit]({SPACE}/Second%20Note)) and "
+                   f"[the map]({SITE}/maps/map-one.png) ([edit]({SPACE}/Maps/Map%20One.png)).")
+    assert link_reply(out, _notes(), SITE, BASE, SPACE) == out          # a second pass changes nothing
+    # the root's index page, and a table cell
+    assert link_reply("[[index]]", _notes(), SITE, BASE, SPACE) == f"[index]({SITE}/) ([edit]({SPACE}/))"
+    assert (link_reply("| [[Second Note\\|two]] |", _notes(), SITE, BASE, SPACE)
+            == f"| [two]({SITE}/second-note) ([edit]({SPACE}/Second%20Note)) |")
+    # every other vault: no space, no edit link
+    assert link_reply("[[Second Note]]", _notes(), SITE, BASE) == f"[Second Note]({SITE}/second-note)"
+    # a note SilverBullet cannot open keeps the site's link alone
+    assert (link_reply("[[Note v2.1]]", Notes(["Note v2.1.md"]), SITE, BASE, SPACE)
+            == f"[Note v2.1]({SITE}/note-v2.1)")
+    # a name with no link gets no edit link either
+    assert link_reply("[[Same]] [[Nope]]", _notes(), SITE, BASE, SPACE) == "[[Same]] [[Nope]]"
+
+
+def test_the_edit_links_are_taken_out_for_the_voice():
+    text = "See [[Second Note]], then [[Deep Note|the deep one]] and [[index]]."
+    posted = link_reply(text, _notes(), SITE, BASE, SPACE)
+    assert posted.count("([edit](") == 3
+    assert without_edit_links(posted, SPACE) == link_reply(text, _notes(), SITE, BASE)
+    assert without_edit_links(posted, SPACE + "/") == link_reply(text, _notes(), SITE, BASE)
+    # only that shape, and only into this space
+    for other in ("a ([edit](https://example.org/x)) b", f"an [edit]({SPACE}/x) of mine", f"({SPACE}/x)"):
+        assert without_edit_links(other, SPACE) == other
+    assert without_edit_links(posted, "") == posted
+
+
 def test_built_links_are_stable():
     once = _linked("[[Second Note]] and [[R&D 100%]] and " + SITE + "/Topic/Topic")
     assert once == (f"[Second Note]({SITE}/second-note) and [R&D 100%]({SITE}/r-and-d-100-percent)"
@@ -212,7 +270,7 @@ def test_built_links_are_stable():
 
 # --- the reply footer (api/router.py) ---------------------------------------------------
 
-def _request(base=BASE):
+def _request(base=BASE, spaces=None):
     profile = VaultProfile(
         id="dnd", display_name="DnD", matrix_room_id="!r:matrix.manamesh.org",
         git_url="https://gitlab.manamesh.org/campaigns/avernus-dm-vault.git",
@@ -220,7 +278,8 @@ def _request(base=BASE):
         quartz_render=True, quartz_slug="avernus-dm", content_subdir="vault",
     )
     return types.SimpleNamespace(app=types.SimpleNamespace(state=types.SimpleNamespace(
-        vault_profiles=[profile], settings=types.SimpleNamespace(quartz_base_url=base))))
+        vault_profiles=[profile],
+        settings=types.SimpleNamespace(quartz_base_url=base, silverbullet_spaces=spaces or {}))))
 
 
 def test_the_footer_links_the_page_not_the_path():
@@ -242,6 +301,26 @@ def test_the_footer_links_the_page_not_the_path():
     assert msg.count("\U0001f517") == 3          # no link for a deleted note, a file or a stray
     assert "\U0001f4c1 Location: content/Location/Cloud Peaks.md\n" in msg
     assert "outside the vault (not published): quartz.config.yaml" in msg
+
+
+def test_the_footer_links_into_the_space_too_where_the_vault_has_one():
+    from api.router import _format_ask_claude_message
+    spaces = {"https://gitlab.manamesh.org/campaigns/avernus-dm-vault.git": {"url": SPACE, "subdir": "vault"}}
+    msg = _format_ask_claude_message("answer", {"vault_changes": [
+        {"action": "create", "path": "content/Location/Cloud Peaks.md"},
+        {"action": "modify", "path": "notes/Note v2.1.md"},
+        {"action": "delete", "path": "content/NPC/Gone.md"},
+    ]}, _request(spaces=spaces), "dnd")
+    site = f"{BASE}/avernus-dm"
+    assert (f"\U0001f517 [content/Location/Cloud Peaks]({site}/content/location/cloud-peaks)"
+            f" ([edit]({SPACE}/content/Location/Cloud%20Peaks))\n") in msg
+    # a note the space cannot open: the site's link alone
+    assert f"\U0001f517 [notes/Note v2.1]({site}/notes/note-v2.1)\n" in msg
+    assert msg.count("([edit](") == 1
+    # a space that shows another folder of the repo is not this vault's
+    elsewhere = {k: {**v, "subdir": "other"} for k, v in spaces.items()}
+    assert "edit" not in _format_ask_claude_message(
+        "answer", {"vault_changes": [{"action": "create", "path": "a/B.md"}]}, _request(spaces=elsewhere), "dnd")
 
 
 def test_the_footer_has_no_link_without_a_site():

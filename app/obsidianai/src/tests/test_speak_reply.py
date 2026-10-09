@@ -91,8 +91,9 @@ def listening(monkeypatch):
     return fake
 
 
-def _config(tts_url="http://100.94.23.126:8000"):
-    return types.SimpleNamespace(tts_url=tts_url, claude_code_path="claude")
+def _config(tts_url="http://100.94.23.126:8000", spaces=None):
+    return types.SimpleNamespace(tts_url=tts_url, claude_code_path="claude",
+                                 silverbullet_spaces=spaces or {})
 
 
 def _job(text, job_id="j1", **payload):
@@ -146,6 +147,23 @@ class TestHandler:
         )
         assert fake_portal.calls[0][2]["voice"] == "pick_de_prose_04"
         assert result["language"] == "de"
+
+    def test_an_edit_link_into_the_space_is_never_read_aloud(self, fake_portal, listening):
+        # A vault with a SilverBullet space has `([edit](…))` behind every note an answer names
+        # (note_links.py). A link's text is what is read, so neither the model nor the plain
+        # reading is handed one.
+        space = "https://sb-x.manamesh.org"
+        site = "https://vault.manamesh.org/buddy"
+        posted = f"I moved [Guitar]({site}/guitar) ([edit]({space}/Guitar)) under [Plan]({site}/plan) ([edit]({space}/Plan))."
+        config = _config(spaces={"u": {"url": space, "subdir": ""}})
+        listening.says = RuntimeError("no model today")
+        result = speak_reply.handle_speak_reply(_job(posted), None, config, _profile())
+        assert "edit" not in listening.calls[0]["prompt"].split("<answer>")[1]
+        assert result["read"] == "as written" and result["spoken"] == "I moved Guitar under Plan."
+        # a vault without a space is read as it was posted
+        listening.calls.clear()
+        speak_reply.handle_speak_reply(_job(posted), None, _config(), _profile())
+        assert "([edit](" in listening.calls[0]["prompt"]
 
     def test_a_failed_rewrite_reads_the_answer_as_written(self, fake_portal, listening):
         listening.says = RuntimeError("Claude Code failed: Not logged in\nTraceback ...")
@@ -230,7 +248,7 @@ class _Bot:
 def _request(db, bot):
     return types.SimpleNamespace(app=types.SimpleNamespace(state=types.SimpleNamespace(
         db=db, bot=bot, vault_profiles=[_profile()], settings=types.SimpleNamespace(
-            quartz_base_url="",
+            quartz_base_url="", silverbullet_spaces={},
         ),
     )))
 

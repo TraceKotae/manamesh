@@ -43,6 +43,10 @@ class Settings(BaseSettings):
 
     # Quartz-rendered sites (multi-site: one subdirectory per vault slug)
     quartz_base_url: str = ""  # e.g. "https://vault.manamesh.org"
+    # The SilverBullet spaces that show a vault's notes, by the vault repo's address:
+    # {"https://gitlab…/campaigns/research-de.git": {"url": "https://sb-…", "subdir": "vault"}}
+    # — JSON in SILVERBULLET_SPACES, rendered from the spaces' declaration (container.nix).
+    silverbullet_spaces: dict[str, dict[str, str]] = {}
     # claude-usage meter mesh service (GET ${url}/usage), for the !usage command.
     claude_usage_url: str = ""
     gitlab_api_url: str = "https://gitlab.manamesh.org/api/v4"
