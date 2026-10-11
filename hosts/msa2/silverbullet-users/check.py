@@ -4,7 +4,8 @@ Runs ON msa2 as root: `python3 check.py < bundle.json`. stdin is the bundle the 
 {"users": {name: {"email", "fullName", "enabled"}}, "spaces": {name: {"binding", "members", and for a
 space kept equal with a repository: "folder", "sync": {"url", "branch", "pullIntervalSecs"}}},
 "provider_id": <uuid>, "issuer": <url>, "password_file": <path>, "address": <the pod's address>,
-"seat": <the command that runs a program inside the server's seat>}. It signs in as the local
+"seat": <the command that runs a program inside the server's seat>}; a rig adds "port" (the TLS front's,
+where the pod's is 443) and "data_dir" (the data folder, where the pod's is /data). It signs in as the local
 administrator `admin` through the pod's nginx — the name silverbullet.manamesh.org led to the pod's
 docker address, so the request is the one a browser makes — with curl's own cookie jar in a temp dir, and
 the password handed to curl on stdin, never on a command line. An argument it does not know is a refusal
@@ -522,11 +523,11 @@ def clone_facts(seat: list, path: str) -> dict:
     return dict(line.split("=", 1) for line in r.stdout.splitlines() if "=" in line)
 
 
-def ensure_clone(seat: list, name: str, declared: dict) -> bool:
+def ensure_clone(seat: list, name: str, declared: dict, data_dir: str = "/data") -> bool:
     """-> may the space be created over this folder."""
-    path = f"/data/{declared['folder']}"
+    path = f"{data_dir}/{declared['folder']}"
     sync = declared["sync"]
-    plan, line = clone_plan(name, clone_facts(seat, path), declared)
+    plan, line = clone_plan(name, clone_facts(seat, path), declared, data_dir)
     if plan == "clone":
         r = in_seat(seat, CLONE, path, sync["url"], sync["branch"])
         if r.returncode != 0:
@@ -534,7 +535,7 @@ def ensure_clone(seat: list, name: str, declared: dict) -> bool:
             say(verdict, f"{name!r}: {why}")
             return False
         say("NOTE", f"{name!r}: {path} cloned from {sync['url']}")
-        plan, line = clone_plan(name, clone_facts(seat, path), declared)
+        plan, line = clone_plan(name, clone_facts(seat, path), declared, data_dir)
         if plan == "clone":
             plan, line = "fail", f"{name!r}: the clone ran and {path} is still not there"
     say("OK" if plan == "ok" else "FAIL", line)
@@ -575,6 +576,7 @@ def answers_as(api: Api, name: str, declared: dict) -> tuple[str, str]:
 def main(bundle: dict) -> None:
     declared, spaces = bundle["users"], bundle["spaces"]
     provider_id, issuer = bundle["provider_id"], bundle["issuer"]
+    data_dir = bundle.get("data_dir", "/data")
     with tempfile.TemporaryDirectory() as tmp:
         api = Api(bundle["address"], os.path.join(tmp, "jar"), bundle.get("port", 443))
         started = time.monotonic()
@@ -619,7 +621,7 @@ def main(bundle: dict) -> None:
             say(*verdict)
         for name in sorted(spaces):
             d = spaces[name]
-            if "sync" in d and not ensure_clone(bundle["seat"], name, d):
+            if "sync" in d and not ensure_clone(bundle["seat"], name, d, data_dir):
                 continue  # no folder to stand on: the space is neither made nor asked
             if name in missing:
                 ids[name] = api.ok("POST", "/.dashboard/api/admin/spaces", space_body(name, d, declared))["id"]

@@ -71,7 +71,7 @@ def test_page_url(path, url):
     ("Was? Wie #1.md", None),                                  # `#` begins a header
     ("mail@home.md", None), ("a|b.md", None), ("cost $5.md", None), ("a<b>.md", None),
     ("^meta.md", None), (".hidden.md", None), ("a//b.md", None), ("a/../b.md", None),
-    ("Loud.MD", None),                                         # it would look for Loud.md
+    ("Loud.MD", f"{SPACE}/Loud.MD"),                           # a document with the extension MD, not the page Loud.md (measured in the client, checks.silverbullet-addresses)
     ("archive.tar-gz", None),                                  # no extension it takes for one
     ("", None),
 ])

@@ -371,6 +371,8 @@ a twin and has no access to a vault's own repo (ADR-0091, decision 9).
   | `<vault>:unpushed-Nm` | the space holds commits the repository does not, for more than twenty minutes |
   | `<vault>:uncommitted-Nm` | files changed in the space and were not committed for more than 75 minutes — longer than SilverBullet's own hourly sweep for what its auto-commit missed: its history has stopped |
   | `<vault>:conflict-open-Nm` | a merge has been waiting in the space for more than an hour |
+  | `<vault>:sync-error-Nm` | the space's own sync status has said error for more than twenty minutes though the repository answers and the look has told it to sync: a push or a merge the server cannot make, which the Dashboard shows as "Sync failed" |
+  | `<vault>:dashboard-unread-Nm` | the Dashboard could not be asked — the sign-in or the status — for more than twenty minutes, so the space's own sync status is unknown |
   | `<vault>:not-a-clone` | the space's folder is not there, or is no repository of its own |
   | `<vault>:unread-Nm` | the server's seat could not be asked for more than twenty minutes |
 
@@ -394,18 +396,21 @@ a twin and has no access to a vault's own repo (ADR-0091, decision 9).
   Dashboard counts the same way: it said "7 ahead" for a level space that day, and 0 after
   SilverBullet's own next sync.
 
-  **After a start of the pod the Dashboard can say the space's sync failed** — *"Sync failed — check
-  the space's git settings."* — while the row stays green. SilverBullet syncs a connected space once in
-  its first second. When that comes before the pod has its mesh interface the attempt fails (`WARN …
-  Git sync failed … Failed to connect to gitlab.manamesh.org:443` in the pod's log), and the server
-  keeps that as the space's status until its next sync: a commit after an edit, its own look an hour
-  after its last attempt, or msa2's look when the heads differ. While the space and its repository are
-  level msa2's look tells it nothing, so for that hour nothing clears the message. It is a race, not
-  every start. Measured on 2026-10-06: the starts of 10:38:38Z and 11:33:08Z failed — the status was
-  `error` from 11:33:08Z until 12:07:34Z, when the look's own call, made by hand, answered `idle` —
-  and the start of 15:39:59Z did not: its attempt succeeded 0.4 s later, with no WARN. SilverBullet's
-  own look was seen the same day, at 14:40:14Z, an hour after its previous sync. Nothing is lost while
-  the message stands ([[silverbullet-sync-failed-after-start]]).
+  **A start of the pod can leave the space's own sync status in error** — *"Sync failed — check the
+  space's git settings."* in the Dashboard, the row green. SilverBullet syncs a connected space once in
+  its first second; when that comes before the pod has its mesh interface the attempt fails (`WARN …
+  Git sync failed … Failed to connect to gitlab.manamesh.org:443` in the pod's log) and the server keeps
+  that as the space's status until its next sync. It is a race, not every start: measured on
+  2026-10-06, the starts of 10:38:38Z and 11:33:08Z failed and the start of 15:39:59Z did not. Since
+  2026-10-11 the look reads that status at every look, as the administrator, and tells SilverBullet to
+  sync when it says error, as it does when the repository has moved — so the message stands for at most
+  five minutes, and the journal line says `its own sync failed — SilverBullet synced: idle`. A status
+  still in error after the look has asked is `sync-error-Nm` above: that is a sync the server cannot
+  make, not the start's race. Fired in the gate against the server the recipe ships: a start with the
+  repository away leaves `error (HostUnreachable)`, the look clears it on a level space, and a push the
+  repository refuses holds `error (Other)` until it goes through (`checks.silverbullet-image`,
+  §Image and updates; [[silverbullet-sync-failed-after-start]]). Nothing is lost while the message
+  stands.
 
   **SilverBullet's auto-commit can miss a file.** On 2026-10-05 three of the twenty-six files of two
   library installs — written while a commit and its sync were running — stayed uncommitted, with no
@@ -417,10 +422,12 @@ a twin and has no access to a vault's own repo (ADR-0091, decision 9).
   never reported (…); committing`. That was two hours to the second after the server's start.
 
   Never run git as root on msa2 in a space's folder: a repository's own config names programs git runs.
-  The forge gate fires the unit's verdicts on seeded inputs (`watch.py --self-test`), and before it landed
-  the script was run against the pod's image in a rig: level, behind and told to sync, a push the
-  repository refused, a clash left open and then saved clean, a repository that does not answer, a seat
-  that cannot be asked — each to the token above.
+  The forge gate fires the unit's verdicts on seeded inputs (`watch.py --self-test`) and runs the script
+  whole against the server the recipe ships on every pipeline (`checks.silverbullet-image`, §Image and
+  updates): level, behind and told to sync, a failed start's status cleared, a push the repository
+  refused to the `sync-error` token and gone when it went through. Before it first landed it was run
+  against the pod's image in a rig by hand: a clash left open and then saved clean, a repository that
+  does not answer, a seat that cannot be asked — each to the token above.
 - **A refusing setup seat** fails `manamesh-pod-silverbullet.service` (`1-failed-units` on `hosts_msa2`); its reason is
   the last line of `docker logs silverbullet-setup`. A git-lfs that does not run is one of its reasons, so it
   keeps Notes down too — chosen over a server that stays green while a space's history stops. Measured in a
@@ -438,6 +445,9 @@ a twin and has no access to a vault's own repo (ADR-0091, decision 9).
   pod, or a third name on GitLab's peer, is red until the refusal knows it (`proxy-refusal-check.nix`,
   `tools/proxy-refusal-test.sh`). It cannot see how a later SilverBullet reads a request: the rules are
   2.11.1's.
+- **The gate runs the image itself** — `checks.silverbullet-image` and `checks.silverbullet-addresses`,
+  §Image and updates — so a release that breaks the accounts check, the look or the addresses obsidianai
+  writes into a space reds the press's merge request before the release reaches msa2.
 
 ## Trying the image without docker
 
@@ -458,6 +468,17 @@ The server runs there too, on the sandbox's own loopback: `/silverbullet setup /
 --at /`, then `/silverbullet /data`. A file dropped into a space's folder is committed about half a minute
 later as `External`. It is not docker: the bind into a read-only container and the seats' hardening were
 proven in a throwaway container on msa2, from the pod's own image with `--network none`.
+
+**The rig is code since 2026-10-11:** `tools/image-rig.sh`, which the gate's two image checks source
+(§Image and updates). It needs no bubblewrap: the server in the image is a static binary, so it runs on
+the build's loopback as it is, with the pod's own setup script and both seats' environments read out of
+`compose.yaml`, `config/nginx.conf` ending TLS in front with a certificate made for the pod's names, and
+a bare repository on disk as the twin. What it stands in for and what it swaps is in its header; the two
+msa2 programs take the rig's port, seat and data folder from their bundle (`"port"`, `"seat": []`,
+`"data_dir"`). By hand: `. app/silverbullet/tools/image-rig.sh; rig_up <image.tar> app/silverbullet/compose.yaml
+app/silverbullet/config/nginx.conf <git-lfs> <work dir>` in a shell with git, curl, python3 (yaml),
+openssl, nginx and jq on its PATH, then `rig_seat python3 hosts/msa2/silverbullet-users/check.py < bundle`
+with a bundle `rig_bundle <file>` writes.
 
 The accounts check runs there against the real server, with three more things in the sandbox: the store
 (`--ro-bind /nix /nix`, for a Python and an nginx), an nginx that ends TLS on a port above 1024 with a
@@ -500,6 +521,32 @@ when the pod is back. Restore: stop the pod, restore the source, start the pod.
 `app/silverbullet/image.nix` tracks `*.*.*-slim`, so the press takes every release. A new release that
 changes the data folder's shape under the setup seat's checks stops the pod rather than starting it on
 something it does not recognise.
+
+**Before a release lands, the gate runs it** ([[silverbullet-image-in-gate]], ADR-0091 amended
+2026-10-11). Two flake checks take the recipe's own derivation as their input — so the press moving the
+recipe reruns them in the MR it opens, with nothing copied and nothing to rewrite — and hold msa2's pod
+unit to the same image by name at evaluation:
+
+- `checks.silverbullet-image` (`image-check.nix`, `tools/image-check.sh`): the accounts check and the
+  look, whole, against the server the image ships — an empty server converged to the declaration and
+  found so, the look following a twin that moved, a failed start's status cleared, a refused push named
+  on the row and cleared when it went through, and an LFS-routed file still a pointer in history after a
+  merge.
+- `checks.silverbullet-addresses` (`address-check.nix`, `tools/address-check.py`): the addresses
+  obsidianai writes into a space (`app/obsidianai/src/note_links.py` `space_url`, SilverBullet's own
+  rule ported) opened in the client the image ships by a headless Chromium, signed in, for a space of
+  awkward names — each must show the file it names, a name SilverBullet has no address for must get
+  none, and a planted wrong expectation must be caught. A PDF's address is held and not opened:
+  opening one ends headless Chromium in a build.
+
+A release that breaks any of it reds the press's merge request at `3-gate`, and the press stops with
+nothing touched (`update-guide.md` §Vendor recipes). **After a release has landed, the press waits for
+the look's row**: the recipe's `landingBar` is `services_silverbullet-spaces`, pushed every five minutes
+from the boot that brings the move up, so the move is not green until the new release has signed the
+look in, read a space's status, answered GitLab from the seat and synced — and a fresh red fails the
+press at once in the row's own words. What neither check sees: a sign-in through Authentik, the mesh,
+docker, and how the release treats a data folder that already has history (§Trying the image without
+docker, the run on a copy of msa2's folder).
 
 **A release moved by hand** — on a day nothing presses, or ahead of a press, as 2.12.0 was on 2026-10-06
 ([[silverbullet-manifest-needs-login]]) — is the recipe's three pin lines in one MR; the recipe's header

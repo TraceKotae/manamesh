@@ -136,7 +136,10 @@ def space_url(space: str, path: str, index: str = "index.md") -> str | None:
     """The page of the vault file `path` in the SilverBullet space at `space` — whose root is
     the vault's — or None when SilverBullet has no address that opens it. `index` is the
     space's index page, which is the space's address itself."""
-    name = path[:-3] if path.split(".")[-1].lower() == "md" else path
+    # only a lowercase `.md` is a page to SilverBullet (`ref.ts` compares the extension as written);
+    # `Note.MD` is a document with the extension MD, whose address is the file itself — measured in
+    # the client the image ships, checks.silverbullet-addresses, 2026-10-11
+    name = path[:-3] if path.endswith(".md") else path
     if not path or _sb_file(name) != path:
         return None
     space = space.rstrip("/")

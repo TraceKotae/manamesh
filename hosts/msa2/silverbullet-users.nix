@@ -143,9 +143,12 @@ let
   # nothing of that worker reaches SilverBullet — no account, no token, no mesh route (Daniel, 2026-10-05:
   # "host as recommended provided the isolation remains as described."). So msa2 itself looks: the
   # `silverbullet-spaces` unit asks GitLab where the twin stands — from inside the server's seat, with the
-  # server's own credential — compares that with the space's repository, and when the two differ signs in
-  # as the administrator and calls the Dashboard's own sync, which waits and says what it did. What the
-  # look finds is the space's failure signal, the Gatus row `services_silverbullet-spaces`.
+  # server's own credential — compares that with the space's repository, reads the space's own sync status
+  # from the Dashboard as the administrator, and when the two differ or the status says error calls the
+  # Dashboard's own sync, which waits and says what it did ([[silverbullet-sync-failed-after-start]]: a
+  # start before the pod has its interface leaves that status in error, the space level). What the look
+  # finds is the space's failure signal, the Gatus row `services_silverbullet-spaces`. The gate runs the
+  # script whole against the server the recipe ships on every pipeline (checks.silverbullet-image).
   #
   # WHEN: every five minutes, the row's heartbeat and the fallback — and at once when silverbullet-sync has
   # finished a pass that did something, through a path unit on the file the worker appends a line to

@@ -72,6 +72,16 @@
   these files need a read its an admin task, not a user task."*); and `core.symlinks=false` in the same
   MR, with a task for the broader direct-push class (*"4. as recommended. if you create a task put it
   into the goal as well."* — [[silverbullet-twin-direct-push-guards]]).
+- Amended: 2026-10-11 — **the recipe's image runs in the gate and carries a landing bar, and the look
+  heals a failed sync status** (decision 10, Consequences; session 17 of [[research-silverbullet]],
+  [[silverbullet-image-in-gate]], [[silverbullet-sync-failed-after-start]]). Daniel's calls: a gate
+  check that runs the release before it lands, placed after 2.12.0 was met on msa2 (2026-10-06: *"4. ok
+  as suggested"*), a landing bar on the recipe (*"yes"*), the failed-start status folded into the same
+  session (*"sync failed -> session 17 ok."*), and the standing check of obsidianai's addresses in the
+  same gate job (2026-10-09: *"6. accept is ok"*); the session's design — a nix check on the recipe's own
+  derivation rather than a CI job in the image, the look as the cure rather than a seat that waits for
+  its interface, the look's row as the bar, Chromium for the addresses — laid out to him on 2026-10-11
+  and taken with *"go ahead. you are free to restart containers."*
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, and its 2026-09-27 amendment),
   [0075](0075-store-built-images.md) (the store-built image),
   [0088](0088-imagegen-comfyui-session-on-the-card.md) (§3, the vendor's image verbatim with read-only binds),
@@ -245,8 +255,38 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
     could not be asked for more than twenty. It reads the work's own state — the
     two repositories — and never a log. git is run for it inside the seat as the server's user, never
     as root on msa2: a repository's own config names programs git runs.
+    **The look also reads the space's own sync status, and heals it** (amended 2026-10-11). The server
+    tries one sync in its first second, and a start that comes before the pod has its interface fails
+    and stays the space's status — "Sync failed" in the Dashboard, the row green, for up to an hour
+    while the space is level ([[silverbullet-sync-failed-after-start]]; measured 2026-10-06, a race the
+    sidecar wins or loses by a few hundred milliseconds). So the look signs in as `admin` at every look,
+    reads `sync.state`, and tells SilverBullet to sync when it says error, as it does when the repository
+    has moved; a status still in error after the look has asked — a push or a merge the server cannot
+    make — is the row's `sync-error-Nm`, and a Dashboard that could not be asked for twenty minutes its
+    `dashboard-unread-Nm`. The seat waiting for the pod's interface before the server starts was the
+    other way and is not built: it would mend the race alone, and the look mends every failed first
+    sync, a GitLab that is away when the pod starts included.
 
 ## Consequences
+
+- **The recipe's image runs in the gate before it lands, and the press waits for the look's row after**
+  (amended 2026-10-11, [[silverbullet-image-in-gate]]). The press takes every release, and the two
+  programs msa2 runs against the Dashboard rest on how one release behaves: 2.12.0 answered the app's
+  manifest with 401 where 2.11.1 named the space, and would have been met on msa2 after the reboot.
+  Two flake checks take the recipe's own derivation as their input — `checks.silverbullet-image`
+  runs the accounts check and the look whole against the server the image ships, on the build's
+  loopback with the pod's own setup script, nginx config and git settings in front of a bare twin;
+  `checks.silverbullet-addresses` opens the addresses obsidianai builds into a space in the client the
+  image ships, in a headless Chromium — so the press moving the recipe reruns them in its own merge
+  request, with nothing copied and nothing to rewrite, and a release that breaks either stops the
+  press at its gate with nothing touched. This is the Authentik mold's purpose in a different shape:
+  Authentik's walk is a CI job in the image with a lockstep copy, because its image carries python and
+  needs PostgreSQL; SilverBullet's image carries a static server and no python, and the pod's unit is
+  held to the recipe's image by name at evaluation instead. The recipe's `landingBar` is
+  `services_silverbullet-spaces`: after the landing the press waits for the look's row to go green on
+  the new release, and a fresh red fails it in the row's own words (ADR-0065's 2026-09-28 amendment).
+  What the checks cannot see: a sign-in through Authentik, the mesh, docker, and a release on a data
+  folder that already has history, which stays the hand rig's question before a hand move.
 
 - A writer's `/.proxy` reaches what the pod reaches. Measured from inside the pod at landing
   (2026-09-28): the internet and the pod's own loopback answer; the LAN gateway, a mesh peer (Authentik)

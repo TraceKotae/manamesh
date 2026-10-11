@@ -96,10 +96,14 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   version-tag class, part 2) with `versionFrom = "tag"`: the version IS the tag. Optional,
   each exactly once: `lockstep = "<file>"` (a literal `image:label@digest` copy moved in the
   same commit, or the recipe holds — the gate jobs that run a recipe's own image: authentik's
-  walk, and kestra's validation until its hold), `landingBar = "<gatus key>"` (a row
+  walk, and kestra's validation until its hold; a flake check that takes the recipe's own
+  derivation as its input needs no lockstep — silverbullet's two, `checks.silverbullet-image`
+  and `checks.silverbullet-addresses`, rerun in the press's MR because the input moved, with
+  nothing copied), `landingBar = "<gatus key>"` (a row
   whose newest result since msa2 booted into the landing must be green before 6-done, a fresh
   red failing the press at once in the row's own words — ADR-0065's 2026-09-28 amendment;
-  authentik's flow walk, pushed once at that boot, and kestra's exec heartbeat until its hold), `baseConfig = "restated"` (hold on any non-Env drift of the base's config —
+  authentik's flow walk, pushed once at that boot, silverbullet's look at its synced spaces,
+  pushed every five minutes, and kestra's exec heartbeat until its hold), `baseConfig = "restated"` (hold on any non-Env drift of the base's config —
   nextcloud), `majors = "hop"` (a major-bounded name tag takes `<N+1>-fpm` the press it
   exists — nextcloud, [[nextcloud-major-picker]], session 26) or `majors = "line"` (a
   release-line tag moves to the next listed line from its own newest patch — authentik,
@@ -174,7 +178,12 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   — their vendors' tags carry no `v`), and silverbullet (`*.*.*-slim` — the full match leaves out
   `latest-slim`, `edge-slim` and the Chromium variant; the git-lfs its pod binds in is not in the image
   and has no pin — one static file built from the package set, so it moves with nixpkgs,
-  `app/silverbullet/git-lfs.nix`). kestra was one (`v*.*.*`, adding `lockstep` — the gate
+  `app/silverbullet/git-lfs.nix`; since 2026-10-11 its `landingBar` is `services_silverbullet-spaces`,
+  msa2's look at the synced spaces on the new release, and before the merge the gate runs the new
+  image itself — `checks.silverbullet-image` and `checks.silverbullet-addresses` take the recipe's
+  derivation as their input, so the press's own MR reruns them, no lockstep line — and a release the
+  accounts check, the look or obsidianai's addresses cannot work with reds the press at `3-gate`
+  with nothing touched, [[silverbullet-image-in-gate]]). kestra was one (`v*.*.*`, adding `lockstep` — the gate
   job's copy — and `landingBar` — `services_exec-heartbeat`) until its 2026-09-13 hold; the
   riders stay in the walker for the migration to restore; the ytqueue pair moves both-newest, and its
   invariant — the provider's major equals the plugin bundled in ytptube, unreadable from

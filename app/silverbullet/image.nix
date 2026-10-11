@@ -27,6 +27,15 @@ let
   # (pick_version_tag on the live tag list, 2026-09-27). SilverBullet releases carry no `v`.
   trackedTag = "*.*.*-slim";
   versionFrom = "tag";
+  # After every move the press lands, it waits for this row — msa2's look at the synced spaces, pushed
+  # every five minutes from the boot that brings the move up — to go green, and reds at once when it goes
+  # red (ADR-0065's 2026-09-28 amendment; hosts/msa2/silverbullet-users.nix). The look signs in to the
+  # new release's Dashboard, reads each synced space's own sync status, asks GitLab from inside the seat
+  # and tells the server to sync: the work the release has to do, re-proven on it. BEFORE the merge the
+  # gate runs the new image itself — checks.silverbullet-image, app/silverbullet/image-check.nix — with
+  # the accounts check and the look whole against it; that check takes this recipe's derivation as its
+  # input, so nothing here names it and nothing is rewritten ([[silverbullet-image-in-gate]]).
+  landingBar = "services_silverbullet-spaces";
 in
 pkgs.dockerTools.pullImage {
   imageName = "ghcr.io/silverbulletmd/silverbullet";

@@ -239,6 +239,53 @@
           test = ./app/silverbullet/tools/fs-refusal-test.sh;
         };
 
+        # SilverBullet's own image, run ([[silverbullet-image-in-gate]], ADR-0091 amended 2026-10-11): the
+        # press takes every release, and msa2's accounts check and its look rest on how one behaves — so
+        # both run whole here against the server the recipe ships, on the build's loopback, with the pod's
+        # own setup script, nginx config and git settings in front of a bare twin. A release that breaks
+        # either reds the press's MR at its gate with nothing touched. The image is the recipe's own
+        # derivation (nothing copied, nothing to rewrite), and the pod's unit is held to it by name. What
+        # it holds is in its file's header and in tools/image-check.sh.
+        silverbullet-image = import ./app/silverbullet/image-check.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          image = import ./app/silverbullet/image.nix { pkgs = nixpkgs.legacyPackages.x86_64-linux; };
+          podImage =
+            self.nixosConfigurations.msa2.config.systemd.services.manamesh-pod-silverbullet.environment.SILVERBULLET_IMAGE
+              or (throw "checks.silverbullet-image: msa2's manamesh-pod-silverbullet unit sets no SILVERBULLET_IMAGE, which app/silverbullet/compose.yaml runs two seats from (hosts/msa2/services.nix)");
+          gitLfs =
+            self.nixosConfigurations.msa2.config.systemd.services.manamesh-pod-silverbullet.environment.SILVERBULLET_GIT_LFS
+              or (throw "checks.silverbullet-image: msa2's manamesh-pod-silverbullet unit sets no SILVERBULLET_GIT_LFS, which app/silverbullet/compose.yaml binds into two seats (hosts/msa2/services.nix)");
+          compose = ./app/silverbullet/compose.yaml;
+          conf = ./app/silverbullet/config/nginx.conf;
+          rig = ./app/silverbullet/tools/image-rig.sh;
+          test = ./app/silverbullet/tools/image-check.sh;
+          checkScript = ./hosts/msa2/silverbullet-users/check.py;
+          watchScript = ./hosts/msa2/silverbullet-users/watch.py;
+        };
+
+        # obsidianai's addresses into a space, in the client the image ships ([[silverbullet-image-in-gate]],
+        # [[obsidianai-silverbullet-links]]): `space_url` is SilverBullet's address rule ported to Python, and
+        # this is the one thing that holds the port to the release the recipe pins — a headless Chromium on
+        # the rig's server opens each address and the page says which file it shows, as checks.quartz-fixture
+        # holds the site's addresses to Quartz. What it holds is in its file's header.
+        silverbullet-addresses = import ./app/silverbullet/address-check.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          image = import ./app/silverbullet/image.nix { pkgs = nixpkgs.legacyPackages.x86_64-linux; };
+          podImage =
+            self.nixosConfigurations.msa2.config.systemd.services.manamesh-pod-silverbullet.environment.SILVERBULLET_IMAGE
+              or (throw "checks.silverbullet-addresses: msa2's manamesh-pod-silverbullet unit sets no SILVERBULLET_IMAGE (hosts/msa2/services.nix)");
+          gitLfs =
+            self.nixosConfigurations.msa2.config.systemd.services.manamesh-pod-silverbullet.environment.SILVERBULLET_GIT_LFS
+              or (throw "checks.silverbullet-addresses: msa2's manamesh-pod-silverbullet unit sets no SILVERBULLET_GIT_LFS (hosts/msa2/services.nix)");
+          compose = ./app/silverbullet/compose.yaml;
+          conf = ./app/silverbullet/config/nginx.conf;
+          rig = ./app/silverbullet/tools/image-rig.sh;
+          test = ./app/silverbullet/tools/address-check.sh;
+          probe = ./app/silverbullet/tools/address-check.py;
+          cdp = ./app/obsidianai/tools/obsidian-probe/cdp.py;
+          noteLinks = ./app/obsidianai/src/note_links.py;
+        };
+
         # silverbullet-sync ([[silverbullet-sync]], ADR-0092) — the worker that keeps a vault repo
         # and its SilverBullet twin equal: its suite on throwaway repositories with real git and
         # git-lfs, run against the package its image ships; what the check adds to "the tests

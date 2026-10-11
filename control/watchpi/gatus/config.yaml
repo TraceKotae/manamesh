@@ -1386,7 +1386,9 @@ external-endpoints:
   # repository or holding commits it could not push for more than 20 min (:behind-Nm, :unpushed-Nm), files
   # changed and not committed for more than 75 min — longer than SilverBullet's own hourly sweep for what
   # its auto-commit missed — (:uncommitted-Nm), a merge left open for more than an
-  # hour (:conflict-open-Nm), a folder that is no repository (:not-a-clone), a seat that could not be asked
+  # hour (:conflict-open-Nm), the space's own sync status in error for more than 20 min though the repository
+  # answers and the look has told it to sync (:sync-error-Nm), the Dashboard unaskable for more than 20 min
+  # (:dashboard-unread-Nm), a folder that is no repository (:not-a-clone), a seat that could not be asked
   # for more than 20 min (:unread-Nm). A merge open for less than the hour is a clash waiting in the page
   # and is not a finding. The tokens name a vault and a number, never a file. While the pod is stopped —
   # the nightly backup, a landing — the unit pushes nothing, so the heartbeat below is also the bound on

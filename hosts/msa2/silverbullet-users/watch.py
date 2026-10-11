@@ -5,7 +5,8 @@ Runs ON msa2 as root: `python3 watch.py < bundle.json`, every five minutes and w
 has finished a pass that did something (a path unit on the file it appends to — the file is never read).
 stdin is the bundle the unit built from the repo: {"spaces": {name: {"folder", "sync": {"vault", "url",
 "branch"}}}, "seat": <the command that runs a program inside the server's seat>, "password_file",
-"address": <the pod's address>, "state_file"}.
+"address": <the pod's address>, "state_file"}; a rig adds "port" (the TLS front's, where the pod's is 443)
+and "data_dir" (the data folder, where the pod's is /data).
 
 WHY IT EXISTS. SilverBullet does not know that its repository has moved until it fetches, and by itself
 it fetches once an hour (2.11.1 compares HEAD with FETCH_HEAD; measured in a rig, 2026-10-05). Its
@@ -22,7 +23,13 @@ WHAT IT READS — the work's own state, never a log and nothing silverbullet-syn
   * the space's own repository, from the seat, as the server's user: HEAD, a merge left open
     (MERGE_HEAD), files not committed. git is run with GIT_OPTIONAL_LOCKS=0, as the server runs it, so a
     look never takes the lock a commit of the server's needs. NEVER as root on the host: a repository's
-    own config names programs git runs.
+    own config names programs git runs;
+  * the space's own sync status, from the Dashboard as the administrator (`sync.state` of
+    GET /.dashboard/api/admin/spaces/<id>/git): the server tries one sync when it starts, and a start that
+    comes before the pod has its interface fails and STAYS the status — "Sync failed" in the Dashboard,
+    the space level all the while — until something syncs, which nothing did for up to an hour
+    ([[silverbullet-sync-failed-after-start]]). So a status in error is told to sync like a repository
+    that moved, and one still in error after being asked is a finding.
 
 The last line on stdout is the verdict the unit hands to Gatus; every line before it is for the journal:
   green              nothing a person should look at
@@ -39,10 +46,16 @@ The last line on stdout is the verdict the unit hands to Gatus; every line befor
                                  for what its auto-commit missed: its history has stopped
       <vault>:conflict-open-<n>m a merge has been waiting in the space for n minutes — more than an hour;
                                  under that it is a clash waiting in the page, not a fault
+      <vault>:sync-error-<n>m    the space's own sync has been in error for n minutes — more than twenty —
+                                 though the repository answers and the look has told it to sync: a push
+                                 or a merge the server cannot make, which the Dashboard shows as failed
+      <vault>:dashboard-unread-<n>m the Dashboard could not be asked for n minutes — the sign-in or the
+                                 status — so the space's own sync status is unknown
       <vault>:unread-<n>m        the seat could not be asked for n minutes
   unread <why>       it could not look, and has not been unable to for long: the pod is restarting, the
-                     nightly backup has it stopped. The unit pushes nothing; the bound is the twenty
-                     minutes after which it is `unread-<n>m`, and the row's own heartbeat.
+                     nightly backup has it stopped, the Dashboard did not answer. The unit pushes
+                     nothing; the bound is the twenty minutes after which it is `unread-<n>m` or
+                     `dashboard-unread-<n>m`, and the row's own heartbeat.
 
 Exit 0 with one of those lines; anything else is a crash, which the unit pushes as red.
 
@@ -52,6 +65,7 @@ every branch of the pure verdicts below on seeded inputs and exits 1 naming any 
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -76,7 +90,7 @@ OWN_PUSH = 60
 # once more, a moment later, and no more in one look.
 ASKS = 2
 ASK_AGAIN_AFTER = 3
-SINCE = ("unread", "away", "behind", "unpushed", "uncommitted", "merging")
+SINCE = ("unread", "away", "behind", "unpushed", "uncommitted", "merging", "error", "dashboard")
 
 
 def log(line: str) -> None:
@@ -108,7 +122,9 @@ def conditions(obs: dict) -> dict[str, bool]:
     """One look at a space -> what is true of it now. `behind` when the repository's head is not in the
     space; `unpushed` when the space holds commits the repository's head does not. While a merge is open
     the server neither commits, fetches nor pushes, so the open merge is the one thing said: the other
-    three would only be its echo, and would turn a clash waiting in the page red after twenty minutes."""
+    three would only be its echo, and would turn a clash waiting in the page red after twenty minutes.
+    `error` is the space's own sync status, and is said only while the repository answers: when it does
+    not, `away` is the one thing to say. `dashboard` is a status that could not be read."""
     ok = obs.get("route") == "ok"
     known = obs.get("known") == "yes"
     merging = obs.get("merging") == "yes"
@@ -119,6 +135,8 @@ def conditions(obs: dict) -> dict[str, bool]:
         "unpushed": ok and not merging and known and int(obs.get("ahead") or 0) > 0,
         "uncommitted": not merging and int(obs.get("dirty") or 0) > 0,
         "merging": merging,
+        "error": ok and obs.get("status") == "error",
+        "dashboard": obs.get("status") == "unread",
     }
 
 
@@ -128,19 +146,21 @@ def stamps(before: dict, now_true: dict[str, bool], now: int) -> dict:
 
 
 def wants_sync(obs: dict, since: dict, now: int) -> bool:
-    """Is SilverBullet told to sync now? When the repository has moved, at once; when the space's own
-    commits were not pushed, once its own push has had its time. Never while a merge is open — the
-    server works on that by itself — and never when GitLab did not answer the look."""
+    """Is SilverBullet told to sync now? When the repository has moved, at once; when its own status says
+    its last sync failed, at once — a start's attempt before the pod had its interface, or anything
+    else the next sync would mend; when the space's own commits were not pushed, once its own push has
+    had its time. Never while a merge is open — the server works on that by itself — and never when
+    GitLab did not answer the look."""
     if obs.get("route") != "ok" or since.get("merging"):
         return False
-    if since.get("behind"):
+    if since.get("behind") or since.get("error"):
         return True
     return bool(since.get("unpushed")) and now - since["unpushed"] >= OWN_PUSH
 
 
 def deferred(since: dict, now: int) -> bool:
-    """The seat could not be asked, and not for long yet: neither a finding nor fine."""
-    return bool(since.get("unread")) and now - since["unread"] <= PATIENCE
+    """The seat or the Dashboard could not be asked, and not for long yet: neither a finding nor fine."""
+    return any(bool(since.get(key)) and now - since[key] <= PATIENCE for key in ("unread", "dashboard"))
 
 
 def verdict(vault: str, obs: dict, since: dict, now: int) -> list[str]:
@@ -156,7 +176,9 @@ def verdict(vault: str, obs: dict, since: dict, now: int) -> list[str]:
     for key, token, patience in (("away", "route-away", PATIENCE), ("behind", "behind", PATIENCE),
                                  ("unpushed", "unpushed", PATIENCE),
                                  ("uncommitted", "uncommitted", UNCOMMITTED_PATIENCE),
-                                 ("merging", "conflict-open", CONFLICT_PATIENCE)):
+                                 ("merging", "conflict-open", CONFLICT_PATIENCE),
+                                 ("error", "sync-error", PATIENCE),
+                                 ("dashboard", "dashboard-unread", PATIENCE)):
         if since.get(key) and now - since[key] > patience:
             found.append(f"{vault}:{token}-{(now - since[key]) // 60}m")
     return found
@@ -201,6 +223,11 @@ def self_test() -> int:
     expect("now: GitLab away -> away, and nothing said of level", cond(route="away", known="", ahead="", behind=""), {**none, "away": True})
     expect("now: the look failed in words unknown -> away", cond(route="failed", known="", ahead="", behind=""), {**none, "away": True})
     expect("now: refused -> not away, and nothing said of level", cond(route="refused", known="", ahead="", behind=""), none)
+    expect("now: the space's own sync failed -> error", cond(status="error"), {**none, "error": True})
+    expect("now: its sync failed while GitLab is away -> away alone", cond(route="away", known="", ahead="", behind="", status="error"), {**none, "away": True})
+    expect("now: its sync failed while refused -> refused is said elsewhere, error not", cond(route="refused", known="", ahead="", behind="", status="error"), none)
+    expect("now: the Dashboard could not be asked -> dashboard", cond(status="unread"), {**none, "dashboard": True})
+    expect("now: a status this does not know -> nothing", cond(status="syncing"), none)
 
     expect("since: a condition that begins is stamped now", stamps({}, {**none, "behind": True}, 100)["behind"], 100)
     expect("since: one that holds keeps its stamp", stamps({"behind": 40}, {**none, "behind": True}, 100)["behind"], 40)
@@ -216,6 +243,9 @@ def self_test() -> int:
     expect("sync: GitLab away -> no", wants_sync({**level, "route": "away"}, held(away=900), 1000), False)
     expect("sync: refused -> no", wants_sync({**level, "route": "refused"}, held(), 1000), False)
     expect("sync: pages not committed alone -> no", wants_sync(level, held(uncommitted=10), 1000), False)
+    expect("sync: the space's own sync failed -> at once", wants_sync({**level, "status": "error"}, held(error=1000), 1000), True)
+    expect("sync: its sync failed, a merge open -> no", wants_sync({**level, "status": "error"}, held(error=900, merging=900), 1000), False)
+    expect("sync: the Dashboard unread -> no", wants_sync({**level, "status": "unread"}, held(dashboard=900), 1000), False)
 
     now = 100000
     ago = lambda minutes: now - 60 * minutes  # noqa: E731
@@ -241,6 +271,12 @@ def self_test() -> int:
     expect("verdict: a merge open past the hour -> conflict-open", v(merging=ago(61)), ["x:conflict-open-61m"])
     expect("verdict: refused and unpushed for long -> both", v({**level, "route": "refused"}, unpushed=ago(22)),
            ["x:route-refused", "x:unpushed-22m"])
+    expect("verdict: its own sync failed a moment ago -> nothing: the look asks for a sync first", v({**level, "status": "error"}, error=ago(1)), [])
+    expect("verdict: its own sync still failed after long -> sync-error", v({**level, "status": "error"}, error=ago(25)), ["x:sync-error-25m"])
+    expect("verdict: the Dashboard unread for a moment -> no token", v({**level, "status": "unread"}, dashboard=ago(1)), [])
+    expect("verdict: … and that is deferred, never green", deferred(held(dashboard=ago(1)), now), True)
+    expect("verdict: the Dashboard unread for long -> dashboard-unread", v({**level, "status": "unread"}, dashboard=ago(21)), ["x:dashboard-unread-21m"])
+    expect("verdict: … and that is no longer deferred", deferred(held(dashboard=ago(21)), now), False)
     expect("verdict: a token carries no blank, so the row's line splits back", all(" " not in t for t in v(behind=ago(99), merging=ago(99))), True)
 
     print(f"self-test: {len(bad) and 'FAIL' or 'OK'} — {len(bad)} failure(s) {bad}", flush=True)
@@ -292,8 +328,8 @@ def pairs(text: str) -> dict:
     return dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
 
 
-def observe(seat: list, space: dict) -> dict:
-    path = f"/data/{space['folder']}"
+def observe(seat: list, name: str, space: dict, data_dir: str, dash: "Dashboard") -> dict:
+    path = f"{data_dir}/{space['folder']}"
     try:
         obs = pairs(in_seat(seat, FACTS, path).stdout)
         if obs.get("read") != "yes" or obs.get("repo") != "yes":
@@ -302,6 +338,7 @@ def observe(seat: list, space: dict) -> dict:
         obs["route"], obs["remote"] = route_class(r.returncode, r.stdout, r.stderr)
         if obs["route"] == "ok":
             obs.update(pairs(in_seat(seat, RELATION, path, obs["remote"]).stdout))
+        obs["status"], obs["status_said"] = dash.status(name)
         return obs
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {"read": "no", "why": type(exc).__name__}
@@ -321,53 +358,118 @@ def said(obs: dict) -> str:
                  + (f"{obs.get('behind')} behind and {obs.get('ahead')} ahead" if obs.get("known") == "yes"
                     else "a head the space does not hold"))
     return (f"the space at {here}, {there}; {obs.get('dirty')} not committed"
-            + ("; a merge open" if obs.get("merging") == "yes" else ""))
+            + ("; a merge open" if obs.get("merging") == "yes" else "")
+            + f"; its own sync: {obs.get('status_said', 'not asked')}")
 
 
-def sync_now(bundle: dict, name: str) -> str:
-    """Sign in as the administrator and call the Dashboard's own sync for the space, which waits for
-    it. -> what it said, for the journal. Its failure is not a finding by itself: the next look sees
-    whether the space is level, and that is what the row reports."""
-    with tempfile.TemporaryDirectory() as tmp:
-        jar = os.path.join(tmp, "jar")
-        base = ["curl", "-sS", "--connect-to", f"{HOST}:443:{bundle['address']}:{bundle.get('port', 443)}",
-                "-b", jar, "-c", jar, "-o", "-", "-w", "\n%{http_code}"]
+class Dashboard:
+    """The administrator's session on the Dashboard — signed in at the first question of a look, out at
+    its end — for the two things only it can answer: a space's own sync status, and the Dashboard's own
+    sync for the space, which waits and says what it did. What it could not do is journal words and a
+    status of `unread`, never a finding by itself: the next look sees whether the space is level, and that
+    is what the row reports."""
 
-        def call(method: str, path: str, body=None, timeout: int = 30):
-            args = base + ["--max-time", str(timeout), "-X", method, f"https://{HOST}{path}"]
-            data = None
-            if body is not None:
-                args += ["-H", "Content-Type: application/json", "--data-binary", "@-"]
-                data = json.dumps(body)
-            r = subprocess.run(args, input=data, capture_output=True, text=True)
-            if r.returncode != 0:
-                raise RuntimeError(f"curl exited {r.returncode}: {r.stderr.strip()[:160]}")
-            text, _, code = r.stdout.rpartition("\n")
-            try:
-                return int(code), json.loads(text) if text.strip() else None
-            except ValueError:
-                return int(code), text[:160]
+    def __init__(self, bundle: dict):
+        self.bundle = bundle
+        self.tmp = tempfile.mkdtemp()
+        self.jar = os.path.join(self.tmp, "jar")
+        self.signed_in = None  # None: not asked yet; True; or why the sign-in failed (str)
+        self.ids: dict = {}
 
+    def call(self, method: str, path: str, body=None, timeout: int = 30):
+        args = ["curl", "-sS", "--connect-to", f"{HOST}:443:{self.bundle['address']}:{self.bundle.get('port', 443)}",
+                "-b", self.jar, "-c", self.jar, "-o", "-", "-w", "\n%{http_code}",
+                "--max-time", str(timeout), "-X", method, f"https://{HOST}{path}"]
+        data = None
+        if body is not None:
+            args += ["-H", "Content-Type: application/json", "--data-binary", "@-"]
+            data = json.dumps(body)
+        r = subprocess.run(args, input=data, capture_output=True, text=True)
+        if r.returncode != 0:
+            raise RuntimeError(f"curl exited {r.returncode}: {r.stderr.strip()[:160]}")
+        text, _, code = r.stdout.rpartition("\n")
         try:
-            with open(bundle["password_file"]) as f:
+            return int(code), json.loads(text) if text.strip() else None
+        except ValueError:
+            return int(code), text[:160]
+
+    def _sign_in(self):
+        """-> None once signed in, else why not (kept: one failed sign-in is not tried again in a look)."""
+        if self.signed_in is True:
+            return None
+        if isinstance(self.signed_in, str):
+            return self.signed_in
+        try:
+            with open(self.bundle["password_file"]) as f:
                 password = f.read().strip()
-            code, answer = call("POST", "/.dashboard/api/login",
-                                {"username": "admin", "password": password, "rememberMe": False})
+            code, answer = self.call("POST", "/.dashboard/api/login",
+                                     {"username": "admin", "password": password, "rememberMe": False})
             if code != 200 or not isinstance(answer, dict) or answer.get("status") != "ok":
-                return f"the administrator's sign-in answered {code}"
-            code, spaces = call("GET", "/.dashboard/api/admin/spaces")
-            ids = [sid for sid, s in (spaces if isinstance(spaces, dict) else {}).items() if s.get("name") == name]
-            if code != 200 or len(ids) != 1:
-                return f"the space is not exactly one space ({code}, {len(ids)} of that name)"
+                self.signed_in = f"the administrator's sign-in answered {code}"
+                return self.signed_in
+            code, spaces = self.call("GET", "/.dashboard/api/admin/spaces")
+            if code != 200 or not isinstance(spaces, dict):
+                self.signed_in = f"the spaces could not be listed ({code})"
+                return self.signed_in
+            self.ids = {}
+            for sid, space in spaces.items():
+                self.ids.setdefault(space.get("name"), []).append(sid)
+            self.signed_in = True
+            return None
+        except (RuntimeError, OSError) as exc:
+            self.signed_in = f"the Dashboard could not be asked ({exc})"
+            return self.signed_in
+
+    def _space(self, name: str):
+        """-> (id, None) | (None, why)."""
+        why = self._sign_in()
+        if why:
+            return None, why
+        ids = self.ids.get(name) or []
+        if len(ids) != 1:
+            return None, f"the space is not exactly one space ({len(ids)} of that name)"
+        return ids[0], None
+
+    def status(self, name: str) -> tuple[str, str]:
+        """The space's own sync status -> ("idle" | "error" | <another state the server names> | "unread",
+        words for the journal: the state, an error's kind beside it — never its message, which names
+        files and hosts)."""
+        sid, why = self._space(name)
+        if not sid:
+            return "unread", why
+        try:
+            code, answer = self.call("GET", f"/.dashboard/api/admin/spaces/{sid}/git")
+        except (RuntimeError, OSError) as exc:
+            return "unread", f"the status could not be asked for ({exc})"
+        sync = answer.get("sync") if isinstance(answer, dict) else None
+        if code != 200 or not isinstance(sync, dict) or not isinstance(sync.get("state"), str):
+            return "unread", f"the status answered {code} without a sync state"
+        state = sync["state"]
+        kind = sync.get("kind")
+        return state, state + (f" ({kind})" if state == "error" and isinstance(kind, str) else "")
+
+    def sync(self, name: str) -> str:
+        """The Dashboard's own sync for the space, which waits for it -> what it said, for the journal."""
+        sid, why = self._space(name)
+        if not sid:
+            return f"the sync could not be asked for ({why})"
+        try:
             # each git command of a sync is ended by the server after a minute: fetch, merge, push
-            code, answer = call("POST", f"/.dashboard/api/admin/spaces/{ids[0]}/git/sync", {}, timeout=240)
-            call("GET", "/.dashboard/api/logout")
-            if code == 200 and isinstance(answer, dict) and "outcome" in answer:
-                return f"SilverBullet synced: {answer['outcome']}"
-            kind = answer.get("kind") if isinstance(answer, dict) else None
-            return f"SilverBullet's sync answered {code}" + (f", {kind}" if kind else "")
+            code, answer = self.call("POST", f"/.dashboard/api/admin/spaces/{sid}/git/sync", {}, timeout=240)
         except (RuntimeError, OSError) as exc:
             return f"the sync could not be asked for ({exc})"
+        if code == 200 and isinstance(answer, dict) and "outcome" in answer:
+            return f"SilverBullet synced: {answer['outcome']}"
+        kind = answer.get("kind") if isinstance(answer, dict) else None
+        return f"SilverBullet's sync answered {code}" + (f", {kind}" if kind else "")
+
+    def close(self) -> None:
+        if self.signed_in is True:
+            try:
+                self.call("GET", "/.dashboard/api/logout")
+            except (RuntimeError, OSError):
+                pass
+        shutil.rmtree(self.tmp, ignore_errors=True)
 
 
 def main(bundle: dict) -> None:
@@ -380,25 +482,31 @@ def main(bundle: dict) -> None:
     except (OSError, ValueError):
         state = {}  # the first look after a boot: every condition's time starts now
     found, waiting = [], []
-    for name in sorted(bundle["spaces"]):
-        space = bundle["spaces"][name]
-        vault = space["sync"]["vault"]
-        obs = observe(bundle["seat"], space)
-        since = stamps(state.get(vault) if isinstance(state.get(vault), dict) else {}, conditions(obs), now)
-        log(f"{name!r}: {said(obs)}")
-        for ask in range(ASKS):
-            if obs.get("repo") != "yes" or not wants_sync(obs, since, now):
-                break
-            if ask:
-                time.sleep(ASK_AGAIN_AFTER)
-            log(f"{name!r}: not level with its repository — {sync_now(bundle, name)}")
-            obs = observe(bundle["seat"], space)
-            since = stamps(since, conditions(obs), now)
+    data_dir = bundle.get("data_dir", "/data")
+    dash = Dashboard(bundle)
+    try:
+        for name in sorted(bundle["spaces"]):
+            space = bundle["spaces"][name]
+            vault = space["sync"]["vault"]
+            obs = observe(bundle["seat"], name, space, data_dir, dash)
+            since = stamps(state.get(vault) if isinstance(state.get(vault), dict) else {}, conditions(obs), now)
             log(f"{name!r}: {said(obs)}")
-        state[vault] = since
-        found += verdict(vault, obs, since, now)
-        if deferred(since, now):
-            waiting.append(vault)
+            for ask in range(ASKS):
+                if obs.get("repo") != "yes" or not wants_sync(obs, since, now):
+                    break
+                if ask:
+                    time.sleep(ASK_AGAIN_AFTER)
+                why = "not level with its repository" if since.get("behind") or since.get("unpushed") else "its own sync failed"
+                log(f"{name!r}: {why} — {dash.sync(name)}")
+                obs = observe(bundle["seat"], name, space, data_dir, dash)
+                since = stamps(since, conditions(obs), now)
+                log(f"{name!r}: {said(obs)}")
+            state[vault] = since
+            found += verdict(vault, obs, since, now)
+            if deferred(since, now):
+                waiting.append(vault)
+    finally:
+        dash.close()
     tmp = bundle["state_file"] + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(state, fh)
