@@ -21,6 +21,10 @@
 #      ignored without a word;
 #   6. the token is named in the server seat's environment and in no other seat's, and the helper
 #      hands it to git for https://gitlab.manamesh.org and for no other origin.
+# Since 2026-10-11 the same block carries core.symlinks=false ([[silverbullet-file-api-write-fence]]):
+#   7. a symlink entry in a tree is checked out through the settings as a plain file holding its target,
+#      never a real link — so a link pushed into a twin cannot indirect a dotless file-API path onto
+#      `.git` or outside the space, past the pod's nginx dot-path fence.
 { pkgs, gitLfs, compose }:
 pkgs.runCommand "silverbullet-git-lfs"
   {
@@ -118,6 +122,23 @@ pkgs.runCommand "silverbullet-git-lfs"
     if got=$(ask $other); then fail "the helper answered for $other: $(grep -c . <<<"$got") lines"; fi
   done
 
+  # 7. core.symlinks=false: a symlink entry is checked out as a plain file, not a real link. A link named
+  #    to reach the repo's own .git is the exact indirection the dot-path fence cannot see.
+  git init -q -b main linksrc
+  ln -s .git linksrc/evil
+  git -C linksrc add -A && git -C linksrc commit -q -m one
+  [ "$(git -C linksrc cat-file -p HEAD:evil)" = .git ] \
+    && [ "$(git -C linksrc ls-tree HEAD evil | cut -c1-6)" = 120000 ] \
+    || fail "the test's own symlink entry is not a 120000 blob naming '.git'"
+  ( . ./lfs.env; git clone -q linksrc linkclone ) || fail "a clone through the pod's settings failed"
+  [ -L linkclone/evil ] && fail "core.symlinks=false did not hold: the clone checked out a real symlink"
+  { [ -f linkclone/evil ] && [ "$(cat linkclone/evil)" = .git ]; } \
+    || fail "the symlink entry was not checked out as a plain file holding its target"
+  #    Without the setting: a real link, or this proves nothing.
+  git clone -q linksrc linkclone2 || fail "the contrast clone failed"
+  [ -L linkclone2/evil ] || fail "the contrast clone made no real symlink: this check lost its teeth"
+
   { cat version.txt; echo "settings: $(grep -c '^export ' lfs.env) from compose.yaml's server seat"
-    echo "the GitLab credential: answered for https://gitlab.manamesh.org and for no other origin"; } > $out
+    echo "the GitLab credential: answered for https://gitlab.manamesh.org and for no other origin"
+    echo "core.symlinks=false: a symlink entry is checked out as a plain file"; } > $out
 ''

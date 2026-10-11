@@ -247,12 +247,21 @@ a write by exact path — only from the listing. So, on a synced space:
   sync (merge, checkout) then runs any git **merge or filter driver** placed there — as the seat's uid,
   the one that holds the push token. (A hook written through the file API lands non-executable and git
   ignores it; the config/attributes drivers are the vector.) So **write access to a synced space is
-  code execution as the server seat** — which is why a member is an access decision (§Who can reach it),
-  and why a synced space stays single-member until the fence lands.
+  code execution as the server seat** — which is why a member is an access decision (§Who can reach it).
 
-The fence is [[silverbullet-file-api-write-fence]]: nginx refuses file-API writes to `/.fs/.git/…` and
-`.gitattributes` on the pod (the editor never writes them; sync uses git directly). Measured on a rig
-from the pod's own 2.12.0 image, [[silverbullet-file-api-reach]].
+**nginx refuses it** (since 2026-10-11, [[silverbullet-file-api-write-fence]]; the reach measured on a
+rig from the pod's own 2.12.0 image, [[silverbullet-file-api-reach]]). The browser editor only ever
+reads and writes a space's **content files** — a page, an attachment, `Library/`, `CONFIG.md` — so the
+pod refuses every `/.fs` request whose path opens a **hidden (dot) segment**: `.git/…`, `.gitattributes`,
+any dotfile, for a read and for a write alike (a dot-path read is an admin's, not a member's). It is read
+from the request as it was sent — like the `/.proxy` refusal and for the same reason — because the server
+resolves the path itself, decoding `%2e` to a dot and `%2f` to a separator once and no deeper (measured
+2026-10-11; `config/nginx.conf`'s `$sb_fs` map records it). `checks.silverbullet-fs-refusal` fires every
+shape at a real nginx on both nginx lines. A symlink is no way around it: the file API writes only regular
+files, so a member cannot make one, and `core.symlinks=false` in the server seat's git settings
+(`compose.yaml`, the `GIT_CONFIG_*` block) keeps a symlink **pushed** into the twin from checking out as
+a real link that a dotless path (`link/config`) could indirect onto `.git`. The broader class — a direct push to the twin skips the
+sync worker's guards — is [[silverbullet-twin-direct-push-guards]].
 
 ## Git LFS
 

@@ -148,7 +148,7 @@ services:
       # The hooks an LFS push needs are per repo, and nothing here installs them: git-lfs writes them into
       # a repo itself the first time its filter runs there (measured in a rig, 2026-10-04; Notes has
       # none). checks.silverbullet-git-lfs reads THESE lines and commits through them.
-      GIT_CONFIG_COUNT: "5"
+      GIT_CONFIG_COUNT: "6"
       GIT_CONFIG_KEY_0: filter.lfs.clean
       GIT_CONFIG_VALUE_0: git-lfs clean -- %f
       GIT_CONFIG_KEY_1: filter.lfs.smudge
@@ -170,6 +170,15 @@ services:
       SILVERBULLET_GITLAB_TOKEN: ${SILVERBULLET_GITLAB_TOKEN:?set SILVERBULLET_GITLAB_TOKEN (sops -> EnvironmentFile in services.nix)}
       GIT_CONFIG_KEY_4: credential.https://gitlab.manamesh.org.helper
       GIT_CONFIG_VALUE_4: '!f() { test "$$1" = get || exit 0; echo "username=oauth2"; echo "password=$${SILVERBULLET_GITLAB_TOKEN}"; }; f'
+      # No symlink ever materializes in a space folder ([[silverbullet-file-api-write-fence]]): the file
+      # API writes only regular files, but a symlink PUSHED into the twin would otherwise be checked out
+      # as a real link, and a dotless path through it (`link/config`) would indirect past nginx's dot-path
+      # fence onto `.git` or outside the space. With this, git writes such an entry as a plain file holding
+      # the link text, so the path hits a file, not a directory, and goes nowhere. The worker already turns
+      # a non-regular file away vault->twin (app/silverbullet-sync), so this is the belt for a DIRECT push
+      # to the twin by a Maintainer token. checks.silverbullet-git-lfs fires a symlink checkout through it.
+      GIT_CONFIG_KEY_5: core.symlinks
+      GIT_CONFIG_VALUE_5: "false"
     volumes:
       - /var/lib/silverbullet:/data      # NVMe — users, spaces, sessions, each space's pages and git history
       # git-lfs, one static file from the store, read-only. /usr/local/bin is on the image's PATH and

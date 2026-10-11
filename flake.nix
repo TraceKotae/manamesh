@@ -228,6 +228,17 @@
           dns = ./netbird/dns.tf;
         };
 
+        # SilverBullet's /.fs refusal ([[silverbullet-file-api-write-fence]], ADR-0091): what a member's
+        # file API is never handed — a path opening a hidden (dot) segment, where a write member could
+        # otherwise plant a git driver the server's own sync runs as the token-holding seat. Fired at a
+        # real nginx with the pod's own config, every method and spelling, with a no-fence contrast that
+        # must open the hole. What it holds is in its file's header.
+        silverbullet-fs-refusal = import ./app/silverbullet/fs-refusal-check.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          conf = ./app/silverbullet/config/nginx.conf;
+          test = ./app/silverbullet/tools/fs-refusal-test.sh;
+        };
+
         # silverbullet-sync ([[silverbullet-sync]], ADR-0092) — the worker that keeps a vault repo
         # and its SilverBullet twin equal: its suite on throwaway repositories with real git and
         # git-lfs, run against the package its image ships; what the check adds to "the tests

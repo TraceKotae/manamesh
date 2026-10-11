@@ -64,6 +64,14 @@
   assistant's container, so a space's hostname is typed once. A link is text in a room message: the
   assistant gets no account, no token and no route at SilverBullet, as the sync worker has none
   (decision 10).
+- Amended: 2026-10-11 — **the file API refuses a hidden path, on a read as on a write, and no symlink
+  materializes in a space** (Consequences; session 20 of [[research-silverbullet]],
+  [[silverbullet-file-api-write-fence]], from the reach [[silverbullet-file-api-reach]] measured in
+  session 14). Daniel's calls: refuse every dot-path, not only `.git`/`.gitattributes` (*"wider as
+  proposed. We only want the actual content files to be editable."*); reads too (*"yes reads too. If
+  these files need a read its an admin task, not a user task."*); and `core.symlinks=false` in the same
+  MR, with a task for the broader direct-push class (*"4. as recommended. if you create a task put it
+  into the goal as well."* — [[silverbullet-twin-direct-push-guards]]).
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, and its 2026-09-27 amendment),
   [0075](0075-store-built-images.md) (the store-built image),
   [0088](0088-imagegen-comfyui-session-on-the-card.md) (§3, the vendor's image verbatim with read-only binds),
@@ -349,7 +357,14 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
   overwrite `.git/config` and `.gitattributes`, and the server seat's own sync then runs the git
   merge/filter driver placed there as uid 1700 — the seat that holds the push token (a hook lands
   non-executable and is ignored; the drivers are the vector). So write access to a synced space is code
-  execution as the server seat: a member is an access decision (decision 6), and a synced space stays
-  single-member until the fence lands — path A, [[silverbullet-file-api-write-fence]]: nginx refuses
-  file-API writes to `/.fs/.git/…` and `.gitattributes`, which the browser editor never needs. Nil
-  exposure today — Daniel is the only member.
+  execution as the server seat: a member is an access decision (decision 6). **Since 2026-10-11 the pod's
+  nginx refuses every `/.fs` request that opens a hidden (dot) segment** — `.git/…`, `.gitattributes`, any
+  dotfile — on a read as on a write, the editor needing only content files (a dot-path read is an admin's,
+  not a member's). It is read from the request as sent, decoding `%2e`→`.` and `%2f`→`/` once and no
+  deeper, as the server does (axum 0.8.9, measured 2026-10-11); `checks.silverbullet-fs-refusal` fires
+  every shape at a real nginx. And `core.symlinks=false` in the server seat keeps a symlink pushed into
+  the twin from checking out as a real link that a dotless path could indirect onto `.git` (the file API
+  writes only regular files, so a member cannot make one; `checks.silverbullet-git-lfs` fires the checkout
+  through the setting). Nil exposure before it — Daniel was the only member. The broader class a direct
+  push to the twin bypasses the worker's guards is [[silverbullet-twin-direct-push-guards]];
+  [[silverbullet-file-api-write-fence]], measured [[silverbullet-file-api-reach]].
