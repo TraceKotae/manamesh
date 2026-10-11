@@ -587,7 +587,7 @@ checked address), curl runs from its store path with an empty environment, the a
 log paths are fixed, and the interpreter runs isolated (`-I`), which the build proves against a
 poisoned `PYTHONPATH`. A refusal exits 81 (`ARGS_REFUSED`) and lists what is accepted. What it does
 not stop is its own user: the agent runs as the worker's uid, can write the allowlist file, and has
-Bash — [[obsidianai-agent-limits]]' suggestions (b) and (c).
+Bash — [[obsidianai-agent-sandbox]], the goal that redesigns the box it runs in.
 
 ## Build & ops
 
