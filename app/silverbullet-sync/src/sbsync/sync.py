@@ -18,6 +18,11 @@ The rules, each of them Daniel's call (ADR-0092):
   * an edit beats a delete;
   * a file that cannot cross is REFUSED alone — the rest of the pass goes on, and the record names
     it. Nothing is dropped quietly: a case the worker has no rule for is a refusal;
+  * code reaches a twin from SilverBullet alone. SilverBullet runs what content.py calls code — a
+    `space-lua` or `space-style` block, an inline `${…}`, a plug — in the browser of whoever
+    opens the space, so a file bound for the twin that carries code the twin's own files do not
+    already hold is refused like any file that cannot cross (decision 5, as amended 2026-10-11).
+    What goes to the source is never asked;
   * a vault that names a TREE PAGE has it drawn in the same pass (decision 12): from the notes as
     the source will hold them when the pass is done, the same page for both sides, in the one
     commit each side gets. The page is the worker's own — never merged, never held, and whatever
@@ -229,6 +234,8 @@ class _Pass:
         self.sizes: dict[str, int] = {}
         self._pointers: dict[str, content.Pointer | None] = {}
         self._markers: dict[str, bool] = {}
+        self._marks: dict[str, dict[bytes, str]] = {}
+        self._held_marks: set[bytes] | None = None
 
     # -- what a blob is, asked once ----------------------------------------------------------
 
@@ -577,6 +584,11 @@ class _Pass:
             if side == "source" and self.marked(entry):
                 again[p] = "it carries a conflict marker line, which the source never receives"
                 continue
+            if side == "twin":
+                why = self._code(p, entry, current)
+                if why:
+                    again[p] = why
+                    continue
             is_pointer = self.pointer(entry) is not None
             wants_lfs = routed.get(prefix + p, False)
             if is_pointer and not wants_lfs:
@@ -587,6 +599,48 @@ class _Pass:
                 again[p] = (f"the {side}'s .gitattributes sends this path through Git LFS, and "
                             f"the {other} stores the file itself")
         return again
+
+    def _code(self, path: str, entry: Entry, current: dict[str, Entry]) -> str:
+        """Why a file bound for the twin may not land there for the code it carries; empty when
+        it may. SilverBullet runs what content.py calls code in the browser of whoever opens the
+        space, so code reaches a twin from SilverBullet alone: a file this pass would write there
+        crosses only when every mark in it is one the twin's own files already hold, byte for
+        byte. Asked here, of everything bound for the twin — a file one side changed, a merge, a
+        conflicted copy, the tree page drawn from the source's notes — and never of what goes the
+        other way."""
+        only = "and code reaches the twin only from SilverBullet"
+        if content.is_plug(path):
+            if any(entry.oid == held.oid for held in current.values()):
+                return ""
+            return f"it is a plug — a `.plug.js` file — the twin does not hold, {only}"
+        if not content.is_page(path) or self._size(entry) == 0:
+            return ""
+        if not self.text(entry):
+            # a page the twin's clone would turn into text the worker never saw
+            return ("it is a page the worker cannot read for code — a Git LFS pointer, or more "
+                    f"than {content.TEXT_MAX} bytes — so it does not reach the twin")
+        if entry.oid not in self._marks:
+            self._marks[entry.oid] = content.code_marks(self.repo.blob(entry.oid))
+        marks = self._marks[entry.oid]
+        if not marks:
+            return ""
+        new = sorted({kind for mark, kind in marks.items() if mark not in self._held(current)})
+        if not new:
+            return ""
+        return f"it carries {' and '.join(new)} the twin does not hold, {only}"
+
+    def _held(self, current: dict[str, Entry]) -> set[bytes]:
+        """Every mark in the twin's pages as this pass found them — the ones that cross, without
+        the names the twin keeps for itself. Read once a pass, and only when a page bound for the
+        twin carries a mark at all."""
+        if self._held_marks is None:
+            pages = {e.oid for p, e in current.items() if content.is_page(p)
+                     and e.mode in REGULAR and 0 < self._size(e) <= content.TEXT_MAX}
+            self._held_marks = set()
+            for data in self.repo.blobs(pages).values():      # one command for all of them
+                if not content.parse_pointer(data):
+                    self._held_marks.update(content.code_marks(data))
+        return self._held_marks
 
     def _objects(self, new, current, on_side) -> list[tuple[content.Pointer, str]]:
         """The LFS objects a commit for one side will name that the side does not hold yet, each

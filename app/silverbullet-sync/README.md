@@ -77,7 +77,8 @@ record names it and why:
 - a file one side sends through Git LFS and the other stores itself;
 - a file on one side where the other has a folder of that name;
 - anything that is not a plain file: a link, a repository inside the repository;
-- a vault file under a name the twin keeps for itself.
+- a vault file under a name the twin keeps for itself;
+- a file bound for the twin that carries code the twin does not hold ("Code from the vault").
 
 When a PDF changed on both sides and the copy that would keep the vault repo's version cannot
 cross, the PDF itself is turned away with it: the twin's version never replaces one that has
@@ -85,6 +86,66 @@ nowhere to go.
 
 A whole pass is refused, and nothing pushed, when a side's branch was rewritten or is gone, or when
 the pass would leave either side with no file at all.
+
+## Code from the vault
+
+SilverBullet runs code it finds in a space's files, in the browser of whoever opens the space, with
+nobody asking it to. A vault's repo is written by obsidianai's agent, by Obsidian and by anyone who
+pushes it, and this worker carries its files into the twin a space is a clone of. So **code reaches a
+twin from SilverBullet alone**: a file the worker would write to the twin is turned away, like any
+file that cannot cross, when it carries code the twin's own files do not already hold, byte for byte
+(ADR-0092 decision 5, amended 2026-10-11; [[silverbullet-sync-space-lua-fence]]). Four things count:
+
+| in the file | SilverBullet runs it | read at 2.12.0's source |
+|---|---|---|
+| a fenced block whose first line names exactly `space-lua` | when the client loads | `plugs/index/space_lua.ts` |
+| an inline `${…}` | when its page is opened | `client/markdown_parser/parser.ts`, `LuaDirective` |
+| a fenced block that names exactly `space-style` — CSS, put into the client's page | when the client loads | `plugs/index/space_style.ts` |
+| a name ending in `.plug.js`, in any folder | when the client loads, as a worker | `client/space.ts`, `listPlugs` |
+
+- **What still crosses.** A block or an expression written in SilverBullet goes to the vault's repo
+  like any text, and is the twin's own from then on: the vault's edit of the prose around it comes
+  back, a block moved to another page comes back, a plug under another name comes back. What the
+  vault's side cannot do is bring code the twin does not hold, or change a byte of code it does.
+  Nothing is asked of what goes to the vault's repo.
+- **What a refusal looks like.** `<vault>:turned-away-N` on the row, and the pass's record names the
+  file and the kind — *it carries a `space-lua` block the twin does not hold, and code reaches the
+  twin only from SilverBullet*. Each side keeps its own version of that file, so an edit made to the
+  same page in SilverBullet waits with it; the rest of the pass goes on. It ends when the code is
+  gone from the vault's copy, or when the same code has been written in the space: then the twin
+  holds it. A vault's tree page is asked like any file — it is drawn from the vault's notes, and a
+  fork's question is the vault's words.
+- **A vault that already holds such a note** — one about SilverBullet, with its blocks written out —
+  has it turned away at its first pass and for as long as it stands. A path a twin is not to get is
+  `source_only` in the vault's entry.
+- **It errs to one side.** The worker does not parse Markdown; it finds code by its spelling in the
+  bytes (`src/sbsync/content.py`, whose header says why). So it also turns away what SilverBullet
+  leaves alone: a block inside an HTML comment or behind four blanks, `space-lua` with words after it,
+  a `${…}` inside a code span or in another language's block — a shell line with `${HOME}`. The cure
+  is the same as for code.
+- **A carriage return is read both ways.** SilverBullet's index deletes every one before it parses,
+  so `spa␍ce-lua` is the word again and its block runs; its editor takes one for a line break. A
+  page is read both ways here, and an expression the vault spells with one is not the expression
+  the twin holds.
+- **What it is held to.** `checks.silverbullet-code` fills a space with one file per spelling and
+  opens them in the client the image ships; a file that ran there and that this worker would have
+  carried fails the gate (`app/silverbullet/tools/code-check.py`), at the press that moves
+  SilverBullet. The suite's `test_code.py` holds the passes themselves.
+
+**What it does not close:**
+
+- a way of running code that neither the read nor the check knows — a syntax a later release adds;
+- a push made straight to the twin, which never passes this worker: the `campaigns` group's access
+  tokens can make one, obsidianai's among them ([[silverbullet-twins-own-group]]);
+- text a member wrote where SilverBullet does not run it — an expression in a code span, a block in
+  a comment — is the twin's own too, and a change beside it from the vault's side, the backticks
+  taken away, would make it run;
+- an `.html` file, which SilverBullet hands out as a web page under the space's own name when its
+  address is opened — the pod's front door to close, not this worker's
+  ([[silverbullet-html-file-runs-as-page]]);
+- a note whose header calls it a library with an address of its own, which the Library Manager's
+  update would fetch ([[silverbullet-library-note-from-vault]]);
+- what a library a member installed does with a note's text: Mermaid draws the vault's diagrams.
 
 ## Shape
 

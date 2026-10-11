@@ -261,7 +261,19 @@ shape at a real nginx on both nginx lines. A symlink is no way around it: the fi
 files, so a member cannot make one, and `core.symlinks=false` in the server seat's git settings
 (`compose.yaml`, the `GIT_CONFIG_*` block) keeps a symlink **pushed** into the twin from checking out as
 a real link that a dotless path (`link/config`) could indirect onto `.git`. The broader class — a direct push to the twin skips the
-sync worker's guards — is [[silverbullet-twin-direct-push-guards]].
+sync worker's guards — was put to Daniel on 2026-10-11 ([[silverbullet-twin-direct-push-guards]]): the
+twins move to a GitLab group of their own, where the `campaigns` tokens are no members
+([[silverbullet-twins-own-group]]).
+
+**An `.html` file in a space is a web page on the space's own name** (2.12.0, measured 2026-10-11 in the
+gate's rig; [[silverbullet-html-file-runs-as-page]], open). The server hands out a file by its
+extension's type, and a `text/html` one with nothing that stops its scripts (`handlers/fs.rs`,
+`is_inline_file_content_type`): opened at `/.fs/<path>.html` by someone signed in, its script ran on
+the space's origin — where the file API answers it as it answers that member. An `.svg` is handed out
+as a download. Such a file gets into a space as any attachment does, a member's drop or the vault's
+repo, and `silverbullet-sync` carries it: it turns away code SilverBullet runs unasked, and this needs
+its address opened. The Research vault holds one, a saved court ruling. Until the task has closed, do
+not open an `.html` file's address in a space unless you know what the file is.
 
 ## Git LFS
 
@@ -523,7 +535,7 @@ changes the data folder's shape under the setup seat's checks stops the pod rath
 something it does not recognise.
 
 **Before a release lands, the gate runs it** ([[silverbullet-image-in-gate]], ADR-0091 amended
-2026-10-11). Two flake checks take the recipe's own derivation as their input — so the press moving the
+2026-10-11). Three flake checks take the recipe's own derivation as their input — so the press moving the
 recipe reruns them in the MR it opens, with nothing copied and nothing to rewrite — and hold msa2's pod
 unit to the same image by name at evaluation:
 
@@ -538,13 +550,20 @@ unit to the same image by name at evaluation:
   awkward names — each must show the file it names, a name SilverBullet has no address for must get
   none, and a planted wrong expectation must be caught. A PDF's address is held and not opened:
   opening one ends headless Chromium in a build.
+- `checks.silverbullet-code` (`code-check.nix`, `tools/code-check.py`): what the client the image
+  ships runs out of a space's files, held against what `silverbullet-sync` turns away
+  (`app/silverbullet-sync/README.md`, "Code from the vault"). The same rig and browser open a space
+  with one file per spelling — a `space-lua` block, an inline `${…}`, a `space-style` block, a
+  `*.plug.js` file, each also in the forms a reader of bytes could miss — and a file that ran and that
+  the worker would have carried into a twin fails it. It also opens an `.html` file at its own address
+  and says what it saw, without judging it (§What a member of a synced space reaches).
 
 A release that breaks any of it reds the press's merge request at `3-gate`, and the press stops with
 nothing touched (`update-guide.md` §Vendor recipes). **After a release has landed, the press waits for
 the look's row**: the recipe's `landingBar` is `services_silverbullet-spaces`, pushed every five minutes
 from the boot that brings the move up, so the move is not green until the new release has signed the
 look in, read a space's status, answered GitLab from the seat and synced — and a fresh red fails the
-press at once in the row's own words. What neither check sees: a sign-in through Authentik, the mesh,
+press at once in the row's own words. What none of the three sees: a sign-in through Authentik, the mesh,
 docker, and how the release treats a data folder that already has history (§Trying the image without
 docker, the run on a copy of msa2's folder).
 

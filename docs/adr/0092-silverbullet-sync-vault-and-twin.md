@@ -106,6 +106,35 @@
   its address space and its interface both, IPv6 refused, and the wait's half minute for a host
   that does not accept. The same morning, at his *"2. yes"*, an edit and a PDF crossed both ways
   behind the fence through the real vault, in under three seconds each.
+- Amended: 2026-10-11 — **code reaches a twin from SilverBullet alone: the worker turns away a file
+  that brings it** (decision 5, Consequences; session 21 of [[research-silverbullet]],
+  [[silverbullet-sync-space-lua-fence]]). Daniel had put this off on 2026-10-06 as a precondition
+  of widening — *"no guard[,] 2 also as recommended[,] option 1, as a followup task for this,
+  blocking, yes"* — and took it into the goal on 2026-10-09. Before it was built, SilverBullet
+  2.12.0 was read for every way a file in a space becomes running code, where the task had named
+  two. His call on what the worker turns away, to a table of six: *"the first four rows is ok"* —
+  a `space-lua` block, an inline `${…}`, a file named `*.plug.js`, a `space-style` block, each of
+  which runs with nobody asking. The other two need a member's own act and are not this worker's:
+  an `.html` file opened at its address, which was fired in the gate's rig at his *"yes you can
+  run it"* and ran ([[silverbullet-html-file-runs-as-page]]), and a note that calls itself a
+  library ([[silverbullet-library-note-from-vault]], *"ok"*). And to a push straight to the twin,
+  which passes the worker by: the twins move to a group of their own — *"A as recommended"*
+  ([[silverbullet-twins-own-group]]; Consequences).
+  What is built: the pass's last look at what it would write to the twin asks one thing more —
+  every stretch of a page that is such code, and every plug, must be one the twin's own files
+  already hold, byte for byte — and a file that fails it is turned away like any other. And a
+  check in the gate, `checks.silverbullet-code`, opens one file per spelling in the client the
+  recipe ships and fails when one runs that the worker would have carried
+  ([ADR-0091](0091-silverbullet-pages-written-together.md) has the rig).
+  **The agent's choices inside those calls, his to overrule:** the question is asked where
+  everything bound for the twin passes (`_guard`) and not where one file is decided, as the task
+  had it — so a merge, a conflicted copy and the worker's own tree page are asked too; the twin
+  "holds" code that is in any of its files that cross, not only in the same page, so the vault's
+  side may move code it could not have written; a page the worker cannot read as text — larger
+  than it reads, or a Git LFS pointer — does not reach a twin at all; the reading errs to
+  refusing, so what SilverBullet leaves alone in a comment or a code span is turned away too; a
+  carriage return is read both ways the client reads one; and the row's token is the one it had,
+  `turned-away-N`.
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, the default),
   [0075](0075-store-built-images.md) (the image is a nix recipe),
   [0091](0091-silverbullet-pages-written-together.md) (the SilverBullet it serves),
@@ -195,6 +224,16 @@ must not reach the twin's token; and obsidianai is six job types already.
    source's that has nowhere to go. A case the worker has no rule for is a refusal, never a
    guess. The pass as a whole is refused when a side's branch was rewritten or is gone, and when
    it would leave either side with no file at all.
+   *Amended 2026-10-11 — one case more: a file bound for the twin that carries code the twin's
+   own files do not already hold, byte for byte.* SilverBullet runs a `space-lua` block, an
+   inline `${…}`, a `space-style` block and a file named `*.plug.js` in the browser of whoever
+   opens the space, and the source is written by obsidianai's agent, by Obsidian and by anyone
+   who pushes it: such code reaches a twin from SilverBullet alone. It is asked of everything a
+   pass would write to the twin, the tree page included, and of nothing bound for the source —
+   so code written in the space travels to the source and stays the twin's own, and the
+   source's side may edit around it and may not add to it or change it. What counts is read
+   from a file's name and bytes, and errs to refusing
+   (`app/silverbullet-sync/README.md`, "Code from the vault").
 6. **An LFS object crosses before the commit that names it.** The worker fetches the object from
    the side that has it and uploads it to the other before it pushes; each side's own
    `.gitattributes` decides what must be a pointer there, and neither file crosses.
@@ -313,7 +352,14 @@ must not reach the twin's token; and obsidianai is six job types already.
   mirror, the code the estate already deploys, and cannot push it.
 - A twin lives in the `campaigns` group beside its vault repo, so that group's access tokens
   reach it as they reach the vault repo — obsidianai's among them. Nothing is in their reach
-  through the twin that is not through the vault repo itself.
+  through the twin that is not through the vault repo itself. *(Amended 2026-10-11: one thing
+  is. A push made straight to the twin reaches the space through SilverBullet's own sync and
+  never passes this worker, so nothing the worker turns away is turned away there — a link
+  ([[silverbullet-file-api-write-fence]]) and, since this day, code. Three ways were put to
+  Daniel ([[silverbullet-twin-direct-push-guards]]) and he took the first: the twins move to a
+  group of their own, where those tokens are no members — "A as recommended",
+  [[silverbullet-twins-own-group]]. Until it has landed the worker's refusals hold for what the
+  worker carries.)*
 - A member of `srv_acc_ntfy` can publish any topic, alerts included — the consequence Daniel
   accepted on 2026-08-09 for every member of that group (`netbird/groups.tf`).
 - The worker's repository keeps every LFS object of both sides it has carried; it grows with the
@@ -364,4 +410,8 @@ must not reach the twin's token; and obsidianai is six job types already.
   keeps that from reaching the server seat, but it is still code in a member's browser. Daniel's call
   (2026-10-06): no guard now — Research is single-member and its vault is his own — and a worker guard
   that turns away a vault-side `space-lua` block is [[silverbullet-sync-space-lua-fence]], a precondition
-  of widening ([[silverbullet-twins-every-vault]]); it would amend decision 5.
+  of widening ([[silverbullet-twins-every-vault]]); it would amend decision 5. *(Amended
+  2026-10-11: built — decision 5 as amended, for four kinds of code and not the two this entry
+  names. What it leaves open is in `app/silverbullet-sync/README.md`, "Code from the vault":
+  a push straight to the twin, an `.html` file, a note that calls itself a library, and a way of
+  running code that a later release adds.)*
