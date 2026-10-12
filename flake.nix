@@ -2651,7 +2651,7 @@
               ++ lib.optional (s."auth-default-access" or "" != "read-write")
                 "auth-default-access moved off read-write — the mesh is the SOLE gate by design (ADR-0004/0013), and every tokenless publisher and subscriber would 403"
               ++ lib.optional (s."message-size-limit" or "" != "128K")
-                "message-size-limit is not the measured 128K — GitLab webhooks POST whole payloads, and an over-limit 400 feeds the webhook AUTO-DISABLE the pokes exist to remove"
+                "message-size-limit is not the measured 128K — it was sized so that no webhook's whole event got a 400, and stays as the page doors' limit: the door rule, not this number, keeps a whole event off a poke topic (app/ntfy/container.nix; checks.ntfy-door)"
               ++ lib.optional (s."attachment-cache-dir" or "unset" != "")
                 "attachment-cache-dir is not the empty-string override — the module's mkDefault would silently turn attachments ON (the pod had them off)"
               ++ lib.optional (!(builtins.elem "/var/lib/ntfy" (ctr.systemd.services.ntfy-sh.serviceConfig.ReadWritePaths or [ ])))
@@ -2684,6 +2684,31 @@
             echo "ok: pod and setup key retired, same peer on wt0, state RW byte-identical, uid 1400 pinned under the DynamicUser unit, version floored at the pod's 2.27.0, pod config translated whole (128K cap, read-write access, behind-proxy, attachments off), bind and upstream agree on 2586, proxy contract verbatim, wildcard RO, door on wt0 only, NAT member, cert reload reaches the container"
             touch $out
           '';
+
+        # ntfy's front door, run ([[poke-topics-fixed-body-row]]; ADR-0008 and ADR-0033 amended
+        # 2026-10-12): a topic that only carries pokes takes at most a poke, so a GitLab webhook made
+        # by hand cannot put a whole event on one. The nginx and the ntfy are the container's own —
+        # each unit's start line, read here — and the four publishers of pages are held to an address
+        # that takes a page. What it holds is in its file's header and in app/ntfy/tools/door-test.sh.
+        ntfy-door =
+          let
+            msa2 = self.nixosConfigurations.msa2.config;
+            ctr = msa2.containers.ntfy.config;
+          in
+          import ./app/ntfy/door-check.nix {
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            nginxStart = ctr.systemd.services.nginx.serviceConfig.ExecStart;
+            ntfyStart = ctr.systemd.services.ntfy-sh.serviceConfig.ExecStart;
+            pressTopic =
+              msa2.systemd.services.manamesh-update.environment.NTFY_TOPIC
+                or (throw "checks.ntfy-door: msa2's manamesh-update unit sets no NTFY_TOPIC, where the press's pages go (hosts/msa2/update-press.nix)");
+            piWatchScript =
+              self.nixosConfigurations.nas.config.systemd.services.manamesh-pi-watch.script
+                or (throw "checks.ntfy-door: nas declares no manamesh-pi-watch unit, whose pages go to ntfy (hosts/nas/pi-watchdog.nix)");
+            gatusConfig = ./control/watchpi/gatus/config.yaml;
+            reaperFlow = ./app/kestra-flows/games-reaper.yaml;
+            test = ./app/ntfy/tools/door-test.sh;
+          };
 
         # agenda-control unit tests (ADR-0067): the hub's first WRITE path. The verb
         # allowlist, the bearer check, task-id rejection (a crafted id would otherwise

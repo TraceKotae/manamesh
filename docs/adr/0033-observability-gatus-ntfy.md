@@ -67,6 +67,7 @@
   email and ntfy TRIGGERED 15:19:01/02, read from watchpi's gatus journal; `docker rm -f` →
   green 15:19:12, RESOLVED 15:19:12/13. `rm -f` takes docker's kill path, so no "using the
   force" line and no `container-force-killed`.
+- Amended: 2026-10-12 — **ntfy's front door takes a page on three addresses and a poke on every other** ([[poke-topics-fixed-body-row]], ADR-0008's amendment of the same day). The pager and the pokes share one ntfy, and with no login (this ADR: the mesh is the gate) every peer that reaches it reads every topic for twelve hours. So the door tells them apart by address: `/manamesh-alerts` and `/manamesh-update`, the phone's two topics, and `/`, where Gatus publishes ntfy's JSON with the topic inside, take a page under ntfy's own 128K; every other address takes 128 bytes and is answered 413 above that, before ntfy is asked. **A new publisher of pages therefore needs its address in `pageDoors` (`app/ntfy/container.nix`) before it publishes** — its pages are refused otherwise, and a publisher's refused page turns nothing red; `checks.ntfy-door` holds the four that exist to the list (the press, Gatus, the games reaper, nas's Pi watchdog), each read from where it is declared. What the door does not stop is a peer that means to publish: ntfy's JSON at the root may name any topic, and a message in the address or a header has no body to measure — said in `app/ntfy/README.md`, and not what the rule is for.
 
 
 ## Context

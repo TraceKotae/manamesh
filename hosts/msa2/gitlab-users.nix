@@ -72,8 +72,9 @@ let
   # 2026-10-12 these sent the whole event, 2 to 15 KB a message on the topics that day. A poke
   # carries ZERO capability: its content is never read, so its address is a plain literal with
   # no key to rotate (unlike the Kestra doorbell in the driver). A new poke is an entry here,
-  # never a hook made in the UI — one made by hand sends the whole event, and nothing turns red
-  # for it yet ([[poke-topics-fixed-body-row]]). The forge's own pokes are declared the same way
+  # never a hook made in the UI — one made by hand sends the whole event, which ntfy's front door
+  # answers 413 since 2026-10-12 (app/ntfy/container.nix, the door rule; [[poke-topics-fixed-body-row]])
+  # — a body here stays under its 128 bytes. The forge's own pokes are declared the same way
   # in forgepi's repo (modules/forge-users.nix, [[forge-poke-hooks-declared]]).
   pokes =
     let

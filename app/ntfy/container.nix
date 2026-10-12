@@ -88,6 +88,32 @@
 let
   # The estate's page rule (modules/nginx-page-revalidate.nix), bound from the HOST's config.
   pageRule = config.manamesh.nginxPageRevalidate;
+
+  # ⭐ THE DOOR RULE ([[poke-topics-fixed-body-row]]; ADR-0008 and ADR-0033 amended 2026-10-12; Daniel,
+  # that day: "door rule is good then"). A topic that only carries pokes takes at most a poke: nginx
+  # answers 413 to a publish whose body is larger than `pokeBytes` on EVERY address but the ones listed
+  # in `pageDoors`, and ntfy never sees it. What it is for is one mistake — a GitLab webhook made by
+  # hand, which sends the whole event as its body (commit texts, file names, authors' addresses, 2 to
+  # 15 KB) to a topic every peer that reaches ntfy can read for twelve hours. A declared poke is 13 or
+  # 15 bytes (hosts/msa2/gitlab-users.nix, forgepi's modules/forge-users.nix), a hand poke `go`.
+  #   * It is default-deny by address: a topic nobody listed here is a poke topic.
+  #   * ntfy's own limit is not touched (128K, below): one number for all of ntfy cannot sit between
+  #     the press's own pages — 1.8 KB for the completion page of 2026-10-09, cut nowhere — and the
+  #     smallest whole event read, 2.1 KB.
+  #   * What it does NOT stop, each fired by checks.ntfy-door and said in its test: a publisher that
+  #     writes ntfy's own JSON to the root names its topic inside the body, so the root's page fits any
+  #     topic; and a message carried in the address or in a header has no body to measure. Neither is a
+  #     webhook's event: GitLab sends that as the body, and to the root it lacks a topic (400).
+  #   * A refused hook is backed off by GitLab — wanted for a hook made by hand. A DECLARED hook that
+  #     lost its template would be refused too and its pokes stop until the accounts unit next runs
+  #     (a boot, or a change to its list: it asserts the template and re-arms the hook); the
+  #     subscribers' timers cover meanwhile. Before this rule that hook kept working and leaked.
+  pokeBytes = 128;
+  # The addresses that take a page — the phone's two topics, and the root, where Gatus's alerts arrive
+  # as ntfy's JSON (control/watchpi/gatus/config.yaml: `url` with no topic in it). A publisher of
+  # pages on any other address needs its address here first: checks.ntfy-door holds the four that
+  # exist — the press, Gatus, the games reaper, nas's Pi watchdog — to this list.
+  pageDoors = [ "/" "/manamesh-alerts" "/manamesh-update" ];
 in
 {
   containers.ntfy = {
@@ -211,6 +237,10 @@ in
           # upstream-base-url: Daniel's Android subscriber gets instant delivery from
           # this server directly, and no topic hashes leave to ntfy.sh — add the relay
           # only if an iOS subscriber ever needs it).
+          # Since 2026-10-12 the reasoning above is history for the poke topics: no declared
+          # webhook sends more than 15 bytes, and the door rule (this file's header) answers a
+          # larger body there before ntfy sees it. The number stays (Daniel: "the char limit is
+          # that high on purpose") and is what the page doors have.
           message-size-limit = "128K";
 
           log-level = "info";
@@ -256,9 +286,9 @@ in
             add_header X-Robots-Tag                      "noindex, nofollow" always;
             add_header X-Manamesh-Pod                    "ntfy"        always;
 
-            # Publish bodies are small (128K server cap) and attachments are off; the
-            # margin is for multipart/browser overhead, the pod's own number.
-            client_max_body_size 15M;
+            # The door rule (the header's ⭐): a poke's worth of body, on every address that is
+            # no page door.
+            client_max_body_size ${toString pokeBytes};
 
             proxy_http_version 1.1;
             proxy_set_header Host              $host;
@@ -274,7 +304,24 @@ in
             proxy_read_timeout      3600s;
             proxy_send_timeout      3600s;
           '';
-          locations."/".proxyPass = "http://ntfy_app";
+          locations = {
+            # Every address that is no page door — the poke topics, a topic nobody listed, and every
+            # subscription (a GET, which has no body). The body is read whole before ntfy is asked:
+            # with the server block's `proxy_request_buffering off`, a body sent without a length is
+            # passed on as it arrives, and ntfy kept a piece of one that nginx had answered 413 —
+            # `triggered`, its word for an empty body, or the first hundred bytes (measured
+            # 2026-10-12 on this config in front of this ntfy; checks.ntfy-door fires both).
+            "/" = {
+              proxyPass = "http://ntfy_app";
+              extraConfig = "proxy_request_buffering on;";
+            };
+          }
+          # The page doors keep what every address had until the rule: nginx's 15M, the pod's own
+          # number, under which ntfy's 128K is the limit that answers.
+          // lib.genAttrs (map (door: "= ${door}") pageDoors) (_: {
+            proxyPass = "http://ntfy_app";
+            extraConfig = "client_max_body_size 15M;";
+          });
         };
 
         # Mesh-only; no ACME http-01 here (the wildcard is DNS-01 on msa2). Bounce

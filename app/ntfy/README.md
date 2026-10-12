@@ -70,8 +70,8 @@ whatever `curl -d` sent. Until then a hook sent GitLab's whole event — commit 
 addresses — and with no login every peer that reaches this server could read it for the twelve hours a
 message is kept. Read a topic as any peer can, sizes only:
 `curl -s 'https://ntfy.manamesh.org/<topic>/json?poll=1&since=12h' | jq -r 'select(.event=="message") | .message | length'`.
-A hook made by hand in GitLab's UI still sends the whole event, and nothing turns red for it yet
-([[poke-topics-fixed-body-row]]). Instant
+A hook made by hand in GitLab's UI still sends the whole event — and since 2026-10-12 the front door
+refuses it (§The door rule). Instant
 delivery is direct from this server (Android foreground service); **no
 `upstream-base-url`** is set, so nothing leaves to ntfy.sh and attachments stay off (an
 iOS subscriber would need the upstream relay — add it then, deliberately).
@@ -86,6 +86,43 @@ its job the whole time; subscriber-visibility machinery was considered and decli
 re-add the server and both topics above, then fire a test publish and see it arrive.
 Push works only while NetBird is up (the server is mesh-only); **email is the backup**.
 
+## The door rule
+
+**A topic that only carries pokes takes at most a poke** ([[poke-topics-fixed-body-row]]; ADR-0008 and
+ADR-0033, amended 2026-10-12). The container's nginx answers **413** to a publish whose body is larger
+than 128 bytes, on every address but three, and ntfy never sees it:
+
+| Address | Who publishes there | Takes |
+|---|---|---|
+| `/manamesh-update` | the press | a page — ntfy's own 128K |
+| `/manamesh-alerts` | nas's Pi watchdog, the games reaper | a page |
+| `/` | Gatus, whose alerts are ntfy's JSON with the topic named inside | a page |
+| every other address — the poke topics, and a topic nobody listed | the declared webhooks (13 or 15 bytes), a hand poke (`go`) | 128 bytes |
+
+It is for one mistake. A GitLab webhook made by hand sends the whole event as its body — commit texts,
+file names, authors' addresses, 2 to 15 KB — and with no login every peer that reaches this server
+could read it for twelve hours. Refused, the hook is backed off by GitLab, and nothing of the event is
+kept. The rule is two lists in `container.nix` (`pokeBytes`, `pageDoors`), and its own check runs it:
+`checks.ntfy-door` puts the container's nginx config in front of the container's ntfy and reads every
+answer back from ntfy itself (`tools/door-test.sh` says what it holds).
+
+- **A new publisher of pages needs its address in `pageDoors` first.** Without it its pages are
+  answered 413, and the publishers here do not turn anything red for a page that was not taken — the
+  press least of all. The check holds the four that exist to the list, each read from where it is
+  declared: the press's unit, the watchdog's script, Gatus's config, the reaper's flow.
+- **A declared webhook that lost its template would be refused too.** GitLab backs it off, and its
+  pokes stop until that GitLab's accounts unit next runs — a boot, or a change to its list — which
+  sets the template again and re-arms the hook. The subscribers' timers cover meanwhile. Before the
+  rule such a hook kept working, and published.
+- **What it does not stop** — each fired by the check, said and not judged: ntfy's own JSON sent to
+  `/` names its topic inside the body, so the root's page fits any topic; and a message carried in
+  the address (`/<topic>/publish?message=…`) or in a header (`X-Message`) has no body to measure.
+  Neither is a webhook's event — GitLab sends that as the body, and to `/` it lacks a topic and is
+  answered 400. Against a peer that means to publish something, no size helps, and the rule is not
+  for that (Daniel, 2026-10-12).
+- **Reading a refusal:** `journalctl -M ntfy -u nginx | grep 'too large body'` on msa2 names the
+  client and the address; a hook's own record is its *Recent events* in GitLab.
+
 ## Config that must not drift
 
 The retired `config/server.yml` lives on as `services.ntfy-sh.settings` in
@@ -95,6 +132,9 @@ The retired `config/server.yml` lives on as `services.ntfy-sh.settings` in
 - **`message-size-limit: 128K`** — sized against two measured boundaries (GitLab webhooks
   POST whole payloads and an over-limit 400 feeds the webhook auto-disable; past ~64K the
   CLI subscriber drops silently anyway). The reasoning block travels with the setting.
+  Since 2026-10-12 no declared webhook sends more than 15 bytes and the door rule above
+  keeps a larger body off every poke topic, so the number is what the three page doors
+  have; it stays where it was (Daniel: *"the char limit is that high on purpose"*).
 - **attachments OFF** — the pod never set a cache dir; the nixpkgs module *would* default
   one in (which enables the feature), so the container overrides it to the empty string.
 
