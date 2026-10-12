@@ -418,7 +418,11 @@ a twin and has no access to a vault's own repo (ADR-0091, decision 9).
   sync when it says error, as it does when the repository has moved — so the message stands for at most
   five minutes, and the journal line says `its own sync failed — SilverBullet synced: idle`. A status
   still in error after the look has asked is `sync-error-Nm` above: that is a sync the server cannot
-  make, not the start's race. Fired in the gate against the server the recipe ships: a start with the
+  make, not the start's race. The status has a third answer, `syncing`, for as long as a sync runs — a
+  fifth of a second for a push refused in the gate's rig — and a look that arrives then reads no finding
+  and forgets since when the status was in error, so the twenty minutes of `sync-error` start again at
+  the next look that reads it. `unpushed` and `behind` count by themselves, so a push the repository
+  refuses is on the row after twenty minutes whichever moment the looks arrive at. Fired in the gate against the server the recipe ships: a start with the
   repository away leaves `error (HostUnreachable)`, the look clears it on a level space, and a push the
   repository refuses holds `error (Other)` until it goes through (`checks.silverbullet-image`,
   §Image and updates; [[silverbullet-sync-failed-after-start]]). Nothing is lost while the message
@@ -543,7 +547,10 @@ unit to the same image by name at evaluation:
   look, whole, against the server the image ships — an empty server converged to the declaration and
   found so, the look following a twin that moved, a failed start's status cleared, a refused push named
   on the row and cleared when it went through, and an LFS-routed file still a pointer in history after a
-  merge.
+  merge. Where a look's answer rests on the space's own sync status the scenario waits for that status
+  first, bounded, and says what it read on the way: msa2 looks again five minutes later and a scenario
+  looks once, and asked in the fifth of a second the server was still pushing, the look read no finding
+  and the check failed — eight runs of eleven, until 2026-10-12 ([[silverbullet-image-check-race]]).
 - `checks.silverbullet-addresses` (`address-check.nix`, `tools/address-check.py`): the addresses
   obsidianai writes into a space (`app/obsidianai/src/note_links.py` `space_url`, SilverBullet's own
   rule ported) opened in the client the image ships by a headless Chromium, signed in, for a space of

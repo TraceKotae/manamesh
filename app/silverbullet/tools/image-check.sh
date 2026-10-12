@@ -19,6 +19,9 @@
 #      status and tells SilverBullet to sync, which clears it — and does so even though the space is level;
 #   4. a sync that keeps failing after it was asked for is a finding: `sync-error-Nm` on the row, fired
 #      with the twin refusing the space's push, and gone once the push goes through.
+# Where a look's answer rests on the space's own sync status, the scenario first waits for that status
+# (`status_wait`): asked while the server is still syncing, the look reads no finding, and until 2026-10-12
+# scenario 4 asked in that moment and failed more often than not ([[silverbullet-image-check-race]]).
 # The exit code is the verdict; the last lines are the receipt the check keeps.
 set -euo pipefail
 image=$1; compose=$2; conf=$3; gitlfs=$4; check=$5; watch=$6; work=$7
@@ -61,6 +64,43 @@ accounts() { local rc=0; rig_seat python3 "$check" < "$RIG/bundle.json" > "$RIG/
 # One look, the same way: its lines to stdout, the verdict (its last line) in $verdict.
 look() { local rc=0; rig_seat python3 "$watch" < "$RIG/watch.json" > "$RIG/look.out" 2>&1 || rc=$?; cat "$RIG/look.out"; verdict=$(tail -n 1 "$RIG/look.out"); return $rc; }
 
+# Wait, bounded, until the space's own sync status reads <want>, and say what it read on the way. A look is
+# one read at one moment, and the status has a third answer beside idle and error: `syncing`, from the
+# moment a sync begins until it has ended, which the look rightly takes for no finding (2.12.0's
+# server/src/revisions/engine.rs, `sync_now`, sets it after the commit and the outcome at the end; measured
+# in this rig on 2026-10-12 for the page scenario 4 writes: committed 30.15 s after the write, `syncing`
+# 0.07 s after the commit, `error` 0.21 s after that). On msa2 the next look comes five minutes later; a
+# scenario has one, so it waits here for the sync to end before it asks. Asked as the look asks — its own
+# Dashboard class, one sign-in for the whole wait. A wait that runs out is the scenario's failure, in the
+# words printed here; it is never a pass.
+status_wait() { # <want> <bound, seconds> -> 0 and one line of what it read, or 1 and the same
+  rig_seat python3 - "$watch" "$RIG/watch.json" "$1" "$2" <<'PY'
+import importlib.util, json, sys, time
+
+spec = importlib.util.spec_from_file_location("look", sys.argv[1])
+look = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(look)
+bundle, want, bound = json.load(open(sys.argv[2])), sys.argv[3], float(sys.argv[4])
+name, = bundle["spaces"]
+dash, t0, read = look.Dashboard(bundle), time.time(), []
+try:
+    while True:
+        state, said = dash.status(name)
+        if read[-1:] != [said]:
+            read.append(said)
+        waited = time.time() - t0
+        if state == want:
+            print(f"the space's own sync: {' -> '.join(read)}, after {waited:.1f} s")
+            sys.exit(0)
+        if waited >= bound:
+            print(f"the space's own sync did not come to {want} within {bound:.0f} s: {' -> '.join(read)}")
+            sys.exit(1)
+        time.sleep(0.1)
+finally:
+    dash.close()
+PY
+}
+
 # 1. the accounts check converges an empty server, then finds it converged
 step "1a. the accounts check on an empty server"
 accounts || fail "the accounts check failed on an empty server (above)"
@@ -80,6 +120,8 @@ n_ok=$(grep -c '^OK ' "$RIG/check.out")
 
 # 2. the look: level, then the twin moves
 step "2a. the look on a level space"
+said=$(status_wait idle 60) || fail "$said"
+echo "$said"
 look || fail "the look crashed (above)"
 [ "$verdict" = green ] || fail "the look on a level space said '$verdict', want green"
 grep -q "its own sync: idle" "$RIG/look.out" || fail "the look did not read the space's own sync status as idle"
@@ -111,10 +153,16 @@ rig_server_stop
 mv "$RIG/twin.git" "$RIG/twin.git.away"
 : > "$RIG/server.log"
 rig_server_start
-sleep 2
-grep -q 'Git sync failed for' "$RIG/server.log" || { cat "$RIG/server.log"; fail "the start with the twin away logged no failed sync: the scenario did not arise"; }
+# the start's sync comes in the server's first second: its word in the log is waited for, bounded
+t0=$(date +%s)
+until grep -q 'Git sync failed for' "$RIG/server.log"; do
+  [ $(( $(date +%s) - t0 )) -lt 30 ] || { cat "$RIG/server.log"; fail "the start with the twin away logged no failed sync within 30 s: the scenario did not arise"; }
+  sleep 0.2
+done
 mv "$RIG/twin.git.away" "$RIG/twin.git"
 [ "$(rig_space_head)" = "$(rig_twin_head)" ] || fail "the space and the twin are not level: this scenario is about a level space"
+said=$(status_wait error 30) || fail "$said"
+echo "$said"
 look || fail "the look crashed (above)"
 grep -q "its own sync: error" "$RIG/look.out" || fail "the look did not read the failed start's status as error (above)"
 grep -q "not level with its repository — SilverBullet synced: \|its own sync failed — SilverBullet synced: " "$RIG/look.out" || fail "the look did not tell SilverBullet to sync on the error status (above)"
@@ -127,14 +175,19 @@ step "4. the twin refuses the space's push: sync-error on the row, then gone"
 settle || fail "the space did not settle before the refused push"
 chmod -R a-w "$RIG/twin.git/objects" "$RIG/twin.git/refs"
 printf '# Written in the space\n' > "$DATA/spaces/research-de/Written here.md"
-# the page's commit: SilverBullet commits what changed in a space about half a minute after the change,
-# and its push of that commit is what the twin now refuses
-t0=$(date +%s)
-until [ "$(rig_seat git -C "$DATA/spaces/research-de" status --porcelain | wc -l)" = 0 ]; do
-  [ $(( $(date +%s) - t0 )) -lt 150 ] || fail "the space did not commit the page within 150 s: $(rig_seat git -C "$DATA/spaces/research-de" status --porcelain | tr '\n' ' ')"
-  sleep 2
-done
-echo "the page committed after $(( $(date +%s) - t0 )) s: $(git -C "$DATA/spaces/research-de" log --oneline -1)"
+# SilverBullet commits what changed in a space about half a minute after the change, and its push of that
+# commit is what the twin now refuses: the end of that push is waited for, from the write on. Until
+# 2026-10-12 the scenario polled for the commit and asked the look as soon as it saw one, and a poll that
+# came right behind the commit had the look read `syncing`, say green, and the check fail
+page() { GIT_OPTIONAL_LOCKS=0 rig_seat git -C "$DATA/spaces/research-de" status --porcelain | tr '\n' ' '; }
+said=$(status_wait error 150) || {
+  [ -z "$(page)" ] || fail "the space did not commit the page ($said): $(page)"
+  [ "$(rig_space_head)" != "$(rig_twin_head)" ] || fail "the twin took the push it was meant to refuse: the scenario proves nothing ($said)"
+  fail "$said"
+}
+echo "$said"
+[ -z "$(page)" ] || fail "the space's own sync says error and the page is not committed: $(page)"
+echo "the page committed: $(git -C "$DATA/spaces/research-de" log --oneline -1)"
 [ "$(rig_space_head)" != "$(rig_twin_head)" ] || fail "the twin took the push it was meant to refuse: the scenario proves nothing"
 # since when the status has been in error is seeded as 25 minutes ago, so the token appears in this look
 python3 - "$RIG/state.json" <<'PY'
