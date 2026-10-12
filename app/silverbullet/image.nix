@@ -39,10 +39,10 @@ let
 in
 pkgs.dockerTools.pullImage {
   imageName = "ghcr.io/silverbulletmd/silverbullet";
-  imageDigest = "sha256:af31fc55b735658aed827fff7f75acca1fff97516d1ac11cca40011b3622d345";
-  hash = "sha256-KsMJQhdHCf+X6P/5yAZrQiIVWT3eNH8/CeBrJJtmR8M=";
+  imageDigest = "sha256:7e24c16d31a3f4b4a4832ed64ec585e605a1e275b7c35917d385176f0b40415c";
+  hash = "sha256-zSd5i/TScPBiqddz534XLdCnNF4LgD1FShVpk4lTQ9A=";
   finalImageName = "silverbullet";
-  finalImageTag = "2.12.0-slim-af31fc55b735";
+  finalImageTag = "2.12.1-slim-7e24c16d31a3";
   os = "linux";
   arch = "amd64";
 }
