@@ -1079,7 +1079,10 @@ short of reading 89; the run ended green only because a model download of 2026-0
 root's cache (2.9 G), which nothing mounted or named, was deleted by hand at Daniel's word,
 nine minutes before the wait would have ended red. So before the button:
 `ssh root@msa2 'df --output=pcent /'`, and at 89 the space is made first — the cleanup frees
-only what has become garbage since its own last run ([[msa2-root-disk-at-the-press]]).
+only what has become garbage since its own last run. The Pi round took it over the line once more
+that night: msa2 fetches the four Pi systems to serve them, 5.3 G, after both verdicts, so nothing
+was held — the row was red for seventeen minutes until the cleanup, run by hand again, freed 5.0 G
+([[msa2-root-disk-at-the-press]]).
 
 Converge-window reds are **load, not outage**: a box switching its own generation
 starves its publisher (watchpi's measured worst case: 7m38s converge on 1 GB, Gatus
