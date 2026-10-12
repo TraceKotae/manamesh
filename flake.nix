@@ -239,6 +239,16 @@
           test = ./app/silverbullet/tools/fs-refusal-test.sh;
         };
 
+        # Which of the pod's answers leave as a page that is shown and runs nothing
+        # ([[silverbullet-html-file-runs-as-page]], ADR-0091 amended 2026-10-12): a space's `.html` file and
+        # nothing else — never the app's own pages. Fired at the config the pod mounts, both nginx lines,
+        # with two contrasts; what it holds is in app/silverbullet/tools/page-policy-test.sh.
+        silverbullet-page-policy = import ./app/silverbullet/page-policy-check.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          conf = ./app/silverbullet/config/nginx.conf;
+          test = ./app/silverbullet/tools/page-policy-test.sh;
+        };
+
         # SilverBullet's own image, run ([[silverbullet-image-in-gate]], ADR-0091 amended 2026-10-11): the
         # press takes every release, and msa2's accounts check and its look rest on how one behaves — so
         # both run whole here against the server the recipe ships, on the build's loopback, with the pod's

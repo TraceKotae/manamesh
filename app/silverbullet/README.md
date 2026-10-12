@@ -265,15 +265,35 @@ sync worker's guards — was put to Daniel on 2026-10-11 ([[silverbullet-twin-di
 twins move to a GitLab group of their own, where the `campaigns` tokens are no members
 ([[silverbullet-twins-own-group]]).
 
-**An `.html` file in a space is a web page on the space's own name** (2.12.0, measured 2026-10-11 in the
-gate's rig; [[silverbullet-html-file-runs-as-page]], open). The server hands out a file by its
-extension's type, and a `text/html` one with nothing that stops its scripts (`handlers/fs.rs`,
-`is_inline_file_content_type`): opened at `/.fs/<path>.html` by someone signed in, its script ran on
-the space's origin — where the file API answers it as it answers that member. An `.svg` is handed out
-as a download. Such a file gets into a space as any attachment does, a member's drop or the vault's
-repo, and `silverbullet-sync` carries it: it turns away code SilverBullet runs unasked, and this needs
-its address opened. The Research vault holds one, a saved court ruling. Until the task has closed, do
-not open an `.html` file's address in a space unless you know what the file is.
+**An `.html` file from a space is shown and runs nothing** (ADR-0091 amended 2026-10-12;
+[[silverbullet-html-file-runs-as-page]]). The server hands out a file by its extension's type, and an
+`.html` or `.htm` file as a web page with nothing that stops its scripts (`handlers/fs.rs`,
+`is_inline_file_content_type`; measured 2026-10-11 in the gate's rig): opened at `/.fs/<path>.html` by
+someone signed in, its script ran on the space's origin, where the file API answers it as it answers
+that member. Such a file gets into a space as any attachment does — a member's drop, or the vault's
+repo: the Research vault holds a saved court ruling — and `silverbullet-sync` carries it, since it turns
+away code SilverBullet runs unasked and this needs its address opened. So the pod's nginx sends such an
+answer with `Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src
+data:` (`config/nginx.conf`, `$sb_page_policy`): the page is shown where it is, in an origin of its own,
+and runs no script, sends no form and loads nothing from anywhere — a saved page's own styles are kept,
+its pictures and outside stylesheets are not fetched.
+
+- **Which answers get it:** one that is a space's file — its request began with `/.fs/`, or the server
+  marked it with `X-Permission`, which the file API sets on every file and the app's own pages never
+  carry — and whose type a browser shows as a document that can carry script: HTML, and XHTML, XML and
+  SVG, which the server sends as downloads today. Never the app's own pages, which are `text/html` too.
+  Inside the app an `.html` file opens as text in an editor and was never the hole.
+- **Two checks hold it.** `checks.silverbullet-page-policy` fires 36 shapes of answer at the config on
+  both nginx lines, with two contrasts; `checks.silverbullet-code` opens an `.html` and an `.htm` file
+  at the front in the client's own browser, twice each, and fails if a script ran — and opens them at a
+  front without the policy's line, where the script must run.
+- **A copy from before the rule.** The server's "not modified" answer names no type, so it carries no
+  policy, and a browser that kept such a file from before 2026-10-12 goes on using that copy's headers
+  until it fetches the file anew: one reload that bypasses the cache (Ctrl+Shift+R) on the file's
+  address. A copy made since carries the policy with it.
+- **Seeing it:** the file's address in the browser shows the page, and the console says *Blocked script
+  execution in '…' because the document's frame is sandboxed and the 'allow-scripts' permission is not
+  set* for each script it holds.
 
 ## Git LFS
 
@@ -562,8 +582,12 @@ unit to the same image by name at evaluation:
   (`app/silverbullet-sync/README.md`, "Code from the vault"). The same rig and browser open a space
   with one file per spelling — a `space-lua` block, an inline `${…}`, a `space-style` block, a
   `*.plug.js` file, each also in the forms a reader of bytes could miss — and a file that ran and that
-  the worker would have carried into a twin fails it. It also opens an `.html` file at its own address
-  and says what it saw, without judging it (§What a member of a synced space reaches).
+  the worker would have carried into a twin fails it. It also opens an `.html` and an `.htm` file at
+  their own addresses, twice each, and fails if a script of theirs ran at the pod's front door (§What a
+  member of a synced space reaches).
+- `checks.silverbullet-page-policy` (`page-policy-check.nix`, `tools/page-policy-test.sh`): which of the
+  pod's answers leave with the policy that shows a page and runs nothing — a space's `.html` file, and
+  never the app's own pages. It needs no image: a fixture answers each shape, on both nginx lines.
 
 A release that breaks any of it reds the press's merge request at `3-gate`, and the press stops with
 nothing touched (`update-guide.md` §Vendor recipes). **After a release has landed, the press waits for

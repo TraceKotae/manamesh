@@ -149,8 +149,9 @@ file that cannot cross, when it carries code the twin's own files do not already
   a comment — is the twin's own too, and a change beside it from the vault's side, the backticks
   taken away, would make it run;
 - an `.html` file, which SilverBullet hands out as a web page under the space's own name when its
-  address is opened — the pod's front door to close, not this worker's
-  ([[silverbullet-html-file-runs-as-page]]);
+  address is opened — the pod's front door's to hold, not this worker's: since 2026-10-12 it sends such
+  a file with a policy that shows the page and runs nothing (`app/silverbullet/README.md`, "What a
+  member of a synced space reaches"; [[silverbullet-html-file-runs-as-page]]);
 - a note whose header calls it a library with an address of its own, which the Library Manager's
   update would fetch ([[silverbullet-library-note-from-vault]]);
 - what a library a member installed does with a note's text: Mermaid draws the vault's diagrams.

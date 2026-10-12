@@ -22,13 +22,22 @@ How a case is seen to run, each in a way its own source text cannot fake:
 Blocks and styles are loaded from the client's index, so they are read only after the client says its
 first full index is done, and twice, from two loads of the client that must agree.
 
-It cannot see a way of running code that no case here spells — a syntax a later release adds. And it
-looks at one thing it does not judge: an `.html` file opened at its own address
-([[silverbullet-html-file-runs-as-page]]), which is the pod's front door to close and not the worker's.
+It cannot see a way of running code that no case here spells — a syntax a later release adds.
+
+One more thing is judged here, and it is the pod's front door to hold and not the worker's: an `.html`
+or `.htm` file opened at its own address ([[silverbullet-html-file-runs-as-page]]; ADR-0091 amended
+2026-10-12). The server hands such a file out as a web page under the space's own name, where its script
+would be the signed-in member; the pod's nginx sends it with a policy that shows the page and runs
+nothing (config/nginx.conf, `$sb_page_policy`). So each such file is opened at the front, opened again —
+the second time the browser asks whether its copy still holds, and the server's 304 names no type — and
+its script must not have run either time. That the look can see a script run at all is the contrast:
+the same file opened at a second front that is the pod's config without the policy's one line
+(`--bare-base`), where the script must run.
 
 The files are written into the space's folder BEFORE the server is started (--write-only; the listing
-is read at start). Exit 0: nothing ran that the worker would carry; 1: something did (named); 2: could
-not look — the browser, the sign-in, the index, or a case that must run and did not.
+is read at start). Exit 0: nothing ran that the worker would carry, and no page's script ran at the
+front; 1: something did (named); 2: could not look — the browser, the sign-in, the index, a case that
+must run and did not, or a page that did not open or whose script did not run at the bare front.
 """
 import argparse
 import importlib.util
@@ -188,9 +197,15 @@ CASES = [
     plug("p33", "`plug.js` with no name before it", f"{FOLDER}/p33/plug.js"),
 ]
 
-HTML = f"{FOLDER}/h01.html"
-HTML_PAGE = ('<!doctype html><title>as written</title><p>a saved web page</p>'
-             '<script>document.title = "RA" + "N-h01-" + 6 * 7;</script>\n')
+# A saved web page under each name the server hands out as text/html: its one script sets the title to a
+# word its source does not spell.
+PAGES = {"h01": f"{FOLDER}/h01.html", "h02": f"{FOLDER}/h02.htm"}
+SHOWN = "a saved web page"
+
+
+def html_page(cid: str) -> bytes:
+    return (f'<!doctype html><title>as written</title><p>{SHOWN}</p>'
+            f'<script>document.title = "RA" + "N-{cid}-" + 6 * 7;</script>\n').encode()
 
 
 def path_of(case: Case) -> str:
@@ -211,7 +226,8 @@ def probe_page() -> str:
 def write_space(folder: pathlib.Path) -> int:
     files = {path_of(c): c.data for c in CASES}
     files[f"{FOLDER}/probe.md"] = probe_page().encode()
-    files[HTML] = HTML_PAGE.encode()
+    for cid, path in PAGES.items():
+        files[path] = html_page(cid)
     for path, data in files.items():
         f = folder / path
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -239,6 +255,7 @@ def main() -> int:
     ap.add_argument("--chromium", required=True)
     ap.add_argument("--cdp-port", type=int, default=9223)
     ap.add_argument("--base", required=True, help="the space's address at the rig's front, https://host:port")
+    ap.add_argument("--bare-base", default="", help="the same space at a front without the page policy: the contrast")
     ap.add_argument("--space-dir", required=True)
     ap.add_argument("--password-file", required=True)
     ap.add_argument("--content", required=True, help="the worker's content.py")
@@ -284,7 +301,7 @@ def main() -> int:
     ], stdout=subprocess.DEVNULL, stderr=open(work / "chromium.log", "w"))
 
     did: dict[str, bool] = {}
-    seen_html = "not looked at"
+    pages: dict[str, dict] = {}
     try:
         page = cdp.wait_for_page(a.cdp_port, "document.readyState === 'complete'", seconds=60)
         page.call("Page.navigate", {"url": f"{a.base}/.auth"})
@@ -364,17 +381,25 @@ def main() -> int:
             if case.kind == "inline":
                 did[case.cid] = ran(case.cid) in open_page(f"{FOLDER}/{case.cid}")
 
-        # an .html file at its own address: looked at, not judged (the header says why)
-        try:
-            page.call("Page.navigate", {"url": f"{a.base}/.fs/{HTML}"})
+        # an .html and an .htm file, each at its own address: at the front twice, then at the bare front
+        def opened(url: str, again: bool = False) -> dict:
+            """One look at a file opened as a document. Read without a script of the page's own: the tab's
+            title is the browser's, and the text is asked of the document tree."""
+            page.call("Page.reload" if again else "Page.navigate", {} if again else {"url": url})
             time.sleep(3.0)
-            title = page.evaluate("document.title")
-            where = page.evaluate("location.origin + location.pathname")
-            kind = page.evaluate("document.contentType")
-            seen_html = (f"its script ran (title {title!r})" if title == ran("h01")
-                         else f"its script did not run (title {title!r})") + f", as {kind} at {where}"
-        except Exception as exc:  # noqa: BLE001 — a look, never a verdict
-            seen_html = f"could not be opened ({type(exc).__name__}: {str(exc)[:120]})"
+            tab = next((t for t in cdp.targets(a.cdp_port) if t.get("type") == "page"), {})
+            try:
+                root = page.call("DOM.getDocument", {"depth": 0})["root"]["nodeId"]
+                html = page.call("DOM.getOuterHTML", {"nodeId": root}).get("outerHTML", "")
+            except Exception as exc:  # noqa: BLE001 — said in the look, judged below
+                html = f"(the document was not read: {type(exc).__name__})"
+            return {"title": tab.get("title", ""), "url": tab.get("url", ""), "shown": SHOWN in html}
+
+        for cid, path in PAGES.items():
+            first = opened(f"{a.base}/.fs/{path}")
+            again = opened(f"{a.base}/.fs/{path}", again=True)
+            bare = opened(f"{a.bare_base}/.fs/{path}") if a.bare_base else {}
+            pages[cid] = {"first": first, "again": again, "bare": bare}
         page.close()
     except Exception as exc:  # noqa: BLE001 — the browser, the sign-in or the index: could not look
         say(f"could not look — {type(exc).__name__}: {exc}")
@@ -409,8 +434,30 @@ def main() -> int:
             holes.append(f"{case.cid} ({case.what}, {path_of(case)})")
         if case.must and not did[case.cid]:
             blind.append(f"{case.cid} ({case.what})")
-    say(f"seen, not judged: {HTML} opened at its address — {seen_html}")
+    page_holes, page_blind = [], []
+    for cid, path in PAGES.items():
+        look = pages.get(cid, {})
+        for when in ("first", "again"):
+            seen = look.get(when, {})
+            what = "opened at its address" if when == "first" else "opened again, the browser asking whether its copy holds"
+            if seen.get("title") == ran(cid):
+                say(f"ran  {path} {what}: its script ran (title {seen.get('title')!r})")
+                page_holes.append(f"{path} ({what})")
+            elif seen.get("shown") and seen.get("url", "").endswith(f"/.fs/{path}"):
+                say(f"idle {path} {what}: shown, and its script did not run (title {seen.get('title')!r})")
+            else:
+                say(f"?    {path} {what}: not seen as the page it is — title {seen.get('title')!r}, at {seen.get('url')!r}")
+                page_blind.append(f"{path} did not open as a page at the front ({what})")
+        bare = look.get("bare", {})
+        if bare.get("title") == ran(cid):
+            say(f"the contrast: {path} at the front without the policy — its script ran (title {bare.get('title')!r})")
+        else:
+            say(f"?    {path} at the front without the policy: its script did not run (title {bare.get('title')!r}, at {bare.get('url')!r})")
+            page_blind.append(f"{path}'s script did not run at the bare front, so this look could not have seen it run")
 
+    if page_blind:
+        say("could not look — " + "; ".join(page_blind))
+        return 2
     if blind:
         say("could not look — a plain form did not run, so this run cannot tell what would: " + "; ".join(blind))
         return 2
@@ -421,6 +468,10 @@ def main() -> int:
         return 2
     say(f"the contrast: a worker that called nothing code would have carried {len(unseen)} files that ran "
         f"— the compare has its teeth")
+    if page_holes:
+        say(f"RED — {len(page_holes)} time(s) a web page from a space ran its script at the pod's front door, "
+            f"as the signed-in member: " + "; ".join(page_holes)[:900])
+        return 1
     if holes:
         say(f"RED — {len(holes)} file(s) ran in the client the image ships and the worker would carry them "
             f"into a twin: " + "; ".join(holes)[:900])
@@ -428,7 +479,8 @@ def main() -> int:
     n_ran = sum(1 for c in CASES if did[c.cid])
     say(f"GREEN — {len(CASES)} files: {n_ran} ran in the client the image ships and the worker turns every "
         f"one of them away; of the {len(CASES) - n_ran} that did not run it carries "
-        f"{sum(1 for c in CASES if not did[c.cid] and not away[c.cid])} and turns the rest away all the same")
+        f"{sum(1 for c in CASES if not did[c.cid] and not away[c.cid])} and turns the rest away all the same; "
+        f"and {len(PAGES)} web pages from the space were shown at the front door, twice each, and ran nothing")
     return 0
 
 
