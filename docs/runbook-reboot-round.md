@@ -174,6 +174,20 @@ reboots 21:53–21:58 UTC, finalize complete 22:03, ~10 min end to end).
   used to fail `tryboot-health` outright
   (pi-cold-boot-health-clock); that budget is
   monotonic now, but the reading trap is unchanged.
+- ⚠ **msa2's `bootctl status` names a Talos entry as the default, and msa2 does not start it**
+  (measured 2026-10-12). The machine ran Talos before NixOS, and two things of it are still in the
+  mainboard's memory, where no NixOS generation reaches. The loader's variable `LoaderEntryDefault`
+  says `Talos-v1.13.2~2.efi`: the loader looks for that entry, finds none — its own list of the
+  boot, `LoaderEntries`, held twenty NixOS generations and nothing else, and no Talos file is on
+  `/boot` — and takes the default NixOS wrote into `loader.conf`. And the firmware keeps a boot
+  entry titled *Talos Linux UKI*, outside its boot order (*Linux Boot Manager*, *UEFI OS*, the
+  built-in shell), whose file is the boot partition's fallback loader — NixOS's own. So read what
+  msa2 starts next from the block **`Default Boot Loader Entry`** of the same output, or from
+  `bootctl list`'s `(default)` — never from the `Default Entry:` line under *Current Boot Loader*,
+  which prints the variable. nas and kopia carry neither. Nothing needs them gone, and clearing
+  either is a write to the mainboard's memory: `bootctl set-default ""` for the variable, the
+  firmware's setup for the entry ([[boot-counting]]'s Log has the reads, and why the variable is
+  that task's ground).
 
 **Alternative vehicle — the reaper (drill-proven 2026-07-21):** powering on the reaper Pi
 halts the whole estate — msa2 first and alone, then every other box at once
