@@ -62,7 +62,16 @@ not the IP — the wildcard cert is for the name) → subscribe to **`manamesh-a
 (Gatus down/resolved + the games reaper's stop announcements) and, since 2026-09-01,
 **`manamesh-update`** (the press's run verdicts). **No login** (mesh-gated). Every other
 topic (`manamesh-deploy`, `manamesh-builders`, `manamesh-ci-poke`, `manamesh-pibuilder`,
-`obsidianai-scan`, `<pi>-deploy`) is machine-to-machine — not for the phone. Instant
+`obsidianai-scan`, `silverbullet-sync`, `<pi>-deploy`) is machine-to-machine — not for the phone. **A poke's
+message says nothing of what fired it**: every webhook that publishes one is declared with a fixed body,
+`{"poke":"push"}` or `{"poke":"ci"}` (`hosts/msa2/gitlab-users.nix` for msa2's GitLab, forgepi's
+`modules/forge-users.nix` for the forge; [[poke-hooks-publish-payload]], 2026-10-12), and a hand poke is
+whatever `curl -d` sent. Until then a hook sent GitLab's whole event — commit texts, file names, authors'
+addresses — and with no login every peer that reaches this server could read it for the twelve hours a
+message is kept. Read a topic as any peer can, sizes only:
+`curl -s 'https://ntfy.manamesh.org/<topic>/json?poll=1&since=12h' | jq -r 'select(.event=="message") | .message | length'`.
+A hook made by hand in GitLab's UI still sends the whole event, and nothing turns red for it yet
+([[poke-topics-fixed-body-row]]). Instant
 delivery is direct from this server (Android foreground service); **no
 `upstream-base-url`** is set, so nothing leaves to ntfy.sh and attachments stay off (an
 iOS subscriber would need the upstream relay — add it then, deliberately).

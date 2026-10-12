@@ -19,6 +19,11 @@
 # (app/ntfy/compose.yaml: the mesh policy is the sole gate) — the capability being granted
 # is "make a host do the safe thing it was going to do anyway, sooner".
 #
+# Since 2026-10-12 the message is also EMPTY of the push ([[poke-hooks-publish-payload]]): the
+# forge's hook is declared with a fixed body — forgepi's modules/forge-users.nix, {"poke":"push"}
+# — where it had sent GitLab's whole event, commit texts and authors' addresses, to a topic
+# every peer that reaches ntfy can read for twelve hours.
+#
 # ⭐⭐ QUIET HOURS ARE HONOURED, DELIBERATELY (Daniel, 2026-08-09). `deployPull.onCalendar`
 # excludes 03:00–06:00 UTC — clear of kopia's 03:05–03:55 backup window and the nightly WAN
 # blips (ADR-0056 am. #8). A poke starts the unit regardless of any calendar, so shipping

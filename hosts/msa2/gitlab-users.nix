@@ -64,6 +64,50 @@ let
     repos = map (side: { path = side.project; branch = side.branch or "main"; }) syncSides;
   };
 
+  # This GitLab's other poke webhooks ([[poke-hooks-publish-payload]]; the ADR-0008 amendment's
+  # poke): a pipeline or a push tells a mesh ntfy topic that something happened, and a subscriber
+  # starts the work its timer would have started anyway. One list and one loop in the driver (the
+  # `pokes` block): the project, the topic, the events, the branch — and `body`, what the hook
+  # sends INSTEAD of GitLab's event, for the reason written at `syncPokes.body` above. Until
+  # 2026-10-12 these sent the whole event, 2 to 15 KB a message on the topics that day. A poke
+  # carries ZERO capability: its content is never read, so its address is a plain literal with
+  # no key to rotate (unlike the Kestra doorbell in the driver). A new poke is an entry here,
+  # never a hook made in the UI — one made by hand sends the whole event, and nothing turns red
+  # for it yet ([[poke-topics-fixed-body-row]]). The forge's own pokes are declared the same way
+  # in forgepi's repo (modules/forge-users.nix, [[forge-poke-hooks-declared]]).
+  pokes =
+    let
+      push = builtins.toJSON { poke = "push"; };
+      ci = builtins.toJSON { poke = "ci"; };
+      # [[hub-ci-poke]]: pipeline + job events -> msa2's ci-poke subscription, which just starts
+      # the ci-stats collector; that reads back over its own read_api tokens. job_events IS wanted
+      # here, in deliberate contrast to the doorbell's job_events:false: per-stage granularity
+      # out-of-band is the whole point, and the ~6x delivery multiplication lands on ntfy + the
+      # subscriber's 5s debounce — never inside a pipeline.
+      ciPoke = project: { inherit project; url = "https://ntfy.manamesh.org/manamesh-ci-poke"; events = [ "pipeline" "job" ]; branch = null; body = ci; };
+      # [[recording-pipeline-pokes]] (ADR-0038 amendment 2026-08-27): push-to-main on the
+      # queue-carrying CONTENT repos -> the topic obsidianai's scanner subscribes to. Without it the
+      # scanner sleeps to the next full hour. The queue lives on main; session/* pushes are noise.
+      scanPoke = project: { inherit project; url = "https://ntfy.manamesh.org/obsidianai-scan"; events = [ "push" ]; branch = "main"; body = push; };
+    in
+    [ (ciPoke "manamesh/manamesh") (ciPoke "edgewalk/edgewalk") ]
+    # ONLY the repos whose main carries recording-jobs/pending (verified 2026-08-27: the
+    # -recordings twins have no queue at all), and NOT campaigns/obsidianbuddy — the morning
+    # briefing's 07:00 pickup is a decision (ADR-0046 "every full hour"), not a wait to shorten.
+    ++ map scanPoke [
+      "campaigns/descent-into-avernus"
+      "campaigns/pirate-campaign"
+      "campaigns/meeting-minutes"
+      "campaigns/avernus-dm-vault"
+    ]
+    # forgepi's repo lives on THIS GitLab, so its pokes are this file's ([[pi-deploy-poke]]): its
+    # `main` moved -> buildpi and msa2 build it, and forgepi pulls. Made by hand 2026-08-18,
+    # adopted here 2026-10-12 — the loop finds a hook by its address.
+    ++ [
+      { project = "manamesh/forgepi"; url = "https://ntfy.manamesh.org/forgepi-deploy"; events = [ "push" ]; branch = "main"; body = push; }
+      { project = "manamesh/forgepi"; url = "https://ntfy.manamesh.org/manamesh-builders"; events = [ "push" ]; branch = "main"; body = push; }
+    ];
+
   # access-level names map to Gitlab::Access in the driver (guest 10 .. owner 50).
   users = {
     # root — the omnibus installer admin (GITLAB_ROOT_PASSWORD, app/gitlab/compose.yaml).
@@ -282,6 +326,7 @@ in
         -e USERS_JSON=${lib.escapeShellArg (builtins.toJSON users)} \
         -e OAUTH_APPS_JSON=${lib.escapeShellArg (builtins.toJSON oauthApps)} \
         -e SYNC_POKES_JSON=${lib.escapeShellArg (builtins.toJSON syncPokes)} \
+        -e POKES_JSON=${lib.escapeShellArg (builtins.toJSON pokes)} \
         -e EDGEWALK_HOOK_URL \
         gitlab gitlab-rails runner - <<'RUBY'
       require "json"
@@ -379,103 +424,48 @@ in
         end
       end
 
-      # --- CI poke webhooks ([[hub-ci-poke]]): pipeline + job events -> the mesh ntfy topic ---
-      # The poke carries ZERO capability (the ADR-0008 amendment posture): its content is never
-      # read — msa2's ci-poke subscription just starts the ci-stats collector, which reads back
-      # over its own read_api tokens. So the URL is a plain literal (no key to rotate, unlike the
-      # Kestra doorbell above), and job_events IS wanted here, in deliberate contrast to the
-      # doorbell's job_events:false: per-stage granularity out-of-band is the whole point, and
-      # the ~6x delivery multiplication lands on ntfy + the subscriber's 5s debounce — never
-      # inside a pipeline. The forge's twin hook is a DB-side object (app/gitlab/README.md).
-      poke_url = "https://ntfy.manamesh.org/manamesh-ci-poke"
-      ["manamesh/manamesh", "edgewalk/edgewalk"].each do |path|
-        proj = Project.find_by_full_path(path)
+      # --- poke webhooks: ensure-exists + assert (the `pokes` list in nix: ci-poke, enqueue-poke
+      #     and forgepi's two; forgepi's own driver runs the same loop for the forge's) ---
+      # Found by ADDRESS, so a hook made by hand is adopted in place and never doubled. Every
+      # event flag is asserted, the ones a poke must NOT have included (a hook defaults to
+      # push_events: true). custom_webhook_template makes the message EMPTY of the event, not
+      # merely unread. The address is a plain topic with no key in it, so naming the topic in the
+      # log is safe — unlike the doorbell's above.
+      POKE_EVENTS = %w[push tag_push merge_requests issues confidential_issues note wiki_page
+                       pipeline job deployment releases].freeze
+      JSON.parse(ENV.fetch("POKES_JSON")).each do |poke|
+        label = "#{poke["project"]} -> #{poke["url"].split("/").last}"
+        proj = Project.find_by_full_path(poke["project"])
         if proj.nil?
           # Doorbell posture: a from-scratch rebuild may not have the project yet (the mirror
           # push creates manamesh/manamesh). Converges on a later switch.
-          puts "#{path} not found; skipping ci-poke webhook assert"
+          puts "#{label}: project not found; skipping poke webhook assert"
           next
         end
-        hook = proj.hooks.find { |h| h.url.to_s == poke_url } || proj.hooks.new
-        poke_want = {
-          url: poke_url,
-          pipeline_events: true,
-          job_events: true,               # per-stage pokes; the subscriber debounce collapses the burst
-          push_events: false,             # (a hook defaults to push_events: true — assert it OFF)
-          tag_push_events: false,
-          merge_requests_events: false,
-          issues_events: false,
-          confidential_issues_events: false,
-          note_events: false,
-          wiki_page_events: false,
-          deployment_events: false,
-          releases_events: false,
+        hook = proj.hooks.find { |h| h.url.to_s == poke["url"] } || proj.hooks.new
+        want_hook = {
+          url: poke["url"],
+          custom_webhook_template: poke["body"],
           enable_ssl_verification: true   # real ACME wildcard on ntfy-nginx; never disable this
         }
-        poke_drift = poke_want.reject { |k, v| hook.persisted? && hook.public_send(k) == v }
-        if poke_drift.empty?
-          puts "#{path} ci-poke webhook already converged"
+        want_hook[:push_events_branch_filter] = poke["branch"] if poke["branch"]
+        POKE_EVENTS.each { |e| want_hook[:"#{e}_events"] = poke["events"].include?(e) }
+        drift_hook = want_hook.reject { |k, v| hook.persisted? && hook.public_send(k) == v }
+        if drift_hook.empty?
+          puts "#{label}: poke webhook already converged"
         else
-          poke_drift.each { |k, v| hook.public_send("#{k}=", v) }
+          drift_hook.each { |k, v| hook.public_send("#{k}=", v) }
           hook.save!
-          puts "#{path} ci-poke webhook asserted: #{poke_drift.keys.join(", ")}"
+          puts "#{label}: poke webhook asserted: #{drift_hook.keys.join(", ")}"
         end
         # Re-arm an auto-disabled hook on switch (the doorbell precedent). Between switches the
-        # auto-disable gap stays NAMED, not covered — shared with deploy-event-poke.
+        # auto-disable gap stays NAMED, not covered — shared with deploy-event-poke — and a hook's
+        # own alert_status is not the signal: it was measured to stay green through dropped
+        # deliveries ([[deploy-event-poke]] 2026-08-16). The enqueue chain watches ITSELF instead:
+        # recording-stats compares a queued job-file's landing time with what the subscriber heard.
         if hook.persisted? && (hook.recent_failures.to_i > 0 || !hook.disabled_until.nil?)
           hook.update!(recent_failures: 0, disabled_until: nil)
-          puts "#{path} ci-poke webhook re-armed (was backing off after delivery failures)"
-        end
-      end
-
-      # --- recording enqueue pokes ([[recording-pipeline-pokes]], ADR-0038 amendment 2026-08-27):
-      #     push-to-main on the queue-carrying CONTENT repos -> the topic obsidianai's scanner
-      #     subscribes to. Without it the scanner sleeps to the next full hour. ---
-      # Same zero-capability posture as the ci-poke above: the payload is never read, the
-      # subscriber just scans the queues it already trusts. ONLY the repos whose main carries
-      # recording-jobs/pending (verified 2026-08-27: the -recordings twins have no queue at all),
-      # and NOT campaigns/obsidianbuddy — the morning briefing's 07:00 pickup is a decision
-      # (ADR-0046 "every full hour"), not a wait to shorten.
-      scan_url = "https://ntfy.manamesh.org/obsidianai-scan"
-      ["campaigns/descent-into-avernus", "campaigns/pirate-campaign",
-       "campaigns/meeting-minutes", "campaigns/avernus-dm-vault"].each do |path|
-        proj = Project.find_by_full_path(path)
-        if proj.nil?
-          puts "#{path} not found; skipping enqueue-poke webhook assert"
-          next
-        end
-        hook = proj.hooks.find { |h| h.url.to_s == scan_url } || proj.hooks.new
-        scan_want = {
-          url: scan_url,
-          push_events: true,
-          push_events_branch_filter: "main",  # the queue lives on main; session/* pushes are noise
-          pipeline_events: false,
-          job_events: false,
-          tag_push_events: false,
-          merge_requests_events: false,
-          issues_events: false,
-          confidential_issues_events: false,
-          note_events: false,
-          wiki_page_events: false,
-          deployment_events: false,
-          releases_events: false,
-          enable_ssl_verification: true   # real ACME wildcard on ntfy-nginx; never disable this
-        }
-        scan_drift = scan_want.reject { |k, v| hook.persisted? && hook.public_send(k) == v }
-        if scan_drift.empty?
-          puts "#{path} enqueue-poke webhook already converged"
-        else
-          scan_drift.each { |k, v| hook.public_send("#{k}=", v) }
-          hook.save!
-          puts "#{path} enqueue-poke webhook asserted: #{scan_drift.keys.join(", ")}"
-        end
-        # Re-arm on switch (the doorbell precedent). Between switches the chain watches ITSELF:
-        # recording-stats compares a queued job-file's landing time with what the subscriber
-        # heard — a hook's own alert_status was measured to stay green through dropped
-        # deliveries ([[deploy-event-poke]] 2026-08-16), so it is not the signal.
-        if hook.persisted? && (hook.recent_failures.to_i > 0 || !hook.disabled_until.nil?)
-          hook.update!(recent_failures: 0, disabled_until: nil)
-          puts "#{path} enqueue-poke webhook re-armed (was backing off after delivery failures)"
+          puts "#{label}: poke webhook re-armed (was backing off after delivery failures)"
         end
       end
 
