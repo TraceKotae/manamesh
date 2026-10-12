@@ -1227,6 +1227,15 @@ start --no-block manamesh-deploy-pull`; watch `/api/host.deploy` (no login) to `
 `applied`. A staged landing then needs a press to run the ladder — the standing-debt check finds
 it on every wave host; a boot-time finalize that clears reads `applied` with nothing more to do.
 
+Done so on 2026-10-12 for a landing outside a press ([[silverbullet-sync-space-lua-fence]]: msa2 had
+rolled `a738bb11` back for a collector that was failing before the switch): with two finished runs of
+the collector in its journal the record was removed and the pull started, and msa2 said *switched …
+and healthy* 25 s later. ⚠ `tools/merge-watch.sh watch <sha>`, started beside the pull, ended `RED`
+four seconds in — on the `deploy_msa2` row's last red, pushed before the record was removed — and
+said `LANDED` when run again after the box's next push
+([[merge-watch-red-from-before-the-clearing]]). Until that is fixed, watch `/api/host.deploy` as
+above and run the watcher once the row has moved.
+
 ### A rebase in the state file is normal — it means someone else landed ([[press-merge-rebase]])
 
 `4-merge: manamesh: main moved under the gate — rebasing (1/2) and re-gating` is the press

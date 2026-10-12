@@ -108,6 +108,28 @@ since 2026-08-23, so expect a different container name, not a different mechanis
 stop→start its pod). A *genuine* re-pin case (controller upgrade) presents with the
 controller reachable and `ip route get` showing `via 192.168.28.1 dev enp4s0`.
 
+**The same exit 4 with a clean route: another device at the controller's address** (measured
+2026-10-11, [[triangle-containment]]). The route went through the gateway (`via 192.168.28.1 dev
+enp3s0` that day) and no docker network sat in `192.168.*`, and the pin still refused — rightly: after
+the estate had been off, the switch answered at `192.168.0.2` and the controller sat at
+`192.168.0.4`. Do **not** re-pin, and do not point the collector at the new address: the gear gets
+its addresses back. To tell the cases apart, ask the address what it is, which sends no credential:
+
+```sh
+curl -sk --max-time 8 https://192.168.0.2/api/info      # the controller: JSON with controllerVer; a switch: TP-Link's 501 page
+curl -skI --max-time 8 https://192.168.0.2/ | grep -i '^server:'    # `Web Switch` is the switch
+OMADA_HOST=192.168.0.4 omada-stats --show-pin           # a neighbour that prints the pinned fingerprint IS the controller
+```
+
+While the collector fails this way it fails every ninety seconds for as long as the wall asks for its
+card, and a landing on msa2 whose switch one of those runs falls into is rolled back
+([[deploy-apply-unrelated-unit-quarantine]]). When nothing asks, its start is skipped and the unit
+shows no failure at all — 211 failures and not one failed unit on 2026-10-12 — so a clean
+`systemctl --failed` does not say it is cured. A run that finished does:
+`journalctl -b -u omada-stats | grep Finished`. It was cured on 2026-10-12 by powering the estate
+off and restarting the routers (Daniel): the controller answered at `192.168.0.2` again, the switch
+at `192.168.0.3`, and the first run after msa2's boot finished.
+
 ## The WAN interface: `eth0` — ifIndex `2` on firmware 1.2.1
 
 ⭐ **The ifIndex is firmware-coupled, and the gateway takes firmware unattended.** The

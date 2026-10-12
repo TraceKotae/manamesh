@@ -135,6 +135,13 @@
   refusing, so what SilverBullet leaves alone in a comment or a code span is turned away too; a
   carriage return is read both ways the client reads one; and the row's token is the one it had,
   `turned-away-N`.
+  **Landed 2026-10-12** as !1159, merged the evening before: msa2 rolled it back that night for a
+  collector that was failing before the switch and that the change does not touch
+  ([[deploy-apply-unrelated-unit-quarantine]]), and took it in the morning, the quarantine cleared
+  at Daniel's word once the collector ran. Fired there the same hour in the Research space: a
+  block written in the space crossed to the vault's repo, the vault's edit of the prose beside it
+  came back, and the vault's change to the block and a vault-side note with a block were turned
+  away, the row red once ([[silverbullet-sync-space-lua-fence]]'s Log has the run).
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, the default),
   [0075](0075-store-built-images.md) (the image is a nix recipe),
   [0091](0091-silverbullet-pages-written-together.md) (the SilverBullet it serves),

@@ -131,6 +131,14 @@ file that cannot cross, when it carries code the twin's own files do not already
   opens them in the client the image ships; a file that ran there and that this worker would have
   carried fails the gate (`app/silverbullet/tools/code-check.py`), at the press that moves
   SilverBullet. The suite's `test_code.py` holds the passes themselves.
+- **Fired on msa2 on 2026-10-12**, in the Research space, with a scratch page that is gone again. A
+  page with a `space-lua` block and a `${…}`, written in the space, was in the twin and in the vault's
+  repo 40 s later — SilverBullet waits 30 s before it commits. The vault's edit of the prose beside
+  the block was back in the twin 3 s after its push, and in the space's folder. The vault's change to
+  the block, and a note with a block written on the vault's side, were both turned away in the words
+  above, the twin unchanged; the row said `research-de:turned-away-2` at the reporter's next tick,
+  four and a half minutes after the pass. With both undone the worker's own word was empty five
+  seconds later and the row green at the tick after ([[silverbullet-sync-space-lua-fence]]'s Log).
 
 **What it does not close:**
 
