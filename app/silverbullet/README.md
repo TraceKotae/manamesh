@@ -265,6 +265,14 @@ sync worker's guards — was put to Daniel on 2026-10-11 ([[silverbullet-twin-di
 twins move to a GitLab group of their own, where the `campaigns` tokens are no members
 ([[silverbullet-twins-own-group]]).
 
+**Since 2.12.1 the server refuses a dot segment too** (on msa2 since 2026-10-12, by press). Upstream
+fixed it after the estate's report: a `/.fs` path with a segment that opens with a dot answers 404,
+any method — read in the release's one commit and measured that day on the published image, the server
+alone on one folder with no login, where 2.12.0 had read, written and deleted `.git/config`. On the pod
+nginx answers first, 403, so the server's own refusal stands behind the one above and is never reached
+through the front door; `checks.silverbullet-fs-refusal` holds nginx's, and nothing in the gate fires
+the server's.
+
 **An `.html` file from a space is shown and runs nothing** (ADR-0091 amended 2026-10-12;
 [[silverbullet-html-file-runs-as-page]]). The server hands out a file by its extension's type, and an
 `.html` or `.htm` file as a web page with nothing that stops its scripts (`handlers/fs.rs`,
@@ -608,16 +616,48 @@ Before the MR the release is tried on a copy of the data folder (§Trying the im
 Measured at that move: the pod was away for seven seconds, and of the data folder's stored settings one
 value changed, `admin`'s `lastLogin`.
 
-**After a release has moved, a browser may go on running the old client.** The page is served by its
-service worker from the browser's own cache, compares its version with the one the server names
-(`X-Server-Version` on `/.ping`), and says *"A new version of SilverBullet client is available. A reload
-or two is required to update."* On 2026-10-06 Daniel's browser took the new client on the primary name,
-where he had signed out — signing out removes the worker — and on `sb-research.manamesh.org` did not
-through five reloads: the pod's log has no request for `/service_worker.js` from that name until his
-**hard reload** (Ctrl+Shift+R), which fetched it. Upstream's own way out is `?resetClient=1` on any
-address of the space: it wipes the browser's copy and its worker and syncs again, and edits that have
-not reached the server are lost with it. Each name has a worker of its own, and so has each device; a
-phone's installed app has not been looked at ([[silverbullet-client-stale-after-move]]).
+**After a release has moved, an open tab says so and takes the new client with two plain reloads, a few
+seconds apart.** The page is served by its service worker from the browser's own cache. The worker asks
+`/.ping` every five seconds, and once the server names another version (`X-Server-Version`) than the
+page was built with, the page says *"A new version of SilverBullet client is available. A reload or two
+is required to update."* What a reload then does was measured on the move to 2.12.1 (2026-10-12: Chrome
+154 on NixMain under both names, Chrome 155 on Android, Chromium 154 in the rig):
+
+- **The first reload** shows the old client and the message again. About two seconds after it the
+  browser asks for `/service_worker.js` by itself, finds it changed and downloads the new client's
+  files, some fifty of them. Left alone, the tabs had asked for nothing in the eleven minutes before.
+- **A reload that comes inside that download is served by the old worker once more.** On the phone the
+  second reload came four seconds after the first, and it took a third.
+- **Once the new worker is installed, the next reload brings the new client** and the message is gone.
+  Without that reload the new worker waits behind the open page and takes over by itself after five
+  minutes, the browser's limit — seen to the second under both names; the open page goes on showing the
+  message until it is reloaded.
+
+So: reload, count to ten, reload. No hard reload, no sign-out and no `?resetClient=1` was needed on the
+desktop or on the phone. A tab that is off the mesh — a phone whose screen went dark — shows no message
+until it is back, because it cannot ask. Each name has a worker of its own, and so has each device. An
+installed app was not looked at: nobody on the estate uses one.
+
+**2026-10-06 was different, and why is not known.** On the move to 2.12.0, the release that changed how
+sign-in works, Daniel's browser took the new client on the primary name, where he had signed out —
+signing out removes the worker — and on `sb-research.manamesh.org` did not through five reloads: the
+pod's log had no request for `/service_worker.js` from that name until a **hard reload** (Ctrl+Shift+R).
+Four runs in the rig, that day's own pair of releases among them, and the live move of 2026-10-12 did not
+bring that state back; the one condition not replayed is a session ended by a sign-out on the primary
+name ([[silverbullet-client-stale-after-move]], closed — reopened if it recurs). A tab that keeps the
+message through three reloads ten seconds apart is looked at before it is healed:
+
+- the two blocks for the pod's names in `chrome://serviceworker-internals` — whether a worker is
+  waiting, and which clients the active one has (a page's plug workers show there without an address);
+- the pod's log, **within two days** — msa2's journal kept this container's lines for less:
+  `TZ=UTC journalctl CONTAINER_NAME=silverbullet-nginx --since '<time>'` on msa2. The log names no
+  host. The browser's own check for a new worker carries `Referer: https://<name>/service_worker.js`,
+  and so does everything the worker fetches; a page's start carries none, and only the size of
+  `/.config`'s answer tells the two names apart.
+
+Then a hard reload fetches the new client. Upstream's own way out is `?resetClient=1` on any address of
+the space: it wipes the browser's copy and its worker and syncs again, and edits that have not reached
+the server are lost with it.
 
 What this page cites from 2.11.1's source — `handlers/proxy.rs`, `handlers/fs.rs`, `multi/registry.rs`,
 `revisions/git.rs` and `server-common/src/space/disk.rs` — is unchanged in 2.12.0: the same files,

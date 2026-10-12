@@ -1070,6 +1070,17 @@ landing complete and the Pi round never started. On 2026-10-09 `hosts_msa2` had 
 started by hand inside the drain (`systemctl start estate-gc.service`: 92 s, 21 G), let that
 run end green ([[press-one-run-proof]]'s closing Log).
 
+**A green row one step under its limit is read too — msa2's root disk above all.** The host
+row turns red at 90 and reads `df`'s percentage, which rounds up: 89.01 is 90. On 2026-10-12
+all 76 rows were green at the button, msa2 at 89; the landing itself — a GitLab image, four
+other recipes, one more generation — took it to 89.5, and `6-gatus` waited on
+`root-disk-90pct`. The cleanup had run that night and found 5.9 G more in the drain, 2.1 G
+short of reading 89; the run ended green only because a model download of 2026-09-07 in
+root's cache (2.9 G), which nothing mounted or named, was deleted by hand at Daniel's word,
+nine minutes before the wait would have ended red. So before the button:
+`ssh root@msa2 'df --output=pcent /'`, and at 89 the space is made first — the cleanup frees
+only what has become garbage since its own last run ([[msa2-root-disk-at-the-press]]).
+
 Converge-window reds are **load, not outage**: a box switching its own generation
 starves its publisher (watchpi's measured worst case: 7m38s converge on 1 GB, Gatus
 starved, multi-row red storm, self-cleared), and heartbeat rows lapse during the
