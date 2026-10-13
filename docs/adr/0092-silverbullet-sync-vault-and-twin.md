@@ -142,6 +142,20 @@
   block written in the space crossed to the vault's repo, the vault's edit of the prose beside it
   came back, and the vault's change to the block and a vault-side note with a block were turned
   away, the row red once ([[silverbullet-sync-space-lua-fence]]'s Log has the run).
+- Amended: 2026-10-13 — **the twins get a group of their own, and that group is declared**
+  (Consequences; session 22 of [[research-silverbullet]], [[silverbullet-twins-own-group]]). Daniel's
+  calls for it: the name, *"silverbullet-twins"*; how it comes to be, *"Ideally we declare it.; If we
+  cant we will do it as you recommended."* — by hand and recorded had been the agent's recommendation,
+  as every group and project on that GitLab is; and to a check that nobody else is added to it,
+  *"Since we declare the group I dont think we need the check task for additional members. Gitlab I
+  currently dont see as an attack vector since its usergroup is small, trusted and will remain small
+  and trusted."* So `hosts/msa2/gitlab-users.nix` makes the group when it is missing and asserts it
+  private and closed to sharing with other groups, with Daniel its one member, as Owner; the two
+  SilverBullet accounts stay direct members of each twin, from the vault list. Memberships stay
+  additive there as everywhere in that file. The create path is plain model calls — the unit's own
+  rule — and was run on that instance inside a rolled-back transaction first, every branch once.
+  What stays a hand step is a project's move into the group: GitLab's transfer is a service of its
+  own, and that unit makes no project and moves none.
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, the default),
   [0075](0075-store-built-images.md) (the image is a nix recipe),
   [0091](0091-silverbullet-pages-written-together.md) (the SilverBullet it serves),

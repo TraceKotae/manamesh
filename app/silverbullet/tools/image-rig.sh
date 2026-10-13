@@ -15,15 +15,19 @@
 # Needs on PATH: bash, git, curl, python3 with yaml, openssl, nginx, jq; git-lfs is given by path.
 #
 #   rig_up <image.tar> <compose.yaml> <nginx.conf> <git-lfs> <work dir>
-#       -> RIG ROOTFS DATA SB_PORT FRONT_PORT FRONT_CERT PRIMARY SPACE_HOST TWIN_URL TWIN_WORK ADMIN_PW_FILE
-#          PROVIDER_ID ISSUER IMAGE_VERSION, the server answering on 127.0.0.1:$SB_PORT and the front
-#          on 127.0.0.1:$FRONT_PORT; everything stopped again when the caller exits
+#       -> RIG ROOTFS DATA SB_PORT FRONT_PORT FRONT_CERT PRIMARY SPACE_HOST TWIN_DIR TWIN_URL TWIN_WORK
+#          ADMIN_PW_FILE PROVIDER_ID ISSUER IMAGE_VERSION, the server answering on 127.0.0.1:$SB_PORT and
+#          the front on 127.0.0.1:$FRONT_PORT; everything stopped again when the caller exits
 #   rig_server_start / rig_server_stop   the server alone (a scenario restarts it)
 #   rig_seat <command…>                  run a program as the server's seat would: the seat's environment,
 #                                        where msa2's programs run theirs through `docker exec` — the
 #                                        bundles' `"seat": []` says the sandbox is the seat
-#   rig_bundle <file> / rig_watch_bundle <file> <state file>   the two msa2 programs' input, the rig's shape
-#   rig_twin_head / rig_space_head       where the twin and the space's clone stand
+#   rig_bundle <file> [former address] / rig_watch_bundle <file> <state file>
+#                                        the two msa2 programs' input, the rig's shape, for the twin at
+#                                        $TWIN_URL; a former address is what a declaration names when the
+#                                        twin has moved (hosts/msa2/silverbullet-users.nix, `formerly`)
+#   rig_twin_head / rig_space_head       where the twin ($TWIN_DIR — a scenario that moves it sets both
+#                                        that and TWIN_URL) and the space's clone stand
 #   rig_down                             stop everything (rig_up traps it on EXIT)
 
 rig_say() { echo "rig: $*"; }
@@ -176,8 +180,9 @@ CONF
 }
 
 rig_twin() { # a bare repository standing in for the twin on GitLab, with a vault-like tree and one LFS-routed file
-  git init -q --bare -b main "$RIG/twin.git"
-  TWIN_URL="file://$RIG/twin.git"
+  TWIN_DIR=$RIG/twin.git
+  git init -q --bare -b main "$TWIN_DIR"
+  TWIN_URL="file://$TWIN_DIR"
   TWIN_WORK=$RIG/twin-work
   git init -q -b main "$TWIN_WORK"
   printf '*.pdf filter=lfs diff=lfs merge=lfs -text\n' > "$TWIN_WORK/.gitattributes"
@@ -195,18 +200,21 @@ rig_twin() { # a bare repository standing in for the twin on GitLab, with a vaul
   rig_say "twin: $TWIN_URL at $(rig_twin_head | cut -c1-8), the PDF an LFS pointer with its object uploaded"
 }
 
-rig_twin_head() { git --git-dir="$RIG/twin.git" rev-parse refs/heads/main; }
+rig_twin_head() { git --git-dir="$TWIN_DIR" rev-parse refs/heads/main; }
 rig_space_head() { git -C "$DATA/spaces/research-de" rev-parse HEAD 2>/dev/null || echo none; }
 
-rig_bundle() { # <file> — the accounts check's input, msa2's shape
-  python3 - "$1" <<PY
-import json, os
+rig_bundle() { # <file> [former address] — the accounts check's input, msa2's shape
+  python3 - "$1" "${2:-}" <<PY
+import json, os, sys
+sync = {"vault": "research-de", "url": "$TWIN_URL", "branch": "main", "pullIntervalSecs": 3600}
+if sys.argv[2]:
+    sync["formerly"] = sys.argv[2]
 json.dump({
     "users": {"daniel": {"fullName": "Daniel", "email": "daniel@example.invalid", "enabled": True}},
     "spaces": {
         "Notes": {"binding": {"prefix": ""}, "members": ["daniel"]},
         "Research DE": {"binding": {"host": "$SPACE_HOST"}, "members": ["daniel"], "folder": "spaces/research-de",
-                             "sync": {"vault": "research-de", "url": "$TWIN_URL", "branch": "main", "pullIntervalSecs": 3600}},
+                             "sync": sync},
     },
     "provider_id": "$PROVIDER_ID", "issuer": "$ISSUER", "password_file": "$ADMIN_PW_FILE",
     "address": "127.0.0.1", "port": $FRONT_PORT, "seat": [], "data_dir": "$DATA",
@@ -264,6 +272,6 @@ rig_up() { # <image.tar> <compose.yaml> <nginx.conf> <git-lfs> <work dir>
   rig_twin
   rig_server_start
   rig_front "$3"
-  export RIG ROOTFS DATA FRONT_CERT PRIMARY SPACE_HOST TWIN_URL TWIN_WORK ADMIN_PW_FILE PROVIDER_ID ISSUER IMAGE_VERSION
+  export RIG ROOTFS DATA FRONT_CERT PRIMARY SPACE_HOST TWIN_DIR TWIN_URL TWIN_WORK ADMIN_PW_FILE PROVIDER_ID ISSUER IMAGE_VERSION
   export CURL_CA_BUNDLE=$FRONT_CERT
 }

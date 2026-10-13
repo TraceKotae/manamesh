@@ -92,6 +92,18 @@
   [0011](0011-backups-kopia.md) (backup-by-default),
   [0014](0014-storage-layout.md) (data on NVMe)
 - Amended: 2026-10-12 — **a web page from a space is shown and runs nothing** ([[silverbullet-html-file-runs-as-page]]; Daniel: *"inert sounds good"*, over a download). The file API hands out an `.html` or `.htm` file as a web page under the space's own name, with nothing that stops its scripts, so a saved web page that reaches a space — a member's drop, or the vault's repo — ran as whoever opened its address. Like the two refusals of 2026-10-06 and 2026-10-11 it is held at the pod's front door, the one place every such file passes whoever put it there: nginx sends an answer that is a space's file, of a type a browser shows as a document that can carry script, with `Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:` (`app/silverbullet/config/nginx.conf`, `$sb_page_policy`). **A space's file is told two ways and either is enough** — the request began with `/.fs/`, or the server marked its answer with `X-Permission` — because the app's own pages are `text/html` too and must never get the policy; the type alone cannot decide. `text/javascript` and `text/css` are left alone: the client starts a plug as a worker from the file API. **Known limit:** the server's 304 names no type and so carries no policy; a browser that kept a copy of such a file from before the rule uses that copy's headers until it fetches the file anew. Held by `checks.silverbullet-page-policy` (the shapes of answer, both nginx lines, two contrasts) and by `checks.silverbullet-code`, which opens such files in the client's own browser and fails if a script ran.
+- Amended: 2026-10-13 — **a space follows a repository that moved, when the declaration names the address
+  it had** (decision 5; session 22 of [[research-silverbullet]], [[silverbullet-twins-own-group]]). Decision
+  5 has a folder that is there never changed, and the accounts check failed on a clone or a Git sync that
+  led anywhere but the declared address — which rolled back the landing that changes a twin's address.
+  Daniel, to the one exception: *"ADR 91 exception: ok"*. A space's `sync` may name the address its
+  repository had (`formerly`), for the one landing that moves it; the check then moves Git sync from that
+  address to the declared one by the Dashboard's own draft, connection check and apply, and from no
+  other. Read at 2.12.1's source and fired in the gate's rig before anything was built on it: the apply
+  itself writes the new address into the clone's origin and keeps a fingerprint of the connection, and a
+  clone whose origin was changed by hand is refused at its next sync (`UnsafeTransport`). So the check
+  never rewrites an origin: the server does, behind its own connection check, and the unit reads the
+  clone again afterwards. `checks.silverbullet-image` holds the move against every release.
 
 ## Context
 
@@ -160,7 +172,8 @@ Read at the source, tag `2.11.1` (1340f73, 2026-09-22 — the newest on 2026-09-
    server's seat, where git has the token and Git LFS, and neither leaves it — creates the space over it,
    and connects its sync with the server's credentials. A folder that is there is never changed, and a
    space whose hostname or folder differs from its entry is a failure, never rewritten: which name leads
-   to which pages is a person's decision. The name is one more `server_name` on the pod's one nginx
+   to which pages is a person's decision. *(Amended 2026-10-13: a repository that moved is followed, when
+   the declaration names the address it had — the header's entry of that day.)* The name is one more `server_name` on the pod's one nginx
    block, so the `/.proxy` refusals of Consequences hold for it with no second copy.
 6. **Who reaches it.** `acc_silverbullet -> scar_silverbullet:443`, Daniel's four devices until the people
    he writes with are named — each a member of the group and an account in the same MR. Reaching the page

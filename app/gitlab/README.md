@@ -21,6 +21,11 @@ wildcard, no separate nginx/db container); the host wiring is in `hosts/msa2/ser
   `gitlab-rails runner` (zero credentials — no admin PAT). `root` is adopted in place; humans stay
   non-admin (the role split). Passwords never managed (the invite is `send_reset_password_instructions`);
   `enabled = false` ⇒ `state: blocked`; no auto-delete.
+  **One group is declared there too**, since 2026-10-13: `silverbullet-twins`, where the SilverBullet
+  twin of every vault lives (ADR-0092). The unit makes it when it is missing — plain model calls, like
+  everything in that driver — and asserts it private and closed to sharing with other groups, with
+  Daniel its one member. It is no row of the table of hand-made objects below; every other group and
+  every project still is.
 
 ## CI runner + instance settings (Phase 5.2b)
 

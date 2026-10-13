@@ -15,9 +15,15 @@
 #   * INSTANCE-WIDE OAUTH APPS (public/PKCE clients, e.g. the glab CLI) — asserted with a STABLE
 #     uid so a from-scratch rebuild reproduces the same client_id (glab's local config stays valid).
 #
+#   * DECLARED GROUPS (`groups` below; the twins' group is the first, 2026-10-13): a group this
+#     unit MAKES when it is missing and whose settings it asserts every run — private, and closed
+#     to sharing with other groups. Every other group and every project on this instance is made
+#     by hand through the API and recorded in app/gitlab/README.md's table; a project is never
+#     made or moved here (GitLab's create and transfer are services, see the driver note below).
+#
 # Boundaries (deliberate — the verbatim NC/Matrix contract):
-#   * ENSURE-EXISTS + ASSERT: creates missing users; re-asserts email / admin flag / lockdown /
-#     state / memberships every run. Nothing else.
+#   * ENSURE-EXISTS + ASSERT: creates missing users and declared groups; re-asserts email / admin
+#     flag / lockdown / state / memberships / a declared group's settings every run. Nothing else.
 #   * PASSWORDS ARE NEVER MANAGED. Creation sets a random throwaway + fires
 #     `send_reset_password_instructions` ONCE — the human sets their own from the invite link.
 #     A `bot = true` entry gets no mail at all: nobody signs in as it, so nobody holds its password.
@@ -109,6 +115,29 @@ let
       { project = "manamesh/forgepi"; url = "https://ntfy.manamesh.org/manamesh-builders"; events = [ "push" ]; branch = "main"; body = push; }
     ];
 
+  # The twins' group ([[silverbullet-twins-own-group]]; ADR-0092 amended 2026-10-13): where the
+  # SilverBullet twin of every vault lives. A twin is the repo a space runs code from — a
+  # `space-lua` block in it runs in every member's browser — and silverbullet-sync turns code,
+  # links and nested repositories away before they reach one. A push straight to a twin passes
+  # that worker by, so a twin lives where only the two SilverBullet accounts write: NOT in
+  # `campaigns`, whose group tokens — obsidianai's among them, readable to its agent — hold
+  # Maintainer on everything in it. The group's one member is Daniel, its Owner (his membership
+  # below); the two bots stay direct members of each twin, from the vault list. Named once here.
+  twinsGroup = "silverbullet-twins";
+
+  # Groups this unit makes when missing and asserts (the `groups` block in the driver). Each is
+  # private; `closed` adds the two sharing locks — no project in it can be shared with another
+  # group, and no outside group can be invited into it — so the way back in for another group's
+  # tokens is a setting this unit puts back at its next run. What is NOT asserted is that nobody
+  # else was added as a member: memberships stay additive, as for every group here (Daniel,
+  # 2026-10-13: this GitLab's users are few and trusted). The create path is plain model calls,
+  # run on this instance in a rolled-back transaction first (2026-10-13, 19.4.2): a group made
+  # so differed from one GitLab's own service made only in the settings set on purpose and in
+  # two fields no repository-only group uses.
+  groups = {
+    ${twinsGroup} = { name = twinsGroup; closed = true; };
+  };
+
   # access-level names map to Gitlab::Access in the driver (guest 10 .. owner 50).
   users = {
     # root — the omnibus installer admin (GITLAB_ROOT_PASSWORD, app/gitlab/compose.yaml).
@@ -136,6 +165,7 @@ let
       enabled = true;
       memberships = [
         { group = "campaigns"; access = "owner"; } # the DM owns the campaign repos
+        { group = twinsGroup; access = "owner"; } # the twins' group has one member (`groups` above)
         { project = "manamesh/manamesh"; access = "reporter"; } # reads the deployed monorepo mirror
         # forgepi's box config (ADR-0070 §4): the forge Pi's standalone repo lives on THIS
         # GitLab — manamesh will live on the box it configures, so it can never host it —
@@ -325,6 +355,7 @@ in
       export EDGEWALK_HOOK_URL="https://kestra.manamesh.org/api/v1/executions/webhook/manamesh/edgewalk-artifacts-hook/$(printf %s "$EDGEWALK_WEBHOOK_KEY_B64" | ${pkgs.coreutils}/bin/base64 -d)"
       ${docker} exec -i \
         -e USERS_JSON=${lib.escapeShellArg (builtins.toJSON users)} \
+        -e GROUPS_JSON=${lib.escapeShellArg (builtins.toJSON groups)} \
         -e OAUTH_APPS_JSON=${lib.escapeShellArg (builtins.toJSON oauthApps)} \
         -e SYNC_POKES_JSON=${lib.escapeShellArg (builtins.toJSON syncPokes)} \
         -e POKES_JSON=${lib.escapeShellArg (builtins.toJSON pokes)} \
@@ -531,6 +562,43 @@ in
         if app.new_record? || app.changed?
           app.save!
           puts "oauth app asserted: #{a["name"]}"
+        end
+      end
+
+      # --- GROUPS: ensure-exists + assert (the `groups` list in nix) ---
+      # BEFORE the accounts: a membership below names a group, and raises on one that is not
+      # there. Plain model calls, as everywhere in this driver: what Groups::CreateService does
+      # beyond them for a top-level group is the creator's membership (declared, below), an
+      # audit entry, default integrations (this instance has none) and a seeding of work-item
+      # defaults that a repository-only group does not use. A path a USER already holds —
+      # `silverbullet` is the bot's — fails validation, and that is fatal like every assert here.
+      JSON.parse(ENV.fetch("GROUPS_JSON")).each do |path, g|
+        group = Group.find_by_full_path(path)
+        if group.nil?
+          group = Group.new(name: g["name"], path: path, visibility_level: priv,
+                            organization: Organizations::Organization.default_organization)
+          group.build_namespace_settings
+          group.save!
+          puts "+ group #{path}: created"
+        end
+        raise "declared group #{path} is not a top-level group" unless group.parent_id.nil?
+        want_group = { visibility_level: priv }
+        want_group[:share_with_group_lock] = true if g["closed"]
+        drift_group = want_group.reject { |k, v| group.public_send(k) == v }
+        unless drift_group.empty?
+          drift_group.each { |k, v| group.public_send("#{k}=", v) }
+          group.save!
+        end
+        settings = group.namespace_settings || group.build_namespace_settings
+        if g["closed"] && !settings.prevent_sharing_groups_outside_hierarchy
+          settings.prevent_sharing_groups_outside_hierarchy = true
+          settings.save!
+          drift_group[:prevent_sharing_groups_outside_hierarchy] = true
+        end
+        if drift_group.empty?
+          puts "group #{path} already converged"
+        else
+          puts "group #{path} asserted: #{drift_group.keys.join(", ")}"
         end
       end
 

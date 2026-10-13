@@ -2,7 +2,8 @@
 
 Runs ON msa2 as root: `python3 check.py < bundle.json`. stdin is the bundle the unit built from the repo:
 {"users": {name: {"email", "fullName", "enabled"}}, "spaces": {name: {"binding", "members", and for a
-space kept equal with a repository: "folder", "sync": {"url", "branch", "pullIntervalSecs"}}},
+space kept equal with a repository: "folder", "sync": {"url", "branch", "pullIntervalSecs", and when that
+repository has moved, "formerly": the address it had}}},
 "provider_id": <uuid>, "issuer": <url>, "password_file": <path>, "address": <the pod's address>,
 "seat": <the command that runs a program inside the server's seat>}; a rig adds "port" (the TLS front's,
 where the pod's is 443) and "data_dir" (the data folder, where the pod's is /data). It signs in as the local
@@ -27,7 +28,9 @@ What it does, one line per verdict (OK / CONVERGED / NOTE / FAIL / DEFER):
           INSIDE the server's seat (`seat`), where git has the GitLab token and Git LFS — SilverBullet
           itself never clones, it adopts the clone it finds (2.11.1; measured in a rig, 2026-10-05). A
           folder that is there is never touched: it is asserted — a repository whose root it is, the
-          declared origin and branch, and Git LFS's hooks when it routes a file to LFS;
+          declared origin and branch, and Git LFS's hooks when it routes a file to LFS. One origin beside
+          the declared one is no failure: the address the declaration names as the repository's former
+          one (`formerly`) — a repository that moved, which step d follows;
        b. the space is created when missing (a NOTE) and asserted: its binding and folder, closed to
           visitors, no shell, not read-only, running. A binding or folder that differs is a FAIL, never
           rewritten: which hostname leads to which folder is a person's decision;
@@ -35,9 +38,16 @@ What it does, one line per verdict (OK / CONVERGED / NOTE / FAIL / DEFER):
           hostname no space is bound to, so only the name the sign-in page gives proves the binding (the
           app's manifest gave it too until 2.12.0, which hands that to nobody who is not signed in). A
           page that names no space is a FAIL of its own wording: the check could not look;
-       d. Git sync is connected when it never was, or its interval differs — the Dashboard's own draft,
-          check and apply, with the server's credentials — and asserted. A sync someone paused, or one
-          that leads elsewhere, is a FAIL;
+       d. Git sync is connected when it never was, when its interval differs, or when it leads to the
+          repository's declared former address — the Dashboard's own draft, check and apply, with the
+          server's credentials — and asserted. A sync someone paused, or one that leads anywhere else,
+          is a FAIL. A MOVE IS THE SERVER'S TO MAKE, never this script's: its apply writes the new
+          address into the clone's origin and keeps a fingerprint of the connection, and it refuses
+          every later sync of a clone whose origin was changed any other way (2.12.1,
+          multi/git_connection.rs `configure`, revisions/keys.rs `checked_envs_for_mode`). Its check
+          comes first — the new address reached, pushed to in a dry run, its history the clone's own —
+          and a check that fails leaves clone and sync where they were. After the apply the clone is
+          read again: an origin the server did not move is a FAIL;
        e. its members are converged to the declared, enabled accounts, each a writer, and asserted.
 
 Exit 0 = every line OK/CONVERGED/NOTE, or a DEFER; exit 1 = at least one FAIL; exit 2 = arguments refused.
@@ -213,8 +223,10 @@ def space_body(name: str, declared: dict, users: dict) -> dict:
 
 
 def clone_plan(name: str, facts: dict, declared: dict, data_dir: str = "/data") -> tuple[str, str]:
-    """A synced space's folder, as the seat reports it (`clone_facts`) -> ("ok" | "clone" | "fail", line).
-    A folder that is there is never changed: whatever is wrong with it is said, and a person looks."""
+    """A synced space's folder, as the seat reports it (`clone_facts`) -> ("ok" | "clone" | "move" |
+    "fail", line). A folder that is there is never changed here: whatever is wrong with it is said, and a
+    person looks. `move` is a clone right in everything but its origin, which is the address the
+    declaration names as the repository's former one: Git sync's own apply moves it (`ensure_sync`)."""
     path = f"{data_dir}/{declared['folder']}"
     sync = declared["sync"]
     if facts.get("exists") != "yes" or (facts.get("empty") == "yes" and facts.get("repo") != "yes"):
@@ -225,7 +237,8 @@ def clone_plan(name: str, facts: dict, declared: dict, data_dir: str = "/data") 
     if facts.get("toplevel") != path:
         wrong.append(f"its repository's root is {facts.get('toplevel')!r}: SilverBullet syncs only a space "
                      "whose folder is the root")
-    if facts.get("origin") != sync["url"]:
+    moved = bool(sync.get("formerly")) and facts.get("origin") == sync["formerly"] != sync["url"]
+    if facts.get("origin") != sync["url"] and not moved:
         wrong.append(f"its origin is {facts.get('origin')!r}, declared {sync['url']!r}")
     if facts.get("branch") != sync["branch"]:
         wrong.append(f"it is on {facts.get('branch')!r}, declared {sync['branch']!r}")
@@ -233,6 +246,9 @@ def clone_plan(name: str, facts: dict, declared: dict, data_dir: str = "/data") 
         wrong.append("it routes files to Git LFS and has no pre-push hook: a push would upload no file")
     if wrong:
         return "fail", f"{name!r}: the clone at {path} is not as declared — " + "; ".join(wrong)
+    if moved:
+        return "move", (f"{name!r}: {path} is a clone of {sync['formerly']}, the address this repository had "
+                        f"before it moved to {sync['url']}")
     return "ok", (f"{name!r}: {path} is a clone of {sync['url']} on {sync['branch']}"
                   + (", with Git LFS's hooks" if facts.get("lfs") == "yes" else ""))
 
@@ -250,7 +266,8 @@ def clone_failure(stderr: str) -> tuple[str, str]:
 
 def sync_plan(name: str, status: dict, sync: dict) -> tuple[str, str]:
     """GET /.dashboard/api/admin/spaces/<id>/git against the declaration -> ("ok" | "connect" | "fail", line).
-    Only a sync that was never connected, or whose interval differs, is connected here."""
+    Only a sync that was never connected, whose interval differs, or that leads to the repository's
+    declared former address is connected here."""
     if status.get("paused"):
         return "fail", f"{name!r}: Git sync is paused — resume it in the Dashboard, or say here why it rests"
     mode = status.get("credentialMode")
@@ -258,11 +275,16 @@ def sync_plan(name: str, status: dict, sync: dict) -> tuple[str, str]:
         return "connect", f"{name!r}: Git sync was never connected"
     if mode != "manual":
         return "fail", f"{name!r}: Git sync runs in mode {mode!r} — the declared one is the server's credentials"
-    if status.get("remoteUrl") != sync["url"] or status.get("branch") != sync["branch"]:
+    moved = (bool(sync.get("formerly")) and status.get("remoteUrl") == sync["formerly"] != sync["url"]
+             and status.get("branch") == sync["branch"])
+    if (status.get("remoteUrl") != sync["url"] or status.get("branch") != sync["branch"]) and not moved:
         return "fail", (f"{name!r}: Git sync leads to {status.get('remoteUrl')!r} on {status.get('branch')!r}, "
                         f"declared {sync['url']!r} on {sync['branch']!r}")
     if not status.get("enabled"):
         return "fail", f"{name!r}: Git sync is connected and not enabled"
+    if moved:
+        return "connect", (f"{name!r}: Git sync leads to {sync['formerly']!r}, the address this repository had "
+                           f"before it moved to {sync['url']!r}")
     if status.get("pullIntervalSecs") != sync["pullIntervalSecs"]:
         return "connect", (f"{name!r}: Git sync looks every {status.get('pullIntervalSecs')} s, declared "
                            f"{sync['pullIntervalSecs']} s")
@@ -394,6 +416,19 @@ def self_test() -> int:
     expect("clone: a detached head -> fail", plan(branch=""), "fail")
     expect("clone: LFS routed and no hook -> fail", plan(hooks="no"), "fail")
     expect("clone: no LFS, no hook -> ok", plan(lfs="no", hooks="no"), "ok")
+    # a repository that moved: the declaration names the address it had, and only that one is followed
+    there = {**twin, "url": "https://g/twins/x-sb.git", "formerly": "https://g/x-sb.git"}
+    moved = {**synced, "sync": there}
+    mplan = lambda **over: clone_plan("X", {**clone, **over}, moved)[0]  # noqa: E731
+    expect("clone: at the declared former address -> move", mplan(), "move")
+    expect("clone: at the new address, a former one declared -> ok", mplan(origin="https://g/twins/x-sb.git"), "ok")
+    expect("clone: at a third address, a former one declared -> fail", mplan(origin="https://g/other.git"), "fail")
+    expect("clone: at the former address on another branch -> fail", mplan(branch="side"), "fail")
+    expect("clone: at the former address without its LFS hook -> fail", mplan(hooks="no"), "fail")
+    expect("clone: at an old address no declaration names -> fail",
+           clone_plan("X", clone, {**synced, "sync": {**twin, "url": "https://g/twins/x-sb.git"}})[0], "fail")
+    expect("clone: the former address declared as the present one -> ok, nothing to move",
+           clone_plan("X", clone, {**synced, "sync": {**twin, "formerly": twin["url"]}})[0], "ok")
 
     expect("clone failed: the server away -> DEFER", clone_failure("fatal: unable to access 'https://g/': Failed to connect to g port 443 after 3 ms")[0], "DEFER")
     expect("clone failed: a name that does not resolve -> DEFER", clone_failure("fatal: unable to access 'https://g/': Could not resolve host: g")[0], "DEFER")
@@ -416,6 +451,18 @@ def self_test() -> int:
     expect("sync: another branch -> fail", syn(branch="side"), "fail")
     expect("sync: connected and not enabled -> fail", syn(enabled=False), "fail")
     expect("sync: nothing read back -> fail", sync_plan("X", {}, twin)[0], "fail")
+    msyn = lambda **over: sync_plan("X", {**live, **over}, there)[0]  # noqa: E731
+    expect("sync: at the declared former address -> connect", msyn(), "connect")
+    expect("sync: at the new address, a former one declared -> ok", msyn(remoteUrl="https://g/twins/x-sb.git"), "ok")
+    expect("sync: at a third address, a former one declared -> fail", msyn(remoteUrl="https://g/other.git"), "fail")
+    expect("sync: at the former address and paused -> fail", msyn(paused=True), "fail")
+    expect("sync: at the former address and not enabled -> fail", msyn(enabled=False), "fail")
+    expect("sync: at the former address on another branch -> fail", msyn(branch="side"), "fail")
+    expect("sync: at the former address with a deploy key -> fail", msyn(credentialMode="key"), "fail")
+    expect("sync: at an old address no declaration names -> fail",
+           sync_plan("X", live, {**twin, "url": "https://g/twins/x-sb.git"})[0], "fail")
+    expect("sync: the move's line names both addresses",
+           (lambda line: "https://g/x-sb.git" in line and "https://g/twins/x-sb.git" in line)(sync_plan("X", live, there)[1]), True)
 
     checked = {"kind": "ok", "reachable": True, "writable": True, "unrelated": False, "ahead": 0, "behind": 0}
     con = lambda **over: connection_verdict("X", {**checked, **over})[0]  # noqa: E731
@@ -523,8 +570,9 @@ def clone_facts(seat: list, path: str) -> dict:
     return dict(line.split("=", 1) for line in r.stdout.splitlines() if "=" in line)
 
 
-def ensure_clone(seat: list, name: str, declared: dict, data_dir: str = "/data") -> bool:
-    """-> may the space be created over this folder."""
+def ensure_clone(seat: list, name: str, declared: dict, data_dir: str = "/data") -> str:
+    """-> "ok" when the space may be created over this folder; "move" when it may and the clone still
+    names the repository's declared former address, which `ensure_sync` moves; "" when it may not."""
     path = f"{data_dir}/{declared['folder']}"
     sync = declared["sync"]
     plan, line = clone_plan(name, clone_facts(seat, path), declared, data_dir)
@@ -533,16 +581,21 @@ def ensure_clone(seat: list, name: str, declared: dict, data_dir: str = "/data")
         if r.returncode != 0:
             verdict, why = clone_failure(r.stderr)
             say(verdict, f"{name!r}: {why}")
-            return False
+            return ""
         say("NOTE", f"{name!r}: {path} cloned from {sync['url']}")
         plan, line = clone_plan(name, clone_facts(seat, path), declared, data_dir)
         if plan == "clone":
             plan, line = "fail", f"{name!r}: the clone ran and {path} is still not there"
+    if plan == "move":
+        say("NOTE", f"{line} — nothing is changed here: Git sync's own check and apply move it")
+        return "move"
     say("OK" if plan == "ok" else "FAIL", line)
-    return plan == "ok"
+    return "ok" if plan == "ok" else ""
 
 
-def ensure_sync(api: Api, name: str, sid: str, sync: dict) -> None:
+def ensure_sync(api: Api, name: str, sid: str, sync: dict) -> str:
+    """-> "ok" when Git sync is as declared at the end of it, "defer" when the repository's server did not
+    answer the connection check, "fail" otherwise."""
     base = f"/.dashboard/api/admin/spaces/{sid}/git"
     plan, line = sync_plan(name, api.ok("GET", base), sync)
     if plan == "connect":
@@ -556,13 +609,14 @@ def ensure_sync(api: Api, name: str, sid: str, sync: dict) -> None:
         if step != "apply":
             api.call("DELETE", f"{base}/draft/{draft['id']}")
             say("DEFER" if step == "defer" else "FAIL", why)
-            return
+            return "defer" if step == "defer" else "fail"
         api.ok("POST", f"{base}/draft/{draft['id']}/apply", {"version": draft["version"]}, timeout=120)
         say("CONVERGED", f"{line} -> connected ({why})")
         plan, line = sync_plan(name, api.ok("GET", base), sync)
         if plan == "connect":
             plan, line = "fail", f"{line} — after it was connected"
     say("OK" if plan == "ok" else "FAIL", line)
+    return "ok" if plan == "ok" else "fail"
 
 
 def answers_as(api: Api, name: str, declared: dict) -> tuple[str, str]:
@@ -621,7 +675,8 @@ def main(bundle: dict) -> None:
             say(*verdict)
         for name in sorted(spaces):
             d = spaces[name]
-            if "sync" in d and not ensure_clone(bundle["seat"], name, d, data_dir):
+            clone = ensure_clone(bundle["seat"], name, d, data_dir) if "sync" in d else "ok"
+            if not clone:
                 continue  # no folder to stand on: the space is neither made nor asked
             if name in missing:
                 ids[name] = api.ok("POST", "/.dashboard/api/admin/spaces", space_body(name, d, declared))["id"]
@@ -637,7 +692,14 @@ def main(bundle: dict) -> None:
                 continue  # a space that is not the declared one is not converged further
             say(*answers_as(api, name, d))
             if "sync" in d:
-                ensure_sync(api, name, sid, d["sync"])
+                synced = ensure_sync(api, name, sid, d["sync"])
+                if clone == "move" and synced == "ok":
+                    # the server's apply moved the connection: the clone is read again, and one whose
+                    # origin it left at the former address is a FAIL, never something this script mends
+                    plan, line = clone_plan(name, clone_facts(bundle["seat"], f"{data_dir}/{d['folder']}"), d, data_dir)
+                    if plan == "move":
+                        line = f"{line} — Git sync leads to the new address and the clone's origin was not moved with it"
+                    say("OK" if plan == "ok" else "FAIL", line)
             members = held.get("members") or {}
             if members_verdict(name, members, d, declared)[0] != "OK":
                 api.ok("PATCH", f"/.dashboard/api/admin/spaces/{sid}", {"members": wanted_members(d, declared)})

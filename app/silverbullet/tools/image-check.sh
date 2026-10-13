@@ -18,7 +18,15 @@
 #      error (the start that loses the race against the pod's interface on msa2); the look reads that
 #      status and tells SilverBullet to sync, which clears it — and does so even though the space is level;
 #   4. a sync that keeps failing after it was asked for is a finding: `sync-error-Nm` on the row, fired
-#      with the twin refusing the space's push, and gone once the push goes through.
+#      with the twin refusing the space's push, and gone once the push goes through;
+#   5. a twin that moved to another address ([[silverbullet-twins-own-group]]): the accounts check fails
+#      on a clone whose origin is not the declared address and changes nothing — unless the declaration
+#      names that origin as the repository's former address; then the Dashboard's own check and apply
+#      move the connection, the clone's origin with it, and the space and the twin follow each other
+#      at the new address, a Git LFS file included. A new address that holds another repository's
+#      history is refused by that check, and nothing is moved. The server's apply is the only thing
+#      that may move a clone's origin — it fingerprints the connection and refuses to sync a clone
+#      changed any other way — so a release whose apply stops doing so reds here.
 # Where a look's answer rests on the space's own sync status, the scenario first waits for that status
 # (`status_wait`): asked while the server is still syncing, the look reads no finding, and until 2026-10-12
 # scenario 4 asked in that moment and failed more often than not ([[silverbullet-image-check-race]]).
@@ -206,5 +214,77 @@ look || fail "the look crashed (above)"
 [ "$(rig_space_head)" = "$(rig_twin_head)" ] || fail "the space's commit did not reach the twin"
 git --git-dir="$RIG/twin.git" cat-file -e HEAD:"Written here.md" || fail "the page written in the space is not in the twin"
 
+# 5. the twin moves to another address
+origin_of() { rig_seat git -C "$DATA/spaces/research-de" remote get-url origin; }
+step "5a. the twin moves and the declaration names no former address: the accounts check fails, nothing is changed"
+settle || fail "the space did not settle before the twin moved"
+old_url=$TWIN_URL
+mv "$TWIN_DIR" "$RIG/twin-moved.git"
+TWIN_DIR=$RIG/twin-moved.git
+TWIN_URL="file://$TWIN_DIR"
+git -C "$TWIN_WORK" remote set-url origin "$TWIN_URL"
+rig_bundle "$RIG/bundle.json"
+if accounts; then fail "the accounts check passed on a clone whose origin is not the declared address (above)"; fi
+grep '^FAIL ' "$RIG/check.out" | grep -qF "its origin is '$old_url', declared '$TWIN_URL'" \
+  || fail "the accounts check did not name the clone's origin and the declared address (above)"
+grep -q -E '^(NOTE|CONVERGED) ' "$RIG/check.out" && fail "the failed run changed something (above)"
+[ "$(origin_of)" = "$old_url" ] || fail "the failed run moved the clone's origin: $(origin_of)"
+step "5b. the former address declared: the Dashboard's check and apply move the sync, and the clone's origin with it"
+rig_bundle "$RIG/bundle.json" "$old_url"
+accounts || fail "the accounts check failed on a declared move (above)"
+grep -q -E '^(FAIL|DEFER) ' "$RIG/check.out" && fail "a FAIL or DEFER line on a declared move (above)"
+grep '^NOTE ' "$RIG/check.out" | grep -qF "is a clone of $old_url, the address this repository had before it moved to $TWIN_URL" \
+  || fail "the accounts check did not say that the clone names the former address (above)"
+grep '^CONVERGED ' "$RIG/check.out" | grep -qF "Git sync leads to '$old_url', the address this repository had before it moved to '$TWIN_URL' -> connected" \
+  || fail "the accounts check did not move Git sync (above)"
+grep '^OK ' "$RIG/check.out" | grep -qF "Git sync with $TWIN_URL on main" || fail "Git sync does not lead to the new address after the move (above)"
+grep '^OK ' "$RIG/check.out" | grep -qF "is a clone of $TWIN_URL on main" || fail "the clone was not read again at the new address after the move (above)"
+[ "$(origin_of)" = "$TWIN_URL" ] || fail "the server's apply left the clone's origin at $(origin_of)"
+step "5c. the accounts check again: everything OK, nothing changed"
+accounts || fail "the run after the move failed (above)"
+if grep -q -E '^(FAIL|DEFER|NOTE|CONVERGED) ' "$RIG/check.out"; then fail "the run after the move was not all OK (above)"; fi
+[ "$(grep -c '^OK ' "$RIG/check.out")" = "$n_ok" ] || fail "the run after the move said $(grep -c '^OK ' "$RIG/check.out") OK lines, the first converged run $n_ok"
+step "5d. at the new address the space follows the twin, a Git LFS file included, and the twin the space"
+rig_watch_bundle "$RIG/watch.json" "$RIG/state.json"
+said=$(status_wait idle 60) || fail "$said"
+echo "$said"
+look || fail "the look crashed (above)"
+[ "$verdict" = green ] || fail "the look after the move said '$verdict', want green"
+{ printf '%%PDF-1.4 after the move\n'; head -c 3000 /dev/urandom; } > "$TWIN_WORK/moved.pdf"
+# the rig's own writer first takes what the space pushed in scenario 4, then pushes a routed file
+( cd "$TWIN_WORK" && rig_seat git pull -q --ff-only origin main && rig_seat git add moved.pdf \
+  && rig_seat git commit -q -m 'a file pushed to the moved twin' && rig_seat git push -q origin main ) > "$RIG/moved-push.log" 2>&1 \
+  || { cat "$RIG/moved-push.log"; fail "the rig could not push a file to the moved twin (above)"; }
+[ "$(git --git-dir="$TWIN_DIR" cat-file -p HEAD:moved.pdf | head -n 1)" = 'version https://git-lfs.github.com/spec/v1' ] \
+  || fail "the file pushed to the moved twin is not an LFS pointer: the scenario proves nothing of Git LFS"
+[ "$(rig_space_head)" != "$(rig_twin_head)" ] || fail "the space followed the moved twin before anyone told it: the scenario proves nothing"
+look || fail "the look crashed (above)"
+grep -q "not level with its repository — SilverBullet synced: " "$RIG/look.out" || fail "the look did not tell SilverBullet to sync with the moved twin (above)"
+[ "$verdict" = green ] || fail "the look after the moved twin's push said '$verdict', want green"
+[ "$(rig_space_head)" = "$(rig_twin_head)" ] || fail "the space is not at the moved twin's head after the sync"
+# the object is fetched through the clone's origin: left at the former address, which answers nothing, the
+# merge would leave no file
+cmp -s "$TWIN_WORK/moved.pdf" "$DATA/spaces/research-de/moved.pdf" || fail "the space's moved.pdf is not the file: Git LFS did not fetch it from the new address"
+settle || fail "the space did not settle after the moved twin's push"
+printf '# Written after the move\n' > "$DATA/spaces/research-de/Written after the move.md"
+settle || fail "the page written in the space after the move did not reach the twin"
+git --git-dir="$TWIN_DIR" cat-file -e HEAD:"Written after the move.md" || fail "the page written in the space is not in the moved twin"
+step "5e. a new address that holds another repository: the connection check refuses, and nothing is moved"
+git init -q --bare -b main "$RIG/other.git"
+git init -q -b main "$RIG/other-work"
+( cd "$RIG/other-work" && printf 'another repository\n' > other.md && git add -A && git commit -q -m 'another repository' \
+  && git push -q "file://$RIG/other.git" main ) > "$RIG/other.log" 2>&1 || { cat "$RIG/other.log"; fail "the other repository could not be made"; }
+moved_url=$TWIN_URL
+TWIN_URL="file://$RIG/other.git"
+rig_bundle "$RIG/bundle.json" "$moved_url"
+TWIN_URL=$moved_url
+if accounts; then fail "the accounts check moved Git sync to another repository's history (above)"; fi
+grep -q "^FAIL 'Research DE': " "$RIG/check.out" || fail "the refused move is no FAIL line of the space's (above)"
+grep -q '^CONVERGED ' "$RIG/check.out" && fail "the refused move converged something (above)"
+[ "$(origin_of)" = "$moved_url" ] || fail "the refused move changed the clone's origin: $(origin_of)"
+rig_bundle "$RIG/bundle.json"
+accounts || fail "after the refused move the accounts check fails on the declaration that holds (above)"
+if grep -q -E '^(FAIL|DEFER|NOTE|CONVERGED) ' "$RIG/check.out"; then fail "after the refused move the run was not all OK (above)"; fi
+
 echo
-echo "image-check: GREEN on $IMAGE_VERSION — the accounts check converged an empty server and found it so ($n_ok OK lines), the look followed the twin, cleared a failed start's status and named a refused push"
+echo "image-check: GREEN on $IMAGE_VERSION — the accounts check converged an empty server and found it so ($n_ok OK lines), the look followed the twin, cleared a failed start's status and named a refused push, and a declared move took the space to the twin's new address"

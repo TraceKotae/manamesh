@@ -112,7 +112,7 @@ asserts one that is there (§Accounts says when it runs):
    (`docker exec silverbullet-app git clone …`), where git has the GitLab token and Git LFS. SilverBullet
    never clones; it adopts the clone it finds in a space's folder. A folder that is already there is
    never touched: the unit asserts that it is a repository whose root it is, from the declared address,
-   on the declared branch, with Git LFS's hooks.
+   on the declared branch, with Git LFS's hooks. (A repository that moved is the one exception, below.)
 2. The space is created over that folder and bound to its hostname, and the name is asked which space
    answers there.
 3. Its Git sync is connected with the server's credentials, by the Dashboard's own three steps — a
@@ -121,6 +121,28 @@ asserts one that is there (§Accounts says when it runs):
 A hostname or a folder that differs from the entry is a FAIL and is never rewritten: which name leads to
 which pages is declared by a person. The unit's verdicts for a space are in its journal beside the
 accounts' (§Failure signals).
+
+**When a twin moves** to another address — its project transferred to another group, or renamed — the
+space follows through its declaration (ADR-0091 amended 2026-10-13; [[silverbullet-twins-own-group]]):
+
+1. The landing that changes the twin's address in `app/silverbullet-sync/vaults.nix` gives the space's
+   `sync` in `hosts/msa2/silverbullet-users.nix` one line more: `formerly`, the address its clone was
+   made from.
+2. The accounts unit finds the clone and its Git sync at that former address and moves the sync by the
+   Dashboard's own three steps. The connection check comes first — the new address reached, a push
+   tried without sending, its history the clone's own — and a check that fails leaves clone and sync
+   where they were. The apply is what writes the new address into the clone's `origin`; the unit reads
+   the clone again afterwards and fails if it was not moved.
+3. The `formerly` line leaves with the next landing. Without it a clone at any address but the declared
+   one is a FAIL, as before: only a move a person declared is followed.
+
+**Never change a space's `origin` by hand.** SilverBullet keeps a fingerprint of a connection — its
+address and branch — from the moment it was applied, and refuses to sync a clone that no longer matches
+it (2.12.1, `multi/git_connection.rs`, `revisions/keys.rs`). Fired in the rig on 2026-10-13: thirty
+seconds after `git remote set-url` in a space's clone, at its next commit, the space's own sync said
+`error (UnsafeTransport)` — *Sync failed* in the Dashboard — though the address it had been given would
+have taken the push. `checks.silverbullet-image` fires a whole move against every release, so one whose
+apply stops moving the origin reds at the gate (§Image and updates).
 
 **How a synced space hears that its repository has moved.** SilverBullet does not know until it fetches,
 and by itself it fetches once an hour. So msa2 looks for it: the `silverbullet-spaces` unit asks GitLab
@@ -575,7 +597,11 @@ unit to the same image by name at evaluation:
   look, whole, against the server the image ships — an empty server converged to the declaration and
   found so, the look following a twin that moved, a failed start's status cleared, a refused push named
   on the row and cleared when it went through, and an LFS-routed file still a pointer in history after a
-  merge. Where a look's answer rests on the space's own sync status the scenario waits for that status
+  merge. And a twin whose address changes (§The spaces, "When a twin moves"): the accounts check fails
+  and changes nothing while no former address is declared, moves Git sync and the clone's origin with
+  it once one is, the space and the twin then follow each other at the new address with a Git LFS file
+  among it, and a new address that holds another repository's history is refused with nothing moved.
+  Where a look's answer rests on the space's own sync status the scenario waits for that status
   first, bounded, and says what it read on the way: msa2 looks again five minutes later and a scenario
   looks once, and asked in the fifth of a second the server was still pushing, the look read no finding
   and the check failed — eight runs of eleven, until 2026-10-12 ([[silverbullet-image-check-race]]).

@@ -21,6 +21,13 @@
 #   * A SYNCED SPACE'S FOLDER IS A CLONE THIS UNIT MAKES, inside the server's seat (`docker exec`): git there
 #     has the GitLab token and Git LFS, and neither leaves the seat (ADR-0091 decisions 8 and 9). SilverBullet
 #     never clones; it adopts the clone it finds. A folder that is already there is asserted and never changed.
+#   * ONE THING FOLLOWS THE DECLARATION ALL THE SAME: A REPOSITORY THAT MOVED. A space whose `sync` names the
+#     address its repository had (`formerly`) has its Git sync moved to the declared one by the Dashboard's own
+#     check and apply, and it is that apply which rewrites the clone's origin — the only way the origin may
+#     change: SilverBullet keeps a fingerprint of a connection and refuses to sync a clone whose address was
+#     changed behind it (ADR-0091 amended 2026-10-13; app/silverbullet/README.md, "When a twin moves"). The
+#     line is for one landing and leaves when the move has landed; without it a clone at any address but the
+#     declared one is a FAIL, as before.
 #
 # WHEN: at every switch that changes it (RemainAfterExit), at boot, and hourly on its own twin — drift made in
 # the Dashboard is only caught by asking again. Ordering after the pod, never `wants` it: the backup job stops
@@ -60,6 +67,8 @@ let
   # `pullIntervalSecs` is how often SilverBullet looks at the repo by itself — hourly: its own look is the
   # safety net, never the way a push is meant to arrive (Daniel, 2026-09-29: "I prefer to react instead of
   # poll at an intervall."). What tells it is the `silverbullet-spaces` unit at the foot of this file.
+  # `formerly`, beside them for the one landing that moves a repository, is the address the space's clone
+  # was made from (the boundary above).
   spaces = {
     # Notes — the space the setup seat made at the first start, at / of silverbullet.manamesh.org. It also
     # answers on every hostname no space is bound to (2.11.1, multi/registry.rs), which is why the check asks
@@ -84,11 +93,14 @@ let
       assert lib.assertMsg (lib.all (m: users ? ${m}) s.members)
         "hosts/msa2/silverbullet-users.nix: the space `${name}` lists a member that is no account in `users`";
       removeAttrs s [ "sync" ] // lib.optionalAttrs (s ? sync) {
-        sync = {
-          inherit (s.sync) vault pullIntervalSecs;
-          url = (twinOf s.sync.vault).url;
-          branch = (twinOf s.sync.vault).branch or "main";
-        };
+        sync =
+          assert lib.assertMsg (!(s.sync ? formerly) || s.sync.formerly != (twinOf s.sync.vault).url)
+            "hosts/msa2/silverbullet-users.nix: the space `${name}` names its repository's present address as the former one";
+          {
+            inherit (s.sync) vault pullIntervalSecs;
+            url = (twinOf s.sync.vault).url;
+            branch = (twinOf s.sync.vault).branch or "main";
+          } // lib.optionalAttrs (s.sync ? formerly) { inherit (s.sync) formerly; };
       })
     spaces;
 
@@ -161,7 +173,8 @@ let
   # disk, behind no mount, so nothing orders them after the mesh and no cycle can close.
   synced = lib.filterAttrs (_: s: s ? sync) rendered;
   watchBundle = pkgs.writeText "silverbullet-spaces.json" (builtins.toJSON {
-    spaces = lib.mapAttrs (_: s: { inherit (s) folder sync; }) synced;
+    # the look asks the declared address and no other: a former one is the accounts unit's alone
+    spaces = lib.mapAttrs (_: s: { inherit (s) folder; sync = removeAttrs s.sync [ "formerly" ]; }) synced;
     seat = [ "docker" "exec" "silverbullet-app" ];
     password_file = config.sops.secrets.silverbullet_admin_password.path;
     state_file = "/run/silverbullet-spaces/state.json";
