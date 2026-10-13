@@ -82,6 +82,9 @@
   # the /tank/recordings stance: whatever lands there stays group 33, so the Nextcloud view the
   # library task adds needs no chown. The folders are made here, not by hand — a bind of a missing
   # folder is an empty root-owned directory the pod cannot write (app/tts/README.md's lesson).
+  # /tank/models (ADR-0083 §6 as amended 2026-10-13) holds model weights, a folder per service;
+  # imagegen/ is bound read-only into the imagegen pod as its /models. root:root 0755 — the engine
+  # (uid 33) reads through the world bits, and the only writer is the hand-run downloader, as root.
   systemd.tmpfiles.rules = [
     "d /tank/recordings 2775 33 33 -"
     "d /tank/craig 0755 root root -"
@@ -90,5 +93,7 @@
     "d /tank/imagegen/work 2775 33 33 -"
     "d /tank/imagegen/input 2775 33 33 -"
     "d /tank/imagegen/library 2775 33 33 -"
+    "d /tank/models 0755 root root -"
+    "d /tank/models/imagegen 0755 root root -"
   ];
 }

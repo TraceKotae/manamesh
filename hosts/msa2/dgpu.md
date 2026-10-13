@@ -403,7 +403,8 @@ keeps a stale value while the link is down.
   residence hold whose expiry closes the handles (the 30 minutes reversed to 0 on 2026-09-12,
   [[gpu-job-queue]]; the expiry rule stands), a declared fallback instead of silent
   degradation, no estate-wide lock, one reader that gates on `runtime_status` and never wakes
-  the card, and NVMe for live weights with the tank as an archive. The lease/wake broker this
+  the card, and NVMe for live weights with the tank as an archive (imagegen's weights alone live on
+  the tank and are read there since 2026-10-13 — §6's amendment). The lease/wake broker this
   line used to ask about was **rejected** there: residence, not the job, holds the VRAM.
   ~~Which workload goes first is still open~~ **whisper, 2026-09-09** (ADR-0084, the section
   above); [[tts-future]] may copy the shape.

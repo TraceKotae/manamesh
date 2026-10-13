@@ -10,6 +10,9 @@
 - Amended by: **§2 and §4 amended in place 2026-09-12** (Daniel: *"lets amend both in place"*) —
   [[gpu-job-queue]]: the card holds nothing between jobs and one queue makes it sequential and
   FIFO. The ⚠ blocks in those two sections are the change; everything else here stands.
+  **§6 amended in place 2026-10-13** (Daniel, [[msa2-root-disk-at-the-press]]) — imagegen's weights
+  live on the tank and its pod reads them there; the ⚠ block in §6 is the change, and whisper's and
+  the speech engine's weights stay on NVMe.
   [0088](0088-imagegen-comfyui-session-on-the-card.md) (2026-09-17 — the third consumer, ComfyUI, is a
   person at a tab: for it alone the unit that takes a turn is a SESSION that holds the card while he
   works, §2's zero hold is not its rule, and it is the consumer without a fallback that §4 named; a
@@ -330,6 +333,43 @@ and the one-shot arrive with the first artifact that earns them. Space is not th
 looks like — msa2's NVMe has 1.1 T free against a 2.9 G cache — and when it becomes pressure
 the answer is pruning, because the weights are reconstructible.
 
+> ⚠ **Amended 2026-10-13 (Daniel, [[msa2-root-disk-at-the-press]]): imagegen's weights live on the
+> tank, and its pod reads them there. For this one consumer the tank is no longer only an archive.**
+>
+> **What changed is the disk, not the measurement.** Five weeks after the paragraph above, ComfyUI's
+> weights were 561 GiB in 102 files and msa2's root disk stood at 89 % — one step under the 90 at
+> which its Gatus row turns red; a press tipped it over twice on 2026-10-12, with its own landing
+> and again with the Pi systems msa2 fetches to serve.
+> "The answer is pruning" does not hold while the bake-off is open: its models stay until Daniel
+> strikes them by eye. His call: *"Id like to move the imagegen weights onto the nas storage tank,
+> and off the msa2. Thats also for live calls of images, accepting longer model load times off of
+> the nas. Once we finish the bakeoff sessions and goal we will see how many weights remain and if
+> they should remain on the nas or go onto msa2s nvme again."*
+>
+> **Both objections above were weighed again.** *The speed* is as it was — re-measured 2026-10-13:
+> 92 MB/s unbuffered and 104 MB/s buffered from the tank against 2.4 GB/s from the NVMe, and two
+> reads at once got 53 MB/s each, so the limit is the 1 GbE link the mesh rides, not the NAS's
+> disks. That is the cost he accepted: at that rate a first load is about ten seconds per gigabyte
+> — a minute for an SDXL checkpoint, some three for Krea 2, nine to thirteen for the largest video
+> sets — and msa2's memory holds what it has read only for a while. *The hard mount* this consumer had
+> already paid: the imagegen pod has bound `/tank/imagegen/work` and `input` since its first day,
+> so it was a `/tank` consumer, inside the set that stops before nas reboots, before a weight moved.
+>
+> **The shape.** `tank/models` — the dataset this section named — holds a folder per service;
+> `imagegen/` is bound read-only into the pod as its `/models`, and the hand-run downloader writes
+> there. The NVMe folder stays, bound beside it and searched FIRST, and it is empty — *"Ideally we
+> keep the option of moving individual models to the nvme later."* A model goes back to the NVMe as
+> a COPY into that folder. The tank keeps every file, so such a copy is a cache in the strict sense
+> and this section's objection to a hand-copied file — "state no rebuild reproduces and no gate can
+> see" — does not reach it: losing it loses seconds, never a model. That is also why the declared
+> one-shot stays unbuilt. Which files go back, if any, is his call when the bake-off closes
+> ([[imagegen-weights-home]]).
+>
+> **Unchanged.** Whisper's and the speech engine's weights stay on NVMe: 2.9 G and 9.4 G did not
+> fill the disk, each job loads its model anew (§2), and whisper still has no `/tank` dependency.
+> No weight is in a backup. And the archive this section wanted exists as a side effect: a
+> Civitai-only checkpoint now sits on a checksummed mirror instead of one disk.
+
 ## Measurements
 
 All on msa2 unless stated, 2026-09-06, with the R9700 verified `suspended` before and after
@@ -411,7 +451,8 @@ hold this card at 80–100 W idle.
 - **Polling `gpu_busy_percent` for the meter** — rejected: measured to wake a suspended card.
   `/proc` fdinfo answers the same question without touching the driver.
 - **Weights on the tank** — rejected in §6 on 92 MB/s versus 2.4 GB/s and the hard mount; the
-  tank keeps the archive role, which is the part of the idea that survives.
+  tank keeps the archive role, which is the part of the idea that survives. (Taken for imagegen
+  alone on 2026-10-13, when its weights had filled msa2's disk — §6's amendment.)
 - **Killing a GPU job when it overruns** (the reaper mold) — rejected in §2: it reaps what it
   cannot read.
 - **A fan babysitter holding the card awake to spare the blower** — rejected 2026-09-06: the

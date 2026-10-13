@@ -391,10 +391,12 @@
     # imagegen (ComfyUI on the card, ADR-0088). The engine container runs as 33:33, non-root — its
     # image's interpreter is a world-readable venv, unlike the speech engine's — and 33 because its
     # pictures land on tank/imagegen where Nextcloud (33) will show the kept ones.
-    # models/: the weights on the NVMe hot tier (ADR-0083 §6), mounted READ-ONLY and seeded by hand —
-    # 47 G from the runtime rig, every file and its licence in app/imagegen/README.md; reconstructible,
-    # so backup-exempt. Declared here AND mounted by the compose, so both sides can see it (the lesson
-    # of the Chatterbox cache that sat undeclared until it was deleted by hand, app/tts/README.md).
+    # models/: the NVMe folder ComfyUI searches BEFORE the weights' home on the NAS (tank/models/imagegen,
+    # ADR-0083 §6 as amended 2026-10-13), mounted READ-ONLY. Empty since that day, when 561 GiB of
+    # weights left this disk for the tank: it holds a COPY of a weight only when Daniel asks for one
+    # to load fast again, never the only copy — so it is backup-exempt and may be emptied at any time.
+    # Declared here AND mounted by the compose, so both sides can see it (the lesson of the Chatterbox
+    # cache that sat undeclared until it was deleted by hand, app/tts/README.md).
     "d /var/lib/imagegen 0755 root root -"
     "d /var/lib/imagegen/models 0755 root root -"
     # base/: ComfyUI's own writable world — user/ (Daniel's saved workflows, settings and ComfyUI's
@@ -1159,9 +1161,10 @@
   # own folder, and two store paths rendered below — ComfyUI's source at its pinned commit and the
   # tree of 66 wheels pip's own resolver chose inside that image. The engine container has NO
   # network; nginx reaches the supervisor through a unix socket (/var/lib/imagegen/run). Weights on
-  # NVMe read-only, ComfyUI's writable world on NVMe, the pictures on tank/imagegen (tmpfiles above,
-  # hosts/nas/tank.nix). ComfyUI has no login: acc_imagegen (Daniel's four devices) -> :443 is the
-  # whole gate. One secret, the mesh key. Backed up: base/user and the tank's library/ and input/
+  # tank/models read-only, behind an NVMe folder that is searched first and is empty (ADR-0083 §6 as
+  # amended 2026-10-13); ComfyUI's writable world on NVMe, the pictures on tank/imagegen (tmpfiles
+  # above, hosts/nas/tank.nix). ComfyUI has no login: acc_imagegen (Daniel's four devices) -> :443 is
+  # the whole gate. One secret, the mesh key. Backed up: base/user and the tank's library/ and input/
   # (modules/backup-jobs.nix); weights, caches and work/ are exempt (app/imagegen/README.md).
   sops.secrets."imagegen_nb_setup_key".sopsFile = ../../app/imagegen/secrets.yaml;
   sops.templates."imagegen-nb.env".content =

@@ -127,7 +127,8 @@
         # goes on NFS), the pictures he keeps (tank/imagegen/library) and the photos he brought to
         # edit (tank/imagegen/input). Deliberately NOT here (Daniel, 2026-09-17): tank/imagegen/work —
         # every iteration ComfyUI writes, reproducible from the workflow inside each picture — and the
-        # weights and kernel caches on NVMe, which are downloads (ADR-0083 §6). The pod is stopped for
+        # weights (on tank/models since 2026-10-13, a dataset no job names) and the kernel caches on
+        # NVMe, which are downloads and caches (ADR-0083 §6). The pod is stopped for
         # the window (the module's mold), which ends a session running at that hour. 03:46 UTC — a
         # free gap beside tts's 03:44, clear of the ~03:30/04:00 WAN-drop windows.
         imagegen = { msa2Paths = [ "/var/lib/imagegen/base/user" ]; nasPaths = [ "/tank/imagegen/library" "/tank/imagegen/input" ]; at = "03:46"; };

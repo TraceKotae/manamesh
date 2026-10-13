@@ -31,6 +31,22 @@ in {
   # onboarding flow (new-service-onboarding.md §3).
   systemd.services.zfs-mount.enable = false;
 
+  # A landing never restarts the pool's import unit. NixOS names every dataset's mount in that
+  # unit (`Before=`) and makes each mount require it, so declaring ONE more dataset changes the
+  # unit — and the switch stops and starts a changed unit, which takes every mount of the pool down
+  # with it: systemd unmounts each dataset, the busy ones refuse and an idle one really goes, until
+  # the unit is started again. [Measured on nas, 2026-09-17 16:54:30Z, when tank/imagegen's
+  # declaration landed: "stopping the following units: … zfs-import-tank.service", nine unmounts
+  # tried, eight refused with "target is busy", tank/manyfold unmounted and mounted again two
+  # seconds later.] What that can cost is inferred, not seen: a pod on msa2 that binds a folder of
+  # an idle dataset inside those two seconds meets the bare mountpoint, and docker makes the folder
+  # it misses — in the pool's root, under the mount that returns. The import is a one-shot that stays
+  # "active (exited)", so leaving it alone loses nothing: a new dataset's mount is started by
+  # local-fs.target as before, and a boot runs the new unit. The switch reads the flag off the NEW
+  # unit (switch-to-configuration-ng, handle_modified_unit), so it holds from the landing that
+  # brings it. Both storage hosts name their pool `tank` (hosts/<host>/tank.nix).
+  systemd.services.zfs-import-tank.restartIfChanged = false;
+
   # Integrity hygiene (scrub/self-heal the mirror), NOT off-host durability — that
   # is Kopia (ADR-0011). Monthly is ample for a 2-disk mirror.
   services.zfs.autoScrub = {

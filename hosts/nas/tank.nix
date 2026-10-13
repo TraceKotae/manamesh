@@ -156,6 +156,22 @@
         mountpoint = "/tank/imagegen";
         options.recordsize = "1M";
       };
+      # Model weights (ADR-0083 §6 as amended 2026-10-13) — the dataset that section named for them, one
+      # folder per service. The first is imagegen/: ComfyUI's weights, which the imagegen pod on msa2
+      # READS AT RUNTIME (/tank/models/imagegen -> /models, read-only) and only its hand-run downloader
+      # writes. They came off msa2's root disk by Daniel's call ("move the imagegen weights onto the nas
+      # storage tank, and off the msa2" — 561 GiB that held that disk at 89 %), a load at the mesh
+      # link's ~100 MB/s accepted for it. root:root 0755/0644, held by the tmpfiles rules in
+      # configuration.nix: the engine (uid 33) only reads. In NO backup (modules/backup-jobs.nix) —
+      # downloads, each with its source and hash in the downloader's lists. A dataset of its own and
+      # never a folder of tank/imagegen: Nextcloud shows that one whole, as a writable file manager.
+      # Create live first (`zfs create -o recordsize=1M tank/models` on nas, done 2026-10-13); /tank
+      # is crossmnt, so msa2 needs no mount change.
+      datasets.models = {
+        type = "zfs_fs";
+        mountpoint = "/tank/models";
+        options.recordsize = "1M";
+      };
     };
   };
 }

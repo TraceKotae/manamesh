@@ -6,7 +6,8 @@
   session starting 11h later wont run into the previous sessions timeout."* The build is
   [[imagegen-pod]]; the runtime underneath it was measured first, in [[imagegen-runtime-rig]].
   [amended 2026-09-27, Daniel's calls: the idle clock is six hours and the tab grace five minutes —
-  §2.]
+  §2.] [amended 2026-10-13, Daniel's call: the weights live on the tank — §7, by ADR-0083 §6's
+  amendment of that day.]
 - Date: 2026-09-17
 - Deciders: Daniel
 - Amends: [0083](0083-gpu-consumer-shape.md) (§2's "the hold is zero" and §4's "one JOB at a time"
@@ -153,7 +154,9 @@ without a fallback that ADR-0083 §4 named, and the answer to it is the queue th
   the page, and owed at every hand move of the engine.
 
 ### 7 · Where things live
-Weights on msa2's NVMe, read-only, seeded by hand, backup-exempt (ADR-0083 §6). ComfyUI's writable
+Weights on msa2's NVMe, read-only, seeded by hand, backup-exempt (ADR-0083 §6) — **until 2026-10-13;
+since then on `tank/models/imagegen`, read-only, with the NVMe folder searched first and empty**
+(ADR-0083 §6 as amended that day: 561 GiB of them had taken msa2's root disk to 89 %). ComfyUI's writable
 world on NVMe — its user directory holds a SQLite file, and a database never goes on NFS. Pictures
 on `tank/imagegen`, a dataset of their own (*"yes, seperate dataset"*): `work/` is ComfyUI's output,
 `input/` its input, `library/` what Daniel keeps (the library task's). Backed up: the user directory,
