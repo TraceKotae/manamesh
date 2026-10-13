@@ -65,7 +65,7 @@ page are in the app's *Revisions*.
   them (`/var/lib/silverbullet/spaces/<id>`).
 - **Research DE**, at `https://sb-research.manamesh.org`, a hostname of its own: the notes of the
   Research DE vault. Its folder, `/var/lib/silverbullet/spaces/research-de`, is a clone of the
-  vault's twin repo `campaigns/research-de-sb`, and SilverBullet's own Git sync commits, merges and
+  vault's twin repo `silverbullet-twins/research-de-sb`, and SilverBullet's own Git sync commits, merges and
   pushes it (§GitLab). `silverbullet-sync` carries what it pushes into the vault's own repo, and what
   Obsidian and obsidianai push there back into the twin (`app/silverbullet-sync/README.md`). Daniel is
   its only member.
@@ -135,6 +135,22 @@ space follows through its declaration (ADR-0091 amended 2026-10-13; [[silverbull
    the clone again afterwards and fails if it was not moved.
 3. The `formerly` line leaves with the next landing. Without it a clone at any address but the declared
    one is a FAIL, as before: only a move a person declared is followed.
+
+On GitLab's side the project is moved first, by hand, and the landing follows at once: GitLab's transfer
+is one API call as the project's Owner ([`app/gitlab/README.md`](../gitlab/README.md), the table of
+hand-made objects). Measured on a scratch project on 2026-10-13, GitLab 19.4.2:
+
+- the call answers with the old path and the move is done under a second later, so the read after it
+  waits for the new one;
+- the project keeps its id, its own members, `main`'s protection and its hooks, and loses every member
+  it had through its old group;
+- GitLab goes on answering the old address for whoever may reach the project at the new one — an
+  `ls-remote`, a fetch, a push with its Git LFS upload, a fresh clone with its LFS files — and says on a
+  push that the project moved. So the worker, the look and the space carry on through the minutes
+  between the move and the landing.
+
+What must not fall into those minutes is another landing or a reboot of msa2: its GitLab accounts unit
+fails on a project path it does not find (`hosts/msa2/gitlab-users.nix`), which rolls a landing back.
 
 **Never change a space's `origin` by hand.** SilverBullet keeps a fingerprint of a connection — its
 address and branch — from the moment it was applied, and refuses to sync a clone that no longer matches
@@ -364,7 +380,7 @@ git calls git-lfs only for a file `.gitattributes` routes to it.
 A space that is synced with a vault's twin repo ([[research-silverbullet]]) is pushed by SilverBullet's
 own server, so the server has an account on msa2's GitLab: **`silverbullet`**, a bot nobody signs in as,
 declared in `hosts/msa2/gitlab-users.nix`. It is Maintainer on the twin repos listed in
-`app/silverbullet-sync/vaults.nix` — `campaigns/research-de-sb` today — and on nothing else: it can push
+`app/silverbullet-sync/vaults.nix` — `silverbullet-twins/research-de-sb` today — and on nothing else: it can push
 a twin and has no access to a vault's own repo (ADR-0091, decision 9).
 
 - **The route.** The pod reaches GitLab on `:443` as a member of `srv_acc_gitlab` (`netbird/groups.tf`),
@@ -378,7 +394,7 @@ a twin and has no access to a vault's own repo (ADR-0091, decision 9).
   helper that answers from the environment, for `https://gitlab.manamesh.org` and for no other origin.
   git-lfs asks git. It is the helper silverbullet-sync runs.
 - **Check it** on msa2: `docker exec silverbullet-app git ls-remote
-  https://gitlab.manamesh.org/campaigns/research-de-sb.git` lists the twin's `main`, and
+  https://gitlab.manamesh.org/silverbullet-twins/research-de-sb.git` lists the twin's `main`, and
   `docker exec silverbullet-app git config --show-origin --get
   credential.https://gitlab.manamesh.org.helper` names the setting, its origin `command line:`.
 - **Trying git in the seat by hand:** its `/tmp` is mounted `noexec`, so a clone made there gets

@@ -14,10 +14,11 @@ the same lines it shows the clash in the SilverBullet page and leaves the vault 
 ([ADR-0092](../../docs/adr/0092-silverbullet-sync-vault-and-twin.md)).
 
 **It runs on msa2 and syncs one vault, Research DE:** `campaigns/research-de`'s `vault/` and
-its twin `campaigns/research-de-sb`. Since 2026-10-05 the SilverBullet space *Research DE* is a
-clone of that twin (`app/silverbullet/README.md`, "The spaces"), so the twin has two writers: this
-worker, and SilverBullet's own Git sync, which pushes as the account `silverbullet`
-([[research-silverbullet]]).
+its twin `silverbullet-twins/research-de-sb` — in a group of its own since 2026-10-13: a twin beside
+its vault could be pushed by that group's access tokens, past everything this worker turns away. Since
+2026-10-05 the SilverBullet space *Research DE* is a clone of that twin
+(`app/silverbullet/README.md`, "The spaces"), so the twin has two writers: this worker, and
+SilverBullet's own Git sync, which pushes as the account `silverbullet` ([[research-silverbullet]]).
 
 ## What a pass does
 

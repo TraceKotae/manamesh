@@ -57,7 +57,13 @@ let
   syncSides = lib.concatMap (v: [ v.source v.twin ]) (import ../../app/silverbullet-sync/vaults.nix);
   # The twins alone, from the same list: the repos SilverBullet's own server pushes, as the
   # `silverbullet` account below.
-  syncTwins = map (v: v.twin) (import ../../app/silverbullet-sync/vaults.nix);
+  # Every one of them lives in the twins' group (`twinsGroup` below) or the build fails: a twin
+  # made beside its vault would be pushed by that group's tokens past the worker, with nothing red.
+  syncTwins =
+    let twins = map (v: v.twin) (import ../../app/silverbullet-sync/vaults.nix);
+    in assert lib.assertMsg (lib.all (t: lib.hasPrefix "${twinsGroup}/" t.project) twins)
+      "hosts/msa2/gitlab-users.nix: a twin in app/silverbullet-sync/vaults.nix lives outside the group `${twinsGroup}` — the access tokens of the group it sits in would push its main past silverbullet-sync (ADR-0092)";
+    twins;
   syncPokes = {
     url = (import ../../app/silverbullet-sync/config.nix).poke_url;
     # What the hook sends INSTEAD of GitLab's payload. A push event carries the whole push —
@@ -122,7 +128,8 @@ let
   # that worker by, so a twin lives where only the two SilverBullet accounts write: NOT in
   # `campaigns`, whose group tokens — obsidianai's among them, readable to its agent — hold
   # Maintainer on everything in it. The group's one member is Daniel, its Owner (his membership
-  # below); the two bots stay direct members of each twin, from the vault list. Named once here.
+  # below); the two bots stay direct members of each twin, from the vault list. Named once here,
+  # and `syncTwins` above holds the vault list to it.
   twinsGroup = "silverbullet-twins";
 
   # Groups this unit makes when missing and asserts (the `groups` block in the driver). Each is

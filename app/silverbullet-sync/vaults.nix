@@ -2,7 +2,11 @@
 #
 # A vault is two repos on msa2's GitLab, each named here by its path there: `source`, which keeps
 # the notes in a folder (`subdir`), and `twin`, whose root is that folder — the repo a SilverBullet
-# space is a clone of. `label` is the name a conflict's markers and the worker's commit messages
+# space is a clone of. A TWIN LIVES IN THE GROUP `silverbullet-twins` AND NOWHERE ELSE: a push
+# straight to a twin passes this worker and everything it turns away, so a twin sits where only
+# the two SilverBullet accounts write — never beside its vault in `campaigns`, whose group tokens
+# hold Maintainer on all of it. hosts/msa2/gitlab-users.nix fails the build on a twin outside
+# that group ([[silverbullet-twins-own-group]], ADR-0092 amended 2026-10-13). `label` is the name a conflict's markers and the worker's commit messages
 # give that side; `branch` is `main` unless said. `tree`, on a vault that has one, is its
 # construction tree: a note, by its path from the vault's root, that the worker draws from the
 # other notes in every pass and is the only one to commit (ADR-0092 decision 12). obsidianai
@@ -21,9 +25,10 @@
 # steps instead — access and hooks first, proven from inside the pod, then the sync — because
 # it was the first.
 #
-# What has to be there BEFORE an entry lands is the twin repo itself, with a `.gitattributes`
-# that routes what the source's routes: the accounts unit fails on a repo that does not exist,
-# and that rolls msa2's landing back. A twin without that file has every PDF turned away by name.
+# What has to be there BEFORE an entry lands is the twin repo itself, made in that group, with a
+# `.gitattributes` that routes what the source's routes: the accounts unit fails on a repo that
+# does not exist, and that rolls msa2's landing back. A twin without that file has every PDF
+# turned away by name. A twin that MOVES is app/silverbullet/README.md, "When a twin moves".
 [
   {
     name = "research-de";
@@ -33,7 +38,7 @@
       label = "research-de";
     };
     twin = {
-      project = "campaigns/research-de-sb";
+      project = "silverbullet-twins/research-de-sb";
       label = "SilverBullet";
     };
     tree = "construction-tree.md";

@@ -380,7 +380,12 @@ must not reach the twin's token; and obsidianai is six job types already.
   Daniel ([[silverbullet-twin-direct-push-guards]]) and he took the first: the twins move to a
   group of their own, where those tokens are no members — "A as recommended",
   [[silverbullet-twins-own-group]]. Until it has landed the worker's refusals hold for what the
-  worker carries.)*
+  worker carries.)* *(Amended 2026-10-13: it has. A twin lives in the group `silverbullet-twins`,
+  which `hosts/msa2/gitlab-users.nix` declares and whose one member is Daniel; the two SilverBullet
+  accounts are each twin's own members, and the build fails on a twin of the vault list that lives
+  anywhere else. Measured from obsidianai's seat with the token its worker holds: before the move
+  GitLab opened the twin's push door to it, and a project moved into the group refused it at its
+  old address and its new one.)*
 - A member of `srv_acc_ntfy` can publish any topic, alerts included — the consequence Daniel
   accepted on 2026-08-09 for every member of that group (`netbird/groups.tf`).
 - The worker's repository keeps every LFS object of both sides it has carried; it grows with the

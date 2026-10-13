@@ -84,7 +84,14 @@ let
       binding = { host = "sb-research.manamesh.org"; };
       members = [ "daniel" ];
       folder = "spaces/research-de";
-      sync = { vault = "research-de"; pullIntervalSecs = 3600; };
+      sync = {
+        vault = "research-de";
+        pullIntervalSecs = 3600;
+        # The twin moved to its group on 2026-10-13 ([[silverbullet-twins-own-group]]): the address this
+        # space's clone was made from, for the one landing in which the accounts unit moves its Git sync.
+        # It leaves with the landing after.
+        formerly = "https://gitlab.manamesh.org/campaigns/research-de-sb.git";
+      };
     };
   };
 
