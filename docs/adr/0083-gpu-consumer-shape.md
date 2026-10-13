@@ -351,7 +351,10 @@ the answer is pruning, because the weights are reconstructible.
 > reads at once got 53 MB/s each, so the limit is the 1 GbE link the mesh rides, not the NAS's
 > disks. That is the cost he accepted: at that rate a first load is about ten seconds per gigabyte
 > — a minute for an SDXL checkpoint, some three for Krea 2, nine to thirteen for the largest video
-> sets — and msa2's memory holds what it has read only for a while. *The hard mount* this consumer had
+> sets — and msa2's memory holds what it has read only for a while. Measured through the door the
+> evening the weights moved: Krea 2's first picture 3 min 59 s, the Qwen edit's 6 min 53 s, and a
+> 5 s MiniMax H3 clip 12 min 38 s and again 10 min 42 s — H3's files do not stay in memory, so it
+> pays on every clip (the pod's README, *How long a model takes to load*). *The hard mount* this consumer had
 > already paid: the imagegen pod has bound `/tank/imagegen/work` and `input` since its first day,
 > so it was a `/tank` consumer, inside the set that stops before nas reboots, before a weight moved.
 >
