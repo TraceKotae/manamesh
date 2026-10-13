@@ -27,7 +27,8 @@
 #     change: SilverBullet keeps a fingerprint of a connection and refuses to sync a clone whose address was
 #     changed behind it (ADR-0091 amended 2026-10-13; app/silverbullet/README.md, "When a twin moves"). The
 #     line is for one landing and leaves when the move has landed; without it a clone at any address but the
-#     declared one is a FAIL, as before.
+#     declared one is a FAIL, as before. Research's space carried it for one landing on 2026-10-13, when its
+#     twin moved to the twins' group ([[silverbullet-twins-own-group]]).
 #
 # WHEN: at every switch that changes it (RemainAfterExit), at boot, and hourly on its own twin — drift made in
 # the Dashboard is only caught by asking again. Ordering after the pod, never `wants` it: the backup job stops
@@ -84,14 +85,7 @@ let
       binding = { host = "sb-research.manamesh.org"; };
       members = [ "daniel" ];
       folder = "spaces/research-de";
-      sync = {
-        vault = "research-de";
-        pullIntervalSecs = 3600;
-        # The twin moved to its group on 2026-10-13 ([[silverbullet-twins-own-group]]): the address this
-        # space's clone was made from, for the one landing in which the accounts unit moves its Git sync.
-        # It leaves with the landing after.
-        formerly = "https://gitlab.manamesh.org/campaigns/research-de-sb.git";
-      };
+      sync = { vault = "research-de"; pullIntervalSecs = 3600; };
     };
   };
 

@@ -156,6 +156,14 @@
   rule — and was run on that instance inside a rolled-back transaction first, every branch once.
   What stays a hand step is a project's move into the group: GitLab's transfer is a service of its
   own, and that unit makes no project and moves none.
+  **Landed 2026-10-13** as !1178 (the accounts check follows a declared move, the group declared and
+  made by msa2's unit) and !1179 (Research's twin at its new address, right behind its transfer with
+  Daniel's login, and the build failing on a twin outside the group), with a closing landing for the
+  record. Measured from obsidianai's container with the token its worker holds: before the move
+  GitLab opened the twin's push door to it; after it, that token is refused at the twin's old address
+  and its new one, and GitLab's own policy gives none of the three `campaigns` tokens a read. A note
+  and a PDF crossed each way at the new address ([[silverbullet-twins-own-group]]'s Log has every
+  time).
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, the default),
   [0075](0075-store-built-images.md) (the image is a nix recipe),
   [0091](0091-silverbullet-pages-written-together.md) (the SilverBullet it serves),

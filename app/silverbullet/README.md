@@ -152,6 +152,12 @@ hand-made objects). Measured on a scratch project on 2026-10-13, GitLab 19.4.2:
 What must not fall into those minutes is another landing or a reboot of msa2: its GitLab accounts unit
 fails on a project path it does not find (`hosts/msa2/gitlab-users.nix`), which rolls a landing back.
 
+Research's twin moved this way on 2026-10-13, from `campaigns` to `silverbullet-twins`: four minutes
+between the transfer and msa2 on the new address, the look green at the old address in between, and no
+row red. At the switch the accounts unit said `NOTE … is a clone of …, the address this repository had
+before it moved to …` and `CONVERGED … Git sync leads to … -> connected`, and read the clone back at the
+new address; a note and a PDF then crossed each way ([[silverbullet-twins-own-group]]'s Log).
+
 **Never change a space's `origin` by hand.** SilverBullet keeps a fingerprint of a connection — its
 address and branch — from the moment it was applied, and refuses to sync a clone that no longer matches
 it (2.12.1, `multi/git_connection.rs`, `revisions/keys.rs`). Fired in the rig on 2026-10-13: thirty
