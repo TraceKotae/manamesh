@@ -26,6 +26,14 @@ wildcard, no separate nginx/db container); the host wiring is in `hosts/msa2/ser
   everything in that driver — and asserts it private and closed to sharing with other groups, with
   Daniel its one member. It is no row of the table of hand-made objects below; every other group and
   every project still is.
+- **A restart of the pod by day** is `systemctl restart manamesh-pod-gitlab` on msa2 — the stop and
+  start the nightly backup makes, with 120 s for GitLab to stop. Measured 2026-10-13: stopped in 35 s
+  with Postgres's own `database system is shut down`, answering again 1 min 54 s after the stop began;
+  one probe of the `gitlab` row fails. Two units fail if their tick falls into the gap, and each stays
+  failed until its next tick, which its host's row says at its next push: nixci's `nixci-self-update`
+  (it pulls its repo from here every quarter of an hour) and msa2's `recording-lane-reporter`
+  ([[unit-script-set-e-lint]]). Starting each once more clears it. The pod's NetBird client draws a new
+  relay at every start ([[mesh-home-relay-far-away]]).
 
 ## CI runner + instance settings (Phase 5.2b)
 
