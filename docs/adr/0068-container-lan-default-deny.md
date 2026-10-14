@@ -383,7 +383,10 @@ ones and every shadow entry was locked, so the flip changes root's hash alone. s
 keyboard-interactive door, NixOS's default, closes beside the password one, as the five box repos
 already had it. **kopia has no display output**, and its way in is a graphics card slotted in when
 it is needed, not a serial console — Daniel: *"I have a GPU which i can plug into kopia if needed.
-Not worth the effort for just a drill."* — so its login is accepted untested. An eval assertion in
+Not worth the effort for just a drill."* — and the keyboard test is waived on msa2 and nas too:
+*"we wont test the login. I can always get in with physical and a boot usb - thats the "oh shit
+everyhing is broken" break glass"*. So the logins are accepted untested; each host holds root's hash
+and the console's getty, read back the day it landed. An eval assertion in
 `modules/base.nix` reds the gate for a host that loses the way in (the console, immutable users,
 root's hash from that secret) or opens a password door (password or keyboard-interactive auth, or
 root's login by password). Task: [[flake-host-console]].)*

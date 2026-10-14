@@ -97,7 +97,7 @@ nixos-rebuild switch --flake .#<host>                      # existing box
 nixos-anywhere --flake .#<host> --target-host root@<ip>    # fresh box
 ```
 
-A host whose mesh is down has no network way in, so it is reached **at its console**: root logs in there with that host's passphrase — Daniel's, one per host; the repo holds only its hash (`secrets/hosts/<host>-console.yaml`) — and rescue and emergency mode ask for the same. sshd refuses every password. kopia has no display output: slot a graphics card first. An older generation needs no login — pick it in the systemd-boot menu.
+A host whose mesh is down has no network way in, so it is reached **at its console**: root logs in there with that host's passphrase — Daniel's, one per host; the repo holds only its hash (`secrets/hosts/<host>-console.yaml`) — and rescue and emergency mode ask for the same. sshd refuses every password. kopia has no display output: slot a graphics card first. An older generation needs no login — pick it in the systemd-boot menu — and under all of it is a boot USB stick at the box, Daniel's break-glass for when everything is broken.
 
 ## Secrets (sops + YubiKey)
 
