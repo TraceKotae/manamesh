@@ -1228,20 +1228,24 @@ external-endpoints:
   # and nixci's from their mesh side, the Pis' from the facts hoststats already fetches — and
   # walks each with the gate's own rule (modules/base/lan_accept.py): the mesh's port, loopback,
   # replies and IPv6's neighbour lines, and nothing else from the LAN. Red = a door on a box,
-  # named by box and rule, at once and until a newer table shows it gone; or a box whose table
-  # could not be read for ~9 minutes (`unread-<N>m-<box>-<why>`); a shorter unread pushes
-  # nothing. wallpi is dark by design (off most nights) and is never red for being unread —
-  # only for a door it was last seen with (Daniel, 2026-10-14; his 2026-08-25 rule at the wallpi row above).
+  # named by box and rule, at once and until a newer table shows it gone; or a box with no table
+  # younger than 11 minutes for 9 minutes more (`unread-<N>m-<box>-<why>`, N its last table's
+  # age — 25 when it was drilled); a shorter unread pushes nothing. wallpi is dark by design
+  # (off most nights) and is never red for being unread — only for a door it was last seen
+  # with (Daniel, 2026-10-14; his 2026-08-25 rule at the wallpi row above).
   # Like every row it holds the press's 6-gatus drain while red — a door seen open is worth
   # holding updates for, and the row clears itself when the door closes (Daniel, 2026-10-14:
   # "normal row is ok"). Threshold 1/1: each look is a whole verdict, and the checker holds
   # its own bound before an unread box is red. A missed heartbeat = the reporter is not running
-  # (or msa2 is down — hosts_msa2 covers that too). Push key = hosts_lan-accept.
+  # (or msa2 is down — hosts_msa2 covers that too). 20m, not the container-fence row's 16m: the
+  # unread red comes three looks after the row's last push, and drilled on 2026-10-14 it landed
+  # 15 min 52 s after it — eight seconds inside 16, where the heartbeat would have said
+  # "missed" in its place. Push key = hosts_lan-accept.
   - name: lan-accept
     group: hosts
     token: "${GATUS_PUSH_TOKEN}"
     heartbeat:
-      interval: 16m
+      interval: 20m
     alerts:
       - type: ntfy
         failure-threshold: 1

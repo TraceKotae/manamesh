@@ -407,10 +407,19 @@ packet back to INPUT, a refuse chain that no longer drops — each lets a LAN pa
 ACCEPT policy — and it reds a line it cannot split or a target it does not know; every branch is
 fired in its suite, and the eight live tables of the day read clean under it. The row
 `hosts_lan-accept` is red on a door at once, by box and rule, and until a newer table shows it
-gone; red on a box unread for nine minutes, silent while it is held; and never red for wallpi
-being dark, which it is by design — its last read stands. **Daniel, 2026-10-14:** a normal row,
+gone; red on a box with no table younger than eleven minutes for nine minutes more, silent while
+it is held; and never red for wallpi being dark, which it is by design — its last read stands. **Daniel, 2026-10-14:** a normal row,
 so it holds the press's 6-gatus drain like every row (*"normal row is ok"*); wallpi alone exempt
 from the unread red; nixci gets the door rather than a copy of the rule; and the read is INPUT's
 only — a port a container publishes travels FORWARD and stays outside it, its task in the same
 goal ([[lan-accept-docker-doors]]; *"as recommended - with the followup task in the same goal
-however"*). Task: [[host-lan-accept-list]], part 3.)*
+however"*). **Landed 2026-10-14** as !1194 (`4412cf5b`) after nixci !50, the grant applied at
+21:05:14Z, and the first look read all eight clean at 21:09:02Z. **Fired once on the estate:** an
+accept on tcp/65000 put by hand at the head of `nixos-fw` on msa2, nas, kopia, buildpi and nixci
+at 21:10:08Z was red at 21:14:06Z for the four whose tables had been written since, and for all
+five at 21:19:17Z, each by box and rule; removed at 21:19:54Z, green at 21:24:32Z. nixci's door
+stopped at 21:25:07Z was held twice and red as `unread-25m-nixci-fetch-failed` at 21:45:39Z —
+25 minutes after its last table, by the rule above, where the proposal Daniel answered had said
+ten — and green again at 21:50:44Z. That red came 15 min 52 s after the row's previous push, eight
+seconds inside the 16-minute heartbeat it had, so the heartbeat is 20 minutes. Task:
+[[host-lan-accept-list]], part 3.)*

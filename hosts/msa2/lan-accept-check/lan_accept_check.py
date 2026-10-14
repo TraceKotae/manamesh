@@ -58,9 +58,11 @@ from lan_accept import live, walk
 # A table older than this is not this box's table any more: every producer writes every five
 # minutes (and at each switch), and a Pi's reaches msa2 through hoststats' fetch, ~2 min more.
 STALE_S = 660
-# How long a box may stay unread before the row says so. The row's heartbeat is 16 min and the
-# look runs every 5 ± 1/3: a box first unread at one look is red by name at the second look
-# after it, and the row has pushed within its heartbeat all the while.
+# How long a box may stay unread before the row says so: a box first unread at one look is red
+# by name at the second look after it, three periods of the look after the row's last push —
+# so the row's heartbeat (control/watchpi/gatus/config.yaml) is sized above three periods:
+# measured 2026-10-14, that red landed 15 min 52 s after the push before it, eight seconds
+# inside the 16 minutes the heartbeat first had.
 DEFER_S = 540
 # A producer clock this far ahead of msa2's is not a timestamp to judge freshness by.
 AHEAD_S = 300
