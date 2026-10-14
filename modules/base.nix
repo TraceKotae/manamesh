@@ -1,4 +1,4 @@
-{ pkgs, lib, ... }:
+{ config, pkgs, lib, ... }:
 # Baseline shared by every manamesh host: boot, key-only SSH, Nix flakes, basics.
 # Per-host hardware/hostname live in hosts/<host>/; service pods come from
 # modules/service-pod.nix. (Entry is the daniel@mainpc SSH key; NetBird is layered
@@ -23,7 +23,21 @@
     enable = true;
     settings.PasswordAuthentication = false;
     settings.PermitRootLogin = "prohibit-password";
+    # A mesh door (below) — the module's default opens it on every interface.
+    openFirewall = false;
   };
+  # ⭐ A host takes the mesh's port from the LAN and nothing else (ADR-0068 amendment #6).
+  # What it took before were the firewall module's defaults — sshd and ping on every
+  # interface, beside the mesh's udp/51820 (netbird-host.nix) — chosen by nobody. With no
+  # LAN door left, an admin reaches a host over the mesh or at its console (Daniel,
+  # 2026-10-14). Mesh traffic never meets nixos-fw: NetBird puts `-i wt0 -j ACCEPT` at the
+  # head of INPUT at runtime and filters with an nftables manager of its own, so the wt0
+  # line is the fallback the other mesh doors carry (nas's nfs.nix, kopia.nix), not a
+  # second boundary.
+  # The gate walks every host's rendered firewall and reds on any other LAN-side accept
+  # (flake check host-lan-accept-test, base/test_lan_accept.py).
+  networking.firewall.allowPing = false;
+  networking.firewall.interfaces.wt0.allowedTCPPorts = config.services.openssh.ports;
   # The two admin stations (ADR-0089). Both keys are passphrase-less by design: NixMain's disk is
   # plain, and nixsurfer's key lives inside a store only a YubiKey touch opens (its own ADR-0022),
   # so what guards each is the machine, not a typed secret. Revoking a lost Surface is deleting one

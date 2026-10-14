@@ -90,7 +90,7 @@ their mesh identity and, for watchpi, the Gatus config):
 | **buildpi** (own repo: `architecture/buildpi`) | Pi 5, the native aarch64 builder and the Pi lane's orchestrator (ADR-0077/0078): builds every Pi's system ahead of the consumer, serves the build manifest |
 | **rpi3** (`control/`) | the reaper — normally off; power-on = graceful fleet shutdown |
 
-All NixOS hosts share the baseline in `modules/base.nix` (systemd-boot, key-only SSH) and track **stable nixpkgs** (currently `nixos-26.05`) with a **netbird-only unstable overlay** ([ADR-0019](docs/adr/0019-netbird-from-unstable-overlay.md)). Day to day you don't deploy by hand — you merge, and hosts converge (see the GitOps flow above). For bootstrap or break-glass:
+All NixOS hosts share the baseline in `modules/base.nix` (systemd-boot, key-only SSH over the mesh only — a host's LAN side takes the mesh's port and nothing else, [ADR-0068](docs/adr/0068-container-lan-default-deny.md) #6) and track **stable nixpkgs** (currently `nixos-26.05`) with a **netbird-only unstable overlay** ([ADR-0019](docs/adr/0019-netbird-from-unstable-overlay.md)). Day to day you don't deploy by hand — you merge, and hosts converge (see the GitOps flow above). For bootstrap or break-glass:
 
 ```sh
 nixos-rebuild switch --flake .#<host>                      # existing box

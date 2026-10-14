@@ -511,6 +511,30 @@
             touch $out
           '';
 
+        # Every flake host's LAN side (modules/base.nix, ADR-0068 #6): the mesh's port and
+        # nothing else. Walked over each host's RENDERED firewall, the egress test's way — the
+        # accept set is what the firewall module emits, so a door another module opens (an
+        # openFirewall, an extraCommands line, a chain hung off INPUT) reds here by host and
+        # rule. The hosts are the flake's own, so a new one is walked the day it exists; the
+        # mesh's port and interface are each host's agent as declared. A firewall this walk
+        # cannot read is red, never green.
+        host-lan-accept-test =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            hosts = pkgs.writeText "host-lan-accept.json" (builtins.toJSON (builtins.mapAttrs
+              (_: host: {
+                start = host.config.systemd.services.firewall.serviceConfig.ExecStart;
+                meshPort = host.config.manamesh.netbirdHost.wireguardPort;
+                meshIface = host.config.services.netbird.clients.mesh.interface;
+              })
+              self.nixosConfigurations));
+          in pkgs.runCommand "host-lan-accept-test"
+            { env.PYTHONDONTWRITEBYTECODE = "1"; env.HOSTS_JSON = hosts; } ''
+            cd ${./modules/base}
+            ${pkgs.python3}/bin/python3 -m unittest discover -v .
+            touch $out
+          '';
+
         # The container->LAN policy (hosts/msa2/container-egress.nix, ADR-0068). Asserted
         # against the RENDERED unit script rather than the .nix source, and by WALKING
         # the rules for a table of destinations rather than checking that any particular

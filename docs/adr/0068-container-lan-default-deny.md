@@ -326,3 +326,28 @@ amendment of the same day, `app/silverbullet-sync/fence.nix`. They read this ADR
 (`manamesh.containerEgress.meshSpaces`), refuse where these chains drop, because a refusal there
 never leaves the pod, and are that pod's alone (Daniel: *"2. this pod alone"*). Nothing in this
 ADR's chains changes.)*
+
+*(Amended 2026-10-14 #6 — **a host's own LAN side: the mesh's port and nothing else.** The host
+half that #1(a) kept and #3 left open — what a host accepts from the LAN — picked up as the first
+session of [[lan-topology-rework]], whose Pi network on a shared Wi-Fi rests on it. Measured that
+day on all eight boxes: one LAN-side list everywhere, and none of it chosen — sshd, ping and the
+mesh's udp/51820 on every interface, the firewall module's defaults, with IPv6's
+neighbour-discovery and DHCPv6-client lines. From the management LAN, sshd answered on msa2, nas
+and kopia and on watchpi's wired leg. Nothing used it: nas's and kopia's journals reach back to
+their installs (2026-06-06), nixci's to 07-28, wallpi's to 08-01, and each holds LAN logins on its
+install day only, then probes — the 09-05 investigation's, and this session's own, which proved a
+LAN connect lands in a box's journal before any box's "none" was believed. **Daniel, 2026-10-14:**
+no multi-day log soak before closing (*"no multi-day login soak, the rest is ok"*); with no LAN
+door left, an admin reaches a host over the mesh or at its console (*"yes, thats ok"*); and the
+mesh-interface port lines stay, LAN ping goes, IPv6's link-local echo stays with NixOS's
+neighbour-discovery rule (*"ok"*). **On the three flake hosts** (`modules/base.nix`): sshd's door
+closes on every interface but the mesh's, ping closes, the mesh's port stays. Mesh traffic never
+meets these rules — NetBird puts `-i wt0 -j ACCEPT` at the head of INPUT at runtime (no
+NixOS-rendered script holds it) and runs its ACL in a table of its own, from an nftables manager
+by its own log line (msa2 carries no `nft` to show the table) — so the modules' `wt0` port lines
+are a fallback should NetBird stop putting that rule there, not a second boundary, and sshd gets
+one. The flake check `host-lan-accept-test` walks every flake host's rendered firewall and reds on
+any other LAN-side accept, by host and rule; it was red on the config the estate ran — exactly
+sshd and ping, the doors measured — before it went green. **Still open:** the five boxes in their
+own repos take the same list in their own changes, and a check reads every box's list back.
+Task: [[host-lan-accept-list]].)*
