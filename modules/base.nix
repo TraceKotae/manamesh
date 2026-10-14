@@ -22,6 +22,10 @@
   services.openssh = {
     enable = true;
     settings.PasswordAuthentication = false;
+    # NixOS's default is yes: PAM's keyboard-interactive is the second password door, shut
+    # before root's console password (below) gave it anything to ask for. The five box
+    # repos set the same.
+    settings.KbdInteractiveAuthentication = false;
     settings.PermitRootLogin = "prohibit-password";
     # A mesh door (below) — the module's default opens it on every interface.
     openFirewall = false;
@@ -55,6 +59,40 @@
   # Cost, measured on nas's lingering reboottrigger: ~14 MB and one D-Bus broker.
   # modules/deploy-pull.nix asserts this for every account ssh can log into.
   users.users.root.linger = true;
+
+  # ⭐ The physical way in (Daniel, 2026-10-14 — ADR-0068 #8; nixci's shape, ADR-0070 §7).
+  # With no LAN door left, a host whose mesh is down is reached at its keyboard: root logs
+  # in at the console with a password and nowhere else — sshd refuses every password
+  # (above). Rescue and emergency mode ask for the same password, where a locked root left
+  # them a dead end. Each host's yescrypt hash is its own sops file, named in its
+  # configuration.nix (secrets/hosts/<host>-console.yaml) and rendered before users exist;
+  # the passphrases are Daniel's, one per host, and never enter this repo. kopia has no
+  # display: a graphics card slotted in when it is needed shows the same login.
+  # Users are immutable because only then does a declared password reach an account that
+  # already exists — with mutableUsers on, update-users-groups.pl keeps the shadow entry it
+  # finds and gives a declared hash to new accounts alone, so root would stay locked.
+  users.mutableUsers = false;
+  sops.secrets.root-password-hash.neededForUsers = true;
+  users.users.root.hashedPasswordFile = config.sops.secrets.root-password-hash.path;
+  # The gate reds a host that loses the way in or opens a password door: each term is a
+  # knob a later change could flip without seeing what it costs.
+  assertions = [
+    {
+      assertion =
+        config.console.enable
+        && !config.users.mutableUsers
+        && config.sops.secrets.root-password-hash.neededForUsers
+        && config.users.users.root.hashedPasswordFile == config.sops.secrets.root-password-hash.path;
+      message = "${config.networking.hostName}: root keeps its console password (modules/base.nix, ADR-0068 #8) — console.enable, users.mutableUsers = false, and root's hashedPasswordFile from the neededForUsers secret root-password-hash.";
+    }
+    {
+      assertion =
+        !config.services.openssh.settings.PasswordAuthentication
+        && !config.services.openssh.settings.KbdInteractiveAuthentication
+        && builtins.elem config.services.openssh.settings.PermitRootLogin [ "prohibit-password" "no" ];
+      message = "${config.networking.hostName}: sshd refuses every password (modules/base.nix, ADR-0068 #8) — PasswordAuthentication and KbdInteractiveAuthentication false, PermitRootLogin prohibit-password or no.";
+    }
+  ];
 
   nix.settings.experimental-features = [ "nix-command" "flakes" ];
   environment.systemPackages = with pkgs; [ git vim ];

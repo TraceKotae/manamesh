@@ -90,12 +90,14 @@ their mesh identity and, for watchpi, the Gatus config):
 | **buildpi** (own repo: `architecture/buildpi`) | Pi 5, the native aarch64 builder and the Pi lane's orchestrator (ADR-0077/0078): builds every Pi's system ahead of the consumer, serves the build manifest |
 | **rpi3** (`control/`) | the reaper — normally off; power-on = graceful fleet shutdown |
 
-All NixOS hosts share the baseline in `modules/base.nix` (systemd-boot, key-only SSH over the mesh only — a host's LAN side takes the mesh's port and nothing else, [ADR-0068](docs/adr/0068-container-lan-default-deny.md) #6, as the five boxes in their own repos do, #7) and track **stable nixpkgs** (currently `nixos-26.05`) with a **netbird-only unstable overlay** ([ADR-0019](docs/adr/0019-netbird-from-unstable-overlay.md)). Day to day you don't deploy by hand — you merge, and hosts converge (see the GitOps flow above). For bootstrap or break-glass:
+All NixOS hosts share the baseline in `modules/base.nix` (systemd-boot, key-only SSH over the mesh only — a host's LAN side takes the mesh's port and nothing else, [ADR-0068](docs/adr/0068-container-lan-default-deny.md) #6, as the five boxes in their own repos do, #7 — and root's console password, #8) and track **stable nixpkgs** (currently `nixos-26.05`) with a **netbird-only unstable overlay** ([ADR-0019](docs/adr/0019-netbird-from-unstable-overlay.md)). Day to day you don't deploy by hand — you merge, and hosts converge (see the GitOps flow above). For bootstrap or break-glass:
 
 ```sh
 nixos-rebuild switch --flake .#<host>                      # existing box
 nixos-anywhere --flake .#<host> --target-host root@<ip>    # fresh box
 ```
+
+A host whose mesh is down has no network way in, so it is reached **at its console**: root logs in there with that host's passphrase — Daniel's, one per host; the repo holds only its hash (`secrets/hosts/<host>-console.yaml`) — and rescue and emergency mode ask for the same. sshd refuses every password. kopia has no display output: slot a graphics card first. An older generation needs no login — pick it in the systemd-boot menu.
 
 ## Secrets (sops + YubiKey)
 

@@ -291,7 +291,7 @@ mounts its ext4 root. The login was accepted without a keyboard test (Daniel: *"
 another backdoor into nixci which is a bootable usb stick. we will accept without
 testing."*); the box holds root's hash and the console's getty, read back the day it
 landed. The Pis keep no console login (Daniel: a Pi is repaired from its drive on another
-machine); msa2, nas and kopia get nixci's shape in [[flake-host-console]].
+machine); msa2, nas and kopia take nixci's shape in ADR-0068 #8 ([[flake-host-console]]).
 
 ### 8. What retires — revised 2026-08-08
 

@@ -262,6 +262,10 @@
   manamesh.deployPull.deployTokenUserFile = config.sops.secrets.forge_deploy_token_user.path;
   manamesh.deployPull.deployTokenFile = config.sops.secrets.forge_deploy_token.path;
 
+  # root's console password hash (modules/base.nix, ADR-0068 #8) — a file of its own, which
+  # this host alone reads.
+  sops.secrets.root-password-hash.sopsFile = ../../secrets/hosts/msa2-console.yaml;
+
   # Push the deploy loop's verdict (converged / staged / QUARANTINED) to Gatus `deploy_msa2` —
   # quarantine visibility + the landing signal for update verification (ADR-0033 push pattern).
   manamesh.deployPull.reportToGatus = true;

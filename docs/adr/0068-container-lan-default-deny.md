@@ -367,3 +367,23 @@ reads every box's list back — **still open**, with nixci's road to it (it serv
 flake hosts' ([[host-lan-accept-list]] part 3). Break-glass with no LAN door, Daniel's calls of the
 day: a Pi is repaired from its drive on another machine; nixci gets a console login for root
 (ADR-0070 §7's amendment); msa2, nas and kopia get the same ([[flake-host-console]]).)*
+
+*(Amended 2026-10-14 #8 — **root logs in at the flake hosts' consoles, and sshd refuses every
+password.** #6 left msa2, nas and kopia no LAN door and a locked root, so a host whose mesh was
+down had no shell path at all: the console offered only the boot menu, and rescue and emergency
+mode dead-ended on the lock. They take nixci's shape (ADR-0070 §7's amendment), as session #8 of
+[[lan-topology-rework]]: root logs in at the console with a password and nowhere else. Each host's
+yescrypt hash is a sops file of its own (`secrets/hosts/<host>-console.yaml` — that host's key and
+the admin set), rendered before users exist; the passphrases are Daniel's, **one per host**
+(*"seperate ones"*). Users turn **immutable** (`users.mutableUsers = false`, *"ok"*), because only
+then does a declared hash reach an account that already exists — while users are mutable,
+nixpkgs' `update-users-groups.pl` keeps the shadow entry it finds, so root would have stayed
+locked. Measured that day before the flip: each host's live users and groups equal the declared
+ones and every shadow entry was locked, so the flip changes root's hash alone. sshd's
+keyboard-interactive door, NixOS's default, closes beside the password one, as the five box repos
+already had it. **kopia has no display output**, and its way in is a graphics card slotted in when
+it is needed, not a serial console — Daniel: *"I have a GPU which i can plug into kopia if needed.
+Not worth the effort for just a drill."* — so its login is accepted untested. An eval assertion in
+`modules/base.nix` reds the gate for a host that loses the way in (the console, immutable users,
+root's hash from that secret) or opens a password door (password or keyboard-interactive auth, or
+root's login by password). Task: [[flake-host-console]].)*

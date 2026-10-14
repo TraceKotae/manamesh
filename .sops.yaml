@@ -195,6 +195,19 @@ creation_rules:
   - path_regex: secrets/hosts/msa2-forge\.yaml$
     key_groups:
       - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
+  # root's console password hash, one per host (modules/base.nix, ADR-0068 #8,
+  # [[flake-host-console]]): each host reads its own and no other. Own files for the
+  # pure-encrypt reason above. ⚠ Must stay matched above the catch-all below, which would
+  # hand them to watchpi and msa2.
+  - path_regex: secrets/hosts/msa2-console\.yaml$
+    key_groups:
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
+  - path_regex: secrets/hosts/nas-console\.yaml$
+    key_groups:
+      - age: [*host_nas, *yubikey1, *yubikey2, *breakglass]
+  - path_regex: secrets/hosts/kopia-console\.yaml$
+    key_groups:
+      - age: [*host_kopia, *yubikey1, *yubikey2, *breakglass]
   # Kopia repo/server creds: the kopia host runs the server (repo + control pw); msa2
   # and nas are clients that connect over the mesh (server pw) — ADR-0011.
   - path_regex: secrets/kopia\.yaml$

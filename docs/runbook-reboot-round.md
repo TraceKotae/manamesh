@@ -202,4 +202,5 @@ statically at `/etc/ssh/authorized_keys.d/reaper` (memory: `reaper-pi`).
 
 A staged generation has **no pre-activation check**, and a post-reboot rollback is a no-op —
 a kernel that fails to boot is **console recovery** until systemd-boot boot-counting lands
-(the Increment 2 prerequisite). This is why the round is attended, never scheduled.
+(the Increment 2 prerequisite) — the older generation from the boot menu, or root's console
+login (README, *Hosts & deploying*; kopia needs a graphics card slotted in). This is why the round is attended, never scheduled.

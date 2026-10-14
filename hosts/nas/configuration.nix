@@ -47,6 +47,10 @@
   manamesh.deployPull.deployTokenUserFile = config.sops.secrets.forge_deploy_token_user.path;
   manamesh.deployPull.deployTokenFile = config.sops.secrets.forge_deploy_token.path;
 
+  # root's console password hash (modules/base.nix, ADR-0068 #8) — a file of its own, which
+  # this host alone reads.
+  sops.secrets.root-password-hash.sopsFile = ../../secrets/hosts/nas-console.yaml;
+
   # Stagger GitOps switches so a build-passing-but-runtime-broken deploy can't take
   # all three hosts down at once (ADR-0018). msa2=0, nas=90, kopia=180.
   manamesh.deployPull.splaySeconds = 90;
