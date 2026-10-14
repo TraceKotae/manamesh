@@ -1,0 +1,112 @@
+# hosts/msa2/lan-accept-reporter.nix — read every estate box's LAN-side firewall back, judge it
+# with the gate's own walk, and push the answer to Gatus on the Pi as the row
+# `hosts_lan-accept` (ADR-0068 #9; the ADR-0033 host-push pattern).
+#
+# Every box takes the mesh's port and nothing else from the LAN (ADR-0068 #6, #7) — eight
+# copies of one posture, five in repos of their own whose gates render no firewall, and the
+# shared Wi-Fi of [[lan-topology-rework]] rests on all eight. Until this file nothing read
+# them back: a door opened by hand, by a runtime, or by a box repo's change would stand
+# unseen. So every five minutes each box's live filter table is read by the road only that box
+# offers (./lan-accept-check says which and why), walked with modules/base/lan_accept.py — the
+# rule the gate holds the flake hosts' rendered firewalls to, never a copy of it — and the row
+# says red on a door, red on a box unread past its bound, and nothing while it is held.
+#
+# THE BOXES, declared once, here. msa2 reads itself; nas writes its table onto the tank msa2
+# mounts (hosts/nas/hubstats.nix); kopia and nixci serve theirs on their mesh side
+# (hosts/kopia/hubstats.nix; nixci's repo, modules/lan-facts.nix — netbird/policies.tf
+# srv_acc_nixci_facts_tcp grants msa2 the read); the four Pis already carry theirs in the
+# pihealth facts that hoststats fetches. wallpi is dark BY DESIGN (the wall, off most nights):
+# its unread is never red, only a door it was last seen with (Daniel, 2026-10-14).
+#
+# Reuses GATUS_PUSH_TOKEN (declared in health-publisher.nix, co-imported on msa2).
+{ config, lib, pkgs, ... }:
+let
+  pi = "100.94.182.150"; # rpi5 control node (Gatus :8080 on wt0); no DNS record -> by IP (the whisper-IP precedent)
+  # kopia's address as the backup client already declares it (modules/kopia-client.nix),
+  # never typed a second time
+  kopia = builtins.head (builtins.match "[a-z]+://([^:/]+).*" config.manamesh.kopiaClient.serverAddress);
+  nixci = "100.94.167.39"; # nixci's mesh address (NetBird-assigned, stable per peer) — no DNS record on hosts
+  # hoststats' cache of the Pis' facts (hoststats/hoststats.py PIHEALTH_CACHE): the raw
+  # documents, filter tables included, which /api/host's named `pis` keys leave out
+  piCache = "/var/lib/hoststats/pihealth-cache.json";
+
+  boxes = [
+    "msa2=local"
+    "nas=file:/tank/.hubstats/nas-filter.json"
+    "kopia=url:http://${kopia}:8731/filter.json"
+    "nixci=url:http://${nixci}:8733/filter.json"
+    "wallpi=pihealth:${piCache}"
+    "watchpi=pihealth:${piCache}"
+    "forgepi=pihealth:${piCache}"
+    "buildpi=pihealth:${piCache}"
+  ];
+  dark = [ "wallpi" ];
+
+  lan-accept-check = pkgs.runCommand "lan-accept-check"
+    { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
+      install -Dm755 ${./lan-accept-check}/lan_accept_check.py $out/bin/lan-accept-check
+      install -Dm644 ${../../modules/base/lan_accept.py} $out/lib/lan_accept.py
+      # the iptables the firewall itself runs: another one would read a different backend's
+      # tables (empty), and the walk reads empty as unread, never as no doors
+      wrapProgram $out/bin/lan-accept-check \
+        --prefix PYTHONPATH : $out/lib \
+        --prefix PATH : ${lib.makeBinPath [ pkgs.python3 config.networking.firewall.package pkgs.coreutils ]}
+    '';
+
+  pushUrl = "http://${pi}:8080/api/v1/endpoints/hosts_lan-accept/external";
+  tokenFile = config.sops.secrets.GATUS_PUSH_TOKEN.path;
+
+  args = lib.concatStringsSep " " (
+    map (b: "--box ${b}") boxes
+    ++ map (d: "--dark ${d}") dark
+    ++ [
+      "--mesh-port ${toString config.manamesh.netbirdHost.wireguardPort}"
+      "--mesh-iface ${config.services.netbird.clients.mesh.interface}"
+      "--state /var/lib/lan-accept-check/state.json"
+      "--push-url ${pushUrl}"
+      "--token-file ${tokenFile}"
+    ]
+  );
+in
+{
+  # The arguments as rendered, for checks.lan-accept-check-tests: the suite holds them to the
+  # estate's eight boxes, so a box this file stops reading is red at the gate.
+  options.manamesh.lanAcceptReporter.args = lib.mkOption {
+    type = lib.types.str;
+    readOnly = true;
+    internal = true;
+    description = "lan-accept-check's arguments as the reporter's unit runs them.";
+  };
+
+  config = {
+    manamesh.lanAcceptReporter.args = args;
+
+    systemd.services.lan-accept-reporter = {
+      description = "Read every box's LAN-side firewall back and push the verdict to Gatus (ADR-0068 #9)";
+      after = [ "network-online.target" ];
+      wants = [ "network-online.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        StateDirectory = "lan-accept-check";
+        # A look is eight reads, at worst two 20 s iptables calls, two 5 s fetches and a 2 s
+        # file read (~52 s); two minutes is above that and below the five between looks.
+        TimeoutStartSec = "2min";
+      };
+      script = import ./lan-accept-report.nix {
+        check = "${lan-accept-check}/bin/lan-accept-check";
+        curl = "${pkgs.curl}/bin/curl";
+        inherit pushUrl tokenFile args;
+      };
+    };
+
+    systemd.timers.lan-accept-reporter = {
+      wantedBy = [ "timers.target" ];
+      # OnActiveSec (NOT OnBootSec) — never fire into a mid-switch window (the gitlab-mirror #47 lesson).
+      timerConfig = {
+        OnActiveSec = "4min";
+        OnUnitActiveSec = "5min";
+        RandomizedDelaySec = "20s";
+      };
+    };
+  };
+}

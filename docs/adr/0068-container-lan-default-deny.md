@@ -390,3 +390,27 @@ and the console's getty, read back the day it landed. An eval assertion in
 `modules/base.nix` reds the gate for a host that loses the way in (the console, immutable users,
 root's hash from that secret) or opens a password door (password or keyboard-interactive auth, or
 root's login by password). Task: [[flake-host-console]].)*
+
+*(Amended 2026-10-14 #9 — **every box's LAN side is read back.** #6 and #7 left one posture on
+eight boxes and nothing reading it back: a door opened by hand, by a runtime or by a box repo's
+change would stand unseen, and from session #5 of [[lan-topology-rework]] the Pis and nixci share
+a Wi-Fi whose barrier is this list. As that goal's session #3, msa2's `lan-accept-reporter` reads
+every box's live filter table, both families, every five minutes, by the road only that box
+offers — msa2 its own; nas a file beside its pool file on the tank msa2 mounts; kopia a file
+beside its hubstats on :8731; the four Pis the `filter_v4`/`filter_v6` their pihealth facts
+already carry, as hoststats fetched them; nixci a new read-only door on wt0:8733 (its repo's
+`modules/lan-facts.nix`, granted to msa2 alone by `srv_acc_nixci_facts_tcp`) — and walks each with
+the rule #6's gate holds the flake hosts' rendered firewalls to, moved into
+`modules/base/lan_accept.py` so both read one copy. The walk learned what a live table can do and
+a rendered one does not: a jump into `nixos-fw` that not every packet takes, a RETURN that hands a
+packet back to INPUT, a refuse chain that no longer drops — each lets a LAN packet take INPUT's
+ACCEPT policy — and it reds a line it cannot split or a target it does not know; every branch is
+fired in its suite, and the eight live tables of the day read clean under it. The row
+`hosts_lan-accept` is red on a door at once, by box and rule, and until a newer table shows it
+gone; red on a box unread for nine minutes, silent while it is held; and never red for wallpi
+being dark, which it is by design — its last read stands. **Daniel, 2026-10-14:** a normal row,
+so it holds the press's 6-gatus drain like every row (*"normal row is ok"*); wallpi alone exempt
+from the unread red; nixci gets the door rather than a copy of the rule; and the read is INPUT's
+only — a port a container publishes travels FORWARD and stays outside it, its task in the same
+goal ([[lan-accept-docker-doors]]; *"as recommended - with the followup task in the same goal
+however"*). Task: [[host-lan-accept-list]], part 3.)*

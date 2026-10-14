@@ -47,7 +47,7 @@ in
   systemd.services.hubstats = {
     description = "Write tank pool usage to /run/hubstats/latest.json (hub storage card)";
     unitConfig.ConditionPathIsMountPoint = "/tank";
-    path = [ config.boot.zfs.package pkgs.coreutils ];
+    path = [ config.boot.zfs.package pkgs.coreutils pkgs.jq ];
     serviceConfig.Type = "oneshot";
     script = ''
       set -euo pipefail
@@ -83,6 +83,19 @@ in
         printf '}\n'
       } >/run/hubstats/.latest.json.tmp
       mv /run/hubstats/.latest.json.tmp /run/hubstats/latest.json
+
+      # The firewall as netfilter holds it (ADR-0068 #9): the filter table's rules, both
+      # families, raw — msa2's lan-accept-reporter walks them with the gate's rule, served
+      # here as a file of their own so the hub's payload stays what it was. The iptables
+      # the firewall itself runs: another backend's tables would read empty. A table that
+      # could not be read is null, never an empty list (the Pis' pihealth shape).
+      fw4=$(${config.networking.firewall.package}/bin/iptables -w -S | jq -Rsc 'split("\n") | map(select(length > 0))') || fw4=""
+      fw6=$(${config.networking.firewall.package}/bin/ip6tables -w -S | jq -Rsc 'split("\n") | map(select(length > 0))') || fw6=""
+      {
+        printf '{"schema": "lan-filter/v1", "collected_at": "%s", "host": "kopia",\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        printf ' "filter_v4": %s,\n "filter_v6": %s}\n' "''${fw4:-null}" "''${fw6:-null}"
+      } >/run/hubstats/.filter.json.tmp
+      mv /run/hubstats/.filter.json.tmp /run/hubstats/filter.json
     '';
   };
 

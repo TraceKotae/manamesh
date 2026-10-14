@@ -21,7 +21,7 @@
     # If the pool is not imported/mounted there is nothing truthful to say —
     # skip rather than fail (a failed unit would trip the host-health push).
     unitConfig.ConditionPathIsMountPoint = "/tank";
-    path = [ config.boot.zfs.package pkgs.coreutils ];
+    path = [ config.boot.zfs.package pkgs.coreutils pkgs.jq ];
     serviceConfig.Type = "oneshot";
     script = ''
       set -euo pipefail
@@ -66,6 +66,19 @@
         printf '}\n'
       } >"$dir/.nas.json.tmp"
       mv "$dir/.nas.json.tmp" "$dir/nas.json"
+
+      # The firewall as netfilter holds it (ADR-0068 #9): the filter table's rules, both
+      # families, raw — msa2's lan-accept-reporter reads them off the same mount and walks
+      # them with the gate's rule, from a file of their own so the hub's payload stays what
+      # it was. The iptables the firewall itself runs: another backend's tables would read
+      # empty. A table that could not be read is null, never an empty list (the Pis' shape).
+      fw4=$(${config.networking.firewall.package}/bin/iptables -w -S | jq -Rsc 'split("\n") | map(select(length > 0))') || fw4=""
+      fw6=$(${config.networking.firewall.package}/bin/ip6tables -w -S | jq -Rsc 'split("\n") | map(select(length > 0))') || fw6=""
+      {
+        printf '{"schema": "lan-filter/v1", "collected_at": "%s", "host": "nas",\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        printf ' "filter_v4": %s,\n "filter_v6": %s}\n' "''${fw4:-null}" "''${fw6:-null}"
+      } >"$dir/.nas-filter.json.tmp"
+      mv "$dir/.nas-filter.json.tmp" "$dir/nas-filter.json"
     '';
   };
 

@@ -2,11 +2,10 @@
 
 Walks each host's RENDERED firewall — the start script NixOS's firewall module emits, not the
 options that feed it — so an accept another module adds (an `openFirewall`, an `extraCommands`
-line, a chain hung off INPUT) reds here by host and rule. What a host may accept from outside the
-mesh: loopback, replies to its own connections, the mesh's own port on any interface, and — IPv6
-only — NixOS's neighbour-discovery ICMPv6 and DHCPv6-client lines. Anything on the mesh interface
-is NetBird policy's to decide, not this walk's. The mesh's port and interface are read as each
-host's agent is declared (HOSTS_JSON, built by the flake check `host-lan-accept-test`).
+line, a chain hung off INPUT) reds here by host and rule. The mesh's port and interface are read
+as each host's agent is declared (HOSTS_JSON, built by the flake check `host-lan-accept-test`).
+The rule itself is ./lan_accept.py, which msa2's lan-accept-reporter also walks every box's LIVE
+table with (ADR-0068 #9); this suite fires every branch of it, rendered and live.
 
 A script this walk cannot read — no INPUT hook, no accept rules, not the iptables shape — is a
 failure, never a pass: a host moved to another firewall backend must be read again by hand.
@@ -14,137 +13,9 @@ failure, never a pass: a host moved to another firewall backend must be read aga
 
 import json
 import os
-import shlex
 import unittest
 
-FAMILIES = {"ip46tables": ("v4", "v6"), "iptables": ("v4",), "ip6tables": ("v6",)}
-ACCEPTS = {"ACCEPT", "nixos-fw-accept"}
-BUILTIN_TARGETS = {"ACCEPT", "DROP", "REJECT", "RETURN", "LOG", "nixos-fw-accept",
-                   "nixos-fw-refuse", "nixos-fw-log-refuse"}
-VALUED = {"-t", "-i", "-o", "-p", "-s", "-d", "--dport", "--sport", "--ctstate", "--state",
-          "--icmp-type", "--icmpv6-type", "-j", "-g", "--log-prefix", "--log-level", "--pkt-type",
-          "--limit", "--limit-burst"}
-
-
-def calls(script):
-    """Every iptables call in the script: (families, args), shell plumbing stripped."""
-    for raw in script.splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        try:
-            toks = shlex.split(line)
-        except ValueError:
-            continue
-        if not toks or toks[0] not in FAMILIES:
-            continue
-        args = []
-        for t in toks[1:]:
-            if t in ("||", "&&", "|", ";") or t.startswith("2>") or t.startswith(">"):
-                break
-            if t != "-w":
-                args.append(t)
-        yield FAMILIES[toks[0]], args
-
-
-def parse(args):
-    """One rule as {table, op, chain, opts, other}; None for a call that adds no rule."""
-    table, op, chain, opts, other = "filter", None, None, {}, []
-    i = 0
-    while i < len(args):
-        t = args[i]
-        if t == "!" and i + 2 < len(args) and args[i + 1] in VALUED:
-            # `! -i wt0` is every interface BUT the mesh: kept as its own key, so it can
-            # never read as the option it negates
-            opts["!" + args[i + 1]] = args[i + 2]
-            i += 3
-            continue
-        if t in ("-A", "-I") and i + 1 < len(args):
-            op, chain = t, args[i + 1]
-            i += 2
-            if op == "-I" and i < len(args) and args[i].isdigit():
-                i += 1
-            continue
-        if t == "-t" and i + 1 < len(args):
-            table = args[i + 1]
-            i += 2
-            continue
-        if t == "-m" and i + 1 < len(args):
-            i += 2  # a match module's name; its options follow on their own
-            continue
-        if t in VALUED and i + 1 < len(args):
-            opts[t] = args[i + 1]
-            i += 2
-            continue
-        other.append(t)  # a negation, an unknown option: never part of an allowed shape
-        i += 1
-    if op is None:
-        return None
-    return {"table": table, "op": op, "chain": chain, "opts": opts, "other": other}
-
-
-def walk(script, mesh_port, mesh_iface):
-    """(accepted, violations): what the host takes from outside the mesh, and what it must not."""
-    rules = []  # (family, rule)
-    for fams, args in calls(script):
-        r = parse(args)
-        if r is None or r["table"] != "filter":
-            continue
-        for fam in fams:
-            rules.append((fam, r))
-    violations, accepted = [], []
-    for fam in ("v4", "v6"):
-        mine = [r for f, r in rules if f == fam]
-        hooked = any(r["chain"] == "INPUT" and r["opts"].get("-j") == "nixos-fw" for r in mine)
-        if not hooked:
-            violations.append(f"{fam}: INPUT never jumps to nixos-fw — unread, not the shape this walk reads")
-            continue
-        if not any(r["chain"] == "nixos-fw" and r["opts"].get("-j") == "nixos-fw-log-refuse"
-                   and not r["opts"].keys() - {"-j"} and not r["other"] for r in mine):
-            violations.append(f"{fam}: nixos-fw does not end in nixos-fw-log-refuse — no default deny")
-        # chains reachable from INPUT, following jumps to chains this script defines
-        reach, todo = set(), ["INPUT"]
-        while todo:
-            c = todo.pop()
-            if c in reach or c == "nixos-fw-accept":
-                continue
-            reach.add(c)
-            for r in mine:
-                if r["chain"] == c:
-                    tgt = r["opts"].get("-j") or r["opts"].get("-g")
-                    if tgt and tgt not in BUILTIN_TARGETS:
-                        todo.append(tgt)
-        mesh_door = False
-        for r in mine:
-            if r["chain"] not in reach or (r["opts"].get("-j") or r["opts"].get("-g")) not in ACCEPTS:
-                continue
-            o, extra = r["opts"], set(r["opts"]) - {"-j", "-g"}
-            shape = None
-            if o.get("-i") == mesh_iface:
-                shape = "mesh interface"
-            elif o.get("-i") == "lo" and extra == {"-i"} and not r["other"]:
-                shape = "loopback"
-            elif (extra == {"--ctstate"} and not r["other"]
-                  and set(o["--ctstate"].split(",")) == {"ESTABLISHED", "RELATED"}):
-                shape = "replies"
-            elif (extra == {"-p", "--dport"} and not r["other"]
-                  and o["-p"] == "udp" and o["--dport"] == str(mesh_port)):
-                shape, mesh_door = "the mesh's port", True
-            elif (fam == "v6" and extra == {"-p"} and not r["other"]
-                  and o["-p"] in ("icmpv6", "ipv6-icmp")):
-                shape = "ICMPv6 (neighbour discovery)"
-            elif (fam == "v6" and extra == {"-d", "-p", "--dport"} and not r["other"]
-                  and o["-d"] == "fe80::/64" and o["-p"] == "udp" and o["--dport"] == "546"):
-                shape = "DHCPv6 client"
-            text = " ".join(f"{k} {v}" for k, v in o.items()) + (" " + " ".join(r["other"]) if r["other"] else "")
-            if shape is None:
-                violations.append(f"{fam}: {r['chain']} accepts from the LAN: {text.strip()}")
-            else:
-                accepted.append(f"{fam}: {shape}")
-        if not mesh_door:
-            violations.append(f"{fam}: udp/{mesh_port} is not accepted on the LAN — the mesh's direct "
-                              "path between the boxes would fall to the relay")
-    return accepted, violations
+from lan_accept import live, walk
 
 
 def script_of(exec_start):
@@ -260,6 +131,180 @@ class TheWalk(unittest.TestCase):
     def test_no_default_deny_reds(self):
         v = lan(base=BASE.replace("ip46tables -A nixos-fw -j nixos-fw-log-refuse\n", ""))
         self.assertEqual(len(v), 2, v)
+
+    # Where a LAN packet can END (ADR-0068 #9): a live table can let one fall off INPUT and
+    # take its ACCEPT policy without a single accept rule anywhere.
+
+    def test_a_jump_into_the_firewall_that_not_every_packet_takes_reds(self):
+        v = lan(base=BASE.replace("ip46tables -A INPUT -j nixos-fw\n",
+                                  "ip46tables -A INPUT -i enp3s0 -j nixos-fw\n"))
+        self.assertEqual(len(v), 2, v)
+        self.assertIn("does not take every packet", v[0])
+
+    def test_a_return_in_input_before_the_jump_reds(self):
+        v = lan("iptables -w -I INPUT 1 -s 192.168.0.0/16 -j RETURN")
+        self.assertEqual(len(v), 1, v)
+        self.assertIn("INPUT can end before its jump", v[0])
+
+    def test_a_return_in_nixos_fw_reds(self):
+        v = lan("ip46tables -A nixos-fw -p tcp --dport 80 -j RETURN")
+        self.assertEqual(len(v), 2, v)
+        self.assertIn("nixos-fw can hand a packet back", v[0])
+
+    def test_a_refuse_chain_that_no_longer_drops_reds(self):
+        v = lan(base=BASE.replace("ip46tables -A nixos-fw-refuse -j DROP\n", ""))
+        self.assertEqual(len(v), 2, v)
+        self.assertIn("ACCEPT policy", v[0])
+
+    def test_an_accept_in_the_refuse_chain_reds(self):
+        v = lan("iptables -w -I nixos-fw-refuse 1 -p tcp --dport 8080 -j ACCEPT")
+        self.assertEqual(len(v), 1, v)
+        self.assertIn("nixos-fw-refuse accepts", v[0])
+
+    def test_a_drop_policy_makes_the_fall_through_harmless(self):
+        v = lan("iptables -w -P INPUT DROP", base=BASE.replace(
+            "ip46tables -A INPUT -j nixos-fw\n", "ip46tables -A INPUT -i enp3s0 -j nixos-fw\n"))
+        self.assertEqual(len(v), 1, v)  # v6 keeps its ACCEPT policy
+        self.assertTrue(v[0].startswith("v6:"))
+
+    def test_a_chain_called_before_the_jump_may_return_into_input(self):  # msa2's MANAMESH-HOST
+        self.assertEqual(lan(
+            "iptables -w -N host-fence\n"
+            "iptables -w -A host-fence -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN\n"
+            "iptables -w -A host-fence -i docker0 -j DROP\n"
+            "iptables -w -I INPUT 1 -j host-fence"), [])
+
+    def test_a_goto_whose_chain_returns_ends_the_caller(self):
+        v = lan("iptables -w -N side\niptables -w -A side -p tcp --dport 80 -j RETURN\n"
+                "iptables -w -I nixos-fw 1 -p tcp -g side")
+        self.assertEqual(len(v), 1, v)
+        self.assertIn("nixos-fw can hand a packet back", v[0])
+
+    def test_what_only_the_mesh_can_match_is_policys(self):  # NetBird's own INPUT lines
+        self.assertEqual(lan("iptables -w -I INPUT 1 -i wt0 -j ACCEPT\n"
+                             "iptables -w -I INPUT 1 -i wt0 -j RETURN\n"
+                             "iptables -w -N mesh-acl\niptables -w -A mesh-acl -j ACCEPT\n"
+                             "iptables -w -I INPUT 1 -i wt0 -j mesh-acl"), [])
+
+    def test_a_line_it_cannot_split_reds(self):
+        v = lan('iptables -w -A nixos-fw -p tcp --dport 80 -m comment --comment "open -j nixos-fw-accept')
+        self.assertEqual(len(v), 1, v)
+        self.assertIn("cannot split", v[0])
+
+    def test_a_target_it_does_not_know_reds(self):
+        v = lan("iptables -w -A nixos-fw -p tcp --dport 80 -j SOMEWHERE")
+        self.assertEqual(len(v), 1, v)
+        self.assertIn("does not know", v[0])
+
+    def test_a_queue_to_userspace_is_an_accept(self):  # even on the mesh's own port
+        v = lan("iptables -w -A nixos-fw -p udp --dport 51820 -j NFQUEUE --queue-num 1")
+        self.assertEqual(v, ["v4: nixos-fw accepts from the LAN: -p udp --dport 51820 -j NFQUEUE --queue-num 1"])
+
+    def test_a_comment_changes_no_shape(self):
+        self.assertEqual(lan(base=BASE.replace(
+            "ip46tables -A nixos-fw -p udp --dport 51820 -j nixos-fw-accept\n",
+            'ip46tables -A nixos-fw -p udp --dport 51820 -m comment --comment "the mesh" -j nixos-fw-accept\n')), [])
+
+
+# A live table as a box serves it (`iptables -S`, both families), read 2026-10-14 from wallpi's
+# facts — the shape every Pi, nixci, nas and kopia hold; msa2's adds MANAMESH-HOST before nixos-fw.
+LIVE_V4 = """\
+-P INPUT ACCEPT
+-P FORWARD ACCEPT
+-P OUTPUT ACCEPT
+-N nixos-fw
+-N nixos-fw-accept
+-N nixos-fw-log-refuse
+-N nixos-fw-refuse
+-A INPUT -i wt0 -j ACCEPT
+-A INPUT -j nixos-fw
+-A FORWARD -o wt0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+-A FORWARD -i wt0 -j ACCEPT
+-A nixos-fw -i lo -j nixos-fw-accept
+-A nixos-fw -m conntrack --ctstate RELATED,ESTABLISHED -j nixos-fw-accept
+-A nixos-fw -i wt0 -p tcp -m tcp --dport 22 -j nixos-fw-accept
+-A nixos-fw -i wt0 -p tcp -m tcp --dport 8733 -j nixos-fw-accept
+-A nixos-fw -p udp -m udp --dport 51820 -j nixos-fw-accept
+-A nixos-fw -i wt0 -p udp -m udp --dport 5353 -j nixos-fw-accept
+-A nixos-fw -i wt0 -p udp -m udp --dport 22054 -j nixos-fw-accept
+-A nixos-fw -j nixos-fw-log-refuse
+-A nixos-fw-accept -j ACCEPT
+-A nixos-fw-log-refuse -m pkttype ! --pkt-type unicast -j nixos-fw-refuse
+-A nixos-fw-log-refuse -j nixos-fw-refuse
+-A nixos-fw-refuse -j DROP
+""".splitlines()
+LIVE_V6 = [line for line in LIVE_V4 if line != "-A nixos-fw -j nixos-fw-log-refuse"] + [
+    "-A nixos-fw -p ipv6-icmp -m icmp6 --icmpv6-type 137 -j DROP",
+    "-A nixos-fw -p ipv6-icmp -m icmp6 --icmpv6-type 139 -j DROP",
+    "-A nixos-fw -p ipv6-icmp -j nixos-fw-accept",
+    "-A nixos-fw -d fe80::/64 -p udp -m udp --dport 546 -j nixos-fw-accept",
+    "-A nixos-fw -j nixos-fw-log-refuse",
+]
+MSA2_INPUT = [
+    "-N MANAMESH-HOST",
+    "-A MANAMESH-HOST -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment "
+    "\"manamesh: a reply to the host\\'s own call\" -j RETURN",
+    "-A MANAMESH-HOST -p udp -m udp --dport 51820 -m comment --comment "
+    "\"manamesh: the mesh\\'s port, the one door (ADR-0068 #3)\" -j RETURN",
+    "-A MANAMESH-HOST -i docker0 -m pkttype --pkt-type unicast -m limit --limit 6/hour "
+    "--limit-burst 3 -m comment --comment \"manamesh: sampled record of a refused call\" "
+    "-j LOG --log-prefix \"manamesh-host-deny: \"",
+    "-A MANAMESH-HOST -i docker0 -m comment --comment \"manamesh: a container may not call its host\" -j DROP",
+]
+
+
+def live_walk(v4=LIVE_V4, v6=LIVE_V6):
+    return walk(live(v4, v6), 51820, "wt0")
+
+
+def with_input(table, *lines):
+    """The table with lines placed just before INPUT's jump into nixos-fw, as `-I` would."""
+    out = []
+    for line in table:
+        if line == "-A INPUT -j nixos-fw":
+            out.extend(lines)
+        out.append(line)
+    return out
+
+
+class TheLiveTables(unittest.TestCase):
+    """A box's table as netfilter holds it — the form msa2's reporter reads off every box."""
+
+    def test_a_box_as_measured_passes(self):
+        accepted, violations = live_walk()
+        self.assertEqual(violations, [])
+        self.assertIn("v6: DHCPv6 client", accepted)
+
+    def test_msa2s_fence_chain_before_the_jump_passes(self):
+        table = [line for line in LIVE_V4 if not line.startswith("-A INPUT -j nixos-fw")]
+        table = MSA2_INPUT + table + ["-A INPUT -j MANAMESH-HOST", "-A INPUT -j nixos-fw"]
+        self.assertEqual(live_walk(v4=table)[1], [])
+
+    def test_a_door_opened_by_hand_reds(self):  # the drill: `iptables -I nixos-fw 1 …`
+        table = ["-A nixos-fw -p tcp -m tcp --dport 65000 -j nixos-fw-accept" if line == "-N nixos-fw"
+                 else line for line in LIVE_V4]
+        table.insert(3, "-N nixos-fw")
+        v = live_walk(v4=table)[1]
+        self.assertEqual(v, ["v4: nixos-fw accepts from the LAN: -p tcp --dport 65000 -j nixos-fw-accept"])
+
+    def test_an_accept_put_on_input_by_hand_reds(self):
+        v = live_walk(v6=with_input(LIVE_V6, "-A INPUT -s 192.168.36.0/24 -j ACCEPT"))[1]
+        self.assertEqual(len(v), 1, v)
+        self.assertTrue(v[0].startswith("v6: INPUT accepts"))
+
+    def test_a_return_put_on_input_by_hand_reds(self):
+        v = live_walk(v4=with_input(LIVE_V4, "-A INPUT -p tcp -m tcp --dport 80 -j RETURN"))[1]
+        self.assertEqual(len(v), 1, v)
+        self.assertIn("ACCEPT policy", v[0])
+
+    def test_a_flushed_firewall_reds(self):  # `iptables -F nixos-fw`
+        v = live_walk(v4=[line for line in LIVE_V4 if not line.startswith("-A nixos-fw ")])[1]
+        self.assertIn("v4: nixos-fw does not end in nixos-fw-log-refuse — no default deny", v)
+
+    def test_an_empty_table_is_unread(self):
+        v = live_walk(v4=[], v6=[])[1]
+        self.assertEqual(len(v), 2, v)
+        self.assertIn("unread", v[0])
 
 
 if __name__ == "__main__":

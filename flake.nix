@@ -597,6 +597,30 @@
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
 
+        # The LAN-side read-back (the row hosts_lan-accept, ADR-0068 #9): every road to a box's
+        # table read well and badly, a door red at once and remembered while its box is dark,
+        # an unread box held and then red by name, the wall never red for being dark — and the
+        # reporter's arguments as msa2 renders them, held to the estate's eight boxes. The walk
+        # is the gate's own (modules/base/lan_accept.py, put on the path, never copied).
+        lan-accept-check-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "lan-accept-check-tests"
+            {
+              env.PYTHONDONTWRITEBYTECODE = "1";
+              env.PYTHONPATH = "${./modules/base}";
+              env.LAN_ACCEPT_ARGS = self.nixosConfigurations.msa2.config.manamesh.lanAcceptReporter.args;
+            } ''
+            cd ${./hosts/msa2/lan-accept-check}
+            ${pkgs.python3}/bin/python3 -m unittest discover -v .
+            touch $out
+          '';
+
+        # ...and the one branch its reporter's shell adds: a checker that crashed is said on
+        # the row at once, and the unit never fails over a push.
+        lan-accept-reporter-tests = import ./hosts/msa2/lan-accept-reporter-tests.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        };
+
         # The mesh canary's probe (ADR-0072), every branch against a stub docker — above all
         # the one that was the live behaviour until 2026-10-05: a request that is answered
         # while the canary has no route of its own must not be made, let alone count.

@@ -1155,6 +1155,28 @@ resource "netbird_policy" "srv_acc_pihealth_tcp" {
   }
 }
 
+# msa2 -> nixci:8733 — nixci's LAN-side firewall as netfilter holds it, read-only JSON on its
+# wt0 (nixci repo modules/lan-facts.nix), for msa2's lan-accept-reporter, which walks every
+# estate box's table with the gate's rule (hosts/msa2/lan-accept-reporter.nix, ADR-0068 #9).
+# The mold of srv_acc_pihealth_tcp above, on its port: the box writes what only it can read,
+# and msa2 judges it; nixci served nothing before, and its Gatus push is a verdict. A policy
+# of its own rather than a fifth destination there, so neither name says less than it grants.
+# host_msa2 as the sole source, the per-host group as the destination; machine-to-machine,
+# no posture, one-way. The payload is firewall rules: nothing secret.
+resource "netbird_policy" "srv_acc_nixci_facts_tcp" {
+  name    = "srv_acc_nixci_facts_tcp"
+  enabled = true
+  rule {
+    name          = "nixci-lan-facts"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["8733"]
+    bidirectional = false
+    sources       = [netbird_group.host_msa2.id]
+    destinations  = [netbird_group.host_nixci.id]
+  }
+}
+
 # acc_hub -> scar_hub:443 — hub.manamesh.org, the wall/desk dashboard (ADR-0062 context).
 # Human-facing => the acc_baseline hygiene floor applies. This rule is the pod's entire
 # inbound surface: its data cards are host FILE-contracts (RO bind-mounts, no mesh hops);
