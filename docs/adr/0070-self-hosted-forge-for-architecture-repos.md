@@ -86,6 +86,9 @@
   live in NixMain's home-manager `~/.config/git/config`, which is why this clone reached
   both instances with no local config at all (`git fetch` against the forge, `git
   ls-remote` against msa2's instance, both clean).
+- Amended 2026-10-14 — **§5 and §7: nixci is reached over the mesh or at its console, no
+  longer over the LAN** ([[host-lan-accept-list]], session #2 of [[lan-topology-rework]]).
+  The paragraph under §7 records it.
 
 ## Context
 
@@ -271,6 +274,24 @@ which GitHub never could. It ships with the gate port ([[forge-manamesh-gate]]).
 The accepted trade: an unattended escape hatch becomes an attended one. `[[verify-break-glass-path]]`
 records that the outgoing lane had **0 dispatch runs in 300** — it was never exercised, so
 what is being given up is a hatch of unproven value.
+
+**Amendment 2026-10-14 — the way in, without the LAN** ([[host-lan-accept-list]]). §5 and
+this section call nixci *a LAN-reachable box*, recovered with `nixos-rebuild switch
+--rollback` over that path. It no longer is one: nixci takes the mesh's port from the LAN
+and nothing else, as every estate box does from that day (ADR-0068 #6). The path was
+already gone in practice — measured that day from the management LAN, nixci's sshd on the
+isolated guest Wi-Fi did not answer, and its journal held no LAN login after its install. **Daniel, 2026-10-14:** *"Nixci needs a physical way in though."* So root logs
+in at nixci's console with a password and nowhere else: sshd refuses root and every
+password. The same password opens rescue and emergency mode, which a locked root had made
+dead ends. Its yescrypt hash is a sops secret in nixci's repo (`secrets/console.yaml`,
+rendered before users exist); the passphrase is Daniel's alone. A wedged runner is
+recovered **over the mesh**, or **at its console** — root's login, or an older generation
+from the systemd-boot menu, which needs none — or from Daniel's bootable USB stick, which
+mounts its ext4 root. The login was accepted without a keyboard test (Daniel: *"i have
+another backdoor into nixci which is a bootable usb stick. we will accept without
+testing."*); the box holds root's hash and the console's getty, read back the day it
+landed. The Pis keep no console login (Daniel: a Pi is repaired from its drive on another
+machine); msa2, nas and kopia get nixci's shape in [[flake-host-console]].
 
 ### 8. What retires — revised 2026-08-08
 

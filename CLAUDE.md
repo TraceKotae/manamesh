@@ -45,8 +45,8 @@ ADR. Investigation is sized to the task at hand — and it is never the thing to
 - **A red forge gate means deploys are paused.** A change reaches `deploy` one way: MR →
   merge → green gate → `advance-deploy`. An agent never goes around it — no merge past a
   red pipeline, no hand move of `deploy`. If the gate's machinery itself is broken, stop
-  and bring it to Daniel; the manual recovery (ADR-0070 §7 — nixci is LAN-reachable)
-  happens with him. There is no cloud un-wedge lane.
+  and bring it to Daniel; the manual recovery (ADR-0070 §7 — over the mesh, or at nixci's
+  console) happens with him. There is no cloud un-wedge lane.
 - Work reaches the forge over the mesh, so **a NetBird policy that cuts a host off can
   block the fix for itself**. Host-level breakage still self-heals — quarantine and
   rollback are local and need no network.

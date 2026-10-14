@@ -351,3 +351,19 @@ any other LAN-side accept, by host and rule; it was red on the config the estate
 sshd and ping, the doors measured — before it went green. **Still open:** the five boxes in their
 own repos take the same list in their own changes, and a check reads every box's list back.
 Task: [[host-lan-accept-list]].)*
+
+*(Amended 2026-10-14 #7 — **the five boxes in their own repos take the same list.** wallpi,
+buildpi, watchpi, forgepi and nixci close sshd on every interface but the mesh's and close ping,
+each in its own repo, as session #2 of [[lan-topology-rework]] — and each was read back on the box.
+No box repo's gate renders its firewall (theirs are eval-only), so msa2 built each repo's
+`firewall.service` from main and from the branch and #6's walker read them — before each merge on
+the Pis, after it on nixci, whose whole system was built and dry-activated on the box first: main
+red on exactly the doors measured on the box, the branch green. On nixci and forgepi the list is also what
+a container reaches on its host — the mesh's port and replies, #3's posture for msa2 — measured on
+nixci from a container of the gate's image on docker0 ([[nixci-container-host-door-deny]]), and on
+forgepi from its forge network and its bridge. The four Pis serve their
+filter table raw in `pihealth/v1` (`filter_v4`, `filter_v6`, null when unread), for the check that
+reads every box's list back — **still open**, with nixci's road to it (it serves no facts) and the
+flake hosts' ([[host-lan-accept-list]] part 3). Break-glass with no LAN door, Daniel's calls of the
+day: a Pi is repaired from its drive on another machine; nixci gets a console login for root
+(ADR-0070 §7's amendment); msa2, nas and kopia get the same ([[flake-host-console]]).)*
