@@ -420,6 +420,8 @@ at 21:10:08Z was red at 21:14:06Z for the four whose tables had been written sin
 five at 21:19:17Z, each by box and rule; removed at 21:19:54Z, green at 21:24:32Z. nixci's door
 stopped at 21:25:07Z was held twice and red as `unread-25m-nixci-fetch-failed` at 21:45:39Z —
 25 minutes after its last table, by the rule above, where the proposal Daniel answered had said
-ten — and green again at 21:50:44Z. That red came 15 min 52 s after the row's previous push, eight
-seconds inside the 16-minute heartbeat it had, so the heartbeat is 20 minutes. Task:
+ten — and green again at 21:50:44Z. Daniel kept the longer bound (*"we can keep the longer timings
+thats fine"*): a dark box's own `hosts_<box>` row pages first. That red came 15 min 52 s after the
+row's previous push, eight seconds inside the 16-minute heartbeat it had, so the heartbeat is 20
+minutes. Task:
 [[host-lan-accept-list]], part 3.)*
