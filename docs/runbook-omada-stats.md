@@ -130,6 +130,33 @@ shows no failure at all — 211 failures and not one failed unit on 2026-10-12 �
 off and restarting the routers (Daniel): the controller answered at `192.168.0.2` again, the switch
 at `192.168.0.3`, and the first run after msa2's boot finished.
 
+### Exit 3 for minutes = the controller is off the network
+
+`ERROR: cannot reach 192.168.0.2: [Errno 113] No route to host` (now and then `timed out`) run
+after run means the router gets no ARP answer for the controller: the box itself is off the
+network, not its app (measured 2026-10-15, [[lan-controller-drops]]). Its MAC is then missing
+from the router's ARP table, and from the management LAN nothing answers at `.0.2` or at the
+OC200's no-DHCP fallback `192.168.0.253`; the router, switch and access point keep forwarding.
+
+```sh
+snmpwalk -v3 -l authNoPriv -u wallpi -a MD5 -A "$PW" 192.168.0.1 IP-MIB::ipNetToMediaPhysAddress | grep -i '00:00:5e:00:53:15'
+```
+
+It need not end by itself: on 2026-10-15 the controller stayed dark from ~20:43Z until its USB
+power lead was replugged (where it hangs and what powers it: `control/lan/README.md`). A boot
+then reads as two or three `token request failed (HTTP 404)` — the web front up, the app still
+loading — and then `Finished`: ping back at 22:16:03Z, `/api/info` at 22:19:05Z, a full read at
+22:21:27Z. While it is dark, the landings on msa2 are at risk exactly as above.
+
+The `services_omada-stats` row stays **green** through a drop — it pushes the last good
+snapshot's verdict (green at 19:48, 20:48 and 21:18Z that day). The row that reds is
+`hosts_msa2` (`1-failed-units`), and only while the wall asks for the card.
+
+The OC200's own SSH CLI (Global View → Network Tools → SSH) has nothing to diagnose a drop
+with: `show system-info` (model, MAC, IP), `reboot`, `ping`, `tracert`, its own login, and a
+`debug` mode for TP-Link support — no logs, uptime, memory or storage (TP-Link's *Hardware
+Controller Terminal CLI Guide*, 2026-01).
+
 ## The WAN interface: `eth0` — ifIndex `2` on firmware 1.2.1
 
 ⭐ **The ifIndex is firmware-coupled, and the gateway takes firmware unattended.** The
