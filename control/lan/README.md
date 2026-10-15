@@ -1,0 +1,112 @@
+# control/lan — the home network the estate's boxes sit on
+
+The house's network is TP-Link Omada gear: a router, a controller that manages the rest, one
+switch and one Wi-Fi access point. It is the one part of the estate not built from this
+repository — its settings live in the controller, behind a sealed password — so this page is
+where its intended shape is written down: which networks exist, who may reach whom, and how
+it is changed. The estate does not trust it with anything but carrying WireGuard: every box
+accepts nothing from the LAN except the mesh's own port (ADR-0068 #6, #7, read back by #9).
+
+The decisions are [ADR-0004](../../docs/adr/0004-all-mesh-connectivity.md) (the direct lane
+between estate boxes; amendment #1, 2026-10-15) and
+[ADR-0068](../../docs/adr/0068-container-lan-default-deny.md) (what a box itself accepts). The
+models, firmware and the stats msa2 reads from the gear are
+[`docs/runbook-omada-stats.md`](../../docs/runbook-omada-stats.md).
+
+## Networks
+
+A network's number says how a device attaches, and so which rules hold it: **1x** behind the
+router's own ports, **2x** on a switch port, **3x** on Wi-Fi. Each network is its own
+`192.168.<n>.0/24`, the router its `.1`, DHCP from the router.
+
+| VLAN | name | attach | who is on it | may reach |
+|---|---|---|---|---|
+| 1 | management | router, switch port 3 | router `.1`, controller `.2`, switch `.3`, AP `.4` — each address held by a DHCP reservation | open to every network but 31 and 36 until session #6 closes it to 22 and TempM |
+| 22 | admin | switch port 2 | nixsurfer, Daniel's seat | internet; estate networks on the mesh's port; the management LAN |
+| 25, 27, 28 | nas, kopia, msa2 | switch ports 5, 7, 8 | one box each | internet; estate networks on the mesh's port |
+| 26 | watchpi | switch port 6 | empty until watchpi's cable (#5) | as 25 |
+| 36 | HouseWiFi | Wi-Fi | the Pis and nixci from #5 | as 25; never the management LAN |
+| 31 | SmartWiFi | Wi-Fi, switch port 4 | Hue (port 4), the 3D printers, the HP, the Shellys from #5 | internet only — no other network, never the management LAN |
+| 30 | GuestWiFi | Wi-Fi | guests, the vacuum, the GL.iNet | internet only (a guest network) |
+| 35 | SpareWiFi | Wi-Fi | today's guests and Pis; emptied in #5, then deleted | internet only (a guest network) |
+| 10, 12–17, 19 | the 1x family | router ports | watchpi's wire on 14 until #5; 13 was Hue's | internet; no other 1x, 2x, 30 or 35 network |
+| 23, 24 | spare | none | nothing | as 25 |
+
+The estate networks — 22, 25–28 and 36 — reach each other on **udp/51820 only**, so any two
+estate boxes can pair directly; every other pair of networks is denied in both directions.
+Until session #6, every network but 31 and 36 also reaches the management LAN: no rule names
+it yet, which is the leak #6 closes.
+
+## Rules
+
+The router and the switch each hold a list, first match wins.
+
+- **Router** (16 rules): each 1x network is denied to and from the other 1x networks, 22–28,
+  30 and 35.
+- **Switch** (bound to all eight ports, so Wi-Fi traffic meets it on port 3):
+  1. permit udp, source and destination in the IP-and-port group
+     `Tailscale Port for Switch VLANs` — 22–28 and 36, port 51820 — the direct lane;
+  2. deny between the IP groups `Gateway VLANs` (1x) and `SwitchVLANs` (21–28);
+  3. for 22–28, a pair `N` / `N_reverse` denying it to and from the other networks by name;
+  4. for 31 and 36, a pair `N` / `N inbound` denying it to and from the IP group `Not N` —
+     every private address but its own network: the rest of `192.168.0.0/16` in eight
+     subnets, `10.0.0.0/8` and `172.16.0.0/12`. The management LAN is in it, and so is any
+     network added later.
+
+The controller's limits shape these: a rule names at most 10 destination networks, an IP group
+holds at most 15 subnets, the IP-and-port group at most 8 — it is full, so the next network
+on the direct lane means merging entries (22–28 is `192.168.22.0/23`, `192.168.24.0/22` and
+`192.168.28.0/24`). `_reverse` names belong to rules the controller pairs itself. A new
+network gets its own `Not N` pair; nothing names VLAN 1 for the older networks yet — that is
+session #6.
+
+## Switch ports
+
+| port | profile | |
+|---|---|---|
+| 1 | All | trunk to the router |
+| 2 | 22 | admin seat |
+| 3 | All | trunk to the access point |
+| 4 | 31 | Hue (from #5) — the port's own VLAN override set to 31 |
+| 5, 7, 8 | 25, 27, 28 | nas, kopia, msa2 |
+| 6 | 26 | watchpi (from #5) |
+
+## Wi-Fi
+
+| SSID | network | security |
+|---|---|---|
+| HouseWiFi | 36 | PPSK: one key per box, bound to its MAC; the key lives in that box's repo |
+| SmartWiFi | 31 | from #5, when the TP-Link extender that broadcasts the name today is unplugged |
+| GuestWiFi | 30 | WPA2, guest network |
+| SpareWiFi | 35 | WPA2, guest network; retired in #5 |
+| TempM | 1 | the management Wi-Fi: on during the rework, then normally off — switched on from the admin port when the gear must be managed from elsewhere |
+
+## Changing it
+
+The controller's admin password is sealed beside the router (ADR-0068 #1(b)); no estate
+token can change the network. During [[lan-topology-rework]] a temporary controller account
+and the agent's write tool did, each change announced, read back and journaled; both go when
+the rework ends. The controller's web API takes the body its own editor sends, not the shape
+a read returns. Back the controller up before and after a change — its own backup, settings
+only. A device that moves networks moves in its own repo when the move is a box's.
+
+Adding, removing or changing an SSID re-provisions the access point: every Wi-Fi client drops
+for about a minute and a half (94 s measured on 2026-10-15), the Pis with it.
+
+The router and the switch each have a port 4: name the device with the port. A switch port's
+network is its profile unless the port's own VLAN override is on, and the network must be
+allowed on the port before either takes; the controller flags a mismatch as a network
+conflict on the port. A box whose wire lands on the wrong network keeps its old address and
+loses its default route there — watchpi's Wi-Fi leg did not take over on 2026-10-15.
+
+## What reads it
+
+- msa2's `omada-stats` reads the router by SNMP and the controller's inventory
+  ([`docs/runbook-omada-stats.md`](../../docs/runbook-omada-stats.md)).
+- `hosts_lan-accept` reads every box's own LAN-side list, wherever the box sits.
+- Nothing reads the gear's settings back yet ([[triangle-config-fingerprint]]).
+
+## The way back in
+
+nixsurfer on port 2 reaches the controller whatever else is closed; TempM, switched on from
+there, lets another device manage it.

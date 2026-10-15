@@ -67,7 +67,7 @@ app/<svc>/             one self-contained pod per service — runnable compose.y
 netbird/               Terraform for the mesh: groups, setup keys, policies, split-horizon DNS, posture     (ADR-0002, 0013)
 dns/                   Terraform for the one public footprint: transactional-email DNS                      (ADR-0023)
 ci/                    GitLab CI: the forge gate + the recording pipeline                                   (ADR-0027, 0070)
-control/<device>/      off-estate Pis: watchpi (Gatus config; box's OS = architecture/watchpi), rpi3-reaper (kill switch) (ADR-0022, 0033, 0026, 0076)
+control/<device>/      off-estate devices: watchpi (Gatus config; box's OS = architecture/watchpi), rpi3-reaper (kill switch), lan (the home network's intended shape) (ADR-0022, 0033, 0026, 0076, 0004)
 secrets/               sops-encrypted shared/infra secrets (per-service secrets live in app/<svc>/)         (ADR-0009)
 sites/                 static site sources published by the recording pipeline
 docs/adr/              the decisions — start here

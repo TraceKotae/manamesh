@@ -37,3 +37,33 @@ Repeat for msa2↔nas and msa2↔kopia. Relayed-after-re-handshake ⇒ the 51820
 - **Storage over the bare LAN** — faster (no crypto) but a separate unencrypted trust domain and a second access model. Rejected for a uniform encrypted overlay.
 - **Open the ephemeral range (49152–65535)** — NetBird's catch-all for *unpinned* ports; impossible here (router does single ports) and unnecessary once 51820 is pinned.
 - **One VLAN for the triangle** (no inter-box rules) — simpler, but rejected: each box gets its own subnet for isolation.
+
+## Amendments
+
+*(Amended 2026-10-15 #1 — **the direct lane is the estate's, not the triangle's.** Daniel,
+2026-10-14, reversing his 2026-08-03 *"no P2P besides the trio"*: every network that holds
+estate compute carries the mesh's port to every other, so any two estate boxes can pair
+directly over the LAN, not only msa2, nas and kopia — the Pis included, which until now
+relayed through Frankfurt. Networks are numbered by how a device attaches: **1x** behind the
+router's own ports, **2x** on a switch port, **3x** on Wi-Fi; the estate's are 22 (the admin
+port), 25 nas, 26, 27 kopia, 28 msa2 and **36 HouseWiFi**, the Pis' own Wi-Fi, which is
+not a guest network and gives every box a key of its own bound to its MAC (PPSK). Two premises
+above were never the gear's and are corrected here: the udp/51820 allow is a **switch** rule —
+an IP-and-port group, `Tailscale Port for Switch VLANs` — not a router rule; and "each box the
+sole peer in its subnet" no longer holds on 36, where several Pis share one subnet, which costs
+nothing on the LAN (nothing NATs between 36 and the other estate networks, so host candidates
+pair directly) and changes nothing for peers outside the house. What makes a shared segment
+safe is not the segment: every box accepts nothing from the LAN but the mesh's port
+(ADR-0068 #6 and #7, read back by #9), WireGuard answers no stranger, and a box's Wi-Fi key is
+revoked alone. Every other pair of networks stays denied in both directions; a network born
+in this rework is denied every private address but its own — the management LAN included —
+through an IP group of its own (`Not 31`, `Not 36`), because a switch rule names at most ten
+destination networks and the estate has nineteen. 36 joined the direct lane in the place of
+21, a number with no network behind it, because the group holds eight entries. The rest of
+the management LAN closes in session #6 of [[lan-topology-rework]] and is recorded here then.
+The network's intended shape — networks, rules, ports, Wi-Fi — is
+[`control/lan/README.md`](../../control/lan/README.md). Verified 2026-10-15 from NixMain on 36
+with its own key: DHCP and the internet through 36; the controller, the router, the switch
+and the access point filtered, the router's leg on 28 and the triangle's SSH as well; and
+msa2, nas and kopia direct within five seconds, `192.168.36.2:51820` to each box's own
+address. Each Pi proves it again as it moves (session #5). Task: [[lan-gear-additive]].)*
