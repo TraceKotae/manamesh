@@ -1227,7 +1227,8 @@ external-endpoints:
   # live filter table of all eight boxes every ~5m — msa2 its own, nas's off the tank, kopia's
   # and nixci's from their mesh side, the Pis' from the facts hoststats already fetches — and
   # walks each with the gate's own rule (modules/base/lan_accept.py): the mesh's port, loopback,
-  # replies and IPv6's neighbour lines, and nothing else from the LAN. Red = a door on a box,
+  # replies and IPv6's neighbour lines, and nothing else from the LAN; of what a box forwards from
+  # the LAN, replies alone (#10 — a port a container publishes is red). Red = a door on a box,
   # named by box and rule, at once and until a newer table shows it gone; or a box with no table
   # younger than 11 minutes for 9 minutes more (`unread-<N>m-<box>-<why>`, N its last table's
   # age — 25 when it was drilled); a shorter unread pushes nothing. wallpi is dark by design
@@ -1254,7 +1255,7 @@ external-endpoints:
       - type: email
         failure-threshold: 1
         success-threshold: 1
-        description: "LAN-side read-back red (ADR-0068 #9). '<box> v4|v6: <chain> accepts from the LAN: <rule>': that box's live firewall takes something from the LAN beyond udp/51820, loopback, replies and IPv6 neighbour lines — opened by hand, by a runtime, or by a change; '(read Nm ago)' means the box has been unreadable since. '… can reach the end of INPUT and take its ACCEPT policy': a rule lets a LAN packet fall past the firewall. 'unread-<N>m-<box>-<why>': no table from that box for N minutes (usually the box is down — see hosts_<box>). Read `journalctl -u lan-accept-reporter` on msa2 for every box's line; the rule is modules/base/lan_accept.py."
+        description: "LAN-side read-back red (ADR-0068 #9). '<box> v4|v6: <chain> accepts from the LAN: <rule>': that box's live firewall takes something from the LAN beyond udp/51820, loopback, replies and IPv6 neighbour lines — opened by hand, by a runtime, or by a change; '(read Nm ago)' means the box has been unreadable since. '<box> v4|v6: <chain> forwards from the LAN: <rule>': the box passes something from the LAN through to what sits behind it — a port a container publishes (chain DOCKER), or a forwarding rule (ADR-0068 #10). '… can reach the end of INPUT and take its ACCEPT policy': a rule lets a LAN packet fall past the firewall. 'unread-<N>m-<box>-<why>': no table from that box for N minutes (usually the box is down — see hosts_<box>). Read `journalctl -u lan-accept-reporter` on msa2 for every box's line; the rule is modules/base/lan_accept.py."
 
   # the R9700's hold health (ADR-0083 §5): msa2's `gpu-hold-reporter` reads hoststats' snapshot
   # every ~5m — never the card, which has exactly ONE reader on this estate — and POSTs

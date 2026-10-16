@@ -425,3 +425,25 @@ thats fine"*): a dark box's own `hosts_<box>` row pages first. That red came 15 
 row's previous push, eight seconds inside the 16-minute heartbeat it had, so the heartbeat is 20
 minutes. Task:
 [[host-lan-accept-list]], part 3.)*
+
+*(Amended 2026-10-16 #10 — **what a box forwards from the LAN is read back too.** #9 read INPUT
+alone, and a port a container publishes never meets INPUT: docker rewrites the packet's
+destination to the container and passes it through FORWARD, where docker's own chains accept it.
+Measured that day as session #9 of [[lan-topology-rework]]: docker 29.8.1 runs on msa2, nixci and
+forgepi, the three boxes that forward at all (IPv4 forwarding on there, off on the other five;
+IPv6 forwarding off on all eight); no container published a port on any of them; and every box
+already serves its whole filter table, docker's chains included, so no producer changed. The walk
+in `modules/base/lan_accept.py` now also reads FORWARD for a packet that came in from the LAN — on
+any interface but the mesh's, loopback and a container's own side, which is docker's bridges and a
+NixOS container's cable by the names they are given, never a wildcard — and reds every accept
+such a packet can meet except a reply (`--ctstate RELATED,ESTABLISHED`, to any interface), by box,
+chain and rule: `<box> v4: DOCKER forwards from the LAN: -d 172.16.0.2/32 ! -i docker0 -o docker0
+-p tcp --dport 80 -j ACCEPT` is a published port. Like INPUT's accepts, each is read wherever it
+sits, so a drop placed before one does not hide it. **Not read: where such a packet ends.**
+FORWARD's policy is ACCEPT on all eight boxes, and the three that forward hand on whatever no rule
+claims — on msa2 that includes a new connection from the LAN to a lane-1 container's cable, which
+`MANAMESH-VETH-FWD` opens only to the container's own traffic and its replies (read from the
+rules, not fired; only a neighbour on VLAN 28, the router, could send one). **Daniel,
+2026-10-16:** the explicit doors now (*"1. a)"*), and the fall-through its own task, next in the
+goal and before a Pi routes to the power plugs (*"2. a)"*) — [[lan-forward-default-deny]]. Task:
+[[lan-accept-docker-doors]].)*

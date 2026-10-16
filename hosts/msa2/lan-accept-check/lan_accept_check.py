@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""lan-accept-check — the look behind the `hosts_lan-accept` Gatus row (ADR-0068 #9).
+"""lan-accept-check — the look behind the `hosts_lan-accept` Gatus row (ADR-0068 #9, #10).
 
 Run by hosts/msa2/lan-accept-reporter.nix every ~5 min. Every estate box takes the mesh's port
 and nothing else from the LAN (ADR-0068 #6, #7): eight copies of one posture, five of them in
@@ -38,9 +38,11 @@ Tokens, as Gatus shows them (joined by "; "):
       file-hung, file-missing, fetch-failed, unparseable, table-unread, no-collected-at,
       never-fetched, cache-unreadable, iptables-unread, clock-ahead-<N>m, read-crashed
 
-WHAT THIS CANNOT SEE, named: a port a container publishes travels FORWARD, not INPUT, and is
-not read here ([[lan-accept-docker-doors]]); and a table is as fresh as its producer's last
-write — up to ~5 min on every box, plus hoststats' fetch for a Pi.
+WHAT THIS CANNOT SEE, named: where a packet a box forwards ends — the walk reds every accept a
+packet from the LAN can meet on its way through, a port a container publishes among them, but
+FORWARD's own ACCEPT policy takes what no rule claims ([[lan-forward-default-deny]]); and a table
+is as fresh as its producer's last write — up to ~5 min on every box, plus hoststats' fetch for a
+Pi.
 """
 
 import argparse

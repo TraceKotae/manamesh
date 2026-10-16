@@ -202,6 +202,15 @@ class TheVerdicts(Base):
         self.assertEqual(text, "; ".join("%s %s" % (box, DOOR_TEXT)
                                          for box in ("msa2", "nas", "kopia", "nixci", "buildpi")))
 
+    def test_a_port_a_container_publishes_is_red_and_named(self):  # ADR-0068 #10
+        self.e.spec["forgepi"]["v4"] = CLEAN_V4 + [
+            "-N DOCKER", "-A FORWARD -o docker0 -j DOCKER",
+            "-A DOCKER -d 172.16.0.2/32 ! -i docker0 -o docker0 -p tcp -m tcp --dport 80 -j ACCEPT"]
+        kind, text, line = self.look()
+        self.assertEqual((kind, text), ("red", "forgepi v4: DOCKER forwards from the LAN: "
+                                        "-d 172.16.0.2/32 ! -i docker0 -o docker0 -p tcp --dport 80 -j ACCEPT"))
+        self.assertIn("forgepi door", line)
+
     def test_a_door_stays_red_until_a_table_shows_it_gone(self):
         self.e.spec["kopia"]["v4"] = OPEN_V4
         self.look()

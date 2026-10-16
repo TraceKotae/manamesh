@@ -205,6 +205,11 @@ class TheWalk(unittest.TestCase):
             "ip46tables -A nixos-fw -p udp --dport 51820 -j nixos-fw-accept\n",
             'ip46tables -A nixos-fw -p udp --dport 51820 -m comment --comment "the mesh" -j nixos-fw-accept\n')), [])
 
+    def test_a_forward_accept_a_module_adds_reds(self):  # an extraCommands line on a flake host
+        v = lan("ip46tables -A FORWARD -p tcp --dport 80 -j ACCEPT")
+        self.assertEqual(v, ["v4: FORWARD forwards from the LAN: -p tcp --dport 80 -j ACCEPT",
+                             "v6: FORWARD forwards from the LAN: -p tcp --dport 80 -j ACCEPT"])
+
 
 # A live table as a box serves it (`iptables -S`, both families), read 2026-10-14 from wallpi's
 # facts — the shape every Pi, nixci, nas and kopia hold; msa2's adds MANAMESH-HOST before nixos-fw.
@@ -305,6 +310,130 @@ class TheLiveTables(unittest.TestCase):
         v = live_walk(v4=[], v6=[])[1]
         self.assertEqual(len(v), 2, v)
         self.assertIn("unread", v[0])
+
+
+# The FORWARD side of a box that runs docker 29, read 2026-10-16 from forgepi's facts — its forge
+# network's bridge beside docker0; nixci holds the same with docker0 alone, and msa2 adds its own
+# chains (below). No port was published on any of the three that day.
+DOCKER_V4 = """\
+-N DOCKER
+-N DOCKER-BRIDGE
+-N DOCKER-CT
+-N DOCKER-FORWARD
+-N DOCKER-INTERNAL
+-N DOCKER-USER
+-N MANAMESH-LAN
+-A FORWARD -j DOCKER-USER
+-A FORWARD -j DOCKER-FORWARD
+-A DOCKER ! -i docker0 -o docker0 -j DROP
+-A DOCKER ! -i br-74eafb7de5bd -o br-74eafb7de5bd -j DROP
+-A DOCKER-BRIDGE -o docker0 -j DOCKER
+-A DOCKER-BRIDGE -o br-74eafb7de5bd -j DOCKER
+-A DOCKER-CT -o docker0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+-A DOCKER-CT -o br-74eafb7de5bd -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+-A DOCKER-FORWARD -j DOCKER-CT
+-A DOCKER-FORWARD -j DOCKER-INTERNAL
+-A DOCKER-FORWARD -j DOCKER-BRIDGE
+-A DOCKER-FORWARD -i docker0 -j ACCEPT
+-A DOCKER-FORWARD -i br-74eafb7de5bd -j ACCEPT
+-A DOCKER-USER -j MANAMESH-LAN
+-A MANAMESH-LAN -s 172.16.0.0/12 -d 192.168.0.0/16 -m limit --limit 6/hour --limit-burst 3 \
+-m comment --comment "manamesh: sampled record of a denied reach" -j LOG --log-prefix "manamesh-lan-deny: "
+-A MANAMESH-LAN -s 172.16.0.0/12 -d 192.168.0.0/16 -m comment --comment \
+"manamesh: private space off-limits to containers" -j DROP
+""".splitlines()
+DOCKER_V6 = [line for line in DOCKER_V4 if "MANAMESH" not in line and "br-" not in line
+             and "docker0" not in line]
+# msa2's own chains on its FORWARD side (hosts/msa2/container-egress.nix), two of each kind.
+MSA2_FORWARD = [
+    "-N MANAMESH-MESH",
+    "-N MANAMESH-VETH",
+    "-N MANAMESH-VETH-FWD",
+    "-A FORWARD -j MANAMESH-VETH-FWD",
+    "-A DOCKER-USER -j MANAMESH-MESH",
+    "-A DOCKER-USER -j MANAMESH-VETH",
+    "-A MANAMESH-MESH -s 172.16.0.0/12 -d 100.64.0.0/10 -m comment --comment "
+    "\"manamesh: a container reaches the mesh by its own interface or not at all\" -j DROP",
+    "-A MANAMESH-MESH -d 100.64.0.0/10 -i br-+ -m comment --comment "
+    "\"manamesh: a container reaches the mesh by its own interface or not at all\" -j DROP",
+    "-A MANAMESH-VETH -s 172.16.0.0/12 -o ve-+ -m comment --comment "
+    "\"manamesh: container-land may not enter a lane-1 cable\" -j DROP",
+    "-A MANAMESH-VETH-FWD -i ve-ntfy -m comment --comment \"manamesh: ntfy container egress\" -j ACCEPT",
+    "-A MANAMESH-VETH-FWD -o ve-ntfy -m conntrack --ctstate RELATED,ESTABLISHED -m comment "
+    "--comment \"manamesh: ntfy container return path\" -j ACCEPT",
+    "-A MANAMESH-VETH-FWD -i ve-claudeusage -m comment --comment "
+    "\"manamesh: claudeusage container egress\" -j ACCEPT",
+    "-A MANAMESH-VETH-FWD -o ve-claudeusage -m conntrack --ctstate RELATED,ESTABLISHED -m comment "
+    "--comment \"manamesh: claudeusage container return path\" -j ACCEPT",
+]
+# docker 29's two lines for `-p 8080:80` on docker0 — the accept is the filter table's half (its
+# DNAT is the nat table's, which no box serves)
+PUBLISHED = "-A DOCKER -d 172.16.0.2/32 ! -i docker0 -o docker0 -p tcp -m tcp --dport 80 -j ACCEPT"
+
+
+def docker_box(*extra, v4=DOCKER_V4):
+    """A docker box's v4 table: wallpi's INPUT side and docker's FORWARD side, extra lines first
+    in their chains — where docker puts a published port's accept, ahead of its drop."""
+    return list(extra) + LIVE_V4 + v4
+
+
+class TheForwardedPath(unittest.TestCase):
+    """What a packet from the LAN meets on its way through a box (ADR-0068 #10)."""
+
+    def doors(self, *extra, v4=DOCKER_V4, v6=None):
+        return live_walk(v4=docker_box(*extra, v4=v4),
+                         v6=LIVE_V6 + (DOCKER_V6 if v6 is None else v6))[1]
+
+    def test_a_docker_box_as_measured_passes(self):
+        accepted, violations = live_walk(v4=docker_box(), v6=LIVE_V6 + DOCKER_V6)
+        self.assertEqual(violations, [])
+        self.assertIn("v4: forwarded replies", accepted)
+
+    def test_msa2s_chains_as_measured_pass(self):
+        self.assertEqual(self.doors(*MSA2_FORWARD), [])
+
+    def test_a_published_port_reds_by_chain_and_rule(self):
+        self.assertEqual(self.doors(PUBLISHED), [
+            "v4: DOCKER forwards from the LAN: -d 172.16.0.2/32 ! -i docker0 -o docker0 -p tcp "
+            "--dport 80 -j ACCEPT"])
+
+    def test_a_published_port_on_ipv6_reds(self):  # a network with IPv6 on gets docker's v6 jumps
+        v = self.doors(v6=DOCKER_V6 + [
+            "-A DOCKER-BRIDGE -o docker0 -j DOCKER",
+            "-A DOCKER -d fd00::2/128 ! -i docker0 -o docker0 -p tcp -m tcp --dport 80 -j ACCEPT"])
+        self.assertEqual(len(v), 1, v)
+        self.assertTrue(v[0].startswith("v6: DOCKER forwards from the LAN"))
+
+    def test_a_forward_accept_put_by_hand_reds(self):  # the drill's other shape
+        self.assertEqual(self.doors("-A FORWARD -i wlo1 -j ACCEPT"),
+                         ["v4: FORWARD forwards from the LAN: -i wlo1 -j ACCEPT"])
+
+    def test_new_connections_to_a_bridge_by_state_red(self):
+        v = self.doors("-A DOCKER-CT -o docker0 -m conntrack --ctstate NEW,RELATED,ESTABLISHED -j ACCEPT")
+        self.assertEqual(len(v), 1, v)
+        self.assertIn("DOCKER-CT forwards from the LAN", v[0])
+
+    def test_a_wildcard_or_unknown_interface_may_be_the_lans(self):
+        for iface in ("br-+", "ve-+", "forge0"):
+            with self.subTest(iface=iface):
+                self.assertEqual(len(self.doors(f"-A FORWARD -i {iface} -j ACCEPT")), 1)
+
+    def test_a_jump_only_a_container_takes_is_not_followed(self):
+        side = ["-N side", "-A side -j ACCEPT"]
+        self.assertEqual(self.doors("-A FORWARD -i docker0 -j side", *side), [])
+        v = self.doors("-A FORWARD ! -i docker0 -j side", *side)
+        self.assertEqual(v, ["v4: side forwards from the LAN: -j ACCEPT"])
+
+    def test_a_forwarded_target_it_does_not_know_is_unread(self):
+        v = self.doors("-A DOCKER-USER -j SOMEWHERE")
+        self.assertEqual(len(v), 1, v)
+        self.assertIn("DOCKER-USER jumps to SOMEWHERE", v[0])
+        self.assertIn("unread", v[0])
+
+    def test_where_a_forwarded_packet_ends_is_not_read(self):
+        # FORWARD's ACCEPT policy takes what no rule claims, on every box: read by
+        # [[lan-forward-default-deny]], not here — a RETURN that hands a packet to it is no door
+        self.assertEqual(self.doors("-A DOCKER-USER -s 192.168.36.0/24 -j RETURN"), [])
 
 
 if __name__ == "__main__":
