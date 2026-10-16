@@ -24,18 +24,23 @@ router's own ports, **2x** on a switch port, **3x** on Wi-Fi. Each network is it
 | 1 | management | router, switch port 3 | router `.1`, controller `.2`, switch `.3`, AP `.4` — each address held by a DHCP reservation | open to every network but 31 and 36 until session #6 closes it to 22 and TempM |
 | 22 | admin | switch port 2 | nixsurfer, Daniel's seat | internet; estate networks on the mesh's port; the management LAN |
 | 25, 27, 28 | nas, kopia, msa2 | switch ports 5, 7, 8 | one box each | internet; estate networks on the mesh's port |
-| 26 | watchpi | switch port 6 | empty until watchpi's cable (#12) | as 25 |
-| 36 | HouseWiFi | Wi-Fi | buildpi `.2`, forgepi `.3`, nixci `.4` since 2026-10-15 (DHCP); watchpi's standby Wi-Fi from #12, wallpi's from #13 | as 25; never the management LAN |
+| 26 | watchpi | switch port 6 | watchpi's wire `.3` since 2026-10-16 (DHCP) | as 25 |
+| 36 | HouseWiFi | Wi-Fi | buildpi `.2`, forgepi `.3`, nixci `.4` since 2026-10-15, watchpi's standby Wi-Fi `.5` since 2026-10-16 (DHCP); wallpi's from #13 | as 25; never the management LAN |
 | 31 | SmartWiFi | Wi-Fi, switch port 4 | Hue (port 4, since 2026-10-15), the 3D printers, the HP, the Shellys (#13) | internet only — no other network, never the management LAN |
 | 30 | GuestWiFi | Wi-Fi | guests, the vacuum, the GL.iNet | internet only (a guest network) |
-| 35 | SpareWiFi | Wi-Fi | today's guests, the GL.iNet, the H2D, watchpi's and wallpi's Wi-Fi; emptied and deleted in #13 | internet only (a guest network) |
-| 10, 12–17, 19 | the 1x family | router ports | watchpi's wire on 14 until #12; 13 was Hue's | internet; no other 1x, 2x, 30 or 35 network |
+| 35 | SpareWiFi | Wi-Fi | today's guests, the GL.iNet, the H2D, wallpi's Wi-Fi; emptied and deleted in #13 | internet only (a guest network) |
+| 10, 12–17, 19 | the 1x family | router ports | nothing of the estate since 2026-10-16 — 14 was watchpi's wire, 13 the Hue's; kept, unused | internet; no other 1x, 2x, 30 or 35 network |
 | 23, 24 | spare | none | nothing | as 25 |
 
 The estate networks — 22, 25–28 and 36 — reach each other on **udp/51820 only**, so any two
 estate boxes can pair directly; every other pair of networks is denied in both directions.
 Until session #6, every network but 31 and 36 also reaches the management LAN: no rule names
 it yet, which is the leak #6 closes.
+
+A network's DHCP also names its DNS servers: 26 hands out the router (`192.168.26.1`), 36
+hands out `1.1.1.1` and `9.9.9.9` — it was made in 35's shape (both read on watchpi,
+2026-10-16). From 36 the router's own addresses on other networks are filtered, its DNS
+included.
 
 ## Rules
 
@@ -69,7 +74,7 @@ session #6.
 | 3 | All | trunk to the access point |
 | 4 | 31 | Hue (since 2026-10-15) — the port's own VLAN override set to 31 |
 | 5, 7, 8 | 25, 27, 28 | nas, kopia, msa2 |
-| 6 | 26 | watchpi (from #12) |
+| 6 | 26 | watchpi's wire (since 2026-10-16) |
 
 ## Wi-Fi
 
@@ -91,7 +96,9 @@ a read returns. Back the controller up before and after a change — its own bac
 only. A device that moves networks moves in its own repo when the move is a box's.
 
 Adding, removing or changing an SSID re-provisions the access point: every Wi-Fi client drops
-for about a minute and a half (94 s measured on 2026-10-15), the Pis with it.
+for about a minute and a half (94 s measured on 2026-10-15), the Pis with it. Adding a key to
+HouseWiFi's PPSK profile does not: NixMain's Wi-Fi stayed associated and 150 pings to the
+router answered straight through watchpi's key going in (2026-10-16).
 
 The controller hangs off a router port on the management LAN and runs on a USB power lead, in
 a mount behind another box. It dropped out four times on 2026-10-14/15, three of them off the
@@ -102,7 +109,8 @@ and the Hue went into switch ports 4 and 6 without a drop ([[lan-controller-drop
 standing watch). While it is gone the gear keeps forwarding and the access point keeps its
 SSIDs and keys — three boxes joined HouseWiFi during a drop — but nothing can be changed,
 and msa2's `omada-stats` fails (`hosts_msa2` red); how a drop reads is the runbook's "Exit 3
-for minutes".
+for minutes". The controller's client list is no witness of a short absence: a client's
+uptime there kept counting through watchpi's reboot and its change of SSID (2026-10-16).
 
 The router and the switch each have a port 4: name the device with the port. A switch port's
 network is its profile unless the port's own VLAN override is on, and the network must be
