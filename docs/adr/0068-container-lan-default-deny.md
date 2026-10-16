@@ -445,5 +445,10 @@ claims — on msa2 that includes a new connection from the LAN to a lane-1 conta
 `MANAMESH-VETH-FWD` opens only to the container's own traffic and its replies (read from the
 rules, not fired; only a neighbour on VLAN 28, the router, could send one). **Daniel,
 2026-10-16:** the explicit doors now (*"1. a)"*), and the fall-through its own task, next in the
-goal and before a Pi routes to the power plugs (*"2. a)"*) — [[lan-forward-default-deny]]. Task:
-[[lan-accept-docker-doors]].)*
+goal and before a Pi routes to the power plugs (*"2. a)"*) — [[lan-forward-default-deny]].
+**Landed 2026-10-16** as !1208 (`4abae8db`), msa2 at 17:17:12Z; its first look read all eight
+clean. **Fired once on the estate:** a throwaway container publishing tcp/65001 on nixci at
+17:24:49Z — docker wrote exactly the shape the suite holds, `-A DOCKER -d 172.16.0.2/32 ! -i
+docker0 -o docker0 -p tcp -m tcp --dport 65001 -j ACCEPT`, beside its DNAT — was red by box, chain
+and rule at 17:31:19Z, the first look to read a table nixci wrote after it; removed at 17:31:41Z,
+green at 17:36:23Z. Task: [[lan-accept-docker-doors]].)*

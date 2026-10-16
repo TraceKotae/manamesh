@@ -80,7 +80,7 @@ session #6.
 |---|---|---|
 | 1 | All | trunk to the router |
 | 2 | 22 | admin seat |
-| 3 | All | trunk to the access point — the link negotiates 100 Mbit/s (the port is on auto; ports 1, 2, 5, 7 and 8 negotiate 1000), and traffic between Wi-Fi and the wired boxes ran at ~85 Mbit/s both ways (NixMain ↔ msa2, 2026-10-16) |
+| 3 | All | trunk to the access point — the link negotiates 100 Mbit/s (the port is on auto; ports 1, 2, 5, 7 and 8 negotiate 1000), and traffic between Wi-Fi and the wired boxes ran at ~85 Mbit/s both ways (NixMain ↔ msa2, 2026-10-16). A power cycle of the access point brought the link back at 100 again, on both sides (2026-10-16), and it stays so for now (Daniel: *"Its still 6 times as fast as relayed."*) |
 | 4 | 31 | Hue (since 2026-10-15) — the port's own VLAN override set to 31 |
 | 5, 7, 8 | 25, 27, 28 | nas, kopia, msa2 |
 | 6 | 26 | watchpi's wire (since 2026-10-16) |
@@ -142,6 +142,14 @@ and through wallpi's (2026-10-16). A key just added can still refuse a device's 
 `plug-estate` tried three minutes after its key went in, was refused and fell back to
 SmartWiFi by itself; the same join eleven minutes after the add went through
 (2026-10-16).
+
+The access point takes its power from switch port 3 over its cable, so pulling that cable is
+its power cycle. Done on 2026-10-16, it took every Wi-Fi client off for about a minute and a
+half — NixMain lost TempM 17:20:20–17:21:46Z, and the forge's Gatus row was red for one probe
+two minutes later — and every SSID came back with its clients: all seventeen, the Pis and both
+power plugs among them, were associated again when read five and a half minutes after the cut.
+Until it reconnects, the controller shows it at status 13 with the uptime it had before the
+cut; its own uptime, once it reads connected again, is the witness that it restarted.
 
 The controller hangs off a router port on the management LAN and runs on a USB power lead, in
 a mount behind another box. It dropped out four times on 2026-10-14/15, three of them off the
