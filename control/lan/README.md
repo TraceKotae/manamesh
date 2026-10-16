@@ -38,8 +38,8 @@ Until session #6, every network but 31 and 36 also reaches the management LAN: n
 it yet, which is the leak #6 closes.
 
 A network's DHCP also names its DNS servers: 26 hands out the router (`192.168.26.1`), 36
-hands out `1.1.1.1` and `9.9.9.9` — it was made in 35's shape (both read on watchpi,
-2026-10-16). From 36 the router's own addresses on other networks are filtered, its DNS
+hands out `1.1.1.1` and `9.9.9.9` — it was made in 35's shape, and stays so at Daniel's call
+(both read on watchpi, 2026-10-16). From 36 the router's own addresses on other networks are filtered, its DNS
 included.
 
 ## Rules
