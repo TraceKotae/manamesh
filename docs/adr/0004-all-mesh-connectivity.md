@@ -67,3 +67,17 @@ with its own key: DHCP and the internet through 36; the controller, the router, 
 and the access point filtered, the router's leg on 28 and the triangle's SSH as well; and
 msa2, nas and kopia direct within five seconds, `192.168.36.2:51820` to each box's own
 address. Each Pi proves it again as it moves (session #5). Task: [[lan-gear-additive]].)*
+
+*(Amended 2026-10-16 #2 — **the power plugs join 36.** Daniel, 2026-10-16 (*"36 it is."*): the
+two Shelly plugs that power the estate's boxes and its network gear leave the smart-home
+network's shared key for HouseWiFi, each on a key of its own bound to its MAC, so a
+stranger is turned away at the join instead of only being heard about. They are 36's first
+members that run no estate firewall, so #1's premise — every box on the shared segment
+accepts nothing from the LAN but the mesh's port — does not cover them: each answers its own
+web API behind its password, and anything on 36 can reach that API. What still holds: nothing
+outside 36 reaches them, a key is revoked alone, and nixci's job containers — the one thing on
+36 that runs other people's code — reach no private address, because since nixci's `4f32e15`
+every network docker makes there comes from the fence's own source range, as on msa2 and
+forgepi. Verified 2026-10-16: both plugs on 36 at their reserved addresses, answering buildpi
+and refusing it without the password. The plugs: `control/lan/README.md`. Task:
+[[lan-power-plugs]].)*

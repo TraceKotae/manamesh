@@ -25,8 +25,8 @@ router's own ports, **2x** on a switch port, **3x** on Wi-Fi. Each network is it
 | 22 | admin | switch port 2 | nixsurfer, Daniel's seat | internet; estate networks on the mesh's port; the management LAN |
 | 25, 27, 28 | nas, kopia, msa2 | switch ports 5, 7, 8 | one box each | internet; estate networks on the mesh's port |
 | 26 | watchpi | switch port 6 | watchpi's wire `.3` since 2026-10-16 (DHCP) | as 25 |
-| 36 | HouseWiFi | Wi-Fi | buildpi `.2`, forgepi `.3`, nixci `.4` since 2026-10-15; watchpi's standby Wi-Fi `.5` and wallpi `.6` — its only carrier, on 2.4 GHz — since 2026-10-16 (DHCP) | as 25; never the management LAN |
-| 31 | SmartWiFi | Wi-Fi, switch port 4 | the Hue bridge (port 4, since 2026-10-15); the Bambu A1, the Bambu H2D, the HP and the two Shelly plugs since 2026-10-16 — the Shellys' own setup hotspots off, each managed from a device joined to 31 (Daniel) | internet only — no other network, never the management LAN |
+| 36 | HouseWiFi | Wi-Fi | buildpi `.2`, forgepi `.3`, nixci `.4` since 2026-10-15; watchpi's standby Wi-Fi `.5` and wallpi `.6` — its only carrier, on 2.4 GHz — since 2026-10-16 (DHCP); the power plugs `plug-gear` `.20` and `plug-estate` `.21` since 2026-10-16 (reserved — [The power plugs](#the-power-plugs)) | as 25; never the management LAN |
+| 31 | SmartWiFi | Wi-Fi, switch port 4 | the Hue bridge (port 4, since 2026-10-15); the Bambu A1, the Bambu H2D and the HP since 2026-10-16 | internet only — no other network, never the management LAN |
 | 30 | GuestWiFi | Wi-Fi | guests — Daniel's and Robin's phones and PCs, Robin's iPad — the Ecovacs vacuum and the GL.iNet travel router | internet only (a guest network) |
 | 35 | SpareWiFi | none | nothing — its SSID was deleted on 2026-10-16, the network kept unused (Daniel) | internet only (a guest network) |
 | 10, 12–17, 19 | the 1x family | router ports | nothing of the estate since 2026-10-16 — 14 was watchpi's wire, 13 the Hue's; kept, unused | internet; no other 1x, 2x, 30 or 35 network |
@@ -41,6 +41,11 @@ A network's DHCP also names its DNS servers: 26 hands out the router (`192.168.2
 hands out `1.1.1.1` and `9.9.9.9` — it was made in 35's shape, and stays so at Daniel's call
 (both read on watchpi, 2026-10-16). From 36 the router's own addresses on other networks are filtered, its DNS
 included.
+
+31 carries a 2.4 GHz-only client cleanly: watchpi's radio joined in 2.9 s and reached the
+router, the internet and every device on 31 without a lost packet (2026-10-16). A dual-band
+client fares worse there: NixMain's USB adapter needed all three authentication tries on
+every join and lost DHCP answers — why is [[lan-iot-wifi-gateway]]'s question.
 
 The controller names each device it serves once the device is identified (2026-10-16). The
 H2D and the Ecovacs carry the same maker's Wi-Fi module and differ only by MAC, so the name is
@@ -75,7 +80,7 @@ session #6.
 |---|---|---|
 | 1 | All | trunk to the router |
 | 2 | 22 | admin seat |
-| 3 | All | trunk to the access point |
+| 3 | All | trunk to the access point — the link negotiates 100 Mbit/s (the port is on auto; ports 1, 2, 5, 7 and 8 negotiate 1000), and traffic between Wi-Fi and the wired boxes ran at ~85 Mbit/s both ways (NixMain ↔ msa2, 2026-10-16) |
 | 4 | 31 | Hue (since 2026-10-15) — the port's own VLAN override set to 31 |
 | 5, 7, 8 | 25, 27, 28 | nas, kopia, msa2 |
 | 6 | 26 | watchpi's wire (since 2026-10-16) |
@@ -84,10 +89,37 @@ session #6.
 
 | SSID | network | security |
 |---|---|---|
-| HouseWiFi | 36 | PPSK: one key per box, bound to its MAC; the key lives in that box's repo |
+| HouseWiFi | 36 | PPSK: one key per device, bound to its MAC; a box's key lives in that box's repo, a power plug's in Daniel's Vaultwarden |
 | SmartWiFi | 31 | WPA2 under the key of the TP-Link extender that broadcast the name until 2026-10-16, so its devices rejoined by themselves; 2.4 GHz only, not a guest network |
 | GuestWiFi | 30 | WPA2, guest network |
 | TempM | 1 | the management Wi-Fi: on during the rework, then normally off — switched on from the admin port when the gear must be managed from elsewhere |
+
+## The power plugs
+
+Two Shelly Plug M Gen3 (`S3PL-30110EU`, firmware 1.8.99) sit between the wall and the house's
+machines. **`plug-estate`** (`00-00-5E-00-53-02`, `192.168.36.21`, ~120 W) powers msa2, nas,
+kopia, nixci and the Pis; **`plug-gear`** (`00-00-5E-00-53-03`, `192.168.36.20`, ~20 W)
+powers the router, the controller, the switch and the access point — switched off, the
+network goes with it, and only its button brings it back. Each joins HouseWiFi on a key of
+its own and answers its web API behind a password (user `admin`); both live in Daniel's
+Vaultwarden. Their cloud, Bluetooth, MQTT and setup hotspot are off, they run no schedule,
+script or webhook, and they have no second Wi-Fi to fall back on — the fallback is disabled,
+and the key it held cannot be erased through the API. Matter is on, with no fabric and not
+commissionable.
+
+They are the first members of 36 that run no estate firewall: a box on 36 reaches them,
+nothing outside 36 does (36's switch rule). Managing them from anywhere else is
+[[lan-power-plugs]]'s open part.
+
+**After a power cut both stay off, and the network with them**: their power-on state is the
+default (`match_input`), and that is intended (Daniel, 2026-10-16). A restart does the same —
+a reboot or a firmware update cuts its side's power and leaves it off — so **a plug is
+restarted only after everything behind it has been shut down safely** (Daniel, 2026-10-16;
+the firmware: [[lan-plugs-firmware]]). Changing a plug's Wi-Fi or setting its password does
+not restart it: their own uptime kept counting through both (2026-10-16).
+
+A call that needs the password goes as `GET /rpc/<Method>` with HTTP digest auth; `POST /rpc`
+with digest answers 400 on this firmware (2026-10-16).
 
 ## Changing it
 
@@ -106,7 +138,10 @@ alone: its clients were off ~12 s, the radio moved from channel 1 to 11, and the
 and the forge and the builder one Gatus probe each (both 2026-10-16). A client may come back on
 the other band. Adding a key to HouseWiFi's PPSK profile re-provisions nothing: NixMain's
 Wi-Fi stayed associated and every ping to the router answered through watchpi's key going in
-and through wallpi's (2026-10-16).
+and through wallpi's (2026-10-16). A key just added can still refuse a device's first join:
+`plug-estate` tried three minutes after its key went in, was refused and fell back to
+SmartWiFi by itself; the same join eleven minutes after the add went through
+(2026-10-16).
 
 The controller hangs off a router port on the management LAN and runs on a USB power lead, in
 a mount behind another box. It dropped out four times on 2026-10-14/15, three of them off the
