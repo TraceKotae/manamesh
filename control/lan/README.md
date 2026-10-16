@@ -22,7 +22,7 @@ router's own ports, **2x** on a switch port, **3x** on Wi-Fi. Each network is it
 
 | VLAN | name | attach | who is on it | may reach |
 |---|---|---|---|---|
-| 1 | management | router, switch port 3 | router `.1`, controller `.2`, switch `.3`, AP `.4` — each address held by a DHCP reservation | open to every network but 31 and 36 until session #6 closes it to 22 and TempM |
+| 1 | management | router, switch port 3 | router `.1`, controller `.2`, switch `.3`, AP `.4` — each address held by a DHCP reservation, through a cold start of all four too (2026-10-16) | open to every network but 31 and 36 until session #6 closes it to 22 and TempM |
 | 22 | admin | switch port 2 | nixsurfer, Daniel's seat | internet; estate networks on the mesh's port; the management LAN |
 | 25, 27, 28 | nas, kopia, msa2 | switch ports 5, 7, 8 | one box each | internet; estate networks on the mesh's port |
 | 26 | watchpi | switch port 6 | watchpi's wire `.3` since 2026-10-16 (DHCP) | as 25 |
@@ -97,30 +97,42 @@ session #6.
 
 ## The power plugs
 
-Two Shelly Plug M Gen3 (`S3PL-30110EU`, firmware 1.8.99) sit between the wall and the house's
-machines. **`plug-estate`** (`00-00-5E-00-53-02`, `192.168.36.21`, ~120 W) powers msa2, nas,
-kopia, nixci and the Pis; **`plug-gear`** (`00-00-5E-00-53-03`, `192.168.36.20`, ~20 W)
+Two Shelly Plug M Gen3 (`S3PL-30110EU`, firmware 2.1.0 since 2026-10-16) sit between the wall
+and the house's machines. **`plug-estate`** (`00-00-5E-00-53-02`, `192.168.36.21`, ~120 W) powers msa2 with its
+GPU dock, nas and kopia — the Pis and nixci are on a separate plug (Daniel, 2026-10-16); **`plug-gear`** (`00-00-5E-00-53-03`, `192.168.36.20`, ~20 W)
 powers the router, the controller, the switch and the access point — switched off, the
-network goes with it, and only its button brings it back. Each joins HouseWiFi on a key of
-its own and answers its web API behind a password (user `admin`); both live in Daniel's
-Vaultwarden. Their cloud, Bluetooth, MQTT and setup hotspot are off, they run no schedule,
-script or webhook, and they have no second Wi-Fi to fall back on — the fallback is disabled,
-and the key it held cannot be erased through the API. Matter is on, with no fabric and not
-commissionable.
+network goes with it, and only its button or its own timer (below) brings it back. Each joins
+HouseWiFi on a key of its own and answers its web API behind a password (user `admin`);
+both live in Daniel's Vaultwarden. Their cloud, Bluetooth RPC, MQTT and setup hotspot are off —
+firmware 2.x has no global Bluetooth switch any more; it scans only when a component asks, and
+none does — they run no schedule, script or webhook, and they have no second Wi-Fi to fall
+back on: the fallback is disabled, and the key it held cannot be erased through the API.
+Matter is on, with no fabric and not commissionable.
 
 They are the first members of 36 that run no estate firewall: a box on 36 reaches them,
 nothing outside 36 does (36's switch rule). Managing them from anywhere else is
 [[lan-power-plugs]]'s open part.
 
-**After a power cut both stay off, and the network with them**: their power-on state is the
-default (`match_input`), and that is intended (Daniel, 2026-10-16). A restart does the same —
-a reboot or a firmware update cuts its side's power and leaves it off — so **a plug is
-restarted only after everything behind it has been shut down safely** (Daniel, 2026-10-16;
-the firmware: [[lan-plugs-firmware]]). Changing a plug's Wi-Fi or setting its password does
-not restart it: their own uptime kept counting through both (2026-10-16).
+**After a power cut both stay off, and the network with them**, and that is intended (Daniel,
+2026-10-16): their power-on state is `off` — the update to 2.1.0 rewrote the old default
+`match_input` to `off` on both, with the same effect. A firmware update does not cut the
+power: the plug reboots in about twelve seconds and keeps its output as it was — the gear
+behind plug-gear never missed a ping through it, and plug-estate, off before, came back off
+(2026-10-16, [[lan-plugs-firmware]]). Still, **a plug is restarted only after everything
+behind it has been shut down safely** (Daniel, 2026-10-16). Changing a plug's Wi-Fi or setting
+its password does not restart it either: their own uptime kept counting through both
+(2026-10-16).
+
+`Switch.Set` with `toggle_after` is the plug's own flip-back timer: `id=0&on=false&toggle_after=30`
+switches its side off and back on thirty seconds later with no network in between; the plug
+then reports `source: timer`, and its own uptime runs on. That is how the gear was
+cold-started from afar on 2026-10-16 ("Changing it"). With every box behind it shut down,
+plug-estate still reads about 18 W. When its power returns, nas starts by itself, while kopia
+and msa2 wait for their power buttons (Daniel, 2026-10-16) — as do nixci and the Pis after a
+poweroff.
 
 A call that needs the password goes as `GET /rpc/<Method>` with HTTP digest auth; `POST /rpc`
-with digest answers 400 on this firmware (2026-10-16).
+with digest answers 400, on 1.8.99 and on 2.1.0 alike (2026-10-16).
 
 ## Changing it
 
@@ -151,6 +163,14 @@ two minutes later — and every SSID came back with its clients: all seventeen, 
 power plugs among them, were associated again when read five and a half minutes after the cut.
 Until it reconnects, the controller shows it at status 13 with the uptime it had before the
 cut; its own uptime, once it reads connected again, is the witness that it restarted.
+
+A cold start of all four — plug-gear's power off for thirty seconds by its own timer,
+2026-10-16 21:14Z — took the network about six minutes: HouseWiFi carried again about
+three and three-quarter minutes after the power came back, TempM a minute later, and the
+router, the controller and the internet answered NixMain six minutes after the cut; the
+access point re-provisioned once more as the controller came up, a drop of about ten seconds.
+Every device came back at its reserved address, the controller's whole configuration read back
+unchanged, and the access point's link on port 3 came back at 100 Mbit/s again.
 
 The controller hangs off a router port on the management LAN and runs on a USB power lead, in
 a mount behind another box. It dropped out four times on 2026-10-14/15, three of them off the

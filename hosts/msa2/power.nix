@@ -71,9 +71,12 @@
 # `hosts_msa2`. There is no new signal to build; there is only the discipline of failing
 # loudly enough to reach the one that exists.
 #
-# HOW TO RE-MEASURE THIS, because the method decides the number. The wall meter is a
-# Shelly Plug M Gen3 on msa2's mains, a LAN device answering Gen2+ RPC at
-# `http://192.168.8.134/rpc/Switch.GetStatus?id=0`. Integrate the ENERGY COUNTER
+# HOW TO RE-MEASURE THIS, because the method decides the number. The wall meter was a
+# Shelly Plug M Gen3 on msa2's mains, answering Gen2+ RPC at
+# `http://192.168.8.134/rpc/Switch.GetStatus?id=0` in 2026-08. That address is gone: since
+# 2026-10-16 the estate's Shelly plugs sit on HouseWiFi behind a password, reachable from
+# that network only, each feeding a whole side (`control/lan/README.md`, "The power plugs").
+# Integrate the ENERGY COUNTER
 # (`aenergy.total`, Wh) across the window — instantaneous `apower` means depend on how
 # often you poll: measured 2026-08-23 over the same 5 idle minutes, integration said
 # 29.2 W while 5 s samples of the same window averaged 32.0 W (median 29.8, max 58.7).

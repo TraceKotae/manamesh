@@ -105,7 +105,9 @@ asymmetry decided it.
   before quoting a number.
 - **One residual unknown about power cuts.** A simultaneous mains loss to dock and host was
   not tested: whether msa2 returns is the BIOS AC Loss setting, and whether the dock is ready
-  by the time msa2 enumerates PCIe is a race not yet run.
+  by the time msa2 enumerates PCIe is a race not yet run. *(Run 2026-10-16: msa2 does not
+  start by itself when mains returns, so the race does not arise —
+  [`hosts/msa2/dgpu.md`](../../hosts/msa2/dgpu.md), "After a power cut".)*
 - **The old heuristics for "eGPU trouble" are recorded as candidates, not defaults.**
   `amdgpu.runpm=0` and `pcie_aspm=off` go in only on evidence: a wake that fails, or
   correctable errors appearing under load rather than at retrain. Both are one-line changes

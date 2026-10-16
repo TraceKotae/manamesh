@@ -291,6 +291,16 @@ quiet. Every state in which the power-management firmware runs has the 30 % floo
 unload triggers the 100 % failsafe. BACO is the software state closest to "firmware off",
 which is why it works.
 
+## After a power cut (2026-10-16)
+
+The dock and msa2 share one plug (`plug-estate`, `control/lan/README.md`). When its power
+returns, msa2 does not start by itself — its power button starts it (Daniel; nas, on the same
+plug, does start alone) — so the dock is powered before msa2's POST, and the race ADR-0082
+left open does not arise. Measured once: msa2 shut down by `manamesh-safe-stop poweroff`,
+the plug off for twenty minutes, msa2's button about two minutes after the power came back,
+and amdgpu had the card with its 32 GiB five seconds into the boot. `[I]` A BIOS setting
+that powers msa2 on when mains returns would bring the race back.
+
 ## The first consumer: whisper (2026-09-09, ADR-0084)
 
 What the operator needs, in one place; the mechanism is `app/whisper/README.md`.
