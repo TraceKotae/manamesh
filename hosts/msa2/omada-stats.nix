@@ -6,7 +6,7 @@
 #   1. Inventory + health  <- the OC200's Open API (client_credentials), 192.168.0.2.
 #      Devices (cpu/mem/uptime/status), client counts, PoE draw.
 #
-#   2. WAN throughput      <- SNMPv3 on the GATEWAY, 192.168.28.1.
+#   2. WAN throughput      <- SNMPv3 on the GATEWAY, 192.168.0.1 (ADDRESSING below).
 #      NO Omada Open API version exposes live throughput — verified endpoint-by-endpoint
 #      on controller 5.14.26.23 AND 6.2.14.11 (the `dashboard/isp-load` series returns
 #      points containing only `time`; gateway detail is config-only). SNMP is the only
@@ -28,6 +28,9 @@
 #     address — unfixable by routing). The router also answers on every subnet leg it
 #     serves, so <own-gw> remains the fallback if VLAN ACLs ever pinch .0.1.
 #   * The controller at 192.168.0.2 is an ordinary LAN host via the default gateway.
+#   * Since 2026-10-16 the management LAN answers msa2 on exactly these two doors —
+#     udp/161 to .0.1 and tcp/443 to .0.2, two switch permits above the close
+#     (control/lan/README.md, "Rules"; ADR-0004 #3). A new target needs its own permit.
 #     HISTORY: before ADR-0063 a docker bridge squatted 192.168.0.0/20; the /32
 #     host-route workaround SEVERED whichever container held .0.2 (the 2026-08-01
 #     ytqueue incident), its boot-time add lost a race against dhcpcd, and living in

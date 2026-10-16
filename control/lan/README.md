@@ -9,7 +9,7 @@ accepts nothing from the LAN except the mesh's own port (ADR-0068 #6, #7) and fo
 no rule allows — FORWARD's policy is DROP on every box (#11) — read back by #9–#11.
 
 The decisions are [ADR-0004](../../docs/adr/0004-all-mesh-connectivity.md) (the direct lane
-between estate boxes; amendment #1, 2026-10-15) and
+between estate boxes, amendment #1 of 2026-10-15; the management LAN's close, #3 of 2026-10-16) and
 [ADR-0068](../../docs/adr/0068-container-lan-default-deny.md) (what a box itself accepts). The
 models, firmware and the stats msa2 reads from the gear are
 [`docs/runbook-omada-stats.md`](../../docs/runbook-omada-stats.md).
@@ -22,9 +22,9 @@ router's own ports, **2x** on a switch port, **3x** on Wi-Fi. Each network is it
 
 | VLAN | name | attach | who is on it | may reach |
 |---|---|---|---|---|
-| 1 | management | router, switch port 3 | router `.1`, controller `.2`, switch `.3`, AP `.4` — each address held by a DHCP reservation, through a cold start of all four too (2026-10-16) | open to every network but 31 and 36 until session #6 closes it to 22 and TempM |
+| 1 | management | router, switch port 3 | router `.1`, controller `.2`, switch `.3`, AP `.4` — each address held by a DHCP reservation, through a cold start of all four too (2026-10-16) | answers 22 and TempM alone since 2026-10-16 — and msa2 on the router's SNMP and the controller's HTTPS |
 | 22 | admin | switch port 2 | nixsurfer, Daniel's seat | internet; estate networks on the mesh's port; the management LAN |
-| 25, 27, 28 | nas, kopia, msa2 | switch ports 5, 7, 8 | one box each | internet; estate networks on the mesh's port |
+| 25, 27, 28 | nas, kopia, msa2 | switch ports 5, 7, 8 | one box each | internet; estate networks on the mesh's port; 28 also `192.168.0.1` udp/161 and `192.168.0.2` tcp/443 (`omada-stats`) |
 | 26 | watchpi | switch port 6 | watchpi's wire `.3` since 2026-10-16 (DHCP) | as 25 |
 | 36 | HouseWiFi | Wi-Fi | buildpi `.2`, forgepi `.3`, nixci `.4` since 2026-10-15; watchpi's standby Wi-Fi `.5` and wallpi `.6` — its only carrier, on 2.4 GHz — since 2026-10-16 (DHCP); the power plugs `plug-gear` `.20` and `plug-estate` `.21` since 2026-10-16 (reserved — [The power plugs](#the-power-plugs)) | as 25; never the management LAN |
 | 31 | SmartWiFi | Wi-Fi, switch port 4 | the Hue bridge (port 4, since 2026-10-15); the Bambu A1, the Bambu H2D and the HP since 2026-10-16 | internet only — no other network, never the management LAN |
@@ -35,8 +35,10 @@ router's own ports, **2x** on a switch port, **3x** on Wi-Fi. Each network is it
 
 The estate networks — 22, 25–28 and 36 — reach each other on **udp/51820 only**, so any two
 estate boxes can pair directly; every other pair of networks is denied in both directions.
-Until session #6, every network but 31 and 36 also reaches the management LAN: no rule names
-it yet, which is the leak #6 closes.
+No network but 22 reaches the management LAN (since 2026-10-16, ADR-0004 #3). Each network still
+reaches the router's own address on it — DHCP, DNS and the way out, and also, for now, the
+router's SSH and its login page ([[wired-gateway-only]]); a guest network's isolation filters
+even those.
 
 A network's DHCP also names its DNS servers: 26 hands out the router (`192.168.26.1`), 36
 hands out `1.1.1.1` and `9.9.9.9` — it was made in 35's shape, and stays so at Daniel's call
@@ -66,14 +68,33 @@ The router and the switch each hold a list, first match wins.
   4. for 31 and 36, a pair `N` / `N inbound` denying it to and from the IP group `Not N` —
      every private address but its own network: the rest of `192.168.0.0/16` in eight
      subnets, `10.0.0.0/8` and `172.16.0.0/12`. The management LAN is in it, and so is any
-     network added later.
+     network added later;
+  5. permit 28 to the IP-and-port groups `msa2 to router SNMP` (`192.168.0.1`, udp 161) and
+     `msa2 to controller API` (`192.168.0.2`, tcp 443) — what msa2's `omada-stats` reads;
+  6. `Mgmt closed`: deny the IP group `Not 22` — every private address but 22 and the
+     management LAN — to the management LAN;
+  7. `Switch legs closed`: deny tcp from 25–28, 30 and 35 to the IP group `Switch legs`. The
+     switch has an address of its own, `.2`, on each of those networks, left from its
+     configuration before the controller and not shown in it, and it served its login page and
+     SSH there; its address on the management LAN is `.0.3`.
 
 The controller's limits shape these: a rule names at most 10 destination networks, an IP group
-holds at most 15 subnets, the IP-and-port group at most 8 — it is full, so the next network
-on the direct lane means merging entries (22–28 is `192.168.22.0/23`, `192.168.24.0/22` and
+holds at most 15 subnets, the IP-and-port group at most 8 — the direct lane's is full, so the
+next network on it means merging entries (22–28 is `192.168.22.0/23`, `192.168.24.0/22` and
 `192.168.28.0/24`). `_reverse` names belong to rules the controller pairs itself. A new
-network gets its own `Not N` pair; nothing names VLAN 1 for the older networks yet — that is
-session #6.
+network gets its own `Not N` pair. **The switch is full** (2026-10-16): a rule that matches
+ports past its budget is refused (`-33620`, *port count exceeds the ACL limit* — one network
+with three ports went in, two did not, nor four networks, nor `Not 22`), and so is one that adds
+more entries than are left (`-33611`) — a group of N subnets against M addresses costs N×M. The
+next rule means freeing room first, for instance by merging the per-network pairs of 3. The
+switch filters what is addressed to itself as well (its legs, 2026-10-16), and it keeps no
+state, so a deny toward a network drops the replies to it too: NixMain on TempM pairs relayed
+with the estate's boxes since the close.
+
+The router's own rule toward its "management page" (a gateway rule with destination type 5)
+drops more than the page: ping and DNS to the router failed with it on every network
+(2026-10-16, removed after three and a half minutes), and the rule's arrival reset msa2's
+connections through the router.
 
 ## Switch ports
 
@@ -193,7 +214,8 @@ loses its default route there — watchpi's Wi-Fi leg did not take over on 2026-
 ## What reads it
 
 - msa2's `omada-stats` reads the router by SNMP and the controller's inventory
-  ([`docs/runbook-omada-stats.md`](../../docs/runbook-omada-stats.md)).
+  ([`docs/runbook-omada-stats.md`](../../docs/runbook-omada-stats.md)) — through the two
+  permits of rule 5, the only doors the management LAN keeps for any network but 22.
 - `hosts_lan-accept` reads every box's own LAN-side list, wherever the box sits, and what
   it forwards from the LAN — a port a container publishes is red there, and so is a box whose
   FORWARD would hand on a packet no rule allows (its policy not DROP).
@@ -201,5 +223,6 @@ loses its default route there — watchpi's Wi-Fi leg did not take over on 2026-
 
 ## The way back in
 
-nixsurfer on port 2 reaches the controller whatever else is closed; TempM, switched on from
-there, lets another device manage it.
+nixsurfer on port 2 reaches the controller whatever else is closed — Daniel opened it from
+there with the management LAN closed (2026-10-16); TempM, switched on from there, lets another
+device manage it.

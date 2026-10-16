@@ -81,3 +81,24 @@ every network docker makes there comes from the fence's own source range, as on 
 forgepi. Verified 2026-10-16: both plugs on 36 at their reserved addresses, answering buildpi
 and refusing it without the password. The plugs: `control/lan/README.md`. Task:
 [[lan-power-plugs]].)*
+
+*(Amended 2026-10-16 #3 — **the management LAN answers the admin port alone.** Session #6 of
+[[lan-topology-rework]]: the router, the controller, the switch and the access point
+(`192.168.0.0/24`) no longer answer any network but 22, the admin port, and TempM, the
+management Wi-Fi that is that network itself. Four switch rules do it, first match wins: two
+permits that leave msa2's `omada-stats` exactly what it reads — 28 → `192.168.0.1` udp/161
+(SNMP) and 28 → `192.168.0.2` tcp/443 (the Open API) — then `Mgmt closed`, every private
+source but 22 and the management LAN (the IP group `Not 22`) → the management LAN, and
+`Switch legs closed`, TCP from 25–28, 30 and 35 to the switch's own address on each of them
+(`.2`, left from its configuration before the controller), which served its login page and SSH.
+The switch keeps no state, so the estate boxes' WireGuard replies to NixMain on TempM drop as
+well: NixMain pairs relayed until TempM goes (Daniel: *"accept"*). Not closed: the router's own
+address on each network, which still answers SSH and its login page (Daniel: *"b"*) — the
+switch is full (a rule matching ports past its budget is refused with `-33620`, more entries
+with `-33611`), and the router's own rule toward its "management page" dropped ping and DNS to
+the router as well, on every network, until it was removed (22:43:25–22:46:55Z). SSH goes with
+device SSH in #7; the rest is [[wired-gateway-only]]'s. Verified 2026-10-16 by the sweep — from
+nas, watchpi's wire, kopia, msa2, buildpi, and watchpi's Wi-Fi on 31 and on the guest network:
+the management LAN filtered, the switch's legs filtered, DNS and the internet answering;
+`omada-stats` reading both; and from nixsurfer on port 2 the controller (Daniel). The rules:
+`control/lan/README.md`. Task: [[lan-mgmt-close]].)*
