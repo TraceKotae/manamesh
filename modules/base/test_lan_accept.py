@@ -55,6 +55,7 @@ ip46tables -A nixos-fw -p udp --dport 51820 -j nixos-fw-accept
 ip6tables -A nixos-fw -p icmpv6 --icmpv6-type redirect -j DROP
 ip6tables -A nixos-fw -p icmpv6 -j nixos-fw-accept
 ip6tables -A nixos-fw -d fe80::/64 -p udp --dport 546 -j nixos-fw-accept
+ip46tables -P FORWARD DROP
 {extra}
 ip46tables -A nixos-fw -j nixos-fw-log-refuse
 ip46tables -A INPUT -j nixos-fw
@@ -210,12 +211,32 @@ class TheWalk(unittest.TestCase):
         self.assertEqual(v, ["v4: FORWARD forwards from the LAN: -p tcp --dport 80 -j ACCEPT",
                              "v6: FORWARD forwards from the LAN: -p tcp --dport 80 -j ACCEPT"])
 
+    # Where a forwarded packet ENDS (ADR-0068 #11): what no rule claims takes FORWARD's policy.
+
+    def test_forward_left_at_its_accept_policy_reds(self):  # the module shape before #11
+        v = lan(base=BASE.replace("ip46tables -P FORWARD DROP\n", ""))
+        self.assertEqual(v, [
+            f"{fam}: a packet from the LAN can reach the end of FORWARD and take its ACCEPT policy "
+            "— the box hands on what no rule allows" for fam in ("v4", "v6")])
+
+    def test_an_ipv4_only_drop_policy_leaves_ipv6_red(self):
+        v = lan(base=BASE.replace("ip46tables -P FORWARD DROP\n", "iptables -w -P FORWARD DROP\n"))
+        self.assertEqual(len(v), 1, v)
+        self.assertTrue(v[0].startswith("v6: a packet from the LAN can reach the end of FORWARD"))
+
+    def test_the_last_policy_set_is_the_one_read(self):  # a later line puts ACCEPT back
+        v = lan("iptables -w -P FORWARD ACCEPT")
+        self.assertEqual(len(v), 1, v)
+        self.assertTrue(v[0].startswith("v4: a packet from the LAN can reach the end of FORWARD"))
+
 
 # A live table as a box serves it (`iptables -S`, both families), read 2026-10-14 from wallpi's
 # facts — the shape every Pi, nixci, nas and kopia hold; msa2's adds MANAMESH-HOST before nixos-fw.
+# FORWARD's policy is DROP as ADR-0068 #11 sets it; every box read ACCEPT before
+# (test_a_box_as_measured_before_the_drop_policy_reds).
 LIVE_V4 = """\
 -P INPUT ACCEPT
--P FORWARD ACCEPT
+-P FORWARD DROP
 -P OUTPUT ACCEPT
 -N nixos-fw
 -N nixos-fw-accept
@@ -262,6 +283,11 @@ def live_walk(v4=LIVE_V4, v6=LIVE_V6):
     return walk(live(v4, v6), 51820, "wt0")
 
 
+def accepting(table):
+    """The table with FORWARD's policy at ACCEPT, as every box held it before ADR-0068 #11."""
+    return [line.replace("-P FORWARD DROP", "-P FORWARD ACCEPT") for line in table]
+
+
 def with_input(table, *lines):
     """The table with lines placed just before INPUT's jump into nixos-fw, as `-I` would."""
     out = []
@@ -279,6 +305,12 @@ class TheLiveTables(unittest.TestCase):
         accepted, violations = live_walk()
         self.assertEqual(violations, [])
         self.assertIn("v6: DHCPv6 client", accepted)
+
+    def test_a_box_as_measured_before_the_drop_policy_reds(self):  # all eight, 2026-10-16
+        v = live_walk(v4=accepting(LIVE_V4), v6=accepting(LIVE_V6))[1]
+        self.assertEqual(v, [
+            f"{fam}: a packet from the LAN can reach the end of FORWARD and take its ACCEPT policy "
+            "— the box hands on what no rule allows" for fam in ("v4", "v6")])
 
     def test_msa2s_fence_chain_before_the_jump_passes(self):
         table = [line for line in LIVE_V4 if not line.startswith("-A INPUT -j nixos-fw")]
@@ -430,9 +462,32 @@ class TheForwardedPath(unittest.TestCase):
         self.assertIn("DOCKER-USER jumps to SOMEWHERE", v[0])
         self.assertIn("unread", v[0])
 
-    def test_where_a_forwarded_packet_ends_is_not_read(self):
-        # FORWARD's ACCEPT policy takes what no rule claims, on every box: read by
-        # [[lan-forward-default-deny]], not here — a RETURN that hands a packet to it is no door
+    # Where a forwarded packet ENDS (ADR-0068 #11).
+
+    def end(self, *extra, v4=DOCKER_V4):
+        """The docker box's v4 verdicts with FORWARD's policy at ACCEPT, extra lines first."""
+        return live_walk(v4=accepting(docker_box(*extra, v4=v4)), v6=LIVE_V6 + DOCKER_V6)[1]
+
+    def test_an_accept_policy_hands_on_what_no_rule_claims(self):  # nixci and forgepi, before
+        self.assertEqual(self.end(), [
+            "v4: a packet from the LAN can reach the end of FORWARD and take its ACCEPT policy "
+            "— the box hands on what no rule allows"])
+
+    def test_msa2s_cables_under_an_accept_policy_red(self):  # a new connection to a lane-1 cable
+        self.assertEqual(len(self.end(*MSA2_FORWARD)), 1)
+
+    def test_a_refusal_every_lan_packet_meets_ends_it_too(self):
+        self.assertEqual(self.end(v4=DOCKER_V4 + ["-A FORWARD -j DROP"]), [])
+
+    def test_a_refusal_one_interface_meets_does_not(self):  # another LAN leg passes it
+        self.assertEqual(len(self.end(v4=DOCKER_V4 + ["-A FORWARD -i wlo1 -j DROP"])), 1)
+
+    def test_a_return_before_the_refusal_reds(self):
+        v = self.end(v4=["-A FORWARD -s 192.168.36.0/24 -j RETURN"] + DOCKER_V4 + ["-A FORWARD -j DROP"])
+        self.assertEqual(len(v), 1, v)
+        self.assertIn("end of FORWARD", v[0])
+
+    def test_a_return_into_the_drop_policy_is_no_door(self):  # it ends in the refusal
         self.assertEqual(self.doors("-A DOCKER-USER -s 192.168.36.0/24 -j RETURN"), [])
 
 

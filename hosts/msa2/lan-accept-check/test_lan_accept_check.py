@@ -26,7 +26,7 @@ def iso(t):
 
 
 CLEAN_V4 = [
-    "-P INPUT ACCEPT", "-N nixos-fw", "-N nixos-fw-accept", "-N nixos-fw-log-refuse",
+    "-P INPUT ACCEPT", "-P FORWARD DROP", "-N nixos-fw", "-N nixos-fw-accept", "-N nixos-fw-log-refuse",
     "-N nixos-fw-refuse", "-A INPUT -i wt0 -j ACCEPT", "-A INPUT -j nixos-fw",
     "-A nixos-fw -i lo -j nixos-fw-accept",
     "-A nixos-fw -m conntrack --ctstate RELATED,ESTABLISHED -j nixos-fw-accept",
@@ -210,6 +210,14 @@ class TheVerdicts(Base):
         self.assertEqual((kind, text), ("red", "forgepi v4: DOCKER forwards from the LAN: "
                                         "-d 172.16.0.2/32 ! -i docker0 -o docker0 -p tcp --dport 80 -j ACCEPT"))
         self.assertIn("forgepi door", line)
+
+    def test_a_box_that_hands_on_what_no_rule_claims_is_red_and_named(self):  # ADR-0068 #11
+        self.e.spec["buildpi"]["v4"] = [x.replace("-P FORWARD DROP", "-P FORWARD ACCEPT") for x in CLEAN_V4]
+        kind, text, line = self.look()
+        self.assertEqual((kind, text), ("red", "buildpi v4: a packet from the LAN can reach the end of "
+                                        "FORWARD and take its ACCEPT policy — the box hands on what no "
+                                        "rule allows"))
+        self.assertIn("buildpi door", line)
 
     def test_a_door_stays_red_until_a_table_shows_it_gone(self):
         self.e.spec["kopia"]["v4"] = OPEN_V4

@@ -1,4 +1,5 @@
-"""What a box accepts from outside the mesh: the mesh's port and nothing else (ADR-0068 #6, #9).
+"""What a box accepts from outside the mesh: the mesh's port and nothing else (ADR-0068 #6, #9),
+and what it forwards: nothing a rule does not allow (#10, #11).
 
 One rule, read two ways. The gate walks every flake host's RENDERED firewall with it
 (test_lan_accept.py, the flake check `host-lan-accept-test`), and msa2's lan-accept-reporter
@@ -28,8 +29,13 @@ reds every accept such a packet can meet — a published port is one — save th
 forwarded packet from the LAN may take: a reply to a connection made from inside. A rule that
 only a packet entering on the mesh's interface, loopback or a container's own side can match —
 docker's bridges and a NixOS container's cable, by the names they are given — is skipped, the way
-INPUT skips the mesh's. Where such a packet ENDS is not read: FORWARD's own policy is ACCEPT on
-every box, and the boxes that forward hand on whatever no rule claims ([[lan-forward-default-deny]]).
+INPUT skips the mesh's.
+
+WHERE A FORWARDED PACKET ENDS (ADR-0068 #11). One that no rule claims takes FORWARD's policy, so
+every box holds that policy at DROP, in both families, whether it forwards today or not: the walk
+cannot see a box's forwarding switch, and the day a box starts to forward — a routing peer, a new
+runtime — it starts from a refusal. A box whose FORWARD lets a packet from the LAN reach the end
+under an ACCEPT policy is red, followed the way INPUT's end is.
 
 The input is iptables calls, one per line, each led by its command (`ip46tables`, `iptables`,
 `ip6tables`): a rendered firewall-start script as it stands, or a live `iptables -S` dump with
@@ -162,16 +168,17 @@ def kind(tgt, chains):
     return "unknown"
 
 
-def may_end(chain, chains, mesh_iface, memo):
+def may_end(chain, chains, skip, memo):
     """Can a packet from the LAN that enters `chain` leave it without a verdict — fall off its
-    end, or meet a RETURN? Conservative: a rule with any match may or may not match."""
+    end, or meet a RETURN? Conservative: a rule with any match may or may not match. `skip`
+    names the rules no such packet can match (the mesh's own, on INPUT)."""
     if chain in memo:
         return memo[chain]
     memo[chain] = True  # a loop iptables itself refuses; while walked, it may end
     result = True
     for r in chains.get(chain, []):
-        if r["opts"].get("-i") == mesh_iface:
-            continue  # only the mesh's packets match it
+        if skip(r):
+            continue  # no packet from the LAN matches it
         k, tgt = kind(target(r), chains), target(r)
         if k == "return":
             break  # a packet may leave here
@@ -181,7 +188,7 @@ def may_end(chain, chains, mesh_iface, memo):
                 break
             continue
         if k == "chain":
-            sub = may_end(tgt, chains, mesh_iface, memo)
+            sub = may_end(tgt, chains, skip, memo)
             if "-g" in r["opts"]:  # the goto'd chain's end is this chain's end
                 if sub:
                     break
@@ -234,14 +241,18 @@ def walk(script, mesh_port, mesh_iface):
         for fam in fams:
             rules.append((fam, r))
     accepted = []
+
+    def mesh_only(r):  # only the mesh's packets match it
+        return r["opts"].get("-i") == mesh_iface
+
     for fam in ("v4", "v6"):
-        chains, policy = {}, "ACCEPT"
+        chains, policies = {}, {}
         for f, r in rules:
             if f != fam:
                 continue
             if r["op"] == "-P":
-                if r["chain"] == "INPUT" and r["policy"]:
-                    policy = r["policy"]
+                if r["policy"]:
+                    policies[r["chain"]] = r["policy"]
                 continue
             mine = chains.setdefault(r["chain"], [])
             if r["op"] == "-A":
@@ -258,7 +269,7 @@ def walk(script, mesh_port, mesh_iface):
             violations.append(f"{fam}: nixos-fw does not end in nixos-fw-log-refuse — no default deny")
         # chains a LAN packet can reach from INPUT — never through a rule that only the mesh's
         # packets match
-        reach = reached("INPUT", chains, lambda r: r["opts"].get("-i") == mesh_iface)
+        reach = reached("INPUT", chains, mesh_only)
         mesh_door = False
         for c in sorted(reach):
             for r in chains.get(c, []):
@@ -296,24 +307,25 @@ def walk(script, mesh_port, mesh_iface):
             violations.append(f"{fam}: udp/{mesh_port} is not accepted on the LAN — the mesh's direct "
                               "path between the boxes would fall to the relay")
         # where a LAN packet can end: one that falls off INPUT takes its policy
-        if deny and policy == "ACCEPT" and may_end("INPUT", chains, mesh_iface, {}):
+        policy = policies.get("INPUT", "ACCEPT")
+        if deny and policy == "ACCEPT" and may_end("INPUT", chains, mesh_only, {}):
             memo = {}
             if not any(target(r) == "nixos-fw" and unconditional(r) for r in chains["INPUT"]):
                 why = "INPUT's jump to nixos-fw does not take every packet"
-            elif may_end("nixos-fw", chains, mesh_iface, memo):
+            elif may_end("nixos-fw", chains, mesh_only, memo):
                 why = "nixos-fw can hand a packet back to INPUT (a RETURN, or a refuse chain that no longer drops)"
             else:
                 why = "INPUT can end before its jump to nixos-fw (a RETURN)"
             violations.append(f"{fam}: a packet from the LAN can reach the end of INPUT and take its "
                               f"ACCEPT policy — {why}")
-        forwarded(fam, chains, mesh_iface, accepted, violations)
+        forwarded(fam, chains, policies.get("FORWARD", "ACCEPT"), mesh_iface, accepted, violations)
     return accepted, violations
 
 
-def forwarded(fam, chains, mesh_iface, accepted, violations):
+def forwarded(fam, chains, policy, mesh_iface, accepted, violations):
     """What a packet from the LAN can meet on its way THROUGH the box (ADR-0068 #10): every
-    accept is a door but a reply's — a port a container publishes is one. Where it ends is not
-    read here ([[lan-forward-default-deny]])."""
+    accept is a door but a reply's — a port a container publishes is one. And where it ends
+    (#11): one that no rule claims takes FORWARD's policy, which must be DROP."""
     def not_from_lan(r):
         i = r["opts"].get("-i")
         return i is not None and (i in (mesh_iface, "lo") or bool(CONTAINER_SIDE.fullmatch(i)))
@@ -334,3 +346,7 @@ def forwarded(fam, chains, mesh_iface, accepted, violations):
                 accepted.append(f"{fam}: forwarded replies")
             else:
                 violations.append(f"{fam}: {c} forwards from the LAN: {text}")
+    # a packet that no rule claims takes FORWARD's policy: ACCEPT hands it on
+    if policy != "DROP" and may_end("FORWARD", chains, not_from_lan, {}):
+        violations.append(f"{fam}: a packet from the LAN can reach the end of FORWARD and take its "
+                          f"{policy} policy — the box hands on what no rule allows")

@@ -5,7 +5,8 @@ switch and one Wi-Fi access point. It is the one part of the estate not built fr
 repository — its settings live in the controller, behind a sealed password — so this page is
 where its intended shape is written down: which networks exist, who may reach whom, and how
 it is changed. The estate does not trust it with anything but carrying WireGuard: every box
-accepts nothing from the LAN except the mesh's own port (ADR-0068 #6, #7, read back by #9 and #10).
+accepts nothing from the LAN except the mesh's own port (ADR-0068 #6, #7) and forwards nothing
+no rule allows — FORWARD's policy is DROP on every box (#11) — read back by #9–#11.
 
 The decisions are [ADR-0004](../../docs/adr/0004-all-mesh-connectivity.md) (the direct lane
 between estate boxes; amendment #1, 2026-10-15) and
@@ -174,8 +175,8 @@ loses its default route there — watchpi's Wi-Fi leg did not take over on 2026-
 - msa2's `omada-stats` reads the router by SNMP and the controller's inventory
   ([`docs/runbook-omada-stats.md`](../../docs/runbook-omada-stats.md)).
 - `hosts_lan-accept` reads every box's own LAN-side list, wherever the box sits, and what
-  it forwards from the LAN — a port a container publishes is red there. Where a forwarded
-  packet that no rule claims ends is not read yet ([[lan-forward-default-deny]]).
+  it forwards from the LAN — a port a container publishes is red there, and so is a box whose
+  FORWARD would hand on a packet no rule allows (its policy not DROP).
 - Nothing reads the gear's settings back yet ([[triangle-config-fingerprint]]).
 
 ## The way back in

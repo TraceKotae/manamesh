@@ -160,7 +160,7 @@
 #
 # ⭐⭐ THE FOURTH CHAIN — THE MESH, AS MSA2 (amended 2026-10-05, ADR-0068 #4).
 # The three chains above close the LAN, the other workloads and msa2's own doors. None named
-# the mesh, and FORWARD accepts what nothing drops. So a container with no mesh interface of
+# the mesh, and docker's chains accept whatever leaves a bridge. So a container with no mesh interface of
 # its own — a Kestra sandbox task, a CI job, any seat in the second before its sidecar has
 # made one — sent a request for a mesh address out by its default route, msa2 forwarded it
 # and docker masqueraded it out of msa2's OWN mesh interface, and it arrived as msa2, with
@@ -244,8 +244,9 @@
 #     currently complete: no docker network on msa2 has IPv6 enabled (verified 2026-08-03), so
 #     a bridged container has no v6 path off its bridge — its only v6 address is the mesh ULA
 #     on wt0 — and msa2 forwards no IPv6 at all (`net.ipv6.conf.all.forwarding = 0`, measured
-#     2026-10-05). If docker IPv6 is ever turned on, they need an ip6tables twin; the v6
-#     FORWARD policy is ACCEPT today. That condition is no longer only written here: the
+#     2026-10-05). If docker IPv6 is ever turned on, they need an ip6tables twin: FORWARD's
+#     v6 policy is DROP (ADR-0068 #11), but docker accepts what leaves its bridges before a
+#     packet reaches it. That condition is no longer only written here: the
 #     fence's reporter reads the switch on every look and the row turns red,
 #     `ipv6-forwarding-on`, the day it is on. The third chain has its twin already — a
 #     cable's link-local reaches the host.

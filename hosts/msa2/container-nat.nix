@@ -30,8 +30,9 @@
 #            dhcpcd, whose stop deletes msa2's default route (measured 2026-08-22,
 #            ~75 min dark — CLAUDE.md's restart-footprint lesson). Own-chain rules in a
 #            oneshot touch neither dhcpcd nor the firewall unit.
-#   * filter — explicit FORWARD accepts for the veth. msa2's FORWARD policy is ACCEPT
-#            today, so these are insurance against a future docker flipping it to DROP.
+#   * filter — explicit FORWARD accepts for the veth: the only way a cable's traffic and
+#            its replies cross msa2, whose FORWARD policy is DROP (ADR-0068 #11,
+#            modules/base.nix) — a new connection from the LAN to a cable meets none.
 #            APPENDED (-A), never inserted: DOCKER-USER carries ADR-0068's MANAMESH-LAN
 #            fence at the top of FORWARD and must keep denying these /24s their reach
 #            into private space BEFORE anything here accepts.

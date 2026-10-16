@@ -42,6 +42,17 @@
   # (flake check host-lan-accept-test, base/test_lan_accept.py).
   networking.firewall.allowPing = false;
   networking.firewall.interfaces.wt0.allowedTCPPorts = config.services.openssh.ports;
+  # ⭐ What a host forwards: nothing a rule does not allow (ADR-0068 #11). FORWARD's policy is
+  # DROP in both families, so a packet from the LAN that no rule claims is dropped, not handed
+  # on — on msa2 that was a new connection from the LAN to a lane-1 container's cable. What
+  # should cross has an accept of its own: docker's chains for the pods, MANAMESH-VETH-FWD for
+  # the cables (hosts/msa2/container-nat.nix), NetBird's two wt0 lines for the mesh. nas and
+  # kopia forward nothing and start from the refusal the day they do. The firewall sets it at
+  # every start and reload, and nothing restores ACCEPT on a stop, so a host fails closed; the
+  # gate walks it in every host's rendered firewall, and msa2 reads every box's back.
+  networking.firewall.extraCommands = ''
+    ip46tables -P FORWARD DROP
+  '';
   # The two admin stations (ADR-0089). Both keys are passphrase-less by design: NixMain's disk is
   # plain, and nixsurfer's key lives inside a store only a YubiKey touch opens (its own ADR-0022),
   # so what guards each is the machine, not a typed secret. Revoking a lost Surface is deleting one

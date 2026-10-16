@@ -452,3 +452,43 @@ clean. **Fired once on the estate:** a throwaway container publishing tcp/65001 
 docker0 -o docker0 -p tcp -m tcp --dport 65001 -j ACCEPT`, beside its DNAT — was red by box, chain
 and rule at 17:31:19Z, the first look to read a table nixci wrote after it; removed at 17:31:41Z,
 green at 17:36:23Z. Task: [[lan-accept-docker-doors]].)*
+
+*(Amended 2026-10-16 #11 — **what no rule allows, no box forwards: FORWARD's policy is DROP on all
+eight, and the walk reads where a forwarded packet ends.** #10 read every accept a packet from the
+LAN can meet on its way through a box and left where it ends: FORWARD's policy was ACCEPT on all
+eight boxes, both families, so the three that forward — msa2, nixci and forgepi, IPv4 only —
+handed on whatever no rule claimed; on msa2 that was a new connection from the LAN to a lane-1
+container's cable. Measured as session #18 of [[lan-topology-rework]]: the policy's own counter
+since each box's boot — msa2 10 IPv4 packets and 328 IPv6 ones in 3 d 21 h (its IPv6 forwarding is
+off, so those were frames bridged between containers on docker's bridges, not identified), nixci
+and forgepi 0 in 20 h of gate jobs and the forge, the other five 0 — so nothing that should cross
+leaned on it; and an echo request buildpi sent from HouseWiFi through nixci and through
+forgepi, by a /32 route, was forwarded and answered by each (18:46:52Z, each counter 0 → 1).
+**The policy, on every box, in both families:** `ip46tables -P FORWARD DROP` in the firewall's
+`extraCommands` — `modules/base.nix` for the flake hosts, each box repo's `configuration.nix` for
+the five (nixci !53, forgepi !97, buildpi !42, watchpi !38, wallpi !50). NixOS's iptables
+firewall never touches FORWARD or a policy itself (nixpkgs 26.05), and its start and reload both
+run these lines, so a reload sets the drop again; nothing restores ACCEPT on a stop, so a box
+fails closed. What should cross has an accept of its own: docker's chains for its bridges,
+`MANAMESH-VETH-FWD` for the cables, NetBird's two wt0 lines for the mesh and for whatever a
+routing peer carries. **Daniel, 2026-10-16:** every box (*"1. all boxes"*), the policy rather than
+a refuse chain with a sampled log line (*"2. the more solid default then"*), and msa2's packets
+not identified first (*"4. should be fine"*). Rejected: a `DOCKER-USER` rule refusing what enters
+on a LAN interface — a list of interface names, the inventory this ADR's first lesson warns of,
+gone whenever docker stops ([[container-fence-docker-stop]]), and blind to a box that forwards
+without docker, #17's routing peer first; NixOS's `networking.firewall.filterForward`, which the
+nftables firewall alone implements; and the three forwarders alone — no producer serves a box's
+forwarding switch, so the walk cannot tell who forwards, and a box that starts to forward starts
+from the refusal. **The walk** (`modules/base/lan_accept.py`) reads FORWARD's policy and follows a
+packet from the LAN through FORWARD the way #9 follows INPUT, skipping what only the mesh,
+loopback or a container's own side can send: a box where one can reach the chain's end under an
+ACCEPT policy is red by family — `<box> v4: a packet from the LAN can reach the end of FORWARD and
+take its ACCEPT policy — the box hands on what no rule allows` — in the gate for the flake hosts'
+rendered firewalls and on `hosts_lan-accept` for all eight live. The reporter's "cannot see" line
+loses where a forwarded packet ends. **Fired before it landed:** the branch's walk read all
+eight live tables red on FORWARD's end alone, both families (18:50Z); this change's first
+pipeline, the walk without the hosts' policy line (!1210, pipeline 3648), red
+`host-lan-accept-test` for msa2, nas and kopia the same way and on nothing else; buildpi's echo
+request through nixci and through forgepi, forwarded and answered before, was refused after
+each box's landing (18:54:21Z, 19:01:20Z), its counter moving under DROP; and a docker restart
+on nixci (18:54:33Z) left the policy and its fence in place. Task: [[lan-forward-default-deny]].)*
