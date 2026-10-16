@@ -25,10 +25,10 @@ router's own ports, **2x** on a switch port, **3x** on Wi-Fi. Each network is it
 | 22 | admin | switch port 2 | nixsurfer, Daniel's seat | internet; estate networks on the mesh's port; the management LAN |
 | 25, 27, 28 | nas, kopia, msa2 | switch ports 5, 7, 8 | one box each | internet; estate networks on the mesh's port |
 | 26 | watchpi | switch port 6 | watchpi's wire `.3` since 2026-10-16 (DHCP) | as 25 |
-| 36 | HouseWiFi | Wi-Fi | buildpi `.2`, forgepi `.3`, nixci `.4` since 2026-10-15, watchpi's standby Wi-Fi `.5` since 2026-10-16 (DHCP); wallpi's from #13 | as 25; never the management LAN |
-| 31 | SmartWiFi | Wi-Fi, switch port 4 | Hue (port 4, since 2026-10-15), the 3D printers, the HP, the Shellys (#13) | internet only — no other network, never the management LAN |
-| 30 | GuestWiFi | Wi-Fi | guests, the vacuum, the GL.iNet | internet only (a guest network) |
-| 35 | SpareWiFi | Wi-Fi | today's guests, the GL.iNet, the H2D, wallpi's Wi-Fi; emptied and deleted in #13 | internet only (a guest network) |
+| 36 | HouseWiFi | Wi-Fi | buildpi `.2`, forgepi `.3`, nixci `.4` since 2026-10-15; watchpi's standby Wi-Fi `.5` and wallpi `.6` — its only carrier, on 2.4 GHz — since 2026-10-16 (DHCP) | as 25; never the management LAN |
+| 31 | SmartWiFi | Wi-Fi, switch port 4 | the Hue bridge (port 4, since 2026-10-15); the Bambu A1, the Bambu H2D, the HP and the two Shelly plugs since 2026-10-16 — the Shellys' own setup hotspots off, each managed from a device joined to 31 (Daniel) | internet only — no other network, never the management LAN |
+| 30 | GuestWiFi | Wi-Fi | guests — Daniel's and Robin's phones and PCs, Robin's iPad — the Ecovacs vacuum and the GL.iNet travel router | internet only (a guest network) |
+| 35 | SpareWiFi | none | nothing — its SSID was deleted on 2026-10-16, the network kept unused (Daniel) | internet only (a guest network) |
 | 10, 12–17, 19 | the 1x family | router ports | nothing of the estate since 2026-10-16 — 14 was watchpi's wire, 13 the Hue's; kept, unused | internet; no other 1x, 2x, 30 or 35 network |
 | 23, 24 | spare | none | nothing | as 25 |
 
@@ -41,6 +41,10 @@ A network's DHCP also names its DNS servers: 26 hands out the router (`192.168.2
 hands out `1.1.1.1` and `9.9.9.9` — it was made in 35's shape, and stays so at Daniel's call
 (both read on watchpi, 2026-10-16). From 36 the router's own addresses on other networks are filtered, its DNS
 included.
+
+The controller names each device it serves once the device is identified (2026-10-16). The
+H2D and the Ecovacs carry the same maker's Wi-Fi module and differ only by MAC, so the name is
+what keeps them apart; phones take a new MAC per network and keep their own hostname.
 
 ## Rules
 
@@ -81,9 +85,8 @@ session #6.
 | SSID | network | security |
 |---|---|---|
 | HouseWiFi | 36 | PPSK: one key per box, bound to its MAC; the key lives in that box's repo |
-| SmartWiFi | 31 | from #13, when the TP-Link extender that broadcasts the name today is unplugged — with the extender's key, so its devices rejoin by themselves |
+| SmartWiFi | 31 | WPA2 under the key of the TP-Link extender that broadcast the name until 2026-10-16, so its devices rejoined by themselves; 2.4 GHz only, not a guest network |
 | GuestWiFi | 30 | WPA2, guest network |
-| SpareWiFi | 35 | WPA2, guest network; retired in #13 |
 | TempM | 1 | the management Wi-Fi: on during the rework, then normally off — switched on from the admin port when the gear must be managed from elsewhere |
 
 ## Changing it
@@ -95,10 +98,15 @@ the rework ends. The controller's web API takes the body its own editor sends, n
 a read returns. Back the controller up before and after a change — its own backup, settings
 only. A device that moves networks moves in its own repo when the move is a box's.
 
-Adding, removing or changing an SSID re-provisions the access point: every Wi-Fi client drops
-for about a minute and a half (94 s measured on 2026-10-15), the Pis with it. Adding a key to
-HouseWiFi's PPSK profile does not: NixMain's Wi-Fi stayed associated and 150 pings to the
-router answered straight through watchpi's key going in (2026-10-16).
+Adding, removing or changing an SSID re-provisions the radios it is on, and their clients drop
+— for how long varies. Creating HouseWiFi on both bands cost every client about a minute
+and a half (94 s, 2026-10-15). Creating SmartWiFi on 2.4 GHz alone restarted that radio
+alone: its clients were off ~12 s, the radio moved from channel 1 to 11, and the 5 GHz clients
+— NixMain on TempM, three of the Pis — kept every packet; deleting SpareWiFi cost NixMain 7 s
+and the forge and the builder one Gatus probe each (both 2026-10-16). A client may come back on
+the other band. Adding a key to HouseWiFi's PPSK profile re-provisions nothing: NixMain's
+Wi-Fi stayed associated and every ping to the router answered through watchpi's key going in
+and through wallpi's (2026-10-16).
 
 The controller hangs off a router port on the management LAN and runs on a USB power lead, in
 a mount behind another box. It dropped out four times on 2026-10-14/15, three of them off the
