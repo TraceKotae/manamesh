@@ -491,4 +491,8 @@ pipeline, the walk without the hosts' policy line (!1210, pipeline 3648), red
 `host-lan-accept-test` for msa2, nas and kopia the same way and on nothing else; buildpi's echo
 request through nixci and through forgepi, forwarded and answered before, was refused after
 each box's landing (18:54:21Z, 19:01:20Z), its counter moving under DROP; and a docker restart
-on nixci (18:54:33Z) left the policy and its fence in place. Task: [[lan-forward-default-deny]].)*
+on nixci (18:54:33Z) left the policy and its fence in place. **Landed 2026-10-16** as !1210
+(`472d836c`), msa2 at 19:40:21Z. **Fired on the estate by the landing itself:** msa2's reporter, on
+the new walk before nas and kopia had switched, read their old tables and was red at 19:41:17Z for
+exactly those two, v4 and v6, on FORWARD's end; green at 19:44:06Z, its first look after both had
+switched. Task: [[lan-forward-default-deny]].)*
