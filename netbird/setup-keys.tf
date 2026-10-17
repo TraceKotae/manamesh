@@ -143,6 +143,25 @@ resource "netbird_setup_key" "buildpi" {
   ]
 }
 
+# probepi — the Pi 3 on the smart-home Wi-Fi (VLAN 31), the printers' peer (standalone repo
+# architecture/probepi on the forge; ADR-0093). Host-class like buildpi: host_probepi + hosts
+# brings admin -> hosts:22, the reaper's path, the mesh DNS zone and hosts -> watchpi:8080
+# with zero policy changes — and as a SOURCE `hosts` reaches nothing else. srv_acc_forge,
+# srv_acc_nixcache and srv_acc_pibuilder are peers-MANAGED, so those memberships land in the
+# follow-up MR once the peer exists. The key value's home is the PROBEPI repo's
+# secrets/probepi.yaml (sops key `netbird-setup-key`), not a manamesh sops file.
+resource "netbird_setup_key" "probepi" {
+  name           = "host-probepi"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.host_probepi.id,
+    netbird_group.hosts.id,
+  ]
+}
+
 resource "netbird_setup_key" "admin_nixmain" {
   name           = "admin-nixmain"
   type           = "one-off"

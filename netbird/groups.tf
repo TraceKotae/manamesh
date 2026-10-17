@@ -52,6 +52,10 @@ resource "netbird_group" "host_buildpi" { # Pi-5 native aarch64 builder, ex-gith
   name = "host_buildpi"
   lifecycle { create_before_destroy = true }
 }
+resource "netbird_group" "host_probepi" { # Pi-3 printers' peer on the smart-home Wi-Fi, VLAN 31 (standalone repo architecture/probepi on the forge; ADR-0093)
+  name = "host_probepi"
+  lifecycle { create_before_destroy = true }
+}
 resource "netbird_group" "hosts" { # aggregate; every host_* also joins it
   name = "hosts"
   lifecycle { create_before_destroy = true }

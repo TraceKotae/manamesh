@@ -42,6 +42,14 @@ output "setup_key_buildpi" {
   value     = netbird_setup_key.buildpi.key
   sensitive = true
 }
+# probepi — the printers' Pi 3 on VLAN 31 (ADR-0093). Read on the applier
+# (`ssh daniel@watchpi sudo manamesh-tofu output -raw setup_key_probepi`, redirected into a
+# scratchpad file, never printed) after the key applies, then into the probepi repo's
+# secrets/probepi.yaml (sops) — consumed once at its first boot as peer `probepi`.
+output "setup_key_probepi" {
+  value     = netbird_setup_key.probepi.key
+  sensitive = true
+}
 
 output "setup_key_admin_nixmain" {
   value     = netbird_setup_key.admin_nixmain.key
