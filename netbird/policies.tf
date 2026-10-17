@@ -1425,10 +1425,11 @@ resource "netbird_policy" "acc_printers_hp_tcp" {
 # on 2024–2027. The A1 hands each concurrent data connection the lowest free port from 2024 (measured from
 # probepi 2026-10-17: twenty transfers in a row took 2024, four at once 2024–2027), so the range is how many
 # transfers may run at once — one for each of four seats; a fifth at once is refused at its data
-# connection. And 3000, where Bambu Studio adds a printer it does not know yet: its add step opens it
-# before anything else (measured from nixsurfer 2026-10-17 — one SYN to :3000, the dialog at "connecting"
-# while probepi dropped it); the A1 also serves TLS on 3002, shut until a step is seen to need it. Ports and
-# ranges are exclusive in a rule, so the single ports are ranges of one.
+# connection. And 3000 and 3002, where Bambu Studio adds a printer it does not know yet: on Linux its add
+# step opens 3000 before anything else (measured from nixsurfer 2026-10-17 — one SYN to :3000, the dialog at
+# "connecting" while probepi dropped it); on Windows the same version, 2.8.2.61, opens the A1's TLS port
+# 3002 instead (measured on WinMain the same night — one SYN to :3002 from bambu-studio, the dialog at
+# "connecting" again). Ports and ranges are exclusive in a rule, so the single ports are ranges of one.
 resource "netbird_policy" "acc_printers_a1_tcp" {
   name                  = "acc_printers_a1_tcp"
   enabled               = true
@@ -1446,6 +1447,7 @@ resource "netbird_policy" "acc_printers_a1_tcp" {
       { start = 6000, end = 6000 },
       { start = 2024, end = 2027 },
       { start = 3000, end = 3000 },
+      { start = 3002, end = 3002 },
     ]
   }
 }

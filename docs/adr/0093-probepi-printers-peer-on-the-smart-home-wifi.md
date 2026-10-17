@@ -101,8 +101,9 @@ LAN-only mode, opens 8883 (MQTT over TLS), 990 (FTPS), its camera on 6000 and FT
 from probepi — twenty transfers in a row took 2024, four at once 2024–2027 — so the range is
 how many transfers may run at once; and 3000, where Bambu Studio adds a printer it does not know
 yet — its add step opens 3000 before anything else and hung at "connecting" while probepi
-dropped it, measured the same evening. The A1's TLS on 3002 stays shut until a step is seen to
-need it. The H2D waits for a session of its own that puts it in
+dropped it, measured the same evening; and 3002, the A1's TLS, where the same Bambu Studio on
+Windows adds it instead — the add step on WinMain opened 3002 and hung at "connecting" the same way
+(session #3). The H2D waits for a session of its own that puts it in
 LAN-only mode (*"in a later session (and not today) so we dont interrupt its ongoing print"*).
 **The box forwards:** its repo declares IPv4 and IPv6 forwarding on — NetBird 0.71.4 switches
 both on when it starts routing and never back off (read in its source) — and FORWARD's policy
@@ -118,7 +119,7 @@ access-control group — the same effect, in the model NetBird is leaving; proxi
 the A1's FTPS names the printer's own address inside TLS, which only a route carries; one
 policy with every port to every printer — each printer would open the others'. **Landed
 2026-10-17** as architecture/probepi !3 (`c626329`, committed through tryboot at 22:01Z), then
-manamesh !1223 (`b5d07f33`, applied 22:07Z) and !1224 (`a8263602`, 3000, 22:41Z), the dumps
+manamesh !1223 (`b5d07f33`, applied 22:07Z) and !1224 (`a8263602`, 3000, 22:41Z), and 3002 in session #3, the dumps
 before and after showing the declared objects and nixsurfer's `acc_printers` alone. **Fired
 from both sides:** from nixsurfer the granted ports open and the HP's 80, 9100 and 3910 —
 open on the printer — and every other address on 31 stay dark; from 31, on watchpi's radio,
