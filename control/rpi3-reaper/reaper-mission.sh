@@ -36,11 +36,12 @@ LOG="$BOOTFS/reaper-log.txt"
 # NixOS host's deadline out of this line at eval, matching that shape exactly once in
 # this file, so the shape is spelled nowhere else.
 # Mesh IPs are PINNED (the reaper is not in the DNS zone distribution) — re-pin if a
-# host ever re-enrolls; all eight matched the live peer map 2026-09-25.
+# host ever re-enrolls; all eight matched the live peer map 2026-09-25, and probepi's is
+# the address it enrolled with (2026-10-17).
 # A new host: add it anywhere after msa2 (the hosts aggregate already grants the policy
 # path; watchpi rides its own frd_me_watchpi destination grant instead — the group
 # formerly named frd_me_rpi5, relabeled at the 2026-08-20 retire).
-TARGETS="msa2:100.94.12.253:720 nas:100.94.1.94:480 kopia:100.94.4.51:300 nixci:100.94.167.39:300 wallpi:100.94.250.63:300 buildpi:100.94.82.208:300 forgepi:100.94.239.217:480 watchpi:100.94.182.150:300"
+TARGETS="msa2:100.94.12.253:720 nas:100.94.1.94:480 kopia:100.94.4.51:300 nixci:100.94.167.39:300 wallpi:100.94.250.63:300 buildpi:100.94.82.208:300 forgepi:100.94.239.217:480 watchpi:100.94.182.150:300 probepi:100.94.130.54:300"
 
 log() {
   local line

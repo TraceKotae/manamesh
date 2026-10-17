@@ -47,8 +47,8 @@ German; for another keyboard, `sudo loadkeys us`. `breakglass` is the script.
 4. The last screen shows the public half. It is the only thing that leaves the machine.
    Power off.
 5. On a station, put the public half into `.sops.yaml` as `&breakglass` and re-key —
-   "When a recipient leaves" in [`runbook-sops.md`](runbook-sops.md) — here and in each of
-   the five box repos.
+   "When a recipient leaves" in [`runbook-sops.md`](runbook-sops.md) — here and in
+   every box repo.
 6. Run the drill below on a re-keyed file. Only then are the old copies destroyed.
 
 ## Testing a copy — the drill

@@ -4,7 +4,7 @@ A Raspberry Pi 3 ("**reaper**") that is normally **powered off** on a controlled
 source. **Power-on is the trigger**: an armed boot gracefully powers off **msa2 first,
 alone, and waits until it is dark** — nas exports its storage to msa2 alone, and nas's
 own shutdown hangs while msa2 still holds the mount (ADR-0021) — **then every other box
-at once**: nas, kopia, nixci, wallpi, buildpi, forgepi and watchpi, each confirmed dark
+at once**: nas, kopia, nixci, wallpi, buildpi, forgepi, watchpi and probepi, each confirmed dark
 in one shared loop (none of them needs another to stop; the watch-tower, ADR-0076, goes
 with the wave, total blindness accepted). Then it self-updates and powers itself off.
 A disarmed boot provisions/updates and stays up. This is a sanctioned imperative island
@@ -123,7 +123,8 @@ card and delete the flag from any machine. Re-arm with `touch` when done.
 - **Re-pin mesh IPs** in `reaper-mission.sh` if a host ever re-enrolls (currently
   msa2 100.94.12.253, nas 100.94.1.94, kopia 100.94.4.51, nixci 100.94.167.39,
   wallpi 100.94.250.63, buildpi 100.94.82.208, forgepi 100.94.239.217,
-  watchpi 100.94.182.150 — all verified against the live NetBird API 2026-08-21).
+  watchpi 100.94.182.150 — all verified against the live NetBird API 2026-08-21; probepi
+  100.94.130.54, the address it enrolled with 2026-10-17).
 - **Wiped/lost Pi:** `tofu taint netbird_setup_key.reaper && sudo manamesh-tofu apply`
   on watchpi (standard DR re-mint), generate a fresh keypair, update
   `manamesh.reaperTarget.publicKey`, re-run `flash.sh`.

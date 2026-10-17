@@ -131,6 +131,7 @@ PIHEALTH_URLS = {
     "watchpi": "http://100.94.182.150:8733/latest.json",
     "forgepi": "http://100.94.239.217:8733/latest.json",
     "buildpi": "http://100.94.82.208:8733/latest.json",
+    "probepi": "http://100.94.130.54:8733/latest.json",
 }
 PIHEALTH_CACHE = "/var/lib/hoststats/pihealth-cache.json"
 # Kestra's runs, written by the kestra-stats collector (1-min timer) as contract lanes —
@@ -2279,9 +2280,10 @@ def pihealth(degraded: list[str]) -> dict | None:
     rollout it would put four standing warnings on the screen for boxes behaving
     correctly.
 
-    Cost: four sequential 2 s fetches, so a heavy tick with every Pi dark grows by
-    ~8 s. Against the unit's 45 s TimeoutStartSec (hoststats.nix), with the tank
-    frozen and kopia asleep on the same tick, worst case is ~15 s — still clear.
+    Cost: one sequential 2 s fetch per entry in PIHEALTH_URLS, so a heavy tick with
+    every Pi dark grows by 2 s a Pi. Against the unit's 45 s TimeoutStartSec
+    (hoststats.nix), with the tank frozen and kopia asleep on the same tick, the worst
+    case was ~15 s with four Pis — still clear with each one added since.
     Measured 2026-08-25 across 2595 ticks of one boot, a window that includes hours
     with every Pi unreachable: median 1.27 s, p95 1.41 s, max 9.3 s.
     """

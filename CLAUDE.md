@@ -78,10 +78,10 @@ ADR. Investigation is sized to the task at hand — and it is never the thing to
   mid-switch can fail that box's update.
   **Access:** admin stations nixmain + nixsurfer. Flake hosts (msa2/nas/kopia) take
   `root@<host>` from both (`modules/base.nix`, prohibit-password); standalone boxes (nixci,
-  forgepi, watchpi, buildpi, wallpi) refuse root — `daniel@<host>`, either station's key,
-  each box's repo is truth. Bare peer names resolve from an admin workstation via NetBird
-  peer DNS (`getent hosts <peer>`). The always-on watch-tower is peer `watchpi` (own repo
-  `architecture/watchpi`; its Gatus config lives HERE in `control/watchpi/gatus/`).
+  forgepi, watchpi, buildpi, wallpi, probepi) refuse root — `daniel@<host>`, either
+  station's key, each box's repo is truth. Bare peer names resolve from an admin workstation
+  via NetBird peer DNS (`getent hosts <peer>`). The always-on watch-tower is peer `watchpi`
+  (own repo `architecture/watchpi`; its Gatus config lives HERE in `control/watchpi/gatus/`).
   **Gatus from a workstation is `https://status.manamesh.org/api/v1/…`** — served through
   msa2, so down while msa2 is; the Pi's mesh `IP:8080` is policy-blocked from workstations
   and just times out, which a watcher reads as "keep waiting" forever.

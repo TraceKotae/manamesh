@@ -58,9 +58,9 @@ in
         StateDirectory = "hoststats";
         # A fast tick is ~1.3 s (the 1 s cpu window dominates; the docker-stats
         # sample retired with the containers section). A heavy tick adds the
-        # probe timeouts: the tank frozen, the kopia box asleep AND all four Pis
-        # dark is ~15 s (four 2 s pihealth fetches join the kopia one from
-        # [[pi-kernel-lag-visibility]]) — the 45 s ceiling still clears that.
+        # probe timeouts: the tank frozen, the kopia box asleep AND every Pi dark was
+        # ~15 s with four Pis, and each Pi since adds its 2 s pihealth fetch (they join
+        # the kopia one from [[pi-kernel-lag-visibility]]) — the 45 s ceiling still clears that.
         # MEASURED 2026-08-25 over 2595 ticks of one boot, a window that INCLUDES
         # hours with every Pi unreachable: median 1.27 s, p95 1.41 s, max 9.3 s.
         TimeoutStartSec = "45s";

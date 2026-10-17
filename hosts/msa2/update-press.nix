@@ -329,6 +329,20 @@ let
         # (its own pibuilder warms harmonia with exactly the chain its gate needs).
         mr_note = "On-box lane (ADR-0078 decision 5 — the builder must not need the builder): buildpi's own substitute-only gate lands this after its pibuilder has built and msa2 serves the rev; until then its self-update DEFERS visibly. Every input moves by press — the vendor kernel input release-guarded, sops-nix since 2026-09-02.";
       }
+      # The seventh sibling (ADR-0093): the printers' Pi 3 on VLAN 31, watchpi's shape —
+      # mainline, prebuilt lane, every input. Its facts reach round 2 through hoststats'
+      # PIHEALTH_URLS, and PI_MERGE_ORDER merges it before forgepi's forge restart.
+      {
+        name = "probepi";
+        api = "https://forge.manamesh.org";
+        project = "architecture/probepi";
+        repo_url = "https://forge.manamesh.org/architecture/probepi.git";
+        token_file = config.sops.secrets.forge_probepi_update_token.path;
+        workdir = "/var/lib/manamesh-update/repos/probepi";
+        update_inputs = [ ];
+        arch = "aarch64";
+        lane = "prebuilt";
+      }
     ];
     # Point 6's estate-wide deploy-pull poke (zero capability; ADR-0049 lane).
     DEPLOY_POKE_TOPIC = "https://ntfy.manamesh.org/manamesh-deploy";
@@ -354,6 +368,9 @@ in
       ../../secrets/hosts/msa2-forge-watchpi-update.yaml;
     sops.secrets.forge_buildpi_update_token.sopsFile =
       ../../secrets/hosts/msa2-forge-buildpi-update.yaml;
+    # The seventh sibling's (ADR-0093; minted + proven 2026-10-17, id 40).
+    sops.secrets.forge_probepi_update_token.sopsFile =
+      ../../secrets/hosts/msa2-forge-probepi-update.yaml;
     sops.secrets.reboot_trigger_key = {
       sopsFile = ../../secrets/hosts/msa2-reboot.yaml;
       key = "ssh_key";

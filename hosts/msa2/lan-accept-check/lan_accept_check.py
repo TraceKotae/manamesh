@@ -2,7 +2,7 @@
 """lan-accept-check — the look behind the `hosts_lan-accept` Gatus row (ADR-0068 #9–#11).
 
 Run by hosts/msa2/lan-accept-reporter.nix every ~5 min. Every estate box takes the mesh's port
-and nothing else from the LAN (ADR-0068 #6, #7): eight copies of one posture, five of them in
+and nothing else from the LAN (ADR-0068 #6, #7): one posture on every estate box, most of them in
 repos this one cannot gate, and from 2026-10 the shared Wi-Fi of [[lan-topology-rework]] rests
 on them. So each look reads every box's LIVE filter table, both families, and judges it with
 the walk the gate runs over the flake hosts' rendered firewalls (modules/base/lan_accept.py):

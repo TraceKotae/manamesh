@@ -1150,6 +1150,7 @@ resource "netbird_policy" "srv_acc_pihealth_tcp" {
       netbird_group.host_wallpi.id,
       netbird_group.host_forgepi.id,
       netbird_group.host_buildpi.id,
+      netbird_group.host_probepi.id, # the printers' Pi 3 (ADR-0093) — over the relay
       netbird_group.frd_me_watchpi.id,
     ]
   }

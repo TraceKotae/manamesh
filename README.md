@@ -76,8 +76,8 @@ docs/                  the central docs shelf — placement law + index in docs/
 
 ## Hosts & deploying
 
-Three flake hosts, plus five standalone-repo Pis (each owns its box; this repo owns
-their mesh identity and, for watchpi, the Gatus config):
+Three flake hosts, plus standalone boxes in repos of their own — nixci and the Pis (each owns
+its box; this repo owns their mesh identity and, for watchpi, the Gatus config):
 
 | Host | Role |
 |------|------|
@@ -88,6 +88,7 @@ their mesh identity and, for watchpi, the Gatus config):
 | **forgepi** (own repo: `manamesh/forgepi` on msa2's GitLab) | Pi 5 hosting the forge — GitLab EE at `forge.manamesh.org` (ADR-0070); Pi-lane consumer |
 | **watchpi** (`control/`, own repo: `architecture/watchpi`) | always-on Pi 3 — applies the mesh Terraform and runs Gatus, the outside observer (ADR-0076); Pi-lane consumer |
 | **buildpi** (own repo: `architecture/buildpi`) | Pi 5, the native aarch64 builder and the Pi lane's orchestrator (ADR-0077/0078): builds every Pi's system ahead of the consumer, serves the build manifest |
+| **probepi** (own repo: `architecture/probepi`) | Pi 3 on the smart-home Wi-Fi (VLAN 31), the only estate box there — the printers' peer: it will carry printing and scanning from Daniel's seats to the printers over the mesh and read the 3D printers' progress for the wall (ADR-0093); runs from its SD card; Pi-lane consumer |
 | **rpi3** (`control/`) | the reaper — normally off; power-on = graceful fleet shutdown |
 
 All NixOS hosts share the baseline in `modules/base.nix` (systemd-boot, key-only SSH over the mesh only — a host's LAN side takes the mesh's port and nothing else, [ADR-0068](docs/adr/0068-container-lan-default-deny.md) #6, as the five boxes in their own repos do, #7, and msa2 reads every box's list back, #9, what each forwards from the LAN included, #10; FORWARD's policy is DROP on every box, #11 — and root's console password, #8) and track **stable nixpkgs** (currently `nixos-26.05`) with a **netbird-only unstable overlay** ([ADR-0019](docs/adr/0019-netbird-from-unstable-overlay.md)). Day to day you don't deploy by hand — you merge, and hosts converge (see the GitOps flow above). For bootstrap or break-glass:

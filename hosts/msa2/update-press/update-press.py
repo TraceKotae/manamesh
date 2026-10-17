@@ -331,7 +331,7 @@ PI_BOX_WINDOW_S = int(os.environ.get("PI_BOX_WINDOW_S", str(20 * 60)))
 # sub-phase: today's batch shape is measured-good (2026-08-22, 2026-08-25); the
 # per-box stamps this round records will show whether the restart ever costs the
 # others a tick, which is the evidence a sub-phase would need.
-PI_MERGE_ORDER = ("wallpi", "watchpi", "buildpi", "forgepi")
+PI_MERGE_ORDER = ("wallpi", "watchpi", "buildpi", "probepi", "forgepi")
 PI_ROUND_UNIT = "manamesh-update-pi-round.service"
 RESUME_UNIT = "manamesh-update-resume.service"
 # Which state object write_state/red address: the press + resume tail write the run
@@ -7436,8 +7436,8 @@ def _self_test():
     check("round: unstated arch defaults to round 1 (nixci's shape)",
           sibling_round({"lane": "prebuilt"}), "x86")
     check("pi order: forge-restarter last, unknowns appended sorted",
-          pi_order(["forgepi", "zpi", "buildpi", "wallpi", "apix", "watchpi"]),
-          ["wallpi", "watchpi", "buildpi", "forgepi", "apix", "zpi"])
+          pi_order(["forgepi", "zpi", "probepi", "buildpi", "wallpi", "apix", "watchpi"]),
+          ["wallpi", "watchpi", "buildpi", "probepi", "forgepi", "apix", "zpi"])
     # The gate record persists everything round 2 needs across msa2's reboot — and
     # never the token itself (hoststats relays this file to the hub).
     rec = gate_record({"api": "https://forge.manamesh.org", "project": "architecture/wallpi",

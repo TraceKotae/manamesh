@@ -364,7 +364,8 @@ class TheArguments(unittest.TestCase):
             i += 2 if argv[i].startswith("--") else 1
         self.assertEqual(boxes, {"msa2": "local", "nas": "file", "kopia": "url", "nixci": "url",
                                  "wallpi": "pihealth", "watchpi": "pihealth",
-                                 "forgepi": "pihealth", "buildpi": "pihealth"})
+                                 "forgepi": "pihealth", "buildpi": "pihealth",
+                                 "probepi": "pihealth"})
         self.assertEqual(dark, ["wallpi"])
 
     def test_a_box_that_is_not_read_cannot_be_dark(self):

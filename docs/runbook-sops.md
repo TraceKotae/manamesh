@@ -67,7 +67,7 @@ creation rules match by path. Steps 3–6 still apply.
 `cd` into that repo, use ITS devShell if it has one (age-plugin-yubikey must be in
 PATH), pass `--config` explicitly, and run the recipient check against THAT repo's
 `.sops.yaml` when done. Never edit foreign secrets from this repo's directory — that is
-the mistake that opened [[sops-recipient-guard]]. ⚠ The five box repos' own gates do not
+the mistake that opened [[sops-recipient-guard]]. ⚠ The box repos' own gates do not
 run the recipient check yet ([[sops-recipient-guard-box-repos]]), so run this repo's
 against them by hand (step 6, `--root`): nothing else will.
 

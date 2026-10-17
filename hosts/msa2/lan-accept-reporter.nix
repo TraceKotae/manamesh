@@ -2,19 +2,20 @@
 # with the gate's own walk, and push the answer to Gatus on the Pi as the row
 # `hosts_lan-accept` (ADR-0068 #9; the ADR-0033 host-push pattern).
 #
-# Every box takes the mesh's port and nothing else from the LAN (ADR-0068 #6, #7) — eight
-# copies of one posture, five in repos of their own whose gates render no firewall, and the
-# shared Wi-Fi of [[lan-topology-rework]] rests on all eight. Until this file nothing read
-# them back: a door opened by hand, by a runtime, or by a box repo's change would stand
-# unseen. So every five minutes each box's live filter table is read by the road only that box
-# offers (./lan-accept-check says which and why), walked with modules/base/lan_accept.py — the
-# rule the gate holds the flake hosts' rendered firewalls to, never a copy of it — and the row
-# says red on a door, red on a box unread past its bound, and nothing while it is held.
+# Every box takes the mesh's port and nothing else from the LAN (ADR-0068 #6, #7) — one
+# posture on every estate box, most of them in repos of their own whose gates render no
+# firewall, and the shared Wi-Fi of [[lan-topology-rework]] rests on all of them. Until this
+# file nothing read them back: a door opened by hand, by a runtime, or by a box repo's change
+# would stand unseen. So every five minutes each box's live filter table is read by the road
+# only that box offers (./lan-accept-check says which and why), walked with
+# modules/base/lan_accept.py — the rule the gate holds the flake hosts' rendered firewalls
+# to, never a copy of it — and the row says red on a door, red on a box unread past its
+# bound, and nothing while it is held.
 #
 # THE BOXES, declared once, here. msa2 reads itself; nas writes its table onto the tank msa2
 # mounts (hosts/nas/hubstats.nix); kopia and nixci serve theirs on their mesh side
 # (hosts/kopia/hubstats.nix; nixci's repo, modules/lan-facts.nix — netbird/policies.tf
-# srv_acc_nixci_facts_tcp grants msa2 the read); the four Pis already carry theirs in the
+# srv_acc_nixci_facts_tcp grants msa2 the read); the Pis already carry theirs in the
 # pihealth facts that hoststats fetches. wallpi is dark BY DESIGN (the wall, off most nights):
 # its unread is never red, only a door it was last seen with (Daniel, 2026-10-14).
 #
@@ -39,6 +40,7 @@ let
     "watchpi=pihealth:${piCache}"
     "forgepi=pihealth:${piCache}"
     "buildpi=pihealth:${piCache}"
+    "probepi=pihealth:${piCache}"
   ];
   dark = [ "wallpi" ];
 
@@ -70,7 +72,7 @@ let
 in
 {
   # The arguments as rendered, for checks.lan-accept-check-tests: the suite holds them to the
-  # estate's eight boxes, so a box this file stops reading is red at the gate.
+  # estate's boxes it names, so a box this file stops reading is red at the gate.
   options.manamesh.lanAcceptReporter.args = lib.mkOption {
     type = lib.types.str;
     readOnly = true;
@@ -88,8 +90,8 @@ in
       serviceConfig = {
         Type = "oneshot";
         StateDirectory = "lan-accept-check";
-        # A look is eight reads, at worst two 20 s iptables calls, two 5 s fetches and a 2 s
-        # file read (~52 s); two minutes is above that and below the five between looks.
+        # A look reads every box: at worst two 20 s iptables calls, two 5 s fetches and the
+        # file reads (~52 s); two minutes is above that and below the five between looks.
         TimeoutStartSec = "2min";
       };
       script = import ./lan-accept-report.nix {

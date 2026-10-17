@@ -1032,6 +1032,10 @@ data "netbird_peer" "nixci" { name = "nixci" }
 # (srv_acc_nixcache) and in srv_acc_forge — buildpi's host-class identity is auto_groups
 # on its setup key (setup-keys.tf).
 data "netbird_peer" "buildpi" { name = "buildpi" }
+# probepi — the printers' Pi 3 on VLAN 31 (ADR-0093; enrolled at its first boot). The lookup
+# exists for its three peers-managed memberships: srv_acc_nixcache, srv_acc_pibuilder and
+# srv_acc_forge; its host-class identity is auto_groups on its setup key (setup-keys.tf).
+data "netbird_peer" "probepi" { name = "probepi" }
 
 resource "netbird_group" "srv_acc_nixcache" {
   name = "srv_acc_nixcache"
@@ -1043,6 +1047,7 @@ resource "netbird_group" "srv_acc_nixcache" {
     data.netbird_peer.wallpi.id,       # aarch64 consumer, same — ⚠ this membership CREATES msa2↔wallpi reachability: no other policy pairs them (measured 2026-08-17, wallpi absent from msa2's peer list)
     data.netbird_peer.buildpi.id,      # the native builder (ADR-0077): substitutes its own converge glue from harmonia; its build PRODUCTS flow the other way, over the msa2->buildpi:22 dispatch lane, never through this grant
     data.netbird_peer.watchpi.id,      # prebuilt-lane consumer (ADR-0078, joining at its cutover): downloads its complete system from harmonia — the box its runbook says must never eval finally doesn't have to. Fleet-owned, so the ACL warning above holds.
+    data.netbird_peer.probepi.id,      # prebuilt-lane consumer from its first landing (ADR-0093): the Pi 3 on VLAN 31 downloads its system here, over the relay
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -1063,6 +1068,7 @@ resource "netbird_group" "srv_acc_pibuilder" {
     data.netbird_peer.wallpi.id,  # prebuilt-lane consumer (first cutover, ADR-0078)
     data.netbird_peer.forgepi.id, # prebuilt-lane consumer (cutover follows wallpi + watchpi)
     data.netbird_peer.watchpi.id, # Gatus body assertions now; prebuilt-lane consumer at its cutover
+    data.netbird_peer.probepi.id, # prebuilt-lane consumer (ADR-0093)
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -1150,6 +1156,7 @@ resource "netbird_group" "srv_acc_forge" {
     data.netbird_peer.nixci.id,   # the architecture gate runner (ADR-0070 §5 revised)
     data.netbird_peer.wallpi.id,  # self-update pulls architecture/wallpi (forge-fleet-repos, 2026-08-08)
     data.netbird_peer.buildpi.id, # self-update pulls architecture/buildpi (ADR-0077; per-project deploy token buildpi-pull)
+    data.netbird_peer.probepi.id, # self-update reads architecture/probepi's tip (ADR-0093; per-project deploy token probepi-self-update)
   ])
   lifecycle { create_before_destroy = true }
 }

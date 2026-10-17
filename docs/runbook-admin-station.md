@@ -20,7 +20,7 @@ the PIN and a touch every time (ADR-0090) — both keys are registered there.
 | | nixmain | nixsurfer |
 |---|---|---|
 | root SSH to msa2 / nas / kopia | yes | yes (ADR-0089) |
-| `daniel@` the five standalone boxes | yes | yes — each box repo took the key 2026-09-20 |
+| `daniel@` the standalone boxes | yes | yes — each box repo took the key 2026-09-20; probepi's had it from its first commit (2026-10-17) |
 | SSH into the other station | yes — `daniel@nixsurfer` (`admin_tcp`; ADR-0089's 2026-10-17 amendment) | no — one way, by design |
 | decrypt/edit sops secrets | yes, with a YubiKey | yes, with a YubiKey |
 | merge on both GitLabs | yes | yes |
@@ -46,7 +46,7 @@ reads exactly like a broken setup but is not. Just run it again and touch the ke
   so a bare `sops` fails with *executable file not found*.
 - on nixsurfer: plain `sops <file>` — the plugin is a system package there (ADR-0022).
 - follow [`runbook-sops.md`](runbook-sops.md) for any edit, and check the recipient set after
-  writing. In this repo the gate checks it too; in the five box repos nothing does, and a
+  writing. In this repo the gate checks it too; in the box repos nothing does, and a
   wrong-recipient encryption only fails when that box activates.
 
 **The forge and GitLab.** Each station holds its own tokens (`glab-workstation-<host>`, scopes
@@ -60,7 +60,7 @@ glab config set host forge.manamesh.org     # writes THIS clone's .git/glab-cli/
 
 It is per-clone and lives inside `.git`, so a fresh clone needs it again.
 
-**SSH.** `root@msa2|nas|kopia`; `daniel@nixci|forgepi|watchpi|buildpi|wallpi` — all eight answer
+**SSH.** `root@msa2|nas|kopia`; `daniel@nixci|forgepi|watchpi|buildpi|wallpi|probepi` — all answer
 from either station.
 Bare peer names resolve over NetBird DNS — `getent hosts msa2`.
 SSH is for verification, not mutation: let the reconcile loops converge, and close root
@@ -240,7 +240,7 @@ host key was one until 2026-10-01; it left with ADR-0009's amendment of that day
 
 The other key opens everything — both are recipients of every secret (`.sops.yaml`). Enroll a
 replacement from the surviving key, then swap the lost one for it in `.sops.yaml` and re-key
-every file with `tools/sops-rekey.sh --replace <lost>=<new>`, here and in the five box repos
+every file with `tools/sops-rekey.sh --replace <lost>=<new>`, here and in every box repo
 ("When a recipient changes" in [`runbook-sops.md`](runbook-sops.md)). Not `sops updatekeys`:
 that keeps the data key the lost YubiKey can still open. If **both** are gone, the offline
 break-glass key is the way back in; it is the only path, so treat it as the real backstop

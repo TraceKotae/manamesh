@@ -1035,6 +1035,24 @@ external-endpoints:
         failure-threshold: 1
         success-threshold: 1
 
+  # probepi — the printers' Pi 3 on the smart-home Wi-Fi, VLAN 31 (ADR-0093). buildpi's
+  # publisher/leash shape: failed units + the SD card's fill, pushed every ~5 min over the
+  # relay (31 is not on the direct lane). Landed while the box was already pushing, so the
+  # leash armed on a live pusher. Off the air — its Wi-Fi, the relay, its power — it pages
+  # here by the leash like any host.
+  - name: probepi
+    group: hosts
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 11m          # publisher pushes every ~5m; a >11m gap = host down / publisher wedged
+    alerts:
+      - type: email
+        failure-threshold: 1
+        success-threshold: 1
+      - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
+
   # wallpi — RETIRED 2026-08-02, RESTORED 2026-08-25 in a different shape
   # ([[wallpi-health-publisher]]). Read the history before touching this row, because the
   # obvious "fix" to it is the incident.
@@ -1146,6 +1164,15 @@ external-endpoints:
       - type: ntfy
         failure-threshold: 1
         success-threshold: 1
+  - name: probepi-gc
+    group: gc
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 200h
+    alerts:
+      - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
 
   # The Kopia backup seam (ADR-0033 §"The backup seam" / ADR-0011): msa2's `backup-reporter` unit
   # POSTs success|failure here once per night at 07:10 UTC (just OUTSIDE the maintenance mute, so a
@@ -1224,7 +1251,7 @@ external-endpoints:
         description: "Container fence red on msa2 (ADR-0068). reached-as-host: a container with no mesh interface of its own was answered by a mesh address through msa2 — it holds every grant of msa2's own peer. not-hooked-<chain>: that chain of hosts/msa2/container-egress.nix is not in the firewall (a hand stop of docker takes two away until the next boot). ipv6-forwarding-on: msa2 forwards IPv6, which the forwarding chains do not cover. unread-…: the look itself could not be made. Read `journalctl -u container-fence-reporter` on msa2; `systemctl restart manamesh-container-egress` puts the docker-side chains back."
 
   # Every estate box's LAN side, read back (ADR-0068 #9): msa2's `lan-accept-reporter` reads the
-  # live filter table of all eight boxes every ~5m — msa2 its own, nas's off the tank, kopia's
+  # live filter table of every box it names every ~5m — msa2 its own, nas's off the tank, kopia's
   # and nixci's from their mesh side, the Pis' from the facts hoststats already fetches — and
   # walks each with the gate's own rule (modules/base/lan_accept.py): the mesh's port, loopback,
   # replies and IPv6's neighbour lines, and nothing else from the LAN; of what a box forwards from

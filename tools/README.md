@@ -76,7 +76,7 @@ nothing else, so run it in the background and read the line it ends on.
 - **Cannot see:** whether the change works — `applied` is the box's word that it switched
   and passed its health check, nothing more. watchpi's reconcile and msa2's GitLab: the
   verdict says "not watched" when the change touches what they read. Any CI file but the
-  forge gate's own, which is the only one it lints. The five box repos, which it refuses.
+  forge gate's own, which is the only one it lints. The box repos, which it refuses.
 - **Runs in the gate:** the flake check `merge-watch-selftest` runs its `--self-test` —
   every ending fired once against a stand-in forge and hub
   ([`ci/merge-watch-fixture/`](../ci/merge-watch-fixture/run.sh)), beside a `nix` that
@@ -163,7 +163,7 @@ key and the new recipient list, one decrypt — one YubiKey touch — per file.
 - **Cannot see:** whether the files now match `.sops.yaml` — `sops-recipients.py`
   answers that; a sops file that is not YAML, which makes it refuse the run by name; and
   the history, where every earlier version still opens with the key that left.
-- Works in any repo, the five box repos included; needs `sops`, `age` and `git`.
+- Works in any repo, the box repos included; needs `sops`, `age` and `git`.
 
 ### `tools/breakglass-ceremony.sh` — the break-glass key, made and used offline
 
