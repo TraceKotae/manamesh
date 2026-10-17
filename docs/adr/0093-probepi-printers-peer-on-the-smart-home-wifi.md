@@ -116,5 +116,13 @@ hold the press for gear; `hosts_probepi` and `hosts_lan-accept` stay the box's s
 broken route shows as a job that does not arrive. Rejected: a legacy NetBird route with an
 access-control group — the same effect, in the model NetBird is leaving; proxies on probepi —
 the A1's FTPS names the printer's own address inside TLS, which only a route carries; one
-policy with every port to every printer — each printer would open the others'. Task:
-[[probepi-printing]].)*
+policy with every port to every printer — each printer would open the others'. **Landed
+2026-10-17** as architecture/probepi !3 (`c626329`, committed through tryboot at 22:01Z), then
+manamesh !1223 (`b5d07f33`, applied 22:07Z) and !1224 (`a8263602`, 3000, 22:41Z), the dumps
+before and after showing the declared objects and nixsurfer's `acc_printers` alone. **Fired
+from both sides:** from nixsurfer the granted ports open and the HP's 80, 9100 and 3910 —
+open on the printer — and every other address on 31 stay dark; from 31, on watchpi's radio,
+probepi answers nothing and forwards nothing toward the mesh or another network (its FORWARD
+policy counter 0 → 14). FORWARD's DROP is load-bearing here: NetBird marks a connection a
+printer starts toward the mesh for masquerade as well, and only that policy refuses it.
+Task: [[probepi-printing]].)*
