@@ -35,15 +35,20 @@ router's own ports, **2x** on a switch port, **3x** on Wi-Fi. Each network is it
 
 The estate networks — 22, 25–28 and 36 — reach each other on **udp/51820 only**, so any two
 estate boxes can pair directly; every other pair of networks is denied in both directions.
-No network but 22 reaches the management LAN (since 2026-10-16, ADR-0004 #3). Each network still
-reaches the router's own address on it — DHCP, DNS and the way out, and also, for now, the
-router's SSH and its login page ([[wired-gateway-only]]); a guest network's isolation filters
-even those.
+No network but 22 reaches the management LAN (since 2026-10-16, ADR-0004 #3). On every other
+network the router's own address there answers DHCP, DNS, ping and the way out, and since
+2026-10-17 nothing over TCP — no SSH, no login page, no DNS over TCP (ADR-0004 #4); 22 and
+the management LAN keep all of it, and a guest network's isolation filters even ping.
+**Over IPv6 the router still answers:** IPv6 is off for every network, yet the router
+keeps a link-local address on each, `fe80::ee75:cff:fee8:5ab4`, and its SSH and login page
+answer there to any device on 25–28, 31 and 36 — no rule this controller offers matches IPv6
+([[lan-router-ipv6-doors]]); the guest network's isolation filters it there too (2026-10-17).
 
 A network's DHCP also names its DNS servers: 26 hands out the router (`192.168.26.1`), 36
 hands out `1.1.1.1` and `9.9.9.9` — it was made in 35's shape, and stays so at Daniel's call
-(both read on watchpi, 2026-10-16). From 36 the router's own addresses on other networks are filtered, its DNS
-included.
+(both read on watchpi, 2026-10-16). Since 2026-10-17 26's lookups reach the router over UDP
+alone; watchpi's wire has `1.1.1.1` and `9.9.9.9` beside it. From 36 the router's own
+addresses on other networks are filtered, its DNS included.
 
 31 carries a 2.4 GHz-only client cleanly: watchpi's radio joined in 2.9 s and reached the
 router, the internet and every device on 31 without a lost packet (2026-10-16). A dual-band
@@ -58,8 +63,12 @@ what keeps them apart; phones take a new MAC per network and keep their own host
 
 The router and the switch each hold a list, first match wins.
 
-- **Router** (16 rules): each 1x network is denied to and from the other 1x networks, 22–28,
-  30 and 35.
+- **Router**: each 1x network is denied to and from the other 1x networks, 22–28, 30 and 35;
+  then `Router TCP closed` (since 2026-10-17): deny TCP from the IP group `Not 22` to the
+  router itself — the rule editor's "Gateway Management" destination, LAN to LAN — so every
+  router address drops every TCP port from every network but 22 and the management LAN, a
+  network added later included, while ping, DHCP and DNS over UDP pass. IPv4 only, like
+  every rule this controller offers.
 - **Switch** (bound to all eight ports, so Wi-Fi traffic meets it on port 3):
   1. permit udp, source and destination in the IP-and-port group
      `Tailscale Port for Switch VLANs` — 22–28 and 36, port 51820 — the direct lane;
@@ -92,9 +101,14 @@ state, so a deny toward a network drops the replies to it too: NixMain on TempM 
 with the estate's boxes since the close.
 
 The router's own rule toward its "management page" (a gateway rule with destination type 5)
-drops more than the page: ping and DNS to the router failed with it on every network
-(2026-10-16, removed after three and a half minutes), and the rule's arrival reset msa2's
-connections through the router.
+covers everything addressed to the router, not only the page. With all protocols, ping and DNS
+to the router failed on every network (2026-10-16, removed after three and a half minutes),
+and the rule's arrival reset msa2's connections through the router. Limited to TCP, it drops
+TCP alone — proven on 27 first (2026-10-17) — and no Gatus probe failed and none of msa2's
+direct paths reconnected as it came and as the proving rule went. No rule of the router's or
+the switch's matches IPv6: a switch rule takes an EtherType only between two MAC groups, and a
+MAC group is a list, with no "any device" (controller 6.2.14.11, its rule editor). The router's
+UPnP is off (read 2026-10-17), so no device can ask it to open a port to the internet.
 
 ## Switch ports
 
@@ -162,7 +176,10 @@ token can change the network. During [[lan-topology-rework]] a temporary control
 and the agent's write tool did, each change announced, read back and journaled; both go when
 the rework ends. The controller's web API takes the body its own editor sends, not the shape
 a read returns. Back the controller up before and after a change — its own backup, settings
-only. A device that moves networks moves in its own repo when the move is a box's.
+only. After the gear's cold start (2026-10-16) every backup asked for that evening sat at 0%;
+the next day each finished at once again, from the controller's page and through its API, the
+controller up since the cold start (2026-10-17; the cause unread). A device that moves
+networks moves in its own repo when the move is a box's.
 
 Adding, removing or changing an SSID re-provisions the radios it is on, and their clients drop
 — for how long varies. Creating HouseWiFi on both bands cost every client about a minute
@@ -192,6 +209,10 @@ router, the controller and the internet answered NixMain six minutes after the c
 access point re-provisioned once more as the controller came up, a drop of about ten seconds.
 Every device came back at its reserved address, the controller's whole configuration read back
 unchanged, and the access point's link on port 3 came back at 100 Mbit/s again.
+
+The router and the switch also restart on a schedule of the controller's, `DailyRestart` —
+monthly, whatever its name says: the 1st of each month at 04:30 Amsterdam time (read
+2026-10-17; next 2026-11-01 03:30Z). The access point takes its power from the switch's port 3.
 
 The controller hangs off a router port on the management LAN and runs on a USB power lead, in
 a mount behind another box. It dropped out four times on 2026-10-14/15, three of them off the
@@ -223,6 +244,7 @@ loses its default route there — watchpi's Wi-Fi leg did not take over on 2026-
 
 ## The way back in
 
-nixsurfer on port 2 reaches the controller whatever else is closed — Daniel opened it from
-there with the management LAN closed (2026-10-16); TempM, switched on from there, lets another
-device manage it.
+nixsurfer on port 2 reaches the controller and the router's own page whatever else is closed —
+Daniel opened the controller from there with the management LAN closed (2026-10-16), and both
+with the router closed to every other network (2026-10-17); TempM, switched on from there,
+lets another device manage it.

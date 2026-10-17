@@ -102,3 +102,32 @@ nas, watchpi's wire, kopia, msa2, buildpi, and watchpi's Wi-Fi on 31 and on the 
 the management LAN filtered, the switch's legs filtered, DNS and the internet answering;
 `omada-stats` reading both; and from nixsurfer on port 2 the controller (Daniel). The rules:
 `control/lan/README.md`. Task: [[lan-mgmt-close]].)*
+
+*(Amended 2026-10-17 #4 — **the router answers the networks as their gateway alone, over
+IPv4.** Session #20 of [[lan-topology-rework]]: from every network but 22 and the management
+LAN, the router's own address answers DHCP, DNS over UDP, ping and the way out, and drops every
+TCP port — its SSH, its login page and DNS over TCP among them. Why a door and not a password:
+the router's own logins take the site's device account, one password for the router, the
+switch and the access point, with no second factor the controller shows, and the realistic
+attack needs no password — TP-Link's 2025 advisory for this model, the ER7412-M2,
+names commands run without a login through its web management (CVE-2025-6542) and hidden root
+logins in its SSH (CVE-2025-7851), found as variants of an earlier partial fix; the router runs
+a build past the fixed one. One rule does it, the router's own: `Router TCP closed`, TCP from
+`Not 22` to the rule editor's "Gateway Management" destination, so the router's own ports and
+every network added later are covered, and the full switch spends none of its last room. Daniel had
+first chosen a switch rule (*"3. lets go with the switch rule"*), because the router's own rule
+with all protocols had dropped ping and DNS (#3); limited to TCP, it was proven on 27 alone
+(*"lets try B first."*) and then shipped (*"Good lets ship B."*). The switch rule was not built,
+and 23's and 24's rule pairs stay. **Not closed: IPv6.** IPv6 is off for every network, yet the
+router keeps a link-local address on each and answers SSH and its login page there on every
+network but the guest one, whose isolation filters it, and no rule in controller 6.2.14.11
+matches IPv6 — Daniel: *"Make sure to take note of the ipv6 gap
+that leaves, but right now thats most likely the best we can do."* ([[lan-router-ipv6-doors]]).
+SSH goes with device SSH in #7, on both families. The router's UPnP was found off. Verified
+2026-10-17 by the sweep — from nas, watchpi's wire, kopia, msa2, buildpi and watchpi's Wi-Fi on
+31: the router's own address answering ping, DNS over UDP and the internet and filtering every
+TCP port; on the guest network all of it filtered but DNS and the internet, as before; no Gatus
+probe failing and none of msa2's direct paths reconnecting; `omada-stats` reading both doors;
+from NixMain on TempM the router and the controller; and from nixsurfer on port 2 both (Daniel:
+*"yes i can reach both."*). The rule:
+`control/lan/README.md`. Task: [[wired-gateway-only]].)*
