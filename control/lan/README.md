@@ -27,7 +27,7 @@ router's own ports, **2x** on a switch port, **3x** on Wi-Fi. Each network is it
 | 25, 27, 28 | nas, kopia, msa2 | switch ports 5, 7, 8 | one box each | internet; estate networks on the mesh's port; 28 also `192.168.0.1` udp/161 and `192.168.0.2` tcp/443 (`omada-stats`) |
 | 26 | watchpi | switch port 6 | watchpi's wire `.3` since 2026-10-16 (DHCP) | as 25 |
 | 36 | HouseWiFi | Wi-Fi | buildpi `.2`, forgepi `.3`, nixci `.4` since 2026-10-15; watchpi's standby Wi-Fi `.5` and wallpi `.6` — its only carrier, on 2.4 GHz — since 2026-10-16 (DHCP); the power plugs `plug-gear` `.20` and `plug-estate` `.21` since 2026-10-16 (reserved — [The power plugs](#the-power-plugs)) | as 25; never the management LAN |
-| 31 | SmartWiFi | Wi-Fi, switch port 4 | the Hue bridge (port 4, since 2026-10-15); the Bambu A1, the Bambu H2D and the HP since 2026-10-16 | internet only — no other network, never the management LAN |
+| 31 | SmartWiFi | Wi-Fi, switch port 4 | the Hue bridge (port 4, since 2026-10-15); the Bambu A1, the Bambu H2D and the HP since 2026-10-16 — by DHCP, not reserved, so their addresses move ([The printers](#the-printers)) | internet only — no other network, never the management LAN |
 | 30 | GuestWiFi | Wi-Fi | guests — Daniel's and Robin's phones and PCs, Robin's iPad — the Ecovacs vacuum and the GL.iNet travel router | internet only (a guest network) |
 | 35 | SpareWiFi | none | nothing — its SSID was deleted on 2026-10-16, the network kept unused (Daniel) | internet only (a guest network) |
 | 10, 12–17, 19 | the 1x family | router ports | nothing of the estate since 2026-10-16 — 14 was watchpi's wire, 13 the Hue's; kept, unused | internet; no other 1x, 2x, 30 or 35 network |
@@ -40,9 +40,12 @@ network the router's own address there answers DHCP, DNS, ping and the way out, 
 2026-10-17 nothing over TCP — no SSH, no login page, no DNS over TCP (ADR-0004 #4); 22 and
 the management LAN keep all of it, and a guest network's isolation filters even ping.
 **Over IPv6 the router still answers:** IPv6 is off for every network, yet the router
-keeps a link-local address on each, `fe80::ee75:cff:fee8:5ab4`, and its SSH and login page
-answer there to any device on 25–28, 31 and 36 — no rule this controller offers matches IPv6
+keeps a link-local address on each, `fe80::ee75:cff:fee8:5ab4`, and its login page answers
+there to any device on 25–28, 31 and 36 — no rule this controller offers matches IPv6
 ([[lan-router-ipv6-doors]]); the guest network's isolation filters it there too (2026-10-17).
+Device SSH is off (Daniel, 2026-10-17): the router, the controller, the switch and the access
+point refuse 22 even from the management LAN, and the router's link-local refuses it on every
+network read (25, 27, 28 and 36).
 
 A network's DHCP also names its DNS servers: 26 hands out the router (`192.168.26.1`), 36
 hands out `1.1.1.1` and `9.9.9.9` — it was made in 35's shape, and stays so at Daniel's call
@@ -168,6 +171,32 @@ poweroff.
 
 A call that needs the password goes as `GET /rpc/<Method>` with HTTP digest auth; `POST /rpc`
 with digest answers 400, on 1.8.99 and on 2.1.0 alike (2026-10-16).
+
+## The printers
+
+Three printers live on 31, by DHCP and not reserved — their addresses moved between 2026-10-16
+and 10-17. Nothing outside 31 reaches them; printing from Daniel's seats is [[probepi]]'s. What
+each answered on 2026-10-17 ([[lan-printing-local]]):
+
+- **The HP**, an OfficeJet Pro 9120e (`00-00-5E-00-53-0D`): prints over IPP at
+  `ipp://<addr>/ipp/print` (ipps on 631 too) through a driverless CUPS queue made from that
+  address alone — it takes no PDF, so CUPS converts; scans over eSCL at `http://<addr>/eSCL`,
+  plain HTTP, where a 503 for the next page means the scanner is still warming up. 443, 9100
+  and 3910 answer as well, and it broadcasts a Wi-Fi Direct network of its own.
+- **The Bambu A1** (`00-00-5E-00-53-06`, firmware 01.08.01.00), in **LAN-only mode** since
+  2026-10-17 (Daniel): MQTT on 8883 (TLS, user `bblp`, its access code); a job's file over
+  FTPS on 990, whose data connection takes a port the A1 hands out from 2024 up — not the
+  50000–50100 Bambu documents; its camera on 6000. It announces itself every ~11 s to UDP 2021
+  and answers no direct search.
+- **The Bambu H2D** (`00-00-5E-00-53-0B`, firmware 01.04.00.00), in cloud mode: announces itself
+  every ~5 s and answers a direct search; not probed while it printed.
+
+In cloud mode Bambu Studio sends a job through Bambu's cloud even with the printer's own path
+open — three sends of three — and the printer keeps the file in its SD card's `/cache/`; in
+LAN-only mode the job goes straight to the printer. A plain MQTT client reads a print's progress
+with the access code in either mode, no Developer Mode. Leaving LAN-only mode cost the A1 a
+re-pair by its QR code and a new access code. Bambu Studio tries a cloud printer's local address
+on its own, for status and camera.
 
 ## Changing it
 

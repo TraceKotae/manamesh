@@ -5,7 +5,8 @@
 - Date: 2026-09-20
 - Deciders: Daniel
 - Amended: 2026-10-02 — the two admin stations hold the same mesh groups: nixsurfer joined the
-  four service groups it lacked (the Amendment at the end).
+  four service groups it lacked; 2026-10-17 — SSH into nixsurfer is allowed (the Amendments at
+  the end).
 - Amends: [0013](0013-access-control-model.md) (`admin` gains a declared membership, and a second
   member), [0037](0037-mullvad-exit-node.md) (its keep-the-admin-machine-out-of-`acc_exit` rule now
   covers two machines)
@@ -138,3 +139,14 @@ play — Foundry has no Gatus row, so a peer in the group is the only way to pro
 The runbook's steps for a new and for a lost station named three groups — `admin`, `acc_hub`,
 `acc_status` — and were short from the day they were written: followed as written, a lost
 Surface stayed in every other service group it held. Both steps now run the command instead.
+
+## Amendment (2026-10-17): SSH into nixsurfer is allowed
+
+Daniel, 2026-10-17: *"note: the idea of ssh being dissallowed on it is wrong"*. His words of
+2026-09-16 above — *"NO ssh into nixsufer, i will operate it directly."* — closed the question of
+reaching the estate from Windows through the Surface; read later as a rule against any SSH into
+nixsurfer (session #4 of [[lan-topology-rework]]), they are not one, and the Alternatives' "a
+standing door into the Surface is a door however it is gated" no longer holds. The door was
+declared all along: `admin_tcp` opens port 22 on `frd_me_nixsurfer` to the `admin` group, one way,
+so NixMain logs in as `daniel@nixsurfer` — measured 2026-10-17, direct over the LAN — while
+nixsurfer still cannot log into NixMain.

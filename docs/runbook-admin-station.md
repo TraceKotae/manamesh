@@ -21,6 +21,7 @@ the PIN and a touch every time (ADR-0090) — both keys are registered there.
 |---|---|---|
 | root SSH to msa2 / nas / kopia | yes | yes (ADR-0089) |
 | `daniel@` the five standalone boxes | yes | yes — each box repo took the key 2026-09-20 |
+| SSH into the other station | yes — `daniel@nixsurfer` (`admin_tcp`; ADR-0089's 2026-10-17 amendment) | no — one way, by design |
 | decrypt/edit sops secrets | yes, with a YubiKey | yes, with a YubiKey |
 | merge on both GitLabs | yes | yes |
 | reads the hub + Gatus (`estate-sync.sh`) | yes | yes (ADR-0089) |
