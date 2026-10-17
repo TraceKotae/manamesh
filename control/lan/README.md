@@ -27,7 +27,7 @@ router's own ports, **2x** on a switch port, **3x** on Wi-Fi. Each network is it
 | 25, 27, 28 | nas, kopia, msa2 | switch ports 5, 7, 8 | one box each | internet; estate networks on the mesh's port; 28 also `192.168.0.1` udp/161 and `192.168.0.2` tcp/443 (`omada-stats`) |
 | 26 | watchpi | switch port 6 | watchpi's wire `.3` since 2026-10-16 (DHCP) | as 25 |
 | 36 | HouseWiFi | Wi-Fi | buildpi `.2`, forgepi `.3`, nixci `.4` since 2026-10-15; watchpi's standby Wi-Fi `.5` and wallpi `.6` — its only carrier, on 2.4 GHz — since 2026-10-16 (DHCP); the power plugs `plug-gear` `.20` and `plug-estate` `.21` since 2026-10-16 (reserved — [The power plugs](#the-power-plugs)) | as 25; never the management LAN |
-| 31 | SmartWiFi | Wi-Fi, switch port 4 | the Hue bridge (port 4, since 2026-10-15); the Bambu A1, the Bambu H2D and the HP since 2026-10-16 — the A1 `.3` and the HP `.7` reserved since 2026-10-17, the H2D by DHCP ([The printers](#the-printers)); probepi, the printers' Pi and the only estate box here, since 2026-10-17 (DHCP; ADR-0093) | internet only — no other network, never the management LAN |
+| 31 | SmartWiFi | Wi-Fi, switch port 4 | the Hue bridge (port 4, since 2026-10-15); the Bambu A1, the Bambu H2D and the HP since 2026-10-16 — the A1 `.3`, the H2D `.5` and the HP `.7` reserved since 2026-10-17 ([The printers](#the-printers)); probepi, the printers' Pi and the only estate box here, since 2026-10-17 (DHCP; ADR-0093) | internet only — no other network, never the management LAN |
 | 30 | GuestWiFi | Wi-Fi | guests — Daniel's and Robin's phones and PCs, Robin's iPad — the Ecovacs vacuum and the GL.iNet travel router | internet only (a guest network) |
 | 35 | SpareWiFi | none | nothing — its SSID was deleted on 2026-10-16, the network kept unused (Daniel) | internet only (a guest network) |
 | 10, 12–17, 19 | the 1x family | router ports | nothing of the estate since 2026-10-16 — 14 was watchpi's wire, 13 the Hue's; kept, unused | internet; no other 1x, 2x, 30 or 35 network |
@@ -174,11 +174,11 @@ with digest answers 400, on 1.8.99 and on 2.1.0 alike (2026-10-16).
 
 ## The printers
 
-Three printers live on 31. The A1 and the HP hold DHCP reservations at the addresses they had,
-`.3` and `.7` (2026-10-17, through the `claude` account); the H2D is still by DHCP (`.5` when
-read) until the session that puts it in LAN-only mode. Nothing outside 31 reaches them but
-through probepi: a seat in `acc_printers` reaches each printer on the ports its policy opens,
-and nothing else on 31 (ADR-0093's amendment, `netbird/networks.tf`). What each answered on
+Three printers live on 31, each on a DHCP reservation at the address it had: the A1 `.3`, the
+H2D `.5` and the HP `.7` (2026-10-17, through the `claude` account). Nothing outside 31 reaches
+them but through probepi: a seat in `acc_printers` reaches each printer on the ports its policy
+opens, and nothing else on 31 (ADR-0093's amendment, `netbird/networks.tf`); the H2D has no
+route until the session that puts it in LAN-only mode. What each answered on
 2026-10-17 ([[lan-printing-local]]; probepi, [[probepi-printing]]):
 
 - **The HP**, an OfficeJet Pro 9120e (`00-00-5E-00-53-0D`): prints over IPP at
@@ -195,7 +195,8 @@ and nothing else on 31 (ADR-0093's amendment, `netbird/networks.tf`). What each 
   where Bambu Studio adds a printer it does not know yet; 3002 serves TLS. It announces itself
   every ~11 s to UDP 2021 and answers no direct search.
 - **The Bambu H2D** (`00-00-5E-00-53-0B`, firmware 01.04.00.00), in cloud mode: announces itself
-  every ~5 s and answers a direct search; not probed while it printed.
+  every ~5 s and answers a direct search, but no ping (from probepi, 2026-10-17); not probed while
+  it printed.
 
 In cloud mode Bambu Studio sends a job through Bambu's cloud even with the printer's own path
 open — three sends of three — and the printer keeps the file in its SD card's `/cache/`; in

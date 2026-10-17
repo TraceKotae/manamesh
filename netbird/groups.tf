@@ -1336,12 +1336,18 @@ resource "netbird_group" "res_printer_a1" {
 # acc_printers -> the printers' resources: the seats that print and scan through probepi. Daniel,
 # 2026-10-17: *"NixMain, Nixsurfer, Robins PC"*, and WinMain with them. A member receives the routes of the
 # printers a policy opens to it, on that policy's ports. nixsurfer first (session #2 of [[probepi]]);
-# NixMain, WinMain and Robin's PC join in a session of their own, each with its seat set up — Robin's with
-# her OK. Declarative membership via the data sources declared above for acc_nextcloud.
+# WinMain and NixMain in session #3 — NixMain also as the other admin station, which holds every group
+# nixsurfer holds (ADR-0089's amendment). Robin's PC joins ahead of its setup, at Daniel's call (*"We can
+# add her pc to the acl already. Just not actually get the printers running today."*); her seat is set
+# up with her OK in a session of its own. Declarative membership via the data sources declared above for
+# acc_nextcloud.
 resource "netbird_group" "acc_printers" {
   name = "acc_printers"
   peers = sort([
     data.netbird_peer.me_nixsurfer.id, # Daniel's nixsurfer laptop
+    data.netbird_peer.me_winmain.id,   # Daniel's WinMain — the Windows side of his desktop
+    data.netbird_peer.nixmain.id,      # Daniel's NixMain — the NixOS side, the first admin station
+    data.netbird_peer.robin_mainpc.id,  # Robin's PC (Windows) — her seat set up later, with her OK
   ])
   lifecycle { create_before_destroy = true }
 }
