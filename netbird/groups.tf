@@ -1315,3 +1315,33 @@ resource "netbird_group" "scar_silverbullet_sync" {
   name = "scar_silverbullet_sync"
   lifecycle { create_before_destroy = true }
 }
+
+# ---- the printers ([[probepi-printing]]): routed from Daniel's seats through probepi (networks.tf) ----
+
+# res_printer_<printer> -> one printer's host resource in the `printers` network. A NetBird resource must
+# sit in a group, and a policy names that group as its destination: res_* is the group class of a network
+# resource (ADR-0013's amendment of 2026-10-17) — one per printer, holding that printer alone and no
+# peer, so each policy opens its own printer's ports and nothing more. Created once and never edited:
+# the resource it holds is the provider's to read, and its update path cannot carry it (networks.tf).
+resource "netbird_group" "res_printer_hp" {
+  name = "res_printer_hp"
+  lifecycle { create_before_destroy = true }
+}
+
+resource "netbird_group" "res_printer_a1" {
+  name = "res_printer_a1"
+  lifecycle { create_before_destroy = true }
+}
+
+# acc_printers -> the printers' resources: the seats that print and scan through probepi. Daniel,
+# 2026-10-17: *"NixMain, Nixsurfer, Robins PC"*, and WinMain with them. A member receives the routes of the
+# printers a policy opens to it, on that policy's ports. nixsurfer first (session #2 of [[probepi]]);
+# NixMain, WinMain and Robin's PC join in a session of their own, each with its seat set up — Robin's with
+# her OK. Declarative membership via the data sources declared above for acc_nextcloud.
+resource "netbird_group" "acc_printers" {
+  name = "acc_printers"
+  peers = sort([
+    data.netbird_peer.me_nixsurfer.id, # Daniel's nixsurfer laptop
+  ])
+  lifecycle { create_before_destroy = true }
+}

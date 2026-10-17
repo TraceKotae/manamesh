@@ -82,3 +82,15 @@ group admin                   policy admin_tcp:           admin → hosts       
 - **One policy mixing protocols** (NetBird allows multi-rule policies) — rejected in favour of one-policy-per-protocol for clearer naming/management, and because same-port-different-protocol needs distinct policies regardless.
 - **Targeting peers directly in policies** — not supported by NetBird (groups only); and would require dynamic peer IDs in Terraform even if it were.
 - **`netbird-ssh` for admin** — rejected: not production-ready / too fiddly today; plain `tcp/22` over the mesh instead.
+
+*(Amended 2026-10-17 — **a third kind of destination: `res_<name>`, the group of a NetBird
+network resource, and a policy per resource where resources open different ports.** A NetBird
+Network routes a host or a subnet behind a routing peer as a *resource*; a resource must sit in
+a group, and a policy names that group as its destination, as it names a `scar_*` or a
+`host_*`. `res_<name>` is that group: it holds its one resource and no peer, it is a
+destination only, and it is never edited in place (`netbird/networks.tf`). Where one audience
+reaches several resources on different ports, each resource has a policy of its own,
+`<capability>_<resource>_<proto>` — `acc_printers_hp_tcp`, `acc_printers_a1_tcp` — so no
+resource opens another's ports; one policy per (capability, protocol) still holds wherever the
+ports are the same. First use: the printers behind probepi (ADR-0093's amendment). Daniel,
+2026-10-17: *"2. ok"*, to the agent's proposal.)*

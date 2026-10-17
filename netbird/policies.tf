@@ -1398,3 +1398,50 @@ resource "netbird_policy" "acc_silverbullet_tcp" {
     destinations  = [netbird_group.scar_silverbullet.id]
   }
 }
+
+# ---- the printers ([[probepi-printing]], ADR-0093's amendment): each printer's own ports, nothing else on 31 ----
+
+# acc_printers -> res_printer_hp: the HP OfficeJet Pro 9120e through probepi — IPP over TLS on 631
+# (driverless printing) and eSCL over HTTPS on 443 (scanning), which also serves the printer's own admin
+# page. Plain HTTP (80), raw printing (9100) and HP's 3910 answer on the printer and stay shut (Daniel,
+# 2026-10-17: *"as locked down as possible first"*). Human-facing => the acc_baseline floor.
+resource "netbird_policy" "acc_printers_hp_tcp" {
+  name                  = "acc_printers_hp_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "printer-hp-ipps-escl"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["631", "443"]
+    bidirectional = false
+    sources       = [netbird_group.acc_printers.id]
+    destinations  = [netbird_group.res_printer_hp.id]
+  }
+}
+
+# acc_printers -> res_printer_a1: the Bambu A1, in LAN-only mode, through probepi — MQTT over TLS on 8883
+# (Bambu Studio's status), FTPS on 990 (a job's upload), the camera on 6000, and FTPS's data connections
+# on 2024–2027. The A1 hands each concurrent data connection the lowest free port from 2024 (measured from
+# probepi 2026-10-17: twenty transfers in a row took 2024, four at once 2024–2027), so the range is how many
+# transfers may run at once — one for each of four seats; a fifth at once is refused at its data
+# connection. Ports and ranges are exclusive in a rule, so the single ports are ranges of one.
+resource "netbird_policy" "acc_printers_a1_tcp" {
+  name                  = "acc_printers_a1_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "printer-a1-mqtt-ftps-camera"
+    action        = "accept"
+    protocol      = "tcp"
+    bidirectional = false
+    sources       = [netbird_group.acc_printers.id]
+    destinations  = [netbird_group.res_printer_a1.id]
+    port_ranges = [
+      { start = 8883, end = 8883 },
+      { start = 990, end = 990 },
+      { start = 6000, end = 6000 },
+      { start = 2024, end = 2027 },
+    ]
+  }
+}

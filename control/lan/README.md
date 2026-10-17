@@ -27,7 +27,7 @@ router's own ports, **2x** on a switch port, **3x** on Wi-Fi. Each network is it
 | 25, 27, 28 | nas, kopia, msa2 | switch ports 5, 7, 8 | one box each | internet; estate networks on the mesh's port; 28 also `192.168.0.1` udp/161 and `192.168.0.2` tcp/443 (`omada-stats`) |
 | 26 | watchpi | switch port 6 | watchpi's wire `.3` since 2026-10-16 (DHCP) | as 25 |
 | 36 | HouseWiFi | Wi-Fi | buildpi `.2`, forgepi `.3`, nixci `.4` since 2026-10-15; watchpi's standby Wi-Fi `.5` and wallpi `.6` — its only carrier, on 2.4 GHz — since 2026-10-16 (DHCP); the power plugs `plug-gear` `.20` and `plug-estate` `.21` since 2026-10-16 (reserved — [The power plugs](#the-power-plugs)) | as 25; never the management LAN |
-| 31 | SmartWiFi | Wi-Fi, switch port 4 | the Hue bridge (port 4, since 2026-10-15); the Bambu A1, the Bambu H2D and the HP since 2026-10-16 — by DHCP, not reserved, so their addresses move ([The printers](#the-printers)); probepi, the printers' Pi and the only estate box here, since 2026-10-17 (DHCP; ADR-0093) | internet only — no other network, never the management LAN |
+| 31 | SmartWiFi | Wi-Fi, switch port 4 | the Hue bridge (port 4, since 2026-10-15); the Bambu A1, the Bambu H2D and the HP since 2026-10-16 — the A1 `.3` and the HP `.7` reserved since 2026-10-17, the H2D by DHCP ([The printers](#the-printers)); probepi, the printers' Pi and the only estate box here, since 2026-10-17 (DHCP; ADR-0093) | internet only — no other network, never the management LAN |
 | 30 | GuestWiFi | Wi-Fi | guests — Daniel's and Robin's phones and PCs, Robin's iPad — the Ecovacs vacuum and the GL.iNet travel router | internet only (a guest network) |
 | 35 | SpareWiFi | none | nothing — its SSID was deleted on 2026-10-16, the network kept unused (Daniel) | internet only (a guest network) |
 | 10, 12–17, 19 | the 1x family | router ports | nothing of the estate since 2026-10-16 — 14 was watchpi's wire, 13 the Hue's; kept, unused | internet; no other 1x, 2x, 30 or 35 network |
@@ -174,20 +174,25 @@ with digest answers 400, on 1.8.99 and on 2.1.0 alike (2026-10-16).
 
 ## The printers
 
-Three printers live on 31, by DHCP and not reserved — their addresses moved between 2026-10-16
-and 10-17. Nothing outside 31 reaches them; printing from Daniel's seats is [[probepi]]'s. What
-each answered on 2026-10-17 ([[lan-printing-local]]):
+Three printers live on 31. The A1 and the HP hold DHCP reservations at the addresses they had,
+`.3` and `.7` (2026-10-17, through the `claude` account); the H2D is still by DHCP (`.5` when
+read) until the session that puts it in LAN-only mode. Nothing outside 31 reaches them but
+through probepi: a seat in `acc_printers` reaches each printer on the ports its policy opens,
+and nothing else on 31 (ADR-0093's amendment, `netbird/networks.tf`). What each answered on
+2026-10-17 ([[lan-printing-local]]; probepi, [[probepi-printing]]):
 
 - **The HP**, an OfficeJet Pro 9120e (`00-00-5E-00-53-0D`): prints over IPP at
   `ipp://<addr>/ipp/print` (ipps on 631 too) through a driverless CUPS queue made from that
   address alone — it takes no PDF, so CUPS converts; scans over eSCL at `http://<addr>/eSCL`,
-  plain HTTP, where a 503 for the next page means the scanner is still warming up. 443, 9100
-  and 3910 answer as well, and it broadcasts a Wi-Fi Direct network of its own.
+  plain HTTP, where a 503 for the next page means the scanner is still warming up, and over
+  HTTPS on 443 as well, under a certificate of its own (`CN=HPID99FEB.lan`). 80, 9100 and 3910
+  answer too, and it broadcasts a Wi-Fi Direct network of its own.
 - **The Bambu A1** (`00-00-5E-00-53-06`, firmware 01.08.01.00), in **LAN-only mode** since
   2026-10-17 (Daniel): MQTT on 8883 (TLS, user `bblp`, its access code); a job's file over
-  FTPS on 990, whose data connection takes a port the A1 hands out from 2024 up — not the
-  50000–50100 Bambu documents; its camera on 6000. It announces itself every ~11 s to UDP 2021
-  and answers no direct search.
+  FTPS on 990, whose data connection takes the lowest free port from 2024 — one per transfer
+  at once: twenty in a row took 2024, four at once 2024–2027 — not the 50000–50100 Bambu
+  documents; its camera on 6000. It announces itself every ~11 s to UDP 2021 and answers no
+  direct search.
 - **The Bambu H2D** (`00-00-5E-00-53-0B`, firmware 01.04.00.00), in cloud mode: announces itself
   every ~5 s and answers a direct search; not probed while it printed.
 

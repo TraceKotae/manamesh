@@ -83,3 +83,35 @@ it will also read the 3D printers' progress for the wall. The printers' operatin
   boxes off the deploy and host-SSH path; probepi is an ordinary estate box.
 - **buildpi as the printers' peer** — Daniel's fallback, not taken: probepi is *"the
   cleanest"*, and buildpi sits on HouseWiFi, not 31.
+
+*(Amended 2026-10-17 #1 — **the routing: probepi is the one router of a NetBird Network,
+`printers`, and each printer opens its own ports and no more.** #7 left which routes, which
+ports and the masquerade to [[probepi-printing]]; session #2 of [[probepi]] settled them on the
+agent's proposals (Daniel: *"1. ok 2. ok 3. ok lets try it as locked down as possible first but
+im not too hesitant to expose e.g the admin page etc. 4. yes open them"*). Each printer is one
+host resource at its DHCP reservation (`control/lan`, "The printers"), probepi is the network's
+router with masquerade on — 31 knows no way back to the mesh, so a printer sees probepi's
+address — and a policy per printer opens its ports from `acc_printers` under `acc_baseline`
+(`netbird/networks.tf`, `policies.tf`; the group class and the per-resource naming are
+ADR-0013's amendment of the same day). A seat receives a printer's route only through such a
+policy, so nothing else on 31 is routed. The HP opens 631 (IPP over TLS) and 443 (eSCL over
+HTTPS, its admin page with it); 80, 9100 and 3910 answer on it and stay shut. The A1, in
+LAN-only mode, opens 8883 (MQTT over TLS), 990 (FTPS), its camera on 6000 and FTPS's data ports
+2024–2027: it hands each concurrent data connection the lowest free port from 2024, measured
+from probepi — twenty transfers in a row took 2024, four at once 2024–2027 — so the range is
+how many transfers may run at once. The H2D waits for a session of its own that puts it in
+LAN-only mode (*"in a later session (and not today) so we dont interrupt its ongoing print"*).
+**The box forwards:** its repo declares IPv4 and IPv6 forwarding on — NetBird 0.71.4 switches
+both on when it starts routing and never back off (read in its source) — and FORWARD's policy
+stays DROP in both families. The printers' port filter lives in NetBird's own nftables table,
+which msa2's read-back (`hosts_lan-accept`, `iptables -S`) does not see; for the LAN side it
+need not, because iptables' FORWARD has to pass every packet as well and passes nothing from
+the LAN but replies. **#5 is answered — the relay stays:** *"relay is ok, also no need to
+measure. We get ~16Mbit relayed which is enough for printing, 2d and 3d."* **No failure
+signal of its own** (*"10. ok"*): a row on a printer reds whenever the printer is off and would
+hold the press for gear; `hosts_probepi` and `hosts_lan-accept` stay the box's signals, and a
+broken route shows as a job that does not arrive. Rejected: a legacy NetBird route with an
+access-control group — the same effect, in the model NetBird is leaving; proxies on probepi —
+the A1's FTPS names the printer's own address inside TLS, which only a route carries; one
+policy with every port to every printer — each printer would open the others'. Task:
+[[probepi-printing]].)*
