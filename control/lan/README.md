@@ -191,8 +191,9 @@ and nothing else on 31 (ADR-0093's amendment, `netbird/networks.tf`). What each 
   2026-10-17 (Daniel): MQTT on 8883 (TLS, user `bblp`, its access code); a job's file over
   FTPS on 990, whose data connection takes the lowest free port from 2024 — one per transfer
   at once: twenty in a row took 2024, four at once 2024–2027 — not the 50000–50100 Bambu
-  documents; its camera on 6000. It announces itself every ~11 s to UDP 2021 and answers no
-  direct search.
+  documents; its camera on 6000. 3000 answers too, in a protocol of its own (not TLS), and is
+  where Bambu Studio adds a printer it does not know yet; 3002 serves TLS. It announces itself
+  every ~11 s to UDP 2021 and answers no direct search.
 - **The Bambu H2D** (`00-00-5E-00-53-0B`, firmware 01.04.00.00), in cloud mode: announces itself
   every ~5 s and answers a direct search; not probed while it printed.
 

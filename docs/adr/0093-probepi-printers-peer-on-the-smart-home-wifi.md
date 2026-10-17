@@ -99,7 +99,10 @@ HTTPS, its admin page with it); 80, 9100 and 3910 answer on it and stay shut. Th
 LAN-only mode, opens 8883 (MQTT over TLS), 990 (FTPS), its camera on 6000 and FTPS's data ports
 2024–2027: it hands each concurrent data connection the lowest free port from 2024, measured
 from probepi — twenty transfers in a row took 2024, four at once 2024–2027 — so the range is
-how many transfers may run at once. The H2D waits for a session of its own that puts it in
+how many transfers may run at once; and 3000, where Bambu Studio adds a printer it does not know
+yet — its add step opens 3000 before anything else and hung at "connecting" while probepi
+dropped it, measured the same evening. The A1's TLS on 3002 stays shut until a step is seen to
+need it. The H2D waits for a session of its own that puts it in
 LAN-only mode (*"in a later session (and not today) so we dont interrupt its ongoing print"*).
 **The box forwards:** its repo declares IPv4 and IPv6 forwarding on — NetBird 0.71.4 switches
 both on when it starts routing and never back off (read in its source) — and FORWARD's policy
