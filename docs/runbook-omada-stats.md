@@ -316,11 +316,13 @@ cat /var/lib/lan-stranger/state.json   # what it has said. Deleted, the next che
 # On a copy of the state, so the drill knows what was said and pages nothing twice:
 M=$(systemctl cat lan-stranger | grep -oP -- '--members \K\S+')
 sudo cp /var/lib/lan-stranger/state.json /run/lan-stranger-drill.json
+# Both runs on the unit's token cache: a drill never mints a second token for the app.
+T=/run/omada-stats/token.json
 sudo OMADA_CERT_SHA256=$(printf '0%.0s' {1..64}) omada-stats --env-file "$ENV" --strangers \
-  --members "$M" --state /run/lan-stranger-drill.json --unread-after 1 \
+  --members "$M" --state /run/lan-stranger-drill.json --unread-after 1 --token-cache "$T" \
   --ntfy https://ntfy.manamesh.org/manamesh-alerts           # -> the note
 sudo omada-stats --env-file "$ENV" --strangers --members "$M" --state /run/lan-stranger-drill.json \
-  --ntfy https://ntfy.manamesh.org/manamesh-alerts           # -> "reads again" (and any stranger)
+  --token-cache "$T" --ntfy https://ntfy.manamesh.org/manamesh-alerts   # -> "reads again" (and any stranger)
 sudo rm /run/lan-stranger-drill.json
 ```
 

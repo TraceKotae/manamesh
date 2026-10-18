@@ -1250,23 +1250,30 @@ def _write_stranger_state(path: str, state: dict) -> None:
     os.replace(tmp, path)
 
 
+def _checks(n: Any) -> str:
+    return f"{n} check" if n == 1 else f"{n} checks"
+
+
 def _stranger_unread(state: dict, path: str, send, wall_ms: int, unread_after: int,
                      exc: BaseException) -> int:
     u = state.setdefault("unread", {})
     u["checks"] = int(u.get("checks") or 0) + 1
     u.setdefault("since", _ms_text(wall_ms))
-    u["reason"] = _scrub(f"{type(exc).__name__}: {exc}")[:300]
+    # The error's first line is the sentence; the rest (a pin error's two fingerprints and its
+    # advice) belongs to the journal. Cut at a word, never inside one (2026-10-18's drill: "…r").
+    first = (_scrub(f"{type(exc).__name__}: {exc}").splitlines() or ["?"])[0]
+    u["reason"] = first if len(first) <= 200 else first[:200].rsplit(" ", 1)[0] + " …"
     said = ""
     if u["checks"] >= unread_after and not u.get("noted"):
         err = send("Stranger check cannot read the controller",
-                   f"{u['checks']} checks in a row since {u['since']} could not read it: "
+                   f"{_checks(u['checks'])} in a row since {u['since']} could not read it: "
                    f"{u['reason']}\nVisits meanwhile show up once it reads again; while the "
                    "controller itself is off, none may be recorded.", 3, "warning")
         said = "; noted on ntfy" if err is None else f"; the note did not go out ({err})"
         u["noted"] = err is None
     _write_stranger_state(path, state)
     print(f"lan-stranger: unread, check {u['checks']} in a row since {u['since']}: "
-          f"{u['reason']}{said}")
+          f"{_scrub(f'{type(exc).__name__}: {exc}')}{said}")
     return 0
 
 
@@ -1307,7 +1314,7 @@ def mode_strangers(ctrl: Controller, site_filter: str | None, members_path: str,
     if u.get("noted"):
         err = send("Stranger check reads the controller again",
                    f"It could not read the controller from {u.get('since')} to "
-                   f"{_ms_text(wall_ms)} ({u.get('checks')} checks); a visit in between is "
+                   f"{_ms_text(wall_ms)} ({_checks(u.get('checks'))}); a visit in between is "
                    "paged like any other.", 2, "white_check_mark")
         if err is None:
             state["unread"] = {}
@@ -1323,8 +1330,12 @@ def mode_strangers(ctrl: Controller, site_filter: str | None, members_path: str,
         del devices[mac]
     _write_stranger_state(state_path, state)
     on = sum(1 for c in active if c["vid"] in WATCHED_NETWORKS)
+    # A stranger paged by an earlier check and still on is said here too: "nobody" would be
+    # false while it is there (2026-10-18, the 36 test's second check).
+    still = [f"{len(quiet)} paged before and still on ({', '.join(m for m, _ in quiet)})"] if quiet else []
+    parts = said + missed + still
     print(f"lan-stranger: read {len(active)} connected ({on} on 36/31) and {len(known)} known; "
-          + ("; ".join(said + missed) if said or missed else "nobody who does not belong"))
+          + ("; ".join(parts) if parts else "nobody who does not belong"))
     return 0
 
 

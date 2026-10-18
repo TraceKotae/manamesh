@@ -735,8 +735,8 @@ class TestStrangers(unittest.TestCase):
     # measured 2026-10-18 — and fails on anything else: the privilege-creep guard again.
     def _fake_get(self, path, **params):
         self.asked.append(path)
-        if self.fail:
-            raise self.fail
+        if self.ctrl_error:
+            raise self.ctrl_error
         if path.endswith("/sites"):
             return {"data": [{"siteId": "s1", "name": "home"}]}
         if path.endswith("/insight/clients"):
@@ -764,7 +764,7 @@ class TestStrangers(unittest.TestCase):
         self.asked, self.tried, self.sent = [], [], []
         self.active, self.known = [], []
         self.active_env = self.known_env = None
-        self.fail, self.ntfy_down = None, False
+        self.ctrl_error, self.ntfy_down = None, False
 
     def tearDown(self):
         import shutil
@@ -773,9 +773,11 @@ class TestStrangers(unittest.TestCase):
     def _run(self, now=None):
         ctrl = _ctrl()
         with mock.patch.object(ctrl, "get", side_effect=self._fake_get), \
-             mock.patch("sys.stdout", new_callable=io.StringIO):
-            return om.mode_strangers(ctrl, None, self.members, self.state, "http://ntfy.test/t",
-                                     publish=self._publish, now=now or self.NOW)
+             mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            rc = om.mode_strangers(ctrl, None, self.members, self.state, "http://ntfy.test/t",
+                                   publish=self._publish, now=now or self.NOW)
+            self.out = out.getvalue()   # what the journal gets; its last line is the verdict
+        return rc
 
     def _live(self, mac, vid, wireless=True, **kw):
         row = {"mac": mac, "vid": vid, "wireless": wireless, "name": kw.pop("name", mac),
@@ -800,6 +802,7 @@ class TestStrangers(unittest.TestCase):
         self._home()
         self.assertEqual(self._run(), 0)
         self.assertEqual(self.tried, [])
+        self.assertTrue(self.out.splitlines()[-1].endswith("nobody who does not belong"))
         with open(self.state) as fh:
             self.assertEqual(json.load(fh)["last_ok_ms"], self.NOW_MS)
 
@@ -827,6 +830,9 @@ class TestStrangers(unittest.TestCase):
         self.assertEqual(self.sent[0][0], "Stranger on 36 (HouseWiFi)")
         self._run(now=self.NOW + self.HOUR)                 # still there: nothing new
         self.assertEqual(len(self.sent), 1)
+        verdict = self.out.splitlines()[-1]                 # …but the journal says it is there
+        self.assertIn(f"1 paged before and still on ({self.STRANGER})", verdict)
+        self.assertNotIn("nobody", verdict)
         self.active.pop()                                   # gone, and the controller knows when
         left = self.NOW_MS + int(1.5 * self.HOUR * 1000)
         self.known.append(self._seen(self.STRANGER, 36, left, name="phone"))
@@ -878,13 +884,13 @@ class TestStrangers(unittest.TestCase):
 
     def test_the_controller_s_trouble_never_fails_the_unit_and_is_noted_once(self):
         self._home()
-        self.fail = om.OmadaError("GET /sites -> HTTP 503")
+        self.ctrl_error = om.OmadaError("GET /sites -> HTTP 503")
         for n in range(4):
             self.assertEqual(self._run(now=self.NOW + n * self.HOUR), 0)
         self.assertEqual([s[2] for s in self.sent], [3])    # the third, and only the third
         self.assertIn("3 checks in a row", self.sent[0][1])
         self.assertIn("HTTP 503", self.sent[0][1])
-        self.fail = None
+        self.ctrl_error = None
         self._run(now=self.NOW + 4 * self.HOUR)
         self.assertEqual(self.sent[1][0], "Stranger check reads the controller again")
         with open(self.state) as fh:
@@ -894,18 +900,40 @@ class TestStrangers(unittest.TestCase):
 
     def test_a_short_outage_is_forgotten_in_silence(self):
         self._home()
-        self.fail = OSError("No route to host")
+        self.ctrl_error = OSError("No route to host")
         self._run()
         self._run(now=self.NOW + self.HOUR)
-        self.fail = None
+        self.ctrl_error = None
         self._run(now=self.NOW + 2 * self.HOUR)
         self.assertEqual(self.tried, [])
-        self.fail = OSError("No route to host")
+        self.ctrl_error = OSError("No route to host")
         self._run(now=self.NOW + 3 * self.HOUR)             # the count started again
         self.assertEqual(self.tried, [])
 
+    def test_the_note_carries_the_error_s_first_line_whole(self):
+        # 2026-10-18's drill on msa2: the whole pin error, cut at 300 characters, ended "…r".
+        self.ctrl_error = om.CertPinError(
+            "certificate pin MISMATCH — refusing to send credentials.\n  expected " + "0" * 64
+            + "\n  actual   " + "ab" * 32 + "\nIf the controller legitimately rotated its cert, re-pin.")
+        ctrl = _ctrl()
+        with mock.patch.object(ctrl, "get", side_effect=self._fake_get), \
+             mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            om.mode_strangers(ctrl, None, self.members, self.state, "http://ntfy.test/t",
+                              unread_after=1, publish=self._publish, now=self.NOW)
+        body = self.sent[0][1]
+        self.assertIn("1 check in a row", body)
+        self.assertIn("CertPinError: certificate pin MISMATCH — refusing to send credentials.\n", body)
+        self.assertNotIn("expected", body)
+        self.assertIn("expected " + "0" * 64, out.getvalue())   # the whole error stays in the journal
+        self.setUp()
+        self.ctrl_error = om.OmadaError("word " * 80)
+        self._run()
+        with open(self.state) as fh:
+            reason = json.load(fh)["unread"]["reason"]
+        self.assertTrue(reason.endswith(" word …") and len(reason) <= 202, reason)
+
     def test_a_pin_mismatch_is_unread_too(self):
-        self.fail = om.CertPinError("pin mismatch")
+        self.ctrl_error = om.CertPinError("pin mismatch")
         self.assertEqual(self._run(), 0)
         with open(self.state) as fh:
             self.assertIn("CertPinError", json.load(fh)["unread"]["reason"])

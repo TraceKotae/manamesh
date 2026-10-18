@@ -248,8 +248,10 @@ alone: its clients were off ~12 s, the radio moved from channel 1 to 11, and the
 and the forge and the builder one Gatus probe each (both 2026-10-16). A client may come back on
 the other band. Adding a key to HouseWiFi's PPSK profile re-provisions no other SSID:
 NixMain's Wi-Fi on TempM stayed associated and every ping to the router answered through
-watchpi's key going in and through wallpi's (2026-10-16) — what it did to HouseWiFi's own
-devices was not read then (on SmartWiFi such a write drops them for seconds, below). A key just added can still refuse a device's first join:
+watchpi's key going in and through wallpi's (2026-10-16) — but it drops HouseWiFi's own
+devices, as such a write drops SmartWiFi's (below): adding a test key disconnected
+watchpi's Wi-Fi for 7 s, and it rejoined on its own key by itself; the forge, CI and the
+builder took no failed Gatus probe (2026-10-18). A key just added can still refuse a device's first join:
 `plug-estate` tried three minutes after its key went in, was refused and fell back to
 SmartWiFi by itself; the same join eleven minutes after the add went through
 (2026-10-16).

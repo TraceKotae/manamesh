@@ -160,4 +160,8 @@ until hours later"*). The controller's trouble never fails the check: three chec
 cannot read it make one note, reading again another; a fault in the check's own code fails its
 unit (*"as recommended"*). Not seen: a device of ours with one MAC on every network that visits
 and joins another network between two checks, a visit while the controller is off, a stopped
-timer — `docs/runbook-omada-stats.md`, "The stranger check". Task: [[lan-stranger-alert]].)*
+timer — `docs/runbook-omada-stats.md`, "The stranger check". Verified 2026-10-18: on 31 the first
+check paged the record of probepi's wire, a visit made before any check ran; on 36 a device on a
+temporary key under a random MAC was paged while it was on and given its quiet line once it had
+gone; a wrong pin drew the note and the right pin its recovery — each read back from ntfy. Task:
+[[lan-stranger-alert]].)*
