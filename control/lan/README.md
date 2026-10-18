@@ -206,6 +206,18 @@ with the access code in either mode, no Developer Mode. Leaving LAN-only mode co
 re-pair by its QR code and a new access code. Bambu Studio tries a cloud printer's local address
 on its own, for status and camera.
 
+**A seat** names the printers by address, because mDNS does not cross the mesh: the HP prints at
+`ipps://192.168.31.7/ipp/print` and scans at `https://192.168.31.7/eSCL`, and Bambu Studio adds the
+A1 by its address and access code. The NixOS seats declare it in their own repos — nixsurfer (its
+ADR-0027) and NixMain (TraceKotae/TracesZaneyOS, its ADR 0009): a driverless CUPS queue that a
+oneshot builds after boot, never at activation, since building it must reach the printer; and the
+HP as a fixed sane-airscan device, its file placed with `mkAfter`, since `services.ipp-usb` adds
+sane-airscan's own empty one after it. A Windows seat is set up by hand (WinMain, 2026-10-17):
+Windows' own IPP class driver at `https://192.168.31.7:631/ipp/print`, and NAPS2's ESCL driver by
+Manual IP — `192.168.31.7`, the port blank, HTTPS — rather than HP Smart. Every seat takes the HP's
+own certificate as it comes; the NixOS seats keep no copy of it — CUPS wrote nothing to its `ssl`
+directory on either (2026-10-18).
+
 ## Changing it
 
 The controller's admin password is sealed beside the router (ADR-0068 #1(b)); no estate
