@@ -236,7 +236,9 @@ a read returns. Back the controller up before and after a change — its own bac
 only. After the gear's cold start (2026-10-16) every backup asked for that evening sat at 0%;
 the next day each finished at once again, from the controller's page and through its API, the
 controller up since the cold start (2026-10-17; the cause unread). A device that moves
-networks moves in its own repo when the move is a box's.
+networks moves in its own repo when the move is a box's, and one that joins 36 or 31 for good
+gets its line in [`members.nix`](members.nix) in the same change — or the stranger check pages
+it (What reads it).
 
 Adding, removing or changing an SSID re-provisions the radios it is on, and their clients drop
 — for how long varies. Creating HouseWiFi on both bands cost every client about a minute
@@ -316,6 +318,12 @@ loses its default route there — watchpi's Wi-Fi leg did not take over on 2026-
 - msa2's `omada-stats` reads the router by SNMP and the controller's inventory
   ([`docs/runbook-omada-stats.md`](../../docs/runbook-omada-stats.md)) — through the two
   permits of rule 5, the only doors the management LAN keeps for any network but 22.
+- msa2's stranger check (`lan-stranger`, hourly, the same app) reads the controller's two
+  client lists — who is connected now, and the known clients, which keep a device's last
+  network after it has left — and pages Daniel on ntfy when a device
+  [`members.nix`](members.nix) does not name is on 36 or 31, or a member of one is seen on the
+  other; never a Gatus row (ADR-0004 #6). A visit between two checks is still paged; what it
+  cannot see is the runbook's "The stranger check".
 - `hosts_lan-accept` reads every box's own LAN-side list, wherever the box sits, and what
   it forwards from the LAN — a port a container publishes is red there, and so is a box whose
   FORWARD would hand on a packet no rule allows (its policy not DROP).

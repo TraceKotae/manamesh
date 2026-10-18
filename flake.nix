@@ -2765,6 +2765,9 @@
                 or (throw "checks.ntfy-door: nas declares no manamesh-pi-watch unit, whose pages go to ntfy (hosts/nas/pi-watchdog.nix)");
             gatusConfig = ./control/watchpi/gatus/config.yaml;
             reaperFlow = ./app/kestra-flows/games-reaper.yaml;
+            strangerStart =
+              msa2.systemd.services.lan-stranger.serviceConfig.ExecStart
+                or (throw "checks.ntfy-door: msa2 declares no lan-stranger unit, whose pages go to ntfy (hosts/msa2/omada-stats.nix)");
             test = ./app/ntfy/tools/door-test.sh;
           };
 

@@ -108,6 +108,9 @@
   # Open API, WAN throughput from the gateway's SNMP counters (the Open API has no
   # throughput endpoint on ANY controller version). See docs/runbook-omada-stats.md.
   manamesh.omadaStats.enable = true;
+  # …and the hourly stranger check on HouseWiFi (36) and network 31, through the same
+  # Viewer app: a device control/lan/members.nix does not name is paged on ntfy (LAN #15).
+  manamesh.omadaStats.strangers.enable = true;
 
   # msa2 vitals + job board for the hub's dashboard card: /var/lib/hoststats/latest.json
   # every 30 s (cpu/load/ram/temp, the /tank NFS canary, deploy + kopia unit states,

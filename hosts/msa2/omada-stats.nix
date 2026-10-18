@@ -1,4 +1,5 @@
 # hosts/msa2/omada-stats.nix — export the Omada network's stats as JSON (wallpi hub card).
+# The same tool also runs the hourly stranger check on 36 and 31 (`lan-stranger`, below).
 #
 # The hub dashboard's Omada card needs two things the controller will NOT give you from
 # one place, so this module wires up two different sources:
@@ -80,6 +81,12 @@ let
       wrapProgram $out/bin/omada-stats \
         --prefix PATH : ${lib.makeBinPath [ pkgs.python3 pkgs.net-snmp ]}
     '';
+
+  # Who belongs on 36 and 31 (the stranger check below): checked here at eval, handed to the
+  # check as JSON — the list's one home is control/lan/members.nix.
+  members = import ../../control/lan/members.nix;
+  memberMacs = lib.concatMap lib.attrNames (lib.attrValues members);
+  membersJson = pkgs.writeText "lan-members.json" (builtins.toJSON members);
 in
 {
   options.manamesh.omadaStats = {
@@ -136,6 +143,11 @@ in
         Current cert is valid to 2028-11-03.
       '';
     };
+
+    strangers.enable = lib.mkEnableOption ''
+      the hourly stranger check (LAN #15, ADR-0004 #6): a device on HouseWiFi (36) or the
+      smart-home network 31 that control/lan/members.nix does not name, or a member seen on
+      the other of the two, is paged to Daniel on ntfy — never through Gatus'';
   };
 
   config = lib.mkIf cfg.enable {
@@ -211,6 +223,50 @@ in
         # hoststats.nix. 90 s + the ~32 s SNMP sample preserves the ~2 min beat.
         OnUnitInactiveSec = "90s";
         AccuracySec = "10s";
+      };
+    };
+
+    # --- the stranger check (LAN #15, ADR-0004 #6): who is on 36 or 31 that does not belong.
+    # The same tool, env file and token as the export above, in a unit of its own: hourly,
+    # never demand-gated, and never a Gatus row — the gear must not gain a say over updates.
+    # The controller's trouble exits 0 (one ntfy note after three checks in a row); a fault
+    # of the check's own fails the unit, which msa2's health row reads like any failed unit.
+    # How it reads, and what it cannot see: docs/runbook-omada-stats.md, "The stranger check".
+    assertions = lib.optionals cfg.strangers.enable [{
+      assertion = lib.all (n: lib.elem n [ "31" "36" ]) (lib.attrNames members)
+        && lib.all (mac: builtins.match "([0-9A-F]{2}-){5}[0-9A-F]{2}" mac != null) memberMacs
+        && lib.length memberMacs == lib.length (lib.unique memberMacs);
+      message = ''control/lan/members.nix: the networks are "31" and "36", each MAC upper case with dashes, and on one network only'';
+    }];
+
+    systemd.services.lan-stranger = lib.mkIf cfg.strangers.enable {
+      description = "Page a stranger on HouseWiFi (36) or the smart-home network (31)";
+      after = [ "network-online.target" ];
+      wants = [ "network-online.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        StateDirectory = "lan-stranger";
+        StateDirectoryMode = "0700";
+        # The export's token cache, shared on purpose: one app, one token, never two
+        # minted against each other. Same tmpfs, same mode, kept between runs.
+        RuntimeDirectory = "omada-stats";
+        RuntimeDirectoryMode = "0700";
+        RuntimeDirectoryPreserve = "yes";
+        TimeoutStartSec = "2min";
+        ExecStart = "${omada-stats}/bin/omada-stats --env-file ${config.sops.templates."omada-stats.env".path} --strangers --members ${membersJson} --state /var/lib/lan-stranger/state.json --ntfy https://ntfy.manamesh.org/manamesh-alerts --token-cache /run/omada-stats/token.json";
+      };
+    };
+
+    systemd.timers.lan-stranger = lib.mkIf cfg.strangers.enable {
+      description = "Hourly stranger check on 36 and 31";
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        # Hourly by Daniel's call (2026-10-18): the known-clients list keeps a visit made
+        # between two checks, so the beat sets how late a page comes, not whether. :33 is off
+        # the :00/5 deploy herd, nixcache's :12/:42 and omada-reporter's :18/:48.
+        OnCalendar = "*-*-* *:33:00";
+        Persistent = true;
+        RandomizedDelaySec = "60s";
       };
     };
   };

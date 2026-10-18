@@ -147,3 +147,17 @@ profile drops its devices for a few seconds — the rules of the move are `contr
 its first try, the printers re-keyed at their screens — and the extender's key, its last entry
 gone, joins nothing: watchpi's radio, holding it and then the A1's key, could not even associate.
 Task: [[lan-iot-wifi-keys]].)*
+*(Amended 2026-10-18 #6 — **a stranger on 36 or 31 is heard about.** Session #15 of
+[[lan-topology-rework]]: Daniel hears on ntfy (`manamesh-alerts`, a page) when a device that does
+not belong there is on HouseWiFi (36) or the smart-home network 31 — its Wi-Fi and the Hue's
+switch port alike — or a member of one is seen on the other; never through a Gatus row, so the
+network gear gains no say over updates. Who belongs is `control/lan/members.nix`, checked at
+build. msa2 asks the controller once an hour (Daniel: *"+1h it is"*), through `omada-stats`' Open
+API app at its Viewer role, which stands, and reads two lists: who is connected now, and the
+known clients, which keep each device's last network after it has left — so a visit between two
+checks is still paged, and the hour sets only how late (*"i will most likely not see it at all
+until hours later"*). The controller's trouble never fails the check: three checks in a row that
+cannot read it make one note, reading again another; a fault in the check's own code fails its
+unit (*"as recommended"*). Not seen: a device of ours with one MAC on every network that visits
+and joins another network between two checks, a visit while the controller is off, a stopped
+timer — `docs/runbook-omada-stats.md`, "The stranger check". Task: [[lan-stranger-alert]].)*

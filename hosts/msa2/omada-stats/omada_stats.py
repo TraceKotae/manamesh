@@ -40,6 +40,8 @@ Modes:
   --snapshot    emit the stable stats snapshot (default)
   --wan         WAN throughput right now, via SNMP only (no controller credentials)
   --raw PATH    fetch one arbitrary API path (debugging)
+  --strangers   page Daniel on ntfy when a device control/lan/members.nix does not name
+                is on HouseWiFi (36) or network 31 (`lan-stranger`, hourly; LAN #15)
 
 Config comes from the environment (or an --env-file of KEY=VALUE lines):
   OMADA_HOST             the controller, 192.168.0.2
@@ -78,6 +80,7 @@ import ssl
 import subprocess
 import sys
 import time
+import urllib.request
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlencode
@@ -636,6 +639,16 @@ def _rows(result: Any) -> list[dict]:
     return result if isinstance(result, list) else []
 
 
+def _choose_site(ctrl: "Controller", site_filter: str | None) -> dict:
+    """The site by name or id — the first one when no filter is given."""
+    sites = _rows(ctrl.get(f"{ctrl.api_base()}/sites", page=1, pageSize=100))
+    for s in sites:
+        name = _pick(s, "name", "siteName")
+        if site_filter is None or site_filter in (name, _pick(s, "siteId", "id")):
+            return s
+    raise OmadaError(f"no site matched {site_filter!r}; saw {[_pick(s,'name') for s in sites]}")
+
+
 # ---------------------------------------------------------------- modes
 
 
@@ -929,16 +942,7 @@ def mode_snapshot(ctrl: Controller, site_filter: str | None,
         return _finish_snapshot(ctrl, snap, output, prev=prev)
 
     snap["inventory_reused"] = False
-    sites = _rows(ctrl.get(f"{ctrl.api_base()}/sites", page=1, pageSize=100))
-    chosen = None
-    for s in sites:
-        name = _pick(s, "name", "siteName")
-        if site_filter is None or site_filter in (name, _pick(s, "siteId", "id")):
-            chosen = s
-            break
-    if chosen is None:
-        raise OmadaError(f"no site matched {site_filter!r}; saw {[_pick(s,'name') for s in sites]}")
-
+    chosen = _choose_site(ctrl, site_filter)
     site_id = _pick(chosen, "siteId", "id")
     snap["site"] = {"id": site_id, "name": _pick(chosen, "name", "siteName")}
     base = f"{ctrl.api_base()}/sites/{site_id}"
@@ -1010,6 +1014,320 @@ def mode_snapshot(ctrl: Controller, site_filter: str | None,
     return _finish_snapshot(ctrl, snap, output, prev=prev)
 
 
+# ---------------------------------------------------------------- strangers (LAN #15)
+#
+# `--strangers`: is anything on HouseWiFi (36) or the smart-home network 31 (SmartWiFi
+# and switch port 4) that does not belong there? Who belongs is control/lan/members.nix, which
+# the unit renders to JSON. A check is two GETs, both read at Viewer on 6.2.14.11 (2026-10-18):
+# `clients`, who is connected now — SSID, network, switch port, address, uptime — and
+# `insight/clients`, the controller's KNOWN clients: one row per MAC that outlives the visit,
+# with the network it was last on (`vid`), `wireless`, and `lastSeen` — its join time while it
+# is connected, its leave time after. The second list is why an hourly check is enough: a visit
+# that begins and ends between two checks is still in it (probepi's wire, unplugged at
+# 18:10:32Z, read back at 18:31Z: wired, on 31, 603 s).
+#
+# What it cannot see, said plainly: a device of ours with one MAC on every network (NixMain,
+# WinMain) that visits 36 or 31 and rejoins another network before the next check — its row
+# keeps only the last network; a visit while the controller itself was off; a stopped timer.
+#
+# It speaks through ntfy and never through Gatus — the network gear must not gain a say over
+# updates — so the controller's trouble never fails the unit: after STRANGER_UNREAD_AFTER checks
+# in a row that could not read it, one note, and one more when it reads again. A fault in this
+# code does fail it (a traceback, a failed unit, msa2's health row red): a check that crashes in
+# silence reads exactly like a quiet network.
+
+WATCHED_NETWORKS = {36: "HouseWiFi", 31: "SmartWiFi"}
+STRANGER_SCHEMA = "lan-stranger/v1"
+STRANGER_UNREAD_AFTER = 3
+# A known row's lastSeen within this of what a check already accounted for is that same visit:
+# the controller writes a leave time minutes after the device dropped (control/lan/README.md,
+# "Changing it"), on a clock that is not msa2's.
+STRANGER_GRACE_MS = 10 * 60 * 1000
+STRANGER_MAX_PAGES = 50
+STRANGER_PAGE_LINES = 8
+STRANGER_FORGET_MS = 400 * 86400 * 1000
+
+
+class ShapeError(OmadaError):
+    """The controller answered in a shape this check cannot read: unread, never fine."""
+
+
+def load_members(path: str) -> dict[str, tuple[int, str]]:
+    """MAC -> (the network it belongs on, its name). A malformed file is OUR fault: it raises."""
+    with open(path) as fh:
+        raw = json.load(fh)
+    if not isinstance(raw, dict):
+        raise ValueError(f"{path}: not an object of networks")
+    members: dict[str, tuple[int, str]] = {}
+    for net, devices in raw.items():
+        if not str(net).isdigit() or int(net) not in WATCHED_NETWORKS or not isinstance(devices, dict):
+            raise ValueError(f"{path}: {net!r} is not a network this check watches")
+        for mac, name in devices.items():
+            if not (isinstance(mac, str) and _MAC_RE.match(mac) and mac == mac.upper() and ":" not in mac):
+                raise ValueError(f"{path}: {mac!r} is not a MAC as the controller writes it")
+            if mac in members:
+                raise ValueError(f"{path}: {mac} is listed on two networks")
+            members[mac] = (int(net), str(name))
+    return members
+
+
+def _client_row(r: Any, path: str) -> dict:
+    if not isinstance(r, dict) or not isinstance(r.get("mac"), str) or not _MAC_RE.match(r["mac"]):
+        raise ShapeError(f"GET {path}: a row without a MAC: {_scrub(r)[:160]}")
+    vid, seen = r.get("vid"), r.get("lastSeen")
+    if vid is not None and not isinstance(vid, int):
+        raise ShapeError(f"GET {path}: {r['mac']} has vid {vid!r}")
+    if seen is not None and not isinstance(seen, (int, float)):
+        raise ShapeError(f"GET {path}: {r['mac']} has lastSeen {seen!r}")
+    return {"mac": r["mac"].upper().replace(":", "-"), "vid": vid, "wireless": r.get("wireless"),
+            "ssid": r.get("ssid"), "port": r.get("port"), "ip": r.get("ip"),
+            "uptime": r.get("uptime"), "last_seen": int(seen) if seen is not None else None,
+            "name": r.get("name"), "host": r.get("hostName")}
+
+
+def _all_rows(ctrl: Controller, path: str, page_size: int) -> list[dict]:
+    rows: list[dict] = []
+    for page in range(1, STRANGER_MAX_PAGES + 1):
+        env = ctrl.get(path, page=page, pageSize=page_size)
+        data = env.get("data") if isinstance(env, dict) else None
+        total = env.get("totalRows") if isinstance(env, dict) else None
+        if not isinstance(data, list) or not isinstance(total, int):
+            raise ShapeError(f"GET {path}: not a page of rows: {_scrub(env)[:160]}")
+        rows.extend(_client_row(r, path) for r in data)
+        if not data or len(rows) >= total:
+            return rows
+    raise ShapeError(f"GET {path}: more than {STRANGER_MAX_PAGES} pages")
+
+
+def read_client_lists(ctrl: Controller, site_filter: str | None) -> tuple[list[dict], list[dict]]:
+    """(connected now, known) — the only two lists the check reads, both Viewer's."""
+    site_id = _pick(_choose_site(ctrl, site_filter), "siteId", "id")
+    base = f"{ctrl.api_base()}/sites/{site_id}"
+    active = _all_rows(ctrl, f"{base}/clients", 500)
+    known = _all_rows(ctrl, f"{base}/insight/clients", 100)
+    for c in known:
+        if c["vid"] in WATCHED_NETWORKS and c["last_seen"] is None:
+            raise ShapeError(f"known client {c['mac']} on {c['vid']} has no lastSeen")
+    return active, known
+
+
+def _stranger_label(c: dict) -> str:
+    for cand in (c.get("name"), c.get("host")):
+        if cand and not _MAC_RE.match(str(cand)):
+            return str(cand)[:40]
+    return "unnamed"
+
+
+def _ms_text(ms: Any) -> str:
+    if not isinstance(ms, (int, float)) or ms <= 0:
+        return "?"
+    return datetime.fromtimestamp(ms / 1000, timezone.utc).strftime("%Y-%m-%d %H:%MZ")
+
+
+def _stranger_why(mac: str, vid: int, members: dict[str, tuple[int, str]]) -> str | None:
+    """None for a member on its own network; else why the device is a stranger there."""
+    home = members.get(mac)
+    if home is None:
+        return "not a member"
+    if home[0] != vid:
+        return f"a member of {home[0]} ({home[1]})"
+    return None
+
+
+def stranger_findings(members: dict[str, tuple[int, str]], active: list[dict],
+                      known: list[dict], state: dict, wall_ms: int):
+    """What this check has to say: (pages, gones, quiet). A page or a gone is a list of
+    (mac, line, entry) whose entries the state takes only once that message went out — a miss
+    is said again by the next check; `quiet` is (mac, entry) the state takes regardless."""
+    devices = state.get("devices") or {}
+    # Seen since the last check that read and said everything; a first check has none, so
+    # all the known list holds on 36 and 31 is news to it.
+    since = (state.get("last_ok_ms") or 0) - STRANGER_GRACE_MS
+    pages: list[tuple[str, str, dict]] = []
+    gones: list[tuple[str, str, dict]] = []
+    quiet: list[tuple[str, dict]] = []
+
+    here: dict[str, tuple[dict, str]] = {}
+    for c in active:
+        if c["vid"] in WATCHED_NETWORKS:
+            why = _stranger_why(c["mac"], c["vid"], members)
+            if why:
+                here[c["mac"]] = (c, why)
+    known_by_mac = {c["mac"]: c for c in known}
+
+    for mac, (c, why) in sorted(here.items()):
+        prev = devices.get(mac) or {}
+        entry = {"vid": c["vid"], "active": True, "accounted_ms": wall_ms,
+                 "label": _stranger_label(c)}
+        if prev.get("active") and prev.get("vid") == c["vid"]:
+            quiet.append((mac, entry))  # the visit already paged, still on
+            continue
+        if c.get("wireless") is False:
+            where = f"wired, switch port {c['port']}" if c.get("port") else "wired"
+        else:
+            where = f"Wi-Fi {c.get('ssid') or '?'}"
+        joined = wall_ms - int(c["uptime"]) * 1000 if isinstance(c.get("uptime"), (int, float)) else None
+        pages.append((mac, f"{entry['label']} {mac} on {c['vid']} — {where}, "
+                           f"{c.get('ip') or 'no address'}, since {_ms_text(joined)}; {why}", entry))
+
+    for mac, prev in sorted(devices.items()):
+        if prev.get("active") and mac not in here:
+            seen = (known_by_mac.get(mac) or {}).get("last_seen")
+            entry = dict(prev, active=False, accounted_ms=max(seen or 0, wall_ms))
+            gones.append((mac, f"{prev.get('label', 'unnamed')} {mac} left {prev.get('vid')}, "
+                               f"last seen {_ms_text(seen)}", entry))
+
+    for c in known:
+        mac, vid, seen = c["mac"], c["vid"], c["last_seen"]
+        if vid not in WATCHED_NETWORKS or mac in here:
+            continue
+        why = _stranger_why(mac, vid, members)
+        prev = devices.get(mac)
+        if not why or (prev and prev.get("active")):
+            continue  # a member at home, or a paged visit whose leaving is a gone above
+        if prev and seen <= prev.get("accounted_ms", 0) + STRANGER_GRACE_MS:
+            continue
+        if not prev and seen <= since:
+            continue
+        entry = {"vid": vid, "active": False, "accounted_ms": max(seen, wall_ms),
+                 "label": _stranger_label(c)}
+        where = "Wi-Fi" if c.get("wireless") else "wired"
+        pages.append((mac, f"{entry['label']} {mac} was on {vid} ({where}), last seen "
+                           f"{_ms_text(seen)}, gone; {why}", entry))
+    return pages, gones, quiet
+
+
+def _stranger_message(kind: str, found: list[tuple[str, str, dict]]) -> tuple[str, str]:
+    nets = " and ".join(f"{v} ({WATCHED_NETWORKS.get(v, '?')})"
+                        for v in sorted({entry["vid"] for _, _, entry in found}))
+    verb = "on" if kind == "page" else "left"
+    title = (f"Stranger {verb} {nets}" if len(found) == 1
+             else f"{len(found)} strangers {verb} {nets}")
+    lines = [line for _, line, _ in found[:STRANGER_PAGE_LINES]]
+    if len(found) > STRANGER_PAGE_LINES:
+        lines.append(f"... and {len(found) - STRANGER_PAGE_LINES} more: "
+                     "journalctl -u lan-stranger on msa2 lists them")
+    if kind == "page":
+        lines.append("Who belongs: control/lan/members.nix (manamesh).")
+    return title, "\n".join(lines)
+
+
+def ntfy_publish(url: str, title: str, body: str, priority: int, tags: str) -> str | None:
+    """POST one message; None once ntfy took it, else why not. Never raises: the state takes
+    only what was delivered, so the next check says a miss again."""
+    req = urllib.request.Request(url, data=body.encode(), method="POST", headers={
+        "X-Title": title, "X-Priority": str(priority), "X-Tags": tags})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            resp.read()
+        return None
+    except Exception as exc:  # noqa: BLE001 — every miss is reported, none is fatal
+        return f"{type(exc).__name__}: {exc}"[:200]
+
+
+def _read_stranger_state(path: str) -> dict:
+    """Absent is a first check. Present but unreadable is OUR fault and raises: it holds what
+    was already said, and a guess would page everything again, or nothing."""
+    try:
+        with open(path) as fh:
+            state = json.load(fh)
+    except FileNotFoundError:
+        return {}
+    if not isinstance(state, dict) or state.get("schema") != STRANGER_SCHEMA:
+        raise ValueError(f"{path}: not a {STRANGER_SCHEMA} state file")
+    return state
+
+
+def _write_stranger_state(path: str, state: dict) -> None:
+    state["schema"] = STRANGER_SCHEMA
+    state["last_check"] = _now()
+    tmp = f"{path}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        json.dump(state, fh, indent=1, sort_keys=True)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, path)
+
+
+def _stranger_unread(state: dict, path: str, send, wall_ms: int, unread_after: int,
+                     exc: BaseException) -> int:
+    u = state.setdefault("unread", {})
+    u["checks"] = int(u.get("checks") or 0) + 1
+    u.setdefault("since", _ms_text(wall_ms))
+    u["reason"] = _scrub(f"{type(exc).__name__}: {exc}")[:300]
+    said = ""
+    if u["checks"] >= unread_after and not u.get("noted"):
+        err = send("Stranger check cannot read the controller",
+                   f"{u['checks']} checks in a row since {u['since']} could not read it: "
+                   f"{u['reason']}\nVisits meanwhile show up once it reads again; while the "
+                   "controller itself is off, none may be recorded.", 3, "warning")
+        said = "; noted on ntfy" if err is None else f"; the note did not go out ({err})"
+        u["noted"] = err is None
+    _write_stranger_state(path, state)
+    print(f"lan-stranger: unread, check {u['checks']} in a row since {u['since']}: "
+          f"{u['reason']}{said}")
+    return 0
+
+
+def mode_strangers(ctrl: Controller, site_filter: str | None, members_path: str,
+                   state_path: str, ntfy_url: str, unread_after: int = STRANGER_UNREAD_AFTER,
+                   publish=None, now: float | None = None) -> int:
+    members = load_members(members_path)
+    state = _read_stranger_state(state_path)
+    wall_ms = int((time.time() if now is None else now) * 1000)
+    send = publish or (lambda title, body, priority, tags:
+                       ntfy_publish(ntfy_url, title, body, priority, tags))
+    try:
+        active, known = read_client_lists(ctrl, site_filter)
+    except (OmadaError, OSError, http.client.HTTPException) as exc:
+        return _stranger_unread(state, state_path, send, wall_ms, unread_after, exc)
+    finally:
+        ctrl.close()
+
+    pages, gones, quiet = stranger_findings(members, active, known, state, wall_ms)
+    devices = state.setdefault("devices", {})
+    for mac, entry in quiet:
+        devices[mac] = entry
+    said, missed = [], []
+    for kind, found, priority, tags in (("page", pages, 4, "warning"),
+                                        ("gone", gones, 2, "wave")):
+        if not found:
+            continue
+        for _, line, _ in found:
+            print(f"lan-stranger: {kind}: {line}")
+        err = send(*_stranger_message(kind, found), priority, tags)
+        if err is None:
+            devices.update({mac: entry for mac, _, entry in found})
+            said.append(f"{kind} {len(found)} sent")
+        else:
+            missed.append(f"{kind} {len(found)} NOT sent ({err})")
+
+    u = state.get("unread") or {}
+    if u.get("noted"):
+        err = send("Stranger check reads the controller again",
+                   f"It could not read the controller from {u.get('since')} to "
+                   f"{_ms_text(wall_ms)} ({u.get('checks')} checks); a visit in between is "
+                   "paged like any other.", 2, "white_check_mark")
+        if err is None:
+            state["unread"] = {}
+            said.append("reads again, said")
+        else:
+            missed.append(f"reads-again note NOT sent ({err})")
+    else:
+        state["unread"] = {}
+    if not missed:
+        state["last_ok_ms"] = wall_ms  # a miss keeps the window open for the next check
+    for mac in [m for m, e in devices.items() if not e.get("active")
+                and e.get("accounted_ms", 0) < wall_ms - STRANGER_FORGET_MS]:
+        del devices[mac]
+    _write_stranger_state(state_path, state)
+    on = sum(1 for c in active if c["vid"] in WATCHED_NETWORKS)
+    print(f"lan-stranger: read {len(active)} connected ({on} on 36/31) and {len(known)} known; "
+          + ("; ".join(said + missed) if said or missed else "nobody who does not belong"))
+    return 0
+
+
 # ---------------------------------------------------------------- entry
 
 
@@ -1035,6 +1353,16 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--raw", metavar="PATH", help="GET one API path and print it")
     mode.add_argument("--wan", action="store_true",
                       help="WAN throughput right now, via SNMP (no Open API call)")
+    mode.add_argument("--strangers", action="store_true",
+                      help="page a device on 36 or 31 that --members does not name (LAN #15)")
+    ap.add_argument("--members", metavar="PATH",
+                    help="--strangers: the members JSON (control/lan/members.nix, rendered)")
+    ap.add_argument("--state", metavar="PATH",
+                    help="--strangers: what earlier checks saw and said (lan-stranger/v1)")
+    ap.add_argument("--ntfy", metavar="URL", help="--strangers: the ntfy topic to page")
+    ap.add_argument("--unread-after", type=int, default=STRANGER_UNREAD_AFTER, metavar="N",
+                    help="--strangers: checks in a row that could not read the controller "
+                         f"before one note (default {STRANGER_UNREAD_AFTER})")
     ap.add_argument("--output", metavar="PATH",
                     help="write the snapshot to PATH atomically instead of stdout")
     ap.add_argument("--interval", type=float, default=30,
@@ -1096,6 +1424,18 @@ def main(argv: list[str] | None = None) -> int:
         cert_sha256=os.environ.get("OMADA_CERT_SHA256"),
         token_cache=args.token_cache,
     )
+
+    if args.strangers:
+        missing = [flag for flag, v in (("--members", args.members), ("--state", args.state),
+                                        ("--ntfy", args.ntfy)) if not v]
+        if missing:
+            print(f"--strangers needs {', '.join(missing)}", file=sys.stderr)
+            return 2
+        # Outside the try below on purpose: the controller's trouble is handled inside (an
+        # unread check, exit 0), so whatever escapes is a fault of this code — a traceback and
+        # a failed unit, never an "ERROR: cannot reach" that would blame the controller.
+        return mode_strangers(ctrl, args.site, args.members, args.state, args.ntfy,
+                              args.unread_after)
 
     try:
         if args.show_pin:

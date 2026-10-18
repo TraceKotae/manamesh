@@ -22,7 +22,8 @@ Site `home` = `6674379b6b9920278859b257` · omadacId = `ed0d554d194ca48005675f3b
 
 **Inventory + health** comes from the OC200's **Open API** (`client_credentials`, app role
 **Viewer** — see ⚠ Security): device cpu/mem/uptime/status, client counts
-(total/wired/wireless/guest), PoE draw, ports.
+(total/wired/wireless/guest), PoE draw, ports. The same app feeds the hourly stranger check on
+36 and 31 (below, "The stranger check").
 
 **WAN throughput** comes from **SNMPv3 on the gateway**. This is not a preference —
 no Omada Open API version exposes live throughput. Verified endpoint-by-endpoint on
@@ -270,6 +271,59 @@ sudo hub-demand poke omada && sudo systemctl start omada-stats   # normal run he
 sudo systemctl start omada-reporter          # row green, resolved notice
 ```
 
+## The stranger check (`lan-stranger`)
+
+The same tool, app and token do a second job on msa2. Once an hour (`lan-stranger.timer`, at
+:33) it asks the controller who is on HouseWiFi (36) and the smart-home network 31, and it
+pages Daniel on ntfy `manamesh-alerts` when a device that `control/lan/members.nix` does not
+name is there, or a member of one network is seen on the other ([[lan-stranger-alert]];
+ADR-0004 #6). It is never a Gatus row: the network gear must not gain a say over updates.
+
+**What it reads** — two GETs, both readable at Viewer (2026-10-18):
+
+- `sites/{id}/clients` — who is connected now: SSID, `vid`, the switch and port of a wire, the
+  address, the uptime.
+- `sites/{id}/insight/clients` — the controller's *known* clients: one row per MAC that stays
+  after the device has left, with the network it was last on (`vid`), `wireless`, and
+  `lastSeen` — its join time while it is connected, its leave time after. That is why a look
+  an hour is enough: a visit that begins and ends between two checks is still in this list.
+  probepi's wire, unplugged at 18:10:32Z on 2026-10-18, read back at 18:31Z as wired, on 31,
+  603 s; the list then reached back to 2026-08-01.
+
+**What it says** — a page (priority 4) for each appearance: a device on 36 or 31 now, or one
+that came and went since the last check, with its name, MAC, how it joined and when; a quiet
+line (priority 2) once a paged device has left; after three checks in a row that could not read
+the controller, one note (priority 3), and one more when it reads again. A message ntfy did
+not take is said again by the next check — the state takes only what was delivered.
+
+**What fails the unit** — a fault of the check's own: an unreadable members or state file, a
+bug; msa2's health row shows it like any failed unit. The controller's trouble — off the
+network, a pin mismatch, an answer it cannot parse — exits 0 and counts toward the note.
+
+**What it cannot see**:
+
+- a device of ours that keeps one MAC on every network (NixMain, WinMain) and visits 36 or 31,
+  then joins another network before the next check — its known row keeps only the last network;
+- a visit while the controller itself is off;
+- a stopped timer: nothing pages for that — `systemctl list-timers lan-stranger` is the look.
+
+```sh
+systemctl start lan-stranger           # a check now, instead of waiting for :33
+journalctl -u lan-stranger -n 20       # one line per finding, then the verdict line
+cat /var/lib/lan-stranger/state.json   # what it has said. Deleted, the next check pages every
+                                       # stranger the known list holds on 36 and 31 again
+# fire the unread branch without asking the controller anything — a wrong pin sends no byte.
+# On a copy of the state, so the drill knows what was said and pages nothing twice:
+M=$(systemctl cat lan-stranger | grep -oP -- '--members \K\S+')
+sudo cp /var/lib/lan-stranger/state.json /run/lan-stranger-drill.json
+sudo OMADA_CERT_SHA256=$(printf '0%.0s' {1..64}) omada-stats --env-file "$ENV" --strangers \
+  --members "$M" --state /run/lan-stranger-drill.json --unread-after 1 \
+  --ntfy https://ntfy.manamesh.org/manamesh-alerts           # -> the note
+sudo omada-stats --env-file "$ENV" --strangers --members "$M" --state /run/lan-stranger-drill.json \
+  --ntfy https://ntfy.manamesh.org/manamesh-alerts           # -> "reads again" (and any stranger)
+sudo rm /run/lan-stranger-drill.json
+```
+
 ## ⭐ After a controller firmware upgrade
 
 1. **Re-pin the certificate.** The controller regenerates its self-signed cert on
@@ -369,7 +423,11 @@ Gated on every PR by `checks.hub-collector-tests` (flake.nix), which copies
 (token cache on tmpfs), not the code. No network required. They pin the behaviours that were wrong at some point and would
 fail *silently* in production: a bad-credentials run reporting an empty result instead of
 erroring, a too-short SNMP window reporting a false 0 bps, a gateway reboot producing a
-negative rate, and secrets leaking into error text.
+negative rate, and secrets leaking into error text. `TestStrangers` drives the stranger check
+end to end against a fake controller and a fake ntfy: one page per appearance, the quiet line,
+a member on the wrong network, the note after three unread checks and never a failed unit for
+them, a page ntfy did not take said again, and nothing asked beyond the three Viewer paths.
+`checks.ntfy-door` reads its `--ntfy` from the unit and sends a page there through the door.
 
 ## Related
 

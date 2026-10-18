@@ -14,6 +14,7 @@ during development and would fail silently in production:
     the network gear (see the guards at the top of omada_stats.py)
 """
 
+import io
 import json
 import os
 import sys
@@ -715,6 +716,261 @@ class TestDeadTokenIsReMinted(unittest.TestCase):
 
         with mock.patch.object(ctrl, "_request", side_effect=fake_request):
             self.assertEqual(ctrl.get("/whatever"), {"ok": 1})
+
+
+class TestStrangers(unittest.TestCase):
+    """`--strangers` (LAN #15): a device on 36 or 31 that members.nix does not name is paged
+    once per appearance, its leaving is a quiet line, and the controller's trouble is a note
+    after three checks — never a failed unit. Each test drives mode_strangers end to end
+    against a fake controller and a fake ntfy."""
+
+    NOW = 1_792_350_000.0                       # 2026-10-18 ~19:00Z
+    NOW_MS = int(NOW * 1000)
+    HOUR = 3600
+    STRANGER = "AA-BB-CC-00-11-22"
+    WIRE = "00-00-5E-00-53-11"                  # probepi's wire on port 4 — no member
+    FORGEPI, HUE, PROBEPI = "00-00-5E-00-53-05", "00-00-5E-00-53-16", "00-00-5E-00-53-12"
+
+    # The fake answers ONLY the three paths the check is allowed — all Viewer-readable,
+    # measured 2026-10-18 — and fails on anything else: the privilege-creep guard again.
+    def _fake_get(self, path, **params):
+        self.asked.append(path)
+        if self.fail:
+            raise self.fail
+        if path.endswith("/sites"):
+            return {"data": [{"siteId": "s1", "name": "home"}]}
+        if path.endswith("/insight/clients"):
+            return self.known_env if self.known_env is not None else \
+                {"totalRows": len(self.known), "data": self.known}
+        if path.endswith("/clients"):
+            return self.active_env if self.active_env is not None else \
+                {"totalRows": len(self.active), "data": self.active}
+        raise AssertionError(f"unexpected call: {path}")
+
+    def _publish(self, title, body, priority, tags):
+        self.tried.append((title, body, priority, tags))
+        if self.ntfy_down:
+            return "URLError: down"
+        self.sent.append((title, body, priority, tags))
+        return None
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.members = os.path.join(self.dir, "members.json")
+        self.state = os.path.join(self.dir, "state.json")
+        with open(self.members, "w") as fh:
+            json.dump({"36": {self.FORGEPI: "forgepi"},
+                       "31": {self.HUE: "hue-bridge", self.PROBEPI: "probepi"}}, fh)
+        self.asked, self.tried, self.sent = [], [], []
+        self.active, self.known = [], []
+        self.active_env = self.known_env = None
+        self.fail, self.ntfy_down = None, False
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def _run(self, now=None):
+        ctrl = _ctrl()
+        with mock.patch.object(ctrl, "get", side_effect=self._fake_get), \
+             mock.patch("sys.stdout", new_callable=io.StringIO):
+            return om.mode_strangers(ctrl, None, self.members, self.state, "http://ntfy.test/t",
+                                     publish=self._publish, now=now or self.NOW)
+
+    def _live(self, mac, vid, wireless=True, **kw):
+        row = {"mac": mac, "vid": vid, "wireless": wireless, "name": kw.pop("name", mac),
+               "ip": kw.pop("ip", f"192.168.{vid}.9"), "uptime": kw.pop("uptime", 600),
+               "lastSeen": self.NOW_MS, "ssid": None if not wireless else kw.pop("ssid", "TestWiFi")}
+        row.update(kw)
+        return row
+
+    def _seen(self, mac, vid, last_ms, wireless=True, name=None):
+        return {"mac": mac, "vid": vid, "wireless": wireless, "lastSeen": last_ms,
+                "name": name or mac, "duration": 600}
+
+    def _home(self):
+        """The members, each on its own network, connected and known."""
+        self.active = [self._live(self.FORGEPI, 36, ssid="HouseWiFi"),
+                       self._live(self.HUE, 31, wireless=False, port=4),
+                       self._live(self.PROBEPI, 31, ssid="SmartWiFi")]
+        self.known = [self._seen(m, v, self.NOW_MS - 86_400_000)
+                      for m, v in ((self.FORGEPI, 36), (self.HUE, 31), (self.PROBEPI, 31))]
+
+    def test_members_at_home_say_nothing(self):
+        self._home()
+        self.assertEqual(self._run(), 0)
+        self.assertEqual(self.tried, [])
+        with open(self.state) as fh:
+            self.assertEqual(json.load(fh)["last_ok_ms"], self.NOW_MS)
+
+    def test_the_first_check_pages_a_visit_that_is_already_over(self):
+        # probepi's wire on port 4, 18:00-18:10Z on 2026-10-18: gone before any check ran.
+        self._home()
+        self.known.append(self._seen(self.WIRE, 31, self.NOW_MS - 50 * 60_000, wireless=False,
+                                     name="probepi"))
+        self._run()
+        self.assertEqual(len(self.sent), 1)
+        title, body, priority, _ = self.sent[0]
+        self.assertEqual(title, "Stranger on 31 (SmartWiFi)")
+        self.assertEqual(priority, 4)
+        self.assertIn(f"probepi {self.WIRE} was on 31 (wired)", body)
+        self.assertIn("gone; not a member", body)
+        self._run(now=self.NOW + self.HOUR)
+        self.assertEqual(len(self.sent), 1)                 # once, not every hour
+
+    def test_one_page_per_appearance_and_a_quiet_line_when_it_leaves(self):
+        self._home()
+        self.active.append(self._live(self.STRANGER, 36, ssid="HouseWiFi", name="phone"))
+        self._run()
+        self.assertEqual([s[2] for s in self.sent], [4])
+        self.assertIn(f"phone {self.STRANGER} on 36 — Wi-Fi HouseWiFi", self.sent[0][1])
+        self.assertEqual(self.sent[0][0], "Stranger on 36 (HouseWiFi)")
+        self._run(now=self.NOW + self.HOUR)                 # still there: nothing new
+        self.assertEqual(len(self.sent), 1)
+        self.active.pop()                                   # gone, and the controller knows when
+        left = self.NOW_MS + int(1.5 * self.HOUR * 1000)
+        self.known.append(self._seen(self.STRANGER, 36, left, name="phone"))
+        self._run(now=self.NOW + 2 * self.HOUR)
+        self.assertEqual([s[2] for s in self.sent], [4, 2])
+        self.assertEqual(self.sent[1][0], "Stranger left 36 (HouseWiFi)")
+        self.assertIn("last seen", self.sent[1][1])
+        self._run(now=self.NOW + 3 * self.HOUR)             # its row lingers: no second page
+        self.assertEqual(len(self.sent), 2)
+
+    def test_a_wired_stranger_names_its_switch_port(self):
+        self._home()
+        self.active.append(self._live(self.STRANGER, 31, wireless=False, port=4))
+        self._run()
+        self.assertIn(f"unnamed {self.STRANGER} on 31 — wired, switch port 4", self.sent[0][1])
+
+    def test_a_return_is_a_new_appearance(self):
+        self._home()
+        self.known.append(self._seen(self.STRANGER, 31, self.NOW_MS - 600_000))
+        self._run()
+        self.assertEqual(len(self.sent), 1)
+        self.known[-1] = self._seen(self.STRANGER, 31, self.NOW_MS + 2 * self.HOUR * 1000)
+        self._run(now=self.NOW + 3 * self.HOUR)
+        self.assertEqual(len(self.sent), 2)
+        self.assertIn("was on 31", self.sent[1][1])
+
+    def test_a_member_on_the_other_network_is_a_stranger_there(self):
+        self._home()
+        self.active[0] = self._live(self.FORGEPI, 31, ssid="SmartWiFi", name="forgepi")
+        self._run()
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("a member of 36 (forgepi)", self.sent[0][1])
+
+    def test_other_networks_are_not_watched(self):
+        self._home()
+        self.active += [self._live("AA-00-00-00-00-01", 30), self._live("AA-00-00-00-00-02", 0),
+                        self._live("AA-00-00-00-00-03", 22, wireless=False),
+                        self._live("AA-00-00-00-00-04", None)]
+        self.known += [self._seen("AA-00-00-00-00-05", 30, self.NOW_MS)]
+        self._run()
+        self.assertEqual(self.tried, [])
+
+    def test_a_visit_from_before_the_last_check_is_not_news(self):
+        self._home()
+        self._run()                                         # the first check, quiet
+        self.known.append(self._seen(self.STRANGER, 31, self.NOW_MS - 2 * self.HOUR * 1000))
+        self._run(now=self.NOW + self.HOUR)
+        self.assertEqual(self.tried, [])
+
+    def test_the_controller_s_trouble_never_fails_the_unit_and_is_noted_once(self):
+        self._home()
+        self.fail = om.OmadaError("GET /sites -> HTTP 503")
+        for n in range(4):
+            self.assertEqual(self._run(now=self.NOW + n * self.HOUR), 0)
+        self.assertEqual([s[2] for s in self.sent], [3])    # the third, and only the third
+        self.assertIn("3 checks in a row", self.sent[0][1])
+        self.assertIn("HTTP 503", self.sent[0][1])
+        self.fail = None
+        self._run(now=self.NOW + 4 * self.HOUR)
+        self.assertEqual(self.sent[1][0], "Stranger check reads the controller again")
+        with open(self.state) as fh:
+            self.assertEqual(json.load(fh)["unread"], {})
+        self._run(now=self.NOW + 5 * self.HOUR)
+        self.assertEqual(len(self.sent), 2)
+
+    def test_a_short_outage_is_forgotten_in_silence(self):
+        self._home()
+        self.fail = OSError("No route to host")
+        self._run()
+        self._run(now=self.NOW + self.HOUR)
+        self.fail = None
+        self._run(now=self.NOW + 2 * self.HOUR)
+        self.assertEqual(self.tried, [])
+        self.fail = OSError("No route to host")
+        self._run(now=self.NOW + 3 * self.HOUR)             # the count started again
+        self.assertEqual(self.tried, [])
+
+    def test_a_pin_mismatch_is_unread_too(self):
+        self.fail = om.CertPinError("pin mismatch")
+        self.assertEqual(self._run(), 0)
+        with open(self.state) as fh:
+            self.assertIn("CertPinError", json.load(fh)["unread"]["reason"])
+
+    def test_a_shape_it_cannot_read_is_unread_never_fine(self):
+        for active_env, known in (({"data": "nope", "totalRows": 1}, []),
+                                  ({"data": [{"name": "no mac"}], "totalRows": 1}, []),
+                                  (None, [{"mac": self.STRANGER, "vid": 31}])):
+            self.setUp()
+            self.active_env, self.known = active_env, known
+            self.assertEqual(self._run(), 0)
+            with open(self.state) as fh:
+                state = json.load(fh)
+            self.assertEqual(state["unread"]["checks"], 1, active_env)
+            self.assertNotIn("last_ok_ms", state)
+            self.tearDown()
+
+    def test_a_page_that_did_not_go_out_is_said_by_the_next_check(self):
+        self._home()
+        self.known.append(self._seen(self.STRANGER, 31, self.NOW_MS - 600_000))
+        self.ntfy_down = True
+        self.assertEqual(self._run(), 0)
+        self.assertEqual((len(self.tried), self.sent), (1, []))
+        self.ntfy_down = False
+        self._run(now=self.NOW + self.HOUR)
+        self._run(now=self.NOW + 2 * self.HOUR)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_a_fault_of_its_own_fails_the_unit(self):
+        self._home()
+        with open(self.members, "w") as fh:
+            json.dump({"36": {"00-00-5e-00-53-05": "forgepi"}}, fh)   # not as the controller writes it
+        with self.assertRaises(ValueError):
+            self._run()
+        self.setUp()
+        with open(self.state, "w") as fh:
+            fh.write("{ torn")
+        with self.assertRaises(ValueError):
+            self._run()
+
+    def test_it_asks_for_nothing_above_viewer(self):
+        self._home()
+        self._run()
+        self.assertEqual(sorted({p.rsplit("/", 1)[-1] for p in self.asked}),
+                         ["clients", "sites"])
+        self.assertTrue(any(p.endswith("/insight/clients") for p in self.asked))
+        for path in self.asked:
+            self.assertNotIn("/gateways/", path)
+            self.assertNotIn("/internet", path)
+
+    def test_a_crowd_is_one_bounded_page(self):
+        self._home()
+        self.active += [self._live(f"AA-BB-CC-00-00-{i:02X}", 31) for i in range(20)]
+        self._run()
+        self.assertEqual(len(self.sent), 1)
+        title, body, _, _ = self.sent[0]
+        self.assertEqual(title, "20 strangers on 31 (SmartWiFi)")
+        self.assertLessEqual(len(body.splitlines()), om.STRANGER_PAGE_LINES + 2)
+        self.assertIn("12 more", body)
+        self.assertLess(len(body.encode()), 2000)
+
+    def test_the_mode_refuses_to_run_without_its_three_paths(self):
+        with mock.patch.dict(os.environ, {"OMADA_HOST": "h", "OMADA_CERT_SHA256": "ab" * 32}), \
+             mock.patch("sys.stderr", new_callable=io.StringIO):
+            self.assertEqual(om.main(["--strangers", "--members", self.members]), 2)
 
 
 class TestTokenCacheLocation(unittest.TestCase):

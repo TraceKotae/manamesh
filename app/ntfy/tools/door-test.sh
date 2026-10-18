@@ -20,9 +20,9 @@
 #      413 and nothing of it is kept: POST and PUT, with a length and without one, HTTP/1.1 and HTTP/2,
 #      in one piece and in drips;
 #   2. the rule's own edge: a body of exactly the cap is taken, one byte more is not;
-#   3. a page still reaches the phone: each of the four publishers of pages — the press, Gatus, the
-#      games reaper, nas's Pi watchdog — has its declared address read from where it is declared, and
-#      a page of 2000 bytes sent there the way that publisher sends it is taken and kept;
+#   3. a page still reaches the phone: each of the five publishers of pages — the press, Gatus, the
+#      games reaper, nas's Pi watchdog, msa2's stranger check — has its declared address read from where
+#      it is declared, and a page of 2000 bytes sent there the way that publisher sends it is taken and kept;
 #   4. no spelling of a page door's address puts a page on a poke topic, and a GitLab event sent to the
 #      root, where ntfy's own JSON goes, is answered 400 for lack of a topic;
 #   5. the two contrasts: the same config with the cap taken out must let the 2000 bytes onto a poke
@@ -36,7 +36,7 @@
 # What it cannot see: TLS (the certificate lines are dropped, so HTTP/2 is spoken without it), and what
 # GitLab does with a 413 — it backs the hook off, by its own documentation; not fired here.
 set -euo pipefail
-: "${nginxStart:?}" "${ntfyStart:?}" "${pressTopic:?}" "${piWatchScript:?}" "${gatusConfig:?}" "${reaperFlow:?}"
+: "${nginxStart:?}" "${ntfyStart:?}" "${pressTopic:?}" "${piWatchScript:?}" "${gatusConfig:?}" "${reaperFlow:?}" "${strangerStart:?}"
 
 say() { echo "$*"; }
 # To stderr: some of what fails here runs inside a `$(…)`, which would keep a word said on stdout to itself —
@@ -123,10 +123,13 @@ expect() { # <code> <sizes held afterwards, '' for none> <topic> <what it is> <c
   [ "$has" = "$want" ] || fail "$what: answered $got, and ntfy holds '$has' for $topic, want '$want'"
   printf '  %-78s %s, holds [%s]\n' "$what" "$got" "$has"
 }
-# The same, said and not judged — for what the rule does not stop.
+# The same, said and not judged — for what the rule does not stop. A 429 is ntfy's rate limit for this
+# client, not an answer to the probe: it could not look, so the run stops — fired 2026-10-18, when a fifth
+# page publisher spent the budget and two of these lines read "429, holds []" under a GREEN.
 seen() { # <topic> <what it is> <curl arguments…>
   local topic=$1 what=$2 got; shift 2
   got=$(curl -s -o /dev/null -w '%{http_code}' -m 20 "$@") || true
+  [ "$got" != 429 ] || fail "$what: answered 429 — ntfy's rate limit for one client, so the probe could not look; this run asks one ntfy too much (give the section an 'up' of its own)"
   printf '  %-78s %s, holds [%s]\n' "seen, not judged: $what" "$got" "$(held "$topic")"
 }
 drips() { for _ in $(seq 1 20); do bytes 100; sleep 0.05; done; }   # 2000 bytes, a hundred at a time
@@ -159,6 +162,9 @@ expect 200 "$cap" edge "exactly $cap bytes" --data-binary "$(bytes "$cap")" "$FR
 expect 413 "$cap" edge "$((cap + 1)) bytes" --data-binary "$(bytes $((cap + 1)))" "$FRONT/edge"
 
 # ---- 3: every publisher of pages, at the address it declares ------------------------------------------
+# An ntfy of its own from here on: one ntfy answers one client ~60 requests at once (its default burst),
+# and sections 1-4 with what the rule does not stop ask more than that.
+up pages
 say
 say "== 3. a page of 2000 bytes at each page publisher's declared address"
 door_of() { # <address> <whose> -> its path, which must be one of the config's page doors
@@ -209,6 +215,12 @@ case " $doors " in *" /$gatus_topic "*) ;; *) fail "Gatus's alerts go to the top
 alert=$(python3 -c 'import json, sys; print(json.dumps({"topic": sys.argv[1], "title": "Gatus: services/x", "message": "a" * 2000, "tags": ["rotating_light"], "priority": 4}))' "$gatus_topic")
 expect 200 "2000 2000 2000" "$gatus_topic" "Gatus: ntfy's JSON of ${#alert} bytes to the root, for $gatus_topic" -H 'Content-Type: application/json' --data-binary "$alert" "$FRONT/"
 
+stranger_url=$(printf '%s' "$strangerStart" | grep -o -E -- '--ntfy [^ ]+' | sed 's/^--ntfy //' | sort -u)
+[ "$(printf '%s\n' "$stranger_url" | grep -c .)" = 1 ] || fail "msa2's stranger check names not exactly one ntfy address: '$stranger_url'"
+stranger=$(door_of "$stranger_url" "msa2's stranger check (hosts/msa2/omada-stats.nix, lan-stranger's --ntfy)")
+before=$(held "${stranger#/}") || fail "ntfy could not be asked what it holds for ${stranger#/}"
+expect 200 "${before:+$before }2000" "${stranger#/}" "msa2's stranger check: text with a title to $stranger" -X POST -H 'X-Title: Stranger on 31 (SmartWiFi)' -H 'X-Priority: 4' -H 'X-Tags: warning' --data-binary @"$d/b2000" "$FRONT$stranger"
+
 # ---- 4: no way round by a spelling, and the root is no door for an event -------------------------------
 say
 say "== 4. no spelling of a page door puts a page on a poke topic"
@@ -244,4 +256,4 @@ expect 413 9 shapes-2 "no buffering: 2000 bytes without a length, one piece — 
 down
 
 say
-say "door-test: GREEN — $("$ngx" -v 2>&1 | sed 's/^nginx version: //') in front of $(basename "$(dirname "$(dirname "$ntfy")")" | sed -E 's/^[a-z0-9]{32}-//'): a poke topic takes $cap bytes and no more, by every way a body is sent ($held_rule publishes read back from ntfy), each of the four publishers of pages has a door that takes its page, and both contrasts opened their hole"
+say "door-test: GREEN — $("$ngx" -v 2>&1 | sed 's/^nginx version: //') in front of $(basename "$(dirname "$(dirname "$ntfy")")" | sed -E 's/^[a-z0-9]{32}-//'): a poke topic takes $cap bytes and no more, by every way a body is sent ($held_rule publishes read back from ntfy), each of the five publishers of pages has a door that takes its page, and both contrasts opened their hole"
