@@ -26,7 +26,8 @@ in
     scanned=0 walks=0 ready=""
     while :; do
       walks=$((walks + 1))
-      start=$(date +%s)
+      start_ns=$(date +%s%N)
+      start=$((start_ns / 1000000000))
       # Every folder whose mtime moved since the last walk that finished — a file added, removed or
       # renamed moves its own folder's mtime, never its parents' — and on a first run every folder.
       # The mark is set a minute back: the tank's mtimes come from nas's clock, and a folder
@@ -67,8 +68,11 @@ ${waitReady}
       done
       mv ${dir}/walk ${dir}/walked
       # A receipt that landed while this walk ran rang into a running unit and was dropped: walk
-      # again. Bounded — a session rendering back to back is caught by its next ring anyway.
-      if [ "$(stat -c %Y ${receipts} 2>/dev/null || echo 0)" -lt "$start" ] || [ "$walks" -ge 5 ]; then
+      # again. Bounded — a session rendering back to back is caught by its next ring anyway. To the
+      # nanosecond: the receipt that rang lands in the same second the walk starts, and in whole
+      # seconds it read as a new one until the clock ticked [measured 2026-10-18: `4-walks` for one ring].
+      landed=$(stat -c %.9Y ${receipts} 2>/dev/null) || landed=0
+      if [ "''${landed/./}" -le "$start_ns" ] || [ "$walks" -ge 5 ]; then
         break
       fi
     done

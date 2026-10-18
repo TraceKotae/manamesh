@@ -178,12 +178,21 @@ pkgs.runCommand "imagegen-nextcloud-ring-tests" { nativeBuildInputs = [ pkgs.jq 
     run
   fi
 
-  # A receipt that lands mid-walk (it rang into a running unit) walks again, and the walks are bounded.
+  # The receipt that rang lands a moment before the walk starts, in the same second: it is not a
+  # reason to walk again [measured 2026-10-18 on msa2: whole seconds made one ring `4-walks`].
+  quiet; run
+  : > "$RING_ROOT/library/keep1.png"
+  touch "$RING_RECEIPTS"
+  run
+  is "the receipt that rang: one walk" "$(field result) $(field detail)" "ok 1-walks"
+  touch -d "@$hour_ago" "$RING_RECEIPTS"
+
+  # A receipt that lands mid-walk (it rang into a running unit) walks again, once, and walks are bounded.
   quiet; run
   : > "$RING_ROOT/library/keep2.png"
   STUB_TOUCH=$RING_RECEIPTS run
-  is "a ring mid-walk: walked again" "$(field detail | grep -cE '^[2-5]-walks$')" 1
-  is "a ring mid-walk: the folder told again" "$(grep -c "^${nc}/library$" "$STUB_DIR/scanned")" "$(field detail | cut -d- -f1)"
+  is "a ring mid-walk: walked once more" "$(field result) $(field detail)" "ok 2-walks"
+  is "a ring mid-walk: the folder told again" "$(grep -c "^${nc}/library$" "$STUB_DIR/scanned")" 2
   touch -d "@$hour_ago" "$RING_RECEIPTS"
   quiet; run
   : > "$RING_ROOT/library/keep3.png"
