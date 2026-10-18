@@ -782,6 +782,14 @@
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
 
+        # The imagegen Nextcloud ring (ADR-0094): every branch of its walk and its ExecStopPost
+        # record against a stub docker — a scan Nextcloud refuses with exit 0, the pod down, a
+        # Nextcloud not ready, the tank away, a folder the walk cannot read, a ring mid-walk, a
+        # killed walk — and each record read back by the imagegen-lane check that judges it.
+        imagegen-nextcloud-ring-tests = import ./hosts/msa2/imagegen-nextcloud-ring-tests.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        };
+
         # tts-lane-check unit tests (the `services_tts-lane` verdict — ADR-0043's wedged-lane
         # compensator, re-keyed by ADR-0085 §7). Nothing here can be manufactured on the
         # estate: a wedged render, a card that never comes back, an hours-long queue wait.

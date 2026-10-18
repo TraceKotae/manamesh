@@ -3,7 +3,8 @@
 
 Run by hosts/msa2/imagegen-lane-reporter.nix every ~5 min:
 
-    imagegen-lane-check /var/lib/imagegen/state/session.json /var/lib/hoststats/latest.json imagegen 43200
+    imagegen-lane-check /var/lib/imagegen/state/session.json /var/lib/hoststats/latest.json imagegen 43200 \
+        /var/lib/imagegen-nextcloud-ring/state.json
 
 Prints ONE line on stdout: empty = healthy, anything else = the error string Gatus shows. Exit 0
 either way; a crash exits non-zero and the reporter pushes `checker-crashed` (the tts-lane-check
@@ -31,6 +32,16 @@ Verdicts, in the order they are tested:
   session-<reason>-<N>m-<id>              the last session ended by the ENGINE's fault, recently
   selftest-DIFFERENT-<N>h                 one seed drew two pictures — stays red until a self-test passes
   selftest-unread-<N>m                    the self-test could not look, recently
+and, from the Nextcloud ring's own record (ADR-0094, hosts/msa2/imagegen-nextcloud-ring.nix):
+  ring-unread-<Error> / ring-unstamped    the record exists and could not be read
+  ring-silent-<N>m                        no run for an hour: the ring and its 15-min backstop are not running
+  ring-failed-<N>m-<detail>               telling Nextcloud has failed for 20 min — renders stop showing up
+  ring-deferred-<N>m-<detail>             Nextcloud (or the tank) not there to be told for two hours
+  ring-result-<x>                         a result this check does not know — a refusal, never fine
+
+THE RING IS BOUNDED BECAUSE THIS ROW PAGES ON ITS FIRST RED PUSH. A deploy, a Nextcloud restart or a
+single failed scan is retried by the next ring or the backstop before it can page; no record at all is
+a ring that has never run (the first minutes after its deploy) and is not red.
 
 ABSENT IS NOT FAILED. No state file at all is a pod that has never started (a fresh box, a first
 deploy) and is not this alarm's business — the door's own Gatus row covers a pod that is down.
@@ -43,6 +54,7 @@ runtime gives wrong answers (hosts/msa2/dgpu.md), and only a passing self-test t
 
 import datetime
 import json
+import re
 import sys
 import time
 
@@ -68,6 +80,11 @@ AGREE_GRACE_S = 300
 FAILED_WINDOW_S = 1800
 ENGINE_FAULTS = ("crashed", "refused")
 HOLDING = ("starting", "up", "draining", "stopping", "selftest")
+# The Nextcloud ring runs on every receipt and on a backstop 15 min after its last run ended.
+RING_SILENT_S = 3600        # four backstops missed
+RING_FAILED_S = 1200        # failing since before a backstop could have cleared it
+RING_DEFERRED_S = 7200      # Nextcloud or the tank not there to be told for two hours
+RING_RESULTS = ("ok", "failed", "deferred")
 
 
 def _snapshot_queue(snap_path, now):
@@ -91,8 +108,47 @@ def _snapshot_queue(snap_path, now):
     return queue, taken, ""
 
 
-def verdict(state_path, snap_path, who, max_s, now=None):
+def _safe(text, limit=60):
+    """A detail the ring recorded, made fit for Gatus's error string (and the reporter's URL)."""
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", str(text or ""))[:limit].strip("-") or "none"
+
+
+def _ring(ring_path, now):
+    """The Nextcloud ring's own record (ADR-0094): '' or one verdict."""
+    if ring_path is None:
+        return ""
+    try:
+        with open(ring_path) as fh:
+            r = json.load(fh)
+    except FileNotFoundError:
+        return ""                      # never ran: the minutes after its deploy, or a fresh box
+    except (OSError, ValueError) as exc:
+        return "ring-unread-%s" % type(exc).__name__
+    if not isinstance(r, dict) or not isinstance(r.get("at"), int):
+        return "ring-unstamped"
+    quiet = int(now - r["at"])
+    if quiet > RING_SILENT_S:
+        return "ring-silent-%dm" % (quiet // 60)
+    result = r.get("result")
+    if result not in RING_RESULTS:
+        return "ring-result-%s" % _safe(result)
+    if result == "ok":
+        return ""
+    since = r.get("pending_since")
+    if not isinstance(since, int):
+        return "ring-%s-unstamped" % result
+    bound = RING_FAILED_S if result == "failed" else RING_DEFERRED_S
+    if now - since > bound:
+        return "ring-%s-%dm-%s" % (result, (now - since) // 60, _safe(r.get("detail")))
+    return ""
+
+
+def verdict(state_path, snap_path, who, max_s, now=None, ring_path=None):
     now = time.time() if now is None else now
+    return ",".join(v for v in (_session(state_path, snap_path, who, max_s, now), _ring(ring_path, now)) if v)
+
+
+def _session(state_path, snap_path, who, max_s, now):
     try:
         with open(state_path) as fh:
             st = json.load(fh)
@@ -161,10 +217,10 @@ def verdict(state_path, snap_path, who, max_s, now=None):
 
 
 def main(argv):
-    if len(argv) != 4:
-        sys.stderr.write("usage: imagegen-lane-check STATE_FILE HOSTSTATS SESSION_WHO SESSION_MAX_S\n")
+    if len(argv) != 5:
+        sys.stderr.write("usage: imagegen-lane-check STATE_FILE HOSTSTATS SESSION_WHO SESSION_MAX_S RING_STATE\n")
         return 2
-    print(verdict(argv[0], argv[1], argv[2], int(argv[3])))
+    print(verdict(argv[0], argv[1], argv[2], int(argv[3]), ring_path=argv[4]))
     return 0
 
 

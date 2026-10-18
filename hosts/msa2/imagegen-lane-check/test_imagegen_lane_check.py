@@ -242,8 +242,81 @@ class TestSeveralAtOnce(_Fixture):
         self.assertFalse(any(c in v for c in " &?#\n"), v)
 
     def test_the_command_line(self):
-        self.assertEqual(chk.main([self.state, self.snap, WHO]), 2)
-        self.assertEqual(chk.main([self.state, self.snap, WHO, str(MAX_S)]), 0)
+        ring = os.path.join(self.dir, "ring.json")
+        self.assertEqual(chk.main([self.state, self.snap, WHO, str(MAX_S)]), 2)   # the ring's record is not optional
+        self.assertEqual(chk.main([self.state, self.snap, WHO, str(MAX_S), ring]), 0)
+
+
+class TestTheNextcloudRing(_Fixture):
+    """The ring's own record (ADR-0094). The records themselves are the ring's: its build-time test
+    (hosts/msa2/imagegen-nextcloud-ring-tests.nix) feeds every one it writes back through _ring."""
+
+    def setUp(self):
+        super().setUp()
+        self.ring = os.path.join(self.dir, "ring.json")
+
+    def _record(self, result="ok", at_ago=60, since_ago=None, detail="1-walks", last_ok_ago=60):
+        with open(self.ring, "w") as fh:
+            json.dump({"schema": "imagegen-nextcloud-ring/v1", "at": NOW - at_ago, "result": result, "detail": detail,
+                       "folders": 1, "last_ok": None if last_ok_ago is None else NOW - last_ok_ago,
+                       "pending_since": None if since_ago is None else NOW - since_ago}, fh)
+
+    def _verdict(self):
+        return chk.verdict(self.state, self.snap, WHO, MAX_S, now=NOW, ring_path=self.ring)
+
+    def test_a_ring_that_never_ran_is_not_red(self):
+        self.assertEqual(self._verdict(), "")
+
+    def test_a_walk_that_told_nextcloud_is_healthy(self):
+        self._record()
+        self.assertEqual(self._verdict(), "")
+
+    def test_an_unreadable_record(self):
+        with open(self.ring, "w") as fh:
+            fh.write("{not json")
+        self.assertEqual(self._verdict(), "ring-unread-JSONDecodeError")
+
+    def test_a_record_without_a_stamp(self):
+        with open(self.ring, "w") as fh:
+            json.dump({"result": "ok"}, fh)
+        self.assertEqual(self._verdict(), "ring-unstamped")
+
+    def test_no_run_for_an_hour_is_a_ring_that_is_not_running(self):
+        self._record(at_ago=chk.RING_SILENT_S + 60)
+        self.assertEqual(self._verdict(), "ring-silent-61m")
+
+    def test_one_failed_scan_waits_for_the_backstop_before_it_pages(self):
+        # Literal seconds, never the constant: the backstop retries 15 min (+ up to 30 s) after a run
+        # ends, so a failure 16 min old may still be cleared — and this row pages on its first red.
+        self._record("failed", since_ago=16 * 60, detail="Path not found: /daniel/files/Imagegen/work")
+        self.assertEqual(self._verdict(), "")
+
+    def test_a_failure_the_backstop_did_not_clear_reds_and_says_why(self):
+        self._record("failed", since_ago=1500, detail="Path not found: /daniel/files/Imagegen/work", last_ok_ago=1600)
+        self.assertEqual(self._verdict(), "ring-failed-25m-Path-not-found-daniel-files-Imagegen-work")
+
+    def test_a_nextcloud_that_is_away_is_a_deferral_for_a_while(self):
+        self._record("deferred", since_ago=3600, detail="nextcloud-not-ready", last_ok_ago=3700)
+        self.assertEqual(self._verdict(), "")
+
+    def test_a_deferral_has_a_bound(self):
+        self._record("deferred", since_ago=chk.RING_DEFERRED_S + 120, detail="nextcloud-app-not-running", last_ok_ago=None)
+        self.assertEqual(self._verdict(), "ring-deferred-122m-nextcloud-app-not-running")
+
+    def test_a_pending_result_without_its_stamp_is_not_trusted(self):
+        self._record("failed", since_ago=None)
+        self.assertEqual(self._verdict(), "ring-failed-unstamped")
+
+    def test_a_result_this_check_does_not_know_is_a_refusal(self):
+        self._record("partly ok?")
+        self.assertEqual(self._verdict(), "ring-result-partly-ok")
+
+    def test_it_is_carried_beside_the_session_and_stays_safe_for_gatus(self):
+        self._state("asleep", last_end={"at": NOW - 60, "session": "fedcba987654", "reason": "crashed"})
+        self._record("failed", since_ago=1500, detail="a & b? #c\nd")
+        v = self._verdict()
+        self.assertEqual(v, "session-crashed-1m-fedcba98,ring-failed-25m-a-b-c-d")
+        self.assertFalse(any(c in v for c in " &?#\n"), v)
 
 
 class TestTheContract(unittest.TestCase):

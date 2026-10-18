@@ -37,7 +37,8 @@
     ./backup-reporter.nix # push the night's Kopia backup status to Gatus — the ADR-0033 backup seam
     ./tts-lane-reporter.nix # push tts-portal lane health (wedged-job / stalled-worker) to Gatus (ADR-0043)
     ./gpu-hold-reporter.nix # push the R9700's hold health (failed wake / awake with nobody holding it) to Gatus (ADR-0083 §5)
-    ./imagegen-lane-reporter.nix # push imagegen's session health (abandoned / wedged / engine-ended session, self-test) to Gatus (ADR-0088 §5)
+    ./imagegen-lane-reporter.nix # push imagegen's session health (abandoned / wedged / engine-ended session, self-test, the Nextcloud ring) to Gatus (ADR-0088 §5)
+    ./imagegen-nextcloud-ring.nix # a finished prompt rings, and Nextcloud is told about the folders it changed on the tank (ADR-0094)
     ./meshcanary-reporter.nix # bounce the meshcanary sidecar + push fresh-handshake health to Gatus (ADR-0072)
     ./container-fence-reporter.nix # ask the container fence whether it holds — its hooks, one real knock — and push that to Gatus (ADR-0068)
     ./lan-accept-reporter.nix # read every box's LAN-side firewall back with the gate's walk and push the verdict to Gatus (ADR-0068 #9)
