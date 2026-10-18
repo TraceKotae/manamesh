@@ -3,18 +3,18 @@
 **Posture (since 2026-08-18, live since the first full press that evening):** the
 estate updates by **the press** — `manamesh-update.service` on msa2, fired by the hub
 wall button (a timer waits on [[boot-counting]]). One press resolves `nix flake
-update` across all six repos (manamesh + nixci/wallpi/forgepi/watchpi/buildpi — every
-input in every repo since 2026-09-02, the six-repo section below), plus the **path-ruled picker** (below) over the
+update` across all seven repos (manamesh + nixci/wallpi/forgepi/watchpi/buildpi/probepi — every
+input in every repo since 2026-09-02, probepi's since it joined on 2026-10-17; the seven-repo section below), plus the **path-ruled picker** (below) over the
 declared `pullImage` recipes, into one MR per repo that moved; gates them, sha-merges
 manamesh under the **stage-only marker** (hosts `boot`, nothing activates) — rebasing and
 re-gating first if a foreign sha landed while the gate ran ([[press-merge-rebase]], the
 rebase paragraph below) — backs up everything, then activates by reboot waves nas → kopia
 → msa2 and drains Gatus green.
 **That is round 1 — x86.** Since 2026-08-25 the press is **one button, two rounds, split
-by architecture** ([[press-arch-round-split]], ADR-0078 amendment): the four Pi repos'
+by architecture** ([[press-arch-round-split]], ADR-0078 amendment): the five Pi repos'
 MRs are gated alongside everyone's but merge only in **round 2**, after round 1 has
 certified green — `manamesh-update-pi-round.service` merges wallpi → watchpi → buildpi →
-forgepi and watches each box to a verdict of its own from buildpi's manifest and the
+probepi → forgepi and watches each box to a verdict of its own from buildpi's manifest and the
 box's own `pihealth` (never Gatus): landed and rebooted (`committed`), or deferred
 (dark), or red by name (`reverted`, a box booted but never committed). So the
 forge and Gatus are never being updated while they certify, and `6-done` means what it
@@ -324,10 +324,10 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   refuses by name** if any of it is off the PATH — a config error is a refuse, never a wait.
   Teach `hosts/msa2/update-press.nix`'s wrapper and the table together.
 
-## The press moves six repos ([[press-six-repo-resolve]], closed 2026-08-22)
+## The press moves seven repos ([[press-six-repo-resolve]], closed 2026-08-22; probepi the seventh since 2026-10-17)
 
-One press resolves manamesh + five siblings — nixci, wallpi, forgepi, watchpi
-(prebuilt lane), buildpi (on-box lane: the builder must not need the builder; its
+One press resolves manamesh + six siblings — nixci, wallpi, forgepi, watchpi and
+probepi (prebuilt lane; probepi since 2026-10-17, ADR-0093), buildpi (on-box lane: the builder must not need the builder; its
 self-update DEFERS visibly until its own pibuilder-built system is served, then
 switches by pure substitution — proven on the first round: "0 glue derivations
 build locally"). Each sibling gets its own gated, sha-pinned MR on its own GitLab;
@@ -335,7 +335,7 @@ the receipt names every repo's outcome. First full round ran 2026-08-22
 (07:49–09:27Z; receipts in the done/ chronicle).
 
 **Two rounds since 2026-08-25** ([[press-arch-round-split]]): nixci (x86) merges in
-round 1 at `4-siblings` as before; the four aarch64 repos are held `gated` and merge in
+round 1 at `4-siblings` as before; the five aarch64 repos are held `gated` and merge in
 round 2, after `6-done`. The state file carries the round under `pi_round` — `point`
 (`7-pi-merge` → `7-pi-lane` → `7-pi-done`), `verdict`, and one `boxes.<pi>` entry with
 its stage (`gated` → `merged` → `waiting-builder` → `building` → `built` →
@@ -407,8 +407,8 @@ FIRMWARE is the watchpi repo's own U-Boot build (`sysboot` + a one-shot bootcmd,
 in sync by `uboot-sync`), `extlinux.conf`'s DEFAULT is the committed generation, a
 switch writes `trial.conf`, and `reboot-tryboot` plants a flag *file* U-Boot deletes
 before booting the trial once. Same spelling, same `pihealth` fields, same health
-vocabulary (sshd, netbird, gatus, pihealth-server). All four Pis: a plain reboot boots
-the committed generation.
+vocabulary (sshd, netbird, gatus, pihealth-server). probepi carries watchpi's U-Boot shape
+since 2026-10-17 (ADR-0093). All five Pis: a plain reboot boots the committed generation.
 
 ## The Pi lane — buildpi builds, the boxes download (ADR-0078, live estate-wide since 2026-08-22)
 
@@ -456,8 +456,9 @@ wait, no alignment hold.
 - **Break-glass (the narrowed ADR-0060 invariant)**: a dead msa2/buildpi pauses Pi
   *updates* only. Any Pi can still take an update by hand the old way — clone its
   repo on the box, `nixos-rebuild switch --flake` — or via the watchpi runbook's
-  msa2-side `nix copy` lane (drilled post-cutover 2026-08-22). All four aarch64
-  hosts are consumers since 2026-08-22 ([[buildpi-prebuilt-systems]], closed).
+  msa2-side `nix copy` lane (drilled post-cutover 2026-08-22). All five aarch64
+  hosts are consumers — the first four since 2026-08-22 ([[buildpi-prebuilt-systems]],
+  closed), probepi from its first landing on 2026-10-17.
 
 ## Still manual until their own migrations land
 
@@ -938,7 +939,7 @@ chore that follows in session 25.
 
 ### 7 · The sibling repos' non-nixpkgs inputs — 3 boxes
 
-Since 2026-09-02 the press resolves EVERY input in the four Pi repos (`update_inputs = [ ]`
+Since 2026-09-02 the press resolves EVERY input in the Pi repos, probepi's too since 2026-10-17 (`update_inputs = [ ]`
 in `hosts/msa2/update-press.nix` — [[pi-repos-resolve-all-inputs]]), as it always did for
 nixci; before that the Pi lists named nixpkgs (and, from 2026-08-28, the vendor input) and
 nothing else moved. Measured from each repo's `flake.lock` on `main`, 2026-08-23;
@@ -1255,9 +1256,9 @@ above and run the watcher once the row has moved.
 ### A rebase in the state file is normal — it means someone else landed ([[press-merge-rebase]])
 
 `4-merge: manamesh: main moved under the gate — rebasing (1/2) and re-gating` is the press
-handling a sha that landed on `main` while its own MR was gating. Three of the six repos it
+handling a sha that landed on `main` while its own MR was gating. Four of the seven repos it
 merges into are fast-forward-only (`architecture/manamesh`, `manamesh/nixci`,
-`architecture/wallpi` — read 2026-09-03), so a foreign landing leaves the press's branch
+`architecture/wallpi` — read 2026-09-03; `architecture/probepi` — read 2026-10-18), so a foreign landing leaves the press's branch
 behind and GitLab refuses the merge with 405 and `detailed_merge_status: need_rebase`. The
 press rebases server-side, waits for the NEW head's own pipeline, and merges that — twice
 at most, then it stops and says so, leaving the MR open. Cost: one extra gate (~2 min).
