@@ -203,7 +203,8 @@ above). What each answered on 2026-10-17 and 2026-10-18 ([[lan-printing-local]];
   2026-10-18 (Daniel): MQTT on 8883 and FTPS on 990, as the A1 — but its FTPS data connections
   use extended passive mode on a port drawn at random from 50000–50100, Bambu's documented
   range (nine listings from probepi, in a row and four at once); 3000 and 3002, as the A1; and
-  two camera ports, 322 (RTSP over TLS, the camera of Bambu's X1 class) and 6000. It announces
+  two camera ports, 322 (RTSP over TLS, the camera of Bambu's X1 class) and 6000 — Bambu Studio's
+  view opened both (probepi's counters, 2026-10-18). It announces
   itself every ~5 s and answers a direct search, but no ping (from probepi).
 
 In cloud mode Bambu Studio sends a job through Bambu's cloud even with the printer's own path
