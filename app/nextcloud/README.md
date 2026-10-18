@@ -114,6 +114,21 @@ install and on every version upgrade, which would silently revert a baked patch 
   already migrated — re-pinning the old image would face a newer schema. Serve, and shout.
 - **After an NC major upgrade, check for it:** `docker logs nextcloud-app | grep adr0064` should say
   `applied` or `already applied`. It is also the first thing to check if media rescans go quiet.
+- **The patch fails Nextcloud's code integrity check, by design.** It changes a file of an app
+  Nextcloud ships and signs, so the check lists `webhook_listeners` →
+  `lib/BackgroundJobs/WebhookCall.php` as `INVALID_HASH`, and the admin overview says *"Some files
+  have not passed the integrity check"*. Since 35.0.2 a daily job re-runs the check and emails the
+  admins whenever its result changes (*"The code integrity check result has changed"*) — first on
+  2026-10-18, and again at any later change, an upstream edit of that file included. For the first
+  minutes after an upgrade the stored result reads clean: the upgrade's own check runs before this
+  hook, and the daily job re-checks at the next cron pass. To confirm the patch is the only entry,
+  read the stored result — `docker exec -u 33 nextcloud-app php occ config:app:get core
+  oc.integritycheck.checker` (`occ integrity:check-*` re-runs the check and replaces it) — and
+  diff the live file against the image's copy: `docker exec nextcloud-app diff
+  /usr/src/nextcloud/apps/webhook_listeners/lib/BackgroundJobs/WebhookCall.php
+  /var/www/html/apps/webhook_listeners/lib/BackgroundJobs/WebhookCall.php` must print the one
+  inserted line and nothing else. Nothing on the estate reads the result yet
+  ([[nextcloud-integrity-own-patch]]).
 - **On a version move the reconcilers WAIT, and none of them can fail the switch** (2026-09-03,
   [[nextcloud-webhook-readiness-defer]], from the 2026-08-17 outage recorded in
   [[nextcloud-upgrade-rollback-door]]). `nextcloud-webhooks` re-runs whenever the pod's declared
