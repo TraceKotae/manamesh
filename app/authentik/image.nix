@@ -47,10 +47,10 @@ let
 in
 pkgs.dockerTools.pullImage {
   imageName = "ghcr.io/goauthentik/server";
-  imageDigest = "sha256:ab9b4e8cc4ab3f8d1198d2db6aeea66bafea1963b3f2843589e0d163f97d9849";
-  hash = "sha256-uigJgK1N+hvvUdXKXDz8qpj4nnnhQaj9mmy3w9ybvMk=";
+  imageDigest = "sha256:e7226ae116dac5aa0a5643803e735b010038f492c401e08e16b3bf1ac54c090c";
+  hash = "sha256-mgMEr7PIrxXR5i8Sbx0hl1umkbn7NKWt+MIjtDk/FzQ=";
   finalImageName = "goauthentik-server";
-  finalImageTag = "2026.8.3-ab9b4e8cc4ab";
+  finalImageTag = "2026.8.4-e7226ae116da";
   os = "linux";
   arch = "amd64";
 }

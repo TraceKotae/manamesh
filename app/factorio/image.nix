@@ -87,10 +87,10 @@ let
 in
 pkgs.dockerTools.pullImage {
   imageName = "factoriotools/factorio";
-  imageDigest = "sha256:e157a3d8289f905b32e6da535a13775bbc88361e8b583b3963989baf65a9080c";
-  hash = "sha256-QojXyllp4DZUN+21Or5PmAoZizZwnUzggua05JzFlfg=";
+  imageDigest = "sha256:2552b97f548f999217bdc9a4e1cc2d4e8c638e9272452e58c978910bc3c01074";
+  hash = "sha256-BC2ka1WggxaKtfV3JJ0YZq/xIP/rWchgsEt+BxKgiIg=";
   finalImageName = "factorio";
-  finalImageTag = "2.0.77-stable-e157a3d8289f";
+  finalImageTag = "2.0.77-stable-2552b97f548f";
   os = "linux";
   arch = "amd64";
 }

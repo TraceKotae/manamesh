@@ -48,10 +48,10 @@ let
 in
 pkgs.dockerTools.pullImage {
   imageName = "livekit/livekit-server";
-  imageDigest = "sha256:d0c04791bf63ca8dcea123571827d56ba9504bd57c8d5de60ee03b5408cc3154";
-  hash = "sha256-UiPdemAaCbSMix/d/FxuDh2o0loiJ1GMjjB/2DY70eU=";
+  imageDigest = "sha256:89ca9ce0791e18d6e03bf6e2c49ceb27e1c754eae8bd50c989386c1a5963791a";
+  hash = "sha256-NQRfYNN5h6ImAkmuMeFcTtq9x4jbo4tnKSnVadYn7NU=";
   finalImageName = "livekit";
-  finalImageTag = "v1.13.9-d0c04791bf63";
+  finalImageTag = "v1.13.10-89ca9ce0791e";
   os = "linux";
   arch = "amd64";
 }

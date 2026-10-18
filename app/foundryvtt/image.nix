@@ -66,10 +66,10 @@ let
 in
 pkgs.dockerTools.pullImage {
   imageName = "ghcr.io/felddy/foundryvtt";
-  imageDigest = "sha256:8ec86078b0c461644d896cbe3a9f9bcae7d1ce8dc8d91eeb0b0f1d94c91c072f";
-  hash = "sha256-h3oJNbWsmuDg9yhC/za7fvOh59BGrnHqc4hwWH8dF/M=";
+  imageDigest = "sha256:76497e09a7eeae769359eebdaae3bbcf39c9c826068f7dcc061b8b7e9bffaec8";
+  hash = "sha256-S/ypBt+7CLT2WASxJZCG6D8pjVbFAjKCYSYF9ivizO8=";
   finalImageName = "foundryvtt";
-  finalImageTag = "14.368.0-8ec86078b0c4";
+  finalImageTag = "14.369.0-76497e09a7ee";
   os = "linux";
   arch = "amd64";
 }

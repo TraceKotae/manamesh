@@ -34,10 +34,10 @@ let
 in
 pkgs.dockerTools.pullImage {
   imageName = "dock.mau.dev/mautrix/whatsapp";
-  imageDigest = "sha256:e92b5217929622aabfea3cf72b279d1b73790a035a293d7149bcce7ae220b86f";
-  hash = "sha256-Wvcd7m59n9ELExTX56D2c7MMPZq3yjFqP+l6pVd5N28=";
+  imageDigest = "sha256:c807054cb015d0f5c90d20d85aac216d062b4a6f4ae834b931fd5e7f03e27391";
+  hash = "sha256-yoqPHxXSGJ3KxtvUtQF8N6JcScH7x9sFE+Dbb23/+zc=";
   finalImageName = "mautrix-whatsapp";
-  finalImageTag = "v0.2609.0-e92b52179296";
+  finalImageTag = "v0.2610.0-c807054cb015";
   os = "linux";
   arch = "amd64";
 }
