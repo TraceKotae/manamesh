@@ -41,3 +41,12 @@ resource "netbird_network_resource" "printer_a1" {
   groups      = [netbird_group.res_printer_a1.id]
   enabled     = true
 }
+
+resource "netbird_network_resource" "printer_h2d" {
+  network_id  = netbird_network.printers.id
+  name        = "printer-h2d"
+  description = "Bambu H2D (00-00-5E-00-53-0B), reserved at .31.5, in LAN-only mode"
+  address     = "192.168.31.5/32"
+  groups      = [netbird_group.res_printer_h2d.id]
+  enabled     = true
+}

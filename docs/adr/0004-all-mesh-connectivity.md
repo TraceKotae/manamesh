@@ -131,3 +131,19 @@ probe failing and none of msa2's direct paths reconnecting; `omada-stats` readin
 from NixMain on TempM the router and the controller; and from nixsurfer on port 2 both (Daniel:
 *"yes i can reach both."*). The rule:
 `control/lan/README.md`. Task: [[wired-gateway-only]].)*
+
+*(Amended 2026-10-18 #5 — **the smart-home network gives each device a key of its own.** Session
+#23 of [[lan-topology-rework]]: SmartWiFi (31) leaves the old TP-Link extender's one shared
+key — which whoever once held it could join with, and reach the printers — for PPSK, one key per
+device bound to its MAC, as HouseWiFi has (#1): the Bambu A1, the Bambu H2D, the HP and
+probepi. A leaked key now joins no other device, and 31's members are the profile's list, which
+[[lan-stranger-alert]] can read. ADR-0093 #3's key of probepi's own is this. Daniel took the move
+step by step (*"L1 step by step"*) and, after a first switch locked 31's devices out for ten
+minutes and was undone, its revised order (*"revised plan ok"*): this access point offers a MAC
+bound to an entry that entry's key alone, so the printers were bound and re-keyed at their
+screens while probepi crossed on temporary entries bound to no MAC, and every write to a live
+profile drops its devices for a few seconds — the rules of the move are `control/lan/README.md`,
+"Changing it". Verified 2026-10-18: each device joined on its own key — probepi's trial boot on
+its first try, the printers re-keyed at their screens — and the extender's key, its last entry
+gone, joins nothing: watchpi's radio, holding it and then the A1's key, could not even associate.
+Task: [[lan-iot-wifi-keys]].)*

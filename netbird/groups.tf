@@ -1333,6 +1333,11 @@ resource "netbird_group" "res_printer_a1" {
   lifecycle { create_before_destroy = true }
 }
 
+resource "netbird_group" "res_printer_h2d" {
+  name = "res_printer_h2d"
+  lifecycle { create_before_destroy = true }
+}
+
 # acc_printers -> the printers' resources: the seats that print and scan through probepi. Daniel,
 # 2026-10-17: *"NixMain, Nixsurfer, Robins PC"*, and WinMain with them. A member receives the routes of the
 # printers a policy opens to it, on that policy's ports. nixsurfer first (session #2 of [[probepi]]);

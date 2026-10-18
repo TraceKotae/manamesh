@@ -1451,3 +1451,32 @@ resource "netbird_policy" "acc_printers_a1_tcp" {
     ]
   }
 }
+
+# acc_printers -> res_printer_h2d: the Bambu H2D, in LAN-only mode since 2026-10-18 (Daniel), through probepi.
+# Measured from probepi in LAN-only mode (2026-10-18 11:31Z) it answers 8883 (MQTT over TLS), 990 (FTPS),
+# 3000 and 3002 (where Bambu Studio adds a printer it does not know yet, as on the A1), 322 (RTSP over TLS,
+# the camera of Bambu's X1 class) and 6000 (the A1's camera protocol), and refuses the rest of what was
+# tried. Its FTPS data connections are not the A1's: extended passive mode on a port drawn from 50000–50100
+# — nine listings, in a row and four at once, took 50001–50074 at random (12:24Z), Bambu's documented range.
+resource "netbird_policy" "acc_printers_h2d_tcp" {
+  name                  = "acc_printers_h2d_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "printer-h2d-mqtt-ftps-camera"
+    action        = "accept"
+    protocol      = "tcp"
+    bidirectional = false
+    sources       = [netbird_group.acc_printers.id]
+    destinations  = [netbird_group.res_printer_h2d.id]
+    port_ranges = [
+      { start = 8883, end = 8883 },
+      { start = 990, end = 990 },
+      { start = 50000, end = 50100 },
+      { start = 322, end = 322 },
+      { start = 6000, end = 6000 },
+      { start = 3000, end = 3000 },
+      { start = 3002, end = 3002 },
+    ]
+  }
+}

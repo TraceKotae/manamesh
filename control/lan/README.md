@@ -43,9 +43,12 @@ the management LAN keep all of it, and a guest network's isolation filters even 
 keeps a link-local address on each, `fe80::ee75:cff:fee8:5ab4`, and its login page answers
 there to any device on 25–28, 31 and 36 — no rule this controller offers matches IPv6
 ([[lan-router-ipv6-doors]]); the guest network's isolation filters it there too (2026-10-17).
-Device SSH is off (Daniel, 2026-10-17): the router, the controller, the switch and the access
+Device SSH is on: Daniel switched it back on on 2026-10-17 for [[probepi]]'s controller
+writes, and it stays on until [[lan-topology-rework]] and [[probepi]] are done (*"keep it on
+until both goals are done"*, 2026-10-18) — while it is, the router's link-local answers 22 as
+well (from msa2 on 28, 2026-10-18). Off, the router, the controller, the switch and the access
 point refuse 22 even from the management LAN, and the router's link-local refuses it on every
-network read (25, 27, 28 and 36).
+network read (25, 27, 28 and 36; 2026-10-17).
 
 A network's DHCP also names its DNS servers: 26 hands out the router (`192.168.26.1`), 36
 hands out `1.1.1.1` and `9.9.9.9` — it was made in 35's shape, and stays so at Daniel's call
@@ -129,7 +132,7 @@ UPnP is off (read 2026-10-17), so no device can ask it to open a port to the int
 | SSID | network | security |
 |---|---|---|
 | HouseWiFi | 36 | PPSK: one key per device, bound to its MAC; a box's key lives in that box's repo, a power plug's in Daniel's Vaultwarden |
-| SmartWiFi | 31 | WPA2 under the key of the TP-Link extender that broadcast the name until 2026-10-16, so its devices rejoined by themselves — probepi holds it too, in its own repo, until 31 moves to a key per device ([[lan-iot-wifi-keys]]); 2.4 GHz only, not a guest network |
+| SmartWiFi | 31 | PPSK since 2026-10-18: one key per device, bound to its MAC — the A1, the H2D and the HP, their keys in Daniel's Vaultwarden, and probepi, its key in its repo ([[lan-iot-wifi-keys]]); until then the old TP-Link extender's one key; 2.4 GHz only, not a guest network |
 | GuestWiFi | 30 | WPA2, guest network |
 | TempM | 1 | the management Wi-Fi: on during the rework, then normally off — switched on from the admin port when the gear must be managed from elsewhere |
 
@@ -177,9 +180,10 @@ with digest answers 400, on 1.8.99 and on 2.1.0 alike (2026-10-16).
 Three printers live on 31, each on a DHCP reservation at the address it had: the A1 `.3`, the
 H2D `.5` and the HP `.7` (2026-10-17, through the `claude` account). Nothing outside 31 reaches
 them but through probepi: a seat in `acc_printers` reaches each printer on the ports its policy
-opens, and nothing else on 31 (ADR-0093's amendment, `netbird/networks.tf`); the H2D has no
-route until the session that puts it in LAN-only mode. What each answered on
-2026-10-17 ([[lan-printing-local]]; probepi, [[probepi-printing]]):
+opens, and nothing else on 31 (ADR-0093's amendment, `netbird/networks.tf`); the H2D's route
+came with its LAN-only mode (2026-10-18). Each joins SmartWiFi on a key of its own (Wi-Fi,
+above). What each answered on 2026-10-17 and 2026-10-18 ([[lan-printing-local]]; probepi,
+[[probepi-printing]]):
 
 - **The HP**, an OfficeJet Pro 9120e (`00-00-5E-00-53-0D`): prints over IPP at
   `ipp://<addr>/ipp/print` (ipps on 631 too) through a driverless CUPS queue made from that
@@ -195,9 +199,12 @@ route until the session that puts it in LAN-only mode. What each answered on
   serves TLS: Bambu Studio adds a printer it does not know yet over 3000 on Linux and over 3002
   on Windows (both 2.8.2.61, 2026-10-17). It announces itself
   every ~11 s to UDP 2021 and answers no direct search.
-- **The Bambu H2D** (`00-00-5E-00-53-0B`, firmware 01.04.00.00), in cloud mode: announces itself
-  every ~5 s and answers a direct search, but no ping (from probepi, 2026-10-17); not probed while
-  it printed.
+- **The Bambu H2D** (`00-00-5E-00-53-0B`, firmware 01.04.00.00), in **LAN-only mode** since
+  2026-10-18 (Daniel): MQTT on 8883 and FTPS on 990, as the A1 — but its FTPS data connections
+  use extended passive mode on a port drawn at random from 50000–50100, Bambu's documented
+  range (nine listings from probepi, in a row and four at once); 3000 and 3002, as the A1; and
+  two camera ports, 322 (RTSP over TLS, the camera of Bambu's X1 class) and 6000. It announces
+  itself every ~5 s and answers a direct search, but no ping (from probepi).
 
 In cloud mode Bambu Studio sends a job through Bambu's cloud even with the printer's own path
 open — three sends of three — and the printer keeps the file in its SD card's `/cache/`; in
@@ -208,7 +215,7 @@ on its own, for status and camera.
 
 **A seat** names the printers by address, because mDNS does not cross the mesh: the HP prints at
 `ipps://192.168.31.7/ipp/print` and scans at `https://192.168.31.7/eSCL`, and Bambu Studio adds the
-A1 by its address and access code. The NixOS seats declare it in their own repos — nixsurfer (its
+A1 and the H2D by address and access code. The NixOS seats declare the HP in their own repos — nixsurfer (its
 ADR-0027) and NixMain (TraceKotae/TracesZaneyOS, its ADR 0009): a driverless CUPS queue that a
 oneshot builds after boot, never at activation, since building it must reach the printer; and the
 HP as a fixed sane-airscan device, its file placed with `mkAfter`, since `services.ipp-usb` adds
@@ -236,12 +243,34 @@ and a half (94 s, 2026-10-15). Creating SmartWiFi on 2.4 GHz alone restarted tha
 alone: its clients were off ~12 s, the radio moved from channel 1 to 11, and the 5 GHz clients
 — NixMain on TempM, three of the Pis — kept every packet; deleting SpareWiFi cost NixMain 7 s
 and the forge and the builder one Gatus probe each (both 2026-10-16). A client may come back on
-the other band. Adding a key to HouseWiFi's PPSK profile re-provisions nothing: NixMain's
-Wi-Fi stayed associated and every ping to the router answered through watchpi's key going in
-and through wallpi's (2026-10-16). A key just added can still refuse a device's first join:
+the other band. Adding a key to HouseWiFi's PPSK profile re-provisions no other SSID:
+NixMain's Wi-Fi on TempM stayed associated and every ping to the router answered through
+watchpi's key going in and through wallpi's (2026-10-16) — what it did to HouseWiFi's own
+devices was not read then (on SmartWiFi such a write drops them for seconds, below). A key just added can still refuse a device's first join:
 `plug-estate` tried three minutes after its key went in, was refused and fell back to
 SmartWiFi by itself; the same join eleven minutes after the add went through
 (2026-10-16).
+
+Moving an SSID onto one key per device (SmartWiFi, 2026-10-18) is the controller's own
+edit, in place: the security changes, the radio restarts, nothing else on the SSID moves — and
+the old shared key stays stored on it, read back, though it is not what admits anyone. On a
+PPSK profile **a MAC bound to an entry is offered that entry's key alone**: with every
+device's MAC bound to its new key, each was refused its old one, though the old key was still
+in the profile as an entry bound to no MAC — such an entry takes only devices whose MAC is
+bound to nothing, and once no entry is unbound, a device whose MAC no entry names cannot even
+associate: watchpi's radio, holding the old key and then the A1's, never got past "trying to
+associate" (2026-10-18). **Every write to the profile of an SSID in use drops that SSID's
+devices for a few seconds** — probepi for 6–7 s at each of four writes, and the HP once — and
+each rejoins by itself on whatever entry still takes its key; a device a write leaves with no
+such entry stays out. So a box that must keep its network through the move — probepi — joins
+on a temporary entry bound to no MAC (`temp-…`), first with the old key, then with its new
+one, and its MAC is bound once it runs on that key; a printer, whose key is typed at its
+screen, is simply bound and re-keyed with someone standing at it. A device refused again
+and again on a PPSK network stopped seeing both PPSK networks for at least 25 minutes, while it
+still saw the guest network on the same radio — the A1, whose old key kept retrying; likely a
+lockout of its MAC on the access point, and how long one lasts is unread (2026-10-18). Through all of it
+the controller's client list showed 31's four devices for some five minutes after they had
+dropped: a device's own log is the witness of a join, never that list.
 
 The access point takes its power from switch port 3 over its cable, so pulling that cable is
 its power cycle. Done on 2026-10-16, it took every Wi-Fi client off for about a minute and a
