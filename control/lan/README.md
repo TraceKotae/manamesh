@@ -190,7 +190,9 @@ above). What each answered on 2026-10-17 and 2026-10-18 ([[lan-printing-local]];
   address alone — it takes no PDF, so CUPS converts; scans over eSCL at `http://<addr>/eSCL`,
   plain HTTP, where a 503 for the next page means the scanner is still warming up, and over
   HTTPS on 443 as well, under a certificate of its own (`CN=HPID99FEB.lan`). 80, 9100 and 3910
-  answer too, and it broadcasts a Wi-Fi Direct network of its own.
+  answer too. Its own Wi-Fi Direct network (`DIRECT-EC-HP OfficeJet Pro 9120e`, channel 6), a way to
+  it that never joined 31, is off since 2026-10-18 (Daniel) — absent from two scans from NixMain
+  that listed channel 6's networks.
 - **The Bambu A1** (`00-00-5E-00-53-06`, firmware 01.08.01.00), in **LAN-only mode** since
   2026-10-17 (Daniel): MQTT on 8883 (TLS, user `bblp`, its access code); a job's file over
   FTPS on 990, whose data connection takes the lowest free port from 2024 — one per transfer
