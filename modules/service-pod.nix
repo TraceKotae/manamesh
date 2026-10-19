@@ -175,6 +175,13 @@ let
           # without a folder outside the pod's. Verified before adding: no other pod has a `blueprints`
           # directory, and no compose.yaml mounts one.
           && !(type == "directory" && baseNameOf path == "blueprints")
+          # `workflows/` the same again (2026-10-19, [[imagegen-workflow-per-model]]): app/imagegen/workflows/
+          # holds saved ComfyUI workflows and the scripts that build them, which reach the engine through
+          # its door, by hand — never from the store — yet the folder rode in `src`, so adding fifteen
+          # workflows would have cycled the pod, and any session live in it, at the converge. Verified
+          # before adding: no other pod has a `workflows` directory, and no compose.yaml or supervisor
+          # file names one.
+          && !(type == "directory" && baseNameOf path == "workflows")
           # `.nix` is the same rule again (2026-09-04): a pod folder's nix files are
           # EVAL inputs — image.nix, container.nix — consumed when the system is built,
           # never by the running stack. They were in `src` only because they live in the
