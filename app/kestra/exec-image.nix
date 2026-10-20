@@ -55,10 +55,10 @@ let
 in
 pkgs.dockerTools.pullImage {
   imageName = "quay.io/podman/stable";
-  imageDigest = "sha256:2fb39ca923dd9e0ee33f9e319c3a107a2bfde022a6a31560cbd56a862821e7d3";
-  hash = "sha256-OsWuaYguSMbHaz8oIzkSSGvNgR2YKW+J1e+u11FzoDY=";
+  imageDigest = "sha256:dc02649067d5f7afd93db0bf31fbc604b56811c64594178eae3a72bdbb555e2e";
+  hash = "sha256-0g5mNij78x/EkAe6JIDMo1c+o9YA4N/svp/5+AEBXF8=";
   finalImageName = "kestra-exec";
-  finalImageTag = "5.8.7-2fb39ca923dd";
+  finalImageTag = "5.8.9-dc02649067d5";
   os = "linux";
   arch = "amd64";
 }

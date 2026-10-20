@@ -58,10 +58,10 @@
 { pkgs }:
 pkgs.dockerTools.pullImage {
   imageName = "netbirdio/netbird";
-  imageDigest = "sha256:e3169e685c18778cdae93a35899567a45d94afe19eb8cafaecec0c306482bd7a";
-  hash = "sha256-dsitARkH5zwsCQn7PUkfqww6w/ikw1tBrth2O6BetFE=";
+  imageDigest = "sha256:6242a1fbaf6b611c00c26a914cbbea512c30c18a45de0646ce7b0e5d93a21e67";
+  hash = "sha256-551HU1s1sANjRXMn6mSyUpjqlOnrT7GFQb1MTQiNgUE=";
   finalImageName = "netbird";
-  finalImageTag = "0.81.0-e3169e685c18";
+  finalImageTag = "0.81.2-6242a1fbaf6b";
   os = "linux";
   arch = "amd64";
 }
