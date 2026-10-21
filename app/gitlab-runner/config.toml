@@ -35,7 +35,7 @@ check_interval = 3
     # its own). Still the buildkit image its build era chose; a digest-pinned vendor job image
     # the press's image-line walk re-resolves like any other — the `# tracked:` marker is the
     # declaration, on all three lanes ([[press-recipe-versions]] part 3, 2026-09-04).
-    image = "moby/buildkit:rootless@sha256:65eca3c01cd1180c8f64565c4e3c5983af5145818b0e6fa863385d099eb73855"  # tracked: rootless
+    image = "moby/buildkit:rootless@sha256:f68752a5a94acfcdad2d07867b7075601a421638e17fc5f28efc1c814d0c4f89"  # tracked: rootless
 
     # NEVER privileged, and NO docker.sock in jobs. The unconfined seccomp profile dates from
     # the rootless-buildkit era (ADR-0017); the lane builds nothing since 2026-09-03 and its
@@ -71,7 +71,7 @@ check_interval = 3
   [runners.docker]
     # Default for jobs that omit `image:`; pipeline jobs always set their own
     # (the dnd-worker tool image / node for publish), so this is just a sane floor.
-    image = "moby/buildkit:rootless@sha256:65eca3c01cd1180c8f64565c4e3c5983af5145818b0e6fa863385d099eb73855"  # tracked: rootless
+    image = "moby/buildkit:rootless@sha256:f68752a5a94acfcdad2d07867b7075601a421638e17fc5f28efc1c814d0c4f89"  # tracked: rootless
     privileged = false
     security_opt = ["seccomp=unconfined", "apparmor=unconfined"]
     # Pipeline jobs reach whisper:8000 (the whisper sidecar's alias), claude:8200 (THIS pod's
@@ -113,7 +113,7 @@ check_interval = 3
   [runners.docker]
     # Floor only — every edgewalk job sets image: itself (nixos/nix / debian); same pinned
     # ref as the other lanes so all three bump together.
-    image = "moby/buildkit:rootless@sha256:65eca3c01cd1180c8f64565c4e3c5983af5145818b0e6fa863385d099eb73855"  # tracked: rootless
+    image = "moby/buildkit:rootless@sha256:f68752a5a94acfcdad2d07867b7075601a421638e17fc5f28efc1c814d0c4f89"  # tracked: rootless
     privileged = false
     # Parity with the other lanes (nix's build sandbox wants user-ns/clone freedom; the
     # apparmor entry stays the documented host-portability no-op). NO /dev/fuse — that is
