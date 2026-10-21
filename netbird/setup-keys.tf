@@ -694,7 +694,7 @@ resource "netbird_setup_key" "sven_mainpc" {
 # within ~5 min (the srv_acc_whisper lesson). Until the PR-2 merge appends the enrolled peers to
 # acc_nextcloud.peers the devices are INERT (default-deny + no DNS distribution) — that reviewed
 # merge IS the manual-approval gate (ADR-0002 amendment). Values are read on the applier
-# (`sudo manamesh-tofu output -raw setup_key_mum_<phone|laptop>`) and handed over out-of-band.
+# (`sudo manamesh-tofu output -raw setup_key_mum_<phone|laptop|megbook>`) and handed over out-of-band.
 resource "netbird_setup_key" "mum_phone" {
   name           = "frd-mum-phone"
   type           = "one-off"
@@ -714,6 +714,19 @@ resource "netbird_setup_key" "mum_laptop" {
   usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
   auto_groups = [
     netbird_group.frd_mum_laptop.id,
+  ]
+}
+
+# megbook — her new laptop, the Yoga's successor (2026-10-21, [[meglaptop-omnibook]]): a fresh
+# device by new-user-onboarding.md §7, on mum_laptop's contract — its own frd_ group only.
+resource "netbird_setup_key" "mum_megbook" {
+  name           = "frd-mum-megbook"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (a laptop is frequently asleep/offline; must not auto-remove)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.frd_mum_megbook.id,
   ]
 }
 

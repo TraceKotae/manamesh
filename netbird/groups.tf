@@ -131,6 +131,13 @@ resource "netbird_group" "frd_mum_laptop" { # Margaret's Linux laptop
   name = "frd_mum_laptop"
   lifecycle { create_before_destroy = true }
 }
+# megbook — her new laptop (HP OmniBook 7 17, 2026-10-21), the Yoga's successor. A replacement
+# machine is a fresh device (new-user-onboarding.md §7), so it has an identity of its own beside the
+# Yoga's until the Yoga is decommissioned ([[meglaptop-omnibook]]).
+resource "netbird_group" "frd_mum_megbook" { # Margaret's HP OmniBook ("megbook")
+  name = "frd_mum_megbook"
+  lifecycle { create_before_destroy = true }
+}
 # Daniel's OWN PC, Windows side ("WinMain"), 2026-06-14 — the dual-boot twin of nixmain
 # (NixOS = the admin workstation): same physical host, separate OS install, so a separate
 # peer that is offline whenever Daniel is booted into NixOS. Identity only like every frd_*

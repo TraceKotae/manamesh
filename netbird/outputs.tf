@@ -192,13 +192,17 @@ output "setup_key_sven_mainpc" {
 }
 
 # mum — the fourth friend (2026-07-11, the Nextcloud audience). Read on the Pi
-# (`sudo manamesh-tofu output -raw setup_key_mum_<phone|laptop>`), handed over out-of-band.
+# (`sudo manamesh-tofu output -raw setup_key_mum_<phone|laptop|megbook>`), handed over out-of-band.
 output "setup_key_mum_phone" {
   value     = netbird_setup_key.mum_phone.key
   sensitive = true
 }
 output "setup_key_mum_laptop" {
   value     = netbird_setup_key.mum_laptop.key
+  sensitive = true
+}
+output "setup_key_mum_megbook" {
+  value     = netbird_setup_key.mum_megbook.key
   sensitive = true
 }
 
