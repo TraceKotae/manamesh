@@ -82,6 +82,16 @@ for `accessible_peers_count`**: it reads `0` for every peer on `/api/peers`, inc
 that demonstrably reach services, so the list endpoint does not populate it at all. It is
 unread, never "this peer can reach nothing".
 
+Nor is the API the client. A grant reaches a peer only when NetBird's management pushes it a
+new network map, and while that service is in trouble the API is right and the peer is not:
+on 2026-10-21 megbook's grant stood in `/api/peers` and in `/api/peers/<id>/accessible-peers`
+at once, yet its client held an empty map (`Peers count: 0/0`) for 28 minutes, a reconnect
+did not hurry it, and `connected`/`last_seen` read stale for every peer, watchpi and nixmain
+included ([[megbook-install]]). So before suspecting the change, read the client
+(`netbird status -d`; nixmain's own `Management:` line said `Disconnected … upstream connect
+error`) and NetBird's status (`https://status.netbird.io/api/v2/summary.json`, which named a
+*Management Service* incident).
+
 **Without the API** — a dump needs the token: a YubiKey touch on a station, or root on
 watchpi — the applier's own record answers most of it ([[nixsurfer-station-parity]]). On watchpi,
 `sudo systemctl start manamesh-reconcile`, then read that run in the unit's journal: the plan
