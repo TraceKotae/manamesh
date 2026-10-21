@@ -89,6 +89,10 @@
 - Amended 2026-10-14 — **§5 and §7: nixci is reached over the mesh or at its console, no
   longer over the LAN** ([[host-lan-accept-list]], session #2 of [[lan-topology-rework]]).
   The paragraph under §7 records it.
+- Amended 2026-10-21 — **§3's device carve-out takes `megbook`**, mum's new laptop and
+  `meglaptop`'s successor ([[meglaptop-omnibook]]): `TraceKotae/megbook` is GitHub-native like the
+  two before it, and the `manamesh-renovate` App is installed on it. `meglaptop` leaves the
+  carve-out when its repo is archived at the Yoga's decommission ([[meglaptop-decommission]]).
 
 ## Context
 

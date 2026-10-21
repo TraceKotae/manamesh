@@ -279,6 +279,12 @@ data "netbird_peer" "me_nixsurfer" { name = "nixsurfer" }
 # enrollment (Android 15 / NB 0.71.0; NixOS 26.05 / NB 0.71.4), verified via the peers API.
 data "netbird_peer" "mum_phone" { name = "android-example" }
 data "netbird_peer" "mum_laptop" { name = "meglaptop" }
+# Her new laptop megbook (HP OmniBook 7 17), enrolled 2026-10-21 20:04:53Z with the one-off key
+# mum_megbook ([[megbook-install]]): the peer is its hostname "megbook", unique on the mesh by name and
+# dns_label, inert at enrollment (All + frd_mum_megbook only) and passing acc_baseline (NixOS 26.05,
+# kernel 6.18.56 / NB 0.71.4), verified via the peers API. Its key read used_times 1, last used 0.26 s
+# after the peer's last_login — spent by this enrollment and nobody else's.
+data "netbird_peer" "mum_megbook" { name = "megbook" }
 # Fifth friend Milo — enrolled 2026-09-12 (PR-2 of his onboarding), the D&D table audience.
 # Peer name is the device-reported hostname, exact case (the GitHubPi lesson): the Windows laptop
 # came up as "MiloLaptop", unique on the mesh by name, case and dns_label, inert at enrollment
@@ -299,6 +305,7 @@ resource "netbird_group" "acc_nextcloud" {
     data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (Nextcloud web/sync from NixOS)
     data.netbird_peer.mum_phone.id,     # mum's Android phone (Margaret)
     data.netbird_peer.mum_laptop.id,    # mum's NixOS laptop (Margaret)
+    data.netbird_peer.mum_megbook.id,   # mum's new NixOS laptop, megbook (Margaret)
   ])
   lifecycle { create_before_destroy = true }
 }
