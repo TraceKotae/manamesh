@@ -554,7 +554,9 @@ plaintext never exists on msa2. Rotation = re-encrypt this file (`docs/runbook-s
 
 - `CLAUDE_CODE_OAUTH_TOKEN` — the SHARED subscription token (also app/claude — its own
   container envelope holds its own copy); passed through to the `claude` subprocess.
-  Renewal ~2027-06: re-encrypt BOTH containers' files.
+  Renewal ~2027-06: re-encrypt BOTH containers' files. Since 2026-10-22, and until the rig comes
+  off msa2, a copy also stands in the rig's gateway, in memory — [`tools/rig/`](tools/rig/README.md),
+  "Live on msa2"; a renewal leaves it the old one until the rig's `up` runs again.
 - `OBSIDIANAI_GITLAB_TOKEN` — the vault **write** token. Injected into the git
   remote URL **at call time** (`worker/vault/git_ops.py`), never embedded in the
   YAML `git_url` and never persisted into a clone's `.git/config`; scrubbed from
