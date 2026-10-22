@@ -26,6 +26,19 @@ stack is in `compose.yaml`; the host wiring is in `hosts/msa2/services.nix`.
   `docker exec`. Being in `acc_nextcloud` grants **no** box access, and `admin` grants **no**
   Nextcloud web role (nixmain happens to hold both).
 
+## A device's login, made by the admin
+
+A person's device normally gets its login from the person: the desktop app's browser sign-in, or
+an app password they make under their own login (the Yoga's is bound to the e-mail she signed in
+with). When that cannot wait, the box admin makes one for the device on msa2, without the person's
+password and without a reset:
+`docker exec -u 33 nextcloud-app php occ user:auth-tokens:add -n --name <device> <uid>`. It prints
+the password once, on its last line — pipe it to the device, never to a screen. Made without the
+login password, it fails at whatever needs that password; nothing here does (encryption is off). The
+person sees it in their security settings under its name and can revoke it there; the admin uses
+`occ user:auth-tokens:list <uid>` and `occ user:auth-tokens:delete <uid> <id>`. First used for
+megbook until its handover (megbook ADR-0004).
+
 ## First boot
 
 On the first `up`, the app entrypoint rsyncs the code into the empty `/var/www/html` and runs
