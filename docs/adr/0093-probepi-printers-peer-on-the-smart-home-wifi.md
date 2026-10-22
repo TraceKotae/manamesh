@@ -127,3 +127,24 @@ probepi answers nothing and forwards nothing toward the mesh or another network 
 policy counter 0 → 14). FORWARD's DROP is load-bearing here: NetBird marks a connection a
 printer starts toward the mesh for masquerade as well, and only that policy refuses it.
 Task: [[probepi-printing]].)*
+
+*(Amended 2026-10-22 #2 — **the printers on the wall: probepi reads them, msa2 fetches the
+reading.** Session #4 of [[probepi]], on the agent's proposals (Daniel: *"2. ok, id probe on
+probepi, msa2 fetching updates so probepi doesnt have a grant into msa2 (only viceversa)"*, *"3.
+yes ok"*, *"4. a"*). probepi looks at each Bambu over the printer's own MQTT from its address on
+31 — no route and no policy, the printers are its LAN neighbours — every 15 min while a printer is
+idle and every 5 min while it prints, hanging up between looks (Daniel: *"sample the printers every
+15min if they are idle. once they begin printing we can poll faster. once per second is decidedly
+way too fast"*; five minutes is the floor the community's notes give a full-state request on the
+P1 class, which the A1 resembles). It sends a printer its access code
+only after the printer's certificate has verified against the CAs Bambu Studio ships and named
+the printer's serial, the one name a Bambu certificate carries. The codes are probepi's own sops
+file, `secrets/printers.yaml`, so a re-pair is one small file encrypted again from public keys.
+What the printers report, and how each read goes, rides the facts port msa2 already reads
+(`srv_acc_pihealth_tcp`, 8733); `bambu-stats` on msa2 fetches it and makes a print a lane of the
+job contract (ADR-0081), relayed by hoststats — the printer's own percent the bar, the end the
+printer expects as the act's `eta`, which the wall counts down (*"a countdown on the wall is 100% ok
+for this"*), a finished print the usual lap, a failed one red until the printer moves on. A refused code or a foreign certificate draws the printer red and sends one ntfy to
+`manamesh-alerts`, never a Gatus row (amendment #1: a row on a printer reds whenever it is off). Rejected: msa2 reading the printers
+itself — a grant into `printers` and the codes on msa2; a reading pushed from probepi — a way
+from probepi to msa2, which Daniel ruled out. Task: [[probepi-wall]].)*

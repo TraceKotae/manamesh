@@ -1054,15 +1054,19 @@
               env.OBSIDIANAI_SPEAK_REPLY_PY = "${./app/obsidianai/src/worker/handlers/speak_reply.py}";
               env.OBSIDIANAI_BRIEFING_PY = "${./app/obsidianai/src/worker/handlers/briefing.py}";
               # ...and the page's own lap length. A producer keeps finished work on the wire
-              # at least the wall's DONE_LAP_S plus a tick (ADR-0081's amendment); hoststats
-              # and statuspage-stats each hold their window against the constant in the file
-              # that owns it, and FAIL without it ([[hoststats-finished-work]]).
+              # at least the wall's DONE_LAP_S plus a tick (ADR-0081's amendment); hoststats,
+              # statuspage-stats and bambu-stats each hold their window against the constant in
+              # the file that owns it, and FAIL without it ([[hoststats-finished-work]]).
               env.HUB_APP_JS = "${./app/hub/site/app.js}";
+              # bambu-stats pins probepi's mesh address beside hoststats' own pin, and the suite
+              # holds the two equal ([[probepi-wall]]).
+              env.HOSTSTATS_PY = "${./hosts/msa2/hoststats/hoststats.py}";
+              env.BAMBU_STATS_NIX = "${./hosts/msa2/bambu-stats.nix}";
             } ''
             for suite in ${./hosts/msa2/hoststats} ${./hosts/msa2/kestra-stats} \
                          ${./hosts/msa2/ci-stats} ${./hosts/msa2/hub-demand} \
                          ${./hosts/msa2/netlat} ${./hosts/msa2/recording-stats} \
-                         ${./hosts/msa2/statuspage-stats}; do
+                         ${./hosts/msa2/statuspage-stats} ${./hosts/msa2/bambu-stats}; do
               ( cd "$suite" && ${pkgs.python3}/bin/python3 -m unittest discover -v . )
             done
 

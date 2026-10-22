@@ -199,7 +199,9 @@ advance.
   as the ledger card's fixed cleanup rows (freed + age; held/overdue red; a host
   without a receipt reads "no run yet").
   A fourth, `statuspage-stats`, rides straight into `jobs` — a vendor's own status page
-  as in-flight lanes, read only while Gatus is red (the in-flight section below).
+  as in-flight lanes, read only while Gatus is red (the in-flight section below). A
+  fifth, `bambu-stats`, does the same with the 3D printers' prints, which probepi reads
+  from the printers themselves (the in-flight section below).
   The `/api/*` surface is an explicit nine-route allowlist — five static JSON reads
   (the board page's chronicle is a second route on the board feed), the
   Gatus proxy, and the three POST-only writes above; auth is the mesh ACL
@@ -1176,7 +1178,7 @@ the shape is [ADR-0081](../../docs/adr/0081-estate-job-contract.md):
 | --- | --- |
 | `actFill` | the bar law: counted work fills to 100 · a bare fraction fills to 100 · a known **deadline** glides to its endpoint · a job's own **norm** stops at 95 · honest ignorance **orbits**. Priority order, and the order is the law. Only an `on` act may fill. |
 | `laneCls` | the lane's register: a failed act reds it; a lane that waits is `queued` before anything has walked and `parked` after — the rail that reached a station and stopped is a different fact from the empty box. |
-| `actNote` | the note a producer gets for free when it ships none: the current act, its counted position, how long it has been there. |
+| `actNote` | the note a producer gets for free when it ships none: the current act, its counted position, how long it has been there, and — when the act carries a known end (`eta`) still ahead — how long it has left, counted down live (`print · 87m left`, [[probepi-wall]]). |
 
 ⭐ **Live durations are rendered HERE, never shipped as text.** A note is re-read every
 render; a producer-supplied `"4m elapsed"` is frozen at the moment the collector wrote it,
@@ -1273,6 +1275,25 @@ its `components` list — and anything else in the list's place stays a refusal.
 Gatus red with NetBird healthy put `status page unreadable (no incidents list)` in attention's feeds
 row, and the last open incident resolving, which is exactly the summary that drops the key, could
 never become its lap. The fixture that pins it is that day's document.
+
+⭐ **The 3D printers are the fourth producer, and they cost this file nothing too**
+([[probepi-wall]], 2026-10-22). probepi looks at each Bambu printer over its own MQTT — every
+15 min while it is idle, every 5 min while it prints (Daniel) — and serves what it saw on its facts
+port; `bambu-stats` (`hosts/msa2/bambu-stats.nix`) fetches that every minute and emits contract
+records hoststats relays into `jobs`. So a print appears up to 15 min after it starts, and its end
+is seen up to 5 min late. A print is a lane
+whose host is the printer — `A1 · Benchy` — with one station, `print`: its bar is the printer's own
+percent (Daniel, 2026-10-22), and its `eta` is the end the printer expects, which the default note
+counts down live, `print · 87m left` (*"a countdown on the wall is 100% ok for this. The "end
+time" of a print doesnt change by much."*). Preparing and paused say so instead. A finished print is finished work: `ended` is the moment
+probepi saw the state change, and the wall holds it three minutes as `✓ done · 22:49`; a cancelled
+one laps the same way, crossed. A failed print — and a pause the printer raised with an error —
+stays red for as long as the printer says so: a failure that needs a hand is no lap. A printer
+whose access code is refused, whose certificate is not its own, or that has no code draws red
+`access code refused` (and the like) under its own name, and the first two also say so once on
+ntfy (`manamesh-alerts`) — the collector is never demand-gated for that reason. An idle, off or
+unreachable printer draws nothing. probepi unreadable holds the last reading up to 10 min — every
+landing reboots it — then says so in `degraded`.
 
 ⭐ **A job waiting for the card reads as waiting, everywhere it is drawn.** One job has the card at a
 time and a wait behind a long render is accepted (ADR-0083 §4 as amended), so a waiting whisper job

@@ -216,6 +216,16 @@ with the access code in either mode, no Developer Mode. Leaving LAN-only mode co
 re-pair by its QR code and a new access code. Bambu Studio tries a cloud printer's local address
 on its own, for status and camera.
 
+probepi reads the Bambus' progress for the wall that way, from its own address on 31: a look every
+15 min while a printer is idle and every 5 min while it prints, hanging up between looks (probepi's
+`modules/bambu-report.nix`; the lanes, [[probepi-wall]]). A held connection would be the printer's
+pace, not probepi's — the H2D pushed 24 reports in 25 s while idle (2026-10-22). It checks each
+printer's certificate against the CAs Bambu Studio ships and against the printer's serial — the
+one name a Bambu certificate carries — before it sends the code, and keeps each code in its
+`secrets/printers.yaml`. A wrong code is refused with CONNACK 5, not authorized (both printers,
+2026-10-22). So a re-pair means probepi takes the new code too (its runbook, "A printer's access
+code"); until it does, the wall shows that printer red and ntfy says so once.
+
 **A seat** names the printers by address, because mDNS does not cross the mesh: the HP prints at
 `ipps://192.168.31.7/ipp/print` and scans at `https://192.168.31.7/eSCL`, and Bambu Studio adds the
 A1 and the H2D by address and access code. The NixOS seats declare the HP in their own repos — nixsurfer (its

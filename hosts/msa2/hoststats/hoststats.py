@@ -55,10 +55,11 @@ What the hub's "msa2 job board" card renders from this:
   * jobs: the estate's job contract (ADR-0081) — records the wall draws as lanes with
     no code that knows what they are. `pi_round_jobs` is its first producer and the
     only one naming a box other than msa2; the queued collectors (kopia, nix builds)
-    append here the same way and need no hub change at all. `statuspage_jobs` and
-    `kestra_jobs` relay collectors whose records are lanes already: a vendor's open
-    incidents, named by the vendor as their host ([[netbird-status-on-wall]]), and
-    Kestra's runs past the bar for load ([[timers-kestra-finished-work]]).
+    append here the same way and need no hub change at all. `statuspage_jobs`,
+    `kestra_jobs` and `bambu_jobs` relay collectors whose records are lanes already: a
+    vendor's open incidents, named by the vendor as their host ([[netbird-status-on-wall]]),
+    Kestra's runs past the bar for load ([[timers-kestra-finished-work]]), and the 3D
+    printers' prints, each printer their host ([[probepi-wall]]).
   * finished work ([[hoststats-finished-work]]): what has just ENDED stays on the feed
     FINISHED_KEEP_S with `ended` and its verdict in its acts, so the wall holds every lane
     three minutes, green or red — obsidianai's messages, the speech portal's renders, the
@@ -147,6 +148,10 @@ RECORDING_STATS = "/var/lib/recording-stats/latest.json"
 # Gatus is red). Relayed on the same terms as kestra-stats above; its records are contract
 # lanes already, so they join `jobs` rather than earning a section of their own.
 STATUSPAGE_STATS = "/var/lib/statuspage-stats/latest.json"
+# The 3D printers' prints (hosts/msa2/bambu-stats.nix, 1-min timer), which probepi reads from the
+# printers' own MQTT ([[probepi-wall]]). Relayed on the same terms as statuspage-stats above:
+# contract lanes already, each naming its printer as the host.
+BAMBU_STATS = "/var/lib/bambu-stats/latest.json"
 # The speech portal's queue DB and the card engine's progress file (ADR-0085 §7) — the tts
 # lanes ([[gpu-work-on-the-wall]]). Both are the tts pod's host binds (app/tts/compose.yaml).
 TTS_DB = "/var/lib/tts/db/tts.db"
@@ -729,6 +734,17 @@ def statuspage_jobs(degraded: list[str]) -> list[dict]:
     wall after it resolved. Absent = not deployed yet: silent.
     """
     return _relay_lanes(STATUSPAGE_STATS, "statuspage", degraded)
+
+
+def bambu_jobs(degraded: list[str]) -> list[dict]:
+    """Relay the 3D printers' lanes into `jobs` ([[probepi-wall]]).
+
+    Same contract as kestra_jobs above: the collector writes a FRESH file every run — probepi
+    unread too, as no lanes and a degraded note of its own — so a stale mtime means the
+    COLLECTOR died: report and drop rather than keep a print walking that has ended. Absent =
+    not deployed yet: silent.
+    """
+    return _relay_lanes(BAMBU_STATS, "bambu", degraded)
 
 
 # The message-bot kinds; recording_* jobs are deliberately EXCLUDED here — they are
@@ -2559,11 +2575,12 @@ def snapshot(output: str | None = None) -> dict:
         "update_press": press,
         "pibuilder": pib,
         # ADR-0081's generic lane path. The Pi round and the speech portal produce here
-        # ([[gpu-work-on-the-wall]]); a vendor's status page ([[netbird-status-on-wall]])
-        # and Kestra's runs ([[timers-kestra-finished-work]]) are relayed in; the queued
-        # collectors (kopia, nix builds) append the same way and need no hub change at all.
+        # ([[gpu-work-on-the-wall]]); a vendor's status page ([[netbird-status-on-wall]]),
+        # Kestra's runs ([[timers-kestra-finished-work]]) and the 3D printers' prints
+        # ([[probepi-wall]]) are relayed in; the queued collectors (kopia, nix builds) append
+        # the same way and need no hub change at all.
         "jobs": (pi_round_jobs(press, heavy.get("pis"), pib) + tts
-                 + statuspage_jobs(degraded) + kestra_jobs(degraded)),
+                 + statuspage_jobs(degraded) + kestra_jobs(degraded) + bambu_jobs(degraded)),
         "units": units,
         # No `kopia_active` since v7: a backup is a timer's unit like any other, and the
         # rows below carry each one's own record — running, and how its last run ended.

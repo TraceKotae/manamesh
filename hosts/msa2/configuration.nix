@@ -59,6 +59,7 @@
     ./ci-stats.nix # Forge gate + in-house GitLab pipelines for the hub's jobs/delivery cards
     ./recording-stats.nix # the recording pipeline's story (cook→ingest→transcribe→notes→publish) for the hub's in-flight zone
     ./statuspage-stats.nix # a vendor's own status page (NetBird's) as in-flight lanes, read only while Gatus is red — [[netbird-status-on-wall]]
+    ./bambu-stats.nix # the 3D printers' prints as in-flight lanes, read from probepi; a refused access code on ntfy — [[probepi-wall]]
     ./netlat.nix # WAN latency + jitter (ICMP, demand-gated) for the hub's third internet dial
     ./agenda-stats.nix # Google Calendar (Reclaim's blocks) + Todoist counts for the hub's agenda page
     ./board-stats.nix # manamesh's own task board, read out of the deploy checkout, for the hub's board page
@@ -147,6 +148,11 @@
   # Read every 2 min and ONLY while Gatus is red and the wall is watched (Daniel,
   # 2026-09-15); hoststats relays /var/lib/statuspage-stats/latest.json into `jobs`.
   manamesh.statuspageStats.enable = true;
+
+  # The 3D printers' prints as in-flight lanes, read every minute from probepi's looks at the
+  # printers' own MQTT ([[probepi-wall]], ADR-0093) — never demand-gated, because a refused
+  # access code is also said on ntfy; hoststats relays /var/lib/bambu-stats/latest.json.
+  manamesh.bambuStats.enable = true;
 
   # Round-trip time + jitter to 1.1.1.1 (and this host's first hop as a LAN
   # tiebreaker), for the home screen's third internet dial. The WAN rings say how much

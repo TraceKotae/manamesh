@@ -1541,6 +1541,11 @@ function actNote(acts, now) {
   const bits = [cur.name];
   if (cur.k != null && cur.n > 0) bits.push(`${cur.k}/${cur.n}`);
   if (el) bits.push(el);
+  // A known end counts down, live like the elapsed beside it: the producer ships the moment
+  // (`eta`), never "37m left" ([[probepi-wall]] — a print's end is its printer's own estimate,
+  // which holds still between looks). Once the end has passed, nothing: a countdown below
+  // zero is a promise broken, not a measurement.
+  if (typeof cur.eta === "number" && cur.eta > now) bits.push(`${fmtDur(cur.eta - now)} left`);
   return bits.join(" · ");
 }
 

@@ -1,0 +1,349 @@
+"""Unit tests for bambu-stats — no network.
+
+Run:  python3 -m unittest discover -s hosts/msa2/bambu-stats -v
+
+The input is probepi's bambu-report/v1 file (probepi modules/bambu-report.nix). Every pinned
+behaviour is a way this collector could lie to the wall, or page Daniel wrongly:
+  * a print drawn with a bar that is not the printer's own percent, or an end that ticks
+  * a lap for an end nobody saw happen, or one that leaves before the wall's three minutes
+  * a failure that needs a hand dropping off the wall by itself — or a cancel staying red
+  * a lane whose id changes mid-job, so the wall tears it down and spawns another
+  * a refused code said on ntfy every half minute, again after a reader restart, or never
+  * a report that could not be read drawn as an empty, healthy wall
+  * a printer state this file does not know mapped onto one it does
+"""
+
+import copy
+import json
+import os
+import re
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import bambu_stats as bs  # noqa: E402
+
+SOURCE = "http://100.94.130.54:8733/bambu/latest.json"
+NOW = 1_792_700_000          # 2026-10-22T20:13:20Z, 22:13 in Berlin
+START = "1792696400"         # an hour earlier
+
+RUNNING = {"label": "A1", "verdict": "read", "why": None, "verdict_since": NOW - 4000,
+           "last_report_at": NOW - 2, "state_since": NOW - 3500, "remaining_at": NOW - 40,
+           "unread_messages": 0,
+           "print": {"gcode_state": "RUNNING", "mc_percent": 42, "mc_remaining_time": 37,
+                     "layer_num": 120, "total_layer_num": 300, "subtask_name": "Benchy",
+                     "gcode_file": "benchy.gcode.3mf", "gcode_start_time": START, "task_id": "0",
+                     "subtask_id": "0", "job_id": "", "print_error": 0, "print_type": "local",
+                     "hms": []}}
+IDLE = {"label": "H2D", "verdict": "offline", "why": "timeout", "verdict_since": NOW - 900,
+        "last_report_at": None, "state_since": None, "remaining_at": None, "unread_messages": 0,
+        "print": {}}
+
+
+def doc(at=NOW, **printers):
+    return {"schema": "bambu-report/v1", "at": at, "started_at": NOW - 5000,
+            "printers": printers or {"a1": RUNNING, "h2d": IDLE}}
+
+
+def rec(base=RUNNING, **changes):
+    r = copy.deepcopy(base)
+    for k, v in changes.items():
+        if k in ("verdict", "why", "verdict_since", "last_report_at", "state_since", "remaining_at", "label"):
+            r[k] = v
+        else:
+            r["print"][k] = v
+    return r
+
+
+class Fetch:
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.calls = []
+
+    def __call__(self, url):
+        self.calls.append(url)
+        a = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        if isinstance(a, Exception):
+            raise a
+        return copy.deepcopy(a)
+
+
+class Send:
+    def __init__(self, *results):
+        self.results = list(results) or [None]
+        self.sent = []
+
+    def __call__(self, title, body):
+        self.sent.append((title, body))
+        return self.results.pop(0) if len(self.results) > 1 else self.results[0]
+
+
+def lanes(printers, now=NOW):
+    degraded = []
+    out = []
+    for name, r in printers.items():
+        out += bs.printer_lanes(name, r, now, degraded)
+    return out, degraded
+
+
+class TestARunningPrint(unittest.TestCase):
+    def test_the_bar_is_the_printers_percent_and_the_wall_counts_down_to_its_end(self):
+        (lane,), degraded = lanes({"a1": RUNNING})
+        self.assertEqual(degraded, [])
+        self.assertEqual(lane["id"], f"bambu-a1-{START}")
+        self.assertEqual((lane["host"], lane["label"]), ("A1", "Benchy"))
+        # The end the printer expects, as a moment: remaining_at + 37 min. No note, so the
+        # wall's default one counts down to it ("print · 37m left"); no since, no elapsed.
+        self.assertEqual(lane["acts"], [{"name": "print", "st": "on", "p": 0.42,
+                                         "eta": NOW - 40 + 37 * 60}])
+        self.assertNotIn("note", lane)
+        self.assertNotIn("ended", lane)
+
+    def test_the_end_holds_still_between_two_looks(self):
+        a, _ = lanes({"a1": RUNNING}, NOW)
+        b, _ = lanes({"a1": RUNNING}, NOW + 290)
+        self.assertEqual(a[0]["acts"][0]["eta"], b[0]["acts"][0]["eta"])
+
+    def test_preparing_and_paused_say_so(self):
+        (prep,), _ = lanes({"a1": rec(gcode_state="PREPARE", mc_percent=0)})
+        self.assertEqual((prep["acts"][0]["st"], prep["note"]), ("on", "preparing"))
+        (pause,), _ = lanes({"a1": rec(gcode_state="PAUSE")})
+        self.assertEqual((pause["acts"][0]["st"], pause["note"]), ("on", "paused"))
+
+    def test_a_pause_the_printer_raised_is_red_until_resumed(self):
+        (lane,), _ = lanes({"a1": rec(gcode_state="PAUSE", print_error=0x07008011)})
+        self.assertEqual(lane["acts"][0]["st"], "bad")
+        self.assertEqual(lane["note"], "paused · error 0700-8011")
+        self.assertNotIn("ended", lane)
+        (resumed,), _ = lanes({"a1": rec(print_error=0)})
+        self.assertEqual(resumed["id"], lane["id"])     # the same lane, back to running
+
+    def test_a_percent_that_is_not_one_draws_no_bar(self):
+        for bad in (None, "42", 101, -1, True):
+            (lane,), _ = lanes({"a1": rec(mc_percent=bad)})
+            self.assertNotIn("p", lane["acts"][0])
+
+    def test_no_estimate_no_end(self):
+        for r in (rec(mc_remaining_time=0), rec(mc_remaining_time=None), rec(remaining_at=None)):
+            (lane,), _ = lanes({"a1": r})
+            self.assertNotIn("eta", lane["acts"][0])
+            self.assertNotIn("note", lane)
+
+    def test_a_paused_print_says_so_and_counts_nothing_down(self):
+        (lane,), _ = lanes({"a1": rec(gcode_state="PAUSE")})
+        self.assertNotIn("eta", lane["acts"][0])
+
+
+class TestTheId(unittest.TestCase):
+    def test_the_start_time_is_the_work(self):
+        self.assertEqual(bs.job_key(RUNNING["print"]), START)
+
+    def test_without_one_an_id_then_the_name(self):
+        p = dict(RUNNING["print"], gcode_start_time="0")
+        self.assertEqual(bs.job_key(p), "Benchy")
+        self.assertEqual(bs.job_key(dict(p, subtask_id="12345")), "subtask_id-12345")
+        self.assertEqual(bs.job_key(dict(p, subtask_name="my plate/1")), "my-plate-1")
+        self.assertEqual(bs.job_key({}), "print")
+
+    def test_running_and_its_lap_share_the_id(self):
+        (live,), _ = lanes({"a1": RUNNING})
+        (lap,), _ = lanes({"a1": rec(gcode_state="FINISH", state_since=NOW - 10)})
+        self.assertEqual(live["id"], lap["id"])
+
+
+class TestTheEnd(unittest.TestCase):
+    def test_a_finished_print_is_a_lap_from_when_probepi_saw_it_end(self):
+        (lap,), _ = lanes({"a1": rec(gcode_state="FINISH", mc_percent=100, state_since=NOW - 10)})
+        self.assertEqual(lap["acts"], [{"name": "print", "st": "done"}])
+        self.assertEqual(lap["ended"], NOW - 10)
+        self.assertNotIn("note", lap)
+
+    def test_the_lap_leaves_the_wire_after_keep(self):
+        r = rec(gcode_state="FINISH", state_since=NOW - bs.KEEP_S)
+        self.assertEqual(lanes({"a1": r})[0], [])
+
+    def test_an_end_nobody_saw_is_no_lap(self):
+        self.assertEqual(lanes({"a1": rec(gcode_state="FINISH", state_since=None)})[0], [])
+
+    def test_a_cancel_is_a_lap_crossed(self):
+        (lap,), _ = lanes({"a1": rec(gcode_state="FAILED", print_error=bs.CANCELLED, state_since=NOW - 5)})
+        self.assertEqual(lap["acts"], [{"name": "print", "st": "bad"}])
+        self.assertEqual((lap["note"], lap["ended"]), ("cancelled", NOW - 5))
+
+    def test_a_stop_with_no_error_is_no_failure(self):
+        """The A1 after a test cancelled from a seat: FAILED, print_error 0 (2026-10-22). Seen to
+        happen, a crossed lap; found so at the first look, nothing — never a standing red."""
+        (lap,), _ = lanes({"a1": rec(gcode_state="FAILED", print_error=0, state_since=NOW - 5)})
+        self.assertEqual((lap["acts"], lap["note"], lap["ended"]),
+                         ([{"name": "print", "st": "bad"}], "stopped", NOW - 5))
+        self.assertEqual(lanes({"a1": rec(gcode_state="FAILED", print_error=0, state_since=None)})[0], [])
+
+    def test_a_failure_stays_red_while_the_printer_says_so(self):
+        r = rec(gcode_state="FAILED", print_error=0x0C008016, state_since=NOW - 7200,
+                last_report_at=NOW - 7000)   # a quiet printer on a live connection: still current
+        (lane,), _ = lanes({"a1": r})
+        self.assertEqual(lane["acts"], [{"name": "print", "st": "bad"}])
+        self.assertEqual(lane["note"], "failed · error 0C00-8016")
+        self.assertNotIn("ended", lane)
+
+    def test_idle_draws_nothing(self):
+        self.assertEqual(lanes({"a1": rec(gcode_state="IDLE")})[0], [])
+
+
+class TestWhatCounts(unittest.TestCase):
+    def test_a_gone_connection_holds_the_last_report_a_while(self):
+        r = rec(verdict="offline", last_report_at=NOW - 60)
+        self.assertEqual(len(lanes({"a1": r})[0]), 1)
+        r = rec(verdict="offline", last_report_at=NOW - bs.HOLD_S - 1)
+        self.assertEqual(lanes({"a1": r})[0], [])
+
+    def test_a_state_it_does_not_know_is_named_not_guessed(self):
+        (lane,), degraded = lanes({"a1": rec(gcode_state="CALIBRATING")})
+        self.assertEqual((lane["acts"], lane["note"]), ([], 'state "CALIBRATING"'))
+        self.assertEqual(degraded, ['A1: printer state "CALIBRATING" is not one bambu-stats knows'])
+
+    def test_a_reader_that_cannot_read_is_red(self):
+        for verdict, label in (("refused", "access code refused"),
+                               ("untrusted", "certificate not the printer's"),
+                               ("nocode", "no access code")):
+            (lane,), _ = lanes({"a1": rec(verdict=verdict, verdict_since=NOW - 100)})
+            self.assertEqual(lane, {"id": "bambu-a1-reader", "host": "A1", "label": label,
+                                    "acts": [{"name": "read", "st": "bad", "since": NOW - 100}]})
+
+    def test_a_printer_that_took_the_code_and_said_nothing_is_said(self):
+        r = rec(verdict="silent", verdict_since=NOW - 601, last_report_at=NOW - bs.HOLD_S - 1)
+        out, degraded = lanes({"a1": r})
+        self.assertEqual(out, [])
+        self.assertEqual(degraded, ["A1: took the code and sent no state (looks since 20:03Z)"])
+
+
+class TestTheRead(unittest.TestCase):
+    def test_a_fresh_read(self):
+        payload, state, _ = bs.run(SOURCE, {}, NOW, Fetch(doc()), Send())
+        self.assertEqual(payload["read"], {"verdict": "read"})
+        self.assertEqual(payload["printers"], {"a1": "read", "h2d": "offline"})
+        self.assertEqual([j["host"] for j in payload["jobs"]], ["A1"])
+        self.assertEqual(payload["collected_at"], "2026-10-22T20:13:20Z")
+        self.assertEqual(state["last"]["at"], NOW)
+
+    def test_a_failed_read_is_held_then_unread(self):
+        _, state, _ = bs.run(SOURCE, {}, NOW, Fetch(doc()), Send())
+        held, state2, _ = bs.run(SOURCE, state, NOW + 120, Fetch(bs.SourceError("timeout")), Send())
+        self.assertEqual(held["read"]["verdict"], "held")
+        self.assertEqual(len(held["jobs"]), 1)
+        self.assertEqual(held["degraded"], [])
+        gone, _, _ = bs.run(SOURCE, state2, NOW + bs.HOLD_S + 1, Fetch(bs.SourceError("timeout")), Send())
+        self.assertEqual(gone["read"], {"verdict": "unread", "why": "timeout"})
+        self.assertEqual(gone["jobs"], [])
+        self.assertEqual(gone["degraded"], ["probepi's printer report unread (timeout)"])
+
+    def test_a_stale_or_foreign_file_is_not_a_read(self):
+        for bad, why in ((doc(at=NOW - bs.STALE_S - 1), "report 181 s old"),
+                         (doc(at=NOW + bs.STALE_S + 1), "report 181 s ahead of msa2"),
+                         ({"schema": "pihealth/v1"}, "not a bambu-report/v1 file"), ([], "not a bambu-report/v1 file")):
+            payload, _, _ = bs.run(SOURCE, {}, NOW, Fetch(bad), Send())
+            self.assertEqual(payload["read"], {"verdict": "unread", "why": why})
+
+    def test_a_held_read_sends_nothing(self):
+        _, state, _ = bs.run(SOURCE, {}, NOW, Fetch(doc()), Send())
+        send = Send()
+        bs.run(SOURCE, state, NOW + 30, Fetch(bs.SourceError("timeout")), send)
+        self.assertEqual(send.sent, [])
+
+    def test_a_corrupt_state_is_a_first_run(self):
+        payload, _, _ = bs.run(SOURCE, {"last": {"at": "x", "doc": 1}}, NOW,
+                               Fetch(bs.SourceError("HTTP 404")), Send())
+        self.assertEqual(payload["read"]["verdict"], "unread")
+
+
+class TestTheAlert(unittest.TestCase):
+    REFUSED = rec(verdict="refused", why="CONNACK refused: Not authorized", verdict_since=NOW - 30)
+
+    def runs(self, *docs, send=None):
+        send = send or Send()
+        state, now = {}, NOW
+        for d in docs:
+            _, state, _ = bs.run(SOURCE, state, now, Fetch(d), send)
+            now += 30
+        return send, state
+
+    def test_a_refusal_is_said_once(self):
+        send, _ = self.runs(doc(a1=self.REFUSED), doc(a1=self.REFUSED), doc(a1=self.REFUSED))
+        self.assertEqual(len(send.sent), 1)
+        title, body = send.sent[0]
+        self.assertEqual(title, "A1: access code refused")
+        self.assertIn("since 20:12Z (CONNACK refused: Not authorized)", body)
+        self.assertIn("secrets/printers.yaml", body)
+
+    def test_a_reader_restart_is_the_same_refusal(self):
+        restarted = rec(verdict="connecting", verdict_since=NOW)
+        again = rec(self.REFUSED, verdict_since=NOW + 40)
+        send, _ = self.runs(doc(a1=self.REFUSED), doc(a1=restarted), doc(a1=again))
+        self.assertEqual(len(send.sent), 1)
+
+    def test_read_again_closes_it_and_the_next_refusal_is_said(self):
+        send, state = self.runs(doc(a1=self.REFUSED), doc(a1=RUNNING), doc(a1=self.REFUSED))
+        self.assertEqual(len(send.sent), 2)
+        self.assertTrue(state["alerts"]["a1"]["sent"])
+
+    def test_a_send_that_failed_is_tried_again(self):
+        send = Send("URLError: down", None)
+        send, state = self.runs(doc(a1=self.REFUSED), doc(a1=self.REFUSED), doc(a1=self.REFUSED), send=send)
+        self.assertEqual(len(send.sent), 2)
+        self.assertTrue(state["alerts"]["a1"]["sent"])
+
+    def test_a_foreign_certificate_is_its_own_message(self):
+        untrusted = rec(verdict="untrusted", why="Hostname mismatch", verdict_since=NOW)
+        send, _ = self.runs(doc(a1=self.REFUSED), doc(a1=untrusted))
+        self.assertEqual([t for t, _ in send.sent],
+                         ["A1: access code refused", "A1: certificate not the printer's"])
+
+    def test_nothing_else_is_said(self):
+        nocode = rec(verdict="nocode", why="no access code")
+        send, _ = self.runs(doc(), doc(a1=nocode), doc(a1=rec(gcode_state="FAILED", print_error=5)))
+        self.assertEqual(send.sent, [])
+
+
+class TestAgainstItsNeighbours(unittest.TestCase):
+    def read_env(self, var, what):
+        path = os.environ.get(var, "")
+        self.assertTrue(path and os.path.isfile(path), f"{var} must point at {what}")
+        with open(path) as fh:
+            return fh.read()
+
+    def test_a_finished_record_outlasts_the_walls_lap(self):
+        """ADR-0081's amendment: the wall owns the length (app.js DONE_LAP_S); this collector keeps
+        the record at least that long plus one of its own ticks — a minute (bambu-stats.nix)."""
+        m = re.search(r"^const DONE_LAP_S = (\d+) \* (\d+);", self.read_env("HUB_APP_JS", "app/hub/site/app.js"), re.M)
+        self.assertIsNotNone(m, "app.js no longer declares DONE_LAP_S as `a * b`")
+        self.assertGreaterEqual(bs.KEEP_S, int(m.group(1)) * int(m.group(2)) + 60)
+
+    def test_the_wall_counts_down_to_an_eta(self):
+        """The countdown is the wall's: actNote turns a running act's `eta` into "N left". A
+        page that stopped doing so would leave the printers' lanes with no time at all."""
+        js = self.read_env("HUB_APP_JS", "app/hub/site/app.js")
+        body = js[js.index("function actNote("):]
+        body = body[:body.index("\n}\n")]
+        self.assertIn("cur.eta", body)
+        self.assertIn(" left`", body)
+
+    def test_the_source_is_the_address_hoststats_pins_for_probepi(self):
+        """probepi's mesh address is pinned twice — hoststats' facts read and this source — and a
+        re-enrolment that moves one must move the other."""
+        hs = re.search(r'"probepi": "http://([0-9.]+):8733/latest\.json"',
+                       self.read_env("HOSTSTATS_PY", "hosts/msa2/hoststats/hoststats.py"))
+        mod = re.search(r'source = "http://([0-9.]+):8733/bambu/latest\.json";',
+                        self.read_env("BAMBU_STATS_NIX", "hosts/msa2/bambu-stats.nix"))
+        self.assertTrue(hs and mod, "a pin moved shape")
+        self.assertEqual(hs.group(1), mod.group(1))
+
+
+class TestJournal(unittest.TestCase):
+    def test_one_line_names_the_exit_and_each_printer(self):
+        payload, _, words = bs.run(SOURCE, {}, NOW, Fetch(doc()), Send())
+        self.assertEqual(bs.journal_line(payload, words), "probepi read · a1 read · h2d offline · 1 lane")
+
+
+if __name__ == "__main__":
+    unittest.main()

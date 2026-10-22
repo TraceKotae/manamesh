@@ -1138,6 +1138,9 @@ resource "netbird_policy" "srv_acc_pibuilder_tcp" {
 # frd_me_watchpi stands in — the srv_acc_hosts_ssh precedent, already used that way.
 # Machine-to-machine, no posture, one-way. The payload is store paths, revs and two
 # booleans: nothing secret, but fleet-only anyway — it names the estate's private repos.
+# probepi's port also serves what the 3D printers report to it (/bambu/latest.json, since
+# 2026-10-22, [[probepi-wall]]): job names and progress, never an access code. msa2 fetching
+# it is the whole of the printers' way to the wall — probepi gets no way to msa2 (Daniel).
 resource "netbird_policy" "srv_acc_pihealth_tcp" {
   name    = "srv_acc_pihealth_tcp"
   enabled = true

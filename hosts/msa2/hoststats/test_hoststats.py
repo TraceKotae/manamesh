@@ -850,6 +850,53 @@ class TestStatuspageStats(unittest.TestCase):
         self.assertIn(self.LANE, snap["jobs"])
 
 
+class TestBambuStats(unittest.TestCase):
+    """The relay of the 3D printers' lanes ([[probepi-wall]]) — statuspage's terms exactly."""
+
+    LANE = {"id": "bambu-a1-1792696400", "host": "A1", "label": "Benchy",
+            "acts": [{"name": "print", "st": "on", "p": 0.42, "since": 1792696400}],
+            "note": "ends 22:49"}
+
+    def _write(self, d, payload, age_s=0):
+        path = os.path.join(d, "latest.json")
+        with open(path, "w") as fh:
+            fh.write(json.dumps(payload))
+        if age_s:
+            t = os.stat(path).st_mtime - age_s
+            os.utime(path, (t, t))
+        return path
+
+    def relay(self, path):
+        degraded = []
+        with mock.patch.object(hs, "BAMBU_STATS", path):
+            return hs.bambu_jobs(degraded), degraded
+
+    def test_fresh_lanes_pass_through_with_the_collectors_notes(self):
+        with tempfile.TemporaryDirectory() as d:
+            got, degraded = self.relay(self._write(d, {
+                "schema": "bambu-stats/v1", "jobs": [self.LANE],
+                "degraded": ["probepi's printer report unread (timeout)"]}))
+        self.assertEqual(got, [self.LANE])
+        self.assertEqual(degraded, ["bambu: probepi's printer report unread (timeout)"])
+
+    def test_a_dead_collector_drops_the_print_and_says_why(self):
+        with tempfile.TemporaryDirectory() as d:
+            got, degraded = self.relay(self._write(d, {"jobs": [self.LANE]}, age_s=700))
+        self.assertEqual((got, degraded), ([], ["bambu stats stale (collector dead?)"]))
+
+    def test_absent_is_silent(self):
+        self.assertEqual(self.relay("/nonexistent/latest.json"), ([], []))
+
+    def test_snapshot_appends_the_lanes_to_jobs(self):
+        """Drives the REAL snapshot(): the printers' lanes reach `jobs` beside the others."""
+        with tempfile.TemporaryDirectory() as d:
+            path = self._write(d, {"jobs": [self.LANE], "degraded": []})
+            with mock.patch.object(hs, "BAMBU_STATS", path), \
+                 mock.patch.object(hs, "OBSIDIANAI_DB", os.path.join(d, "none.db")):
+                snap = hs.snapshot(os.path.join(d, "hoststats.json"))
+        self.assertIn(self.LANE, snap["jobs"])
+
+
 class TestDeployState(unittest.TestCase):
     SHA = "0420837ee133d9911fdb77a00c5f0d2e492631c9"
 
