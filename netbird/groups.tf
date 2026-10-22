@@ -118,22 +118,18 @@ resource "netbird_group" "frd_sven_mainpc" { # Sven's Windows PC
   lifecycle { create_before_destroy = true }
 }
 
-# mum-* — the FOURTH FRIEND (2026-07-11; new-user-onboarding.md): Daniel's mum Margaret, two
-# devices (Android phone + Linux laptop), the Nextcloud audience. Identity only, like every frd_*
-# group — capability lands declaratively in PR-2 (acc_nextcloud.peers) once both devices enroll.
+# mum-* — the FOURTH FRIEND (2026-07-11; new-user-onboarding.md): Daniel's mum Margaret, the
+# Nextcloud audience — her Android phone and her laptop. Identity only, like every frd_* group —
+# capability lands declaratively in PR-2 (acc_nextcloud.peers) once a device enrolls.
 # NOTE: the mesh slug is "mum" but her Nextcloud account uid is "margaret" — group slug ≠ account
 # uid (the robin→roberta precedent; the slug is just the per-machine revocation unit).
 resource "netbird_group" "frd_mum_phone" { # Margaret's Android phone
   name = "frd_mum_phone"
   lifecycle { create_before_destroy = true }
 }
-resource "netbird_group" "frd_mum_laptop" { # Margaret's Linux laptop
-  name = "frd_mum_laptop"
-  lifecycle { create_before_destroy = true }
-}
-# megbook — her new laptop (HP OmniBook 7 17, 2026-10-21), the Yoga's successor. A replacement
-# machine is a fresh device (new-user-onboarding.md §7), so it has an identity of its own beside the
-# Yoga's until the Yoga is decommissioned ([[meglaptop-omnibook]]).
+# megbook — her laptop (HP OmniBook 7 17, 2026-10-21), the Yoga's successor. A replacement machine is
+# a fresh device (new-user-onboarding.md §7), so it has an identity of its own; the Yoga's,
+# frd_mum_laptop, went with the Yoga's decommission ([[meglaptop-decommission]]).
 resource "netbird_group" "frd_mum_megbook" { # Margaret's HP OmniBook ("megbook")
   name = "frd_mum_megbook"
   lifecycle { create_before_destroy = true }
@@ -274,11 +270,12 @@ data "netbird_peer" "me_winmain" { name = "WinMain" }
 data "netbird_peer" "me_nixsurfer" { name = "nixsurfer" }
 # Fourth friend, Daniel's mum Margaret — enrolled 2026-07-11 (PR-2 of her onboarding), the
 # Nextcloud audience. Peer names are the device-reported hostnames, exact case (the GitHubPi
-# lesson): the Android phone came up as "android-example", the NixOS laptop as "meglaptop" — both unique
-# on the mesh, both inert (All + their frd_mum_* group only) and passing acc_baseline at
-# enrollment (Android 15 / NB 0.71.0; NixOS 26.05 / NB 0.71.4), verified via the peers API.
+# lesson): the Android phone came up as "android-example", unique on the mesh, inert (All + frd_mum_phone
+# only) and passing acc_baseline at enrollment (Android 15 / NB 0.71.0), verified via the peers API.
+# The Yoga ("meglaptop"), her laptop until megbook's handover, left the mesh with its decommission
+# ([[meglaptop-decommission]]): lookup, group, key and grants in one change, the peer deleted after it
+# applied (new-user-onboarding.md §7).
 data "netbird_peer" "mum_phone" { name = "android-example" }
-data "netbird_peer" "mum_laptop" { name = "meglaptop" }
 # Her new laptop megbook (HP OmniBook 7 17), enrolled 2026-10-21 20:04:53Z with the one-off key
 # mum_megbook ([[megbook-install]]): the peer is its hostname "megbook", unique on the mesh by name and
 # dns_label, inert at enrollment (All + frd_mum_megbook only) and passing acc_baseline (NixOS 26.05,
@@ -304,8 +301,7 @@ resource "netbird_group" "acc_nextcloud" {
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (desktop Nextcloud access)
     data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (Nextcloud web/sync from NixOS)
     data.netbird_peer.mum_phone.id,     # mum's Android phone (Margaret)
-    data.netbird_peer.mum_laptop.id,    # mum's NixOS laptop (Margaret)
-    data.netbird_peer.mum_megbook.id,   # mum's new NixOS laptop, megbook (Margaret)
+    data.netbird_peer.mum_megbook.id,   # mum's NixOS laptop, megbook (Margaret)
   ])
   lifecycle { create_before_destroy = true }
 }

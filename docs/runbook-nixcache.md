@@ -118,7 +118,7 @@ curl -s http://nixcache.manamesh.org:5000/nix-cache-info   # expect StoreDir: /n
 ```
 
 **2. machine-repo PR — the nix.settings block** (its own repo for standalone machines —
-nixsurfer/meglaptop/nixci — with a small ADR there per their conventions; for manamesh
+nixsurfer/megbook/nixci — with a small ADR there per their conventions; for manamesh
 hosts a shared module can carry it):
 
 ```nix

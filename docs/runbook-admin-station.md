@@ -88,7 +88,7 @@ section is written for nixsurfer, and nixmain differs only in names.
 
 **What is inside:** `~/.ssh` (the admin key that is root on all eight boxes), `~/.config/glab-cli`
 (both forge tokens), `~/.config/gh` (the GitHub CLI token — github.com deploys nothing on the
-estate, but a merge to nixsurfer's or meglaptop's `main` updates that laptop),
+estate, but a merge to nixsurfer's or megbook's `main` updates that laptop),
 `/var/lib/netbird-mesh` (the mesh identity) and the Nextcloud app password.
 With it closed the tablet has **no mesh, no SSH and no forge** — that is the point, and it is why
 the machine still updates itself: the update engine pulls github over HTTPS with a root-owned
