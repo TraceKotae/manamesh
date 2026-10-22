@@ -222,9 +222,13 @@ A1 and the H2D by address and access code. The NixOS seats declare the HP in the
 ADR-0027) and NixMain (TraceKotae/TracesZaneyOS, its ADR 0009): a driverless CUPS queue that a
 oneshot builds after boot, never at activation, since building it must reach the printer; and the
 HP as a fixed sane-airscan device, its file placed with `mkAfter`, since `services.ipp-usb` adds
-sane-airscan's own empty one after it. A Windows seat is set up by hand (WinMain, 2026-10-17):
-Windows' own IPP class driver at `https://192.168.31.7:631/ipp/print`, and NAPS2's ESCL driver by
-Manual IP — `192.168.31.7`, the port blank, HTTPS — rather than HP Smart. Every seat takes the HP's
+sane-airscan's own empty one after it. A Windows seat is set up by hand (WinMain, 2026-10-17; Robin's PC,
+2026-10-22): Windows' own IPP class driver at `https://192.168.31.7:631/ipp/print`, and NAPS2's ESCL
+driver by Manual IP — `192.168.31.7`, the port blank, HTTPS — rather than HP Smart. HP's Print Support
+Apps stay off the seat: HP Smart and HP Print Support Application each hook every job to the HP
+(`windows.printSupportWorkflow`), and on Robin's PC they held every job in the queue while Windows only
+polled the printer's state; there both are removed and deprovisioned, and Windows' automatic download of
+device apps is off (`PreventDeviceMetadataFromNetwork = 1`) so that it does not fetch HP's app again. Every seat takes the HP's
 own certificate as it comes; the NixOS seats keep no copy of it — CUPS wrote nothing to its `ssl`
 directory on either (2026-10-18).
 

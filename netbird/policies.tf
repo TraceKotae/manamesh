@@ -158,12 +158,8 @@ resource "netbird_policy" "srv_acc_kestra_stats_tcp" {
 # plus frd_mum_laptop so nixmain can SSH mum's NixOS laptop (meglaptop) for remote
 # troubleshooting (2026-07-11; friend device, but the same nixmain-SSH-a-NixOS-box capability),
 # and frd_mum_megbook for her new laptop, megbook, the same way (2026-10-21, [[megbook-install]]).
-# And frd_robin_mainpc, Robin's Windows PC, TEMPORARILY: its printing and scanning are set up from
-# NixMain in [[probepi]]'s session #6 (2026-10-22, at Daniel's call with Robin's OK — *"how can we
-# get you temporary shell access on her pc"*), and that session's closing MR removes it again.
 # One-way; this only opens the mesh path — login is still gated by each destination's own sshd
-# + authorized_keys (the laptops need services.openssh + nixmain's pubkey, in their own configs;
-# Robin's PC runs Windows' OpenSSH server for the session, key-only, on a key of that session alone).
+# + authorized_keys (the laptops need services.openssh + nixmain's pubkey, in their own configs).
 resource "netbird_policy" "admin_tcp" {
   name    = "admin_tcp"
   enabled = true
@@ -182,7 +178,6 @@ resource "netbird_policy" "admin_tcp" {
       netbird_group.frd_me_nixsurfer.id, # Daniel's NixOS laptop (personal workstation)
       netbird_group.frd_mum_laptop.id,   # mum's NixOS laptop (meglaptop) — remote troubleshooting
       netbird_group.frd_mum_megbook.id,  # mum's new NixOS laptop (megbook) — remote troubleshooting
-      netbird_group.frd_robin_mainpc.id,  # Robin's Windows PC — temporary, probepi #6 (2026-10-22)
     ]
   }
 }
