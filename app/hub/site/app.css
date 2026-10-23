@@ -992,6 +992,24 @@ body { overscroll-behavior-y: contain; }
    only the words dim. Nothing pulses either way — waiting is still a fact. */
 .wrow.parked .whost, .wrow.parked .wjob, .wrow.parked .wnote { color: var(--dim); }
 
+/* ── the print face: the room a 3D print gets ([[printer-lane-room]]) ─────────
+   A record that names the `print` face (ADR-0081's amendment) draws here rather than as a
+   one-station walk, which gave a print a 34px ring at the left of an empty track and cut its
+   name at the who column. Same row, same two columns: the host keeps the who column, and the
+   job's whole name, the bar and the line under it all start where every lane's track starts,
+   so the zone still reads as one ruled list. The bar and the figures beside it are the gpu
+   meter's register — a 30px bar, the dials' light numerals, `.gvitals` itself — not a new
+   one. Colours stay the lane's: the state rules above dim a finished print and red a failed
+   one, and the figures follow them, the only colour this block sets. */
+.wrow.print { grid-template-areas: "host job" ". track" ". note"; row-gap: 7px; }
+.wrow.print .wwho { display: contents; }
+.wrow.print .whost { grid-area: host; align-self: baseline; }
+.wrow.print .wjob { grid-area: job; align-self: baseline; font-size: 18px;
+                    white-space: normal; overflow-wrap: anywhere; }
+.wrow.print .wtrack { align-items: center; gap: 22px; }
+.wrow.print.done .gval { color: var(--dim); }
+.wrow.print.bad .gval { color: var(--alarm); }
+
 /* ── the gpu vram meter ───────────────────────────────────────────────────────
    One bar, segmented by HOLDER, plus a dim remainder for the used VRAM no process
    accounts for (the driver's own allocations). No categorical palette: this wall does

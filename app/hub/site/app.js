@@ -751,7 +751,8 @@ function bandsOf(el) {
     // counted by tweenReading, so it carries no `data-txt` and no band owned it. It
     // therefore arrived before the ring it belongs to, which is what Daniel saw:
     // "numbers first, then circles, then the circles adjust to the actual numbers".
-    [...el.querySelectorAll("[data-txt], .val")],
+    // A print lane's percent is counted the same way, so it joins too.
+    [...el.querySelectorAll("[data-txt], .val, .wrow .gval")],
   ];
 }
 
@@ -1596,13 +1597,70 @@ function contractLanes(d, now) {
       const acts = Array.isArray(j.acts) ? j.acts : [];
       const lane = { key: `job|${j.id}`, host: j.host ?? "?", job: j.label ?? String(j.id),
                      kind: acts.length ? "cells" : "none", cells: actCells(acts, now) };
+      let out;
       // A finished record draws its lap — or nothing at all, once the lap is over.
       if (j.ended != null) {
         const lap = lapOf(j.ended, acts, j.note, at);
-        return lap ? [{ ...lane, ...lap }] : [];
+        if (!lap) return [];
+        out = { ...lane, ...lap };
+      } else {
+        out = { ...lane, cls: laneCls(acts), note: j.note ?? actNote(acts, now) };
       }
-      return [{ ...lane, cls: laneCls(acts), note: j.note ?? actNote(acts, now) }];
+      return [j.face?.name === PRINT_FACE ? printFace(out, j, acts, now) : out];
     });
+}
+
+// ── a face: a renderer a record may name (ADR-0081's amendment of 2026-10-23) ───────
+// The lane is the default renderer, and a device may specialise over the same shape — the
+// press band was the first. A record NAMES the face it is drawn with (`face: {name, …}`);
+// the wall draws a face it knows, and a name it does not know is ignored, so the record
+// draws as the lane above. Nothing here matches on a host, an id or a label: the producer
+// asks, by name. One face so far.
+//
+// ⭐ The print face ([[printer-lane-room]]). A 3D print is one act walked for hours, and the
+// one-station lane gave it a 34px ring at the left of an empty track and its name cut at the
+// who column (Daniel, 2026-10-22: "it deserves more room"). Here its whole name runs where
+// the track starts, the bar is the track's full width at the printer's own percent, the
+// percent and the time left stand beside it in the gpu meter's figures, and the line under
+// it says where the print stands and when it ends. Every verdict is still the act's and the
+// lap's: this lays them out and decides nothing.
+const PRINT_FACE = "print";
+
+// The time left in hours and minutes: "312m left" is a sum to do from the sofa.
+const fmtLeft = (s) => (s >= 3600
+  ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : fmtDur(s));
+
+// A print's end as a clock time, with its day when that is not today's: a long print can end
+// tomorrow at an hour that has not come round yet today.
+const wallDay = (s) => new Date(s * 1000).toLocaleDateString("en-CA", { timeZone: TZ });
+const endsAt = (eta, now) => `ends ${wallDay(eta) === wallDay(now) ? ""
+  : `${new Date(eta * 1000).toLocaleDateString("en-GB", { weekday: "short", timeZone: TZ })} `}${fmtT(eta)}`;
+
+// The lane, laid out as a print. The bar is the act's own fill — the printer's percent, by the
+// bar law — and its states are setLoad's, a failed one full and red like every failed bar; the
+// figures are the printer's percent wherever the act carries it (a pause the printer raised
+// keeps the percent it stopped at) and the time to the act's `eta`, "–" when there is none to
+// give, so the bar never changes width.
+function printFace(lane, j, acts, now) {
+  const a = acts[0] ?? null;
+  const f = a ? actFill(a, now) : null;
+  const pct = a?.st === "done" ? 100 : f ? f.fill : typeof a?.p === "number" ? a.p * 100 : null;
+  const ahead = a?.st === "on" && typeof a.eta === "number" && a.eta > now;
+  const { layer, layers } = j.face;
+  const layered = Number.isInteger(layer) && Number.isInteger(layers);
+  // The line under the bar: the record's own word first — the lap's verdict, the producer's
+  // note (preparing, paused, a failure) or a failure's default — then the layer the print is
+  // on and when it ends. A running print's default note is not that word: the figures carry
+  // its countdown. A finished print stands on no layer.
+  const head = j.ended != null || j.note != null || a?.st === "bad" ? lane.note : null;
+  const note = [head, layered && a?.st !== "done" ? `layer ${layer} of ${layers}` : null,
+    ahead ? endsAt(a.eta, now) : null].filter(Boolean).join(" · ");
+  return { ...lane, kind: "print", note,
+           cls: [lane.cls, "print", a?.st === "on" ? (f ? "on" : "indet") : ""]
+             .filter(Boolean).join(" "),
+           bar: { st: a?.st ?? "todo", fill: f?.fill ?? null },
+           pct: pct == null ? "–" : String(Math.round(pct)),
+           left: ahead ? fmtLeft(a.eta - now) : "–" };
 }
 
 
@@ -3175,6 +3233,17 @@ function renderWorkLanes(lanes, blindNote) {
           bar.className = "wbar";
           bar.appendChild(document.createElement("i"));
           track.appendChild(bar);
+        } else if (w.kind === "print") {
+          // The print face's track: the bar, and beside it the percent and the time left
+          // as the gpu meter's figures (printFace).
+          const bar = document.createElement("span");
+          bar.className = "wbar";
+          bar.appendChild(document.createElement("i"));
+          const figs = document.createElement("span");
+          figs.className = "gvitals";
+          figs.innerHTML = '<span class="gvital wpct"><span class="gval">–</span><span class="gsuf">%</span></span>'
+            + '<span class="gvital wleft"><span class="gval">–</span><span class="gsuf">left</span></span>';
+          track.append(bar, figs);
         }
       }
       if (w.kind === "cells") {
@@ -3194,6 +3263,10 @@ function renderWorkLanes(lanes, blindNote) {
         });
       } else if (w.kind === "bar") {
         setLoad(track.querySelector(".wbar i"), w.bar, glide, nowS);
+      } else if (w.kind === "print") {
+        setLoad(track.querySelector(".wbar i"), w.bar, glide, nowS);
+        tweenReading(track.querySelector(".wpct .gval"), w.pct);
+        setText(track.querySelector(".wleft .gval"), w.left);
       }
     },
   });

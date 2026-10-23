@@ -8,6 +8,7 @@ behaviour is a way this collector could lie to the wall, or page Daniel wrongly:
   * a lap for an end nobody saw happen, or one that leaves before the wall's three minutes
   * a failure that needs a hand dropping off the wall by itself — or a cancel staying red
   * a lane whose id changes mid-job, so the wall tears it down and spawns another
+  * a print drawn without its face, one that loses it at its end, or a layer that does not add up
   * a refused code said on ntfy every half minute, again after a reader restart, or never
   * a report that could not be read drawn as an empty, healthy wall
   * a printer state this file does not know mapped onto one it does
@@ -191,6 +192,42 @@ class TestTheEnd(unittest.TestCase):
         self.assertEqual(lanes({"a1": rec(gcode_state="IDLE")})[0], [])
 
 
+class TestTheFace(unittest.TestCase):
+    """The wall's print face ([[printer-lane-room]]): every lane that is a print names it, and it
+    carries the layer — the one fact the contract has no field for."""
+
+    def test_a_print_names_the_face_with_the_layer_it_is_on(self):
+        (lane,), _ = lanes({"a1": RUNNING})
+        self.assertEqual(lane["face"], {"name": "print", "layer": 120, "layers": 300})
+
+    def test_layer_zero_is_said_as_the_printer_says_it(self):
+        """The H2D at 6 % while it still heats: layer 0 of 102 (2026-10-23)."""
+        (lane,), _ = lanes({"a1": rec(layer_num=0, total_layer_num=102)})
+        self.assertEqual(lane["face"], {"name": "print", "layer": 0, "layers": 102})
+
+    def test_a_layer_that_does_not_add_up_is_left_out(self):
+        for layer, layers in ((None, 300), (120, None), ("120", 300), (301, 300), (-1, 300),
+                              (0, 0), (True, 300), (120, 300.0)):
+            (lane,), _ = lanes({"a1": rec(layer_num=layer, total_layer_num=layers)})
+            self.assertEqual(lane["face"], {"name": "print"}, (layer, layers))
+
+    def test_every_end_of_a_print_keeps_its_face(self):
+        """A lane that loses its face at its end would change shape in place on the wall."""
+        for r in (rec(gcode_state="FINISH", state_since=NOW - 10),
+                  rec(gcode_state="FAILED", print_error=bs.CANCELLED, state_since=NOW - 5),
+                  rec(gcode_state="FAILED", print_error=0x0C008016),
+                  rec(gcode_state="PAUSE", print_error=0x07008011),
+                  rec(gcode_state="PREPARE", mc_percent=0)):
+            (lane,), _ = lanes({"a1": r})
+            self.assertEqual(lane["face"]["name"], "print", r["print"]["gcode_state"])
+
+    def test_what_is_not_a_print_names_no_face(self):
+        (reader,), _ = lanes({"a1": rec(verdict="refused", verdict_since=NOW - 100)})
+        self.assertNotIn("face", reader)
+        (unknown,), _ = lanes({"a1": rec(gcode_state="CALIBRATING")})
+        self.assertNotIn("face", unknown)
+
+
 class TestWhatCounts(unittest.TestCase):
     def test_a_gone_connection_holds_the_last_report_a_while(self):
         r = rec(verdict="offline", last_report_at=NOW - 60)
@@ -327,6 +364,13 @@ class TestAgainstItsNeighbours(unittest.TestCase):
         body = body[:body.index("\n}\n")]
         self.assertIn("cur.eta", body)
         self.assertIn(" left`", body)
+
+    def test_the_wall_draws_the_face_this_names(self):
+        """The face is a name in two files. A wall that does not know it draws an ordinary
+        lane — silently, by design — so a rename on one side alone is caught here."""
+        m = re.search(r'^const PRINT_FACE = "([a-z]+)";', self.read_env("HUB_APP_JS", "app/hub/site/app.js"), re.M)
+        self.assertIsNotNone(m, "app.js no longer declares PRINT_FACE")
+        self.assertEqual(m.group(1), bs.FACE)
 
     def test_the_source_is_the_address_hoststats_pins_for_probepi(self):
         """probepi's mesh address is pinned twice — hoststats' facts read and this source — and a

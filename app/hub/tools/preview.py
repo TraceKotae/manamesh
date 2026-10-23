@@ -485,6 +485,66 @@ def scenario_netbird(fx):
     return fx
 
 
+def _bambu_collector():
+    """bambu-stats itself, loaded from its own file: the prints drawn below are built by ITS
+    run() over probepi-shaped reports, so the page is checked against what the collector emits
+    rather than against a copy of it written here."""
+    path = os.path.join(HERE, "..", "..", "..", "hosts", "msa2", "bambu-stats", "bambu_stats.py")
+    spec = importlib.util.spec_from_file_location("bambu_stats", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def scenario_print(fx):
+    """The 3D printers' prints with the print face ([[printer-lane-room]], ADR-0081's amendment
+    of 2026-10-23), built by bambu-stats' own run() over one probepi report:
+
+      H2D   Bolt_Rifle_-_WH40K_Inspired_Cosplay_Prop   printing — 24 %, 93 min left, layer 13 of
+                                                        52: the whole name, the bar at the
+                                                        printer's percent, its figures, its end
+      A1    Benchy                                      finished a minute ago — the lap, green
+      P1S   Gridfinity_Bin_3x2                          paused by the printer with an error —
+                                                        red, standing, the layer it stopped on
+      msa2  a face the wall does not know              the ordinary lane, two stations, as if
+                                                        it had named no face
+
+    P1S is no printer of the estate's: a third name, so that a paused print stands beside the
+    other two. The last record is written here on purpose — it is the contract's fallback,
+    not bambu-stats' output.
+    """
+    bs = _bambu_collector()
+    host = fx["host"]
+    now = _now()
+
+    def printer(label, at, since=None, **p):
+        return {"label": label, "verdict": "read", "why": None, "verdict_since": now - 7200,
+                "last_report_at": at, "state_since": since, "remaining_at": at,
+                "unread_messages": 0, "print": p}
+
+    report = {"schema": bs.SOURCE_SCHEMA, "at": now, "started_at": now - 86400, "printers": {
+        "h2d": printer("H2D", now, gcode_state="RUNNING", mc_percent=24, mc_remaining_time=93,
+                       layer_num=13, total_layer_num=52, task_id="2182", print_error=0,
+                       subtask_name="Bolt_Rifle_-_WH40K_Inspired_Cosplay_Prop"),
+        "a1": printer("A1", now - 60, since=now - 60, gcode_state="FINISH", mc_percent=100,
+                      mc_remaining_time=0, layer_num=300, total_layer_num=300,
+                      subtask_name="Benchy", gcode_start_time=str(now - 4000), print_error=0),
+        "p1s": printer("P1S", now - 120, gcode_state="PAUSE", mc_percent=61,
+                       mc_remaining_time=48, layer_num=88, total_layer_num=140, task_id="77",
+                       subtask_name="Gridfinity_Bin_3x2", print_error=0x07008011),
+    }}
+    payload, _, _ = bs.run("fixture", {}, now, fetch=lambda url: report)
+    assert payload["read"] == {"verdict": "read"} and not payload["degraded"], payload
+    host["jobs"] = [j for j in (host.get("jobs") or [])
+                    if not str(j.get("id", "")).startswith("bambu-")] + payload["jobs"] + [
+        {"id": "face/unknown", "host": "msa2", "label": "a face the wall does not know",
+         "face": {"name": "hologram"},
+         "acts": [{"name": "fetch", "st": "done"},
+                  {"name": "render", "st": "on", "k": 1, "n": 4}]}]
+    _pull_timer(host)
+    return fx
+
+
 def scenario_pressclose(fx):
     """The press band CLOSING — the transition, not either end of it
     ([[hub-area-despawn-reenqueue]]).
@@ -2070,7 +2130,7 @@ SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "kestra": scenario_kestra,
              "jobs": scenario_jobs, "piround": scenario_piround,
              "ttslanes": scenario_ttslanes, "speak": scenario_speak,
-             "netbird": scenario_netbird,
+             "netbird": scenario_netbird, "print": scenario_print,
              "pressclose": scenario_pressclose,
              "storm": scenario_storm, "stormgroup": scenario_stormgroup,
              "updatestale": scenario_updatestale,

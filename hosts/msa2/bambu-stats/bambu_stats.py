@@ -7,7 +7,11 @@ look went, to a file it serves on wt0:8733 (probepi modules/bambu-report.nix). T
 file over the grant msa2 already has (netbird srv_acc_pihealth_tcp) — probepi never reaches msa2
 — and makes a print a lane of the job contract (ADR-0081): the printer is the host, the job's
 name the label, the printer's own percent the bar (Daniel, 2026-10-22). hoststats relays the
-lanes into `jobs`; the wall draws them with no code that knows printers.
+lanes into `jobs`. Each print lane names the wall's `print` face, which gives a print more room
+than a one-station lane — its whole name, a full-width bar, the percent and the time left as
+figures, its layer and its end under the bar ([[printer-lane-room]], ADR-0081's amendment of
+2026-10-23) — and carries the one fact the contract has no field for: the layer the printer is
+on. A wall that does not know the face draws the record as an ordinary lane.
 
 What becomes a lane:
   * a print preparing, running or paused. Its station carries `eta`, the end the printer
@@ -70,6 +74,9 @@ KNOWN = RUNNING + ("IDLE", "FINISH", "FAILED", "INIT", "OFFLINE", "UNKNOWN")
 # failure that needs a hand, and drawn red it would stand on the wall until the next print.
 CANCELLED = 0x0300400C
 STOPPED = (0, CANCELLED)
+# The wall's face for a print (app.js PRINT_FACE; the suite holds the two equal). A reader lane
+# — a refused code — and a state this file does not know name none: neither is a print.
+FACE = "print"
 # The reader's verdicts that are not about a print, each with the lane it draws.
 BROKEN = {"refused": "access code refused",
           "untrusted": "certificate not the printer's",
@@ -158,6 +165,18 @@ def job_key(p: dict) -> str:
     return "".join(c if c.isalnum() else "-" for c in name)[:40] if isinstance(name, str) and name else "print"
 
 
+def print_face(p: dict) -> dict:
+    """The wall's print face, and the layer the printer is on — only when the two numbers add
+    up: a count, not more than the print's layers. The H2D says layer 0 while it still heats
+    (2026-10-23, 0 of 102 at 6 %), and that is what the wall then shows."""
+    f = {"name": FACE}
+    layer, layers = p.get("layer_num"), p.get("total_layer_num")
+    if (isinstance(layer, int) and isinstance(layers, int) and not isinstance(layer, bool)
+            and not isinstance(layers, bool) and 0 <= layer <= layers and layers > 0):
+        f["layer"], f["layers"] = layer, layers
+    return f
+
+
 def print_lane(name: str, label: str, rec: dict, now: float, degraded: list[str]) -> dict | None:
     p = rec.get("print") if isinstance(rec.get("print"), dict) else {}
     state = p.get("gcode_state")
@@ -188,6 +207,7 @@ def print_lane(name: str, label: str, rec: dict, now: float, degraded: list[str]
             if _num(left) and left > 0 and _num(at):
                 act["eta"] = int(at + left * 60)
         lane["acts"] = [act]
+        lane["face"] = print_face(p)
         if note:
             lane["note"] = note
         return lane
@@ -198,6 +218,7 @@ def print_lane(name: str, label: str, rec: dict, now: float, degraded: list[str]
         if ended is None or now - ended >= KEEP_S:
             return None
         lane["acts"] = [{"name": "print", "st": "done" if state == "FINISH" else "bad"}]
+        lane["face"] = print_face(p)
         lane["ended"] = int(ended)
         if state == "FAILED":
             lane["note"] = "cancelled" if int(err) == CANCELLED else "stopped"
@@ -205,6 +226,7 @@ def print_lane(name: str, label: str, rec: dict, now: float, degraded: list[str]
 
     if state == "FAILED":
         lane["acts"] = [{"name": "print", "st": "bad"}]
+        lane["face"] = print_face(p)
         lane["note"] = f"failed · error {error_code(int(err))}" if err else "failed"
         return lane
 

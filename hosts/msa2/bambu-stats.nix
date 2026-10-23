@@ -7,8 +7,9 @@
 # (probepi modules/bambu-report.nix). This fetches that every minute over the grant
 # msa2 already holds there (netbird srv_acc_pihealth_tcp) — msa2 asks, probepi never reaches msa2
 # (Daniel, 2026-10-22) — and writes job-contract lanes (ADR-0081) that hoststats relays into
-# `jobs`; the wall draws them with no hub code. What becomes a lane, and the three exits a read
-# can take (read · held · unread): bambu_stats.py's docstring.
+# `jobs`; each names the wall's print face, which gives a print its room ([[printer-lane-room]]).
+# What becomes a lane, and the three exits a read can take (read · held · unread):
+# bambu_stats.py's docstring.
 #
 # ⭐⭐ NEVER DEMAND-GATED, unlike its statuspage sibling: besides the lanes it says a refused
 # access code — after a re-pair the printer has a new one — or a foreign certificate on ntfy,

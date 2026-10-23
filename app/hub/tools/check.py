@@ -442,6 +442,25 @@ function collapsed() {
   return out;
 }
 
+// A print lane, read the way the eye reads it: does its name start where the track does and
+// run uncut, does the bar span the track, how full is it, and what do the figures say. The bar
+// is exact under reduced motion — setLoad writes the truth straight to the style.
+function printOf(r) {
+  const job = r.querySelector(".wjob"), bar = r.querySelector(".wbar");
+  const fill = bar?.querySelector("i"), figs = r.querySelector(".gvitals");
+  const left = r.querySelector(".wleft .gval");
+  const x = (el) => (el ? Math.round(el.getBoundingClientRect().x) : null);
+  return {
+    jobX: x(job), barX: x(bar),
+    jobCut: job ? job.scrollWidth > job.clientWidth : null,
+    figsRight: figs ? Math.round(figs.getBoundingClientRect().right) : null,
+    barPct: bar && fill && bar.clientWidth
+      ? Math.round((100 * fill.getBoundingClientRect().width) / bar.clientWidth) : null,
+    pct: r.querySelector(".wpct .gval")?.textContent ?? null,
+    left: left ? (left.dataset.txt ?? left.textContent) : null,
+  };
+}
+
 function nodes() {
   const lanes = [...document.querySelectorAll(".wrow .wtrack")]
     .filter((t) => t.querySelector(".cistage")).map((t) => walk(t, ".cistage"));
@@ -473,6 +492,13 @@ function nodes() {
         ? cells.every((c) => getComputedStyle(c.querySelector(".ciname")).display !== "none")
         : null,
       walked: cells.some((c) => c.classList.contains("done")),
+      // The print face ([[printer-lane-room]]): every row's track box, so a print's can be
+      // held to the x every lane's track starts and ends at, and a print's own reading.
+      track: (() => {
+        const t = r.querySelector(".wtrack")?.getBoundingClientRect();
+        return t ? { x: Math.round(t.x), right: Math.round(t.right) } : null;
+      })(),
+      print: r.classList.contains("print") ? printOf(r) : null,
     };
   });
   const band = document.getElementById("pressband");
@@ -1834,6 +1860,81 @@ def assert_netbird(m, r):
             f"{comp['arcs']} {comp['note']!r}")
 
 
+def _wall_end(eta):
+    """app.js endsAt: a print's end as the wall's clock time, with its day when not today's."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo("Europe/Berlin")
+    end, today = datetime.fromtimestamp(eta, tz), datetime.now(tz)
+    return f"ends {'' if end.date() == today.date() else end.strftime('%a ')}{end:%H:%M}"
+
+
+def assert_print(m, r):
+    """The print face ([[printer-lane-room]], ADR-0081's amendment of 2026-10-23), from
+    bambu-stats' own records: a print gets its room — its whole name where the track starts,
+    a full-width bar at the printer's own percent, the percent and the time left beside it,
+    the layer and the end under it — its lap and its red stay every lane's, and a face the
+    wall does not know is the ordinary lane. Exact under reduced motion: setLoad writes the
+    bar's truth to the style and tweenReading writes the figure straight through."""
+    import time as _time
+    rows = {row["job"]: row for row in (m.get("nodes") or {}).get("rows") or []}
+    want = ["Bolt_Rifle_-_WH40K_Inspired_Cosplay_Prop", "Benchy", "Gridfinity_Bin_3x2",
+            "a face the wall does not know"]
+    missing = [j for j in want if j not in rows]
+    r.check("print: every record drew a lane", not missing, f"missing {missing}")
+    if missing:
+        return
+    live, lap, paused, other = (rows[j] for j in want)
+    prints = (live, lap, paused)
+    r.check("print: a print draws with its face, an unknown face as the ordinary lane",
+            all(p["print"] for p in prints) and other["print"] is None
+            and other["names"] == ["fetch", "render"] and other["arcs"][1] == 75,
+            str({j: (rows[j]["cls"], rows[j]["names"]) for j in want}))
+    if not all(p["print"] for p in prints):
+        return
+    lp, dp, pp = live["print"], lap["print"], paused["print"]
+    r.check("print: each print names its printer",
+            [p["host"] for p in prints] == ["H2D", "A1", "P1S"], str([p["host"] for p in prints]))
+    # ⭐ The room itself. The name runs from where the track starts and is never cut, and the
+    # bar starts there too and its figures end where every track ends — the zone still reads
+    # as one ruled list, the print's lane just taller.
+    tx, tr = other["track"]["x"], other["track"]["right"]
+    r.check("print: the whole name, uncut, where the track starts",
+            not lp["jobCut"] and abs(lp["jobX"] - tx) <= 1,
+            f"cut={lp['jobCut']} name x={lp['jobX']} track x={tx}")
+    r.check("print: the bar and its figures span the track every lane has",
+            abs(lp["barX"] - tx) <= 1 and abs(lp["figsRight"] - tr) <= 1
+            and live["track"] == other["track"],
+            f"bar x={lp['barX']} figures right={lp['figsRight']} track {other['track']} "
+            f"print track {live['track']}")
+    # The bar is the printer's own percent (Daniel, 2026-10-22), and the figures say it and
+    # the time to the printer's own end — 93 min at the look, a few seconds before the render.
+    r.check("print: the bar is the printer's percent (24 %)", lp["barPct"] == 24, str(lp["barPct"]))
+    r.check("print: the figures are the percent and the time left",
+            lp["pct"] == "24" and lp["left"] in ("1h 32m", "1h 31m"), f"{lp['pct']!r} {lp['left']!r}")
+    now = _time.time()
+    ends = {_wall_end(now + 93 * 60 - back) for back in (0, 60)}
+    r.check("print: under the bar, the layer and the end as the wall's clock time",
+            live["note"] in {f"layer 13 of 52 · {e}" for e in ends},
+            f"{live['note']!r}, the end one of {sorted(ends)}")
+    r.check("print: a running print's bar is the lane's live one",
+            "on" in live["cls"].split() and "bad" not in live["cls"].split(), live["cls"])
+    # Its end is every lane's lap: green, receded, the verdict and the minute — and a finished
+    # print stands on no layer.
+    r.check("print: a finished print laps green with its bar full",
+            "done" in lap["cls"].split() and lap["note"].startswith("✓ done · ")
+            and " · layer" not in lap["note"] and dp["barPct"] == 100 and dp["pct"] == "100"
+            and dp["left"] == "–", f"{lap['cls']!r} {lap['note']!r} {dp}")
+    # A failure that needs a hand is no lap: red while the printer says so, its bar full like
+    # every failed bar, and the line says the printer's word and the layer it stopped on; the
+    # figure keeps the percent it stopped at. No countdown past a stop.
+    r.check("print: a pause the printer raised stands red, with where it stopped",
+            "bad" in paused["cls"].split() and "done" not in paused["cls"].split()
+            and paused["note"] == "paused · error 0700-8011 · layer 88 of 140"
+            and pp["barPct"] == 100 and pp["pct"] == "61" and pp["left"] == "–",
+            f"{paused['cls']!r} {paused['note']!r} {pp}")
+
+
 def assert_valley(m, r):
     """The press ladder's three levels — the headline shape of this whole change."""
     lad = (m.get("nodes") or {}).get("ladder")
@@ -2131,6 +2232,7 @@ PLAN = {
     "speak": (assert_speak, False),
     "bots": (assert_bots, False),
     "netbird": (assert_netbird, False),
+    "print": (assert_print, False),
     "gpu": (assert_gpu, False),
     "gpuidle": (assert_gpuidle, False),
     "gpuhot": (assert_gpuhot, False),

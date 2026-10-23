@@ -183,3 +183,33 @@ Proof: `check.py --scenario laps` and `--scenario lapshot` — the laps and thei
 landing strip from `estate`, the header counting `running` and `done` apart, the hot-box note — each
 assertion broken on purpose once and red by name; ci-stats' unit tests for the gate ref's green and
 red rows, each forced red once; and the live wall ([[hub-finished-lap]]'s Log).
+
+## Amendment (2026-10-23): a record may name the face it is drawn with
+
+Decider: Daniel, in session #1 of [[probepi-follow-ons]] (*"3. ok"*), on the agent's proposal — after
+the first print reached the wall as a one-station lane and he asked for more room (*"While its of
+course our exact design for everyting else it deserves more room."*, [[printer-lane-room]]). The
+decision above already lets a device specialise over the shape — the press band — but the band is
+picked by a payload key of its own. A print arrives in `jobs` beside every other record, and the
+wall could tell it apart only by matching a host, an id or a label: the producer special-casing the
+`jobs` scenario exists to refuse.
+
+- **A record may carry `face`** — `{name, …}`: the renderer it asks to be drawn with, and the facts
+  that renderer needs which the contract has no field for. The wall draws a face it knows; a name it
+  does not know is ignored, and the record draws as the lane. So a producer may ship a face before
+  the wall learns it, and the lane stays the default renderer.
+- **A face lays out; it decides nothing.** The bar law, the lane's class, the lap and its verdict
+  are the record's, exactly as in a lane: a face only arranges them. A face's record keeps its face
+  through its end, so a lane never changes shape in place.
+- **The first face is `print`** ([[printer-lane-room]]): bambu-stats names it on every record that is
+  a print, with the layer the printer is on (`layer`, `layers`). The print's whole name runs where
+  the track starts, the bar spans the track at the act's fill — the printer's own percent — with the
+  percent and the time to the act's `eta` beside it, and the line under it carries the producer's
+  word, the layer and the end as a clock time. A refused access code is not a print and names no
+  face. The name lives in two files, and bambu-stats' suite holds them equal.
+
+Proof: `check.py --scenario print` — built by bambu-stats' own `run()` over one probepi report: a
+running print in its room, a finished one's lap, a pause the printer raised, and a face the wall
+does not know drawn as the lane; each assertion broken on purpose once and red by name.
+bambu-stats' tests for the face, each forced red once; and the live wall ([[printer-lane-room]]'s
+Log).

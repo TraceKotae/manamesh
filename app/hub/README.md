@@ -1155,7 +1155,7 @@ Every long-running thing on the estate emits **one shape**, and this file render
 no code that knows what it is:
 
 ```
-{ id, host, label, acts: [{name, st, k, n, p, since, eta, typical_s, par}], note, ended }
+{ id, host, label, acts: [{name, st, k, n, p, since, eta, typical_s, par}], note, ended, face }
 ```
 
 `ended` (since 2026-09-29, ADR-0081's amendment) marks a FINISHED record: epoch seconds, when
@@ -1163,6 +1163,13 @@ the work stopped, the verdict riding the acts — a `bad` act failed it, anythin
 The producer keeps it on the wire at least three minutes past `ended` plus one of its ticks,
 with the same `id`; `contractLanes` draws the lap and drops it once the lap is over. An `ended`
 that is not a number cannot be timed, so it draws with `?` for as long as it is shipped.
+
+`face` (since 2026-10-23, ADR-0081's amendment) names the renderer a record asks to be drawn
+with — `{name, …}`, with the facts that renderer needs and the contract has no field for. A
+face this file knows lays the record out; a name it does not know is ignored and the record
+draws as the lane, so nothing here matches on a host, an id or a label. A face decides
+nothing: the bar law, `laneCls` and the lap are the record's, as in a lane. The one face is
+`print` — the 3D printers' room, below.
 
 Before that change `app.js` carried **six** implementations of "may this cell fill, and
 how far" — CI's norms, the recording session's k/n-or-deadline, obsidianai's k/n,
@@ -1276,19 +1283,29 @@ Gatus red with NetBird healthy put `status page unreadable (no incidents list)` 
 row, and the last open incident resolving, which is exactly the summary that drops the key, could
 never become its lap. The fixture that pins it is that day's document.
 
-⭐ **The 3D printers are the fourth producer, and they cost this file nothing too**
-([[probepi-wall]], 2026-10-22). probepi looks at each Bambu printer over its own MQTT — every
-15 min while it is idle, every 5 min while it prints (Daniel) — and serves what it saw on its facts
-port; `bambu-stats` (`hosts/msa2/bambu-stats.nix`) fetches that every minute and emits contract
-records hoststats relays into `jobs`. So a print appears up to 15 min after it starts, and its end
-is seen up to 5 min late. A print is a lane
-whose host is the printer — `A1 · Benchy` — with one station, `print`: its bar is the printer's own
-percent (Daniel, 2026-10-22), and its `eta` is the end the printer expects, which the default note
-counts down live, `print · 87m left` (*"a countdown on the wall is 100% ok for this. The "end
-time" of a print doesnt change by much."*). Preparing and paused say so instead. A finished print is finished work: `ended` is the moment
-probepi saw the state change, and the wall holds it three minutes as `✓ done · 22:49`; a cancelled
-one laps the same way, crossed. A failed print — and a pause the printer raised with an error —
-stays red for as long as the printer says so: a failure that needs a hand is no lap. A printer
+⭐ **The 3D printers are the fourth producer — the first with a face of its own**
+([[probepi-wall]], 2026-10-22; the face, [[printer-lane-room]], 2026-10-23). probepi looks at each
+Bambu printer over its own MQTT — every 15 min while it is idle, every 5 min while it prints
+(Daniel) — and serves what it saw on its facts port; `bambu-stats` (`hosts/msa2/bambu-stats.nix`)
+fetches that every minute and emits contract records hoststats relays into `jobs`. So a print
+appears up to 15 min after it starts, and its end is seen up to 5 min late. A print is a record
+whose host is the printer, with one act, `print`: its fill is the printer's own percent (Daniel,
+2026-10-22), and its `eta` is the end the printer expects (*"a countdown on the wall is 100% ok for
+this. The "end time" of a print doesnt change by much."*). Drawn as a lane that was one station —
+a 34px ring at the left of an empty track, the name cut at the who column — and Daniel wanted the
+print to have more room (*"While its of course our exact design for everyting else it deserves
+more room."*), so every print record names the `print` face (`printFace`), with the layer it is
+on. The host keeps the who column; the job's whole name runs where every lane's track starts;
+under it the track is one full-width bar at the printer's percent, pulsing while it prints, with
+the percent and the time left beside it as the gpu meter's figures (`24 %  1h 32m left`, hours
+and minutes); and under the bar the line `layer 13 of 52 · ends 12:22` — the end as the wall's
+clock time, its day named when it is not today's. Preparing and paused lead that line with their
+word. A finished print is finished work: `ended` is the moment probepi saw the state change, and
+the wall holds it three minutes as `✓ done · 22:49`, its bar full and receded; a cancelled one
+laps the same way, crossed, with the layer it stopped on. A failed print — and a pause the printer
+raised with an error — stays red for as long as the printer says so, its bar full red like every
+failed bar and the layer it stopped on under it (the pause keeps its percent as the figure, since
+its record still carries it): a failure that needs a hand is no lap. A printer
 whose access code is refused, whose certificate is not its own, or that has no code draws red
 `access code refused` (and the like) under its own name, and the first two also say so once on
 ntfy (`manamesh-alerts`) — the collector is never demand-gated for that reason. An idle, off or
@@ -1930,6 +1947,14 @@ design — this is the one that must never page), and a `reverted` box that must
 catches a stage table drifted from `hoststats.pi_round_jobs`, which the mapping's own unit
 tests cannot see. Its assertions were forced red the same way: breaking the dark box to
 `bad` and giving the download a `k/n` fails exactly the two that name them.
+
+⭐ **`print` is the first face's gate** ([[printer-lane-room]]). bambu-stats' own `run()` reads one
+probepi report — the H2D printing, the A1 just finished, a third printer paused by an error — and
+the page draws what it emits, beside a record that names a face this file does not know. It asserts
+the room as the eye reads it: the whole name uncut where the track starts, the bar and its figures
+spanning the track every lane has, the bar at the printer's percent, the figures and the line under
+the bar, the lap and the standing red — and that the unknown face is the ordinary lane. Each of its
+assertions went red once against a deliberate break, in the page or the stylesheet.
 
 ⭐ **`load` is `ends`' sibling for msa2's timers**, and it is built the same way: no row in it
 is written by hand. `preview.scenario_load` hands hoststats' own parsers the two outputs
