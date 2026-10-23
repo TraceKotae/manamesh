@@ -189,5 +189,11 @@ is guarded by its passphrase only; whether to close it to all but msa2's read is
 ([[lan-rework-finish]]). Not named, so paged while it answers: the router's SSH on its link-local,
 open while device SSH is on, until #7. The watch cannot see a door that opens and shuts between two
 looks, a network no lookout sits on (22, the management LAN, the guest network, the router's sealed
-free ports), or a door of a kind no look asks. The record: `control/lan/doors.nix`; how it runs:
+free ports), or a door of a kind no look asks. Verified 2026-10-23: every lookout's look came in by
+its road — the Pis' inside their facts through hoststats' cache, nas's on the tank, kopia's from its
+server, msa2's own — and the first check paged the one door that answers and the record keeps closed,
+the router's SSH on its link-local from 25, 26, 27, 28, 31 and 36, read back from ntfy; it also found
+the router holding two global addresses, so each is looked at by its interface; the unread note and
+its recovery fired by the runbook's drill and were read back from ntfy. The quiet line fires live when
+device SSH goes off in #7. The record: `control/lan/doors.nix`; how it runs:
 `docs/runbook-omada-stats.md`, "The doors watch". Task: [[lan-gear-doors-watch]].)*

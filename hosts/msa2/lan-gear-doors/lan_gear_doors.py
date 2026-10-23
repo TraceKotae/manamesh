@@ -122,6 +122,10 @@ def door_text(key, scope=None):
     return f"{WHO.get(who, who)}{where}, {WHAT.get(what, what)}"
 
 
+def checks_text(n):
+    return f"{n} check" if n == 1 else f"{n} checks"
+
+
 def now_text(epoch):
     return datetime.fromtimestamp(epoch, timezone.utc).strftime("%Y-%m-%d %H:%MZ")
 
@@ -563,7 +567,7 @@ def check(doors, roads, state, now, send, wan=None, read=read_look, unread_after
         if u["checks"] >= unread_after and not u.get("noted"):
             to_note.append((name, scope, u))
     if to_note:
-        body = "\n".join(f"{name} ({scope}): {u['why']}, {u['checks']} checks since {u['since']}"
+        body = "\n".join(f"{name} ({scope}): {u['why']}, {checks_text(u['checks'])} since {u['since']}"
                          for name, scope, u in to_note)
         body += "\nWhile a lookout is unread its doors are not looked at; what it saw last stands."
 
@@ -581,7 +585,7 @@ def check(doors, roads, state, now, send, wan=None, read=read_look, unread_after
             del unread_state[name]
     if quiet_unread:
         body = "\n".join(f"{name}: unread from {u.get('since')} to {now_text(now)} "
-                         f"({u.get('checks')} checks)" for name, u in quiet_unread)
+                         f"({checks_text(u.get('checks'))})" for name, u in quiet_unread)
 
         def cleared():
             for name, _ in quiet_unread:

@@ -204,6 +204,16 @@ class TestChecks(unittest.TestCase):
         self.assertEqual(f.sent[1][0], "Doors watch looks from watchpi again")
         self.assertEqual(state["unread"], {})
 
+    def test_a_note_after_one_check_counts_in_the_singular(self):
+        # The runbook's drill notes after one check (--unread-after 1); 2026-10-23 it said "1 checks".
+        f = Fakes({**{n: look(n) for n in DOORS["lookouts"]}, "25": g.Unread("no look on the tank")})
+        state = {}
+        f.check(state, unread_after=1)
+        self.assertIn("nas (25): no look on the tank, 1 check since", f.sent[0][1])
+        f.looks["25"] = look("25")
+        f.check(state, unread_after=1)
+        self.assertIn("(1 check)", f.sent[1][1])
+
     def test_an_unread_that_ends_before_its_note_says_nothing(self):
         f = Fakes({**{n: look(n) for n in DOORS["lookouts"]}, "27": g.Unread("fetch failed")})
         state = {}
