@@ -207,3 +207,28 @@ for what msa2 fetches on the one it has; the picture in colour — the wall keep
 manamesh !1293 (`c7533f8d`, applied 16:49Z). **Fired:** an A1 print's still on the live page at the row's
 right with its age, a new one every five minutes, and the still taken at the print's end standing in
 its lap. Task: [[printer-camera-on-wall]].)*
+
+*(Amended 2026-10-23 #5 — **the H2D's still too: its RTSP key frame, made a picture on probepi; a seat
+watching that camera freezes at each one.** Session #5 of [[probepi-follow-ons]], on the agent's
+proposals and Daniel's answers (Daniel: *"1. correct"* — he would not build much around who is
+watching; *"2. accept the freezes"*; *"4. no, we decode both on the same device. if probepi can do it
+without exploding thats fine. if we go msa2 its also fine."*). Amendment #4 left the H2D's camera out,
+because its RTSP server stops every viewer's video when one leaves. probepi now takes the H2D's still
+as well, at #4's pace: the camera's leaf checked as the MQTT one is, with the intermediate the camera
+ports leave out carried beside Bambu Studio's CAs (`bambu-device-ca.pem` — an anchor of its own it is
+not); the access code only inside a Digest answer; the first access unit with a key frame; TEARDOWN.
+openh264 makes the key frame a picture in a process of its own, grayscale and half the size as #4 has
+it, so still no colour picture leaves probepi, and both printers' stills are made on the one box Daniel
+asked for. **Measured before the build** (2026-10-23, from probepi, the H2D printing): a grab is 0.8 s
+from the dial to a 106 KB key frame; openh264 — one 1.2 MiB library, where ffmpeg-headless would have
+added 142 MiB to the card — decoded it in 0.20 s and 42 MB, bit-exact against ffmpeg; and a viewer that
+hangs up without a TEARDOWN freezes the others too. So **each H2D still freezes a seat watching that
+camera until it reconnects, about two minutes** — accepted; nothing takes notice of who watches.
+Rejected: a still only while no seat watches, read from probepi's connection table, which carries every
+seat's way to the printers — a privileged reader on probepi for what Daniel accepted (*"2. does it need
+to know?"*); one session held through the whole print — 2 Mbit/s over 31's 2.4 GHz air for every print
+hour, and a seat's own leaving freezes it as well; both stills made on msa2 — as fine to Daniel, but it
+would move the A1's working path and send colour pictures off probepi, which measured able. **Landed
+2026-10-23** as architecture/probepi !13 (`75178b5`, merged 20:13Z, booted through its trial at 20:22Z).
+**Fired:** the H2D's print drew its still on the live page at 20:26Z — 840x540, grayscale, at the
+row's right with its age, beside the A1's drawn as before. Task: [[printer-camera-on-wall]].)*

@@ -246,10 +246,14 @@ sends and which `BBL CA2 RSA` signs), so a client that checks the chain needs th
 elsewhere; its 6000 answered the A1's camera login with 24 bytes and hung up — it is not that camera.
 Its camera is RTSP over TLS on 322 (LIVE555 2023.03.30, Digest): H.264 High at 1680×1080 and 30 fps, a
 key frame about every second, the first 0.1–0.9 s after PLAY, about 2 Mbit/s, the view inside the
-chamber. **Its RTSP server stops every viewer's video when one viewer ends its session** (TEARDOWN): a
-seat's Bambu Studio view froze until it reconnected by itself two minutes later, and a second probepi
-session stopped 0.1 s after the first one's TEARDOWN; a viewer joining paused the others for half a
-second. probepi reads the A1's camera for the wall and not the H2D's (ADR-0093's amendment #4).
+chamber. **Its RTSP server stops every viewer's video when one viewer leaves** — by TEARDOWN, or by
+hanging up without one: a seat's Bambu Studio view froze until it reconnected by itself two minutes
+later, a second probepi session stopped 0.1 s after the first one's TEARDOWN, and a viewer that kept
+its session alive got its last packet 2 ms after another closed its socket with no TEARDOWN, then
+nothing for 150 s (2026-10-23); a viewer joining paused the others for half a second. probepi reads
+both cameras for the wall: the H2D's first key frame per still, which openh264 makes a picture on
+probepi — so each H2D still freezes a seat watching that camera until it reconnects, as Daniel
+accepted (ADR-0093's amendments #4 and #5).
 
 **A seat** names the printers by address, because mDNS does not cross the mesh: the HP prints at
 `ipps://192.168.31.7/ipp/print` and scans at `https://192.168.31.7/eSCL`, and Bambu Studio adds the

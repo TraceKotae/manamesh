@@ -1320,9 +1320,9 @@ ntfy (`manamesh-alerts`) — the collector is never demand-gated for that reason
 unreachable printer draws nothing. probepi unreadable holds the last reading up to 10 min — every
 landing reboots it — then says so in `degraded`.
 
-⭐ **A print draws its camera's still** ([[printer-camera-on-wall]], ADR-0093's amendment #4). While
-probepi follows a print from a printer whose camera it reads — the A1's; the H2D's waits for a
-session of its own — it takes a still when the look finds the print, every five minutes (Daniel:
+⭐ **A print draws its camera's still** ([[printer-camera-on-wall]], ADR-0093's amendments #4 and
+#5). While probepi follows a print — the A1's or the H2D's — it takes a still when the look finds the
+print, every five minutes (Daniel:
 *"3. 5min"*) and when the print ends, grayscale and half its size, so the picture spends no colour on
 a wall that keeps colour for alarms (Daniel: *"4. grayscale is good"*). `bambu-stats` fetches it into
 `/run/bambu-stills` — RAM, bound read-only into this container — and names it on the print's face:
