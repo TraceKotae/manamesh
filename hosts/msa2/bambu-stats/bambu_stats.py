@@ -77,6 +77,10 @@ STOPPED = (0, CANCELLED)
 # The wall's face for a print (app.js PRINT_FACE; the suite holds the two equal). A reader lane
 # — a refused code — and a state this file does not know name none: neither is a print.
 FACE = "print"
+# The face of a print that has ended — finished, stopped, cancelled or failed — carries no layer:
+# the printer's is no longer the print's. The H2D zeroes it at a stop: layer 8 of 102 at 09:19Z,
+# 0 of 102 at the look of 09:23:34Z that saw it stopped (2026-10-23, [[printer-lane-room]]).
+FACE_ENDED = {"name": FACE}
 # The reader's verdicts that are not about a print, each with the lane it draws.
 BROKEN = {"refused": "access code refused",
           "untrusted": "certificate not the printer's",
@@ -168,7 +172,8 @@ def job_key(p: dict) -> str:
 def print_face(p: dict) -> dict:
     """The wall's print face, and the layer the printer is on — only when the two numbers add
     up: a count, not more than the print's layers. The H2D says layer 0 while it still heats
-    (2026-10-23, 0 of 102 at 6 %), and that is what the wall then shows."""
+    (2026-10-23, 0 of 102 at 6 %), and that is what the wall then shows. A print under way
+    only: once it has ended, the face is FACE_ENDED."""
     f = {"name": FACE}
     layer, layers = p.get("layer_num"), p.get("total_layer_num")
     if (isinstance(layer, int) and isinstance(layers, int) and not isinstance(layer, bool)
@@ -218,7 +223,7 @@ def print_lane(name: str, label: str, rec: dict, now: float, degraded: list[str]
         if ended is None or now - ended >= KEEP_S:
             return None
         lane["acts"] = [{"name": "print", "st": "done" if state == "FINISH" else "bad"}]
-        lane["face"] = print_face(p)
+        lane["face"] = dict(FACE_ENDED)
         lane["ended"] = int(ended)
         if state == "FAILED":
             lane["note"] = "cancelled" if int(err) == CANCELLED else "stopped"
@@ -226,7 +231,7 @@ def print_lane(name: str, label: str, rec: dict, now: float, degraded: list[str]
 
     if state == "FAILED":
         lane["acts"] = [{"name": "print", "st": "bad"}]
-        lane["face"] = print_face(p)
+        lane["face"] = dict(FACE_ENDED)
         lane["note"] = f"failed · error {error_code(int(err))}" if err else "failed"
         return lane
 

@@ -221,6 +221,20 @@ class TestTheFace(unittest.TestCase):
             (lane,), _ = lanes({"a1": r})
             self.assertEqual(lane["face"]["name"], "print", r["print"]["gcode_state"])
 
+    def test_a_print_that_ended_carries_no_layer(self):
+        """The H2D zeroes its layer at a stop — 8 of 102 at 09:19Z, 0 of 102 at the look that saw
+        it stopped (2026-10-23) — so an ended print's layer would be the printer's, not the
+        print's. A pause is a print under way and keeps it."""
+        for r in (rec(gcode_state="FINISH", state_since=NOW - 10),
+                  rec(gcode_state="FAILED", print_error=0, layer_num=0, total_layer_num=102,
+                      state_since=NOW - 5),
+                  rec(gcode_state="FAILED", print_error=bs.CANCELLED, state_since=NOW - 5),
+                  rec(gcode_state="FAILED", print_error=0x0C008016)):
+            (lane,), _ = lanes({"a1": r})
+            self.assertEqual(lane["face"], {"name": "print"}, r["print"]["gcode_state"])
+        (pause,), _ = lanes({"a1": rec(gcode_state="PAUSE", print_error=0x07008011)})
+        self.assertEqual(pause["face"], {"name": "print", "layer": 120, "layers": 300})
+
     def test_what_is_not_a_print_names_no_face(self):
         (reader,), _ = lanes({"a1": rec(verdict="refused", verdict_since=NOW - 100)})
         self.assertNotIn("face", reader)

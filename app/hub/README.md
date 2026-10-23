@@ -1301,11 +1301,13 @@ the percent and the time left beside it as the gpu meter's figures (`24 %  1h 32
 and minutes); and under the bar the line `layer 13 of 52 · ends 12:22` — the end as the wall's
 clock time, its day named when it is not today's. Preparing and paused lead that line with their
 word. A finished print is finished work: `ended` is the moment probepi saw the state change, and
-the wall holds it three minutes as `✓ done · 22:49`, its bar full and receded; a cancelled one
-laps the same way, crossed, with the layer it stopped on. A failed print — and a pause the printer
-raised with an error — stays red for as long as the printer says so, its bar full red like every
-failed bar and the layer it stopped on under it (the pause keeps its percent as the figure, since
-its record still carries it): a failure that needs a hand is no lap. A printer
+the wall holds it three minutes as `✓ done · 22:49`, its bar full and receded; a stopped or
+cancelled one laps the same way, crossed — `stopped · 11:23`. An ended print carries no layer:
+the printer's is no longer the print's, and the H2D zeroes it at a stop (layer 8 of 102 four
+minutes before, 0 at the look that saw it stopped — 2026-10-23). A failed print — and a pause the
+printer raised with an error — stays red for as long as the printer says so, its bar full red like
+every failed bar: a failure that needs a hand is no lap. The pause is a print still under way, so
+it keeps its layer under the bar and its percent as the figure. A printer
 whose access code is refused, whose certificate is not its own, or that has no code draws red
 `access code refused` (and the like) under its own name, and the first two also say so once on
 ntfy (`manamesh-alerts`) — the collector is never demand-gated for that reason. An idle, off or
