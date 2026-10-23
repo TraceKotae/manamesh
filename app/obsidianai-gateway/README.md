@@ -15,8 +15,9 @@ stand-in or one it does not list — 401; any other path — 403; any method but
 a Haiku turn through it on a stand-in, and the subscription answered (session 13,
 [[obsidianai-egress-open]]). The other door is [`app/obsidianai-squid`](../obsidianai-squid/README.md).
 
-**No box uses it yet** (2026-10-23): session 21 builds the box and its relays. Until then its one
-caller is the doors' check on msa2, which never sends anything on to the API.
+**The agent's box reaches it** through a relay on msa2 ([`app/obsidianai-box`](../obsidianai-box/README.md),
+since 2026-10-23) — every box, a chat room's and a headless lane's. Until session 22 the box's one user
+is its own self-test, which never sends anything on to the API, and nor does the doors' check.
 
 ## Shape
 
@@ -61,8 +62,9 @@ it: under the folder's lock, a whole new file renamed into place. The path unit
 `obsidianai-gateway-standins.path` sees the change and reloads nginx (SIGHUP), so the writer needs no
 docker socket. The check tells a listed stand-in from an unlisted one without asking the API anything:
 a GET to `/v1/messages` with a listed stand-in is refused for its method (403), an unlisted one never
-gets that far (401). The check writes one of its own and drops it on every look; session 21's launcher
-will write one per run. A writer counts its stand-in listed — or dropped — only after three answers
+gets that far (401). The check writes one of its own and drops it on every look; the box's launcher
+writes one per run, boots the box while the gateway is reloaded, and lets the box's job begin only once
+the stand-in is listed (`hosts/msa2/obsidianai-box/launcher.py`). A writer counts its stand-in listed — or dropped — only after three answers
 running: for a moment after a reload, nginx's worker on its way out can still take a connection on
 the old list (the gate saw it, 2026-10-23). The list lives in memory: a reboot ends every run anyway.
 
@@ -93,5 +95,5 @@ image has nothing to run one with): a crash loop reds `hosts_msa2` as `obsidiana
 <!-- graph:begin -->
 ## Estate graph
 
-- Related: [obsidianai-squid](../obsidianai-squid/README.md)
+- Related: [obsidianai-box](../obsidianai-box/README.md), [obsidianai-squid](../obsidianai-squid/README.md)
 <!-- graph:end -->

@@ -191,3 +191,22 @@ the subscription, and everything it reads goes to Anthropic (ADR-0030).
   `checks.obsidianai-doors`, which runs both configurations against a stand-in API. Todoist through
   the gateway is a task of its own, [[obsidianai-gateway-todoist]] (session 28; D2, *"b"*). No box
   uses the doors before session 21, which records their relays as ADR-0068's local paths.
+- **§1, §3, §5, §8 and §9, the box — session 21, 2026-10-23** ([[obsidianai-box-declared]]). The guest
+  (`app/obsidianai-box`), built with msa2's system at each landing: 4 processors and 8 GiB (Daniel: *"as
+  recommended or higher. we have ram available."*); the managed settings of §3 in its read-only `/etc`;
+  and a template that carries §8's toolbox and python with the packages the rooms reached for —
+  beautifulsoup4, lxml, numpy, matplotlib, pillow, pypdf, pymupdf and pandas — so that nothing is
+  installed while a run waits (Daniel, on native code a run would install itself: *"build the box
+  before its needed as a kind of "template" and not during runs"*, then *"go"*). A package a room needs
+  is a line in the template; compiled code a run installs itself is not provided for. A version takes
+  about 2.9 GiB of msa2's store — its image alone, which keeps no reference to the system it packs —
+  1 GiB of it tesseract's languages, which pymupdf's mupdf brings. The
+  launcher (`hosts/msa2/obsidianai-box.nix`): a socket systemd owns, bound into the obsidianai container
+  alone and admitting its worker unit's group; one launcher per request, root for the run's two
+  credentials, its folders and the drop to uid 2100, which has no account; every process of a box held
+  by its unit to the two doors' addresses and `/dev/kvm`; a request of four keys and nothing else; the
+  answer streamed, the box's lines carried as data; the box's job begins once the gateway lists its
+  stand-in. The socket and the relays are ADR-0068's local paths (#12). Its failure signal (§9) is the
+  row `services_obsidianai-box` — a chat room's box and a headless lane's, hourly, at boot and after a
+  landing that changes the box, each a self-test that asks no model — and `checks.obsidianai-box`.
+  Nothing asks for a box before session 22.

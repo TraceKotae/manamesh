@@ -1,10 +1,10 @@
 # hosts/msa2/obsidianai-doors.nix — what msa2 holds around the agent box's two doors (ADR-0095 §4;
 # [[obsidianai-way-out-declared]]): squid, the way out (app/obsidianai-squid), and the gateway that
 # holds the subscription token (app/obsidianai-gateway) — two pods with no sidecar, declared in
-# ./services.nix. No box uses them before session 21; the row says what they refuse until then.
+# ./services.nix. The agent's box reaches them through its relays (./obsidianai-box.nix).
 #
 #   * THE ADDRESSES. One /24 and one address per door, declared here and nowhere else: the pods read
-#     them from their unit's environment, the check from its arguments, and session 21's relays from
+#     them from their unit's environment, the check from its arguments, and the box's relays from
 #     `manamesh.obsidianaiDoors`. 172.30.x is inside docker's pool (ADR-0063), so every fence chain of
 #     ./container-egress.nix covers both; docker's own pool grows up from 172.16, the lane-1 cables
 #     down from 172.31.255.
@@ -22,7 +22,7 @@
 #     gateway's stand-ins (an nginx map it is reloaded for, by obsidianai-gateway-standins.path) —
 #     files root writes the one way ./obsidianai-doors/doors_files.py writes them: under the folder's
 #     lock, a whole new file renamed into place. The check writes and drops one of each on every look;
-#     session 21's launcher writes one of each per run, and needs no docker socket for it.
+#     the box's launcher writes one of each per run, and needs no docker socket for it.
 #   * THE LOGS. squid's and nginx's own files under /var/log, rotated daily and kept 30 days; in no
 #     journal and in no backup (the pods hold nothing else, so Kopia has no source here).
 #   * THE CHECK. obsidianai-doors-check every 15 minutes, pushing services_obsidianai-doors
@@ -98,7 +98,7 @@ let
   ]);
 in
 {
-  # The doors as msa2 declares them, for checks.obsidianai-doors and session 21's relays.
+  # The doors as msa2 declares them, for checks.obsidianai-doors and the box (./obsidianai-box.nix).
   options.manamesh.obsidianaiDoors = lib.mkOption {
     type = lib.types.attrs;
     readOnly = true;

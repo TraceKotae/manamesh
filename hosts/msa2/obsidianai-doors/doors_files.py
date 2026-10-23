@@ -3,7 +3,7 @@
 hosts/msa2/obsidianai-doors.nix: squid reads each run's name and apr1 hash from a htpasswd file and
 reads it again by itself when it changes; the gateway reads each run's stand-in from an nginx map and
 is reloaded by a path unit when it changes. Root writes both — the doors' check on every look, and
-session 21's launcher for every run — so a writer:
+the box's launcher for every run (../obsidianai-box/launcher.py) — so a writer:
 
   * takes the lock beside the file (`.lock` in its folder) for the whole read-change-write, so two
     writers never lose each other's lines;

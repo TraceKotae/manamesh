@@ -496,3 +496,19 @@ on nixci (18:54:33Z) left the policy and its fence in place. **Landed 2026-10-16
 the new walk before nas and kopia had switched, read their old tables and was red at 19:41:17Z for
 exactly those two, v4 and v6, on FORWARD's end; green at 19:44:06Z, its first look after both had
 switched. Task: [[lan-forward-default-deny]].)*
+
+*(Amended 2026-10-23 #12 — **two local paths for obsidianai's agent box (ADR-0095 §5).** The vault
+assistant's agent runs each run in a small VM with no network card (`app/obsidianai-box`,
+`hosts/msa2/obsidianai-box.nix`). It is reached, and reaches out, by two paths on msa2 that no NetBird
+policy can carry, because neither end has a mesh identity — recorded here as the CI street and the
+`/tank` lane are. **The box's socket:** a unix socket systemd owns, `/run/obsidianai-box-socket/box.sock`,
+its folder bound read-only into the obsidianai container and into nothing else, admitting root and the
+group `obsidianai-box-client`, which inside the container is the worker unit's alone — the shape of
+the hub's imagegen-control socket (ADR-0067's amendment of 2026-09-27). **The box's relays to its
+doors:** host processes on msa2, run as the box's uid 2100 for one run's life, from the box's vsock to
+squid at `172.30.0.2:3128` (a chat room's box alone) and to the gateway at `172.30.1.2:8081`. They leave
+msa2's host on OUTPUT, and their answers come back as the replies `MANAMESH-HOST` lets in (#3), so no
+chain changes; what holds them to those two addresses is the run's own unit — systemd's
+`IPAddressDeny=any` with the two doors allowed, on the run's cgroup, every process of the box inside it.
+Nothing else reaches either door (ADR-0095 §4; [[obsidianai-way-out-declared]]). Task:
+[[obsidianai-box-declared]].)*

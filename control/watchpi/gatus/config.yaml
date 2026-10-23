@@ -1430,6 +1430,32 @@ external-endpoints:
         success-threshold: 1
         description: "obsidianai's doors: a refusal that no longer holds, a door down, or the router's list stale — journalctl -u obsidianai-doors-check on msa2"
 
+  # obsidianai's agent box — a small VM per run on msa2, behind the two doors above (ADR-0095 §1, §9;
+  # app/obsidianai-box/README.md). The gate builds the box and cannot boot it, so msa2's
+  # obsidianai-box-check asks the box's own socket for two boxes — a chat room's and a headless lane's —
+  # hourly, at boot and after a landing that changes the box, each running its self-test, which asks no
+  # model, and pushes: a box that did not start, end or power off as it should (box-<shape>-<end>), one
+  # of the box's own checks red (<shape>-<check>: its user, its CLI, its toolbox, its network, its
+  # settings, its storage, its sandbox, a door's refusal through its relay), a door's log that does not
+  # bear the run out (squid-log-no-run, gateway-sent-<shape>), something of a run left behind
+  # (left-<shape>), or the socket not there (socket-down). A look that could not be made is held one
+  # look and red by name after (unread-<N>m-…); checker-crashed is the check itself. A missed heartbeat
+  # = msa2 down / the check not running. Push key = services_obsidianai-box.
+  - name: obsidianai-box
+    group: services
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 2h5m         # the check pushes every ~60m and holds one unread look; >2h5m = it stopped
+    alerts:
+      - type: email
+        failure-threshold: 1
+        success-threshold: 1
+        description: "obsidianai's agent box on msa2 is not what it should be — a box that did not start or end as it should, one of its own checks red, a door's log that does not bear the run out, or something of a run left behind; the token names it. Read `journalctl -u obsidianai-box-check -b` on msa2 — every row is there — and app/obsidianai-box/README.md."
+      - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
+        description: "obsidianai's box: a box that did not run as it should, or left something behind — journalctl -u obsidianai-box-check on msa2"
+
   # recording lane — is a recorded session stuck for good (ADR-0027's 2026-10-07 amendment, the
   # tts-lane mold)? The wall shows a failed transcription red for three minutes, and only while it is
   # watched; this row is the state that stays. msa2's `recording-lane-reporter` asks the campaigns

@@ -158,6 +158,14 @@ reserved, `sidecar = false` (`app/obsidianai-squid`, `app/obsidianai-gateway`): 
 neither loaded nor a restart trigger for such a pod, and an assertion refuses it a setup key or a
 sidecar seat. A pod that anyone else has to reach is a service and keeps its sidecar.
 
+**Amended 2026-10-23 ([ADR-0095](0095-obsidianai-agent-box.md) §1) — a small VM for a job, beside the
+two lanes.** obsidianai's agent runs each run in a VM of its own under cloud-hypervisor (Daniel:
+*"VM"*), for a kernel of its own and a launcher with no privilege. It is a job's sandbox, not a service,
+so it takes neither lane: started for one request and gone after, its guest a NixOS system of the flake
+that msa2's system carries and the press moves like an image (`app/obsidianai-box`,
+`hosts/msa2/obsidianai-box.nix`). The gate builds it and cannot boot it ([[gate-boots-a-vm]]), so a
+self-test on msa2 is its failure signal. A service keeps to the two lanes.
+
 **Named lane-2 residents, decided now**: gitlab + gitlab-runner (Daniel — omnibus
 buys upgrade machinery and support), kestra (its exec sandbox *is* a container
 runtime), ytqueue, foundryvtt + minecraft (third-party-flake bodies plus the

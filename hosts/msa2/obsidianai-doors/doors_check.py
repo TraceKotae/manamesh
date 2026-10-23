@@ -30,7 +30,7 @@ asks the same and more, as root on msa2, of the doors as declared:
              answered.
 
 The look writes a name and password of its own into squid's file, and a stand-in of its own into the
-gateway's map, the way session 21's launcher will for each run (./doors_files.py), and drops both
+gateway's map, the way the box's launcher does for each run (./doors_files.py), and drops both
 before it ends — so the path that hands a run its credentials is fired on every look.
 
 THREE ANSWERS, never two (CLAUDE.md). A row that is red is red at once. A row that could not look —
@@ -41,8 +41,8 @@ is the bound on a check that does not run at all.
 NEVER PRINTED, anywhere: the token, a stand-in, a password, a hash — and the router's addresses,
 which each row names by their place on squid's list.
 
-WHAT THIS CANNOT SEE, named: that a box reaches the doors at all (session 21's relays and their
-self-test); that the API answers a stand-in's POST (that would spend the subscription — the rig did
+WHAT THIS CANNOT SEE, named: that a box reaches the doors at all (the box's relays — its own
+self-test, ../obsidianai-box/box_check.py); that the API answers a stand-in's POST (that would spend the subscription — the rig did
 it once, session 13); a name that answers differently the second time (the rig's 1u.ms row — a third
 party's DNS has no place in a look every 15 minutes); and the mesh's side, which has no path to a
 pod with no peer. Rotated logs that logrotate has compressed are not swept for the token.
@@ -146,8 +146,8 @@ def parse_log_line(line):
 
 class SquidLog:
     """The lines squid writes for this look's own name, one request at a time: a line is waited for
-    after each request, so no line can be taken for another's. Other names' lines — a run's, from
-    session 21 — are passed over."""
+    after each request, so no line can be taken for another's. Other names' lines — a box's run's —
+    are passed over."""
 
     def __init__(self, path, name, sleep=time.sleep, clock=time.monotonic):
         self.path, self.name, self.sleep, self.clock = path, name, sleep, clock

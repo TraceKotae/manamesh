@@ -16,8 +16,9 @@ router's own internet-side addresses, which are global and would pass. Every req
 its run's name, which is where a reply's `🌐 Fetched:` lines will come from (session 22). The other
 door, the model's, is [`app/obsidianai-gateway`](../obsidianai-gateway/README.md).
 
-**No box uses it yet** (2026-10-23): session 21 builds the box and its relays. Until then its one
-caller is the doors' check on msa2.
+**The agent's box reaches it** through a relay on msa2 ([`app/obsidianai-box`](../obsidianai-box/README.md),
+since 2026-10-23) — a chat room's box only; a headless lane's has no relay here. Until session 22 the
+box's one user is its own self-test, and the doors' check asks it every 15 minutes.
 
 ## Shape
 
@@ -67,7 +68,8 @@ squid asks every client for a name and password (407 otherwise). A run's are wri
 again when it changes, so a run is added while squid runs. Every writer takes the folder's lock and
 renames a whole new file into place (`hosts/msa2/obsidianai-doors/doors_files.py`, the one way it is
 written). A name dropped stays good for up to a minute (`credentialsttl`). The check writes one of
-its own (`doors-check`) and drops it on every look; session 21's launcher will write one per run.
+its own (`doors-check`) and drops it on every look; the box's launcher writes one per run and drops it
+when the run ends (`hosts/msa2/obsidianai-box/launcher.py`).
 
 ## On msa2
 
@@ -98,5 +100,5 @@ run's reach; the box keeps the run's secrets out of squid's, because it holds no
 <!-- graph:begin -->
 ## Estate graph
 
-- Related: [obsidianai-gateway](../obsidianai-gateway/README.md)
+- Related: [obsidianai-box](../obsidianai-box/README.md), [obsidianai-gateway](../obsidianai-gateway/README.md)
 <!-- graph:end -->

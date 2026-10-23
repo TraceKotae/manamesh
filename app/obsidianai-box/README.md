@@ -1,0 +1,104 @@
+---
+part-of: [obsidianai]
+see-also: [obsidianai-squid, obsidianai-gateway]
+adr: [0095, 0068, 0080, 0067, 0033]
+---
+
+# app/obsidianai-box — the agent's box: a small VM per run, behind two doors (no door of its own)
+
+The vault assistant's agent is moving out of the worker's container into a small VM of its own for
+every run ([ADR-0095](../../docs/adr/0095-obsidianai-agent-box.md)). This folder is that VM's guest;
+`hosts/msa2/obsidianai-box.nix` is what msa2 runs around it — a socket that only the obsidianai
+container sees, a launcher that systemd starts for each request on it, and an hourly self-test. A box
+has no network card. It reaches two things, each through a relay on msa2 over its vsock: squid, its
+way to the public web ([`app/obsidianai-squid`](../obsidianai-squid/README.md)), and the gateway that
+holds the subscription token so that no box does ([`app/obsidianai-gateway`](../obsidianai-gateway/README.md)).
+
+**Nothing asks for a box yet** (2026-10-23): until session 22 of [[obsidianai-agent-sandbox]] the
+worker runs the agent in its container as before, and the box's one user is its self-test.
+
+## What a box is
+
+- **The guest** (`guest.nix`, built by `default.nix` from msa2's own package set): a small NixOS with
+  the kernel msa2 runs and the CLI the assistant runs, its closure a read-only image, its root in
+  memory. It runs one job as the agent's user (uid 1000) and powers off. The job is `job/box_job.py`.
+- **The template** (`toolbox.nix`): everything a run can use is built into the guest at each landing
+  and moved by the press — nothing is installed while a run waits (Daniel, 2026-10-23: *"build the box
+  before its needed as a kind of template"*). The rig's toolbox, curl, node with npm, unzip, xz, zstd
+  and sqlite (ADR-0095 §8), and python with the packages the rooms reached for: beautifulsoup4, lxml,
+  numpy, matplotlib, pillow, pypdf, pymupdf and pandas. **A package a room needs is one more line
+  there**, and one more name in its `modules` or `commands`, which the self-test asks the box for. What
+  a run installs itself goes into its conversation's storage through squid; compiled code installed
+  that way is not provided for.
+- **What the agent may not change** (§3): `/etc/claude-code/managed-settings.json`, read-only like all
+  of `/etc` — Claude Code's Bash sandbox required and whole (never the weaker nested mode), hooks and
+  MCP servers from that file alone, the file tools refused `.claude/` and `.mcp.json` wherever the
+  agent can write. Telemetry is off for every CLI the job starts.
+- **Its folders**, each a share: `/work`, the run's own — its request, its two credentials, and what
+  it works on — gone with the run; and `/conv`, the conversation's storage, which is the agent's home
+  and its `/tmp` and outlives the box — until `!end` or the 30-day cleanup (session 22's), with no cap.
+  A self-test's storage is new and goes with it.
+- **Its size**: 4 processors and 8 GiB (Daniel: *"as recommended or higher. we have ram
+  available."*); the host gets back what the guest never touched — a turn measured 0.5–0.7 GiB in
+  the rig. The slice caps the boxes at four of them, the self-test's included. From the monitor's
+  start to the job: about 3 s (3.04 s on NixMain on 2026-10-23).
+- **Its cost on disk**: about 2.9 GiB a guest version in msa2's store — its image alone, which keeps no
+  reference to the system it packs (`default.nix`; with one, a version held 5.8 GiB). The press makes a
+  version whenever it moves nixpkgs or the CLI, and the 90-day collection keeps every version a kept
+  generation names: `du -csh /nix/store/*-obsidianai-box-store.erofs` on msa2. Of an image, 1 GiB is
+  tesseract's every language, which pymupdf's mupdf links for its OCR; 273 MiB the CLI; 165 MiB
+  OpenBLAS five times over (nixpkgs' BLAS and LAPACK are copies of it); 144 MiB the kernel's modules.
+  What would shrink it, unused: pymupdf out (1.1 GiB less; pypdf stays), its OCR cut to the rooms'
+  languages (1 GiB less, and mupdf built at every press instead of taken from the cache), lz4hc (37 %
+  smaller in the rig, with the same start).
+
+## How msa2 starts one
+
+`hosts/msa2/obsidianai-box.nix`, and `hosts/msa2/obsidianai-box/launcher.py`'s header for the whole
+protocol:
+
+1. **A request** on `/run/obsidianai-box-socket/box.sock` — root on msa2, or the obsidianai worker
+   unit, whose group `obsidianai-box-client` the socket admits; the api unit runs as the same user
+   without it. One line of JSON: a kind (`selftest`, and the agent's turn from session 22), a profile
+   from the list the flake renders from obsidianai's vault profiles, and a conversation and a run
+   named by ids of a fixed shape — never a path. Anything else is refused, and why.
+2. **The launcher** (root, one per request) writes the run's credentials into the doors' own files —
+   a squid login for a chat room's box, a gateway stand-in for every box — makes the run's folders and
+   gives them to the box's uid, 2100, which has no account. As 2100 it starts a share daemon per
+   folder, a relay per door (a headless lane's box gets no squid relay), and the monitor. Its unit
+   fences them all: no address but the two doors', no device but `/dev/kvm`, the system read-only.
+3. **The answer** streams back as JSON lines — the launcher's events, each line of the box's carried
+   as data, and one end line: `itself`, `outside`, `no-start`, `failed` or `refused`.
+4. **After it**, however it ended, `cleanup` (the unit's `ExecStopPost`) drops both credentials and
+   deletes the run's folder — what the box wrote is deleted as the box's uid, so nothing it left
+   behind is followed with root's rights.
+
+The unit fails only when the box could not be given (`no-start`, `failed`), so msa2's failed-unit row
+sees a broken box and never a refused request. One run at a time within a conversation (a lock); the
+socket admits four connections.
+
+## Is it working?
+
+`services_obsidianai-box` on the status board. `obsidianai-box-check` asks the socket for two boxes —
+a chat room's and a headless lane's — hourly, at boot and three minutes after a landing that changes
+the box, each running its self-test, which asks no model: the box's user, its CLI and how it starts,
+the template's commands and modules, loopback alone, a read-only root and settings, its storage,
+bubblewrap whole, and a refusal at each door through its relays — and from msa2's side the doors' logs
+naming each run, nothing sent on to the API, and nothing of either run left. Its header
+(`hosts/msa2/obsidianai-box/box_check.py`) names what it cannot see.
+
+On msa2:
+
+    systemctl start obsidianai-box-check          # a look now; it pushes the row
+    journalctl -u obsidianai-box-check -b         # every row of every look
+    journalctl -u 'obsidianai-box@*' -b           # each run: what it was, how it ended, a failed guest's console
+
+The gate builds the guest with msa2's system and cannot boot it ([[gate-boots-a-vm]]);
+`checks.obsidianai-box` fires the guest job's judges, the launcher's every way a request can go
+against stand-ins for its programs, the self-test's look, and msa2's own rendering of all of it.
+
+## Where it came from
+
+The rig (`app/obsidianai/tools/rig/`) measured every line of the guest on msa2 and NixMain between
+2026-10-13 and 10-23 — its README and records hold the figures; the guest here is that guest, built for
+msa2 and kept apart from the rig's, which stays as it was measured.

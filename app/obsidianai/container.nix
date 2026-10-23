@@ -78,6 +78,10 @@ let
   claudeUsageUrl = "http://100.94.234.125:8080";  # scar_claude_usage — the usage gate + !usage
   ttsUrl = "http://100.94.23.126:8000";           # scar_tts — the spoken morning briefing
 
+  # The agent's box (ADR-0095 §5, hosts/msa2/obsidianai-box.nix): its socket's folder, bound below, and
+  # the group that may connect to it — the worker's alone. Nothing asks for a box before session 22.
+  box = config.manamesh.obsidianaiBox;
+
   # Environment both units share, 1:1 with the pod's compose `environment:` block.
   commonEnv = {
     HOME = "/home/claude";
@@ -115,6 +119,10 @@ in
       # The container's own age identity (obsidianai-age-seed below). A long-lived KEY, not a
       # rotating secret — which is why a file bind is right here and wrong for the secrets.
       "/var/lib/sops-age" = { hostPath = "/var/lib/obsidianai-age"; isReadOnly = true; };
+      # The agent box's socket — its DIRECTORY, read-only, never the socket file: systemd owns the
+      # socket on msa2 and could make it again, and a bound file would keep pointing at the old one
+      # (the hub's imagegen-control bind). A connection needs the box's client group, below.
+      "${box.socketDir}" = { hostPath = box.socketDir; isReadOnly = true; };
     };
 
     # netbird enrollment/connect happens after start (the units don't wait on it), but first boot
@@ -170,6 +178,9 @@ in
       # without the tmpfiles line (the vaultwarden lesson). A real home: the CLI writes
       # ~/.claude (--resume sessions) on every job; the seed below fills it from the pod's volume.
       users.groups.claude.gid = 1000;
+      # The agent box's socket admits this group (hosts/msa2/obsidianai-box.nix), the worker unit's
+      # alone: the api runs as the same user and never asks for a box.
+      users.groups.${box.clientGroup}.gid = box.clientGid;
       users.users.claude = {
         isNormalUser = true;
         uid = 1000;
@@ -315,6 +326,8 @@ in
         serviceConfig = {
           User = "claude";
           Group = "claude";
+          # may ask msa2 for an agent box on its socket (ADR-0095 §5); the api unit is not in it
+          SupplementaryGroups = [ box.clientGroup ];
           Slice = "obsidianai.slice";
           WorkingDirectory = "${app.appRoot}/worker";
           EnvironmentFile = config.sops.templates."obsidianai-app.env".path;

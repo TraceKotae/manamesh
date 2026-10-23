@@ -595,8 +595,11 @@ a measurement by hand, and nothing this service runs. The design it led to is
 [ADR-0095](../../docs/adr/0095-obsidianai-agent-box.md), Accepted: a small VM per run, behind squid
 and a gateway that holds the token. The two doors stand on msa2 since 2026-10-23 —
 [`app/obsidianai-squid`](../obsidianai-squid/README.md) and
-[`app/obsidianai-gateway`](../obsidianai-gateway/README.md) — and no box uses them yet. Until the
-cutover (that goal's session 25) this section holds as written.
+[`app/obsidianai-gateway`](../obsidianai-gateway/README.md) — and so does the box itself,
+[`app/obsidianai-box`](../obsidianai-box/README.md): a socket bound into this container, which the
+worker unit's group may ask for a box on, and an hourly self-test. Nothing here asks for one yet —
+the worker's runs move into boxes from session 22 of that goal. Until the cutover (its session 25)
+this section holds as written.
 
 ## Build & ops
 
@@ -626,5 +629,5 @@ cutover (that goal's session 25) this section holds as written.
 ## Estate graph
 
 - Consumed by: [dnd-pipeline](../../docs/dnd-pipeline/README.md) (git)
-- Components: [obsidianai-gateway](../obsidianai-gateway/README.md), [obsidianai-squid](../obsidianai-squid/README.md)
+- Components: [obsidianai-box](../obsidianai-box/README.md), [obsidianai-gateway](../obsidianai-gateway/README.md), [obsidianai-squid](../obsidianai-squid/README.md)
 <!-- graph:end -->

@@ -679,6 +679,37 @@
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
 
+        # The agent's box (ADR-0095 §1, §5, §9; the row services_obsidianai-box): the gate builds its guest
+        # with msa2's toplevel and cannot boot it ([[gate-boots-a-vm]]), so this fires what can be fired
+        # without one — the guest job's judges and stream; the launcher's every way a request can go,
+        # against stand-ins for the monitor, the share daemons, the relays and the gateway; the self-test's
+        # look and its profile list from obsidianai's own file; and msa2's rendered launcher configuration
+        # and check arguments, read by the launcher's and the check's own code.
+        obsidianai-box =
+          let pkgs = self.nixosConfigurations.msa2.pkgs;
+              box = self.nixosConfigurations.msa2.config.manamesh.obsidianaiBox;
+              python = pkgs.python3.withPackages (ps: [ ps.pyyaml ]);
+          in pkgs.runCommand "obsidianai-box-tests"
+            {
+              nativeBuildInputs = [ pkgs.coreutils pkgs.findutils ];
+              env.PYTHONDONTWRITEBYTECODE = "1";
+              env.VAULT_PROFILES = "${./app/obsidianai/config/vault-profiles.yaml}";
+              env.OBSIDIANAI_BOX_CONFIG = "${box.launcherConfig}";
+              env.OBSIDIANAI_BOX_CHECK_ARGS = box.checkArgs;
+            } ''
+            cd ${./app/obsidianai-box/job}
+            ${python}/bin/python3 -W error::ResourceWarning -m unittest -v test_box_job
+            cd ${./hosts/msa2/obsidianai-box}
+            PYTHONPATH=${./hosts/msa2/obsidianai-doors} ${python}/bin/python3 -W error::ResourceWarning \
+              -m unittest -v test_launcher test_box_check
+            touch $out
+          '';
+
+        # ...and the one branch the box self-test's shell adds, as for the doors' above.
+        obsidianai-box-report = import ./hosts/msa2/obsidianai-box-report-tests.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        };
+
         # The mesh canary's probe (ADR-0072), every branch against a stub docker — above all
         # the one that was the live behaviour until 2026-10-05: a request that is answered
         # while the canary has no route of its own must not be made, let alone count.
