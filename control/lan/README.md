@@ -58,8 +58,9 @@ addresses on other networks are filtered, its DNS included.
 
 31 carries a 2.4 GHz-only client cleanly: watchpi's radio joined in 2.9 s and reached the
 router, the internet and every device on 31 without a lost packet (2026-10-16). A dual-band
-client fares worse there: NixMain's USB adapter needed all three authentication tries on
-every join and lost DHCP answers — why is [[lan-iot-wifi-gateway]]'s question.
+client fared worse there: NixMain's USB adapter needed all three authentication tries on
+every join and lost DHCP answers. Why was never found; NixMain holds no key on 31 any more,
+and every device that does joins cleanly ([[lan-iot-wifi-gateway]], closed 2026-10-23).
 
 The controller names each device it serves once the device is identified (2026-10-16). The
 H2D and the Ecovacs carry the same maker's Wi-Fi module and differ only by MAC, so the name is
@@ -318,9 +319,10 @@ a mount behind another box. It dropped out four times on 2026-10-14/15, three of
 network entirely; the longest, an hour and a half, ended only when the lead was replugged.
 Daniel's prime suspect is
 that lead, pulled taut by another cable; it was freed on 2026-10-15, after which a bare cable
-and the Hue went into switch ports 4 and 6 without a drop ([[lan-controller-drops]], a
-standing watch). While it is gone the gear keeps forwarding and the access point keeps its
-SSIDs and keys — three boxes joined HouseWiFi during a drop — but nothing can be changed,
+and the Hue went into switch ports 4 and 6 without a drop; none is on record after
+2026-10-15 ([[lan-controller-drops]], watched until 2026-10-23). While it is gone the gear
+keeps forwarding and the access point keeps its SSIDs and keys — three boxes joined
+HouseWiFi during a drop — but nothing can be changed,
 and msa2's `omada-stats` fails (`hosts_msa2` red); how a drop reads is the runbook's "Exit 3
 for minutes". The controller's client list is no witness of a short absence: a client's
 uptime there kept counting through watchpi's reboot and its change of SSID (2026-10-16).
