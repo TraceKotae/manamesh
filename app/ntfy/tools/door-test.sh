@@ -20,9 +20,10 @@
 #      413 and nothing of it is kept: POST and PUT, with a length and without one, HTTP/1.1 and HTTP/2,
 #      in one piece and in drips;
 #   2. the rule's own edge: a body of exactly the cap is taken, one byte more is not;
-#   3. a page still reaches the phone: each of the five publishers of pages — the press, Gatus, the
-#      games reaper, nas's Pi watchdog, msa2's stranger check — has its declared address read from where
-#      it is declared, and a page of 2000 bytes sent there the way that publisher sends it is taken and kept;
+#   3. a page still reaches the phone: each of the six publishers of pages — the press, Gatus, the
+#      games reaper, nas's Pi watchdog, msa2's stranger check and msa2's doors watch — has its declared
+#      address read from where it is declared, and a page of 2000 bytes sent there the way that
+#      publisher sends it is taken and kept;
 #   4. no spelling of a page door's address puts a page on a poke topic, and a GitLab event sent to the
 #      root, where ntfy's own JSON goes, is answered 400 for lack of a topic;
 #   5. the two contrasts: the same config with the cap taken out must let the 2000 bytes onto a poke
@@ -36,7 +37,7 @@
 # What it cannot see: TLS (the certificate lines are dropped, so HTTP/2 is spoken without it), and what
 # GitLab does with a 413 — it backs the hook off, by its own documentation; not fired here.
 set -euo pipefail
-: "${nginxStart:?}" "${ntfyStart:?}" "${pressTopic:?}" "${piWatchScript:?}" "${gatusConfig:?}" "${reaperFlow:?}" "${strangerStart:?}"
+: "${nginxStart:?}" "${ntfyStart:?}" "${pressTopic:?}" "${piWatchScript:?}" "${gatusConfig:?}" "${reaperFlow:?}" "${strangerStart:?}" "${doorsStart:?}"
 
 say() { echo "$*"; }
 # To stderr: some of what fails here runs inside a `$(…)`, which would keep a word said on stdout to itself —
@@ -221,6 +222,12 @@ stranger=$(door_of "$stranger_url" "msa2's stranger check (hosts/msa2/omada-stat
 before=$(held "${stranger#/}") || fail "ntfy could not be asked what it holds for ${stranger#/}"
 expect 200 "${before:+$before }2000" "${stranger#/}" "msa2's stranger check: text with a title to $stranger" -X POST -H 'X-Title: Stranger on 31 (SmartWiFi)' -H 'X-Priority: 4' -H 'X-Tags: warning' --data-binary @"$d/b2000" "$FRONT$stranger"
 
+gear_url=$(printf '%s' "$doorsStart" | grep -o -E -- '--ntfy [^ ]+' | sed 's/^--ntfy //' | sort -u)
+[ "$(printf '%s\n' "$gear_url" | grep -c .)" = 1 ] || fail "msa2's doors watch names not exactly one ntfy address: '$gear_url'"
+gear=$(door_of "$gear_url" "msa2's doors watch (hosts/msa2/lan-gear-doors.nix, lan-gear-doors' --ntfy)")
+before=$(held "${gear#/}") || fail "ntfy could not be asked what it holds for ${gear#/}"
+expect 200 "${before:+$before }2000" "${gear#/}" "msa2's doors watch: text with a title to $gear" -X POST -H 'X-Title: Network gear: a door answers' -H 'X-Priority: 4' -H 'X-Tags: warning' --data-binary @"$d/b2000" "$FRONT$gear"
+
 # ---- 4: no way round by a spelling, and the root is no door for an event -------------------------------
 say
 say "== 4. no spelling of a page door puts a page on a poke topic"
@@ -256,4 +263,4 @@ expect 413 9 shapes-2 "no buffering: 2000 bytes without a length, one piece — 
 down
 
 say
-say "door-test: GREEN — $("$ngx" -v 2>&1 | sed 's/^nginx version: //') in front of $(basename "$(dirname "$(dirname "$ntfy")")" | sed -E 's/^[a-z0-9]{32}-//'): a poke topic takes $cap bytes and no more, by every way a body is sent ($held_rule publishes read back from ntfy), each of the five publishers of pages has a door that takes its page, and both contrasts opened their hole"
+say "door-test: GREEN — $("$ngx" -v 2>&1 | sed 's/^nginx version: //') in front of $(basename "$(dirname "$(dirname "$ntfy")")" | sed -E 's/^[a-z0-9]{32}-//'): a poke topic takes $cap bytes and no more, by every way a body is sent ($held_rule publishes read back from ntfy), each of the six publishers of pages has a door that takes its page, and both contrasts opened their hole"

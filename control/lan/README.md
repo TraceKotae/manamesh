@@ -38,7 +38,10 @@ estate boxes can pair directly; every other pair of networks is denied in both d
 No network but 22 reaches the management LAN (since 2026-10-16, ADR-0004 #3). On every other
 network the router's own address there answers DHCP, DNS, ping and the way out, and since
 2026-10-17 nothing over TCP — no SSH, no login page, no DNS over TCP (ADR-0004 #4); 22 and
-the management LAN keep all of it, and a guest network's isolation filters even ping.
+the management LAN keep all of it, and a guest network's isolation filters even ping. Its
+SNMP agent answers there too, over UDP: an SNMPv3 request without credentials draws its
+report on every network a box looks from, and the `wallpi` passphrase is all that guards
+what it tells (2026-10-23, ADR-0004 #7).
 **Over IPv6 the router still answers:** IPv6 is off for every network, yet the router
 keeps a link-local address on each, `fe80::ee75:cff:fee8:5ab4`, and its login page answers
 there to any device on 25–28, 31 and 36 — no rule this controller offers matches IPv6
@@ -74,8 +77,8 @@ The router and the switch each hold a list, first match wins.
   then `Router TCP closed` (since 2026-10-17): deny TCP from the IP group `Not 22` to the
   router itself — the rule editor's "Gateway Management" destination, LAN to LAN — so every
   router address drops every TCP port from every network but 22 and the management LAN, a
-  network added later included, while ping, DHCP and DNS over UDP pass. IPv4 only, like
-  every rule this controller offers.
+  network added later included, while ping, DHCP and DNS over UDP pass — and the router's
+  SNMP, which no rule closes. IPv4 only, like every rule this controller offers.
 - **Switch** (bound to all eight ports, so Wi-Fi traffic meets it on port 3):
   1. permit udp, source and destination in the IP-and-port group
      `Tailscale Port for Switch VLANs` — 22–28 and 36, port 51820 — the direct lane;
@@ -344,6 +347,11 @@ loses its default route there — watchpi's Wi-Fi leg did not take over on 2026-
   [`members.nix`](members.nix) does not name is on 36 or 31, or a member of one is seen on the
   other; never a Gatus row (ADR-0004 #6). A visit between two checks is still paged; what it
   cannot see is the runbook's "The stranger check".
+- msa2's doors watch (`lan-gear-doors`, hourly) holds every lookout's look at the gear's own
+  doors — a box on each of 25, 26, 27, 28, 31 and 36 looks every 30 min — and msa2's own look
+  at the router's WAN address to [`doors.nix`](doors.nix), and pages Daniel on ntfy where a
+  door differs; never a Gatus row (ADR-0004 #7). Which doors answer on purpose, and why, is
+  that file; how the watch reads and what it cannot see, the runbook's "The doors watch".
 - `hosts_lan-accept` reads every box's own LAN-side list, wherever the box sits, and what
   it forwards from the LAN — a port a container publishes is red there, and so is a box whose
   FORWARD would hand on a packet no rule allows (its policy not DROP).

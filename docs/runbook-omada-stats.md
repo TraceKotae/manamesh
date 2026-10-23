@@ -326,6 +326,58 @@ sudo omada-stats --env-file "$ENV" --strangers --members "$M" --state /run/lan-s
 sudo rm /run/lan-stranger-drill.json
 ```
 
+## The doors watch (`lan-gear-doors`)
+
+Since the LAN rework the network gear's own doors answer the admin port alone, and nothing on the
+gear says when one opens again. So once an hour (`lan-gear-doors.timer`, at :27) msa2 holds every
+look at those doors to [`control/lan/doors.nix`](../control/lan/doors.nix) and pages Daniel on ntfy
+`manamesh-alerts` where a door differs ([[lan-gear-doors-watch]]; ADR-0004 #7). It is never a Gatus
+row: the network gear must not gain a say over updates.
+
+**The looks** — every 30 min a box on each network the estate has a box on runs `gear-doors`
+(`modules/gear-doors.nix` on the flake hosts; watchpi, probepi and buildpi carry
+`modules/gear-doors/probe.sh` byte for byte in their own repos). From the network its default route
+is on it asks the management LAN's four addresses, the router's own address there and the switch's
+where it has one, both their IPv6 link-locals and the router's SNMP, and writes what answered — no
+verdict — where msa2 already reads that box: msa2 `/var/lib/gear-doors/latest.json`, nas
+`/tank/.hubstats/nas-gear-doors.json`, kopia `wt0:8731/gear-doors.json`, a Pi inside its pihealth
+facts as `gear_doors`, read from hoststats' cache. msa2 also looks at the router's WAN address, which
+it learns at each check from the router's `IP-MIB` over omada-stats' SNMP credential; the address is
+written nowhere.
+
+**What it says** — a page (priority 4) for a door that answers and doors.nix does not name; a note
+(3) for a door doors.nix names that no longer answers — the record wants bringing up to date; a quiet
+line (2) when either is as recorded again; after three checks in a row that could not read a lookout,
+one note (3) saying why, and one more (2) when it reads again. A look counts only when its box reached
+the router at all — `router ping` for the IPv4 doors, `router-ll ping` for the IPv6 ones, `wan ping`
+for the WAN's — and a look older than 75 min, or from another network than its lookout's, is unread:
+never "all closed". A message ntfy did not take is said again by the next check.
+
+**What fails the unit** — a fault of its own: a doors.nix it cannot take, a state file it cannot
+parse, a bug; msa2's health row shows it like any failed unit. The gear's trouble and the lookouts'
+exit 0.
+
+**What it cannot see** — a door that opens and shuts between two looks; a network no lookout sits on
+(the admin port 22, the management LAN and TempM, the guest network 30, the router's sealed free
+ports); a door of a kind no look asks (another port, another protocol); a stopped timer —
+`systemctl list-timers gear-doors lan-gear-doors` is the look.
+
+```sh
+systemctl start gear-doors lan-gear-doors     # msa2's own look now, then a check
+journalctl -u lan-gear-doors -n 20            # one line per finding and per unread lookout, then the verdict
+cat /var/lib/lan-gear-doors/state.json        # what it has said. Deleted, the next check says every open door again
+jq .results /var/lib/gear-doors/latest.json   # msa2's look; on a Pi, `jq .gear_doors /run/pihealth/latest.json`
+# fire the unread note without asking any box anything new — on a copy of the state, so the drill
+# knows what was said and pages nothing twice: nas's road led nowhere and the WAN's credential gone,
+# noted at once; then the unit's own roads, for "looks again". Real messages to manamesh-alerts.
+X=$(systemctl show lan-gear-doors -p ExecStart --value | grep -oP 'argv\[\]=\K[^;]*')
+sudo cp /var/lib/lan-gear-doors/state.json /run/lan-gear-doors-drill.json
+sudo $(echo "$X" | sed -e 's#--state [^ ]*#--state /run/lan-gear-doors-drill.json#' \
+  -e 's#nas=file:[^ ]*#nas=file:/nonexistent#' -e 's#--env-file [^ ]*#--env-file /dev/null#') --unread-after 1
+sudo $(echo "$X" | sed -e 's#--state [^ ]*#--state /run/lan-gear-doors-drill.json#') --unread-after 1
+sudo rm /run/lan-gear-doors-drill.json
+```
+
 ## ⭐ After a controller firmware upgrade
 
 1. **Re-pin the certificate.** The controller regenerates its self-signed cert on
@@ -429,7 +481,13 @@ negative rate, and secrets leaking into error text. `TestStrangers` drives the s
 end to end against a fake controller and a fake ntfy: one page per appearance, the quiet line,
 a member on the wrong network, the note after three unread checks and never a failed unit for
 them, a page ntfy did not take said again, and nothing asked beyond the three Viewer paths.
-`checks.ntfy-door` reads its `--ntfy` from the unit and sends a page there through the door.
+`checks.ntfy-door` reads its `--ntfy` from the unit and sends a page there through the door — the doors
+watch's too. `checks.lan-gear-doors-tests` drives the doors watch (`hosts/msa2/lan-gear-doors/`)
+against fake looks and a fake ntfy — a page once per open door and its quiet line, a recorded answer
+that stops, a look that did not reach the router read as unread and never as closed, the note after
+three unread checks, a page ntfy did not take said again, the WAN's address never in a message or a
+look — loads the estate's doors.nix and msa2's roads, and runs `modules/gear-doors/probe.sh` for real
+in the build, its keys held to the judge's.
 
 ## Related
 

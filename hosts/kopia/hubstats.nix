@@ -99,6 +99,13 @@ in
     '';
   };
 
+  # The look at the network gear's doors from 27 (modules/gear-doors.nix, LAN #21), served beside
+  # filter.json on wt0:8731, where msa2 reads it.
+  manamesh.gearDoors = {
+    enable = true;
+    output = "/run/hubstats/gear-doors.json";
+  };
+
   systemd.timers.hubstats = {
     description = "Periodic tank pool usage snapshot (hub storage card)";
     wantedBy = [ "timers.target" ];

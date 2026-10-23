@@ -103,6 +103,7 @@
           ./modules/kopia-client.nix
           ./modules/backup-jobs.nix
           ./modules/estate-gc.nix
+          ./modules/gear-doors.nix
           ./hosts/${name}/configuration.nix
         ];
       };
@@ -611,6 +612,25 @@
               env.LAN_ACCEPT_ARGS = self.nixosConfigurations.msa2.config.manamesh.lanAcceptReporter.args;
             } ''
             cd ${./hosts/msa2/lan-accept-check}
+            ${pkgs.python3}/bin/python3 -m unittest discover -v .
+            touch $out
+          '';
+
+        # The doors watch on the network gear (LAN #21, ADR-0004 #7): every branch of the judge against
+        # fakes, the estate's doors.nix as it loads, msa2's roads to every lookout — and the probe run
+        # for real here, where no door answers, its keys held to the judge's, exactly.
+        lan-gear-doors-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "lan-gear-doors-tests"
+            {
+              nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gawk pkgs.jq pkgs.shellcheck ];
+              env.PYTHONDONTWRITEBYTECODE = "1";
+              env.LAN_GEAR_DOORS_JSON = builtins.toFile "lan-gear-doors.json" (builtins.toJSON (import ./control/lan/doors.nix));
+              env.LAN_GEAR_DOORS_ARGS = self.nixosConfigurations.msa2.config.manamesh.lanGearDoors.args;
+              env.GEAR_DOORS_PROBE = "${./modules/gear-doors/probe.sh}";
+            } ''
+            shellcheck ${./modules/gear-doors/probe.sh}
+            cd ${./hosts/msa2/lan-gear-doors}
             ${pkgs.python3}/bin/python3 -m unittest discover -v .
             touch $out
           '';
@@ -2780,6 +2800,9 @@
             strangerStart =
               msa2.systemd.services.lan-stranger.serviceConfig.ExecStart
                 or (throw "checks.ntfy-door: msa2 declares no lan-stranger unit, whose pages go to ntfy (hosts/msa2/omada-stats.nix)");
+            doorsStart =
+              msa2.systemd.services.lan-gear-doors.serviceConfig.ExecStart
+                or (throw "checks.ntfy-door: msa2 declares no lan-gear-doors unit, whose pages go to ntfy (hosts/msa2/lan-gear-doors.nix)");
             test = ./app/ntfy/tools/door-test.sh;
           };
 

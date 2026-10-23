@@ -165,3 +165,28 @@ check paged the record of probepi's wire, a visit made before any check ran; on 
 temporary key under a random MAC was paged while it was on and given its quiet line once it had
 gone; a wrong pin drew the note and the right pin its recovery — each read back from ntfy. Task:
 [[lan-stranger-alert]].)*
+
+*(Amended 2026-10-23 #7 — **the gear's doors are watched from the boxes.** Session #21 of
+[[lan-topology-rework]] (Daniel: *"1-3 as recommended; 4. ok"*). Since #3 and #4 the gear's own
+doors answer the admin port alone, and nothing on the gear says when one opens again — a rule lost
+to a restored backup, a firmware update, a slip. So a box on each network the estate has a box on —
+nas on 25, watchpi's wire on 26, kopia on 27, msa2 on 28, probepi on 31, buildpi on 36 — looks at
+them every 30 min from there: the management LAN's four addresses, the router's and the switch's own
+address on its network, both their IPv6 link-locals and the router's SNMP; and msa2 looks at the
+router's WAN address, learned from the router's own SNMP at each check, never from an echo service
+(Daniel, 2026-10-22). A box writes what answered and no verdict; msa2 holds every look to
+`control/lan/doors.nix` once an hour — every door closed but the ones that file names, each with
+why — and pages Daniel on ntfy (`manamesh-alerts`) when a door answers that the file does not name,
+says once when a named one stops answering, and notes a lookout it could not read three checks in a
+row; never a Gatus row, so the gear gains no say over updates (#6's rule). A look counts only when
+its box reached the router at all — its own address and its link-local answer ping — so a box that
+lost its link reads unread, never "all closed". Named as answering: msa2's two reads (#3), the switch's
+ping on its own addresses, the router's login page over IPv6 (#4's gap, [[lan-router-ipv6-doors]]),
+and the router's SNMP agent, which answers an SNMPv3 request without credentials on its own address
+on every network — measured from all six on 2026-10-23, `Router TCP closed` matching TCP alone — and
+is guarded by its passphrase only; whether to close it to all but msa2's read is a question for #7
+([[lan-rework-finish]]). Not named, so paged while it answers: the router's SSH on its link-local,
+open while device SSH is on, until #7. The watch cannot see a door that opens and shuts between two
+looks, a network no lookout sits on (22, the management LAN, the guest network, the router's sealed
+free ports), or a door of a kind no look asks. The record: `control/lan/doors.nix`; how it runs:
+`docs/runbook-omada-stats.md`, "The doors watch". Task: [[lan-gear-doors-watch]].)*

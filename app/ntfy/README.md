@@ -108,9 +108,9 @@ answer back from ntfy itself (`tools/door-test.sh` says what it holds).
 
 - **A new publisher of pages needs its address in `pageDoors` first.** Without it its pages are
   answered 413, and the publishers here do not turn anything red for a page that was not taken — the
-  press least of all. The check holds the five that exist to the list, each read from where it is
-  declared: the press's unit, the watchdog's script, Gatus's config, the reaper's flow, the stranger
-  check's start line.
+  press least of all. The check holds the six that exist to the list, each read from where it is
+  declared: the press's unit, the watchdog's script, Gatus's config, the reaper's flow, the start
+  lines of the stranger check and the doors watch.
 - **A declared webhook that lost its template would be refused too.** GitLab backs it off, and its
   pokes stop until that GitLab's accounts unit next runs — a boot, or a change to its list — which
   sets the template again and re-arms the hook. The subscribers' timers cover meanwhile. Before the

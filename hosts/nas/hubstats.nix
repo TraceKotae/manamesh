@@ -82,6 +82,14 @@
     '';
   };
 
+  # The look at the network gear's doors from 25 (modules/gear-doors.nix, LAN #21), written beside
+  # nas-filter.json on the tank msa2 reads it from — and only while the tank is there to write on.
+  manamesh.gearDoors = {
+    enable = true;
+    output = "/tank/.hubstats/nas-gear-doors.json";
+  };
+  systemd.services.gear-doors.unitConfig.ConditionPathIsMountPoint = "/tank";
+
   systemd.timers.tank-hubstats = {
     description = "Periodic tank pool usage snapshot (hub storage card)";
     wantedBy = [ "timers.target" ];
