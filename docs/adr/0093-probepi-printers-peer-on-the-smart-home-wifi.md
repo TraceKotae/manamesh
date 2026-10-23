@@ -232,3 +232,26 @@ would move the A1's working path and send colour pictures off probepi, which mea
 2026-10-23** as architecture/probepi !13 (`75178b5`, merged 20:13Z, booted through its trial at 20:22Z).
 **Fired:** the H2D's print drew its still on the live page at 20:26Z — 840x540, grayscale, at the
 row's right with its age, beside the A1's drawn as before. Task: [[printer-camera-on-wall]].)*
+
+*(Amended 2026-10-23 #6 — **the cameras are opened only while the hub's home page is open: msa2 tells
+probepi so.** Session #8 of [[probepi-follow-ons]], on the agent's proposals (Daniel, after #5:
+*"Ideally id only poll if the wall is actually live."*, *"1. "that" the page is open is good as a
+signal"*, *"2. only the cams as recommended"*; on the plan, *"1-5 as recommended"*). #4 and #5 took a
+still every five minutes during every print, whether or not anyone looked, so with the wall off or on
+another tile a seat watching the H2D froze for nobody. The signal is the hub's own (its §demand): the
+host feed's demand file on msa2, fresh within its 45 s while any browser shows the home page.
+`bambu-stats`, which stays ungated for #2's alert, sends probepi one empty `POST /bambu/demand` each run
+while that file is fresh, over the grant it holds (`srv_acc_pihealth_tcp`, msa2 alone), so probepi
+still has no way to msa2. `pihealth-server` takes that one POST and keeps only the time it was told, on
+its own clock, in a directory it does not serve — its first write, which keeps nothing a request says;
+what it serves stays read-only. The reader opens a camera only while it was told within 90 s — three
+of msa2's runs, the hub's own rule for a TTL — so from about two minutes after the last home page
+closes no camera is touched. A still that falls due meanwhile, the one at a print's end among them, is
+skipped and its record says why once — `paused — nobody was looking` on the wall — and is taken as soon
+as the word comes again, reaching the page within about a minute. The print's own follow over MQTT is
+not gated (answer 2). The report carries when probepi was last told (`demand_at`), and a page open for
+two minutes that the report has not seen is a `degraded` note on the wall, the change's failure
+signal: no new still will come. Rejected: the GET msa2 already makes carrying the word — a side effect
+on a method HTTP keeps safe; msa2 sending the demand's age for probepi to judge — the server would keep
+what a request said; telling probepi only while a print's lane is on the wall — a newly found print
+would wait one more run for its first still. Task: [[printer-stills-when-watched]].)*

@@ -17,6 +17,15 @@
 # once (Daniel's "4. a", 2026-10-22), and that must not wait for someone to look at the wall.
 # Cheap enough not to: one small GET to probepi per run, over the relay.
 #
+# ⭐ BUT IT CARRIES THE WALL'S DEMAND TO PROBEPI ([[printer-stills-when-watched]], ADR-0093's
+# amendment #6): an H2D still freezes a seat watching that camera, so probepi opens the printers'
+# cameras only while it has been told, within its last 90 s, that the hub's home page is open
+# (Daniel, 2026-10-23: "Ideally id only poll if the wall is actually live"). While the host feed —
+# the print rows ride /api/host — was asked for within its TTL, each run sends one empty POST to
+# the door beside probepi's report, on the grant above; the feed's file and TTL are hub-demand's,
+# resolved here so the script spells neither. A wall looked at that probepi's report has not seen
+# for two minutes is a `degraded` note: its stills have stopped.
+#
 # Never a Gatus row (ADR-0093: none for the printers). A fault of this code fails the unit, which
 # msa2's health row counts like any failed unit; probepi's trouble is a `degraded` note on the
 # wall, and the printers' is a red lane.
@@ -38,6 +47,7 @@ let
   source = "http://100.94.130.54:8733/bambu/latest.json";
   ntfy = "https://ntfy.manamesh.org/manamesh-alerts";
   stillsDir = config.manamesh.bambuStats.stillsDir;
+  demand = config.manamesh.hubDemand;
 
   bambu-stats = pkgs.runCommand "bambu-stats"
     { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
@@ -57,8 +67,13 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = [{
+      assertion = demand.enable;
+      message = "bambu-stats tells probepi when the hub's home page is open, which only hub-demand records (hosts/msa2/hub-demand.nix)";
+    }];
+
     # On PATH for a hand read: `bambu-stats --source <url>` prints what it would say now and
-    # sends nothing (no --ntfy, no --stills-dir).
+    # sends nothing (no --ntfy, no --stills-dir, no --demand).
     environment.systemPackages = [ bambu-stats ];
 
     users.groups.bambu-stills = { };
@@ -80,7 +95,7 @@ in
         StateDirectory = "bambu-stats";
         # One 10 s read of probepi and at most two 15 s posts to ntfy.
         TimeoutStartSec = "60s";
-        ExecStart = "${bambu-stats}/bin/bambu-stats --source ${source} --output /var/lib/bambu-stats/latest.json --state-dir /var/lib/bambu-stats --ntfy ${ntfy} --stills-dir ${stillsDir}";
+        ExecStart = "${bambu-stats}/bin/bambu-stats --source ${source} --output /var/lib/bambu-stats/latest.json --state-dir /var/lib/bambu-stats --ntfy ${ntfy} --stills-dir ${stillsDir} --demand ${demand.directory}/host.log --demand-ttl ${toString demand.ttl.host}";
         # A reader of another box's JSON holds nothing but its own state directory — the
         # statuspage lockdown — and the stills it keeps for the hub. hoststats reads the payload
         # as root through the DynamicUser link.

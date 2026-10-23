@@ -55,6 +55,17 @@ record names into the stills directory — RAM on msa2 — where the hub serves 
 print's still leaves the wall with its lane (Daniel's defaults, 2026-10-23: "5. accept, good
 defaults"). A name that is not `<printer>-<epoch>.jpg` is never fetched, and a file that is not a
 JPEG, or larger than STILL_MAX, never kept.
+
+⭐ THE CAMERAS ARE OPENED ONLY WHILE THE WALL IS LOOKED AT ([[printer-stills-when-watched]]). An H2D
+still freezes a seat watching that camera, so probepi takes a still only while it has been told,
+within its last 90 s, that the hub's home page is open somewhere (Daniel, 2026-10-23: "Ideally id only
+poll if the wall is actually live"; "that" the page is open is the signal). This run tells it: while
+the host feed's demand file — the hub's nginx touches it at every /api/host — is younger than that
+feed's TTL (`--demand`, `--demand-ttl`: hub-demand.nix's, resolved at eval), one empty POST to the
+door beside probepi's report (DEMAND_DOOR), over the grant this already holds; probepi keeps only the
+time it was told. The rest of this run is never gated: the alert must go out with nobody looking. A
+page open for SEEN_S that probepi's report (`demand_at`) has not seen is said in `degraded` — no new
+still will come, and the wall would otherwise say only that nobody was looking.
 """
 
 from __future__ import annotations
@@ -86,6 +97,12 @@ MAX_BYTES = 1 << 20
 # grayscale at half size, is about 30 KB (2026-10-23).
 STILL_NAME = re.compile(r"([a-z0-9]{1,16})-([0-9]{9,11})\.jpg")
 STILL_MAX = 2 << 20
+# The door beside probepi's report that takes the word that the wall is looked at (probepi
+# modules/pihealth.nix), and how long the page may be open, unseen in probepi's report, before it is
+# said: four of this collector's runs, and the report's own heartbeat, so that a missed tell or a
+# report written just before one never reads as a door that does not work.
+DEMAND_DOOR = "demand"
+SEEN_S = 120
 RUNNING = ("PREPARE", "SLICING", "RUNNING", "PAUSE")
 KNOWN = RUNNING + ("IDLE", "FINISH", "FAILED", "INIT", "OFFLINE", "UNKNOWN")
 # Two ends of a print that need no hand. print_error 0x0300400C is Bambu's device error
@@ -224,6 +241,49 @@ def fetch_still(url: str, timeout: float = FETCH_TIMEOUT_S) -> bytes:
     if body[:2] != b"\xff\xd8" or body[-2:] != b"\xff\xd9":
         raise SourceError("not a JPEG")
     return body
+
+
+def looked_at(path: str, ttl: float, now: float) -> tuple[bool | None, str]:
+    """Whether the hub's home page asked for its feed within `ttl`, from the mtime of the host feed's
+    demand file (app/hub's §demand), and the words for it — None when the file could not be read: a
+    read that failed is no answer, and probepi is not told on it."""
+    try:
+        age = max(0.0, now - os.stat(path).st_mtime)
+    except FileNotFoundError:
+        return False, "the home page never asked"
+    except OSError as e:
+        return None, f"unread ({e.strerror or e})"
+    if age > ttl:
+        return False, f"home page last asked {age:.0f} s ago"
+    return True, f"home page asked {age:.0f} s ago"
+
+
+def tell_probepi(url: str, timeout: float = FETCH_TIMEOUT_S) -> str | None:
+    """POST nothing to probepi's demand door; None once it answered 2xx, else why not."""
+    req = urllib.request.Request(url, data=b"", method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            r.read(1024)
+        return None
+    except urllib.error.HTTPError as e:
+        return f"HTTP {e.code}"
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
+        reason = getattr(e, "reason", e)
+        if isinstance(reason, TimeoutError):
+            return "timeout"
+        return str(reason)[:80] or type(reason).__name__
+
+
+def demand_unseen(doc: dict) -> str | None:
+    """The words for a report that has not seen the wall looked at for SEEN_S — on probepi's own
+    clock, and only once its reader has been up that long — or None."""
+    at, seen, up = doc["at"], doc.get("demand_at"), doc.get("started_at")
+    if _num(up) and at - up <= SEEN_S:
+        return None     # a reader that has just started has not been told yet
+    if _num(seen) and at - seen <= SEEN_S:
+        return None
+    since = f" since {_hhmmz(seen)}" if _num(seen) else ""
+    return f"probepi has not seen the wall looked at{since} — no new camera stills"
 
 
 def check_source(doc: object, now: float) -> dict:
@@ -480,15 +540,31 @@ def ntfy_publish(url: str, title: str, body: str) -> str | None:
 # ---------------------------------------------------------------- one run
 
 def run(source: str, state: object, now: float, fetch=fetch_json, send=None,
-        stills: Stills | None = None) -> tuple[dict, dict, list[str]]:
+        stills: Stills | None = None, demand: tuple[bool | None, str] | None = None,
+        tell=None) -> tuple[dict, dict, list[str]]:
     """(payload, next state, journal words). With `stills`, a print from a printer with a camera
-    draws its still, and the stills no lane drew are deleted."""
+    draws its still, and the stills no lane drew are deleted. With `demand` — looked_at()'s answer
+    for the hub's home page — probepi is told while the page is open (`tell`), before its report is
+    read, and a page open SEEN_S that the report has not seen is said."""
     state = state if isinstance(state, dict) else {}
     last = state.get("last") if isinstance(state.get("last"), dict) else None
     if last is not None and not (_num(last.get("at")) and isinstance(last.get("doc"), dict)):
         last = None
     degraded: list[str] = []
     words: list[str] = []
+    looked_since = None
+    if demand is not None:
+        looked, why = demand
+        if looked:
+            err = tell() if tell is not None else "no door to tell"
+            words.append(f"wall looked at ({why}) · probepi " + ("told" if err is None else f"NOT told ({err})"))
+            since = state.get("looked_since")
+            looked_since = since if _num(since) and since <= now else now
+        elif looked is None:
+            degraded.append(f"the hub's demand {why}: probepi not told the wall is looked at")
+            words.append(f"wall's demand {why}")
+        else:
+            words.append(f"wall not looked at ({why})")
     try:
         doc = check_source(fetch(source), now)
         read = {"verdict": "read"}
@@ -509,7 +585,11 @@ def run(source: str, state: object, now: float, fetch=fetch_json, send=None,
         jobs += printer_lanes(name, rec, now, degraded, stills)
     if stills is not None:
         stills.prune()
-    next_state = {"schema": STATE_SCHEMA, "last": last, "alerts": state.get("alerts", {})}
+    if looked_since is not None and now - looked_since >= SEEN_S and read["verdict"] == "read":
+        if unseen := demand_unseen(doc):
+            degraded.append(unseen)
+    next_state = {"schema": STATE_SCHEMA, "last": last, "alerts": state.get("alerts", {}),
+                  "looked_since": looked_since}
     payload = {"schema": SCHEMA, "collected_at": _iso(now), "read": read, "printers": printers,
                "degraded": degraded, "jobs": jobs}
     return payload, next_state, words
@@ -559,11 +639,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--ntfy", metavar="URL", help="the topic a refused code or a foreign certificate is said on")
     ap.add_argument("--stills-dir", metavar="DIR",
                     help="where the stills the wall draws are kept; fetched from beside --source")
+    ap.add_argument("--demand", metavar="FILE",
+                    help="the hub's host-feed demand file: while it is fresh, probepi is told the wall is looked at")
+    ap.add_argument("--demand-ttl", type=float, metavar="S", help="how fresh: the host feed's TTL")
     args = ap.parse_args(argv)
+    if (args.demand is None) != (args.demand_ttl is None):
+        ap.error("--demand and --demand-ttl come together")
+    now = time.time()
+    base = args.source.rsplit("/", 1)[0]
     send = (lambda t, b: ntfy_publish(args.ntfy, t, b)) if args.ntfy else None
-    stills = Stills(args.stills_dir, args.source.rsplit("/", 1)[0]) if args.stills_dir else None
-    payload, next_state, words = run(args.source, load_state(args.state_dir), time.time(),
-                                     fetch=fetch_json, send=send, stills=stills)
+    stills = Stills(args.stills_dir, base) if args.stills_dir else None
+    demand = looked_at(args.demand, args.demand_ttl, now) if args.demand else None
+    payload, next_state, words = run(args.source, load_state(args.state_dir), now,
+                                     fetch=fetch_json, send=send, stills=stills, demand=demand,
+                                     tell=lambda: tell_probepi(f"{base}/{DEMAND_DOOR}"))
     if args.state_dir:
         write_json(next_state, os.path.join(args.state_dir, "state.json"))
     write_json(payload, args.output)

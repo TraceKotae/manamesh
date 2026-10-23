@@ -15,6 +15,8 @@ behaviour is a way this collector could lie to the wall, or page Daniel wrongly:
   * a printer state this file does not know mapped onto one it does
   * a still that is not the print's — another printer's, a path probepi never named, a file that
     is no JPEG — or one that outlives its print on the wall, or a missing one drawn as current
+  * probepi told the wall is looked at when nobody looks, or never told while somebody does, or a
+    wall looked at that probepi has not seen left unsaid while its stills stop
 """
 
 import copy
@@ -632,6 +634,126 @@ class TestAgainstItsNeighbours(unittest.TestCase):
                         self.read_env("BAMBU_STATS_NIX", "hosts/msa2/bambu-stats.nix"))
         self.assertTrue(hs and mod, "a pin moved shape")
         self.assertEqual(hs.group(1), mod.group(1))
+
+    def test_probepi_is_told_on_the_home_page_s_own_feed(self):
+        """The print rows ride /api/host, so the home page's word is the host feed's — its file and its
+        TTL hub-demand's, resolved at eval. Another feed's file would tell probepi while the agenda is
+        looked at; a TTL spelled here would drift from the one the hub's collectors keep."""
+        self.assertRegex(self.read_env("BAMBU_STATS_NIX", "hosts/msa2/bambu-stats.nix"),
+                         r"--demand \$\{demand\.directory\}/host\.log --demand-ttl \$\{toString demand\.ttl\.host\}\";")
+
+
+class Tell:
+    def __init__(self, err=None):
+        self.err, self.calls = err, 0
+
+    def __call__(self):
+        self.calls += 1
+        return self.err
+
+
+ASKED = (True, "home page asked 3 s ago")
+
+
+class TestTheDemand(unittest.TestCase):
+    """The wall's word to probepi ([[printer-stills-when-watched]]): said while the hub's home page
+    is open and never otherwise, and a wall looked at that probepi has not seen said on the wall."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.file = os.path.join(self.dir, "host.log")
+
+    def asked(self, ago):
+        with open(self.file, "a"):
+            pass
+        os.utime(self.file, (NOW - ago, NOW - ago))
+
+    def test_a_page_that_asked_within_the_ttl_is_looked_at(self):
+        self.asked(3)
+        self.assertEqual(bs.looked_at(self.file, 45, NOW), ASKED)
+
+    def test_a_page_that_asked_before_it_or_never_is_not(self):
+        self.assertEqual(bs.looked_at(self.file, 45, NOW), (False, "the home page never asked"))
+        self.asked(46)
+        self.assertEqual(bs.looked_at(self.file, 45, NOW), (False, "home page last asked 46 s ago"))
+
+    def test_a_file_that_could_not_be_read_is_no_answer(self):
+        self.asked(3)   # a parent that is a file: ENOTDIR, whoever runs the suite
+        self.assertEqual(bs.looked_at(os.path.join(self.file, "x"), 45, NOW), (None, "unread (Not a directory)"))
+
+    def test_probepi_is_told_while_the_page_is_open_and_never_otherwise(self):
+        tell = Tell()
+        payload, state, words = bs.run(SOURCE, {}, NOW, Fetch(doc()), Send(), demand=ASKED, tell=tell)
+        self.assertEqual(tell.calls, 1)
+        self.assertEqual(words, ["wall looked at (home page asked 3 s ago) · probepi told"])
+        self.assertEqual(state["looked_since"], NOW)
+        self.assertEqual(payload["degraded"], [])
+        _, state, _ = bs.run(SOURCE, state, NOW + 30, Fetch(doc(NOW + 30)), Send(), demand=ASKED, tell=tell)
+        self.assertEqual((tell.calls, state["looked_since"]), (2, NOW), "the page open since its first ask")
+        for demand, said in (((False, "home page last asked 46 s ago"), "wall not looked at (home page last asked 46 s ago)"),
+                             ((None, "unread (Permission denied)"), "wall's demand unread (Permission denied)")):
+            _, state2, words = bs.run(SOURCE, state, NOW + 60, Fetch(doc(NOW + 60)), Send(), demand=demand, tell=tell)
+            self.assertEqual(tell.calls, 2, demand)
+            self.assertEqual(words, [said])
+            self.assertIsNone(state2["looked_since"])
+
+    def test_a_tell_that_did_not_go_out_is_said(self):
+        _, _, words = bs.run(SOURCE, {}, NOW, Fetch(doc()), Send(), demand=ASKED, tell=Tell("HTTP 501"))
+        self.assertEqual(words, ["wall looked at (home page asked 3 s ago) · probepi NOT told (HTTP 501)"])
+
+    def test_a_demand_that_could_not_be_read_is_said_on_the_wall(self):
+        payload, _, _ = bs.run(SOURCE, {}, NOW, Fetch(doc()), Send(), demand=(None, "unread (Permission denied)"),
+                               tell=Tell())
+        self.assertEqual(payload["degraded"],
+                         ["the hub's demand unread (Permission denied): probepi not told the wall is looked at"])
+
+    def test_without_a_demand_nothing_is_told_or_said(self):
+        tell = Tell()
+        payload, state, words = bs.run(SOURCE, {}, NOW, Fetch(doc()), Send(), tell=tell)
+        self.assertEqual((tell.calls, words, payload["degraded"], state["looked_since"]), (0, [], [], None))
+
+    def test_a_wall_looked_at_that_probepi_has_not_seen_is_said(self):
+        def report(seen, started=NOW - 5000):
+            return dict(doc(), demand_at=seen, started_at=started)
+
+        def degraded(report, since=NOW - bs.SEEN_S, read=None):
+            fetch = Fetch(report) if read is None else Fetch(read)
+            state = {"looked_since": since}
+            if read is not None:
+                _, state, _ = bs.run(SOURCE, {}, NOW - 60, Fetch(dict(report, at=NOW - 60)), Send())
+                state["looked_since"] = since
+            payload, _, _ = bs.run(SOURCE, state, NOW, fetch, Send(), demand=ASKED, tell=Tell("HTTP 501"))
+            return payload["degraded"]
+
+        self.assertEqual(degraded(report(None)), ["probepi has not seen the wall looked at — no new camera stills"])
+        self.assertEqual(degraded(report(NOW - bs.SEEN_S - 1)),
+                         ["probepi has not seen the wall looked at since 20:11Z — no new camera stills"])
+        self.assertEqual(degraded(report(NOW - 30)), [], "seen half a minute ago")
+        self.assertEqual(degraded(report(None), since=NOW - bs.SEEN_S + 1), [], "open for less than SEEN_S")
+        self.assertEqual(degraded(report(None, started=NOW - bs.SEEN_S)), [], "a reader just started")
+        self.assertEqual(degraded(report(None), read=bs.SourceError("timeout")), [],
+                         "a held read is the read's to say")
+
+
+class TestTellingProbepi(unittest.TestCase):
+    """tell_probepi against urllib, stood in for: one empty POST, and why when it did not go out."""
+
+    def test_an_empty_post_to_the_door(self):
+        resp = mock.MagicMock()
+        with mock.patch.object(bs.urllib.request, "urlopen", return_value=resp) as urlopen:
+            self.assertIsNone(bs.tell_probepi("http://100.94.130.54:8733/bambu/demand"))
+        req = urlopen.call_args.args[0]
+        self.assertEqual((req.get_method(), req.full_url, req.data),
+                         ("POST", "http://100.94.130.54:8733/bambu/demand", b""))
+
+    def test_a_refusal_or_no_answer_is_why(self):
+        for exc, why in ((bs.urllib.error.HTTPError("u", 501, "Unsupported method", {}, None), "HTTP 501"),
+                         (bs.urllib.error.URLError(TimeoutError()), "timeout"),
+                         (bs.urllib.error.URLError(ConnectionRefusedError(111, "Connection refused")),
+                          "[Errno 111] Connection refused")):
+            with mock.patch.object(bs.urllib.request, "urlopen", side_effect=exc):
+                self.assertEqual(bs.tell_probepi("http://x/bambu/demand"), why)
 
 
 class TestJournal(unittest.TestCase):

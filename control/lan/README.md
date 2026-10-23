@@ -253,7 +253,9 @@ its session alive got its last packet 2 ms after another closed its socket with 
 nothing for 150 s (2026-10-23); a viewer joining paused the others for half a second. probepi reads
 both cameras for the wall: the H2D's first key frame per still, which openh264 makes a picture on
 probepi — so each H2D still freezes a seat watching that camera until it reconnects, as Daniel
-accepted (ADR-0093's amendments #4 and #5).
+accepted (ADR-0093's amendments #4 and #5). It takes a still only while the hub's home page is open
+somewhere, so with the wall off or on another tile a seat keeps its picture: probepi opens no camera
+from about two minutes after the page closes (ADR-0093's amendment #6).
 
 **A seat** names the printers by address, because mDNS does not cross the mesh: the HP prints at
 `ipps://192.168.31.7/ipp/print` and scans at `https://192.168.31.7/eSCL`, and Bambu Studio adds the

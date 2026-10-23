@@ -297,6 +297,11 @@ Notes that are easy to get wrong, all of them silent when wrong:
   reading a stale snapshot and silently concluding the line was quiet.
 - **Gatus probes `/`, not `/api/*`,** so monitoring creates no phantom demand. Keep it
   that way — a probe pointed at an `/api` route would defeat all of this silently.
+- **The host feed's demand reaches probepi.** `bambu-stats`, never gated itself, tells
+  probepi while `/api/host` is wanted, and the printers' cameras are opened only then (the
+  in-flight section, [[printer-stills-when-watched]]). So any reader of `/api/host` — a
+  `curl` from a seat, a headless browser, `merge-watch.sh` — opens them as the wall does;
+  a check that the cameras rest reads msa2 and probepi, never the feed.
 - `hub-demand` truncates a demand log in place past 64 kB, **restoring its mtime**: the
   clock and the file are the same object, and a naive truncate reads as a fresh request.
 
@@ -1340,6 +1345,18 @@ with its lane. A printer whose camera is not read draws no frame at all, its bar
 `check.py --scenario print` draws a running print's still, a lap's, a red one with a miss beside an
 older picture, and a camera with none yet, from bambu-stats' own Stills over `tools/still.jpg` — a
 picture drawn by hand, never a camera's.
+
+⭐ **The cameras are opened only while this page is open somewhere** ([[printer-stills-when-watched]],
+ADR-0093's amendment #6). Each H2D still freezes a seat watching that camera, so stills are taken only
+for a wall someone looks at (Daniel: *"Ideally id only poll if the wall is actually live"*). The
+signal is this page's own — the host feed's demand (§demand), any browser's: while `/api/host` was
+asked for within its 45 s, `bambu-stats` sends probepi one empty `POST /bambu/demand` per run, and
+probepi opens a camera only while it was told within 90 s. So from about two minutes after the last
+home page closes no camera is touched, while the print's own progress is read as before; a still that
+fell due meanwhile is skipped and its line reads `camera · 47m ago · paused — nobody was looking`, and
+when a page opens again the overdue still is on it within about a minute. A page open for two minutes
+that probepi's report has not seen is a `degraded` note, `probepi has not seen the wall looked at —
+no new camera stills`: no new still will come.
 
 ⭐ **A job waiting for the card reads as waiting, everywhere it is drawn.** One job has the card at a
 time and a wait behind a long render is accepted (ADR-0083 §4 as amended), so a waiting whisper job
