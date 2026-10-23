@@ -161,6 +161,16 @@ function armed() {
   out.link = done ? getComputedStyle(done).transitionProperty : "MISSING";
   const row = document.querySelector(".wrow") || document.querySelector(".pstage");
   out.rows = row ? getComputedStyle(row).transitionProperty : "MISSING";
+  // A print's next camera still fades in over the last (app.js paintStill, `.in`) — read off a
+  // scratch frame, since a picture changing is a moment no static page holds.
+  const pic = document.createElement("span");
+  pic.className = "wstillpic";
+  const img = document.createElement("img");
+  img.className = "in";
+  pic.appendChild(img);
+  document.body.appendChild(pic);
+  out.stillIn = getComputedStyle(img).animationName;
+  pic.remove();
   return out;
 }
 
@@ -458,6 +468,21 @@ function printOf(r) {
       ? Math.round((100 * fill.getBoundingClientRect().width) / bar.clientWidth) : null,
     pct: r.querySelector(".wpct .gval")?.textContent ?? null,
     left: left ? (left.dataset.txt ?? left.textContent) : null,
+    // The camera still at the row's right ([[printer-camera-on-wall]]): where its frame stands,
+    // the picture it shows — loaded, not waiting — and what its caption says.
+    still: (() => {
+      const fig = r.querySelector(":scope > .wstill");
+      if (!fig) return null;
+      const box = fig.querySelector(".wstillpic").getBoundingClientRect();
+      const img = [...fig.querySelectorAll(".wstillpic > img")].pop() ?? null;
+      const cap = fig.querySelector(".wstillcap");
+      return { x: Math.round(box.x), right: Math.round(box.right), w: Math.round(box.width),
+               h: Math.round(box.height), none: fig.classList.contains("none"),
+               frame: getComputedStyle(fig.querySelector(".wstillpic")).borderTopColor,
+               src: img ? img.getAttribute("src") : null,
+               loaded: img ? img.complete && img.naturalWidth > 0 && !img.classList.contains("pending") : false,
+               cap: cap ? (cap.dataset.txt ?? cap.textContent) : null };
+    })(),
   };
 }
 
@@ -1879,13 +1904,13 @@ def assert_print(m, r):
     import time as _time
     rows = {row["job"]: row for row in (m.get("nodes") or {}).get("rows") or []}
     want = ["Bolt_Rifle_-_WH40K_Inspired_Cosplay_Prop", "Benchy", "Gridfinity_Bin_3x2",
-            "Tool_Holder_Plate_2", "a face the wall does not know"]
+            "Tool_Holder_Plate_2", "Cable_Clip_x12", "a face the wall does not know"]
     missing = [j for j in want if j not in rows]
     r.check("print: every record drew a lane", not missing, f"missing {missing}")
     if missing:
         return
-    live, lap, paused, prep, other = (rows[j] for j in want)
-    prints = (live, lap, paused, prep)
+    live, lap, paused, prep, nostill, other = (rows[j] for j in want)
+    prints = (live, lap, paused, prep, nostill)
     r.check("print: a print draws with its face, an unknown face as the ordinary lane",
             all(p["print"] for p in prints) and other["print"] is None
             and other["names"] == ["fetch", "render"] and other["arcs"][1] == 75,
@@ -1894,7 +1919,7 @@ def assert_print(m, r):
         return
     lp, dp, pp, qp = live["print"], lap["print"], paused["print"], prep["print"]
     r.check("print: each print names its printer",
-            [p["host"] for p in prints] == ["H2D", "A1", "P1S", "X1C"],
+            [p["host"] for p in prints] == ["H2D", "A1", "P1S", "X1C", "P1P"],
             str([p["host"] for p in prints]))
     # ⭐ The room itself. The name runs from where the track starts and is never cut, and the
     # bar starts there too and its figures end where every track ends — the zone still reads
@@ -1943,6 +1968,39 @@ def assert_print(m, r):
             and "on" in prep["cls"].split() and qp["pct"] == "0"
             and qp["left"] in ("2h 28m", "2h 27m"),
             f"{prep['note']!r} {prep['cls']!r} {qp}, the end one of {sorted(pends)}")
+    # ⭐ The camera stills ([[printer-camera-on-wall]]). A print from a printer whose camera probepi
+    # reads draws its still at the row's right, 320 px wide (Daniel, 2026-10-23: "4. ok"): the
+    # frame's right edge is where every lane's track ends and the name, the bar and its figures end
+    # where the frame begins, so the zone's outer edges stay ruled. The picture is the one
+    # bambu-stats keeps, served from this origin, loaded; under it the camera's word — how old the
+    # picture is, counted live, and why a newer one is missing. The H2D's camera is not read: no
+    # still, and the bar the whole track, as above.
+    xp, ap_, sp_, np_ = prep["print"], dp, pp, nostill["print"]
+    r.check("print: a print whose camera is not read draws no still", lp["still"] is None,
+            str(lp["still"]))
+    st = xp["still"] or {}
+    r.check("print: the still stands at the row's right, 320 px, where every track ends",
+            st.get("w") == 320 and abs((st.get("right") or 0) - tr) <= 1
+            and abs((xp["figsRight"] or 0) - ((st.get("x") or 0) - 18)) <= 1
+            and abs((xp["barX"] or 0) - tx) <= 1 and abs((xp["jobX"] or 0) - tx) <= 1,
+            f"still {st} figures right {xp['figsRight']} bar x {xp['barX']} track {tx}..{tr}")
+    r.check("print: a running print shows the still bambu-stats keeps, loaded, and its age",
+            bool(st.get("loaded")) and re.fullmatch(r"/api/still/x1c-\d{9,11}\.jpg", st.get("src") or "")
+            is not None and re.fullmatch(r"camera · [12]m ago", st.get("cap") or "") is not None,
+            str(st))
+    lst = ap_["still"] or {}
+    r.check("print: a finished print keeps its last still through its lap",
+            bool(lst.get("loaded")) and re.fullmatch(r"camera · (\d+s|1m) ago", lst.get("cap") or "")
+            is not None, str(lst))
+    pst = sp_["still"] or {}
+    r.check("print: a still that missed says why beside the picture before it, red with its print",
+            bool(pst.get("loaded")) and re.fullmatch(r"camera · [67]m ago · no frame within 20 s",
+                                                      pst.get("cap") or "") is not None
+            and pst.get("frame") != st.get("frame"), f"{pst} beside {st.get('frame')}")
+    nst = np_["still"] or {}
+    r.check("print: a camera with no still yet says so, in an empty frame",
+            nst.get("none") is True and nst.get("src") is None and nst.get("cap") == "camera · no still yet"
+            and nst.get("w") == 320, str(nst))
 
 
 def assert_valley(m, r):
@@ -1989,6 +2047,7 @@ def assert_armed(m, r):
         ("a failed cross strokes itself in", a["bad"]["x1"].split("/")[0], "ndraw"),
         ("a failure fires one shock ring", a["bad"]["shock"].split("/")[0], "nshock"),
         ("the rail advances on a transform", a["link"], "transform"),
+        ("a print's next camera still fades in over the last", a.get("stillIn"), "stillin"),
     ]
     for name, got, exp in want:
         r.check(f"armed: {name}", got == exp,

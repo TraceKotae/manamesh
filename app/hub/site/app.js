@@ -1636,6 +1636,22 @@ const wallDay = (s) => new Date(s * 1000).toLocaleDateString("en-CA", { timeZone
 const endsAt = (eta, now) => `ends ${wallDay(eta) === wallDay(now) ? ""
   : `${new Date(eta * 1000).toLocaleDateString("en-GB", { weekday: "short", timeZone: TZ })} `}${fmtT(eta)}`;
 
+// ⭐ A print's camera still ([[printer-camera-on-wall]]). The face of a printer whose camera probepi
+// reads carries `still`: `src`, the picture's name, `at`, when it was taken, and `why` a newer one
+// is missing — an empty `still` is a camera with no picture yet. The picture is this origin's own
+// (/api/still/<name>, img-src 'self') and grayscale from probepi, so it spends no colour on a wall
+// that keeps colour for alarms; its age is counted here, live, like every duration on the wall. A
+// name that is not bambu-stats' shape is never asked for: STILL_NAME is a name in three files —
+// bambu-stats, the hub's route and this — and bambu-stats' suite holds them equal.
+const STILL_NAME = /^[a-z0-9]{1,16}-[0-9]{9,11}\.jpg$/;
+
+function stillOf(s) {
+  if (!s || typeof s !== "object") return null;
+  return { src: typeof s.src === "string" && STILL_NAME.test(s.src) ? `/api/still/${s.src}` : null,
+           at: typeof s.at === "number" ? s.at : null,
+           why: typeof s.why === "string" && s.why ? s.why : null };
+}
+
 // The lane, laid out as a print. The bar is the act's own fill — the printer's percent, by the
 // bar law — and its states are setLoad's, a failed one full and red like every failed bar; the
 // figures are the printer's percent wherever the act carries it (a pause the printer raised
@@ -1655,12 +1671,63 @@ function printFace(lane, j, acts, now) {
   const head = j.ended != null || j.note != null || a?.st === "bad" ? lane.note : null;
   const note = [head, layered && a?.st !== "done" ? `layer ${layer} of ${layers}` : null,
     ahead ? endsAt(a.eta, now) : null].filter(Boolean).join(" · ");
-  return { ...lane, kind: "print", note,
-           cls: [lane.cls, "print", a?.st === "on" ? (f ? "on" : "indet") : ""]
+  const still = stillOf(j.face.still);
+  return { ...lane, kind: "print", note, still,
+           cls: [lane.cls, "print", a?.st === "on" ? (f ? "on" : "indet") : "", still ? "still" : ""]
              .filter(Boolean).join(" "),
            bar: { st: a?.st ?? "todo", fill: f?.fill ?? null },
            pct: pct == null ? "–" : String(Math.round(pct)),
            left: ahead ? fmtLeft(a.eta - now) : "–" };
+}
+
+// The still in its frame at the row's right, and under it what the camera last said: how old the
+// picture is, and why a newer one is missing — "no still yet" before the first. A new picture
+// waits unseen until it has loaded and then fades in over the last (`.in`, app.css) — the change
+// is the cause, never a timer — and the last leaves once it is covered. One that will not load
+// is taken away and said, the picture before it standing.
+const STILL_FADE_MS = 900;
+
+function paintStill(row, still, now) {
+  let fig = row.querySelector(":scope > .wstill");
+  if (!still) {
+    fig?.remove();
+    return;
+  }
+  if (!fig) {
+    fig = document.createElement("figure");
+    fig.className = "wstill";
+    fig.innerHTML = '<span class="wstillpic"></span><figcaption class="wstillcap"></figcaption>';
+    row.appendChild(fig);
+  }
+  const pic = fig.querySelector(".wstillpic");
+  const src = still.src ?? "";
+  if (pic.dataset.src !== src) {
+    pic.dataset.src = src;
+    delete fig.dataset.broken;
+    if (!src) {
+      pic.textContent = "";
+    } else {
+      const img = document.createElement("img");
+      img.alt = "";
+      img.className = "pending";
+      img.addEventListener("load", () => {
+        const before = [...pic.querySelectorAll("img")].filter((o) => o !== img);
+        img.className = before.length ? "in" : "";
+        if (before.length) setTimeout(() => before.forEach((o) => o.remove()), STILL_FADE_MS);
+      }, { once: true });
+      img.addEventListener("error", () => {
+        img.remove();
+        fig.dataset.broken = src;
+      }, { once: true });
+      img.src = src;
+      pic.appendChild(img);
+    }
+  }
+  const broken = !!src && fig.dataset.broken === src;
+  const words = [still.at != null && src ? `${fmtDur(Math.max(0, now - still.at))} ago` : null,
+    broken ? "picture not loaded" : still.why, !src && !still.why ? "no still yet" : null];
+  setText(fig.querySelector(".wstillcap"), ["camera", ...words.filter(Boolean)].join(" · "));
+  fig.classList.toggle("none", !src || (broken && !pic.querySelector("img")));
 }
 
 
@@ -3268,6 +3335,8 @@ function renderWorkLanes(lanes, blindNote) {
         tweenReading(track.querySelector(".wpct .gval"), w.pct);
         setText(track.querySelector(".wleft .gval"), w.left);
       }
+      // A print's camera still, at the row's right; any other lane has none to draw.
+      paintStill(el, w.kind === "print" ? w.still : null, nowS);
     },
   });
 

@@ -202,8 +202,10 @@ advance.
   as in-flight lanes, read only while Gatus is red (the in-flight section below). A
   fifth, `bambu-stats`, does the same with the 3D printers' prints, which probepi reads
   from the printers themselves (the in-flight section below).
-  The `/api/*` surface is an explicit nine-route allowlist — five static JSON reads
-  (the board page's chronicle is a second route on the board feed), the
+  The `/api/*` surface is an explicit ten-route allowlist — five static JSON reads
+  (the board page's chronicle is a second route on the board feed), one picture read —
+  a print's camera still, `/api/still/<printer>-<epoch>.jpg`, out of bambu-stats' RAM
+  directory bound read-only (the in-flight section below) — the
   Gatus proxy, and the three POST-only writes above; auth is the mesh ACL
   (`acc_hub` = Daniel's seats + wallpi, posture-checked). Friends' surface stays
   games.manamesh.org — this one shows operator vitals.
@@ -1317,6 +1319,27 @@ whose access code is refused, whose certificate is not its own, or that has no c
 ntfy (`manamesh-alerts`) — the collector is never demand-gated for that reason. An idle, off or
 unreachable printer draws nothing. probepi unreadable holds the last reading up to 10 min — every
 landing reboots it — then says so in `degraded`.
+
+⭐ **A print draws its camera's still** ([[printer-camera-on-wall]], ADR-0093's amendment #4). While
+probepi follows a print from a printer whose camera it reads — the A1's; the H2D's waits for a
+session of its own — it takes a still when the look finds the print, every five minutes (Daniel:
+*"3. 5min"*) and when the print ends, grayscale and half its size, so the picture spends no colour on
+a wall that keeps colour for alarms (Daniel: *"4. grayscale is good"*). `bambu-stats` fetches it into
+`/run/bambu-stills` — RAM, bound read-only into this container — and names it on the print's face:
+`still: {src, at, why}`. The page asks this origin for it (`/api/still/<printer>-<epoch>.jpg`, a name
+never reused, so the browser keeps it an hour) and draws it at the row's right, 320 px wide (Daniel,
+*"4. ok"*): the frame's right edge is where every lane's track ends, the name, the bar and the line
+under it end where the frame begins, and the row grows to the picture's height. Under the picture
+the camera's line: how old it is, counted here (`camera · 4m ago`), and why a newer one is missing
+when probepi or the fetch says so; `camera · no still yet` in an empty frame before the first. A new
+picture waits unseen until it has loaded and then fades in over the last — the change is the cause
+(`stillin`, armed in the motion pass); one that will not load is said, the picture before it
+standing. A finished print keeps its last still through its lap, receded like its bar; a failed
+one keeps it, framed red, for as long as it stands; and a still leaves the wall — and msa2's RAM —
+with its lane. A printer whose camera is not read draws no frame at all, its bar the whole track.
+`check.py --scenario print` draws a running print's still, a lap's, a red one with a miss beside an
+older picture, and a camera with none yet, from bambu-stats' own Stills over `tools/still.jpg` — a
+picture drawn by hand, never a camera's.
 
 ⭐ **A job waiting for the card reads as waiting, everywhere it is drawn.** One job has the card at a
 time and a wait behind a long render is accepted (ADR-0083 §4 as amended), so a waiting whisper job

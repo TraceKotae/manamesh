@@ -177,3 +177,30 @@ quarter hour a print can take to appear, at the cost of the H2D's 24 KB a second
 and one of the A1's four slots, for a start lag Daniel keeps; the bar gliding toward the printer's
 end between looks — a prediction where the printer's own percent can be had. Task:
 [[printer-progress-pace]].)*
+
+*(Amended 2026-10-23 #4 — **a print's camera still on the wall: probepi takes it, msa2 fetches it,
+the hub serves it from its own origin.** Session #2 of [[probepi-follow-ons]], on the agent's
+proposals (Daniel: *"1. as recommended"*, *"3. 5min"*, *"4. ok"*, *"5. accept, good defaults"*; and
+in session #1, *"4. grayscale is good"*). While probepi follows a print from a printer whose camera it
+reads, it takes a still — when the look finds the print, every five minutes, and when the print ends:
+one frame over TLS, the certificate checked as amendment #2 checks the MQTT one before the access code
+goes into the camera's login, made grayscale and half its size on probepi, so no colour picture leaves
+the box, and kept in RAM beside the report (`modules/bambu-report.nix`). msa2's `bambu-stats` fetches it
+over the grant it already holds (`srv_acc_pihealth_tcp`) into RAM (`/run/bambu-stills`) and names it on
+the print's face (ADR-0081's amendment of 2026-10-23); the hub serves it read-only from its own origin
+(`/api/still/`, the CSP's `img-src 'self'` as it was), and the wall draws it at the print row's right
+with its age. Only the latest still of each printer is kept, only while its print's lane is on the
+wall, and only `acc_hub` sees the wall; a camera that cannot be read shows its last still with its age
+and why — no ntfy and no Gatus row, as #1 has it for the printers. The moving picture on demand is a
+task of its own ([[printer-camera-live-view]]). **Measured before the build** (2026-10-23, from probepi
+with the reader's own codes): the A1's camera on 6000 sends a chain to Bambu's CA under its serial, so
+the reader's own check passes, and 1536×1080 JPEGs about every 2.5 s, to two viewers at once; a seat's
+Bambu Studio kept its stream through stills taken beside it. The H2D's camera ports send the leaf its
+MQTT port sends, without the intermediate that completes the chain; its 6000 refused the A1's camera
+login; and its RTSP on 322 (LIVE555, Digest, H.264 at 1680×1080 and 30 fps) stops every viewer's video
+when one viewer tears its session down — a seat's view froze for two minutes. So the A1's camera is
+read, and the H2D's waits for a session of its own. Rejected: Pillow for the grayscale — 49 MiB on
+probepi's card against libjpeg-turbo's 2.3; the still inline in the JSON — a `data:` picture the CSP
+refuses, on the five-second host poll; the hub reading probepi itself — a second grant into probepi
+for what msa2 fetches on the one it has; the picture in colour — the wall keeps hue for alarms. Task:
+[[printer-camera-on-wall]].)*

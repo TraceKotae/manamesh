@@ -1082,6 +1082,9 @@
               # holds the two equal ([[probepi-wall]]).
               env.HOSTSTATS_PY = "${./hosts/msa2/hoststats/hoststats.py}";
               env.BAMBU_STATS_NIX = "${./hosts/msa2/bambu-stats.nix}";
+              # ...and a camera still's name, which the hub's route takes too
+              # ([[printer-camera-on-wall]]).
+              env.HUB_CONTAINER_NIX = "${./app/hub/container.nix}";
             } ''
             for suite in ${./hosts/msa2/hoststats} ${./hosts/msa2/kestra-stats} \
                          ${./hosts/msa2/ci-stats} ${./hosts/msa2/hub-demand} \
@@ -2289,6 +2292,11 @@
             closeLoc = hub.locations.${closeName};
             pressLoc = hub.locations."= /api/update/press";
             releaseLoc = hub.locations."= /api/imagegen/release";
+            # The printers' stills ([[printer-camera-on-wall]]): one picture route, its name the shape
+            # bambu-stats writes (its suite holds bambu-stats, this regex and app.js equal).
+            stillName = "~ \"^/api/still/(?<still>[a-z0-9]{1,16}-[0-9]{9,11}\\.jpg)$\"";
+            stillLoc = hub.locations.${stillName}.extraConfig or "";
+            stillsDir = host.manamesh.bambuStats.stillsDir;
             relDir = host.manamesh.imagegenControl.socketDir;
             relSock = host.systemd.sockets.imagegen-control.socketConfig or { };
             relSvc = host.systemd.services.imagegen-control.serviceConfig or { };
@@ -2368,6 +2376,15 @@
                   && bindOk "/srv/data/agenda" "/var/lib/agenda-stats"
                   && bindOk "/srv/data/board" "/var/lib/board-stats"))
                 "a file-contract feed is not the read-only bind the pod carried"
+              ++ lib.optional (!(lib.hasInfix "alias /srv/data/stills/$still;" stillLoc
+                  && lib.hasInfix "default_type image/jpeg;" stillLoc))
+                "the stills route is gone, moved off its name's shape, or no longer serves a JPEG from the stills bind — a print's still would draw as a broken picture"
+              ++ lib.optional (lib.hasInfix "access_log" stillLoc)
+                "the stills route logs demand — no collector is gated on it, and a log nobody reads is a byte per picture"
+              ++ lib.optional (!(bindOk "/srv/data/stills" stillsDir))
+                "the stills are not the read-only bind of bambu-stats' directory (${stillsDir}) — the container could write the pictures, or read none"
+              ++ lib.optional (!(builtins.elem "d ${stillsDir} 2775 root bambu-stills -" host.systemd.tmpfiles.rules))
+                "the stills directory is not tmpfiles' — nspawn refuses to start on a bind whose source does not exist, and only tmpfiles runs before the container at boot and before a switch restarts it"
               ++ lib.optional (!(lib.hasInfix "alias /srv/data/board/closed.json;" boardClosed
                   && lib.hasInfix "access_log /srv/demand/board.log demand;" boardClosed))
                 "the chronicle route is gone or logs demand to its own feed — a [[wiki-link]] into a closed task must poke the SAME log the board polls, or the collector can be gated off exactly when the reader follows one"
@@ -2424,7 +2441,7 @@
               echo "  - $PROBLEMS" >&2
               exit 1
             fi
-            echo "ok: pod, setup key and env templates retired, daemons' tokens kept host-side, same peer on wt0, nine routes with captures/POST guards/literal IPs, every write route taking only the hub's own origin, the imagegen release on its read-only socket bind (root:nginx 0660, ordered before the container, a DynamicUser borrowing the named gid 101, restarts bounded), both bearers as in-container nginx-owned includes (none in the store), demand logged per feed inside and uid-60-owned + pre-created on the host, feeds and wildcard RO with demand the one RW bind, site from the store, CSP frame pair + 'self'-only ancestors, door on wt0 only, NAT member, cert reload reaches the container"
+            echo "ok: pod, setup key and env templates retired, daemons' tokens kept host-side, same peer on wt0, ten routes with captures/POST guards/literal IPs, the stills route a read-only JPEG alias into its tmpfiles-made RAM bind, every write route taking only the hub's own origin, the imagegen release on its read-only socket bind (root:nginx 0660, ordered before the container, a DynamicUser borrowing the named gid 101, restarts bounded), both bearers as in-container nginx-owned includes (none in the store), demand logged per feed inside and uid-60-owned + pre-created on the host, feeds and wildcard RO with demand the one RW bind, site from the store, CSP frame pair + 'self'-only ancestors, door on wt0 only, NAT member, cert reload reaches the container"
             touch $out
           '';
 

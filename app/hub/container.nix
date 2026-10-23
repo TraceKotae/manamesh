@@ -47,8 +47,9 @@
 #     the writers replace latest.json by atomic rename). Their trees were measured
 #     world-readable for a uid-60 reader before this shipped (0644 under 0755, 2026-08-30 —
 #     the games map rule).
-#   * The /api surface stays an explicit allowlist: five static JSON reads, one Gatus
-#     proxy, three POST-only writes — /v1/* on the daemons stays unreachable from browsers,
+#   * The /api surface stays an explicit allowlist: five static JSON reads, one static
+#     picture read (a print's camera still, since 2026-10-23), one Gatus proxy, three
+#     POST-only writes — /v1/* on the daemons stays unreachable from browsers,
 #     the close route's id regex stays QUOTED (nginx eats `{4,48}` outside quotes) and
 #     belt-and-braces beside the daemon's own check.
 #   * NO Gatus config change: hub's row (200 on / + cert-expiry) probes the same door of
@@ -104,6 +105,10 @@ let
   # nowhere else (hosts/msa2/imagegen-control.nix) — the socket is the capability, so no bearer.
   imagegenControl = config.manamesh.imagegenControl.socketDir;
 
+  # The 3D printers' camera stills ([[printer-camera-on-wall]]): bambu-stats keeps the one each
+  # print's lane draws here, in RAM (hosts/msa2/bambu-stats.nix), and the print face names it.
+  stills = config.manamesh.bambuStats.stillsDir;
+
   # EVERY write route carries it ([[hub-write-origin-guard]]; checks.hub-invariants reds a POST-only
   # location without it). A write reaches a daemon only from this page's own origin: nginx adds what the daemon trusts,
   # so where the request came from is the one thing left to check (imagegen's supervisor checks
@@ -150,6 +155,10 @@ in
       # (hosts/msa2/board-stats.nix): latest.json is the board, closed.json the 220-record
       # chronicle a [[wiki-link]] reaches into.
       "/srv/data/board" = { hostPath = "/var/lib/board-stats"; isReadOnly = true; };
+      # The printers' stills — grayscale pictures from inside the house, kept in RAM while a
+      # print's lane is on the wall. tmpfiles makes the directory at boot before this container
+      # starts, and a switch re-runs it before restarting anything (bambu-stats.nix).
+      "/srv/data/stills" = { hostPath = stills; isReadOnly = true; };
       # ⭐ The ONE writable mount, and the only one this container will ever need: nginx
       # appends a byte per /api/* request and the host collectors read the mtimes
       # (hosts/msa2/hub-demand.nix — which also owns the dir+logs for the inner uid 60).
@@ -228,7 +237,7 @@ in
       };
 
       # Mirror of the retired app/hub/config/nginx.conf — the route allowlist (nine since the
-      # imagegen release joined it) and
+      # imagegen release joined it, ten since the printers' stills did) and
       # the plaintext bounce. No recommendedProxySettings: the pod set no proxy headers
       # and neither daemon nor Gatus wants any.
       services.nginx = {
@@ -364,6 +373,18 @@ in
               proxy_read_timeout    20s;
             '';
           };
+
+          # A print's camera still ([[printer-camera-on-wall]]) — the one picture route. A name is
+          # the printer's and the epoch it was taken (bambu-stats STILL_NAME, app.js STILL_NAME —
+          # bambu-stats' suite holds the three equal), so it never names another picture and the
+          # browser may keep it an hour; the regex is QUOTED, as the close route's is. No demand
+          # byte: bambu-stats is never demand-gated, and the page asks for a still only while it
+          # draws a print. A name it does not hold is a 404, which the page says.
+          locations."~ \"^/api/still/(?<still>[a-z0-9]{1,16}-[0-9]{9,11}\\.jpg)$\"".extraConfig = ''
+            alias /srv/data/stills/$still;
+            types { } default_type image/jpeg;
+            expires 1h;
+          '';
 
           # The estate rollup — Gatus on the Pi, plain HTTP over the mesh. Statuses
           # only: the full Gatus UI stays status.manamesh.org's job.

@@ -44,6 +44,17 @@ The read itself takes one of three exits, in the payload's `read` and on the jou
 A printer's record counts while probepi's last look read it, however old that look — an idle
 printer is looked at every 15 minutes, a followed print reported as it goes — and for HOLD_S
 after the last look that did, once a later one failed; then not at all.
+
+⭐ THE CAMERA'S STILL ([[printer-camera-on-wall]]). probepi photographs a followed print from a
+printer whose camera it reads — grayscale, at its start, every five minutes and at its end — and
+names the still in the printer's record, a file beside its report (`still`), or says why there is
+none (`still_try`). The face of that printer's print carries the still (`still`: its file, `src`,
+and when it was taken, `at`; `why` when a newer one is missing), and this fetches the file the
+record names into the stills directory — RAM on msa2 — where the hub serves it from its own origin
+(app/hub/container.nix, /api/still/). What no lane draws is deleted at the end of the run, so a
+print's still leaves the wall with its lane (Daniel's defaults, 2026-10-23: "5. accept, good
+defaults"). A name that is not `<printer>-<epoch>.jpg` is never fetched, and a file that is not a
+JPEG, or larger than STILL_MAX, never kept.
 """
 
 from __future__ import annotations
@@ -52,6 +63,7 @@ import argparse
 import http.client
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -68,6 +80,12 @@ HOLD_S = 600            # the last good read stands in this long, and a gone pri
 STALE_S = 180           # probepi's `at` further than this from our clock is not a fresh read
 FETCH_TIMEOUT_S = 10
 MAX_BYTES = 1 << 20
+# A still's file: the printer's name and the epoch it was taken, as probepi names it. The name lives
+# in three files — this, the hub's route (app/hub/container.nix) and the wall (app.js STILL_NAME) —
+# and the suite holds them equal. A still larger than STILL_MAX is no still of probepi's: the A1's,
+# grayscale at half size, is about 30 KB (2026-10-23).
+STILL_NAME = re.compile(r"([a-z0-9]{1,16})-([0-9]{9,11})\.jpg")
+STILL_MAX = 2 << 20
 RUNNING = ("PREPARE", "SLICING", "RUNNING", "PAUSE")
 KNOWN = RUNNING + ("IDLE", "FINISH", "FAILED", "INIT", "OFFLINE", "UNKNOWN")
 # Two ends of a print that need no hand. print_error 0x0300400C is Bambu's device error
@@ -189,6 +207,25 @@ def fetch_json(url: str, timeout: float = FETCH_TIMEOUT_S) -> object:
         raise SourceError("unparseable JSON") from e
 
 
+def fetch_still(url: str, timeout: float = FETCH_TIMEOUT_S) -> bytes:
+    """A still's bytes, or SourceError naming why not: up to STILL_MAX, and a whole JPEG."""
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            body = r.read(STILL_MAX + 1)
+    except urllib.error.HTTPError as e:
+        raise SourceError(f"HTTP {e.code}") from e
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
+        reason = getattr(e, "reason", e)
+        if isinstance(reason, TimeoutError):
+            raise SourceError("timeout") from e
+        raise SourceError(str(reason)[:80] or type(reason).__name__) from e
+    if len(body) > STILL_MAX:
+        raise SourceError(f"over {STILL_MAX >> 20} MiB")
+    if body[:2] != b"\xff\xd8" or body[-2:] != b"\xff\xd9":
+        raise SourceError("not a JPEG")
+    return body
+
+
 def check_source(doc: object, now: float) -> dict:
     """probepi's file as this collector reads it, or SourceError naming what is wrong."""
     if not (isinstance(doc, dict) and doc.get("schema") == SOURCE_SCHEMA and _num(doc.get("at"))
@@ -302,7 +339,8 @@ def print_lane(name: str, label: str, rec: dict, now: float, degraded: list[str]
     return None
 
 
-def printer_lanes(name: str, rec: dict, now: float, degraded: list[str]) -> list[dict]:
+def printer_lanes(name: str, rec: dict, now: float, degraded: list[str],
+                  stills: Stills | None = None) -> list[dict]:
     label = rec.get("label") if isinstance(rec.get("label"), str) and rec["label"] else name
     verdict = rec.get("verdict")
     if verdict in BROKEN:
@@ -318,7 +356,83 @@ def printer_lanes(name: str, rec: dict, now: float, degraded: list[str]) -> list
     if not current:
         return []
     lane = print_lane(name, label, rec, now, degraded)
+    # A print — running, in its lap, or failed and standing — from a printer whose camera probepi
+    # reads draws its still; a reader lane and a state this file does not know name no face.
+    if lane and "face" in lane and stills is not None and rec.get("camera") is True:
+        lane["face"]["still"] = stills.face(name, label, rec, degraded)
     return [lane] if lane else []
+
+
+# ---------------------------------------------------------------- the stills
+
+class Stills:
+    """The stills the wall draws, in `directory` — RAM on msa2, the hub's /api/still/ — each
+    fetched from beside probepi's report, `base`, when a printer's record names one this does not
+    hold. Whatever no lane drew in a run is deleted at its end (`prune`)."""
+
+    def __init__(self, directory: str, base: str, fetch=fetch_still):
+        self.dir, self.base, self.fetch = directory, base.rstrip("/"), fetch
+        self.drawn: set[str] = set()
+
+    def held(self, name: str) -> list[str]:
+        """This printer's stills on hand, oldest first."""
+        files = [f for f in os.listdir(self.dir)
+                 if (m := STILL_NAME.fullmatch(f)) and m.group(1) == name]
+        return sorted(files, key=lambda f: int(STILL_NAME.fullmatch(f).group(2)))
+
+    def face(self, name: str, label: str, rec: dict, degraded: list[str]) -> dict:
+        """What the print face draws for this printer's camera: the newest still on hand — its
+        file and when it was taken — fetched first when the record names a newer one, and why
+        there is none newer when the record says so (`still_try`) or the fetch did."""
+        why = None
+        still = rec.get("still")
+        if still is not None:
+            m = STILL_NAME.fullmatch(still.get("file", "")) if isinstance(still, dict) else None
+            if not (m and m.group(1) == name and still.get("at") == int(m.group(2))):
+                degraded.append(f"{label}: a still this collector does not take ({json.dumps(still)[:80]})")
+            elif not os.path.exists(os.path.join(self.dir, still["file"])):
+                try:
+                    self.keep(still["file"], self.fetch(f"{self.base}/{still['file']}"))
+                except (SourceError, OSError) as e:
+                    why = f"still not fetched ({e})"
+        try:
+            files = self.held(name)
+        except OSError as e:
+            # The lanes are drawn without the still; the stills' own trouble is said, not a wall
+            # left without its prints.
+            degraded.append(f"{label}: stills directory unreadable ({e.strerror or e})")
+            files = []
+        out: dict = {}
+        if files:
+            self.drawn.add(files[-1])
+            out = {"src": files[-1], "at": int(STILL_NAME.fullmatch(files[-1]).group(2))}
+        tried = rec.get("still_try")
+        if (isinstance(tried, dict) and _num(tried.get("at")) and isinstance(tried.get("why"), str)
+                and tried["at"] > out.get("at", 0)):
+            why = tried["why"][:80]
+        if why:
+            out["why"] = why
+        return out
+
+    def keep(self, file: str, body: bytes) -> None:
+        path = os.path.join(self.dir, file)
+        with open(f"{path}.tmp", "wb") as fh:
+            fh.write(body)
+        os.chmod(f"{path}.tmp", 0o644)   # the hub's nginx reads it as no owner of it
+        os.replace(f"{path}.tmp", path)
+
+    def prune(self) -> None:
+        """Every still no lane drew in this run, and anything else in the directory, goes."""
+        try:
+            present = os.listdir(self.dir)
+        except OSError:
+            return   # said by face(), when a lane wanted a still from here
+        for f in present:
+            if f not in self.drawn:
+                try:
+                    os.unlink(os.path.join(self.dir, f))
+                except FileNotFoundError:
+                    pass
 
 
 # ---------------------------------------------------------------- the alert
@@ -365,8 +479,10 @@ def ntfy_publish(url: str, title: str, body: str) -> str | None:
 
 # ---------------------------------------------------------------- one run
 
-def run(source: str, state: object, now: float, fetch=fetch_json, send=None) -> tuple[dict, dict, list[str]]:
-    """(payload, next state, journal words)."""
+def run(source: str, state: object, now: float, fetch=fetch_json, send=None,
+        stills: Stills | None = None) -> tuple[dict, dict, list[str]]:
+    """(payload, next state, journal words). With `stills`, a print from a printer with a camera
+    draws its still, and the stills no lane drew are deleted."""
     state = state if isinstance(state, dict) else {}
     last = state.get("last") if isinstance(state.get("last"), dict) else None
     if last is not None and not (_num(last.get("at")) and isinstance(last.get("doc"), dict)):
@@ -390,7 +506,9 @@ def run(source: str, state: object, now: float, fetch=fetch_json, send=None) -> 
             degraded.append(f"{name}: an unreadable printer entry was skipped")
             continue
         printers[name] = rec.get("verdict")
-        jobs += printer_lanes(name, rec, now, degraded)
+        jobs += printer_lanes(name, rec, now, degraded, stills)
+    if stills is not None:
+        stills.prune()
     next_state = {"schema": STATE_SCHEMA, "last": last, "alerts": state.get("alerts", {})}
     payload = {"schema": SCHEMA, "collected_at": _iso(now), "read": read, "printers": printers,
                "degraded": degraded, "jobs": jobs}
@@ -439,10 +557,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--output", metavar="PATH", help="write the payload to PATH atomically instead of stdout")
     ap.add_argument("--state-dir", metavar="DIR", help="the last good read and the open alerts")
     ap.add_argument("--ntfy", metavar="URL", help="the topic a refused code or a foreign certificate is said on")
+    ap.add_argument("--stills-dir", metavar="DIR",
+                    help="where the stills the wall draws are kept; fetched from beside --source")
     args = ap.parse_args(argv)
     send = (lambda t, b: ntfy_publish(args.ntfy, t, b)) if args.ntfy else None
+    stills = Stills(args.stills_dir, args.source.rsplit("/", 1)[0]) if args.stills_dir else None
     payload, next_state, words = run(args.source, load_state(args.state_dir), time.time(),
-                                     fetch=fetch_json, send=send)
+                                     fetch=fetch_json, send=send, stills=stills)
     if args.state_dir:
         write_json(next_state, os.path.join(args.state_dir, "state.json"))
     write_json(payload, args.output)

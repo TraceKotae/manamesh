@@ -20,6 +20,16 @@
 # Never a Gatus row (ADR-0093: none for the printers). A fault of this code fails the unit, which
 # msa2's health row counts like any failed unit; probepi's trouble is a `degraded` note on the
 # wall, and the printers' is a red lane.
+#
+# ⭐ The cameras' stills ([[printer-camera-on-wall]], ADR-0093's amendment #4): a print from a
+# printer whose camera probepi reads draws its latest grayscale still, which this fetches from
+# beside probepi's report into `stillsDir` — RAM — and the hub serves read-only from its own origin
+# (app/hub/container.nix, /api/still/). What no lane draws is deleted each run, so a still leaves
+# the wall with its print. The directory is tmpfiles', never the unit's: the hub's container binds
+# it, and nspawn refuses to start on a bind whose source does not exist — tmpfiles makes it at boot
+# before the container, and a switch re-runs tmpfiles and waits for it before it restarts units
+# (sysinit-reactivation.target, nixpkgs' switch-to-configuration-ng). The collector, a DynamicUser,
+# writes there through the group the directory carries; nginx inside reads the files as anyone.
 let
   cfg = config.manamesh.bambuStats;
 
@@ -27,6 +37,7 @@ let
   # and the suite holds the two equal); its pihealth-server serves /run/pihealth on 8733.
   source = "http://100.94.130.54:8733/bambu/latest.json";
   ntfy = "https://ntfy.manamesh.org/manamesh-alerts";
+  stillsDir = config.manamesh.bambuStats.stillsDir;
 
   bambu-stats = pkgs.runCommand "bambu-stats"
     { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
@@ -37,12 +48,23 @@ in
 {
   options.manamesh.bambuStats = {
     enable = lib.mkEnableOption "the 3D printers' prints as lanes for the hub's in-flight zone";
+    stillsDir = lib.mkOption {
+      type = lib.types.str;
+      default = "/run/bambu-stills";
+      readOnly = true;
+      description = "Where the stills the wall draws are kept (RAM); the hub's container binds it read-only.";
+    };
   };
 
   config = lib.mkIf cfg.enable {
     # On PATH for a hand read: `bambu-stats --source <url>` prints what it would say now and
-    # sends nothing (no --ntfy).
+    # sends nothing (no --ntfy, no --stills-dir).
     environment.systemPackages = [ bambu-stats ];
+
+    users.groups.bambu-stills = { };
+    # Group-writable and setgid, so each still keeps the group that lets the next run delete it,
+    # whichever dynamic uid wrote it; anyone else may enter and read — the hub's nginx does.
+    systemd.tmpfiles.rules = [ "d ${stillsDir} 2775 root bambu-stills -" ];
 
     systemd.services.bambu-stats = {
       description = "Read the 3D printers' prints from probepi (hub in-flight lanes, ntfy on a refused code)";
@@ -58,10 +80,13 @@ in
         StateDirectory = "bambu-stats";
         # One 10 s read of probepi and at most two 15 s posts to ntfy.
         TimeoutStartSec = "60s";
-        ExecStart = "${bambu-stats}/bin/bambu-stats --source ${source} --output /var/lib/bambu-stats/latest.json --state-dir /var/lib/bambu-stats --ntfy ${ntfy}";
+        ExecStart = "${bambu-stats}/bin/bambu-stats --source ${source} --output /var/lib/bambu-stats/latest.json --state-dir /var/lib/bambu-stats --ntfy ${ntfy} --stills-dir ${stillsDir}";
         # A reader of another box's JSON holds nothing but its own state directory — the
-        # statuspage lockdown. hoststats reads the payload as root through the DynamicUser link.
+        # statuspage lockdown — and the stills it keeps for the hub. hoststats reads the payload
+        # as root through the DynamicUser link.
         DynamicUser = true;
+        SupplementaryGroups = [ "bambu-stills" ];
+        ReadWritePaths = [ stillsDir ];
         ProtectSystem = "strict";
         ProtectHome = true;
         PrivateDevices = true;

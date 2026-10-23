@@ -41,6 +41,7 @@ import math
 import os
 import re
 import sys
+import tempfile
 import time
 from datetime import datetime, timedelta
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -510,12 +511,20 @@ def scenario_print(fx):
                                                         in Bambu's words where layer 0 would
                                                         stand, and its end ([[printer-progress-
                                                         pace]])
+      P1P   Cable_Clip_x12                              printing, 3 %, its camera without a
+                                                        still yet
       msa2  a face the wall does not know              the ordinary lane, two stations, as if
                                                         it had named no face
 
-    P1S and X1C are no printers of the estate's: more names, so that a paused print and one
-    that prepares stand beside the other two. The last record is written here on purpose — it
-    is the contract's fallback, not bambu-stats' output.
+    The camera stills ([[printer-camera-on-wall]]): the A1's finished print, the paused P1S and
+    the preparing X1C each draw a still at the row's right — the P1S's older, beside why a newer
+    one is missing — and the P1P a camera with none yet; the H2D's camera is not read. Each still
+    is app/hub/tools/still.jpg, drawn by hand — never a camera's picture — kept by bambu-stats'
+    own Stills and served at /api/still/ from the directory it kept them in.
+
+    P1S, X1C and P1P are no printers of the estate's: more names, so that a paused print, one
+    that prepares and a camera with no still stand beside the other two. The last record is
+    written here on purpose — it is the contract's fallback, not bambu-stats' output.
     """
     bs = _bambu_collector()
     host = fx["host"]
@@ -526,21 +535,42 @@ def scenario_print(fx):
                 "last_report_at": at, "state_since": since, "remaining_at": at,
                 "unread_messages": 0, "print": p}
 
+    def camera(r, name, taken=None, miss=None):
+        """probepi's camera facts on a record: the still taken `taken` seconds ago, and a still
+        missed since, for the reason `miss`."""
+        at = now - taken if taken is not None else None
+        r.update(camera=True,
+                 still={"at": at, "file": f"{name}-{at}.jpg", "w": 768, "h": 540, "bytes": 3172}
+                 if at else None,
+                 still_try={"at": now - 30, "why": miss} if miss else None)
+        return r
+
     report = {"schema": bs.SOURCE_SCHEMA, "at": now, "started_at": now - 86400, "printers": {
         "h2d": printer("H2D", now, gcode_state="RUNNING", mc_percent=24, mc_remaining_time=93,
                        layer_num=13, total_layer_num=52, task_id="2182", print_error=0,
                        subtask_name="Bolt_Rifle_-_WH40K_Inspired_Cosplay_Prop"),
-        "a1": printer("A1", now - 60, since=now - 60, gcode_state="FINISH", mc_percent=100,
-                      mc_remaining_time=0, layer_num=300, total_layer_num=300,
-                      subtask_name="Benchy", gcode_start_time=str(now - 4000), print_error=0),
-        "p1s": printer("P1S", now - 120, gcode_state="PAUSE", mc_percent=61,
-                       mc_remaining_time=48, layer_num=88, total_layer_num=140, task_id="77",
-                       subtask_name="Gridfinity_Bin_3x2", print_error=0x07008011),
-        "x1c": printer("X1C", now, gcode_state="RUNNING", mc_percent=0, mc_remaining_time=148,
-                       layer_num=0, total_layer_num=210, task_id="8915", print_error=0,
-                       stg_cur=74, subtask_name="Tool_Holder_Plate_2"),
+        "a1": camera(printer("A1", now - 60, since=now - 60, gcode_state="FINISH", mc_percent=100,
+                             mc_remaining_time=0, layer_num=300, total_layer_num=300,
+                             subtask_name="Benchy", gcode_start_time=str(now - 4000),
+                             print_error=0), "a1", taken=60),
+        "p1s": camera(printer("P1S", now - 120, gcode_state="PAUSE", mc_percent=61,
+                              mc_remaining_time=48, layer_num=88, total_layer_num=140,
+                              task_id="77", subtask_name="Gridfinity_Bin_3x2",
+                              print_error=0x07008011), "p1s", taken=400,
+                      miss="no frame within 20 s"),
+        "x1c": camera(printer("X1C", now, gcode_state="RUNNING", mc_percent=0,
+                              mc_remaining_time=148, layer_num=0, total_layer_num=210,
+                              task_id="8915", print_error=0, stg_cur=74,
+                              subtask_name="Tool_Holder_Plate_2"), "x1c", taken=100),
+        "p1p": camera(printer("P1P", now, gcode_state="RUNNING", mc_percent=3,
+                              mc_remaining_time=95, layer_num=2, total_layer_num=80,
+                              task_id="31", print_error=0, subtask_name="Cable_Clip_x12"), "p1p"),
     }}
-    payload, _, _ = bs.run("fixture", {}, now, fetch=lambda url: report)
+    with open(os.path.join(HERE, "still.jpg"), "rb") as fh:
+        still = fh.read()
+    fx["_stills_dir"] = tempfile.mkdtemp(prefix="hub-stills-")
+    stills = bs.Stills(fx["_stills_dir"], "fixture", fetch=lambda url: still)
+    payload, _, _ = bs.run("fixture", {}, now, fetch=lambda url: report, stills=stills)
     assert payload["read"] == {"verdict": "read"} and not payload["degraded"], payload
     host["jobs"] = [j for j in (host.get("jobs") or [])
                     if not str(j.get("id", "")).startswith("bambu-")] + payload["jobs"] + [
@@ -2193,6 +2223,22 @@ def build_handler(fixtures: dict, csp: str):
                 body = json.dumps(payload).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            # A print's camera still, from the directory the print scenario's Stills kept it
+            # in — the shape container.nix's route takes, and nothing else.
+            m = re.fullmatch(r"/api/still/([a-z0-9]{1,16}-[0-9]{9,11}\.jpg)", self.path.split("?")[0])
+            if m and fixtures.get("_stills_dir"):
+                try:
+                    with open(os.path.join(fixtures["_stills_dir"], m.group(1)), "rb") as fh:
+                        body = fh.read()
+                except OSError:
+                    self.send_error(404, "no such still")
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)

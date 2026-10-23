@@ -13,14 +13,19 @@ behaviour is a way this collector could lie to the wall, or page Daniel wrongly:
   * a refused code said on ntfy every half minute, again after a reader restart, or never
   * a report that could not be read drawn as an empty, healthy wall
   * a printer state this file does not know mapped onto one it does
+  * a still that is not the print's — another printer's, a path probepi never named, a file that
+    is no JPEG — or one that outlives its print on the wall, or a missing one drawn as current
 """
 
 import copy
 import json
 import os
 import re
+import shutil
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -400,6 +405,180 @@ class TestTheAlert(unittest.TestCase):
         self.assertEqual(send.sent, [])
 
 
+JPEG = b"\xff\xd8" + b"a grayscale still" * 8 + b"\xff\xd9"
+
+
+def photographed(base=RUNNING, at=NOW - 60, miss=None, missed=None, camera=True, **changes):
+    """A printer's record from probepi with its camera's facts: the still taken `at` (none when
+    None), and a still missed at `missed`, for the reason `miss`."""
+    r = rec(base, **changes)
+    r["camera"] = camera
+    r["still"] = {"at": at, "file": f"a1-{at}.jpg", "w": 768, "h": 540, "bytes": len(JPEG)} if at else None
+    r["still_try"] = {"at": missed, "why": miss} if miss else None
+    return r
+
+
+class FetchStill:
+    def __init__(self, *answers):
+        self.answers = list(answers) or [JPEG]
+        self.calls = []
+
+    def __call__(self, url):
+        self.calls.append(url)
+        a = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+
+class TestTheStill(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.fetch = FetchStill()
+        self.stills = bs.Stills(self.dir, "http://100.94.130.54:8733/bambu/", self.fetch)
+
+    def run_with(self, now=NOW, **printers):
+        payload, _, _ = bs.run(SOURCE, {}, now, Fetch(doc(now, **printers)), Send(), stills=self.stills)
+        self.stills.drawn.clear()   # a run's Stills is the run's: main() makes one per run
+        return payload
+
+    def still(self, payload):
+        face = payload["jobs"][0].get("face", {}) if payload["jobs"] else {}
+        return face.get("still")
+
+    def on_disk(self):
+        return sorted(os.listdir(self.dir))
+
+    def test_a_print_draws_the_still_its_record_names(self):
+        payload = self.run_with(a1=photographed())
+        self.assertEqual(self.still(payload), {"src": f"a1-{NOW - 60}.jpg", "at": NOW - 60})
+        self.assertEqual(self.fetch.calls, [f"http://100.94.130.54:8733/bambu/a1-{NOW - 60}.jpg"])
+        path = os.path.join(self.dir, f"a1-{NOW - 60}.jpg")
+        with open(path, "rb") as fh:
+            self.assertEqual(fh.read(), JPEG)
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o644, "the hub's nginx reads it as anyone")
+        self.assertEqual(payload["degraded"], [])
+
+    def test_a_still_on_hand_is_not_fetched_again(self):
+        self.run_with(a1=photographed())
+        self.run_with(a1=photographed())
+        self.assertEqual(len(self.fetch.calls), 1)
+
+    def test_a_new_still_replaces_the_old_on_the_wall_and_on_disk(self):
+        self.run_with(a1=photographed(at=NOW - 360))
+        payload = self.run_with(a1=photographed(at=NOW - 60))
+        self.assertEqual(self.still(payload), {"src": f"a1-{NOW - 60}.jpg", "at": NOW - 60})
+        self.assertEqual(self.on_disk(), [f"a1-{NOW - 60}.jpg"])
+
+    def test_a_still_that_could_not_be_fetched_leaves_the_last_and_says_why(self):
+        self.run_with(a1=photographed(at=NOW - 360))
+        self.fetch.answers = [bs.SourceError("HTTP 404")]
+        payload = self.run_with(a1=photographed(at=NOW - 60))
+        self.assertEqual(self.still(payload), {"src": f"a1-{NOW - 360}.jpg", "at": NOW - 360,
+                                               "why": "still not fetched (HTTP 404)"})
+        self.assertEqual(self.on_disk(), [f"a1-{NOW - 360}.jpg"])
+
+    def test_probepi_s_word_for_a_missing_still_is_the_why(self):
+        newer = self.run_with(a1=photographed(at=NOW - 360, miss="no frame within 20 s", missed=NOW - 60))
+        self.assertEqual(self.still(newer)["why"], "no frame within 20 s")
+        older = self.run_with(a1=photographed(at=NOW - 60, miss="no frame within 20 s", missed=NOW - 360))
+        self.assertNotIn("why", self.still(older), "a miss before the still it has is no news")
+
+    def test_no_still_yet_says_why_or_nothing(self):
+        self.assertEqual(self.still(self.run_with(a1=photographed(at=None))), {})
+        payload = self.run_with(a1=photographed(at=None, miss="offline: timeout", missed=NOW - 5))
+        self.assertEqual(self.still(payload), {"why": "offline: timeout"})
+        self.assertEqual(self.fetch.calls, [])
+
+    def test_a_printer_without_a_camera_draws_no_still(self):
+        for r in (photographed(camera=False), rec()):
+            payload = self.run_with(a1=r)
+            self.assertNotIn("still", payload["jobs"][0]["face"])
+        self.assertEqual(self.fetch.calls, [])
+
+    def test_the_lap_and_a_failure_keep_their_still(self):
+        lap = photographed(gcode_state="FINISH", mc_percent=100, state_since=NOW - 60)
+        failed = photographed(gcode_state="FAILED", print_error=0x0C008001, state_since=NOW - 3600)
+        for r in (lap, failed):
+            payload = self.run_with(a1=r)
+            self.assertEqual(self.still(payload), {"src": f"a1-{NOW - 60}.jpg", "at": NOW - 60})
+
+    def test_a_still_leaves_the_wall_with_its_lane(self):
+        self.run_with(a1=photographed())
+        self.assertEqual(self.on_disk(), [f"a1-{NOW - 60}.jpg"])
+        payload = self.run_with(a1=photographed(gcode_state="IDLE"))
+        self.assertEqual(payload["jobs"], [])
+        self.assertEqual(self.on_disk(), [])
+
+    def test_a_lap_over_takes_its_still_with_it(self):
+        self.run_with(a1=photographed(gcode_state="FINISH", mc_percent=100, state_since=NOW - 60))
+        payload = self.run_with(now=NOW + bs.KEEP_S,
+                                a1=photographed(gcode_state="FINISH", mc_percent=100, state_since=NOW - 60))
+        self.assertEqual(payload["jobs"], [])
+        self.assertEqual(self.on_disk(), [])
+
+    def test_a_still_probepi_did_not_name_so_is_never_fetched(self):
+        for bad in ({"at": NOW - 60, "file": "../latest.json"},
+                    {"at": NOW - 60, "file": f"h2d-{NOW - 60}.jpg"},     # another printer's
+                    {"at": NOW - 61, "file": f"a1-{NOW - 60}.jpg"},       # a time that is not its name's
+                    {"at": NOW - 60, "file": f"a1-{NOW - 60}.png"},
+                    "a1.jpg"):
+            r = photographed()
+            r["still"] = bad
+            payload = self.run_with(a1=r)
+            self.assertEqual(self.still(payload), {}, bad)
+            self.assertTrue(any("a still this collector does not take" in d for d in payload["degraded"]), bad)
+        self.assertEqual(self.fetch.calls, [])
+        self.assertEqual(self.on_disk(), [])
+
+    def test_a_stranger_in_the_directory_is_cleared(self):
+        for f in ("a1-123456789.jpg.tmp", "notes.txt", f"h2d-{NOW}.jpg"):
+            open(os.path.join(self.dir, f), "w").close()
+        self.run_with(a1=photographed())
+        self.assertEqual(self.on_disk(), [f"a1-{NOW - 60}.jpg"])
+
+    def test_an_unreadable_stills_directory_keeps_the_lanes(self):
+        self.stills = bs.Stills(os.path.join(self.dir, "not-there"), "http://x/bambu", self.fetch)
+        payload = self.run_with(a1=photographed())
+        self.assertEqual(len(payload["jobs"]), 1)
+        self.assertNotIn("src", self.still(payload))
+        self.assertTrue(any("stills directory unreadable" in d for d in payload["degraded"]), payload["degraded"])
+
+    def test_a_reader_lane_draws_no_still(self):
+        payload = self.run_with(a1=photographed(verdict="refused", why="CONNACK refused"))
+        self.assertNotIn("face", payload["jobs"][0])
+        self.assertEqual(self.fetch.calls, [])
+
+    def test_without_a_stills_directory_nothing_is_fetched(self):
+        payload, _, _ = bs.run(SOURCE, {}, NOW, Fetch(doc(a1=photographed())), Send())
+        self.assertNotIn("still", payload["jobs"][0]["face"])
+
+
+class TestFetchingAStill(unittest.TestCase):
+    """fetch_still against urllib, stood in for: a whole JPEG and nothing else is kept."""
+
+    def answer(self, body):
+        resp = mock.MagicMock()
+        resp.__enter__.return_value.read = lambda n: body[:n]
+        return mock.patch.object(bs.urllib.request, "urlopen", return_value=resp)
+
+    def test_a_jpeg_is_taken(self):
+        with self.answer(JPEG):
+            self.assertEqual(bs.fetch_still("http://x/a1-1.jpg"), JPEG)
+
+    def test_what_is_not_a_whole_jpeg_is_refused(self):
+        for body in (b"<html>404</html>", JPEG[:-2], b""):
+            with self.answer(body), self.assertRaises(bs.SourceError) as e:
+                bs.fetch_still("http://x/a1-1.jpg")
+            self.assertEqual(str(e.exception), "not a JPEG")
+
+    def test_a_still_too_large_is_refused(self):
+        with self.answer(b"\xff\xd8" + bytes(bs.STILL_MAX) + b"\xff\xd9"), self.assertRaises(bs.SourceError) as e:
+            bs.fetch_still("http://x/a1-1.jpg")
+        self.assertEqual(str(e.exception), "over 2 MiB")
+
+
 class TestAgainstItsNeighbours(unittest.TestCase):
     def read_env(self, var, what):
         path = os.environ.get(var, "")
@@ -432,6 +611,17 @@ class TestAgainstItsNeighbours(unittest.TestCase):
         m = re.search(r'^const PRINT_FACE = "([a-z]+)";', self.read_env("HUB_APP_JS", "app/hub/site/app.js"), re.M)
         self.assertIsNotNone(m, "app.js no longer declares PRINT_FACE")
         self.assertEqual(m.group(1), bs.FACE)
+
+    def test_a_still_s_name_is_the_hub_s_and_the_wall_s(self):
+        """A still's name is a pattern in three files — this collector, the hub's route
+        (app/hub/container.nix) and the wall (app.js STILL_NAME) — and a name one of them refuses
+        draws a broken picture, or none, with nothing red."""
+        mine = re.sub(r"[()]", "", bs.STILL_NAME.pattern)
+        nix = re.search(r"\(\?<still>(.+?)\)\$", self.read_env("HUB_CONTAINER_NIX", "app/hub/container.nix"))
+        js = re.search(r"^const STILL_NAME = /\^(.+?)\$/;", self.read_env("HUB_APP_JS", "app/hub/site/app.js"), re.M)
+        self.assertTrue(nix and js, "a pattern moved shape")
+        self.assertEqual(nix.group(1).replace("\\\\", "\\"), mine, "the hub's route")
+        self.assertEqual(js.group(1), mine, "the wall's")
 
     def test_the_source_is_the_address_hoststats_pins_for_probepi(self):
         """probepi's mesh address is pinned twice — hoststats' facts read and this source — and a

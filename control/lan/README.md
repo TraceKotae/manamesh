@@ -235,6 +235,22 @@ one name a Bambu certificate carries — before it sends the code, and keeps eac
 2026-10-22). So a re-pair means probepi takes the new code too (its runbook, "A printer's access
 code"); until it does, the wall shows that printer red and ntfy says so once.
 
+**The cameras**, as probepi read them on 2026-10-23 with the reader's own codes ([[printer-camera-on-wall]]).
+The A1's camera on 6000 sends the chain its MQTT sends — its leaf under `BBL CA`, the serial its only
+name — then takes an 80-byte login (`bblp` and the access code) and sends 1536×1080 colour JPEGs about
+every 2.5 s, each behind a 16-byte header, the first about 2.5 s after the login; it served two viewers
+at once, the same frames to both, and a seat's Bambu Studio kept its stream through stills probepi
+took beside it. Its view is the bed and much of the room in front of it. The H2D's camera ports, 322
+and 6000, send the leaf its MQTT sends but not the intermediate (`BBL Device CA O1C2-V2`, which 8883
+sends and which `BBL CA2 RSA` signs), so a client that checks the chain needs that intermediate from
+elsewhere; its 6000 answered the A1's camera login with 24 bytes and hung up — it is not that camera.
+Its camera is RTSP over TLS on 322 (LIVE555 2023.03.30, Digest): H.264 High at 1680×1080 and 30 fps, a
+key frame about every second, the first 0.1–0.9 s after PLAY, about 2 Mbit/s, the view inside the
+chamber. **Its RTSP server stops every viewer's video when one viewer ends its session** (TEARDOWN): a
+seat's Bambu Studio view froze until it reconnected by itself two minutes later, and a second probepi
+session stopped 0.1 s after the first one's TEARDOWN; a viewer joining paused the others for half a
+second. probepi reads the A1's camera for the wall and not the H2D's (ADR-0093's amendment #4).
+
 **A seat** names the printers by address, because mDNS does not cross the mesh: the HP prints at
 `ipps://192.168.31.7/ipp/print` and scans at `https://192.168.31.7/eSCL`, and Bambu Studio adds the
 A1 and the H2D by address and access code. The NixOS seats declare the HP in their own repos — nixsurfer (its

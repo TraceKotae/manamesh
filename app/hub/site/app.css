@@ -1010,6 +1010,31 @@ body { overscroll-behavior-y: contain; }
 .wrow.print.done .gval { color: var(--dim); }
 .wrow.print.bad .gval { color: var(--alarm); }
 
+/* ── a print's camera still ([[printer-camera-on-wall]]) ──────────────────────
+   A third column at the row's right, 320px — Daniel's size, 2026-10-23 — whose right edge is
+   where every lane's track ends, so the zone's outer edges stay ruled; the name, the bar and the
+   line under it end where the still begins, and the row grows to the picture's height. The frame
+   is the A1's (1536 × 1080) and a picture fills it (`cover`). The picture is grayscale from
+   probepi and the frame takes no hue of its own: a failed print's is the alarm red every failed
+   bar is, and a finished print's picture recedes like its bar. The caption is the note's register. */
+.wrow.print.still { grid-template-columns: 250px 1fr 320px; grid-template-rows: auto auto 1fr;
+                    grid-template-areas: "host job still" ". track still" ". note still"; }
+.wstill { grid-area: still; margin: 0; display: flex; flex-direction: column; gap: 6px;
+          min-width: 0; }
+.wstillpic { position: relative; display: block; aspect-ratio: 1536 / 1080; overflow: hidden;
+             background: var(--well); border: 1.2px solid var(--rule); border-radius: 5px; }
+.wstillpic > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.wstillpic > img.pending { opacity: 0; }
+.wstillcap { font-family: var(--mono); font-size: 12px; color: var(--dim);
+             overflow-wrap: anywhere; }
+.wrow.print.done .wstillpic > img:not(.pending) { opacity: .55; }
+.wrow.print.bad .wstillpic { border-color: var(--alarm); }
+.wrow.print.bad .wstillcap { color: var(--alarm); }
+@media (max-width: 900px) {
+  .wrow.print.still { grid-template-columns: 1fr;
+                      grid-template-areas: "host" "job" "track" "note" "still"; }
+}
+
 /* ── the gpu vram meter ───────────────────────────────────────────────────────
    One bar, segmented by HOLDER, plus a dim remainder for the used VRAM no process
    accounts for (the driver's own allocations). No categorical palette: this wall does
@@ -1332,6 +1357,11 @@ body { overscroll-behavior-y: contain; }
 @media (prefers-reduced-motion: no-preference) {
   .wrow, .minerow, .jobrow, .chip { animation: settle var(--settle) both; }
 
+  /* A print's next camera still fades in over the last once it has loaded (paintStill) — a
+     transition with a cause, the picture changing; the first one of a row arrives with it. The
+     paint's end is the stylesheet's own opacity, so a finished print's picture lands receded. */
+  .wstillpic > img.in { animation: stillin .9s ease-out backwards; }
+
   /* ── FLIP: a row that MOVES rather than teleports ──────────────────────────
      syncList measures every surviving row, mutates the list, then hands each
      moved node its own inverse transform to walk off. Transform only, so a
@@ -1433,6 +1463,7 @@ body { overscroll-behavior-y: contain; }
   .rl-done { transition: transform .84s var(--out); }
 }
 @keyframes settle { from { opacity: 0; transform: translateY(5px); } }
+@keyframes stillin { from { opacity: 0; } }
 @keyframes orbit  { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
 @keyframes nbloom { from { opacity: 0; transform: scale(.35); } }
 @keyframes ndraw  { from { stroke-dashoffset: var(--len, 24); } }
