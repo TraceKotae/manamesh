@@ -188,6 +188,19 @@ in
     restartIfChanged = false;
     after = [ "network-online.target" ];
     wants = [ "network-online.target" ];
+    # ⭐ The start limit is the path unit's too ([[pi-lane-poke-absorbed]], measured
+    # 2026-10-23 13:10:50Z). A fetch with nothing to copy takes ~150 ms, so systemd's
+    # default (5 starts in 10 s) is a handful of quick pokes away — six hand starts with a
+    # poke inside each did it in 4.3 s — and hitting it fails pibuilder-fetch.path as well
+    # (`unit-start-limit-hit`), which stays failed: the poke lane dead until a hand resets
+    # it. A poke yields at most one fetch, and buildpi sends at most one per unserved
+    # target per pass, so 30 a minute is out of reach of real traffic, while a fetch that
+    # could not take its flag — the path starting it again at once — still fails loudly in
+    # seconds.
+    unitConfig = {
+      StartLimitIntervalSec = 60;
+      StartLimitBurst = 30;
+    };
     path = [ pkgs.curl pkgs.jq pkgs.nix pkgs.openssh pkgs.coreutils ];
     environment.HOME = "/root";
     serviceConfig = {
