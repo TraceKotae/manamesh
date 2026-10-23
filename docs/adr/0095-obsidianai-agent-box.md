@@ -1,0 +1,175 @@
+# 95. obsidianai's agent runs in a small VM of its own, one per run, behind two doors
+
+- Status: Proposed — Daniel's calls of 2026-10-23, in the design session (session 5 of
+  [[obsidianai-agent-sandbox]], whose Log carries his words beside each call). The build is that
+  goal's sessions 20–27; each landing amends the ADRs it changes.
+- Date: 2026-10-23
+- Deciders: Daniel
+- Amends, as the build lands: [0030](0030-obsidianai-assistant.md) (where the agent runs, its
+  token, its tools, safe-curl), [0055](0055-obsidianai-transcription-lane.md) (rooms in parallel),
+  [0068](0068-container-lan-default-deny.md) (two local paths), [0080](0080-two-lane-service-shapes.md)
+  (a VM beside nspawn and docker, for a job and not a service)
+- Anchors: [0034](0034-obsidianai-infra-readonly.md) (the config mirror a room reads),
+  [0038](0038-agentic-recording-notes.md) and [0046](0046-mailmesh-gmail-automation.md) (the
+  headless lanes), [0045](0045-on-demand-game-servers.md) (the residual of a root-docker container),
+  [0063](0063-docker-pool-renumbering.md) (where the doors' networks sit),
+  [0067](0067-hub-control-plane.md) (a unix socket only one container sees),
+  [0075](0075-store-built-images.md) (the doors' images), [0033](0033-observability-gatus-ntfy.md)
+  (the box's row)
+
+## Context
+
+The vault assistant's Claude agent runs as the user, and in the container, of the worker that
+drives it. It can read the worker's eight secrets, every room's transcripts and notes and the
+clone's `.git`, and it reaches the mesh and the internet. Its limits are prompt rules and a PATH
+it walks around: the daily room has called perl by its full path about 190 times, and WebFetch
+fetched from 59 hosts off the web allowlist and reaches mesh addresses (measured 2026-09-15 and
+09-29, [[obsidianai-agent-sandbox]]'s Briefing). Daniel's aim for it: *"Allow obsidianai to do as
+much as possible, including python, code execution and web research etc. But in a safe manner
+that cannot affect the main estate."* (2026-10-11).
+
+A rig measured the candidates on msa2 from 2026-10-13 to 10-23 (the goal's Briefing;
+`app/obsidianai/tools/rig/README.md` and its records):
+
+- **A small VM** — cloud-hypervisor started by a uid holding nothing but `/dev/kvm`, no network
+  card, folders through virtiofs, a vsock to the host — runs Claude Code's Bash sandbox as built:
+  2.6–3.2 s from launch to the job, 0.5–0.7 GiB while a turn runs.
+- **A hardened docker box** runs that sandbox only with eight more syscalls allowed to a process
+  that holds no capability, and whole only with `/proc` unmasked: 0.2 s and about 120 MiB, on
+  msa2's own kernel, started through the docker socket.
+- **gVisor**, as msa2 registers it, runs the CLI and not its sandbox; its own network stack takes a
+  change to docker's settings.
+- **squid** in container-land refuses every address that is not globally routable, after its own
+  lookup and pinned to the address it checked — 0 holes in 49 targets, twice — and logs every
+  fetch under the box's name, whichever tool made it. **An nginx gateway** that holds the
+  subscription token answers a box's stand-in, and the subscription answered through it.
+- **A conversation lives in its storage**: a fresh box on it resumes the conversation, and
+  deleting it is the whole cleanup. A command left in the background holds a `-p` run open for a
+  second answer; in 30 live days none held one open after its answer.
+
+No box closes three things: whatever the agent reads can leave by an open way out, a run spends
+the subscription, and everything it reads goes to Anthropic (ADR-0030).
+
+## Decision
+
+1. **A small VM per run** (Daniel: *"VM"*). Every agent run — one message's answer in a room, one
+   headless job — runs in a VM of its own under cloud-hypervisor, started for the run and gone when
+   it ends. The guest is a NixOS system of the flake with no network card: its closure comes from a
+   read-only image, its folders through virtiofs, its two doors over vsock. The monitor, the share
+   daemons and the relays run as a uid of their own that nothing else on msa2 runs as, holding
+   `/dev/kvm` and no other privilege. The worker's one-turn calls that offer no tool — a room's
+   title, search terms, the voice echo, an answer's listening version — stay in the worker.
+
+2. **What a box sees, and holds.** A fresh git worktree of its profile's repository at `main`,
+   with no `.git` in it — the agent stands in `vault/` as today, and Research's case isolation is
+   set before the box starts; the read-only mounts, read-only at the share; and its conversation's
+   storage, the agent's home and `/tmp`, kept until `!end` or the 30-day cleanup deletes it. A
+   headless job's storage is its own and goes with the job. A box holds no secret: a stand-in for
+   the gateway and a name and password for squid, both its run's own.
+
+3. **Inside the box.** Claude Code's Bash sandbox, required and whole: a command it cannot sandbox
+   does not run, and the weaker nested mode is not used. `bypassPermissions` stays, under a
+   read-only managed settings file in the guest that admits managed hooks and MCP servers alone
+   and refuses the file tools' writes to `.claude/` and `.mcp.json`. Telemetry is off. Each lane
+   keeps the tools its profile names.
+
+4. **Two doors.** Each is a pod in container-land, behind msa2's container fences, on a uid of its
+   own and with no mesh identity — the first pods with no sidecar — and a box reaches it only
+   through its relay on msa2.
+   - **squid, the way out.** Ports 443 and 80 alone. Every address that is not globally routable
+     is refused after squid's own lookup, and the connection is pinned to the address it checked.
+     The router's own global addresses are refused too, learned from the router's SNMP as msa2's
+     gear watch learns them ([[lan-gear-doors-watch]]); the router's rule against TCP to itself
+     stays as the second layer (Daniel: *"ideally we dont rely on the routers rule"*; *"If we need
+     to know the address we will get it from the router, not 3rd party."*). The four chat rooms
+     reach the public web through it (*"public web as recommended"*); the headless lanes are not
+     given it. It reads no TLS, and WebFetch's domain check stays on. It logs every request under
+     its run's name, and a reply's `🌐 Fetched:` lines come from that log, WebFetch's fetches among
+     them.
+   - **The gateway, the model's door.** nginx holds the subscription token and puts it in place of
+     a box's stand-in on `/v1/messages` and its `count_tokens`; any other path, and any stand-in it
+     does not list, it refuses. It fronts Todoist for the daily room the same way. The worker keeps
+     its own copy of the token for its one-turn calls; a box never holds it.
+
+5. **How the worker gets a box.** It asks on a unix socket that only the obsidianai container sees
+   (the imagegen-control shape, ADR-0067's amendment of 2026-09-27), and systemd starts one
+   launcher per request on msa2. The launcher takes a profile from the static list the flake
+   renders and ids of a fixed shape, never a path; derives every folder from them; refuses a tool
+   the profile does not name; and streams the CLI's output back on the socket. The socket, and each
+   relay from a box to a door, are local paths ADR-0068 records when they land.
+
+6. **What a run hands back is data.** The worker commits only the paths its profile declares — the
+   chat rooms' `vault/` and the repository's root `CLAUDE.md` — and only regular files: no link,
+   no nested repository, nothing under `.claude/`, no `.mcp.json`. Its git runs with its own git
+   dir, never one found in the run's folder, and nothing reads through a link a run left. A run
+   that does not finish leaves its worktree parked with its conversation, deleted with it; nothing
+   of it is committed.
+
+7. **Runs.** One at a time within a conversation, in parallel across conversations and lanes,
+   three boxes at most (*"Agree as recommeded"*). The worker posts each answer as it arrives; a
+   message for a conversation whose run is still open waits behind it. A run may stay open on a
+   background command for 60 minutes after its first answer, and every run keeps the 4-hour
+   ceiling; the launcher's clock enforces both, since the CLI takes no shorter limit. This amends
+   ADR-0055's one claude lane when it lands.
+
+8. **The toolbox.** The guest carries the rig's toolbox (`nix/toolbox.nix`: bash, coreutils,
+   findutils, grep, sed, gawk, diffutils, gzip, tar, file, bc, xxd, jq, ripgrep, python3, perl, git,
+   poppler-utils) and curl, node with npm, unzip, xz, zstd and sqlite; what else a run needs it
+   installs into its conversation's storage through the way out. safe-curl retires. Research's box
+   adds bpmn.io's layout command and its linter, pinned ([[obsidianai-bpmn-layout]]).
+
+9. **Its failure signal.** The gate builds the guest and cannot boot it while nixci gives its jobs
+   no `/dev/kvm` ([[gate-boots-a-vm]]). Until it can, a self-test that asks no model — a box
+   booted, its sandbox whole, a refusal at each door — runs on msa2 after every landing and hourly,
+   and a Gatus row reads it.
+
+10. **What stays.** The worker stays in its nspawn container (ADR-0080: *"This does not mean I want
+    to migrate existing lane 1 containers."*). A conversation's storage has no size cap (*"we can
+    leave that open"*). At the cutover every open room is ended (*"on cutover we !end all open
+    rooms."*). The secrets the agent could read until then are renewed in
+    [[exposed-secrets-rotation]]'s order, after the cutover (*"wait its turn until the
+    rotation."*).
+
+## Consequences
+
+- The agent gets what Daniel asked for — python, packages, code, the public web — and what it runs
+  stays in its box: no secret, no mesh, no LAN, no msa2, no other conversation, no `.git`. A kernel
+  bug it reaches is the guest's own; reaching msa2 takes a second one, in cloud-hypervisor or
+  virtiofsd, neither of them privileged.
+- Research's cases are kept apart by construction: a hidden case is not in the box, and `git show`
+  has no repository to read. No run sees another's leftovers ([[obsidianai-isolation-left-files]]),
+  and `!end` deletes a conversation's transcript with its storage
+  ([[obsidianai-end-transcript-key]]).
+- **It departs from ADR-0080's default** — docker for what the estate runs, which keeps one runtime
+  the gate runs and the press moves. The box is a job's sandbox and not a service, and Daniel took
+  the VM for its kernel of its own and its unprivileged launcher. msa2 gains cloud-hypervisor and
+  virtiofsd, a guest the press moves as it moves an image, and a runtime the gate builds and cannot
+  yet boot.
+- A message waits 2.6–3.2 s for its box where a docker box takes 0.2 s, and a running box holds
+  0.5–0.7 GiB.
+- The open way out keeps the estate and the token out of a box's reach and keeps nothing in:
+  whatever a room reads can leave, and squid's log says so afterwards. A box spends the
+  subscription through its stand-in while its run lasts.
+- Rooms in parallel spend the subscription faster; the usage gate still holds back new runs.
+
+## Alternatives considered
+
+- **A docker box with no network and docker's own seccomp, and no inner sandbox** — 0.2 s and about
+  120 MiB, and the gateway keeps the token out of it as well. Lost: a kernel bug is root on msa2
+  (ADR-0045's residual), the launcher holds the docker socket, and the agent can rewrite its
+  conversation's own Claude Code settings.
+- **A docker box that runs the inner sandbox** — eight syscalls docker's profile closes, and `/proc`
+  unmasked: kernel surface opened on msa2's own kernel for a sandbox the VM runs as built.
+- **gVisor** — as registered (`--network=host`) it cannot run the sandbox; its own network stack
+  takes a change to docker's settings, and bubblewrap fails there too (gVisor issue 13438,
+  unmerged when read on 2026-10-13).
+- **Claude Code's sandbox inside today's container** — it confines Bash alone and leaves the mesh,
+  `/data`, the worker's processes and `.git` to rules.
+- **A box per permanent room, stopped after thirty idle minutes** — Daniel's first shape
+  (2026-10-11); a box per run that starts inside his 1–5 s replaced it.
+- **The web allowlist kept, and WebFetch behind a hook** ([[obsidianai-webfetch-gate]]) — a list
+  only narrows where data can go; squid refuses the estate to every tool in one place.
+- **squid reading TLS** — a certificate authority in every box for paths in a log, and nothing more
+  to enforce.
+- **A working copy per conversation** — more disk and a tree carried dirty between runs; a worktree
+  per run starts from `main` every time.
