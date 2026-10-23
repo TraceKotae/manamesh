@@ -1,6 +1,6 @@
 # hosts/msa2/lan-gear-doors.nix — the doors watch on the network gear (LAN #21, ADR-0004 #7): msa2
 # looks at the gear from 28 like every lookout (modules/gear-doors.nix), and once an hour reads every
-# lookout's look, looks at the router's WAN address itself, and holds all of it to
+# lookout's look, looks at the router's WAN-side addresses itself, and holds all of it to
 # control/lan/doors.nix — paging Daniel on ntfy where a door differs, never through a Gatus row: the
 # gear must gain no say over updates. How it reads and what it cannot see: ./lan-gear-doors's header
 # and docs/runbook-omada-stats.md, "The doors watch".
@@ -31,7 +31,7 @@ let
   lan-gear-doors = pkgs.runCommand "lan-gear-doors"
     { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
       install -Dm755 ${./lan-gear-doors}/lan_gear_doors.py $out/bin/lan-gear-doors
-      # net-snmp for the WAN address, ping for the WAN's control, cat for the tank's file
+      # net-snmp for the WAN-side addresses, ping for their control, cat for the tank's file
       wrapProgram $out/bin/lan-gear-doors \
         --prefix PATH : ${lib.makeBinPath [ pkgs.python3 pkgs.net-snmp pkgs.iputils pkgs.coreutils ]}
     '';
@@ -66,7 +66,7 @@ in
         message = "lan-gear-doors: every lookout control/lan/doors.nix names needs a road here (hosts/msa2/lan-gear-doors.nix)";
       }
       {
-        # The WAN address is learned over omada-stats' SNMP credential, from its env file.
+        # The WAN-side addresses are learned over omada-stats' SNMP credential, from its env file.
         assertion = config.manamesh.omadaStats.enable;
         message = "lan-gear-doors reads the router's SNMP through omada-stats' env file — enable manamesh.omadaStats";
       }

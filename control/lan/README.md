@@ -349,7 +349,7 @@ loses its default route there — watchpi's Wi-Fi leg did not take over on 2026-
   cannot see is the runbook's "The stranger check".
 - msa2's doors watch (`lan-gear-doors`, hourly) holds every lookout's look at the gear's own
   doors — a box on each of 25, 26, 27, 28, 31 and 36 looks every 30 min — and msa2's own look
-  at the router's WAN address to [`doors.nix`](doors.nix), and pages Daniel on ntfy where a
+  at the router's WAN-side addresses to [`doors.nix`](doors.nix), and pages Daniel on ntfy where a
   door differs; never a Gatus row (ADR-0004 #7). Which doors answer on purpose, and why, is
   that file; how the watch reads and what it cannot see, the runbook's "The doors watch".
 - `hosts_lan-accept` reads every box's own LAN-side list, wherever the box sits, and what

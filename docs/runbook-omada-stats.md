@@ -341,16 +341,18 @@ is on it asks the management LAN's four addresses, the router's own address ther
 where it has one, both their IPv6 link-locals and the router's SNMP, and writes what answered — no
 verdict — where msa2 already reads that box: msa2 `/var/lib/gear-doors/latest.json`, nas
 `/tank/.hubstats/nas-gear-doors.json`, kopia `wt0:8731/gear-doors.json`, a Pi inside its pihealth
-facts as `gear_doors`, read from hoststats' cache. msa2 also looks at the router's WAN address, which
-it learns at each check from the router's `IP-MIB` over omada-stats' SNMP credential; the address is
-written nowhere.
+facts as `gear_doors`, read from hoststats' cache. msa2 also looks at every address the router holds
+on its internet side — today the PPPoE address on `pe-wan1_poe` and the DSL VLAN's own on `inf.7`,
+both global (2026-10-23) — learning them at each check from the router's `IP-MIB` over omada-stats'
+SNMP credential and naming each by its interface; an address is written nowhere.
 
 **What it says** — a page (priority 4) for a door that answers and doors.nix does not name; a note
 (3) for a door doors.nix names that no longer answers — the record wants bringing up to date; a quiet
 line (2) when either is as recorded again; after three checks in a row that could not read a lookout,
 one note (3) saying why, and one more (2) when it reads again. A look counts only when its box reached
 the router at all — `router ping` for the IPv4 doors, `router-ll ping` for the IPv6 ones, `wan ping`
-for the WAN's — and a look older than 75 min, or from another network than its lookout's, is unread:
+for each WAN-side address's — and a look older than 75 min, or from another network than its
+lookout's, is unread:
 never "all closed". A message ntfy did not take is said again by the next check.
 
 **What fails the unit** — a fault of its own: a doors.nix it cannot take, a state file it cannot
@@ -485,8 +487,9 @@ them, a page ntfy did not take said again, and nothing asked beyond the three Vi
 watch's too. `checks.lan-gear-doors-tests` drives the doors watch (`hosts/msa2/lan-gear-doors/`)
 against fake looks and a fake ntfy — a page once per open door and its quiet line, a recorded answer
 that stops, a look that did not reach the router read as unread and never as closed, the note after
-three unread checks, a page ntfy did not take said again, the WAN's address never in a message or a
-look — loads the estate's doors.nix and msa2's roads, and runs `modules/gear-doors/probe.sh` for real
+three unread checks, a page ntfy did not take said again, each WAN-side address looked at by its
+interface and its address in no message or look — loads the estate's doors.nix and msa2's roads, and
+runs `modules/gear-doors/probe.sh` for real
 in the build, its keys held to the judge's.
 
 ## Related

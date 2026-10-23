@@ -4,7 +4,7 @@
 # Every box named below runs the gear-doors probe every 30 min (modules/gear-doors/probe.sh, copied
 # byte for byte into watchpi's, probepi's and buildpi's repos) and writes what it reached of the
 # router, the switch, the controller and the access point from its own network. msa2's
-# `lan-gear-doors` reads those looks hourly, looks at the router's WAN address itself, and pages
+# `lan-gear-doors` reads those looks hourly, looks at the router's WAN-side addresses itself, and pages
 # Daniel on ntfy where a look differs from this file — never through a Gatus row
 # (hosts/msa2/lan-gear-doors.nix; docs/runbook-omada-stats.md, "The doors watch").
 #
@@ -13,7 +13,8 @@
 # once, as a record to bring up to date. The door names are the probe's keys: `mgmt-1`…`mgmt-4` the
 # management LAN's 192.168.0.1–.4 (router, controller, switch, access point), `router` and `switch`
 # their own address on the box's network (.1 and .2), `router-ll` and `switch-ll` their IPv6
-# link-locals, `wan` the router's WAN address; each with `ping`, `tcp/<port>` or `udp/161`.
+# link-locals, `wan` each address the router holds on its internet side; each with `ping`,
+# `tcp/<port>` or `udp/161`.
 {
   # The network a box looks from — the third octet of its own address — and the box. A box seen
   # looking from another network is read as not looking from this one.
@@ -46,8 +47,9 @@
       "mgmt-1 udp/161" = "omada-stats reads the router by SNMP (control/lan, Rules, 5)";
       "mgmt-2 tcp/443" = "omada-stats reads the controller's Open API (control/lan, Rules, 5)";
     };
-    # The router's WAN address, looked at from msa2: every TCP door closed, as its .1's
-    # ([[lan-gear-doors-watch]]).
+    # The router's WAN-side addresses — every global address in its IP-MIB, today the PPPoE
+    # address on pe-wan1_poe and the DSL VLAN's own on inf.7 (2026-10-23) — looked at from msa2,
+    # each by its interface: every TCP door closed, as its .1's ([[lan-gear-doors-watch]]).
     "wan" = { };
   };
 }

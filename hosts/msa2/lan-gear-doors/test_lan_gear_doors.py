@@ -260,13 +260,29 @@ class TestChecks(unittest.TestCase):
         f2 = Fakes({**{n: look(n) for n in DOORS["lookouts"]}, "31": {**look("31"), "results": ["x"]}})
         self.assertIn("unread: probepi (31) — no results", f2.check({}))
 
-    def test_the_wan_is_looked_at_and_its_address_never_said(self):
-        f = Fakes(wan={**WAN_CLEAN, "wan tcp/443": "open"})
-        f.check({}, wan=True)
-        self.assertIn("the router's WAN address, HTTPS (tcp/443) answers from msa2", f.sent[0][1])
-        f2 = Fakes(wan=g.Unread("the router's SNMP timed out"))
-        out = f2.check({}, wan=True)
+    def test_each_wan_side_address_is_looked_at_by_its_interface(self):
+        f = Fakes(wan={"pe-wan1_poe": {**WAN_CLEAN, "wan tcp/443": "open"}, "inf.7": WAN_CLEAN})
+        state = {}
+        out = f.check(state, wan=True)
+        self.assertIn("read 8 of 8 looks", out)
+        self.assertEqual(len(f.sent), 1)
+        self.assertIn("the router's WAN-side address on pe-wan1_poe, HTTPS (tcp/443) answers from msa2", f.sent[0][1])
+        self.assertNotIn("inf.7", f.sent[0][1])
+        # the SNMP walk fails next: the WAN is unread as a whole, and its standing finding stands
+        f.wan_results = g.Unread("the router's SNMP timed out")
+        out = f.check(state, wan=True)
         self.assertIn("unread: WAN (wan) — the router's SNMP timed out", out)
+        self.assertNotIn("forgotten", out)
+        self.assertTrue(state["doors"]["wan:pe-wan1_poe|wan tcp/443"]["said"])
+        f.wan_results = {"pe-wan1_poe": WAN_CLEAN, "inf.7": WAN_CLEAN}
+        f.check(state, wan=True)
+        self.assertIn("the router's WAN-side address on pe-wan1_poe, HTTPS (tcp/443) is closed again from msa2", f.sent[1][1])
+
+    def test_a_wan_side_address_that_does_not_answer_ping_is_unread(self):
+        f = Fakes(wan={"pe-wan1_poe": WAN_CLEAN, "inf.7": {**WAN_CLEAN, "wan ping": "none", "wan tcp/22": "open"}})
+        out = f.check({}, wan=True)
+        self.assertIn("unread: WAN inf.7 (wan:inf.7) — wan ping none", out)
+        self.assertEqual(f.sent, [], "a look that did not reach the address says nothing of its doors")
 
     def test_a_watch_the_record_dropped_is_forgotten(self):
         state = {"doors": {"29|router tcp/22": {"deviation": "open", "said": True, "since": "x"}}}
@@ -319,12 +335,12 @@ class TestRoads(unittest.TestCase):
 
 
 class TestWanAddress(unittest.TestCase):
-    def test_one_global_address_or_unread(self):
-        self.assertEqual(g.wan_address(["192.168.0.1", "100.64.3.4", "203.0.113.9", "8.8.4.4"]), "8.8.4.4")
-        with self.assertRaisesRegex(g.Unread, "0 global"):
-            g.wan_address(["192.168.0.1", "192.168.28.1", "100.64.0.1", "999.1.1.1"])
-        with self.assertRaisesRegex(g.Unread, "2 global"):
-            g.wan_address(["8.8.8.8", "1.1.1.1"])
+    def test_every_global_address_by_its_interface_or_unread(self):
+        rows = [("192.168.0.1", "inf.1"), ("100.64.3.4", "cgnat"), ("203.0.113.9", "doc"),
+                ("8.8.4.4", "pe-wan1_poe"), ("1.1.1.1", "inf.7"), ("999.1.1.1", "junk")]
+        self.assertEqual(g.wan_addresses(rows), {"pe-wan1_poe": "8.8.4.4", "inf.7": "1.1.1.1"})
+        with self.assertRaisesRegex(g.Unread, "no global address"):
+            g.wan_addresses([("192.168.0.1", "inf.1"), ("100.64.0.1", "x"), ("999.1.1.1", "y")])
 
     def test_a_timed_out_walk_never_carries_the_passphrase(self):
         def timeout(cmd, **kw):
@@ -332,7 +348,7 @@ class TestWanAddress(unittest.TestCase):
         with mock.patch.object(g.shutil, "which", return_value="/bin/snmpwalk"), \
                 mock.patch.object(g.subprocess, "run", side_effect=timeout):
             try:
-                g.snmp_addresses("192.168.0.1", "wallpi", "s3cr#t-pass")
+                g.snmp_walk("192.168.0.1", "wallpi", "s3cr#t-pass", ".1.3.6.1.2.1.4.20.1.2")
             except g.Unread as exc:
                 self.assertNotIn("s3cr#t-pass", str(exc))
                 self.assertIsNone(exc.__cause__)
@@ -340,23 +356,32 @@ class TestWanAddress(unittest.TestCase):
             else:
                 self.fail("no Unread")
 
-    def test_the_walk_is_read_for_addresses(self):
-        out = ("IP-MIB::ipAdEntAddr.192.168.0.1 = IpAddress: 192.168.0.1\n"
-               "IP-MIB::ipAdEntAddr.203.0.113.9 = IpAddress: 203.0.113.9\n")
-        done = subprocess.CompletedProcess([], 0, stdout=out, stderr="")
-        with mock.patch.object(g.shutil, "which", return_value="/bin/snmpwalk"), \
-                mock.patch.object(g.subprocess, "run", return_value=done):
-            self.assertEqual(g.snmp_addresses("h", "u", "p"), ["192.168.0.1", "203.0.113.9"])
+    def test_the_walks_are_read_for_addresses_and_their_interfaces(self):
+        # The shape firmware 1.2.1 answers with (2026-10-23, read on msa2 with -On).
+        walks = {
+            ".1.3.6.1.2.1.4.20.1.2": ".1.3.6.1.2.1.4.20.1.2.192.168.0.1 = INTEGER: 13\n"
+                                     ".1.3.6.1.2.1.4.20.1.2.8.8.4.4 = INTEGER: 35\n"
+                                     ".1.3.6.1.2.1.4.20.1.2.1.1.1.1 = INTEGER: 33\n"
+                                     ".1.3.6.1.2.1.4.20.1.2.9.9.9.9 = INTEGER: 77\n",
+            ".1.3.6.1.2.1.2.2.1.2": ".1.3.6.1.2.1.2.2.1.2.13 = STRING: default/inf.1\n"
+                                    '.1.3.6.1.2.1.2.2.1.2.33 = STRING: "default/inf.7"\n'
+                                    ".1.3.6.1.2.1.2.2.1.2.35 = STRING: default/pe-wan1_poe\n",
+        }
+        rows = g.snmp_addresses("h", "u", "p", walk=lambda h, u, p, oid: walks[oid])
+        self.assertEqual(sorted(rows), [("1.1.1.1", "inf.7"), ("192.168.0.1", "inf.1"),
+                                        ("8.8.4.4", "pe-wan1_poe"), ("9.9.9.9", "if77")])
 
     def test_the_wan_look_wants_the_snmp_credentials(self):
         with self.assertRaisesRegex(g.Unread, "OMADA_SNMP_AUTH_PASS"):
             g.look_at_wan({"OMADA_SNMP_HOST": "h", "OMADA_SNMP_USER": "u"})
         asked = []
         r = g.look_at_wan({"OMADA_SNMP_HOST": "h", "OMADA_SNMP_USER": "u", "OMADA_SNMP_AUTH_PASS": "p"},
-                          addresses=lambda h, u, p: ["192.168.0.1", "8.8.4.4"],
+                          addresses=lambda h, u, p: [("192.168.0.1", "inf.1"), ("8.8.4.4", "pe-wan1_poe"),
+                                                     ("1.1.1.1", "inf.7")],
                           tcp=lambda a, p: asked.append(a) or f"t{p}", ping=lambda a: "answer")
-        self.assertEqual(r, {"wan ping": "answer", "wan tcp/22": "t22", "wan tcp/80": "t80", "wan tcp/443": "t443"})
-        self.assertEqual(set(asked), {"8.8.4.4"})
+        one = {"wan ping": "answer", "wan tcp/22": "t22", "wan tcp/80": "t80", "wan tcp/443": "t443"}
+        self.assertEqual(r, {"pe-wan1_poe": one, "inf.7": one})
+        self.assertEqual(set(asked), {"8.8.4.4", "1.1.1.1"})
         self.assertNotIn("8.8.4.4", json.dumps(r))  # the look carries verdicts, never the address
 
 

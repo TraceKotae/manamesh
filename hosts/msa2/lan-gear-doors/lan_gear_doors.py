@@ -3,11 +3,11 @@
 
 Run hourly by hosts/msa2/lan-gear-doors.nix. Since the LAN rework the gear's own doors answer the
 admin port alone: the management LAN, the router's and the switch's own address on each network,
-their IPv6 link-locals and the router's WAN address. Nothing on the gear says when one opens again
+their IPv6 link-locals and the router's WAN side. Nothing on the gear says when one opens again
 — a rule lost to a restored backup, a firmware update, a slip. So a box on each network looks at
 those doors every 30 min (modules/gear-doors/probe.sh, "the look"), and this check reads every
-look, looks at the router's WAN address itself, and holds what it read against
-control/lan/doors.nix: every door closed but the ones that file names.
+look, looks itself at every address the router holds on its internet side, and holds what it read
+against control/lan/doors.nix: every door closed but the ones that file names.
 
 It pages Daniel on ntfy (`manamesh-alerts`), never through a Gatus row — the gear must gain no say
 over updates (Daniel, the stranger check's rule):
@@ -27,7 +27,7 @@ document):
 
 A LOOK COUNTS ONLY WHEN ITS BOX REACHED THE ROUTER. A box that lost its link sees every door
 closed; so the router's own address must answer ping for the IPv4 doors to be read, its
-link-local for the IPv6 ones, and the WAN address for the WAN's. A look older than STALE_S, from
+link-local for the IPv6 ones, and each WAN-side address for its own. A look older than STALE_S, from
 another network than its lookout's, or without a key this check expects is unread — never closed.
 
 WHAT IT CANNOT SEE, named: a door that opens and closes between two looks; a network no lookout
@@ -90,7 +90,7 @@ WHO = {
     "switch": "the switch's own address (.2)",
     "router-ll": "the router's IPv6 link-local",
     "switch-ll": "the switch's IPv6 link-local",
-    "wan": "the router's WAN address",
+    "wan": "the router's WAN-side address",
 }
 WHAT = {
     "ping": "ping", "tcp/22": "SSH (tcp/22)", "tcp/53": "DNS over TCP (tcp/53)",
@@ -112,9 +112,14 @@ def family(key):
     return "v4"
 
 
-def door_text(key):
+def is_wan(scope):
+    return scope == "wan" or scope.startswith("wan:")
+
+
+def door_text(key, scope=None):
     who, _, what = key.partition(" ")
-    return f"{WHO.get(who, who)}, {WHAT.get(what, what)}"
+    where = f" on {scope.partition(':')[2]}" if scope and scope.startswith("wan:") else ""
+    return f"{WHO.get(who, who)}{where}, {WHAT.get(what, what)}"
 
 
 def now_text(epoch):
@@ -161,7 +166,9 @@ def load_doors(path):
 
 def declared(doors, scope, key):
     named = doors["answers"]
-    return key in (named.get(scope) or {}) or (scope != "wan" and key in (named.get("*") or {}))
+    if is_wan(scope):
+        return key in (named.get("wan") or {})
+    return key in (named.get(scope) or {}) or key in (named.get("*") or {})
 
 
 def expected_keys(doors, net):
@@ -276,36 +283,48 @@ def load_env_file(path):
     return env
 
 
-def snmp_addresses(host, user, auth_pass):
-    """Every IPv4 address the router's IP-MIB lists. The passphrase rides snmpwalk's argv, as
+def snmp_walk(host, user, auth_pass, oid):
+    """One numeric walk of the router's SNMP. The passphrase rides snmpwalk's argv, as
     omada-stats' does (its reasoning: hosts/msa2/omada-stats/omada_stats.py, _snmp_get); so no
     error here ever carries the command."""
     if not shutil.which("snmpwalk"):
         raise Unread("snmpwalk not on PATH")
     cmd = ["snmpwalk", "-v3", "-l", "authNoPriv", "-u", user, "-a", "MD5", "-A", auth_pass,
-           "-t", "3", "-r", "1", host, "IP-MIB::ipAdEntAddr"]
+           "-t", "3", "-r", "1", "-On", host, oid]
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
     except subprocess.TimeoutExpired:
         raise Unread("the router's SNMP timed out") from None  # argv carries the passphrase
     if out.returncode != 0:
         raise Unread(f"the router's SNMP failed: {(out.stderr or out.stdout).strip()[:120]}")
-    return re.findall(r"=\s*IpAddress:\s*(\d+\.\d+\.\d+\.\d+)", out.stdout)
+    return out.stdout
 
 
-def wan_address(addresses):
-    """The router's one global address — its WAN side — or Unread."""
-    found = set()
-    for a in addresses:
+def snmp_addresses(host, user, auth_pass, walk=snmp_walk):
+    """[(address, interface name)] for every IPv4 address the router's IP-MIB lists, the name its
+    IF-MIB ifDescr's last path component (omada-stats' identity rule: firmware 1.2.1 writes
+    `default/pe-wan1_poe`), or `if<N>` when the table has no name for it."""
+    index = dict(re.findall(r"\.1\.3\.6\.1\.2\.1\.4\.20\.1\.2\.(\d+\.\d+\.\d+\.\d+) = INTEGER: (\d+)",
+                            walk(host, user, auth_pass, ".1.3.6.1.2.1.4.20.1.2")))
+    names = {int(i): n.strip().strip('"').rpartition("/")[2] for i, n in re.findall(
+        r"\.1\.3\.6\.1\.2\.1\.2\.2\.1\.2\.(\d+) = STRING: (.*)", walk(host, user, auth_pass, ".1.3.6.1.2.1.2.2.1.2"))}
+    return [(a, names.get(int(i)) or f"if{i}") for a, i in sorted(index.items())]
+
+
+def wan_addresses(rows):
+    """{interface: address} for every global address the router holds — its internet side: the
+    PPPoE address on pe-wan1_poe and the DSL VLAN's own on inf.7 (both read 2026-10-23). None
+    is no look at all."""
+    found = {}
+    for addr, name in rows:
         try:
-            if ipaddress.ip_address(a).is_global:
-                found.add(a)
+            if ipaddress.ip_address(addr).is_global:
+                found[name] = addr
         except ValueError:
             continue  # not an address: the walk's text, never the router's
-    found = sorted(found)
-    if len(found) != 1:
-        raise Unread(f"{len(found)} global addresses in the router's table, not one")
-    return found[0]
+    if not found:
+        raise Unread("no global address in the router's table")
+    return found
 
 
 def tcp_look(addr, port, timeout=3.0):
@@ -328,16 +347,20 @@ def ping_look(addr):
 
 
 def look_at_wan(env, addresses=snmp_addresses, tcp=tcp_look, ping=ping_look):
-    """msa2's look at the router's WAN address, learned from the router at each check — never
-    from an echo service (Daniel, 2026-10-22). The address itself is said nowhere."""
+    """msa2's look at each address the router holds on its internet side, learned from the
+    router at each check — never from an echo service (Daniel, 2026-10-22): {interface: results}.
+    An address is said nowhere; its interface names it."""
     missing = [k for k in ("OMADA_SNMP_HOST", "OMADA_SNMP_USER", "OMADA_SNMP_AUTH_PASS") if not env.get(k)]
     if missing:
         raise Unread(f"no {', '.join(missing)} in the env file")
-    addr = wan_address(addresses(env["OMADA_SNMP_HOST"], env["OMADA_SNMP_USER"], env["OMADA_SNMP_AUTH_PASS"]))
-    results = {"wan ping": ping(addr)}
-    for key in WAN_KEYS[1:]:
-        results[key] = tcp(addr, int(key.rpartition("/")[2]))
-    return results
+    looks = {}
+    for name, addr in sorted(wan_addresses(addresses(
+            env["OMADA_SNMP_HOST"], env["OMADA_SNMP_USER"], env["OMADA_SNMP_AUTH_PASS"])).items()):
+        results = {"wan ping": ping(addr)}
+        for key in WAN_KEYS[1:]:
+            results[key] = tcp(addr, int(key.rpartition("/")[2]))
+        looks[name] = results
+    return looks
 
 
 # ---------------------------------------------------------------- holding the looks to the record
@@ -346,7 +369,7 @@ def judge(doors, results, scope):
     """(observations, unread keys, why) for one look: each read door → (its deviation from the
     record — "open" (answers, not named), "shut" (named, does not answer) or None — and whether it
     answered)."""
-    keys = WAN_KEYS if scope == "wan" else expected_keys(doors, scope)
+    keys = WAN_KEYS if is_wan(scope) else expected_keys(doors, scope)
     fams = {family(k) for k in keys}
     blind = {f for f in fams if results.get(CONTROLS[f]) != "answer"}
     seen, unread = {}, []
@@ -369,7 +392,7 @@ def judge(doors, results, scope):
 
 
 def where_text(scope, doors):
-    return "msa2" if scope == "wan" else f"{scope} ({doors['lookouts'][scope]})"
+    return "msa2" if is_wan(scope) else f"{scope} ({doors['lookouts'][scope]})"
 
 
 def message(kind, items, doors):
@@ -378,21 +401,23 @@ def message(kind, items, doors):
     One line per door and what it says, naming every network it was seen from."""
     groups = {}
     for scope, key, extra in items:
-        groups.setdefault((key, extra if kind == "back" else None), []).append((scope, extra))
+        # a LAN door's line names every network it was seen from; each WAN-side address is its own
+        door = door_text(key, scope if is_wan(scope) else None)
+        groups.setdefault((door, extra if kind == "back" else None), []).append((scope, extra))
     lines = []
-    for (key, was), found in sorted(groups.items(), key=lambda g: (g[0][0], str(g[0][1]))):
-        frm = ", ".join(where_text(s, doors) for s, _ in sorted(found, key=lambda f: (f[0] == "wan", f[0])))
+    for (door, was), found in sorted(groups.items(), key=lambda g: (g[0][0], str(g[0][1]))):
+        frm = ", ".join(where_text(s, doors) for s, _ in sorted(found, key=lambda f: (is_wan(f[0]), f[0])))
         if kind == "page":
-            lines.append(f"{door_text(key)} answers from {frm}")
+            lines.append(f"{door} answers from {frm}")
         elif kind == "shut":
-            lines.append(f"{door_text(key)} no longer answers from {frm} — doors.nix says it does: {found[0][1]}")
+            lines.append(f"{door} no longer answers from {frm} — doors.nix says it does: {found[0][1]}")
         else:
             old, reached = was
             if old == "open":
                 how = "answers, and doors.nix names it now" if reached else "is closed again"
             else:
                 how = "answers again" if reached else "is closed, and doors.nix no longer names it"
-            lines.append(f"{door_text(key)} {how} from {frm}")
+            lines.append(f"{door} {how} from {frm}")
     more = len(lines) - PAGE_LINES
     lines = lines[:PAGE_LINES] + ([f"... and {more} more: journalctl -u lan-gear-doors on msa2"] if more > 0 else [])
     n = len(groups)
@@ -457,22 +482,25 @@ def check(doors, roads, state, now, send, wan=None, read=read_look, unread_after
             looks[net] = exc
     if wan is not None:
         try:
-            looks["wan"] = wan()
+            looks.update({f"wan:{name}": results for name, results in wan().items()})
         except Unread as exc:
             looks["wan"] = exc
 
     seen_doors = state.setdefault("doors", {})
     unread_state = state.setdefault("unread", {})
     # A finding of a lookout or a door the record no longer watches has nothing left to say.
+    # The WAN's findings stand while the WAN as a whole is unread, as a lookout's do while it is.
     watched = {f"{scope}|{key}" for scope in looks
-               for key in (WAN_KEYS if scope == "wan" else expected_keys(doors, scope))}
+               for key in (WAN_KEYS if is_wan(scope) else expected_keys(doors, scope))}
+    if isinstance(looks.get("wan"), Unread):
+        watched |= {sk for sk in seen_doors if sk.startswith("wan:")}
     for sk in sorted(set(seen_doors) - watched):
         print(f"lan-gear-doors: forgotten: {sk} — no longer watched")
         del seen_doors[sk]
 
     new_open, new_shut, back, blind_now = [], [], [], {}
     for scope, look in sorted(looks.items()):
-        name = "WAN" if scope == "wan" else doors["lookouts"][scope]
+        name = ("WAN" if scope == "wan" else f"WAN {scope[4:]}") if is_wan(scope) else doors["lookouts"][scope]
         if isinstance(look, Unread):
             blind_now[name] = (scope, look.why)
             continue
@@ -514,7 +542,7 @@ def check(doors, roads, state, now, send, wan=None, read=read_look, unread_after
         if not items:
             continue
         for scope, key, _ in items:
-            print(f"lan-gear-doors: {kind}: {door_text(key)} from {where_text(scope, doors)}")
+            print(f"lan-gear-doors: {kind}: {door_text(key, scope if is_wan(scope) else None)} from {where_text(scope, doors)}")
 
         def mark(items=items, kind=kind):
             for scope, key, _ in items:
@@ -586,7 +614,7 @@ def main(argv=None):
     ap.add_argument("--box", action="append", type=parse_box, default=[], metavar="NAME=ROAD",
                     help="once per lookout: local:PATH, file:PATH, url:URL or pihealth:PATH")
     ap.add_argument("--env-file", metavar="PATH",
-                    help="omada-stats' env file — the router's SNMP for the WAN address")
+                    help="omada-stats' env file — the router's SNMP, for its WAN-side addresses")
     ap.add_argument("--no-wan", action="store_true", help="skip the look at the WAN (a drill)")
     ap.add_argument("--state", required=True, metavar="PATH", help=f"what earlier checks said ({STATE_SCHEMA})")
     ap.add_argument("--ntfy", required=True, metavar="URL", help="the ntfy topic to page")

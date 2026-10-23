@@ -172,9 +172,10 @@ doors answer the admin port alone, and nothing on the gear says when one opens a
 to a restored backup, a firmware update, a slip. So a box on each network the estate has a box on —
 nas on 25, watchpi's wire on 26, kopia on 27, msa2 on 28, probepi on 31, buildpi on 36 — looks at
 them every 30 min from there: the management LAN's four addresses, the router's and the switch's own
-address on its network, both their IPv6 link-locals and the router's SNMP; and msa2 looks at the
-router's WAN address, learned from the router's own SNMP at each check, never from an echo service
-(Daniel, 2026-10-22). A box writes what answered and no verdict; msa2 holds every look to
+address on its network, both their IPv6 link-locals and the router's SNMP; and msa2 looks at every
+address the router holds on its internet side — the PPPoE address and the DSL VLAN's own, both global
+— learned from the router's own SNMP at each check, never from an echo service (Daniel, 2026-10-22),
+and named by its interface, never by the address. A box writes what answered and no verdict; msa2 holds every look to
 `control/lan/doors.nix` once an hour — every door closed but the ones that file names, each with
 why — and pages Daniel on ntfy (`manamesh-alerts`) when a door answers that the file does not name,
 says once when a named one stops answering, and notes a lookout it could not read three checks in a
