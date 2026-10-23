@@ -202,5 +202,8 @@ when one viewer tears its session down — a seat's view froze for two minutes. 
 read, and the H2D's waits for a session of its own. Rejected: Pillow for the grayscale — 49 MiB on
 probepi's card against libjpeg-turbo's 2.3; the still inline in the JSON — a `data:` picture the CSP
 refuses, on the five-second host poll; the hub reading probepi itself — a second grant into probepi
-for what msa2 fetches on the one it has; the picture in colour — the wall keeps hue for alarms. Task:
-[[printer-camera-on-wall]].)*
+for what msa2 fetches on the one it has; the picture in colour — the wall keeps hue for alarms.
+**Landed 2026-10-23** as architecture/probepi !12 (`35442f3`, booted through its trial at 15:39Z) and
+manamesh !1293 (`c7533f8d`, applied 16:49Z). **Fired:** an A1 print's still on the live page at the row's
+right with its age, a new one every five minutes, and the still taken at the print's end standing in
+its lap. Task: [[printer-camera-on-wall]].)*
