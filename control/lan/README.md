@@ -221,9 +221,14 @@ re-pair by its QR code and a new access code. Bambu Studio tries a cloud printer
 on its own, for status and camera.
 
 probepi reads the Bambus' progress for the wall that way, from its own address on 31: a look every
-15 min while a printer is idle and every 5 min while it prints, hanging up between looks (probepi's
-`modules/bambu-report.nix`; the lanes, [[probepi-wall]]). A held connection would be the printer's
-pace, not probepi's — the H2D pushed 24 reports in 25 s while idle (2026-10-22). It checks each
+15 min while a printer is idle, hanging up between looks, and a print followed on the line until it
+ends (probepi's `modules/bambu-report.nix`; the lanes, [[probepi-wall]]; the follow,
+[[printer-progress-pace]]). A held connection runs at the printer's pace: the H2D sends its whole
+state, 24 KB, about once a second, idle or printing, and the A1 a report about every two seconds
+while idle (2026-10-22 and 2026-10-23). **The A1 takes four MQTT clients at once and refuses a
+fifth** — the fifth's TLS handshake times out, and the four connected keep their connections: a
+seat's Bambu Studio and three of probepi's, 2026-10-23. A print probepi follows takes one of the
+four, so three seats may watch an A1 print at once; the H2D's limit is unmeasured. It checks each
 printer's certificate against the CAs Bambu Studio ships and against the printer's serial — the
 one name a Bambu certificate carries — before it sends the code, and keeps each code in its
 `secrets/printers.yaml`. A wrong code is refused with CONNACK 5, not authorized (both printers,

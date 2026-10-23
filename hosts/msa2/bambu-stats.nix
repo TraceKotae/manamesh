@@ -2,12 +2,13 @@
 # hosts/msa2/bambu-stats.nix — the 3D printers' prints as lanes in the hub's in-flight zone
 # ([[probepi-wall]], ADR-0093's amendment of 2026-10-22).
 #
-# probepi looks at each Bambu printer over the printer's own MQTT — every 15 min while it is idle,
-# every 5 min while it prints (Daniel, 2026-10-22) — and serves what it saw on its wt0:8733
-# (probepi modules/bambu-report.nix). This fetches that every minute over the grant
-# msa2 already holds there (netbird srv_acc_pihealth_tcp) — msa2 asks, probepi never reaches msa2
-# (Daniel, 2026-10-22) — and writes job-contract lanes (ADR-0081) that hoststats relays into
-# `jobs`; each names the wall's print face, which gives a print its room ([[printer-lane-room]]).
+# probepi looks at each Bambu printer over the printer's own MQTT every 15 min while it is idle,
+# and follows a print on the line until it ends (Daniel, 2026-10-23, [[printer-progress-pace]]) —
+# and serves what it saw on its wt0:8733 (probepi modules/bambu-report.nix). This fetches that
+# every 30 s over the grant msa2 already holds there (netbird srv_acc_pihealth_tcp) — msa2 asks,
+# probepi never reaches msa2 (Daniel, 2026-10-22) — and writes job-contract lanes (ADR-0081) that
+# hoststats relays into `jobs`; each names the wall's print face, which gives a print its room
+# ([[printer-lane-room]]).
 # What becomes a lane, and the three exits a read can take (read · held · unread):
 # bambu_stats.py's docstring.
 #
@@ -76,10 +77,11 @@ in
       wantedBy = [ "timers.target" ];
       timerConfig = {
         OnBootSec = "2min";
-        # A minute: probepi looks at a printer every 5 min at most, so this adds at most a minute
-        # to how late a lane is — a finished print's three-minute lap loses at most that — and it
-        # is well inside hoststats' 600 s relay bound.
-        OnUnitInactiveSec = "60s";
+        # Half a minute (Daniel, 2026-10-23: "we can go with 30s, prints move slow after all"):
+        # probepi follows a print as the printer reports it, so this is most of how late a
+        # running print's lane is — and a finished print's three-minute lap loses at most this.
+        # One small GET over the relay each time; well inside hoststats' 600 s relay bound.
+        OnUnitInactiveSec = "30s";
         AccuracySec = "5s";
       };
     };

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """bambu-stats — the 3D printers' prints, as lanes on the wall ([[probepi-wall]]).
 
-probepi looks at each Bambu printer over the printer's own MQTT — every 15 min while it is
-idle, every 5 min while it prints (Daniel, 2026-10-22) — and writes what it saw, with how each
-look went, to a file it serves on wt0:8733 (probepi modules/bambu-report.nix). This fetches that
+probepi looks at each Bambu printer over the printer's own MQTT every 15 min while it is idle,
+and follows a print on the line until it ends (Daniel, 2026-10-23, [[printer-progress-pace]]) —
+and writes what it saw, with how each look went, to a file it serves on wt0:8733 (probepi
+modules/bambu-report.nix). This fetches that
 file over the grant msa2 already has (netbird srv_acc_pihealth_tcp) — probepi never reaches msa2
 — and makes a print a lane of the job contract (ADR-0081): the printer is the host, the job's
 name the label, the printer's own percent the bar (Daniel, 2026-10-22). hoststats relays the
@@ -17,7 +18,9 @@ What becomes a lane:
   * a print preparing, running or paused. Its station carries `eta`, the end the printer
     expects, and the wall counts down to it — "print · 87m left" — live, as ADR-0081 has every
     ticking duration drawn (Daniel: "a countdown on the wall is 100% ok for this. The "end time"
-    of a print doesnt change by much.").
+    of a print doesnt change by much."). While the printer is on a step of its own — heating,
+    levelling, checking, changing filament — the step is the lane's note, in Bambu's words
+    (STEPS), and before the first layer it stands where `layer 0 of N` would.
   * a print that ended — the same lane, FINISHED (`ended`), kept on the wire KEEP_S while the
     wall holds it three minutes (ADR-0081's amendment). A cancelled or stopped one ends the same
     way, its station crossed.
@@ -39,8 +42,8 @@ The read itself takes one of three exits, in the payload's `read` and on the jou
            zone — a report we could not read is not an all-clear
 
 A printer's record counts while probepi's last look read it, however old that look — an idle
-printer is looked at every 15 minutes — and for HOLD_S after the last look that did, once a
-later one failed; then not at all.
+printer is looked at every 15 minutes, a followed print reported as it goes — and for HOLD_S
+after the last look that did, once a later one failed; then not at all.
 """
 
 from __future__ import annotations
@@ -59,7 +62,7 @@ SOURCE_SCHEMA = "bambu-report/v1"
 STATE_SCHEMA = "bambu-stats-state/v1"
 # How long a finished print's record stays ON THE WIRE. It carries `ended` and the wall owns the
 # lap (app.js DONE_LAP_S, three minutes on hoststats' clock); this outlasts the lap plus one of
-# this collector's ticks (a minute, bambu-stats.nix). The gate holds it there ($HUB_APP_JS).
+# this collector's ticks (bambu-stats.nix). The gate holds it there ($HUB_APP_JS, $BAMBU_STATS_NIX).
 KEEP_S = 300
 HOLD_S = 600            # the last good read stands in this long, and a gone printer's record too
 STALE_S = 180           # probepi's `at` further than this from our clock is not a fresh read
@@ -81,6 +84,50 @@ FACE = "print"
 # the printer's is no longer the print's. The H2D zeroes it at a stop: layer 8 of 102 at 09:19Z,
 # 0 of 102 at the look of 09:23:34Z that saw it stopped (2026-10-23, [[printer-lane-room]]).
 FACE_ENDED = {"name": FACE}
+# The step a print under way is on — `stg_cur` in probepi's report, 0 while it prints, -1 when
+# there is none — in Bambu Studio's own words (src/slic3r/GUI/DeviceManager.cpp,
+# `get_stage_string`, read 2026-10-23), in the wall's lower case. While a print prepares, the
+# line under its bar says the step where the layer would read 0 (Daniel, 2026-10-23: "5.
+# yes."): the H2D walked 29, 13, 74, 72, 4, 8, 14 before its plate of 10:21Z. A number this
+# table does not know says nothing, as Bambu Studio says nothing for it.
+STEPS = {
+    1: "auto bed leveling", 2: "heatbed preheating", 3: "vibration compensation",
+    4: "changing filament", 5: "M400 pause", 6: "paused (filament ran out)",
+    7: "heating nozzle", 8: "calibrating dynamic flow", 9: "scanning bed surface",
+    10: "inspecting first layer", 11: "identifying build plate type",
+    12: "calibrating Micro Lidar", 13: "homing toolhead", 14: "cleaning nozzle tip",
+    15: "checking extruder temperature", 16: "paused by the user",
+    17: "pause (front cover fall off)", 18: "calibrating the micro lidar",
+    19: "calibrating flow ratio", 20: "pause (nozzle temperature malfunction)",
+    21: "pause (heatbed temperature malfunction)", 22: "filament unloading",
+    23: "pause (step loss)", 24: "filament loading", 25: "motor noise cancellation",
+    26: "pause (AMS offline)", 27: "pause (low speed of the heatbreak fan)",
+    28: "pause (chamber temperature control problem)", 29: "cooling chamber",
+    30: "pause (Gcode inserted by user)", 31: "motor noise showoff",
+    32: "pause (nozzle clumping)", 33: "pause (cutter error)", 34: "pause (first layer error)",
+    35: "pause (nozzle clog)", 36: "measuring motion precision",
+    37: "enhancing motion precision", 38: "measure motion accuracy",
+    39: "nozzle offset calibration", 40: "high temperature auto bed levelling",
+    41: "auto check: quick release lever", 42: "auto check: door and upper cover",
+    43: "laser calibration", 44: "auto check: platform",
+    45: "confirming BirdsEye Camera location", 46: "calibrating BirdsEye Camera",
+    47: "auto bed leveling -phase 1", 48: "auto bed leveling -phase 2", 49: "heating chamber",
+    50: "adjusting heatbed temperature", 51: "printing calibration lines",
+    52: "auto check: material", 53: "live view camera calibration",
+    54: "waiting for heatbed to reach target temperature", 55: "auto check: material position",
+    56: "cutting module offset calibration", 57: "measuring surface",
+    58: "thermal preconditioning for first layer optimization", 59: "homing blade holder",
+    60: "calibrating camera offset", 61: "calibrating blade holder position",
+    62: "hotend pick and place test", 63: "waiting for the chamber temperature to equalize",
+    64: "preparing hotend", 65: "calibrating the detection position of nozzle clumping",
+    66: "purifying the chamber air", 67: "measuring rotary attachment",
+    68: "the toolhead moves above the purge chute", 69: "cooling down the nozzle",
+    70: "the toolhead moves to the center of the heatbed", 71: "active arc fitting",
+    72: "hotend type detection", 73: "build plate alignment detection",
+    74: "heatbed surface foreign object detection",
+    75: "heatbed underside foreign object detection", 76: "pre-extrusion before printing",
+    77: "preparing AMS",
+}
 # The reader's verdicts that are not about a print, each with the lane it draws.
 BROKEN = {"refused": "access code refused",
           "untrusted": "certificate not the printer's",
@@ -169,15 +216,25 @@ def job_key(p: dict) -> str:
     return "".join(c if c.isalnum() else "-" for c in name)[:40] if isinstance(name, str) and name else "print"
 
 
-def print_face(p: dict) -> dict:
+def step_words(p: dict) -> str | None:
+    """The step the printer is on, in Bambu's words; None while it prints (0), when it is on
+    none (-1), or on a number STEPS does not know."""
+    step = p.get("stg_cur")
+    return STEPS.get(step) if isinstance(step, int) and not isinstance(step, bool) else None
+
+
+def print_face(p: dict, step: str | None = None) -> dict:
     """The wall's print face, and the layer the printer is on — only when the two numbers add
     up: a count, not more than the print's layers. The H2D says layer 0 while it still heats
-    (2026-10-23, 0 of 102 at 6 %), and that is what the wall then shows. A print under way
-    only: once it has ended, the face is FACE_ENDED."""
+    (2026-10-23, 0 of 102 at 6 %); while it is on a step of its own, the step says what it is
+    doing and layer 0 is left out (Daniel: the step "instead"), and with no step the wall shows
+    layer 0 as the printer says it. A print under way only: once it has ended, the face is
+    FACE_ENDED."""
     f = {"name": FACE}
     layer, layers = p.get("layer_num"), p.get("total_layer_num")
     if (isinstance(layer, int) and isinstance(layers, int) and not isinstance(layer, bool)
-            and not isinstance(layers, bool) and 0 <= layer <= layers and layers > 0):
+            and not isinstance(layers, bool) and 0 <= layer <= layers and layers > 0
+            and not (step and layer == 0)):
         f["layer"], f["layers"] = layer, layers
     return f
 
@@ -197,22 +254,23 @@ def print_lane(name: str, label: str, rec: dict, now: float, degraded: list[str]
             act["p"] = round(pct / 100, 3)
         # No `since`: the H2D sends no start time (2026-10-22), and an elapsed beside the
         # countdown would read as a second countdown ("print · 65m · 87m left").
+        step = step_words(p) if state != "PAUSE" else None
         if state == "PAUSE" and err:
             act["st"] = "bad"
             note = f"paused · error {error_code(int(err))}"
         elif state == "PAUSE":
             note = "paused"
         elif state in ("PREPARE", "SLICING"):
-            note = "preparing"
+            note = step or "preparing"
         else:
             # The printer's own estimate, in whole minutes, as of the look that made it: the
-            # end it implies holds still between looks, and the wall counts down to it.
-            note = None
+            # end it implies holds still between two estimates, and the wall counts down to it.
+            note = step
             left, at = p.get("mc_remaining_time"), rec.get("remaining_at")
             if _num(left) and left > 0 and _num(at):
                 act["eta"] = int(at + left * 60)
         lane["acts"] = [act]
-        lane["face"] = print_face(p)
+        lane["face"] = print_face(p, step)
         if note:
             lane["note"] = note
         return lane

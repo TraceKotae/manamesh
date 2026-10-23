@@ -1879,22 +1879,23 @@ def assert_print(m, r):
     import time as _time
     rows = {row["job"]: row for row in (m.get("nodes") or {}).get("rows") or []}
     want = ["Bolt_Rifle_-_WH40K_Inspired_Cosplay_Prop", "Benchy", "Gridfinity_Bin_3x2",
-            "a face the wall does not know"]
+            "Tool_Holder_Plate_2", "a face the wall does not know"]
     missing = [j for j in want if j not in rows]
     r.check("print: every record drew a lane", not missing, f"missing {missing}")
     if missing:
         return
-    live, lap, paused, other = (rows[j] for j in want)
-    prints = (live, lap, paused)
+    live, lap, paused, prep, other = (rows[j] for j in want)
+    prints = (live, lap, paused, prep)
     r.check("print: a print draws with its face, an unknown face as the ordinary lane",
             all(p["print"] for p in prints) and other["print"] is None
             and other["names"] == ["fetch", "render"] and other["arcs"][1] == 75,
             str({j: (rows[j]["cls"], rows[j]["names"]) for j in want}))
     if not all(p["print"] for p in prints):
         return
-    lp, dp, pp = live["print"], lap["print"], paused["print"]
+    lp, dp, pp, qp = live["print"], lap["print"], paused["print"], prep["print"]
     r.check("print: each print names its printer",
-            [p["host"] for p in prints] == ["H2D", "A1", "P1S"], str([p["host"] for p in prints]))
+            [p["host"] for p in prints] == ["H2D", "A1", "P1S", "X1C"],
+            str([p["host"] for p in prints]))
     # ⭐ The room itself. The name runs from where the track starts and is never cut, and the
     # bar starts there too and its figures end where every track ends — the zone still reads
     # as one ruled list, the print's lane just taller.
@@ -1933,6 +1934,15 @@ def assert_print(m, r):
             and paused["note"] == "paused · error 0700-8011 · layer 88 of 140"
             and pp["barPct"] == 100 and pp["pct"] == "61" and pp["left"] == "–",
             f"{paused['cls']!r} {paused['note']!r} {pp}")
+    # A print that prepares says the step its printer is on, in Bambu's words, where `layer 0
+    # of 210` would stand ([[printer-progress-pace]]; Daniel's "5. yes."), and still counts
+    # down to its end: the step is bambu-stats' note, which the face leads its line with.
+    pends = {_wall_end(now + 148 * 60 - back) for back in (0, 60)}
+    r.check("print: a print that prepares says its printer's step, not layer 0",
+            prep["note"] in {f"heatbed surface foreign object detection · {e}" for e in pends}
+            and "on" in prep["cls"].split() and qp["pct"] == "0"
+            and qp["left"] in ("2h 28m", "2h 27m"),
+            f"{prep['note']!r} {prep['cls']!r} {qp}, the end one of {sorted(pends)}")
 
 
 def assert_valley(m, r):

@@ -9,6 +9,7 @@ behaviour is a way this collector could lie to the wall, or page Daniel wrongly:
   * a failure that needs a hand dropping off the wall by itself — or a cancel staying red
   * a lane whose id changes mid-job, so the wall tears it down and spawns another
   * a print drawn without its face, one that loses it at its end, or a layer that does not add up
+  * a printer's step said in words that are not Bambu's, or `layer 0` beside the step that explains it
   * a refused code said on ntfy every half minute, again after a reader restart, or never
   * a report that could not be read drawn as an empty, healthy wall
   * a printer state this file does not know mapped onto one it does
@@ -134,6 +135,49 @@ class TestARunningPrint(unittest.TestCase):
     def test_a_paused_print_says_so_and_counts_nothing_down(self):
         (lane,), _ = lanes({"a1": rec(gcode_state="PAUSE")})
         self.assertNotIn("eta", lane["acts"][0])
+
+
+class TestTheStep(unittest.TestCase):
+    """The step a print under way is on (`stg_cur`), in Bambu's words — what the H2D walked
+    before its plate of 10:21Z on 2026-10-23: 29, 13, 74, 72, 4, 8, 14."""
+
+    def test_a_print_that_prepares_says_its_step_where_layer_0_would_stand(self):
+        (lane,), _ = lanes({"a1": rec(mc_percent=0, layer_num=0, total_layer_num=210, stg_cur=74)})
+        self.assertEqual(lane["note"], "heatbed surface foreign object detection")
+        self.assertEqual(lane["face"], {"name": "print"})
+        self.assertEqual(lane["acts"][0]["eta"], NOW - 40 + 37 * 60, "the end still counts down")
+
+    def test_a_step_mid_print_keeps_the_layer(self):
+        (lane,), _ = lanes({"a1": rec(stg_cur=4)})
+        self.assertEqual(lane["note"], "changing filament")
+        self.assertEqual(lane["face"], {"name": "print", "layer": 120, "layers": 300})
+
+    def test_printing_no_step_or_one_bambu_does_not_name_says_nothing(self):
+        for step in (0, -1, 255, 78, None, "74", True, 7.0):
+            (lane,), _ = lanes({"a1": rec(layer_num=0, stg_cur=step)})
+            self.assertNotIn("note", lane, step)
+            self.assertEqual(lane["face"], {"name": "print", "layer": 0, "layers": 300}, step)
+
+    def test_preparing_says_its_step_and_a_pause_its_own_word(self):
+        (prep,), _ = lanes({"a1": rec(gcode_state="PREPARE", mc_percent=0, stg_cur=2)})
+        self.assertEqual(prep["note"], "heatbed preheating")
+        (pause,), _ = lanes({"a1": rec(gcode_state="PAUSE", stg_cur=16, layer_num=0)})
+        self.assertEqual(pause["note"], "paused")
+        self.assertEqual(pause["face"], {"name": "print", "layer": 0, "layers": 300},
+                         "a pause keeps its layer, as before the step")
+
+    def test_an_ended_print_says_no_step(self):
+        (lap,), _ = lanes({"a1": rec(gcode_state="FINISH", state_since=NOW - 10, stg_cur=69)})
+        self.assertNotIn("note", lap)
+
+    def test_the_words_are_bambu_studios(self):
+        """Transcribed from get_stage_string (BambuStudio src/slic3r/GUI/DeviceManager.cpp, read
+        2026-10-23) — 1 to 77, 0 being printing — in the wall's lower case."""
+        self.assertEqual(sorted(bs.STEPS), list(range(1, 78)))
+        for n, words in ((1, "auto bed leveling"), (2, "heatbed preheating"), (13, "homing toolhead"),
+                         (29, "cooling chamber"), (72, "hotend type detection"),
+                         (74, "heatbed surface foreign object detection"), (77, "preparing AMS")):
+            self.assertEqual(bs.STEPS[n], words)
 
 
 class TestTheId(unittest.TestCase):
@@ -365,10 +409,13 @@ class TestAgainstItsNeighbours(unittest.TestCase):
 
     def test_a_finished_record_outlasts_the_walls_lap(self):
         """ADR-0081's amendment: the wall owns the length (app.js DONE_LAP_S); this collector keeps
-        the record at least that long plus one of its own ticks — a minute (bambu-stats.nix)."""
+        the record at least that long plus one of its own ticks, read off its timer
+        (bambu-stats.nix)."""
         m = re.search(r"^const DONE_LAP_S = (\d+) \* (\d+);", self.read_env("HUB_APP_JS", "app/hub/site/app.js"), re.M)
         self.assertIsNotNone(m, "app.js no longer declares DONE_LAP_S as `a * b`")
-        self.assertGreaterEqual(bs.KEEP_S, int(m.group(1)) * int(m.group(2)) + 60)
+        tick = re.search(r'OnUnitInactiveSec = "(\d+)s";', self.read_env("BAMBU_STATS_NIX", "hosts/msa2/bambu-stats.nix"))
+        self.assertIsNotNone(tick, "bambu-stats.nix no longer declares its tick as OnUnitInactiveSec in seconds")
+        self.assertGreaterEqual(bs.KEEP_S, int(m.group(1)) * int(m.group(2)) + int(tick.group(1)))
 
     def test_the_wall_counts_down_to_an_eta(self):
         """The countdown is the wall's: actNote turns a running act's `eta` into "N left". A

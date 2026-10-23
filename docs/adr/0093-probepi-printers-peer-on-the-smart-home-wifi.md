@@ -152,3 +152,28 @@ from probepi to msa2, which Daniel ruled out. **Landed 2026-10-22** as architect
 print's lane counting down on the live page, and a wrong code drawn red on the wall and said once on
 ntfy, the red gone at the next read with the right one; the print's finish reached the hub's feed as
 its lap. Task: [[probepi-wall]].)*
+
+*(Amended 2026-10-23 #3 — **a print is followed: the look that finds it stays on the line until it
+ends.** Session #3 of [[probepi-follow-ons]], on the agent's proposals (Daniel: *"2. yes lets stay
+connected when we print."*, *"3. I have a lot of printer downtime, hence a "every 5min" check will
+cause a lot of overhead only to then display nothing on the wall."*, *"4. we can go with 30s, prints
+move slow after all"*, *"5. yes."*). Amendment #2's five-minute looks left a running print's bar,
+layer and end up to five minutes old on the wall, plus msa2's minute. An idle printer is still looked
+at every 15 min, hanging up between looks; a look that finds a print under way no longer hangs up —
+it takes every report the printer sends, as it sends it, until the print ends, and then hangs up. The
+printer is asked for its whole state once per print, as Home Assistant's ha-bambulab asks only when
+it connects. A follow that loses the line or hears nothing for a minute hangs up, and the print is
+looked at and followed again five minutes later — never more often than amendment #2's looks. The
+record says each follow, since when, and when and why it ended. `bambu-stats` fetches every 30 s, and
+says the step a preparing printer is on (`stg_cur`) in Bambu Studio's own words where `layer 0`
+stood. **Measured before the build** (2026-10-23, from probepi with the reader's own credentials):
+the H2D, printing, sent its whole state — 24 KB — 111 times in 121 s, about 2 % of probepi's CPU to
+take, while NixMain's Bambu Studio kept its own connection; the A1, idle, took four MQTT clients at
+once — that seat's Bambu Studio and three of probepi's — and refused a fifth at the TLS handshake
+without dropping any of the four, so a followed A1 print leaves three for seats. Rejected: a look
+every minute — a full-state request a minute, which the community's notes advise against more often
+than every five on the P1 class the A1 resembles; a connection held always — it would cut the
+quarter hour a print can take to appear, at the cost of the H2D's 24 KB a second around the clock
+and one of the A1's four slots, for a start lag Daniel keeps; the bar gliding toward the printer's
+end between looks — a prediction where the printer's own percent can be had. Task:
+[[printer-progress-pace]].)*

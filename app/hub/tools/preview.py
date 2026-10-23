@@ -506,12 +506,16 @@ def scenario_print(fx):
       A1    Benchy                                      finished a minute ago — the lap, green
       P1S   Gridfinity_Bin_3x2                          paused by the printer with an error —
                                                         red, standing, the layer it stopped on
+      X1C   Tool_Holder_Plate_2                         preparing, 0 % of 210 layers — its step
+                                                        in Bambu's words where layer 0 would
+                                                        stand, and its end ([[printer-progress-
+                                                        pace]])
       msa2  a face the wall does not know              the ordinary lane, two stations, as if
                                                         it had named no face
 
-    P1S is no printer of the estate's: a third name, so that a paused print stands beside the
-    other two. The last record is written here on purpose — it is the contract's fallback,
-    not bambu-stats' output.
+    P1S and X1C are no printers of the estate's: more names, so that a paused print and one
+    that prepares stand beside the other two. The last record is written here on purpose — it
+    is the contract's fallback, not bambu-stats' output.
     """
     bs = _bambu_collector()
     host = fx["host"]
@@ -532,6 +536,9 @@ def scenario_print(fx):
         "p1s": printer("P1S", now - 120, gcode_state="PAUSE", mc_percent=61,
                        mc_remaining_time=48, layer_num=88, total_layer_num=140, task_id="77",
                        subtask_name="Gridfinity_Bin_3x2", print_error=0x07008011),
+        "x1c": printer("X1C", now, gcode_state="RUNNING", mc_percent=0, mc_remaining_time=148,
+                       layer_num=0, total_layer_num=210, task_id="8915", print_error=0,
+                       stg_cur=74, subtask_name="Tool_Holder_Plate_2"),
     }}
     payload, _, _ = bs.run("fixture", {}, now, fetch=lambda url: report)
     assert payload["read"] == {"verdict": "read"} and not payload["degraded"], payload

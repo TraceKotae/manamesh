@@ -148,7 +148,7 @@ RECORDING_STATS = "/var/lib/recording-stats/latest.json"
 # Gatus is red). Relayed on the same terms as kestra-stats above; its records are contract
 # lanes already, so they join `jobs` rather than earning a section of their own.
 STATUSPAGE_STATS = "/var/lib/statuspage-stats/latest.json"
-# The 3D printers' prints (hosts/msa2/bambu-stats.nix, 1-min timer), which probepi reads from the
+# The 3D printers' prints (hosts/msa2/bambu-stats.nix, 30-s timer), which probepi reads from the
 # printers' own MQTT ([[probepi-wall]]). Relayed on the same terms as statuspage-stats above:
 # contract lanes already, each naming its printer as the host.
 BAMBU_STATS = "/var/lib/bambu-stats/latest.json"

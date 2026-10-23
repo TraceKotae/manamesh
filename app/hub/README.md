@@ -1284,11 +1284,13 @@ row, and the last open incident resolving, which is exactly the summary that dro
 never become its lap. The fixture that pins it is that day's document.
 
 ⭐ **The 3D printers are the fourth producer — the first with a face of its own**
-([[probepi-wall]], 2026-10-22; the face, [[printer-lane-room]], 2026-10-23). probepi looks at each
-Bambu printer over its own MQTT — every 15 min while it is idle, every 5 min while it prints
-(Daniel) — and serves what it saw on its facts port; `bambu-stats` (`hosts/msa2/bambu-stats.nix`)
-fetches that every minute and emits contract records hoststats relays into `jobs`. So a print
-appears up to 15 min after it starts, and its end is seen up to 5 min late. A print is a record
+([[probepi-wall]], 2026-10-22; the face, [[printer-lane-room]], 2026-10-23; followed,
+[[printer-progress-pace]], 2026-10-23). probepi looks at each Bambu printer over its own MQTT every
+15 min while it is idle, and a look that finds a print follows it — stays on the line and takes the
+printer's own reports until the print ends (Daniel) — and serves what it saw on its facts port;
+`bambu-stats` (`hosts/msa2/bambu-stats.nix`) fetches that every 30 s and emits contract records
+hoststats relays into `jobs`. So a print appears up to 15 min after it starts, and from then on its
+bar, its layer and its end trail the printer by at most about 40 s, its end as well. A print is a record
 whose host is the printer, with one act, `print`: its fill is the printer's own percent (Daniel,
 2026-10-22), and its `eta` is the end the printer expects (*"a countdown on the wall is 100% ok for
 this. The "end time" of a print doesnt change by much."*). Drawn as a lane that was one station —
@@ -1300,7 +1302,9 @@ under it the track is one full-width bar at the printer's percent, pulsing while
 the percent and the time left beside it as the gpu meter's figures (`24 %  1h 32m left`, hours
 and minutes); and under the bar the line `layer 13 of 52 · ends 12:22` — the end as the wall's
 clock time, its day named when it is not today's. Preparing and paused lead that line with their
-word. A finished print is finished work: `ended` is the moment probepi saw the state change, and
+word, and so does the step the printer is on while it heats, levels, checks or changes filament —
+in Bambu Studio's own words (`STEPS`), `heatbed surface foreign object detection · ends 14:57` —
+which stands where `layer 0 of 210` would before the first layer. A finished print is finished work: `ended` is the moment probepi saw the state change, and
 the wall holds it three minutes as `✓ done · 22:49`, its bar full and receded; a stopped or
 cancelled one laps the same way, crossed — `stopped · 11:23`. An ended print carries no layer:
 the printer's is no longer the print's, and the H2D zeroes it at a stop (layer 8 of 102 four
@@ -1951,12 +1955,14 @@ tests cannot see. Its assertions were forced red the same way: breaking the dark
 `bad` and giving the download a `k/n` fails exactly the two that name them.
 
 ⭐ **`print` is the first face's gate** ([[printer-lane-room]]). bambu-stats' own `run()` reads one
-probepi report — the H2D printing, the A1 just finished, a third printer paused by an error — and
-the page draws what it emits, beside a record that names a face this file does not know. It asserts
-the room as the eye reads it: the whole name uncut where the track starts, the bar and its figures
-spanning the track every lane has, the bar at the printer's percent, the figures and the line under
-the bar, the lap and the standing red — and that the unknown face is the ordinary lane. Each of its
-assertions went red once against a deliberate break, in the page or the stylesheet.
+probepi report — the H2D printing, the A1 just finished, a third printer paused by an error, a fourth
+preparing on a step of its own — and the page draws what it emits, beside a record that names a face
+this file does not know. It asserts the room as the eye reads it: the whole name uncut where the
+track starts, the bar and its figures spanning the track every lane has, the bar at the printer's
+percent, the figures and the line under the bar, the lap and the standing red, the step where layer
+0 would stand ([[printer-progress-pace]]) — and that the unknown face is the ordinary lane. Each of
+its assertions went red once against a deliberate break, in the page, the stylesheet or the
+collector.
 
 ⭐ **`load` is `ends`' sibling for msa2's timers**, and it is built the same way: no row in it
 is written by hand. `preview.scenario_load` hands hoststats' own parsers the two outputs
