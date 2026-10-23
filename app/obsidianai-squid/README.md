@@ -54,6 +54,11 @@ Daniel's D3 (2026-10-23, *"as recommended"*):
 - **An address is written nowhere but the list** — no journal line, no state file, no Gatus text
   names one. Interfaces name them (`pe-wan1_poe`, `inf.7` on 2026-10-23).
 - The router's rule stays as the second layer.
+- **To fire the refusal by hand** (done 2026-10-23): stop the pod, move the list aside, start the pod
+  with `systemctl start --job-mode=ignore-dependencies manamesh-pod-obsidianai-squid` — it refuses, by
+  name — then `systemctl start obsidianai-squid-router`, which writes the list and starts the pod. A
+  plain start pulls the reader in first, which writes the list again; and a runtime mask does not hold
+  a NixOS unit back — its file in `/etc` outranks one in `/run`.
 
 ## Each run's name
 

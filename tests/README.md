@@ -25,6 +25,13 @@ What the gate *can* run is the cheap half, and it does: `vaultwarden-invariants`
 owner match, and that the vault's secret is read from an in-container sops path rather
 than a host one. The VM tests prove the behaviour; the eval check pins the declaration.
 
+**A check that runs a program in its build sees two different worlds.** In a sandboxed build — a
+workstation's — it has no network at all; on the forge's runner it has the job's network, and the
+runner is busy. Measured 2026-10-23 with `checks.obsidianai-doors`: its control rows, which NixMain's
+sandbox answered 503, connected to the internet on the runner, and a stand-in server started in the
+background was not yet listening 10 ms after the server under test answered. So a check holds with a
+network and without one, and waits for every helper it starts before it asks anything.
+
 ## What each one is for
 
 - **`vw-state-ownership.nix`** — the lane-1 state handover
