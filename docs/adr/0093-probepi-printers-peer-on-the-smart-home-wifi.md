@@ -254,4 +254,10 @@ two minutes that the report has not seen is a `degraded` note on the wall, the c
 signal: no new still will come. Rejected: the GET msa2 already makes carrying the word — a side effect
 on a method HTTP keeps safe; msa2 sending the demand's age for probepi to judge — the server would keep
 what a request said; telling probepi only while a print's lane is on the wall — a newly found print
-would wait one more run for its first still. Task: [[printer-stills-when-watched]].)*
+would wait one more run for its first still. **Landed 2026-10-23** as manamesh !1302 (`34aaba5e`,
+applied on msa2 at 22:43Z) and architecture/probepi !14 (`b2c683c`, booted through its trial at
+22:54Z). **Fired:** before probepi's half landed, its server's 501 put the `degraded` note on the
+live page; with the home page open nowhere, the H2D's still due at 23:09:40Z was skipped while a
+seat watching that camera stayed live and the print's steps moved on the wall's lane; the page open
+again, a still was taken 5 s after its first request and was on the live page within a minute.
+Task: [[printer-stills-when-watched]].)*
