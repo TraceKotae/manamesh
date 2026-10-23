@@ -1,0 +1,49 @@
+# app/obsidianai-squid — the agent box's one way to the public web (ADR-0095 §4; README.md).
+#
+# A pod with NO sidecar (`sidecar = false` in hosts/msa2/services.nix): it has no mesh identity and
+# no published port, so nothing on the mesh, the LAN or another pod reaches it — only msa2's own
+# host does, over this pod's bridge. From session 21 a box reaches it through a relay on msa2; until
+# then its one caller is the doors' check (hosts/msa2/obsidianai-doors.nix). What squid refuses is
+# ./config/squid.conf; msa2's container fences (hosts/msa2/container-egress.nix) stand behind it.
+services:
+  # squid as uid 1900 (a uid of its own, the 100-step convention after silverbullet-sync's 1800),
+  # read-only, no capabilities and no way to gain one. `init: true` reaps the auth helpers squid
+  # starts and hands on the signals msa2 sends: SIGHUP when the router's list changes, SIGUSR1
+  # when the logs are rotated. No health check of docker's: the doors' row asks it every 15
+  # minutes, and a crash loop reds hosts_msa2 as obsidianai-squid-restarting (ADR-0033).
+  squid:
+    image: ${OBSIDIANAI_SQUID_IMAGE:?store-built image — set by the pod unit (modules/service-pod.nix images, ADR-0075)}
+    container_name: obsidianai-squid
+    init: true
+    user: "1900:1900"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 512m
+    volumes:
+      - ./config/squid.conf:/etc/squid/squid.conf:ro
+      # each run's name and apr1 hash — root writes it on msa2, squid reads it (tmpfiles, root:1900 0750)
+      - /run/obsidianai-squid/logins:/logins:ro
+      # the router's global addresses, written by obsidianai-squid-router (root:1900 0750)
+      - /var/lib/obsidianai-squid/router:/router:ro
+      # access.log and cache.log, squid's own (1900:1900 0700), rotated by msa2's logrotate
+      - /var/log/obsidianai-squid:/var/log/squid
+    networks:
+      default:
+        ipv4_address: ${OBSIDIANAI_SQUID_ADDRESS:?declared once in hosts/msa2/obsidianai-doors.nix}
+    restart: unless-stopped
+    # NO `ports:` — nothing is published.
+
+# A network of its own at a declared address (hosts/msa2/obsidianai-doors.nix), so the check and
+# session 21's relays name squid from one place. IPv4 alone: docker gives a network no IPv6 unless
+# asked, so no IPv6 address — the house's or anyone's — is in squid's reach.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${OBSIDIANAI_SQUID_SUBNET:?declared once in hosts/msa2/obsidianai-doors.nix}

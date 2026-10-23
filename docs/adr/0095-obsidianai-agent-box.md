@@ -1,8 +1,9 @@
 # 95. obsidianai's agent runs in a small VM of its own, one per run, behind two doors
 
-- Status: Proposed — Daniel's calls of 2026-10-23, in the design session (session 5 of
-  [[obsidianai-agent-sandbox]], whose Log carries his words beside each call). The build is that
-  goal's sessions 20–27; each landing amends the ADRs it changes.
+- Status: Accepted — Daniel's calls of 2026-10-23, in the design session (session 5 of
+  [[obsidianai-agent-sandbox]], whose Log carries his words beside each call); accepted at the start
+  of session 20 (*"accept now."*). The build is that goal's sessions 20–28; each landing amends the
+  ADRs it changes, and is noted under "Built" below.
 - Date: 2026-10-23
 - Deciders: Daniel
 - Amends, as the build lands: [0030](0030-obsidianai-assistant.md) (where the agent runs, its
@@ -173,3 +174,20 @@ the subscription, and everything it reads goes to Anthropic (ADR-0030).
   to enforce.
 - **A working copy per conversation** — more disk and a tree carried dirty between runs; a worktree
   per run starts from `main` every time.
+
+## Built
+
+- **§4, the two doors — session 20, 2026-10-23** ([[obsidianai-way-out-declared]]). squid
+  (`app/obsidianai-squid`) and the gateway (`app/obsidianai-gateway`) run on msa2 as pods with no
+  sidecar (ADR-0080's amendment of this date), on uids 1900 and 2000, at addresses declared once in
+  `hosts/msa2/obsidianai-doors.nix`. squid refuses the router's own global addresses from a list read
+  from the router's SNMP every five minutes, and does not start without one (Daniel's D3). The token
+  reaches nginx as a copy the pod's unit makes at each start into a folder in memory, never an
+  environment variable (D1, *"copy"*); it is the third encrypted copy of the subscription token.
+  Each run's credentials are files root writes and the doors read again — the gateway reloaded by a
+  path unit, so the launcher needs no docker socket. Two refinements on the rig's gateway: POST
+  alone on its two paths, and the API's name resolved as it moves. Its failure signal is the row
+  `services_obsidianai-doors` (msa2's `obsidianai-doors-check`, every 15 minutes) and the gate's
+  `checks.obsidianai-doors`, which runs both configurations against a stand-in API. Todoist through
+  the gateway is a task of its own, [[obsidianai-gateway-todoist]] (session 28; D2, *"b"*). No box
+  uses the doors before session 21, which records their relays as ADR-0068's local paths.

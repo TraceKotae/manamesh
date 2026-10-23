@@ -641,6 +641,44 @@
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
 
+        # The agent box's two doors (ADR-0095 §4; the row services_obsidianai-doors): squid and nginx,
+        # msa2's own builds — the ones the doors' images carry — run here on the pods' own files
+        # against a stand-in API behind TLS: every refusal before a connection, the router's list, a
+        # name with a public and a loopback address, the token put in a stand-in's place, a reload's
+        # new list, a certificate from the wrong CA. A press that moves either program into reading a
+        # line differently reds its own merge request. Then the check's, the router reader's and the
+        # credential files' every branch against fakes, and msa2's rendered arguments parsed by the
+        # check's own parser. The router reader imports the gear watch's SNMP code, never a copy.
+        obsidianai-doors =
+          let pkgs = self.nixosConfigurations.msa2.pkgs;
+          in pkgs.runCommand "obsidianai-doors-tests"
+            {
+              nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gnugrep pkgs.gnused ];
+              env.PYTHONDONTWRITEBYTECODE = "1";
+              env.PYTHONPATH = "${./hosts/msa2/lan-gear-doors}";
+              env.OBSIDIANAI_DOORS_CHECK_ARGS = self.nixosConfigurations.msa2.config.manamesh.obsidianaiDoors.checkArgs;
+              env.SQUID_PKG = "${pkgs.squid}";
+              env.NGINX_PKG = "${pkgs.nginx}";
+              env.PYTHON_PKG = "${pkgs.python3}";
+              env.OPENSSL_PKG = "${pkgs.openssl.bin}";
+              env.CURL_PKG = "${pkgs.curl.bin}";
+              env.SQUID_CONF = "${./app/obsidianai-squid/config/squid.conf}";
+              env.NGINX_CONF = "${./app/obsidianai-gateway/config/nginx.conf}";
+              env.FORWARD_CONF = "${./app/obsidianai-gateway/config/forward.conf}";
+              env.UPSTREAM_PY = "${./hosts/msa2/obsidianai-doors/stand_in_api.py}";
+            } ''
+            cd ${./hosts/msa2/obsidianai-doors}
+            ${pkgs.python3}/bin/python3 -m unittest discover -v .
+            bash ./doors-configs-test.sh
+            touch $out
+          '';
+
+        # ...and the one branch the doors check's shell adds: a checker that crashed is said on the
+        # row at once, and the unit never fails over a push.
+        obsidianai-doors-report = import ./hosts/msa2/obsidianai-doors-report-tests.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        };
+
         # The mesh canary's probe (ADR-0072), every branch against a stub docker — above all
         # the one that was the live behaviour until 2026-10-05: a request that is answered
         # while the canary has no route of its own must not be made, let alone count.

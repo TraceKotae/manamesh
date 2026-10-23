@@ -248,6 +248,8 @@ creation_rules:
   # claude's container-side secret (the OAuth token): the CONTAINER key decrypts unattended,
   # msa2 is not a recipient. The host-side copy of the same token stays in
   # app/claude/secrets.yaml for obsidianai's pod template until its own migration.
+  # ⚠ The same token is also in app/obsidianai/secrets-container.yaml and
+  # app/obsidianai-gateway/secrets.yaml — a renewal edits all three (app/obsidianai/runbook.md).
   - path_regex: app/claude/secrets-container\.yaml$
     key_groups:
       - age: [*ctr_claude, *yubikey1, *yubikey2, *breakglass]
@@ -260,7 +262,9 @@ creation_rules:
   # (its own, claude's shared OAuth token, mailmesh's Google trio): the CONTAINER key decrypts
   # unattended, msa2 is not a recipient. ⚠ mailmesh_google_client_id/_secret live here AND in
   # app/mailmesh/secrets.yaml (kestra, a permanent pod) — encrypted twice for good (Daniel,
-  # 2026-08-30); a rotation edits both files.
+  # 2026-08-30); a rotation edits both files. ⚠ claude_code_oauth_token lives here, in
+  # app/claude/secrets-container.yaml AND in app/obsidianai-gateway/secrets.yaml — a renewal
+  # edits all three.
   - path_regex: app/obsidianai/secrets-container\.yaml$
     key_groups:
       - age: [*ctr_obsidianai, *yubikey1, *yubikey2, *breakglass]
@@ -321,6 +325,15 @@ creation_rules:
   # YubiKey. One reader, the pod on msa2; the admin set recovers. Fold into app/silverbullet/secrets.yaml
   # at the next attended sops session.
   - path_regex: app/silverbullet/secrets-gitlab\.yaml$
+    key_groups:
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
+  # The agent box's gateway (app/obsidianai-gateway, ADR-0095 §4): the subscription token alone —
+  # the THIRD copy of claude_code_oauth_token, beside app/claude/secrets-container.yaml and
+  # app/obsidianai/secrets-container.yaml; a renewal edits all three (app/obsidianai/runbook.md).
+  # msa2 decrypts it unattended and renders the nginx line the gateway's unit copies into its
+  # seat; the admin set recovers. The catch-all below names the same keys: this rule is here for
+  # the copies' names.
+  - path_regex: app/obsidianai-gateway/secrets\.yaml$
     key_groups:
       - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # Per-service pod secrets co-located in app/<svc>/secrets.yaml (ADR-0009-amended /

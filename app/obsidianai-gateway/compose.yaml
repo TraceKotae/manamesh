@@ -1,0 +1,50 @@
+# app/obsidianai-gateway — the model's door for the agent's box: nginx holding the subscription token
+# (ADR-0095 §4; README.md).
+#
+# A pod with NO sidecar (`sidecar = false` in hosts/msa2/services.nix): no mesh identity and no
+# published port, so only msa2's own host reaches it, over this pod's bridge. From session 21 a box
+# reaches it through a relay on msa2; until then its one caller is the doors' check
+# (hosts/msa2/obsidianai-doors.nix). What it answers is ./config/nginx.conf and ./config/forward.conf.
+services:
+  # nginx as uid 2000 (a uid of its own, the 100-step convention; no host account or process may
+  # share it — through /proc/<pid>/root a process of the same uid reads what is bound in here),
+  # read-only, no capabilities and no way to gain one. The token is in no environment variable:
+  # the pod's unit copies the sops-rendered include into /run/obsidianai-gateway/secret at every
+  # start (Daniel, D1: "copy"), so docker's own record of this seat holds none of it. No health
+  # check of docker's: the doors' row asks it every 15 minutes, and a crash loop reds hosts_msa2
+  # as obsidianai-gateway-restarting (ADR-0033).
+  gateway:
+    image: ${OBSIDIANAI_GATEWAY_IMAGE:?store-built image — set by the pod unit (modules/service-pod.nix images, ADR-0075)}
+    container_name: obsidianai-gateway
+    user: "2000:2000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 256m
+    volumes:
+      - ./config/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./config/forward.conf:/etc/nginx/forward.conf:ro
+      # the token's one line, a copy in memory made by the pod's unit (2000:2000, 0400) — never a
+      # bind of a path sops manages, which would go stale at a rotation
+      - /run/obsidianai-gateway/secret:/secret:ro
+      # each run's stand-in and name — root writes it on msa2, a reload follows (2000:2000, 0700)
+      - /run/obsidianai-gateway-standins:/standins:ro
+      # access.log and error.log, nginx's own (2000:2000 0700), rotated by msa2's logrotate
+      - /var/log/obsidianai-gateway:/var/log/nginx
+    networks:
+      default:
+        ipv4_address: ${OBSIDIANAI_GATEWAY_ADDRESS:?declared once in hosts/msa2/obsidianai-doors.nix}
+    restart: unless-stopped
+    # NO `ports:` — nothing is published.
+
+# A network of its own at a declared address (hosts/msa2/obsidianai-doors.nix), IPv4 alone.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${OBSIDIANAI_GATEWAY_SUBNET:?declared once in hosts/msa2/obsidianai-doors.nix}

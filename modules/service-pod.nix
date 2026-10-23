@@ -15,7 +15,8 @@
 #     sharing an image take turns loading it (a lock per image, see `loadImages`).
 #   * the netbird SIDECAR rides that same seat, appended to EVERY pod here rather
 #     than declared per pod (modules/netbird-sidecar-image.nix, [[netbird-sidecar-drv]]):
-#     one drv, one bump, every pod — and a new pod cannot forget it.
+#     one drv, one bump, every pod — and a new pod cannot forget it. The one way out is
+#     `sidecar = false`, for a pod with no mesh identity at all (`sidecarImage` below).
 #   * the STOP LEASH: how long a container gets to stop before docker forces it.
 #     One number for the estate, raised per pod by its own compose file, and the
 #     unit's TimeoutStopSec derived from it — see `stopLeash` below.
@@ -34,10 +35,11 @@ let
 
   # The mesh sidecar every pod runs (ADR-0003 pattern, ADR-0075 mechanism). It is
   # appended HERE rather than declared 24 times in services.nix, because 24 copies of
-  # one line in nix is the same disease as 25 copies in compose — just relocated. Not
-  # an option and not opt-out-able: every pod in this estate has a sidecar (checked
-  # 2026-08-28, all 24), and an option with no user is scaffolding. The day a
-  # sidecar-less pod exists, THAT is when it earns a flag.
+  # one line in nix is the same disease as 25 copies in compose — just relocated. Every
+  # service pod has one; it is opted out of only by `sidecar = false`, which waited for
+  # its first user (an option with no user is scaffolding) and got it on 2026-10-23: the
+  # obsidianai agent's two doors (ADR-0095 §4), pods with no mesh identity at all, which
+  # only msa2's own host reaches. The default keeps every other pod's unit as it was.
   sidecarImage = import ./netbird-sidecar-image.nix { inherit pkgs; };
 
   # Where every pod unit's loader takes its per-image lock (see `loadImages`). One path for
@@ -211,7 +213,7 @@ let
       # makes the skip below correct rather than merely fast.
       # Rendered as <NAME>_IMAGE=name:tag for compose to ''${VAR}-interpolate; a failed
       # load fails the unit loudly, which is the deploy health gate's signal.
-      allImages = pod.images ++ [ sidecarImage ];
+      allImages = pod.images ++ lib.optional pod.sidecar sidecarImage;
 
       imageEnv = lib.listToAttrs (map
         (drv: lib.nameValuePair
@@ -491,6 +493,18 @@ in {
           '';
         };
 
+        sidecar = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = ''
+            Whether the pod gets the estate's mesh sidecar — its own peer (ADR-0003), the
+            shape of every service. false is for a pod with no mesh identity at all, which
+            only msa2's own host reaches: the obsidianai agent's doors (ADR-0095 §4) are the
+            first. The sidecar's image is then neither loaded nor a restart trigger, and an
+            assertion refuses such a pod a setup key or a compose line naming that image.
+          '';
+        };
+
         gpu = lib.mkOption {
           type = lib.types.bool;
           default = false;
@@ -677,6 +691,20 @@ in {
             manamesh.pods.${name}: gpu = true, but its compose.yaml names another /dev/dri
             source than the declared card: ${lib.concatStringsSep " | " (otherDriSources pod)}
           '';
+        }
+      ])
+      enabledPods)
+    # A pod with no sidecar (`sidecar = false`) is asked for nothing of a mesh identity.
+    ++ lib.concatLists (lib.mapAttrsToList
+      (name: pod: lib.optionals (!pod.sidecar) [
+        {
+          assertion = pod.netbird.keyFile == null
+            && lib.all (i: i.netbird.keyFile == null) (lib.attrValues pod.instances);
+          message = "manamesh.pods.${name}: sidecar = false, but a netbird.keyFile is set — a pod with no sidecar has no mesh identity to enroll (modules/service-pod.nix).";
+        }
+        {
+          assertion = builtins.match ".*[$][{]NETBIRD_IMAGE.*" (composeText pod) == null;
+          message = "manamesh.pods.${name}: sidecar = false, but its compose.yaml names \${NETBIRD_IMAGE} — that image is not loaded for this pod, so the seat could never start (modules/service-pod.nix).";
         }
       ])
       enabledPods)

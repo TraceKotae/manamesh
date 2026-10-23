@@ -149,6 +149,15 @@ reserves a sidecar-less flag for the first pod that needs none. Like the amendme
 speaks to setting up an app, not to what already runs: *"This does not mean I want to migrate
 existing lane 1 containers."*
 
+**Amended 2026-10-23 ([ADR-0095](0095-obsidianai-agent-box.md) §4) — the first pods with no
+sidecar.** obsidianai's agent box reaches the world through two doors, squid and the gateway that
+holds the subscription token, and Daniel's design took them as pods in container-land with no mesh
+identity (ADR-0095, *"B block ok"*): nothing on the mesh, the LAN or another pod reaches them — msa2's
+own host does, over their bridges. So they are the first users of the flag the amendment above
+reserved, `sidecar = false` (`app/obsidianai-squid`, `app/obsidianai-gateway`): the sidecar's image is
+neither loaded nor a restart trigger for such a pod, and an assertion refuses it a setup key or a
+sidecar seat. A pod that anyone else has to reach is a service and keeps its sidecar.
+
 **Named lane-2 residents, decided now**: gitlab + gitlab-runner (Daniel — omnibus
 buys upgrade machinery and support), kestra (its exec sandbox *is* a container
 runtime), ytqueue, foundryvtt + minecraft (third-party-flake bodies plus the

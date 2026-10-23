@@ -1403,6 +1403,33 @@ external-endpoints:
         success-threshold: 1
         description: "vault and twin: a file turned away, a failing pass, an unheard push or a tree not drawn — see app/silverbullet-sync/README.md"
 
+  # obsidianai's doors — the agent box's way out (squid) and its door to the model (the gateway that
+  # holds the subscription token), two pods on msa2 with no mesh identity, so nothing here can probe
+  # them (ADR-0095 §4; app/obsidianai-squid/README.md, app/obsidianai-gateway/README.md). msa2's
+  # obsidianai-doors-check asks them every 15 minutes what they let through and pushes the answer: a
+  # refusal that no longer holds (squid-passed-<what>, squid-reached-<what>), the router's own
+  # addresses no longer refused or their list older than 15 minutes (router-list-<N>m-old, Daniel's
+  # D3), a gateway that answers what it should refuse (gateway-…), the token somewhere but the
+  # gateway's copy (token-in-…), a door reached from anywhere but msa2 itself (reached-from-…), or a
+  # door that does not answer msa2 (squid-down, gateway-down). A look that could not be made is held
+  # one look and red by name after (unread-<N>m-…); checker-crashed is the check itself. The tokens
+  # never carry an address of the router's. A missed heartbeat = msa2 down / the check not running.
+  # Push key = services_obsidianai-doors.
+  - name: obsidianai-doors
+    group: services
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 31m          # the check pushes every ~15m and holds one unread look; >31m = it stopped
+    alerts:
+      - type: email
+        failure-threshold: 1
+        success-threshold: 1
+        description: "One of the obsidianai agent box's doors on msa2 lets through what it should refuse, has stopped answering, or the router's address list squid refuses has gone stale; the token is named in the error. Read `journalctl -u obsidianai-doors-check -b` on msa2 — every row is there — and app/obsidianai-squid/README.md or app/obsidianai-gateway/README.md."
+      - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
+        description: "obsidianai's doors: a refusal that no longer holds, a door down, or the router's list stale — journalctl -u obsidianai-doors-check on msa2"
+
   # recording lane — is a recorded session stuck for good (ADR-0027's 2026-10-07 amendment, the
   # tts-lane mold)? The wall shows a failed transcription red for three minutes, and only while it is
   # watched; this row is the state that stays. msa2's `recording-lane-reporter` asks the campaigns

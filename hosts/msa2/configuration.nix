@@ -43,6 +43,7 @@
     ./container-fence-reporter.nix # ask the container fence whether it holds — its hooks, one real knock — and push that to Gatus (ADR-0068)
     ./lan-accept-reporter.nix # read every box's LAN-side firewall back with the gate's walk and push the verdict to Gatus (ADR-0068 #9)
     ./lan-gear-doors.nix # look at the network gear's doors from 28, read every lookout's look hourly, page a door that answers off the record (ADR-0004 #7)
+    ./obsidianai-doors.nix # the agent box's two doors: their addresses, the router's list squid refuses, the gateway's token copy, each run's credentials, their logs and the check (ADR-0095 §4)
     ./ytqueue-lane-reporter.nix # push ytqueue queue health (wedged serial lane) to Gatus (ADR-0042)
     ./recording-lane-reporter.nix # push whether a recorded session is stuck for good (a failed transcription, notes never asked for or given up on) to Gatus (ADR-0027)
     ./silverbullet-sync-reporter.nix # push what silverbullet-sync's passes found (a file turned away, a failing pass, an unheard push) to Gatus (ADR-0092)

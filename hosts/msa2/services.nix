@@ -1372,6 +1372,25 @@
   systemd.services.manamesh-pod-silverbullet-sync.environment.SILVERBULLET_SYNC_FENCE =
     "${(import ./silverbullet-sync-fence.nix { inherit config pkgs; }).script}";
 
+  # The obsidianai agent box's two doors (ADR-0095 §4; [[obsidianai-way-out-declared]]): squid, the
+  # box's one way to the public web, and the gateway that holds the subscription token. The first
+  # pods with NO sidecar (modules/service-pod.nix `sidecar = false`): no mesh identity, no published
+  # port, only msa2's own host reaches them. What surrounds them on the host — their addresses, the
+  # router's list squid refuses, the gateway's token copy, each run's credentials, the logs and the
+  # check — is ./obsidianai-doors.nix. Stateless but for 30 days of logs: no backup.
+  manamesh.pods.obsidianai-squid = {
+    enable = true;
+    dir = ../../app/obsidianai-squid;
+    sidecar = false;
+    images = [ (import ../../app/obsidianai-squid/image.nix { inherit pkgs; }) ];
+  };
+  manamesh.pods.obsidianai-gateway = {
+    enable = true;
+    dir = ../../app/obsidianai-gateway;
+    sidecar = false;
+    images = [ (import ../../app/obsidianai-gateway/image.nix { inherit pkgs; }) ];
+  };
+
   # kestra — workflow orchestration (app/kestra/, ADR-0041), replacing the unused n8n. H2S pod (the
   # nextcloud/n8n shape: sidecar + postgres + app + nginx). DB + Kestra internal storage on NVMe
   # (/var/lib/kestra, tmpfiles above); nothing on the NAS. Daniel-only inbound (acc_kestra -> :443). The

@@ -592,9 +592,11 @@ not stop is its own user: the agent runs as the worker's uid, can write the allo
 Bash — [[obsidianai-agent-sandbox]], the goal that redesigns the box it runs in. The rig that tried
 that box two ways, a small VM and a hardened docker container, is [`tools/rig/`](tools/rig/README.md):
 a measurement by hand, and nothing this service runs. The design it led to is
-[ADR-0095](../../docs/adr/0095-obsidianai-agent-box.md), Proposed: a small VM per run, behind squid
-and a gateway that holds the token. Until its cutover (that goal's session 25) this section holds
-as written.
+[ADR-0095](../../docs/adr/0095-obsidianai-agent-box.md), Accepted: a small VM per run, behind squid
+and a gateway that holds the token. The two doors stand on msa2 since 2026-10-23 —
+[`app/obsidianai-squid`](../obsidianai-squid/README.md) and
+[`app/obsidianai-gateway`](../obsidianai-gateway/README.md) — and no box uses them yet. Until the
+cutover (that goal's session 25) this section holds as written.
 
 ## Build & ops
 
@@ -624,4 +626,5 @@ as written.
 ## Estate graph
 
 - Consumed by: [dnd-pipeline](../../docs/dnd-pipeline/README.md) (git)
+- Components: [obsidianai-gateway](../obsidianai-gateway/README.md), [obsidianai-squid](../obsidianai-squid/README.md)
 <!-- graph:end -->
