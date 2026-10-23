@@ -404,3 +404,32 @@ Two facts decided the shape, both measured 2026-08-28:
   by press, sops-nix included — the lists became `[ ]`, the vendor guard is by name and
   unaffected; [[pi-repos-resolve-all-inputs]])*. watchpi (mainline) has no vendor input
   and is untouched.
+
+## Amendment (2026-10-23): every merge pokes the builder, no poke is swallowed, and the box is poked when it is served ([[pi-repos-builder-poke]], [[pi-lane-poke-absorbed]], [[pi-lane-poke-before-served]])
+
+Decision 2 calls `manamesh-builders` "the same topic the Pi repos' merges already poke" and
+says "No per-repo webhook changes". The premise held for wallpi's repo and forgepi's alone:
+watchpi's and buildpi's never had the hook and probepi's joined the lane without one, so their
+merges waited for the fallback tick or a hand poke (measured 2026-10-23: probepi !10 merged at
+10:32:49Z and was built on the 10:43:37Z tick). Daniel read the line as a premise, not a ban
+(*"agree"*): the hooks are declared — the forge's in forgepi's `modules/forge-users.nix`, one list
+of its Pi repos, forgepi's own in `hosts/msa2/gitlab-users.nix` — and a repo that joins the lane is
+one more name in that list.
+
+Two holes in the same trigger closed with it:
+
+- **No poke joins a run already going.** buildpi's listener and msa2's fetch listener each
+  `systemctl start`ed a oneshot, and a start while it runs joins it — while the run had read its
+  input once, at its start. Measured in buildpi's journal: 11 of 94 pokes since 2026-09-23 joined
+  a running pass, and in every press's Pi round but one forgepi's was among them (twice costing 15
+  min after a 3-hour pass). Each listener now drops a flag that a systemd path unit
+  (`PathExists=`) acts on; the run takes the flag before it reads anything, and systemd looks
+  again whenever the run ends, so a poke that lands mid-run gets a run of its own. The summon
+  mold (`hosts/msa2/nixcache-poke.nix`) was weighed and not copied: it queues behind a run
+  already going, and still swallows a poke that lands while its own summoned run is in flight.
+- **The box's poke comes from the pass that flips `served`.** msa2's fetch poked `wallpi-deploy`
+  and `forgepi-deploy` the moment its copy finished; the box read `served=false` and deferred a
+  whole tick (receipts 2026-08-25, 10-08, 10-18). buildpi, which writes `served`, now pokes a
+  box's topic in the pass that first says it, after the manifest is written; msa2's fetch only
+  re-pokes the builder. Nothing polls (Daniel). probepi and watchpi cannot reach ntfy and buildpi
+  keeps its tick, so those three land on their own quarter-hour ticks (Daniel: *"ok"*).

@@ -414,8 +414,8 @@ since 2026-10-17 (ADR-0093). All five Pis: a plain reboot boots the committed ge
 
 Since 2026-08-21/22 every aarch64 host rides the **prebuilt
 lane**: `buildpi` clones, **evals and builds** each Pi repo's complete system natively
-(its `pibuilder` module; triggered by the existing `manamesh-builders` poke each Pi
-merge already fires, plus a fallback tick), msa2 pulls the closure over the ssh-ng
+(its `pibuilder` module; triggered by the `manamesh-builders` poke every Pi repo's
+merge fires, plus a fallback tick), msa2 pulls the closure over the ssh-ng
 dispatch lane and GC-roots it (`hosts/msa2/pibuilder-fetch.nix` — in msa2's store =
 served by harmonia, msa2-signed; ADR-0060's one-signer rule unchanged), and the box's
 self-update just **looks its rev up in buildpi's manifest (`:8732`), downloads with
@@ -453,6 +453,18 @@ wait, no alignment hold.
   asserting the manifest's `all_ok`/`stale` rollups.
 - **An unserved rev is a visible defer, never a red on the Pi** — the box logs the
   awaited rev and retries on its tick; the red belongs to the builder.
+- **A merge is built on its poke, and a poked box lands on its poke** (2026-10-23). Every
+  Pi repo's webhook pokes `manamesh-builders` — the forge's repos' are declared in forgepi's
+  `modules/forge-users.nix`, forgepi's own in `hosts/msa2/gitlab-users.nix`; until that day
+  watchpi's, buildpi's and probepi's merges waited for buildpi's 15-min tick
+  ([[pi-repos-builder-poke]]). A poke that lands while buildpi is mid-pass, or msa2's fetch
+  mid-run, gets a pass of its own right after — each listener drops a flag that a systemd
+  path unit (`PathExists=`) acts on — where it used to join the run already going and wait
+  for the next tick: every press's Pi round lost forgepi's poke that way
+  ([[pi-lane-poke-absorbed]]). And the box's own poke (`wallpi-deploy`, `forgepi-deploy`)
+  comes from buildpi, in the pass that first says its system is served; msa2's fetch used to
+  send it seconds earlier, and the box deferred a whole tick ([[pi-lane-poke-before-served]]).
+  probepi, watchpi and buildpi have no topic and land on their own quarter-hour ticks.
 - **Break-glass (the narrowed ADR-0060 invariant)**: a dead msa2/buildpi pauses Pi
   *updates* only. Any Pi can still take an update by hand the old way — clone its
   repo on the box, `nixos-rebuild switch --flake` — or via the watchpi runbook's

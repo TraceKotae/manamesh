@@ -5,13 +5,24 @@
 # the only signer and writer; buildpi holds no key and nothing substitutes from it).
 #
 # Flow: buildpi's pibuilder finishes a target -> publishes the contentless
-# `manamesh-pibuilder` poke -> this box's subscription starts pibuilder-fetch ->
-# it reads buildpi's manifest (:8732, srv_acc_pibuilder_tcp), copies every listed
-# toplevel not yet valid locally over the EXISTING ssh-ng dispatch lane
-# (nixremote@buildpi, host key pinned in hosts/msa2/nixcache.nix), roots it, then
-# (a) re-pokes `manamesh-builders` so buildpi re-checks harmonia and flips that
-# target's `served` flag, and (b) pokes the consumer boxes' own deploy topics so a
-# waiting Pi converges in minutes instead of at its next quarter-hour tick.
+# `manamesh-pibuilder` poke -> this box's subscription flags a fetch and
+# pibuilder-fetch.path starts it -> it reads buildpi's manifest (:8732,
+# srv_acc_pibuilder_tcp), copies every listed toplevel not yet valid locally over the
+# EXISTING ssh-ng dispatch lane (nixremote@buildpi, host key pinned in
+# hosts/msa2/nixcache.nix), roots it, then re-pokes `manamesh-builders` so buildpi
+# re-checks harmonia and flips that target's `served` flag. The box's own poke is
+# buildpi's to send, in the pass that flips it ([[pi-lane-poke-before-served]],
+# 2026-10-23): this unit used to send it the moment its copy finished, seconds before
+# any pass could say `served`, and the box deferred a whole tick — every time measured.
+#
+# ⭐ A POKE NEVER JOINS A FETCH ALREADY RUNNING ([[pi-lane-poke-absorbed]], 2026-10-23).
+# The subscription used to `systemctl start` this oneshot, and a start while a fetch runs
+# JOINS it — and that fetch had read the manifest at its start, so a target buildpi
+# finished meanwhile waited for the next poke or the 30-min timer. Now the subscription
+# only drops a flag; pibuilder-fetch.path (PathExists=) starts the fetch, the fetch takes
+# the flag before it reads the manifest, and systemd looks again whenever a fetch ends —
+# a poke that landed mid-fetch gets a fetch of its own right after. buildpi's pibuilder
+# takes its pokes the same way.
 #
 # Failure posture: an UNREACHABLE manifest exits 0 quietly — a dark buildpi already
 # reds hosts_buildpi and the `pibuilder` Gatus row, and this unit red-ing msa2 for
@@ -42,6 +53,10 @@ let
   builderStore = "ssh-ng://nixremote@100.94.82.208";
   buildersTopic = "https://ntfy.manamesh.org/manamesh-builders";
   root = "/var/lib/pibuilder-fetch";
+  # The poke's flag (header): the subscription creates it, pibuilder-fetch.path starts a
+  # fetch on it, the fetch deletes it first thing. tmpfs — a poke a reboot loses is
+  # covered by the boot timer.
+  pokeFlag = "/run/pibuilder-fetch/poke";
 
   # The estate's bounded wait, harness-proven at BUILD (deploy-pull.nix builds the same
   # derivation; sourcing it here is the second consumer, not a second copy).
@@ -61,6 +76,11 @@ let
     set -uo pipefail
     mkdir -p ${root}/roots
     log() { echo "[pibuilder-fetch] $*"; }
+
+    # Take the poke's flag BEFORE the manifest is read (header): a poke that lands after
+    # this line leaves the flag again, and pibuilder-fetch.path starts a fetch of its own
+    # when this one ends. `rm` without -f is the test and the take in one step.
+    if rm ${pokeFlag} 2>/dev/null; then log "fetch: poked"; else log "fetch: no poke (the timer, or a start by hand)"; fi
 
     # The bounded wait, and the Pi lane's own wording for it: the reader of these lines at
     # 03:00 must be sent to buildpi, never to the forge (the lib's seams exist for that).
@@ -138,19 +158,11 @@ let
     done <<< "$entries"
 
     if [ -n "$fetched" ]; then
-      # Re-poke the builder so it re-reads harmonia and flips `served` in the
-      # manifest (contentless, the poke posture), then wake each consumer box that
-      # has its own deploy topic. All best-effort: the Pis' quarter-hour timers and
-      # buildpi's fallback tick are the backstops.
+      # Re-poke the builder so it re-reads harmonia and flips `served` in the manifest
+      # (contentless, the poke posture) — the pass that flips it pokes the box itself
+      # (header). Best-effort: buildpi's fallback tick is the backstop.
       curl -fsS --max-time 10 -d go ${buildersTopic} >/dev/null \
         || log "builders re-poke missed (buildpi's fallback tick will flip served)"
-      for name in $fetched; do
-        case "$name" in
-          wallpi|forgepi)
-            curl -fsS --max-time 10 -d go "https://ntfy.manamesh.org/$name-deploy" >/dev/null \
-              || log "$name-deploy poke missed (its timer converges it)" ;;
-        esac
-      done
     fi
 
     if [ -n "$fails" ]; then
@@ -190,11 +202,12 @@ in
     script = fetchScript;
   };
 
-  # The poke subscription (the nixcache-poke mold verbatim: contentless message,
-  # mesh policy as the only gate, --no-block so a long copy never stalls the
-  # subscription, StartLimit so persistent breakage becomes a FAILED unit).
+  # The poke subscription (the nixcache-poke mold: contentless message, mesh policy as
+  # the only gate, StartLimit so persistent breakage becomes a FAILED unit). It only
+  # drops the flag — never a `systemctl start`, which a fetch already running would
+  # swallow (header) — so a long copy never stalls it either.
   systemd.services.pibuilder-fetch-poke = {
-    description = "Subscribe to manamesh-pibuilder and start the fetch (ADR-0078)";
+    description = "Subscribe to manamesh-pibuilder and flag a fetch (ADR-0078)";
     after = [ "network-online.target" "netbird-mesh.service" ];
     wants = [ "network-online.target" ];
     wantedBy = [ "multi-user.target" ];
@@ -206,14 +219,29 @@ in
       Type = "simple";
       ExecStart = "${pkgs.ntfy-sh}/bin/ntfy subscribe https://ntfy.manamesh.org/manamesh-pibuilder ${pkgs.writeShellScript "pibuilder-fetch-poke" ''
         set -uo pipefail
-        echo "poke received — starting pibuilder-fetch.service"
-        exec ${pkgs.systemd}/bin/systemctl start --no-block pibuilder-fetch.service
+        echo "poke received — flagging a fetch"
+        exec ${pkgs.coreutils}/bin/touch ${pokeFlag}
       ''}";
       Restart = "always";
       RestartSec = "20s";
       User = "root";
     };
   };
+
+  # The poke's starter (header). PathExists, not PathChanged: what matters is that a poke
+  # is waiting, and systemd re-checks existence whenever pibuilder-fetch.service goes
+  # inactive — that re-check is what gives a mid-fetch poke its own fetch. A /run path
+  # with no mount under it, so paths.target is safe (no mesh-mount ordering cycle,
+  # recording-ingest.nix).
+  systemd.paths.pibuilder-fetch = {
+    description = "Start a Pi-lane fetch when a poke is waiting (ADR-0078)";
+    wantedBy = [ "paths.target" ];
+    pathConfig = {
+      PathExists = pokeFlag;
+      Unit = "pibuilder-fetch.service";
+    };
+  };
+  systemd.tmpfiles.rules = [ "d /run/pibuilder-fetch 0755 root root - -" ];
 
   # The backstop tick: a dropped poke must be a delay, never a silent never-served
   # (the nixcache-poke "no timer" reasoning does NOT carry here — Pis WAIT on this
