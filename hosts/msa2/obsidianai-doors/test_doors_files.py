@@ -5,6 +5,7 @@ break either format."""
 import os
 import stat
 import tempfile
+import time
 import unittest
 
 import doors_files as df
@@ -39,6 +40,17 @@ class Logins(unittest.TestCase):
         self.assertEqual(os.stat(self.path).st_ino, before)
         self.assertTrue(df.drop_login(self.path, "run-a", UID, GID))
         self.assertEqual(df.logins(self.path), ["run-b"])
+
+    def test_every_rewrite_moves_the_second_on(self):
+        # squid's helper reads its file again only when the mtime's whole second changes: a rewrite
+        # never keeps the second it replaced, even one a burst of rewrites already ran ahead to
+        df.set_login(self.path, "run-a", HASH, UID, GID)
+        ahead = int(time.time()) + 5
+        os.utime(self.path, (ahead, ahead))
+        df.set_login(self.path, "run-b", HASH, UID, GID)
+        self.assertEqual(int(os.stat(self.path).st_mtime), ahead + 1)
+        df.drop_login(self.path, "run-a", UID, GID)
+        self.assertEqual(int(os.stat(self.path).st_mtime), ahead + 2)
 
     def test_refuses_names_and_hashes_that_break_the_format(self):
         for name in ("Run", "run:a", "run a", "", "-run", "a" * 70):

@@ -18,10 +18,10 @@
 #   * THE STORAGE. A conversation's under /var/lib/obsidianai-box/conversations on the root NVMe, the
 #     box's uid's, in no backup and with no cap (ADR-0095 §10); a run's folder in memory, gone with it.
 #   * THE SELF-TEST (§9). obsidianai-box-check asks the socket for two boxes — a chat room's and a
-#     headless lane's — hourly, at boot and three minutes after a landing that changes the box (the
-#     timer's restart triggers), and pushes services_obsidianai-box (./obsidianai-box/box_check.py says
-#     what it asks and what it cannot see). The gate builds the guest and cannot boot it
-#     ([[gate-boots-a-vm]]).
+#     headless lane's — hourly, at boot and three minutes after every switch of msa2's system, a
+#     landing that changes the box among them, and pushes services_obsidianai-box
+#     (./obsidianai-box/box_check.py says what it asks and what it cannot see). The gate builds the
+#     guest and cannot boot it ([[gate-boots-a-vm]]).
 #   * THE LOCAL PATHS (ADR-0068 #12): the socket, from the obsidianai container to msa2's host; and the
 #     two relays a box gets, msa2's host to squid and the gateway in container-land.
 { config, lib, pkgs, ... }:
@@ -228,7 +228,9 @@ in
     };
     systemd.timers.obsidianai-box-check = {
       wantedBy = [ "timers.target" ];
-      # a landing that changes the box restarts the timer, and OnActiveSec runs the self-test after it
+      # every switch re-arms OnActiveSec — systemd counts it from the reload (msa2, 2026-10-23: a switch
+      # to the same system at 22:35:42Z, a look at 22:39:03Z); a landing that changes the box restarts
+      # the timer besides, so it is looked at however systemd counts
       restartTriggers = [ guest scripts launcherConfig ];
       # OnActiveSec (NOT OnBootSec) — never fire into a mid-switch window (the gitlab-mirror #47 lesson)
       timerConfig = {

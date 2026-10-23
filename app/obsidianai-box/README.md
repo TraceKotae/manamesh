@@ -41,7 +41,8 @@ worker runs the agent in its container as before, and the box's one user is its 
 - **Its size**: 4 processors and 8 GiB (Daniel: *"as recommended or higher. we have ram
   available."*); the host gets back what the guest never touched — a turn measured 0.5–0.7 GiB in
   the rig. The slice caps the boxes at four of them, the self-test's included. From the monitor's
-  start to the job: about 3 s (3.04 s on NixMain on 2026-10-23).
+  start to the job: about 3 s — 3.0–3.7 s on msa2 in the landing's first looks, 2.6–3.1 s on NixMain
+  (2026-10-23).
 - **Its cost on disk**: about 2.9 GiB a guest version in msa2's store — its image alone, which keeps no
   reference to the system it packs (`default.nix`; with one, a version held 5.8 GiB). The press makes a
   version whenever it moves nixpkgs or the CLI, and the 90-day collection keeps every version a kept
@@ -80,8 +81,8 @@ socket admits four connections.
 ## Is it working?
 
 `services_obsidianai-box` on the status board. `obsidianai-box-check` asks the socket for two boxes —
-a chat room's and a headless lane's — hourly, at boot and three minutes after a landing that changes
-the box, each running its self-test, which asks no model: the box's user, its CLI and how it starts,
+a chat room's and a headless lane's — hourly, at boot and three minutes after every switch of msa2's
+system (a landing that changes the box among them), each running its self-test, which asks no model: the box's user, its CLI and how it starts,
 the template's commands and modules, loopback alone, a read-only root and settings, its storage,
 bubblewrap whole, and a refusal at each door through its relays — and from msa2's side the doors' logs
 naming each run, nothing sent on to the API, and nothing of either run left. Its header
@@ -92,6 +93,11 @@ On msa2:
     systemctl start obsidianai-box-check          # a look now; it pushes the row
     journalctl -u obsidianai-box-check -b         # every row of every look
     journalctl -u 'obsidianai-box@*' -b           # each run: what it was, how it ended, a failed guest's console
+
+A run's unit is named for its connection, ending in the asker's uid: `-0` root, `-1000` the
+container's `claude`. A box whose job ends red powers off 5 s after its verdict — systemd's own pause
+before a failure action (*"proceeding in 5s"* on the guest's console) — where a green one takes under
+half a second.
 
 The gate builds the guest with msa2's system and cannot boot it ([[gate-boots-a-vm]]);
 `checks.obsidianai-box` fires the guest job's judges, the launcher's every way a request can go

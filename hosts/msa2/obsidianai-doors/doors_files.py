@@ -10,6 +10,10 @@ the box's launcher for every run (../obsidianai-box/launcher.py) — so a writer
   * writes a whole new file beside it, with the owner and mode the door reads it by, and renames it
     into place — a door never reads half a file, and a folder bound into a seat sees the new file
     (a bind of the FILE would keep the old one, the reason both seats bind the folder);
+  * gives the new file an mtime a whole second past the old one's: squid's helper reads its file
+    again only when that second changes, so a line written in the second of its last read stayed
+    unseen — a run's login refused 407 until some later write (msa2's drill, 2026-10-23; reproduced
+    on NixMain five times in five);
   * never prints a password, a hash or a stand-in.
 
 A name is lowercase letters, digits and dashes — the shape every run's name has, and the one that
@@ -19,6 +23,7 @@ cannot break either format (a colon in htpasswd, a quote or a semicolon in the m
 import fcntl
 import os
 import re
+import time
 
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,62}\Z")
 
@@ -31,15 +36,17 @@ def _name(name):
 
 def _rewrite(path, keep, add, uid, gid, mode):
     """Under the folder's lock: every line `keep` keeps, then `add` (a line or None), written to a new
-    file renamed onto `path`. Returns whether the file's text changed."""
+    file renamed onto `path`, its mtime a second past the old file's. Returns whether the file's text
+    changed."""
     folder = os.path.dirname(path) or "."
     with open(os.path.join(folder, ".lock"), "a", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
             with open(path, encoding="utf-8") as fh:
                 old = fh.read()
+                was = int(os.fstat(fh.fileno()).st_mtime)
         except FileNotFoundError:
-            old = ""
+            old, was = "", 0
         lines = [line for line in old.splitlines() if line.strip() and keep(line)]
         if add is not None:
             lines.append(add)
@@ -52,6 +59,8 @@ def _rewrite(path, keep, add, uid, gid, mode):
             os.write(fd, new.encode("utf-8"))
             os.fchown(fd, uid, gid)
             os.fchmod(fd, mode)
+            when = max(int(time.time()), was + 1)  # the second moves on, even past the clock
+            os.utime(fd, (when, when))
             os.fsync(fd)
         finally:
             os.close(fd)

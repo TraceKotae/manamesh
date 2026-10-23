@@ -67,7 +67,9 @@ squid asks every client for a name and password (407 otherwise). A run's are wri
 `/run/obsidianai-squid/logins/logins.htpasswd` — `name:apr1-hash` — and squid's helper reads the file
 again when it changes, so a run is added while squid runs. Every writer takes the folder's lock and
 renames a whole new file into place (`hosts/msa2/obsidianai-doors/doors_files.py`, the one way it is
-written). A name dropped stays good for up to a minute (`credentialsttl`). The check writes one of
+written). "Changes" is the whole second of the file's mtime: a name written in the second of the
+helper's last read stayed unseen, refused 407, until a later write — so every write moves the mtime
+a second past the old file's. A name dropped stays good for up to a minute (`credentialsttl`). The check writes one of
 its own (`doors-check`) and drops it on every look; the box's launcher writes one per run and drops it
 when the run ends (`hosts/msa2/obsidianai-box/launcher.py`).
 
