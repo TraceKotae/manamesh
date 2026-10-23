@@ -147,4 +147,8 @@ printer expects as the act's `eta`, which the wall counts down (*"a countdown on
 for this"*), a finished print the usual lap, a failed one red until the printer moves on. A refused code or a foreign certificate draws the printer red and sends one ntfy to
 `manamesh-alerts`, never a Gatus row (amendment #1: a row on a printer reds whenever it is off). Rejected: msa2 reading the printers
 itself — a grant into `printers` and the codes on msa2; a reading pushed from probepi — a way
-from probepi to msa2, which Daniel ruled out. Task: [[probepi-wall]].)*
+from probepi to msa2, which Daniel ruled out. **Landed 2026-10-22** as architecture/probepi !7
+(`5cd1477`, committed through tryboot at 21:54Z) and manamesh !1267 (`4723fad3`). **Fired:** a running
+print's lane counting down on the live page, and a wrong code drawn red on the wall and said once on
+ntfy, the red gone at the next read with the right one; the print's finish reached the hub's feed as
+its lap. Task: [[probepi-wall]].)*
