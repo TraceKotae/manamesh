@@ -138,6 +138,21 @@ The gate builds the guest with msa2's system and cannot boot it ([[gate-boots-a-
 `checks.obsidianai-box` fires the guest job's judges, the launcher's every way a request can go
 against stand-ins for its programs, the self-test's look, and msa2's own rendering of all of it.
 
+**A launcher change, fired before its merge.** The gate's stand-ins run without the unit's sandbox,
+so a fault of the unit's own shape shows only on msa2: build the branch's system there (the
+runbook-sops build step), read the built `etc/systemd/system/obsidianai-box@.service`, and start the
+built launcher in a transient unit (`systemd-run --pipe --wait --collect`) with **exactly** that
+unit's properties — each set-valued one (`CapabilityBoundingSet`, `IPAddressAllow`, `ReadWritePaths`)
+in a single assignment, since `systemd-run` keeps only the last of several — and `ExecStopPost` its
+`cleanup`. Give it a copy of the built config whose six state folders point at scratch folders made
+with the tmpfiles modes, mirrored one-for-one in `ReadWritePaths`, and outside `/root`, which
+`ProtectHome` hides from it. The request goes in on stdin, the answer comes out on stdout; an `end`
+request deletes what a turn kept, and the scratch is removed after. Session 22's fire parked a tree,
+which the unit as declared could not: its harness and the unit differed where it mattered. The
+2026-10-24 fire mirrored the unit and found it ([[obsidianai-rooms-in-parallel]]'s Log). A change on
+the worker's side can run the branch's own `src/` on msa2's host against the live socket, which root
+may open.
+
 ## Where it came from
 
 The rig (`app/obsidianai/tools/rig/`) measured every line of the guest on msa2 and NixMain between
