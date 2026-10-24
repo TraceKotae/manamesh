@@ -12,7 +12,8 @@
     "00-00-5E-00-53-05" = "forgepi";
     "00-00-5E-00-53-0C" = "nixci";
     "00-00-5E-00-53-0F" = "watchpi"; # its standby Wi-Fi; the wire is on 26
-    "00-00-5E-00-53-0E" = "wallpi";
+    "00-00-5E-00-53-01" = "wallpi"; # its USB adapter, the one radio it uses since 2026-10-24
+    "00-00-5E-00-53-0E" = "wallpi"; # its onboard radio, off since; no entry binds it, the controller still knows it on 36
     "00-00-5E-00-53-03" = "plug-gear";
     "00-00-5E-00-53-02" = "plug-estate";
   };
