@@ -299,3 +299,30 @@ booted through its trial at 15:53Z). **Fired:** from msa2, both cameras at once 
 270 s — the H2D at 30 pictures a second with its delay flat, the A1's JPEGs as they came — the reader's
 stills that fell due skipped, `paused — watched live`, and taken a second after msa2 hung up; NixMain
 answered nothing on the port. Task: [[printer-camera-relay]].)*
+
+*(Amended 2026-10-24 #8 — **the cameras in a browser: msa2 shares each camera among its viewers, and the
+hub's page decodes it.** Session #9 of [[probepi-follow-ons]], on the agent's proposals and Daniel's
+answers (*"1. we can go with A, its seems like the least trouble right now. "an mp4 stream" was just meant
+as "a video stream" i really do not care about the format here."*, *"2. yes that is ok."*). Amendment #7
+brought a camera to msa2, one session per camera from probepi; a browser still had to play it, and the
+hub's pages take nothing from anywhere but their own origin. `bambu-cams` on msa2 holds the one connection
+to each camera for every viewer and hands each of them probepi's records as they come — the H2D's access
+units with their RTP clock, the A1's JPEGs — adding only a line of words when no picture comes: the camera
+opening, what probepi answered, when it is asked again. It finds the key frames and nothing more, so that a
+viewer starts on one, at once from the one it keeps; a viewer that falls behind skips to the next key frame
+without slowing the camera or the other viewers; and it lets the camera go ten seconds after its last
+viewer leaves, so a reload keeps it. The hub's page decodes the H.264 with WebCodecs onto a canvas, timed by
+the camera's own clock half a second behind it, and draws the A1's JPEGs on one the same way: **nothing on
+the estate decodes or re-encodes a picture**, and the page needs no more than the `connect-src 'self'` it
+had. The hub's nginx reaches `bambu-cams` the way it reaches imagegen-control (ADR-0067's amendment of
+2026-09-27): a socket systemd owns, in a directory mounted into the hub container and nowhere else,
+root:nginx 0660 — no port, no policy, no bearer. `bambu-cams` itself may reach probepi's 8734 alone (its
+unit's IP filter), on msa2's grant there (#7). Never a Gatus row (#2): the page says in words why a camera
+shows no picture, and a fault of the daemon fails its unit, which msa2's health row counts. **Measured
+before the build** (2026-10-24, on NixMain): the estate's pinned Chromium 155 and Zen 1.23.4b each decoded
+probepi's H.264 test key frame through WebCodecs; through a stand-in probepi serving a 1680×1080 30 fps
+H.264 stream, both played the page at 30 pictures a second under the hub's own CSP. Rejected: msa2
+remuxing the H.264 into fragmented MP4 for the browser's media element — a muxer to keep, and the CSP
+opened to `media-src blob:`; go2rtc, the usual camera relay — an adapter in front of probepi's records that
+a raw pipe would strip of the camera's clock, an API that also adds and edits streams to fence off, and a
+third-party player in a page whose mold has none (ADR-0058). Task: [[printer-camera-hub-stream]].)*

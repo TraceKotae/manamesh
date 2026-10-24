@@ -1699,3 +1699,26 @@ body { overscroll-behavior-y: contain; }
   .arcwhat { flex: 1 0 100%; white-space: normal; }
   .rhead { flex-direction: column; gap: 14px; }
 }
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   THE CAMS PAGE (2026-10-24, [[printer-camera-hub-stream]])
+
+   cams.html only: the printers' cameras live, every one on, one under another at
+   full width (Daniel, 2026-10-24: "lets have the cams underneath each other, not
+   next to each other"), each a canvas cams.js draws on, its caption saying whose
+   camera it is, why it shows no picture, and its rate. Session #9's bare page; the
+   rail's cams page is [[printer-camera-live-view]].
+   ══════════════════════════════════════════════════════════════════════════════ */
+.cams { display: flex; flex-direction: column; gap: 18px; padding: 18px 24px 32px; }
+.camsnote { margin: 0; color: var(--ink-2); font-family: var(--legend); font-size: 18px; }
+.cam { margin: 0; background: var(--panel); border-radius: 10px; overflow: hidden;
+       box-shadow: var(--edge), var(--lift); }
+/* Until the first picture sets its own, a camera's place keeps the H2D's proportions. */
+.camview { display: block; width: 100%; height: auto; aspect-ratio: 14 / 9;
+           background: var(--well); }
+.cam figcaption { display: flex; align-items: baseline; gap: 16px; padding: 10px 16px 12px;
+                  font-family: var(--legend); color: var(--dim); }
+.camname { color: var(--ink); font-size: 22px; letter-spacing: .02em; }
+.camstate { flex: 1; min-width: 0; color: var(--ink-2); font-size: 16px; overflow-wrap: anywhere; }
+.cam.live .camstate { color: var(--dim); }
+.camrate { font-family: var(--mono); font-size: 14px; white-space: nowrap; }

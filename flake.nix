@@ -2378,6 +2378,23 @@
             relDir = host.manamesh.imagegenControl.socketDir;
             relSock = host.systemd.sockets.imagegen-control.socketConfig or { };
             relSvc = host.systemd.services.imagegen-control.serviceConfig or { };
+            # The printers' cameras live ([[printer-camera-hub-stream]]): two reads on bambu-cams' socket.
+            camsDir = host.manamesh.bambuCams.socketDir;
+            camsList = hub.locations."= /api/cams" or { };
+            camsName = "~ \"^/api/cams/(?<cam>[a-z0-9]{1,16})$\"";
+            camsLoc = hub.locations.${camsName} or { };
+            camsSock = host.systemd.sockets.bambu-cams.socketConfig or { };
+            camsUnit = host.systemd.services.bambu-cams or { };
+            camsSvc = camsUnit.serviceConfig or { };
+            camsAllow = lib.toList (camsSvc.IPAddressAllow or [ ]);
+            # A unit's start limit, or null: the options have no default, and reading one that was never
+            # set THROWS — which `or` does not catch — so a removed limit would red as an evaluation
+            # error instead of in this check's own words.
+            limitOf = unit: opt: let v = builtins.tryEval (unit.${opt} or null); in if v.success then v.value else null;
+            restartsBounded = unit: svc:
+              let burst = limitOf unit "startLimitBurst"; interval = limitOf unit "startLimitIntervalSec";
+              in burst != null && interval != null
+                 && interval > burst * lib.toInt (lib.removeSuffix "s" (svc.RestartSec or "0s"));
             # Every POST-only location is a write route, and every write route takes only the hub's
             # own origin ([[hub-write-origin-guard]]) — found by what it IS, so a route added later
             # cannot skip the guard by not being named here.
@@ -2505,9 +2522,33 @@
               ++ lib.optional (!(relSvc.DynamicUser or false) || !(builtins.elem "imagegen-nginx" (lib.toList (relSvc.SupplementaryGroups or [ ])))
                   || (host.users.groups.imagegen-nginx.gid or null) != 101)
                 "imagegen-control is not a DynamicUser holding the NAMED group imagegen-nginx = gid 101 — systemd resolves SupplementaryGroups= through the group database, so a bare number fails at step GROUP (the first landing's crash loop)"
-              ++ lib.optional ((host.systemd.services.imagegen-control.startLimitBurst or null) == null
-                  || (host.systemd.services.imagegen-control.startLimitIntervalSec or 0)
-                     <= (host.systemd.services.imagegen-control.startLimitBurst or 0) * lib.toInt (lib.removeSuffix "s" (relSvc.RestartSec or "0s")))
+              # The printers' cameras live ([[printer-camera-hub-stream]]): two reads on a socket only this
+              # container sees — the routes, GET alone and the stream unbuffered; the read-only bind and
+              # the directory made before the container; systemd's socket; and the daemon's one way out.
+              ++ lib.optional ((camsList.proxyPass or "") != "http://unix:${camsDir}/cams.sock:/cams"
+                  || (camsLoc.proxyPass or "") != "http://unix:${camsDir}/cams.sock:/cams/$cam")
+                "a camera route no longer aims at bambu-cams' socket in ${camsDir} — the list or the stream reaches nothing, or the name reaches the daemon unsubstituted"
+              ++ lib.optional (!(lib.all (l: lib.hasInfix "limit_except GET { deny all; }" (l.extraConfig or "")) [ camsList camsLoc ]))
+                "a camera route takes more than GET — both are reads"
+              ++ lib.optional (!(lib.hasInfix "proxy_buffering off;" (camsLoc.extraConfig or "")))
+                "the camera stream is buffered by nginx — a page would get its pictures in lumps, late"
+              ++ lib.optional (lib.hasInfix "access_log" ((camsList.extraConfig or "") + (camsLoc.extraConfig or "")))
+                "a camera route logs demand — no collector is gated on it, and every request would be a byte nobody reads"
+              ++ lib.optional (!(bindOk camsDir camsDir))
+                "the cameras' socket directory is not a read-only bind at its own path"
+              ++ lib.optional (!(builtins.elem "container@hub.service" (host.systemd.sockets.bambu-cams.before or [ ]))
+                  || !(builtins.elem "d ${camsDir} 0755 root root -" host.systemd.tmpfiles.rules))
+                "the cameras' socket directory is not made before the hub container — nspawn refuses to start on a bind whose source does not exist, and tmpfiles makes it before a switch restarts units, whenever the new socket unit starts"
+              ++ lib.optional ((camsSock.ListenStream or "") != "${camsDir}/cams.sock"
+                  || (camsSock.SocketGroup or "") != "nginx" || (camsSock.SocketMode or "") != "0660")
+                "the cameras' socket is not root:nginx 0660 at ${camsDir}/cams.sock — the hub's nginx (gid 60) must be its only way in"
+              ++ lib.optional (!(camsSvc.DynamicUser or false) || (camsSvc.IPAddressDeny or "") != "any"
+                  || builtins.length camsAllow != 1
+                  || !(lib.hasInfix "--source ${lib.removeSuffix "/32" (builtins.head (camsAllow ++ [ "" ]))}:8734" (camsSvc.ExecStart or "")))
+                "bambu-cams is not a DynamicUser whose one address is the probepi it asks — it could reach more of the mesh than the cameras it relays"
+              ++ lib.optional (!(restartsBounded camsUnit camsSvc))
+                "bambu-cams' restarts are not bounded inside their own spacing — a daemon that cannot start would loop in auto-restart, which no failed-unit sweep sees"
+              ++ lib.optional (!(restartsBounded host.systemd.services.imagegen-control relSvc))
                 "imagegen-control's restarts are not bounded inside their own spacing — a daemon that cannot start would loop in auto-restart, which no failed-unit sweep sees"
               ++ lib.optional (!(builtins.elem "d /var/lib/imagegen/run 0750 33 101 -" host.systemd.tmpfiles.rules))
                 "the supervisor's socket directory is no longer 0750 33:101 — the release daemon's one extra group would stop reaching it, or reach something else";
@@ -2519,7 +2560,7 @@
               echo "  - $PROBLEMS" >&2
               exit 1
             fi
-            echo "ok: pod, setup key and env templates retired, daemons' tokens kept host-side, same peer on wt0, ten routes with captures/POST guards/literal IPs, the stills route a read-only JPEG alias into its tmpfiles-made RAM bind, every write route taking only the hub's own origin, the imagegen release on its read-only socket bind (root:nginx 0660, ordered before the container, a DynamicUser borrowing the named gid 101, restarts bounded), both bearers as in-container nginx-owned includes (none in the store), demand logged per feed inside and uid-60-owned + pre-created on the host, feeds and wildcard RO with demand the one RW bind, site from the store, CSP frame pair + 'self'-only ancestors, door on wt0 only, NAT member, cert reload reaches the container"
+            echo "ok: pod, setup key and env templates retired, daemons' tokens kept host-side, same peer on wt0, twelve routes with captures/POST guards/literal IPs, the stills route a read-only JPEG alias into its tmpfiles-made RAM bind, the two camera reads GET-only and unbuffered on bambu-cams' read-only socket bind (root:nginx 0660, its directory made before the container, a DynamicUser reaching probepi alone, restarts bounded), every write route taking only the hub's own origin, the imagegen release on its read-only socket bind (root:nginx 0660, ordered before the container, a DynamicUser borrowing the named gid 101, restarts bounded), both bearers as in-container nginx-owned includes (none in the store), demand logged per feed inside and uid-60-owned + pre-created on the host, feeds and wildcard RO with demand the one RW bind, site from the store, CSP frame pair + 'self'-only ancestors, door on wt0 only, NAT member, cert reload reaches the container"
             touch $out
           '';
 
@@ -2926,6 +2967,27 @@
             { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
             cd ${./hosts/msa2/imagegen-control}
             ${pkgs.python3}/bin/python3 -W error::DeprecationWarning imagegen_control.py --self-test
+            ${pkgs.python3}/bin/python3 -W error::DeprecationWarning -m unittest discover -v .
+            touch $out
+          '';
+
+        # bambu-cams unit tests ([[printer-camera-hub-stream]]): one connection to each printer's camera
+        # for every viewer of the hub's page, fired against a stand-in probepi on a real socket — the
+        # list and every refusal, a viewer starting on a key frame, two viewers on one connection, the
+        # camera let go after its last viewer and kept for one that comes back, a stalled viewer slowing
+        # nobody, every way a session ends said on the page and asked again — and the pins it shares
+        # with its module, bambu-stats, the hub's route and the player.
+        bambu-cams-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "bambu-cams-tests"
+            {
+              env.PYTHONDONTWRITEBYTECODE = "1";
+              env.BAMBU_CAMS_NIX = "${./hosts/msa2/bambu-cams.nix}";
+              env.BAMBU_STATS_NIX = "${./hosts/msa2/bambu-stats.nix}";
+              env.HUB_CONTAINER_NIX = "${./app/hub/container.nix}";
+              env.HUB_CAMS_JS = "${./app/hub/site/cams.js}";
+            } ''
+            cd ${./hosts/msa2/bambu-cams}
             ${pkgs.python3}/bin/python3 -W error::DeprecationWarning -m unittest discover -v .
             touch $out
           '';

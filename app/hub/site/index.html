@@ -51,11 +51,11 @@
   <!-- ═══ the rail: chrome, not an instrument ═══
        Duplicated verbatim into every page on purpose — ADR-0058 mold means no build
        step and no templating, and a static rail still draws if app.js dies, which an
-       injected one would not. FIVE files (index/agenda/board/games/status); keep in
-       step. This comment and app/hub/README.md both said "three" until 2026-08-22 and
-       "four" until 2026-09-06 — a count kept by hand drifts every time, so the copies
-       are now COMPARED: check.py's rail assertion reads all five out of the rendered
-       pages and demands they be identical modulo the `current` marker. -->
+       injected one would not. Every page in site/ carries it; keep them in step. This
+       comment and app/hub/README.md both said "three" until 2026-08-22, "four" until
+       2026-09-06 and "five" until 2026-10-24 — a count kept by hand drifts every time,
+       so the copies are COMPARED instead: check.py's rail assertion reads them all out
+       of the rendered pages and demands they be identical modulo the `current` marker. -->
   <nav class="rail">
     <a class="railitem current" href="/" aria-current="page">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/></svg>

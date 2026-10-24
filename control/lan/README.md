@@ -258,7 +258,9 @@ somewhere, so with the wall off or on another tile a seat keeps its picture: pro
 from about two minutes after the page closes (ADR-0093's amendment #6). And it hands msa2 a camera
 live on its wt0:8734 for as long as msa2 asks (ADR-0093's amendment #7): one session per camera from
 probepi, a still skipped while the live one runs, and the live one's end freezing a seat watching the
-H2D as a still's does.
+H2D as a still's does. msa2 shares that one session among every page that watches the camera — the
+hub's cams page, which decodes it in the browser (amendment #8) — and hangs up ten seconds after the
+last one leaves.
 
 **A seat** names the printers by address, because mDNS does not cross the mesh: the HP prints at
 `ipps://192.168.31.7/ipp/print` and scans at `https://192.168.31.7/eSCL`, and Bambu Studio adds the

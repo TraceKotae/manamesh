@@ -48,7 +48,8 @@
 #     world-readable for a uid-60 reader before this shipped (0644 under 0755, 2026-08-30 —
 #     the games map rule).
 #   * The /api surface stays an explicit allowlist: five static JSON reads, one static
-#     picture read (a print's camera still, since 2026-10-23), one Gatus proxy, three
+#     picture read (a print's camera still, since 2026-10-23), two camera reads on a
+#     socket (the cameras live, since 2026-10-24), one Gatus proxy, three
 #     POST-only writes — /v1/* on the daemons stays unreachable from browsers,
 #     the close route's id regex stays QUOTED (nginx eats `{4,48}` outside quotes) and
 #     belt-and-braces beside the daemon's own check.
@@ -108,6 +109,12 @@ let
   # The 3D printers' camera stills ([[printer-camera-on-wall]]): bambu-stats keeps the one each
   # print's lane draws here, in RAM (hosts/msa2/bambu-stats.nix), and the print face names it.
   stills = config.manamesh.bambuStats.stillsDir;
+
+  # The printers' cameras live ([[printer-camera-hub-stream]]): bambu-cams holds one connection to each
+  # camera on probepi for every viewer, on a unix socket systemd owns in this directory, mounted into
+  # this container and nowhere else (hosts/msa2/bambu-cams.nix) — the socket is the capability, as for
+  # the imagegen release.
+  cams = config.manamesh.bambuCams.socketDir;
 
   # EVERY write route carries it ([[hub-write-origin-guard]]; checks.hub-invariants reds a POST-only
   # location without it). A write reaches a daemon only from this page's own origin: nginx adds what the daemon trusts,
@@ -169,6 +176,9 @@ in
       # directory, never the socket file: systemd could re-create the socket, and a bound file
       # would keep pointing at the old one.
       "${imagegenControl}" = { hostPath = imagegenControl; isReadOnly = true; };
+      # The cameras' socket directory, read-only for the same reason; tmpfiles makes it before the
+      # container starts, at boot and at a switch (bambu-cams.nix).
+      "${cams}" = { hostPath = cams; isReadOnly = true; };
       # The container's own age identity (hub-age-seed below). A long-lived KEY, not a
       # rotating secret — which is why a file bind is right here and wrong for the tokens.
       "/var/lib/sops-age" = { hostPath = "/var/lib/hub-age"; isReadOnly = true; };
@@ -237,7 +247,7 @@ in
       };
 
       # Mirror of the retired app/hub/config/nginx.conf — the route allowlist (nine since the
-      # imagegen release joined it, ten since the printers' stills did) and
+      # imagegen release joined it, ten since the printers' stills did, twelve since their cameras) and
       # the plaintext bounce. No recommendedProxySettings: the pod set no proxy headers
       # and neither daemon nor Gatus wants any.
       services.nginx = {
@@ -385,6 +395,31 @@ in
             types { } default_type image/jpeg;
             expires 1h;
           '';
+
+          # The printers' cameras live ([[printer-camera-hub-stream]], ADR-0093's amendment #8): the list,
+          # and one camera's records until the page lets go — bambu-cams on its socket, which holds one
+          # connection to each camera on probepi however many watch. Reads, so GET alone; no demand
+          # byte, since no collector waits on them and bambu-cams lets a camera go by itself. A camera
+          # is a stream: nginx must hand each record on as it comes (no buffering), and wait longer
+          # than bambu-cams can go quiet — while a camera opens it says so at least every 70 s.
+          locations."= /api/cams" = {
+            proxyPass = "http://unix:${cams}/cams.sock:/cams";
+            extraConfig = ''
+              limit_except GET { deny all; }
+              proxy_connect_timeout 5s;
+              proxy_read_timeout    20s;
+              expires -1;
+            '';
+          };
+          locations."~ \"^/api/cams/(?<cam>[a-z0-9]{1,16})$\"" = {
+            proxyPass = "http://unix:${cams}/cams.sock:/cams/$cam";
+            extraConfig = ''
+              limit_except GET { deny all; }
+              proxy_buffering off;
+              proxy_connect_timeout 5s;
+              proxy_read_timeout    90s;
+            '';
+          };
 
           # The estate rollup — Gatus on the Pi, plain HTTP over the mesh. Statuses
           # only: the full Gatus UI stays status.manamesh.org's job.

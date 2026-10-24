@@ -63,6 +63,7 @@
     ./recording-stats.nix # the recording pipeline's story (cook→ingest→transcribe→notes→publish) for the hub's in-flight zone
     ./statuspage-stats.nix # a vendor's own status page (NetBird's) as in-flight lanes, read only while Gatus is red — [[netbird-status-on-wall]]
     ./bambu-stats.nix # the 3D printers' prints as in-flight lanes, read from probepi; a refused access code on ntfy — [[probepi-wall]]
+    ./bambu-cams.nix # the printers' cameras for the hub's page: one connection to each on probepi for every viewer, on a socket only the hub container sees — [[printer-camera-hub-stream]]
     ./netlat.nix # WAN latency + jitter (ICMP, demand-gated) for the hub's third internet dial
     ./agenda-stats.nix # Google Calendar (Reclaim's blocks) + Todoist counts for the hub's agenda page
     ./board-stats.nix # manamesh's own task board, read out of the deploy checkout, for the hub's board page
@@ -156,6 +157,11 @@
   # printers' own MQTT ([[probepi-wall]], ADR-0093) — never demand-gated, because a refused
   # access code is also said on ntfy; hoststats relays /var/lib/bambu-stats/latest.json.
   manamesh.bambuStats.enable = true;
+
+  # The printers' cameras, live on the hub's page ([[printer-camera-hub-stream]], ADR-0093's
+  # amendment #8): one connection to each camera on probepi however many watch, on a socket only the
+  # hub container sees, let go ten seconds after the last viewer leaves.
+  manamesh.bambuCams.enable = true;
 
   # Round-trip time + jitter to 1.1.1.1 (and this host's first hop as a LAN
   # tiebreaker), for the home screen's third internet dial. The WAN rings say how much

@@ -202,10 +202,12 @@ advance.
   as in-flight lanes, read only while Gatus is red (the in-flight section below). A
   fifth, `bambu-stats`, does the same with the 3D printers' prints, which probepi reads
   from the printers themselves (the in-flight section below).
-  The `/api/*` surface is an explicit ten-route allowlist — five static JSON reads
+  The `/api/*` surface is an explicit twelve-route allowlist — five static JSON reads
   (the board page's chronicle is a second route on the board feed), one picture read —
   a print's camera still, `/api/still/<printer>-<epoch>.jpg`, out of bambu-stats' RAM
-  directory bound read-only (the in-flight section below) — the
+  directory bound read-only (the in-flight section below) — two camera reads, GET only:
+  the list and one camera live, `/api/cams` and `/api/cams/<name>`, through bambu-cams'
+  socket bound read-only (the cams page below) — the
   Gatus proxy, and the three POST-only writes above; auth is the mesh ACL
   (`acc_hub` = Daniel's seats + wallpi, posture-checked). Friends' surface stays
   games.manamesh.org — this one shows operator vitals.
@@ -1836,6 +1838,63 @@ diffs its rendered board against `tools/tasks.sh list` **byte for byte** on the 
 tree. A drift reds the gate rather than showing up as a wall that quietly disagrees
 with the tool about what work exists. It was forced red once, with a `later` default
 that stopped matching: five rows vanished from the page and the check named all five.
+
+### the cams page (`cams.html`)
+
+The printers' cameras live ([[printer-camera-hub-stream]], ADR-0093's amendment #8): every camera
+probepi hands msa2, one under another at full width, each on a canvas with a caption — whose camera,
+why it shows no picture, its rate. **Session #9's bare page, reached by its address alone**
+(`https://hub.manamesh.org/cams.html`): it carries the rail like every page but is not on it yet, and
+every camera is on. The page in the rail — its top bar turning each camera on and off, a print's still
+on the home page opening it with that camera on — is [[printer-camera-live-view]].
+
+⭐ **The browser decodes; nothing on the estate does** (Daniel, 2026-10-24: *"we can go with A"*).
+probepi hands msa2 each camera as the printer sends it (ADR-0093's amendment #7), and
+`bambu-cams` on msa2 (`hosts/msa2/bambu-cams.nix`) holds the one connection to each camera for every
+viewer, handing each page the same records: the H2D's H.264 access units with their RTP clock, the
+A1's JPEGs, and a line of words whenever no picture comes — the camera opening, what probepi answered,
+when it is asked again. `cams.js` decodes the H.264 with WebCodecs and draws each picture on the
+canvas, the JPEGs as they come; so the page needs no `media-src`, only the `connect-src 'self'` it
+always had. The hub's nginx reaches `bambu-cams` the way it reaches imagegen-control — a socket in
+`/run/bambu-cams` bound read-only into this container — and the stream route hands each record on
+unbuffered.
+
+⭐ **Half a second behind the camera, and never more.** A picture is drawn `DELAY_MS` after the
+freshest arrival its own clock implies — the buffer Daniel watched in session #6, which rides out the
+gaps of up to 400 ms measured from msa2 — and the base is re-learnt every ten seconds, so a camera
+clock that runs slow cannot drift the pictures late. A picture that comes too late is passed over
+rather than waited for: a stall freezes the picture, and then it is live again. A page that joins gets
+the key frame `bambu-cams` keeps and every unit since, in one burst, and shows only the newest of them
+— a picture at once rather than at the next key frame.
+
+What it holds to, and where:
+
+- **One connection per camera, however many watch.** probepi gives one session per camera, so the
+  sharing is msa2's: a second page joins the open connection. `bambu-cams` hangs up on probepi ten
+  seconds after the last viewer leaves, so a reload keeps the camera — every open and close of the
+  H2D's nudges a seat watching it — and a camera nobody watches is not open.
+- **A hidden page lets go**, the hub's rule (§demand): `cams.js` closes its streams on
+  `document.hidden` and asks again when shown.
+- **A viewer that falls behind skips to the next key frame** in `bambu-cams`, and never slows the
+  camera or the other viewers — probepi takes msa2 for gone after ten seconds without a read. A
+  machine whose decoder falls behind does the same in the page.
+- **No picture is said, never blank**: the caption carries `bambu-cams`' line — `h2d: probepi
+  answered 503 Service Unavailable: h2d: the reader kept the camera for 25 s — asked again in 2 s` —
+  or the page's own (`connecting`, the hub's refusal). No Gatus row and no ntfy (ADR-0093's amendment
+  #2); a fault of `bambu-cams` fails its unit, which `hosts_msa2` counts.
+- **While a camera plays here, its print's still waits**: probepi's reader skips a still that falls
+  due while the live one runs, and the print's caption on the home page reads `camera · 3m ago ·
+  paused — watched live` until the next one.
+
+Each figure carries its counts as data attributes, refreshed every second — `drawn`, `decoded`,
+`late` (passed over), `skipped` (waited out for a key frame), `pictures` (JPEGs) — which a headless
+browser reads to say how the page played. Ops, from msa2 and from a seat:
+
+```sh
+journalctl -u bambu-cams -b                      # every session of a camera and why it ended, every viewer
+curl -s https://hub.manamesh.org/api/cams          # the cameras, from a seat in acc_hub
+curl -s https://hub.manamesh.org/api/cams/h2d | head -c 9 | od -c   # the first record's head: S, then H
+```
 
 ### checking a change (`tools/check.py`)
 
