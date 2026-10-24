@@ -34,7 +34,11 @@ with). When that cannot wait, the box admin makes one for the device on msa2, wi
 password and without a reset:
 `docker exec -u 33 nextcloud-app php occ user:auth-tokens:add -n --name <device> <uid>`. It prints
 the password once, on its last line — pipe it to the device, never to a screen. Made without the
-login password, it fails at whatever needs that password; nothing here does (encryption is off). The
+login password, it fails at whatever needs that password; nothing here does (encryption is off). It
+also leaves the person a notification, *App-Passwort erstellt*, which their desktop app shows again
+at every start until it is dismissed in the app's activity screen or under the web's bell — closing
+the desktop's own pop-up does not dismiss it (`occ notification:delete` reaches only notifications
+it generated itself). The
 person sees it in their security settings under its name and can revoke it there — with
 *Widerrufen*. The same menu's *Gerät löschen* is Nextcloud's remote wipe: it marks the token for the
 device to delete its data the next time it connects (`type` 2 in the list), and
