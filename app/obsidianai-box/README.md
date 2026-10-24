@@ -14,11 +14,11 @@ has no network card. It reaches two things, each through a relay on msa2 over it
 way to the public web ([`app/obsidianai-squid`](../obsidianai-squid/README.md)), and the gateway that
 holds the subscription token so that no box does ([`app/obsidianai-gateway`](../obsidianai-gateway/README.md)).
 
-**The launcher runs a turn; the worker does not ask for one yet** (2026-10-24): the box takes the
-agent's turn — its prompt, the vault copy it works on, the copy handed back — since the first landing
-of session 22 of [[obsidianai-agent-sandbox]]; until its second sends the Research room there, the
-worker runs the agent in its container as before, and the box's users are its self-test and the
-session's hand-fired turns.
+**The Research room's runs happen in boxes** (since 2026-10-24, session 22 of
+[[obsidianai-agent-sandbox]]): the worker hands each one a copy of the vault and takes back what its
+profile allows ([`app/obsidianai`](../obsidianai/README.md), "The Research room runs in the agent's
+box"). The other rooms and the recording lanes still run in the worker's container until they move;
+the box's other user is its hourly self-test.
 
 ## What a box is
 

@@ -174,6 +174,12 @@ class VaultProfile(BaseModel):
       but only the case marked `focus: true` whole; the other cases' files stay in git and
       off the agent's disk, so no search, read or context block reaches them by accident
       (worker/vault/cases.py isolation_patterns). Only research_de sets it.
+    - box_paths: a profile that names paths runs its agent in the agent's box (ADR-0095): a small
+      VM of its own per run, handed a copy of the vault, whose copy comes back as data — and of it
+      only regular files under these paths, relative to the repository's root, are committed
+      (worker/claude/handback.py; ADR-0095 §6: the chat rooms' `vault` and the root `CLAUDE.md`).
+      Empty, the default, runs the agent in the worker's own container as before. research_de first
+      (Daniel, 2026-10-24: *"research first, sure. Other rooms folow"*).
     """
 
     # Forward/backward-compatible: an image must not crash loading a profiles
@@ -218,6 +224,8 @@ class VaultProfile(BaseModel):
     construction_tree: str | None = None
     # Only the focused case's files on the agent's disk (docstring above).
     isolate_cases: bool = False
+    # The agent's box, and what of its copy is committed (docstring above).
+    box_paths: list[str] = Field(default_factory=list)
 
     @model_validator(mode="before")
     @classmethod
@@ -239,6 +247,19 @@ class VaultProfile(BaseModel):
         if v and (".." in v.split("/") or v.startswith("/")):
             raise ValueError(f"content_subdir {v!r} must be a relative path inside the clone")
         return v
+
+    @field_validator("box_paths")
+    @classmethod
+    def _validate_box_paths(cls, v: list[str]) -> list[str]:
+        out = []
+        for raw in v:
+            path = (raw or "").strip().strip("/")
+            parts = path.split("/")
+            if not path or raw.strip().startswith("/") or ".." in parts or any(
+                    part in (".git", ".claude", ".obsidian", ".mcp.json") for part in parts):
+                raise ValueError(f"box_paths entry {raw!r} must be a plain path relative to the repository")
+            out.append(path)
+        return out
 
     @field_validator("construction_tree")
     @classmethod

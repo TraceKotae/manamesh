@@ -428,8 +428,18 @@ def _format_ask_claude_message(
     if fetched_urls:
         if not vault_changes:
             message += "\n"
-        for url in fetched_urls:
-            message += f"\U0001f310 Fetched: `{url}`\n"
+        for item in fetched_urls:
+            # A string from a run in this container (safe-curl's log); from a run in the agent's
+            # box, squid's line as {url, refused}, or {unread} when its log could not be read.
+            if isinstance(item, dict):
+                if item.get("unread"):
+                    message += "\U0001f310 Fetched: unread — squid's log could not be read\n"
+                elif item.get("refused"):
+                    message += f"\u26d4 Refused: `{item.get('url')}`\n"
+                else:
+                    message += f"\U0001f310 Fetched: `{item.get('url')}`\n"
+            else:
+                message += f"\U0001f310 Fetched: `{item}`\n"
 
     if result.get("plan_file"):
         message += (

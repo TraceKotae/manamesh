@@ -5,6 +5,13 @@
   of session 20 (*"accept now."*). The build is that goal's sessions 20–28; each landing amends the
   ADRs it changes, and is noted under "Built" below.
 - Date: 2026-10-23
+- Amended: 2026-10-24 — §6: the commit refuses anything under `.obsidian/` besides links, nested
+  repositories, `.claude/` and `.mcp.json` — an Obsidian plugin's code under `vault/.obsidian/` is
+  what Obsidian on Daniel's machine runs after its next pull (daily tracks 45 such files, plugins'
+  `main.js` among them; measured 2026-10-24), and no run needs to write Obsidian's settings (Daniel:
+  *"as recommeded, excluding the html task"* — raw HTML in notes reaching the Quartz sites, the same
+  class, gets no task). And a file of the vault a run was not shown — another case's — is never
+  written over. Session 22 of [[obsidianai-agent-sandbox]].
 - Deciders: Daniel
 - Amends, as the build lands: [0030](0030-obsidianai-assistant.md) (where the agent runs, its
   token, its tools, safe-curl), [0055](0055-obsidianai-transcription-lane.md) (rooms in parallel),
@@ -101,7 +108,8 @@ the subscription, and everything it reads goes to Anthropic (ADR-0030).
 
 6. **What a run hands back is data.** The worker commits only the paths its profile declares — the
    chat rooms' `vault/` and the repository's root `CLAUDE.md` — and only regular files: no link,
-   no nested repository, nothing under `.claude/`, no `.mcp.json`. Its git runs with its own git
+   no nested repository, nothing under `.claude/` or `.obsidian/` (amended 2026-10-24), no
+   `.mcp.json`, and no file of the vault the run was not shown. Its git runs with its own git
    dir, never one found in the run's folder, and nothing reads through a link a run left. A run
    that does not finish leaves its worktree parked with its conversation, deleted with it; nothing
    of it is committed.
@@ -222,3 +230,14 @@ the subscription, and everything it reads goes to Anthropic (ADR-0030).
   ceiling. Over the socket rather than through shared folders (Daniel: *"as recommended"*): root never
   opens a file the box wrote, and the worker never opens a folder it wrote. The self-test hands its chat
   box a tree and reads it back. No room's run asks for a turn before the second landing.
+- **§2, §4's fetched lines and §6, for the Research room — session 22's second landing, 2026-10-24**
+  ([[obsidianai-room-in-a-box]]). `research_de` names `box_paths: [vault, CLAUDE.md]`, and every run of
+  that room happens in a box: the worker hands it a copy of its clone cut by the case isolation's own
+  rules (git's `sparse-checkout check-rules`, so a file git left on the disk against them is not in
+  it — [[obsidianai-isolation-left-files]]'s case, for this room), the drawn tree page and the
+  message's files; takes from the copy that comes back only what §6 allows (`src/worker/claude/handback.py`),
+  writes it into the clone itself and commits exactly those paths; names in the reply what it did not
+  take; and shows squid's lines as the reply's fetched lines. The conversation's storage is deleted at
+  `!end` and the 30-day cleanup through the worker (`src/box_ends.py`), and `!endall` ends a vault's open
+  workspaces — Research's 21 at the switch (Daniel: *"End them"*). The other rooms and the lanes move in
+  later sessions.

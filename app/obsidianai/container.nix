@@ -322,6 +322,8 @@ in
           WHISPER_URL = whisperUrl;
           TTS_URL = ttsUrl;
           WHISPER_REQUEST_TIMEOUT = "86400"; # long sessions; the live pipeline's value
+          # the agent's box (ADR-0095 §5): the socket a profile with box_paths runs its turns on
+          OBSIDIANAI_BOX_SOCKET = box.socket;
         };
         serviceConfig = {
           User = "claude";

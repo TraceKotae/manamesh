@@ -3,9 +3,11 @@ import os
 import signal
 import sys
 import threading
+import time
 from pathlib import Path
 
 from api_client import Bee1Client
+from claude.box import drain_ends
 from claude.runner import set_usage_gate
 from config import Settings
 from handlers.ask_claude import handle_ask_claude
@@ -52,6 +54,11 @@ assert set(SPEECH_LANE_TYPES) <= HANDLERS.keys(), (
 )
 
 _shutdown = threading.Event()
+
+# How often the claude lane asks the box to delete ended conversations' storage (box_ends.py):
+# between runs, at most once a minute — `!end` is not in a hurry, and a run of the conversation
+# that is still open makes the box refuse until it is over.
+BOX_ENDS_EVERY_S = 60
 
 
 def heartbeat_loop(client: Bee1Client, interval: int) -> None:
@@ -150,9 +157,16 @@ def polling_loop(
     handler. Jobs whose vault_id has no matching profile are failed with a
     clear error rather than running against the wrong vault.
     """
+    last_ends = 0.0
     while not _shutdown.is_set():
         job = None
         try:
+            if lane == "claude" and time.monotonic() - last_ends >= BOX_ENDS_EVERY_S:
+                last_ends = time.monotonic()
+                try:
+                    drain_ends()
+                except Exception:
+                    logger.exception("Asking the box to end conversations failed; next time")
             job = client.get_pending_job(job_types)
             if job is None:
                 _shutdown.wait(config.poll_interval)

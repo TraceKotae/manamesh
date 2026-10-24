@@ -548,6 +548,7 @@ def pull_latest_branch(path: str, token_env: str = TOKEN_ENV) -> None:
 def commit_and_push(
     path: str, message: str, token_env: str = TOKEN_ENV,
     force_paths: tuple[str, ...] = (),
+    only: tuple[str, ...] | None = None,
 ) -> PushResult:
     """Stage all changes, commit, and push — along with any commit an earlier
     failed push left stranded on local main. A push that loses the race for main
@@ -568,6 +569,10 @@ def commit_and_push(
     (the done/ archive copy), which would otherwise drop the archive. Only pure
     infra dirs belong here: vault/ is NOT force-staged (it has deliberately-
     ignored sub-paths like .obsidian/workspace.json that must stay ignored).
+
+    `only` set — a run in the agent's box (ADR-0095 §6) — stages exactly those paths, each
+    written or deleted by the worker from what the box handed back, and never one .gitignore
+    keeps out; anything else that is dirty in the clone stays as it is, uncommitted.
     """
     # Force-stage infra/queue paths first so the porcelain gate below sees them
     # and the ignore-all whitelist can't silently skip an ignored new file.
@@ -575,9 +580,13 @@ def commit_and_push(
         if os.path.exists(os.path.join(path, fp)):
             _run_git(path, "add", "-f", "--", fp)
 
-    # Check if there are any changes (now including any force-staged paths)
-    status = _run_git(path, "status", "--porcelain")
     committed = False
+    if only is not None:
+        committed = _commit_only(path, message, only)
+        status = ""
+    else:
+        # Check if there are any changes (now including any force-staged paths)
+        status = _run_git(path, "status", "--porcelain")
     if status.strip():
         # --sparse: in a clone whose cases are isolated, a file the run wrote where the
         # sparse-checkout leaves nothing makes a plain `add .` exit 1 (measured, git 2.54)
@@ -591,6 +600,29 @@ def commit_and_push(
         return PushResult(success=True, message="No changes to commit")
     authed = _authed(_origin_url(path), token_env)
     return _push_main(path, authed, committed=committed, stranded=max(stranded, 0))
+
+
+def _commit_only(path: str, message: str, paths: tuple[str, ...]) -> bool:
+    """Stage exactly `paths` — new, changed or deleted — but none .gitignore keeps out, and commit
+    them alone. Returns whether there was anything to commit."""
+    if not paths:
+        return False
+    # the untracked ones .gitignore keeps out; a tracked file is never ignored, a deleted one is
+    # not on the disk to be listed — both stay, and `add -A` stages a deletion
+    out = _run_git(path, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", *paths)
+    ignored = set(filter(None, out.split("\0")))
+    keep = [p for p in paths if p not in ignored]
+    if not keep:
+        return False
+    _run_git(path, "add", "--sparse", "-A", "--", *keep)
+    try:
+        _run_git(path, "diff", "--cached", "--quiet")
+        return False                     # staged nothing new
+    except GitError as e:
+        if e.returncode != 1:
+            raise
+    _run_git(path, "commit", "-m", message)
+    return True
 
 
 def push_pending(path: str, token_env: str = TOKEN_ENV) -> PushResult | None:

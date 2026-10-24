@@ -3,10 +3,19 @@ import logging
 import os
 import shutil
 import uuid
+from urllib.parse import urlsplit
 
 from api_client import Bee1Client
+from claude.handback import apply as apply_handback
+from claude.handback import export_tree, not_taken_note, take
 from claude.prompt import assemble_prompt, assemble_resume_prompt, load_system_prompt
-from claude.runner import ClaudeStopped, fable_week, resolve_model, run_claude_code
+from claude.runner import (
+    ClaudeStopped,
+    fable_week,
+    resolve_model,
+    run_claude_code,
+    run_claude_in_box,
+)
 from config import Settings
 from note_links import Notes, link_reply
 from usage_gate import FABLE_MODEL
@@ -32,6 +41,8 @@ from vault_profiles import VaultProfile
 logger = logging.getLogger(__name__)
 
 WEB_FETCHES_DIR = "/data/web-fetches"
+# Where the api stages a message's files until a run takes them.
+ATTACHMENTS_INCOMING = "/data/attachments/incoming"
 
 # How much of a stopped run's writing its failure message carries — the latest part,
 # since that is where a loop shows. The room gets the failure as ONE Matrix event, and
@@ -50,6 +61,11 @@ def handle_ask_claude(
 
     Orchestrates: pre-flight check -> vault sync -> prompt assembly ->
     Claude Code invocation -> commit/push -> result formatting.
+
+    A profile with `box_paths` runs its agent in the agent's box (ADR-0095, `_run_in_box`): the
+    clone stays the worker's, the box gets a copy of it, and what comes back is taken under the
+    profile's paths alone (claude/handback.py) and committed path by path. The rest — the sync, the
+    case isolation, the drawn tree, the prompt, the links, the reply — is the same for both.
     """
     payload = job["payload"]
     if isinstance(payload, str):
@@ -71,11 +87,20 @@ def handle_ask_claude(
             "Please try again when gitlab.manamesh.org is back online."
         )
 
+    in_box = bool(profile.box_paths)
+
     # 1. Sync vault: pull, fix symlinks, pull read-only mounts, stage attachments.
     # First the tree page as the last commit has it: a run that died left its drawing there,
     # and the pull is about to bring the page another worker commits.
     _put_tree_back(profile)
-    user_text, sync_note = _sync_vault(profile, vault_path, attachments, user_text)
+    box_extra: dict[str, bytes] = {}
+    box_sources: list[str] = []
+    if in_box:
+        # A box's attachments go into its copy alone; the clone gets what the run hands back.
+        user_text, box_extra, box_sources = _attachments_for_box(profile, attachments, user_text)
+        user_text, sync_note = _sync_vault(profile, vault_path, [], user_text)
+    else:
+        user_text, sync_note = _sync_vault(profile, vault_path, attachments, user_text)
     # Only the focused case on the agent's disk, before anything reads the vault for it.
     _isolate_cases(profile)
     # The page the agent reads (its CLAUDE.md imports the tree) matches the notes as synced,
@@ -98,38 +123,55 @@ def handle_ask_claude(
         _build_prompt(user_text, conversation, config, profile, mode, api_client)
     )
 
-    # 4. Run Claude Code
-    fetch_log_path = os.path.join(WEB_FETCHES_DIR, f"{job['id']}.log")
-    fetched_urls: list[str] = []
-    try:
-        response_text = run_claude_code(
-            prompt_text, config, profile, fetch_log_path,
-            mode=mode,
-            session_id=claude_session_id,
-            is_resume=not is_first_turn,
-            model_override=model_used,
-        )
-        fetched_urls = _parse_fetch_log(fetch_log_path)
-    except ClaudeStopped as stopped:
-        # The job fails by name, and the room sees what the run wrote under the reason
-        # (Daniel 2026-09-24: "i prefer to see everything") — the reason stays the first
-        # line, which is what the hub shows of a failed job.
-        raise RuntimeError(_stopped_message(stopped)) from stopped
-    finally:
+    # 4. Run Claude Code — in the agent's box, or in this container as before
+    box_note = None
+    only = None
+    fetched_urls: list = []
+    if in_box:
         try:
-            os.remove(fetch_log_path)
-        except FileNotFoundError:
-            pass
-        except OSError:
-            logger.warning("Failed to clean up fetch log %s", fetch_log_path)
+            response_text, fetched_urls, box_note, only = _run_in_box(
+                prompt_text, profile, conversation_id, claude_session_id, is_first_turn,
+                model_used, box_extra,
+            )
+        except ClaudeStopped as stopped:
+            raise RuntimeError(_stopped_message(stopped)) from stopped
+    else:
+        fetch_log_path = os.path.join(WEB_FETCHES_DIR, f"{job['id']}.log")
+        try:
+            response_text = run_claude_code(
+                prompt_text, config, profile, fetch_log_path,
+                mode=mode,
+                session_id=claude_session_id,
+                is_resume=not is_first_turn,
+                model_override=model_used,
+            )
+            fetched_urls = _parse_fetch_log(fetch_log_path)
+        except ClaudeStopped as stopped:
+            # The job fails by name, and the room sees what the run wrote under the reason
+            # (Daniel 2026-09-24: "i prefer to see everything") — the reason stays the first
+            # line, which is what the hub shows of a failed job.
+            raise RuntimeError(_stopped_message(stopped)) from stopped
+        finally:
+            try:
+                os.remove(fetch_log_path)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                logger.warning("Failed to clean up fetch log %s", fetch_log_path)
 
     # 5. Commit/push vault changes — never the tree page, which is silverbullet-sync's to
-    # commit: it redraws it from this run's push, seconds later.
+    # commit: it redraws it from this run's push, seconds later. A box's run commits exactly
+    # the paths taken from what it handed back.
     _put_tree_back(profile)
     vault_changes, push_note = _commit_and_push(
-        vault_path, user_text, mode, api_client, profile,
+        vault_path, user_text, mode, api_client, profile, only=only,
     )
-    push_note = "\n\n".join(n for n in (sync_note, tree_note, push_note) if n) or None
+    for src in box_sources:          # the box's attachments, now in the vault or let go by it
+        try:
+            os.remove(src)
+        except OSError:
+            logger.warning("Could not remove the staged attachment %s", src)
+    push_note = "\n\n".join(n for n in (sync_note, tree_note, box_note, push_note) if n) or None
 
     # 6. The answer's links to notes — after the commit, so a note this run made is one
     response_text = _link_notes(response_text, config, profile)
@@ -140,6 +182,118 @@ def handle_ask_claude(
         fetched_urls, push_note, mode,
         model_used=model_used, fable_room=fable_room,
     )
+
+
+def _attachments_for_box(
+    profile: VaultProfile, attachments: list[dict], user_text: str,
+) -> tuple[str, dict[str, bytes], list[str]]:
+    """A box run's attachments: read from staging into its copy, at the vault's
+    `attachments/unprocessed/` as the local path moves them there. Returns the (possibly
+    updated) user_text, {repository path: bytes} for the copy, and the staged files to remove
+    once the run's commit is done. A name is its last part alone — never a path."""
+    extra: dict[str, bytes] = {}
+    sources: list[str] = []
+    named: list[str] = []
+    base = "/".join(p for p in (profile.content_subdir, "attachments", "unprocessed") if p)
+    for att in attachments:
+        name = os.path.basename(att.get("original_name") or "")
+        src = os.path.join(ATTACHMENTS_INCOMING, os.path.basename(att.get("staging_filename") or ""))
+        if name in ("", ".", "..") or not os.path.isfile(src):
+            logger.warning("Staged attachment %r not found or not nameable", att.get("staging_filename"))
+            continue
+        with open(src, "rb") as fh:
+            extra[f"{base}/{name}"] = fh.read()
+        sources.append(src)
+        named.append(f"{name} ({att.get('content_type')})")
+    if not user_text and named:
+        user_text = (
+            "I sent you " + ("a file: " if len(named) == 1 else "files: ") + ", ".join(named)
+            + ". Check attachments/unprocessed/ for " + ("it." if len(named) == 1 else "them.")
+        )
+    return user_text, extra, sources
+
+
+def _run_in_box(
+    prompt_text: str,
+    profile: VaultProfile,
+    conversation_id: str,
+    session_id: str,
+    is_first_turn: bool,
+    model_used: str,
+    extra: dict[str, bytes],
+) -> tuple[str, list, str | None, tuple[str, ...]]:
+    """The run in the agent's box (ADR-0095): a copy of the clone — a Research run's other cases
+    left out by the isolation's own rules, the tree page as drawn for this run, the attachments —
+    handed in; the answer read; what the box handed back taken under the profile's paths and
+    written into the clone. Returns the answer's text, its fetched lines, a note on what was not
+    taken, and the paths to commit. Nothing of a run that did not finish is taken: its copy stays
+    parked on msa2 with its conversation (ADR-0095 §6)."""
+    rules = None
+    if profile.isolate_cases:
+        rules = isolation_patterns(profile.content_subdir, focused_case(profile.agent_cwd))
+    tree, sent = export_tree(profile.worker_vault_path, rules=rules, extra=extra)
+    _put_tree_back(profile)                  # the drawing was for the copy
+    text, answer = run_claude_in_box(
+        prompt_text, profile, tree, conversation_id=conversation_id, session_id=session_id,
+        is_resume=not is_first_turn, model_override=model_used,
+    )
+    if answer.tree is None:
+        raise RuntimeError("The box handed no copy of the vault back, so nothing this run wrote was kept.")
+    keep_out = set()
+    if profile.construction_tree:
+        keep_out.add("/".join(p for p in (profile.content_subdir, profile.construction_tree) if p))
+    taken = take(answer.tree, sent, profile.box_paths, keep_out)
+    written = apply_handback(profile.worker_vault_path, taken)
+    logger.info("Box run for vault %s: %d written, %d deleted, %d not taken",
+                profile.id, len(taken.writes), len(taken.deletes), len(taken.refused))
+    return text, _fetched_lines(answer.fetched, answer.stream), not_taken_note(taken), written
+
+
+def _webfetch_urls(stream_text: str) -> list[str]:
+    urls: list[str] = []
+    for line in stream_text.splitlines():
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if obj.get("type") != "assistant":
+            continue
+        for block in obj.get("message", {}).get("content", []) or []:
+            if block.get("type") == "tool_use" and block.get("name") == "WebFetch":
+                url = (block.get("input") or {}).get("url")
+                if isinstance(url, str) and url not in urls:
+                    urls.append(url)
+    return urls
+
+
+def _fetched_lines(entries: list[dict] | None, stream_text: str, limit: int = 30) -> list:
+    """The reply's fetched lines from squid's log (ADR-0095 §4): one a place the run reached,
+    squid's refusals marked — the URL a WebFetch named where the stream has one, the host alone
+    for any other https tunnel (squid reads no TLS), the whole URL for plain http. The CLI's own
+    tunnel to api.anthropic.com for WebFetch's domain check, and squid's ask for a name (407), are
+    left out. None from the box — squid's log unread — is said, never shown as nothing."""
+    if entries is None:
+        return [{"unread": True}]
+    webfetch = _webfetch_urls(stream_text)
+    out: list[dict] = []
+    for e in entries:
+        if not isinstance(e, dict) or str(e.get("status")) == "407":
+            continue
+        refused = str(e.get("verdict") or "").startswith("TCP_DENIED")
+        url = str(e.get("url") or "")
+        if e.get("method") == "CONNECT":
+            host, _, port = url.rpartition(":")
+            if host == "api.anthropic.com" and not refused:
+                continue
+            named = [u for u in webfetch if urlsplit(u).hostname == host]
+            shown = named or [f"https://{host}" + ("" if port in ("443", "") else f":{port}")]
+        else:
+            shown = [url]
+        for u in shown:
+            item = {"url": u, "refused": refused}
+            if item not in out:
+                out.append(item)
+    return out[:limit]
 
 
 def _isolate_cases(profile: VaultProfile) -> None:
@@ -403,6 +557,7 @@ def _commit_and_push(
     mode: str | None,
     api_client: Bee1Client,
     profile: VaultProfile,
+    only: tuple[str, ...] | None = None,
 ) -> tuple[list[dict], str | None]:
     """Commit and push vault changes — and any commit an earlier push could not
     deliver (vault/git_ops.py). Returns (vault_changes, push_note): the changes
@@ -415,7 +570,7 @@ def _commit_and_push(
         return [], None
 
     commit_msg = f"AI: plan for {user_text[:50]}" if mode == "plan" else f"AI: {user_text[:50]}"
-    push_result = commit_and_push(vault_path, commit_msg)
+    push_result = commit_and_push(vault_path, commit_msg, only=only)
     vault_changes = [_content_change(profile, c) for c in push_result.changes]
     push_note = None
 

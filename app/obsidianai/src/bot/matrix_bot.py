@@ -15,6 +15,7 @@ from bot.commands import (
     handle_allowlist,
     handle_disallow,
     handle_end,
+    handle_end_all,
     handle_model,
     handle_new,
     handle_new_ephemeral,
@@ -695,6 +696,11 @@ class MatrixBot:
                 return None  # not a command in orchestrator
             await handle_end(self.db, self, room_id, sender)
             return "__HANDLED__"
+
+        if text_lower == "!endall" or text_lower.startswith("!endall "):
+            if not is_orchestrator:
+                return None  # not a command in a workspace
+            return await handle_end_all(self.db, self, profile, text[len("!endall"):], sender)
 
         if text_lower in ("!new", "new conversation"):
             if is_orchestrator:

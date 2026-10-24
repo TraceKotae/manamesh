@@ -36,6 +36,12 @@ HELP: tuple[HelpEntry, ...] = (
         main=None,
     ),
     HelpEntry(
+        "`!endall`", ("!endall",),
+        workspace=None,
+        main="close every open workspace of this vault (`!endall` alone says how many, and how "
+             "to confirm)",
+    ),
+    HelpEntry(
         "`!model fable` · `!model opus`", ("!model", "!fable", "!opus"),
         workspace="switch this workspace's model (`!fable` / `!opus` for short; "
                   "`!model` alone shows it)",

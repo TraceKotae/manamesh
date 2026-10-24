@@ -138,6 +138,11 @@
   quartz_slug: research-de      # -> vault.manamesh.org/research-de/ (repo SLUG=research-de SITE=vault)
   isolate_cases: true          # only the focused case's files on the agent's disk — this vault only
   construction_tree: construction-tree.md   # the worker generates this note whole (worker/vault/tree.py) — this vault only
+  # The agent's box (ADR-0095): this room's runs happen in a small VM of their own, handed a copy
+  # of the vault — its other cases left out — and of what comes back only regular files under
+  # these paths are committed, never .git, .claude/, .obsidian/ or .mcp.json (§6). Research first
+  # (Daniel, 2026-10-24: "research first, sure. Other rooms folow").
+  box_paths: [vault, CLAUDE.md]
 
 # --- Agentic recording-notes content vaults (ADR-0038) ------------------------
 # HEADLESS, job-only profiles: NO Matrix room (matrix_presence: false -> the bot

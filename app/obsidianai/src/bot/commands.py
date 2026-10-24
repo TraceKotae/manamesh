@@ -193,6 +193,36 @@ async def handle_end(db: Database, bot, room_id: str, sender: str) -> None:
     The caller should NOT send any further messages after this returns —
     the room is gone.
     """
+    await _close_workspace(db, bot, room_id, sender, "Closing workspace. Goodbye.")
+
+
+async def handle_end_all(db: Database, bot, profile, arg: str, sender: str) -> str:
+    """`!endall` in a main room: every open workspace of its vault closed the way `!end` closes
+    one — a cutover's way of ending the rooms a change of how the agent runs cannot carry on
+    (ADR-0095 §10; Daniel, 2026-10-24: research_de's, at its move into the agent's box). It acts
+    only when it is given the number of workspaces it would close: `!endall` alone says the number."""
+    convs = await db.get_active_rooms_for_vault(profile.id)
+    rooms = list(dict.fromkeys(c.matrix_room_id for c in convs if c.matrix_room_id))
+    if not rooms:
+        return f"{profile.display_name} has no open workspace."
+    if arg.strip() != str(len(rooms)):
+        return (f"This closes **{len(rooms)}** workspace{'s' if len(rooms) != 1 else ''} of "
+                f"{profile.display_name} — their chats go; their notes stay in the vault. "
+                f"To do it, send `!endall {len(rooms)}`.")
+    closed = 0
+    for room_id in rooms:
+        try:
+            await _close_workspace(db, bot, room_id, sender,
+                                   "Closing workspace: all of this vault's workspaces were ended from its main room.")
+            closed += 1
+        except Exception:
+            logger.exception("!endall: closing workspace %s failed", room_id)
+    logger.info("!endall in %s: %d of %d workspaces closed", profile.id, closed, len(rooms))
+    return (f"Closed **{closed}** of {len(rooms)} workspaces of {profile.display_name}."
+            + ("" if closed == len(rooms) else " The rest failed — the journal says why."))
+
+
+async def _close_workspace(db: Database, bot, room_id: str, member: str, farewell: str) -> None:
     convs = await db.get_all_conversations_for_room(room_id)
     cleanup_sessions_for_conversations(convs, bot.vault_profiles)
     for conv in convs:
@@ -200,7 +230,8 @@ async def handle_end(db: Database, bot, room_id: str, sender: str) -> None:
     logger.info("Deleted %d conversations for room %s", len(convs), room_id)
 
     bot._ephemeral_rooms.pop(room_id, None)
-    await bot.send_message("Closing workspace. Goodbye.", room_id)
+    sender = member
+    await bot.send_message(farewell, room_id)
 
     # Kick the user before deleting so their client exits cleanly
     import asyncio

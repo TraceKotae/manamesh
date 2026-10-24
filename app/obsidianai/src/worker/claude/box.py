@@ -1,0 +1,208 @@
+"""The agent's box, as the worker asks for it (ADR-0095 §5; hosts/msa2/obsidianai-box/launcher.py).
+
+The worker's side of the box's socket — bound read-only into this container, and the worker unit's
+alone to open (its group, `obsidianai-box-client`). One request a connection: a JSON line, then for a
+turn its prompt and the tree as a tar; the answer is JSON lines, read here as they come (the
+launcher's header is the protocol). Everything the answer carries is data: the CLI's stream, squid's
+lines for the run, the tree as the box left it — what of the tree is committed is
+claude/handback.py's call, never this file's.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import logging
+import os
+import socket
+import uuid
+from typing import NamedTuple
+
+import box_ends
+
+logger = logging.getLogger(__name__)
+
+SOCKET = os.environ.get("OBSIDIANAI_BOX_SOCKET", "/run/obsidianai-box-socket/box.sock")
+# A turn's ceiling is the launcher's (4 h, ADR-0095 §7); this only bounds a socket gone silent.
+ANSWER_WAIT_S = 4 * 3600 + 15 * 60
+CONNECT_WAIT_S = 30
+
+
+class BoxError(RuntimeError):
+    """The box could not be given or was refused, or its answer could not be read. str() is the
+    reason, in words a room can show."""
+
+
+class BoxAnswer(NamedTuple):
+    stream: str                 # the CLI's own stream-json lines, as one text — runner._read parses it
+    exit_code: int | None       # the CLI's exit, from the job's own line; None when it said none
+    stderr: str                 # the tail of the CLI's stderr, as the job sent it
+    fetched: list[dict] | None  # squid's lines under the run; None when squid's log was unread
+    tree: bytes | None          # the tree as the box left it; None when it was not handed back
+    end: dict                   # the launcher's end line
+
+
+def new_run_id() -> str:
+    """A run's name, never used twice: squid's login and the gateway's map name it."""
+    return "run-" + uuid.uuid4().hex[:24]
+
+
+def _connect(socket_path: str, wait: float) -> socket.socket:
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(CONNECT_WAIT_S)
+    try:
+        s.connect(socket_path)
+    except OSError as exc:
+        s.close()
+        raise BoxError(f"the box's socket could not be reached ({type(exc).__name__}: {exc})") from None
+    s.settimeout(wait)
+    return s
+
+
+def _lines(s: socket.socket):
+    """The answer's lines, each a JSON object; a line that is not one is a broken answer."""
+    buf = b""
+    while True:
+        try:
+            chunk = s.recv(1 << 16)
+        except socket.timeout:
+            raise BoxError("the box's answer went silent") from None
+        if not chunk:
+            break
+        buf += chunk
+        while b"\n" in buf:
+            line, buf = buf.split(b"\n", 1)
+            if line.strip():
+                yield _parse(line)
+    if buf.strip():
+        yield _parse(buf)
+
+
+def _parse(line: bytes) -> dict:
+    try:
+        obj = json.loads(line)
+    except ValueError:
+        raise BoxError("the box's answer holds a line that is not JSON") from None
+    if not isinstance(obj, dict):
+        raise BoxError("the box's answer holds a line that is not an object")
+    return obj
+
+
+def ask(request: dict, body: bytes = b"", *, socket_path: str = SOCKET,
+        wait: float = ANSWER_WAIT_S) -> list[dict]:
+    """One request and its whole answer, every line."""
+    s = _connect(socket_path, wait)
+    try:
+        s.sendall((json.dumps(request) + "\n").encode() + body)
+        try:
+            s.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+        return list(_lines(s))
+    finally:
+        s.close()
+
+
+def run_turn(prompt: str, tree: bytes, *, profile: str, conversation: str, run: str, model: str,
+             effort: str | None, max_turns: int, tools: list[str], session: str, resume: bool,
+             cwd: str, socket_path: str = SOCKET, wait: float = ANSWER_WAIT_S) -> BoxAnswer:
+    """The agent's turn in a box of its own: the request, its prompt and tree, and the answer taken
+    apart. Raises BoxError when the launcher refused it or could not give a box."""
+    data = prompt.encode("utf-8")
+    request = {
+        "kind": "turn", "profile": profile, "conversation": conversation, "run": run,
+        "turn": {"model": model, "effort": effort, "max_turns": max_turns, "tools": list(tools),
+                 "session": session, "resume": resume, "cwd": cwd},
+        "prompt_bytes": len(data), "tree_bytes": len(tree),
+    }
+    lines = ask(request, data + tree, socket_path=socket_path, wait=wait)
+    return read_answer(lines)
+
+
+def read_answer(lines: list[dict]) -> BoxAnswer:
+    """A turn's answer taken apart. The box's own lines are data: a line of the CLI's is kept as it
+    came; the job's closing line ({"job": "cli-exit"}) gives the CLI's exit; nothing a box wrote can
+    pass for the launcher's — those are the lines without "out"."""
+    if not lines or "end" not in lines[-1] or "out" in lines[-1]:
+        raise BoxError("the box's answer has no end line")
+    end = lines[-1]
+    if end["end"] in ("refused", "failed", "no-start"):
+        raise BoxError(f"the box {_ENDED[end['end']]}: {end.get('why') or 'no reason given'}")
+    stream: list[str] = []
+    exit_code, stderr = None, ""
+    fetched = None
+    pieces: list[bytes] = []
+    tree_end = None
+    for x in lines[:-1]:
+        if "out" in x:
+            raw = x["out"] if isinstance(x["out"], str) else ""
+            try:
+                obj = json.loads(raw)
+            except ValueError:
+                obj = None
+            if isinstance(obj, dict) and obj.get("job") == "cli-exit" and "type" not in obj:
+                exit_code = obj.get("code") if isinstance(obj.get("code"), int) else None
+                stderr = str(obj.get("stderr") or "")[-4000:]
+            else:
+                stream.append(raw)
+        elif "fetched" in x:
+            fetched = x["fetched"] if isinstance(x["fetched"], list) else None
+        elif "tree" in x and isinstance(x["tree"], str):
+            try:
+                pieces.append(base64.b64decode(x["tree"], validate=True))
+            except ValueError:
+                raise BoxError("the box's tree came back in a piece that is not base64") from None
+        elif "tree_end" in x:
+            tree_end = x["tree_end"] if isinstance(x["tree_end"], dict) else {}
+    tree = None
+    if end.get("tree") == "handed-back":
+        data = b"".join(pieces)
+        if (tree_end is None or "error" in tree_end or tree_end.get("bytes") != len(data)
+                or tree_end.get("sha256") != hashlib.sha256(data).hexdigest()):
+            raise BoxError("the box's tree came back incomplete")
+        tree = data
+    return BoxAnswer("\n".join(stream), exit_code, stderr, fetched, tree, end)
+
+
+_ENDED = {"refused": "was refused", "failed": "could not be given", "no-start": "did not start"}
+
+
+def end_conversation(conversation: str, profile: str, *, socket_path: str = SOCKET) -> dict:
+    """A conversation's storage and parked trees deleted (`!end`, the 30-day cleanup, `!endall`).
+    Returns the end line; raises BoxError when the launcher could not be asked."""
+    lines = ask({"kind": "end", "profile": profile, "conversation": conversation, "run": new_run_id()},
+                socket_path=socket_path, wait=120)
+    if not lines or "end" not in lines[-1]:
+        raise BoxError("the box's socket gave no end line")
+    return lines[-1]
+
+
+# --------------------------------------------------------------------- !end's way to the box
+
+
+def drain_ends(ends_dir: str | None = None, end=end_conversation) -> int:
+    """Every conversation box_ends.mark_end marked has its storage deleted; a mark goes once its end
+    is answered `ended`, and stays for the next drain while a run of it is still open. A mark the
+    launcher refuses for any other reason is dropped, said in the journal — it would be refused again.
+    Returns how many were ended."""
+    done = 0
+    for conversation, profile, path in box_ends.pending(ends_dir):
+        try:
+            answer = end(conversation, profile)
+        except BoxError as exc:
+            logger.warning("The box storage of conversation %s was not ended yet: %s", conversation, exc)
+            continue
+        state, why = answer.get("end"), answer.get("why") or ""
+        if state == "ended":
+            box_ends.done(path)
+            done += 1
+            logger.info("Ended the box storage of conversation %s: %s", conversation,
+                        ", ".join(answer.get("deleted") or []) or "nothing there")
+        elif state == "refused" and "run open" in why:
+            logger.info("The box storage of conversation %s waits for its open run", conversation)
+        elif state == "refused":
+            box_ends.done(path)
+            logger.error("The box refused to end conversation %s (%s); its mark is dropped", conversation, why)
+        else:
+            logger.error("The box could not end conversation %s: %s", conversation, why or answer)
+    return done

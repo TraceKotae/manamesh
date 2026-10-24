@@ -91,8 +91,30 @@ multi-hour recording job; the speech lane (`speak_reply`, never usage-gated, its
 included) holds a render that waits for the card, so no answer and no new workspace waits behind it (on the card
 itself a render and a transcription still take turns — all GPU work is sequential). Offline-tolerant: messages queue when the worker is
 down, drain FIFO per lane. The 30-day ephemeral-room cleanup and `!end` (purge
-the room, drop the CLI transcript) are kept verbatim. The
-worker commits and pushes — Claude is told not to.
+the room, drop the CLI transcript — for a room in the agent's box, its storage on msa2, below) are
+kept verbatim. The worker commits and pushes — Claude is told not to.
+
+**The Research room runs in the agent's box** (since 2026-10-24, [ADR-0095](../../docs/adr/0095-obsidianai-agent-box.md);
+`box_paths` in its profile — the other rooms and the recording lanes follow in later sessions of
+[[obsidianai-agent-sandbox]], and run in this container until then). For each message the worker
+pulls its clone as before, then hands a small VM of its own on msa2
+([`app/obsidianai-box`](../obsidianai-box/README.md)) a **copy** of the repository: no `.git`, the
+focused case and every case's main note alone (the isolation's own rules decide, not what git left
+on the disk), the tree page as drawn for the run, the message's files. The CLI runs there with the
+room's tools, the template's python (pypdf, PyMuPDF, pandas …) and the public web through squid, on
+a stand-in for the token. The copy comes back as data, and the worker takes from it **only regular
+files under `vault/` and the root `CLAUDE.md`** — never a link, a nested `.git`, `.claude/`,
+`.mcp.json`, anything under `.obsidian/`, the tree page, or a file of a case the run was not shown —
+writes them into its clone itself and commits exactly those paths
+(`src/worker/claude/handback.py`). What a run left that was not taken is named in the reply
+(`⚠️ Not taken from this run: …`); its fetches come from squid's log (`🌐 Fetched:`, `⛔ Refused:` for
+squid's own refusals; https shows the host, or the URL a WebFetch named). A run that did not finish
+commits nothing; its copy stays parked on msa2 until the room ends. The conversation's own storage —
+the CLI's home with its transcript, and its `/tmp` — lives on msa2 too: `!end` and the 30-day
+cleanup leave a mark in `/data/box-ends/`, and the worker's claude lane asks the box to delete that
+storage between runs (`src/box_ends.py`; the api unit may not open the box's socket). **`!endall`**
+in a main room closes every open workspace of its vault the way `!end` closes one — `!endall` alone
+says how many, `!endall <that number>` does it.
 
 **What each run may use.** A run is offered exactly the tools its vault profile names (`tools` in
 `config/vault-profiles.yaml` — Daniel's sets, pinned in `src/tests/test_runner_tools.py`): the chat
@@ -597,9 +619,10 @@ and a gateway that holds the token. The two doors stand on msa2 since 2026-10-23
 [`app/obsidianai-squid`](../obsidianai-squid/README.md) and
 [`app/obsidianai-gateway`](../obsidianai-gateway/README.md) — and so does the box itself,
 [`app/obsidianai-box`](../obsidianai-box/README.md): a socket bound into this container, which the
-worker unit's group may ask for a box on, and an hourly self-test. Nothing here asks for one yet —
-the worker's runs move into boxes from session 22 of that goal. Until the cutover (its session 25)
-this section holds as written.
+worker unit's group may ask for a box on, and an hourly self-test. The Research room's runs happen
+there since 2026-10-24 (above) and fetch through squid, not safe-curl; the other rooms' and lanes'
+move in later sessions of that goal, and until the cutover (its session 25) this section holds for
+them as written.
 
 ## Build & ops
 

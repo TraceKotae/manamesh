@@ -13,6 +13,7 @@ import logging
 import shutil
 from pathlib import Path
 
+import box_ends
 from db.models import Conversation
 from vault_profiles import VaultProfile, get_profile_by_id
 
@@ -55,16 +56,26 @@ def cleanup_sessions_for_conversations(
     conversations: list[Conversation],
     profiles: list[VaultProfile],
 ) -> None:
-    """Delete session files for a batch of conversations about to be removed."""
+    """Delete session files for a batch of conversations about to be removed. A conversation of
+    a profile that runs in the agent's box keeps everything in its own storage on msa2, the
+    transcript with it: the bot leaves a mark for the worker, which asks the box to delete that
+    storage whole (box_ends.py; ADR-0095 §2)."""
     cleaned = 0
     for conv in conversations:
-        if not conv.claude_session_id:
-            continue
         profile = get_profile_by_id(profiles, conv.vault_id)
         if not profile:
             logger.warning(
                 "Cannot clean session files: unknown vault_id %s", conv.vault_id,
             )
+            continue
+        if profile.box_paths:
+            try:
+                box_ends.mark_end(conv.id, profile.id)
+                cleaned += 1
+            except (OSError, ValueError):
+                logger.exception("Could not mark conversation %s's box storage for deletion", conv.id)
+            continue
+        if not conv.claude_session_id:
             continue
         delete_session_files(conv.claude_session_id, str(profile.worker_vault_path))
         cleaned += 1

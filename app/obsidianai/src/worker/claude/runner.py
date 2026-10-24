@@ -7,7 +7,9 @@ recording and briefing jobs call `run_claude_code`; they differ only in the
 assembled prompt, the per-profile knobs, and the timeout. The small one-turn
 calls (a room's title, a chat's search terms, a voice message's display text,
 an answer's listening version) call `run_claude_oneshot`. Nothing else starts the CLI
-(tests/test_runner_tools.py holds that).
+(tests/test_runner_tools.py holds that). A profile that runs in the agent's box
+(`box_paths`, ADR-0095) calls `run_claude_in_box`: the same knobs, the CLI started in a
+small VM of its own by msa2 (claude/box.py), its stream read here the same way.
 
 The cwd is `profile.agent_cwd`, so Claude operates inside that vault
 and its Read/Write/Edit/Glob/Grep tools see the campaign content directly.
@@ -21,6 +23,7 @@ import subprocess
 from collections.abc import Sequence
 from typing import NamedTuple
 
+from claude import box
 from config import Settings
 from usage_gate import FABLE_MODEL, FALLBACK_MODEL
 from vault_profiles import VaultProfile
@@ -426,6 +429,54 @@ def run_claude_code(
         raise ClaudeStopped(f"Claude Code {outcome.ending}", outcome.text)
     # Zero exit but no text — shouldn't happen, but handle it
     return outcome.text or "(no response)"
+
+
+def run_claude_in_box(
+    prompt_text: str,
+    profile: VaultProfile,
+    tree: bytes,
+    *,
+    conversation_id: str,
+    session_id: str,
+    is_resume: bool,
+    model_override: str | None = None,
+    run_turn=None,
+) -> tuple[str, box.BoxAnswer]:
+    """The agent's turn in a box of its own (ADR-0095): the knobs run_claude_code gives the CLI —
+    the model, the effort, the turn limit, the profile's tools, the conversation's session — handed
+    to msa2's launcher with the prompt and the vault copy `tree`, and the CLI's stream read the same
+    way: the offer checked, no memory, and a run that did not end in success failing by name
+    (ClaudeStopped, with what it wrote). Returns every text block and the box's answer — its
+    fetched lines, its tree. The box's own failures (refused, not given) raise box.BoxError."""
+    model = model_override or resolve_model(profile)
+    effort = profile.effort or DEFAULT_EFFORT
+    max_turns = profile.max_turns or DEFAULT_MAX_TURNS
+    offer = tuple(profile.tools)
+    logger.info("Running claude in a box (vault=%s model=%s effort=%s turns=%d conversation=%s %s)",
+                profile.id, model, effort, max_turns, conversation_id,
+                "resume" if is_resume else "new session")
+    answer = (run_turn or box.run_turn)(
+        prompt_text, tree, profile=profile.id, conversation=conversation_id, run=box.new_run_id(),
+        model=model, effort=effort, max_turns=max_turns, tools=list(offer), session=session_id,
+        resume=is_resume, cwd=profile.content_subdir,
+    )
+    stream = _read(answer.stream)
+    text = "\n\n".join(stream.text_parts)
+    if stream.offered is None and not stream.text_parts:
+        raise RuntimeError(
+            "Claude Code in the box printed nothing"
+            + (f": {answer.stderr.strip()[-300:]}" if answer.stderr.strip() else "")
+        )
+    got = _check_offer(offer, stream.offered)
+    _check_memory(stream.memory)
+    logger.info("Claude Code offered (box, vault=%s): %s; no memory; model %s",
+                profile.id, ", ".join(got) or "no tools", stream.model)
+    if answer.end.get("end") == "outside":
+        raise ClaudeStopped(f"the box was ended before the run finished: {answer.end.get('why')}", text)
+    ending = _ending(stream.result, answer.exit_code if answer.exit_code is not None else -1, max_turns)
+    if ending:
+        raise ClaudeStopped(f"Claude Code {ending}", text)
+    return text or "(no response)", answer
 
 
 def run_claude_oneshot(
