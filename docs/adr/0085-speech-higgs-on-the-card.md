@@ -3,7 +3,8 @@
 - Status: Accepted — decided by Daniel across the speech epic's nine sessions (2026-09-06 to
   2026-09-12) and the shape session of 2026-09-12; the engine's own build follows in
   [[tts-card-lane]]. [amended 2026-09-13, Daniel's call: the engine's image moves by hand, never
-  by the press — §3.]
+  by the press — §3.] [amended 2026-10-24, Daniel's call: the briefing waits 1800 s for its
+  audio — §7.]
 - Date: 2026-09-12
 - Deciders: Daniel
 - Amends: [0043](0043-tts-portal.md) (the engine is no longer Kokoro alone — the portal routes
@@ -280,6 +281,12 @@ sized for the first.
   behind a transcribe before it starts. The ceiling expiring therefore costs the Matrix voice
   message and **never the file** — the portal keeps rendering and the artifact still lands in
   `/tank/media/briefings`. Left at 900 rather than inflated to cover an unbounded wait.
+  **1800 s since 2026-10-24** (Daniel: *"If its just 1 number we need to adapt we can bump it to
+  30min."*, then *"proceed as recommended, including the 30min timeout"*): from 2026-10-21 the
+  morning's file landed in `/tank/media/briefings` 16.5–18 min after it was asked for — just past
+  900 s, four mornings running, none of them with its voice message (the files' times against the
+  worker's expiry, read 2026-10-24); why the render grew is not read here. Still a ceiling for the
+  render, not for the queue; the briefing runs in obsidianai's claude lane, which waits with it.
 - **The portal's own ceiling was not named here and is the same class**
   (`app/tts/app/config.py`, `engine_timeout = 3600.0`, found 2026-09-12 at the routing session).
   httpx applies a bare float to all four of its timeouts and the engine sends no bytes until the

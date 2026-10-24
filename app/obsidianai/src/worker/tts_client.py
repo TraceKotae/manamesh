@@ -25,14 +25,18 @@ logger = logging.getLogger(__name__)
 # synthesised in seconds. ADR-0085 §7 raises it to 900 because the card engine renders at
 # UNDER 1x: a two-minute briefing is ~130 s of work, and 300 s was inside that only by
 # coincidence — one longer briefing and it would have expired while the render was fine.
+# 1800 since 2026-10-24 (ADR-0085 §7's amendment, Daniel's call): from 10-21 the morning's
+# file landed 16.5–18 min after it was asked for, just past 900 s, four mornings running,
+# and none of them got its voice message. The claude lane, where the briefing runs, waits
+# with it.
 #
-# ⚠ What 900 s does NOT cover, named so nobody reads it as a guarantee: since
+# ⚠ What 1800 s does NOT cover, named so nobody reads it as a guarantee: since
 # [[gpu-job-queue]] the card is taken one job at a time in arrival order, so a briefing can
 # WAIT behind a transcribe before it starts — hours, by decision. This ceiling expiring
 # therefore costs the Matrix voice message and never the file: the portal keeps rendering
 # and the artifact still lands in /tank/media/briefings for Jellyfin/Nextcloud. The briefing
 # itself is unaffected either way — TTS is best-effort here (the portal README contract).
-DEFAULT_WAIT_SECONDS = 900
+DEFAULT_WAIT_SECONDS = 1800
 POLL_INTERVAL = 2.0
 
 
