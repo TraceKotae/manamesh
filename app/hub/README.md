@@ -790,8 +790,14 @@ POLL time: a tick render reads `forgeMem` and never saves it.
 The strips always did this by hand because they had to — re-inserting a node kills its
 running width transition. Everything else used `innerHTML`, which is the same bug in a
 quieter form: a node that is REPLACED can only appear, never move, so no row could ever
-transition. A key must be stable across polls and unique within its box; two rows sharing
-one key silently collapse into one.
+transition. A key must be stable across polls and unique within its box. Two rows sharing one
+key did not collapse quietly, as this line once said: they can never match the DOM's order, so
+every row after them was moved on every render and replayed its entrance once a second
+([[hub-oai-two-answers-one-turn]], 2026-10-24). `syncList` now draws the first item of a key and
+drops the rest, naming each once in the console — a producer's fault never becomes the wall's
+motion — and `check.py` holds, in every scenario, that no row of the zone moves between two
+renders of one payload and that no list was handed a key twice (`--scenario twoanswers` hands
+one on purpose).
 
 ⭐ **Smoothing may not become lying.** Three rules:
 
@@ -962,6 +968,23 @@ answered reads full, `rendered · posting`, while the audio reaches the room. `s
 in the worker's speech lane, so it never carries the usage-gate note; hoststats' copy of the
 lanes and of the render's name are both read from obsidianai's own files in the gate.
 `check.py --scenario speak` gates the shapes.
+
+A boxed room's turn can **answer twice** (ADR-0095 §7, [[hub-oai-two-answers-one-turn]]): what it
+has while a command it left running holds the run open, posted at once, and the rest at the run's
+end — in a room that reads aloud, each with a speech job of its own. So two of a message's jobs
+can be open at once, the reply and its first reading or both readings, and the message is still
+**one row**, each station showing its own job: the reply stays lit while the run is open and
+`speak` lights for each reading in turn, filled from that reading's render; the note names the
+station the walk is on, as for any message (Daniel, 2026-10-24: *"D1 a) as recommended"*). Until
+then the feed carried such a message once per open job under its one key, and the wall moved its
+rows on every render. Two more things follow from the first reading being written while the
+reply is still running. The gap after the run's end is held until its second reading is written —
+the speech-gap hold asks for a speech job written at or after the reply closed, since the router
+writes the reply's reading after closing it — where a reading the turn already had made it a
+finished lap for that tick, or no row at all. And a finished message's lap is read from its link
+that **closed last**, not its furthest one: a run ended at its backstop an hour after its first
+answer was read drew nothing, never red. `check.py --scenario twoanswers` draws each moment from
+the collector's own output.
 
 The **morning briefing** ends in the same station inside its one job
 ([[hub-briefing-speak-stage]]): its strip walks `briefing → speak`, `briefing` being the Claude

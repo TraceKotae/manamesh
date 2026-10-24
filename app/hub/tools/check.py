@@ -80,6 +80,29 @@ import preview  # noqa: E402  (same directory, deliberately not a package)
 # drops inline ones, exactly as the pod does. Keep it dependency-free — it runs in
 # the same page as app.js and must not disturb it.
 PROBE_JS = r"""
+// ── rows the zone MOVES ([[hub-oai-two-answers-one-turn]]) ──────────────────────────
+// Watched from the probe's first moment, which is before the first render: this script runs
+// right after app.js, whose first fetch has not answered yet. A row put back where it already
+// stood is removed and added again in one batch, and a moved node restarts its animations — so
+// every such node is counted, across the page's own 1 s re-renders of one payload. A row that
+// arrives is only added, one that leaves only removed: neither is a move.
+const zoneMoves = [];
+new MutationObserver((recs) => {
+  const gone = new Set(recs.flatMap((r) => [...r.removedNodes]));
+  for (const r of recs) {
+    for (const n of r.addedNodes) {
+      if (gone.has(n)) zoneMoves.push(n.querySelector?.(".wjob")?.textContent ?? "?");
+    }
+  }
+}).observe(document.getElementById("work"), { childList: true });
+// ...and what the page says of a key it was handed twice (syncList names each once).
+const dupNotes = [];
+const warnAsIs = console.warn.bind(console);
+console.warn = (...args) => {
+  if (String(args[0]).includes("two rows under one key")) dupNotes.push(args.map(String).join(" "));
+  warnAsIs(...args);
+};
+
 const box = (sel) => {
   const el = document.querySelector(sel);
   if (!el) return null;
@@ -595,6 +618,7 @@ function releaseState() {
 }
 
 const measure = () => ({
+  zoneMoves: zoneMoves.slice(), dupNotes: dupNotes.slice(),
   viewport: { w: innerWidth, h: innerHeight },
   band: box(".band"), now: box(".now"), clock: box(".clock"), minute: box(".now .minute"),
   dialsets: box(".dialsets"), setLine: box("#set-internet"), setMsa2: box("#set-msa2"),
@@ -1148,6 +1172,16 @@ def assert_common(m, r, scenario):
             ps["neither"]["rowDisplay"] == "none", ps["neither"]["rowDisplay"])
 
     r.check("shelf: the update tile exists", m["chip"]["exists"], m["chip"].get("cls", ""))
+
+    # ⭐ A row the zone MOVES restarts its animations, and the page re-renders one payload every
+    # second — so rows that move between two of those renders are the wall replaying their
+    # entrance once a second ([[hub-oai-two-answers-one-turn]]), and in no scenario may one. A
+    # key a list is handed twice is named in the console; only `twoanswers` hands one on purpose.
+    r.check("zone: no row moves between two renders of one payload",
+            m.get("zoneMoves") == [], str(m.get("zoneMoves")))
+    if scenario != "twoanswers":
+        r.check("lists: no list is handed a key twice", m.get("dupNotes") == [],
+                str(m.get("dupNotes")))
 
     # ⭐ The OFF branch of the text roll, on the measured path for every scenario.
     # Quiet is only tested if you assert it: under forced reduced motion setText must
@@ -1945,6 +1979,48 @@ def assert_speak(m, r):
             repr(briefing and briefing["note"]))
 
 
+def assert_twoanswers(m, r):
+    """One turn's two answers ([[hub-oai-two-answers-one-turn]]): what the collector ships for a
+    turn whose run was held open draws as one row at each of its moments, and a key the feed
+    carries twice — the feed before the change — is drawn once, moves nothing, and is named."""
+    rows = (m.get("nodes") or {}).get("rows") or []
+    by = {}
+    for row in rows:
+        by.setdefault(row["job"], []).append(row)
+    want = ["oai · One key twice", "oai · Background command test", "oai · Two readings, one turn",
+            "oai · Second reading next", "oai · Ended at its backstop", "tts · ephemeral · higgs"]
+    missing = [j for j in want if j not in by]
+    r.check("twoanswers: every lane drew", not missing, f"missing {missing}")
+    if missing:
+        return
+    r.check("twoanswers: every lane drew once",
+            all(len(by[j]) == 1 for j in want), str({j: len(by[j]) for j in want}))
+    twice, held, both, gap, stop, card = (by[j][0] for j in want)
+    r.check("twoanswers: no row of the zone moved between two renders of one payload",
+            m.get("zoneMoves") == [], str(m.get("zoneMoves")))
+    notes = m.get("dupNotes") or []
+    r.check("twoanswers: the key handed twice is named once, in the console",
+            len(notes) == 1 and "oai-c-old:m1" in notes[0], repr(notes))
+    r.check("twoanswers: of a key handed twice, the first row is the one drawn",
+            twice["st"] == ["ok", "run"], str(twice["st"]))
+    r.check("twoanswers: a run held open keeps its reply lit while its first answer is read",
+            held["st"] == ["run", "run"] and held["indet"][0] and held["arcs"][1] == 86
+            and held["note"].startswith("chat · reply "),
+            f"{held['st']} {held['indet']} {held['arcs']} {held['note']!r}")
+    r.check("twoanswers: both readings of one turn wait in one row",
+            both["st"] == ["ok", "wait"] and both["note"].startswith("chat · queued "),
+            f"{both['st']} {both['note']!r}")
+    r.check("twoanswers: the gap before the second reading still walks",
+            gap["st"] == ["ok", "wait"] and not gap["note"].startswith("✓"),
+            f"{gap['st']} {gap['note']!r}")
+    r.check("twoanswers: a run ended at its backstop laps red at its reply",
+            stop["st"] == ["bad", "ok"] and "bad" in stop["cls"].split()
+            and stop["note"].startswith("reply failed · "),
+            f"{stop['st']} {stop['cls']!r} {stop['note']!r}")
+    r.check("twoanswers: the card's lane for the reading still draws its pieces",
+            card["st"][-1] == "run" and card["arcs"][-1] == 86, f"{card['st']} {card['arcs']}")
+
+
 def assert_bots(m, r):
     """The usage gate's note, from the side the speak rule must not reach
     ([[hub-briefing-speak-stage]]): a briefing parked on the closed gate, before its Claude
@@ -2423,6 +2499,7 @@ PLAN = {
     "whisperlastbare": (lambda m, r: assert_whisperlast(m, r, False), False),
     "ttslanes": (assert_ttslanes, False),
     "speak": (assert_speak, False),
+    "twoanswers": (assert_twoanswers, False),
     "bots": (assert_bots, False),
     "netbird": (assert_netbird, False),
     "print": (assert_print, False),

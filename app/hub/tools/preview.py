@@ -434,6 +434,99 @@ def scenario_speak(fx):
     return fx
 
 
+def scenario_twoanswers(fx):
+    """One turn's two answers ([[hub-oai-two-answers-one-turn]]): a boxed room's run posts what it
+    has while a command it left running holds it open, and the rest at its end (ADR-0095 §7), each
+    read aloud in such a room. The four moments are built from obsidianai's and the speech portal's
+    own migrations and read by hoststats' own producers, so what the page draws is what they emit:
+
+      oai · Background command test   the run held open while its first answer is read: the reply
+                                      still lit, `speak` filled to its render's pieces (3 of 22)
+      oai · Two readings, one turn    the run ended, both readings queued: one row, `speak` waiting
+      oai · Second reading next       the second between the run's end and its second reading being
+                                      queued, the first read 400 s ago: still walking
+      oai · Ended at its backstop     the run failed an hour after its first answer was read: red at
+                                      `reply`, `speak` as that reading left it
+
+    ...and, first in the feed, the message as the feed carried it before the change (2026-10-24,
+    17:10Z): one key twice, a reading `on` and one waiting. Every row after it moved on every
+    render, so the page must draw it once and move nothing. Never together on the estate; every
+    other source is emptied so nothing else is in the zone.
+    """
+    import tempfile
+    from datetime import datetime, timezone
+
+    hs = _hoststats_collector()
+    host = fx["host"]
+    now = _now()
+    _load_quiet(host)
+
+    def at(ago):
+        return None if ago is None else datetime.fromtimestamp(now - ago, timezone.utc).isoformat()
+
+    with tempfile.TemporaryDirectory() as tmp:
+        con = _queue_db(os.path.join(tmp, "assistant.db"), ("obsidianai", "src", "db", "migrations"))
+        for cid, title in (("c-held", "Background command test"), ("c-both", "Two readings, one turn"),
+                           ("c-gap", "Second reading next"), ("c-stop", "Ended at its backstop")):
+            con.execute("INSERT INTO conversations (id, created_at, updated_at, room_title, "
+                        "vault_id, tts) VALUES (?, ?, ?, ?, 'research_de', 1)",
+                        (cid, at(5000), at(5000), title))
+        # (id, conversation, type, status, created, picked, completed — seconds ago — result)
+        for jid, cid, jtype, status, created, picked, done, res in (
+                ("h1", "c-held", "ask_claude", "processing", 200, 199, None, None),
+                ("h2", "c-held", "speak_reply", "processing", 60, 59, None, None),
+                ("b1", "c-both", "ask_claude", "done", 300, 299, 30, {"response_text": "…"}),
+                ("b2", "c-both", "speak_reply", "pending", 120, None, None, None),
+                ("b3", "c-both", "speak_reply", "pending", 30, None, None, None),
+                ("g1", "c-gap", "ask_claude", "done", 900, 899, 1, {"response_text": "…"}),
+                ("g2", "c-gap", "speak_reply", "done", 460, 459, 400, {"audio_path": "/x.opus"}),
+                ("s1", "c-stop", "ask_claude", "failed", 4000, 3999, 10, None),
+                ("s2", "c-stop", "speak_reply", "done", 3700, 3699, 3600, {"audio_path": "/y.opus"})):
+            con.execute("INSERT INTO jobs (id, conversation_id, message_id, type, status, created_at, "
+                        "picked_up_at, completed_at, vault_id, payload, result) "
+                        "VALUES (?, ?, 'm1', ?, ?, ?, ?, ?, 'research_de', '{}', ?)",
+                        (jid, cid, jtype, status, at(created), at(picked), at(done),
+                         None if res is None else json.dumps(res)))
+        con.commit()
+        con.close()
+        # The held turn's first reading, rendering on the card: piece 3 of 22.
+        con = _queue_db(os.path.join(tmp, "tts.db"), ("tts", "app", "migrations"))
+        con.execute("INSERT INTO jobs (id, status, target, payload, created_at, picked_up_at, engine) "
+                    "VALUES ('dddd4444-h', 'processing', 'ephemeral', ?, ?, ?, 'higgs')",
+                    (json.dumps({"text": "…", "model": "higgs", "filename": "speak_reply-h2"}),
+                     at(58), at(57)))
+        con.commit()
+        con.close()
+        with open(os.path.join(tmp, "engine.json"), "w") as fh:
+            json.dump({"schema": "tts-engine/v1", "updated": now, "last": None, "engine": {},
+                       "job": {"chunk": 3, "chunks": 22, "waiting_for_card": False,
+                               "running_since": now - 50}}, fh)
+
+        hs.OBSIDIANAI_DB = os.path.join(tmp, "assistant.db")
+        hs.OBSIDIANAI_GATE = os.path.join(tmp, "no-usage-gate.json")
+        hs.TTS_DB = os.path.join(tmp, "tts.db")
+        hs.TTS_ENGINE_STATE = os.path.join(tmp, "engine.json")
+        degraded: list[str] = []
+        renders: dict = {}
+        host["obsidianai"] = hs.obsidianai_jobs(degraded, None, renders)
+        host["jobs"] = hs.tts_jobs(degraded, now=now, renders=renders)
+        assert not degraded, degraded
+
+    # ⭐ The scenario's own premise, checked where it is built: the collector ships each message
+    # once — the page's half is then the feed from before the change, put in front of them.
+    keys = [j["key"] for j in host["obsidianai"]["jobs"]]
+    assert len(keys) == len(set(keys)) == 4, keys
+    host["obsidianai"]["jobs"][:0] = [
+        {"key": "c-old:m1", "kind": "chat", "vault": "research_de", "room": "One key twice",
+         "lane": "speech", "acts": [{"name": "reply", "st": "done"},
+                                    {"name": "speak", "st": st, "since": now - ago}]}
+        for st, ago in (("on", 40), ("wait", 20))]
+    for t in host.get("timers") or []:
+        t["running"] = False
+    _pull_timer(host)
+    return fx
+
+
 def _statuspage_collector():
     """The status-page collector itself, loaded from its own file: the lanes drawn below are
     built by ITS record builders, so the page is checked against what the collector emits
@@ -2191,6 +2284,7 @@ SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "kestra": scenario_kestra,
              "jobs": scenario_jobs, "piround": scenario_piround,
              "ttslanes": scenario_ttslanes, "speak": scenario_speak,
+             "twoanswers": scenario_twoanswers,
              "netbird": scenario_netbird, "print": scenario_print, "cams": scenario_cams,
              "pressclose": scenario_pressclose,
              "storm": scenario_storm, "stormgroup": scenario_stormgroup,

@@ -860,10 +860,16 @@ def _oai_speak_handoff(con, first_of, spoken, answered) -> dict:
     Held only while the router will really write that job — it queues nothing for an answer
     with no text, so the reply's own `response_text` is asked, in SQL, for the few candidates
     inside the bound: that column is the whole answer, and this runs on the 5 s lane.
+
+    A turn that answered while its run was held open (ADR-0095 §7) has a speech job already
+    when its run ends — its first answer's ([[hub-oai-two-answers-one-turn]]) — so what is asked
+    is whether one was written for THIS reply's end: `spoken` holds when a message's newest speech
+    job was created, and only one created at or after the reply closed counts. The router writes
+    it after marking the reply done, so the order of the two stamps is the order of the writes.
     """
     out = {}
-    for mid, (jid, vault, title, done_at) in answered.items():
-        if mid in spoken:
+    for mid, (jid, vault, title, done_at, closed) in answered.items():
+        if spoken.get(mid, float("-inf")) >= closed:
             continue
         row = con.execute(
             "SELECT CASE WHEN json_valid(result) THEN "
@@ -881,14 +887,21 @@ def _oai_speak_handoff(con, first_of, spoken, answered) -> dict:
     return out
 
 
-def _oai_finished(con, now, tails, first_of, chained) -> list[tuple]:
+def _oai_finished(con, now, ends, first_of, chained, read) -> list[tuple]:
     """The messages whose chain has just ENDED, as rows that still carry their walk and say
     when it ended ([[hoststats-finished-work]]) — so the wall holds each lane three minutes,
     green or red, instead of losing it the moment its last job closes.
 
-    A chain has ended when its furthest link (`tails`) closed inside FINISHED_KEEP_S — and
-    it is not still walking: a message with a link open, or held mid-handoff, already has a
-    row this tick, and obsidianai_jobs ships one row per key. The verdict is the WORKER's, never
+    A chain has ended when its furthest link has closed with its end stamped, and `ends` holds
+    the link that closed LAST of each such chain; it is drawn when that link closed inside
+    FINISHED_KEEP_S — and the chain is not still walking: a message with a link open, or held
+    mid-handoff, already has a row this tick, and obsidianai_jobs ships one row per key. The
+    last to close is the furthest link, except in a turn that answered while its run was held
+    open: its first answer's reading can end before the reply does
+    ([[hub-oai-two-answers-one-turn]]), and the end drawn from that reading made a reply ended at
+    its backstop green, or drew nothing at all. Such a reply's `speak` station keeps what its
+    reading did (`read`, the newest speech job's status), and stays as engraved when nothing was
+    read. The verdict is the WORKER's, never
     worked out here: a `failed` job reds its own station, and so does a first link whose
     result says no reply will come — a voice note it could not make out, nothing heard, a
     room with no sender (Daniel, 2026-10-01: red, on the wall's ordinary three minutes; the
@@ -901,8 +914,8 @@ def _oai_finished(con, now, tails, first_of, chained) -> list[tuple]:
     occurred in 139 chains; one first link was rejected, none failed.
     """
     rows = []
-    for mid, (_rank, jtype, status, at, jid, vault, title, tts, audio) in tails.items():
-        if status not in ("done", "failed") or at is None or now - at >= FINISHED_KEEP_S:
+    for mid, (_closed, jtype, status, at, jid, vault, title, tts, audio) in ends.items():
+        if now - at >= FINISHED_KEEP_S:
             continue
         first = first_of.get(mid)
         end = "bad" if status == "failed" else "done"
@@ -918,6 +931,8 @@ def _oai_finished(con, now, tails, first_of, chained) -> list[tuple]:
         elif jtype == "ask_claude":
             lane = "claude"
             kind = _OAI_FIRST_KIND[first] if first else _OAI_KIND["ask_claude"]
+            if read.get(mid) in ("done", "failed"):
+                speak = [{"name": "speak", "st": "bad" if read[mid] == "failed" else "done"}]
             acts = [*([{"name": first, "st": "done"}] if first else []),
                     {"name": "reply", "st": end}, *speak]
         else:
@@ -976,6 +991,50 @@ def _oai_finished_solo(con, now, ep, degraded) -> list[tuple]:
                                    "vault": vault, "room": title, "lane": lane,
                                    "acts": acts, "ended": at}))
     return rows
+
+
+# How lit a station is, for the one row a message ships while two of its jobs are open.
+_OAI_LIVE = {"on": 2, "wait": 1}
+
+
+def _oai_one_row_per_message(rows: list[tuple]) -> list[tuple]:
+    """The walking rows, one per message even while two of its jobs are open.
+
+    A boxed room's turn can answer twice (ADR-0095 §7): the answer it has while a command the
+    agent left running holds the run open, and the reply at the run's end — and in a room that
+    reads aloud each answer gets a speech job of its own. So a message can have its reply and
+    its first reading open at once, or both readings, and a row per open job put it on the wire
+    twice under one key, which the wall cannot draw ([[hub-oai-two-answers-one-turn]]). Here the
+    message's rows become one, in the place of its first: each station is the act of the job
+    that has it most lit — `on`, then `wait`, then `done` — so the reply stays lit while the run
+    is open and `speak` lights for each reading in turn (Daniel, 2026-10-24: *"D1 a) as
+    recommended"*), and the lane is that of the job the walk is on.
+
+    ⭐ Each station IS its job's own act, never a copy. tts_jobs fills a reading's `speak` in
+    place, and marks every station before it done in that job's own walk (`renders`): through a
+    copy the fill would never reach the row, and through the row's own list a reading would
+    tick the reply of a run that is still open.
+    """
+    groups: dict[str, list[dict]] = {}
+    for _, row in rows:
+        groups.setdefault(row["key"], []).append(row)
+    out = []
+    for order, row in rows:
+        group = groups.pop(row["key"], None)
+        if group is None:
+            continue                     # a later row of a message already shipped
+        if len(group) == 1:
+            out.append((order, row))
+            continue
+        acts, lanes = [], []
+        for name in (a["name"] for a in max((r["acts"] for r in group), key=len)):
+            act, lane = max(((a, r["lane"]) for r in group for a in r["acts"] if a["name"] == name),
+                            key=lambda pair: _OAI_LIVE.get(pair[0]["st"], 0))
+            acts.append(act)
+            lanes.append(lane)
+        on = next((i for i, a in enumerate(acts) if a["st"] != "done"), len(acts) - 1)
+        out.append((order, {**row, "acts": acts, "lane": lanes[on]}))
+    return out
 
 
 def whisper_job(degraded: list[str]) -> dict | None:
@@ -1193,17 +1252,29 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None,
     out in `renders` — keyed by the name the render goes by at the portal, with the time this
     attempt was claimed — and tts_jobs fills it from the read that draws the card's lanes.
 
+    A boxed room's turn can ANSWER TWICE (ADR-0095 §7, [[hub-oai-two-answers-one-turn]]): what
+    it has while a command it left running holds the run open, posted at once, and the rest
+    at the run's end, each read aloud in such a room. So two of a message's jobs can be open at
+    once — the reply and its first reading, or both readings — and the message still ships one
+    row, each station its own job's (`_oai_one_row_per_message`); the gap after the run's end
+    is held until its second reading is written; and its lap is read from the link that closed
+    last, which the first reading is not.
+
     Absent db = not deployed: silent (the kestra_jobs contract); unreadable =
     degraded. Read-only URI open; the pod owns the file.
     """
     if not os.path.exists(OBSIDIANAI_DB):
         return None
 
-    def _ep(v):
+    def _ts(v):
         try:
-            return int(datetime.fromisoformat(str(v)).timestamp())
+            return datetime.fromisoformat(str(v)).timestamp()
         except (ValueError, TypeError):
             return None
+
+    def _ep(v):
+        t = _ts(v)
+        return None if t is None else int(t)
 
     now = time.time()
     try:
@@ -1229,10 +1300,13 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None,
             # an "audio filename" read as audio and its walk changed station at the
             # handoff.
             first_of, chained, start_of, gapped = {}, set(), {}, {}
-            spoken, answered = set(), {}
-            # ...and, for the messages that have just finished, each chain's FURTHEST
-            # link (`_oai_finished`).
-            tails = {}
+            # `spoken`: when a message's newest speech job was created, and `read` that job's
+            # status — a held turn has one before its reply ends (`_oai_speak_handoff`).
+            spoken, read, answered = {}, {}, {}
+            # ...and, for the messages that have just finished, two readings of each chain: its
+            # FURTHEST link, which says whether the chain has ended with its end stamped, and the
+            # link that closed LAST, which its end is drawn from (`_oai_finished`).
+            tails, lasts = {}, {}
             for (jid, jtype, status, conv, msg, vault, created, done_at, audio,
                  title, tts) in con.execute(
                     "SELECT j.id, j.type, j.status, j.conversation_id, "
@@ -1248,15 +1322,21 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None,
                     start_of[mid] = began    # the MESSAGE arrived with its first job
                 at = _ep(done_at)
                 order = (_OAI_LINK.get(jtype, 0), began or 0)
+                link = (jtype, status, at, jid, vault, title, tts, audio)
                 if mid not in tails or order >= tails[mid][0]:
-                    tails[mid] = (order, jtype, status, at, jid, vault, title, tts, audio)
+                    tails[mid] = (order, *link)
+                closed = _ts(done_at) if status in ("done", "failed") else None
+                if closed is not None and (mid not in lasts or closed >= lasts[mid][0]):
+                    lasts[mid] = (closed, *link)
                 if jtype == "speak_reply":
-                    spoken.add(mid)
+                    made = _ts(created) or 0.0
+                    if made >= spoken.get(mid, float("-inf")):
+                        spoken[mid], read[mid] = made, status
                 elif jtype == "ask_claude":
                     chained.add(mid)
                     if status == "done" and tts and at is not None \
                             and now - at < _OAI_HANDOFF_S:
-                        answered[mid] = (jid, vault, title, at)
+                        answered[mid] = (jid, vault, title, at, closed)
                 elif status == "done":
                     first_of[mid] = ("transcribe" if jtype == "transcribe" or audio
                                      else "room")
@@ -1264,7 +1344,12 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None,
                         gapped[mid] = (jid, jtype, vault, title, at, bool(tts))
             held = _oai_handoff(con, first_of, chained, gapped)
             held.update(_oai_speak_handoff(con, first_of, spoken, answered))
-            finished = _oai_finished(con, now, tails, first_of, chained)
+            # A chain has ended when its furthest link has closed with its end stamped, and its
+            # end is the link that closed last — another link in a turn that answered while its
+            # run was held open, whose first reading can end before its reply does.
+            ends = {mid: lasts[mid] for mid, (_order, _jtype, status, at, *_) in tails.items()
+                    if status in ("done", "failed") and at is not None}
+            finished = _oai_finished(con, now, ends, first_of, chained, read)
             solo = _oai_finished_solo(con, now, _ep, degraded)
         finally:
             con.close()
@@ -1336,13 +1421,16 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None,
         rows.append((start_of.get(mid), row))
     # The messages and jobs that have just ended ride the same list, each with `ended`, so
     # the sort below leaves a finished strip in the slot its walk had.
-    # ⭐ One row per key, and this is the ONE place that rule is kept: what this tick
-    # already ships as walking — a message with a link open, or held mid-handoff — is never
-    # also shipped as ended. It covers the race as well: each SELECT above reads its own
+    # ⭐ One row per key, and these lines are the ONE place that rule is kept. A message walks
+    # as one row even while two of its jobs are open — a turn that answered while its run was
+    # held open ([[hub-oai-two-answers-one-turn]]) — and what this tick already ships as walking
+    # — a message with a link open, or held mid-handoff — is never also shipped as ended.
+    # The second covers the race as well: each SELECT above reads its own
     # snapshot of the queue (a read opens no transaction), so a job the backend closes
     # between the open-rows read and the chain scan is open in one and ended in the other;
     # it ends on the next tick (found in review, 2026-10-01, by committing a completion
     # between the two reads).
+    rows = _oai_one_row_per_message(rows)
     walking = {row["key"] for _, row in rows}
     rows.extend((start_of.get(mid), row) for mid, row in finished if row["key"] not in walking)
     rows.extend(entry for entry in solo if entry[1]["key"] not in walking)

@@ -164,7 +164,27 @@ function leaveRowNow(el, ms) {
   setTimeout(() => el.remove(), ms + 60);
 }
 
+// ⭐ One row per key, whatever a producer ships ([[hub-oai-two-answers-one-turn]]). Two items
+// under one key can never match the DOM's order, so the loop below moved every row after them
+// on every render — on the wall, each row replaying its entrance once a second, for as long as
+// a held turn's two answers were in flight. The first item of a key is drawn and the rest are
+// dropped, each named once in the console: a producer's fault, never the wall's motion.
+const dupNamed = new Set();
+function firstOfEachKey(box, items, key) {
+  const seen = new Set();
+  return items.filter((item) => {
+    const k = key(item);
+    if (!seen.has(k)) { seen.add(k); return true; }
+    if (!dupNamed.has(`${box.id}|${k}`)) {
+      dupNamed.add(`${box.id}|${k}`);
+      console.warn(`hub: #${box.id} was handed two rows under one key; the later is not drawn:`, k);
+    }
+    return false;
+  });
+}
+
 function syncList(box, items, { key, create, update, pace = PACE.row }) {
+  items = firstOfEachKey(box, items, key);
   const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
   const live = () => [...box.children].filter((c) => !c.dataset.leaving);
 

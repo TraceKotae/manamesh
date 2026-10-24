@@ -1678,9 +1678,14 @@ class TestObsidianaiJobs(unittest.TestCase):
                 path = self._db(tmp, [
                     ("j2", "c1", "m1", "ask_claude", "processing", self.T2, self.T2, "daily"),
                 ], tts=tts)
-                self._finish(path, "j2", result, ago=ago)
+                at = self._finish(path, "j2", result, ago=ago)
                 if speech:
-                    self._add(path, ("j3", "c1", "m1", "speak_reply", speech, self.T3, self.T3,
+                    # The router writes a reply's reading after it closes the reply
+                    # (src/api/router.py `complete_job`); only a held turn's first reading is
+                    # older than its reply's end.
+                    from datetime import datetime, timedelta
+                    made = (datetime.fromisoformat(at) + timedelta(milliseconds=100)).isoformat()
+                    self._add(path, ("j3", "c1", "m1", "speak_reply", speech, made, made,
                                      "daily"))
                 out, walks = self._walks(path)
                 self.assertEqual([j for j in out["jobs"] if "ended" not in j], [], "held")
@@ -1699,6 +1704,114 @@ class TestObsidianaiJobs(unittest.TestCase):
             with mock.patch.object(hs, "OBSIDIANAI_DB", path):
                 out = hs.obsidianai_jobs(deg)
             self.assertEqual(([j for j in out["jobs"] if "ended" not in j], deg), ([], []))
+
+    # -- a turn that answers twice ([[hub-oai-two-answers-one-turn]]) -------------------
+    # A boxed room's run posts the answer it has while a command it left running holds it open,
+    # and the rest at its end (ADR-0095 §7); in a room that reads aloud each gets a speech job.
+
+    @staticmethod
+    def _ago(seconds):
+        from datetime import datetime, timedelta, timezone
+        return (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat()
+
+    def _turn(self, tmp, links):
+        """A held turn's jobs in a room reading aloud: (id, type, status, created, picked,
+        closed, result), each stamp in seconds ago and None where the job has none."""
+        path = self._db(tmp, [(jid, "c1", "m1", jtype, "processing", self._ago(made),
+                               None if picked is None else self._ago(picked), "daily")
+                              for jid, jtype, _st, made, picked, _closed, _res in links], tts=1)
+        for jid, _jtype, status, _made, picked, closed, result in links:
+            if status == "pending":
+                self._set_pending(path, jid)
+            elif closed is not None:
+                self._finish(path, jid, result, ago=closed)
+        return path
+
+    def _set_pending(self, path, jid):
+        import sqlite3
+        con = sqlite3.connect(path)
+        con.execute("UPDATE jobs SET status = 'pending', picked_up_at = NULL WHERE id = ?", (jid,))
+        con.commit()
+        con.close()
+
+    def test_a_turn_held_open_walks_as_one_row_beside_its_first_answers_reading(self):
+        """What this closes: the run held open and its first answer's reading each made a row
+        under the message's one key — on the live wall every row after them moved on every
+        render. One row: the reply lit while the run is open, `speak` as its reading stands,
+        each station the very act of its own job — the reading's is the one its render fills,
+        and the reply never the one that render ticks done."""
+        for label, reading, want in (
+                ("its reading queued", "pending", [("reply", "on"), ("speak", "wait")]),
+                ("its reading running", "processing", [("reply", "on"), ("speak", "on")])):
+            with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
+                path = self._turn(tmp, [("j1", "ask_claude", "processing", 200, 199, None, None),
+                                        ("j2", "speak_reply", reading, 60, 59, None, None)])
+                renders = {}
+                out, walks = self._walks(path, renders)
+                self.assertEqual(walks, {"c1:m1": want})
+                (row,) = out["jobs"]
+                self.assertEqual((row["lane"], row["kind"]), ("claude", "chat"))
+                import sqlite3
+                from datetime import datetime as _dt
+                con = sqlite3.connect(path)
+                (picked,) = con.execute("SELECT picked_up_at FROM jobs WHERE id='j1'").fetchone()
+                con.close()
+                self.assertEqual(row["acts"][0]["since"], int(_dt.fromisoformat(picked).timestamp()),
+                                 "the reply station is the reply job's own")
+                if reading == "processing":
+                    (entry,) = renders.values()
+                    walk = entry[1]
+                    self.assertIs(walk[-1], row["acts"][-1], "the render fills the row's speak")
+                    self.assertIsNot(walk[0], row["acts"][0], "and never ticks its open reply")
+                else:
+                    self.assertEqual(renders, {})
+                self.assertEqual(out["queue"]["speech"], 1 if reading == "pending" else 0)
+
+    def test_both_readings_of_one_turn_walk_as_one_row(self):
+        """The run has ended and its second reading queues behind its first: one row, `speak`
+        the reading that runs, in the speech lane."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._turn(tmp, [
+                ("j1", "ask_claude", "done", 300, 299, 30, {"response_text": "the rest"}),
+                ("j2", "speak_reply", "processing", 120, 119, None, None),
+                ("j3", "speak_reply", "pending", 30, None, None, None)])
+            renders = {}
+            out, walks = self._walks(path, renders)
+        self.assertEqual(walks, {"c1:m1": [("reply", "done"), ("speak", "on")]})
+        (row,) = out["jobs"]
+        self.assertEqual(row["lane"], "speech")
+        self.assertEqual(list(renders), ["speak_reply-j2"])
+        self.assertIs(renders["speak_reply-j2"][1][-1], row["acts"][-1])
+        self.assertEqual(out["queue"]["speech"], 1)
+
+    def test_the_gap_after_a_held_turns_end_waits_for_its_second_reading(self):
+        """The router closes the reply and only then writes its reading, and a held turn already
+        has a reading — its first. In that gap the message still walks, the reply done and
+        `speak` waiting from the reply's end: not a lap for a tick while its first reading's end
+        is recent, and not nothing — a row leaving and entering again — once it is not. A turn
+        whose end has nothing to read is not held: it ends, at the reply's own end."""
+        for label, first_read, result, want_walking in (
+                ("its first reading ended 100 s ago", 100, {"response_text": "the rest"}, True),
+                ("its first reading ended 400 s ago", 400, {"response_text": "the rest"}, True),
+                ("nothing left to read at its end", 100, {"response_text": ""}, False)):
+            with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
+                path = self._turn(tmp, [
+                    ("j1", "ask_claude", "done", 900, 899, 1, result),
+                    ("j2", "speak_reply", "done", first_read + 60, first_read + 59, first_read,
+                     {"audio_path": "/data/speech-replies/j2.opus"})])
+                out, walks = self._walks(path)
+                (row,) = out["jobs"]
+                if want_walking:
+                    self.assertNotIn("ended", row)
+                    self.assertEqual(walks, {"c1:m1": [("reply", "done"), ("speak", "wait")]})
+                else:
+                    from datetime import datetime as _dt
+                    import sqlite3
+                    con = sqlite3.connect(path)
+                    (closed,) = con.execute("SELECT completed_at FROM jobs WHERE id='j1'").fetchone()
+                    con.close()
+                    self.assertEqual(row["ended"], int(_dt.fromisoformat(closed).timestamp()))
+                    self.assertEqual(walks, {"c1:m1": [("reply", "done"), ("speak", "done")]})
 
     def _payload(self, path, jid, payload):
         import sqlite3
@@ -1826,6 +1939,12 @@ class TestObsidianaiFinished(unittest.TestCase):
                 ("j2", "c1", "m1", "speak_reply", "processing", self.T2, self.T2, "daily")],
                 tts=1)
             self._close(path, "j1", result={"response_text": "hi"}, ago=40)
+            # The router writes a reply's reading after it closes the reply (src/api/router.py
+            # `complete_job`); only a held turn's first reading is older than its reply's end.
+            from datetime import datetime, timedelta, timezone
+            made = (datetime.now(timezone.utc) - timedelta(seconds=39)).isoformat()
+            self._set(path, "j2", "created_at", made)
+            self._set(path, "j2", "picked_up_at", made)
             (walking,) = self._jobs(path)["jobs"]
             self.assertNotIn("ended", walking)
             self.assertEqual(self._walk(walking), [("reply", "done"), ("speak", "on")])
@@ -1860,6 +1979,28 @@ class TestObsidianaiFinished(unittest.TestCase):
                 at = self._close(path, failing, status="failed", ago=3)
                 (row,) = self._jobs(path)["jobs"]
                 self.assertEqual((row["key"], row["kind"], row["ended"]), ("c1:m1", kind, at))
+                self.assertEqual(self._walk(row), walk)
+
+    def test_a_held_turn_ends_at_its_reply_after_its_first_reading_ended(self):
+        """[[hub-oai-two-answers-one-turn]]: a turn that answered while its run was held open
+        (ADR-0095 §7) has a reading that ended before its reply did, so its end — and its verdict
+        — is the reply's, `speak` keeping what that reading did. What this closes: a run ended at
+        its backstop an hour after its first answer was read drew nothing, never red; and one
+        that ended inside five minutes of that reading drew its end at the reading's."""
+        for label, reading, ago, reply, result, walk in (
+                ("ended at its backstop", "done", 3600, "failed", None,
+                 [("reply", "bad"), ("speak", "done")]),
+                ("its first reading failed, nothing left to read", "failed", 100, "done",
+                 {"response_text": ""}, [("reply", "done"), ("speak", "bad")])):
+            with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
+                path = _oai_db(self, tmp, [
+                    ("j1", "c1", "m1", "ask_claude", "processing", self.T0, self.T1, "daily"),
+                    ("j2", "c1", "m1", "speak_reply", "processing", self.T2, self.T2, "daily")],
+                    tts=1)
+                self._close(path, "j2", status=reading, ago=ago)
+                at = self._close(path, "j1", status=reply, result=result, ago=10)
+                (row,) = self._jobs(path)["jobs"]
+                self.assertEqual((row["key"], row["ended"], row["lane"]), ("c1:m1", at, "claude"))
                 self.assertEqual(self._walk(row), walk)
 
     def test_a_first_link_that_chains_nothing_ends_red_where_it_stopped(self):
@@ -3180,6 +3321,39 @@ class TestTtsJobs(unittest.TestCase):
                           ("speak", "on", 7, 22)])
         self.assertEqual([(j["id"], j["acts"][2]["k"]) for j in snap["jobs"]
                           if str(j.get("id", "")).startswith("tts/")], [("tts/abcd1234", 7)])
+        self.assertEqual([x for x in snap["degraded"] if "tts" in x or "obsidianai" in x], [])
+
+    def test_snapshot_draws_a_held_turns_reading_beside_its_open_reply(self):
+        """[[hub-oai-two-answers-one-turn]], through the REAL snapshot(): a run held open by a
+        command it left running while its first answer is read aloud is ONE row — the reply
+        still lit, and `speak` filled from the card as the reading's own render goes. The render
+        marks the stations before `speak` done in its own job's walk, and that must not reach a
+        reply that is still running."""
+        import time as _time
+        now = int(_time.time())
+        with tempfile.TemporaryDirectory() as tmp:
+            oai = _oai_db(self, tmp, [
+                ("j2", "c1", "m1", "ask_claude", "processing", "2026-08-12T10:00:30+00:00",
+                 "2026-08-12T10:00:31+00:00", "daily"),
+                ("j3", "c1", "m1", "speak_reply", "processing", "2026-08-12T10:01:10+00:00",
+                 "2026-08-12T10:01:11+00:00", "daily"),
+            ], tts=1)
+            self._row("abcd1234-x", "processing", target="ephemeral", engine="higgs",
+                      picked_ago=90, filename="speak_reply-j3")
+            with open(self.state, "w") as fh:
+                json.dump({"schema": "tts-engine/v1", "updated": now, "last": None, "engine": {},
+                           "job": {"chunk": 7, "chunks": 22, "waiting_for_card": False,
+                                   "running_since": now - 60}}, fh)
+            with mock.patch.object(hs, "OBSIDIANAI_DB", oai), \
+                 mock.patch.object(hs, "TTS_DB", self.db), \
+                 mock.patch.object(hs, "TTS_ENGINE_STATE", self.state):
+                snap = hs.snapshot(os.path.join(tmp, "latest.json"))
+        (row,) = snap["obsidianai"]["jobs"]
+        self.assertEqual([(a["name"], a["st"], a.get("k"), a.get("n")) for a in row["acts"]],
+                         [("reply", "on", None, None), ("speak", "on", 7, 22)])
+        self.assertEqual((row["key"], row["lane"]), ("c1:m1", "claude"))
+        self.assertEqual([j["id"] for j in snap["jobs"] if str(j.get("id", "")).startswith("tts/")],
+                         ["tts/abcd1234"])
         self.assertEqual([x for x in snap["degraded"] if "tts" in x or "obsidianai" in x], [])
 
 
