@@ -208,7 +208,8 @@ def _until(cond, wait=10.0):
     return False
 
 
-def test_three_conversations_at_once_a_fourth_waits_and_a_message_waits_behind_its_own(tmp_path):
+def test_three_conversations_at_once_a_fourth_waits_and_a_message_waits_behind_its_own(tmp_path, caplog):
+    caplog.set_level("INFO", logger="lane_loop")
     q = _Queue(str(tmp_path / "q.db"))
     shutdown = threading.Event()
     started, gates, guard = [], {}, threading.Lock()
@@ -256,6 +257,11 @@ def test_three_conversations_at_once_a_fourth_waits_and_a_message_waits_behind_i
             gate.set()
         assert _until(lambda: all(q.status(j.id) == "done" for j in [*jobs, again]))
         assert q.status(daily.id) == "pending"            # never a boxed loop's
+        # the journal names each run once, by the loop that took it, and the loops' race says nothing
+        # louder than debug (session 29's live journal: three "Picked up" lines and four warnings a job)
+        for j in [*jobs, again]:
+            assert sum(f"Picked up job {j.id}" in r.getMessage() for r in caplog.records) == 1
+        assert [r.getMessage() for r in caplog.records if r.levelname == "WARNING"] == []
     finally:
         shutdown.set()
         for gate in list(gates.values()):

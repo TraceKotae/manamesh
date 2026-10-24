@@ -52,8 +52,7 @@ class Bee1Client:
             resp = self.session.post(
                 f"{self.base_url}/jobs/{job_id}/claim", timeout=self.timeout
             )
-            if resp.status_code == 409:
-                logger.warning("Job %s already claimed", job_id)
+            if resp.status_code == 409:      # already claimed: the caller says what that means
                 return False
             resp.raise_for_status()
             return True

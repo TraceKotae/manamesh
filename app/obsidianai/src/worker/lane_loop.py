@@ -82,14 +82,19 @@ def polling_loop(
             job_id = job["id"]
             job_type = job["type"]
             job_vault_id = job.get("vault_id", "daily")
+
+            if not client.claim_job(job_id):
+                # The boxed loops ask together, and all but one lose a new job's claim: their race
+                # is the design, and the journal says only who took it. A lone lane losing one is not.
+                if vaults is not None:
+                    logger.debug("Job %s was taken by another loop (lane=%s)", job_id, lane)
+                else:
+                    logger.warning("Failed to claim job %s, skipping (lane=%s)", job_id, lane)
+                continue
             logger.info(
                 "Picked up job %s (type=%s, vault=%s, lane=%s)",
                 job_id, job_type, job_vault_id, lane,
             )
-
-            if not client.claim_job(job_id):
-                logger.warning("Failed to claim job %s, skipping", job_id)
-                continue
 
             profile = get_profile_by_id(profiles, job_vault_id)
             if profile is None:
