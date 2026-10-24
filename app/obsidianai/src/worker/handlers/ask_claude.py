@@ -516,6 +516,7 @@ def _build_prompt(
         system_prompt = load_system_prompt(
             profile.system_prompt_file,
             quartz_site_url=profile.site_url(config.quartz_base_url),
+            box=bool(profile.box_paths),
         )
         entity_index_text: str | None = None
         if profile.taxonomy == "dnd":

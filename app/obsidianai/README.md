@@ -102,7 +102,9 @@ pulls its clone as before, then hands a small VM of its own on msa2
 focused case and every case's main note alone (the isolation's own rules decide, not what git left
 on the disk), the tree page as drawn for the run, the message's files. The CLI runs there with the
 room's tools, the template's python (pypdf, PyMuPDF, pandas …) and the public web through squid, on
-a stand-in for the token. The copy comes back as data, and the worker takes from it **only regular
+a stand-in for the token; its prompt's WEB & DOWNLOADS is the box's own (`prompts/_web_box.md`, where
+a room in this container gets `_web_container.md`'s safe-curl): WebFetch for a page, curl for a
+file, no domain list to authorize. The copy comes back as data, and the worker takes from it **only regular
 files under `vault/` and the root `CLAUDE.md`** — never a link, a nested `.git`, `.claude/`,
 `.mcp.json`, anything under `.obsidian/`, the tree page, or a file of a case the run was not shown —
 writes them into its clone itself and commits exactly those paths
@@ -126,7 +128,8 @@ lane was offered every tool. Each run fails when the CLI's init event names othe
 asked for, and the gate's `obsidianai-tests` asks the CLI the worker runs, logged out, for every
 lane's offer, so a claude-code bump that changes the flag reds there. Bash is offered whole — the
 flag names tools, not commands — so fetching only through safe-curl (the rooms) and working offline
-(the recording lanes) are prompt rules until Bash has a sandbox.
+(the recording lanes) are prompt rules until Bash has a sandbox, as it has in the Research room's
+box, whose one way out is squid (above).
 
 **PDFs** (since 2026-09-24, [[obsidianai-research-room]]). The CLI reads a short PDF whole and a
 long one only by page range, which it renders with poppler's `pdftoppm` — without it every

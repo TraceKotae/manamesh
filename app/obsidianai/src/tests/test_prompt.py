@@ -1,26 +1,38 @@
 """Hermetic tests for worker prompt assembly.
 
 NO network, NO Claude: only the pure string assembly — system-prompt
-loading (date substitution + the QUARTZ SITE section strip when no URL is
-configured), the first-turn prompt structure (plan-mode block, vault
-context, entity index, history, current message), and the lighter resume
-prompt (paths-only context, no system prompt).
+loading (date substitution, the WEB & DOWNLOADS section for where the room's
+agent runs, the QUARTZ SITE section strip when no URL is configured), the
+first-turn prompt structure (plan-mode block, vault context, entity index,
+history, current message), and the lighter resume prompt (paths-only
+context, no system prompt).
 """
+import os
+from pathlib import Path
+
 from claude.prompt import (
     assemble_prompt,
     assemble_resume_prompt,
     get_search_extraction_prompt,
     load_system_prompt,
 )
+from vault_profiles import load_profiles
 
 
 class TestLoadSystemPrompt:
     def _prompts(self, tmp_path):
         (tmp_path / "_base.md").write_text(
             "CURRENT DATE: {current_date}\n\n"
+            "{web_and_downloads}\n\n"
             "GIT:\n- auto-committed.\n\n"
             "QUARTZ SITE:\n- rendered at {quartz_site_url}/\n",
             encoding="utf-8",
+        )
+        (tmp_path / "_web_container.md").write_text(
+            "WEB & DOWNLOADS:\n- fetch with safe-curl.\n", encoding="utf-8",
+        )
+        (tmp_path / "_web_box.md").write_text(
+            "WEB & DOWNLOADS:\n- fetch with WebFetch or curl.\n", encoding="utf-8",
         )
         (tmp_path / "daily.md").write_text(
             "You are the daily assistant.\n", encoding="utf-8",
@@ -45,6 +57,36 @@ class TestLoadSystemPrompt:
         assert "QUARTZ SITE" in out
         assert "https://vault.manamesh.org/buddy/" in out
         assert "{quartz_site_url}" not in out
+
+    def test_a_room_in_this_container_gets_safe_curls_web_section(self, tmp_path):
+        out = load_system_prompt("daily.md", prompts_dir=self._prompts(tmp_path))
+        assert "\n\nWEB & DOWNLOADS:\n- fetch with safe-curl.\n\nGIT:" in out
+        assert "WebFetch or curl" not in out and "{web_and_downloads}" not in out
+
+    def test_a_room_in_the_box_gets_the_box_s_web_section(self, tmp_path):
+        out = load_system_prompt("daily.md", prompts_dir=self._prompts(tmp_path), box=True)
+        assert "\n\nWEB & DOWNLOADS:\n- fetch with WebFetch or curl.\n\nGIT:" in out
+        assert "safe-curl" not in out and "{web_and_downloads}" not in out
+
+
+def test_every_room_s_prompt_names_the_web_its_agent_has():
+    """The agent's box has no safe-curl and no domain allowlist — its fetches go through squid
+    (ADR-0095 §4, §8) — so a boxed room's whole prompt, its own file included, names neither
+    safe-curl nor `!allow`: told safe-curl only, Research's first run in a box fetched nothing
+    (2026-10-24). A room whose agent still runs in this container keeps safe-curl's section. The
+    shipped profiles and the real prompt files, so a room that moves into a box with a prompt
+    still naming safe-curl reds here."""
+    shipped = Path(os.environ.get("OBSIDIANAI_PROFILES_YAML")
+                   or Path(__file__).resolve().parents[2] / "config" / "vault-profiles.yaml")
+    rooms = [p for p in load_profiles(shipped) if p.matrix_presence]
+    assert rooms
+    for p in rooms:
+        out = load_system_prompt(p.system_prompt_file, box=bool(p.box_paths))
+        assert out.count("WEB & DOWNLOADS:") == 1 and "{web_and_downloads}" not in out, p.id
+        if p.box_paths:
+            assert "safe-curl" not in out and "!allow" not in out, p.id
+        else:
+            assert "safe-curl" in out, p.id
 
 
 class TestAssemblePrompt:

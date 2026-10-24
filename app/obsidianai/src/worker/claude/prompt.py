@@ -4,7 +4,10 @@ System prompts are stored as markdown files under bee1/worker/claude/prompts/.
 Each VaultProfile names a per-profile prompt file (e.g. daily.md). The
 loader reads `_base.md` (shared TRUST BOUNDARIES, WEB & DOWNLOADS, GIT
 sections) and concatenates the per-profile content. The combined text is
-formatted with the current date.
+formatted with the current date. WEB & DOWNLOADS depends on where the run
+happens: `_web_container.md` (safe-curl, the domain allowlist) for a room
+whose agent runs in this container, `_web_box.md` (WebFetch and curl through
+squid, ADR-0095 §4 and §8) for a room in the agent's box.
 
 Phase 1: only the daily profile exists; daily.md mirrors the original
 SYSTEM_PROMPT constant. Phase 3 introduces dm_avernus.md with the
@@ -87,22 +90,29 @@ def load_system_prompt(
     system_prompt_file: Path,
     prompts_dir: Path | None = None,
     quartz_site_url: str = "",
+    box: bool = False,
 ) -> str:
     """Load `_base.md` + the per-profile prompt file and format with the
     current date (and optional Quartz site URL).
 
     Relative paths are resolved against `prompts_dir` (defaults to
     bee1/worker/claude/prompts/). Absolute paths pass through.
+
+    `box` picks the WEB & DOWNLOADS section for a room whose agent runs in the
+    agent's box, which has no safe-curl: its fetches go through squid.
     """
     root = prompts_dir if prompts_dir is not None else PROMPTS_DIR
     base_path = root / "_base.md"
+    web_path = root / ("_web_box.md" if box else "_web_container.md")
     profile_path = (
         system_prompt_file
         if Path(system_prompt_file).is_absolute()
         else root / system_prompt_file
     )
 
-    base_text = base_path.read_text(encoding="utf-8")
+    base_text = base_path.read_text(encoding="utf-8").replace(
+        "{web_and_downloads}", web_path.read_text(encoding="utf-8").rstrip(),
+    )
     profile_text = profile_path.read_text(encoding="utf-8")
 
     current_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")

@@ -241,3 +241,11 @@ the subscription, and everything it reads goes to Anthropic (ADR-0030).
   `!end` and the 30-day cleanup through the worker (`src/box_ends.py`), and `!endall` ends a vault's open
   workspaces — Research's 21 at the switch (Daniel: *"End them"*). The other rooms and the lanes move in
   later sessions.
+- **§8's safe-curl retired, for the Research room — session 22's third landing, 2026-10-24**
+  ([[obsidianai-room-in-a-box]]). The room's first live run in a box fetched nothing: its prompt still
+  said safe-curl and never plain curl, and the agent obeyed. A room in the box now gets a WEB &
+  DOWNLOADS of its own (`prompts/_web_box.md`): WebFetch for a page, curl for a file, squid's refusal a
+  hard block, and no domain list to authorize — the rules on what never goes into a request, links
+  not chained and sources cited kept word for word. The rooms still in the container keep
+  safe-curl's, unchanged. A test over the shipped profiles keeps safe-curl and `!allow` out of every
+  boxed room's prompt, its own file included.
