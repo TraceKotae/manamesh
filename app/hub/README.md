@@ -590,12 +590,17 @@ beside it, its scope's `cpu.stat` and its threads' `/proc` ticks read every 10 s
 | not at all (drawing switched off) | held — 30 fps decoded, no key frame waited for | 0.33 of a core; the decoder's thread about 22 % of one |
 | through the Pi's GPU (`--enable-gpu --use-angle=gles-egl`: V3D 7.1, the 2D canvas accelerated) | **held** — 30 fps over 161 s, 29 of 4811 pictures passed over, no key frame waited for | 0.54 of a core |
 
-The kiosk itself took about one core at rest that evening (more than the 59.5 % above), so a cams
-page on the wall brings the box to about 1.7 of its 4 cores, at 64 °C. ⭐ **The 30 fps rides on the
-GPU.** The Pi 5 has no H.264 decoder, so the picture is decoded in software, which is cheap, and drawn
-through the GPU — the kiosk's Chromium runs ANGLE on Wayland with no software flag (its GPU process's
-arguments). A kiosk that lost its GPU — a `--disable-gpu`, a driver the browser blocklists — would draw
-the H2D the way the first row does.
+The kiosk itself took about one core at rest that evening (more than the 59.5 % above). ⭐ **The 30 fps
+rides on the GPU.** The Pi 5 has no H.264 decoder, so the picture is decoded in software, which is
+cheap, and drawn through the GPU — the kiosk's Chromium runs ANGLE on Wayland with no software flag
+(its GPU process's arguments). A kiosk that lost its GPU — a `--disable-gpu`, a driver the browser
+blocklists — would draw the H2D the way the first row does.
+
+**The kiosk itself, playing the H2D** on the wall's cams page (2026-10-24, 21:50–22:04Z, 817 s; the
+kiosk user's cgroup and its threads read on wallpi): **0.51 of a core** — the box at 0.61 of its 4,
+56–60 °C, the decoder's thread about 21 % of one core — *less* than the home page at rest that evening
+(0.96 of a core), whose motion costs more than a camera's pictures. Daniel at the wall: *"very fluent,
+right size, bar fits the rest of the design."*
 
 ### an AREA opens and closes — the press band
 
