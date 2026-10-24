@@ -35,9 +35,13 @@ password and without a reset:
 `docker exec -u 33 nextcloud-app php occ user:auth-tokens:add -n --name <device> <uid>`. It prints
 the password once, on its last line — pipe it to the device, never to a screen. Made without the
 login password, it fails at whatever needs that password; nothing here does (encryption is off). The
-person sees it in their security settings under its name and can revoke it there; the admin uses
-`occ user:auth-tokens:list <uid>` and `occ user:auth-tokens:delete <uid> <id>`. First used for
-megbook until its handover (megbook ADR-0004).
+person sees it in their security settings under its name and can revoke it there — with
+*Widerrufen*. The same menu's *Gerät löschen* is Nextcloud's remote wipe: it marks the token for the
+device to delete its data the next time it connects (`type` 2 in the list), and
+`occ user:auth-tokens:delete` then refuses it without `--cancel-wipe`, which deletes it and cancels
+the wipe — four of margaret's went that way at megbook's handover ([[meglaptop-decommission]]). The
+admin uses `occ user:auth-tokens:list <uid>` and `occ user:auth-tokens:delete <uid> <id>`. First
+used for megbook until its handover (megbook ADR-0004).
 
 ## First boot
 

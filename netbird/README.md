@@ -29,6 +29,11 @@ provider the box has not downloaded fails the tick BY NAME until someone runs th
    applier's state with the MR's `provider.tf` + lock — never from the applier's checkout:
    `cp -r /var/lib/manamesh/repo/netbird /tmp/nb-plan`, drop the MR files in, then inside
    `/var/lib/manamesh/repo`: `SOPS_AGE_KEY_FILE=/var/lib/manamesh/age.key sops exec-env secrets/netbird-token.yaml 'tofu -chdir=/tmp/nb-plan init && tofu -chdir=/tmp/nb-plan plan -detailed-exitcode'`.
+   `sops` and `tofu` are on no root PATH there, `sudo -i`'s included — only inside
+   `manamesh-tofu`'s wrapper, so take its PATH first (steps 3 and 5 too):
+   `export PATH="$(sed -n 's/^export PATH="\(.*\):\$PATH"$/\1/p' "$(readlink -f "$(command -v manamesh-tofu)")"):$PATH"`
+   (measured 2026-10-24, [[meglaptop-decommission]]). The copy carries the state, setup-key values
+   included: delete it once the plan is read.
    A plan that wants to update resources you did not edit is the trap showing itself — stop
    and read every attribute; the expected plan is exactly the writes the MR makes on purpose.
 3. **Dump the full objects before** (`/api/groups`, `policies`, `setup-keys`, `routes`,
