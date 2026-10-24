@@ -48,10 +48,11 @@ after the last look that did, once a later one failed; then not at all.
 ⭐ THE CAMERA'S STILL ([[printer-camera-on-wall]]). probepi photographs a followed print from a
 printer whose camera it reads — grayscale, at its start, every five minutes and at its end — and
 names the still in the printer's record, a file beside its report (`still`), or says why there is
-none (`still_try`). The face of that printer's print carries the still (`still`: its file, `src`,
-and when it was taken, `at`; `why` when a newer one is missing), and this fetches the file the
-record names into the stills directory — RAM on msa2 — where the hub serves it from its own origin
-(app/hub/container.nix, /api/still/). What no lane draws is deleted at the end of the run, so a
+none (`still_try`). The face of that printer's print carries the still (`still`: the camera's name,
+`cam`, which the wall's still opens live on the hub's cams page — [[printer-camera-live-view]]; its
+file, `src`, and when it was taken, `at`; `why` when a newer one is missing), and this fetches the
+file the record names into the stills directory — RAM on msa2 — where the hub serves it from its own
+origin (app/hub/container.nix, /api/still/). What no lane draws is deleted at the end of the run, so a
 print's still leaves the wall with its lane (Daniel's defaults, 2026-10-23: "5. accept, good
 defaults"). A name that is not `<printer>-<epoch>.jpg` is never fetched, and a file that is not a
 JPEG, or larger than STILL_MAX, never kept.
@@ -441,9 +442,10 @@ class Stills:
         return sorted(files, key=lambda f: int(STILL_NAME.fullmatch(f).group(2)))
 
     def face(self, name: str, label: str, rec: dict, degraded: list[str]) -> dict:
-        """What the print face draws for this printer's camera: the newest still on hand — its
-        file and when it was taken — fetched first when the record names a newer one, and why
-        there is none newer when the record says so (`still_try`) or the fetch did."""
+        """What the print face draws for this printer's camera: its name — the name probepi's
+        cameras go by, so the still opens that camera live — the newest still on hand, its file and
+        when it was taken, fetched first when the record names a newer one, and why there is none
+        newer when the record says so (`still_try`) or the fetch did."""
         why = None
         still = rec.get("still")
         if still is not None:
@@ -462,10 +464,10 @@ class Stills:
             # left without its prints.
             degraded.append(f"{label}: stills directory unreadable ({e.strerror or e})")
             files = []
-        out: dict = {}
+        out: dict = {"cam": name}
         if files:
             self.drawn.add(files[-1])
-            out = {"src": files[-1], "at": int(STILL_NAME.fullmatch(files[-1]).group(2))}
+            out.update(src=files[-1], at=int(STILL_NAME.fullmatch(files[-1]).group(2)))
         tried = rec.get("still_try")
         if (isinstance(tried, dict) and _num(tried.get("at")) and isinstance(tried.get("why"), str)
                 and tried["at"] > out.get("at", 0)):

@@ -1,9 +1,10 @@
 <!doctype html>
 <!-- app/hub/site/cams.html — the printers' cameras, live ([[printer-camera-hub-stream]], ADR-0093's
-     amendment #8): every camera probepi hands msa2, one under another at full width, played by
-     cams.js from the hub's own origin — the H2D's video decoded here in the browser, the A1's
-     pictures as they come. Session #9's bare page, reached by its address alone: the cams page in
-     the rail, with its top bar and the way in from a print's still, is [[printer-camera-live-view]]. -->
+     amendment #8; the page in the rail, [[printer-camera-live-view]]): a top bar turning each camera
+     on and off, and the cameras that are on one under another, each as large as fits the screen,
+     played by cams.js from the hub's own origin — the H2D's video decoded here in the browser, the
+     A1's pictures as they come. A print's still on the home page opens it with that camera on
+     (`?cam=<name>`). -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -16,7 +17,7 @@
 </head>
 <body class="shell">
   <!-- Kept verbatim in step with every other page in site/ — no build step (ADR-0058);
-       check.py compares them all. No item is this page's until it joins the rail. -->
+       check.py compares them all. -->
   <nav class="rail">
     <a class="railitem" href="/">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/></svg>
@@ -30,6 +31,10 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg>
       <span>board</span>
     </a>
+    <a class="railitem current" href="/cams.html" aria-current="page">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10.5 6-3.5v10l-6-3.5"/></svg>
+      <span>cams</span>
+    </a>
     <a class="railitem" href="/games.html">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="15.5" cy="15.5" r="1.3" fill="currentColor" stroke="none"/></svg>
       <span>games</span>
@@ -42,6 +47,7 @@
 
   <div class="panel">
     <main class="cams" id="cams">
+      <nav class="views camsbar" id="cams-bar" aria-label="cameras"></nav>
       <p class="camsnote" id="cams-note">asking for the cameras…</p>
     </main>
   </div>

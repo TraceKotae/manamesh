@@ -66,6 +66,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 from http.server import ThreadingHTTPServer
 
@@ -476,12 +477,19 @@ function printOf(r) {
       const box = fig.querySelector(".wstillpic").getBoundingClientRect();
       const img = [...fig.querySelectorAll(".wstillpic > img")].pop() ?? null;
       const cap = fig.querySelector(".wstillcap");
+      // The way to the camera live ([[printer-camera-live-view]]): where it goes, and whether it
+      // lies over the whole frame, picture and caption.
+      const go = fig.querySelector(":scope > .wstillgo");
+      const fb = fig.getBoundingClientRect(), gb = go?.getBoundingClientRect();
       return { x: Math.round(box.x), right: Math.round(box.right), w: Math.round(box.width),
                h: Math.round(box.height), none: fig.classList.contains("none"),
                frame: getComputedStyle(fig.querySelector(".wstillpic")).borderTopColor,
                src: img ? img.getAttribute("src") : null,
                loaded: img ? img.complete && img.naturalWidth > 0 && !img.classList.contains("pending") : false,
-               cap: cap ? (cap.dataset.txt ?? cap.textContent) : null };
+               cap: cap ? (cap.dataset.txt ?? cap.textContent) : null,
+               go: go ? go.getAttribute("href") : null,
+               goCovers: gb ? Math.abs(gb.x - fb.x) <= 1 && Math.abs(gb.y - fb.y) <= 1
+                 && Math.abs(gb.width - fb.width) <= 1 && Math.abs(gb.height - fb.height) <= 1 : false };
     })(),
   };
 }
@@ -895,6 +903,97 @@ async function until(test, what) {
 """
 
 
+CAMS_PROBE_JS = r"""
+// Served as /_cams.js beside an in-memory copy of cams.html ([[printer-camera-live-view]]), external
+// for the same reason the agenda's probe is. Two loads in one browser profile: the first finds nothing
+// remembered and walks the top bar; the second comes in the way a print's still does, `?cam=x1c`, and
+// finds what the first left on. The stand-in for bambu-cams says which cameras the page asked for.
+const out = { ok: true };
+const emit = (o) => { document.getElementById("CHECK").textContent = "CHECK " + JSON.stringify(o); };
+// `nap`, not `sleep`: cams.js declares that name in the page's one global scope.
+const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+const phase = new URLSearchParams(location.search).get("phase") || "1";
+const asked = async () => (await fetch("/_asked", { cache: "no-store" })).json();
+const button = (name) => document.querySelector(`#cams-bar button[data-cam="${name}"]`);
+const figure = (name) => document.querySelector(`figure.cam[data-cam="${name}"]`);
+const drew = (name) => +(figure(name)?.dataset.drawn || 0) >= 1;
+async function until(test, what) {
+  for (let i = 0; i < 200; i++) {
+    if (await test()) return;
+    await nap(30);
+  }
+  throw new Error("never happened: " + what);
+}
+
+function read() {
+  const note = document.getElementById("cams-note");
+  let stored;
+  try { stored = localStorage.getItem("cams.on"); } catch { stored = "unreadable"; }
+  return {
+    buttons: [...document.querySelectorAll("#cams-bar button")].map((b) => ({
+      cam: b.dataset.cam, label: b.textContent, pressed: b.getAttribute("aria-pressed"),
+      current: b.classList.contains("current"), h: Math.round(b.getBoundingClientRect().height) })),
+    figures: [...document.querySelectorAll("figure.cam")].map((f) => f.dataset.cam),
+    shown: [...document.querySelectorAll("figure.cam")].filter((f) => !f.hidden && f.offsetHeight > 0)
+      .map((f) => f.dataset.cam),
+    note: note.hidden ? null : note.textContent,
+    search: location.search,
+    stored,
+    rail: document.querySelector(".rail .railitem.current")?.getAttribute("href") ?? null,
+  };
+}
+
+// Each camera that is on, measured at the top of the page: its picture's box and proportion, its
+// figure's, the column's width, the bar's height and the screen's.
+function geometry() {
+  const col = document.getElementById("cams");
+  const cs = getComputedStyle(col);
+  const colW = col.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  return {
+    bar: Math.round(document.getElementById("cams-bar").getBoundingClientRect().height),
+    vh: innerHeight, colW: Math.round(colW),
+    cams: [...document.querySelectorAll("figure.cam")].filter((f) => !f.hidden).map((f) => {
+      const c = f.querySelector("canvas").getBoundingClientRect();
+      const fb = f.getBoundingClientRect();
+      return { cam: f.dataset.cam, w: Math.round(c.width), h: Math.round(c.height),
+               ratio: +(c.width / c.height).toFixed(3), top: Math.round(fb.top),
+               bottom: Math.round(fb.bottom), figH: Math.round(fb.height) };
+    }),
+  };
+}
+
+(async () => {
+  try {
+    await until(() => document.querySelectorAll("#cams-bar button").length === 3, "the top bar");
+    if (phase === "1") {
+      out.rest = read();
+      out.restAsked = await asked();
+      button("h2d").click();
+      // A wait for a picture is bounded and never the verdict: what the page shows when it ends is
+      // read as it stands, and the checks say what is wrong with it.
+      await until(() => drew("h2d"), "the H2D's first picture").catch(() => {});
+      out.h2dOn = read();
+      out.h2dAsked = await asked();
+      button("h2d").click();
+      out.h2dOff = read();
+      button("a1").click();
+      out.a1On = read();
+    } else {
+      out.back = read();
+      await until(() => out.back.shown.length && out.back.shown.every(drew), "the pictures").catch(() => {});
+      scrollTo(0, 0);
+      out.geo = geometry();
+      out.backAsked = await asked();
+    }
+  } catch (e) {
+    out.ok = false;
+    out.error = String(e);
+  }
+  emit(out);
+})();
+"""
+
+
 def _probed(site, name, script):
     """A page with the probe stapled on, in memory — site/ is never written to."""
     with open(os.path.join(site, name)) as fh:
@@ -912,10 +1011,12 @@ def build_handler(fixtures, csp):
     site = os.path.abspath(preview.SITE)
     pages = {"/_check.html": _probed(site, "index.html", "/_check.js"),
              "/_board.html": _probed(site, "board.html", "/_board.js"),
-             "/_agenda.html": _probed(site, "agenda.html", "/_agenda.js")}
+             "/_agenda.html": _probed(site, "agenda.html", "/_agenda.js"),
+             "/_cams.html": _probed(site, "cams.html", "/_cams.js")}
     scripts = {"/_check.js": PROBE_JS, "/_board.js": BOARD_PROBE_JS,
-               "/_agenda.js": AGENDA_PROBE_JS}
+               "/_agenda.js": AGENDA_PROBE_JS, "/_cams.js": CAMS_PROBE_JS}
     closes = []        # every task id a page asked to close, in the order it asked
+    asked = []         # every camera a page asked to watch, in the order it asked
 
     class Handler(base):
         def _send(self, code, ctype, body):
@@ -936,6 +1037,18 @@ def build_handler(fixtures, csp):
             if route == "/_closed":
                 self._send(200, "application/json", json.dumps(closes).encode())
                 return
+            if route == "/_asked":
+                self._send(200, "application/json", json.dumps(asked).encode())
+                return
+            # bambu-cams stood in for, finitely: one picture drawn by hand, then the line ends — a
+            # stream that stayed open would hold the browser's virtual clock still — and the page asks
+            # again two seconds later, as for a camera it is still watching.
+            m = re.fullmatch(r"/api/cams/([a-z0-9]{1,16})", route)
+            if m and "_cams" in fixtures:
+                asked.append(m.group(1))
+                with open(os.path.join(preview.HERE, "still.jpg"), "rb") as fh:
+                    self._send(200, "application/x-bambu-live", preview.cam_record(b"J", fh.read()))
+                return
             super().do_GET()
 
         def do_POST(self):
@@ -955,6 +1068,7 @@ def build_handler(fixtures, csp):
                 self._send(200, "application/json",
                            json.dumps({"closed": m.group(1), "sync": "coalesced"}).encode())
 
+    Handler.asked = asked
     return Handler
 
 
@@ -2001,6 +2115,16 @@ def assert_print(m, r):
     r.check("print: a camera with no still yet says so, in an empty frame",
             nst.get("none") is True and nst.get("src") is None and nst.get("cap") == "camera · no still yet"
             and nst.get("w") == 320, str(nst))
+    # ⭐ The still is the way to its camera live ([[printer-camera-live-view]]; Daniel: "If I click a
+    # cams still image on home that cam can already be active"): the whole frame, picture and caption,
+    # one link to the cams page with that printer's camera on — running, in its lap, red, or empty.
+    gos = {name: (s or {}).get("go") for name, s in
+           (("x1c", st), ("a1", lst), ("p1s", pst), ("p1p", nst))}
+    r.check("print: every still opens its own camera on the cams page",
+            all(href == f"/cams.html?cam={name}" for name, href in gos.items()), str(gos))
+    r.check("print: the link lies over the whole frame, picture and caption",
+            all((s or {}).get("goCovers") is True for s in (st, lst, pst, nst)),
+            str([(s or {}).get("goCovers") for s in (st, lst, pst, nst)]))
 
 
 def assert_valley(m, r):
@@ -2509,7 +2633,7 @@ def find_chromium(explicit: str | None) -> str:
              "`nix shell nixpkgs#chromium`")
 
 
-def render(chromium: str, url: str, motion: bool = False) -> dict:
+def render(chromium: str, url: str, motion: bool = False, profile: str | None = None) -> dict:
     """Load the page and read the probe's answer back out of the serialized DOM.
 
     ⭐ REDUCED MOTION IS FORCED, and it is not a convenience — it is what makes a
@@ -2536,6 +2660,10 @@ def render(chromium: str, url: str, motion: bool = False) -> dict:
     argv = [chromium, "--headless", "--no-sandbox", "--disable-gpu"]
     if not motion:
         argv.append("--force-prefers-reduced-motion")
+    # A profile of its own when a pass asks what a page keeps in the browser across two loads (the
+    # cams page's memory); otherwise each render starts clean.
+    if profile:
+        argv.append(f"--user-data-dir={profile}")
     argv += ["--window-size=1920,1080", "--virtual-time-budget=12000", "--dump-dom", url]
     run = subprocess.run(argv, capture_output=True, text=True, timeout=180)
     m = re.search(r"CHECK (\{.*\})", run.stdout, re.S)
@@ -2910,6 +3038,102 @@ def run_agenda(fixtures_dir, chromium) -> int:
     return failed
 
 
+# ── the cams page ──────────────────────────────────────────────────────────────
+#
+# [[printer-camera-live-view]]: a top bar turning each camera on and off, the cameras that are on one
+# under another, each as large as fits the screen, and a print's still opening it with its camera on.
+# Two loads of the page in one browser profile on one server — the same origin, so the second finds
+# what the first kept — over three cameras as bambu-cams would list them (preview.py's `cams`): the A1's
+# pictures and two video cameras, which the page's rule stands H2D, X1C, A1.
+CAMS_ORDER = ["h2d", "x1c", "a1"]
+
+
+def assert_cams(first, second, r):
+    rest, on, off, a1 = first["rest"], first["h2dOn"], first["h2dOff"], first["a1On"]
+    pressed = lambda v: [b["cam"] for b in v["buttons"] if b["pressed"] == "true" and b["current"]]
+    r.check("cams: the page is on the rail, marked as the one shown", rest["rail"] == "/cams.html",
+            str(rest["rail"]))
+    r.check("cams: the bar has a button per camera, video above pictures, otherwise by name",
+            [b["cam"] for b in rest["buttons"]] == CAMS_ORDER
+            and [b["label"] for b in rest["buttons"]] == ["H2D", "X1C", "A1"],
+            str([(b["cam"], b["label"]) for b in rest["buttons"]]))
+    r.check("cams: every button is a wall target, 44 px tall",
+            all(b["h"] >= 44 for b in rest["buttons"]), str([b["h"] for b in rest["buttons"]]))
+    r.check("cams: the figures stand in the bar's order", rest["figures"] == CAMS_ORDER,
+            str(rest["figures"]))
+    # ⭐ Only on demand: nothing remembered is every camera off — and no camera asked for.
+    r.check("cams: remembering nothing, every camera is off and none is asked for",
+            pressed(rest) == [] and rest["shown"] == [] and first["restAsked"] == []
+            and rest["note"] == "every camera is off — turn one on above",
+            f"{pressed(rest)} {rest['shown']} asked {first['restAsked']} note {rest['note']!r}")
+    r.check("cams: a button turns its camera on — its picture drawn, it alone asked for",
+            pressed(on) == ["h2d"] and on["shown"] == ["h2d"] and set(first["h2dAsked"]) == {"h2d"}
+            and on["note"] is None and on["stored"] == '["h2d"]',
+            f"{pressed(on)} {on['shown']} asked {first['h2dAsked']} stored {on['stored']!r}")
+    r.check("cams: the same button turns it off again",
+            pressed(off) == [] and off["shown"] == [] and off["stored"] == "[]"
+            and off["note"] == "every camera is off — turn one on above",
+            f"{pressed(off)} {off['shown']} stored {off['stored']!r}")
+    r.check("cams: another camera on, and the browser keeps it",
+            pressed(a1) == ["a1"] and a1["shown"] == ["a1"] and a1["stored"] == '["a1"]',
+            f"{pressed(a1)} {a1['shown']} stored {a1['stored']!r}")
+    # The way in from a still: its camera on, the others as the browser remembered them.
+    back = second["back"]
+    r.check("cams: opened from a still, its camera is on beside the one remembered",
+            pressed(back) == ["x1c", "a1"] and back["shown"] == ["x1c", "a1"]
+            and set(second["backAsked"]) == {"x1c", "a1"},
+            f"{pressed(back)} {back['shown']} asked {second['backAsked']}")
+    r.check("cams: the still's link has done its work — a reload shows what the bar says",
+            back["search"] == "" and sorted(json.loads(back["stored"] or "[]")) == ["a1", "x1c"],
+            f"search {back['search']!r} stored {back['stored']!r}")
+    # ⭐ As large as it fits (Daniel: "3. yep as big as it fits."): every camera that is on fits the
+    # screen whole below the bar, the first one at the top of the page, in its picture's own
+    # proportion — and none could be larger: as wide as the column, or as tall as the screen allows.
+    g = second["geo"]
+    cams = g["cams"]
+    ratio = 768 / 540   # tools/still.jpg, the picture the stand-in sends
+    r.check("cams: each camera keeps its picture's proportion",
+            len(cams) == 2 and all(abs(c["ratio"] - ratio) < 0.01 for c in cams),
+            str([(c["cam"], c["ratio"]) for c in cams]))
+    r.check("cams: the first camera fits the screen whole at the top of the page",
+            bool(cams) and cams[0]["bottom"] <= g["vh"], f"{cams[:1]} screen {g['vh']}")
+    r.check("cams: each camera fits whole below the bar",
+            all(c["figH"] + g["bar"] <= g["vh"] for c in cams),
+            f"{[(c['cam'], c['figH']) for c in cams]} bar {g['bar']} screen {g['vh']}")
+    # Larger would not fit: each is as wide as the column, or — standing where the first does — it
+    # reaches to within a few pixels of the screen's foot.
+    top = cams[0]["top"] if cams else 0
+    r.check("cams: and none could be larger — as wide as the column, or as tall as fits",
+            all(g["colW"] - c["w"] <= 1 or 0 <= g["vh"] - (top + c["figH"]) <= 8 for c in cams),
+            f"{[(c['cam'], c['w'], c['h'], c['figH']) for c in cams]} column {g['colW']} "
+            f"first at {top} screen {g['vh']}")
+
+
+def run_cams(fixtures_dir, chromium) -> int:
+    fixtures = load_fixtures("cams", fixtures_dir)
+    port = free_port()
+    handler = build_handler(fixtures, preview.production_csp())
+    srv = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    profile = tempfile.mkdtemp(prefix="hub-cams-")
+    try:
+        url = f"http://127.0.0.1:{port}/_cams.html"
+        first = render(chromium, url, profile=profile)
+        handler.asked.clear()
+        second = render(chromium, url + "?cam=x1c&phase=2", profile=profile)
+    finally:
+        srv.shutdown()
+        shutil.rmtree(profile, ignore_errors=True)
+    print("  cams")
+    r = Result()
+    broken = [m.get("error", "?") for m in (first, second) if not m.get("ok", True)]
+    if broken:
+        r.check("the probe ran without throwing", False, "; ".join(broken))
+    else:
+        assert_cams(first, second, r)
+    return r.failed
+
+
 def run_static() -> int:
     """The passes that need no browser — so they can run where chromium cannot.
 
@@ -2929,7 +3153,7 @@ def main(argv=None) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--fixtures", metavar="DIR")
     ap.add_argument("--scenario", default="all",
-                    help=f"one of: all, agenda (that page's own pass), {', '.join(PLAN)}")
+                    help=f"one of: all, agenda and cams (those pages' own passes), {', '.join(PLAN)}")
     ap.add_argument("--chromium", help="path to a chromium binary")
     ap.add_argument("--static", action="store_true",
                     help="only the passes that need no browser (and no fixtures)")
@@ -2943,13 +3167,13 @@ def main(argv=None) -> int:
         print(f"{failed} assertion(s) FAILED" if failed else "every static assertion held")
         return 1 if failed else 0
 
-    # The agenda page's pass runs alone under its own name: it builds its feed itself,
-    # so it needs no captured fixture — an empty --fixtures directory will do.
-    names = [] if args.scenario == "agenda" else \
+    # The agenda and cams pages' passes run alone under their own names: each builds its feed
+    # itself, so it needs no captured fixture — an empty --fixtures directory will do.
+    names = [] if args.scenario in ("agenda", "cams") else \
         list(PLAN) if args.scenario == "all" else [args.scenario]
     for n in names:
         if n not in PLAN:
-            sys.exit(f"no assertions for scenario {n!r} (have: {', '.join(PLAN)}, agenda)")
+            sys.exit(f"no assertions for scenario {n!r} (have: {', '.join(PLAN)}, agenda, cams)")
 
     chromium = find_chromium(args.chromium)
     failed = 0
@@ -2957,12 +3181,15 @@ def main(argv=None) -> int:
         failed += run_scenario(n, args.fixtures, chromium, PLAN[n][1])
     if args.scenario == "agenda":
         failed += run_agenda(args.fixtures, chromium)
+    if args.scenario == "cams":
+        failed += run_cams(args.fixtures, chromium)
     if args.scenario == "all":
         failed += run_motion(args.fixtures, chromium)
         failed += run_press_close(args.fixtures, chromium)
         failed += run_no_nan(args.fixtures, chromium)
         failed += run_board(args.fixtures, chromium)
         failed += run_agenda(args.fixtures, chromium)
+        failed += run_cams(args.fixtures, chromium)
         failed += run_static()
 
     print()

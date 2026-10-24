@@ -580,6 +580,23 @@ more.** An upper bound, which is the useful direction. (The first run of that pr
 reported 1.4% — `--virtual-time-budget` fast-forwards and then exits, so nothing had
 rendered. A number that looks like an answer and is not.)
 
+⭐ **The cams page on the wall** — measured 2026-10-24 for [[printer-camera-live-view]] the same way: a
+transient Chromium of the kiosk's own build on wallpi, both cameras playing at once, the kiosk running
+beside it, its scope's `cpu.stat` and its threads' `/proc` ticks read every 10 s:
+
+| how the transient browser drew | the H2D's 30 fps | its cost |
+| --- | --- | --- |
+| in software (headless's default) | **not held** — 23 fps on average over 205 s: smooth for 40 s, then pictures passed over and key frames waited for | 0.54 of a core |
+| not at all (drawing switched off) | held — 30 fps decoded, no key frame waited for | 0.33 of a core; the decoder's thread about 22 % of one |
+| through the Pi's GPU (`--enable-gpu --use-angle=gles-egl`: V3D 7.1, the 2D canvas accelerated) | **held** — 30 fps over 161 s, 29 of 4811 pictures passed over, no key frame waited for | 0.54 of a core |
+
+The kiosk itself took about one core at rest that evening (more than the 59.5 % above), so a cams
+page on the wall brings the box to about 1.7 of its 4 cores, at 64 °C. ⭐ **The 30 fps rides on the
+GPU.** The Pi 5 has no H.264 decoder, so the picture is decoded in software, which is cheap, and drawn
+through the GPU — the kiosk's Chromium runs ANGLE on Wayland with no software flag (its GPU process's
+arguments). A kiosk that lost its GPU — a `--disable-gpu`, a driver the browser blocklists — would draw
+the H2D the way the first row does.
+
 ### an AREA opens and closes — the press band
 
 The press band is not a list row: it is a persistent element that hides and re-shows
@@ -1333,7 +1350,7 @@ print, every five minutes (Daniel:
 *"3. 5min"*) and when the print ends, grayscale and half its size, so the picture spends no colour on
 a wall that keeps colour for alarms (Daniel: *"4. grayscale is good"*). `bambu-stats` fetches it into
 `/run/bambu-stills` — RAM, bound read-only into this container — and names it on the print's face:
-`still: {src, at, why}`. The page asks this origin for it (`/api/still/<printer>-<epoch>.jpg`, a name
+`still: {cam, src, at, why}`. The page asks this origin for it (`/api/still/<printer>-<epoch>.jpg`, a name
 never reused, so the browser keeps it an hour) and draws it at the row's right, 320 px wide (Daniel,
 *"4. ok"*): the frame's right edge is where every lane's track ends, the name, the bar and the line
 under it end where the frame begins, and the row grows to the picture's height. Under the picture
@@ -1344,9 +1361,14 @@ picture waits unseen until it has loaded and then fades in over the last — the
 standing. A finished print keeps its last still through its lap, receded like its bar; a failed
 one keeps it, framed red, for as long as it stands; and a still leaves the wall — and msa2's RAM —
 with its lane. A printer whose camera is not read draws no frame at all, its bar the whole track.
+**The still is the way to its camera live** ([[printer-camera-live-view]]; Daniel: *"If I click a cams
+still image on home that cam can already be active"*): a link over the whole frame, picture and
+caption, opens the cams page (below) with that printer's camera on — `/cams.html?cam=<cam>`, `cam`
+being the camera's name as probepi's cameras go by, which bambu-stats puts on the still — whether the
+print runs, laps or stands red, and from an empty frame too.
 `check.py --scenario print` draws a running print's still, a lap's, a red one with a miss beside an
 older picture, and a camera with none yet, from bambu-stats' own Stills over `tools/still.jpg` — a
-picture drawn by hand, never a camera's.
+picture drawn by hand, never a camera's — and holds each one's link to its own camera.
 
 ⭐ **The cameras are opened only while this page is open somewhere** ([[printer-stills-when-watched]],
 ADR-0093's amendment #6). Each H2D still freezes a seat watching that camera, so stills are taken only
@@ -1841,12 +1863,29 @@ that stopped matching: five rows vanished from the page and the check named all 
 
 ### the cams page (`cams.html`)
 
-The printers' cameras live ([[printer-camera-hub-stream]], ADR-0093's amendment #8): every camera
-probepi hands msa2, one under another at full width, each on a canvas with a caption — whose camera,
-why it shows no picture, its rate. **Session #9's bare page, reached by its address alone**
-(`https://hub.manamesh.org/cams.html`): it carries the rail like every page but is not on it yet, and
-every camera is on. The page in the rail — its top bar turning each camera on and off, a print's still
-on the home page opening it with that camera on — is [[printer-camera-live-view]].
+The printers' cameras live, on the rail as `cams` ([[printer-camera-hub-stream]], ADR-0093's
+amendment #8; [[printer-camera-live-view]]): a top bar with a button for every camera probepi hands
+msa2 turns each one on and off, and the cameras that are on stand one under another, each on a canvas
+with a caption — whose camera, why it shows no picture, its rate.
+
+- **Only on demand** (Daniel: *"only on demand (e.g when clicking the screenshot"*): a camera streams
+  only while its button is on and the page is shown. Each browser remembers which were left on, and a
+  browser that remembers none starts with every camera off — the wall's forgets at every boot, its
+  profile being RAM (architecture/wallpi `modules/kiosk.nix`). A print's still on the home page opens
+  the page with its camera on, `?cam=<name>` (several may be named), leaving the others as remembered;
+  the page then drops the link from its address, so a reload shows what the bar says.
+- **The moving picture on top** (Daniel, after session #9's page: *"reverse the sorting with the h2 on
+  top (because its better quality)"*, and *"1. agree"* to the rule): video above pictures, otherwise
+  by name — so a camera that joins later falls into place, and no list of cameras is kept anywhere.
+  probepi lists them by name alone, which is why the A1 stood first.
+- **As large as it fits** (Daniel: *"3. yep as big as it fits."*): each camera as wide as the column
+  unless the picture and its caption would then be taller than the screen, and then as tall as that,
+  centred — the H2D's 1680×1080 draws about 1420×910 on the wall. The bar stays at the top while the
+  cameras scroll under it. `--camsfixed` (app.css) is what stands above and below the first picture.
+- **On the wall, an hour without a touch goes home**, as the agenda and the board do — here because a
+  camera left on would stream all evening: the H2D decoded on the wall's Pi (what that costs is in
+  §what the Pi actually costs), its print's still waiting, a seat watching it nudged at every
+  hand-over.
 
 ⭐ **The browser decodes; nothing on the estate does** (Daniel, 2026-10-24: *"we can go with A"*).
 probepi hands msa2 each camera as the printer sends it (ADR-0093's amendment #7), and
@@ -1888,7 +1927,12 @@ What it holds to, and where:
 
 Each figure carries its counts as data attributes, refreshed every second — `drawn`, `decoded`,
 `late` (passed over), `skipped` (waited out for a key frame), `pictures` (JPEGs) — which a headless
-browser reads to say how the page played. Ops, from msa2 and from a seat:
+browser reads to say how the page played: `cams.html?cam=h2d&cam=a1` turns cameras on for it.
+`check.py --scenario cams` drives the page over three cameras standing in for bambu-cams' list
+(`preview.py`'s `cams`, a picture drawn by hand): the bar's order, every camera off when nothing is
+remembered and none asked for, a button turning its camera on and off, the browser keeping it across a
+second load that comes in the way a still does, and each camera fitting the screen whole. Ops, from
+msa2 and from a seat:
 
 ```sh
 journalctl -u bambu-cams -b                      # every session of a camera and why it ended, every viewer

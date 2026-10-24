@@ -40,6 +40,7 @@ import json
 import math
 import os
 import re
+import struct
 import sys
 import tempfile
 import time
@@ -579,8 +580,31 @@ def scenario_print(fx):
          "acts": [{"name": "fetch", "st": "done"},
                   {"name": "render", "st": "on", "k": 1, "n": 4}]}]
     _pull_timer(host)
+    # The cams page behind the stills ([[printer-camera-live-view]]), so that a still opens its camera
+    # in the preview as on the wall: each printer whose camera probepi reads, as bambu-cams would
+    # list it — the X1C's video, as the H2D's is, and the others' pictures, as the A1's are.
+    fx["_cams"] = [{"name": n, "label": n.upper(), "kind": "h264" if n == "x1c" else "jpeg"}
+                   for n in ("a1", "p1p", "p1s", "x1c")]
     return fx
 
+
+def scenario_cams(fx):
+    """The cams page ([[printer-camera-live-view]]): three cameras as bambu-cams lists them, in
+    probepi's order — by name — the A1's pictures and two video cameras, the H2D's and an X1C's, so
+    the page's rule stands them H2D, X1C, A1. Each camera plays a picture drawn by hand
+    (app/hub/tools/still.jpg, never a camera's) every 2.5 s, after a line of words saying so: open
+    /cams.html, or /cams.html?cam=h2d the way a print's still opens it. The X1C is no camera of the
+    estate's: a second video camera, so that both halves of the rule show."""
+    fx["_cams"] = [{"name": "a1", "label": "A1", "kind": "jpeg"},
+                   {"name": "h2d", "label": "H2D", "kind": "h264"},
+                   {"name": "x1c", "label": "X1C", "kind": "h264"}]
+    return fx
+
+
+def cam_record(kind: bytes, data: bytes, clock: int = 0) -> bytes:
+    """One record the way bambu-cams hands it on (bambu_cams.RECORD, probepi's framing): its kind,
+    its length, the camera's clock, then its bytes."""
+    return struct.pack("!cII", kind, len(data), clock) + data
 
 def scenario_pressclose(fx):
     """The press band CLOSING — the transition, not either end of it
@@ -2167,7 +2191,7 @@ SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "kestra": scenario_kestra,
              "jobs": scenario_jobs, "piround": scenario_piround,
              "ttslanes": scenario_ttslanes, "speak": scenario_speak,
-             "netbird": scenario_netbird, "print": scenario_print,
+             "netbird": scenario_netbird, "print": scenario_print, "cams": scenario_cams,
              "pressclose": scenario_pressclose,
              "storm": scenario_storm, "stormgroup": scenario_stormgroup,
              "updatestale": scenario_updatestale,
@@ -2243,6 +2267,36 @@ def build_handler(fixtures: dict, csp: str):
                 self.end_headers()
                 self.wfile.write(body)
                 return
+            # The cams page's two reads ([[printer-camera-live-view]]): the list, and each camera
+            # the way bambu-cams hands it on — a line of words, then the picture drawn by hand every
+            # 2.5 s, the A1's own pace, until the page lets go.
+            path = self.path.split("?")[0]
+            if path == "/api/cams" and "_cams" in fixtures:
+                body = json.dumps({"cameras": fixtures["_cams"]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            m = re.fullmatch(r"/api/cams/([a-z0-9]{1,16})", path)
+            if m and "_cams" in fixtures:
+                if m.group(1) not in {c["name"] for c in fixtures["_cams"]}:
+                    self.send_error(404, f"{m.group(1)}: no such camera")
+                    return
+                with open(os.path.join(HERE, "still.jpg"), "rb") as fh:
+                    picture = fh.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-bambu-live")
+                self.end_headers()
+                try:
+                    self.wfile.write(cam_record(b"S", b"the preview: a picture drawn by hand, every 2.5 s"))
+                    while True:
+                        self.wfile.write(cam_record(b"J", picture))
+                        self.wfile.flush()
+                        time.sleep(2.5)
+                except (BrokenPipeError, ConnectionResetError):
+                    return
             if self.path.startswith("/api/"):
                 self.send_error(404, "no fixture for this route")
                 return

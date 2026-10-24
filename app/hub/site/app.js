@@ -1644,12 +1644,17 @@ const endsAt = (eta, now) => `ends ${wallDay(eta) === wallDay(now) ? ""
 // name that is not bambu-stats' shape is never asked for: STILL_NAME is a name in three files —
 // bambu-stats, the hub's route and this — and bambu-stats' suite holds them equal.
 const STILL_NAME = /^[a-z0-9]{1,16}-[0-9]{9,11}\.jpg$/;
+// ⭐ The still opens its camera live ([[printer-camera-live-view]]): `cam` is the camera's name as
+// bambu-cams passes it on (bambu_cams.NAME), and a tap on the still opens the cams page with that
+// camera on — the picture is the way in, so even an empty frame is one.
+const CAM_NAME = /^[a-z0-9]{1,16}$/;
 
 function stillOf(s) {
   if (!s || typeof s !== "object") return null;
   return { src: typeof s.src === "string" && STILL_NAME.test(s.src) ? `/api/still/${s.src}` : null,
            at: typeof s.at === "number" ? s.at : null,
-           why: typeof s.why === "string" && s.why ? s.why : null };
+           why: typeof s.why === "string" && s.why ? s.why : null,
+           cam: typeof s.cam === "string" && CAM_NAME.test(s.cam) ? s.cam : null };
 }
 
 // The lane, laid out as a print. The bar is the act's own fill — the printer's percent, by the
@@ -1728,6 +1733,21 @@ function paintStill(row, still, now) {
     broken ? "picture not loaded" : still.why, !src && !still.why ? "no still yet" : null];
   setText(fig.querySelector(".wstillcap"), ["camera", ...words.filter(Boolean)].join(" · "));
   fig.classList.toggle("none", !src || (broken && !pic.querySelector("img")));
+  // The way to the camera live: one link over the whole frame, picture and caption, so the tap
+  // lands wherever the finger does.
+  let go = fig.querySelector(":scope > .wstillgo");
+  if (!still.cam) {
+    go?.remove();
+  } else {
+    if (!go) {
+      go = document.createElement("a");
+      go.className = "wstillgo";
+      go.setAttribute("aria-label", "watch this camera live");
+      fig.appendChild(go);
+    }
+    const href = `/cams.html?cam=${still.cam}`;
+    if (go.getAttribute("href") !== href) go.setAttribute("href", href);
+  }
 }
 
 

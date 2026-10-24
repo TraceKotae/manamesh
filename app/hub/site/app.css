@@ -1020,7 +1020,10 @@ body { overscroll-behavior-y: contain; }
 .wrow.print.still { grid-template-columns: 250px 1fr 320px; grid-template-rows: auto auto 1fr;
                     grid-template-areas: "host job still" ". track still" ". note still"; }
 .wstill { grid-area: still; margin: 0; display: flex; flex-direction: column; gap: 6px;
-          min-width: 0; }
+          min-width: 0; position: relative; }
+/* The whole frame is the way to its camera live, on the cams page ([[printer-camera-live-view]]): a
+   link laid over picture and caption, drawing nothing of its own but the focus ring. */
+.wstillgo { position: absolute; inset: 0; border-radius: 5px; -webkit-tap-highlight-color: transparent; }
 .wstillpic { position: relative; display: block; aspect-ratio: 1536 / 1080; overflow: hidden;
              background: var(--well); border: 1.2px solid var(--rule); border-radius: 5px; }
 .wstillpic > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -1701,20 +1704,30 @@ body { overscroll-behavior-y: contain; }
 }
 
 /* ══════════════════════════════════════════════════════════════════════════════
-   THE CAMS PAGE (2026-10-24, [[printer-camera-hub-stream]])
+   THE CAMS PAGE (2026-10-24, [[printer-camera-hub-stream]], [[printer-camera-live-view]])
 
-   cams.html only: the printers' cameras live, every one on, one under another at
-   full width (Daniel, 2026-10-24: "lets have the cams underneath each other, not
-   next to each other"), each a canvas cams.js draws on, its caption saying whose
-   camera it is, why it shows no picture, and its rate. Session #9's bare page; the
-   rail's cams page is [[printer-camera-live-view]].
+   cams.html only: the printers' cameras live. A top bar turns each camera on and
+   off — the agenda's chips, `current` when on — and the cameras that are on stand
+   one under another (Daniel, 2026-10-24: "lets have the cams underneath each other,
+   not next to each other"), each a canvas cams.js draws on, its caption saying whose
+   camera it is, why it shows no picture, and its rate.
    ══════════════════════════════════════════════════════════════════════════════ */
-.cams { display: flex; flex-direction: column; gap: 18px; padding: 18px 24px 32px; }
+.cams { display: flex; flex-direction: column; gap: 18px; padding: 0 24px 32px;
+        --camsfixed: 168px; }
+/* The bar stays where the finger is while the cameras scroll under it. */
+.camsbar { position: sticky; top: 0; z-index: 1; padding: 18px 0 12px; background: var(--ground); }
 .camsnote { margin: 0; color: var(--ink-2); font-family: var(--legend); font-size: 18px; }
 .cam { margin: 0; background: var(--panel); border-radius: 10px; overflow: hidden;
        box-shadow: var(--edge), var(--lift); }
-/* Until the first picture sets its own, a camera's place keeps the H2D's proportions. */
-.camview { display: block; width: 100%; height: auto; aspect-ratio: 14 / 9;
+.cam[hidden] { display: none; }
+/* As large as it fits (Daniel, 2026-10-24: "3. yep as big as it fits."): as wide as the column,
+   unless the picture and its caption would then be taller than the screen — then as tall as that,
+   centred. --camsfixed is what stands above and below the picture at the top of the page: the
+   panel's edge, the bar, the gap and the caption (check.py's cams pass measures that it fits); --ar
+   is the picture's own proportion, which cams.js sets from the first picture, and until then the
+   H2D's. */
+.camview { display: block; margin: 0 auto; --ar: 1.5556; aspect-ratio: var(--ar);
+           width: min(100%, calc((100dvh - var(--camsfixed)) * var(--ar))); height: auto;
            background: var(--well); }
 .cam figcaption { display: flex; align-items: baseline; gap: 16px; padding: 10px 16px 12px;
                   font-family: var(--legend); color: var(--dim); }

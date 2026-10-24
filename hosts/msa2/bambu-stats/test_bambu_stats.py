@@ -454,7 +454,7 @@ class TestTheStill(unittest.TestCase):
 
     def test_a_print_draws_the_still_its_record_names(self):
         payload = self.run_with(a1=photographed())
-        self.assertEqual(self.still(payload), {"src": f"a1-{NOW - 60}.jpg", "at": NOW - 60})
+        self.assertEqual(self.still(payload), {"cam": "a1", "src": f"a1-{NOW - 60}.jpg", "at": NOW - 60})
         self.assertEqual(self.fetch.calls, [f"http://100.94.130.54:8733/bambu/a1-{NOW - 60}.jpg"])
         path = os.path.join(self.dir, f"a1-{NOW - 60}.jpg")
         with open(path, "rb") as fh:
@@ -470,14 +470,14 @@ class TestTheStill(unittest.TestCase):
     def test_a_new_still_replaces_the_old_on_the_wall_and_on_disk(self):
         self.run_with(a1=photographed(at=NOW - 360))
         payload = self.run_with(a1=photographed(at=NOW - 60))
-        self.assertEqual(self.still(payload), {"src": f"a1-{NOW - 60}.jpg", "at": NOW - 60})
+        self.assertEqual(self.still(payload), {"cam": "a1", "src": f"a1-{NOW - 60}.jpg", "at": NOW - 60})
         self.assertEqual(self.on_disk(), [f"a1-{NOW - 60}.jpg"])
 
     def test_a_still_that_could_not_be_fetched_leaves_the_last_and_says_why(self):
         self.run_with(a1=photographed(at=NOW - 360))
         self.fetch.answers = [bs.SourceError("HTTP 404")]
         payload = self.run_with(a1=photographed(at=NOW - 60))
-        self.assertEqual(self.still(payload), {"src": f"a1-{NOW - 360}.jpg", "at": NOW - 360,
+        self.assertEqual(self.still(payload), {"cam": "a1", "src": f"a1-{NOW - 360}.jpg", "at": NOW - 360,
                                                "why": "still not fetched (HTTP 404)"})
         self.assertEqual(self.on_disk(), [f"a1-{NOW - 360}.jpg"])
 
@@ -487,11 +487,16 @@ class TestTheStill(unittest.TestCase):
         older = self.run_with(a1=photographed(at=NOW - 60, miss="no frame within 20 s", missed=NOW - 360))
         self.assertNotIn("why", self.still(older), "a miss before the still it has is no news")
 
-    def test_no_still_yet_says_why_or_nothing(self):
-        self.assertEqual(self.still(self.run_with(a1=photographed(at=None))), {})
+    def test_no_still_yet_names_its_camera_and_says_why_or_nothing(self):
+        self.assertEqual(self.still(self.run_with(a1=photographed(at=None))), {"cam": "a1"})
         payload = self.run_with(a1=photographed(at=None, miss="offline: timeout", missed=NOW - 5))
-        self.assertEqual(self.still(payload), {"why": "offline: timeout"})
+        self.assertEqual(self.still(payload), {"cam": "a1", "why": "offline: timeout"})
         self.assertEqual(self.fetch.calls, [])
+
+    def test_the_still_names_the_camera_the_wall_opens_live(self):
+        # The printer's name is the camera's: probepi names its cameras after its printers, and the
+        # wall's still opens /cams.html?cam=<this> ([[printer-camera-live-view]]).
+        self.assertEqual(self.still(self.run_with(h2d=photographed(at=None))), {"cam": "h2d"})
 
     def test_a_printer_without_a_camera_draws_no_still(self):
         for r in (photographed(camera=False), rec()):
@@ -504,7 +509,7 @@ class TestTheStill(unittest.TestCase):
         failed = photographed(gcode_state="FAILED", print_error=0x0C008001, state_since=NOW - 3600)
         for r in (lap, failed):
             payload = self.run_with(a1=r)
-            self.assertEqual(self.still(payload), {"src": f"a1-{NOW - 60}.jpg", "at": NOW - 60})
+            self.assertEqual(self.still(payload), {"cam": "a1", "src": f"a1-{NOW - 60}.jpg", "at": NOW - 60})
 
     def test_a_still_leaves_the_wall_with_its_lane(self):
         self.run_with(a1=photographed())
@@ -529,7 +534,7 @@ class TestTheStill(unittest.TestCase):
             r = photographed()
             r["still"] = bad
             payload = self.run_with(a1=r)
-            self.assertEqual(self.still(payload), {}, bad)
+            self.assertEqual(self.still(payload), {"cam": "a1"}, bad)
             self.assertTrue(any("a still this collector does not take" in d for d in payload["degraded"]), bad)
         self.assertEqual(self.fetch.calls, [])
         self.assertEqual(self.on_disk(), [])
