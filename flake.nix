@@ -696,6 +696,9 @@
               env.VAULT_PROFILES = "${./app/obsidianai/config/vault-profiles.yaml}";
               env.OBSIDIANAI_BOX_CONFIG = "${box.launcherConfig}";
               env.OBSIDIANAI_BOX_CHECK_ARGS = box.checkArgs;
+              # the launcher unit's writable paths, each a mount of its own: a tree parks by a rename
+              env.OBSIDIANAI_BOX_RW_PATHS = toString
+                self.nixosConfigurations.msa2.config.systemd.services."obsidianai-box@".serviceConfig.ReadWritePaths;
             } ''
             cd ${./app/obsidianai-box/job}
             ${python}/bin/python3 -W error::ResourceWarning -m unittest -v test_box_job

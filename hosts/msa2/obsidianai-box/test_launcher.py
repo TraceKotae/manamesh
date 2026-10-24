@@ -479,8 +479,51 @@ class Turns(Base):
         self.cfg["kinds"]["turn"]["ceiling"] = 3
         r, body = self.turn_req()
         rc, lines, inst = self.ask(r, scenario="hangs", body=body)
-        self.assertEqual((lines[-1]["end"], lines[-1]["tree"]), ("outside", "parked"))
+        self.assertEqual((lines[-1]["end"], lines[-1]["tree"], lines[-1]["clock"]), ("outside", "parked", "ceiling"))
         launcher.cleanup(self.cfg, inst)
+
+    def test_a_turn_held_after_its_answer_ends_at_its_backstop(self):
+        self.cfg["kinds"]["turn"]["backstop"] = 2
+        r, body = self.turn_req()
+        rc, lines, inst = self.ask(r, scenario="turn-held", body=body)
+        end = lines[-1]
+        self.assertEqual((rc, end["end"], end["clock"], end["backstop"]), (0, "outside", "backstop", 2), lines)
+        self.assertIn("backstop", end["why"])
+        self.assertLess(end["seconds"], 15)                       # long before the ceiling's 20
+        outs = [json.loads(x["out"]) for x in lines if "out" in x]
+        self.assertEqual(outs[-1], {"type": "result", "subtype": "success", "result": "done"})   # handed on
+        # it did not finish, so nothing of it comes back: parked with its conversation (Daniel: keep nothing)
+        self.assertEqual(end["tree"], "parked")
+        self.assertEqual([x for x in lines if "tree" in x and "end" not in x], [])
+        parked = os.path.join(self.cfg["parked"], r["conversation"], r["run"])
+        self.assertTrue(os.path.isfile(os.path.join(parked, "vault", "written.md")))
+        self.assertEqual(launcher.cleanup(self.cfg, inst), 0)
+
+    def test_an_empty_result_starts_no_backstop(self):
+        self.cfg["kinds"]["turn"].update(ceiling=4, backstop=1)
+        r, body = self.turn_req()
+        rc, lines, inst = self.ask(r, scenario="turn-held-empty", body=body)
+        self.assertEqual((lines[-1]["end"], lines[-1]["clock"]), ("outside", "ceiling"), lines)
+        self.assertNotIn("backstop", lines[-1])
+        launcher.cleanup(self.cfg, inst)
+
+    def test_a_kind_without_a_backstop_has_its_ceiling_alone(self):
+        self.cfg["kinds"]["turn"]["ceiling"] = 3
+        r, body = self.turn_req()
+        rc, lines, inst = self.ask(r, scenario="turn-held", body=body)
+        self.assertEqual((lines[-1]["end"], lines[-1]["clock"]), ("outside", "ceiling"), lines)
+        launcher.cleanup(self.cfg, inst)
+
+    def test_what_counts_as_an_answer(self):
+        self.assertTrue(launcher.is_answer('{"type":"result","subtype":"success","result":"done"}'))
+        self.assertTrue(launcher.is_answer('{"type": "result", "is_error": true, "result": "no"}'))
+        for line in ('{"type":"result","num_turns":0,"result":""}',      # a resumed conversation's opening
+                     '{"type":"result","result":"  \\n"}',
+                     '{"type":"result"}',
+                     '{"type":"assistant","message":{"content":[{"type":"text","text":"result"}]}}',
+                     '{"type":"result","result":"done"',                    # cut, or not JSON at all
+                     '"result"', '["result"]', 'result', ''):
+            self.assertFalse(launcher.is_answer(line), line)
 
     def test_a_turn_that_never_started_keeps_nothing(self):
         r, body = self.turn_req()

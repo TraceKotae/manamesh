@@ -45,15 +45,26 @@ whole of /tree as the box left it, packed as the box's uid without following any
 {"end": …} that says how it ended:
 
   itself    the guest powered off after its job (its job's own ending in "job")
-  outside   the launcher ended it: its clock, the asker gone, or a guest that did not power off
+  outside   the launcher ended it: one of its clocks (named in "clock"), the asker gone, or a guest
+            that did not power off
   no-start  the job never started within the start limit — the box could not be given
   failed    the box's own machinery failed: a share daemon, a relay, a door that never listed the run
   refused   the request, and why
   ended     an `end`: what of the conversation was deleted
 
+THE CLOCKS (ADR-0095 §7), each a kind's in the config: its `ceiling`, from the box's start — every
+turn's 4 hours — and a turn's `backstop`, from its CLI's first answer: the first line of the box's that
+is a stream-json `result` with text (`is_answer`). A command the agent left running holds the CLI open
+after its answer, for one more turn once the command is over; the backstop ends a run held that way.
+A box can only shorten its own life with a result line of its own making, and the empty result a
+resumed conversation opens with (a stopped command's notice, no turn) starts no clock. The end line
+of a run a clock ended names it — "clock": "ceiling" or "backstop" — and the backstop's carries its
+seconds ("backstop").
+
 A turn's end line says what became of its tree: `handed-back`, or `parked` — a turn that did not run
 to the end, or whose tree could not be handed back, leaves it in parked/<conversation>/<run>, out of
-every box's view, until the conversation's `end` (ADR-0095 §6). Nothing of it is committed.
+every box's view, until the conversation's `end` (ADR-0095 §6). Nothing of it is committed: a run
+ended at its backstop keeps nothing either (Daniel, 2026-10-24: *"as recommended, keep nothing"*).
 
 The unit fails only on `no-start` and `failed` (and on a crash), so a failed instance is msa2's fault
 and nothing else, and its failed-unit row shows it; a refused or served request exits 0.
@@ -995,10 +1006,24 @@ def serve_box(cfg, req, p, state, ifile, asker, stdin, first, way_out, t0, clock
     return 1 if end["end"] == "no-start" else 0
 
 
+def is_answer(line):
+    """Whether a line of the box's is its CLI's answer: a stream-json `result` with text. Read for the
+    backstop's clock alone (the header's THE CLOCKS) — the line is still data, handed on as it came."""
+    if '"result"' not in line:
+        return False
+    try:
+        obj = json.loads(line)
+    except ValueError:
+        return False
+    return (isinstance(obj, dict) and obj.get("type") == "result"
+            and isinstance(obj.get("result"), str) and obj["result"].strip() != "")
+
+
 def run_box(cfg, req, box, listener, listed, asker, t_boot, clock):
     """The run from the monitor's start to its end: the job's start mark, the go once the doors know
     the run, every line handed on, and the clocks."""
     ceiling = cfg["kinds"][req["kind"]]["ceiling"]
+    backstop = cfg["kinds"][req["kind"]].get("backstop")
     start_limit = cfg["start_limit"]
     conn = None
     try:
@@ -1033,12 +1058,16 @@ def run_box(cfg, req, box, listener, listed, asker, t_boot, clock):
         pass
 
     ended = None
+    answered = None          # when the CLI's first answer came — the backstop counts from it
     while True:
         if asker.gone:
-            ended = ("outside", "the asker has gone")
+            ended = ("outside", "the asker has gone", None)
             break
         if clock() - t_boot > ceiling:
-            ended = ("outside", "the run's ceiling of %d s" % ceiling)
+            ended = ("outside", "the run's ceiling of %d s" % ceiling, "ceiling")
+            break
+        if answered is not None and clock() - answered > backstop:
+            ended = ("outside", "its backstop, %d s after its first answer" % backstop, "backstop")
             break
         line = stream.next(0.5)
         if line is None:
@@ -1047,14 +1076,16 @@ def run_box(cfg, req, box, listener, listed, asker, t_boot, clock):
             if box.monitor.poll() is not None:
                 break
             continue
+        if answered is None and backstop is not None and is_answer(line):
+            answered = clock()
         asker.say({"out": line})
     if ended is None:
         # the job is over: the guest powers off by itself
         try:
             box.monitor.wait(timeout=POWEROFF_GRACE_S)
-            ended = ("itself", "")
+            ended = ("itself", "", None)
         except subprocess.TimeoutExpired:
-            ended = ("outside", "the guest did not power off within %d s of its job" % POWEROFF_GRACE_S)
+            ended = ("outside", "the guest did not power off within %d s of its job" % POWEROFF_GRACE_S, None)
     box.stop()
     try:
         conn.close()
@@ -1069,6 +1100,10 @@ def run_box(cfg, req, box, listener, listed, asker, t_boot, clock):
     end = {"end": ended[0], "job": job, "to_start": to_start}
     if ended[1]:
         end["why"] = ended[1]
+    if ended[2]:
+        end["clock"] = ended[2]
+        if ended[2] == "backstop":
+            end["backstop"] = backstop
     return end
 
 

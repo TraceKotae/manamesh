@@ -96,6 +96,21 @@ class Bee1Client:
         except requests.RequestException:
             logger.exception("Failed to report job %s failure", job_id)
 
+    def post_answer(self, job_id: str, text: str) -> bool:
+        """An answer of a run that stays open (ADR-0095 §7), into its job's room now. False when the
+        answer did not reach the room — its text then comes with the job's end."""
+        try:
+            resp = self.session.post(
+                f"{self.base_url}/jobs/{job_id}/answer",
+                json={"text": text},
+                timeout=30,
+            )
+            resp.raise_for_status()
+            return bool(resp.json().get("posted"))
+        except (requests.RequestException, ValueError):
+            logger.exception("Failed to post an answer of job %s while its run stays open", job_id)
+            return False
+
     # --- Conversations ---
 
     def get_conversation(self, conv_id: str) -> dict | None:

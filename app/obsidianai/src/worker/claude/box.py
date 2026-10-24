@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import socket
+import time
 import uuid
 from typing import NamedTuple
 
@@ -26,6 +27,9 @@ SOCKET = os.environ.get("OBSIDIANAI_BOX_SOCKET", "/run/obsidianai-box-socket/box
 # A turn's ceiling is the launcher's (4 h, ADR-0095 §7); this only bounds a socket gone silent.
 ANSWER_WAIT_S = 4 * 3600 + 15 * 60
 CONNECT_WAIT_S = 30
+# How often an asker's `tick` is called while the answer comes (runner.py's held answers time their
+# hold there): about once a second, whether lines arrive or not.
+TICK_S = 1.0
 
 
 class BoxError(RuntimeError):
@@ -59,21 +63,32 @@ def _connect(socket_path: str, wait: float) -> socket.socket:
     return s
 
 
-def _lines(s: socket.socket):
-    """The answer's lines, each a JSON object; a line that is not one is a broken answer."""
+def _lines(s: socket.socket, wait: float, tick=None, clock=time.monotonic):
+    """The answer's lines as they come, each a JSON object; a line that is not one is a broken answer.
+    A socket quiet for `wait` seconds has gone silent. `tick`, when given, is called about every TICK_S
+    meanwhile — between lines, and while none come."""
     buf = b""
+    s.settimeout(TICK_S if tick else wait)
+    heard = ticked = clock()
     while True:
         try:
             chunk = s.recv(1 << 16)
         except socket.timeout:
-            raise BoxError("the box's answer went silent") from None
-        if not chunk:
+            if tick is None or clock() - heard >= wait:
+                raise BoxError("the box's answer went silent") from None
+            chunk = None
+        if chunk == b"":
             break
-        buf += chunk
-        while b"\n" in buf:
-            line, buf = buf.split(b"\n", 1)
-            if line.strip():
-                yield _parse(line)
+        if chunk:
+            heard = clock()
+            buf += chunk
+            while b"\n" in buf:
+                line, buf = buf.split(b"\n", 1)
+                if line.strip():
+                    yield _parse(line)
+        if tick and clock() - ticked >= TICK_S:
+            ticked = clock()
+            tick()
     if buf.strip():
         yield _parse(buf)
 
@@ -89,8 +104,9 @@ def _parse(line: bytes) -> dict:
 
 
 def ask(request: dict, body: bytes = b"", *, socket_path: str = SOCKET,
-        wait: float = ANSWER_WAIT_S) -> list[dict]:
-    """One request and its whole answer, every line."""
+        wait: float = ANSWER_WAIT_S, on_line=None, tick=None) -> list[dict]:
+    """One request and its whole answer, every line — each handed to `on_line` as it comes, with
+    `tick` called about every TICK_S meanwhile (`_lines`)."""
     s = _connect(socket_path, wait)
     try:
         s.sendall((json.dumps(request) + "\n").encode() + body)
@@ -98,16 +114,23 @@ def ask(request: dict, body: bytes = b"", *, socket_path: str = SOCKET,
             s.shutdown(socket.SHUT_WR)
         except OSError:
             pass
-        return list(_lines(s))
+        lines = []
+        for obj in _lines(s, wait, tick):
+            lines.append(obj)
+            if on_line:
+                on_line(obj)
+        return lines
     finally:
         s.close()
 
 
 def run_turn(prompt: str, tree: bytes, *, profile: str, conversation: str, run: str, model: str,
              effort: str | None, max_turns: int, tools: list[str], session: str, resume: bool,
-             cwd: str, socket_path: str = SOCKET, wait: float = ANSWER_WAIT_S) -> BoxAnswer:
+             cwd: str, socket_path: str = SOCKET, wait: float = ANSWER_WAIT_S, on_line=None,
+             tick=None) -> BoxAnswer:
     """The agent's turn in a box of its own: the request, its prompt and tree, and the answer taken
-    apart. Raises BoxError when the launcher refused it or could not give a box."""
+    apart — its lines handed to `on_line` as they come (`ask`). Raises BoxError when the launcher
+    refused it or could not give a box."""
     data = prompt.encode("utf-8")
     request = {
         "kind": "turn", "profile": profile, "conversation": conversation, "run": run,
@@ -115,7 +138,7 @@ def run_turn(prompt: str, tree: bytes, *, profile: str, conversation: str, run: 
                  "session": session, "resume": resume, "cwd": cwd},
         "prompt_bytes": len(data), "tree_bytes": len(tree),
     }
-    lines = ask(request, data + tree, socket_path=socket_path, wait=wait)
+    lines = ask(request, data + tree, socket_path=socket_path, wait=wait, on_line=on_line, tick=tick)
     return read_answer(lines)
 
 

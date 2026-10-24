@@ -50,6 +50,10 @@ ATTACHMENTS_INCOMING = "/data/attachments/incoming"
 # arrives at all; the largest answer ever sent was 19 857 bytes (measured 2026-09-24).
 STOPPED_TEXT_CHARS = 16_000
 
+# A boxed run's reply when every word it wrote is in the room already (posted while the run stayed
+# open, ADR-0095 §7): what its end adds — the commit, the fetched lines — goes under this line.
+NOTHING_AFTER = "Nothing more after the answer above — the run is over."
+
 
 def handle_ask_claude(
     job: dict,
@@ -128,10 +132,14 @@ def handle_ask_claude(
     only = None
     fetched_urls: list = []
     if in_box:
+        def post(text: str) -> bool:
+            """An answer the run stays open after, into the room now (ADR-0095 §7) — its notes
+            linked as the clone has them; one this run made is linked in the reply at its end."""
+            return api_client.post_answer(job["id"], _link_notes(text, config, profile))
         try:
             response_text, fetched_urls, box_note, only = _run_in_box(
                 prompt_text, profile, conversation_id, claude_session_id, is_first_turn,
-                model_used, box_extra,
+                model_used, box_extra, post=post,
             )
         except ClaudeStopped as stopped:
             raise RuntimeError(_stopped_message(stopped)) from stopped
@@ -221,13 +229,15 @@ def _run_in_box(
     is_first_turn: bool,
     model_used: str,
     extra: dict[str, bytes],
+    post=None,
 ) -> tuple[str, list, str | None, tuple[str, ...]]:
     """The run in the agent's box (ADR-0095): a copy of the clone — a Research run's other cases
     left out by the isolation's own rules, the tree page as drawn for this run, the attachments —
-    handed in; the answer read; what the box handed back taken under the profile's paths and
-    written into the clone. Returns the answer's text, its fetched lines, a note on what was not
+    handed in; the answer read, an answer the run stays open after handed to `post` as it comes
+    (runner.py `_Held`); what the box handed back taken under the profile's paths and written into
+    the clone. Returns the answer's text not yet posted, its fetched lines, a note on what was not
     taken, and the paths to commit. Nothing of a run that did not finish is taken: its copy stays
-    parked on msa2 with its conversation (ADR-0095 §6)."""
+    parked on msa2 with its conversation (ADR-0095 §6) — a run its backstop ended among them."""
     rules = None
     if profile.isolate_cases:
         rules = isolation_patterns(profile.content_subdir, focused_case(profile.agent_cwd))
@@ -235,7 +245,7 @@ def _run_in_box(
     _put_tree_back(profile)                  # the drawing was for the copy
     text, answer = run_claude_in_box(
         prompt_text, profile, tree, conversation_id=conversation_id, session_id=session_id,
-        is_resume=not is_first_turn, model_override=model_used,
+        is_resume=not is_first_turn, model_override=model_used, post=post,
     )
     if answer.tree is None:
         raise RuntimeError("The box handed no copy of the vault back, so nothing this run wrote was kept.")
@@ -246,7 +256,10 @@ def _run_in_box(
     written = apply_handback(profile.worker_vault_path, taken)
     logger.info("Box run for vault %s: %d written, %d deleted, %d not taken",
                 profile.id, len(taken.writes), len(taken.deletes), len(taken.refused))
-    return text, _fetched_lines(answer.fetched, answer.stream), not_taken_note(taken), written
+    # "" only when every word the run wrote is in the room already: the reply then carries what its
+    # end adds — the commit, the fetched lines — under a line that says so
+    return (text or NOTHING_AFTER, _fetched_lines(answer.fetched, answer.stream),
+            not_taken_note(taken), written)
 
 
 def _webfetch_urls(stream_text: str) -> list[str]:

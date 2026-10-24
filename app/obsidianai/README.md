@@ -111,7 +111,17 @@ writes them into its clone itself and commits exactly those paths
 (`src/worker/claude/handback.py`). What a run left that was not taken is named in the reply
 (`⚠️ Not taken from this run: …`); its fetches come from squid's log (`🌐 Fetched:`, `⛔ Refused:` for
 squid's own refusals; https shows the host, or the URL a WebFetch named). A run that did not finish
-commits nothing; its copy stays parked on msa2 until the room ends. The conversation's own storage —
+commits nothing; its copy stays parked on msa2 until the room ends. **An answer the run stays open
+after** (since 2026-10-24, session 23 of [[obsidianai-agent-sandbox]]): a command the agent left
+running in the background holds the CLI open after its answer, for one more turn once the command is
+over. The worker reads the box's answer as it comes, and when the CLI is still running 10 s after an
+answer, that answer goes into the room at once — through the api's `POST /jobs/<id>/answer`, under a
+line that says a command still runs and the rest comes when the run ends; the ⏳ goes, the
+conversation keeps it, and a room whose answers are read aloud hears it. The reply at the run's end
+carries what came after it, with the commit and the fetched lines. A run whose CLI leaves after its
+answer — nearly every run — posts one reply, as before. The box's backstop ends a run still held an
+hour after its first answer, and keeps nothing of it (`app/obsidianai-box`, "A turn's two clocks");
+the room is told so, and the next message continues the conversation. The conversation's own storage —
 the CLI's home with its transcript, and its `/tmp` — lives on msa2 too: `!end` and the 30-day
 cleanup leave a mark in `/data/box-ends/`, and the worker's claude lane asks the box to delete that
 storage between runs (`src/box_ends.py`; the api unit may not open the box's socket). **`!endall`**

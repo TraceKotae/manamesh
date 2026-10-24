@@ -89,7 +89,7 @@ protocol:
 4. **After it**, however it ended, `cleanup` (the unit's `ExecStopPost`) drops both credentials and
    deletes the run's folder and tree — what the box wrote is deleted as the box's uid, so nothing it
    left behind is followed with root's rights. **A turn that did not run to its end** — a job that
-   failed, the 4-hour ceiling, the asker gone — **keeps its tree, parked** in
+   failed, the 4-hour ceiling, the backstop, the asker gone — **keeps its tree, parked** in
    `/var/lib/obsidianai-box/parked/<conversation>/<run>`, out of every box's view, until the
    conversation's `end` deletes it with the storage (§6); nothing of it is committed. A tree the
    agent never had — a box that did not start — is deleted.
@@ -97,8 +97,19 @@ protocol:
 The unit fails only when the box could not be given (`no-start`, `failed`), so msa2's failed-unit row
 sees a broken box and never a refused request. One run at a time within a conversation (a lock, let go
 when the run is over; an `end` is refused while one is open); the socket admits four connections, an
-`end` among them. A turn's ceiling is 4 hours (§7); the 60 minutes after its first answer are session
-23's.
+`end` among them.
+
+**A turn's two clocks** (§7; `kinds` in `hosts/msa2/obsidianai-box.nix`, the launcher's header THE
+CLOCKS). Its ceiling: 4 hours from the box's start. Its backstop: 60 minutes after the CLI's first
+answer — the first `result` line with text the box writes. A command the agent left running in the
+background holds the CLI open after its answer, for one more turn once the command is over; the
+backstop ends a run held that way, and its end line names the clock (`"clock": "backstop"`). It keeps
+nothing, as at the ceiling: the tree is parked (Daniel, 2026-10-24: *"as recommended, keep
+nothing"*). The CLI itself ends such a command after 10 minutes unless the agent asked for up to 2
+hours, so the backstop bites only on one given more than an hour. A box can shorten its own life with
+a result line of its making and nothing else; the empty result a resumed conversation opens with
+starts no clock. If the backstop ever stopped working, a held run would last to the ceiling — the
+gate's launcher tests fire it, and no row watches it.
 
 ## Is it working?
 

@@ -20,6 +20,7 @@ import json
 import logging
 import os
 import subprocess
+import time
 from collections.abc import Sequence
 from typing import NamedTuple
 
@@ -431,6 +432,74 @@ def run_claude_code(
     return outcome.text or "(no response)"
 
 
+# A boxed run's answer goes into its room at once when the CLI is still running this long after it:
+# a command the agent left running holds the CLI open after its answer, for one more turn once the
+# command is over, and the launcher's backstop ends a run held too long (ADR-0095 §7). A CLI leaves
+# a second or two after its last answer (1.4 s in the rig, 2026-10-23), so nearly every run still
+# posts one reply, at its end.
+HOLD_S = 10
+
+
+class _Held:
+    """A boxed run's answers as its lines bring them (box.ask's `on_line` and `tick`): an answer the
+    CLI is still running HOLD_S after is handed to `post` — the text blocks since the last one posted,
+    read the way `_read` reads the stream — and `posted` counts the run's text blocks the room has;
+    the rest come with the run's end. An answer with no text (the empty result a resumed conversation
+    opens with) is never posted, and a post that fails leaves its blocks for the end. The CLI's exit
+    is the guest job's own line: after it, nothing is posted early."""
+
+    def __init__(self, post, hold: float | None = None, clock=time.monotonic) -> None:
+        self.post, self.clock = post, clock
+        self.hold = HOLD_S if hold is None else hold
+        self.lines: list[str] = []         # the CLI's own lines so far
+        self.posted = 0                    # how many of the run's text blocks the room has
+        self.since: float | None = None    # when an answer came that the CLI has not left after
+        self.left = False
+
+    def line(self, obj: dict) -> None:
+        raw = obj.get("out")
+        if not isinstance(raw, str) or self.left:
+            return
+        try:
+            cli = json.loads(raw)
+        except ValueError:
+            cli = None
+        if isinstance(cli, dict) and cli.get("job") == "cli-exit" and "type" not in cli:
+            self.left, self.since = True, None
+            return
+        self.lines.append(raw)
+        if (isinstance(cli, dict) and cli.get("type") == "result"
+                and isinstance(cli.get("result"), str) and cli["result"].strip()):
+            self.since = self.clock()
+
+    def tick(self) -> None:
+        if self.since is None or self.left or self.clock() - self.since < self.hold:
+            return
+        self.since = None
+        parts = _read("\n".join(self.lines)).text_parts
+        text = "\n\n".join(parts[self.posted:]).strip()
+        if not text:
+            return
+        try:
+            ok = self.post(text)
+        except Exception:   # the answer still comes with the run's end
+            logger.exception("Posting an answer while its run stays open failed")
+            ok = False
+        if ok:
+            self.posted = len(parts)
+            logger.info("Posted an answer while its run stays open (%d characters)", len(text))
+
+
+def _backstop_reason(end: dict) -> str:
+    """A run the launcher's backstop ended, in the words its room and the job's error get (Daniel,
+    2026-10-24: a run ended there keeps nothing — *"as recommended, keep nothing"*)."""
+    seconds = end.get("backstop")
+    after = (f"{round(seconds / 60)} minutes after its first answer"
+             if isinstance(seconds, (int, float)) and seconds > 0 else "after its first answer")
+    return (f"the run was ended at its backstop, {after}, with a command it left running still going — "
+            "nothing this run wrote was kept, and your next message continues the conversation")
+
+
 def run_claude_in_box(
     prompt_text: str,
     profile: VaultProfile,
@@ -441,13 +510,18 @@ def run_claude_in_box(
     is_resume: bool,
     model_override: str | None = None,
     run_turn=None,
+    post=None,
 ) -> tuple[str, box.BoxAnswer]:
     """The agent's turn in a box of its own (ADR-0095): the knobs run_claude_code gives the CLI —
     the model, the effort, the turn limit, the profile's tools, the conversation's session — handed
     to msa2's launcher with the prompt and the vault copy `tree`, and the CLI's stream read the same
     way: the offer checked, no memory, and a run that did not end in success failing by name
     (ClaudeStopped, with what it wrote). Returns every text block and the box's answer — its
-    fetched lines, its tree. The box's own failures (refused, not given) raise box.BoxError."""
+    fetched lines, its tree. The box's own failures (refused, not given) raise box.BoxError.
+
+    `post`, when given, takes an answer the run stays open after (`_Held`) and says whether the room
+    got it; the text returned, and a stop's, is then what came after the last one posted — "" when
+    nothing did."""
     model = model_override or resolve_model(profile)
     effort = profile.effort or DEFAULT_EFFORT
     max_turns = profile.max_turns or DEFAULT_MAX_TURNS
@@ -455,13 +529,16 @@ def run_claude_in_box(
     logger.info("Running claude in a box (vault=%s model=%s effort=%s turns=%d conversation=%s %s)",
                 profile.id, model, effort, max_turns, conversation_id,
                 "resume" if is_resume else "new session")
+    held = _Held(post) if post else None
     answer = (run_turn or box.run_turn)(
         prompt_text, tree, profile=profile.id, conversation=conversation_id, run=box.new_run_id(),
         model=model, effort=effort, max_turns=max_turns, tools=list(offer), session=session_id,
         resume=is_resume, cwd=profile.content_subdir,
+        on_line=held.line if held else None, tick=held.tick if held else None,
     )
     stream = _read(answer.stream)
-    text = "\n\n".join(stream.text_parts)
+    posted = held.posted if held else 0
+    text = "\n\n".join(stream.text_parts[posted:])
     if stream.offered is None and not stream.text_parts:
         raise RuntimeError(
             "Claude Code in the box printed nothing"
@@ -472,10 +549,14 @@ def run_claude_in_box(
     logger.info("Claude Code offered (box, vault=%s): %s; no memory; model %s",
                 profile.id, ", ".join(got) or "no tools", stream.model)
     if answer.end.get("end") == "outside":
+        if answer.end.get("clock") == "backstop":
+            raise ClaudeStopped(_backstop_reason(answer.end), text)
         raise ClaudeStopped(f"the box was ended before the run finished: {answer.end.get('why')}", text)
     ending = _ending(stream.result, answer.exit_code if answer.exit_code is not None else -1, max_turns)
     if ending:
         raise ClaudeStopped(f"Claude Code {ending}", text)
+    if posted:
+        return text, answer
     return text or "(no response)", answer
 
 

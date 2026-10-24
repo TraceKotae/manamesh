@@ -39,9 +39,10 @@ let
   socketDir = "/run/obsidianai-box-socket";
   socket = "${socketDir}/box.sock";
   stateRoot = "/run/obsidianai-box";
-  conversations = "/var/lib/obsidianai-box/conversations";
-  trees = "/var/lib/obsidianai-box/trees";
-  parked = "/var/lib/obsidianai-box/parked";
+  diskRoot = "/var/lib/obsidianai-box";
+  conversations = "${diskRoot}/conversations";
+  trees = "${diskRoot}/trees";
+  parked = "${diskRoot}/parked";
   squidLog = "/var/log/obsidianai-squid/access.log";
   # one box's guest memory and processors; the unit's own memory adds the monitor's and the daemons'
   cpus = 4;
@@ -73,11 +74,12 @@ let
     locks = "${stateRoot}/locks";
     inherit conversations trees parked;
     squid_log = squidLog;
-    # each kind's ceiling: a self-test's own, and every turn's 4 hours (ADR-0095 §7; the 60 minutes
-    # after a run's first answer are session 23's); an `end` starts no box
+    # each kind's clocks (ADR-0095 §7; the launcher's header, THE CLOCKS): a self-test's own ceiling;
+    # every turn's 4 hours, and its backstop — 60 minutes after its CLI's first answer, for a run a
+    # command the agent left running holds open; an `end` starts no box
     kinds = {
       selftest.ceiling = 300;
-      turn.ceiling = 4 * 3600;
+      turn = { ceiling = 4 * 3600; backstop = 3600; };
       end = { };
     };
     # what a request may hand in after its line: a turn's prompt (a first turn's runs to ~70 000
@@ -159,7 +161,7 @@ in
       "d ${stateRoot}/runs 0711 root root -"
       "d ${stateRoot}/instances 0700 root root -"
       "d ${stateRoot}/locks 0700 root root -"
-      "d /var/lib/obsidianai-box 0755 root root -"
+      "d ${diskRoot} 0755 root root -"
       "d ${conversations} 0711 root root -"
       "d ${trees} 0711 root root -"
       "d ${parked} 0711 root root -"
@@ -211,7 +213,10 @@ in
                                   "CAP_DAC_READ_SEARCH" "CAP_FOWNER" "CAP_KILL" ];
         NoNewPrivileges = true;
         ProtectSystem = "strict";
-        ReadWritePaths = [ stateRoot conversations trees parked (dirOf doors.logins) (dirOf doors.standins) ];
+        # the disk's three folders as ONE entry: each entry is a bind mount of its own, and the launcher
+        # parks a tree by renaming it from trees/ into parked/ — across two mounts that is EXDEV, *"Invalid
+        # cross-device link"* (measured on msa2, 2026-10-24; the gate's test_box_check holds it)
+        ReadWritePaths = [ stateRoot diskRoot (dirOf doors.logins) (dirOf doors.standins) ];
         PrivateTmp = true;
         ProtectHome = true;
         # NOT ProtectKernelTunables, NOT ProtectKernelLogs: each lays a mount over part of /proc, and with

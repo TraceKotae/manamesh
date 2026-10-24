@@ -339,8 +339,28 @@ class Profiles(unittest.TestCase):
         self.assertNotIn("Bash", got["briefing"]["tools"])
 
 
+def mount_of(path, entries):
+    """The ReadWritePaths entry whose bind mount holds `path`: the deepest that is it or above it."""
+    path = os.path.normpath(path)
+    above = [os.path.normpath(e) for e in entries
+             if os.path.normpath(e) == path or path.startswith(os.path.normpath(e).rstrip("/") + "/")]
+    return max(above, key=len) if above else None
+
+
+class MountOf(unittest.TestCase):
+    def test_the_deepest_entry_holds_it(self):
+        split = ["/run/obsidianai-box", "/var/lib/obsidianai-box/trees", "/var/lib/obsidianai-box/parked"]
+        self.assertNotEqual(mount_of("/var/lib/obsidianai-box/trees", split),
+                            mount_of("/var/lib/obsidianai-box/parked", split))      # the unit as first declared
+        one = ["/run/obsidianai-box", "/var/lib/obsidianai-box"]
+        self.assertEqual(mount_of("/var/lib/obsidianai-box/trees", one), "/var/lib/obsidianai-box")
+        self.assertEqual(mount_of("/var/lib/obsidianai-box/parked", one), "/var/lib/obsidianai-box")
+        self.assertIsNone(mount_of("/var/lib/obsidianai-boxes/trees", one))         # a prefix is not a parent
+        self.assertEqual(mount_of("/var/lib/x", ["/var/lib/x/"]), "/var/lib/x")
+
+
 class Msa2(unittest.TestCase):
-    """msa2's own rendering, read by the code that reads it there (the gate sets both)."""
+    """msa2's own rendering, read by the code that reads it there (the gate sets these)."""
 
     def setUp(self):
         self.cfg_path = os.environ.get("OBSIDIANAI_BOX_CONFIG")
@@ -357,12 +377,27 @@ class Msa2(unittest.TestCase):
             self.assertIn(key, cfg)
         self.assertEqual(sorted(cfg["kinds"]), ["end", "selftest", "turn"])
         self.assertEqual(cfg["kinds"]["turn"]["ceiling"], 4 * 3600)     # ADR-0095 §7
+        self.assertEqual(cfg["kinds"]["turn"]["backstop"], 3600)        # §7: an hour after its first answer
+        self.assertNotIn("backstop", cfg["kinds"]["selftest"])
         for f in ("kernel", "initrd", "store.erofs", "cmdline"):
             self.assertTrue(os.path.exists(os.path.join(cfg["guest"], f)), f)
         for tool, path in cfg["tools"].items():
             self.assertTrue(os.access(path, os.X_OK), tool)
         self.assertEqual(set(cfg["doors"]), {"squid", "gateway"})
         self.assertNotIn(cfg["box_uid"], (cfg["doors"]["squid"]["uid"], cfg["doors"]["gateway"]["uid"]))
+
+    def test_a_tree_parks_within_one_mount(self):
+        """The launcher parks a tree with one rename, trees/<run> → parked/<conversation>/<run>, and every
+        ReadWritePaths entry of its unit is a bind mount of its own: across two, rename(2) is EXDEV — the
+        unit as first declared, measured on msa2 on 2026-10-24. Both folders lie under one entry, and the
+        same one."""
+        rw = os.environ.get("OBSIDIANAI_BOX_RW_PATHS")
+        if rw is None:
+            self.fail("the gate hands in the launcher unit's ReadWritePaths (OBSIDIANAI_BOX_RW_PATHS)")
+        with open(self.cfg_path) as fh:
+            cfg = json.load(fh)
+        self.assertEqual(mount_of(cfg["trees"], rw.split()), mount_of(cfg["parked"], rw.split()))
+        self.assertIsNotNone(mount_of(cfg["trees"], rw.split()), "trees/ is not writable at all")
 
     def test_the_check_s_arguments_name_profiles_of_both_shapes(self):
         import shlex

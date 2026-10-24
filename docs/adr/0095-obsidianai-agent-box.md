@@ -249,3 +249,19 @@ the subscription, and everything it reads goes to Anthropic (ADR-0030).
   not chained and sources cited kept word for word. The rooms still in the container keep
   safe-curl's, unchanged. A test over the shipped profiles keeps safe-curl and `!allow` out of every
   boxed room's prompt, its own file included.
+- **§7's backstop, and an answer the run stays open after — session 23, 2026-10-24**
+  ([[obsidianai-rooms-in-parallel]], part 1 of 2). A turn has two clocks in the launcher's config: its
+  4-hour ceiling, and a backstop 60 minutes after its CLI's first answer — the first `result` line with
+  text the box writes, so a box can end itself sooner and nothing else, and the empty result a resumed
+  conversation opens with starts no clock. A run its backstop ends keeps nothing: its tree is parked, as
+  at the ceiling (Daniel: *"as recommended, keep nothing"*), and its end line names the clock. The worker
+  reads a box's answer as it comes; when the CLI is still running 10 s after an answer — a command the
+  agent left running holds it open for one more turn — that answer goes into the room at once through the
+  api's `POST /jobs/<id>/answer`, and the reply at the run's end carries what came after it. A run whose
+  CLI leaves after its answer posts one reply, as before; the rooms still in the worker's container are
+  unchanged until the cutover. Its failure signal is the gate's launcher and worker tests, each of their
+  sad paths fired once; no row watches the backstop, and one that stopped working would leave a held run
+  to the ceiling. The rooms in parallel are session 29's, and amend ADR-0055 when they land. Found on the
+  way, fixed in the same change: the launcher's unit listed `trees/` and `parked/` as two `ReadWritePaths`
+  entries — two bind mounts — so the rename that parks a tree failed with EXDEV and no turn that did not
+  finish could be parked (none had been, live); they are one entry now, and the gate holds it.

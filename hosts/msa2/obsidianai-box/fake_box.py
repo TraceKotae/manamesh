@@ -12,7 +12,9 @@ per program, so a build sandbox with no /usr/bin/env runs them too):
 The scenarios: ok, no-start, leaves, mute, no-poweroff, hangs, long-line, forged-end, fails — and
 for a turn (work/turn.json there): turn, which reads its prompt and turn, writes into its tree and
 logs a fetch under its run's name to FAKE_SQUID_LOG, and turn-odd, which leaves a link, a hard link,
-a fifo and an unreadable file in its tree as well. A self-test handed a tree writes its out-file.
+a fifo and an unreadable file in its tree as well; turn-held answers and then stays, as a CLI held
+open by a command it left running does, and turn-held-empty does the same after the empty result a
+resumed conversation opens with. A self-test handed a tree writes its out-file.
 """
 
 import json
@@ -68,7 +70,11 @@ def play_turn(s, scenario):
     with open(os.path.join(cwd, "written.md"), "w", encoding="utf-8") as fh:
         fh.write(prompt)
     s.sendall(json.dumps({"type": "system", "subtype": "init", "tools": turn["tools"]}).encode() + b"\n")
-    s.sendall(json.dumps({"type": "result", "subtype": "success", "result": "done"}).encode() + b"\n")
+    if scenario == "turn-held-empty":
+        s.sendall(json.dumps({"type": "result", "subtype": "success", "num_turns": 0,
+                              "result": ""}).encode() + b"\n")
+    else:
+        s.sendall(json.dumps({"type": "result", "subtype": "success", "result": "done"}).encode() + b"\n")
     log = os.environ.get("FAKE_SQUID_LOG")
     if log:
         with open(log, "a", encoding="utf-8") as fh:
@@ -111,6 +117,8 @@ def monitor(_argv):
         wait_forever()
     if os.path.exists("work/turn.json"):
         play_turn(s, scenario)
+        if scenario in ("turn-held", "turn-held-empty"):
+            wait_forever()
     elif scenario == "long-line":
         s.sendall(b"x" * (2 << 20) + b"\n")
     elif scenario == "forged-end":

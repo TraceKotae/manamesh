@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse
 from api.schemas import (
     ConversationResponse,
     HealthResponse,
+    JobAnswerRequest,
     JobCompleteRequest,
     JobFailRequest,
     JobResponse,
@@ -40,6 +41,11 @@ _RECORDING_JOB_TYPES = {
 # The volume the worker and the backend share inside the container: the only place a job
 # may hand the backend a file to post (the briefing's audio, an answer read aloud).
 _SHARED_DATA = "/data/"
+
+# Under an answer posted while its run stays open (ADR-0095 §7): a command the agent left running holds
+# the run, and the rest of it comes with the job's end.
+_HELD_NOTE = ("\u23f3 A command it started is still running. The rest of this run's answer, and what "
+              "it wrote, come when it ends.")
 
 
 def _db(request: Request):
@@ -329,12 +335,17 @@ async def _complete_ask_claude(job, body, request, db, bot, ack_event_id) -> Non
     #
     # `changed` is how many files the run changed: the footers that name them are never read,
     # and the speech ends on that count in one sentence ([[obsidianai-spoken-answers]]).
+    await _queue_speech(db, job, response_text, len(vault_changes or []))
+
+
+async def _queue_speech(db, job, text: str, changed: int) -> None:
+    """A speech job behind an answer, in a room whose answers are read aloud (ADR-0087)."""
     conv = await db.get_conversation(job.conversation_id)
     if conv is not None and conv.tts:
         await db.create_job(
             conversation_id=job.conversation_id,
             job_type="speak_reply",
-            payload={"text": response_text, "changed": len(vault_changes or [])},
+            payload={"text": text, "changed": changed},
             message_id=job.message_id,
             vault_id=job.vault_id,
         )
@@ -495,6 +506,40 @@ async def fail_job(job_id: str, body: JobFailRequest, request: Request) -> dict:
             logger.exception("Failed to send failure notification for job %s", job_id)
 
     return {"failed": True}
+
+
+@router.post("/jobs/{job_id}/answer")
+async def post_answer(job_id: str, body: JobAnswerRequest, request: Request) -> dict:
+    """An answer of a run that stays open (ADR-0095 §7): a boxed room's agent answered, and a command it
+    left running holds the run for one more turn once it is over — so the worker posts this answer now
+    and the rest with the job's end. The room gets it under a line that says so and the ⏳ goes; the
+    conversation keeps it, and a room whose answers are read aloud gets it read. `posted` says whether
+    the room got it: when it did not, nothing is kept, and the worker sends it with the job's end."""
+    db = _db(request)
+    job = await db.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.type != "ask_claude" or job.status != "processing":
+        raise HTTPException(status_code=409, detail="Not an answer of a run that is still open")
+    text = body.text.strip()
+    room_id = await _room_for_job(request, job)
+    bot = _bot(request)
+    if not text or not bot or not room_id:
+        return {"posted": False}
+    try:
+        await bot.send_message(f"{text}\n\n{_HELD_NOTE}", room_id)
+    except Exception:
+        logger.exception("Failed to send the answer job %s posted while its run stays open", job.id)
+        return {"posted": False}
+    await _safe_redact(bot, json.loads(job.payload).get("ack_event_id"), room_id)
+    await db.create_message(
+        conversation_id=job.conversation_id,
+        role="assistant",
+        content_text=text,
+        vault_id=job.vault_id,
+    )
+    await _queue_speech(db, job, text, 0)
+    return {"posted": True}
 
 
 @router.post("/jobs/recording")
