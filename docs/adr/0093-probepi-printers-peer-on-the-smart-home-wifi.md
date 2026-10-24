@@ -325,4 +325,10 @@ H.264 stream, both played the page at 30 pictures a second under the hub's own C
 remuxing the H.264 into fragmented MP4 for the browser's media element — a muxer to keep, and the CSP
 opened to `media-src blob:`; go2rtc, the usual camera relay — an adapter in front of probepi's records that
 a raw pipe would strip of the camera's clock, an API that also adds and edits streams to fence off, and a
-third-party player in a page whose mold has none (ADR-0058). Task: [[printer-camera-hub-stream]].)*
+third-party player in a page whose mold has none (ADR-0058). **Landed 2026-10-24** as manamesh !1323
+(`ae1ce462`, applied on msa2 at 19:49:53Z). **Fired:** from NixMain through the hub, both cameras at once —
+the H2D at 30 pictures a second, a second viewer's first picture 0.19 s after asking, on the one
+connection — and the live page in a headless Chromium drew 7079 pictures in four minutes with none late;
+the A1's still that fell due meanwhile was skipped, `paused — watched live`, and taken two seconds after its
+camera was let go; msa2 and probepi let each camera go ten seconds after its last viewer left. Task:
+[[printer-camera-hub-stream]].)*
