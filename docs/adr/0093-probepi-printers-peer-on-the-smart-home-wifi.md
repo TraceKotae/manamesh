@@ -261,3 +261,36 @@ live page; with the home page open nowhere, the H2D's still due at 23:09:40Z was
 seat watching that camera stayed live and the print's steps moved on the wall's lane; the page open
 again, a still was taken 5 s after its first request and was on the live page within a minute.
 Task: [[printer-stills-when-watched]].)*
+
+*(Amended 2026-10-24 #7 — **the cameras live: probepi hands msa2 a camera as the printer sends it,
+nothing decoded on the Pi.** Session #6 of [[probepi-follow-ons]], on the agent's proposals and Daniel's
+answers (Daniel: *"1. thats one way, probepi as a pure relay is also an option. I dont think that probepi
+can actually handle the live videofeed. (In a way where its more or less fluent at least)"*, *"2. No- the
+fullscreen webcam watch should just be the live camera feed, no grayscale etc. The more FPS the better
+experience."*, *"4. ok"*, *"5. ok"*; and on a throwaway relay's stream, *"thats actually more fluent than
+the stream in bambulab itself."*). The printers' cameras are to be watched live, in colour at the
+camera's own rate, on a page of the hub's own (sessions #9 and #10). Only probepi reaches the printers
+and holds their codes (#2), so the picture starts there: msa2 asks for a camera on probepi's wt0:8734 —
+a port and a policy of their own, `srv_acc_probepi_cams_tcp`, msa2 alone — and `bambu-live`, which
+systemd starts for each connection, hands it over as the printer sends it: the H2D's H.264 access unit
+by access unit with its RTP clock, the A1's JPEGs as they come, nothing decoded or re-encoded on the Pi 3
+(probepi `modules/bambu-report/bambu_live.py`). The camera is open only while msa2 holds the line: the
+relay lets it go — TEARDOWN for the H2D — when msa2 hangs up or stops reading, after an hour (msa2 asks
+again while anyone watches) and at a stop, and opens a session again when one freezes, as a seat leaving
+the H2D's camera freezes ours. **One camera session from probepi at a time:** the reader's stills and
+the relay take turns on a file per camera (a flock tmpfiles makes room for); the relay waits out a still,
+and a still that falls due while the relay streams is skipped, `paused — watched live`. Accepted with it
+(Daniel, *"4. ok"*): a seat watching the H2D's camera freezes when a live view ends and pauses half a
+second when one starts, as at a still; and colour pictures now leave probepi for msa2, where #4 had every
+picture that left probepi grayscale. **Measured before the build** (2026-10-24, both printers printing,
+a throwaway relay on probepi streaming to NixMain over the mesh through SSH): the H2D arrived at 30 fps
+and 2.0 Mbit/s, its delay flat for 4½ minutes, the longest gap between two pictures mostly under 260 ms;
+the A1 one JPEG about every 2.3 s, 0.43 Mbit/s; probepi at 19 % of its four cores with both, SSH's
+encryption included — the H2D's relay 13 % of one core and 15 MB, the NetBird agent 12.5 % of one — and
+its Wi-Fi at 3 Mbit/s each way; a GET_PARAMETER every 25 s kept an RTSP session for 291 s; and the
+reader's still at 15:08:29Z froze the stream for 3.9 s until the relay had a new session playing 0.7 s
+after it gave up on the old one — the collision the turns remove. Rejected: decoding on probepi — the
+Pi 3, by Daniel's word; msa2 reaching the cameras through the printers' Network — a grant into
+`printers` and the codes on msa2, as #2 has it; the stream on 8733 through pihealth-server — a grant
+whose name says facts would carry live video, and the facts server the codes; a second session beside a
+still — what froze the stream. Task: [[printer-camera-relay]].)*

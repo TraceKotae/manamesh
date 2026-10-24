@@ -1162,6 +1162,27 @@ resource "netbird_policy" "srv_acc_pihealth_tcp" {
   }
 }
 
+# msa2 -> probepi:8734 — the 3D printers' cameras, live ([[printer-camera-relay]], ADR-0093's
+# amendment #7). probepi hands msa2 a camera as the printer sends it, for as long as msa2 holds the
+# line — the H2D's H.264, the A1's JPEGs, in colour: moving pictures from inside the house — so a
+# policy of its own rather than a second port on srv_acc_pihealth_tcp, whose name says facts (the
+# srv_acc_nixci_facts_tcp reason). host_msa2 as the sole source and probepi's own group as the
+# destination; machine-to-machine, no posture, one-way — msa2 asks, probepi never reaches msa2
+# (Daniel, amendment #2). Over the relay, like every path to probepi (ADR-0093 #5): ciphertext only.
+resource "netbird_policy" "srv_acc_probepi_cams_tcp" {
+  name    = "srv_acc_probepi_cams_tcp"
+  enabled = true
+  rule {
+    name          = "printer-cameras-live"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["8734"]
+    bidirectional = false
+    sources       = [netbird_group.host_msa2.id]
+    destinations  = [netbird_group.host_probepi.id]
+  }
+}
+
 # msa2 -> nixci:8733 — nixci's LAN-side firewall as netfilter holds it, read-only JSON on its
 # wt0 (nixci repo modules/lan-facts.nix), for msa2's lan-accept-reporter, which walks every
 # estate box's table with the gate's rule (hosts/msa2/lan-accept-reporter.nix, ADR-0068 #9).
