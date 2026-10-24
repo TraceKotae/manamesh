@@ -3,13 +3,13 @@ import os
 import signal
 import sys
 import threading
-import time
 from pathlib import Path
 
 from api_client import Bee1Client
 from claude.box import drain_ends
 from claude.runner import set_usage_gate
 from config import Settings
+from lane_loop import heartbeat_loop, polling_loop
 from handlers.ask_claude import handle_ask_claude
 from handlers.briefing import handle_briefing_assemble, handle_email_digest
 from handlers.create_room import handle_create_room
@@ -20,11 +20,11 @@ from handlers.recording import (
 )
 from handlers.speak_reply import handle_speak_reply
 from handlers.transcribe import handle_transcribe
-from lanes import SPEECH_LANE_TYPES, TRANSCRIBE_LANE_TYPES, claude_lane_types
+from lanes import BOX_LOOPS, SPEECH_LANE_TYPES, TRANSCRIBE_LANE_TYPES, boxed_vaults, claude_lane_types
 from recording_scan import recording_scan_loop
 from usage_gate import UsageGate
 from vault.git_ops import TOKEN_ENV, add_local_exclude, ensure_vault, push_pending
-from vault_profiles import ReadOnlyMount, VaultProfile, get_profile_by_id
+from vault_profiles import ReadOnlyMount, VaultProfile
 
 logger = logging.getLogger(__name__)
 
@@ -54,18 +54,6 @@ assert set(SPEECH_LANE_TYPES) <= HANDLERS.keys(), (
 )
 
 _shutdown = threading.Event()
-
-# How often the claude lane asks the box to delete ended conversations' storage (box_ends.py):
-# between runs, at most once a minute — `!end` is not in a hurry, and a run of the conversation
-# that is still open makes the box refuse until it is over.
-BOX_ENDS_EVERY_S = 60
-
-
-def heartbeat_loop(client: Bee1Client, interval: int) -> None:
-    """Send heartbeats to bee1 on a regular interval."""
-    while not _shutdown.is_set():
-        client.send_heartbeat()
-        _shutdown.wait(interval)
 
 
 def _setup_read_only_mount(profile: VaultProfile, mount: ReadOnlyMount) -> None:
@@ -132,92 +120,6 @@ def _setup_read_only_mount(profile: VaultProfile, mount: ReadOnlyMount) -> None:
 
     link_path.symlink_to(target, target_is_directory=True)
     logger.info("Symlinked %s -> %s", link_path, target)
-
-
-def polling_loop(
-    client: Bee1Client,
-    config: Settings,
-    profiles: list[VaultProfile],
-    usage_gate: UsageGate | None = None,
-    job_types: tuple[str, ...] | None = None,
-    lane: str = "claude",
-) -> None:
-    """Serial job-processing loop for ONE lane (ADR-0055, ADR-0087).
-
-    Claims only `job_types` (None = every type) and runs them FIFO. The
-    claude lane passes the usage gate; the transcription and speech lanes
-    pass None — whisper and the speech engine are estate-local, and the two
-    lanes' one-turn calls (the haiku/opus one-shots, the opus turn that
-    rewrites an answer for listening) are small and fail soft, so voice
-    messages keep transcribing and answers keep being read aloud while the
-    gate pauses claude-lane work.
-
-    Each claimed job carries a `vault_id`. The dispatcher resolves it to
-    a VaultProfile from the configured list and passes the profile to the
-    handler. Jobs whose vault_id has no matching profile are failed with a
-    clear error rather than running against the wrong vault.
-    """
-    last_ends = 0.0
-    while not _shutdown.is_set():
-        job = None
-        try:
-            if lane == "claude" and time.monotonic() - last_ends >= BOX_ENDS_EVERY_S:
-                last_ends = time.monotonic()
-                try:
-                    drain_ends()
-                except Exception:
-                    logger.exception("Asking the box to end conversations failed; next time")
-            job = client.get_pending_job(job_types)
-            if job is None:
-                _shutdown.wait(config.poll_interval)
-                continue
-
-            # Usage gate: check before claiming. Job stays pending if paused.
-            if usage_gate is not None and not usage_gate.allows_processing():
-                _shutdown.wait(config.poll_interval)
-                continue
-
-            job_id = job["id"]
-            job_type = job["type"]
-            job_vault_id = job.get("vault_id", "daily")
-            logger.info(
-                "Picked up job %s (type=%s, vault=%s, lane=%s)",
-                job_id, job_type, job_vault_id, lane,
-            )
-
-            if not client.claim_job(job_id):
-                logger.warning("Failed to claim job %s, skipping", job_id)
-                continue
-
-            profile = get_profile_by_id(profiles, job_vault_id)
-            if profile is None:
-                msg = (
-                    f"job {job_id} references unknown vault_id={job_vault_id!r}; "
-                    f"configured profiles: {[p.id for p in profiles]}"
-                )
-                logger.error(msg)
-                client.fail_job(job_id, msg)
-                continue
-
-            handler = HANDLERS.get(job_type)
-            if handler is None:
-                client.fail_job(job_id, f"Unknown job type: {job_type}")
-                continue
-
-            result = handler(job, client, config, profile)
-            client.complete_job(job_id, result)
-            logger.info("Completed job %s", job_id)
-
-        except KeyboardInterrupt:
-            break
-        except Exception as e:
-            logger.exception("Error processing job")
-            if job:
-                try:
-                    client.fail_job(job["id"], str(e))
-                except Exception:
-                    logger.exception("Failed to report job failure")
-            _shutdown.wait(config.poll_interval)
 
 
 def main() -> None:
@@ -289,22 +191,14 @@ def main() -> None:
                     mount.local_path, profile.id,
                 )
 
-    # Start heartbeat thread
-    heartbeat_thread = threading.Thread(
-        target=heartbeat_loop,
-        args=(client, settings.heartbeat_interval),
-        daemon=True,
-    )
-    heartbeat_thread.start()
-    logger.info("Heartbeat thread started (interval=%ds)", settings.heartbeat_interval)
-
     # Start the recording git-as-queue scanner (ADR-0038). A daemon thread that
-    # polls scan-enabled content repos and enqueues recording jobs; the serial
-    # claude lane below still RUNS them (usage gate + FIFO honoured). No-op if
-    # no profile has scan_recording_jobs.
+    # polls scan-enabled content repos and enqueues recording jobs; the claude
+    # lane's container loop below still RUNS them (usage gate + FIFO honoured).
+    # No-op if no profile has scan_recording_jobs.
     scan_thread = threading.Thread(
+        name="recording-scan",
         target=recording_scan_loop,
-        args=(client, settings, profiles, _shutdown),
+        args=(Bee1Client(settings.bee1_api_url), settings, profiles, _shutdown),
         daemon=True,
     )
     scan_thread.start()
@@ -314,8 +208,9 @@ def main() -> None:
     # messages transcribe and workspaces open while the claude lane is busy
     # or paused; the chained ask_claude jobs land in the claude lane as usual.
     transcribe_thread = threading.Thread(
+        name="lane-transcribe",
         target=polling_loop,
-        args=(Bee1Client(settings.bee1_api_url), settings, profiles),
+        args=(Bee1Client(settings.bee1_api_url), settings, profiles, HANDLERS, _shutdown),
         kwargs={"job_types": TRANSCRIBE_LANE_TYPES, "lane": "transcribe"},
         daemon=True,
     )
@@ -325,29 +220,65 @@ def main() -> None:
     # Bee1Client, no usage gate. A render waits for the card — behind whisper, for as
     # long as that takes — and in the worker holds up nothing but the next render.
     speech_thread = threading.Thread(
+        name="lane-speech",
         target=polling_loop,
-        args=(Bee1Client(settings.bee1_api_url), settings, profiles),
+        args=(Bee1Client(settings.bee1_api_url), settings, profiles, HANDLERS, _shutdown),
         kwargs={"job_types": SPEECH_LANE_TYPES, "lane": "speech"},
         daemon=True,
     )
     speech_thread.start()
 
-    # Start the claude lane (everything the transcription and speech lanes do not claim).
-    usage_gate = UsageGate(client, settings.claude_usage_url)
+    # The claude lane (everything the transcription and speech lanes do not claim), its loops
+    # sharing one usage gate, which asks the api through a client of its own.
+    usage_gate = UsageGate(Bee1Client(settings.bee1_api_url), settings.claude_usage_url)
     # Room-chosen and floating models resolve through the gate (fable-first
     # with the 95% forced-opus guard, ADR-0050/0051); pinned profiles are
     # untouched. The gate also feeds the Fable-room usage footer.
     set_usage_gate(usage_gate)
-    logger.info(
-        "Worker started, polling %s every %ds (claude lane: %s | "
-        "transcription lane: %s | speech lane: %s)",
-        settings.bee1_api_url, settings.poll_interval,
-        ", ".join(CLAUDE_LANE_TYPES), ", ".join(TRANSCRIBE_LANE_TYPES),
-        ", ".join(SPEECH_LANE_TYPES),
+
+    # The boxed rooms' loops (ADR-0095 §7): their runs happen in the agent's box, up to BOX_LOOPS at
+    # once, one at a time within a conversation — a message for a conversation whose run is still
+    # open waits behind it, and no other. The launcher's socket holds the same ceiling, with the
+    # self-test's box beside them (hosts/msa2/obsidianai-box.nix `maxBoxes`).
+    boxed = boxed_vaults(profiles)
+    box_threads = []
+    for n in range(1, BOX_LOOPS + 1) if boxed else ():
+        thread = threading.Thread(
+            name=f"lane-box-{n}",
+            target=polling_loop,
+            args=(Bee1Client(settings.bee1_api_url), settings, profiles, HANDLERS, _shutdown),
+            kwargs={"usage_gate": usage_gate, "job_types": CLAUDE_LANE_TYPES, "lane": f"box-{n}",
+                    "vaults": boxed, "free_conversations": True},
+            daemon=True,
+        )
+        thread.start()
+        box_threads.append(thread)
+
+    # The heartbeat, while every thread above lives (lane_loop.heartbeat_loop): a lane that died
+    # turns the obsidianai row red instead of leaving its rooms waiting in silence.
+    heartbeat_thread = threading.Thread(
+        name="heartbeat",
+        target=heartbeat_loop,
+        args=(Bee1Client(settings.bee1_api_url), settings.heartbeat_interval, _shutdown,
+              (scan_thread, transcribe_thread, speech_thread, *box_threads)),
+        daemon=True,
     )
+    heartbeat_thread.start()
+    logger.info("Heartbeat thread started (interval=%ds)", settings.heartbeat_interval)
+
+    logger.info(
+        "Worker started, polling %s every %ds (claude lane: %s — boxed vaults %s in %d loops, every "
+        "other vault in this container's loop | transcription lane: %s | speech lane: %s)",
+        settings.bee1_api_url, settings.poll_interval, ", ".join(CLAUDE_LANE_TYPES),
+        ", ".join(boxed) or "none", len(box_threads),
+        ", ".join(TRANSCRIBE_LANE_TYPES), ", ".join(SPEECH_LANE_TYPES),
+    )
+    # The container's loop: every claude-lane job of the vaults whose agent still runs here, one
+    # at a time as before, the drain of `!end`'s marks between them.
     polling_loop(
-        client, settings, profiles,
+        client, settings, profiles, HANDLERS, _shutdown,
         usage_gate=usage_gate, job_types=CLAUDE_LANE_TYPES, lane="claude",
+        not_vaults=boxed, drain_ends=drain_ends,
     )
 
     logger.info("Worker shut down")

@@ -274,6 +274,19 @@ class VaultProfile(BaseModel):
         return v
 
     @model_validator(mode="after")
+    def _a_box_takes_a_room_alone(self):
+        # The claude lane splits by vault (worker/lanes.py, ADR-0095 §7): a boxed vault's jobs go to
+        # the boxed rooms' loops, which run a room's turn in the box, three at once. A headless job
+        # there would run in this container three at once beside its kind — the headless lanes move
+        # into boxes in a change of their own ([[obsidianai-headless-in-boxes]]).
+        if self.box_paths and self.scan_recording_jobs:
+            raise ValueError(
+                f"profile {self.id!r}: box_paths and scan_recording_jobs together — the boxed loops "
+                "take a room's runs alone until the headless lanes move into boxes"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _rendered_vault_needs_content_subdir(self):
         # The publish job builds vault/ (ci/recording-pipeline.yml): a rendered
         # profile whose agent stands at the clone root writes beside the published

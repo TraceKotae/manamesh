@@ -265,3 +265,25 @@ the subscription, and everything it reads goes to Anthropic (ADR-0030).
   way, fixed in the same change: the launcher's unit listed `trees/` and `parked/` as two `ReadWritePaths`
   entries — two bind mounts — so the rename that parks a tree failed with EXDEV and no turn that did not
   finish could be parked (none had been, live); they are one entry now, and the gate holds it.
+- **§7's rooms in parallel — session 29, 2026-10-24** ([[obsidianai-rooms-in-parallel]], part 2 of 2;
+  ADR-0055 amended). The claude lane splits by vault: the container's loop keeps every vault whose agent
+  still runs in the worker's container, one run at a time as before, and the boxed rooms get three loops
+  of their own (`BOX_LOOPS`, `src/worker/lane_loop.py`), each taking the oldest job whose conversation
+  has no claude-lane job running — a speech job of the conversation holds nothing. The socket's
+  `maxBoxes` admits the three and the self-test's box, and the gate's obsidianai suite holds the two
+  together. Two runs of one vault (Daniel: *"as recommended"*): everything a run does to the clone —
+  the sync, the case isolation, the tree page, the prompt, the copy, the landing — happens under the
+  clone's lock, and the run in its box outside it; what a run hands back lands as a commit on the main it
+  was shown, made in git's object store and put onto main by git's three-way merge (`land_run`), and
+  when both changed the same lines the later run's work goes to an `ai/conflict-*` branch of its own,
+  main left as it was. A boxed profile that scanned recording jobs is refused until the headless lanes
+  move ([[obsidianai-headless-in-boxes]]). Its failure signals: the gate's tests of the queue, the loops,
+  the landing and the gate's lock, each sad path fired red once; and a lane whose thread has died stops
+  the worker's heartbeat, which the Gatus row `obsidianai` reads. Found on the way and fixed in the same
+  change: the launcher noticed an asker that had gone only when the box next wrote a line, so a quiet
+  run — held on a command it left running — outlived a worker's restart until its backstop, holding its
+  conversation's lock and a place on the socket; it reads the hangup off the connection itself now, and
+  the test that had passed at the ceiling (20.9 s) asserts it. And fired on msa2 before the merge — three
+  turns open together with the self-test's box beside them — a fifth connection is let go by systemd
+  unread, which the worker's client read as a bare reset: a turn that meets a full socket now asks again
+  for up to two minutes, and an `end` waits for the next drain.

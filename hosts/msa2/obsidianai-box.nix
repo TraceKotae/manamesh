@@ -6,7 +6,8 @@
 #     amendment of 2026-09-27). Who can connect is root on msa2 and a process in group
 #     obsidianai-box-client (2101), which inside the container is the worker unit's alone; the api's
 #     unit runs as the same user without it. MaxConnections is the hard ceiling: ADR-0095 §7's three
-#     run boxes and the self-test's own.
+#     run boxes — the worker's boxed loops, `BOX_LOOPS` in app/obsidianai/src/worker/lanes.py, which the
+#     gate's obsidianai suite holds to this — and the self-test's own.
 #   * THE LAUNCHER (./obsidianai-box/launcher.py), root for three things alone — the run's credentials
 #     in the doors' own files (./obsidianai-doors/doors_files.py), the run's folders, and the uid it
 #     drops to. Everything of the box runs as uid 2100: no account (an assertion keeps it so — through

@@ -386,12 +386,50 @@ class Runs(Base):
         got = b""
         while b'"started"' not in got:
             got += a.recv(4096)
-        a.close()           # the asker hangs up
+        a.shutdown(socket.SHUT_WR)          # as box.ask does once its request is sent: not a hangup
+        time.sleep(2)
+        self.assertTrue(th.is_alive(), "a half-closed asker was taken for gone")
+        hung_up = time.monotonic()
+        a.close()           # the asker hangs up while the box writes nothing
         th.join(30)
         self.assertFalse(th.is_alive())
         self.assertEqual(result["rc"], 0)
+        # seen within the loop's half second, not at the run's ceiling of 20 s (the test until
+        # 2026-10-24 passed at the ceiling: 20.9 s, so it could not tell)
+        self.assertLess(time.monotonic() - hung_up, 5)
         launcher.cleanup(self.cfg, "77-1-1")
         b.close()
+
+    def test_a_reader_gone_from_a_pipe_ends_the_run(self):
+        # the shape a launcher change is fired in before its merge (systemd-run --pipe): its answer
+        # goes to a pipe, and a reader that has gone shows as POLLERR there
+        os.environ["FAKE_SCENARIO"] = "hangs"
+        in_r, in_w = os.pipe()
+        os.write(in_w, (json.dumps(self.req()) + "\n").encode())
+        os.close(in_w)
+        rfd, wfd = os.pipe()
+        rin, wout = os.fdopen(in_r, "rb"), os.fdopen(wfd, "wb")
+        result = {}
+
+        def go():
+            try:
+                result["rc"] = launcher.serve(self.cfg, "77-1-2", rin, wout)
+            finally:
+                result.setdefault("rc", None)
+        th = threading.Thread(target=go)
+        th.start()
+        got = b""
+        with os.fdopen(rfd, "rb", buffering=0) as reader:
+            while b'"started"' not in got and "rc" not in result:
+                got += reader.read(4096)
+        gone = time.monotonic()             # the reader has closed its end
+        th.join(30)
+        self.assertFalse(th.is_alive())
+        self.assertEqual(result["rc"], 0)
+        self.assertLess(time.monotonic() - gone, 5)
+        rin.close()
+        wout.close()
+        launcher.cleanup(self.cfg, "77-1-2")
 
 
 

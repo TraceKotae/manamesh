@@ -66,7 +66,9 @@ import logging
 import os
 import re
 import shutil
+import stat
 import subprocess
+import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -548,7 +550,6 @@ def pull_latest_branch(path: str, token_env: str = TOKEN_ENV) -> None:
 def commit_and_push(
     path: str, message: str, token_env: str = TOKEN_ENV,
     force_paths: tuple[str, ...] = (),
-    only: tuple[str, ...] | None = None,
 ) -> PushResult:
     """Stage all changes, commit, and push — along with any commit an earlier
     failed push left stranded on local main. A push that loses the race for main
@@ -570,9 +571,8 @@ def commit_and_push(
     infra dirs belong here: vault/ is NOT force-staged (it has deliberately-
     ignored sub-paths like .obsidian/workspace.json that must stay ignored).
 
-    `only` set — a run in the agent's box (ADR-0095 §6) — stages exactly those paths, each
-    written or deleted by the worker from what the box handed back, and never one .gitignore
-    keeps out; anything else that is dirty in the clone stays as it is, uncommitted.
+    A run in the agent's box is not committed here: its work lands on the main it was shown
+    (land_run).
     """
     # Force-stage infra/queue paths first so the porcelain gate below sees them
     # and the ignore-all whitelist can't silently skip an ignored new file.
@@ -581,12 +581,8 @@ def commit_and_push(
             _run_git(path, "add", "-f", "--", fp)
 
     committed = False
-    if only is not None:
-        committed = _commit_only(path, message, only)
-        status = ""
-    else:
-        # Check if there are any changes (now including any force-staged paths)
-        status = _run_git(path, "status", "--porcelain")
+    # Check if there are any changes (now including any force-staged paths)
+    status = _run_git(path, "status", "--porcelain")
     if status.strip():
         # --sparse: in a clone whose cases are isolated, a file the run wrote where the
         # sparse-checkout leaves nothing makes a plain `add .` exit 1 (measured, git 2.54)
@@ -602,29 +598,6 @@ def commit_and_push(
     return _push_main(path, authed, committed=committed, stranded=max(stranded, 0))
 
 
-def _commit_only(path: str, message: str, paths: tuple[str, ...]) -> bool:
-    """Stage exactly `paths` — new, changed or deleted — but none .gitignore keeps out, and commit
-    them alone. Returns whether there was anything to commit."""
-    if not paths:
-        return False
-    # the untracked ones .gitignore keeps out; a tracked file is never ignored, a deleted one is
-    # not on the disk to be listed — both stay, and `add -A` stages a deletion
-    out = _run_git(path, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", *paths)
-    ignored = set(filter(None, out.split("\0")))
-    keep = [p for p in paths if p not in ignored]
-    if not keep:
-        return False
-    _run_git(path, "add", "--sparse", "-A", "--", *keep)
-    try:
-        _run_git(path, "diff", "--cached", "--quiet")
-        return False                     # staged nothing new
-    except GitError as e:
-        if e.returncode != 1:
-            raise
-    _run_git(path, "commit", "-m", message)
-    return True
-
-
 def push_pending(path: str, token_env: str = TOKEN_ENV) -> PushResult | None:
     """Push commits a failed push left on local main (origin/main..HEAD); None when
     there are none. The worker calls this for every vault at start, so stranded
@@ -635,6 +608,188 @@ def push_pending(path: str, token_env: str = TOKEN_ENV) -> PushResult | None:
     logger.warning("%s holds %d unpushed commit(s); pushing", path, stranded)
     authed = _authed(_origin_url(path), token_env)
     return _push_main(path, authed, committed=False, stranded=stranded)
+
+
+def head(path: str) -> str:
+    """The commit local main is at — a boxed run's base, read as its copy is cut (land_run)."""
+    return _run_git(path, "rev-parse", "HEAD").strip()
+
+
+def land_run(
+    path: str, base: str, writes: dict[str, tuple[bytes, bool]], deletes: list[str],
+    message: str, token_env: str = TOKEN_ENV,
+) -> tuple[PushResult, list[tuple[str, str]]]:
+    """A boxed run's work onto main (ADR-0095 §6, §7).
+
+    Runs of one vault happen side by side, each on a copy of the main it was shown — its `base` —
+    so what one hands back cannot be written over the clone as it stands once another has landed:
+    that would put back whatever the other changed. The work becomes a commit on `base`, made in
+    git's object store with a scratch index — each file hashed through the vault's own filters, as
+    `git add` would, git-lfs's among them — and git's three-way merge puts it onto local main the
+    way a push that lost its race is put onto the forge's (`_rebase_onto_forge`): computed in the
+    object store, the clone moved once, by `reset --keep`, so a case the isolation keeps off the
+    disk stays off it, and a file the move brings is written as every move here writes it (an LFS
+    file as its pointer, until the next pull fetches it). The push is `_push_main`'s, as every
+    run's. When both changed the same lines, or the clone holds files that were never committed
+    where the move would write, the run's commit goes to an `ai/conflict-*` branch of its own and
+    local main stays as it was.
+
+    A path is taken as handback's commit always took it: a regular file, through folders that are
+    folders in the run's base and on the clone's disk — never through a link there, a read-only
+    mount's among them — and never over anything but a regular file; a deletion of a regular file
+    alone; a new file .gitignore keeps out left out unsaid, as commit_and_push leaves it. The caller
+    holds the vault's lock (handlers/ask_claude.py). Returns the push's result and what was left
+    out on the way, (path, why), for the reply."""
+    refused: list[tuple[str, str]] = []
+    entries = _tree_modes(path, base)
+    root = os.path.realpath(path)
+    with tempfile.TemporaryDirectory(prefix="obsidianai-land-") as scratch:
+        index = {"GIT_INDEX_FILE": os.path.join(scratch, "index")}
+        _run_git(path, "read-tree", base, env_extra=index)
+        for rel in deletes:                      # first: a folder the run made a file of is gone
+            if entries.get(rel) in _REGULAR:
+                _run_git(path, "update-index", "--force-remove", "--", rel, env_extra=index)
+        blob = os.path.join(scratch, "blob")
+        for rel, (data, executable) in sorted(writes.items()):
+            why = _why_not_here(root, rel, entries)
+            if why is not None:
+                refused.append((rel, why))
+                continue
+            if rel not in entries and _ignored(path, rel):
+                logger.info("Left out of the run's commit, as .gitignore keeps it out: %s", rel)
+                continue
+            with open(blob, "wb") as fh:
+                fh.write(data)
+            sha = _run_git(path, "hash-object", "-w", f"--path={rel}", blob).strip()
+            try:
+                _run_git(path, "update-index", "--add", "--cacheinfo",
+                         f"{'100755' if executable else '100644'},{sha},{rel}", env_extra=index)
+            except GitError as e:
+                refused.append((rel, f"git would not take it there ({short_reason(e)})"))
+        tree = _run_git(path, "write-tree", env_extra=index).strip()
+
+    authed = _authed(_origin_url(path), token_env)
+    committed, on_top_of = False, 0
+    if tree != _run_git(path, "rev-parse", f"{base}^{{tree}}").strip():
+        run = _run_git(path, "commit-tree", tree, "-p", base, "-m", message).strip()
+        local = head(path)
+        new = run
+        if local != base:
+            try:
+                merged = _run_git(path, "merge-tree", "--write-tree", "--name-only", "-z",
+                                  f"--merge-base={base}", local, run)
+            except GitError as e:
+                if e.returncode != 1:   # 1 is merge-tree's "conflicts"; anything else is a fault
+                    raise
+                fields = e.stdout.split("\0")
+                paths = list(itertools.takewhile(bool, fields[1:]))
+                logger.warning("A run's work does not go onto main in %s (%s); branching it off",
+                               path, ", ".join(paths))
+                return _branch_off(path, authed, run, base, why=(
+                    f"I couldn't put my changes on main: {_named(paths)} changed there while I "
+                    "worked." if paths else
+                    "I couldn't put my changes on main: it changed while I worked, in a way I "
+                    "could not follow.")), refused
+            merged_tree = merged.split("\0", 1)[0].strip()
+            on_top_of = int(_run_git(path, "rev-list", "--count", f"{base}..{local}").strip() or 0)
+            new = None
+            if merged_tree != _run_git(path, "rev-parse", f"{local}^{{tree}}").strip():
+                new = _run_git(path, "commit-tree", merged_tree, "-p", local, "-m", message).strip()
+        if new is not None:
+            try:
+                _run_git(path, "reset", "--keep", new)
+            except GitError as e:
+                logger.warning("A run's work could not be moved onto main in %s: %s", path, e)
+                return _branch_off(path, authed, run, base, why=(
+                    "I couldn't put my changes on main: this clone holds files that were never "
+                    "committed where they go.")), refused
+            committed = True
+
+    stranded = unpushed_commits(path) - (1 if committed else 0)
+    if not committed and stranded <= 0:
+        return PushResult(success=True, message="No changes to commit"), refused
+    return _push_main(path, authed, committed=committed, stranded=max(stranded, 0),
+                      on_top_of=on_top_of), refused
+
+
+_REGULAR = ("100644", "100755")
+
+
+def _tree_modes(path: str, rev: str) -> dict[str, str]:
+    """Every entry of `rev`'s tree that is not a folder — a file, a link, a nested repository —
+    by its path, with its mode."""
+    out = _run_git(path, "ls-tree", "-r", "-z", "--full-tree", rev)
+    modes = {}
+    for line in filter(None, out.split("\0")):
+        meta, _, rel = line.partition("\t")
+        modes[rel] = meta.split(" ", 1)[0]
+    return modes
+
+
+def _why_not_here(root: str, rel: str, entries: dict[str, str]) -> str | None:
+    """Why a run's file cannot go to `rel`: a folder on its way that is not a folder — in the run's
+    base, or on the clone's disk, where a read-only mount's link stands — or a thing there that is
+    not a regular file. None when it can go."""
+    parts = rel.split("/")
+    here = root
+    for i, part in enumerate(parts[:-1], 1):
+        prefix = "/".join(parts[:i])
+        here = os.path.join(here, part)
+        if prefix in entries:
+            return f"{prefix} in the clone is not a folder"
+        try:
+            if not stat.S_ISDIR(os.lstat(here).st_mode):
+                return f"{prefix} in the clone is not a folder"
+        except FileNotFoundError:
+            pass
+    if rel in entries and entries[rel] not in _REGULAR:
+        return "in the clone it is not a regular file"
+    try:
+        if not stat.S_ISREG(os.lstat(os.path.join(here, parts[-1])).st_mode):
+            return "in the clone it is not a regular file"
+    except FileNotFoundError:
+        pass
+    return None
+
+
+def _ignored(path: str, rel: str) -> bool:
+    """Whether .gitignore keeps out `rel`, a path the run's base does not hold — read off git's exit
+    alone, so no name has to be read back out of git's quoting. Asked only of a path whose folders
+    are folders (`_why_not_here`): git refuses one beyond a link outright."""
+    try:
+        _run_git(path, "check-ignore", "-q", "--", rel)
+    except GitError as e:
+        if e.returncode == 1:          # check-ignore's "not ignored"
+            return False
+        raise
+    return True
+
+
+def _branch_off(path: str, authed: str, commit: str, base: str, why: str) -> PushResult:
+    """A run's commit that cannot go onto main, on an `ai/conflict-*` branch of its own on the forge
+    for a human to merge, main left as it was — `_create_conflict_branch`'s answer, for a commit
+    main never held. The branch is made here first, so the work is kept when the push fails too."""
+    changes = _changes_since(path, base, commit)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    branch = f"ai/conflict-{stamp}-{commit[:7]}"
+    _run_git(path, "branch", branch, commit)
+    try:
+        _run_git(path, "push", authed, f"{commit}:refs/heads/{branch}")
+    except GitError as e:
+        logger.warning("Conflict-branch push failed too; the run's commit is kept on %s here: %s",
+                       branch, e)
+        said = (f"GitLab refused to take this ({_gitlab_words(str(e))})" if _is_rejected(str(e))
+                else f"I couldn't reach GitLab to save this ({short_reason(e)})")
+        return PushResult(
+            success=False, changes=changes,
+            message=(f"{why} {said}. My changes are kept on branch `{branch}` in the worker's "
+                     "clone, and need a hand to reach GitLab."),
+        )
+    return PushResult(
+        success=False, conflict_branch=branch, changes=changes,
+        message=(f"{why} I've saved my changes to branch `{branch}`. "
+                 "You can merge it manually when ready."),
+    )
 
 
 def _is_rejected(msg: str) -> bool:
@@ -678,7 +833,8 @@ def _named(paths: list[str]) -> str:
     return shown + (f" and {len(paths) - 3} more" if len(paths) > 3 else "")
 
 
-def _push_main(path: str, authed: str, *, committed: bool, stranded: int) -> PushResult:
+def _push_main(path: str, authed: str, *, committed: bool, stranded: int,
+               on_top_of: int = 0) -> PushResult:
     def kept_here(e: GitError, changes: list[dict]) -> PushResult:
         logger.warning("Push to main failed without a verdict from GitLab: %s", e)
         return PushResult(
@@ -690,7 +846,8 @@ def _push_main(path: str, authed: str, *, committed: bool, stranded: int) -> Pus
             ),
         )
 
-    on_top_of = 0   # someone else's commits this push was put on top of
+    # someone else's commits this push was put on top of — `on_top_of` the ones a boxed run's
+    # landing put it on top of in the clone, before it was pushed (land_run)
     lost = 0        # races lost in a row
     while True:
         changes = _changes_since(path, REMOTE_MAIN if _has_remote_main(path) else "HEAD~1")
@@ -763,15 +920,15 @@ def _push_main(path: str, authed: str, *, committed: bool, stranded: int) -> Pus
     )
 
 
-def _changes_since(path: str, base: str) -> list[dict]:
-    """{action, path} for every file that differs between `base` and HEAD, each path as it
+def _changes_since(path: str, base: str, tip: str = "HEAD") -> list[dict]:
+    """{action, path} for every file that differs between `base` and `tip`, each path as it
     is on disk. `-z`, because git's plain listing QUOTES a name with a non-ASCII byte
     (`"vault/\\303\\234ber.md"`): read as a path, that lies outside the vault, and the reply's
     footer said so and gave the note no link (measured 2026-10-03). `--no-renames`, so a
     renamed note is its two halves — the old path deleted, the new one created — and not
     one line holding both paths."""
     try:
-        output = _run_git(path, "diff", "--name-status", "-z", "--no-renames", base, "HEAD")
+        output = _run_git(path, "diff", "--name-status", "-z", "--no-renames", base, tip)
     except GitError:
         return []
     fields = output.split("\0")

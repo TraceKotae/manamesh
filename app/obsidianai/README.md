@@ -83,13 +83,24 @@ ephemeral room msg ─▶ ask_claude (resume that room's Claude Code session)
                  ─▶ tts portal, Higgs ─▶ 🔊 voice message after the text
 ```
 
-**Three serial worker lanes behind one SQLite job queue** drive it (ADR-0055, ADR-0087;
+**Three worker lanes behind one SQLite job queue** drive it (ADR-0055, ADR-0087;
 `src/worker/lanes.py`): the transcription lane (`transcribe`+`create_room` — whisper echo,
 workspace creation; never usage-gated) keeps draining while the usage-gated claude lane
 runs everything else, so a voice message transcribes even mid-way through a
 multi-hour recording job; the speech lane (`speak_reply`, never usage-gated, its one Opus turn
 included) holds a render that waits for the card, so no answer and no new workspace waits behind it (on the card
-itself a render and a transcription still take turns — all GPU work is sequential). Offline-tolerant: messages queue when the worker is
+itself a render and a transcription still take turns — all GPU work is sequential). **The claude
+lane is several loops, split by vault** (since 2026-10-24, ADR-0095 §7; `src/worker/lane_loop.py`):
+the container's one runs every claude-lane job of the vaults whose agent still runs in this container
+— daily, dnd, infra and every headless lane — one at a time as before; the rooms in the agent's box
+get three loops of their own, so **up to three of their conversations are answered at once**, one run
+at a time within each: a message for a conversation whose run is still open waits behind it, and no
+other does (a voice render of the last answer holds nothing). The launcher's socket admits those three
+and the self-test's box (`maxBoxes`), and the gate holds the two together; a turn that still meets a full
+socket — systemd lets a fifth connection go unread — asks again for up to two minutes
+(`src/worker/claude/box.py`, `BoxBusy`). A lane whose thread has
+died stops the worker's heartbeat, so the Gatus row `obsidianai` goes red rather than its rooms
+waiting in silence. Offline-tolerant: messages queue when the worker is
 down, drain FIFO per lane. The 30-day ephemeral-room cleanup and `!end` (purge
 the room, drop the CLI transcript — for a room in the agent's box, its storage on msa2, below) are
 kept verbatim. The worker commits and pushes — Claude is told not to.
@@ -107,8 +118,13 @@ a room in this container gets `_web_container.md`'s safe-curl): WebFetch for a p
 file, no domain list to authorize. The copy comes back as data, and the worker takes from it **only regular
 files under `vault/` and the root `CLAUDE.md`** — never a link, a nested `.git`, `.claude/`,
 `.mcp.json`, anything under `.obsidian/`, the tree page, or a file of a case the run was not shown —
-writes them into its clone itself and commits exactly those paths
-(`src/worker/claude/handback.py`). What a run left that was not taken is named in the reply
+(`src/worker/claude/handback.py`), and lands them as a commit on the main the run was shown, which
+git's three-way merge puts onto main (`land_run` in `src/worker/vault/git_ops.py`): two conversations
+of one vault can run at once, so another run's work may have landed meanwhile — a run whose changes
+touch the same lines as that one's goes to an `ai/conflict-*` branch of its own and the reply says so,
+as a push that lost its race always has; one on top of it says that too (`ℹ️ … on top of N change(s)
+made elsewhere`). Everything a boxed run does to the clone — the sync, the case isolation, the tree
+page, the prompt, the copy, the landing — happens under the clone's lock; the run itself does not. What a run left that was not taken is named in the reply
 (`⚠️ Not taken from this run: …`); its fetches come from squid's log (`🌐 Fetched:`, `⛔ Refused:` for
 squid's own refusals; https shows the host, or the URL a WebFetch named). A run that did not finish
 commits nothing; its copy stays parked on msa2 until the room ends. **An answer the run stays open
@@ -123,8 +139,8 @@ answer — nearly every run — posts one reply, as before. The box's backstop e
 hour after its first answer, and keeps nothing of it (`app/obsidianai-box`, "A turn's two clocks");
 the room is told so, and the next message continues the conversation. The conversation's own storage —
 the CLI's home with its transcript, and its `/tmp` — lives on msa2 too: `!end` and the 30-day
-cleanup leave a mark in `/data/box-ends/`, and the worker's claude lane asks the box to delete that
-storage between runs (`src/box_ends.py`; the api unit may not open the box's socket). **`!endall`**
+cleanup leave a mark in `/data/box-ends/`, and the claude lane's container loop asks the box to delete
+that storage between its runs (`src/box_ends.py`; the api unit may not open the box's socket). **`!endall`**
 in a main room closes every open workspace of its vault the way `!end` closes one — `!endall` alone
 says how many, `!endall <that number>` does it.
 

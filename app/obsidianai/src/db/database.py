@@ -413,25 +413,53 @@ class Database:
         await self.db.commit()
         return job
 
-    async def get_pending_job(self, types: list[str] | None = None) -> Job | None:
+    async def get_pending_job(
+        self,
+        types: list[str] | None = None,
+        vaults: list[str] | None = None,
+        not_vaults: list[str] | None = None,
+        free_conversations: bool = False,
+    ) -> Job | None:
         """Oldest pending job, optionally restricted to the given job types.
 
         Each worker lane polls with its own type set (ADR-0055), so the
         transcription lane drains FIFO among its own jobs instead of queueing
         behind a multi-hour claude-lane job. No filter = the global FIFO.
+
+        The claude lane's loops split it by vault (ADR-0095 §7): the boxed rooms'
+        loops ask for `vaults`, the container's loop for every other (`not_vaults`;
+        an empty `vaults` matches nothing). `free_conversations` passes over a job
+        whose conversation has a job of these same types running, so a message waits
+        behind its own conversation's open run and no other — a speech job of the
+        conversation is another lane's, and holds nothing here. Ties go by the row's
+        order, so two loops asking at once are offered the same job, not two of one
+        conversation.
         """
+        where = ["j.status='pending'"]
+        args: list = []
         if types:
-            placeholders = ",".join("?" * len(types))
-            rows = await self.db.execute_fetchall(
-                "SELECT * FROM jobs WHERE status='pending' "
-                f"AND type IN ({placeholders}) "
-                "ORDER BY created_at ASC LIMIT 1",
-                tuple(types),
-            )
-        else:
-            rows = await self.db.execute_fetchall(
-                "SELECT * FROM jobs WHERE status='pending' ORDER BY created_at ASC LIMIT 1"
-            )
+            where.append(f"j.type IN ({','.join('?' * len(types))})")
+            args += types
+        if vaults is not None:
+            if not vaults:
+                return None
+            where.append(f"j.vault_id IN ({','.join('?' * len(vaults))})")
+            args += vaults
+        if not_vaults:
+            where.append(f"j.vault_id NOT IN ({','.join('?' * len(not_vaults))})")
+            args += not_vaults
+        if free_conversations:
+            busy = ("SELECT 1 FROM jobs p WHERE p.status='processing' "
+                    "AND p.conversation_id=j.conversation_id")
+            if types:
+                busy += f" AND p.type IN ({','.join('?' * len(types))})"
+                args += types
+            where.append(f"NOT EXISTS ({busy})")
+        rows = await self.db.execute_fetchall(
+            f"SELECT j.* FROM jobs j WHERE {' AND '.join(where)} "
+            "ORDER BY j.created_at ASC, j.rowid ASC LIMIT 1",
+            tuple(args),
+        )
         return _row_to_job(rows[0]) if rows else None
 
     async def claim_job(self, job_id: str) -> bool:

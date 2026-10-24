@@ -30,11 +30,23 @@ CONNECT_WAIT_S = 30
 # How often an asker's `tick` is called while the answer comes (runner.py's held answers time their
 # hold there): about once a second, whether lines arrive or not.
 TICK_S = 1.0
+# How long a turn waits for a place on a full socket, and how often it asks again (`run_turn`): the
+# boxed loops' three runs and the self-test's box fill it, and a self-test's look takes seconds.
+BUSY_WAIT_S = 120
+BUSY_STEP_S = 2
 
 
 class BoxError(RuntimeError):
     """The box could not be given or was refused, or its answer could not be read. str() is the
     reason, in words a room can show."""
+
+
+class BoxBusy(BoxError):
+    """The socket let the connection go before the launcher said a word. systemd does that when all
+    its places are taken (`MaxConnections`: the boxed loops' three runs and the self-test's box — an
+    `end` beside them is a fifth, measured on msa2 2026-10-24: *"Too many incoming connections (4),
+    dropping connection."*, the asker reading a reset), and so would a launcher that died at once,
+    which msa2's failed-unit row sees. Nothing was started for it, so asking again is safe."""
 
 
 class BoxAnswer(NamedTuple):
@@ -65,9 +77,11 @@ def _connect(socket_path: str, wait: float) -> socket.socket:
 
 def _lines(s: socket.socket, wait: float, tick=None, clock=time.monotonic):
     """The answer's lines as they come, each a JSON object; a line that is not one is a broken answer.
-    A socket quiet for `wait` seconds has gone silent. `tick`, when given, is called about every TICK_S
-    meanwhile — between lines, and while none come."""
+    A socket quiet for `wait` seconds has gone silent; one that lets go before a word was said was too
+    busy to serve (BoxBusy). `tick`, when given, is called about every TICK_S meanwhile — between lines,
+    and while none come."""
     buf = b""
+    said = False
     s.settimeout(TICK_S if tick else wait)
     heard = ticked = clock()
     while True:
@@ -77,9 +91,16 @@ def _lines(s: socket.socket, wait: float, tick=None, clock=time.monotonic):
             if tick is None or clock() - heard >= wait:
                 raise BoxError("the box's answer went silent") from None
             chunk = None
+        except OSError as exc:
+            if not said:
+                raise BoxBusy(f"the box's socket let the connection go before a word ({type(exc).__name__})") from None
+            raise BoxError(f"the box's connection broke ({type(exc).__name__})") from None
         if chunk == b"":
+            if not said:
+                raise BoxBusy("the box's socket closed the connection before a word")
             break
         if chunk:
+            said = True
             heard = clock()
             buf += chunk
             while b"\n" in buf:
@@ -109,7 +130,10 @@ def ask(request: dict, body: bytes = b"", *, socket_path: str = SOCKET,
     `tick` called about every TICK_S meanwhile (`_lines`)."""
     s = _connect(socket_path, wait)
     try:
-        s.sendall((json.dumps(request) + "\n").encode() + body)
+        try:
+            s.sendall((json.dumps(request) + "\n").encode() + body)
+        except OSError as exc:      # let go while the request was still on its way: not served
+            raise BoxBusy(f"the box's socket let the connection go before a word ({type(exc).__name__})") from None
         try:
             s.shutdown(socket.SHUT_WR)
         except OSError:
@@ -127,10 +151,11 @@ def ask(request: dict, body: bytes = b"", *, socket_path: str = SOCKET,
 def run_turn(prompt: str, tree: bytes, *, profile: str, conversation: str, run: str, model: str,
              effort: str | None, max_turns: int, tools: list[str], session: str, resume: bool,
              cwd: str, socket_path: str = SOCKET, wait: float = ANSWER_WAIT_S, on_line=None,
-             tick=None) -> BoxAnswer:
+             tick=None, busy_wait: int = BUSY_WAIT_S, busy_step: int = BUSY_STEP_S) -> BoxAnswer:
     """The agent's turn in a box of its own: the request, its prompt and tree, and the answer taken
-    apart — its lines handed to `on_line` as they come (`ask`). Raises BoxError when the launcher
-    refused it or could not give a box."""
+    apart — its lines handed to `on_line` as they come (`ask`). A full socket is asked again every
+    BUSY_STEP_S for up to BUSY_WAIT_S. Raises BoxError when the launcher refused it or could not give
+    a box, or the socket stayed full."""
     data = prompt.encode("utf-8")
     request = {
         "kind": "turn", "profile": profile, "conversation": conversation, "run": run,
@@ -138,7 +163,17 @@ def run_turn(prompt: str, tree: bytes, *, profile: str, conversation: str, run: 
                  "session": session, "resume": resume, "cwd": cwd},
         "prompt_bytes": len(data), "tree_bytes": len(tree),
     }
-    lines = ask(request, data + tree, socket_path=socket_path, wait=wait, on_line=on_line, tick=tick)
+    waited = 0
+    while True:
+        try:
+            lines = ask(request, data + tree, socket_path=socket_path, wait=wait, on_line=on_line, tick=tick)
+            break
+        except BoxBusy as exc:
+            if waited >= busy_wait:
+                raise BoxError(f"the box's socket stayed full for {waited} s ({exc})") from None
+            logger.info("The box's socket is full; run %s asks again in %d s (%s)", run, busy_step, exc)
+            time.sleep(busy_step)
+            waited += busy_step
     return read_answer(lines)
 
 

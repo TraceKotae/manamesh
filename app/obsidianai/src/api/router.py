@@ -98,12 +98,25 @@ async def _safe_redact(bot, event_id: str | None, room_id: str | None) -> None:
 
 @router.get("/jobs/pending")
 async def get_pending_job(
-    request: Request, types: str | None = None
+    request: Request,
+    types: str | None = None,
+    vaults: str | None = None,
+    not_vaults: str | None = None,
+    free_conversations: bool = False,
 ) -> JobResponse | None:
     """Oldest pending job. `types` (comma-separated) restricts the claim to
-    one worker lane's job types (ADR-0055); omitted keeps the global FIFO."""
+    one worker lane's job types (ADR-0055); omitted keeps the global FIFO.
+    `vaults` / `not_vaults` (comma-separated) split the claude lane between the
+    boxed rooms' loops and the container's, and `free_conversations` passes over a
+    conversation with a run of the lane open (ADR-0095 §7; Database.get_pending_job)."""
+    def _list(raw: str | None) -> list[str] | None:
+        return [v for v in raw.split(",") if v] if raw is not None else None
+
     type_list = [t for t in types.split(",") if t] if types else None
-    job = await _db(request).get_pending_job(type_list)
+    job = await _db(request).get_pending_job(
+        type_list, vaults=_list(vaults), not_vaults=_list(not_vaults),
+        free_conversations=free_conversations,
+    )
     if job is None:
         return Response(status_code=204)
     return _job_to_response(job)

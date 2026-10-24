@@ -45,7 +45,8 @@ whole of /tree as the box left it, packed as the box's uid without following any
 {"end": …} that says how it ended:
 
   itself    the guest powered off after its job (its job's own ending in "job")
-  outside   the launcher ended it: one of its clocks (named in "clock"), the asker gone, or a guest
+  outside   the launcher ended it: one of its clocks (named in "clock"), the asker gone — a write that
+            failed, or a hangup seen within half a second while the box writes nothing — or a guest
             that did not power off
   no-start  the job never started within the start limit — the box could not be given
   failed    the box's own machinery failed: a share daemon, a relay, a door that never listed the run
@@ -804,11 +805,31 @@ class Box:
 
 
 class Asker:
-    """The connection: JSON lines out. A write that fails means the asker has gone."""
+    """The connection: JSON lines out. A write that fails means the asker has gone, and so does a
+    hangup seen while nothing is written (`hung_up`)."""
 
     def __init__(self, out):
         self.out = out
         self.gone = False
+
+    def hung_up(self):
+        """Whether the asker has gone, without writing: a box that writes nothing — a run held open by
+        a command it left running, a long command in the foreground — would otherwise learn of it only
+        at its backstop or its ceiling, holding its conversation's lock and a place on the socket the
+        while (a worker that restarts asks again, and is refused). The worker shuts its writing side
+        once its request is sent, which shows as POLLRDHUP alone; a socket it has closed shows POLLHUP,
+        and a pipe whose reader has gone POLLERR (measured 2026-10-24)."""
+        if self.gone:
+            return True
+        try:
+            fd = self.out.fileno()
+        except (AttributeError, OSError, ValueError):
+            return False
+        poller = select.poll()
+        poller.register(fd, 0)          # POLLHUP, POLLERR and POLLNVAL are reported unasked
+        if any(ev & (select.POLLHUP | select.POLLERR | select.POLLNVAL) for _, ev in poller.poll(0)):
+            self.gone = True
+        return self.gone
 
     def say(self, obj):
         if self.gone:
@@ -1060,7 +1081,7 @@ def run_box(cfg, req, box, listener, listed, asker, t_boot, clock):
     ended = None
     answered = None          # when the CLI's first answer came — the backstop counts from it
     while True:
-        if asker.gone:
+        if asker.hung_up():
             ended = ("outside", "the asker has gone", None)
             break
         if clock() - t_boot > ceiling:

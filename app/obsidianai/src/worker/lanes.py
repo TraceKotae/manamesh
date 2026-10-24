@@ -1,10 +1,12 @@
-"""The worker's lanes: which job types each serial loop claims (ADR-0055, ADR-0087).
+"""The worker's lanes: which job types each serial loop claims (ADR-0055, ADR-0087, ADR-0095 §7).
 
-Three loops over the one SQLite queue. The transcription and speech lanes are opt-in; every
+Three lanes over the one SQLite queue. The transcription and speech lanes are opt-in; every
 other job type — including any future one — lands in the claude lane by construction, which
 keeps its FIFO ordering (same-session ask_claude chains, email_digest before
-briefing_assemble) and its usage gate. Kept apart from main.py so the gate's tests can read
-the split without importing every handler.
+briefing_assemble) and its usage gate. The claude lane runs as several loops split by vault:
+the container's one for every vault whose agent still runs in the worker's container, and
+BOX_LOOPS for the boxed rooms. Kept apart from main.py so the gate's tests can read the split
+without importing every handler.
 """
 from __future__ import annotations
 
@@ -26,3 +28,17 @@ def claude_lane_types(handler_types: Iterable[str]) -> tuple[str, ...]:
     """Every handled type the two opt-in lanes do not claim."""
     opted_in = set(TRANSCRIBE_LANE_TYPES) | set(SPEECH_LANE_TYPES)
     return tuple(t for t in handler_types if t not in opted_in)
+
+
+# The boxed rooms' loops (ADR-0095 §7, Daniel 2026-10-23: *"Agree as recommeded"* — three boxes at
+# most): up to this many conversations answered at once, one run at a time within each. The
+# launcher's socket admits this many and the self-test's box (hosts/msa2/obsidianai-box.nix
+# `maxBoxes`), and the box's tests hold the two together.
+BOX_LOOPS = 3
+
+
+def boxed_vaults(profiles: Iterable) -> tuple[str, ...]:
+    """The vaults whose runs happen in the agent's box — the profiles that name `box_paths`. Their
+    jobs are the boxed loops' and no other loop's: the claude lane splits by vault, and a boxed
+    profile carries no headless job (vault_profiles.py refuses one that scans recordings)."""
+    return tuple(sorted(p.id for p in profiles if p.box_paths))

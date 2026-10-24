@@ -22,6 +22,20 @@ waiting.
 
 ## Decision
 
+> **Amended 2026-10-24 by [ADR-0095](0095-obsidianai-agent-box.md) §7: the claude lane runs in
+> parallel across conversations** — Daniel's call of 2026-10-23 (*"Agree as recommeded"*), built in
+> session 29 of [[obsidianai-agent-sandbox]]. Every run in the agent's box has a box of its own, so
+> the claude lane is several loops over the queue, split by vault: the container's one, which keeps
+> this ADR's single serial lane for every vault whose agent still runs in the worker's container; and
+> three for the rooms in the box, each passing over a conversation that has a run open — up to three
+> conversations answered at once, one run at a time within each. Two runs of one vault land as git's
+> three-way merge puts them on main, the same lines changed by both sending the later run's work to an
+> `ai/conflict-*` branch of its own (Daniel: *"as recommended"*). The usage gate still holds every
+> loop back. The alternative turned down below — parallel claude lanes, for the shared subscription
+> and interleaved pushes to one vault — is what this amendment answers: the subscription is the
+> estate's runs alone (Daniel, 2026-10-24: *"Subscription tokens are not a concern here. Our runs are
+> the only ones."*), and the pushes land one at a time under the clone's lock.
+
 > **Amended 2026-09-15 by [ADR-0087](0087-obsidianai-answers-read-aloud.md): a third lane,
 > speech** — `speak_reply`, a workspace answer read aloud, in its own serial loop with no usage
 > gate, because a render can wait long for the card and work that needs no card should not wait

@@ -2,12 +2,15 @@ import json
 import logging
 import os
 import shutil
+import threading
+import time
 import uuid
+from contextlib import contextmanager
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from api_client import Bee1Client
-from claude.handback import apply as apply_handback
-from claude.handback import export_tree, not_taken_note, take
+from claude.handback import Sent, Taken, export_tree, not_taken_note, take
 from claude.prompt import assemble_prompt, assemble_resume_prompt, load_system_prompt
 from claude.runner import (
     ClaudeStopped,
@@ -30,6 +33,8 @@ from vault.git_ops import (
     ensure_vault,
     has_uncommitted_changes,
     has_unpushed_commits,
+    head,
+    land_run,
     pull,
     put_back,
     set_sparse,
@@ -53,6 +58,38 @@ STOPPED_TEXT_CHARS = 16_000
 # A boxed run's reply when every word it wrote is in the room already (posted while the run stayed
 # open, ADR-0095 §7): what its end adds — the commit, the fetched lines — goes under this line.
 NOTHING_AFTER = "Nothing more after the answer above — the run is over."
+
+# One lock a clone (ADR-0095 §7): boxed runs happen up to three at once, conversations of one vault
+# among them, and everything they do to their vault's clone — the sync, the case isolation, the tree
+# page, the prompt, the copy, the landing — happens under it; the run itself does not. A container
+# run is alone in its loop (worker/lane_loop.py) and takes none.
+_CLONE_LOCKS: dict[str, threading.Lock] = {}
+_CLONE_LOCKS_GUARD = threading.Lock()
+
+
+@contextmanager
+def _clone_held(profile: VaultProfile, in_box: bool):
+    if not in_box:
+        yield
+        return
+    key = str(profile.worker_vault_path)
+    with _CLONE_LOCKS_GUARD:
+        lock = _CLONE_LOCKS.setdefault(key, threading.Lock())
+    asked = time.monotonic()
+    with lock:
+        waited = time.monotonic() - asked
+        if waited >= 1:
+            logger.info("Waited %.1f s for vault %s's clone, another run of it busy there",
+                        waited, profile.id)
+        yield
+
+
+class _Copy(NamedTuple):
+    """A boxed run's copy of its vault: the tar it is handed, what went into it, and the commit
+    of the clone it was cut from — the main the run is shown, which its work lands on."""
+    tree: bytes
+    sent: Sent
+    base: str
 
 
 def handle_ask_claude(
@@ -93,43 +130,46 @@ def handle_ask_claude(
 
     in_box = bool(profile.box_paths)
 
-    # 1. Sync vault: pull, fix symlinks, pull read-only mounts, stage attachments.
-    # First the tree page as the last commit has it: a run that died left its drawing there,
-    # and the pull is about to bring the page another worker commits.
-    _put_tree_back(profile)
     box_extra: dict[str, bytes] = {}
     box_sources: list[str] = []
-    if in_box:
-        # A box's attachments go into its copy alone; the clone gets what the run hands back.
-        user_text, box_extra, box_sources = _attachments_for_box(profile, attachments, user_text)
-        user_text, sync_note = _sync_vault(profile, vault_path, [], user_text)
-    else:
-        user_text, sync_note = _sync_vault(profile, vault_path, attachments, user_text)
-    # Only the focused case on the agent's disk, before anything reads the vault for it.
-    _isolate_cases(profile)
-    # The page the agent reads (its CLAUDE.md imports the tree) matches the notes as synced,
-    # so a ⚠ from an edit made elsewhere reaches this run — also when silverbullet-sync, which
-    # commits the page, is behind.
-    tree_note = _redraw_tree(profile)
+    copy = None
+    with _clone_held(profile, in_box):
+        # 1. Sync vault: pull, fix symlinks, pull read-only mounts, stage attachments.
+        # First the tree page as the last commit has it: a run that died left its drawing there,
+        # and the pull is about to bring the page another worker commits.
+        _put_tree_back(profile)
+        if in_box:
+            # A box's attachments go into its copy alone; the clone gets what the run hands back.
+            user_text, box_extra, box_sources = _attachments_for_box(profile, attachments, user_text)
+            user_text, sync_note = _sync_vault(profile, vault_path, [], user_text)
+        else:
+            user_text, sync_note = _sync_vault(profile, vault_path, attachments, user_text)
+        # Only the focused case on the agent's disk, before anything reads the vault for it.
+        _isolate_cases(profile)
+        # The page the agent reads (its CLAUDE.md imports the tree) matches the notes as synced,
+        # so a ⚠ from an edit made elsewhere reaches this run — also when silverbullet-sync, which
+        # commits the page, is behind.
+        tree_note = _redraw_tree(profile)
 
-    # 2. Resolve the room's model (ADR-0051): the conversation carries the
-    # room's choice ("fable"/"opus"; None = pre-feature room -> "fable", the
-    # historical floating default). Resolved ONCE here so the reply footer
-    # reports exactly what the call ran with (>95% forces opus inside
-    # resolve_model, room choice notwithstanding).
-    conversation = api_client.get_conversation(conversation_id)
-    requested = (conversation or {}).get("model") or "fable"
-    model_used = resolve_model(profile, requested)
-    fable_room = requested == "fable"
+        # 2. Resolve the room's model (ADR-0051): the conversation carries the
+        # room's choice ("fable"/"opus"; None = pre-feature room -> "fable", the
+        # historical floating default). Resolved ONCE here so the reply footer
+        # reports exactly what the call ran with (>95% forces opus inside
+        # resolve_model, room choice notwithstanding).
+        conversation = api_client.get_conversation(conversation_id)
+        requested = (conversation or {}).get("model") or "fable"
+        model_used = resolve_model(profile, requested)
+        fable_room = requested == "fable"
 
-    # 3. Build prompt (context, system prompt, entity index)
-    prompt_text, vault_context, claude_session_id, is_first_turn, mode = (
-        _build_prompt(user_text, conversation, config, profile, mode, api_client)
-    )
+        # 3. Build prompt (context, system prompt, entity index)
+        prompt_text, vault_context, claude_session_id, is_first_turn, mode = (
+            _build_prompt(user_text, conversation, config, profile, mode, api_client)
+        )
+        if in_box:
+            copy = _copy_for_box(profile, box_extra)
 
     # 4. Run Claude Code — in the agent's box, or in this container as before
     box_note = None
-    only = None
     fetched_urls: list = []
     if in_box:
         def post(text: str) -> bool:
@@ -137,9 +177,9 @@ def handle_ask_claude(
             linked as the clone has them; one this run made is linked in the reply at its end."""
             return api_client.post_answer(job["id"], _link_notes(text, config, profile))
         try:
-            response_text, fetched_urls, box_note, only = _run_in_box(
-                prompt_text, profile, conversation_id, claude_session_id, is_first_turn,
-                model_used, box_extra, post=post,
+            response_text, fetched_urls, taken = _run_in_box(
+                prompt_text, profile, copy, conversation_id, claude_session_id, is_first_turn,
+                model_used, post=post,
             )
         except ClaudeStopped as stopped:
             raise RuntimeError(_stopped_message(stopped)) from stopped
@@ -167,22 +207,28 @@ def handle_ask_claude(
             except OSError:
                 logger.warning("Failed to clean up fetch log %s", fetch_log_path)
 
-    # 5. Commit/push vault changes — never the tree page, which is silverbullet-sync's to
-    # commit: it redraws it from this run's push, seconds later. A box's run commits exactly
-    # the paths taken from what it handed back.
-    _put_tree_back(profile)
-    vault_changes, push_note = _commit_and_push(
-        vault_path, user_text, mode, api_client, profile, only=only,
-    )
-    for src in box_sources:          # the box's attachments, now in the vault or let go by it
-        try:
-            os.remove(src)
-        except OSError:
-            logger.warning("Could not remove the staged attachment %s", src)
-    push_note = "\n\n".join(n for n in (sync_note, tree_note, box_note, push_note) if n) or None
+    with _clone_held(profile, in_box):
+        # 5. Commit/push vault changes — never the tree page, which is silverbullet-sync's to
+        # commit: it redraws it from this run's push, seconds later. A box's run lands what was
+        # taken from what it handed back, on the main it was shown.
+        _put_tree_back(profile)
+        if in_box:
+            vault_changes, push_note, box_note = _land_box_run(
+                profile, copy, taken, user_text, mode, api_client,
+            )
+        else:
+            vault_changes, push_note = _commit_and_push(
+                vault_path, user_text, mode, api_client, profile,
+            )
+        for src in box_sources:          # the box's attachments, now in the vault or let go by it
+            try:
+                os.remove(src)
+            except OSError:
+                logger.warning("Could not remove the staged attachment %s", src)
+        push_note = "\n\n".join(n for n in (sync_note, tree_note, box_note, push_note) if n) or None
 
-    # 6. The answer's links to notes — after the commit, so a note this run made is one
-    response_text = _link_notes(response_text, config, profile)
+        # 6. The answer's links to notes — after the commit, so a note this run made is one
+        response_text = _link_notes(response_text, config, profile)
 
     # 7. Format result (+ the Fable-room footer facts, ADR-0051)
     return _format_result(
@@ -221,30 +267,37 @@ def _attachments_for_box(
     return user_text, extra, sources
 
 
-def _run_in_box(
-    prompt_text: str,
-    profile: VaultProfile,
-    conversation_id: str,
-    session_id: str,
-    is_first_turn: bool,
-    model_used: str,
-    extra: dict[str, bytes],
-    post=None,
-) -> tuple[str, list, str | None, tuple[str, ...]]:
-    """The run in the agent's box (ADR-0095): a copy of the clone — a Research run's other cases
-    left out by the isolation's own rules, the tree page as drawn for this run, the attachments —
-    handed in; the answer read, an answer the run stays open after handed to `post` as it comes
-    (runner.py `_Held`); what the box handed back taken under the profile's paths and written into
-    the clone. Returns the answer's text not yet posted, its fetched lines, a note on what was not
-    taken, and the paths to commit. Nothing of a run that did not finish is taken: its copy stays
-    parked on msa2 with its conversation (ADR-0095 §6) — a run its backstop ended among them."""
+def _copy_for_box(profile: VaultProfile, extra: dict[str, bytes]) -> _Copy:
+    """The copy a boxed run is handed, cut under the clone's lock: the clone as synced, a Research
+    run's other cases left out by the isolation's own rules, the tree page as drawn for this run, the
+    attachments — and the commit it was cut from, which the run's work lands on (`_land_box_run`)."""
     rules = None
     if profile.isolate_cases:
         rules = isolation_patterns(profile.content_subdir, focused_case(profile.agent_cwd))
     tree, sent = export_tree(profile.worker_vault_path, rules=rules, extra=extra)
+    base = head(str(profile.worker_vault_path))
     _put_tree_back(profile)                  # the drawing was for the copy
+    return _Copy(tree, sent, base)
+
+
+def _run_in_box(
+    prompt_text: str,
+    profile: VaultProfile,
+    copy: _Copy,
+    conversation_id: str,
+    session_id: str,
+    is_first_turn: bool,
+    model_used: str,
+    post=None,
+) -> tuple[str, list, Taken]:
+    """The run in the agent's box (ADR-0095), outside the clone's lock: its copy handed in, the answer
+    read, an answer the run stays open after handed to `post` as it comes (runner.py `_Held`), and of
+    the copy the box handed back what the profile's paths allow taken (claude/handback.py). Returns
+    the answer's text not yet posted, its fetched lines, and what was taken. Nothing of a run that
+    did not finish is taken: its copy stays parked on msa2 with its conversation (ADR-0095 §6) — a
+    run its backstop ended among them."""
     text, answer = run_claude_in_box(
-        prompt_text, profile, tree, conversation_id=conversation_id, session_id=session_id,
+        prompt_text, profile, copy.tree, conversation_id=conversation_id, session_id=session_id,
         is_resume=not is_first_turn, model_override=model_used, post=post,
     )
     if answer.tree is None:
@@ -252,14 +305,45 @@ def _run_in_box(
     keep_out = set()
     if profile.construction_tree:
         keep_out.add("/".join(p for p in (profile.content_subdir, profile.construction_tree) if p))
-    taken = take(answer.tree, sent, profile.box_paths, keep_out)
-    written = apply_handback(profile.worker_vault_path, taken)
-    logger.info("Box run for vault %s: %d written, %d deleted, %d not taken",
-                profile.id, len(taken.writes), len(taken.deletes), len(taken.refused))
+    taken = take(answer.tree, copy.sent, profile.box_paths, keep_out)
     # "" only when every word the run wrote is in the room already: the reply then carries what its
     # end adds — the commit, the fetched lines — under a line that says so
-    return (text or NOTHING_AFTER, _fetched_lines(answer.fetched, answer.stream),
-            not_taken_note(taken), written)
+    return text or NOTHING_AFTER, _fetched_lines(answer.fetched, answer.stream), taken
+
+
+def _land_box_run(
+    profile: VaultProfile,
+    copy: _Copy,
+    taken: Taken,
+    user_text: str,
+    mode: str | None,
+    api_client: Bee1Client,
+) -> tuple[list[dict], str | None, str | None]:
+    """What a boxed run handed back, landed under the clone's lock: a commit on the main the run was
+    shown, put onto main by git's three-way merge and pushed (git_ops.land_run). Returns the changes
+    as the reply lists them, a line for the push when it did not simply land, and the line naming what
+    was not taken."""
+    vault_path = str(profile.worker_vault_path)
+    commit_msg = f"AI: plan for {user_text[:50]}" if mode == "plan" else f"AI: {user_text[:50]}"
+    push_result, refused = land_run(
+        vault_path, copy.base, taken.writes, taken.deletes, commit_msg,
+        token_env=profile.git_token_env or TOKEN_ENV,
+    )
+    taken.refused.extend(refused)
+    logger.info("Box run for vault %s: %d written, %d deleted, %d not taken",
+                profile.id, len(taken.writes) - len(refused), len(taken.deletes), len(taken.refused))
+    vault_changes = [_content_change(profile, c) for c in push_result.changes]
+    push_note = None
+    if not push_result.success:
+        push_note = push_result.message
+    elif push_result.committed or push_result.pushed_pending:
+        if push_result.pushed_pending or push_result.rebased:
+            push_note = f"\u2139\ufe0f {push_result.message}."
+        try:
+            api_client.trigger_reindex(vault_id=profile.id)
+        except Exception:
+            logger.warning("Failed to trigger reindex")
+    return vault_changes, push_note, not_taken_note(taken)
 
 
 def _webfetch_urls(stream_text: str) -> list[str]:
@@ -571,7 +655,6 @@ def _commit_and_push(
     mode: str | None,
     api_client: Bee1Client,
     profile: VaultProfile,
-    only: tuple[str, ...] | None = None,
 ) -> tuple[list[dict], str | None]:
     """Commit and push vault changes — and any commit an earlier push could not
     deliver (vault/git_ops.py). Returns (vault_changes, push_note): the changes
@@ -584,7 +667,7 @@ def _commit_and_push(
         return [], None
 
     commit_msg = f"AI: plan for {user_text[:50]}" if mode == "plan" else f"AI: {user_text[:50]}"
-    push_result = commit_and_push(vault_path, commit_msg, only=only)
+    push_result = commit_and_push(vault_path, commit_msg)
     vault_changes = [_content_change(profile, c) for c in push_result.changes]
     push_note = None
 

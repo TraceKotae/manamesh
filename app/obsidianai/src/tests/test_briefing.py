@@ -51,6 +51,8 @@ _stub(
     set_sparse=lambda *a, **k: None,
     reset_clean=lambda *a, **k: None,
     file_landed_at=lambda *a, **k: None,
+    head=lambda *a, **k: "base",
+    land_run=lambda *a, **k: None,
 )
 
 import recording_scan  # noqa: E402

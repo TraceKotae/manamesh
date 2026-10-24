@@ -1,10 +1,10 @@
 """One room's runs in the agent's box ([[obsidianai-room-in-a-box]]; ADR-0095): the profile that asks
-for it, the commit that takes exactly what a run handed back, the handler's box path end to end on a
-real clone, the reply's lines from squid's log, and `!endall`.
+for it, the landing that takes exactly what a run handed back onto the main it was shown
+([[obsidianai-rooms-in-parallel]]), the handler's box path end to end on a real clone, the reply's
+lines from squid's log, and `!endall`.
 
-Real git where the claim is git's (the commit of named paths alone, the clone the copy is cut from);
-the box itself is a stand-in that edits the copy it is handed and hands it back as a tar, the way
-the launcher does.
+Real git where the claim is git's (the landing, the clone the copy is cut from); the box itself is a
+stand-in that edits the copy it is handed and hands it back as a tar, the way the launcher does.
 """
 import asyncio
 import importlib.util
@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import threading
 import types
 from pathlib import Path
 
@@ -63,53 +64,167 @@ class TestProfile:
         assert boxed == {"research_de": ["vault", "CLAUDE.md"]}
 
 
-# --- the commit of named paths alone --------------------------------------------------------
+# --- the landing: a run's work onto the main it was shown -------------------------------------
 
-@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
-def test_the_commit_takes_the_named_paths_and_nothing_else(tmp_path, monkeypatch):
-    monkeypatch.delenv("OBSIDIANAI_GITLAB_TOKEN", raising=False)
+def _vault(tmp_path, files=None):
+    """A clone as ensure_vault leaves it — origin a bare repository, the forge's main fetched — and
+    the bare one. Returns (work, bare)."""
     work = tmp_path / "work"
     work.mkdir()
     _git(work, "init", "-q", "-b", "main")
-    _git(work, "config", "user.email", "t@t")      # the commit is git_ops' own, not _git's
+    _git(work, "config", "user.email", "t@t")      # the commits are git_ops' own, not _git's
     _git(work, "config", "user.name", "t")
     (work / ".gitignore").write_text("*.tmp\n")
-    (work / "vault").mkdir()
-    for name in ("a.md", "gone.md"):
-        (work / "vault" / name).write_text(name)
-    (work / "README.md").write_text("readme")
+    for rel, text in (files or {"vault/a.md": "one\ntwo\nthree\n", "vault/gone.md": "g\n",
+                                "README.md": "readme\n"}).items():
+        (work / rel).parent.mkdir(parents=True, exist_ok=True)
+        (work / rel).write_text(text)
     _git(work, "add", "-A")
     _git(work, "commit", "-qm", "seed")
     bare = tmp_path / "origin.git"
     subprocess.run(["git", "clone", "-q", "--bare", str(work), str(bare)], check=True, capture_output=True)
     _git(work, "remote", "add", "origin", str(bare))
     _git(work, "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main")
+    return work, bare
 
-    (work / "vault" / "a.md").write_text("a, changed by the box's run")
-    (work / "vault" / "new.md").write_text("new")
-    (work / "vault" / "gone.md").unlink()
-    (work / "vault" / "x.tmp").write_text("ignored")
-    (work / "vault" / "Übersicht – ä.md").write_text("beyond ASCII")
-    (work / "vault" / "Grüße.tmp").write_text("ignored, beyond ASCII")
-    (work / "README.md").write_text("debris an older run left — not this run's")
-    (work / "stray.md").write_text("debris, untracked")
 
-    res = git_ops.commit_and_push(str(work), "AI: box", only=("vault/a.md", "vault/new.md", "vault/gone.md",
-                                                              "vault/x.tmp", "vault/Übersicht – ä.md",
-                                                              "vault/Grüße.tmp"))
-    assert res.success
+def _land(work, base, writes=None, deletes=(), msg="AI: a run"):
+    return git_ops.land_run(str(work), base, {k: (v, False) for k, v in (writes or {}).items()},
+                            list(deletes), msg)
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_a_run_lands_the_paths_it_names_and_nothing_else(tmp_path, monkeypatch):
+    monkeypatch.delenv("OBSIDIANAI_GITLAB_TOKEN", raising=False)
+    work, bare = _vault(tmp_path)
+    base = git_ops.head(str(work))
+    (work / "README.md").write_text("debris an older run left — not this run's\n")
+    (work / "stray.md").write_text("debris, untracked\n")
+    res, refused = _land(work, base, {"vault/a.md": b"one, changed by the box's run\ntwo\nthree\n",
+                                      "vault/new.md": b"new\n", "vault/x.tmp": b"ignored\n",
+                                      "vault/\u00dcbersicht \u2013 \u00e4.md": "beyond ASCII".encode(),
+                                      "vault/Gr\u00fc\u00dfe.tmp": b"ignored, beyond ASCII\n"},
+                         deletes=["vault/gone.md"])
+    assert res.success and res.committed and refused == []
     tree = _git(bare, "-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", "-z", "main").split("\0")
-    assert "vault/Übersicht – ä.md" in tree and "vault/Grüße.tmp" not in tree
+    assert "vault/\u00dcbersicht \u2013 \u00e4.md" in tree and "vault/Gr\u00fc\u00dfe.tmp" not in tree
     assert "vault/new.md" in tree and "vault/gone.md" not in tree and "vault/x.tmp" not in tree
-    assert _git(bare, "show", "main:vault/a.md") == "a, changed by the box's run"
-    assert _git(bare, "show", "main:README.md") == "readme"
-    assert "stray.md" not in tree
+    assert _git(bare, "show", "main:vault/a.md").startswith("one, changed")
+    assert _git(bare, "show", "main:README.md") == "readme\n" and "stray.md" not in tree
+    # the clone moved with it, its debris left as it was
+    assert (work / "vault/a.md").read_text().startswith("one, changed") and not (work / "vault/gone.md").exists()
     status = _git(work, "status", "--porcelain")
-    assert " M README.md" in status and "?? stray.md" in status      # left as they were
+    assert " M README.md" in status and "?? stray.md" in status
+    assert {c["path"] for c in res.changes} == {"vault/a.md", "vault/new.md", "vault/gone.md",
+                                                "vault/\u00dcbersicht \u2013 \u00e4.md"}
+    # nothing named: no commit
+    res, refused = _land(work, git_ops.head(str(work)))
+    assert res.success and not res.committed and res.message == "No changes to commit"
 
-    # nothing named: no commit, and the debris still not committed
-    res = git_ops.commit_and_push(str(work), "AI: nothing", only=())
-    assert res.success and "README" not in _git(bare, "log", "--stat", "-1", "main")
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_two_runs_of_one_vault_both_land(tmp_path, monkeypatch):
+    # Shown the same main, each changes a line of its own of one note, the second also a note of
+    # its own: both land, the second on top of the first, and the reply says so.
+    monkeypatch.delenv("OBSIDIANAI_GITLAB_TOKEN", raising=False)
+    work, bare = _vault(tmp_path)
+    base = git_ops.head(str(work))
+    first, _ = _land(work, base, {"vault/a.md": b"ONE\ntwo\nthree\n"}, msg="AI: first")
+    second, refused = _land(work, base, {"vault/a.md": b"one\ntwo\nTHREE\n", "vault/b.md": b"b\n"},
+                            msg="AI: second")
+    assert first.success and second.success and refused == []
+    assert _git(bare, "show", "main:vault/a.md") == "ONE\ntwo\nTHREE\n"
+    assert _git(bare, "show", "main:vault/b.md") == "b\n"
+    assert _git(bare, "log", "--format=%s", "main").split("\n")[:3] == ["AI: second", "AI: first", "seed"]
+    assert _git(bare, "rev-list", "--merges", "--count", "main").strip() == "0"      # one line, no merges
+    assert second.rebased == 1 and "on top of 1 change(s) made elsewhere" in second.message
+    assert _git(work, "status", "--porcelain") == ""
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_a_run_lands_on_top_of_one_an_unreachable_forge_left_here(tmp_path, monkeypatch):
+    # The first run's push never reached the forge, so its commit is on local main alone; the second
+    # run, shown the same main, lands on top of it — put onto local main, not over it — and the
+    # next push carries both.
+    monkeypatch.delenv("OBSIDIANAI_GITLAB_TOKEN", raising=False)
+    work, bare = _vault(tmp_path)
+    base = git_ops.head(str(work))
+    _git(work, "remote", "set-url", "origin", str(tmp_path / "unreachable.git"))
+    first, _ = _land(work, base, {"vault/a.md": b"ONE\ntwo\nthree\n"}, msg="AI: first")
+    second, _ = _land(work, base, {"vault/a.md": b"one\ntwo\nTHREE\n"}, msg="AI: second")
+    assert not first.success and not second.success and "couldn't reach GitLab" in second.message
+    assert _git(work, "log", "--format=%s", "main").split("\n")[:3] == ["AI: second", "AI: first", "seed"]
+    assert (work / "vault/a.md").read_text() == "ONE\ntwo\nTHREE\n"
+    _git(work, "remote", "set-url", "origin", str(bare))
+    pushed = git_ops.push_pending(str(work))
+    assert pushed.success and pushed.pushed_pending == 2
+    assert _git(bare, "show", "main:vault/a.md") == "ONE\ntwo\nTHREE\n"
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_the_same_lines_send_the_later_run_to_a_branch_of_its_own(tmp_path, monkeypatch):
+    monkeypatch.delenv("OBSIDIANAI_GITLAB_TOKEN", raising=False)
+    work, bare = _vault(tmp_path)
+    base = git_ops.head(str(work))
+    first, _ = _land(work, base, {"vault/a.md": b"one, the first run's\ntwo\nthree\n"})
+    landed = git_ops.head(str(work))
+    second, _ = _land(work, base, {"vault/a.md": b"one, the second run's\ntwo\nthree\n"})
+    assert first.success and not second.success
+    assert second.conflict_branch.startswith("ai/conflict-")
+    assert "`vault/a.md` changed there while I worked" in second.message
+    assert second.changes == [{"action": "modify", "path": "vault/a.md"}]
+    # the branch holds the second run's work on the main it was shown; main is the first's
+    branch = second.conflict_branch
+    assert _git(bare, "show", f"{branch}:vault/a.md").startswith("one, the second")
+    assert _git(bare, "rev-parse", f"{branch}^").strip() == base
+    assert _git(bare, "rev-parse", "main").strip() == landed == git_ops.head(str(work))
+    assert _git(work, "status", "--porcelain") == ""
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_a_clone_with_debris_where_the_move_writes_branches_the_run_off(tmp_path, monkeypatch):
+    monkeypatch.delenv("OBSIDIANAI_GITLAB_TOKEN", raising=False)
+    work, bare = _vault(tmp_path)
+    base = git_ops.head(str(work))
+    (work / "vault/a.md").write_text("debris on the very note\n")
+    res, _ = _land(work, base, {"vault/a.md": b"the run's\n"})
+    assert not res.success and res.conflict_branch.startswith("ai/conflict-")
+    assert "never committed" in res.message
+    assert _git(bare, "rev-parse", "main").strip() == base == git_ops.head(str(work))
+    assert (work / "vault/a.md").read_text() == "debris on the very note\n"
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_a_run_lands_through_folders_alone_never_a_link(tmp_path, monkeypatch):
+    # handback's commit always took a file this way: through folders that are folders in the run's
+    # base and on the clone's disk — a read-only mount's link among what is not — and never over
+    # anything but a regular file
+    monkeypatch.delenv("OBSIDIANAI_GITLAB_TOKEN", raising=False)
+    work, bare = _vault(tmp_path, {"vault/a.md": "a\n", "vault/run.sh": "#!/bin/sh\n"})
+    os.symlink("a.md", work / "vault" / "linked.md")
+    _git(work, "add", "vault/linked.md")
+    _git(work, "commit", "-qm", "a tracked link")
+    _git(work, "push", "-q", "origin", "main")
+    _git(work, "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    os.symlink(outside, work / "vault" / "_infra")          # a read-only mount's link, excluded
+    with open(work / ".git" / "info" / "exclude", "a") as fh:
+        fh.write("vault/_infra\n")
+    base = git_ops.head(str(work))
+    res, refused = git_ops.land_run(str(work), base, {
+        "vault/_infra/y.md": (b"y\n", False), "vault/linked.md": (b"over a link\n", False),
+        "vault/a.md/inner.md": (b"under a file\n", False), "vault/ok.md": (b"ok\n", False),
+        "vault/tool.sh": (b"#!/bin/sh\n", True)}, ["vault/run.sh", "vault/never-was.md"], "AI: links")
+    assert res.success
+    assert dict(refused) == {"vault/_infra/y.md": "vault/_infra in the clone is not a folder",
+                             "vault/linked.md": "in the clone it is not a regular file",
+                             "vault/a.md/inner.md": "vault/a.md in the clone is not a folder"}
+    assert list(outside.iterdir()) == []
+    tree = _git(bare, "ls-tree", "-r", "main")
+    assert "vault/ok.md" in tree and "100755 blob" in [l for l in tree.splitlines() if "tool.sh" in l][0]
+    assert "vault/run.sh" not in tree and "120000" in [l for l in tree.splitlines() if "linked.md" in l][0]
+    assert os.access(work / "vault/tool.sh", os.X_OK)
 
 
 # --- the handler's box path, on a real clone ------------------------------------------------
@@ -132,6 +247,10 @@ def handler(monkeypatch):
     if "vault.git_ops" not in sys.modules:
         sys.modules["vault.git_ops"] = git_ops
     from handlers import ask_claude
+    # ask_claude may have been imported under another file's stand-in for git_ops: the box path's
+    # git is the real one here, on a real clone
+    for name in ("head", "land_run", "set_sparse", "put_back", "tracked_files"):
+        monkeypatch.setattr(ask_claude, name, getattr(git_ops, name))
     return ask_claude
 
 
@@ -169,21 +288,29 @@ def _box_editing(edit):
     return run_turn
 
 
+class _Api:
+    def __init__(self):
+        self.reindexed = []
+        self.posted = []
+
+    def trigger_reindex(self, vault_id):
+        self.reindexed.append(vault_id)
+
+    def post_answer(self, job_id, text):
+        self.posted.append(text)
+        return True
+
+
 @pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
 def test_a_box_run_end_to_end(tmp_path, monkeypatch, handler):
     ask_claude = handler
-    work = tmp_path / "work"
-    (work / "vault" / "cases" / "a").mkdir(parents=True)
-    (work / "vault" / "cases" / "b").mkdir(parents=True)
-    files = {"CLAUDE.md": "root\n", "README.md": "readme\n", "vault/a.md": "a\n", "vault/gone.md": "g\n",
-             "vault/cases/a/case-a.md": "---\nfocus: true\n---\n", "vault/cases/b/case-b.md": "# b\n",
-             "vault/cases/b/b-secret.md": "b's own\n"}
-    for rel, text in files.items():
-        (work / rel).write_text(text)
-    _git(work, "init", "-q", "-b", "main")
-    _git(work, "add", "-A")
-    _git(work, "commit", "-qm", "seed")
+    monkeypatch.delenv("OBSIDIANAI_GITLAB_TOKEN", raising=False)
+    work, bare = _vault(tmp_path, {
+        "CLAUDE.md": "root\n", "README.md": "readme\n", "vault/a.md": "a\n", "vault/gone.md": "g\n",
+        "vault/cases/a/case-a.md": "---\nfocus: true\n---\n", "vault/cases/b/case-b.md": "# b\n",
+        "vault/cases/b/b-secret.md": "b's own\n"})
     profile = _profile(worker_vault_path=str(work), isolate_cases=True)
+    ask_claude._isolate_cases(profile)
     seen = {}
 
     def edit(copy):
@@ -196,23 +323,24 @@ def test_a_box_run_end_to_end(tmp_path, monkeypatch, handler):
     monkeypatch.setattr(ask_claude, "run_claude_in_box",
                         lambda prompt, prof, tree, **k: __import__("claude.runner", fromlist=["x"]).run_claude_in_box(
                             prompt, prof, tree, run_turn=_box_editing(edit), **k))
-    committed = {}
-    monkeypatch.setattr(ask_claude, "commit_and_push",
-                        lambda path, msg, only=None, **k: committed.update(path=path, only=only)
-                        or types.SimpleNamespace(success=True, changes=[], pushed_pending=0, rebased=False,
-                                                 message="ok"))
-    monkeypatch.setattr(ask_claude, "has_uncommitted_changes", lambda *a: True)
-    monkeypatch.setattr(ask_claude, "has_unpushed_commits", lambda *a: False)
 
-    text, fetched, note, only = ask_claude._run_in_box(
-        "the prompt", profile, "c-1", "123e4567-e89b-12d3-a456-426614174000", True, "opus", {})
+    copy = ask_claude._copy_for_box(profile, {})
+    assert copy.base == git_ops.head(str(work))
+    text, fetched, taken = ask_claude._run_in_box(
+        "the prompt", profile, copy, "c-1", "123e4567-e89b-12d3-a456-426614174000", True, "opus")
+    api = _Api()
+    changes, push_note, note = ask_claude._land_box_run(profile, copy, taken, "the message", None, api)
     assert "vault/cases/b/b-secret.md" not in seen["names"]          # the case it was not shown
     assert "vault/cases/b/case-b.md" in seen["names"]
     assert text == "done in the box"
-    assert only == ("vault/a.md", "vault/gone.md", "vault/new.md")
-    assert (work / "vault/a.md").read_text() == "a, changed\n"
-    assert not (work / "vault/gone.md").exists()
+    assert sorted(c["path"] for c in changes) == ["a.md", "gone.md", "new.md"]   # as the reply lists them
+    assert push_note is None and api.reindexed == ["research_de"]
+    assert _git(bare, "show", "main:vault/a.md") == "a, changed\n"
+    assert "vault/gone.md" not in _git(bare, "ls-tree", "-r", "--name-only", "main")
+    assert (work / "vault/a.md").read_text() == "a, changed\n" and not (work / "vault/gone.md").exists()
     assert not (work / "BOX-OUTSIDE.md").exists() and not (work / "vault/.obsidian").exists()
+    assert not (work / "vault/cases/b/b-secret.md").exists()          # the hidden case stays off the disk
+    assert _git(bare, "show", "main:vault/cases/b/b-secret.md") == "b's own\n"
     assert "`BOX-OUTSIDE.md` (outside vault and CLAUDE.md)" in note
     assert "`vault/.obsidian/snippets/box.css` (under .obsidian/)" in note
     assert fetched == [
@@ -221,6 +349,59 @@ def test_a_box_run_end_to_end(tmp_path, monkeypatch, handler):
         {"url": "https://10.0.0.1", "refused": True},
         {"url": "http://plain.example/x", "refused": False},
     ]
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_two_runs_of_one_vault_run_at_once_and_both_land(tmp_path, monkeypatch, handler):
+    # Two conversations of one vault, each in a loop of its own (ADR-0095 §7): both in their boxes at
+    # once — the clone's lock is held for the sync, the copy and the landing, never for the run — and
+    # both runs' work on main, the second put on top of the first.
+    ask_claude = handler
+    from claude import runner
+    monkeypatch.delenv("OBSIDIANAI_GITLAB_TOKEN", raising=False)
+    work, bare = _vault(tmp_path)
+    profile = _profile(worker_vault_path=str(work))
+    both_inside = threading.Barrier(2, timeout=10)
+    edits = {
+        "c-1": lambda copy: copy.update({"vault/a.md": b"ONE\ntwo\nthree\n", "vault/first.md": b"1\n"}),
+        "c-2": lambda copy: copy.update({"vault/a.md": b"one\ntwo\nTHREE\n", "vault/second.md": b"2\n"}),
+    }
+
+    def in_box(prompt, prof, tree, **k):
+        both_inside.wait()                    # each run waits for the other inside its box
+        return runner.run_claude_in_box(prompt, prof, tree, run_turn=_box_editing(edits[k["conversation_id"]]), **k)
+    monkeypatch.setattr(ask_claude, "run_claude_in_box", in_box)
+    monkeypatch.setattr(ask_claude, "check_remote", lambda *a, **k: True)
+    monkeypatch.setattr(ask_claude, "_sync_vault", lambda profile, path, attachments, text: (text, None))
+    monkeypatch.setattr(ask_claude, "_build_prompt",
+                        lambda text, conv, config, prof, mode, api: ("p", [], "123e4567-e89b-12d3-a456-426614174000",
+                                                                     True, None))
+
+    class _Conversations(_Api):
+        def get_conversation(self, conversation_id):
+            return {"model": "opus", "messages": []}
+    config = types.SimpleNamespace(quartz_base_url="", silverbullet_spaces="")
+    results, errors = {}, {}
+
+    def run(conv, text):
+        try:
+            results[conv] = ask_claude.handle_ask_claude(
+                {"id": f"job-{conv}", "conversation_id": conv, "payload": {"text": text}},
+                _Conversations(), config, profile)
+        except Exception as exc:                  # noqa: BLE001 — read back below
+            errors[conv] = exc
+    runs = [threading.Thread(target=run, args=(c, f"message of {c}")) for c in ("c-1", "c-2")]
+    for t in runs:
+        t.start()
+    for t in runs:
+        t.join(30)
+    assert errors == {}
+    assert _git(bare, "show", "main:vault/a.md") == "ONE\ntwo\nTHREE\n"
+    assert {"vault/first.md", "vault/second.md"} <= set(_git(bare, "ls-tree", "-r", "--name-only", "main").split())
+    assert sorted(_git(bare, "log", "--format=%s", "main").split("\n")[:2]) == [
+        "AI: message of c-1", "AI: message of c-2"]
+    notes = [r["response_text"] for r in results.values()]
+    assert sum("on top of 1 change(s) made elsewhere" in n for n in notes) == 1
 
 
 def test_fetched_unread_is_said(handler):

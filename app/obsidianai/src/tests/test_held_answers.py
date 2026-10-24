@@ -279,12 +279,11 @@ def test_the_box_run_hands_its_post_on_and_an_empty_end_says_so(monkeypatch, han
     def fake_run(prompt, prof, tree, **k):
         got.update(k)
         return "", types.SimpleNamespace(tree=b"", fetched=[], stream="")
-    monkeypatch.setattr(ask_claude, "export_tree", lambda *a, **k: (b"", object()))
     monkeypatch.setattr(ask_claude, "run_claude_in_box", fake_run)
     monkeypatch.setattr(ask_claude, "take", lambda *a, **k: types.SimpleNamespace(writes={}, deletes=[], refused=[]))
-    monkeypatch.setattr(ask_claude, "apply_handback", lambda *a, **k: ())
     post = object()
-    text, _, _, _ = ask_claude._run_in_box("p", _profile(), "c-1", SESSION, True, "opus", {}, post=post)
+    copy = ask_claude._Copy(b"", object(), "base")
+    text, _, _ = ask_claude._run_in_box("p", _profile(), copy, "c-1", SESSION, True, "opus", post=post)
     assert got["post"] is post
     assert text == ask_claude.NOTHING_AFTER
 

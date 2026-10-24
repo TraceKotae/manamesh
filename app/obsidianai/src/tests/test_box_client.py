@@ -116,6 +116,87 @@ def test_run_turn_sends_the_request_and_its_body(tmp_path):
     assert a.tree == b"TAR"
 
 
+class Full:
+    """A socket whose places are taken, as systemd keeps it at MaxConnections: it accepts a connection
+    and lets it go unread (measured on msa2 2026-10-24: "Too many incoming connections (4), dropping
+    connection.", the asker reading a reset) — the first `drops` times, then a stand-in launcher answers."""
+
+    def __init__(self, tmp_path, drops, answer):
+        self.path = str(tmp_path / "full.sock")
+        self.drops, self.answer, self.served, self.requests = drops, answer, 0, []
+        self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.srv.bind(self.path)
+        self.srv.listen(8)
+        self.th = threading.Thread(target=self.serve, daemon=True)
+        self.th.start()
+
+    def serve(self):
+        while True:
+            try:
+                conn, _ = self.srv.accept()
+            except OSError:
+                return
+            if self.drops > 0:
+                self.drops -= 1
+                conn.close()                       # unread: the asker's request is let go
+                continue
+            data = b""
+            while True:
+                chunk = conn.recv(65536)
+                if not chunk:
+                    break
+                data += chunk
+            self.requests.append(json.loads(data.split(b"\n", 1)[0]))
+            conn.sendall(b"".join(json.dumps(x).encode() + b"\n" for x in self.answer))
+            conn.close()
+            self.served += 1
+
+    def close(self):
+        self.srv.close()
+
+
+def test_a_full_socket_is_busy_and_never_an_answer(tmp_path):
+    full = Full(tmp_path, drops=1, answer=[])
+    try:
+        with pytest.raises(box.BoxBusy):
+            box.ask({"kind": "end"}, b"x" * 300_000, socket_path=full.path, wait=5)
+    finally:
+        full.close()
+
+
+def test_a_turn_waits_for_a_place_and_then_runs(tmp_path):
+    full = Full(tmp_path, drops=2, answer=_answer(INIT, RESULT))
+    try:
+        a = box.run_turn("p", b"TREE", profile="research_de", conversation="c-1", run="run-1", model="opus",
+                         effort=None, max_turns=1, tools=["Bash"], session=SESSION, resume=False, cwd="vault",
+                         socket_path=full.path, busy_wait=10, busy_step=0)
+        assert a.tree == b"TAR" and full.served == 1 and full.requests[0]["run"] == "run-1"
+    finally:
+        full.close()
+
+
+def test_a_socket_that_stays_full_fails_the_turn_by_name(tmp_path):
+    full = Full(tmp_path, drops=100, answer=[])
+    try:
+        with pytest.raises(box.BoxError, match="stayed full for 3 s"):
+            box.run_turn("p", b"T", profile="research_de", conversation="c-1", run="run-1", model="opus",
+                         effort=None, max_turns=1, tools=["Bash"], session=SESSION, resume=False, cwd="vault",
+                         socket_path=full.path, busy_wait=3, busy_step=1)
+    finally:
+        full.close()
+
+
+def test_an_end_on_a_full_socket_is_not_waited_for(tmp_path):
+    # `!end`'s drain runs between the container loop's jobs: it gives up at once and asks at its next
+    # drain (drain_ends keeps the mark for a BoxError)
+    full = Full(tmp_path, drops=100, answer=[])
+    try:
+        with pytest.raises(box.BoxBusy):
+            box.end_conversation("c-1", "research_de", socket_path=full.path)
+    finally:
+        full.close()
+
+
 def test_a_socket_that_is_not_there(tmp_path):
     with pytest.raises(box.BoxError, match="could not be reached"):
         box.run_turn("p", b"t", profile="p", conversation="c", run="r", model="m", effort=None, max_turns=1,

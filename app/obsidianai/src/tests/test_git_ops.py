@@ -1305,6 +1305,29 @@ def test_a_lost_race_with_pdfs_on_both_sides_lands(lfs_vault, tmp_path):
 
 
 @pytest.mark.skipif(not _HAS_LFS, reason="git-lfs not installed")
+def test_a_boxed_runs_pdf_lands_through_lfs(lfs_vault, tmp_path):
+    # A run in the agent's box hands its PDF back as bytes, and its landing hashes it through the
+    # vault's own filters as `git add` would (land_run, [[obsidianai-rooms-in-parallel]]): the forge
+    # holds a pointer and the file whole, and the clone, moved as every move here moves it, holds
+    # the pointer until its next pull fetches the file.
+    work, bare, _other = lfs_vault
+    base = git_ops.head(str(work))
+    res, refused = git_ops.land_run(
+        str(work), base, {"vault/laws/boxed.pdf": (_pdf(b"boxed"), False)}, [], "AI: a pdf")
+    assert res.success and res.committed and refused == []
+    shown = subprocess.run(["git", "-C", str(bare), "show", "main:vault/laws/boxed.pdf"],
+                           check=True, capture_output=True).stdout
+    assert shown.startswith(b"version https://git-lfs.github.com/spec/v1")
+    assert _is_pointer(work / "vault" / "laws" / "boxed.pdf")
+    assert git_ops.changed_paths(str(work)) == [] and _clean_on_main(work)
+    git_ops.pull(str(work))
+    assert (work / "vault" / "laws" / "boxed.pdf").read_bytes() == _pdf(b"boxed")
+    fresh = tmp_path / "fresh"
+    git_ops.ensure_vault(f"file://{tmp_path}/nowhere.git", str(fresh))
+    assert (fresh / "vault" / "laws" / "boxed.pdf").read_bytes() == _pdf(b"boxed")
+
+
+@pytest.mark.skipif(not _HAS_LFS, reason="git-lfs not installed")
 def test_the_isolation_that_follows_a_pull_takes_a_hidden_cases_pdf_off_the_disk(lfs_vault):
     # `git lfs pull` writes every LFS file of the tree, a hidden case's included (measured
     # 2026-10-03, git-lfs 3.7.1). The chat run isolates the cases AFTER it syncs

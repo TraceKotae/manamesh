@@ -11,9 +11,11 @@ Fail-open: if claude-usage is unreachable or reports the credential unavailable
 !unpause bot command) bypasses gating for 6 hours.
 """
 
+import functools
 import json
 import logging
 import os
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -72,10 +74,22 @@ def _format_reset_delta(resets_at: str) -> str:
         return "unknown"
 
 
+def _locked(method):
+    """The gate's state — its cache, its pause and Fable flags, its verdict file — changed by one
+    caller at a time: the claude lane's loops share one gate (ADR-0095 §7), and a crossing is said
+    once."""
+    @functools.wraps(method)
+    def held(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return held
+
+
 class UsageGate:
     """Checks Claude Code usage and gates job processing."""
 
     def __init__(self, client, claude_usage_url: str = ""):
+        self._lock = threading.RLock()
         self._client = client
         self._claude_usage_url = claude_usage_url.rstrip("/")
         self._cached: dict | None = None
@@ -170,6 +184,7 @@ class UsageGate:
         except OSError:
             pass
 
+    @_locked
     def allows_processing(self) -> bool:
         """Return True if the worker should claim and process jobs.
 
@@ -232,6 +247,7 @@ class UsageGate:
             )
         return True
 
+    @_locked
     def fable_utilization(self) -> float | None:
         """Current scoped Fable-week utilization (%) from the cached meter
         body, or None when unknown — the number the room footer shows and
@@ -240,6 +256,7 @@ class UsageGate:
         fable = data.get("seven_day_fable") if data else None
         return fable.get("utilization") if fable else None
 
+    @_locked
     def pick_model(self) -> str:
         """Model for fable-flagged work — a room on Fable, or a floating
         default (ADR-0050/0051): Fable while the scoped Fable week is at

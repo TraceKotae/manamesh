@@ -2010,6 +2010,10 @@
               # The spaces the worker unit is handed, as it is handed them: the suite holds each to
               # a vault the assistant has (tests/test_vault_profiles.py).
               env.OBSIDIANAI_SILVERBULLET_SPACES = worker.environment.SILVERBULLET_SPACES;
+              # The box's socket's ceiling, as msa2 declares it: the worker's boxed loops and the
+              # self-test's box fit under it exactly (tests/test_rooms_in_parallel.py, ADR-0095 §7).
+              env.OBSIDIANAI_BOX_SOCKET_MAX =
+                toString self.nixosConfigurations.msa2.config.systemd.sockets.obsidianai-box.socketConfig.MaxConnections;
               # git: the git_ops suite drives real local repos (push classification,
               # the stranded-commit paths, sparse mirrors); without the binary those
               # tests skipif-away and the gate proves nothing about them (2026-09-04).
@@ -2025,6 +2029,8 @@
             git lfs version > /dev/null || { echo "no git-lfs on PATH: the LFS tests would skip" >&2; exit 1; }
             # and the spaces' test skips without the unit's own setting; here it must run
             test -n "$OBSIDIANAI_SILVERBULLET_SPACES" || { echo "the worker unit names no SILVERBULLET_SPACES" >&2; exit 1; }
+            # and the box loops' test skips without the socket's ceiling; here it must run
+            test -n "$OBSIDIANAI_BOX_SOCKET_MAX" || { echo "msa2 declares no ceiling on the box's socket" >&2; exit 1; }
             # the shipped profiles file, so the schema gate reads what the box mounts
             export OBSIDIANAI_PROFILES_YAML=${./app/obsidianai/config/vault-profiles.yaml}
             cd ${./app/obsidianai/src}

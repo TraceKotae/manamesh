@@ -57,6 +57,8 @@ _stub(
     reset_clean=lambda *a, **k: None,
     file_landed_at=lambda *a, **k: None,
     tracked_files=lambda *a, **k: [],
+    head=lambda *a, **k: "base",
+    land_run=lambda *a, **k: None,
 )
 
 from claude import runner  # noqa: E402 — the lifted Claude Code runner

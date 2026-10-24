@@ -207,32 +207,3 @@ class TestTake:
         note = handback.not_taken_note(t)
         assert note.startswith("⚠️ Not taken from this run: `f0` (outside vault)")
         assert note.endswith("; and 2 more.")
-
-
-class TestApply:
-    def test_writes_and_deletes_in_the_clone(self, tmp_path):
-        clone = tmp_path / "clone"
-        (clone / "vault").mkdir(parents=True)
-        (clone / "vault" / "gone.md").write_text("g")
-        t = handback.Taken(writes={"vault/new/deep/b.md": (b"new\n", False), "vault/run.sh": (b"#!x\n", True)},
-                           deletes=["vault/gone.md", "vault/never-was.md"])
-        done = handback.apply(clone, t)
-        assert done == ("vault/gone.md", "vault/new/deep/b.md", "vault/run.sh")
-        assert (clone / "vault/new/deep/b.md").read_bytes() == b"new\n"
-        assert os.access(clone / "vault/run.sh", os.X_OK)
-        assert not (clone / "vault/gone.md").exists()
-        assert not any(p.name.endswith(".tmp") for p in (clone / "vault").iterdir())
-
-    def test_never_through_a_link_in_the_clone(self, tmp_path):
-        clone = tmp_path / "clone"
-        (clone / "vault").mkdir(parents=True)
-        outside = tmp_path / "outside"
-        outside.mkdir()
-        os.symlink(outside, clone / "vault" / "_infra")          # a read-only mount's link
-        os.symlink(outside / "x.md", clone / "vault" / "x.md")
-        t = handback.Taken(writes={"vault/_infra/y.md": (b"y", False), "vault/x.md": (b"x", False),
-                                   "vault/ok.md": (b"ok", False)})
-        done = handback.apply(clone, t)
-        assert done == ("vault/ok.md",)
-        assert list(outside.iterdir()) == []
-        assert {p for p, _ in t.refused} == {"vault/_infra/y.md", "vault/x.md"}

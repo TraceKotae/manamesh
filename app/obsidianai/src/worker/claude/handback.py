@@ -15,8 +15,9 @@ decides, and nothing else does:
   * a file the copy held and the run deleted is deleted; a file the copy never held is not, and a
     file the run was not shown — another case's, left out of its copy — is never written over.
 
-What is taken is written into the clone by the worker itself — a regular file through no link —
-and committed the usual way (git_ops.commit_and_push), with the worker's own git dir.
+What is taken lands as a commit on the main the run was shown, made in git's object store with the
+worker's own git dir and put onto main by git's three-way merge (git_ops.land_run) — runs of one vault
+happen side by side — and a file goes nowhere but a regular file, through folders that are folders.
 """
 from __future__ import annotations
 
@@ -190,55 +191,6 @@ def take(tree: bytes, sent: Sent, declared: list[str], keep_out: set[str] = froz
         if path not in seen and _declared(path, declared) and _why_refused(parts, keep_out) is None:
             taken.deletes.append(path)
     return taken
-
-
-def _write(root: str, path: str, data: bytes, executable: bool) -> None:
-    parts = path.split("/")
-    here = root
-    for p in parts[:-1]:
-        here = os.path.join(here, p)
-        try:
-            st = os.lstat(here)
-        except FileNotFoundError:
-            os.mkdir(here, 0o755)
-            continue
-        if not stat.S_ISDIR(st.st_mode):
-            raise ValueError(f"{os.path.relpath(here, root)} in the clone is not a folder")
-    target = os.path.join(here, parts[-1])
-    try:
-        if not stat.S_ISREG(os.lstat(target).st_mode):
-            raise ValueError("in the clone it is not a regular file")
-    except FileNotFoundError:
-        pass
-    tmp = os.path.join(here, f".{parts[-1]}.box-{os.getpid()}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o755 if executable else 0o644)
-    with os.fdopen(fd, "wb") as fh:
-        fh.write(data)
-    os.replace(tmp, target)
-
-
-def apply(clone: Path, taken: Taken) -> tuple[str, ...]:
-    """What was taken, written into the clone by the worker: each file through folders that are
-    folders — never a link — and renamed into place; each deletion of a regular file alone. A path
-    the clone cannot take that way is moved to `taken.refused`, and the rest still goes in.
-    Returns the paths it wrote or deleted — the commit's, and no other."""
-    root = os.path.realpath(clone)
-    done: list[str] = []
-    for path, (data, executable) in sorted(taken.writes.items()):
-        try:
-            _write(root, path, data, executable)
-            done.append(path)
-        except (OSError, ValueError) as exc:
-            taken.refused.append((path, str(exc) if isinstance(exc, ValueError) else type(exc).__name__))
-    for path in taken.deletes:
-        target = os.path.join(root, *path.split("/"))
-        try:
-            if stat.S_ISREG(os.lstat(target).st_mode):
-                os.unlink(target)
-                done.append(path)
-        except FileNotFoundError:
-            pass
-    return tuple(sorted(done))
 
 
 def not_taken_note(taken: Taken, limit: int = 12) -> str | None:

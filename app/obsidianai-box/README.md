@@ -97,7 +97,15 @@ protocol:
 The unit fails only when the box could not be given (`no-start`, `failed`), so msa2's failed-unit row
 sees a broken box and never a refused request. One run at a time within a conversation (a lock, let go
 when the run is over; an `end` is refused while one is open); the socket admits four connections, an
-`end` among them.
+`end` among them — the worker's three boxed loops and the self-test's box (ADR-0095 §7; the gate holds
+`maxBoxes` and the worker's `BOX_LOOPS` together). A fifth is let go unread (*"Too many incoming
+connections (4), dropping connection."* in the socket's journal); the asker reads a reset, which the
+worker takes for a full socket and the self-test for a look it could not take. **An asker that has gone** ends its run within half
+a second, the box quiet or not: the launcher reads a hangup off the connection itself (POLLHUP on the
+socket, POLLERR on a pipe — the worker only half-closes it once its request is sent), so a worker that
+restarts mid-run does not leave the box holding its conversation's lock and a place on the socket
+until the backstop or the ceiling. Until 2026-10-24 only a write that failed told it, and a run quiet
+on a command it left running wrote nothing ([[obsidianai-rooms-in-parallel]]'s Log).
 
 **A turn's two clocks** (§7; `kinds` in `hosts/msa2/obsidianai-box.nix`, the launcher's header THE
 CLOCKS). Its ceiling: 4 hours from the box's start. Its backstop: 60 minutes after the CLI's first
