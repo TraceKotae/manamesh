@@ -6,11 +6,13 @@
 # What the monitor gives it, and nothing else (hosts/msa2/obsidianai-box/launcher.py):
 #   * a read-only disk, /dev/vda: an erofs image of this system's closure alone, mounted as
 #     /nix/store — the guest never sees msa2's store;
-#   * two shared folders: `work`, at /work — the run's own (its request, its doors' credentials,
-#     and what the run works on), gone with the run; and `conv`, at /conv — the conversation's
-#     storage (Daniel, 2026-10-13: "only persistent storage in a conversation, /tmp included"),
-#     holding the agent's home (/conv/home) and its /tmp (/conv/tmp, bound over the root's). The
-#     root is memory; nothing else the agent writes outlives the guest;
+#   * three shared folders: `work`, at /work — the run's own (its request, its doors' credentials, a
+#     turn's prompt), in msa2's memory and gone with the run; `tree`, at /tree — the copy of the
+#     vault the run works on (ADR-0095 §2), on msa2's disk, handed back to the worker as data when the
+#     job runs to its end and parked otherwise; and `conv`, at /conv — the conversation's storage
+#     (Daniel, 2026-10-13: "only persistent storage in a conversation, /tmp included"), holding the
+#     agent's home (/conv/home) and its /tmp (/conv/tmp, bound over the root's). The root is memory;
+#     nothing else the agent writes outlives the guest;
 #   * a vsock. There is no network card. 127.0.0.1:3128 is handed to squid over it (the way out,
 #     port 3128 of CID 2, the host) and 127.0.0.1:8081 to the gateway that holds the token (port
 #     8081) — the shape Claude Code's deployment guide gives for a VM. A door the launcher gives no
@@ -78,6 +80,12 @@
     options = [ "nofail" ];
     neededForBoot = true;
   };
+  fileSystems."/tree" = {
+    device = "tree";
+    fsType = "virtiofs";
+    options = [ "nofail" ];
+    neededForBoot = true;
+  };
   fileSystems."/tmp" = {
     device = "/conv/tmp";
     fsType = "none";
@@ -126,7 +134,7 @@
     obsidianai-box-job = {
       description = "the box's one job, as the agent's user; the guest powers off when it ends";
       wantedBy = [ "multi-user.target" ];
-      after = [ "work.mount" "conv.mount" "tmp.mount" ];
+      after = [ "work.mount" "conv.mount" "tmp.mount" "tree.mount" ];
       unitConfig = {
         SuccessAction = "poweroff-force";
         FailureAction = "poweroff-force";

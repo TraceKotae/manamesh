@@ -17,6 +17,10 @@
 #     exit 0; the unit fails when the box could not be given, and msa2's failed-unit row says so.
 #   * THE STORAGE. A conversation's under /var/lib/obsidianai-box/conversations on the root NVMe, the
 #     box's uid's, in no backup and with no cap (ADR-0095 §10); a run's folder in memory, gone with it.
+#     A turn's tree — the vault copy the worker hands in — on the NVMe too, in trees/<run>: handed back
+#     as data when its job ran to the end, else parked in parked/<conversation>/<run>, out of every
+#     box's view, until the conversation's `end` (§6). On disk, not in memory: a run that writes big
+#     files fills nothing of msa2's /run.
 #   * THE SELF-TEST (§9). obsidianai-box-check asks the socket for two boxes — a chat room's and a
 #     headless lane's — hourly, at boot and three minutes after every switch of msa2's system, a
 #     landing that changes the box among them, and pushes services_obsidianai-box
@@ -36,6 +40,9 @@ let
   socket = "${socketDir}/box.sock";
   stateRoot = "/run/obsidianai-box";
   conversations = "/var/lib/obsidianai-box/conversations";
+  trees = "/var/lib/obsidianai-box/trees";
+  parked = "/var/lib/obsidianai-box/parked";
+  squidLog = "/var/log/obsidianai-squid/access.log";
   # one box's guest memory and processors; the unit's own memory adds the monitor's and the daemons'
   cpus = 4;
   memoryMiB = 8192;
@@ -64,9 +71,19 @@ let
     runs = "${stateRoot}/runs";
     instances = "${stateRoot}/instances";
     locks = "${stateRoot}/locks";
-    inherit conversations;
-    # a self-test's own ceiling; session 22 adds the kind that runs the agent, with ADR-0095 §7's clocks
-    kinds.selftest.ceiling = 300;
+    inherit conversations trees parked;
+    squid_log = squidLog;
+    # each kind's ceiling: a self-test's own, and every turn's 4 hours (ADR-0095 §7; the 60 minutes
+    # after a run's first answer are session 23's); an `end` starts no box
+    kinds = {
+      selftest.ceiling = 300;
+      turn.ceiling = 4 * 3600;
+      end = { };
+    };
+    # what a request may hand in after its line: a turn's prompt (a first turn's runs to ~70 000
+    # characters) and a tree (a vault copy is 20–43 MiB today, 2026-10-24)
+    prompt_max = 1024 * 1024;
+    tree_max = 1024 * 1024 * 1024;
     start_limit = 30;
     listed_limit = 20;
     tools = {
@@ -101,7 +118,8 @@ let
     "--squid-log /var/log/obsidianai-squid/access.log"
     "--gateway-log /var/log/obsidianai-gateway/access.log"
     "--logins ${doors.logins}" "--standins ${doors.standins}"
-    "--runs ${stateRoot}/runs" "--conversations ${conversations}" "--instances ${stateRoot}/instances"
+    "--runs ${stateRoot}/runs" "--trees ${trees}" "--parked ${parked}"
+    "--conversations ${conversations}" "--instances ${stateRoot}/instances"
     "--state /var/lib/obsidianai-box-check/state.json"
     "--push-url ${pushUrl}"
     "--push-token-file ${config.sops.secrets.GATUS_PUSH_TOKEN.path}"
@@ -143,6 +161,8 @@ in
       "d ${stateRoot}/locks 0700 root root -"
       "d /var/lib/obsidianai-box 0755 root root -"
       "d ${conversations} 0711 root root -"
+      "d ${trees} 0711 root root -"
+      "d ${parked} 0711 root root -"
     ];
 
     systemd.slices.obsidianai-box = {
@@ -191,7 +211,7 @@ in
                                   "CAP_DAC_READ_SEARCH" "CAP_FOWNER" "CAP_KILL" ];
         NoNewPrivileges = true;
         ProtectSystem = "strict";
-        ReadWritePaths = [ stateRoot conversations (dirOf doors.logins) (dirOf doors.standins) ];
+        ReadWritePaths = [ stateRoot conversations trees parked (dirOf doors.logins) (dirOf doors.standins) ];
         PrivateTmp = true;
         ProtectHome = true;
         # NOT ProtectKernelTunables, NOT ProtectKernelLogs: each lays a mount over part of /proc, and with

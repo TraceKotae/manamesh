@@ -6,13 +6,17 @@ stand-ins the test says. What only msa2 shows — the box's uid, setpriv, the un
 guest — is the self-test's there (./box_check.py), fired after every landing that changes the box.
 """
 
+import base64
+import hashlib
 import http.server
+import io
 import json
 import os
 import shutil
 import socket
 import socketserver
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -22,7 +26,22 @@ import doors_files
 import launcher
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PROFILES = {"daily": {"way_out": True}, "briefing": {"way_out": False}}
+PROFILES = {"daily": {"way_out": True, "tools": ["Bash", "Read", "WebFetch"]},
+            "briefing": {"way_out": False, "tools": ["Read"]}}
+SESSION = "123e4567-e89b-12d3-a456-426614174000"
+
+
+def tar_of(files, extra=()):
+    """A tree as the worker hands it in: {path: bytes}, and any TarInfo besides."""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        for path, data in files.items():
+            info = tarfile.TarInfo(path)
+            info.size, info.mode = len(data), 0o644
+            tar.addfile(info, io.BytesIO(data))
+        for info in extra:
+            tar.addfile(info)
+    return buf.getvalue()
 
 
 class Gateway(http.server.BaseHTTPRequestHandler):
@@ -60,7 +79,7 @@ class Base(unittest.TestCase):
         Gateway.list_all = True
         self.tmp = tempfile.mkdtemp(prefix="box-")
         t = self.tmp
-        for d in ("runs", "instances", "locks", "conversations", "doors", "bin", "guest"):
+        for d in ("runs", "instances", "locks", "conversations", "trees", "parked", "doors", "bin", "guest"):
             os.mkdir(os.path.join(t, d))
         for f in ("kernel", "initrd", "store.erofs"):
             open(os.path.join(t, "guest", f), "w").close()
@@ -93,8 +112,14 @@ class Base(unittest.TestCase):
             "profiles": os.path.join(t, "profiles.json"),
             "runs": os.path.join(t, "runs"), "instances": os.path.join(t, "instances"),
             "locks": os.path.join(t, "locks"), "conversations": os.path.join(t, "conversations"),
-            "kinds": {"selftest": {"ceiling": 20}}, "start_limit": 5, "listed_limit": 5, "tools": tools,
+            "trees": os.path.join(t, "trees"), "parked": os.path.join(t, "parked"),
+            "squid_log": os.path.join(t, "squid-access.log"),
+            "kinds": {"selftest": {"ceiling": 20}, "turn": {"ceiling": 20}, "end": {}},
+            "prompt_max": 4096, "tree_max": 1 << 20,
+            "start_limit": 5, "listed_limit": 5, "tools": tools,
         }
+        open(self.cfg["squid_log"], "w").close()
+        os.environ["FAKE_SQUID_LOG"] = self.cfg["squid_log"]
         os.environ["FAKE_STREAM_PORT"] = str(self.stream_port)
         os.environ["FAKE_SCENARIO"] = "ok"
         launcher.POWEROFF_GRACE_S = 2
@@ -103,8 +128,9 @@ class Base(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def ask(self, request, scenario="ok", instance=None):
-        """One request through serve(): (exit code, every line of the answer)."""
+    def ask(self, request, scenario="ok", instance=None, body=b""):
+        """One request, and what it hands in after its line, through serve(): (exit code, every line
+        of the answer). The asker shuts its sending half once it has sent, as a worker may."""
         os.environ["FAKE_SCENARIO"] = scenario
         self.n += 1
         instance = instance or "%d-1234-1000" % self.n
@@ -124,7 +150,8 @@ class Base(unittest.TestCase):
                 got.append(chunk)
         reader = threading.Thread(target=read, daemon=True)
         reader.start()
-        a.sendall(line)
+        a.sendall(line + body)
+        a.shutdown(socket.SHUT_WR)
         rin, wout = b.makefile("rb"), b.makefile("wb")
         rc = launcher.serve(self.cfg, instance, rin, wout)
         wout.close()
@@ -167,7 +194,7 @@ class Requests(Base):
         self.assertIn("not a string", self.refused(self.req(run=7)))
 
     def test_no_such_kind(self):
-        self.assertIn("no kind", self.refused(self.req(kind="turn")))
+        self.assertIn("no kind", self.refused(self.req(kind="other")))
 
     def test_no_such_profile(self):
         self.assertIn("no profile", self.refused(self.req(profile="../daily")))
@@ -220,7 +247,9 @@ class Runs(Base):
         self.assertEqual(launcher.cleanup(self.cfg, inst), 0)
         self.assertFalse(self.files_hold(r["run"]))
         self.assertFalse(os.path.exists(os.path.join(self.cfg["runs"], r["run"])))
+        self.assertFalse(os.path.exists(os.path.join(self.cfg["trees"], r["run"])))
         self.assertFalse(os.path.exists(os.path.join(self.cfg["conversations"], r["conversation"])))
+        self.assertEqual(os.listdir(self.cfg["parked"]), [])
         self.assertEqual(os.listdir(self.cfg["instances"]), [])
         self.assertEqual(os.listdir(self.cfg["locks"]), [])
         self.assertEqual(launcher.cleanup(self.cfg, inst), 0)   # twice is fine
@@ -363,6 +392,354 @@ class Runs(Base):
         self.assertEqual(result["rc"], 0)
         launcher.cleanup(self.cfg, "77-1-1")
         b.close()
+
+
+
+class Turns(Base):
+    def turn_req(self, prompt=None, tree=None, **turn):
+        prompt = ("Hallo – a prompt %d\n" % self.n).encode() if prompt is None else prompt
+        tree = tar_of({"vault/a.md": b"a\n", "CLAUDE.md": b"c\n"}) if tree is None else tree
+        t = {"model": "opus", "effort": "max", "max_turns": 500, "tools": ["Bash", "Read"],
+             "session": SESSION, "resume": False, "cwd": "vault"}
+        t.update(turn)
+        r = {"kind": "turn", "profile": "daily", "conversation": "conv-%d" % self.n, "run": "run-%d" % self.n,
+             "turn": t, "prompt_bytes": len(prompt), "tree_bytes": len(tree)}
+        return r, prompt + tree
+
+    def tree_back(self, lines):
+        pieces = [x["tree"] for x in lines if "tree" in x and "end" not in x]
+        tail = [x["tree_end"] for x in lines if "tree_end" in x]
+        self.assertEqual(len(tail), 1, lines)
+        data = b"".join(base64.b64decode(p) for p in pieces)
+        self.assertEqual((len(data), hashlib.sha256(data).hexdigest()), (tail[0]["bytes"], tail[0]["sha256"]))
+        with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+            return {m.name: (tar.extractfile(m).read() if m.isreg() else m) for m in tar}, tail[0]
+
+    def refused(self, request, body=b""):
+        rc, lines, inst = self.ask(request, body=body)
+        self.assertEqual((rc, lines[-1]["end"]), (0, "refused"), lines)
+        self.assertEqual(launcher.cleanup(self.cfg, inst), 0)
+        self.assertEqual(os.listdir(self.cfg["trees"]), [])
+        self.assertEqual(os.listdir(self.cfg["parked"]), [])
+        return lines[-1]["why"]
+
+    def test_a_turn_runs_and_its_tree_comes_back(self):
+        r, body = self.turn_req()
+        rc, lines, inst = self.ask(r, scenario="turn", body=body)
+        self.assertEqual(rc, 0, lines)
+        end = lines[-1]
+        self.assertEqual((end["end"], end["job"], end["tree"]), ("itself", "success exited 0", "handed-back"))
+        outs = [json.loads(x["out"]) for x in lines if "out" in x]
+        self.assertEqual(outs[0]["tools"], ["Bash", "Read"])          # the turn.json the box read
+        self.assertEqual(outs[-1]["type"], "result")
+        fetched = [x for x in lines if "fetched" in x]
+        self.assertEqual(len(fetched), 1)
+        self.assertEqual([f["url"] for f in fetched[0]["fetched"]], ["example.org:443"])   # its own alone
+        self.assertEqual(fetched[0]["fetched"][0]["verdict"], "TCP_TUNNEL/HIER_DIRECT")
+        files, tail = self.tree_back(lines)
+        self.assertEqual(files["vault/a.md"], b"a\n")
+        self.assertEqual(files["CLAUDE.md"], b"c\n")
+        self.assertEqual(files["vault/written.md"], body[:r["prompt_bytes"]])   # the prompt reached the box
+        self.assertEqual(tail["skipped"], [])
+        # the lines come in order: the box's, what squid saw, the tree, the end
+        kinds = [next(k for k in ("out", "fetched", "tree_end", "tree", "end", "event") if k in x) for x in lines]
+        self.assertLess(kinds.index("fetched"), kinds.index("tree"))
+        self.assertLess(kinds.index("tree_end"), len(kinds) - 1)
+        self.assertEqual(launcher.cleanup(self.cfg, inst), 0)
+        self.assertEqual(os.listdir(self.cfg["trees"]), [])
+        self.assertEqual(os.listdir(self.cfg["parked"]), [])
+        self.assertTrue(os.path.isdir(os.path.join(self.cfg["conversations"], r["conversation"])),
+                        "a turn's storage outlives it")
+
+    def test_a_headless_turn_says_nothing_of_squid(self):
+        r, body = self.turn_req(tools=["Read"], cwd="")
+        r["profile"] = "briefing"
+        rc, lines, inst = self.ask(r, scenario="turn", body=body)
+        self.assertEqual(lines[-1]["tree"], "handed-back")
+        self.assertEqual([x for x in lines if "fetched" in x], [])
+        files, _ = self.tree_back(lines)
+        self.assertIn("written.md", files)        # it stood in the tree's root
+        launcher.cleanup(self.cfg, inst)
+
+    def test_a_turn_that_does_not_finish_is_parked_until_its_end(self):
+        r, body = self.turn_req()
+        rc, lines, inst = self.ask(r, scenario="turn-fails", body=body)
+        self.assertEqual((lines[-1]["end"], lines[-1]["tree"]), ("itself", "parked"))
+        self.assertEqual([x for x in lines if "tree" in x and "end" not in x], [])     # nothing handed back
+        parked = os.path.join(self.cfg["parked"], r["conversation"], r["run"])
+        self.assertTrue(os.path.isfile(os.path.join(parked, "vault", "written.md")))
+        self.assertEqual(launcher.cleanup(self.cfg, inst), 0)
+        self.assertTrue(os.path.isdir(parked), "cleanup took a parked tree")
+        rc, lines, _ = self.ask({"kind": "end", "profile": "daily", "conversation": r["conversation"],
+                                 "run": "end-%d" % self.n})
+        self.assertEqual(lines[-1]["deleted"], ["storage", "parked"])
+        self.assertFalse(os.path.exists(os.path.join(self.cfg["parked"], r["conversation"])))
+
+    def test_a_turn_at_its_ceiling_is_parked(self):
+        self.cfg["kinds"]["turn"]["ceiling"] = 3
+        r, body = self.turn_req()
+        rc, lines, inst = self.ask(r, scenario="hangs", body=body)
+        self.assertEqual((lines[-1]["end"], lines[-1]["tree"]), ("outside", "parked"))
+        launcher.cleanup(self.cfg, inst)
+
+    def test_a_turn_that_never_started_keeps_nothing(self):
+        r, body = self.turn_req()
+        rc, lines, inst = self.ask(r, scenario="no-start", body=body)
+        self.assertEqual((rc, lines[-1]["end"], lines[-1]["tree"]), (1, "no-start", "dropped"))
+        self.assertEqual(launcher.cleanup(self.cfg, inst), 0)
+        self.assertEqual(os.listdir(self.cfg["trees"]), [])
+        self.assertEqual(os.listdir(self.cfg["parked"]), [])
+
+    def test_a_turn_whose_launcher_died_is_parked_by_cleanup(self):
+        r, body = self.turn_req()
+        tree = os.path.join(self.cfg["trees"], r["run"])
+        os.makedirs(os.path.join(tree, "vault"))
+        launcher.write_json(launcher.instance_file(self.cfg, "5-5-5"),
+                            {"run": r["run"], "conversation": r["conversation"], "kind": "turn", "tree": "made"}, 0o600)
+        self.assertEqual(launcher.cleanup(self.cfg, "5-5-5"), 0)
+        self.assertTrue(os.path.isdir(os.path.join(self.cfg["parked"], r["conversation"], r["run"], "vault")))
+
+    def test_what_the_box_leaves_comes_back_as_what_it_is(self):
+        r, body = self.turn_req()
+        rc, lines, inst = self.ask(r, scenario="turn-odd", body=body)
+        files, tail = self.tree_back(lines)
+        self.assertTrue(files["vault/link"].issym())
+        self.assertEqual(files["vault/link"].linkname, "/etc/passwd")      # named, never followed
+        pair = [files["vault/hard.md"], files["vault/written.md"]]      # one the file, one a link to it
+        self.assertEqual(sorted(type(x).__name__ for x in pair), ["TarInfo", "bytes"])
+        self.assertTrue(next(x for x in pair if not isinstance(x, bytes)).islnk())
+        self.assertTrue(files["vault/fifo"].isfifo())
+        if os.geteuid() != 0:
+            self.assertEqual([x["path"] for x in tail["skipped"]], ["vault/unreadable.md"])
+        os.chmod(os.path.join(self.cfg["trees"], r["run"], "vault", "unreadable.md"), 0o600)
+        launcher.cleanup(self.cfg, inst)
+
+    def test_refusals(self):
+        r, body = self.turn_req(tools=["Bash", "Agent"])
+        self.assertIn("does not name the tool Agent", self.refused(r, body))
+        r, body = self.turn_req(tools=["Bash"])
+        r["profile"] = "briefing"
+        self.assertIn("does not name the tool Bash", self.refused(r, body))
+        for kw, why in (({"session": "x"}, "not a uuid"), ({"cwd": "../x"}, "cwd"), ({"cwd": "/etc"}, "cwd"),
+                        ({"effort": "huge"}, "effort"), ({"max_turns": True}, "max_turns"),
+                        ({"model": "a b"}, "model"), ({"resume": "yes"}, "resume"),
+                        ({"tools": ["Read", "Read"]}, "each once"), ({"path": "/x"}, "does not know: path")):
+            with self.subTest(kw):
+                r, body = self.turn_req(**kw)
+                self.assertIn(why, self.refused(r, body))
+        r, body = self.turn_req()
+        del r["turn"]["cwd"]
+        self.assertIn("lacks cwd", self.refused(r, body))
+        r, body = self.turn_req()
+        del r["prompt_bytes"]
+        self.assertIn("lacks prompt_bytes", self.refused(r, body))
+        r, body = self.turn_req(prompt=b"p" * 5000)
+        self.assertIn("prompt_bytes is not a size", self.refused(r, body))
+        self.assertIn("does not know: turn", self.refused(dict(self.req(), turn={})))
+        self.assertIn("does not know: tree_bytes",
+                      self.refused({"kind": "end", "profile": "daily", "conversation": "c", "run": "e", "tree_bytes": 5}))
+
+    def test_a_body_shorter_than_it_said(self):
+        r, body = self.turn_req()
+        self.assertIn("closed before the body", self.refused(r, body[:-10]))
+
+    def test_a_prompt_that_is_not_utf8(self):
+        r, body = self.turn_req(prompt=b"\xff\xfe")
+        self.assertIn("not UTF-8", self.refused(r, body))
+
+    def test_a_tree_that_is_not_a_tree(self):
+        r, body = self.turn_req(tree=b"x" * 600)
+        self.assertIn("not a tar", self.refused(r, body))
+        link = tarfile.TarInfo("vault/link")
+        link.type, link.linkname = tarfile.SYMTYPE, "/etc"
+        r, body = self.turn_req(tree=tar_of({"vault/a.md": b"a"}, [link]))
+        self.assertIn("holds a link at vault/link", self.refused(r, body))
+        r, body = self.turn_req(tree=tar_of({"../escape.md": b"a"}))
+        self.assertIn("member named", self.refused(r, body))
+        r, body = self.turn_req(tree=tar_of({"/abs.md": b"a"}))
+        self.assertIn("member named", self.refused(r, body))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "escape.md")))
+
+    def test_a_self_test_s_tree_comes_back_and_goes(self):
+        tree = tar_of({"vault/x.md": b"x"})
+        rc, lines, inst = self.ask(self.req(tree_bytes=len(tree)), body=tree)
+        self.assertEqual(lines[-1]["tree"], "handed-back")
+        files, _ = self.tree_back(lines)
+        self.assertEqual(files["selftest-out.txt"], (lines[0]["run"] + "\n").encode())
+        self.assertEqual(launcher.cleanup(self.cfg, inst), 0)
+        self.assertEqual(os.listdir(self.cfg["trees"]), [])
+
+
+class Ends(Base):
+    def end(self, conv="conv-x"):
+        return {"kind": "end", "profile": "daily", "conversation": conv, "run": "end-%d" % self.n}
+
+    def test_end_deletes_the_storage_and_the_parked_trees(self):
+        for d in (os.path.join(self.cfg["conversations"], "conv-x", "home"),
+                  os.path.join(self.cfg["parked"], "conv-x", "r1", "vault")):
+            os.makedirs(d)
+            with open(os.path.join(d, "f"), "w") as fh:
+                fh.write("x")
+        rc, lines, inst = self.ask(self.end())
+        self.assertEqual((rc, lines[-1]["end"], lines[-1]["deleted"]), (0, "ended", ["storage", "parked"]))
+        self.assertEqual(os.listdir(self.cfg["conversations"]), [])
+        self.assertEqual(os.listdir(self.cfg["parked"]), [])
+        self.assertEqual(os.listdir(self.cfg["locks"]), [])
+        self.assertEqual(launcher.cleanup(self.cfg, inst), 0)
+        # an end writes no credentials, so its cleanup rewrites no door's file
+        self.assertFalse(os.path.exists(self.cfg["doors"]["gateway"]["standins"]))
+        self.assertFalse(os.path.exists(self.cfg["doors"]["squid"]["logins"]))
+
+    def test_end_of_nothing(self):
+        rc, lines, inst = self.ask(self.end("never-was"))
+        self.assertEqual((lines[-1]["end"], lines[-1]["deleted"]), ("ended", []))
+        launcher.cleanup(self.cfg, inst)
+
+    def test_end_while_a_run_is_open_is_refused(self):
+        os.makedirs(os.path.join(self.cfg["conversations"], "busy"))
+        fd = launcher.lock_conversation(os.path.join(self.cfg["locks"], "busy.lock"))
+        try:
+            rc, lines, inst = self.ask(self.end("busy"))
+        finally:
+            os.close(fd)
+        self.assertEqual(lines[-1]["end"], "refused")
+        self.assertIn("run open", lines[-1]["why"])
+        self.assertTrue(os.path.isdir(os.path.join(self.cfg["conversations"], "busy")))
+        launcher.cleanup(self.cfg, inst)
+
+    def test_end_never_follows_a_link(self):
+        target = os.path.join(self.tmp, "elsewhere")
+        os.mkdir(target)
+        open(os.path.join(target, "keep"), "w").close()
+        os.symlink(target, os.path.join(self.cfg["conversations"], "linked"))
+        rc, lines, inst = self.ask(self.end("linked"))
+        self.assertEqual((rc, lines[-1]["end"]), (1, "failed"))
+        self.assertEqual(os.listdir(target), ["keep"])
+        launcher.cleanup(self.cfg, inst)
+
+
+class Hands(unittest.TestCase):
+    """The two hands as_box runs as the box's uid: unpack takes regular files and folders alone,
+    pack names everything and follows nothing."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+
+    def tearDown(self):
+        for root, dirs, _files in os.walk(self.tmp):
+            for d in dirs:
+                os.chmod(os.path.join(root, d), 0o700)
+        shutil.rmtree(self.tmp)
+
+    def unpack(self, data):
+        dest = tempfile.mkdtemp(dir=self.tmp)
+        return dest, launcher.unpack(dest, io.BytesIO(data))
+
+    def test_files_folders_and_the_exec_bit(self):
+        run = tarfile.TarInfo("vault/run.sh")
+        run.size, run.mode = 3, 0o755
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tar:
+            d = tarfile.TarInfo("vault/empty")
+            d.type = tarfile.DIRTYPE
+            tar.addfile(d)
+            tar.addfile(run, io.BytesIO(b"x\n\n"[:3]))
+        dest, why = self.unpack(buf.getvalue())
+        self.assertIsNone(why)
+        self.assertTrue(os.path.isdir(os.path.join(dest, "vault", "empty")))
+        self.assertTrue(os.access(os.path.join(dest, "vault", "run.sh"), os.X_OK))
+
+    def test_refusals(self):
+        dev = tarfile.TarInfo("vault/dev")
+        dev.type = tarfile.CHRTYPE
+        fifo = tarfile.TarInfo("vault/fifo")
+        fifo.type = tarfile.FIFOTYPE
+        hard = tarfile.TarInfo("vault/hard")
+        hard.type, hard.linkname = tarfile.LNKTYPE, "vault/a"
+        for data, why in ((tar_of({"vault/a": b"1"}, [dev]), "device"), (tar_of({}, [fifo]), "fifo"),
+                          (tar_of({"vault/a": b"1"}, [hard]), "hard link"),
+                          (tar_of({"vault/a": b"1", "vault/a/b": b"2"}), "in the way"),
+                          (tar_of({"./vault/../../x": b"1"}), "member named")):
+            with self.subTest(why):
+                _dest, got = self.unpack(data)
+                self.assertIn(why, got or "")
+
+    def test_a_name_twice_is_refused(self):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tar:
+            for _ in range(2):
+                info = tarfile.TarInfo("vault/a")
+                info.size = 1
+                tar.addfile(info, io.BytesIO(b"1"))
+        self.assertIn("FileExistsError", self.unpack(buf.getvalue())[1])
+
+    def test_pack_names_and_never_follows(self):
+        src = tempfile.mkdtemp(dir=self.tmp)
+        os.makedirs(os.path.join(src, "vault", "sub"))
+        with open(os.path.join(src, "vault", "a.md"), "w") as fh:
+            fh.write("a")
+        os.symlink(os.path.join(self.tmp), os.path.join(src, "vault", "out"))   # a folder outside
+        out = io.BytesIO()
+        summary, rc = launcher.pack(src, 1 << 20, out)
+        self.assertEqual((rc, summary["skipped"]), (0, []))
+        with tarfile.open(fileobj=io.BytesIO(out.getvalue())) as tar:
+            names = {m.name: m for m in tar}
+        self.assertEqual(sorted(names), ["vault", "vault/a.md", "vault/out", "vault/sub"])
+        self.assertTrue(names["vault/out"].issym())
+
+    def test_pack_stops_at_its_cap(self):
+        src = tempfile.mkdtemp(dir=self.tmp)
+        with open(os.path.join(src, "big"), "wb") as fh:
+            fh.write(os.urandom(200000))
+        summary, rc = launcher.pack(src, 100000, io.BytesIO())
+        self.assertEqual((rc, summary["error"]), (4, "too-large"))
+
+    def test_an_unreadable_folder_is_named(self):
+        if os.geteuid() == 0:
+            self.skipTest("root reads every folder")
+        src = tempfile.mkdtemp(dir=self.tmp)
+        os.makedirs(os.path.join(src, "closed", "inner"))
+        os.chmod(os.path.join(src, "closed"), 0)
+        summary, rc = launcher.pack(src, 1 << 20, io.BytesIO())
+        self.assertEqual(rc, 0)
+        self.assertEqual([x["path"] for x in summary["skipped"]], ["closed"])
+
+
+class SquidLines(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.log = os.path.join(self.tmp, "access.log")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def line(self, user, url):
+        return ("2026-10-24T09:00:00.000Z %s 172.30.0.1 CONNECT %s 200 TCP_TUNNEL/HIER_DIRECT 1.2.3.4:443 1 2\n"
+                % (user, url))
+
+    def write(self, *lines, path=None):
+        with open(path or self.log, "a") as fh:
+            fh.write("".join(lines))
+
+    def test_since_the_mark(self):
+        self.write(self.line("r1", "before.example:443"))
+        mark = launcher.squid_mark(self.log)
+        self.write(self.line("r1", "after.example:443"), self.line("r2", "other.example:443"))
+        got = launcher.fetched(self.log, mark, "r1", sleep=lambda s: None)
+        self.assertEqual([g["url"] for g in got], ["after.example:443"])
+
+    def test_across_a_rotation(self):
+        self.write(self.line("r1", "before.example:443"))
+        mark = launcher.squid_mark(self.log)
+        self.write(self.line("r1", "old-file.example:443"))
+        os.rename(self.log, self.log + "-20261024")          # logrotate's dateext
+        self.write(self.line("r1", "new-file.example:443"))
+        got = launcher.fetched(self.log, mark, "r1", sleep=lambda s: None)
+        self.assertEqual([g["url"] for g in got], ["old-file.example:443", "new-file.example:443"])
+
+    def test_unread_is_none_never_nothing(self):
+        self.assertIsNone(launcher.fetched(self.log, None, "r1"))
+        self.assertIsNone(launcher.squid_lines_since(os.path.join(self.tmp, "gone.log"), [1, 0]))
 
 
 if __name__ == "__main__":

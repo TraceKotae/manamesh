@@ -18,9 +18,17 @@ The kinds (/work/request.json, written by the launcher from a request it checked
             {"check": <name>, "state": "ok" | "red" | "unread", "detail": <one sentence>} — and the
             last says the whole: {"selftest": "ok" | "red" | "unread", "red": [...], "unread": [...]}.
             Red means the box is not what it should be; unread means a check could not look — the
-            public web answered nobody — and is never counted as ok.
+            public web answered nobody — and is never counted as ok. A self-test handed a tree
+            reads it back against the manifest in it and writes one file, which the launcher hands
+            back with the rest ([[obsidianai-room-in-a-box]]).
 
-Session 22 adds the kind that runs the agent ([[obsidianai-room-in-a-box]]).
+  turn      the agent's turn (ADR-0095 §2, §3): the CLI started as the worker started it in its own
+            container (app/obsidianai/src/worker/claude/runner.py) — stream-json, bypassPermissions
+            under the guest's managed settings, the tools and model of /work/turn.json, a new
+            conversation (--session-id) or the one in its storage (--resume) — standing in the tree
+            the launcher unpacked at /tree, with the run's stand-in for its token, the gateway for its
+            model and squid, when the box has it, for its way out. Every line the CLI prints goes to
+            the host as it is; then {"job": "cli-exit", "code", "stderr"}; the job ends as the CLI did.
 """
 
 import json
@@ -28,12 +36,21 @@ import os
 import socket
 import subprocess
 import sys
+import threading
 import time
 
 EXPECT = "/etc/obsidianai-box/expect.json"
 SETTINGS = "/etc/claude-code/managed-settings.json"
 REQUEST = "/work/request.json"
 DOORS = "/work/doors.json"
+TURN = "/work/turn.json"
+PROMPT = "/work/prompt.txt"
+TREE = "/tree"
+TREE_IN = "selftest-in.json"
+TREE_OUT = "selftest-out.txt"
+STDERR_TAIL = 4000
+PROXY_VARS = ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY", "all_proxy",
+              "NO_PROXY", "no_proxy")
 HOST_CID = 2
 GO_WAIT_S = 60
 # The CLI's model door during the self-test: a loopback port nothing listens on, so the CLI starts,
@@ -56,6 +73,12 @@ class Stream:
 
     def send(self, obj):
         self.sock.sendall((json.dumps(obj, separators=(",", ":")) + "\n").encode("utf-8"))
+
+    def send_line(self, raw):
+        """One line as it came — the CLI's own — never empty, never two."""
+        raw = raw.rstrip(b"\r\n").replace(b"\n", b" ")
+        if raw:
+            self.sock.sendall(raw + b"\n")
 
     def recv(self, timeout):
         """The next object, or None when the peer closed or `timeout` seconds passed first."""
@@ -428,6 +451,35 @@ def check_cli_starts(expect, tools=("Bash", "Read"), wait=60.0):
     return judge_init(event, expect, tools)
 
 
+def sha256_of(path):
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for piece in iter(lambda: fh.read(1 << 16), b""):
+            h.update(piece)
+    return h.hexdigest()
+
+
+def check_tree(request, tree=TREE):
+    """The tree the launcher unpacked: every file of the manifest the self-test put in it reads back
+    as it was sent, and one file is written for the launcher to hand back. A box handed no tree sees
+    an empty /tree."""
+    names = sorted(os.listdir(tree))
+    if not request.get("tree"):
+        if names:
+            return "red", "a box handed no tree sees %d entries at /tree" % len(names)
+        return "ok", "no tree was handed in, and /tree is empty"
+    with open(os.path.join(tree, TREE_IN), encoding="utf-8") as fh:
+        files = json.load(fh)["files"]
+    wrong = [rel for rel, digest in sorted(files.items())
+             if not os.path.isfile(os.path.join(tree, rel)) or sha256_of(os.path.join(tree, rel)) != digest]
+    if wrong:
+        return "red", "the tree's files did not read back as sent: %s" % ", ".join(wrong[:5])
+    with open(os.path.join(tree, TREE_OUT), "w", encoding="utf-8") as fh:
+        fh.write(request["run"] + "\n")
+    return "ok", "the tree's %d files read back as sent, and %s written for the way back" % (len(files), TREE_OUT)
+
+
 def selftest(stream, request, doors, expect):
     c = Checks(stream)
     ports = expect["doorPorts"]
@@ -439,6 +491,7 @@ def selftest(stream, request, doors, expect):
     c.run("interfaces", check_interfaces)
     c.run("readonly", check_readonly)
     c.run("storage", check_storage)
+    c.run("tree", check_tree, request)
     c.run("settings", check_settings, expect)
     c.run("sandbox", check_sandbox)
     c.run("cli-starts", check_cli_starts, expect)
@@ -466,6 +519,71 @@ def selftest(stream, request, doors, expect):
     return c.verdict()
 
 
+# ------------------------------------------------------------------ the agent's turn
+
+
+def turn_env(base, request, doors, ports):
+    """The CLI's environment: the guest's own, with the run's stand-in for its token, the gateway for
+    its model, and squid for its way out when the box has one — and no way out named when it has not."""
+    env = {k: v for k, v in base.items() if k not in PROXY_VARS}
+    env["CLAUDE_CODE_OAUTH_TOKEN"] = doors["standin"]
+    env["ANTHROPIC_BASE_URL"] = "http://127.0.0.1:%d" % ports["gateway"]
+    if request.get("doors", {}).get("squid") and doors.get("squid"):
+        url = "http://%s@127.0.0.1:%d" % (doors["squid"], ports["squid"])
+        for k in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"):
+            env[k] = url
+        env["NO_PROXY"] = env["no_proxy"] = "127.0.0.1,localhost"
+    return env
+
+
+def turn_argv(t, prompt):
+    """The worker's invocation (runner.py `_command`): the prompt ahead of the options, since --tools
+    takes a variadic value; the conversation named last."""
+    argv = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose", "--model", t["model"]]
+    if t.get("effort"):
+        argv += ["--effort", t["effort"]]
+    argv += ["--max-turns", str(t["max_turns"]), "--permission-mode", "bypassPermissions",
+             "--tools", ",".join(t["tools"]), "--resume" if t["resume"] else "--session-id", t["session"]]
+    return argv
+
+
+def turn(stream, request, doors, expect, tree=TREE):
+    with open(TURN, encoding="utf-8") as fh:
+        t = json.load(fh)
+    with open(PROMPT, encoding="utf-8") as fh:
+        prompt = fh.read()
+    # read once: the run's credentials and prompt are the CLI's, not the agent's to find in /work
+    for path in (DOORS, PROMPT):
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+    cwd = os.path.join(tree, t["cwd"]) if t["cwd"] else tree
+    if not os.path.isdir(cwd):
+        stream.send({"job": "no-cwd", "detail": "the tree has no folder %s" % (t["cwd"] or "/")})
+        return 2
+    proc = subprocess.Popen(turn_argv(t, prompt), cwd=cwd, env=turn_env(os.environ, request, doors, expect["doorPorts"]),
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    tail = []
+
+    def drain():
+        for raw in proc.stderr:
+            tail.append(raw)
+            while sum(map(len, tail)) > STDERR_TAIL and len(tail) > 1:
+                tail.pop(0)
+    th = threading.Thread(target=drain, daemon=True)
+    th.start()
+    for raw in proc.stdout:
+        stream.send_line(raw)
+    rc = proc.wait()
+    th.join(10)
+    proc.stdout.close()
+    proc.stderr.close()
+    stream.send({"job": "cli-exit", "code": rc,
+                 "stderr": b"".join(tail).decode("utf-8", "replace")[-STDERR_TAIL:]})
+    return 0 if rc == 0 else 1
+
+
 # ------------------------------------------------------------------ main
 
 
@@ -487,6 +605,8 @@ def main():
     kind = request.get("kind")
     if kind == "selftest":
         return selftest(stream, request, doors, expect)
+    if kind == "turn":
+        return turn(stream, request, doors, expect)
     stream.send({"error": "this guest has no kind %r" % kind})
     return 2
 

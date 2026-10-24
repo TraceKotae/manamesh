@@ -210,3 +210,15 @@ the subscription, and everything it reads goes to Anthropic (ADR-0030).
   row `services_obsidianai-box` — a chat room's box and a headless lane's, hourly, at boot and after a
   landing that changes the box, each a self-test that asks no model — and `checks.obsidianai-box`.
   Nothing asks for a box before session 22.
+- **§2's tree, §6's way back and §7's ceiling, in the launcher — session 22's first landing, 2026-10-24**
+  ([[obsidianai-room-in-a-box]]). A request of kind `turn` carries the CLI's knobs — a tool the
+  profile does not name refused (§5) — and, after its line, the prompt and the vault copy as a tar,
+  which the box's own uid unpacks, regular files and folders alone, into a third share at `/tree`, on
+  msa2's disk. When the job runs to its end, the launcher hands the whole tree back on the socket as
+  data, packed by the box's uid with nothing followed, after the run's lines from squid's log; what is
+  taken from it is the worker's call. A turn that does not run to its end keeps its tree parked out of
+  every box's view, deleted with its conversation; a request of kind `end` deletes a conversation's
+  storage and parked trees as the box's uid, refused while a run is open. Every turn keeps the 4-hour
+  ceiling. Over the socket rather than through shared folders (Daniel: *"as recommended"*): root never
+  opens a file the box wrote, and the worker never opens a folder it wrote. The self-test hands its chat
+  box a tree and reads it back. No room's run asks for a turn before the second landing.

@@ -3,9 +3,11 @@
 
     render_profiles.py <vault-profiles.yaml>  >  profiles.json
 
-One entry a profile, by its id: the doors its box gets. A chat room — a profile with a Matrix room,
-`matrix_presence` unset or true — gets the way out (squid) and the gateway; a headless lane gets the
-gateway alone (ADR-0095 §4, Daniel 2026-10-13). The launcher takes a profile from this list and no
+One entry a profile, by its id: the doors its box gets, and the tools a turn there may be offered. A
+chat room — a profile with a Matrix room, `matrix_presence` unset or true — gets the way out (squid)
+and the gateway; a headless lane gets the gateway alone (ADR-0095 §4, Daniel 2026-10-13). The tools
+are the profile's own `tools` ([[obsidianai-lane-tools]]); the launcher refuses a turn that asks for
+one the profile does not name (ADR-0095 §5). The launcher takes a profile from this list and no
 other, so a profile is a box's only when obsidianai's own file names it. A file this cannot read
 whole fails the build, never a quiet skip.
 """
@@ -26,7 +28,10 @@ def render(profiles):
         presence = p.get("matrix_presence", True)
         if not isinstance(presence, bool):
             raise ValueError("%s: matrix_presence is not true or false" % p["id"])
-        out[p["id"]] = {"way_out": presence}
+        tools = p.get("tools", [])
+        if not isinstance(tools, list) or not all(isinstance(t, str) and t for t in tools):
+            raise ValueError("%s: tools is not a list of names" % p["id"])
+        out[p["id"]] = {"way_out": presence, "tools": tools}
     return out
 
 

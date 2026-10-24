@@ -9,11 +9,14 @@ self-test (app/obsidianai-box/job/box_job.py), which asks no model. The answer i
   THE BOX     started, ran its job and powered off by itself (`itself`, its job `success`); every one
               of the box's own checks ok — the user it runs as, the CLI at the pin and how it starts,
               the toolbox's commands and modules, loopback alone, a read-only root and settings, its
-              storage, bubblewrap whole, and a refusal at each door through the box's relays
+              storage, its tree, bubblewrap whole, and a refusal at each door through the box's relays
+  THE TREE    the chat box is handed a small tree, as a turn is handed the vault, and hands it back:
+              every file as sent, the one its self-test wrote, nothing skipped — the way in and the
+              way back a turn's work takes ([[obsidianai-room-in-a-box]]); the headless box gets none
   SQUID       its log names the chat box's run on a refused tunnel — the box's own name reached squid
   GATEWAY     its log names each box's run, and not one of their requests went on to the API
-  AFTER       nothing of either run left: its folder, its instance, its credentials in both doors'
-              files, a process naming it
+  AFTER       nothing of either run left: its folder, its tree, its instance, its credentials in both
+              doors' files, a process naming it
 
 THREE ANSWERS, never two (CLAUDE.md). Red at once. A look that could not see — the socket gave no
 answer at all (busy, or a launcher that crashed before it spoke, which msa2's failed-unit row sees),
@@ -22,16 +25,21 @@ hourly cadence) and red from the second. The row's heartbeat is the bound on a c
 run at all.
 
 WHAT THIS CANNOT SEE, named: that the CLI holds to the managed settings in a real turn — that takes
-a model (session 22's first turn); a box started by the worker (session 22); what the doors refuse in
-full (obsidianai-doors-check, every 15 minutes, and its row).
+a model (read once, in session 22's first turns on 2026-10-24: a Write to .claude/ refused); a turn
+the worker asks for (its room's own replies say how a run went); what the doors refuse in full
+(obsidianai-doors-check, every 15 minutes, and its row).
 """
 
 import argparse
+import base64
+import hashlib
+import io
 import json
 import os
 import secrets
 import socket
 import sys
+import tarfile
 import time
 
 import doors_check
@@ -41,15 +49,38 @@ DEFER_S = 3900          # an unread look is held once at the hourly cadence and 
 ANSWER_WAIT_S = 600     # a box's whole answer, its ceiling and its boot included
 AFTER_WAIT_S = 30       # the unit's cleanup, after the answer's last line
 SHAPES = ("chat", "headless")
+TREE_IN = "selftest-in.json"    # the names box_job.py's check_tree reads and writes
+TREE_OUT = "selftest-out.txt"
 
 
-def ask(socket_path, request, wait=ANSWER_WAIT_S):
-    """One request on the box's socket: (every line of the answer, why there is none)."""
+def selftest_tree(run):
+    """A small tree, as a turn is handed the vault: a nested folder, bytes of every value, a name
+    beyond ASCII, and the manifest the box reads them back against. (tar bytes, {path: bytes})."""
+    files = {
+        "vault/note.md": ("# %s\n" % run).encode(),
+        "vault/sub/dir/bytes.bin": bytes(range(256)) * 4,
+        "vault/Übersicht – ä.md": "Grüße\n".encode(),
+        "CLAUDE.md": b"the root's own\n",
+    }
+    manifest = {"files": {p: hashlib.sha256(b).hexdigest() for p, b in files.items()}}
+    files[TREE_IN] = json.dumps(manifest).encode()
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        for path in sorted(files):
+            info = tarfile.TarInfo(path)
+            info.size, info.mode = len(files[path]), 0o644
+            tar.addfile(info, io.BytesIO(files[path]))
+    return buf.getvalue(), files
+
+
+def ask(socket_path, request, body=b"", wait=ANSWER_WAIT_S):
+    """One request on the box's socket, and what it hands in after its line: (every line of the
+    answer, why there is none)."""
     try:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.settimeout(wait)
         s.connect(socket_path)
-        s.sendall((json.dumps(request) + "\n").encode())
+        s.sendall((json.dumps(request) + "\n").encode() + body)
         data = b""
         while True:
             chunk = s.recv(65536)
@@ -120,6 +151,44 @@ def judge_box(rows, shape, lines, error):
     return started[0]["seconds"] if started else None
 
 
+def judge_tree(rows, lines, sent, run):
+    """The chat box's tree on its way back: the launcher's {"tree"} lines and {"tree_end"}, read as a
+    worker reads them — whole, its digest, every file sent as it was sent, the self-test's own file,
+    nothing skipped."""
+    end = lines[-1] if lines and "end" in lines[-1] else {}
+    if end.get("tree") != "handed-back":
+        rows.red("tree-not-back", "the chat box's tree did not come back (%s)" % (end.get("tree") or "nothing said"))
+        return
+    pieces = [x["tree"] for x in lines if "tree" in x and isinstance(x["tree"], str) and "end" not in x]
+    tails = [x["tree_end"] for x in lines if "tree_end" in x]
+    if len(tails) != 1 or "error" in tails[0]:
+        rows.red("tree-end", "the chat box's tree ended %s" % (tails or "with no tree_end line"))
+        return
+    try:
+        data = b"".join(base64.b64decode(p, validate=True) for p in pieces)
+    except ValueError:
+        rows.red("tree-garbled", "the chat box's tree came back in a piece that is not base64")
+        return
+    tail = tails[0]
+    if len(data) != tail.get("bytes") or hashlib.sha256(data).hexdigest() != tail.get("sha256"):
+        rows.red("tree-digest", "the chat box's tree came back as %d bytes not matching its own end line" % len(data))
+        return
+    got = {}
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as tar:
+        for m in tar:
+            if m.isreg():
+                got[m.name] = tar.extractfile(m).read()
+    wrong = [p for p, b in sorted(sent.items()) if got.get(p) != b]
+    if wrong:
+        rows.red("tree-files", "the chat box's tree came back without %s as sent" % ", ".join(wrong[:5]))
+    elif got.get(TREE_OUT) != (run + "\n").encode():
+        rows.red("tree-written", "the chat box's tree came back without the file its self-test wrote")
+    elif tail.get("skipped"):
+        rows.red("tree-skipped", "the chat box's tree left out %d entries" % len(tail["skipped"]))
+    else:
+        rows.ok("the chat box's tree: %d files in, %d back with its own, %d bytes" % (len(sent), len(got), len(data)))
+
+
 def new_lines(path, mark):
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
@@ -184,6 +253,10 @@ def leftovers(a, run, run_cmd=None):
     left = []
     if os.path.lexists(os.path.join(a.runs, run)):
         left.append("its folder")
+    if os.path.lexists(os.path.join(a.trees, run)):
+        left.append("its tree")
+    if os.path.lexists(os.path.join(a.parked, run)):
+        left.append("a parked tree")
     if os.path.lexists(os.path.join(a.conversations, run)):
         left.append("its storage")
     for f in os.listdir(a.instances) if os.path.isdir(a.instances) else []:
@@ -248,10 +321,17 @@ def look(a, gatus_token, now=None, ask_fn=ask, post=None, run_cmd=None):
     profiles = {"chat": a.chat_profile, "headless": a.headless_profile}
     squid_mark, gw_mark = count_lines(a.squid_log), count_lines(a.gateway_log)
     answered = {}
+    tree, sent = selftest_tree(runs["chat"])
     for shape in SHAPES:
-        lines, error = ask_fn(a.socket, {"kind": "selftest", "profile": profiles[shape],
-                                         "conversation": runs[shape], "run": runs[shape]})
+        request = {"kind": "selftest", "profile": profiles[shape],
+                   "conversation": runs[shape], "run": runs[shape]}
+        body = b""
+        if shape == "chat":
+            request["tree_bytes"], body = len(tree), tree
+        lines, error = ask_fn(a.socket, request, body)
         answered[shape] = judge_box(rows, shape, lines, error) is not None
+        if shape == "chat" and answered[shape]:
+            judge_tree(rows, lines, {p: b for p, b in sent.items() if p != TREE_IN}, runs[shape])
     if answered["chat"]:
         judge_squid_log(rows, runs["chat"], a.squid_log, squid_mark)
     if any(answered.values()):
@@ -274,6 +354,8 @@ def parser():
     ap.add_argument("--logins", required=True, help="squid's file of run names")
     ap.add_argument("--standins", required=True, help="the gateway's map of run stand-ins")
     ap.add_argument("--runs", required=True)
+    ap.add_argument("--trees", required=True)
+    ap.add_argument("--parked", required=True)
     ap.add_argument("--conversations", required=True)
     ap.add_argument("--instances", required=True)
     ap.add_argument("--state", required=True)

@@ -4,11 +4,15 @@
 Called as `fake_box.py <role> <the program's own arguments…>` (the tests write a /bin/sh wrapper
 per program, so a build sandbox with no /usr/bin/env runs them too):
 
-  virtiofsd  makes the socket its --socket-path names and waits
+  virtiofsd  makes the socket its --socket-path names, notes its --shared-dir beside it (so the fake
+             guest can find its tree) and waits
   socat      makes the UNIX-LISTEN socket of its first argument and waits
   monitor    plays a guest: FAKE_SCENARIO says which, FAKE_STREAM_PORT where its job's stream is
 
-The scenarios: ok, no-start, leaves, mute, no-poweroff, hangs, long-line, forged-end, fails.
+The scenarios: ok, no-start, leaves, mute, no-poweroff, hangs, long-line, forged-end, fails — and
+for a turn (work/turn.json there): turn, which reads its prompt and turn, writes into its tree and
+logs a fetch under its run's name to FAKE_SQUID_LOG, and turn-odd, which leaves a link, a hard link,
+a fifo and an unreadable file in its tree as well. A self-test handed a tree writes its out-file.
 """
 
 import json
@@ -34,6 +38,8 @@ def make_socket(path):
 
 def virtiofsd(argv):
     path = argv[argv.index("--socket-path") + 1]
+    with open(path + ".dir", "w", encoding="utf-8") as fh:
+        fh.write(argv[argv.index("--shared-dir") + 1])
     _keep = make_socket(path)
     wait_forever()
 
@@ -42,6 +48,42 @@ def socat(argv):
     path = argv[0].split(":", 1)[1].split(",", 1)[0]
     _keep = make_socket(path)
     wait_forever()
+
+
+def tree_dir():
+    with open("run/virtiofs-tree.sock.dir", encoding="utf-8") as fh:
+        return fh.read()
+
+
+def play_turn(s, scenario):
+    """What a turn's job does with its tree, as far as the launcher can tell."""
+    with open("work/turn.json", encoding="utf-8") as fh:
+        turn = json.load(fh)
+    with open("work/prompt.txt", encoding="utf-8") as fh:
+        prompt = fh.read()
+    with open("work/request.json", encoding="utf-8") as fh:
+        run = json.load(fh)["run"]
+    tree = tree_dir()
+    cwd = os.path.join(tree, turn["cwd"]) if turn["cwd"] else tree
+    with open(os.path.join(cwd, "written.md"), "w", encoding="utf-8") as fh:
+        fh.write(prompt)
+    s.sendall(json.dumps({"type": "system", "subtype": "init", "tools": turn["tools"]}).encode() + b"\n")
+    s.sendall(json.dumps({"type": "result", "subtype": "success", "result": "done"}).encode() + b"\n")
+    log = os.environ.get("FAKE_SQUID_LOG")
+    if log:
+        with open(log, "a", encoding="utf-8") as fh:
+            fh.write("2026-10-24T09:00:00.000Z %s 172.30.0.1 CONNECT example.org:443 200 "
+                     "TCP_TUNNEL/HIER_DIRECT 93.184.215.14:443 100 200\n" % run)
+            fh.write("2026-10-24T09:00:01.000Z other-run 172.30.0.1 CONNECT example.net:443 200 "
+                     "TCP_TUNNEL/HIER_DIRECT 93.184.215.15:443 100 200\n")
+    if scenario == "turn-odd":
+        os.symlink("/etc/passwd", os.path.join(cwd, "link"))
+        os.link(os.path.join(cwd, "written.md"), os.path.join(cwd, "hard.md"))
+        os.mkfifo(os.path.join(cwd, "fifo"))
+        secret = os.path.join(cwd, "unreadable.md")
+        with open(secret, "w", encoding="utf-8") as fh:
+            fh.write("x")
+        os.chmod(secret, 0)
 
 
 def monitor(_argv):
@@ -67,14 +109,21 @@ def monitor(_argv):
         sys.exit(6)
     if scenario == "hangs":
         wait_forever()
-    if scenario == "long-line":
+    if os.path.exists("work/turn.json"):
+        play_turn(s, scenario)
+    elif scenario == "long-line":
         s.sendall(b"x" * (2 << 20) + b"\n")
     elif scenario == "forged-end":
         s.sendall(b'{"end":"itself","job":"success exited 0"}\n')
     else:
         for i in range(3):
             s.sendall(json.dumps({"check": "c%d" % i, "state": "ok"}).encode() + b"\n")
-    result = "failed exited 1" if scenario == "fails" else "success exited 0"
+        with open("work/request.json", encoding="utf-8") as fh:
+            request = json.load(fh)
+        if request.get("tree"):
+            with open(os.path.join(tree_dir(), "selftest-out.txt"), "w", encoding="utf-8") as fh:
+                fh.write(request["run"] + "\n")
+    result = "failed exited 1" if scenario in ("fails", "turn-fails") else "success exited 0"
     with open("work/job.exit", "w", encoding="utf-8") as fh:
         fh.write(result + "\n")
     s.close()

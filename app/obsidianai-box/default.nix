@@ -21,8 +21,8 @@ let
   # ADR-0095 §3, read-only in the guest's /etc: the Bash sandbox required and whole — a command it
   # cannot sandbox does not run, and the weaker nested mode is never asked for; hooks and MCP servers
   # from this file alone (it names none); the file tools refused .claude/ and .mcp.json wherever the
-  # agent can write — its run's folder and its conversation's storage. A deny rule holds in every
-  # mode, bypassPermissions included, and an Edit rule refuses the Write tool as well (the rig's
+  # agent can write — its run's folder, its tree and its conversation's storage. A deny rule holds in
+  # every mode, bypassPermissions included, and an Edit rule refuses the Write tool as well (the rig's
   # session 8, T5). bypassPermissions itself stays the worker's flag, as today.
   settings = {
     allowManagedHooksOnly = true;
@@ -31,12 +31,14 @@ let
       ".claude/**"
       "**/.claude/**"
       "//work/**/.claude/**"
+      "//tree/**/.claude/**"
       "//conv/**/.claude/**"
       "~/.claude/**"
       "~/.claude.json"
       ".mcp.json"
       "**/.mcp.json"
       "//work/**/.mcp.json"
+      "//tree/**/.mcp.json"
       "//conv/**/.mcp.json"
     ];
     sandbox = {

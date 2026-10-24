@@ -1,9 +1,13 @@
 """The self-test's look and the profile list, every branch, against canned answers (checks.obsidianai-box)."""
 
 import argparse
+import base64
+import hashlib
+import io
 import json
 import os
 import shutil
+import tarfile
 import tempfile
 import unittest
 
@@ -139,9 +143,10 @@ class After(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         t = self.tmp
-        for d in ("runs", "conversations", "instances"):
+        for d in ("runs", "trees", "parked", "conversations", "instances"):
             os.mkdir(os.path.join(t, d))
-        self.a = argparse.Namespace(runs=os.path.join(t, "runs"), conversations=os.path.join(t, "conversations"),
+        self.a = argparse.Namespace(runs=os.path.join(t, "runs"), trees=os.path.join(t, "trees"),
+                                    parked=os.path.join(t, "parked"), conversations=os.path.join(t, "conversations"),
                                     instances=os.path.join(t, "instances"), logins=os.path.join(t, "logins"),
                                     standins=os.path.join(t, "standins"))
 
@@ -158,6 +163,8 @@ class After(unittest.TestCase):
 
     def test_each_leftover(self):
         os.mkdir(os.path.join(self.a.runs, "r1"))
+        os.mkdir(os.path.join(self.a.trees, "r1"))
+        os.mkdir(os.path.join(self.a.parked, "r1"))
         os.mkdir(os.path.join(self.a.conversations, "r1"))
         with open(os.path.join(self.a.instances, "1-2-3.json"), "w") as fh:
             json.dump({"run": "r1"}, fh)
@@ -167,8 +174,8 @@ class After(unittest.TestCase):
             fh.write('"Bearer abc" r1;\n')
         rows = self.judged(pgrep=(0, "123\n456\n", ""))
         text = rows.rows[0][2]
-        for what in ("its folder", "its storage", "an instance", "squid's login", "the gateway's stand-in",
-                     "2 process(es)"):
+        for what in ("its folder", "its tree", "a parked tree", "its storage", "an instance", "squid's login",
+                     "the gateway's stand-in", "2 process(es)"):
             self.assertIn(what, text)
 
     def test_processes_that_could_not_be_looked_for_are_unread(self):
@@ -196,19 +203,20 @@ class Look(unittest.TestCase):
     def test_a_whole_look_pushes_once(self):
         tmp = tempfile.mkdtemp()
         try:
-            for d in ("runs", "conversations", "instances"):
+            for d in ("runs", "trees", "parked", "conversations", "instances"):
                 os.mkdir(os.path.join(tmp, d))
             squid, gw = os.path.join(tmp, "squid.log"), os.path.join(tmp, "gw.log")
             open(squid, "w").close()
             open(gw, "w").close()
             a = argparse.Namespace(socket="x", chat_profile="daily", headless_profile="briefing", squid_log=squid,
                                    gateway_log=gw, logins=os.path.join(tmp, "l"), standins=os.path.join(tmp, "s"),
-                                   runs=os.path.join(tmp, "runs"), conversations=os.path.join(tmp, "conversations"),
+                                   runs=os.path.join(tmp, "runs"), trees=os.path.join(tmp, "trees"),
+                                   parked=os.path.join(tmp, "parked"), conversations=os.path.join(tmp, "conversations"),
                                    instances=os.path.join(tmp, "instances"), state=os.path.join(tmp, "state.json"),
                                    push_url="http://gatus.invalid/x", push_token_file="t")
             asked, pushed = [], []
 
-            def fake_ask(_sock, req):
+            def fake_ask(_sock, req, body=b""):
                 asked.append(req)
                 with open(gw, "a") as fh:
                     for _ in range(2):
@@ -216,6 +224,11 @@ class Look(unittest.TestCase):
                 if req["profile"] == "daily":
                     with open(squid, "a") as fh:
                         fh.write("t %s 1.2.3.4 CONNECT 10.0.0.1:443 403 TCP_DENIED/NONE -:- 1 2\n" % req["run"])
+                if req["profile"] == "daily":
+                    self.assertEqual(len(body), req["tree_bytes"])
+                    return back(answer("x"), body, req["run"]), None
+                self.assertEqual(body, b"")
+                self.assertNotIn("tree_bytes", req)
                 return answer("x"), None
             out = box_check.look(a, "tok", now=1000, ask_fn=fake_ask, post=lambda *args: pushed.append(args),
                                  run_cmd=lambda argv, t, stdin=None: (1, "", ""))
@@ -228,16 +241,84 @@ class Look(unittest.TestCase):
             shutil.rmtree(tmp)
 
 
+def back(lines, body, run, out=None, skipped=()):
+    """A chat box's answer with the tree it was sent handed back, as the launcher hands it: the
+    files sent, the self-test's own out-file, then the end."""
+    with tarfile.open(fileobj=io.BytesIO(body)) as tar:
+        files = {m.name: tar.extractfile(m).read() for m in tar if m.isreg()}
+    files[box_check.TREE_OUT] = (run + "\n").encode() if out is None else out
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        for path in sorted(files):
+            info = tarfile.TarInfo(path)
+            info.size = len(files[path])
+            tar.addfile(info, io.BytesIO(files[path]))
+    data = buf.getvalue()
+    pieces = [{"tree": base64.b64encode(data[i:i + 4096]).decode()} for i in range(0, len(data), 4096)]
+    end = dict(lines[-1], tree="handed-back")
+    return lines[:-1] + pieces + [{"tree_end": {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+                                                "members": len(files), "skipped": list(skipped)}}, end]
+
+
+class Tree(unittest.TestCase):
+    def setUp(self):
+        self.body, files = box_check.selftest_tree("r1")
+        self.sent = {p: b for p, b in files.items() if p != box_check.TREE_IN}
+
+    def judged(self, lines):
+        rows = doors_check.Rows()
+        box_check.judge_tree(rows, lines, self.sent, "r1")
+        return [(s, k) for s, k, _ in rows.rows]
+
+    def test_as_it_should_be(self):
+        self.assertEqual(self.judged(back(answer("chat"), self.body, "r1")), [("ok", None)])
+
+    def test_the_tree_sent_names_bytes_beyond_ascii_and_a_manifest(self):
+        with tarfile.open(fileobj=io.BytesIO(self.body)) as tar:
+            names = tar.getnames()
+        self.assertIn("vault/Übersicht – ä.md", names)
+        self.assertIn(box_check.TREE_IN, names)
+
+    def test_not_back(self):
+        self.assertEqual(self.judged(answer("chat")), [("red", "tree-not-back")])
+
+    def test_a_file_changed_on_the_way(self):
+        lines = back(answer("chat"), self.body, "r1")
+        self.sent["CLAUDE.md"] = b"something else"
+        self.assertEqual(self.judged(lines), [("red", "tree-files")])
+
+    def test_the_out_file_missing(self):
+        self.assertEqual(self.judged(back(answer("chat"), self.body, "r1", out=b"")), [("red", "tree-written")])
+
+    def test_skipped(self):
+        lines = back(answer("chat"), self.body, "r1", skipped=[{"path": "x", "why": "Permission denied"}])
+        self.assertEqual(self.judged(lines), [("red", "tree-skipped")])
+
+    def test_a_digest_that_does_not_match(self):
+        lines = back(answer("chat"), self.body, "r1")
+        lines[-2]["tree_end"]["sha256"] = "0" * 64
+        self.assertEqual(self.judged(lines), [("red", "tree-digest")])
+
+    def test_an_error_at_the_end(self):
+        lines = answer("chat")
+        lines.insert(-1, {"tree_end": {"error": "too-large"}})
+        lines[-1]["tree"] = "handed-back"
+        self.assertEqual(self.judged(lines), [("red", "tree-end")])
+
+
 class Profiles(unittest.TestCase):
-    def test_chat_rooms_get_the_way_out(self):
-        got = render_profiles.render([{"id": "daily"}, {"id": "briefing", "matrix_presence": False},
+    def test_chat_rooms_get_the_way_out_and_each_its_tools(self):
+        got = render_profiles.render([{"id": "daily", "tools": ["Bash", "Read"]},
+                                      {"id": "briefing", "matrix_presence": False, "tools": ["Read"]},
                                       {"id": "dnd", "matrix_presence": True}])
-        self.assertEqual(got, {"daily": {"way_out": True}, "briefing": {"way_out": False},
-                               "dnd": {"way_out": True}})
+        self.assertEqual(got, {"daily": {"way_out": True, "tools": ["Bash", "Read"]},
+                               "briefing": {"way_out": False, "tools": ["Read"]},
+                               "dnd": {"way_out": True, "tools": []}})
 
     def test_what_it_cannot_read_whole_fails(self):
         for bad in (None, [], [{"name": "x"}], [{"id": "a"}, {"id": "a"}],
-                    [{"id": "a", "matrix_presence": "no"}]):
+                    [{"id": "a", "matrix_presence": "no"}], [{"id": "a", "tools": "Bash"}],
+                    [{"id": "a", "tools": [""]}]):
             with self.subTest(bad):
                 self.assertRaises(ValueError, render_profiles.render, bad)
 
@@ -254,6 +335,8 @@ class Profiles(unittest.TestCase):
         self.assertFalse(got["briefing"]["way_out"])
         self.assertEqual(sorted(k for k, v in got.items() if v["way_out"]),
                          ["daily", "dnd", "infra", "research_de"])
+        self.assertIn("WebFetch", got["research_de"]["tools"])
+        self.assertNotIn("Bash", got["briefing"]["tools"])
 
 
 class Msa2(unittest.TestCase):
@@ -269,8 +352,11 @@ class Msa2(unittest.TestCase):
         with open(self.cfg_path) as fh:
             cfg = json.load(fh)
         for key in ("guest", "box_uid", "cpus", "memory", "stream_port", "door_ports", "doors", "profiles",
-                    "runs", "instances", "locks", "conversations", "kinds", "start_limit", "listed_limit", "tools"):
+                    "runs", "instances", "locks", "conversations", "trees", "parked", "squid_log", "kinds",
+                    "prompt_max", "tree_max", "start_limit", "listed_limit", "tools"):
             self.assertIn(key, cfg)
+        self.assertEqual(sorted(cfg["kinds"]), ["end", "selftest", "turn"])
+        self.assertEqual(cfg["kinds"]["turn"]["ceiling"], 4 * 3600)     # ADR-0095 §7
         for f in ("kernel", "initrd", "store.erofs", "cmdline"):
             self.assertTrue(os.path.exists(os.path.join(cfg["guest"], f)), f)
         for tool, path in cfg["tools"].items():
@@ -288,6 +374,9 @@ class Msa2(unittest.TestCase):
         self.assertTrue(profiles[a.chat_profile]["way_out"])
         self.assertFalse(profiles[a.headless_profile]["way_out"])
         self.assertEqual(a.runs, cfg["runs"])
+        self.assertEqual(a.trees, cfg["trees"])
+        self.assertEqual(a.parked, cfg["parked"])
+        self.assertEqual(a.squid_log, cfg["squid_log"])
         self.assertEqual(a.instances, cfg["instances"])
         self.assertEqual(a.conversations, cfg["conversations"])
         self.assertEqual(a.logins, cfg["doors"]["squid"]["logins"])

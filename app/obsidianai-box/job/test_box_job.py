@@ -4,7 +4,13 @@ What needs the guest itself — bubblewrap, the CLI, the doors through their rel
 self-test on msa2 (hosts/msa2/obsidianai-box/box_check.py); here each answer it can get is judged.
 """
 
+import hashlib
+import json
+import os
+import shutil
 import socket
+import sys
+import tempfile
 import threading
 import unittest
 
@@ -181,6 +187,152 @@ class Ask(unittest.TestCase):
         self.assertIn("Proxy-Authorization: Basic ", job.connect_head("h:443", "run:pw"))
         self.assertNotIn("Proxy-Authorization", job.connect_head("h:443"))
         self.assertIn("Authorization: Bearer s", job.get_head("/v1/messages", "s"))
+
+
+
+TURN = {"model": "opus", "effort": "max", "max_turns": 500, "tools": ["Bash", "Read"],
+        "session": "123e4567-e89b-12d3-a456-426614174000", "resume": False, "cwd": "vault"}
+PORTS = {"squid": 3128, "gateway": 8081}
+FAKE_CLAUDE = """#!%s
+import json, os, sys
+print(json.dumps({"type": "system", "subtype": "init", "argv": sys.argv[1:], "cwd": os.getcwd(),
+                  "env": {k: os.environ.get(k) for k in ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL",
+                          "HTTPS_PROXY", "https_proxy", "NO_PROXY", "ALL_PROXY")}}))
+sys.stderr.write("a warning\\n")
+print("")
+print(json.dumps({"type": "result", "subtype": "success", "result": "done"}))
+sys.exit(int(os.environ.get("FAKE_CLAUDE_EXIT", "0")))
+"""
+
+
+class Turn(unittest.TestCase):
+    """The agent's turn, with a stand-in `claude` on the PATH: what the CLI is handed, and what goes
+    to the host."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.saved = (job.TURN, job.PROMPT, job.DOORS, os.environ.get("PATH"), dict(os.environ))
+        bin_dir = os.path.join(self.tmp, "bin")
+        os.mkdir(bin_dir)
+        with open(os.path.join(bin_dir, "claude"), "w") as fh:
+            fh.write(FAKE_CLAUDE % sys.executable)
+        os.chmod(os.path.join(bin_dir, "claude"), 0o755)
+        os.environ["PATH"] = bin_dir + os.pathsep + os.environ.get("PATH", "")
+        os.environ["HTTPS_PROXY"] = "http://from-the-guest:1"      # the guest's own: never handed on
+        job.TURN, job.PROMPT, job.DOORS = (os.path.join(self.tmp, n) for n in ("turn.json", "prompt.txt", "doors.json"))
+        self.tree = os.path.join(self.tmp, "tree")
+        os.makedirs(os.path.join(self.tree, "vault"))
+
+    def tearDown(self):
+        job.TURN, job.PROMPT, job.DOORS, _path, env = self.saved
+        os.environ.clear()
+        os.environ.update(env)
+        shutil.rmtree(self.tmp)
+
+    def run_turn(self, turn=TURN, squid=True, exit_code=0):
+        with open(job.TURN, "w") as fh:
+            json.dump(turn, fh)
+        with open(job.PROMPT, "w") as fh:
+            fh.write("Grüße – the prompt")
+        doors = {"squid": "run-1:pw" if squid else None, "standin": "sk-ant-oat01-BOX-run-1-x"}
+        with open(job.DOORS, "w") as fh:
+            json.dump(doors, fh)
+        os.environ["FAKE_CLAUDE_EXIT"] = str(exit_code)
+        a, b = socket.socketpair()
+        rc = job.turn(job.Stream(a), {"run": "run-1", "doors": {"squid": squid, "gateway": True}},
+                      doors, {"doorPorts": PORTS}, tree=self.tree)
+        a.close()
+        data = b""
+        while True:
+            chunk = b.recv(65536)
+            if not chunk:
+                break
+            data += chunk
+        b.close()
+        return rc, [json.loads(x) for x in data.decode().splitlines()]
+
+    def test_the_cli_as_the_worker_starts_it(self):
+        rc, lines = self.run_turn()
+        self.assertEqual(rc, 0)
+        init = lines[0]
+        self.assertEqual(init["argv"][:2], ["-p", "Grüße – the prompt"])
+        argv = init["argv"]
+        for flag, value in (("--model", "opus"), ("--effort", "max"), ("--max-turns", "500"),
+                            ("--permission-mode", "bypassPermissions"), ("--tools", "Bash,Read"),
+                            ("--session-id", TURN["session"])):
+            self.assertEqual(argv[argv.index(flag) + 1], value)
+        self.assertNotIn("--resume", argv)
+        self.assertEqual(init["cwd"], os.path.join(self.tree, "vault"))
+        env = init["env"]
+        self.assertEqual(env["CLAUDE_CODE_OAUTH_TOKEN"], "sk-ant-oat01-BOX-run-1-x")
+        self.assertEqual(env["ANTHROPIC_BASE_URL"], "http://127.0.0.1:8081")
+        self.assertEqual(env["HTTPS_PROXY"], "http://run-1:pw@127.0.0.1:3128")
+        self.assertEqual(env["https_proxy"], env["HTTPS_PROXY"])
+        self.assertEqual(env["NO_PROXY"], "127.0.0.1,localhost")
+        self.assertEqual(lines[1]["type"], "result")             # the empty line was not sent
+        self.assertEqual((lines[-1]["job"], lines[-1]["code"]), ("cli-exit", 0))
+        self.assertIn("a warning", lines[-1]["stderr"])
+        # read once and gone: the credentials and the prompt are not the agent's to find in /work
+        self.assertFalse(os.path.exists(job.DOORS) or os.path.exists(job.PROMPT))
+
+    def test_a_resumed_conversation_and_no_tools(self):
+        rc, lines = self.run_turn(dict(TURN, resume=True, tools=[], effort=None, cwd=""))
+        argv = lines[0]["argv"]
+        self.assertEqual(argv[argv.index("--resume") + 1], TURN["session"])
+        self.assertNotIn("--session-id", argv)
+        self.assertNotIn("--effort", argv)
+        self.assertEqual(argv[argv.index("--tools") + 1], "")
+        self.assertEqual(lines[0]["cwd"], self.tree)
+
+    def test_a_box_with_no_way_out_names_none(self):
+        rc, lines = self.run_turn(squid=False)
+        env = lines[0]["env"]
+        self.assertIsNone(env["HTTPS_PROXY"])
+        self.assertIsNone(env["https_proxy"])
+        self.assertIsNone(env["NO_PROXY"])
+
+    def test_the_job_ends_as_the_cli_did(self):
+        rc, lines = self.run_turn(exit_code=1)
+        self.assertEqual((rc, lines[-1]["code"]), (1, 1))
+
+    def test_a_cwd_the_tree_does_not_have(self):
+        rc, lines = self.run_turn(dict(TURN, cwd="nowhere"))
+        self.assertEqual((rc, lines[-1]["job"]), (2, "no-cwd"))
+
+
+class Tree(unittest.TestCase):
+    def setUp(self):
+        self.tree = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.tree)
+
+    def put(self, files):
+        for rel, data in files.items():
+            os.makedirs(os.path.dirname(os.path.join(self.tree, rel)), exist_ok=True)
+            with open(os.path.join(self.tree, rel), "wb") as fh:
+                fh.write(data)
+        manifest = {"files": {rel: hashlib.sha256(data).hexdigest() for rel, data in files.items()}}
+        with open(os.path.join(self.tree, job.TREE_IN), "w") as fh:
+            json.dump(manifest, fh)
+
+    def test_read_back_and_one_written(self):
+        self.put({"vault/a.md": b"a", "vault/sub/b.bin": bytes(range(256))})
+        state, _detail = job.check_tree({"tree": True, "run": "r1"}, self.tree)
+        self.assertEqual(state, "ok")
+        with open(os.path.join(self.tree, job.TREE_OUT)) as fh:
+            self.assertEqual(fh.read(), "r1\n")
+
+    def test_a_file_that_is_not_as_sent(self):
+        self.put({"vault/a.md": b"a"})
+        with open(os.path.join(self.tree, "vault/a.md"), "wb") as fh:
+            fh.write(b"b")
+        self.assertEqual(job.check_tree({"tree": True, "run": "r1"}, self.tree)[0], "red")
+
+    def test_no_tree_handed_in_sees_an_empty_one(self):
+        self.assertEqual(job.check_tree({"tree": False, "run": "r1"}, self.tree)[0], "ok")
+        open(os.path.join(self.tree, "x"), "w").close()
+        self.assertEqual(job.check_tree({"tree": False, "run": "r1"}, self.tree)[0], "red")
 
 
 if __name__ == "__main__":

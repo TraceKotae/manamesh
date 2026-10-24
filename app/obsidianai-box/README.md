@@ -14,8 +14,11 @@ has no network card. It reaches two things, each through a relay on msa2 over it
 way to the public web ([`app/obsidianai-squid`](../obsidianai-squid/README.md)), and the gateway that
 holds the subscription token so that no box does ([`app/obsidianai-gateway`](../obsidianai-gateway/README.md)).
 
-**Nothing asks for a box yet** (2026-10-23): until session 22 of [[obsidianai-agent-sandbox]] the
-worker runs the agent in its container as before, and the box's one user is its self-test.
+**The launcher runs a turn; the worker does not ask for one yet** (2026-10-24): the box takes the
+agent's turn — its prompt, the vault copy it works on, the copy handed back — since the first landing
+of session 22 of [[obsidianai-agent-sandbox]]; until its second sends the Research room there, the
+worker runs the agent in its container as before, and the box's users are its self-test and the
+session's hand-fired turns.
 
 ## What a box is
 
@@ -34,10 +37,12 @@ worker runs the agent in its container as before, and the box's one user is its 
   of `/etc` — Claude Code's Bash sandbox required and whole (never the weaker nested mode), hooks and
   MCP servers from that file alone, the file tools refused `.claude/` and `.mcp.json` wherever the
   agent can write. Telemetry is off for every CLI the job starts.
-- **Its folders**, each a share: `/work`, the run's own — its request, its two credentials, and what
-  it works on — gone with the run; and `/conv`, the conversation's storage, which is the agent's home
-  and its `/tmp` and outlives the box — until `!end` or the 30-day cleanup (session 22's), with no cap.
-  A self-test's storage is new and goes with it.
+- **Its folders**, each a share: `/work`, the run's own — its request, its two credentials, a turn's
+  prompt and knobs — in msa2's memory and gone with the run; `/tree`, the copy of the vault the run
+  works on, which the worker hands in and gets back as data (below), on msa2's disk; and `/conv`, the
+  conversation's storage, which is the agent's home and its `/tmp` and outlives the box — until the
+  conversation's `end` request (`!end`, the 30-day cleanup), with no cap. A self-test's storage is new
+  and goes with it. The job reads its credentials and prompt once and deletes them from `/work`.
 - **Its size**: 4 processors and 8 GiB (Daniel: *"as recommended or higher. we have ram
   available."*); the host gets back what the guest never touched — a turn measured 0.5–0.7 GiB in
   the rig. The slice caps the boxes at four of them, the self-test's included. From the monitor's
@@ -60,23 +65,40 @@ protocol:
 
 1. **A request** on `/run/obsidianai-box-socket/box.sock` — root on msa2, or the obsidianai worker
    unit, whose group `obsidianai-box-client` the socket admits; the api unit runs as the same user
-   without it. One line of JSON: a kind (`selftest`, and the agent's turn from session 22), a profile
-   from the list the flake renders from obsidianai's vault profiles, and a conversation and a run
-   named by ids of a fixed shape — never a path. Anything else is refused, and why.
+   without it. One line of JSON: a kind — `selftest`, `turn` (the agent's turn) or `end` (a
+   conversation's storage deleted; no box) — a profile from the list the flake renders from
+   obsidianai's vault profiles, which says the box's doors and the tools a turn may be offered, and a
+   conversation and a run named by ids of a fixed shape — never a path. A turn adds the CLI's knobs
+   (model, effort, turns, tools, the conversation's session and whether it resumes, the folder it
+   stands in) and the sizes of what follows the line: its prompt, then the tree as a tar — regular
+   files and folders alone, unpacked as the box's uid. A tool the profile does not name, a body
+   shorter than announced, a link in the tree, anything else unknown: refused, and why.
 2. **The launcher** (root, one per request) writes the run's credentials into the doors' own files —
    a squid login for a chat room's box, a gateway stand-in for every box — makes the run's folders and
    gives them to the box's uid, 2100, which has no account. As 2100 it starts a share daemon per
    folder, a relay per door (a headless lane's box gets no squid relay), and the monitor. Its unit
    fences them all: no address but the two doors', no device but `/dev/kvm`, the system read-only.
 3. **The answer** streams back as JSON lines — the launcher's events, each line of the box's carried
-   as data, and one end line: `itself`, `outside`, `no-start`, `failed` or `refused`.
+   as data (a turn's are the CLI's own stream-json), then, once the box is off: for a turn with the
+   way out, squid's lines under the run's name (`fetched`, `null` when the log could not be read);
+   the tree, when the job ran to its end — the whole of `/tree` as the box left it, packed by the
+   box's uid with nothing followed (links, hard links and fifos named as what they are), in base64
+   pieces and a `tree_end` with its size, digest and what could not be read; and one end line:
+   `itself`, `outside`, `no-start`, `failed`, `refused` — or `ended` for an `end`. What the worker
+   takes from the tree is its own call (ADR-0095 §6).
 4. **After it**, however it ended, `cleanup` (the unit's `ExecStopPost`) drops both credentials and
-   deletes the run's folder — what the box wrote is deleted as the box's uid, so nothing it left
-   behind is followed with root's rights.
+   deletes the run's folder and tree — what the box wrote is deleted as the box's uid, so nothing it
+   left behind is followed with root's rights. **A turn that did not run to its end** — a job that
+   failed, the 4-hour ceiling, the asker gone — **keeps its tree, parked** in
+   `/var/lib/obsidianai-box/parked/<conversation>/<run>`, out of every box's view, until the
+   conversation's `end` deletes it with the storage (§6); nothing of it is committed. A tree the
+   agent never had — a box that did not start — is deleted.
 
 The unit fails only when the box could not be given (`no-start`, `failed`), so msa2's failed-unit row
-sees a broken box and never a refused request. One run at a time within a conversation (a lock); the
-socket admits four connections.
+sees a broken box and never a refused request. One run at a time within a conversation (a lock, let go
+when the run is over; an `end` is refused while one is open); the socket admits four connections, an
+`end` among them. A turn's ceiling is 4 hours (§7); the 60 minutes after its first answer are session
+23's.
 
 ## Is it working?
 
@@ -84,8 +106,10 @@ socket admits four connections.
 a chat room's and a headless lane's — hourly, at boot and three minutes after every switch of msa2's
 system (a landing that changes the box among them), each running its self-test, which asks no model: the box's user, its CLI and how it starts,
 the template's commands and modules, loopback alone, a read-only root and settings, its storage,
-bubblewrap whole, and a refusal at each door through its relays — and from msa2's side the doors' logs
-naming each run, nothing sent on to the API, and nothing of either run left. Its header
+bubblewrap whole, and a refusal at each door through its relays; the chat box is handed a small tree
+and hands it back with the file it wrote, as a turn's vault copy travels — and from msa2's side the
+doors' logs naming each run, nothing sent on to the API, and nothing of either run left, no tree and
+no parked one. Its header
 (`hosts/msa2/obsidianai-box/box_check.py`) names what it cannot see.
 
 On msa2:
