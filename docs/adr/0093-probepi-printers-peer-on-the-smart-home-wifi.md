@@ -293,4 +293,9 @@ after it gave up on the old one — the collision the turns remove. Rejected: de
 Pi 3, by Daniel's word; msa2 reaching the cameras through the printers' Network — a grant into
 `printers` and the codes on msa2, as #2 has it; the stream on 8733 through pihealth-server — a grant
 whose name says facts would carry live video, and the facts server the codes; a second session beside a
-still — what froze the stream. Task: [[printer-camera-relay]].)*
+still — what froze the stream. **Landed 2026-10-24** as manamesh !1316 (`145a7cd1`; watchpi's reconcile
+wrote the one policy at 15:46Z, every other object unchanged) and architecture/probepi !15 (`a425bf9c`,
+booted through its trial at 15:53Z). **Fired:** from msa2, both cameras at once through the relay for
+270 s — the H2D at 30 pictures a second with its delay flat, the A1's JPEGs as they came — the reader's
+stills that fell due skipped, `paused — watched live`, and taken a second after msa2 hung up; NixMain
+answered nothing on the port. Task: [[printer-camera-relay]].)*
