@@ -166,6 +166,15 @@ resource "netbird_group" "frd_milo_laptop" { # Milo's laptop
   lifecycle { create_before_destroy = true }
 }
 
+# jonas-* — the SIXTH FRIEND (2026-10-25; new-user-onboarding.md): one PC, the D&D sites
+# audience. Identity only, like every frd_* group — capability lands declaratively in PR-2
+# (acc_* .peers) once the PC has enrolled and its peer name is known; until then the device
+# is INERT.
+resource "netbird_group" "frd_jonas_mainpc" { # Jonas's PC
+  name = "frd_jonas_mainpc"
+  lifecycle { create_before_destroy = true }
+}
+
 # --- Capability groups: what a peer MAY REACH (policy sources; suffix = target) ---
 resource "netbird_group" "srv_acc_nas_nfs" { # -> host_nas:2049
   name = "srv_acc_nas_nfs"

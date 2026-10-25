@@ -219,6 +219,13 @@ output "setup_key_milo_laptop" {
   sensitive = true
 }
 
+# jonas — the sixth friend (2026-10-25, the D&D sites audience). Read on the Pi
+# (`sudo manamesh-tofu output -raw setup_key_jonas_mainpc`), handed over out-of-band.
+output "setup_key_jonas_mainpc" {
+  value     = netbird_setup_key.jonas_mainpc.key
+  sensitive = true
+}
+
 # ntfy — Phase 9 (ADR-0033). Read on the Pi (`sudo manamesh-tofu output -raw setup_key_ntfy`)
 # after the identity applies, then placed into app/ntfy/secrets.yaml (sops) for the pod deploy.
 output "setup_key_ntfy" {
