@@ -137,6 +137,22 @@ class MatrixBot:
         Returns None if the room is not bound to any profile (drop event)."""
         return get_profile_by_room(self.vault_profiles, room.room_id)
 
+    def _from_owner(self, room: nio.MatrixRoom, event: nio.Event) -> bool:
+        """Every inbound handler's first question: the bot acts for one account, its owner's
+        (MATRIX_OWNER_ID — the account its rooms invite at PL 100), and a message, a voice note,
+        a file or a `!` command from any other does nothing ([[obsidianai-api-door-closed]],
+        ADR-0030 amended 2026-10-25). Its own events come back through sync and stop here
+        silently; anyone else's leaves a line."""
+        if event.sender == self.settings.matrix_user_id:
+            return False
+        if event.sender == self.settings.matrix_owner_id:
+            return True
+        logger.warning(
+            "Dropped an event from %s in %s: the bot acts for %s alone",
+            event.sender, room.room_id, self.settings.matrix_owner_id,
+        )
+        return False
+
     async def start(self) -> None:
         """Set up callbacks. The bot also auto-accepts invitations to
         any room that matches a configured profile's matrix_room_id —
@@ -578,7 +594,7 @@ class MatrixBot:
     ) -> None:
         if not self._initial_sync_done:
             return
-        if event.sender == self.settings.matrix_user_id:
+        if not self._from_owner(room, event):
             return
 
         text = event.body.strip()
@@ -750,7 +766,7 @@ class MatrixBot:
         """Handle voice messages — download audio and create a job."""
         if not self._initial_sync_done:
             return
-        if event.sender == self.settings.matrix_user_id:
+        if not self._from_owner(room, event):
             return
 
         # Resolve room type
@@ -871,7 +887,7 @@ class MatrixBot:
         """Handle file attachments — download and create a job."""
         if not self._initial_sync_done:
             return
-        if event.sender == self.settings.matrix_user_id:
+        if not self._from_owner(room, event):
             return
 
         # Resolve room type

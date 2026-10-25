@@ -1,13 +1,15 @@
 import asyncio
+import ipaddress
 import logging
 import os
+import socket
 import sys
 from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI
 
-from api.router import router
+from api.router import health_router, router
 from bot.matrix_bot import MatrixBot
 from config import Settings
 from db.database import Database
@@ -245,15 +247,87 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="ObsidianAI Backend", lifespan=lifespan)
     app.state.settings = settings
     app.include_router(router, prefix="/api")
+    app.include_router(health_router, prefix="/api")
     return app
+
+
+# --- Two sockets, one server ([[obsidianai-api-door-closed]], ADR-0030 amended 2026-10-25) ---
+#
+# The mesh reaches the api for one thing, Gatus's /api/health. Everything else — the worker's
+# jobs, a conversation, a message, the vault search, the docs — answers the container's own
+# loopback alone. One server listens on two sockets: the backend's, bound to loopback, and the
+# probe's, on the port the mesh policy opens. Which app a connection reaches is decided by the
+# local address the kernel accepted it on, which no client chooses, and every connection that
+# is not the backend socket's reaches the probe — so a socket added later fails closed.
+
+
+def create_probe_app(app: FastAPI) -> FastAPI:
+    """What a connection on the probe's socket reaches: /api/health, and no other route, no docs,
+    no schema. It shares the backend's state, so the health it reports is the backend's own."""
+    probe = FastAPI(title="ObsidianAI health", docs_url=None, redoc_url=None, openapi_url=None)
+    probe.state = app.state
+    probe.include_router(health_router, prefix="/api")
+    return probe
+
+
+def by_socket(app: FastAPI, backend: tuple[str, int]):
+    """The ASGI app the server runs: `app` for a connection accepted on `backend` (the backend
+    socket's own address) and the probe for every other one; the lifespan is the backend's."""
+    probe = create_probe_app(app)
+
+    async def asgi(scope, receive, send):
+        if scope["type"] == "lifespan" or tuple(scope.get("server") or ()) == backend:
+            await app(scope, receive, send)
+        else:
+            await probe(scope, receive, send)
+
+    return asgi
+
+
+def _loopback(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False  # a name, not an address: refused like any other
+
+
+def listen(host: str, port: int) -> socket.socket:
+    """A bound IPv4 socket for the server to listen on — uvicorn's own bind."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind((host, port))
+    return sock
+
+
+def bind_sockets(settings) -> tuple[socket.socket, socket.socket]:
+    """The backend's socket and the probe's. A backend address that is not loopback is refused
+    before anything is bound: the backend's routes answer the container alone."""
+    if not _loopback(settings.api_host):
+        raise SystemExit(
+            f"API_HOST={settings.api_host} is not a loopback address: the backend's routes "
+            f"answer the container alone, and the mesh reaches the probe (PROBE_HOST, PROBE_PORT)")
+    if settings.probe_port == settings.api_port:
+        raise SystemExit(f"PROBE_PORT and API_PORT are both {settings.api_port}: "
+                         f"the probe needs a socket of its own")
+    return (listen(settings.api_host, settings.api_port),
+            listen(settings.probe_host, settings.probe_port))
 
 
 if __name__ == "__main__":
     settings = Settings()
     setup_logging(settings.log_level)
     app = create_app(settings)
+    backend, probe = bind_sockets(settings)
+    logger.info("The backend answers on %s:%d, the probe on %s:%d (/api/health alone)",
+                *backend.getsockname(), *probe.getsockname())
     # A bounded shutdown: what is still in flight after 20 s is cancelled rather than waited
     # for, so the api stops inside the container's 90 s even when a send cannot leave
     # ([[obsidianai-stop-hangs-on-matrix]]).
-    uvicorn.run(app, host=settings.api_host, port=settings.api_port,
-                timeout_graceful_shutdown=20)
+    server = uvicorn.Server(uvicorn.Config(by_socket(app, backend.getsockname()),
+                                           timeout_graceful_shutdown=20))
+    try:
+        server.run(sockets=[backend, probe])
+    except KeyboardInterrupt:
+        pass
+    if not server.started:
+        sys.exit(3)  # uvicorn.run's own exit when the lifespan's startup failed

@@ -17,9 +17,13 @@ class Settings(BaseSettings):
     # "@daniel:matrix.manamesh.org".
     matrix_owner_id: str
 
-    # Server
-    api_host: str = "0.0.0.0"
-    api_port: int = 8100
+    # Server — two sockets (main.bind_sockets): the backend's, every route, on loopback alone (a
+    # host that is not a loopback address is refused at start), and the probe's, /api/health
+    # alone, on the port the mesh policy opens (ADR-0030, amended 2026-10-25).
+    api_host: str = "127.0.0.1"
+    api_port: int = 8101
+    probe_host: str = "0.0.0.0"
+    probe_port: int = 8100
 
     # Database
     db_path: str = "/data/assistant.db"

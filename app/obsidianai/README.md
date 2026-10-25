@@ -15,13 +15,23 @@ publishes the result.
 
 Since 2026-08-30 an **nspawn NixOS container** (`container.nix`, ADR-0080,
 [[service-shape-migrate-obsidianai]]) — no image, no sidecar container, no registry, no
-CI lane, no npm pin. Inside one netns: `obsidianai-api` (FastAPI + the Matrix bot, `:8100`),
+CI lane, no npm pin. Inside one netns: `obsidianai-api` (FastAPI + the Matrix bot, the backend
+on loopback `:8101`, the probe on `:8100`),
 `obsidianai-worker` (the three serial job lanes: the `claude` CLI, whisper and speech), the NetBird client
 (the SAME peer `obsidianai` the pod carried — identity seeded from its volume, never
 re-enrolled) and resolved. **No nginx, no DNS record, no TLS.** Exactly ONE inbound grant —
 `srv_acc_monitor -> scar_obsidianai:8100` (`netbird/policies.tf`,
 `srv_acc_monitor_obsidianai_tcp`): Gatus probes `/api/health` on the peer's mesh IP, and
-`:8100` is open on `wt0` only (ADR-0068 #2 — no cable door). Everything else is outbound —
+`:8100` is open on `wt0` only (ADR-0068 #2 — no cable door).
+**The mesh's port answers `/api/health` and nothing else** (since 2026-10-25,
+[[obsidianai-api-door-closed]]). One server listens on two sockets: the backend's — every route
+the worker uses, the docs and the schema — bound to `127.0.0.1:8101`, and the probe's on `:8100`,
+whose app has that one route. A connection reaches the backend only when the kernel accepted it on
+the backend's socket; every other one reaches the probe. `main.py` refuses a backend address that
+is not loopback before it binds anything, `tests/test_api_door.py` walks every route the backend
+registers and finds each refused at the probe (and the real server on two real sockets), and
+`obsidianai-invariants` holds the two ports, the worker's URL and the firewall together.
+Everything else is outbound —
 the bot reaches out: to `scar_matrix:443` (client API + media + admin API),
 `scar_whisper:8000`, `scar_gitlab:443` — and, since 2026-08-27, `scar_ntfy:443` via
 `srv_acc_ntfy`, for the recording scanner's subscription on the `obsidianai-scan` topic
@@ -334,8 +344,20 @@ until the test knows its event type). **The job graph only runs forward**: a mes
 `create_room` or `transcribe`, those make `ask_claude`, a read-aloud room's `ask_claude` makes
 `speak_reply`, and `speak_reply`, the briefing's jobs and the recording jobs make nothing. The guard
 is by **account, not by content**: output a future feature posts as `@obsidianai` (a generated image,
-say) is ignored like the rest, while the same output posted by another account into these rooms is
-a person's message — an image becomes an `ask_claude` job.
+say) is ignored like the rest, and the same output posted by any other account stops at the next
+check.
+
+### It acts for Daniel alone
+
+**Every inbound handler acts only on an event from `MATRIX_OWNER_ID`** — Daniel's account, the one
+its rooms invite at PL 100 (since 2026-10-25, [[obsidianai-api-door-closed]]; Daniel: the bot takes
+commands from his account alone). A message, a voice note, a file or a `!` command from any other
+account does nothing — no job, no reply, no download — and leaves one line in the api's journal,
+`Dropped an event from <account> in <room>: the bot acts for @daniel:matrix.manamesh.org alone`; the
+bot's own events stop at the same check without one. `tests/test_no_echo.py` drives every callback
+`start()` registers with another account's events, a `!help` among them, so a handler added later is
+held too. The rooms are private and nobody else was in them when the check landed — what it closes
+is a member nobody meant, not one anybody uses.
 
 ### Answers read aloud (`!tts`, since 2026-09-15, ADR-0087)
 
@@ -696,8 +718,8 @@ no list to keep (ADR-0095 §4), and the old way left the worker with the second 
   print-mode flags are the contract, and it moves on every press, and with it the model behind
   the `opus` alias (the worker's `model …` log line); `machinectl shell
   claude@obsidianai` + `claude --version` is the drift check. `obsidianai-invariants` pins
-  the declaration (pod retired, secrets in-container, `:8100` on wt0 only, the tie, uid 1000
-  lockstep).
+  the declaration (pod retired, secrets in-container, `:8100` on wt0 only and the probe's, the
+  backend on loopback alone, the tie, uid 1000 lockstep).
 - **State**: the SQLite job/conversation/FTS5 DB, audio/attachments and the vault clones on
   `/var/lib/obsidianai` (msa2 NVMe, uid 1000 on both sides of the bind, never NFS —
   ADR-0014), mounted as `/data` exactly as the pod had it; the CLI `--resume` session files

@@ -3,12 +3,13 @@
 # an nspawn NixOS container — no image, no sidecar container, no registry, no CI lane, and the
 # LAST `@anthropic-ai/claude-code@x.y.z` npm pin in the estate gone with the Dockerfile. Inside
 # ONE netns live four ordinary systemd units: obsidianai-api (the FastAPI backend + Matrix bot,
-# :8100), obsidianai-worker (the three serial job lanes that drive the official `claude` CLI from
-# nixpkgs-unstable over the vault clones), the NetBird client (the SAME mesh peer `obsidianai`
-# the pod carried — identity seeded once from the pod's nb-state volume, because six mesh groups
-# hold it by NAME and Gatus holds its IP by VALUE), and resolved. Inbound is EXACTLY one grant:
-# srv_acc_monitor -> scar_obsidianai:8100 (Gatus's /api/health probe, netbird/policies.tf) —
-# open on wt0 ONLY (ADR-0068 #2: no cable door). Everything else is the bot reaching OUT.
+# the backend on loopback :8101, the probe on :8100), obsidianai-worker (the three serial job
+# lanes that drive the official `claude` CLI from nixpkgs-unstable over the vault clones), the
+# NetBird client (the SAME mesh peer `obsidianai` the pod carried — identity seeded once from the
+# pod's nb-state volume, because six mesh groups hold it by NAME and Gatus holds its IP by
+# VALUE), and resolved. Inbound is EXACTLY one grant: srv_acc_monitor -> scar_obsidianai:8100
+# (Gatus's /api/health probe, netbird/policies.tf) — open on wt0 ONLY (ADR-0068 #2: no cable
+# door), and the probe there answers /api/health alone. Everything else is the bot reaching OUT.
 #
 # WHAT THIS MEMBER ADDS TO THE LANE-1 MOLD (claude-usage/claude are the application mold,
 # vaultwarden the secret's — all copied, not re-derived):
@@ -84,6 +85,14 @@ let
   # The agent's box (ADR-0095 §5, hosts/msa2/obsidianai-box.nix): its socket's folder, bound below, and
   # the group that may connect to it — the worker's alone. Nothing asks for a box before session 22.
   box = config.manamesh.obsidianaiBox;
+
+  # The api's two sockets (ADR-0030, amended 2026-10-25; src/main.py `bind_sockets`): the backend's,
+  # every route, on the container's loopback alone — the worker's — and the probe's, /api/health
+  # alone, on the port the mesh policy opens to Gatus (netbird/policies.tf,
+  # srv_acc_monitor_obsidianai_tcp). Named once here: the api unit, the worker's URL and the wt0
+  # rule read them, and obsidianai-invariants holds the three together.
+  apiPort = 8101;
+  probePort = 8100;
 
   # Environment both units share, 1:1 with the pod's compose `environment:` block.
   commonEnv = {
@@ -260,11 +269,12 @@ in
       };
 
       # The pod's backend half, 1:1 with the entrypoint's `cd /app && python main.py`: FastAPI on
-      # :8100 (the worker's loopback AND Gatus's mesh probe) + the Matrix bot + the FTS indexer
+      # two sockets (the backend on 127.0.0.1:8101 for the worker, the probe on :8100 for Gatus's
+      # /api/health alone) + the Matrix bot, which acts for MATRIX_OWNER_ID alone + the FTS indexer
       # (which clones with git). Its startup sweep requeues stale 'processing' jobs — the reason
       # the tie below exists.
       systemd.services.obsidianai-api = tie.api // {
-        description = "obsidianai-api — FastAPI backend + Matrix bot (:8100, mesh probe + worker loopback)";
+        description = "obsidianai-api — FastAPI backend + Matrix bot (backend :${toString apiPort} on loopback, probe :${toString probePort})";
         wantedBy = [ "multi-user.target" ];
         # After netbird too, so a stop takes the api down while the mesh still carries its last
         # Matrix sends: a mid-job stop once took netbird down first, the api's shutdown waited on
@@ -278,7 +288,12 @@ in
         environment = commonEnv // {
           MATRIX_HOMESERVER = "https://matrix.manamesh.org";
           MATRIX_USER_ID = "@obsidianai:matrix.manamesh.org";
-          MATRIX_OWNER_ID = "@daniel:matrix.manamesh.org"; # invited to the bot's rooms at PL 100
+          # invited to the bot's rooms at PL 100, and the one account the bot takes anything from
+          MATRIX_OWNER_ID = "@daniel:matrix.manamesh.org";
+          API_HOST = "127.0.0.1"; # main.py refuses a host that is not a loopback address
+          API_PORT = toString apiPort;
+          PROBE_HOST = "0.0.0.0"; # the container's firewall opens the port on wt0 alone (below)
+          PROBE_PORT = toString probePort;
         };
         serviceConfig = {
           User = "claude";
@@ -326,7 +341,7 @@ in
         environment = commonEnv // {
           PYTHONPATH = "${app.appRoot}/worker:${app.appRoot}";
           CLAUDE_CODE_PATH = "${claudeCode}/bin/claude";
-          BEE1_API_URL = "http://localhost:8100/api"; # the backend, in-netns loopback; /api = the router prefix
+          BEE1_API_URL = "http://127.0.0.1:${toString apiPort}/api"; # the backend's loopback socket; /api = the router prefix
           WHISPER_URL = whisperUrl;
           TTS_URL = ttsUrl;
           WHISPER_REQUEST_TIMEOUT = "86400"; # long sessions; the live pipeline's value
@@ -352,7 +367,7 @@ in
           ExecStart = pkgs.writeShellScript "obsidianai-worker" ''
             t0=$SECONDS
             while [ $((SECONDS - t0)) -lt 30 ]; do
-              ${pkgs.curl}/bin/curl -fsS -m 2 -o /dev/null http://localhost:8100/api/health && break
+              ${pkgs.curl}/bin/curl -fsS -m 2 -o /dev/null http://127.0.0.1:${toString apiPort}/api/health && break
               ${pkgs.coreutils}/bin/sleep 1
             done
             t0=$SECONDS; up=
@@ -369,10 +384,11 @@ in
         };
       };
 
-      # ⭐ wt0 ONLY. The mesh ACL is the real boundary (ADR-0004/0013) and MANAMESH-VETH on the
-      # host already denies the cable to container-land; this keeps the container's own firewall
-      # from ever answering :8100 on eth0 even if that host rule were gone.
-      networking.firewall.interfaces.wt0.allowedTCPPorts = [ 8100 ];
+      # ⭐ wt0 ONLY, and the probe's port alone. The mesh ACL is the real boundary (ADR-0004/0013)
+      # and MANAMESH-VETH on the host already denies the cable to container-land; this keeps the
+      # container's own firewall from ever answering :8100 on eth0 even if that host rule were
+      # gone. The backend's port is on no list: its socket is bound to loopback.
+      networking.firewall.interfaces.wt0.allowedTCPPorts = [ probePort ];
     };
   };
 

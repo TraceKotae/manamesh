@@ -2055,6 +2055,11 @@
         #     plaintext exists on msa2, or a bind of /run/secrets pinning a generation forever;
         #   * :8100 on the all-interfaces list would reopen the cable door ADR-0068 #2 closed;
         #     :8100 NOT on wt0 would refuse Gatus — the row reds and the migration looks broken;
+        #   * the mesh reaches the api's probe alone, /api/health ([[obsidianai-api-door-closed]]):
+        #     the probe declared off :8100, the backend (every route) bound anywhere but loopback,
+        #     the worker asking it anywhere else, or the backend's port on a firewall list, and the
+        #     door the policy opens would lead somewhere else — main.py refuses a backend host off
+        #     loopback at start, and its tests hold the routes;
         #   * the CLI from anywhere but the overlay's package would be a typed pin again;
         #   * the /data bind moving off /var/lib/obsidianai, or the tmpfiles owner disagreeing
         #     with the container's uid, is the bind-mount-is-a-number trap;
@@ -2079,6 +2084,10 @@
             ctr = host.containers.obsidianai.config;
             api = ctr.systemd.services.obsidianai-api;
             worker = ctr.systemd.services.obsidianai-worker;
+            backendPort = api.environment.API_PORT or "";
+            firewallTcp = ctr.networking.firewall.allowedTCPPorts
+              ++ nixpkgs.lib.concatMap (i: i.allowedTCPPorts or [ ])
+                   (builtins.attrValues ctr.networking.firewall.interfaces);
             tie = import ./app/obsidianai/units-tie.nix;
             envFileOf = u: toString u.serviceConfig.EnvironmentFile;
             natNames = map (m: m.name) host.manamesh.containerNat.members;
@@ -2097,6 +2106,14 @@
                 ":8100 is not open on wt0 — Gatus's probe would be refused"
               ++ nixpkgs.lib.optional (builtins.elem 8100 ctr.networking.firewall.allowedTCPPorts)
                 ":8100 is open on EVERY interface — the cable door ADR-0068 #2 closed, reopened from inside"
+              ++ nixpkgs.lib.optional ((api.environment.PROBE_PORT or "") != "8100")
+                "the api's probe is not declared on :8100 — the port Gatus probes and the wt0 rule opens"
+              ++ nixpkgs.lib.optional ((api.environment.API_HOST or "") != "127.0.0.1" || backendPort == "")
+                "the api unit does not bind its backend (every route) to 127.0.0.1 — the mesh would reach more than /api/health"
+              ++ nixpkgs.lib.optional ((worker.environment.BEE1_API_URL or "") != "http://127.0.0.1:${backendPort}/api")
+                "the worker does not ask the backend on its loopback socket (BEE1_API_URL)"
+              ++ nixpkgs.lib.optional (backendPort != "" && builtins.elem (nixpkgs.lib.toInt backendPort) firewallTcp)
+                "the backend's port is on a firewall list — its socket answers the container's loopback alone"
               ++ nixpkgs.lib.optional (claudePkg == null)
                 "claude-code is not on the container's systemPackages — the CLI is not nixpkgs'"
               ++ nixpkgs.lib.optional (claudePkg != null
@@ -2146,7 +2163,7 @@
               echo "  - $PROBLEMS" >&2
               exit 1
             fi
-            echo "ok: pod retired, secrets from in-container sops, :8100 on wt0 only, CLI from nixpkgs, /data bind + uid 1000 lockstep, the tie on both units, the api after netbird, NAT member, memory swept, no agent's tool or Todoist token in the container, its transcripts swept"
+            echo "ok: pod retired, secrets from in-container sops, :8100 on wt0 only and the probe's, the backend on loopback alone, CLI from nixpkgs, /data bind + uid 1000 lockstep, the tie on both units, the api after netbird, NAT member, memory swept, no agent's tool or Todoist token in the container, its transcripts swept"
             touch $out
           '';
 

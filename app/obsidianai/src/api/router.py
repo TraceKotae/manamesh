@@ -29,6 +29,8 @@ from vault_profiles import get_profile_by_id
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+# The one route the mesh reaches (main.create_probe_app); the backend serves it too, on loopback.
+health_router = APIRouter()
 
 # Recording job types (ADR-0038/0046). These run headless (no Matrix
 # conversation): the scanner enqueues them via POST /jobs/recording and they
@@ -743,7 +745,7 @@ async def upload_audio(request: Request):
 # --- Health ---
 
 
-@router.get("/health")
+@health_router.get("/health")
 async def health(request: Request) -> HealthResponse:
     db = _db(request)
     settings = request.app.state.settings

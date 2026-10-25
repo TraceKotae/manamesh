@@ -11,10 +11,14 @@ Two properties hold that up, and this file pins both where the gate can see them
     speak_reply -> nothing, and every headless job (the briefing's, the recordings') finishes
     creating nothing.
 
+The same walk pins a third ([[obsidianai-api-door-closed]]): the bot acts for its owner alone —
+an event from any other account reaches nothing at any handler, and leaves one line saying so.
+
 Hermetic: real aiosqlite on a tmp file via asyncio.run (close guaranteed), nio events parsed
 from their wire form, no network.
 """
 import asyncio
+import logging
 import types
 from contextlib import asynccontextmanager
 
@@ -28,6 +32,7 @@ from vault_profiles import VaultProfile
 
 BOT = "@obsidianai:matrix.manamesh.org"
 HUMAN = "@daniel:matrix.manamesh.org"
+STRANGER = "@kestra:matrix.manamesh.org"   # another account of the estate's: not the owner
 MAIN_ROOM = "!orch:matrix.manamesh.org"
 
 # The wire content of one event per inbound type the bot handles. A new handler for a type
@@ -61,10 +66,10 @@ def _profile():
     )
 
 
-def _event(cls, sender):
+def _event(cls, sender, content=None):
     return nio.Event.parse_event({
         "type": "m.room.message", "event_id": "$e1", "sender": sender,
-        "origin_server_ts": 0, "content": CONTENT[cls],
+        "origin_server_ts": 0, "content": content or CONTENT[cls],
     })
 
 
@@ -81,6 +86,7 @@ class _Untouchable:
 async def _started(db, tmp_path):
     settings = types.SimpleNamespace(
         matrix_homeserver="https://matrix.manamesh.org", matrix_user_id=BOT,
+        matrix_owner_id=HUMAN,
         matrix_access_token="syt_test_only", worker_heartbeat_timeout=60,
         audio_path=str(tmp_path / "audio"), attachments_path=str(tmp_path / "incoming"),
         claude_usage_url="",
@@ -133,6 +139,50 @@ class TestTheBotIgnoresItself:
                     assert await db.count_pending_jobs() == 1, event_type.__name__
             (tmp_path / event_type.__name__).mkdir()
             _run(go())
+
+
+class TestTheBotActsForItsOwnerAlone:
+    """[[obsidianai-api-door-closed]]: the person in the control above is the owner; the same
+    events from any other account reach nothing — no queue, no reply, no download — and each
+    leaves one line naming its sender."""
+
+    def _strangers_events(self, bot):
+        for event_type, handler in _registered(bot):
+            yield handler, _event(event_type, STRANGER)
+            if event_type is nio.RoomMessageText:   # a command answers without the queue
+                yield handler, _event(event_type, STRANGER, {"msgtype": "m.text", "body": "!help"})
+
+    def test_a_strangers_events_reach_nothing(self, tmp_path, caplog):
+        bot = _run(_started(_Untouchable("db"), tmp_path))
+
+        async def refuse(*a, **k):
+            raise AssertionError("a stranger's event reached Matrix")
+        bot.client.download = refuse
+        bot.send_message = refuse
+        room = nio.MatrixRoom(MAIN_ROOM, BOT)
+        events = list(self._strangers_events(bot))
+        with caplog.at_level(logging.WARNING, logger="bot.matrix_bot"):
+            for handler, event in events:
+                _run(handler(room, event))                     # returns, touching nothing
+        dropped = [r for r in caplog.records if STRANGER in r.getMessage()]
+        assert len(dropped) == len(events), [r.getMessage() for r in caplog.records]
+
+    def test_its_own_events_leave_no_line(self, tmp_path, caplog):
+        # its own come back on every send: a line each would bury the strangers'
+        bot = _run(_started(_Untouchable("db"), tmp_path))
+        room = nio.MatrixRoom(MAIN_ROOM, BOT)
+        with caplog.at_level(logging.WARNING, logger="bot.matrix_bot"):
+            for event_type, handler in _registered(bot):
+                _run(handler(room, _event(event_type, BOT)))
+        assert not caplog.records
+
+    def test_an_owner_that_is_the_bot_itself_still_ignores_its_echo(self, tmp_path):
+        # the order of the two checks: a misconfigured owner must not turn the echo into a loop
+        bot = _run(_started(_Untouchable("db"), tmp_path))
+        bot.settings.matrix_owner_id = BOT
+        room = nio.MatrixRoom(MAIN_ROOM, BOT)
+        for event_type, handler in _registered(bot):
+            _run(handler(room, _event(event_type, BOT)))
 
 
 # --- the job graph runs one way --------------------------------------------------
