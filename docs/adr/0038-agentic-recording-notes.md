@@ -14,6 +14,12 @@
   now rebased and pushed again, and the branch is for a real conflict (ADR-0030's amendment of
   the same day): a recording job whose push lost the race no longer fails and runs its agent
   again.
+- Amended: 2026-10-25 — the lanes' agent runs in the agent's box (ADR-0095;
+  [[obsidianai-headless-in-boxes]]): a small VM per job whose only door is the model's gateway,
+  handed a copy of the vault without `.git` and the job's transcript as data, its storage deleted
+  with the job. Of the copy only the lane's write roots come back (`box_paths`), anything else the
+  run left fails the job as the diff-scope guard did, and the work lands whole or not at all, the
+  job-file's archive in the same commit. "No internet" stops being a line in the prompts.
 
 ## Context
 

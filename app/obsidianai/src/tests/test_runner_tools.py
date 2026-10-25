@@ -311,6 +311,15 @@ def test_the_oneshot_offers_nothing_and_passes_no_secret(monkeypatch):
     assert captured["cwd"] is None                     # the worker's own cwd, as before
 
 
+def test_the_oneshot_takes_an_effort_when_named(monkeypatch):
+    # The briefing's spoken script runs at its profile's effort, a one-turn call like the rest.
+    captured = {}
+    monkeypatch.setattr(runner.subprocess, "run", _fake_run(captured, _stream([], result="script")))
+    assert runner.run_claude_oneshot("p", "claude", model="opus", timeout=5, effort="max") == "script"
+    assert _flag(captured["cmd"], "--effort") == "max" and _flag(captured["cmd"], "--tools") == ""
+    assert _flag(captured["cmd"], "--max-turns") == "1" and captured["cwd"] is None
+
+
 def test_the_oneshot_answers_with_the_final_text(monkeypatch):
     # Two text blocks and the result line that joins them: the one-shot returns what
     # --output-format json returned, not the blocks and the result stacked.

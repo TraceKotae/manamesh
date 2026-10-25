@@ -10,9 +10,9 @@ the *add-a-source recipe*.
 06:33  gmail-sort daily tier ── commits ids-only recording-jobs/pending/<date>__email.json
 06:35  calendar-agenda ── commits briefing/sections/<date>/calendar.md      [source #2]
 07:00  scanner (full-hour grid) ── enqueues email_digest        [briefing profile, serial FIFO]
-~07:05 email_digest ── refetch ids READ-ONLY → _email/ staging → NO-NETWORK agent writes
-        briefing/sections/<date>/email.md ── chains <date>__briefing.json (same commit
-        + direct enqueue)
+~07:05 email_digest ── refetch ids READ-ONLY → the mail into the agent's BOX as data →
+        NO-NETWORK agent (the gateway its only door) writes briefing/sections/<date>/email.md
+        ── chains <date>__briefing.json (same commit + direct enqueue)
 ~07:10 briefing_assemble ── merges sections → vault/Briefing/<date>.md (deterministic;
         repo CI publishes) ── AI call #2: English SPOKEN SCRIPT (German items translated,
         times/numbers untouchable, falls back to the raw strip on failure) ── tts
@@ -66,14 +66,18 @@ One obsidianai portal change (pin-bot cycle):
 
 1. New suffix in `recording_scan._JOB_TYPE_BY_SUFFIX` (`"news": "news_digest"`) + the
    type in the backend `_RECORDING_JOB_TYPES` + a handler in `worker/handlers/` registered
-   in `worker/main.py:HANDLERS`. Copy the `email_digest` shape: stage inputs git-excluded,
-   agent writes ONLY its section, diff-scope guard, archive job-file, push.
+   in `worker/main.py:HANDLERS`. Copy the `email_digest` shape: the inputs handed into its
+   box as data (`_job_in_box`'s `extra`), its copy cut to its section's folder (`rules`), the
+   agent writes ONLY its section, anything else fails the job, the section lands with the
+   archived job-file in one commit (`_land_job`).
 2. The agent runs in the **`briefing` profile** (config/vault-profiles.yaml): headless,
-   obsidianbuddy, `tools` = Read/Write/Edit/Glob/Grep — **no network**, offered through
-   the CLI's `--tools` and checked against its init event on every run (since 2026-09-16;
-   the older `allowed_tools` list restricted nothing). That isolation is the point
-   (untrusted inputs can't exfiltrate); don't run briefing agents in `daily`, and pass
-   `tools=NO_TOOLS` to any extra agent call that only rewrites text (the speech script's
+   obsidianbuddy, `tools` = Read/Write/Edit/Glob/Grep, offered through the CLI's `--tools`
+   and checked against its init event on every run (since 2026-09-16; the older
+   `allowed_tools` list restricted nothing) — and since 2026-10-25 in the agent's box
+   (ADR-0095; [[obsidianai-headless-in-boxes]]): **no network** but the model's door, no
+   secret, none of the vault's notes in its copy. That isolation is the point (untrusted
+   inputs can't exfiltrate); don't run briefing agents in `daily`, and make any extra call
+   that only rewrites text a one-turn call (`run_claude_oneshot` — the speech script's
    shape). A new list for this lane is Daniel's call and changes
    `src/tests/test_runner_tools.py` too.
 3. An enqueuer commits `recording-jobs/pending/<date>__news.json` (a Kestra flow, a CI

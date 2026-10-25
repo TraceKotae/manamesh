@@ -617,7 +617,8 @@ def head(path: str) -> str:
 
 def land_run(
     path: str, base: str, writes: dict[str, tuple[bytes, bool]], deletes: list[str],
-    message: str, token_env: str = TOKEN_ENV,
+    message: str, token_env: str = TOKEN_ENV, force_paths: tuple[str, ...] = (),
+    whole: bool = False,
 ) -> tuple[PushResult, list[tuple[str, str]]]:
     """A boxed run's work onto main (ADR-0095 §6, §7).
 
@@ -637,9 +638,13 @@ def land_run(
     A path is taken as handback's commit always took it: a regular file, through folders that are
     folders in the run's base and on the clone's disk — never through a link there, a read-only
     mount's among them — and never over anything but a regular file; a deletion of a regular file
-    alone; a new file .gitignore keeps out left out unsaid, as commit_and_push leaves it. The caller
-    holds the vault's lock (handlers/ask_claude.py). Returns the push's result and what was left
-    out on the way, (path, why), for the reply."""
+    alone; a new file .gitignore keeps out left out unsaid, as commit_and_push leaves it — unless it
+    lies under `force_paths`, which go in as commit_and_push force-stages them: a headless job's
+    queue archive and the briefing's section, under a content repository's ignore-all .gitignore.
+    The caller holds the vault's lock (handlers/ask_claude.py). Returns the push's result and what
+    was left out on the way, (path, why), for the reply. With `whole`, a run that cannot land every
+    path lands none: nothing is committed, and the result fails naming them — a headless job has no
+    reply to name them in (handlers/recording.py)."""
     refused: list[tuple[str, str]] = []
     entries = _tree_modes(path, base)
     root = os.path.realpath(path)
@@ -655,7 +660,8 @@ def land_run(
             if why is not None:
                 refused.append((rel, why))
                 continue
-            if rel not in entries and _ignored(path, rel):
+            forced = any(rel == p or rel.startswith(p + "/") for p in force_paths)
+            if rel not in entries and not forced and _ignored(path, rel):
                 logger.info("Left out of the run's commit, as .gitignore keeps it out: %s", rel)
                 continue
             with open(blob, "wb") as fh:
@@ -667,6 +673,10 @@ def land_run(
             except GitError as e:
                 refused.append((rel, f"git would not take it there ({short_reason(e)})"))
         tree = _run_git(path, "write-tree", env_extra=index).strip()
+    if whole and refused:
+        logger.warning("A run's work does not land whole in %s, so none of it lands: %s", path, refused)
+        return PushResult(success=False, message="nothing of the run landed, as " + "; ".join(
+            f"{rel} {why}" for rel, why in refused[:5])), refused
 
     authed = _authed(_origin_url(path), token_env)
     committed, on_top_of = False, 0

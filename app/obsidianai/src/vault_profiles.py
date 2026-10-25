@@ -177,9 +177,11 @@ class VaultProfile(BaseModel):
     - box_paths: a profile that names paths runs its agent in the agent's box (ADR-0095): a small
       VM of its own per run, handed a copy of the vault, whose copy comes back as data — and of it
       only regular files under these paths, relative to the repository's root, are committed
-      (worker/claude/handback.py; ADR-0095 §6: the chat rooms' `vault` and the root `CLAUDE.md`).
+      (worker/claude/handback.py; ADR-0095 §6: the chat rooms' `vault` and the root `CLAUDE.md`, a
+      headless lane the roots its handler writes, which its handler holds it inside).
       Empty, the default, runs the agent in the worker's own container as before. research_de first
-      (Daniel, 2026-10-24: *"research first, sure. Other rooms folow"*).
+      (Daniel, 2026-10-24: *"research first, sure. Other rooms folow"*), the headless lanes next
+      (2026-10-25, [[obsidianai-headless-in-boxes]]).
     """
 
     # Forward/backward-compatible: an image must not crash loading a profiles
@@ -272,19 +274,6 @@ class VaultProfile(BaseModel):
                 f"construction_tree {v!r} must be a .md note relative to the agent's cwd"
             )
         return v
-
-    @model_validator(mode="after")
-    def _a_box_takes_a_room_alone(self):
-        # The claude lane splits by vault (worker/lanes.py, ADR-0095 §7): a boxed vault's jobs go to
-        # the boxed rooms' loops, which run a room's turn in the box, three at once. A headless job
-        # there would run in this container three at once beside its kind — the headless lanes move
-        # into boxes in a change of their own ([[obsidianai-headless-in-boxes]]).
-        if self.box_paths and self.scan_recording_jobs:
-            raise ValueError(
-                f"profile {self.id!r}: box_paths and scan_recording_jobs together — the boxed loops "
-                "take a room's runs alone until the headless lanes move into boxes"
-            )
-        return self
 
     @model_validator(mode="after")
     def _rendered_vault_needs_content_subdir(self):

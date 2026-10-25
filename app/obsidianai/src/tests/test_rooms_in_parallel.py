@@ -1,8 +1,9 @@
 """Rooms in parallel ([[obsidianai-rooms-in-parallel]]; ADR-0095 §7): the claude lane's loops split by
 vault, the boxed rooms' three answering three conversations at once and a fourth waiting for a free
 loop, a message waiting behind its own conversation's open run and no other; the heartbeat that stops
-when a lane's thread has died; the worker's loops and the box's socket held to one ceiling; the
-profile that cannot put a headless job in a boxed loop; and the usage gate the loops share.
+when a lane's thread has died; the worker's loops and the box's socket held to one ceiling; a
+headless lane's jobs in the boxed loops one at a time, in their order; and the usage gate the loops
+share.
 
 The loops run as worker/lane_loop.py has them, over the api's own Database (real aiosqlite on a tmp
 file, on an event loop of its own) — the claim is SQL's, so the test asks SQL. Two runs of one vault
@@ -308,10 +309,39 @@ def test_the_socket_admits_the_box_loops_and_the_self_test():
     assert int(declared) == BOX_LOOPS + 1
 
 
-def test_a_boxed_profile_carries_no_headless_job():
-    with pytest.raises(ValueError, match="scan_recording_jobs"):
-        _profile(box_paths=["vault"], scan_recording_jobs=True)
-    assert boxed_vaults([_profile(box_paths=["vault"]), _profile("daily")]) == ("research_de",)
+def test_a_headless_lane_s_jobs_run_in_the_boxed_loops_one_at_a_time_in_their_order(tmp_path):
+    # Since the headless lanes moved into boxes ([[obsidianai-headless-in-boxes]]) a boxed vault may
+    # scan recordings, and its jobs are the boxed loops' — which pass over a conversation with a run
+    # open. Every job of a headless lane shares the lane's one conversation (`rec-<vault>`), so the
+    # loops still run the lane one job at a time, and the briefing's assembly never before its email
+    # section — while another lane's job and a room's run beside them.
+    headless = _profile("briefing", content_subdir="", box_paths=["briefing"], scan_recording_jobs=True,
+                        matrix_presence=False)
+    assert boxed_vaults([_profile(box_paths=["vault"]), headless, _profile("daily")]) == (
+        "briefing", "research_de")
+
+    async def go():
+        async with _fresh_db(tmp_path) as db:
+            rec = await db.get_or_create_recording_conversation("briefing")
+            meet = await db.get_or_create_recording_conversation("meetings")
+            room = await db.create_conversation(vault_id="research_de")
+            email = await db.create_job(rec.id, "email_digest", {"date": "d"}, vault_id="briefing")
+            assemble = await db.create_job(rec.id, "briefing_assemble", {"date": "d"}, vault_id="briefing")
+            minutes = await db.create_job(meet.id, "recording_meeting", {"s": "m"}, vault_id="meetings")
+            ask = await db.create_job(room.id, "ask_claude", {"text": "1"}, vault_id="research_de")
+            types = ["ask_claude", "email_digest", "briefing_assemble", "recording_meeting"]
+            lane = dict(vaults=["briefing", "meetings", "research_de"], free_conversations=True)
+            assert (await db.get_pending_job(types, **lane)).id == email.id
+            await db.claim_job(email.id)
+            # the assembly waits behind its section; the other lane and the room do not
+            assert (await db.get_pending_job(types, **lane)).id == minutes.id
+            await db.claim_job(minutes.id)
+            assert (await db.get_pending_job(types, **lane)).id == ask.id
+            await db.claim_job(ask.id)
+            assert await db.get_pending_job(types, **lane) is None
+            await db.complete_job(email.id, {})
+            assert (await db.get_pending_job(types, **lane)).id == assemble.id
+    _run(go())
 
 
 # --- the usage gate the loops share -----------------------------------------------------------------

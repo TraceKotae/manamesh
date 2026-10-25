@@ -23,8 +23,9 @@
 # chat profiles set `vault`. An agent standing at the clone root wrote a second
 # tree beside it for three months (root hobbies/, attachments/, _plans/;
 # measured 2026-09-04). The headless recording lanes leave it unset: their
-# handlers spell vault/ themselves and read the transcript through a mount at
-# the root. Required whenever quartz_render is true (schema-enforced).
+# handlers spell vault/ themselves and name the transcript at a mount at the root
+# (in the agent's box, a copy at that path). Required whenever quartz_render is
+# true (schema-enforced).
 #
 # max_turns is set on NO profile: every run gets the runner's one turn limit and
 # timeout (500 turns, 4 h — worker/claude/runner.py), which catch a run that loops,
@@ -156,6 +157,14 @@
 # (push: Maintainers — the obsidianai-bot is a campaigns-group Maintainer, so the
 # DEFAULT OBSIDIANAI_GITLAB_TOKEN writes them; no per-vault git_token_env). The
 # commit triggers the content repo's OWN publish CI, so quartz_render is false.
+#
+# Each headless lane runs its agent in the agent's box (ADR-0095 §2, §4; since
+# 2026-10-25, [[obsidianai-headless-in-boxes]]): a small VM of its own per job, the
+# gateway its only door — no web, no mesh, no secret — handed a copy of the clone and
+# the job's transcript (read here from the read-only mirror the job names) as data,
+# and storage of its own deleted with the job. `box_paths` is what of the copy comes
+# back: the roots its handler writes and nothing past them (the handler refuses a
+# profile that names more), and anything else the run left fails the job by name.
 - id: avernus
   display_name: Descent into Avernus
   git_url: "https://gitlab.manamesh.org/campaigns/descent-into-avernus.git"
@@ -176,12 +185,13 @@
       mount_into: _recordings
       sparse_exclude: ["recordings/"]
       latest_branch: false
-  # No web (Daniel 2026-09-15): Bash stays for ease of use, and "no internet" is a line
-  # in the recording prompts until a Bash sandbox makes it more than a rule.
+  # No web (Daniel 2026-09-15): Bash stays for ease of use, and since the box "no
+  # internet" holds by itself — its only door is the model's.
   tools: [Bash, Read, Write, Edit, Glob, Grep]
   model: opus                   # PIN — recording pipeline stays off Fable (ADR-0050)
-  effort: high                  # the Stage-1 spike validated high (725-word note, $0.86)
+  effort: max                   # Daniel 2026-10-25: "opus with effort level max for the live lanes" (the Stage-1 spike validated high)
   quartz_render: false          # the content repo's own publish CI renders Quartz
+  box_paths: [vault]            # the session note and the entities (NOTES_WRITE_ROOTS)
 
 - id: pirates
   display_name: Pirate Campaign
@@ -200,8 +210,9 @@
       latest_branch: false
   tools: [Bash, Read, Write, Edit, Glob, Grep]   # a recording lane (avernus's note)
   model: opus                   # PIN — recording pipeline stays off Fable (ADR-0050)
-  effort: high
+  effort: max                   # as avernus
   quartz_render: false
+  box_paths: [vault]            # as avernus
 
 # Stage 2b (ADR-0038): the DM's PRIVATE analysis vault (avernus-dm-vault),
 # HEADLESS. The CI land+enqueue drops recording-jobs/pending/<s>__analysis.json
@@ -241,8 +252,9 @@
       latest_branch: false
   tools: [Bash, Read, Write, Edit, Glob, Grep]   # a recording lane (avernus's note)
   model: opus                   # PIN — recording pipeline stays off Fable (ADR-0050)
-  effort: high
+  effort: max                   # as avernus
   quartz_render: false
+  box_paths: [vault/session-analysis]   # the two analysis docs alone (ANALYSIS_WRITE_ROOTS)
 
 # Stage 3 (ADR-0038): the Daniel-only meeting-minutes vault, HEADLESS. The SINGLE-
 # REPO case — content == recordings == this repo, NOT split (a meeting is one plain
@@ -267,8 +279,9 @@
   scan_recording_jobs: true
   tools: [Bash, Read, Write, Edit, Glob, Grep]   # a recording lane (avernus's note)
   model: opus                   # PIN — recording pipeline stays off Fable (ADR-0050)
-  effort: high
+  effort: max                   # as avernus
   quartz_render: false
+  box_paths: [vault]            # the one summary (MEETING_WRITE_ROOTS); its transcript is in its copy
 
 # ADR-0046 (mailmesh cycle 3): the MORNING-BRIEFING lane, HEADLESS, over the SAME
 # repo as `daily` (a second profile on one repo is proven — avernus-dm-vault).
@@ -281,7 +294,9 @@
 # email is untrusted attacker-deliverable content — this lane has NO network
 # tools (no Bash, no WebSearch, no safe-curl), so a prompt-injection mail has
 # nothing to exfiltrate with. daily keeps its interactive toolset; this stays
-# the isolated lane every future agentic briefing source runs in.
+# the isolated lane every future agentic briefing source runs in. Its box is shown
+# the day's mail, the section's folder and CLAUDE.md alone — none of the vault's
+# notes (Daniel 2026-10-25, D2 "a"; handlers/briefing.py).
 # Adding a briefing source = docs/runbook-briefing.md.
 - id: briefing
   display_name: Morning Briefing
@@ -299,3 +314,4 @@
   model: opus                   # PIN (Daniel 2026-07-22): the daily briefing stays off Fable (ADR-0051)
   effort: max                   # Daniel 2026-07-05: the briefing gets full effort
   quartz_render: false          # obsidianbuddy's own publish CI renders on push
+  box_paths: [briefing]         # the day's section (EMAIL_WRITE_ROOTS)

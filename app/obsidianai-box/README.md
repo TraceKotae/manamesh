@@ -17,8 +17,11 @@ holds the subscription token so that no box does ([`app/obsidianai-gateway`](../
 **The Research room's runs happen in boxes** (since 2026-10-24, session 22 of
 [[obsidianai-agent-sandbox]]): the worker hands each one a copy of the vault and takes back what its
 profile allows ([`app/obsidianai`](../obsidianai/README.md), "The Research room runs in the agent's
-box"). The other rooms and the recording lanes still run in the worker's container until they move;
-the box's other user is its hourly self-test.
+box"). **So do the headless lanes'** (since 2026-10-25, session 24): the recording notes, analysis and
+meeting jobs and the email digest, each in a box whose only door is the gateway, its conversation
+storage the job's own (`job-<id>`) and ended with it ("The headless lanes run in the agent's box"
+there). The other rooms still run in the worker's container until they move; the box's other user is
+its hourly self-test.
 
 ## What a box is
 
@@ -41,7 +44,8 @@ the box's other user is its hourly self-test.
   prompt and knobs — in msa2's memory and gone with the run; `/tree`, the copy of the vault the run
   works on, which the worker hands in and gets back as data (below), on msa2's disk; and `/conv`, the
   conversation's storage, which is the agent's home and its `/tmp` and outlives the box — until the
-  conversation's `end` request (`!end`, the 30-day cleanup), with no cap. A self-test's storage is new
+  conversation's `end` request (`!end`, the 30-day cleanup; a headless job's at the job's end), with no
+  cap. A self-test's storage is new
   and goes with it. The job reads its credentials and prompt once and deletes them from `/work`.
 - **Its size**: 4 processors and 8 GiB (Daniel: *"as recommended or higher. we have ram
   available."*); the host gets back what the guest never touched — a turn measured 0.5–0.7 GiB in

@@ -32,14 +32,28 @@ Lifecycle (the git-as-queue, authoritative in docs/plan-agentic-recording-notes)
 The job-file leaving pending/ on success is what stops the scanner re-enqueuing
 it. A push conflict or any failure leaves it in pending/, so the next hourly
 scan re-enqueues; after repeated failures the scanner escalates (Part E).
+
+A lane whose profile names `box_paths` runs its agent in the agent's box (ADR-0095
+§2, §4; [[obsidianai-headless-in-boxes]]): a small VM of its own per job, handed a
+copy of the vault and the job's transcript as data, the gateway its only door, its
+storage deleted with the job. The worker keeps the sync, the guards and git: of the
+copy that comes back only the profile's paths are taken — they stay inside the
+lane's write roots — and anything else the run left fails the job by name, as the
+diff-scope guard does (Daniel, 2026-10-25: D1 "a"). The work lands on the main the
+run was shown, whole or not at all, with the job-file's archive in the same commit.
 """
 import json
 import logging
 import os
+import uuid
+from typing import NamedTuple
 
+import box_ends
 from api_client import Bee1Client
+from claude import box
+from claude.handback import Sent, Taken, export_tree, take
 from claude.prompt import PROMPTS_DIR, assemble_prompt
-from claude.runner import run_claude_code
+from claude.runner import run_claude_code, run_claude_in_box
 from config import Settings
 from vault.entities import build_entity_index_from_vault, format_entity_index
 from vault.git_ops import (
@@ -50,6 +64,8 @@ from vault.git_ops import (
     commit_and_push,
     ensure_vault,
     get_changed_files,
+    head,
+    land_run,
     pull,
     reset_clean,
 )
@@ -217,6 +233,31 @@ def _run_recording_job(
         payload, profile, prompt_file=prompt_file, index_mounts=index_mounts,
         build_index=build_index, task_block=task_block,
     )
+
+    # 4–7 in the agent's box: the run on a copy, its paths taken back, landed with the archive.
+    if profile.box_paths:
+        _box_paths_within(profile, write_roots)
+        transcript = payload["transcript_path"]
+        extra = _transcript_for_box(profile, transcript)
+        logger.info("Running recording_%s agent in a box for session %s (vault=%s)",
+                    commit_kind, session, profile.id)
+        run = _job_in_box(job, profile, prompt_text, extra=extra,
+                          label=f"recording agent for session {session}",
+                          shown=() if extra else (transcript,))
+        push = _land_job(profile, run.base, run.taken, job_file,
+                         f"{commit_kind}: session {session} (agentic, ADR-0038)",
+                         force_paths=FORCE_STAGE_ROOTS)
+        if not push.success:
+            raise RuntimeError(push.message)
+        logger.info("Recording_%s for session %s committed from its box (%d file(s) changed)",
+                    commit_kind, session, len(push.changes))
+        return {
+            "status": "ok",
+            "session": session,
+            "vault_id": profile.id,
+            "changes": push.changes,
+            "response": run.text[:1000],
+        }
 
     # 4. Run the agent inside the content vault (cwd = worker_vault_path).
     logger.info(
@@ -446,3 +487,142 @@ def _archive_job_file(vault_path: str, job_file: str) -> None:
     done_dir = os.path.join(vault_path, "recording-jobs", "done")
     os.makedirs(done_dir, exist_ok=True)
     os.replace(src, os.path.join(done_dir, name))
+
+
+# ---------------------------------------------------------------------------
+# The agent's box (ADR-0095 §2, §4, §6): the recording lanes' and the email
+# digest's runs, when their profile names `box_paths`.
+# ---------------------------------------------------------------------------
+
+
+class _BoxRun(NamedTuple):
+    """A headless job's run in its box: what was taken of the copy it handed back, the main it was
+    shown, what went into its copy, and every text block it wrote."""
+    taken: Taken
+    base: str
+    sent: Sent
+    text: str
+
+
+def _box_paths_within(profile: VaultProfile, write_roots: tuple[str, ...]) -> None:
+    """A lane's `box_paths` lie inside the roots its handler writes, the queue's aside — the job-file's
+    archive is the handler's own — so the profiles file names what of a run is taken and can never
+    widen what the lane may change."""
+    roots = [r for r in write_roots if r != "recording-jobs"]
+    wide = [p for p in profile.box_paths if not any(p == r or p.startswith(r + "/") for r in roots)]
+    if wide:
+        raise RuntimeError(f"profile {profile.id}: box_paths {wide} reach past what this lane writes "
+                           f"({', '.join(roots)}) — refusing to run")
+
+
+def _transcript_for_box(profile: VaultProfile, transcript_path: str) -> dict[str, bytes]:
+    """The job's transcript for its box, at the path the job names: read here from the read-only
+    mirror that path lies in — a regular file inside the mirror's clone once every link is followed —
+    and handed in as data, {path: bytes}; {} when the path names no mirror, for a transcript the
+    vault's own copy carries (the meetings'). A job file is written by a content repository's
+    pipeline, and the worker decides what enters a box: a path that is not plain, or that leaves
+    its mirror, is refused."""
+    parts = [p for p in transcript_path.split("/") if p not in ("", ".")]
+    if not parts or transcript_path.startswith("/") or ".." in parts or ".git" in parts:
+        raise RuntimeError(f"the job's transcript path {transcript_path!r} is not a plain path")
+    for mount in profile.read_only_mounts:
+        lead = mount.mount_into.parts
+        if mount.mount_into.is_absolute() or tuple(parts[:len(lead)]) != lead:
+            continue
+        root = os.path.realpath(mount.local_path)
+        full = os.path.realpath(os.path.join(root, *parts[len(lead):]))
+        if not full.startswith(root + os.sep) or not os.path.isfile(full):
+            raise RuntimeError(f"the job's transcript {transcript_path!r} is no file inside its mirror")
+        with open(full, "rb") as fh:
+            return {"/".join(parts): fh.read()}
+    return {}
+
+
+def _job_in_box(
+    job: dict,
+    profile: VaultProfile,
+    prompt_text: str,
+    *,
+    extra: dict[str, bytes],
+    label: str,
+    shown: tuple[str, ...] = (),
+    rules: list[str] | None = None,
+) -> _BoxRun:
+    """A headless job's agent in a box of its own (ADR-0095 §2, §4): handed a copy of the vault as
+    its clone's main holds it — no .git; cut by `rules` as a case isolation cuts a room's — and
+    `extra`, the job's inputs, by repository path; the gateway its only door; storage of its own,
+    `job-<id>`, deleted with the job however the run ended — its end marked before the run
+    (box_ends), so a worker that dies mid-run leaves the mark for the container's loop to end, and
+    the mark taken away once the box has ended it. `shown` are paths the copy must hold, refused
+    before a box is spent. Of the copy that
+    comes back only what the profile's paths allow is taken (claude/handback.py), and a run that left
+    anything else fails its job by name — a headless job has no reply to name it in (Daniel,
+    2026-10-25, D1: *"a"*). `label` opens that failure's words."""
+    tree, sent = export_tree(profile.worker_vault_path, rules=rules, extra=extra)
+    missing = [p for p in shown if p not in sent.digests]
+    if missing:
+        raise RuntimeError(f"{label}: {', '.join(missing)} is in neither its vault nor a mirror of it "
+                           "— refusing to run")
+    base = head(str(profile.worker_vault_path))
+    storage = f"job-{job['id']}"
+    mark = box_ends.mark_end(storage, profile.id)
+    try:
+        text, answer = run_claude_in_box(prompt_text, profile, tree, conversation_id=storage,
+                                         session_id=str(uuid.uuid4()), is_resume=False)
+        if answer.tree is None:
+            raise RuntimeError("the box handed no copy of the vault back, so nothing this run wrote was kept")
+        taken = take(answer.tree, sent, profile.box_paths)
+    finally:
+        _end_job_storage(storage, profile, mark)
+    if taken.refused:
+        raise RuntimeError(f"{label} wrote outside {tuple(profile.box_paths)}: "
+                           + "; ".join(f"{p} ({why})" for p, why in taken.refused[:10]))
+    return _BoxRun(taken, base, sent, text)
+
+
+def _end_job_storage(storage: str, profile: VaultProfile, mark: str) -> None:
+    """A headless job's storage goes with the job (ADR-0095 §2), its parked tree with it when the run
+    did not finish; its mark goes once the box has ended it. A box that cannot be asked, or still
+    counts the run open, leaves the mark for the container's loop, which ends it as it ends `!end`'s
+    (box_ends.py, claude/box.py drain_ends)."""
+    try:
+        answer = box.end_conversation(storage, profile.id)
+    except box.BoxError as exc:
+        answer = {"end": "unasked", "why": str(exc)}
+    if answer.get("end") == "ended":
+        box_ends.done(mark)
+        logger.info("Ended the box storage of %s: %s", storage,
+                    ", ".join(answer.get("deleted") or []) or "nothing there")
+        return
+    logger.warning("The box storage of %s was not ended yet (%s); its mark waits for the next drain",
+                   storage, answer.get("why") or answer)
+
+
+def _land_job(
+    profile: VaultProfile,
+    base: str,
+    taken: Taken,
+    job_file: str,
+    message: str,
+    *,
+    force_paths: tuple[str, ...],
+    writes: dict[str, tuple[bytes, bool]] | None = None,
+):
+    """A headless job's work onto main, whole or not at all (git_ops.land_run): what its box handed
+    back, `writes` — the handler's own (the briefing's next job-file, a quiet day's section) — and
+    the job-file moved pending -> done in the same commit, so a job that lands is never re-enqueued
+    and one that does not stays pending. `force_paths` land under an ignore-all .gitignore, as
+    commit_and_push force-stages them. A job-file that is not the queue's own is refused: its
+    bytes would be committed. Returns the push's result."""
+    parts = job_file.split("/")
+    if len(parts) != 3 or parts[:2] != ["recording-jobs", "pending"] or parts[2] in ("", ".", ".."):
+        raise RuntimeError(f"the job file {job_file!r} is not one of recording-jobs/pending/")
+    vault_path = str(profile.worker_vault_path)
+    with open(os.path.join(vault_path, job_file), "rb") as fh:
+        archived = fh.read()
+    landing = {**taken.writes, **(writes or {})}
+    landing[os.path.join("recording-jobs", "done", os.path.basename(job_file))] = (archived, False)
+    push, _refused = land_run(vault_path, base, landing, [*taken.deletes, job_file], message,
+                              token_env=profile.git_token_env or TOKEN_ENV,
+                              force_paths=force_paths, whole=True)
+    return push

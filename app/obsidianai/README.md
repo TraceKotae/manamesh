@@ -92,10 +92,12 @@ included) holds a render that waits for the card, so no answer and no new worksp
 itself a render and a transcription still take turns — all GPU work is sequential). **The claude
 lane is several loops, split by vault** (since 2026-10-24, ADR-0095 §7; `src/worker/lane_loop.py`):
 the container's one runs every claude-lane job of the vaults whose agent still runs in this container
-— daily, dnd, infra and every headless lane — one at a time as before; the rooms in the agent's box
-get three loops of their own, so **up to three of their conversations are answered at once**, one run
-at a time within each: a message for a conversation whose run is still open waits behind it, and no
-other does (a voice render of the last answer holds nothing). The launcher's socket admits those three
+— daily, dnd and infra — one at a time as before; the vaults in the agent's box — the Research room and,
+since 2026-10-25, every headless lane — get three loops of their own, so **up to three of their
+conversations are answered at once**, one run at a time within each: a message for a conversation whose
+run is still open waits behind it, and no other does (a voice render of the last answer holds nothing).
+A headless lane's jobs share one conversation (`rec-<vault>`), so the loops run each lane one job at a
+time, in its order — the briefing's assembly after its email section. The launcher's socket admits those three
 and the self-test's box (`maxBoxes`), and the gate holds the two together; a turn that still meets a full
 socket — systemd lets a fifth connection go unread — asks again for up to two minutes
 (`src/worker/claude/box.py`, `BoxBusy`). A lane whose thread has
@@ -106,7 +108,7 @@ the room, drop the CLI transcript — for a room in the agent's box, its storage
 kept verbatim. The worker commits and pushes — Claude is told not to.
 
 **The Research room runs in the agent's box** (since 2026-10-24, [ADR-0095](../../docs/adr/0095-obsidianai-agent-box.md);
-`box_paths` in its profile — the other rooms and the recording lanes follow in later sessions of
+`box_paths` in its profile — the other rooms follow in later sessions of
 [[obsidianai-agent-sandbox]], and run in this container until then). For each message the worker
 pulls its clone as before, then hands a small VM of its own on msa2
 ([`app/obsidianai-box`](../obsidianai-box/README.md)) a **copy** of the repository: no `.git`, the
@@ -144,18 +146,38 @@ that storage between its runs (`src/box_ends.py`; the api unit may not open the 
 in a main room closes every open workspace of its vault the way `!end` closes one — `!endall` alone
 says how many, `!endall <that number>` does it.
 
+**The headless lanes run in the agent's box** (since 2026-10-25, [[obsidianai-headless-in-boxes]]):
+the recording notes, the DM's analysis, the meeting minutes and the email digest. Each job's agent runs
+in a box of its own whose only door is the gateway — no web, no mesh, no secret — with storage of its
+own (`job-<id>`) deleted when the job ends, however the run went: its end is marked in
+`/data/box-ends/` before the run and the mark taken away once the box has ended it, so a worker that
+dies mid-job — a landing's restart — leaves the mark, which the container's loop ends as it ends
+`!end`'s, and never the storage. The worker keeps the pull, the guards and git, and hands
+the box a copy of the clone without `.git` and the job's input as data: the transcript, read here from
+the read-only mirror the job names — refused when the path leaves that mirror — or the day's mail,
+fetched here and never written to the clone's disk. The email digest's copy holds only the day's
+section folder and `CLAUDE.md`, none of the vault's notes (Daniel, 2026-10-25). Of what comes back only
+the lane's `box_paths` are taken — the roots its handler writes (`vault`, `vault/session-analysis`,
+`briefing`), and the handler refuses a profile that names more — and **anything else the run left
+fails the job by name** (*"… wrote outside …"*, as the diff-scope guard said), since a headless job
+has no reply to name it in. What is taken lands whole or not at all, one commit on the main the run
+was shown with the job-file's move to `done/` in it (and the briefing's next job-file), past a content
+repository's ignore-all `.gitignore` as before; a job that fails stays pending, so the scanner retries
+it and escalates after three. The briefing's spoken script is a one-turn call in the worker
+(ADR-0095 §1).
+
 **What each run may use.** A run is offered exactly the tools its vault profile names (`tools` in
 `config/vault-profiles.yaml` — Daniel's sets, pinned in `src/tests/test_runner_tools.py`): the chat
 rooms get Bash, the file tools and the web; the recording lanes Bash and the file tools; the email
 briefing only the file tools; the one-turn calls (a room's title, search terms, the voice echo,
-an answer's listening version) and the briefing's speech script nothing. `--tools` does the limiting; `--allowedTools`, which the
+an answer's listening version, the briefing's spoken script) nothing. `--tools` does the limiting; `--allowedTools`, which the
 runner passed until 2026-09-16, restricts nothing under its `bypassPermissions`, so until then every
 lane was offered every tool. Each run fails when the CLI's init event names other tools than it
 asked for, and the gate's `obsidianai-tests` asks the CLI the worker runs, logged out, for every
 lane's offer, so a claude-code bump that changes the flag reds there. Bash is offered whole — the
-flag names tools, not commands — so fetching only through safe-curl (the rooms) and working offline
-(the recording lanes) are prompt rules until Bash has a sandbox, as it has in the Research room's
-box, whose one way out is squid (above).
+flag names tools, not commands — so fetching only through safe-curl is a prompt rule for the rooms
+still in this container, until Bash has a sandbox, as it has in the boxes: the Research room's one way
+out is squid, and a headless lane's box has none but the model's door (above).
 
 **PDFs** (since 2026-09-24, [[obsidianai-research-room]]). The CLI reads a short PDF whole and a
 long one only by page range, which it renders with poppler's `pdftoppm` — without it every
@@ -264,8 +286,9 @@ end in success — its turn limit, its timeout, an error result, or no result li
 name (`ClaudeStopped`): a chat room gets *Sorry, I ran into an error:* with the reason on the first
 line and everything the run wrote under it (its latest 16 000 characters, because one Matrix event
 has to stay under Synapse's 64 KiB), and a recording job goes back to its scanner, which retries and
-escalates, instead of being archived as done with half its work. A long run holds the claude lane
-while it works: the briefing and the recordings wait behind it (ADR-0038's accepted cost). The
+escalates, instead of being archived as done with half its work. A long run holds its loop while it
+works: in this container's loop the next room waits behind it (ADR-0038's accepted cost), and in the
+box's three loops a fourth job waits for a free one — the briefing and the recordings among them. The
 worker logs each run's limits (`turns=… timeout=…`) and the model the alias resolved to (`model
 claude-…`), so the next model a press brings shows in `journalctl -M obsidianai -u obsidianai-worker`.
 
@@ -365,7 +388,8 @@ tree beside the published one for three months (root `hobbies/`, `attachments/`,
 migrated by hand into `vault/` the same day). Anything the agent still writes
 beside the vault shows in the footer as `⚠️ … outside the vault (not published)`.
 The headless recording lanes leave the field unset: their handlers spell `vault/`
-themselves and read the transcript through a mount at the root.
+themselves and name the transcript at a mount at the root, which reaches their box as a copy at
+that path.
 
 ### Links to notes are built in code (since 2026-10-03)
 

@@ -170,7 +170,7 @@ class _Client:
 def _config():
     return SimpleNamespace(
         recording_job_timeout=60, tts_url="http://tts:8000",
-        quartz_base_url="https://vault.manamesh.org",
+        quartz_base_url="https://vault.manamesh.org", claude_code_path="claude",
     )
 
 
@@ -341,12 +341,18 @@ def test_assemble_writes_note_speaks_and_pings(tmp_path, monkeypatch):
     work, payload = _seed_assemble(tmp_path, date)
     _quiet_sync(monkeypatch)
     monkeypatch.setattr(briefing, "AUDIO_DROP_DIR", str(tmp_path / "drop"))
-    # The speech-adaptation agent returns an English script (German translated).
-    monkeypatch.setattr(
-        briefing, "run_claude_code",
-        lambda *a, **k: "First, your email. Pay the invoice by Thursday. "
-                        "Now, your calendar. Take out the residual waste at 12 pm. " * 3,
-    )
+    # The speech-adaptation call returns an English script (German translated) — a one-turn call
+    # that offers no tool, in the worker (ADR-0095 §1), at the profile's model and effort.
+    oneshot = {}
+
+    def fake_oneshot(prompt, claude_path, **k):
+        oneshot.update(k, prompt=prompt, claude_path=claude_path)
+        return ("First, your email. Pay the invoice by Thursday. "
+                "Now, your calendar. Take out the residual waste at 12 pm. " * 3)
+
+    monkeypatch.setattr(briefing, "run_claude_oneshot", fake_oneshot)
+    monkeypatch.setattr(briefing, "run_claude_code",
+                        lambda *a, **k: pytest.fail("the speech script is a one-turn call"))
 
     spoken = {}
 
@@ -370,6 +376,9 @@ def test_assemble_writes_note_speaks_and_pings(tmp_path, monkeypatch):
     note = (work / "vault" / "Briefing" / f"{date}.md").read_text()
     assert note.startswith(f"# Morning Briefing — {date}") and "# Email" in note
     # Speech: humanized opener, THE TRANSLATED SCRIPT (not the raw note), opus.
+    assert oneshot["claude_path"] == "claude" and oneshot["model"] == "opus"
+    assert oneshot["effort"] is None and oneshot["timeout"] == 900
+    assert "<briefing_note>" in oneshot["prompt"] and "Pay [the invoice]" in oneshot["prompt"]
     assert spoken["text"].startswith("Good morning.")
     assert "residual waste" in spoken["text"]
     assert "https://" not in spoken["text"]
@@ -398,7 +407,7 @@ def test_assemble_speech_falls_back_when_agent_fails(tmp_path, monkeypatch):
     _quiet_sync(monkeypatch)
     monkeypatch.setattr(briefing, "AUDIO_DROP_DIR", str(tmp_path / "drop"))
     monkeypatch.setattr(
-        briefing, "run_claude_code",
+        briefing, "run_claude_oneshot",
         lambda *a, **k: (_ for _ in ()).throw(RuntimeError("claude down")),
     )
 
@@ -483,7 +492,7 @@ def test_assemble_survives_tts_failure(tmp_path, monkeypatch):
     date = "2026-07-06"
     work, payload = _seed_assemble(tmp_path, date)
     _quiet_sync(monkeypatch)
-    monkeypatch.setattr(briefing, "run_claude_code", lambda *a, **k: "A script. " * 30)
+    monkeypatch.setattr(briefing, "run_claude_oneshot", lambda *a, **k: "A script. " * 30)
 
     class BrokenTts:
         def __init__(self, *a, **k):

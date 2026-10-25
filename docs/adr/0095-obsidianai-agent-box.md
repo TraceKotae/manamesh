@@ -12,6 +12,13 @@
   *"as recommeded, excluding the html task"* — raw HTML in notes reaching the Quartz sites, the same
   class, gets no task). And a file of the vault a run was not shown — another case's — is never
   written over. Session 22 of [[obsidianai-agent-sandbox]].
+- Amended: 2026-10-25 — §2: a headless job's box is handed what its job reads as data — a
+  recording's transcript, read by the worker from the read-only mirror the job names, and the
+  day's mail — not a shared folder; and the email digest's copy of the vault is cut to the day's
+  section folder and `CLAUDE.md`, because it reads attacker-deliverable mail and needs none of the
+  notes (Daniel: *"a"*). §6: a headless lane takes back the roots its handler writes, and anything
+  else its run left fails the job by name, since it has no reply to name it in (*"a"*); what is
+  taken lands whole or not at all. Session 24 of [[obsidianai-agent-sandbox]].
 - Deciders: Daniel
 - Amends, as the build lands: [0030](0030-obsidianai-assistant.md) (where the agent runs, its
   token, its tools, safe-curl), [0055](0055-obsidianai-transcription-lane.md) (rooms in parallel),
@@ -287,3 +294,21 @@ the subscription, and everything it reads goes to Anthropic (ADR-0030).
   turns open together with the self-test's box beside them — a fifth connection is let go by systemd
   unread, which the worker's client read as a bare reset: a turn that meets a full socket now asks again
   for up to two minutes, and an `end` waits for the next drain.
+- **§2, §4 and §6 for the headless lanes — session 24, 2026-10-25** ([[obsidianai-headless-in-boxes]]).
+  avernus, pirates, dm_analysis, meetings and briefing name `box_paths` — the roots their handlers write,
+  which the handler holds them inside — and their jobs run in the boxed loops; a lane's jobs share one
+  queue conversation, so its jobs still run one at a time and in order. A job's box has the gateway alone
+  and storage of its own, `job-<id>`, ended with the job however its run went — its end marked before the
+  run, so a worker that dies mid-job leaves the mark, which the container's loop ends as `!end`'s, and not
+  the storage (found firing this on msa2: a run whose asker went left both). It is handed a copy of the
+  clone and the job's
+  input as data (amended §2): the transcript, which the worker reads from the read-only mirror the job
+  names and refuses outside it, or the day's mail, which never touches the clone's disk; the email
+  digest's copy holds the day's section folder and `CLAUDE.md` alone. What comes back outside the
+  lane's paths fails the job by name (amended §6), and `land_run` lands the rest whole or not at all —
+  `whole` — with the job-file's archive in the same commit, the queue's and the briefing's folders past
+  an ignore-all `.gitignore` (`force_paths`, as `commit_and_push` force-stages them). The briefing's
+  spoken script is a one-turn call in the worker (§1). The chat rooms' read-only mounts, which §2 puts
+  in the box read-only at a share, are not built here. Its failure signal is the job's own: a failed
+  headless job fails by name on the wall and in recording-stats, stays pending, and the scanner retries
+  and escalates after three; the gate's suite fires each refusal (`tests/test_headless_in_box.py`).

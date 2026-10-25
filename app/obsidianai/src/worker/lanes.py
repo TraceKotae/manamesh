@@ -30,15 +30,17 @@ def claude_lane_types(handler_types: Iterable[str]) -> tuple[str, ...]:
     return tuple(t for t in handler_types if t not in opted_in)
 
 
-# The boxed rooms' loops (ADR-0095 §7, Daniel 2026-10-23: *"Agree as recommeded"* — three boxes at
-# most): up to this many conversations answered at once, one run at a time within each. The
+# The boxed vaults' loops (ADR-0095 §7, Daniel 2026-10-23: *"Agree as recommeded"* — three boxes at
+# most): up to this many conversations answered at once — a headless lane's jobs one of them — one
+# run at a time within each. The
 # launcher's socket admits this many and the self-test's box (hosts/msa2/obsidianai-box.nix
 # `maxBoxes`), and the box's tests hold the two together.
 BOX_LOOPS = 3
 
 
 def boxed_vaults(profiles: Iterable) -> tuple[str, ...]:
-    """The vaults whose runs happen in the agent's box — the profiles that name `box_paths`. Their
-    jobs are the boxed loops' and no other loop's: the claude lane splits by vault, and a boxed
-    profile carries no headless job (vault_profiles.py refuses one that scans recordings)."""
+    """The vaults whose runs happen in the agent's box — the profiles that name `box_paths`, a
+    room's or a headless lane's. Their jobs are the boxed loops' and no other loop's: the claude
+    lane splits by vault. A headless lane's jobs share one conversation (`rec-<vault>`, the api's
+    database.py), so the loops still run them one at a time, in their order."""
     return tuple(sorted(p.id for p in profiles if p.box_paths))

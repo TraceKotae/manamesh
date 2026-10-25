@@ -249,3 +249,15 @@ Two changes to the briefing snapshot, both Daniel's:
   afterwards and, a day later, was just past a one-day look-back — never read out (measured:
   2 mails in 14 mornings, both lost). The same look-back also carries a failed morning's
   mail into the next briefing ([[mailmesh-briefing-summer-gap]]).
+
+## Amendment (2026-10-25): the email agent runs in the agent's box
+
+The email digest's agent runs in a small VM of its own per morning (ADR-0095;
+[[obsidianai-headless-in-boxes]]): the gateway that holds the model's token is its only door, it
+holds no secret, and the worker hands it the day's mail as data — fetched read-only as before and
+never written to the clone's disk. Its copy of obsidianbuddy is cut to the day's section folder and
+the vault's standing instructions (`CLAUDE.md`), none of Daniel's notes (Daniel, 2026-10-25: *"a"*),
+so an injected mail finds nothing of his to read either. Of what comes back only `briefing/` is
+taken; anything else fails the job. The speech script stays in the worker as a one-turn call that
+offers no tool (ADR-0095 §1), started where no vault's settings are read. The amendment of
+2026-09-16's open point — Write reaching the clone's `.git/` — closes with it: the copy has none.

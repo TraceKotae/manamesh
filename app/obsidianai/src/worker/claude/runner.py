@@ -6,10 +6,11 @@ the stream-json output. The chat assistant (ask_claude), the agentic
 recording and briefing jobs call `run_claude_code`; they differ only in the
 assembled prompt, the per-profile knobs, and the timeout. The small one-turn
 calls (a room's title, a chat's search terms, a voice message's display text,
-an answer's listening version) call `run_claude_oneshot`. Nothing else starts the CLI
-(tests/test_runner_tools.py holds that). A profile that runs in the agent's box
-(`box_paths`, ADR-0095) calls `run_claude_in_box`: the same knobs, the CLI started in a
-small VM of its own by msa2 (claude/box.py), its stream read here the same way.
+an answer's listening version, the briefing's spoken script) call `run_claude_oneshot`.
+Nothing else starts the CLI (tests/test_runner_tools.py holds that). A profile that runs
+in the agent's box (`box_paths`, ADR-0095) — a room's or a headless lane's — calls
+`run_claude_in_box`: the same knobs, the CLI started in a small VM of its own by msa2
+(claude/box.py), its stream read here the same way.
 
 The cwd is `profile.agent_cwd`, so Claude operates inside that vault
 and its Read/Write/Edit/Glob/Grep tools see the campaign content directly.
@@ -365,8 +366,7 @@ def run_claude_code(
 
     Per-profile overrides on `profile` (model, effort, max_turns) take
     precedence over the global defaults. The run is offered exactly `tools`
-    when given (the briefing's speech script passes NO_TOOLS), else the
-    profile's own `tools`. The cwd is `profile.agent_cwd` — the vault INSIDE
+    when given, else the profile's own `tools`. The cwd is `profile.agent_cwd` — the vault INSIDE
     the clone (content_subdir; `vault/` for the chat profiles, the clone root
     for the headless lanes) — so the prompts' vault-root-relative paths
     (`journal/`, `content/NPC/`, `_plans/`, `_infra/`) resolve where the
@@ -561,16 +561,19 @@ def run_claude_in_box(
 
 
 def run_claude_oneshot(
-    prompt_text: str, claude_path: str, *, model: str, timeout: int,
+    prompt_text: str, claude_path: str, *, model: str, timeout: int, effort: str | None = None,
 ) -> str:
     """One turn and no tools — the small calls: a room's title (create_room), a
     chat's search terms (vault/context.py), a voice message's display text
-    (transcribe.py), an answer's listening version (speak_reply.py). The
-    curated environment, the worker's own cwd, the CLI's
-    default effort. Returns the stripped final answer (the result line, as the
-    json output these calls used to parse); raises RuntimeError when the run
-    failed or said nothing, and each caller keeps its own fallback."""
-    cmd = _command(claude_path, prompt_text, model=model, tools=NO_TOOLS, max_turns=1)
+    (transcribe.py), an answer's listening version (speak_reply.py), the briefing's
+    spoken script (briefing.py, at its profile's effort). The curated environment,
+    the worker's own cwd — never a vault's, whose settings the CLI would read — and
+    the CLI's default effort unless `effort` names one. ADR-0095 §1 keeps these
+    calls in the worker: they offer no tool. Returns the stripped final answer (the
+    result line, as the json output these calls used to parse); raises RuntimeError
+    when the run failed or said nothing, and each caller keeps its own fallback."""
+    cmd = _command(claude_path, prompt_text, model=model, tools=NO_TOOLS, max_turns=1,
+                   effort=effort)
     outcome = _run(
         cmd, max_turns=1, tools=NO_TOOLS, env=_claude_env(), timeout=timeout,
         label=f"one-shot {model}",
