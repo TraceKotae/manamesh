@@ -511,10 +511,12 @@ def run_claude_in_box(
     model_override: str | None = None,
     run_turn=None,
     post=None,
+    mounts: bytes = b"",
 ) -> tuple[str, box.BoxAnswer]:
     """The agent's turn in a box of its own (ADR-0095): the knobs run_claude_code gives the CLI —
     the model, the effort, the turn limit, the profile's tools, the conversation's session — handed
-    to msa2's launcher with the prompt and the vault copy `tree`, and the CLI's stream read the same
+    to msa2's launcher with the prompt, the vault copy `tree` and the copy of a chat room's read-only
+    `mounts` (handback.export_mounts; b"" for a room with none), and the CLI's stream read the same
     way: the offer checked, no memory, and a run that did not end in success failing by name
     (ClaudeStopped, with what it wrote). Returns every text block and the box's answer — its
     fetched lines, its tree. The box's own failures (refused, not given) raise box.BoxError.
@@ -533,7 +535,7 @@ def run_claude_in_box(
     answer = (run_turn or box.run_turn)(
         prompt_text, tree, profile=profile.id, conversation=conversation_id, run=box.new_run_id(),
         model=model, effort=effort, max_turns=max_turns, tools=list(offer), session=session_id,
-        resume=is_resume, cwd=profile.content_subdir,
+        resume=is_resume, cwd=profile.content_subdir, mounts=mounts,
         on_line=held.line if held else None, tick=held.tick if held else None,
     )
     stream = _read(answer.stream)

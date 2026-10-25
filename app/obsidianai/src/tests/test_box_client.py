@@ -112,8 +112,19 @@ def test_run_turn_sends_the_request_and_its_body(tmp_path):
                            "session": SESSION, "resume": True, "cwd": "vault"}
     prompt = "Grüße".encode()
     assert (req["prompt_bytes"], req["tree_bytes"]) == (len(prompt), 4)
+    assert "mounts_bytes" not in req                  # a room that reads no second repository
     assert fake.got["body"] == prompt + b"TREE"
     assert a.tree == b"TAR"
+
+
+def test_a_room_s_read_only_mounts_follow_its_tree(tmp_path):
+    fake = Launcher(tmp_path, _answer(INIT, RESULT))
+    box.run_turn("p", b"TREE", profile="infra", conversation="c-1", run="run-1", model="opus", effort=None,
+                 max_turns=5, tools=["Read"], session=SESSION, resume=False, cwd="vault", mounts=b"MOUNTS",
+                 socket_path=fake.path)
+    fake.th.join(5)
+    assert fake.got["request"]["mounts_bytes"] == 6
+    assert fake.got["body"] == b"p" + b"TREE" + b"MOUNTS"
 
 
 class Full:
@@ -147,9 +158,11 @@ class Full:
                     break
                 data += chunk
             self.requests.append(json.loads(data.split(b"\n", 1)[0]))
+            # counted before the answer: the asker returns once the connection closes, and a count
+            # taken after it raced the asker's own look (red once in the gate under load, 2026-10-25)
+            self.served += 1
             conn.sendall(b"".join(json.dumps(x).encode() + b"\n" for x in self.answer))
             conn.close()
-            self.served += 1
 
     def close(self):
         self.srv.close()

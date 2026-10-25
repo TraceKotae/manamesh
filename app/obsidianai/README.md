@@ -166,6 +166,19 @@ repository's ignore-all `.gitignore` as before; a job that fails stays pending, 
 it and escalates after three. The briefing's spoken script is a one-turn call in the worker
 (ADR-0095 §1).
 
+**A chat room's read-only mounts go into its box** (since 2026-10-25, [[obsidianai-box-readonly-mounts]]):
+daily's `_infra`, infra's `_config` and dnd's `_player` — the second repository a room reads beside its
+notes — reach every box of that room read-only, at the path its prompt names, so moving those rooms
+into the box is only a switch (they still run in this container until the cutover). With each run the
+worker hands in a copy of each mirror as the run's sync left it: the mirror's tracked files as its
+sparse checkout keeps them — never its `.git`, never a secrets file, even one left on the disk, never
+`.claude/` or `.mcp.json` (`export_mounts` in `src/worker/claude/handback.py`; Daniel, 2026-10-25:
+*"D1 a as recommended"*). The launcher shares the copy through a daemon that refuses every write, and
+the guest mounts each, read-only, on the empty folder of the tree at its path (`vault/_infra` …); none
+of it comes back with the tree. The paths are the profile list the launcher reads, and it refuses a
+copy that does not match; the gate holds the worker to the same paths. A mirror that cannot be read
+leaves its folder empty for that run, and the reply says so (`⚠️ Empty in this run …`).
+
 **What each run may use.** A run is offered exactly the tools its vault profile names (`tools` in
 `config/vault-profiles.yaml` — Daniel's sets, pinned in `src/tests/test_runner_tools.py`): the chat
 rooms get Bash, the file tools and the web; the recording lanes Bash and the file tools; the email

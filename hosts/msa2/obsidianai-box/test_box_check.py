@@ -211,7 +211,11 @@ class Look(unittest.TestCase):
             squid, gw = os.path.join(tmp, "squid.log"), os.path.join(tmp, "gw.log")
             open(squid, "w").close()
             open(gw, "w").close()
-            a = argparse.Namespace(socket="x", chat_profile="daily", headless_profile="briefing", squid_log=squid,
+            listed = os.path.join(tmp, "profiles.json")
+            with open(listed, "w") as fh:
+                json.dump({"daily": {"way_out": True, "mounts": ["vault/_infra"]},
+                           "briefing": {"way_out": False, "mounts": []}}, fh)
+            a = argparse.Namespace(socket="x", profiles=listed, chat_profile="daily", headless_profile="briefing", squid_log=squid,
                                    gateway_log=gw, logins=os.path.join(tmp, "l"), standins=os.path.join(tmp, "s"),
                                    todoist_standins=os.path.join(tmp, "td"),
                                    runs=os.path.join(tmp, "runs"), trees=os.path.join(tmp, "trees"),
@@ -229,10 +233,16 @@ class Look(unittest.TestCase):
                     with open(squid, "a") as fh:
                         fh.write("t %s 1.2.3.4 CONNECT 10.0.0.1:443 403 TCP_DENIED/NONE -:- 1 2\n" % req["run"])
                 if req["profile"] == "daily":
-                    self.assertEqual(len(body), req["tree_bytes"])
-                    return back(answer("x"), body, req["run"]), None
+                    # the tree, then the mounts' copy: every member under the daily room's mount
+                    self.assertEqual(len(body), req["tree_bytes"] + req["mounts_bytes"])
+                    with tarfile.open(fileobj=io.BytesIO(body[req["tree_bytes"]:])) as tar:
+                        names = tar.getnames()
+                    self.assertIn("vault/_infra/" + box_check.MOUNT_IN, names)
+                    self.assertTrue(all(n.startswith("vault/_infra/") for n in names), names)
+                    return back(answer("x"), body[:req["tree_bytes"]], req["run"]), None
                 self.assertEqual(body, b"")
                 self.assertNotIn("tree_bytes", req)
+                self.assertNotIn("mounts_bytes", req)
                 return answer("x"), None
             out = box_check.look(a, "tok", now=1000, ask_fn=fake_ask, post=lambda *args: pushed.append(args),
                                  run_cmd=lambda argv, t, stdin=None: (1, "", ""))
@@ -277,6 +287,14 @@ class Tree(unittest.TestCase):
     def test_as_it_should_be(self):
         self.assertEqual(self.judged(back(answer("chat"), self.body, "r1")), [("ok", None)])
 
+    def test_the_mounts_copy_sent_holds_a_manifest_in_each(self):
+        with tarfile.open(fileobj=io.BytesIO(box_check.selftest_mounts("r1", ["vault/_infra", "vault/_b"]))) as tar:
+            files = {m.name: tar.extractfile(m).read() for m in tar}
+        for mount in ("vault/_infra", "vault/_b"):
+            manifest = json.loads(files[mount + "/" + box_check.MOUNT_IN])["files"]
+            self.assertIn("Übersicht – ä.md", manifest)
+            self.assertEqual({p: hashlib.sha256(files[mount + "/" + p]).hexdigest() for p in manifest}, manifest)
+
     def test_the_tree_sent_names_bytes_beyond_ascii_and_a_manifest(self):
         with tarfile.open(fileobj=io.BytesIO(self.body)) as tar:
             names = tar.getnames()
@@ -315,14 +333,32 @@ class Profiles(unittest.TestCase):
         got = render_profiles.render([{"id": "daily", "tools": ["Bash", "Read"], "todoist": True},
                                       {"id": "briefing", "matrix_presence": False, "tools": ["Read"]},
                                       {"id": "dnd", "matrix_presence": True}])
-        self.assertEqual(got, {"daily": {"way_out": True, "tools": ["Bash", "Read"], "todoist": True},
-                               "briefing": {"way_out": False, "tools": ["Read"], "todoist": False},
-                               "dnd": {"way_out": True, "tools": [], "todoist": False}})
+        self.assertEqual(got, {"daily": {"way_out": True, "tools": ["Bash", "Read"], "todoist": True, "mounts": []},
+                               "briefing": {"way_out": False, "tools": ["Read"], "todoist": False, "mounts": []},
+                               "dnd": {"way_out": True, "tools": [], "todoist": False, "mounts": []}})
+
+    def test_a_chat_room_s_mounts_are_where_its_clone_links_them(self):
+        """content_subdir, then mount_into — the path VaultProfile.mount_link gives the clone's link; a
+        headless lane's mounts are its job's to hand in as data, never its box's."""
+        got = render_profiles.render([
+            {"id": "infra", "content_subdir": "vault", "read_only_mounts": [{"mount_into": "_config"}]},
+            {"id": "root", "read_only_mounts": [{"mount_into": "_player/"}, {"mount_into": "books/_b"}]},
+            {"id": "avernus", "matrix_presence": False, "read_only_mounts": [{"mount_into": "_recordings"}]}])
+        self.assertEqual(got["infra"]["mounts"], ["vault/_config"])
+        self.assertEqual(got["root"]["mounts"], ["_player", "books/_b"])
+        self.assertEqual(got["avernus"]["mounts"], [])
 
     def test_what_it_cannot_read_whole_fails(self):
         for bad in (None, [], [{"name": "x"}], [{"id": "a"}, {"id": "a"}],
                     [{"id": "a", "matrix_presence": "no"}], [{"id": "a", "tools": "Bash"}],
-                    [{"id": "a", "tools": [""]}], [{"id": "a", "todoist": "yes"}]):
+                    [{"id": "a", "tools": [""]}], [{"id": "a", "todoist": "yes"}],
+                    [{"id": "a", "read_only_mounts": "x"}], [{"id": "a", "read_only_mounts": [{}]}],
+                    [{"id": "a", "read_only_mounts": [{"mount_into": "/etc"}]}],
+                    [{"id": "a", "read_only_mounts": [{"mount_into": "../x"}]}],
+                    [{"id": "a", "read_only_mounts": [{"mount_into": "a b"}]}],
+                    [{"id": "a", "read_only_mounts": [{"mount_into": "_c"}, {"mount_into": "_c"}]}],
+                    [{"id": "a", "read_only_mounts": [{"mount_into": "_c"}, {"mount_into": "_c/d"}]}],
+                    [{"id": "a", "content_subdir": 5, "read_only_mounts": []}]):
             with self.subTest(bad):
                 self.assertRaises(ValueError, render_profiles.render, bad)
 
@@ -343,6 +379,9 @@ class Profiles(unittest.TestCase):
         self.assertNotIn("Bash", got["briefing"]["tools"])
         # Todoist through the gateway: the daily room's box alone ([[obsidianai-gateway-todoist]])
         self.assertEqual(sorted(k for k, v in got.items() if v["todoist"]), ["daily"])
+        # the chat rooms' read-only mounts, each where the prompt names it; no headless lane's
+        self.assertEqual({k: v["mounts"] for k, v in got.items() if v["mounts"]},
+                         {"daily": ["vault/_infra"], "infra": ["vault/_config"], "dnd": ["vault/_player"]})
 
 
 def mount_of(path, entries):
@@ -426,6 +465,10 @@ class Msa2(unittest.TestCase):
         # the chat self-test's box is the one a Todoist stand-in is written for, the headless one's never
         self.assertTrue(profiles[a.chat_profile]["todoist"])
         self.assertFalse(profiles[a.headless_profile]["todoist"])
+        # and the one handed a copy of read-only mounts, from the very list the launcher reads
+        self.assertEqual(a.profiles, cfg["profiles"])
+        self.assertTrue(profiles[a.chat_profile]["mounts"])
+        self.assertEqual(profiles[a.headless_profile]["mounts"], [])
 
 
 if __name__ == "__main__":

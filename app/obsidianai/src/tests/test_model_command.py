@@ -51,6 +51,7 @@ _stub_if_missing(
     pull=lambda *a, **k: None,
     put_back=lambda *a, **k: None,
     set_sparse=lambda *a, **k: None,
+    sparse_patterns=lambda exclude: ["/*"] + ["!" + e for e in exclude],
     reset_clean=lambda *a, **k: None,
     file_landed_at=lambda *a, **k: None,
     head=lambda *a, **k: "base",

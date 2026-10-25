@@ -240,12 +240,14 @@ def ensure_vault(
         pull_latest_branch(path, token_env=token_env)
 
 
-def _sparse_patterns(sparse_exclude) -> list[str]:
+def sparse_patterns(sparse_exclude) -> list[str]:
     """Build non-cone sparse-checkout patterns: include everything at the top
     level, then negate each exclude. A bare name (no '/') is left UNANCHORED so
     it excludes that name at any depth (e.g. 'secrets.yaml' -> every
     app/*/secrets.yaml); anything with a '/' (incl. a trailing one) is anchored
-    to the repo root (e.g. 'secrets/' -> '/secrets/'). Pure + unit-testable."""
+    to the repo root (e.g. 'secrets/' -> '/secrets/'). Pure + unit-testable.
+    The copy of a read-only mount an agent box is handed is cut by the same
+    rules (handlers/ask_claude.py), so a box is shown what the clone keeps."""
     patterns = ["/*"]
     for raw in sparse_exclude:
         e = raw.strip()
@@ -264,7 +266,7 @@ def _apply_sparse(path: str, sparse_exclude) -> None:
     """(Re-)assert a non-cone sparse-checkout that excludes `sparse_exclude`.
     Idempotent — safe to call on every job. `set --no-cone` enables
     sparse-checkout and writes the patterns in one step (git >= 2.37)."""
-    _run_git(path, "sparse-checkout", "set", "--no-cone", *_sparse_patterns(sparse_exclude))
+    _run_git(path, "sparse-checkout", "set", "--no-cone", *sparse_patterns(sparse_exclude))
 
 
 def set_sparse(path: str, patterns: list[str]) -> None:

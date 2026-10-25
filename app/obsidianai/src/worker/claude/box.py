@@ -150,10 +150,11 @@ def ask(request: dict, body: bytes = b"", *, socket_path: str = SOCKET,
 
 def run_turn(prompt: str, tree: bytes, *, profile: str, conversation: str, run: str, model: str,
              effort: str | None, max_turns: int, tools: list[str], session: str, resume: bool,
-             cwd: str, socket_path: str = SOCKET, wait: float = ANSWER_WAIT_S, on_line=None,
-             tick=None, busy_wait: int = BUSY_WAIT_S, busy_step: int = BUSY_STEP_S) -> BoxAnswer:
-    """The agent's turn in a box of its own: the request, its prompt and tree, and the answer taken
-    apart — its lines handed to `on_line` as they come (`ask`). A full socket is asked again every
+             cwd: str, mounts: bytes = b"", socket_path: str = SOCKET, wait: float = ANSWER_WAIT_S,
+             on_line=None, tick=None, busy_wait: int = BUSY_WAIT_S, busy_step: int = BUSY_STEP_S) -> BoxAnswer:
+    """The agent's turn in a box of its own: the request, its prompt and tree — and the copy of its
+    room's read-only mounts, when it has any (handback.export_mounts) — and the answer taken apart,
+    its lines handed to `on_line` as they come (`ask`). A full socket is asked again every
     BUSY_STEP_S for up to BUSY_WAIT_S. Raises BoxError when the launcher refused it or could not give
     a box, or the socket stayed full."""
     data = prompt.encode("utf-8")
@@ -163,10 +164,13 @@ def run_turn(prompt: str, tree: bytes, *, profile: str, conversation: str, run: 
                  "session": session, "resume": resume, "cwd": cwd},
         "prompt_bytes": len(data), "tree_bytes": len(tree),
     }
+    if mounts:
+        request["mounts_bytes"] = len(mounts)
     waited = 0
     while True:
         try:
-            lines = ask(request, data + tree, socket_path=socket_path, wait=wait, on_line=on_line, tick=tick)
+            lines = ask(request, data + tree + mounts, socket_path=socket_path, wait=wait, on_line=on_line,
+                        tick=tick)
             break
         except BoxBusy as exc:
             if waited >= busy_wait:

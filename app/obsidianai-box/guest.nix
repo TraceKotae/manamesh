@@ -6,13 +6,20 @@
 # What the monitor gives it, and nothing else (hosts/msa2/obsidianai-box/launcher.py):
 #   * a read-only disk, /dev/vda: an erofs image of this system's closure alone, mounted as
 #     /nix/store — the guest never sees msa2's store;
-#   * three shared folders: `work`, at /work — the run's own (its request, its doors' credentials, a
+#   * four shared folders: `work`, at /work — the run's own (its request, its doors' credentials, a
 #     turn's prompt), in msa2's memory and gone with the run; `tree`, at /tree — the copy of the
 #     vault the run works on (ADR-0095 §2), on msa2's disk, handed back to the worker as data when the
-#     job runs to its end and parked otherwise; and `conv`, at /conv — the conversation's storage
+#     job runs to its end and parked otherwise; `conv`, at /conv — the conversation's storage
 #     (Daniel, 2026-10-13: "only persistent storage in a conversation, /tmp included"), holding the
-#     agent's home (/conv/home) and its /tmp (/conv/tmp, bound over the root's). The root is memory;
-#     nothing else the agent writes outlives the guest;
+#     agent's home (/conv/home) and its /tmp (/conv/tmp, bound over the root's); and `ro`, at /ro —
+#     the copy of a chat room's read-only mounts, which msa2's share daemon will not let the guest
+#     write (empty for a profile with none). The root is memory; nothing else the agent writes outlives
+#     the guest;
+#   * before the job, root binds each of the run's mounts (/work/request.json's `mounts`) from /ro onto
+#     the empty folder of the tree the launcher made for it — `vault/_infra`, say — read-only, so the
+#     agent reads the room's second repository where its prompt says it is and writes none of it
+#     ([[obsidianai-box-readonly-mounts]]). A mount that cannot be made powers the guest off before its
+#     job starts, and the launcher calls that a box it could not give;
 #   * a vsock. There is no network card. 127.0.0.1:3128 is handed to squid over it (the way out,
 #     port 3128 of CID 2, the host) and 127.0.0.1:8081 to the gateway that holds the token (port
 #     8081) — the shape Claude Code's deployment guide gives for a VM. A door the launcher gives no
@@ -86,6 +93,12 @@
     options = [ "nofail" ];
     neededForBoot = true;
   };
+  fileSystems."/ro" = {
+    device = "ro";
+    fsType = "virtiofs";
+    options = [ "ro" "nofail" ];
+    neededForBoot = true;
+  };
   fileSystems."/tmp" = {
     device = "/conv/tmp";
     fsType = "none";
@@ -131,10 +144,30 @@
     })
     box.doorPorts
   // {
+    # The run's read-only mounts, bound into its tree by root before the job (the header). Ordered
+    # after the shares without requiring them, as the job is: a mount it cannot make fails it, and its
+    # failure powers the guest off at once — so the job may require it, and never starts without its
+    # mounts.
+    obsidianai-box-mounts = {
+      description = "the run's read-only mounts, bound into its tree before its job (ADR-0095 §2)";
+      wantedBy = [ "multi-user.target" ];
+      before = [ "obsidianai-box-job.service" ];
+      after = [ "work.mount" "tree.mount" "ro.mount" ];
+      path = [ pkgs.util-linux ];
+      unitConfig.FailureAction = "poweroff-force";
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        ExecStart = "${box.job}/bin/obsidianai-box-job mounts";
+        StandardOutput = "journal+console";
+        StandardError = "journal+console";
+      };
+    };
     obsidianai-box-job = {
       description = "the box's one job, as the agent's user; the guest powers off when it ends";
       wantedBy = [ "multi-user.target" ];
-      after = [ "work.mount" "conv.mount" "tmp.mount" "tree.mount" ];
+      after = [ "work.mount" "conv.mount" "tmp.mount" "tree.mount" "ro.mount" "obsidianai-box-mounts.service" ];
+      requires = [ "obsidianai-box-mounts.service" ];
       unitConfig = {
         SuccessAction = "poweroff-force";
         FailureAction = "poweroff-force";

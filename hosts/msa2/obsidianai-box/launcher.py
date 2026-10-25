@@ -28,6 +28,13 @@ and these besides, by kind (a key another kind carries is refused):
   tree_bytes    `turn`, and a `selftest` that takes a tree: the size of the tar that follows the
                 request (after the prompt, for a turn) — the tree the box works on, at /tree. Regular
                 files and folders alone are taken (`unpack`, as the box's uid)
+  mounts_bytes  `turn` and `selftest` of a profile whose list names `mounts` — a chat room's read-only
+                mounts (ADR-0095 §2) — and of no other: the size of the tar that follows the tree, a
+                copy of each mount, every member under the path in the tree the list names for it. It
+                is unpacked as the box's uid into the run's folder (ro/), shared with the box through a
+                share daemon that refuses every write, and never handed back; the guest mounts each,
+                read-only, on the empty folder of its tree the launcher makes for it there
+                ([[obsidianai-box-readonly-mounts]])
   prompt_bytes  `turn`: the size of the prompt, UTF-8, that follows the request line
   turn          `turn`: the CLI's knobs — model, effort (or null), max_turns, tools (each one the
                 profile names), session (a uuid), resume (true: --resume, false: --session-id) and cwd
@@ -35,7 +42,9 @@ and these besides, by kind (a key another kind carries is refused):
 
 The ids have the shape of a run's name in the doors' files (lowercase letters, digits, dashes).
 Anything else — a key it does not know, a path, a profile not on the list, a tool the profile does
-not name, a body shorter than it said — is refused, and why.
+not name, a box of a profile with mounts without their copy or one with a copy it names none for, a
+member of that copy outside its mounts, a tree that holds something where a mount goes, a body
+shorter than it said — is refused, and why.
 
 THE ANSWER is JSON lines: {"event": …} for the launcher's own steps; {"out": "<a line>"} for each line
 the box writes, carried as data — no line of the box's can pass for the launcher's; for a turn with
@@ -111,10 +120,11 @@ FETCHED_MAX = 300
 SQUID_SETTLE_S = 0.5        # squid writes a tunnel's line when it closes: read until two looks agree
 SQUID_WAIT_S = 3.0
 KEYS = ("kind", "profile", "conversation", "run")
-# what each kind carries besides KEYS: True must, False may
+# what each kind carries besides KEYS: True must, False may — and mounts_bytes is a must exactly when
+# the profile names mounts (parse_request)
 EXTRA = {
-    "selftest": {"tree_bytes": False},
-    "turn": {"turn": True, "prompt_bytes": True, "tree_bytes": True},
+    "selftest": {"tree_bytes": False, "mounts_bytes": False},
+    "turn": {"turn": True, "prompt_bytes": True, "tree_bytes": True, "mounts_bytes": False},
     "end": {},
 }
 TURN_KEYS = ("model", "effort", "max_turns", "tools", "session", "resume", "cwd")
@@ -163,11 +173,20 @@ def parse_request(raw, profiles, kinds, limits=None):
         if not ID.match(req[k]):
             raise Refused("%s is not an id of the fixed shape (lowercase letters, digits, dashes)" % k)
     for k, cap in (("prompt_bytes", limits.get("prompt_max", 1 << 20)),
-                   ("tree_bytes", limits.get("tree_max", 1 << 30))):
+                   ("tree_bytes", limits.get("tree_max", 1 << 30)),
+                   ("mounts_bytes", limits.get("mounts_max", 1 << 28))):
         if k in req:
             n = req[k]
             if not isinstance(n, int) or isinstance(n, bool) or not 0 < n <= cap:
                 raise Refused("%s is not a size between 1 and %d bytes" % (k, cap))
+    if req["kind"] != "end":
+        # a chat room's read-only mounts come with every box of it, and with no other's (ADR-0095 §2)
+        mounts = profiles[req["profile"]].get("mounts") or []
+        if mounts and "mounts_bytes" not in req:
+            raise Refused("the profile %s reads %s: their copy comes with the request (mounts_bytes)"
+                          % (req["profile"], ", ".join(mounts)))
+        if not mounts and "mounts_bytes" in req:
+            raise Refused("the profile %s names no read-only mount" % req["profile"])
     if "turn" in req:
         req["turn"] = parse_turn(req["turn"], profiles[req["profile"]].get("tools") or [])
     return req
@@ -425,19 +444,28 @@ def make_dirs(dest, parts):
             raise ValueError("%s is in the way of a folder" % "/".join(parts))
 
 
-def unpack(dest, src):
-    """The tree the asker sent, into `dest` — as the box's uid on msa2: regular files and folders
-    alone, each name a plain relative path, nothing written twice. Returns None, or why not."""
+def unpack(dest, src, within=None, what="the tree"):
+    """A tar the asker sent, into `dest` — as the box's uid on msa2: regular files and folders
+    alone, each name a plain relative path, nothing written twice. With `within` — for the mounts'
+    copy, the paths its profile mounts — every member lies under one of them (a folder above one is
+    let be), and each is made a folder, empty when the copy holds nothing of it. Returns None, or why
+    not."""
+    roots = [tree_parts(w) for w in within or ()]
+    if None in roots:
+        return "%s is to go under a path that is not plain" % what
     count = 0
     try:
         with tarfile.open(fileobj=src, mode="r|") as tar:
             for m in tar:
                 count += 1
                 if count > MEMBERS_MAX:
-                    return "the tree has more than %d members" % MEMBERS_MAX
+                    return "%s has more than %d members" % (what, MEMBERS_MAX)
                 parts = tree_parts(m.name)
                 if parts is None:
-                    return "the tree holds a member named %r" % m.name[:120]
+                    return "%s holds a member named %r" % (what, m.name[:120])
+                if within is not None and not any(parts[:len(r)] == r for r in roots) \
+                        and not (m.isdir() and any(r[:len(parts)] == parts for r in roots)):
+                    return "%s holds %s, outside the profile's mounts" % (what, "/".join(parts))
                 if m.isdir():
                     make_dirs(dest, parts)
                 elif m.isreg():
@@ -447,9 +475,28 @@ def unpack(dest, src):
                     with os.fdopen(fd, "wb") as out:
                         shutil.copyfileobj(tar.extractfile(m), out, 1 << 16)
                 else:
-                    return "the tree holds a %s at %s" % (kind_of(m), "/".join(parts))
+                    return "%s holds a %s at %s" % (what, kind_of(m), "/".join(parts))
+        for r in roots:
+            make_dirs(dest, r)
     except (tarfile.TarError, OSError, ValueError, EOFError) as exc:
-        return "the tree is not a tar this takes: %s: %s" % (type(exc).__name__, str(exc)[:200])
+        return "%s is not a tar this takes: %s: %s" % (what, type(exc).__name__, str(exc)[:200])
+    return None
+
+
+def mount_points(tree, paths):
+    """The folder of the tree each read-only mount is mounted on — as the box's uid on msa2: made when
+    it is not there, and refused when the tree holds anything there, which the mount would hide from
+    the run and from nobody else. Returns None, or why not."""
+    for path in paths:
+        parts = tree_parts(path)
+        if parts is None:
+            return "the mount %r is not a plain path" % path
+        try:
+            make_dirs(tree, parts)
+            if os.listdir(os.path.join(tree, *parts)):
+                return "the tree holds files at %s, where the profile's read-only mount goes" % path
+        except (OSError, ValueError) as exc:
+            return "the tree has no place for the mount %s: %s" % (path, exc)
     return None
 
 
@@ -517,9 +564,10 @@ def pack(src, cap, out):
     return {"members": members, "skipped": skipped[:100]}, 0
 
 
-def unpack_tree(cfg, dest, body, n):
-    """The asker's tar, `n` bytes of `body`, unpacked into `dest` by the box's own hand."""
-    p = subprocess.Popen(as_box(cfg, own_hand("unpack", dest)), stdin=subprocess.PIPE,
+def unpack_tree(cfg, dest, body, n, within=()):
+    """The asker's tar, `n` bytes of `body`, unpacked into `dest` by the box's own hand — every member
+    under one of `within`, when it names any (the mounts' copy)."""
+    p = subprocess.Popen(as_box(cfg, own_hand("unpack", dest, *within)), stdin=subprocess.PIPE,
                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     try:
         try:
@@ -542,6 +590,15 @@ def unpack_tree(cfg, dest, body, n):
         p.stderr.close()
     if rc != 0:
         raise Refused(err.splitlines()[-1] if err else "the tree was not taken (exit %d)" % rc)
+
+
+def make_mount_points(cfg, tree_dir, mounts):
+    """The empty folder of the tree each mount goes on, made by the box's own hand (`mount_points`)."""
+    rc = subprocess.run(as_box(cfg, own_hand("mountpoints", tree_dir, *mounts)), stdout=subprocess.DEVNULL,
+                        stderr=subprocess.PIPE, timeout=60, check=False)
+    if rc.returncode != 0:
+        err = rc.stderr.decode("utf-8", "replace").strip()
+        raise Refused(err.splitlines()[-1] if err else "the tree's mount points were not made (exit %d)" % rc.returncode)
 
 
 def hand_back(cfg, asker, tree_dir):
@@ -759,10 +816,15 @@ class Box:
         t = self.cfg["tools"]
         uid, gid = box_ids(self.cfg)
         idmap = ["--translate-uid", "map:1000:%d:1" % uid, "--translate-gid", "map:1000:%d:1" % gid]
-        for tag, shared in (("work", "work"), ("conv", self.conv), ("tree", self.tree)):
+        # `ro`, the run's read-only mounts (ADR-0095 §2) — empty for a profile with none, so the guest's
+        # share is always there — through a daemon that refuses the guest every write, whatever its
+        # mount says
+        for tag, shared, readonly in (("work", "work", False), ("conv", self.conv, False),
+                                      ("tree", self.tree, False), ("ro", "ro", True)):
             name = "virtiofsd-" + tag
             p = self.spawn(name, [t["virtiofsd"], "--socket-path", "run/virtiofs-%s.sock" % tag,
-                                  "--shared-dir", shared, "--sandbox", "namespace"] + idmap)
+                                  "--shared-dir", shared, "--sandbox", "namespace"] + idmap
+                           + (["--readonly"] if readonly else []))
             self.wait_socket("run/virtiofs-%s.sock" % tag, p, name)
         doors = ["gateway"] + (["squid"] if self.way_out else [])
         for door in doors:
@@ -786,7 +848,7 @@ class Box:
             # the type named: cloud-hypervisor 52 warns that guessing it goes in a later release
             "--disk", "path=%s,readonly=on,image_type=raw" % os.path.join(g, "store.erofs"),
             "--fs", "tag=work,socket=run/virtiofs-work.sock", "tag=conv,socket=run/virtiofs-conv.sock",
-            "tag=tree,socket=run/virtiofs-tree.sock",
+            "tag=tree,socket=run/virtiofs-tree.sock", "tag=ro,socket=run/virtiofs-ro.sock",
             "--vsock", "cid=3,socket=run/vsock.sock",
             "--serial", "file=log/serial.log", "--console", "off"])
 
@@ -883,6 +945,7 @@ def serve(cfg, instance, stdin, stdout, clock=time.monotonic):
         return 0
     way_out = bool(profiles[req["profile"]].get("way_out"))
     todoist = bool(profiles[req["profile"]].get("todoist"))
+    mounts = list(profiles[req["profile"]].get("mounts") or [])
     p = places(cfg, req)
     state = {"run": req["run"], "conversation": req["conversation"], "kind": req["kind"],
              "conv_made": False, "squid": way_out and req["kind"] != "end",
@@ -906,13 +969,13 @@ def serve(cfg, instance, stdin, stdout, clock=time.monotonic):
         return 0
     held = []
     try:
-        return serve_box(cfg, req, p, state, ifile, asker, stdin, first, way_out, todoist, t0, clock, held)
+        return serve_box(cfg, req, p, state, ifile, asker, stdin, first, way_out, todoist, mounts, t0, clock, held)
     finally:
         for fd in held:
             os.close(fd)
 
 
-def serve_box(cfg, req, p, state, ifile, asker, stdin, first, way_out, todoist, t0, clock, held):
+def serve_box(cfg, req, p, state, ifile, asker, stdin, first, way_out, todoist, mounts, t0, clock, held):
     """A self-test's or a turn's run, from the conversation's lock — kept in `held`, for serve to let
     go of once the run is over, however it ended — to its end line."""
     box = None
@@ -975,7 +1038,7 @@ def serve_box(cfg, req, p, state, ifile, asker, stdin, first, way_out, todoist, 
                    {"kind": req["kind"], "run": req["run"], "profile": req["profile"],
                     "conversation": req["conversation"],
                     "doors": {"squid": way_out, "gateway": True, "todoist": todoist},
-                    "tree": has_tree}, 0o400)
+                    "tree": has_tree, "mounts": mounts}, 0o400)
         write_json(os.path.join(p["run"], "work", "doors.json"),
                    {"squid": login, "standin": standin, "todoist": todoist_standin}, 0o400)
         stream_path = os.path.join(p["run"], "run", "vsock.sock_%d" % cfg["stream_port"])
@@ -988,17 +1051,28 @@ def serve_box(cfg, req, p, state, ifile, asker, stdin, first, way_out, todoist, 
             os.chdir(cwd)
         listener.listen(1)
         os.chmod(stream_path, 0o600)
+        os.mkdir(os.path.join(p["run"], "ro"), 0o700)
         given = ["work/request.json", "work/doors.json"]
         if req["kind"] == "turn":
             given += ["work/prompt.txt", "work/turn.json"]
-        for rel in given + ["run/vsock.sock_%d" % cfg["stream_port"], "work", "run", "log", "."]:
+        for rel in given + ["run/vsock.sock_%d" % cfg["stream_port"], "work", "run", "log", "ro", "."]:
             give(cfg, os.path.join(p["run"], rel))
 
+        # the run's read-only mounts (ADR-0095 §2): their copy, the last of what the asker sent, unpacked
+        # by the box's own hand into the run's folder — the share the guest mounts each from — and in the
+        # tree the empty folder each is mounted on. Never handed back: of a mount, the tree's own share
+        # holds that empty folder and nothing more.
+        if mounts:
+            unpack_tree(cfg, os.path.join(p["run"], "ro"), body, req["mounts_bytes"], within=mounts)
+            make_mount_points(cfg, p["tree"], mounts)
+
         box = Box(cfg, req, p["run"], p["conv"], p["tree"], way_out)
-        log("run %s: %s for %s, doors %s%s%s" % (req["run"], req["kind"], req["profile"],
-                                                  "squid and gateway" if way_out else "gateway alone",
-                                                  ", Todoist through the gateway" if todoist else "",
-                                                  ", a tree of %d bytes" % req["tree_bytes"] if has_tree else ""))
+        log("run %s: %s for %s, doors %s%s%s%s" % (req["run"], req["kind"], req["profile"],
+                                                    "squid and gateway" if way_out else "gateway alone",
+                                                    ", Todoist through the gateway" if todoist else "",
+                                                    ", a tree of %d bytes" % req["tree_bytes"] if has_tree else "",
+                                                    ", read-only %s (%d bytes)" % (", ".join(mounts), req["mounts_bytes"])
+                                                    if mounts else ""))
         box.start_shares_and_relays()
         listed = {"event": threading.Event()}
         threading.Thread(target=wait_listed, args=(cfg, standin, cfg["listed_limit"], listed),
@@ -1256,10 +1330,18 @@ def cleanup(cfg, instance):
 
 
 def hand(argv):
-    """`unpack <dest>` (a tar on stdin) and `pack <src> <cap>` (a tar on stdout): the two hands
-    as_box runs as the box's uid. A refusal is one line on stderr; pack's last line is its summary."""
-    if argv[0] == "unpack" and len(argv) == 2:
-        why = unpack(argv[1], sys.stdin.buffer)
+    """`unpack <dest> [<mount>…]` (a tar on stdin: the tree, or with its mounts named the mounts'
+    copy), `mountpoints <tree> <mount>…` and `pack <src> <cap>` (a tar on stdout): the hands as_box
+    runs as the box's uid. A refusal is one line on stderr; pack's last line is its summary."""
+    if argv[0] == "unpack" and len(argv) >= 2:
+        within = argv[2:] or None
+        why = unpack(argv[1], sys.stdin.buffer, within, "the mounts' copy" if within else "the tree")
+        if why:
+            sys.stderr.write(why + "\n")
+            return 3
+        return 0
+    if argv[0] == "mountpoints" and len(argv) >= 3:
+        why = mount_points(argv[1], argv[2:])
         if why:
             sys.stderr.write(why + "\n")
             return 3
@@ -1269,12 +1351,12 @@ def hand(argv):
         sys.stdout.buffer.flush()
         sys.stderr.write(json.dumps(summary) + "\n")
         return rc
-    sys.stderr.write("usage: unpack <dest> | pack <src> <cap>\n")
+    sys.stderr.write("usage: unpack <dest> [<mount>...] | mountpoints <tree> <mount>... | pack <src> <cap>\n")
     return 2
 
 
 def main(argv):
-    if argv and argv[0] in ("unpack", "pack"):
+    if argv and argv[0] in ("unpack", "mountpoints", "pack"):
         return hand(argv)
     ap = argparse.ArgumentParser(prog="obsidianai-box")
     ap.add_argument("--config", required=True)

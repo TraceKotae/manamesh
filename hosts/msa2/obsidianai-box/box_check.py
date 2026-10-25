@@ -9,10 +9,16 @@ self-test (app/obsidianai-box/job/box_job.py), which asks no model. The answer i
   THE BOX     started, ran its job and powered off by itself (`itself`, its job `success`); every one
               of the box's own checks ok — the user it runs as, the CLI at the pin and how it starts,
               the toolbox's commands and modules, loopback alone, a read-only root and settings, its
-              storage, its tree, bubblewrap whole, and a refusal at each door through the box's relays
+              storage, its tree, its read-only mounts, bubblewrap whole, and a refusal at each door
+              through the box's relays
   THE TREE    the chat box is handed a small tree, as a turn is handed the vault, and hands it back:
               every file as sent, the one its self-test wrote, nothing skipped — the way in and the
               way back a turn's work takes ([[obsidianai-room-in-a-box]]); the headless box gets none
+  THE MOUNTS  a box whose profile names read-only mounts (the profile list the launcher reads; the
+              chat box's is the daily room's, `vault/_infra`) is handed a small copy of each, as a
+              turn is handed the room's: its own check reads each back on its folder of the tree, a
+              read-only filesystem with no .git, and is refused a write there as the agent's user and
+              from inside bubblewrap ([[obsidianai-box-readonly-mounts]])
   SQUID       its log names the chat box's run on a refused tunnel — the box's own name reached squid
   GATEWAY     its log names each box's run, and not one of their requests went on to the API
   AFTER       nothing of either run left: its folder, its tree, its instance, its credentials in both
@@ -52,6 +58,7 @@ AFTER_WAIT_S = 30       # the unit's cleanup, after the answer's last line
 SHAPES = ("chat", "headless")
 TREE_IN = "selftest-in.json"    # the names box_job.py's check_tree reads and writes
 TREE_OUT = "selftest-out.txt"
+MOUNT_IN = "selftest-mount.json"    # and the manifest its check_mounts reads in each mount
 
 
 def selftest_tree(run):
@@ -72,6 +79,25 @@ def selftest_tree(run):
             info.size, info.mode = len(files[path]), 0o644
             tar.addfile(info, io.BytesIO(files[path]))
     return buf.getvalue(), files
+
+
+def selftest_mounts(run, paths):
+    """A small copy of each read-only mount a box's profile names, as the worker hands in a room's: a
+    file at its top, a nested one, a name beyond ASCII, and the manifest the box reads them back
+    against — every member under the mount's path in the tree. The tar's bytes."""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        for path in paths:
+            files = {"README.md": ("# %s, %s\n" % (path, run)).encode(),
+                     "app/x/default.nix": b"{ }\n",
+                     "Übersicht – ä.md": "Grüße\n".encode()}
+            files[MOUNT_IN] = json.dumps({"files": {p: hashlib.sha256(b).hexdigest()
+                                                    for p, b in files.items()}}).encode()
+            for name in sorted(files):
+                info = tarfile.TarInfo(path + "/" + name)
+                info.size, info.mode = len(files[name]), 0o644
+                tar.addfile(info, io.BytesIO(files[name]))
+    return buf.getvalue()
 
 
 def ask(socket_path, request, body=b"", wait=ANSWER_WAIT_S):
@@ -322,6 +348,8 @@ def look(a, gatus_token, now=None, ask_fn=ask, post=None, run_cmd=None):
     stamp = "%d-%s" % (int(now), secrets.token_hex(2))
     runs = {"chat": "selftest-%s-chat" % stamp, "headless": "selftest-%s-headless" % stamp}
     profiles = {"chat": a.chat_profile, "headless": a.headless_profile}
+    with open(a.profiles, encoding="utf-8") as fh:
+        listed = json.load(fh)
     squid_mark, gw_mark = count_lines(a.squid_log), count_lines(a.gateway_log)
     answered = {}
     tree, sent = selftest_tree(runs["chat"])
@@ -331,6 +359,10 @@ def look(a, gatus_token, now=None, ask_fn=ask, post=None, run_cmd=None):
         body = b""
         if shape == "chat":
             request["tree_bytes"], body = len(tree), tree
+        mounts = listed[profiles[shape]].get("mounts") or []
+        if mounts:
+            copy = selftest_mounts(runs[shape], mounts)
+            request["mounts_bytes"], body = len(copy), body + copy
         lines, error = ask_fn(a.socket, request, body)
         answered[shape] = judge_box(rows, shape, lines, error) is not None
         if shape == "chat" and answered[shape]:
@@ -350,6 +382,7 @@ def look(a, gatus_token, now=None, ask_fn=ask, post=None, run_cmd=None):
 def parser():
     ap = argparse.ArgumentParser(prog="obsidianai-box-check")
     ap.add_argument("--socket", required=True, help="the box's socket")
+    ap.add_argument("--profiles", required=True, help="the profile list the launcher reads")
     ap.add_argument("--chat-profile", required=True)
     ap.add_argument("--headless-profile", required=True)
     ap.add_argument("--squid-log", required=True)

@@ -27,7 +27,9 @@ import launcher
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROFILES = {"daily": {"way_out": True, "tools": ["Bash", "Read", "WebFetch"], "todoist": True},
-            "briefing": {"way_out": False, "tools": ["Read"]}}
+            "briefing": {"way_out": False, "tools": ["Read"]},
+            # a chat room that reads a second repository beside its notes (ADR-0095 §2)
+            "infra": {"way_out": True, "tools": ["Read"], "mounts": ["vault/_config"]}}
 SESSION = "123e4567-e89b-12d3-a456-426614174000"
 
 
@@ -125,7 +127,7 @@ class Base(unittest.TestCase):
             "trees": os.path.join(t, "trees"), "parked": os.path.join(t, "parked"),
             "squid_log": os.path.join(t, "squid-access.log"),
             "kinds": {"selftest": {"ceiling": 20}, "turn": {"ceiling": 20}, "end": {}},
-            "prompt_max": 4096, "tree_max": 1 << 20,
+            "prompt_max": 4096, "tree_max": 1 << 20, "mounts_max": 1 << 20,
             "start_limit": 5, "listed_limit": 5, "tools": tools,
         }
         open(self.cfg["squid_log"], "w").close()
@@ -685,6 +687,109 @@ class Turns(Base):
         self.assertEqual(os.listdir(self.cfg["trees"]), [])
 
 
+class Mounts(Base):
+    """A chat room's read-only mounts (ADR-0095 §2): their copy, the last of what the asker sends, into
+    the run's folder for a share no box can write, the empty folder of the tree each goes on, and none
+    of it on the way back."""
+
+    COPY = {"vault/_config/README.md": b"r\n", "vault/_config/app/x/default.nix": b"{ }\n"}
+
+    def turn_req(self, mounts=None, tree=None, profile="infra"):
+        prompt = b"read the config\n"
+        tree = tar_of({"vault/a.md": b"a\n"}) if tree is None else tree
+        mounts = tar_of(self.COPY) if mounts is None else mounts
+        r = {"kind": "turn", "profile": profile, "conversation": "conv-%d" % self.n, "run": "run-%d" % self.n,
+             "turn": {"model": "opus", "effort": None, "max_turns": 5, "tools": ["Read"], "session": SESSION,
+                      "resume": False, "cwd": "vault"},
+             "prompt_bytes": len(prompt), "tree_bytes": len(tree), "mounts_bytes": len(mounts)}
+        return r, prompt + tree + mounts
+
+    def run_file(self, run, rel):
+        with open(os.path.join(self.cfg["runs"], run, rel), encoding="utf-8") as fh:
+            return json.load(fh) if rel.endswith((".json", ".argv")) else fh.read()
+
+    def refused(self, request, body=b""):
+        rc, lines, inst = self.ask(request, body=body)
+        self.assertEqual((rc, lines[-1]["end"]), (0, "refused"), lines)
+        self.assertEqual(launcher.cleanup(self.cfg, inst), 0)
+        self.assertEqual(os.listdir(self.cfg["trees"]), [])
+        self.assertEqual(os.listdir(self.cfg["runs"]), [])
+        return lines[-1]["why"]
+
+    def test_a_turn_reads_its_mounts_and_hands_back_none_of_them(self):
+        r, body = self.turn_req()
+        rc, lines, inst = self.ask(r, scenario="turn", body=body)
+        end = lines[-1]
+        self.assertEqual((rc, end["end"], end["tree"]), (0, "itself", "handed-back"), lines)
+        run = r["run"]
+        # the copy in the run's folder, for the share the guest mounts each from — and that share's daemon
+        # refuses every write, the others' none of theirs
+        with open(os.path.join(self.cfg["runs"], run, "ro", "vault/_config/app/x/default.nix"), "rb") as fh:
+            self.assertEqual(fh.read(), b"{ }\n")
+        ro = self.run_file(run, "run/virtiofs-ro.sock.argv")
+        self.assertIn("--readonly", ro)
+        self.assertEqual(ro[ro.index("--shared-dir") + 1], "ro")
+        for tag in ("work", "conv", "tree"):
+            self.assertNotIn("--readonly", self.run_file(run, "run/virtiofs-%s.sock.argv" % tag), tag)
+        self.assertIn("tag=ro,socket=run/virtiofs-ro.sock", self.run_file(run, "run/monitor.argv"))
+        self.assertEqual(self.run_file(run, "work/request.json")["mounts"], ["vault/_config"])
+        # the tree's way back holds the folder the mount went on, empty, and nothing of the mount
+        files, tail = Turns.tree_back(self, lines)
+        self.assertTrue(files["vault/_config"].isdir())
+        self.assertFalse([n for n in files if n.startswith("vault/_config/")], sorted(files))
+        self.assertEqual(files["vault/a.md"], b"a\n")
+        self.assertEqual(launcher.cleanup(self.cfg, inst), 0)
+        self.assertEqual(os.listdir(self.cfg["runs"]), [])        # the copy went with the run's folder
+
+    def test_a_self_test_without_a_tree_still_gets_its_mount(self):
+        copy = tar_of(self.COPY)
+        rc, lines, inst = self.ask(self.req(profile="infra", mounts_bytes=len(copy)), body=copy)
+        self.assertEqual(lines[-1]["end"], "itself", lines)
+        run = lines[0]["run"]
+        self.assertTrue(os.path.isdir(os.path.join(self.cfg["trees"], run, "vault", "_config")))
+        self.assertTrue(os.path.isfile(os.path.join(self.cfg["runs"], run, "ro", "vault/_config/README.md")))
+        self.assertEqual(launcher.cleanup(self.cfg, inst), 0)
+
+    def test_a_profile_without_mounts_gets_an_empty_share_no_box_can_write(self):
+        rc, lines, inst = self.ask(self.req())
+        run = lines[0]["run"]
+        self.assertEqual(os.listdir(os.path.join(self.cfg["runs"], run, "ro")), [])
+        self.assertIn("--readonly", self.run_file(run, "run/virtiofs-ro.sock.argv"))
+        self.assertEqual(self.run_file(run, "work/request.json")["mounts"], [])
+        self.assertEqual(launcher.cleanup(self.cfg, inst), 0)
+
+    def test_refusals(self):
+        r, body = self.turn_req()
+        del r["mounts_bytes"]
+        self.assertIn("reads vault/_config", self.refused(r, body[:-len(tar_of(self.COPY))]))
+        copy = tar_of(self.COPY)
+        self.assertIn("reads vault/_config", self.refused(self.req(profile="infra")))
+        self.assertIn("names no read-only mount", self.refused(self.req(mounts_bytes=len(copy)), copy))
+        self.assertIn("does not know: mounts_bytes",
+                      self.refused({"kind": "end", "profile": "infra", "conversation": "c", "run": "e",
+                                    "mounts_bytes": 5}))
+        self.cfg["mounts_max"] = 100
+        r, body = self.turn_req()
+        self.assertIn("mounts_bytes is not a size", self.refused(r, body))
+        self.cfg["mounts_max"] = 1 << 20
+        link = tarfile.TarInfo("vault/_config/link")
+        link.type, link.linkname = tarfile.SYMTYPE, "/etc"
+        for copy, why in ((tar_of({"vault/a.md": b"outside"}), "holds vault/a.md, outside the profile's mounts"),
+                          (tar_of({"vault/_configx/a": b"x"}), "outside the profile's mounts"),
+                          (tar_of({"vault/_config/a": b"x"}, [link]), "the mounts' copy holds a link at"),
+                          (tar_of({"vault/_config/../../x": b"x"}), "member named"),
+                          (b"x" * 600, "the mounts' copy is not a tar")):
+            with self.subTest(why):
+                r, body = self.turn_req(mounts=copy)
+                self.assertIn(why, self.refused(r, body))
+        r, body = self.turn_req(tree=tar_of({"vault/a.md": b"a", "vault/_config/kept.md": b"in the tree"}))
+        self.assertIn("where the profile's read-only mount goes", self.refused(r, body))
+        r, body = self.turn_req(tree=tar_of({"vault/_config": b"a file"}))
+        self.assertIn("no place for the mount vault/_config", self.refused(r, body))
+        r, body = self.turn_req()
+        self.assertIn("closed before the body", self.refused(r, body[:-10]))
+
+
 class Ends(Base):
     def end(self, conv="conv-x"):
         return {"kind": "end", "profile": "daily", "conversation": conv, "run": "end-%d" % self.n}
@@ -787,6 +892,29 @@ class Hands(unittest.TestCase):
                 info.size = 1
                 tar.addfile(info, io.BytesIO(b"1"))
         self.assertIn("FileExistsError", self.unpack(buf.getvalue())[1])
+
+    def test_the_mounts_copy_lies_under_its_mounts_and_each_is_made(self):
+        dest = tempfile.mkdtemp(dir=self.tmp)
+        up = tarfile.TarInfo("vault")       # a folder above a mount is let be
+        up.type = tarfile.DIRTYPE
+        data = tar_of({"vault/_config/a.md": b"a"}, [up])
+        self.assertIsNone(launcher.unpack(dest, io.BytesIO(data), ["vault/_config", "vault/_player"], "the copy"))
+        self.assertTrue(os.path.isfile(os.path.join(dest, "vault/_config/a.md")))
+        self.assertEqual(os.listdir(os.path.join(dest, "vault/_player")), [])   # nothing of it: made empty
+        why = launcher.unpack(tempfile.mkdtemp(dir=self.tmp), io.BytesIO(tar_of({"other/a.md": b"a"})),
+                              ["vault/_config"], "the copy")
+        self.assertIn("the copy holds other/a.md, outside the profile's mounts", why)
+
+    def test_mount_points(self):
+        tree = tempfile.mkdtemp(dir=self.tmp)
+        self.assertIsNone(launcher.mount_points(tree, ["vault/_config"]))
+        self.assertEqual(os.listdir(os.path.join(tree, "vault/_config")), [])
+        self.assertIsNone(launcher.mount_points(tree, ["vault/_config"]))       # an empty one is taken as it is
+        open(os.path.join(tree, "vault/_config/x"), "w").close()
+        self.assertIn("holds files at vault/_config", launcher.mount_points(tree, ["vault/_config"]))
+        open(os.path.join(tree, "vault/_file"), "w").close()
+        self.assertIn("no place for the mount vault/_file", launcher.mount_points(tree, ["vault/_file"]))
+        self.assertIn("not a plain path", launcher.mount_points(tree, ["../x"]))
 
     def test_pack_names_and_never_follows(self):
         src = tempfile.mkdtemp(dir=self.tmp)

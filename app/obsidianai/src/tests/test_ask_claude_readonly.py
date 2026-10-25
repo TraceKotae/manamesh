@@ -53,6 +53,7 @@ _stub(
     pull=lambda *a, **k: None,
     put_back=lambda *a, **k: None,
     set_sparse=lambda *a, **k: None,
+    sparse_patterns=lambda exclude: ["/*"] + ["!" + e for e in exclude],
     short_reason=lambda exc: str(exc).strip().splitlines()[-1],
     reset_clean=lambda *a, **k: None,
     file_landed_at=lambda *a, **k: None,

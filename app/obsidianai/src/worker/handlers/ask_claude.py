@@ -6,11 +6,12 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
+from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from api_client import Bee1Client
-from claude.handback import Sent, Taken, export_tree, not_taken_note, take
+from claude.handback import Sent, Taken, export_mounts, export_tree, mounts_note, not_taken_note, take
 from claude.prompt import assemble_prompt, assemble_resume_prompt, load_system_prompt
 from claude.runner import (
     ClaudeStopped,
@@ -39,6 +40,7 @@ from vault.git_ops import (
     put_back,
     set_sparse,
     short_reason,
+    sparse_patterns,
     tracked_files,
 )
 from vault_profiles import VaultProfile
@@ -86,10 +88,14 @@ def _clone_held(profile: VaultProfile, in_box: bool):
 
 class _Copy(NamedTuple):
     """A boxed run's copy of its vault: the tar it is handed, what went into it, and the commit
-    of the clone it was cut from — the main the run is shown, which its work lands on."""
+    of the clone it was cut from — the main the run is shown, which its work lands on; and the copy
+    of its room's read-only mounts (b"" when it has none), with the reply's line for a mirror that
+    could not be read."""
     tree: bytes
     sent: Sent
     base: str
+    mounts: bytes = b""
+    mounts_note: str | None = None
 
 
 def handle_ask_claude(
@@ -225,7 +231,8 @@ def handle_ask_claude(
                 os.remove(src)
             except OSError:
                 logger.warning("Could not remove the staged attachment %s", src)
-        push_note = "\n\n".join(n for n in (sync_note, tree_note, box_note, push_note) if n) or None
+        mount_note = copy.mounts_note if copy is not None else None
+        push_note = "\n\n".join(n for n in (sync_note, tree_note, mount_note, box_note, push_note) if n) or None
 
         # 6. The answer's links to notes — after the commit, so a note this run made is one
         response_text = _link_notes(response_text, config, profile)
@@ -270,14 +277,41 @@ def _attachments_for_box(
 def _copy_for_box(profile: VaultProfile, extra: dict[str, bytes]) -> _Copy:
     """The copy a boxed run is handed, cut under the clone's lock: the clone as synced, a Research
     run's other cases left out by the isolation's own rules, the tree page as drawn for this run, the
-    attachments — and the commit it was cut from, which the run's work lands on (`_land_box_run`)."""
+    attachments — and the commit it was cut from, which the run's work lands on (`_land_box_run`); and
+    its room's read-only mounts as their mirrors stand after this run's sync (`_mounts_for_box`)."""
     rules = None
     if profile.isolate_cases:
         rules = isolation_patterns(profile.content_subdir, focused_case(profile.agent_cwd))
     tree, sent = export_tree(profile.worker_vault_path, rules=rules, extra=extra)
     base = head(str(profile.worker_vault_path))
     _put_tree_back(profile)                  # the drawing was for the copy
-    return _Copy(tree, sent, base)
+    mounts, note = b"", None
+    wanted = _mounts_for_box(profile)
+    if wanted:
+        mounts, missing = export_mounts(wanted)
+        note = mounts_note(missing, profile.content_subdir)
+        if missing:
+            logger.warning("Read-only mounts empty in this run of vault %s: %s", profile.id, missing)
+    return _Copy(tree, sent, base, mounts, note)
+
+
+def _mounts_for_box(profile: VaultProfile) -> list[tuple[str, Path, list[str] | None]]:
+    """What a chat room's box is handed of its read-only mounts (ADR-0095 §2): each mount's path in the
+    tree — where the worker's own clone links it — its mirror, and the rules its sparse checkout keeps,
+    so the box is shown what the mirror shows and never its `.git` (Daniel, 2026-10-25: "D1 a as
+    recommended"). The launcher takes the same paths from the profile list the flake renders and refuses
+    a copy that differs; the gate holds the two together. A headless lane's box gets none: its job
+    hands the transcript in as data."""
+    if not profile.matrix_presence:
+        return []
+    out = []
+    for mount in profile.read_only_mounts:
+        _link, rel = profile.mount_link(mount)
+        if rel is None:          # an absolute mount_into is no folder of the tree: the rendered list refuses it
+            continue
+        rules = sparse_patterns(mount.sparse_exclude) if mount.sparse_exclude else None
+        out.append((rel, mount.local_path, rules))
+    return out
 
 
 def _run_in_box(
@@ -298,7 +332,7 @@ def _run_in_box(
     run its backstop ended among them."""
     text, answer = run_claude_in_box(
         prompt_text, profile, copy.tree, conversation_id=conversation_id, session_id=session_id,
-        is_resume=not is_first_turn, model_override=model_used, post=post,
+        is_resume=not is_first_turn, model_override=model_used, post=post, mounts=copy.mounts,
     )
     if answer.tree is None:
         raise RuntimeError("The box handed no copy of the vault back, so nothing this run wrote was kept.")

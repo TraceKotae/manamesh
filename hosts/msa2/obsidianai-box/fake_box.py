@@ -5,9 +5,11 @@ Called as `fake_box.py <role> <the program's own arguments…>` (the tests write
 per program, so a build sandbox with no /usr/bin/env runs them too):
 
   virtiofsd  makes the socket its --socket-path names, notes its --shared-dir beside it (so the fake
-             guest can find its tree) and waits
+             guest can find its tree) and its whole command line (so a test can read how it was
+             started), and waits
   socat      makes the UNIX-LISTEN socket of its first argument and waits
-  monitor    plays a guest: FAKE_SCENARIO says which, FAKE_STREAM_PORT where its job's stream is
+  monitor    plays a guest: FAKE_SCENARIO says which, FAKE_STREAM_PORT where its job's stream is; its
+             command line noted in run/monitor.argv
 
 The scenarios: ok, no-start, leaves, mute, no-poweroff, hangs, long-line, forged-end, fails — and
 for a turn (work/turn.json there): turn, which reads its prompt and turn, writes into its tree and
@@ -42,6 +44,8 @@ def virtiofsd(argv):
     path = argv[argv.index("--socket-path") + 1]
     with open(path + ".dir", "w", encoding="utf-8") as fh:
         fh.write(argv[argv.index("--shared-dir") + 1])
+    with open(path + ".argv", "w", encoding="utf-8") as fh:
+        json.dump(argv, fh)
     _keep = make_socket(path)
     wait_forever()
 
@@ -92,9 +96,11 @@ def play_turn(s, scenario):
         os.chmod(secret, 0)
 
 
-def monitor(_argv):
+def monitor(argv):
     scenario = os.environ.get("FAKE_SCENARIO", "ok")
     port = int(os.environ["FAKE_STREAM_PORT"])
+    with open("run/monitor.argv", "w", encoding="utf-8") as fh:
+        json.dump(argv, fh)
     if scenario == "no-start":
         wait_forever()
     if scenario == "leaves":

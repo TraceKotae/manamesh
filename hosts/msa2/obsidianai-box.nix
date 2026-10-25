@@ -22,7 +22,9 @@
 #     A turn's tree — the vault copy the worker hands in — on the NVMe too, in trees/<run>: handed back
 #     as data when its job ran to the end, else parked in parked/<conversation>/<run>, out of every
 #     box's view, until the conversation's `end` (§6). On disk, not in memory: a run that writes big
-#     files fills nothing of msa2's /run.
+#     files fills nothing of msa2's /run. A chat room's read-only mounts (§2) are a copy the worker
+#     hands in with each run, in the run's folder in memory and gone with it: a share no box can write,
+#     capped at mounts_max ([[obsidianai-box-readonly-mounts]]).
 #   * THE SELF-TEST (§9). obsidianai-box-check asks the socket for two boxes — a chat room's and a
 #     headless lane's — hourly, at boot and three minutes after every switch of msa2's system, a
 #     landing that changes the box among them, and pushes services_obsidianai-box
@@ -86,9 +88,11 @@ let
       end = { };
     };
     # what a request may hand in after its line: a turn's prompt (a first turn's runs to ~70 000
-    # characters) and a tree (a vault copy is 20–43 MiB today, 2026-10-24)
+    # characters), a tree (a vault copy is 20–43 MiB today, 2026-10-24) and the copy of a chat room's
+    # read-only mounts (27–29 MB each, 2026-10-25), which lives in msa2's memory while its run does
     prompt_max = 1024 * 1024;
     tree_max = 1024 * 1024 * 1024;
+    mounts_max = 256 * 1024 * 1024;
     start_limit = 30;
     listed_limit = 20;
     tools = {
@@ -119,6 +123,7 @@ let
 
   checkArgs = lib.concatStringsSep " " [
     "--socket ${socket}"
+    "--profiles ${profiles}"
     "--chat-profile daily" "--headless-profile briefing"
     "--squid-log /var/log/obsidianai-squid/access.log"
     "--gateway-log /var/log/obsidianai-gateway/access.log"
@@ -141,7 +146,7 @@ in
 
   config = {
     manamesh.obsidianaiBox = {
-      inherit socketDir socket clientGroup clientGid uid guest launcherConfig checkArgs;
+      inherit socketDir socket clientGroup clientGid uid guest launcherConfig checkArgs profiles;
     };
 
     assertions = [

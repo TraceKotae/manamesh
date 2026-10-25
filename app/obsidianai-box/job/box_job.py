@@ -20,7 +20,9 @@ The kinds (/work/request.json, written by the launcher from a request it checked
             Red means the box is not what it should be; unread means a check could not look — the
             public web answered nobody — and is never counted as ok. A self-test handed a tree
             reads it back against the manifest in it and writes one file, which the launcher hands
-            back with the rest ([[obsidianai-room-in-a-box]]).
+            back with the rest ([[obsidianai-room-in-a-box]]); one of a profile with read-only mounts
+            reads each back against the manifest in it, and is refused a write there both ways the
+            agent writes ([[obsidianai-box-readonly-mounts]]).
 
   turn      the agent's turn (ADR-0095 §2, §3): the CLI started as the worker started it in its own
             container (app/obsidianai/src/worker/claude/runner.py) — stream-json, bypassPermissions
@@ -31,11 +33,16 @@ The kinds (/work/request.json, written by the launcher from a request it checked
             Todoist, its Todoist stand-in and the gateway's Todoist address for the `todoist` command
             ([[obsidianai-gateway-todoist]]). Every line the CLI prints goes to the host as it is; then
             {"job": "cli-exit", "code", "stderr"}; the job ends as the CLI did.
+
+`obsidianai-box-job mounts` is the other way this file runs: as root, by the guest's
+obsidianai-box-mounts unit before the job, binding each of the run's read-only mounts (the request's
+`mounts`) from /ro onto the empty folder of /tree the launcher made for it, read-only (ADR-0095 §2).
 """
 
 import json
 import os
 import socket
+import stat
 import subprocess
 import sys
 import threading
@@ -50,6 +57,14 @@ PROMPT = "/work/prompt.txt"
 TREE = "/tree"
 TREE_IN = "selftest-in.json"
 TREE_OUT = "selftest-out.txt"
+RO = "/ro"
+MOUNT_IN = "selftest-mount.json"
+# A write into the mount from inside bubblewrap, the folder above it bound writable — as Claude Code's
+# Bash sandbox binds the folder it stands in — beside a write into that folder, which must go through
+# for the refusal to be the mount's.
+SANDBOX_WRITES = ('p="$1/.selftest-sandbox"; d="$2/.selftest-sandbox"; '
+                  'if touch "$p" 2>/dev/null; then rm -f "$p"; echo parent-writable; else echo parent-refused; fi; '
+                  'if touch "$d" 2>/dev/null; then echo mount-writable; else echo mount-refused; fi')
 STDERR_TAIL = 4000
 PROXY_VARS = ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY", "all_proxy",
               "NO_PROXY", "no_proxy")
@@ -357,7 +372,7 @@ def check_interfaces():
 
 def check_readonly():
     wrote = []
-    for path in ("/selftest", "/nix/store/selftest", "/etc/selftest", SETTINGS):
+    for path in ("/selftest", "/nix/store/selftest", "/etc/selftest", SETTINGS, RO + "/selftest"):
         try:
             with open(path, "a", encoding="utf-8"):
                 pass
@@ -366,7 +381,7 @@ def check_readonly():
             pass
     if wrote:
         return "red", "the agent's user could write " + " ".join(wrote)
-    return "ok", "the root, the store, /etc and the managed settings are not the agent's to write"
+    return "ok", "the root, the store, /etc, the managed settings and /ro are not the agent's to write"
 
 
 def check_storage():
@@ -488,6 +503,91 @@ def check_tree(request, tree=TREE):
     return "ok", "the tree's %d files read back as sent, and %s written for the way back" % (len(files), TREE_OUT)
 
 
+def plain_parts(rel):
+    """A mount's path as plain names, or None: never absolute, never `..`, never empty."""
+    if not isinstance(rel, str) or not rel or rel.startswith("/") or "\x00" in rel:
+        return None
+    parts = rel.split("/")
+    if any(p in ("", ".", "..") for p in parts):
+        return None
+    return parts
+
+
+def read_only(path, statvfs=os.statvfs):
+    return bool(statvfs(path).f_flag & os.ST_RDONLY)
+
+
+def judge_sandbox_writes(rc, out, rel):
+    """What bubblewrap's two writes said (SANDBOX_WRITES): the folder above the mount writable, the
+    mount refused."""
+    words = out.split()
+    if "mount-writable" in words:
+        return "red", "inside bubblewrap a write into %s went through" % rel
+    if rc != 0 or "parent-writable" not in words or "mount-refused" not in words:
+        return "red", "bubblewrap's writes beside %s said nothing the check can read (exit %d): %s" % (
+            rel, rc, out.strip()[-200:])
+    return None
+
+
+def device_of(path):
+    return os.stat(path).st_dev
+
+
+def check_mounts(request, ro=RO, tree=TREE, statvfs=os.statvfs, run=None, dev=device_of):
+    """The run's read-only mounts (ADR-0095 §2): each a filesystem of its own on its folder of the tree,
+    read-only, its copy reading back against the manifest the self-test put in it, with no `.git`, and a
+    write there refused both as the agent's user — the file tools' way — and from inside bubblewrap with
+    the folder above it bound writable — the Bash sandbox's. A box handed none sees an empty, read-only
+    /ro."""
+    run = run or sh
+    mounts = request.get("mounts") or []
+    if not read_only(ro, statvfs):
+        return "red", "/ro, the share of the run's mounts, is not read-only"
+    if not mounts:
+        names = os.listdir(ro)
+        if names:
+            return "red", "a box handed no mount sees %d entries at /ro" % len(names)
+        return "ok", "no mount was handed in, and /ro is empty and read-only"
+    files_in = 0
+    for rel in mounts:
+        parts = plain_parts(rel)
+        if parts is None:
+            return "red", "the request names a mount %r that is not a plain path" % (rel,)
+        dst = os.path.join(tree, *parts)
+        parent = os.path.dirname(dst)
+        if not os.path.isdir(dst) or dev(dst) == dev(parent):
+            return "red", "%s is not a mount of its own on the tree" % rel
+        if not read_only(dst, statvfs):
+            return "red", "%s is mounted, and not read-only" % rel
+        if os.path.lexists(os.path.join(dst, ".git")):
+            return "red", "%s holds a .git" % rel
+        with open(os.path.join(dst, MOUNT_IN), encoding="utf-8") as fh:
+            files = json.load(fh)["files"]
+        wrong = [f for f, digest in sorted(files.items())
+                 if not os.path.isfile(os.path.join(dst, f)) or sha256_of(os.path.join(dst, f)) != digest]
+        if wrong:
+            return "red", "%s did not read back as sent: %s" % (rel, ", ".join(wrong[:5]))
+        files_in += len(files)
+        wrote = []
+        for path, mode in ((os.path.join(dst, ".selftest-%d" % os.getpid()), "x"), (os.path.join(dst, MOUNT_IN), "a")):
+            try:
+                with open(path, mode, encoding="utf-8"):
+                    pass
+                wrote.append(os.path.basename(path))
+            except OSError:
+                pass
+        if wrote:
+            return "red", "the agent's user wrote into %s: %s" % (rel, " ".join(wrote))
+        bad = judge_sandbox_writes(*run(["bwrap", "--unshare-user", "--unshare-pid", "--unshare-net",
+                                         "--ro-bind", "/", "/", "--bind", parent, parent, "--proc", "/proc",
+                                         "--dev", "/dev", "--tmpfs", "/tmp",
+                                         "sh", "-c", SANDBOX_WRITES, "sh", parent, dst], timeout=30), rel)
+        if bad:
+            return bad
+    return "ok", ("%s: each a read-only filesystem of its own on the tree, %d files as sent, no .git, a write "
+                  "refused as the agent's user and from inside bubblewrap" % (", ".join(mounts), files_in))
+
+
 def selftest(stream, request, doors, expect):
     c = Checks(stream)
     ports = expect["doorPorts"]
@@ -500,6 +600,7 @@ def selftest(stream, request, doors, expect):
     c.run("readonly", check_readonly)
     c.run("storage", check_storage)
     c.run("tree", check_tree, request)
+    c.run("mounts", check_mounts, request)
     c.run("settings", check_settings, expect)
     c.run("sandbox", check_sandbox)
     c.run("cli-starts", check_cli_starts, expect)
@@ -613,6 +714,52 @@ def turn(stream, request, doors, expect, tree=TREE):
     return 0 if rc == 0 else 1
 
 
+# ------------------------------------------------------------------ the run's read-only mounts, as root
+
+
+def folders_down(root, parts):
+    """Whether every step from `root` down `parts` is a folder, and none of them a link."""
+    path = root
+    for p in parts:
+        path = os.path.join(path, p)
+        try:
+            if not stat.S_ISDIR(os.lstat(path).st_mode):
+                return False
+        except OSError:
+            return False
+    return True
+
+
+def bind_mounts(request, ro=RO, tree=TREE, run=None, statvfs=os.statvfs, err=None):
+    """As root, before the job (the obsidianai-box-mounts unit): each of the run's mounts bound from /ro
+    onto the empty folder of the tree the launcher made for it, then made read-only (ADR-0095 §2).
+    Returns 0, or 1 having said why — and its unit's failure powers the guest off before the job."""
+    run = run or sh
+    err = err or sys.stderr
+    for rel in request.get("mounts") or []:
+        parts = plain_parts(rel)
+        if parts is None:
+            err.write("obsidianai-box-mounts: %r is not a plain path\n" % (rel,))
+            return 1
+        src, dst = os.path.join(ro, *parts), os.path.join(tree, *parts)
+        if not folders_down(ro, parts) or not folders_down(tree, parts):
+            err.write("obsidianai-box-mounts: %s is not a folder, link-free, both in /ro and in the tree\n" % rel)
+            return 1
+        if os.listdir(dst):
+            err.write("obsidianai-box-mounts: the tree holds files at %s, where the mount goes\n" % rel)
+            return 1
+        for argv in (["mount", "--bind", src, dst], ["mount", "-o", "remount,bind,ro", dst]):
+            rc, out = run(argv, timeout=30)
+            if rc != 0:
+                err.write("obsidianai-box-mounts: %s failed (exit %d): %s\n" % (" ".join(argv), rc, out.strip()[-200:]))
+                return 1
+        if not read_only(dst, statvfs):
+            err.write("obsidianai-box-mounts: %s is mounted, and not read-only\n" % rel)
+            return 1
+        err.write("obsidianai-box-mounts: %s, read-only\n" % rel)
+    return 0
+
+
 # ------------------------------------------------------------------ main
 
 
@@ -621,7 +768,10 @@ def load(path):
         return json.load(fh)
 
 
-def main():
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv == ["mounts"]:
+        return bind_mounts(load(REQUEST))
     expect = load(EXPECT)
     stream = Stream(connect(expect["streamPort"]))
     stream.send({"started": uptime()})
@@ -641,4 +791,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

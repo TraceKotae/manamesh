@@ -43,11 +43,23 @@ its hourly self-test.
   agent can write. Telemetry is off for every CLI the job starts.
 - **Its folders**, each a share: `/work`, the run's own — its request, its two credentials, a turn's
   prompt and knobs — in msa2's memory and gone with the run; `/tree`, the copy of the vault the run
-  works on, which the worker hands in and gets back as data (below), on msa2's disk; and `/conv`, the
+  works on, which the worker hands in and gets back as data (below), on msa2's disk; `/conv`, the
   conversation's storage, which is the agent's home and its `/tmp` and outlives the box — until the
   conversation's `end` request (`!end`, the 30-day cleanup; a headless job's at the job's end), with no
-  cap. A self-test's storage is new
+  cap; and `/ro`, the copy of a chat room's read-only mounts — empty for a profile with none — in
+  msa2's memory with the run, through a share daemon started with `--readonly`, so the guest can write
+  none of it whatever its own mount says. A self-test's storage is new
   and goes with it. The job reads its credentials and prompt once and deletes them from `/work`.
+- **A chat room's read-only mounts** ([[obsidianai-box-readonly-mounts]]): daily's `vault/_infra`,
+  infra's `vault/_config`, dnd's `vault/_player` — where the launcher's profile list puts each, the
+  path the worker's own clone links it at. Before the job, root in the guest binds each from `/ro` onto
+  the empty folder of the tree the launcher made for it and makes it read-only
+  (`obsidianai-box-job mounts`, the guest's `obsidianai-box-mounts` unit); a mount it cannot make powers
+  the guest off before the job, which the launcher answers as a box it could not give. The agent reads
+  the mount where its prompt says it is and writes none of it — the file tools meet a read-only
+  filesystem, and so does Claude Code's Bash sandbox, which binds the folder above it writable and
+  keeps the mount inside as it is. The hand-back packs msa2's side of `/tree`, where a mount is that
+  empty folder and nothing more, so none of it comes back.
 - **Its size**: 4 processors and 8 GiB (Daniel: *"as recommended or higher. we have ram
   available."*); the host gets back what the guest never touched — a turn measured 0.5–0.7 GiB in
   the rig. The slice caps the boxes at four of them, the self-test's included. From the monitor's
@@ -76,8 +88,12 @@ protocol:
    conversation and a run named by ids of a fixed shape — never a path. A turn adds the CLI's knobs
    (model, effort, turns, tools, the conversation's session and whether it resumes, the folder it
    stands in) and the sizes of what follows the line: its prompt, then the tree as a tar — regular
-   files and folders alone, unpacked as the box's uid. A tool the profile does not name, a body
-   shorter than announced, a link in the tree, anything else unknown: refused, and why.
+   files and folders alone, unpacked as the box's uid. A box of a profile with read-only mounts — a
+   turn or a self-test — carries their copy last (`mounts_bytes`), every member under its mount's path,
+   unpacked as the box's uid into the run's folder; a box of any other profile carries none. A tool the
+   profile does not name, a body shorter than announced, a link in the tree or the copy, a member of
+   the copy outside its mounts, a tree that holds anything where a mount goes, a copy missing or one a
+   profile names no mount for, anything else unknown: refused, and why.
 2. **The launcher** (root, one per request) writes the run's credentials into the doors' own files —
    a squid login for a chat room's box, a gateway stand-in for every box, and a Todoist stand-in for a
    box whose profile names Todoist (the daily room's, [[obsidianai-gateway-todoist]]) — makes the run's
@@ -147,7 +163,10 @@ system (a landing that changes the box among them), each running its self-test, 
 the template's commands and modules, loopback alone, a read-only root and settings, its storage,
 bubblewrap whole, and a refusal at each door through its relays — the run's model stand-in refused at
 Todoist in both boxes, and the chat box's own Todoist stand-in listed and refused at the model's door; the chat box is handed a small tree
-and hands it back with the file it wrote, as a turn's vault copy travels — and from msa2's side the
+and hands it back with the file it wrote, as a turn's vault copy travels, and a small copy of the daily
+room's read-only mount, which it reads back on `vault/_infra` — a read-only filesystem of its own with
+no `.git` — and is refused a write into, as the agent's user and from inside bubblewrap with the folder
+above it bound writable; the headless box sees an empty, read-only `/ro` — and from msa2's side the
 doors' logs naming each run, nothing sent on to the API, and nothing of either run left, no tree and
 no parked one. Its header
 (`hosts/msa2/obsidianai-box/box_check.py`) names what it cannot see.

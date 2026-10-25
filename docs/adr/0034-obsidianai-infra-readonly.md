@@ -178,3 +178,14 @@ the config mounts stay read-only through what that amendment rests on: the read 
 exclude that keeps a mount out of the writable vault's commits, and the sparse checkout. The
 rooms that read the config are offered their tools through `--tools` since 2026-09-16
 (ADR-0030's amendment of that date, [[obsidianai-lane-tools]]).
+
+## Amendment (2026-10-25): the config mount in the agent's box
+
+Once the daily and infra rooms run in the agent's box ([ADR-0095](0095-obsidianai-agent-box.md)),
+the config mirror reaches the agent as a copy cut for each run: the mirror's tracked files as the same
+sparse-checkout rules keep them, judged by git's own matcher, so neither a secrets file — not even one
+left on the disk — nor the mirror's `.git`, whose history holds every earlier ciphertext, goes in. The
+box mounts it read-only at `_infra/` and `_config/` as before, through a share msa2 will not let the
+box write; the mirror itself stays in the assistant's data folder, which the box's uid cannot read
+(Daniel, 2026-10-25: *"D1 a as recommended"*; [[obsidianai-box-readonly-mounts]]). The mount stays
+read-only through what the 2026-09-16 amendment named, and in the box through the filesystem as well.

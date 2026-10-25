@@ -120,13 +120,13 @@ def test_sanitize_scrubs_infra_token_literal(monkeypatch):
 
 
 def test_sparse_patterns_builder():
-    assert git_ops._sparse_patterns(["secrets/", ".sops.yaml", "secrets.yaml"]) == [
+    assert git_ops.sparse_patterns(["secrets/", ".sops.yaml", "secrets.yaml"]) == [
         "/*", "!/secrets/", "!.sops.yaml", "!secrets.yaml",
     ]
 
 
 def test_sparse_patterns_anchors_nested_but_not_bare():
-    assert git_ops._sparse_patterns(["app/foo/secrets", "bare.txt", "  "]) == [
+    assert git_ops.sparse_patterns(["app/foo/secrets", "bare.txt", "  "]) == [
         "/*", "!/app/foo/secrets", "!bare.txt",
     ]
 

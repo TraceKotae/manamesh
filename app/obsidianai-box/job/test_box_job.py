@@ -5,6 +5,7 @@ self-test on msa2 (hosts/msa2/obsidianai-box/box_check.py); here each answer it 
 """
 
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -350,6 +351,197 @@ class Tree(unittest.TestCase):
         self.assertEqual(job.check_tree({"tree": False, "run": "r1"}, self.tree)[0], "ok")
         open(os.path.join(self.tree, "x"), "w").close()
         self.assertEqual(job.check_tree({"tree": False, "run": "r1"}, self.tree)[0], "red")
+
+
+class Mounts(unittest.TestCase):
+    """The run's read-only mounts — the self-test's look (check_mounts) and root's binding (bind_mounts)
+    — on folders standing in for /ro and /tree: a mount told by the device a stand-in says, read-only by
+    a stand-in statvfs, a write refused by the folder's own mode, bubblewrap's answer a stand-in's."""
+
+    MOUNT = "vault/_infra"
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.ro, self.tree = os.path.join(self.root, "ro"), os.path.join(self.root, "tree")
+        self.dst = os.path.join(self.tree, self.MOUNT)
+        os.makedirs(os.path.join(self.ro, self.MOUNT))
+        os.makedirs(self.dst)
+        self.rdonly = {self.ro, self.dst}
+        self.ran = []
+        self.answer = (0, "parent-writable\nmount-refused\n")
+
+    def tearDown(self):
+        for d, _dirs, _files in os.walk(self.root):
+            os.chmod(d, 0o755)
+        shutil.rmtree(self.root)
+
+    def statvfs(self, path):
+        return type("V", (), {"f_flag": os.ST_RDONLY if path in self.rdonly else 0})()
+
+    def dev(self, path):
+        return 2 if path == self.dst else 1
+
+    def sh(self, argv, timeout=60):
+        self.ran.append(argv)
+        return self.answer
+
+    def copy_in(self, files, writable=False):
+        """The mount's copy as the bind would show it: its files, its manifest, nothing to write."""
+        for rel, data in files.items():
+            os.makedirs(os.path.dirname(os.path.join(self.dst, rel)), exist_ok=True)
+            with open(os.path.join(self.dst, rel), "wb") as fh:
+                fh.write(data)
+        with open(os.path.join(self.dst, job.MOUNT_IN), "w") as fh:
+            json.dump({"files": {rel: hashlib.sha256(data).hexdigest() for rel, data in files.items()}}, fh)
+        if not writable:
+            for d, _dirs, names in os.walk(self.dst, topdown=False):
+                for n in names:
+                    os.chmod(os.path.join(d, n), 0o444)
+                os.chmod(d, 0o555)
+
+    def look(self, mounts=("vault/_infra",)):
+        return job.check_mounts({"mounts": list(mounts)}, self.ro, self.tree, statvfs=self.statvfs,
+                                run=self.sh, dev=self.dev)
+
+    def test_as_it_should_be(self):
+        if os.geteuid() == 0:
+            self.skipTest("root writes past a folder's mode")
+        self.copy_in({"README.md": b"r", "app/x/default.nix": b"{ }\n"})
+        state, detail = self.look()
+        self.assertEqual(state, "ok", detail)
+        self.assertIn("2 files as sent", detail)
+        # bubblewrap asked as Claude Code's sandbox binds the folder it stands in: the root read-only, the
+        # folder above the mount writable, the mount inside it
+        argv = self.ran[0]
+        parent = os.path.dirname(self.dst)
+        self.assertEqual(argv[:4], ["bwrap", "--unshare-user", "--unshare-pid", "--unshare-net"])
+        self.assertIn(["--bind", parent, parent], [argv[i:i + 3] for i in range(len(argv))])
+        self.assertEqual(argv[-3:], ["sh", parent, self.dst])
+
+    def test_no_mount_handed_in_sees_an_empty_read_only_ro(self):
+        os.rmdir(os.path.join(self.ro, self.MOUNT))
+        os.rmdir(os.path.join(self.ro, "vault"))
+        self.assertEqual(self.look(())[0], "ok")
+        open(os.path.join(self.ro, "x"), "w").close()
+        self.assertEqual(self.look(())[0], "red")
+        self.rdonly.discard(self.ro)
+        self.assertIn("not read-only", self.look(())[1])
+
+    def test_each_way_it_is_not_what_it_should_be(self):
+        if os.geteuid() == 0:
+            self.skipTest("root writes past a folder's mode")
+        self.copy_in({"README.md": b"r"})
+        for name, spoil, why in (
+                ("not its own", lambda: setattr(self, "dev", lambda p: 1), "not a mount of its own"),
+                ("not read-only", lambda: self.rdonly.discard(self.dst), "not read-only"),
+                ("bubblewrap wrote", lambda: setattr(self, "answer", (0, "parent-writable mount-writable")),
+                 "went through"),
+                ("bubblewrap could not tell", lambda: setattr(self, "answer", (0, "parent-refused mount-refused")),
+                 "nothing the check can read"),
+                ("bubblewrap failed", lambda: setattr(self, "answer", (1, "")), "nothing the check can read")):
+            with self.subTest(name):
+                saved = (self.dev, set(self.rdonly), self.answer)
+                spoil()
+                state, detail = self.look()
+                self.assertEqual(state, "red", detail)
+                self.assertIn(why, detail)
+                self.dev, self.rdonly, self.answer = saved
+
+    def test_a_git_or_a_changed_file_is_red(self):
+        if os.geteuid() == 0:
+            self.skipTest("root writes past a folder's mode")
+        os.mkdir(os.path.join(self.dst, ".git"))
+        self.copy_in({"README.md": b"r"})
+        self.assertIn("holds a .git", self.look()[1])
+        os.chmod(self.dst, 0o755)
+        os.rmdir(os.path.join(self.dst, ".git"))
+        os.chmod(os.path.join(self.dst, "README.md"), 0o644)
+        with open(os.path.join(self.dst, "README.md"), "wb") as fh:
+            fh.write(b"changed")
+        os.chmod(self.dst, 0o555)
+        self.assertIn("did not read back", self.look()[1])
+
+    def test_a_mount_the_agent_s_user_can_write_is_red(self):
+        if os.geteuid() == 0:
+            self.skipTest("root writes past a folder's mode")
+        self.copy_in({"README.md": b"r"}, writable=True)
+        state, detail = self.look()
+        self.assertEqual(state, "red")
+        self.assertIn("the agent's user wrote", detail)
+
+    def test_a_path_that_is_not_plain(self):
+        for bad in ("../x", "/etc", "a//b", ""):
+            with self.subTest(bad):
+                self.assertEqual(self.look((bad,))[0], "red")
+
+    # root's binding, before the job
+
+    def bind(self, mounts=("vault/_infra",)):
+        out = io.StringIO()
+        rc = job.bind_mounts({"mounts": list(mounts)}, self.ro, self.tree, run=self.sh, statvfs=self.statvfs,
+                             err=out)
+        return rc, out.getvalue()
+
+    def test_bound_and_made_read_only(self):
+        self.answer = (0, "")
+        rc, said = self.bind()
+        self.assertEqual(rc, 0, said)
+        src = os.path.join(self.ro, self.MOUNT)
+        self.assertEqual(self.ran, [["mount", "--bind", src, self.dst], ["mount", "-o", "remount,bind,ro", self.dst]])
+        self.assertIn("vault/_infra, read-only", said)
+
+    def test_none_binds_nothing(self):
+        self.assertEqual(self.bind(())[0], 0)
+        self.assertEqual(self.ran, [])
+
+    def test_each_refusal_binds_nothing(self):
+        self.answer = (0, "")
+        cases = (
+            ("not plain", ("../etc",), lambda: None, "not a plain path"),
+            ("no folder in the tree", ("vault/_other",), lambda: os.makedirs(os.path.join(self.ro, "vault/_other")),
+             "not a folder"),
+            ("files where it goes", ("vault/_infra",),
+             lambda: open(os.path.join(self.dst, "x.md"), "w").close(), "holds files"),
+        )
+        for name, mounts, spoil, why in cases:
+            with self.subTest(name):
+                self.ran = []
+                spoil()
+                rc, said = self.bind(mounts)
+                self.assertEqual(rc, 1)
+                self.assertIn(why, said)
+                self.assertEqual(self.ran, [])
+
+    def test_a_link_on_the_way_is_never_followed(self):
+        shutil.rmtree(os.path.join(self.tree, "vault"))
+        os.makedirs(os.path.join(self.root, "elsewhere", "_infra"))
+        os.symlink(os.path.join(self.root, "elsewhere"), os.path.join(self.tree, "vault"))
+        rc, said = self.bind()
+        self.assertEqual(rc, 1)
+        self.assertIn("link-free", said)
+        self.assertEqual(self.ran, [])
+
+    def test_a_mount_that_fails_or_stays_writable(self):
+        self.answer = (32, "mount: permission denied")
+        rc, said = self.bind()
+        self.assertEqual((rc, len(self.ran)), (1, 1))
+        self.assertIn("permission denied", said)
+        self.answer, self.ran = (0, ""), []
+        self.rdonly.discard(self.dst)
+        rc, said = self.bind()
+        self.assertEqual(rc, 1)
+        self.assertIn("not read-only", said)
+
+    def test_main_binds_as_root_and_starts_no_stream(self):
+        request = os.path.join(self.root, "request.json")
+        with open(request, "w") as fh:
+            json.dump({"kind": "turn", "mounts": []}, fh)
+        old = job.REQUEST
+        job.REQUEST = request
+        try:
+            self.assertEqual(job.main(["mounts"]), 0)
+        finally:
+            job.REQUEST = old
 
 
 if __name__ == "__main__":

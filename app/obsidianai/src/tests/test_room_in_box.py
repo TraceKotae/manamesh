@@ -253,7 +253,7 @@ def handler(monkeypatch):
     from handlers import ask_claude
     # ask_claude may have been imported under another file's stand-in for git_ops: the box path's
     # git is the real one here, on a real clone
-    for name in ("head", "land_run", "set_sparse", "put_back", "tracked_files"):
+    for name in ("head", "land_run", "set_sparse", "put_back", "tracked_files", "sparse_patterns"):
         monkeypatch.setattr(ask_claude, name, getattr(git_ops, name))
     return ask_claude
 
@@ -410,6 +410,86 @@ def test_two_runs_of_one_vault_run_at_once_and_both_land(tmp_path, monkeypatch, 
 
 def test_fetched_unread_is_said(handler):
     assert handler._fetched_lines(None, "") == [{"unread": True}]
+
+
+# --- the read-only mounts: a copy of each mirror goes in beside the vault's ([[obsidianai-box-readonly-mounts]])
+
+def _mirror(tmp_path, files):
+    mirror = tmp_path / "ro" / "manamesh-config"
+    mirror.mkdir(parents=True)
+    _git(mirror, "init", "-q", "-b", "main")
+    for rel, data in files.items():
+        (mirror / rel).parent.mkdir(parents=True, exist_ok=True)
+        (mirror / rel).write_text(data)
+    _git(mirror, "add", "-A")
+    _git(mirror, "commit", "-qm", "config")
+    return mirror
+
+
+def _mount(path, **kw):
+    return dict(dict(git_url="https://g/manamesh.git", local_path=str(path), mount_into="_config"), **kw)
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_a_chat_room_s_box_gets_its_mirrors_as_they_stand(tmp_path, monkeypatch, handler):
+    ask_claude = handler
+    work, _bare = _vault(tmp_path)
+    mirror = _mirror(tmp_path, {"README.md": "the map\n", "app/x/default.nix": "{ }\n",
+                                "app/x/secrets.yaml": "ENC[...]\n"})
+    profile = _profile(id="infra", worker_vault_path=str(work),
+                       read_only_mounts=[_mount(mirror, sparse_exclude=["secrets/", ".sops.yaml", "secrets.yaml"])])
+    assert ask_claude._mounts_for_box(profile) == [
+        ("vault/_config", mirror, ["/*", "!/secrets/", "!.sops.yaml", "!secrets.yaml"])]
+    copy = ask_claude._copy_for_box(profile, {})
+    with tarfile.open(fileobj=io.BytesIO(copy.mounts)) as tar:
+        names = tar.getnames()
+    assert names == ["vault/_config/README.md", "vault/_config/app/x/default.nix"]    # no secrets file
+    assert copy.mounts_note is None
+    # and the turn hands it to the box after the tree
+    seen = {}
+
+    def turn(prompt, tree, **k):
+        seen.update(k)
+        return _box_editing(lambda files: None)(prompt, tree, **k)
+    from claude import runner
+    monkeypatch.setattr(ask_claude, "run_claude_in_box",
+                        lambda prompt, prof, tree, **k: runner.run_claude_in_box(prompt, prof, tree, run_turn=turn, **k))
+    ask_claude._run_in_box("p", profile, copy, "c-1", "123e4567-e89b-12d3-a456-426614174000", True, "opus")
+    assert seen["mounts"] == copy.mounts
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_a_mirror_that_cannot_be_read_leaves_its_mount_empty_and_says_so(tmp_path, handler):
+    work, _bare = _vault(tmp_path)
+    profile = _profile(id="infra", worker_vault_path=str(work), read_only_mounts=[_mount(tmp_path / "never-cloned")])
+    copy = handler._copy_for_box(profile, {})
+    with tarfile.open(fileobj=io.BytesIO(copy.mounts)) as tar:
+        assert tar.getnames() == []
+    assert copy.mounts_note.startswith("⚠️") and "`_config/`" in copy.mounts_note
+
+
+def test_a_headless_lane_s_box_gets_no_mount(handler):
+    # its job hands the transcript in as data (ADR-0095 §2 as amended on 2026-10-25)
+    profile = _profile(id="avernus", matrix_presence=False, content_subdir="", box_paths=["vault"],
+                       read_only_mounts=[_mount("/data/ro/recordings", mount_into="_recordings")])
+    assert handler._mounts_for_box(profile) == []
+    assert handler._mounts_for_box(_profile()) == []           # nor a room that reads none
+
+
+def test_the_worker_hands_in_what_the_launcher_lists(handler):
+    """Every shipped profile's mounts where the worker cuts them are where the launcher mounts them —
+    the profile list msa2's flake renders (hosts/msa2/obsidianai-box/render_profiles.py) — or the
+    launcher refuses the copy and the room's every run with it."""
+    rendered = os.environ.get("OBSIDIANAI_BOX_PROFILES")
+    if not rendered:
+        pytest.skip("msa2's rendered profile list is the gate's to hand in")
+    import json
+    with open(rendered) as fh:
+        listed = json.load(fh)
+    shipped = Path(os.environ.get("OBSIDIANAI_PROFILES_YAML") or _SRC.parent / "config" / "vault-profiles.yaml")
+    for p in load_profiles(shipped):
+        assert [m[0] for m in handler._mounts_for_box(p)] == listed[p.id]["mounts"], p.id
+    assert listed["daily"]["mounts"] == ["vault/_infra"]          # the hourly self-test's chat box carries one
 
 
 def test_attachments_go_into_the_copy_alone(tmp_path, monkeypatch, handler):

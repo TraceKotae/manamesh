@@ -2,7 +2,7 @@
 
 - Status: Accepted — Daniel's calls of 2026-10-23, in the design session (session 5 of
   [[obsidianai-agent-sandbox]], whose Log carries his words beside each call); accepted at the start
-  of session 20 (*"accept now."*). The build is that goal's sessions 20–28; each landing amends the
+  of session 20 (*"accept now."*). The build is that goal's sessions from 20 on; each landing amends the
   ADRs it changes, and is noted under "Built" below.
 - Date: 2026-10-23
 - Amended: 2026-10-24 — §6: the commit refuses anything under `.obsidian/` besides links, nested
@@ -19,6 +19,12 @@
   notes (Daniel: *"a"*). §6: a headless lane takes back the roots its handler writes, and anything
   else its run left fails the job by name, since it has no reply to name it in (*"a"*); what is
   taken lands whole or not at all. Session 24 of [[obsidianai-agent-sandbox]].
+- Amended: 2026-10-25 — §2: a chat room's read-only mounts reach its box as a copy of each mirror cut
+  for every run — the mirror's tracked files as its sparse checkout keeps them, never its `.git`, a
+  secrets file, `.claude/` or `.mcp.json` — on a share the box cannot write, mounted read-only at the
+  path the room's prompt names. The live mirror is not shared: that would open the assistant's data
+  folder to the box's uid, show the box the mirror's whole history and change files under a run while
+  another run pulls (Daniel: *"D1 a as recommended"*). Session 31 of [[obsidianai-agent-sandbox]].
 - Deciders: Daniel
 - Amends, as the build lands: [0030](0030-obsidianai-assistant.md) (where the agent runs, its
   token, its tools, safe-curl), [0055](0055-obsidianai-transcription-lane.md) (rooms in parallel),
@@ -326,3 +332,23 @@ the subscription, and everything it reads goes to Anthropic (ADR-0030).
   token's copy swept as the subscription token's is) and the box's (each self-test's Todoist refusals);
   no check calls Todoist with the token, so a token Todoist stops taking shows in the daily room's reply.
   It adds no local path: the calls ride the gateway's relay.
+- **§2's read-only mounts — session 31, 2026-10-25** ([[obsidianai-box-readonly-mounts]]). A chat room's
+  `read_only_mounts` are its box's: the profile list the flake renders names where each is mounted —
+  the room's `content_subdir`, then the mount's `mount_into`, the path the worker's clone links it at
+  (`vault/_infra`, `vault/_config`, `vault/_player`) — and a headless lane's none, its transcript being
+  handed in as data. With every run the worker hands in a copy of each mirror as the run's sync left it,
+  cut by the mount's declared sparse rules with git's own matcher (amended §2); the launcher refuses a
+  box of such a profile without it, a copy for a profile with none, a member outside the profile's
+  mounts and a tree that holds anything where a mount goes, and unpacks it as the box's uid into the
+  run's folder in memory, capped at 256 MiB. A fourth share, `/ro`, serves it through a virtiofsd started
+  `--readonly` — every box has the share, empty for a profile with none — and before the job root in the
+  guest binds each mount onto the empty folder of the tree the launcher made for it and makes it
+  read-only; a mount the guest cannot make powers it off before the job, which the launcher answers as a
+  box it could not give. The hand-back packs msa2's side of the tree, which holds that empty folder and
+  nothing more of a mount. A mirror that cannot be read leaves its folder empty for that run, and the
+  reply says so. Its failure signal is the box's row: the hourly self-test hands the daily room's box a
+  small copy of its mount, which the box reads back as sent on its folder of the tree — a read-only
+  filesystem of its own with no `.git` — and is refused a write into, as the agent's user and from
+  inside bubblewrap with the folder above it bound writable; the headless box sees an empty, read-only
+  `/ro`. The gate holds the worker's paths to the rendered list and fires every refusal. Daily, dnd and
+  infra still run in the container: their runs carry mounts from the cutover on.

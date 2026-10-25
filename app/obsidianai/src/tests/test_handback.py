@@ -98,6 +98,61 @@ class TestExport:
         assert "vault/attachments/unprocessed/x.pdf" not in sent.tracked
 
 
+CONFIG = {
+    "README.md": b"the estate map\n",
+    "CLAUDE.md": b"the estate's agreements\n",
+    "hosts/msa2/default.nix": b"{ }\n",
+    "app/x/secrets.yaml": b"ENC[AES256_GCM,data:...]\n",
+    "secrets/hosts.yaml": b"ENC[...]\n",
+    ".sops.yaml": b"creation_rules: []\n",
+    ".claude/settings.json": b"{\"hooks\": {}}\n",
+    "docs/.mcp.json": b"{}\n",
+}
+
+
+class TestExportMounts:
+    """A chat room's read-only mounts, as its box is handed them (ADR-0095 §2): the mirror's files as its
+    sparse checkout keeps them, under the mount's path, and nothing a box is never shown."""
+
+    def test_the_sparse_rules_decide_and_a_secret_on_the_disk_is_never_sent(self, tmp_path):
+        mirror = _repo(tmp_path, CONFIG)
+        # git_ops.sparse_patterns(["secrets/", ".sops.yaml", "secrets.yaml"]), the config mirror's own
+        # (test_git_ops pins the builder; here the backend's vault package holds that name)
+        rules = ["/*", "!/secrets/", "!.sops.yaml", "!secrets.yaml"]
+        # the mirror's own sparse checkout, as ensure_vault sets it — and a secrets file git left on the
+        # disk anyway, which the matcher, not the disk, keeps out
+        _git(mirror, "sparse-checkout", "set", "--no-cone", *rules)
+        (mirror / "app/x").mkdir(parents=True, exist_ok=True)
+        (mirror / "app/x/secrets.yaml").write_bytes(b"left on the disk\n")
+        tar, missing = handback.export_mounts([("vault/_infra", mirror, rules)])
+        got = _names(tar)
+        assert missing == []
+        assert set(got) == {"vault/_infra/README.md", "vault/_infra/CLAUDE.md", "vault/_infra/hosts/msa2/default.nix"}
+        assert got["vault/_infra/hosts/msa2/default.nix"] == b"{ }\n"
+
+    def test_never_git_the_cli_s_own_files_or_a_link(self, tmp_path):
+        mirror = _repo(tmp_path, {"book/ch1.md": b"one\n", ".claude/skills/x/SKILL.md": b"do this\n",
+                                  ".mcp.json": b"{}\n"})
+        os.symlink("/etc/passwd", mirror / "book" / "link.md")
+        _git(mirror, "add", "book/link.md")
+        _git(mirror, "commit", "-qm", "a link")
+        tar, missing = handback.export_mounts([("vault/_player", mirror, None)])
+        with tarfile.open(fileobj=io.BytesIO(tar)) as t:
+            names = t.getnames()
+        assert names == ["vault/_player/book/ch1.md"]            # no .git, .claude/, .mcp.json or link
+        assert missing == []
+
+    def test_a_mirror_that_cannot_be_read_is_named_and_the_others_go_in(self, tmp_path):
+        mirror = _repo(tmp_path, {"a.md": b"a\n"})
+        tar, missing = handback.export_mounts([("vault/_gone", tmp_path / "nowhere", None),
+                                               ("vault/_here", mirror, None)])
+        assert set(_names(tar)) == {"vault/_here/a.md"}
+        assert [m[0] for m in missing] == ["vault/_gone"]
+        note = handback.mounts_note(missing, "vault")
+        assert note.startswith("⚠️") and "`_gone/`" in note
+        assert handback.mounts_note([], "vault") is None
+
+
 def _back(entries):
     """A tree as the launcher hands it back: (name, bytes | TarInfo kind)."""
     buf = io.BytesIO()

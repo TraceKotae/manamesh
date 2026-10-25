@@ -18,6 +18,10 @@ decides, and nothing else does:
 What is taken lands as a commit on the main the run was shown, made in git's object store with the
 worker's own git dir and put onto main by git's three-way merge (git_ops.land_run) — runs of one vault
 happen side by side — and a file goes nowhere but a regular file, through folders that are folders.
+
+A chat room's read-only mounts go in beside the copy and never come back (`export_mounts`): the
+launcher shares them read-only and mounts each on an empty folder of the tree, which is all of a
+mount the tree it hands back holds ([[obsidianai-box-readonly-mounts]]).
 """
 from __future__ import annotations
 
@@ -33,6 +37,9 @@ from pathlib import Path
 
 REFUSED_PARTS = {".git": ".git", ".claude": ".claude/", ".obsidian": ".obsidian/"}
 REFUSED_NAMES = {".mcp.json"}
+# What of a read-only mount's mirror a box is never shown: its git, and the CLI's own folder and file,
+# which the way back refuses as well.
+MOUNT_LEFT_OUT_PARTS = {".git", ".claude"}
 # The CLI's own bookkeeping in its cwd: a `.claude/` folder it makes by itself in every turn
 # (measured on msa2, 2026-10-24) — refused like any `.claude/`, and not worth a line in a reply.
 QUIET_PARTS = {".claude"}
@@ -120,6 +127,51 @@ def export_tree(clone: Path, *, rules: list[str] | None = None,
             _add(tar, rel, data, False)
             sent.digests[rel] = _digest(data)
     return buf.getvalue(), sent
+
+
+def export_mounts(mounts: list[tuple[str, Path, list[str] | None]]) -> tuple[bytes, list[tuple[str, str]]]:
+    """The copy of a chat room's read-only mounts its box is handed (ADR-0095 §2), as a tar: for each
+    mount — its path in the tree, its mirror's clone, the rules the mirror's sparse checkout keeps
+    (None: all) — the mirror's tracked files as git's own matcher keeps them (tracked_by_sight), read
+    from its disk, under that path. Never its `.git`, never a file the rules leave out — a secrets file
+    left on the disk among them — never `.claude/` or `.mcp.json`, never a file that is not regular.
+    Returns the tar and, for each mirror that could not be read, (its path in the tree, why): the box
+    then sees that mount's folder empty."""
+    missing: list[tuple[str, str]] = []
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        for under, mirror, rules in mounts:
+            try:
+                shown, _hidden = tracked_by_sight(mirror, rules)
+            except subprocess.CalledProcessError:
+                missing.append((under, "git could not read it"))
+                continue
+            except OSError as exc:
+                missing.append((under, exc.strerror or type(exc).__name__))
+                continue
+            for rel in shown:
+                parts = rel.split("/")
+                if any(p in MOUNT_LEFT_OUT_PARTS for p in parts) or parts[-1] in REFUSED_NAMES:
+                    continue
+                full = mirror / rel
+                try:
+                    st = os.lstat(full)
+                except FileNotFoundError:
+                    continue
+                if stat.S_ISREG(st.st_mode):
+                    _add(tar, f"{under}/{rel}", full.read_bytes(), bool(st.st_mode & 0o100))
+    return buf.getvalue(), missing
+
+
+def mounts_note(missing: list[tuple[str, str]], content_subdir: str = "") -> str | None:
+    """The reply's line for a read-only mount whose mirror could not be read; None when none."""
+    if not missing:
+        return None
+    shown = []
+    for under, why in missing:
+        rel = under[len(content_subdir) + 1:] if content_subdir and under.startswith(content_subdir + "/") else under
+        shown.append(f"`{rel}/` ({why})")
+    return ("⚠️ Empty in this run, its mirror could not be read: " + "; ".join(shown) + ".")
 
 
 def _parts(name: str) -> list[str] | None:
