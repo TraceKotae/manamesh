@@ -43,9 +43,9 @@
   taxonomy: freeform
   # The tools each lane is offered, by name — the CLI's --tools (Daniel 2026-09-15,
   # [[obsidianai-lane-tools]]; pinned in src/tests/test_runner_tools.py). The chat rooms
-  # keep theirs, WebFetch included ([[obsidianai-webfetch-gate]] puts it behind the web
-  # allowlist). Bash is offered whole: --tools names tools, not commands, and whole Bash
-  # can reach the network around that allowlist — there it is a prompt rule.
+  # keep theirs, WebFetch included, and Bash is offered whole: in the agent's box both
+  # reach the web through squid alone, which refuses the estate and logs every fetch
+  # (ADR-0095 §4).
   tools: [Bash, Read, Write, Edit, Glob, Grep, WebSearch, WebFetch]
   read_only_mounts:
     # The manamesh estate config (the SAME secret-free view as #obsidianai-infra,
@@ -68,9 +68,13 @@
   quartz_slug: buddy            # -> vault.manamesh.org/buddy/ (repo SLUG=buddy SITE=vault)
   # Its box reaches Todoist through the gateway, which holds the token: a run gets a stand-in that
   # opens the `todoist` command's three calls and nothing else (ADR-0095 §4, [[obsidianai-gateway-todoist]]).
-  # Only the box's launcher acts on it; until daily's runs move into the box, the container's `todoist`
-  # keeps a token of its own.
+  # Only the box's launcher acts on it.
   todoist: true
+  # The agent's box (ADR-0095), as Research's: every run of this room happens in a small VM of its
+  # own, handed a copy of the vault, and of what comes back only regular files under these paths
+  # are committed, never .git, .claude/, .obsidian/ or .mcp.json (§6). Every chat room since the
+  # cutover (session 25 of [[obsidianai-agent-sandbox]], 2026-10-25), its open rooms ended first.
+  box_paths: [vault, CLAUDE.md]
 
 - id: dnd
   display_name: DM Avernus
@@ -91,6 +95,7 @@
       mount_into: _player
   quartz_render: true
   quartz_slug: avernus-dm       # -> vault.manamesh.org/avernus-dm/ (repo SLUG=avernus-dm SITE=vault)
+  box_paths: [vault, CLAUDE.md] # the agent's box (daily's note)
 
 # obsidianai's INFRA vault (ADR-0034 amendment): a WRITABLE notes vault for
 # brainstorming + architecture notes about the estate, with the live manamesh
@@ -122,6 +127,7 @@
       latest_branch: false      # single-branch main mirror
   quartz_render: true
   quartz_slug: infra            # -> vault.manamesh.org/infra/ (repo SLUG=infra SITE=vault)
+  box_paths: [vault, CLAUDE.md] # the agent's box (daily's note)
 
 # Research DE (Daniel 2026-09-24, [[obsidianai-research-room]]): research notes —
 # their sources and a process book, since 2026-10-06

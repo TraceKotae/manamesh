@@ -14,14 +14,14 @@ has no network card. It reaches two things, each through a relay on msa2 over it
 way to the public web ([`app/obsidianai-squid`](../obsidianai-squid/README.md)), and the gateway that
 holds the subscription token so that no box does ([`app/obsidianai-gateway`](../obsidianai-gateway/README.md)).
 
-**The Research room's runs happen in boxes** (since 2026-10-24, session 22 of
-[[obsidianai-agent-sandbox]]): the worker hands each one a copy of the vault and takes back what its
-profile allows ([`app/obsidianai`](../obsidianai/README.md), "The Research room runs in the agent's
-box"). **So do the headless lanes'** (since 2026-10-25, session 24): the recording notes, analysis and
+**Every run of the assistant's agent happens in a box** (since the cutover of 2026-10-25, session 25 of
+[[obsidianai-agent-sandbox]]). Every chat room's — the Research room's since 2026-10-24, daily's, dnd's
+and infra's since the cutover: the worker hands each run a copy of the vault and takes back what its
+profile allows ([`app/obsidianai`](../obsidianai/README.md), "Every chat room runs in the agent's
+box"). **And the headless lanes'** (since 2026-10-25, session 24): the recording notes, analysis and
 meeting jobs and the email digest, each in a box whose only door is the gateway, its conversation
 storage the job's own (`job-<id>`) and ended with it ("The headless lanes run in the agent's box"
-there). The other rooms still run in the worker's container until they move; the box's other user is
-its hourly self-test.
+there). The box's other user is its hourly self-test.
 
 ## What a box is
 
@@ -40,7 +40,10 @@ its hourly self-test.
 - **What the agent may not change** (§3): `/etc/claude-code/managed-settings.json`, read-only like all
   of `/etc` — Claude Code's Bash sandbox required and whole (never the weaker nested mode), hooks and
   MCP servers from that file alone, the file tools refused `.claude/` and `.mcp.json` wherever the
-  agent can write. Telemetry is off for every CLI the job starts.
+  agent can write. The sandbox writes the working folder, its own `$TMPDIR` and `/tmp`, which is the
+  conversation's storage (Daniel, 2026-10-25: *"D1 a) as recommended"*); once the file names a write
+  path no other settings scope may add one, and the paths the CLI protects stay refused inside it.
+  Telemetry is off for every CLI the job starts.
 - **Its folders**, each a share: `/work`, the run's own — its request, its two credentials, a turn's
   prompt and knobs — in msa2's memory and gone with the run; `/tree`, the copy of the vault the run
   works on, which the worker hands in and gets back as data (below), on msa2's disk; `/conv`, the

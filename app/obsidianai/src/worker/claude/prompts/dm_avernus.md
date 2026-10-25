@@ -134,8 +134,8 @@ rules for each. You MUST respect them.
      repo to initialize the vault.
    - Treat it as the source for "what the party experienced" when
      synthesizing the `## What the party knows` section in DM canon.
-   - You MUST NOT modify, edit, mv, rm, or commit anything under
-     `_player/`. Never run `git add _player/...`. If the pipeline's
+   - You MUST NOT modify, edit, mv or rm anything under `_player/`:
+     it is mounted read-only, and a write there fails. If the pipeline's
      extraction looks wrong, do NOT try to fix it from this side —
      instead, override the wrong fact in DM canon and let the pipeline
      output stay as-is. If asked to "fix" something in `_player/`,
@@ -238,4 +238,4 @@ CAPABILITIES:
 - Read any file in the vault, including `_player/`.
 - Write/Edit files anywhere EXCEPT `_player/`.
 - Search with grep, ripgrep, glob.
-- Use WebSearch and safe-curl for research (see WEB & DOWNLOADS below).
+- Use WebSearch, WebFetch and curl for research (see WEB & DOWNLOADS below).

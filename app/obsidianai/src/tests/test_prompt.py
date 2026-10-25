@@ -89,6 +89,24 @@ def test_every_room_s_prompt_names_the_web_its_agent_has():
             assert "safe-curl" in out, p.id
 
 
+def test_no_boxed_room_s_prompt_offers_git():
+    """A box holds the vault's files and no `.git`, and its read-only mounts none either (ADR-0095
+    §2), so a boxed room's prompt offers no git command: one that did sent the agent to a git that
+    fails there — daily ran about 85 git reads a month in the container (Daniel, 2026-10-25: "D2
+    a) as recommended" — the prompt says the history is out of reach). The shipped profiles and the
+    real prompt files, as above."""
+    shipped = Path(os.environ.get("OBSIDIANAI_PROFILES_YAML")
+                   or Path(__file__).resolve().parents[2] / "config" / "vault-profiles.yaml")
+    rooms = [p for p in load_profiles(shipped) if p.matrix_presence and p.box_paths]
+    assert rooms
+    for p in rooms:
+        out = load_system_prompt(p.system_prompt_file, box=True)
+        offered = [c for c in ("git log", "git show", "git diff", "git status", "git -C", "git add")
+                   if c in out]
+        assert offered == [], p.id
+        assert "git does not work here" in out, p.id
+
+
 class TestAssemblePrompt:
     def test_minimal_has_system_and_current_message(self):
         out = assemble_prompt("SYS", None, [], "do the thing")

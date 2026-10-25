@@ -57,13 +57,15 @@ class TestProfile:
         assert _profile(box_paths=["vault/", "CLAUDE.md"]).box_paths == ["vault", "CLAUDE.md"]
 
     def test_which_vaults_run_in_a_box(self):
-        # Daniel, 2026-10-24: "research first, sure. Other rooms folow" — the others move later,
-        # each by a change of its own; the headless lanes moved on 2026-10-25, each taking back the
-        # roots its handler writes ([[obsidianai-headless-in-boxes]]). This pins which vaults run in a
-        # box today, and what of their runs is taken.
+        # Daniel, 2026-10-24: "research first, sure. Other rooms folow" — the headless lanes moved on
+        # 2026-10-25, each taking back the roots its handler writes ([[obsidianai-headless-in-boxes]]),
+        # and the other chat rooms at the cutover the same day, as Research's. This pins which vaults
+        # run in a box, and what of their runs is taken.
         shipped = Path(os.environ.get("OBSIDIANAI_PROFILES_YAML") or _SRC.parent / "config" / "vault-profiles.yaml")
         boxed = {p.id: p.box_paths for p in load_profiles(shipped) if p.box_paths}
-        assert boxed == {"research_de": ["vault", "CLAUDE.md"], "avernus": ["vault"], "pirates": ["vault"],
+        room = ["vault", "CLAUDE.md"]
+        assert boxed == {"daily": room, "dnd": room, "infra": room, "research_de": room,
+                         "avernus": ["vault"], "pirates": ["vault"],
                          "dm_analysis": ["vault/session-analysis"], "meetings": ["vault"],
                          "briefing": ["briefing"]}
 

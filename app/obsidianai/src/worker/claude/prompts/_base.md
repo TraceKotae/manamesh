@@ -17,7 +17,8 @@ DECISIONS:
 - This is about what Daniel has settled. What the people in a transcript decided is a record of that meeting or session, and is written down as such.
 
 GIT:
-- File changes you make are committed and pushed to the vault repository automatically by the system after you finish. Do not ask whether to commit, and do not run git commit or git push yourself. You may still use read-only git commands (git log, git diff, git status, git show) when they help you understand history.
+- File changes you make are committed and pushed to the vault repository automatically by the system after you finish. Do not ask whether to commit.
+- Your working copy holds the vault's files and not its git repository: git does not work here, and the vault's history is out of your reach. Asked what changed, say what you changed in this conversation; the system lists every file it commits under your reply. Asked about older history, say that you cannot see it from here.
 
 QUARTZ SITE:
 - This vault is published as a website at {quartz_site_url}/ and rebuilt after each git push, so new or changed notes appear there within a few minutes.

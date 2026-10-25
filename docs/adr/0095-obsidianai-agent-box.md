@@ -25,6 +25,11 @@
   path the room's prompt names. The live mirror is not shared: that would open the assistant's data
   folder to the box's uid, show the box the mirror's whole history and change files under a run while
   another run pulls (Daniel: *"D1 a as recommended"*). Session 31 of [[obsidianai-agent-sandbox]].
+- Amended: 2026-10-25 — §3: the Bash sandbox writes `/tmp` besides the working folder and its own
+  `$TMPDIR`. `/tmp` is the conversation's storage, where the rooms kept their scratch files in the
+  container — hundreds of commands a month in daily — and a write path in the managed file is one no
+  other settings scope can add to (Daniel: *"D1 a) as recommended"*). Session 25 of
+  [[obsidianai-agent-sandbox]].
 - Deciders: Daniel
 - Amends, as the build lands: [0030](0030-obsidianai-assistant.md) (where the agent runs, its
   token, its tools, safe-curl), [0055](0055-obsidianai-transcription-lane.md) (rooms in parallel),
@@ -89,7 +94,8 @@ the subscription, and everything it reads goes to Anthropic (ADR-0030).
    the gateway and a name and password for squid, both its run's own.
 
 3. **Inside the box.** Claude Code's Bash sandbox, required and whole: a command it cannot sandbox
-   does not run, and the weaker nested mode is not used. `bypassPermissions` stays, under a
+   does not run, and the weaker nested mode is not used. It writes the working folder, its own
+   `$TMPDIR` and `/tmp`, the conversation's storage (amended 2026-10-25). `bypassPermissions` stays, under a
    read-only managed settings file in the guest that admits managed hooks and MCP servers alone
    and refuses the file tools' writes to `.claude/` and `.mcp.json`. Telemetry is off. Each lane
    keeps the tools its profile names.
@@ -352,3 +358,13 @@ the subscription, and everything it reads goes to Anthropic (ADR-0030).
   inside bubblewrap with the folder above it bound writable; the headless box sees an empty, read-only
   `/ro`. The gate holds the worker's paths to the rendered list and fires every refusal. Daily, dnd and
   infra still run in the container: their runs carry mounts from the cutover on.
+- **Every chat room in a box — session 25's first landing, 2026-10-25** ([[obsidianai-box-cutover]]).
+  daily, dnd and infra name `box_paths: [vault, CLAUDE.md]`, as the Research room does, so every run of
+  the assistant's agent happens in a box; every open workspace, Research's among them, was ended by
+  Daniel before the switch (§10). Their prompts are made true for a box: dnd's no longer sends the agent
+  to safe-curl; every room's says that git does not work in its copy and that the vault's history is out
+  of its reach, and infra's that `_config/` carries none (Daniel: *"D2 a) as recommended"*) — the gate
+  holds every boxed room's prompt to both. The sandbox writes `/tmp` (§3, amended). The container's loop
+  runs no agent: it drains ended conversations' storage and fails a job of a vault no profile names.
+  What the container ran the agent with — safe-curl, the web allowlist and `!allow`, the tools on the
+  worker's PATH, the Todoist token in the agent's reach — stays unused until it is removed.

@@ -23,7 +23,11 @@ let
   # from this file alone (it names none); the file tools refused .claude/ and .mcp.json wherever the
   # agent can write — its run's folder, its tree and its conversation's storage. A deny rule holds in
   # every mode, bypassPermissions included, and an Edit rule refuses the Write tool as well (the rig's
-  # session 8, T5). bypassPermissions itself stays the worker's flag, as today.
+  # session 8, T5). bypassPermissions itself stays the worker's flag, as today. The sandbox writes the
+  # working folder, its own TMPDIR and /tmp: /tmp is the conversation's own storage (guest.nix), where
+  # the rooms' commands kept their scratch files in the container — hundreds of them a month in daily
+  # (Daniel, 2026-10-25: "D1 a) as recommended"). Once this file names a write path, no other settings
+  # scope may add one, and the paths the CLI protects stay refused inside it.
   settings = {
     allowManagedHooksOnly = true;
     allowManagedMcpServersOnly = true;
@@ -45,6 +49,7 @@ let
       enabled = true;
       failIfUnavailable = true;
       allowUnsandboxedCommands = false;
+      filesystem.allowWrite = [ "/tmp" ];   # a plain absolute path here, not a permission rule's //
     };
   };
   managedSettings = pkgs.writeText "obsidianai-box-managed-settings.json" (builtins.toJSON settings);

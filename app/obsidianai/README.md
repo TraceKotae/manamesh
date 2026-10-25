@@ -74,10 +74,11 @@ orchestrator room msg ─▶ create_room job ─▶ Claude extracts {title,conte
         ▼
 ephemeral room msg ─▶ ask_claude (resume that room's Claude Code session)
         ├─ voice? download mxc ─▶ whisper ─▶ anti-halluc + Haiku echo "🎤 …"
-        ├─ pre-flight `git ls-remote`; `git pull --ff-only`; re-link ro mounts
+        ├─ pre-flight `git ls-remote`; `git pull --ff-only`; pull the ro mounts' mirrors
         ├─ build context (turn 1: search-extract + FTS5 notes; resume: changed paths)
-        ├─ run Claude Code: cwd=the clone's vault/, --tools (the room's set), --resume, plan mode, opus
-        ├─ worker commits + pushes (main moved → put on top, pushed again; a real conflict → ai/conflict-*; unreachable → kept, retried); reindex FTS5
+        ├─ run Claude Code in the agent's box (a small VM per run, app/obsidianai-box): a copy of the
+        │    clone and of its ro mounts, cwd=the copy's vault/, --tools (the room's set), --resume, plan mode, opus
+        ├─ worker takes back what the profile allows, commits + pushes (main moved → put on top, pushed again; a real conflict → ai/conflict-*; unreachable → kept, retried); reindex FTS5
         ├─ reply with 📝/✏️ [[note]] + 🔗 published-url footers
         └─ !tts on? speak_reply (speech lane) ─▶ Opus rewrites the answer for listening
                  ─▶ tts portal, Higgs ─▶ 🔊 voice message after the text
@@ -91,10 +92,10 @@ multi-hour recording job; the speech lane (`speak_reply`, never usage-gated, its
 included) holds a render that waits for the card, so no answer and no new workspace waits behind it (on the card
 itself a render and a transcription still take turns — all GPU work is sequential). **The claude
 lane is several loops, split by vault** (since 2026-10-24, ADR-0095 §7; `src/worker/lane_loop.py`):
-the container's one runs every claude-lane job of the vaults whose agent still runs in this container
-— daily, dnd and infra — one at a time as before; the vaults in the agent's box — the Research room and,
-since 2026-10-25, every headless lane — get three loops of their own, so **up to three of their
-conversations are answered at once**, one run at a time within each: a message for a conversation whose
+every vault's agent runs in the agent's box since the cutover (2026-10-25), and the boxed vaults get
+three loops of their own; the container's loop runs no agent any more — it asks the box to delete
+ended conversations' storage (below), and fails by name a job of a vault no profile names. **Up to
+three conversations are answered at once**, one run at a time within each: a message for a conversation whose
 run is still open waits behind it, and no other does (a voice render of the last answer holds nothing).
 A headless lane's jobs share one conversation (`rec-<vault>`), so the loops run each lane one job at a
 time, in its order — the briefing's assembly after its email section. The launcher's socket admits those three
@@ -107,17 +108,23 @@ down, drain FIFO per lane. The 30-day ephemeral-room cleanup and `!end` (purge
 the room, drop the CLI transcript — for a room in the agent's box, its storage on msa2, below) are
 kept verbatim. The worker commits and pushes — Claude is told not to.
 
-**The Research room runs in the agent's box** (since 2026-10-24, [ADR-0095](../../docs/adr/0095-obsidianai-agent-box.md);
-`box_paths` in its profile — the other rooms follow in later sessions of
-[[obsidianai-agent-sandbox]], and run in this container until then). For each message the worker
+**Every chat room runs in the agent's box** ([ADR-0095](../../docs/adr/0095-obsidianai-agent-box.md);
+`box_paths` in each profile — the Research room since 2026-10-24, daily, dnd and infra since the
+cutover of 2026-10-25, session 25 of [[obsidianai-agent-sandbox]], every room open before it ended
+first). For each message the worker
 pulls its clone as before, then hands a small VM of its own on msa2
-([`app/obsidianai-box`](../obsidianai-box/README.md)) a **copy** of the repository: no `.git`, the
-focused case and every case's main note alone (the isolation's own rules decide, not what git left
-on the disk), the tree page as drawn for the run, the message's files. The CLI runs there with the
+([`app/obsidianai-box`](../obsidianai-box/README.md)) a **copy** of the repository: no `.git` — a
+Research run's copy holds the focused case and every case's main note alone (the isolation's own rules
+decide, not what git left on the disk) and the tree page as drawn for the run — and the message's
+files. The CLI runs there with the
 room's tools, the template's python (pypdf, PyMuPDF, pandas …) and the public web through squid, on
-a stand-in for the token; its prompt's WEB & DOWNLOADS is the box's own (`prompts/_web_box.md`, where
-a room in this container gets `_web_container.md`'s safe-curl): WebFetch for a page, curl for a
-file, no domain list to authorize. The copy comes back as data, and the worker takes from it **only regular
+a stand-in for the token; its prompt's WEB & DOWNLOADS is the box's own (`prompts/_web_box.md`):
+WebFetch for a page, curl for a file, no domain list to authorize. Its Bash runs in Claude Code's
+sandbox, which writes the working folder, its own `$TMPDIR` and `/tmp` — the conversation's storage,
+where the rooms kept their scratch files in the container (Daniel, 2026-10-25: *"D1 a) as
+recommended"*). The copy has no git history, and the prompt says so: git does not work there, a reply
+lists what was committed, and older history is out of the agent's reach (*"D2 a) as recommended"*;
+`src/tests/test_prompt.py` holds every boxed room's prompt to it). The copy comes back as data, and the worker takes from it **only regular
 files under `vault/` and the root `CLAUDE.md`** — never a link, a nested `.git`, `.claude/`,
 `.mcp.json`, anything under `.obsidian/`, the tree page, or a file of a case the run was not shown —
 (`src/worker/claude/handback.py`), and lands them as a commit on the main the run was shown, which
@@ -169,7 +176,7 @@ it and escalates after three. The briefing's spoken script is a one-turn call in
 **A chat room's read-only mounts go into its box** (since 2026-10-25, [[obsidianai-box-readonly-mounts]]):
 daily's `_infra`, infra's `_config` and dnd's `_player` — the second repository a room reads beside its
 notes — reach every box of that room read-only, at the path its prompt names, so moving those rooms
-into the box is only a switch (they still run in this container until the cutover). With each run the
+into the box was only a switch (the cutover, 2026-10-25). With each run the
 worker hands in a copy of each mirror as the run's sync left it: the mirror's tracked files as its
 sparse checkout keeps them — never its `.git`, never a secrets file, even one left on the disk, never
 `.claude/` or `.mcp.json` (`export_mounts` in `src/worker/claude/handback.py`; Daniel, 2026-10-25:
@@ -188,9 +195,8 @@ runner passed until 2026-09-16, restricts nothing under its `bypassPermissions`,
 lane was offered every tool. Each run fails when the CLI's init event names other tools than it
 asked for, and the gate's `obsidianai-tests` asks the CLI the worker runs, logged out, for every
 lane's offer, so a claude-code bump that changes the flag reds there. Bash is offered whole — the
-flag names tools, not commands — so fetching only through safe-curl is a prompt rule for the rooms
-still in this container, until Bash has a sandbox, as it has in the boxes: the Research room's one way
-out is squid, and a headless lane's box has none but the model's door (above).
+flag names tools, not commands — and in the box it runs in Claude Code's own sandbox: a chat room's
+one way out is squid, and a headless lane's box has none but the model's door (above).
 
 **PDFs** (since 2026-09-24, [[obsidianai-research-room]]). The CLI reads a short PDF whole and a
 long one only by page range, which it renders with poppler's `pdftoppm` — without it every
@@ -300,8 +306,8 @@ name (`ClaudeStopped`): a chat room gets *Sorry, I ran into an error:* with the 
 line and everything the run wrote under it (its latest 16 000 characters, because one Matrix event
 has to stay under Synapse's 64 KiB), and a recording job goes back to its scanner, which retries and
 escalates, instead of being archived as done with half its work. A long run holds its loop while it
-works: in this container's loop the next room waits behind it (ADR-0038's accepted cost), and in the
-box's three loops a fourth job waits for a free one — the briefing and the recordings among them. The
+works: in the box's three loops a fourth job waits for a free one — the briefing and the recordings
+among them. The
 worker logs each run's limits (`turns=… timeout=…`) and the model the alias resolved to (`model
 claude-…`), so the next model a press brings shows in `journalctl -M obsidianai -u obsidianai-worker`.
 
@@ -667,7 +673,7 @@ plaintext never exists on msa2. Rotation = re-encrypt this file (`docs/runbook-s
 - No setup key any more: the mesh identity was seeded from the pod's volume once and lives
   in the container tree (`container.nix`'s epitaph has the fallback).
 
-The web-research SSRF guard is **`safe-curl`** (a read-only store program on the worker's
+Until the cutover the web-research SSRF guard was **`safe-curl`** (a read-only store program on the worker's
 PATH, `app.nix` — the `claude` user runs but cannot modify it): a domain allowlist + an IP denylist that refuses
 every address that is not globally routable — private / loopback / link-local /
 **`100.64.0.0/10` (the NetBird mesh / CGNAT)**, written as IPv4 or IPv6 — so the agent's fetches
@@ -688,10 +694,10 @@ and a gateway that holds the token. The two doors stand on msa2 since 2026-10-23
 [`app/obsidianai-squid`](../obsidianai-squid/README.md) and
 [`app/obsidianai-gateway`](../obsidianai-gateway/README.md) — and so does the box itself,
 [`app/obsidianai-box`](../obsidianai-box/README.md): a socket bound into this container, which the
-worker unit's group may ask for a box on, and an hourly self-test. The Research room's runs happen
-there since 2026-10-24 (above) and fetch through squid, not safe-curl; the other rooms' and lanes'
-move in later sessions of that goal, and until the cutover (its session 25) this section holds for
-them as written.
+worker unit's group may ask for a box on, and an hourly self-test. Every room's and lane's runs
+happen there since the cutover of 2026-10-25 (above), and a room's fetches go through squid: no run
+uses safe-curl any more, and it leaves the worker with the rest of the container's old way
+([[obsidianai-box-cutover]]).
 
 ## Build & ops
 
