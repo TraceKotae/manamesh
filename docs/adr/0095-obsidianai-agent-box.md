@@ -368,3 +368,15 @@ the subscription, and everything it reads goes to Anthropic (ADR-0030).
   runs no agent: it drains ended conversations' storage and fails a job of a vault no profile names.
   What the container ran the agent with — safe-curl, the web allowlist and `!allow`, the tools on the
   worker's PATH, the Todoist token in the agent's reach — stays unused until it is removed.
+- **§8's safe-curl retired, and the container's old way gone — session 25's second landing, 2026-10-25**
+  ([[obsidianai-box-cutover]]). No code path runs the agent in the worker's container: the runner's
+  `run_claude_code`, the handlers' container branches, safe-curl and the web allowlist with its three
+  commands, and the container's `todoist` and Todoist token are removed — the gateway's copy is the only
+  one (§4). The worker's PATH carries the CLI for its one-turn calls (§1), git, git-lfs and ffmpeg, and
+  nothing the agent used; `obsidianai-invariants` holds the list, and that no Todoist token is rendered.
+  A profile that names no box is refused when the profiles load — the class, not the instance: a new
+  room cannot quietly run in the container. `!end` and the 30-day cleanup mark a conversation's storage
+  for the box to delete, its transcript with it ([[obsidianai-end-transcript-key]]); the transcripts the
+  container kept of the agent's runs, the allowlist and its fetch logs are swept at the container's
+  start (Daniel, 2026-10-25: *"D3 a) delete them"*). The worker stops linking the read-only mounts into
+  the clones — each run's copy is cut from the mirrors (§2) — and removes the links it made.

@@ -22,6 +22,12 @@ waiting.
 
 ## Decision
 
+> **Amended 2026-10-25 by the cutover ([ADR-0095](0095-obsidianai-agent-box.md); session 25 of
+> [[obsidianai-agent-sandbox]]): every vault's agent runs in the box**, so the claude lane is the
+> box's three loops alone. The container's loop is kept for what is not a run: it drains ended
+> conversations' storage, and fails by name a job of a vault no profile names — a profile that names
+> no box is refused when the profiles load.
+
 > **Amended 2026-10-24 by [ADR-0095](0095-obsidianai-agent-box.md) §7: the claude lane runs in
 > parallel across conversations** — Daniel's call of 2026-10-23 (*"Agree as recommeded"*), built in
 > session 29 of [[obsidianai-agent-sandbox]]. Every run in the agent's box has a box of its own, so

@@ -1,7 +1,6 @@
 import json
 import logging
 import os
-import shutil
 import threading
 import time
 import uuid
@@ -17,7 +16,6 @@ from claude.runner import (
     ClaudeStopped,
     fable_week,
     resolve_model,
-    run_claude_code,
     run_claude_in_box,
 )
 from config import Settings
@@ -28,12 +26,8 @@ from vault.entities import build_entity_index_from_vault, format_entity_index
 from vault.cases import TreeNotDrawn, focused_case, isolation_patterns, redraw
 from vault.git_ops import (
     TOKEN_ENV,
-    add_local_exclude,
     check_remote,
-    commit_and_push,
     ensure_vault,
-    has_uncommitted_changes,
-    has_unpushed_commits,
     head,
     land_run,
     pull,
@@ -47,7 +41,6 @@ from vault_profiles import VaultProfile
 
 logger = logging.getLogger(__name__)
 
-WEB_FETCHES_DIR = "/data/web-fetches"
 # Where the api stages a message's files until a run takes them.
 ATTACHMENTS_INCOMING = "/data/attachments/incoming"
 
@@ -61,19 +54,15 @@ STOPPED_TEXT_CHARS = 16_000
 # open, ADR-0095 §7): what its end adds — the commit, the fetched lines — goes under this line.
 NOTHING_AFTER = "Nothing more after the answer above — the run is over."
 
-# One lock a clone (ADR-0095 §7): boxed runs happen up to three at once, conversations of one vault
-# among them, and everything they do to their vault's clone — the sync, the case isolation, the tree
-# page, the prompt, the copy, the landing — happens under it; the run itself does not. A container
-# run is alone in its loop (worker/lane_loop.py) and takes none.
+# One lock a clone (ADR-0095 §7): runs happen up to three at once, conversations of one vault among
+# them, and everything they do to their vault's clone — the sync, the case isolation, the tree page,
+# the prompt, the copy, the landing — happens under it; the run itself does not.
 _CLONE_LOCKS: dict[str, threading.Lock] = {}
 _CLONE_LOCKS_GUARD = threading.Lock()
 
 
 @contextmanager
-def _clone_held(profile: VaultProfile, in_box: bool):
-    if not in_box:
-        yield
-        return
+def _clone_held(profile: VaultProfile):
     key = str(profile.worker_vault_path)
     with _CLONE_LOCKS_GUARD:
         lock = _CLONE_LOCKS.setdefault(key, threading.Lock())
@@ -109,10 +98,9 @@ def handle_ask_claude(
     Orchestrates: pre-flight check -> vault sync -> prompt assembly ->
     Claude Code invocation -> commit/push -> result formatting.
 
-    A profile with `box_paths` runs its agent in the agent's box (ADR-0095, `_run_in_box`): the
-    clone stays the worker's, the box gets a copy of it, and what comes back is taken under the
-    profile's paths alone (claude/handback.py) and committed path by path. The rest — the sync, the
-    case isolation, the drawn tree, the prompt, the links, the reply — is the same for both.
+    Every run happens in the agent's box (ADR-0095, `_run_in_box`; every profile names
+    `box_paths`): the clone stays the worker's, the box gets a copy of it, and what comes back is
+    taken under the profile's paths alone (claude/handback.py) and committed path by path.
     """
     payload = job["payload"]
     if isinstance(payload, str):
@@ -134,22 +122,14 @@ def handle_ask_claude(
             "Please try again when gitlab.manamesh.org is back online."
         )
 
-    in_box = bool(profile.box_paths)
-
-    box_extra: dict[str, bytes] = {}
-    box_sources: list[str] = []
-    copy = None
-    with _clone_held(profile, in_box):
-        # 1. Sync vault: pull, fix symlinks, pull read-only mounts, stage attachments.
+    with _clone_held(profile):
+        # 1. Sync vault: pull, pull the read-only mounts' mirrors.
         # First the tree page as the last commit has it: a run that died left its drawing there,
         # and the pull is about to bring the page another worker commits.
         _put_tree_back(profile)
-        if in_box:
-            # A box's attachments go into its copy alone; the clone gets what the run hands back.
-            user_text, box_extra, box_sources = _attachments_for_box(profile, attachments, user_text)
-            user_text, sync_note = _sync_vault(profile, vault_path, [], user_text)
-        else:
-            user_text, sync_note = _sync_vault(profile, vault_path, attachments, user_text)
+        # A run's attachments go into its copy alone; the clone gets what the run hands back.
+        user_text, box_extra, box_sources = _attachments_for_box(profile, attachments, user_text)
+        sync_note = _sync_vault(profile, vault_path)
         # Only the focused case on the agent's disk, before anything reads the vault for it.
         _isolate_cases(profile)
         # The page the agent reads (its CLAUDE.md imports the tree) matches the notes as synced,
@@ -171,68 +151,38 @@ def handle_ask_claude(
         prompt_text, vault_context, claude_session_id, is_first_turn, mode = (
             _build_prompt(user_text, conversation, config, profile, mode, api_client)
         )
-        if in_box:
-            copy = _copy_for_box(profile, box_extra)
+        copy = _copy_for_box(profile, box_extra)
 
-    # 4. Run Claude Code — in the agent's box, or in this container as before
-    box_note = None
-    fetched_urls: list = []
-    if in_box:
-        def post(text: str) -> bool:
-            """An answer the run stays open after, into the room now (ADR-0095 §7) — its notes
-            linked as the clone has them; one this run made is linked in the reply at its end."""
-            return api_client.post_answer(job["id"], _link_notes(text, config, profile))
-        try:
-            response_text, fetched_urls, taken = _run_in_box(
-                prompt_text, profile, copy, conversation_id, claude_session_id, is_first_turn,
-                model_used, post=post,
-            )
-        except ClaudeStopped as stopped:
-            raise RuntimeError(_stopped_message(stopped)) from stopped
-    else:
-        fetch_log_path = os.path.join(WEB_FETCHES_DIR, f"{job['id']}.log")
-        try:
-            response_text = run_claude_code(
-                prompt_text, config, profile, fetch_log_path,
-                mode=mode,
-                session_id=claude_session_id,
-                is_resume=not is_first_turn,
-                model_override=model_used,
-            )
-            fetched_urls = _parse_fetch_log(fetch_log_path)
-        except ClaudeStopped as stopped:
-            # The job fails by name, and the room sees what the run wrote under the reason
-            # (Daniel 2026-09-24: "i prefer to see everything") — the reason stays the first
-            # line, which is what the hub shows of a failed job.
-            raise RuntimeError(_stopped_message(stopped)) from stopped
-        finally:
-            try:
-                os.remove(fetch_log_path)
-            except FileNotFoundError:
-                pass
-            except OSError:
-                logger.warning("Failed to clean up fetch log %s", fetch_log_path)
+    # 4. Run Claude Code in the agent's box
+    def post(text: str) -> bool:
+        """An answer the run stays open after, into the room now (ADR-0095 §7) — its notes
+        linked as the clone has them; one this run made is linked in the reply at its end."""
+        return api_client.post_answer(job["id"], _link_notes(text, config, profile))
+    try:
+        response_text, fetched_urls, taken = _run_in_box(
+            prompt_text, profile, copy, conversation_id, claude_session_id, is_first_turn,
+            model_used, post=post,
+        )
+    except ClaudeStopped as stopped:
+        # The job fails by name, and the room sees what the run wrote under the reason
+        # (Daniel 2026-09-24: "i prefer to see everything") — the reason stays the first
+        # line, which is what the hub shows of a failed job.
+        raise RuntimeError(_stopped_message(stopped)) from stopped
 
-    with _clone_held(profile, in_box):
+    with _clone_held(profile):
         # 5. Commit/push vault changes — never the tree page, which is silverbullet-sync's to
-        # commit: it redraws it from this run's push, seconds later. A box's run lands what was
+        # commit: it redraws it from this run's push, seconds later. The run lands what was
         # taken from what it handed back, on the main it was shown.
         _put_tree_back(profile)
-        if in_box:
-            vault_changes, push_note, box_note = _land_box_run(
-                profile, copy, taken, user_text, mode, api_client,
-            )
-        else:
-            vault_changes, push_note = _commit_and_push(
-                vault_path, user_text, mode, api_client, profile,
-            )
-        for src in box_sources:          # the box's attachments, now in the vault or let go by it
+        vault_changes, push_note, box_note = _land_box_run(
+            profile, copy, taken, user_text, mode, api_client,
+        )
+        for src in box_sources:          # the run's attachments, now in the vault or let go by it
             try:
                 os.remove(src)
             except OSError:
                 logger.warning("Could not remove the staged attachment %s", src)
-        mount_note = copy.mounts_note if copy is not None else None
-        push_note = "\n\n".join(n for n in (sync_note, tree_note, mount_note, box_note, push_note) if n) or None
+        push_note = "\n\n".join(n for n in (sync_note, tree_note, copy.mounts_note, box_note, push_note) if n) or None
 
         # 6. The answer's links to notes — after the commit, so a note this run made is one
         response_text = _link_notes(response_text, config, profile)
@@ -484,17 +434,10 @@ def _put_tree_back(profile: VaultProfile) -> None:
                          "last commit holds; this run's commit may carry it", profile.id)
 
 
-def _sync_vault(
-    profile: VaultProfile,
-    vault_path: str,
-    attachments: list[dict],
-    user_text: str,
-) -> tuple[str, str | None]:
-    """Pull the writable vault, fix read-only mount symlinks, pull mounts,
-    and stage any attachments. Returns the (possibly updated) user_text, and a
-    line for the reply when the pull failed: the run goes on with the notes as
-    they are on the box, and until 2026-10-03 only the journal said so."""
-    # Pull the writable vault.
+def _sync_vault(profile: VaultProfile, vault_path: str) -> str | None:
+    """Pull the writable vault and the read-only mounts' mirrors, which the run's copy of its mounts
+    is cut from (`_copy_for_box`). Returns a line for the reply when the pull failed: the run goes on
+    with the notes as they are here, and until 2026-10-03 only the journal said so."""
     sync_note = None
     try:
         pull(vault_path)
@@ -505,38 +448,7 @@ def _sync_vault(
             f"({short_reason(err)}), so I worked from the notes as they were here."
         )
 
-    # Defensively re-ensure each read-only mount's symlink exists (in the
-    # agent's cwd — profile.mount_link). A `git pull` can remove it if the
-    # upstream .gitignore changed.
-    for mount in profile.read_only_mounts:
-        link_path, exclude = profile.mount_link(mount)
-        if not link_path.is_symlink():
-            try:
-                link_path.parent.mkdir(parents=True, exist_ok=True)
-                if link_path.exists():
-                    logger.warning(
-                        "Cannot recreate symlink at %s: a non-symlink "
-                        "file/dir already exists there", link_path,
-                    )
-                else:
-                    link_path.symlink_to(
-                        mount.local_path, target_is_directory=True
-                    )
-                    if exclude:
-                        add_local_exclude(
-                            str(profile.worker_vault_path), exclude,
-                        )
-                    logger.info(
-                        "Recreated read-only mount symlink %s -> %s",
-                        link_path, mount.local_path,
-                    )
-            except OSError:
-                logger.exception(
-                    "Failed to recreate symlink %s -> %s",
-                    link_path, mount.local_path,
-                )
-
-    # Refresh each read-only mount so the bot sees the latest mirror. ensure_vault
+    # Refresh each read-only mount so the run sees the latest mirror. ensure_vault
     # (clone-if-missing) so a wiped mount self-heals; for a config mirror it also
     # re-asserts sparse exclusion + scrub with the least-privilege read token.
     for mount in profile.read_only_mounts:
@@ -553,40 +465,7 @@ def _sync_vault(
                 mount.local_path, profile.id,
             )
 
-    # Move any staged attachments into the vault — the agent's cwd, where the
-    # prompt's `attachments/unprocessed/` resolves and the publish job looks.
-    if attachments:
-        unprocessed_dir = os.path.join(
-            str(profile.agent_cwd), "attachments", "unprocessed",
-        )
-        os.makedirs(unprocessed_dir, exist_ok=True)
-        moved_names = []
-        for att in attachments:
-            src = os.path.join("/data/attachments/incoming", att["staging_filename"])
-            dst = os.path.join(unprocessed_dir, att["original_name"])
-            if os.path.exists(src):
-                shutil.move(src, dst)
-                moved_names.append(att["original_name"])
-                logger.info("Moved attachment %s -> %s", src, dst)
-            else:
-                logger.warning("Staging file not found: %s", src)
-
-        if not user_text and moved_names:
-            descriptions = []
-            for att in attachments:
-                if att["original_name"] in moved_names:
-                    descriptions.append(
-                        f"{att['original_name']} ({att['content_type']})"
-                    )
-            user_text = (
-                "I sent you "
-                + ("a file: " if len(descriptions) == 1 else "files: ")
-                + ", ".join(descriptions)
-                + ". Check attachments/unprocessed/ for "
-                + ("it." if len(descriptions) == 1 else "them.")
-            )
-
-    return user_text, sync_note
+    return sync_note
 
 
 def _build_prompt(
@@ -647,7 +526,6 @@ def _build_prompt(
         system_prompt = load_system_prompt(
             profile.system_prompt_file,
             quartz_site_url=profile.site_url(config.quartz_base_url),
-            box=bool(profile.box_paths),
         )
         entity_index_text: str | None = None
         if profile.taxonomy == "dnd":
@@ -681,41 +559,6 @@ def _build_prompt(
     )
 
     return prompt_text, vault_context, claude_session_id, is_first_turn, mode
-
-
-def _commit_and_push(
-    vault_path: str,
-    user_text: str,
-    mode: str | None,
-    api_client: Bee1Client,
-    profile: VaultProfile,
-) -> tuple[list[dict], str | None]:
-    """Commit and push vault changes — and any commit an earlier push could not
-    deliver (vault/git_ops.py). Returns (vault_changes, push_note): the changes
-    as the agent and the site see them (relative to profile.agent_cwd, with
-    anything written OUTSIDE it flagged `outside_vault`), and a line for the
-    reply when the push did not simply land — a conflict branch, GitLab
-    unreachable, stranded commits delivered late, or work that was put on top
-    of changes someone else pushed meanwhile."""
-    if not has_uncommitted_changes(vault_path) and not has_unpushed_commits(vault_path):
-        return [], None
-
-    commit_msg = f"AI: plan for {user_text[:50]}" if mode == "plan" else f"AI: {user_text[:50]}"
-    push_result = commit_and_push(vault_path, commit_msg)
-    vault_changes = [_content_change(profile, c) for c in push_result.changes]
-    push_note = None
-
-    if not push_result.success:
-        push_note = push_result.message
-    else:
-        if push_result.pushed_pending or push_result.rebased:
-            push_note = f"\u2139\ufe0f {push_result.message}."
-        try:
-            api_client.trigger_reindex(vault_id=profile.id)
-        except Exception:
-            logger.warning("Failed to trigger reindex")
-
-    return vault_changes, push_note
 
 
 def _link_notes(text: str, config: Settings, profile: VaultProfile) -> str:
@@ -814,27 +657,3 @@ def _stopped_message(stopped: ClaudeStopped) -> str:
                 + text[-STOPPED_TEXT_CHARS:])
     return f"{stopped}.\n\nEverything it wrote before it stopped:\n\n{text}"
 
-
-def _parse_fetch_log(path: str) -> list[str]:
-    """Parse a per-job safe-curl audit log; return URLs of successful fetches.
-
-    Format (tab-separated, one line per fetch attempt):
-        ISO8601 \\t job_id \\t method \\t url \\t status \\t bytes \\t exit_code
-
-    Returns the URL field of every line whose exit_code is "0". Returns
-    [] if the file doesn't exist (= no fetches were attempted) or can't
-    be read. Never raises — fetch logging is best-effort and must not
-    block the response.
-    """
-    if not os.path.exists(path):
-        return []
-    urls = []
-    try:
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                parts = line.rstrip("\n").split("\t")
-                if len(parts) >= 7 and parts[6] == "0":
-                    urls.append(parts[3])
-    except (OSError, UnicodeDecodeError):
-        logger.warning("Failed to parse fetch log %s", path)
-    return urls

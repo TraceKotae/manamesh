@@ -4,7 +4,6 @@ from pathlib import Path
 
 import httpx
 
-import web_allowlist
 from bot.session_cleanup import cleanup_sessions_for_conversations
 from db.database import Database
 
@@ -283,27 +282,6 @@ async def handle_status(
         parts.append("No active workspaces")
 
     return "\n".join(parts)
-
-
-async def handle_allow(raw_arg: str, allowlist_path: str) -> str:
-    """Add a host to the web fetch allowlist (global, not per-vault)."""
-    ok, msg = web_allowlist.add_to_allowlist(allowlist_path, raw_arg)
-    if ok:
-        logger.info("Added to web allowlist: %r", raw_arg)
-    return msg
-
-
-async def handle_disallow(raw_arg: str, allowlist_path: str) -> str:
-    """Remove a host from the web fetch allowlist (global, not per-vault)."""
-    ok, msg = web_allowlist.remove_from_allowlist(allowlist_path, raw_arg)
-    if ok:
-        logger.info("Removed from web allowlist: %r", raw_arg)
-    return msg
-
-
-async def handle_allowlist(allowlist_path: str) -> str:
-    """Show the current web fetch allowlist (global, not per-vault)."""
-    return web_allowlist.format_allowlist(allowlist_path)
 
 
 def _format_reset_delta(resets_at: str) -> str:

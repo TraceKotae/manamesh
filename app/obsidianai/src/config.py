@@ -38,9 +38,6 @@ class Settings(BaseSettings):
     # Attachments (staging area for files downloaded from Matrix)
     attachments_path: str = "/data/attachments/incoming"
 
-    # Web allowlist (Phase: web search & downloads — managed via !allow / !disallow)
-    web_allowlist_path: str = "/data/web-allowlist.txt"
-
     # Quartz-rendered sites (multi-site: one subdirectory per vault slug)
     quartz_base_url: str = ""  # e.g. "https://vault.manamesh.org"
     # The SilverBullet spaces that show a vault's notes, by the vault repo's address:

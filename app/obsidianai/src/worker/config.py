@@ -85,11 +85,8 @@ class Settings(BaseSettings):
     poll_interval: int = 2
     heartbeat_interval: int = 30
 
-    # Agentic recording jobs (ADR-0038). The notes job reads a whole transcript
-    # and merge-updates many entity files over many turns, so it needs a far
-    # larger subprocess timeout than interactive chat.
-    recording_job_timeout: int = 14400      # 4h per agent run
-    # The git-as-queue scanner polls each scan-enabled content repo's
+    # Agentic recording jobs (ADR-0038): their runs keep the box's 4-hour ceiling, as every
+    # run does (hosts/msa2/obsidianai-box.nix). The git-as-queue scanner polls each scan-enabled content repo's
     # recording-jobs/pending/ queue this often (seconds).
     recording_scan_interval: int = 3600     # hourly
     # After this many failed SQLite jobs for the same job-file, the scanner

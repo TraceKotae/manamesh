@@ -1,19 +1,15 @@
 """Headless Claude Code invocation — the shared subprocess runner.
 
 Lifted out of handlers/ask_claude.py so every job type shares ONE place
-that builds the CLI command, curates the subprocess environment, and parses
-the stream-json output. The chat assistant (ask_claude), the agentic
-recording and briefing jobs call `run_claude_code`; they differ only in the
-assembled prompt, the per-profile knobs, and the timeout. The small one-turn
-calls (a room's title, a chat's search terms, a voice message's display text,
-an answer's listening version, the briefing's spoken script) call `run_claude_oneshot`.
-Nothing else starts the CLI (tests/test_runner_tools.py holds that). A profile that runs
-in the agent's box (`box_paths`, ADR-0095) — a room's or a headless lane's — calls
-`run_claude_in_box`: the same knobs, the CLI started in a small VM of its own by msa2
-(claude/box.py), its stream read here the same way.
+that reads the CLI's stream-json output. Every agent run — the chat assistant
+(ask_claude), the agentic recording and briefing jobs — calls `run_claude_in_box`:
+the CLI started in a small VM of its own by msa2 (claude/box.py, ADR-0095), with the
+profile's knobs, its stream read here. The small one-turn calls (a room's title, a
+chat's search terms, a voice message's display text, an answer's listening version,
+the briefing's spoken script) call `run_claude_oneshot`, the one CLI this container
+still starts — with no tool (ADR-0095 §1). Nothing else starts the CLI
+(tests/test_runner_tools.py holds that).
 
-The cwd is `profile.agent_cwd`, so Claude operates inside that vault
-and its Read/Write/Edit/Glob/Grep tools see the campaign content directly.
 The WHOLE assembled prompt (system prompt + entity index + task) is passed as
 the single `-p` argument — there is no separate --system-prompt.
 """
@@ -26,20 +22,18 @@ from collections.abc import Sequence
 from typing import NamedTuple
 
 from claude import box
-from config import Settings
 from usage_gate import FABLE_MODEL, FALLBACK_MODEL
 from vault_profiles import VaultProfile
 
 logger = logging.getLogger(__name__)
 
-# The turn limit and the per-call timeout catch a run that loops or hangs; they are not
-# a budget (Daniel 2026-09-24, [[obsidianai-long-runs]]). A long answer runs to its end,
-# and a run that reaches either one fails by name (ClaudeStopped). 25 turns and 30
-# minutes were the bee1 port's numbers: on 2026-09-24 two deck-building answers ran into
-# the 25 after a press moved the `opus` alias to Opus 5.5, which makes about one tool
-# call per turn where Opus 5 often made several. The recording lanes pass the same 4 h
-# (recording_job_timeout); at the 30-40 s a turn took that day, it sits near 500 turns.
-DEFAULT_CLAUDE_TIMEOUT = 4 * 60 * 60
+# The turn limit and the box's 4-hour ceiling (hosts/msa2/obsidianai-box.nix) catch a run that
+# loops or hangs; they are not a budget (Daniel 2026-09-24, [[obsidianai-long-runs]]). A long
+# answer runs to its end, and a run that reaches either one fails by name (ClaudeStopped). 25
+# turns and 30 minutes were the bee1 port's numbers: on 2026-09-24 two deck-building answers ran
+# into the 25 after a press moved the `opus` alias to Opus 5.5, which makes about one tool call
+# per turn where Opus 5 often made several; at the 30-40 s a turn took that day, 4 h sits near
+# 500 turns.
 
 # Default Claude Code knobs. Per-profile overrides on VaultProfile (model,
 # effort, max_turns) take precedence when set; no shipped profile sets max_turns.
@@ -99,7 +93,6 @@ _CLAUDE_ENV_PASSTHROUGH = (
     "HOME", "PATH", "LANG", "LC_ALL", "USER", "SHELL", "TERM",
     "NODE_PATH", "NODE_OPTIONS", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
     "CLAUDE_CODE_PATH", "CLAUDE_CODE_OAUTH_TOKEN",
-    "TODOIST_API_TOKEN",
 )
 
 
@@ -349,89 +342,6 @@ def _read(stdout: str) -> _Stream:
     return _Stream(text_parts, result_meta, offered, memory, model)
 
 
-def run_claude_code(
-    prompt_text: str,
-    config: Settings,
-    profile: VaultProfile,
-    fetch_log_path: str,
-    *,
-    mode: str | None = None,
-    session_id: str | None = None,
-    is_resume: bool = False,
-    timeout: int = DEFAULT_CLAUDE_TIMEOUT,
-    model_override: str | None = None,
-    tools: Sequence[str] | None = None,
-) -> str:
-    """Run Claude Code CLI and return the response text.
-
-    Per-profile overrides on `profile` (model, effort, max_turns) take
-    precedence over the global defaults. The run is offered exactly `tools`
-    when given, else the profile's own `tools`. The cwd is `profile.agent_cwd` — the vault INSIDE
-    the clone (content_subdir; `vault/` for the chat profiles, the clone root
-    for the headless lanes) — so the prompts' vault-root-relative paths
-    (`journal/`, `content/NPC/`, `_plans/`, `_infra/`) resolve where the
-    publish job reads them.
-
-    `timeout` is the per-call subprocess timeout in seconds — chat jobs use
-    DEFAULT_CLAUDE_TIMEOUT; the recording jobs pass recording_job_timeout.
-
-    Returns every text block the run wrote. Raises ClaudeStopped when the run did
-    not end in success — its turn limit, its timeout, an error result, no result
-    line — carrying that text, so a stopped run fails by name instead of passing
-    what it had written as the answer.
-
-    fetch_log_path is exported as WEB_FETCH_LOG so safe-curl writes per-fetch
-    audit lines to a job-scoped file the caller reads after Claude finishes.
-    (Jobs that don't grant a fetch tool simply never write it.)
-
-    mode is passed through from the job payload but does not affect the
-    CLI flags — plan mode is enforced via prompt instructions, not
-    --permission-mode. bypassPermissions is always used for headless
-    operation, so no permission rule decides anything here: `--tools` is the
-    curation layer.
-    """
-    # model_override: the caller already resolved the model (ask_claude — its
-    # room footer must report the same choice this call runs with, so it
-    # resolves once and passes the literal). Others resolve here.
-    model = model_override or resolve_model(profile)
-    effort = profile.effort or DEFAULT_EFFORT
-    max_turns = profile.max_turns or DEFAULT_MAX_TURNS
-    offer = tuple(profile.tools if tools is None else tools)
-    source = (
-        "room" if model_override
-        else ("pin" if profile.model else "floating")
-    )
-    logger.info(
-        "Running claude (vault=%s model=%s [%s] effort=%s turns=%d timeout=%ds)",
-        profile.id, model, source, effort, max_turns, timeout,
-    )
-
-    cmd = _command(
-        config.claude_code_path, prompt_text,
-        model=model, tools=offer, max_turns=max_turns, effort=effort,
-    )
-
-    if session_id:
-        if is_resume:
-            cmd.extend(["--resume", session_id])
-        else:
-            cmd.extend(["--session-id", session_id])
-
-    outcome = _run(
-        cmd,
-        max_turns=max_turns,
-        tools=offer,
-        env=_claude_env(WEB_FETCH_LOG=fetch_log_path, VAULT_ID=profile.id),
-        timeout=timeout,
-        label=f"vault={profile.id}",
-        cwd=str(profile.agent_cwd),
-    )
-    if outcome.ending:
-        raise ClaudeStopped(f"Claude Code {outcome.ending}", outcome.text)
-    # Zero exit but no text — shouldn't happen, but handle it
-    return outcome.text or "(no response)"
-
-
 # A boxed run's answer goes into its room at once when the CLI is still running this long after it:
 # a command the agent left running holds the CLI open after its answer, for one more turn once the
 # command is over, and the launcher's backstop ends a run held too long (ADR-0095 §7). A CLI leaves
@@ -513,7 +423,7 @@ def run_claude_in_box(
     post=None,
     mounts: bytes = b"",
 ) -> tuple[str, box.BoxAnswer]:
-    """The agent's turn in a box of its own (ADR-0095): the knobs run_claude_code gives the CLI —
+    """The agent's turn in a box of its own (ADR-0095): the CLI's knobs —
     the model, the effort, the turn limit, the profile's tools, the conversation's session — handed
     to msa2's launcher with the prompt, the vault copy `tree` and the copy of a chat room's read-only
     `mounts` (handback.export_mounts; b"" for a room with none), and the CLI's stream read the same

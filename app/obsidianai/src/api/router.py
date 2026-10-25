@@ -453,8 +453,8 @@ def _format_ask_claude_message(
         if not vault_changes:
             message += "\n"
         for item in fetched_urls:
-            # A string from a run in this container (safe-curl's log); from a run in the agent's
-            # box, squid's line as {url, refused}, or {unread} when its log could not be read.
+            # Squid's line as {url, refused}, or {unread} when its log could not be read; a string
+            # was a line of safe-curl's log, from a run in the container before the cutover.
             if isinstance(item, dict):
                 if item.get("unread"):
                     message += "\U0001f310 Fetched: unread — squid's log could not be read\n"

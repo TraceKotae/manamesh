@@ -59,10 +59,10 @@ one-turn calls (ADR-0095 §4). Its copy here is in `secrets.yaml` (msa2 and the 
 third encrypted copy, beside `app/claude/secrets-container.yaml` and
 `app/obsidianai/secrets-container.yaml`, so **a renewal edits all three** (`app/obsidianai/runbook.md`).
 
-The Todoist token is `todoist_token` in the same file: a copy of the container's
-`obsidianai_todoist_token`, nothing minted or rotated for it (Daniel, 2026-10-25: *"without a new
-credential"*). Until the cutover takes the `todoist` command out of the worker's container, **a
-renewal edits both files** ([[obsidianai-box-cutover]] deletes the container's).
+The Todoist token is `todoist_token` in the same file: it began as a copy of the container's,
+nothing minted or rotated for it (Daniel, 2026-10-25: *"without a new credential"*), and is the only
+copy since the cutover took the `todoist` command and its token out of the worker's container
+([[obsidianai-box-cutover]]) — **a renewal edits this file alone**.
 
 sops renders the one nginx line that sets each, root's, 0400. The gateway's unit copies both lines at
 every start into `/run/obsidianai-gateway/secret/` — `auth.conf` and `todoist-auth.conf`, memory,

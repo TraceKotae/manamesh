@@ -24,17 +24,16 @@ system prompt `claude/prompts/recording_notes.md` and its one invariant.
 Lifecycle (the git-as-queue, authoritative in docs/plan-agentic-recording-notes):
   pull content main -> idempotency guard (job-file still in recording-jobs/
   pending/?) -> assemble prompt (recording_notes.md + entity index + task) ->
-  run the agent (Read/Write/Edit/Glob/Grep, opus, multi-hour timeout) ->
-  diff-scope guard (reject any write outside vault/ + recording-jobs/) ->
-  archive the job-file pending->done -> commit_and_push (one commit: vault edits
-  + the archived job-file) -> the content repo's publish CI fires.
+  run the agent in its box (Read/Write/Edit/Glob/Grep, opus, the box's 4-hour ceiling) ->
+  take back only the lane's paths, any other write failing the job -> land it with
+  the job-file's archive pending->done in one commit -> the content repo's publish CI fires.
 
 The job-file leaving pending/ on success is what stops the scanner re-enqueuing
 it. A push conflict or any failure leaves it in pending/, so the next hourly
 scan re-enqueues; after repeated failures the scanner escalates (Part E).
 
-A lane whose profile names `box_paths` runs its agent in the agent's box (ADR-0095
-§2, §4; [[obsidianai-headless-in-boxes]]): a small VM of its own per job, handed a
+Every lane runs its agent in the agent's box (ADR-0095 §2, §4; since 2026-10-25,
+[[obsidianai-headless-in-boxes]]): a small VM of its own per job, handed a
 copy of the vault and the job's transcript as data, the gateway its only door, its
 storage deleted with the job. The worker keeps the sync, the guards and git: of the
 copy that comes back only the profile's paths are taken — they stay inside the
@@ -53,17 +52,14 @@ from api_client import Bee1Client
 from claude import box
 from claude.handback import Sent, Taken, export_tree, take
 from claude.prompt import PROMPTS_DIR, assemble_prompt
-from claude.runner import run_claude_code, run_claude_in_box
+from claude.runner import run_claude_in_box
 from config import Settings
 from vault.entities import build_entity_index_from_vault, format_entity_index
 from vault.git_ops import (
     TOKEN_ENV,
-    add_local_exclude,
     changed_paths,
     check_remote,
-    commit_and_push,
     ensure_vault,
-    get_changed_files,
     head,
     land_run,
     pull,
@@ -72,8 +68,6 @@ from vault.git_ops import (
 from vault_profiles import VaultProfile
 
 logger = logging.getLogger(__name__)
-
-WEB_FETCHES_DIR = "/data/web-fetches"
 
 # The session note + entity edits land under vault/; the handler itself archives
 # the job-file under recording-jobs/. Anything the agent writes OUTSIDE these
@@ -235,73 +229,27 @@ def _run_recording_job(
     )
 
     # 4–7 in the agent's box: the run on a copy, its paths taken back, landed with the archive.
-    if profile.box_paths:
-        _box_paths_within(profile, write_roots)
-        transcript = payload["transcript_path"]
-        extra = _transcript_for_box(profile, transcript)
-        logger.info("Running recording_%s agent in a box for session %s (vault=%s)",
-                    commit_kind, session, profile.id)
-        run = _job_in_box(job, profile, prompt_text, extra=extra,
-                          label=f"recording agent for session {session}",
-                          shown=() if extra else (transcript,))
-        push = _land_job(profile, run.base, run.taken, job_file,
-                         f"{commit_kind}: session {session} (agentic, ADR-0038)",
-                         force_paths=FORCE_STAGE_ROOTS)
-        if not push.success:
-            raise RuntimeError(push.message)
-        logger.info("Recording_%s for session %s committed from its box (%d file(s) changed)",
-                    commit_kind, session, len(push.changes))
-        return {
-            "status": "ok",
-            "session": session,
-            "vault_id": profile.id,
-            "changes": push.changes,
-            "response": run.text[:1000],
-        }
-
-    # 4. Run the agent inside the content vault (cwd = worker_vault_path).
-    logger.info(
-        "Running recording_%s agent for session %s (vault=%s)",
-        commit_kind, session, profile.id,
-    )
-    fetch_log_path = os.path.join(WEB_FETCHES_DIR, f"{job['id']}.log")
-    response_text = run_claude_code(
-        prompt_text, config, profile, fetch_log_path,
-        timeout=config.recording_job_timeout,
-    )
-
-    # 5. Diff-scope guard: the agent must only have written inside write_roots.
-    _assert_diff_in_scope(vault_path, write_roots, session)
-
-    # 6. Archive the job-file pending -> done (committed atomically with the
-    #    vault edits below), so on success it leaves pending/ and is never
-    #    re-enqueued.
-    _archive_job_file(vault_path, job_file)
-
-    # 7. Commit + push everything in one commit; the content repo's publish fires.
-    #    force_paths keeps the recording-jobs/ archive committing even if a repo
-    #    forgot the `!recording-jobs/**` whitelist (see FORCE_STAGE_ROOTS).
-    push = commit_and_push(
-        vault_path, f"{commit_kind}: session {session} (agentic, ADR-0038)",
-        token_env=token_env, force_paths=FORCE_STAGE_ROOTS,
-    )
+    _box_paths_within(profile, write_roots)
+    transcript = payload["transcript_path"]
+    extra = _transcript_for_box(profile, transcript)
+    logger.info("Running recording_%s agent in a box for session %s (vault=%s)",
+                commit_kind, session, profile.id)
+    run = _job_in_box(job, profile, prompt_text, extra=extra,
+                      label=f"recording agent for session {session}",
+                      shown=() if extra else (transcript,))
+    push = _land_job(profile, run.base, run.taken, job_file,
+                     f"{commit_kind}: session {session} (agentic, ADR-0038)",
+                     force_paths=FORCE_STAGE_ROOTS)
     if not push.success:
-        # A conflict-branch was made and main was reset; the job-file is back in
-        # pending/ on the reset main, so the next scan re-enqueues. Surface as a
-        # failure so the SQLite job records it.
         raise RuntimeError(push.message)
-
-    changes = get_changed_files(vault_path)
-    logger.info(
-        "Recording_%s for session %s committed (%d file(s) changed)",
-        commit_kind, session, len(changes),
-    )
+    logger.info("Recording_%s for session %s committed from its box (%d file(s) changed)",
+                commit_kind, session, len(push.changes))
     return {
         "status": "ok",
         "session": session,
         "vault_id": profile.id,
-        "changes": changes,
-        "response": response_text[:1000],
+        "changes": push.changes,
+        "response": run.text[:1000],
     }
 
 
@@ -330,20 +278,9 @@ def _sync_recording_vault(
                 f"({str(exc)[:200]}) — deferring this recording job"
             ) from None
 
-    # Refresh each read-only mount (the _recordings transcript mirror) and
-    # re-assert its symlink if a pull removed it.
+    # Refresh each read-only mount (the _recordings transcript mirror), which the job's
+    # transcript is read from (`_transcript_for_box`).
     for mount in profile.read_only_mounts:
-        link_path = profile.worker_vault_path / mount.mount_into
-        if not link_path.is_symlink() and not link_path.exists():
-            try:
-                link_path.parent.mkdir(parents=True, exist_ok=True)
-                link_path.symlink_to(mount.local_path, target_is_directory=True)
-                if not mount.mount_into.is_absolute():
-                    add_local_exclude(str(profile.worker_vault_path), str(mount.mount_into))
-            except OSError:
-                logger.exception(
-                    "Failed to recreate mount symlink %s", link_path,
-                )
         try:
             ensure_vault(
                 mount.git_url, str(mount.local_path),
@@ -456,26 +393,6 @@ def _build_meeting_task_block(payload: dict) -> str:
         "following your instructions. This is a standalone summary: no entity files, "
         "no [[wikilinks]], no cross-references to other notes — just the one file."
     )
-
-
-def _assert_diff_in_scope(
-    vault_path: str, write_roots: tuple[str, ...], session: str
-) -> None:
-    """Reject (raise) if the agent wrote any path outside `write_roots`. Each root
-    is a path PREFIX — a top-level dir like 'vault' (notes) or a deeper prefix
-    like 'vault/session-analysis' (analysis, which must not touch DM prep). A path
-    is in scope if it equals a root or sits beneath it. A stray edit to
-    quartz.config.ts, ci/, vault/content/, etc. is a scope violation. The
-    read-only mount symlinks are .git/info/exclude'd, so they never show up here."""
-    def in_scope(p: str) -> bool:
-        return any(p == root or p.startswith(root + "/") for root in write_roots)
-
-    offenders = [p for p in changed_paths(vault_path) if not in_scope(p)]
-    if offenders:
-        raise RuntimeError(
-            f"recording agent for session {session} wrote outside "
-            f"{write_roots}: {offenders[:10]}"
-        )
 
 
 def _archive_job_file(vault_path: str, job_file: str) -> None:

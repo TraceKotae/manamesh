@@ -83,7 +83,7 @@ async def _started(db, tmp_path):
         matrix_homeserver="https://matrix.manamesh.org", matrix_user_id=BOT,
         matrix_access_token="syt_test_only", worker_heartbeat_timeout=60,
         audio_path=str(tmp_path / "audio"), attachments_path=str(tmp_path / "incoming"),
-        web_allowlist_path="/nonexistent", claude_usage_url="",
+        claude_usage_url="",
     )
     bot = MatrixBot(settings, db=db, vault_profiles=[_profile()])
     await bot.start()

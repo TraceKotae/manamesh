@@ -105,7 +105,7 @@ socket — systemd lets a fifth connection go unread — asks again for up to tw
 died stops the worker's heartbeat, so the Gatus row `obsidianai` goes red rather than its rooms
 waiting in silence. Offline-tolerant: messages queue when the worker is
 down, drain FIFO per lane. The 30-day ephemeral-room cleanup and `!end` (purge
-the room, drop the CLI transcript — for a room in the agent's box, its storage on msa2, below) are
+the room, delete the conversation's storage in the box — its CLI transcript with it, below) are
 kept verbatim. The worker commits and pushes — Claude is told not to.
 
 **Every chat room runs in the agent's box** ([ADR-0095](../../docs/adr/0095-obsidianai-agent-box.md);
@@ -200,8 +200,9 @@ one way out is squid, and a headless lane's box has none but the model's door (a
 
 **PDFs** (since 2026-09-24, [[obsidianai-research-room]]). The CLI reads a short PDF whole and a
 long one only by page range, which it renders with poppler's `pdftoppm` — without it every
-page-range Read fails with "pdftoppm is not installed" (measured). So the worker carries
-`poppler-utils`, and `obsidianai-invariants` reds a worker without it. The same package's
+page-range Read fails with "pdftoppm is not installed" (measured). So the agent's box carries
+`poppler-utils` (`app/obsidianai-box/toolbox.nix`), and the box's hourly self-test reds one without
+its `pdftoppm` and `pdftotext`; the worker carries none since the cutover. The same package's
 `pdftotext` makes a PDF searchable: the research_de room keeps each law in `vault/laws/` as its
 official PDF plus a `.txt` copy that Grep reads. The copy is `.txt` on purpose — the index reads
 only `.md`, and a whole law as a note would take the first-turn context's 50 000 characters
@@ -661,10 +662,8 @@ plaintext never exists on msa2. Rotation = re-encrypt this file (`docs/runbook-s
   write token (ADR-0034). Cannot push; the agent subprocess never sees it.
 - `MATRIX_ACCESS_TOKEN` — the bot's static Matrix login, minted out-of-band from the
   `@obsidianai` admin account (runbook §Secrets); never password login.
-- `TODOIST_API_TOKEN` (optional) — the `todoist` wrapper in this container. The agent box's gateway
-  holds a copy since 2026-10-25 and hands a boxed daily run a stand-in instead
-  ([`app/obsidianai-gateway`](../obsidianai-gateway/README.md)); a renewal edits both files until the
-  cutover deletes this one.
+- No Todoist token since the cutover (2026-10-25): the daily room's box reaches Todoist through the
+  gateway, whose copy is the only one ([`app/obsidianai-gateway`](../obsidianai-gateway/README.md)).
 - `MAILMESH_CLIENT_ID_B64` / `MAILMESH_CLIENT_SECRET_B64` / `MAILMESH_DIGEST_REFRESH_TOKEN_B64`
   (optional, base64) — the `email_digest` handler's gmail.readonly credential (ADR-0046).
   ⚠ The client id+secret are ALSO kestra's (`app/mailmesh/secrets.yaml`, a permanent pod):
@@ -673,36 +672,25 @@ plaintext never exists on msa2. Rotation = re-encrypt this file (`docs/runbook-s
 - No setup key any more: the mesh identity was seeded from the pod's volume once and lives
   in the container tree (`container.nix`'s epitaph has the fallback).
 
-Until the cutover the web-research SSRF guard was **`safe-curl`** (a read-only store program on the worker's
-PATH, `app.nix` — the `claude` user runs but cannot modify it): a domain allowlist + an IP denylist that refuses
-every address that is not globally routable — private / loopback / link-local /
-**`100.64.0.0/10` (the NetBird mesh / CGNAT)**, written as IPv4 or IPv6 — so the agent's fetches
-can never reach estate services. That mesh block is load-bearing; the hermetic test suite gates it.
-Since 2026-09-17 ([[obsidianai-safe-curl-one-url]]) it takes **exactly one URL, GET only, and only
-the curl options in `ALLOWED_OPTIONS`** (`src/safe_curl.py` — Daniel's list; allowing another option
-is a row there and a test), and hands curl nothing of the caller's: the command line is rebuilt from
-what was checked (`-q` so no `.curlrc`, no proxy, no URL globbing, every connection pinned to the
-checked address), curl runs from its store path with an empty environment, the allowlist and audit
-log paths are fixed, and the interpreter runs isolated (`-I`), which the build proves against a
-poisoned `PYTHONPATH`. A refusal exits 81 (`ARGS_REFUSED`) and lists what is accepted. What it does
-not stop is its own user: the agent runs as the worker's uid, can write the allowlist file, and has
-Bash — [[obsidianai-agent-sandbox]], the goal that redesigns the box it runs in. The rig that tried
-that box two ways, a small VM and a hardened docker container, is [`tools/rig/`](tools/rig/README.md):
-a measurement by hand, and nothing this service runs. The design it led to is
-[ADR-0095](../../docs/adr/0095-obsidianai-agent-box.md), Accepted: a small VM per run, behind squid
-and a gateway that holds the token. The two doors stand on msa2 since 2026-10-23 —
+**The agent's box** ([ADR-0095](../../docs/adr/0095-obsidianai-agent-box.md), Accepted: a small VM
+per run, behind squid and a gateway that holds the token) is where every room's and lane's run
+happens since the cutover of 2026-10-25 ([[obsidianai-agent-sandbox]]): the two doors —
 [`app/obsidianai-squid`](../obsidianai-squid/README.md) and
-[`app/obsidianai-gateway`](../obsidianai-gateway/README.md) — and so does the box itself,
+[`app/obsidianai-gateway`](../obsidianai-gateway/README.md) — and the box itself,
 [`app/obsidianai-box`](../obsidianai-box/README.md): a socket bound into this container, which the
-worker unit's group may ask for a box on, and an hourly self-test. Every room's and lane's runs
-happen there since the cutover of 2026-10-25 (above), and a room's fetches go through squid: no run
-uses safe-curl any more, and it leaves the worker with the rest of the container's old way
+worker unit's group may ask for a box on, and an hourly self-test. The rig that measured it two ways,
+a small VM and a hardened docker container, is [`tools/rig/`](tools/rig/README.md): a measurement by
+hand, and nothing this service runs. Until the cutover the agent ran in this container, as the
+worker's user, behind `safe-curl` (an SSRF guard: one URL, GET only, a domain allowlist and every
+address that is not globally routable refused — [[obsidianai-safe-curl-one-url]]) and the `!allow`
+commands that kept its list; squid refuses the same addresses for every tool in one place now, with
+no list to keep (ADR-0095 §4), and the old way left the worker with the second landing of the cutover
 ([[obsidianai-box-cutover]]).
 
 ## Build & ops
 
-- **No image.** `app.nix` is the one definition of the Python env, the app root and the two
-  guard scripts; `container.nix` runs it and `flake.nix`'s `obsidianai-tests` check runs the
+- **No image.** `app.nix` is the one definition of the Python env and the app root;
+  `container.nix` runs it and `flake.nix`'s `obsidianai-tests` check runs the
   hermetic suite against that SAME env in the forge gate (`cd src && PYTHONPATH=.:worker
   pytest tests/`). The CLI is `pkgs.claude-code` from the unstable overlay (ADR-0019) — its
   print-mode flags are the contract, and it moves on every press, and with it the model behind

@@ -55,7 +55,7 @@ there). The box's other user is its hourly self-test.
   and goes with it. The job reads its credentials and prompt once and deletes them from `/work`.
 - **A chat room's read-only mounts** ([[obsidianai-box-readonly-mounts]]): daily's `vault/_infra`,
   infra's `vault/_config`, dnd's `vault/_player` — where the launcher's profile list puts each, the
-  path the worker's own clone links it at. Before the job, root in the guest binds each from `/ro` onto
+  path the room's prompt names. Before the job, root in the guest binds each from `/ro` onto
   the empty folder of the tree the launcher made for it and makes it read-only
   (`obsidianai-box-job mounts`, the guest's `obsidianai-box-mounts` unit); a mount it cannot make powers
   the guest off before the job, which the launcher answers as a box it could not give. The agent reads

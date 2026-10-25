@@ -87,23 +87,6 @@ def test_grid_wait_lands_on_the_full_hour():
 # ---------------------------------------------------------------------------
 
 
-def test_write_roots_accept_porcelain_collapsed_untracked_dir(monkeypatch):
-    # git status --porcelain collapses a brand-new untracked dir to `briefing/`
-    # (trailing slash, no per-file entries). The first live run died on this:
-    # a `briefing/sections` root can never match it, so the lane's root must be
-    # `briefing`. Locks the regression via the real guard.
-    from handlers import recording
-
-    monkeypatch.setattr(
-        recording, "changed_paths",
-        lambda p: ["briefing/", "recording-jobs/pending/x.json"],
-    )
-    recording._assert_diff_in_scope("/v", briefing.EMAIL_WRITE_ROOTS, "s")  # no raise
-    monkeypatch.setattr(recording, "changed_paths", lambda p: ["vault/evil.md"])
-    with pytest.raises(RuntimeError, match="outside"):
-        recording._assert_diff_in_scope("/v", briefing.EMAIL_WRITE_ROOTS, "s")
-
-
 def test_strip_for_speech_flattens_markdown():
     md = (
         "# Email\n\n**Action needed:**\n- Pay [the invoice](https://x.example/i/1) "
@@ -146,6 +129,7 @@ def _profile(tmp):
         matrix_presence=False,
         scan_recording_jobs=True,
         quartz_render=False,
+        box_paths=["briefing"],
     )
 
 
@@ -169,7 +153,7 @@ class _Client:
 
 def _config():
     return SimpleNamespace(
-        recording_job_timeout=60, tts_url="http://tts:8000",
+        tts_url="http://tts:8000",
         quartz_base_url="https://vault.manamesh.org", claude_code_path="claude",
     )
 
@@ -194,90 +178,6 @@ def _quiet_sync(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_email_digest_zero_ids_writes_stub_without_agent(tmp_path, monkeypatch):
-    date = "2026-07-06"
-    payload = {"session": date, "date": date, "window": "24h",
-               "message_ids": [], "job_file": f"recording-jobs/pending/{date}__email.json"}
-    work = _seed_vault(tmp_path, date, f"{date}__email.json", payload)
-    _quiet_sync(monkeypatch)
-    agent_calls = []
-    monkeypatch.setattr(
-        briefing, "run_claude_code",
-        lambda *a, **k: agent_calls.append(1) or "",
-    )
-    client = _Client()
-
-    result = briefing.handle_email_digest(
-        {"id": "job1", "payload": payload}, client, _config(), _profile(tmp_path)
-    )
-
-    assert result["status"] == "ok" and result["staged"] == 0
-    assert not agent_calls, "a quiet day must not spend agent tokens"
-    section = work / "briefing" / "sections" / date / "email.md"
-    assert "No new personal mail" in section.read_text()
-    # The chain: the assemble job-file exists AND a direct enqueue happened.
-    assert (work / "recording-jobs" / "pending" / f"{date}__briefing.json").exists()
-    assert client.recording_jobs and client.recording_jobs[0][1] == "briefing_assemble"
-    # The email job-file was archived pending -> done.
-    assert not (work / "recording-jobs" / "pending" / f"{date}__email.json").exists()
-    assert (work / "recording-jobs" / "done" / f"{date}__email.json").exists()
-
-
-def test_email_digest_stages_fetches_and_cleans_up(tmp_path, monkeypatch):
-    date = "2026-07-06"
-    ids = ["m1", "m2"]
-    payload = {"session": date, "date": date, "window": "24h",
-               "message_ids": ids, "job_file": f"recording-jobs/pending/{date}__email.json"}
-    work = _seed_vault(tmp_path, date, f"{date}__email.json", payload)
-    _quiet_sync(monkeypatch)
-
-    class FakeGmail:
-        @classmethod
-        def from_env(cls):
-            return cls()
-
-        def get_message(self, mid):
-            if mid == "m2":
-                raise RuntimeError("transient 500")
-            return {"payload": {"headers": [
-                {"name": "From", "value": "Amazon <x@amazon.de>"},
-                {"name": "Subject", "value": "Bestellung"},
-                {"name": "Date", "value": "Sun, 6 Jul 2026 05:00:00 +0200"},
-            ]}}
-
-        headers = staticmethod(lambda msg: {
-            h["name"].lower(): h["value"] for h in msg["payload"]["headers"]})
-        extract_text = staticmethod(lambda msg: "Ihre Bestellung ist unterwegs.")
-
-    monkeypatch.setattr(briefing, "GmailReadonly", FakeGmail)
-
-    seen_staging = {}
-
-    def fake_agent(prompt_text, config, profile, fetch_log, timeout):
-        staging = work / "_email" / date
-        seen_staging["index"] = json.loads((staging / "index.json").read_text())
-        seen_staging["files"] = sorted(p.name for p in staging.iterdir())
-        assert "01_m1.txt" in seen_staging["files"]
-        section = work / "briefing" / "sections" / date / "email.md"
-        section.parent.mkdir(parents=True, exist_ok=True)
-        section.write_text("# Email\n\nAmazon: your order shipped.\n")
-        return "done"
-
-    monkeypatch.setattr(briefing, "run_claude_code", fake_agent)
-    client = _Client()
-
-    result = briefing.handle_email_digest(
-        {"id": "job1", "payload": payload}, client, _config(), _profile(tmp_path)
-    )
-
-    assert result["staged"] == 1 and result["ids"] == 2
-    assert seen_staging["index"]["missing"] == ["m2"]
-    assert seen_staging["index"]["messages"][0]["from"].startswith("Amazon")
-    # Raw mail must not outlive the job.
-    assert not (work / "_email").exists()
-    assert (work / "briefing" / "sections" / date / "email.md").exists()
-
-
 def test_email_digest_defers_when_nothing_fetchable(tmp_path, monkeypatch):
     date = "2026-07-06"
     payload = {"session": date, "date": date, "window": "24h",
@@ -295,8 +195,8 @@ def test_email_digest_defers_when_nothing_fetchable(tmp_path, monkeypatch):
 
     monkeypatch.setattr(briefing, "GmailReadonly", DeadGmail)
     monkeypatch.setattr(
-        briefing, "run_claude_code",
-        lambda *a, **k: pytest.fail("agent must not run without staged mail"),
+        briefing, "_job_in_box",
+        lambda *a, **k: pytest.fail("no box may run without the day's mail"),
     )
 
     with pytest.raises(RuntimeError, match="deferring"):
@@ -351,8 +251,6 @@ def test_assemble_writes_note_speaks_and_pings(tmp_path, monkeypatch):
                 "Now, your calendar. Take out the residual waste at 12 pm. " * 3)
 
     monkeypatch.setattr(briefing, "run_claude_oneshot", fake_oneshot)
-    monkeypatch.setattr(briefing, "run_claude_code",
-                        lambda *a, **k: pytest.fail("the speech script is a one-turn call"))
 
     spoken = {}
 

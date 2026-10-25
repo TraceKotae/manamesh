@@ -378,7 +378,7 @@ def test_two_runs_of_one_vault_run_at_once_and_both_land(tmp_path, monkeypatch, 
         return runner.run_claude_in_box(prompt, prof, tree, run_turn=_box_editing(edits[k["conversation_id"]]), **k)
     monkeypatch.setattr(ask_claude, "run_claude_in_box", in_box)
     monkeypatch.setattr(ask_claude, "check_remote", lambda *a, **k: True)
-    monkeypatch.setattr(ask_claude, "_sync_vault", lambda profile, path, attachments, text: (text, None))
+    monkeypatch.setattr(ask_claude, "_sync_vault", lambda profile, path: None)
     monkeypatch.setattr(ask_claude, "_build_prompt",
                         lambda text, conv, config, prof, mode, api: ("p", [], "123e4567-e89b-12d3-a456-426614174000",
                                                                      True, None))

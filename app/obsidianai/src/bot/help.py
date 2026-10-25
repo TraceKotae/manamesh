@@ -69,16 +69,6 @@ HELP: tuple[HelpEntry, ...] = (
         main="run queued work for 6 hours despite the usage pause (spends extra credits)",
     ),
     HelpEntry(
-        "`!allow <host>` · `!disallow <host>`", ("!allow", "!disallow"),
-        workspace="let the assistant fetch from a website, or stop it",
-        main="let the assistant fetch from a website, or stop it",
-    ),
-    HelpEntry(
-        "`!allowlist`", ("!allowlist",),
-        workspace="the websites the assistant may fetch from",
-        main="the websites the assistant may fetch from",
-    ),
-    HelpEntry(
         "`!help`", ("!help",),
         workspace="this list",
         main="this list",

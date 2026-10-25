@@ -12,7 +12,7 @@
 #
 # WHAT THIS MEMBER ADDS TO THE LANE-1 MOLD (claude-usage/claude are the application mold,
 # vaultwarden the secret's — all copied, not re-derived):
-#   ⭐ 1. EIGHT SECRETS FROM THREE ENVELOPES, in one in-container file. The pod's host-side
+#   ⭐ 1. SEVEN SECRETS FROM THREE ENVELOPES, in one in-container file. The pod's host-side
 #      template rendered nine values from app/obsidianai/secrets.yaml, app/claude/secrets.yaml
 #      (the shared OAuth token) and app/mailmesh/secrets.yaml (the Google trio); now ONE
 #      secrets-container.yaml, decrypted INSIDE by the container's own age identity
@@ -21,7 +21,8 @@
 #      token and the digest refresh token retired with the pod. ⚠ The Google client id+secret are
 #      ALSO kestra's (hosts/msa2/services.nix, a permanent pod) — that pair is encrypted twice for
 #      good, by Daniel's call 2026-08-30; a rotation edits BOTH app/mailmesh/secrets.yaml and
-#      this container's file.
+#      this container's file. The Todoist token left at the cutover (2026-10-25): the agent's box
+#      reaches Todoist through the gateway, whose copy is the only one (app/obsidianai-gateway).
 #   ⭐ 2. TWO UNITS, TIED (units-tie.nix — one definition, proven in tests/obsidianai-unit-tie.nix
 #      by killing each half). The pod's entrypoint promised "if either dies, both restart, worker
 #      after api"; the API's startup sweep is the only thing that requeues a job the worker died
@@ -29,8 +30,8 @@
 #      the claude CLI is a node process chewing large prompts).
 #   ⭐ 3. THE STATE BIND KEEPS THE POD'S INNER PATH. /var/lib/obsidianai (1.1 GB measured
 #      2026-08-30: the SQLite queue + FTS5 index, audio, attachments, the vault clones) is bound
-#      at /data — the path the code defaults to, the DB stores, and the `_player`/`_infra`/
-#      `_config` symlinks point at ABSOLUTELY — and uid 1000 inside == uid 1000 outside (the
+#      at /data — the path the code defaults to and the DB stores — and uid 1000 inside == uid
+#      1000 outside (the
 #      tmpfiles line in services.nix), so the migration is chown-free and a rollback to the pod
 #      generation reads what this wrote. Host-side readers (recording-stats, hoststats) read the
 #      HOST path and never notice.
@@ -38,15 +39,17 @@
 #      docker volume held 27 MB of --resume sessions for the OPEN rooms; obsidianai-claude-state-
 #      migrate below copies it into the container tree once (Daniel: "carry over; discard if the
 #      copy misbehaves — nothing critical in it").
-#   ⭐ 5. THE TWO GUARD SCRIPTS ARE STORE PROGRAMS. safe-curl (the SSRF guard) and todoist were
-#      root-owned 0755 files the `claude` user could run but not modify; app.nix's `tools` puts
-#      them on the worker's PATH from the read-only store — the same boundary, stronger.
+#   ⭐ 5. NO AGENT RUNS HERE (since the cutover, 2026-10-25, ADR-0095): every run of the agent
+#      happens in the agent's box, asked for on the socket the worker unit's group may open. The
+#      worker keeps the CLI for its one-turn calls, which offer no tool, and its PATH carries what
+#      it runs itself — safe-curl, todoist and the agent's tools left with the old way.
 #
 # Lane-1 mold notes (the rules; [[nspawn-first-container]] holds the measurements):
 #   * veth 172.31.250.0/24 — allocated DOWNWARD from the top of ADR-0063's 172.16/12 (dndlog
 #     .255, vault .254, claudeusage .253, vaultwarden .252, claude .251); the shared NAT
-#     masquerades it out the uplink for the NetBird control plane, the relays, the Anthropic API,
-#     Todoist, Google and the agent's allow-listed web fetches.
+#     masquerades it out the uplink for the NetBird control plane, the relays, the Anthropic API
+#     (the worker's one-turn calls) and Google; the agent's web and Todoist go through its box's
+#     doors (ADR-0095 §4).
 #   * container name == peer name: `obsidianai` is 10 characters, so no split.
 #   * an ORDINARY live-switch landing — still read `switch-to-configuration dry-activate`'s
 #     would-restart list before merging; dhcpcd or udevd there means stop and redesign.
@@ -195,18 +198,29 @@ in
       # the switch could not keep what it wrote. The 13 notes the daily room had kept went this way
       # on 2026-09-16, unmigrated — Daniel: "Delete the existing memory files."
       # (obsidianai-invariants refuses this line's removal.)
-      systemd.tmpfiles.rules = [ "R /home/claude/.claude/projects/*/memory" ];
+      # No agent runs here since the cutover (ADR-0095): the transcripts of the agent's runs in this
+      # container go at each start — what `!end` never deleted while it looked for them under the
+      # clone root ([[obsidianai-end-transcript-key]]; Daniel, 2026-10-25: "D3 a) delete them"); a run's
+      # transcript lives in its conversation's storage on msa2 now. The one-turn calls keep theirs,
+      # under the app's own folder, to the CLI's 30-day cleanup. And what safe-curl left: the web
+      # allowlist and its fetch logs.
+      systemd.tmpfiles.rules = [
+        "R /home/claude/.claude/projects/*/memory"
+        "R /home/claude/.claude/projects/-data-vaults-*"
+        "r /data/web-allowlist.txt"
+        "R /data/web-fetches"
+      ];
 
-      # The CLI and the two guard scripts on the container's PATH as well as the units':
-      # `machinectl shell claude@obsidianai` + `claude --version` is the one-line drift check.
-      environment.systemPackages = [ claudeCode app.tools ];
+      # The CLI on the container's PATH as well as the units': `machinectl shell claude@obsidianai`
+      # + `claude --version` is the one-line drift check.
+      environment.systemPackages = [ claudeCode ];
       # git for the hand-run probes, and LFS filters system-wide: writable vaults keep LFS
       # (obsidianbuddy attachments); git_ops also runs `git lfs install --local` per clone.
       programs.git = { enable = true; lfs.enable = true; };
 
       # ⭐ sops INSIDE the container, with the container's own age identity. The rendered
       # template never exists on msa2. restartUnits is sops-nix's own content-change trigger, so
-      # a re-minted token restarts both units with no watcher of our own. Eight keys, three
+      # a re-minted token restarts both units with no watcher of our own. Seven keys, three
       # provenances — see the header.
       sops = {
         age.keyFile = "/var/lib/sops-age/keys.txt";
@@ -216,7 +230,6 @@ in
           claude_code_oauth_token = { };        # the agent credential — SHARED with app/claude (its own copy)
           obsidianai_gitlab_token = { };        # vault clone/pull/push — the dedicated obsidianai-bot
           obsidianai_infra_read_token = { };    # read-only manamesh/manamesh mirror (ADR-0034)
-          obsidianai_todoist_token = { };       # the todoist wrapper (daily vault)
           mailmesh_google_client_id = { };      # the Google OAuth client (ALSO kestra's — twice-encrypted)
           mailmesh_google_client_secret = { };  # ditto
           mailmesh_digest_refresh_token = { };  # gmail.readonly, the email_digest handler — obsidianai-only
@@ -224,7 +237,7 @@ in
         templates."obsidianai-app.env" = {
           # Names and optionality as the pod's compose declared them: the Matrix token, the OAuth
           # token and the write token are required by the code (pydantic refuses to start without
-          # the first); the infra/todoist/mailmesh values are OPTIONAL by contract — a missing one
+          # the first); the infra/mailmesh values are OPTIONAL by contract — a missing one
           # degrades a job, never the service — which is why the count of rendered lines, not the
           # unit's start, is their proof (the task's Log).
           content = ''
@@ -232,7 +245,6 @@ in
             CLAUDE_CODE_OAUTH_TOKEN=${config.sops.placeholder.claude_code_oauth_token}
             OBSIDIANAI_GITLAB_TOKEN=${config.sops.placeholder.obsidianai_gitlab_token}
             OBSIDIANAI_INFRA_GITLAB_TOKEN=${config.sops.placeholder.obsidianai_infra_read_token}
-            TODOIST_API_TOKEN=${config.sops.placeholder.obsidianai_todoist_token}
             MAILMESH_CLIENT_ID_B64=${config.sops.placeholder.mailmesh_google_client_id}
             MAILMESH_CLIENT_SECRET_B64=${config.sops.placeholder.mailmesh_google_client_secret}
             MAILMESH_DIGEST_REFRESH_TOKEN_B64=${config.sops.placeholder.mailmesh_digest_refresh_token}
@@ -273,7 +285,7 @@ in
           Group = "claude";
           Slice = "obsidianai.slice";
           WorkingDirectory = "${app.appRoot}";
-          # The eight secrets, decrypted in-container. A plain path — the whole reason the
+          # The seven secrets, decrypted in-container. A plain path — the whole reason the
           # systemd-credential route was rejected (EnvironmentFile cannot read one).
           EnvironmentFile = config.sops.templates."obsidianai-app.env".path;
           ExecStart = "${app.pyEnv}/bin/python ${app.appRoot}/main.py";
@@ -283,10 +295,10 @@ in
       };
 
       # The pod's worker half, 1:1 with `cd /app/worker && PYTHONPATH=/app/worker:/app python
-      # main.py`: the three serial lanes (ADR-0055, ADR-0087) that run the CLI over the vault clones,
-      # commit and push, transcribe voice via whisper, and speak the briefing and answers via tts. The CLI is named
-      # by CLAUDE_CODE_PATH (worker/config.py) and its Bash tool finds git, safe-curl, todoist and
-      # friends on THIS unit's PATH (the runner passes PATH through — worker/claude/runner.py).
+      # main.py`: the three serial lanes (ADR-0055, ADR-0087) that run the agent in its box over
+      # copies of the vault clones, commit and push, transcribe voice via whisper, and speak the
+      # briefing and answers via tts. The CLI it runs here itself — named by CLAUDE_CODE_PATH
+      # (worker/config.py) — is for the one-turn calls alone, which offer no tool.
       # ⚠ The worker's waits are INSIDE ExecStart, never an ExecStartPre — and the reason is the
       # lane's sharpest trap so far. container@ is Type=notify and NixOS adds the HOST side of
       # the veth (address + route) in its ExecStartPost, i.e. only after the inner systemd says
@@ -302,18 +314,14 @@ in
       # checks.obsidianai-invariants refuses any ExecStartPre on this unit;
       # tests/obsidianai-unit-tie.nix T0 pins the empty job queue.
       systemd.services.obsidianai-worker = tie.worker // {
-        description = "obsidianai-worker — the three serial job lanes: the claude CLI over the vaults, whisper, speech";
+        description = "obsidianai-worker — the three serial job lanes: the agent in its box over the vaults, whisper, speech";
+        # What the worker runs itself, and nothing the agent used: the agent's tools are its box's
+        # (app/obsidianai-box/toolbox.nix — poppler's pdftoppm and pdftotext among them, which the
+        # box's self-test holds). obsidianai-invariants holds the list.
         path = [
-          claudeCode app.tools
+          claudeCode            # the one-turn calls (a room's title, search terms, the voice echo, …)
           pkgs.git pkgs.git-lfs # vault clone/pull/push, LFS for the writable vaults
           pkgs.ffmpeg           # voice messages: ogg -> wav for whisper (handlers/transcribe.py)
-          # PDFs: the CLI renders a page-range Read with pdftoppm and refuses one without it
-          # ("pdftoppm is not installed", measured 2026-09-24) — past its whole-read limit a
-          # long PDF opens only by pages; pdftotext makes the text copy research_de's laws are
-          # searched in ([[obsidianai-research-room]]). Pinned by obsidianai-invariants.
-          pkgs.poppler-utils
-          # no curl: safe-curl runs curl by its store path, and fetching goes through safe-curl
-          pkgs.bash pkgs.ripgrep pkgs.coreutils pkgs.gnugrep # the CLI's Bash tool: cat/ls/grep/rg/mkdir/mv/cp
         ];
         environment = commonEnv // {
           PYTHONPATH = "${app.appRoot}/worker:${app.appRoot}";
@@ -322,7 +330,7 @@ in
           WHISPER_URL = whisperUrl;
           TTS_URL = ttsUrl;
           WHISPER_REQUEST_TIMEOUT = "86400"; # long sessions; the live pipeline's value
-          # the agent's box (ADR-0095 §5): the socket a profile with box_paths runs its turns on
+          # the agent's box (ADR-0095 §5): the socket every run of the agent is asked for on
           OBSIDIANAI_BOX_SOCKET = box.socket;
         };
         serviceConfig = {

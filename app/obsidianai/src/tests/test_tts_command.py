@@ -155,7 +155,6 @@ def _bot(db):
         matrix_user_id="@obsidianai:matrix.manamesh.org",
         matrix_access_token="syt_test_only",
         worker_heartbeat_timeout=60,
-        web_allowlist_path="/nonexistent",
         claude_usage_url="",
     )
     return MatrixBot(settings, db=db, vault_profiles=[_profile()])

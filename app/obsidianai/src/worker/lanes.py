@@ -4,9 +4,10 @@ Three lanes over the one SQLite queue. The transcription and speech lanes are op
 other job type — including any future one — lands in the claude lane by construction, which
 keeps its FIFO ordering (same-session ask_claude chains, email_digest before
 briefing_assemble) and its usage gate. The claude lane runs as several loops split by vault:
-the container's one for every vault whose agent still runs in the worker's container, and
-BOX_LOOPS for the boxed rooms. Kept apart from main.py so the gate's tests can read the split
-without importing every handler.
+BOX_LOOPS for the vaults — every one names `box_paths` since the cutover — and the container's
+own, which runs no agent: it drains ended conversations' storage and fails a job of a vault no
+profile names. Kept apart from main.py so the gate's tests can read the split without importing
+every handler.
 """
 from __future__ import annotations
 

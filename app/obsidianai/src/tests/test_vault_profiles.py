@@ -94,6 +94,7 @@ class TestLoadFromYaml:
               quartz_render: true
               content_subdir: vault
               quartz_slug: buddy
+              box_paths: [vault, CLAUDE.md]
             - id: dm_avernus
               display_name: DM Avernus
               matrix_room_id: "!b:matrix.manamesh.org"
@@ -105,10 +106,32 @@ class TestLoadFromYaml:
               quartz_render: true
               content_subdir: vault
               quartz_slug: avernus-dm
+              box_paths: [vault, CLAUDE.md]
         """)
         profiles = load_profiles(f)
         assert [p.id for p in profiles] == ["daily", "dm_avernus"]
         assert profiles[1].taxonomy == "dnd"
+
+    def test_rejects_a_profile_that_names_no_box_paths(self, tmp_path):
+        # The worker's container runs no agent since the cutover (ADR-0095, 2026-10-25): a
+        # profile with no box_paths would have nowhere to run its agent.
+        f = self._write(tmp_path, """
+            - id: daily
+              display_name: Daily
+              git_url: "https://gitlab.manamesh.org/campaigns/obsidianbuddy.git"
+              worker_vault_path: /data/vaults/daily/work
+              index_path: /data/vaults/daily/index
+              system_prompt_file: daily.md
+              box_paths: [vault, CLAUDE.md]
+            - id: dnd
+              display_name: DM Avernus
+              git_url: "https://gitlab.manamesh.org/campaigns/avernus-dm-vault.git"
+              worker_vault_path: /data/vaults/dnd/work
+              index_path: /data/vaults/dnd/index
+              system_prompt_file: dm_avernus.md
+        """)
+        with pytest.raises(ValueError, match=r"\['dnd'\] name no box_paths"):
+            load_profiles(f)
 
     def test_rejects_duplicate_id(self, tmp_path):
         f = self._write(tmp_path, """
@@ -288,6 +311,7 @@ class TestReadOnlyMountConfigFields:
                   git_token_env: OBSIDIANAI_INFRA_GITLAB_TOKEN
                   sparse_exclude: ["secrets/", ".sops.yaml", "secrets.yaml"]
                   latest_branch: false
+              box_paths: [vault, CLAUDE.md]
         """), encoding="utf-8")
         profiles = load_profiles(f)
         assert len(profiles) == 1

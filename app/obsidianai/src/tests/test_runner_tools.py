@@ -3,14 +3,18 @@
 
 Until 2026-09-16 the runner passed --allowedTools under bypassPermissions, where it
 restricts nothing, so every lane — the email briefing included — was offered every
-tool, and auto-memory was on. The runner now passes --tools, turns auto-memory off, and
-checks the CLI's init event against both. These tests pin Daniel's sets, the command,
-the checks, the one-shot helpers and the rule that nothing but the runner starts the CLI.
+tool, and auto-memory was on. Every agent run now happens in the agent's box (ADR-0095),
+asked for with exactly the profile's tools, and the CLI's init event is checked against
+them and against any memory; the one-turn calls the worker still runs offer none. These
+tests pin Daniel's sets, what a boxed run asks for and how its end is read, the checks
+the one-shots share, the one-shot helpers and the rule that nothing but the runner starts
+the CLI.
 
 The last test runs the CLI the worker runs (OBSIDIANAI_CLAUDE_CLI, set by the flake's
-obsidianai-tests check), logged out: the CLI prints its init event — the offered tools
-and the memory it would load — before it fails "Not logged in", so the gate reads each
-lane's real offer on every CLI version a press brings, with no network and no credential.
+obsidianai-tests check) — the box's guest runs the same package — logged out: the CLI
+prints its init event — the offered tools and the memory it would load — before it fails
+"Not logged in", so the gate reads each lane's real offer on every CLI version a press
+brings, with no network and no credential.
 """
 import ast
 import importlib.util
@@ -23,7 +27,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from claude import runner  # noqa: E402 — worker root on sys.path (conftest)
+from claude import box, runner  # noqa: E402 — worker root on sys.path (conftest)
 from handlers import create_room, speak_reply, transcribe  # noqa: E402
 from vault_profiles import VaultProfile, load_profiles  # noqa: E402
 
@@ -91,6 +95,27 @@ def _flag(cmd, name):
     return cmd[cmd.index(name) + 1]
 
 
+def _in_box(stdout, *, exit_code=0, asked=None):
+    """A stand-in for the box's turn (claude/box.py run_turn): the knobs it was asked with go into
+    `asked`, and the CLI's stream comes back as the box sends it."""
+    def run_turn(prompt, tree, **knobs):
+        if asked is not None:
+            asked.update(knobs, prompt=prompt, tree=tree)
+        return box.BoxAnswer(stdout, exit_code, "", [], b"", {"end": "itself", "tree": "handed-back"})
+    return run_turn
+
+
+def _boxed(profile, stdout, **kw):
+    return runner.run_claude_in_box("p", profile, b"TREE", conversation_id="c-1",
+                                    session_id="123e4567-e89b-12d3-a456-426614174000", is_resume=False,
+                                    run_turn=_in_box(stdout, **kw))
+
+
+def _one():
+    """The shared invocation (`_run`) the one-turn calls take, asking for no tools."""
+    return runner._run(["claude"], max_turns=1, tools=runner.NO_TOOLS, env={}, timeout=7, label="t")
+
+
 # --- the settled sets ----------------------------------------------------------------
 
 
@@ -111,56 +136,42 @@ def test_the_retired_allowed_tools_key_is_refused():
 # --- the command and the offer check -------------------------------------------------
 
 
-def test_run_offers_exactly_the_profile_tools(monkeypatch):
-    captured = {}
-    monkeypatch.setattr(runner.subprocess, "run",
-                        _fake_run(captured, _stream(["Read", "Bash"])))
-    out = runner.run_claude_code("the prompt", _CONFIG, _profile(tools=["Bash", "Read"]),
-                                 "/tmp/fetch.log")
+def test_a_boxed_run_asks_for_exactly_the_profile_tools_and_the_loop_catching_limit():
+    # 500 turns and the box's 4-hour ceiling catch a run that loops; a long answer runs to its end
+    # (Daniel 2026-09-24). No shipped profile brings back a cap of its own.
+    asked = {}
+    out = runner.run_claude_in_box(
+        "the prompt", _profile(tools=["Bash", "Read"], content_subdir="vault"), b"TREE",
+        conversation_id="c-1", session_id="123e4567-e89b-12d3-a456-426614174000", is_resume=True,
+        model_override="opus", run_turn=_in_box(_stream(["Read", "Bash"]), asked=asked))[0]
     assert out == "ok"
-    cmd = captured["cmd"]
-    assert cmd[1:3] == ["-p", "the prompt"]            # the prompt ahead of --tools' variadic value
-    assert _flag(cmd, "--tools") == "Bash,Read"
-    assert _flag(cmd, "--permission-mode") == "bypassPermissions"
-    assert "--allowedTools" not in cmd and "--allowed-tools" not in cmd
-    assert captured["env"]["WEB_FETCH_LOG"] == "/tmp/fetch.log"
-
-
-def test_a_tools_override_wins_over_the_profile(monkeypatch):
-    captured = {}
-    monkeypatch.setattr(runner.subprocess, "run", _fake_run(captured, _stream([])))
-    runner.run_claude_code("p", _CONFIG, _profile(tools=EMAIL), "/tmp/f.log",
-                           tools=runner.NO_TOOLS)
-    assert _flag(captured["cmd"], "--tools") == ""
-
-
-def test_a_resumed_run_keeps_its_tools_ahead_of_the_session(monkeypatch):
-    captured = {}
-    monkeypatch.setattr(runner.subprocess, "run", _fake_run(captured, _stream([])))
-    runner.run_claude_code("p", _CONFIG, _profile(), "/tmp/f.log",
-                           session_id="abc", is_resume=True)
-    cmd = captured["cmd"]
-    assert _flag(cmd, "--tools") == "" and cmd[-2:] == ["--resume", "abc"]
+    assert asked["tools"] == ["Bash", "Read"] and asked["max_turns"] == 500
+    assert asked["model"] == "opus" and asked["effort"] == "max" and asked["cwd"] == "vault"
+    assert asked["resume"] is True and asked["prompt"] == "the prompt" and asked["tree"] == b"TREE"
+    assert [p.id for p in _shipped_profiles() if p.max_turns is not None] == []
 
 
 def test_an_offer_wider_than_the_request_fails_the_run(monkeypatch):
-    monkeypatch.setattr(runner.subprocess, "run",
-                        _fake_run({}, _stream(["Bash", "Read", "WebFetch"])))
+    monkeypatch.setattr(runner.subprocess, "run", _fake_run({}, _stream(["Bash"])))
     with pytest.raises(RuntimeError, match="offered"):
-        runner.run_claude_code("p", _CONFIG, _profile(tools=["Read"]), "/tmp/f.log")
+        _one()
+    with pytest.raises(RuntimeError, match="offered"):
+        _boxed(_profile(tools=["Read"]), _stream(["Bash", "Read", "WebFetch"]))
 
 
 def test_a_run_without_an_init_event_is_unread_not_fine(monkeypatch):
     monkeypatch.setattr(runner.subprocess, "run", _fake_run({}, _stream(None)))
     with pytest.raises(RuntimeError, match="unread"):
-        runner.run_claude_code("p", _CONFIG, _profile(tools=["Read"]), "/tmp/f.log")
+        _one()
+    with pytest.raises(RuntimeError, match="unread"):
+        _boxed(_profile(tools=["Read"]), _stream(None))
 
 
 def test_a_run_that_failed_before_its_init_event_keeps_its_own_error(monkeypatch):
     monkeypatch.setattr(runner.subprocess, "run",
                         _fake_run({}, "", returncode=1, stderr="error: unknown option"))
     with pytest.raises(RuntimeError, match="unknown option"):
-        runner.run_claude_code("p", _CONFIG, _profile(), "/tmp/f.log")
+        _one()
 
 
 def test_a_wrong_offer_outranks_a_failed_run(monkeypatch):
@@ -168,28 +179,29 @@ def test_a_wrong_offer_outranks_a_failed_run(monkeypatch):
     monkeypatch.setattr(runner.subprocess, "run",
                         _fake_run({}, stdout, returncode=1, stderr="boom"))
     with pytest.raises(RuntimeError, match="offered"):
-        runner.run_claude_code("p", _CONFIG, _profile(), "/tmp/f.log")
+        _one()
 
 
 # --- no auto-memory ------------------------------------------------------------------
 
 
-def test_every_run_turns_auto_memory_off(monkeypatch):
+def test_every_oneshot_turns_auto_memory_off(monkeypatch):
+    # A boxed run's guest sets the same switch for its CLI (app/obsidianai-box/guest.nix), and
+    # every run's init event is checked below.
     monkeypatch.setenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "0")   # the worker's own is never passed
     captured = {}
     monkeypatch.setattr(runner.subprocess, "run", _fake_run(captured, _stream([])))
-    runner.run_claude_code("p", _CONFIG, _profile(), "/tmp/f.log")
-    assert captured["env"]["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
-    captured.clear()
     runner.run_claude_oneshot("p", "claude", model="haiku", timeout=5)
     assert captured["env"]["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
 
 
 def test_a_run_that_loaded_memory_fails(monkeypatch):
-    stdout = _stream(["Read"], memory={"auto": "/home/claude/.claude/projects/-w/memory/"})
-    monkeypatch.setattr(runner.subprocess, "run", _fake_run({}, stdout))
+    memory = {"auto": "/conv/home/.claude/projects/-tree-vault/memory/"}
+    monkeypatch.setattr(runner.subprocess, "run", _fake_run({}, _stream([], memory=memory)))
     with pytest.raises(RuntimeError, match="auto-memory must be off"):
-        runner.run_claude_code("p", _CONFIG, _profile(tools=["Read"]), "/tmp/f.log")
+        _one()
+    with pytest.raises(RuntimeError, match="auto-memory must be off"):
+        _boxed(_profile(tools=["Read"]), _stream(["Read"], memory=memory))
 
 
 # --- how long a run may go, and how it ends ([[obsidianai-long-runs]]) ----------------
@@ -209,23 +221,11 @@ def _said(*texts):
             "message": {"content": [{"type": "text", "text": t} for t in texts]}}
 
 
-def test_every_lane_gets_the_one_loop_catching_limit(monkeypatch):
-    # 500 turns and 4 h catch a run that loops; a long answer runs to its end (Daniel
-    # 2026-09-24). No shipped profile brings back a cap of its own.
-    captured = {}
-    monkeypatch.setattr(runner.subprocess, "run", _fake_run(captured, _stream([])))
-    runner.run_claude_code("p", _CONFIG, _profile(), "/tmp/f.log")
-    assert _flag(captured["cmd"], "--max-turns") == "500"
-    assert captured["timeout"] == 4 * 60 * 60
-    assert [p.id for p in _shipped_profiles() if p.max_turns is not None] == []
-
-
 def test_each_run_logs_the_model_its_alias_resolved_to(monkeypatch, caplog):
     # A press moved the `opus` alias to Opus 5.5 and nothing said so (2026-09-24);
     # the init event names the model, and the offer line logs it.
-    monkeypatch.setattr(runner.subprocess, "run", _fake_run({}, _lines(_INIT, _DONE)))
     with caplog.at_level("INFO", logger=runner.logger.name):
-        runner.run_claude_code("p", _CONFIG, _profile(), "/tmp/f.log")
+        _boxed(_profile(), _lines(_INIT, _DONE))
     assert "model claude-opus-5-5" in caplog.text
 
 
@@ -234,8 +234,7 @@ def test_a_finished_run_answers_with_everything_it_wrote(monkeypatch):
     # (Daniel 2026-09-24: "i prefer to see everything").
     stdout = _lines(_INIT, _said("Still researching."), _TOOL, _said("The deck."),
                     {**_DONE, "result": "The deck."})
-    monkeypatch.setattr(runner.subprocess, "run", _fake_run({}, stdout))
-    reply = runner.run_claude_code("p", _CONFIG, _profile(), "/tmp/f.log")
+    reply, _answer = _boxed(_profile(), stdout)
     assert reply == "Still researching.\n\nThe deck."
 
 
@@ -245,9 +244,8 @@ def test_a_run_stopped_at_its_turn_limit_fails_with_what_it_wrote(monkeypatch):
     stdout = _lines(_INIT, _said("Still researching."), _TOOL,
                     {"type": "result", "subtype": "error_max_turns", "is_error": True,
                      "num_turns": 501})
-    monkeypatch.setattr(runner.subprocess, "run", _fake_run({}, stdout, returncode=1))
     with pytest.raises(runner.ClaudeStopped) as stopped:
-        runner.run_claude_code("p", _CONFIG, _profile(), "/tmp/f.log")
+        _boxed(_profile(), stdout, exit_code=1)
     assert str(stopped.value) == "Claude Code stopped at its 500-turn limit before finishing"
     assert stopped.value.text == "Still researching."
 
@@ -270,10 +268,8 @@ def test_a_run_that_did_not_end_in_success_fails_by_name(
     lines = [_INIT, _said("halfway")]
     if result is not None:
         lines.append({"type": "result", **result})
-    monkeypatch.setattr(runner.subprocess, "run",
-                        _fake_run({}, _lines(*lines), returncode=returncode))
     with pytest.raises(runner.ClaudeStopped) as stopped:
-        runner.run_claude_code("p", _CONFIG, _profile(), "/tmp/f.log")
+        _boxed(_profile(), _lines(*lines), exit_code=returncode)
     assert str(stopped.value) == reason
     assert stopped.value.text.startswith("halfway")
 
@@ -288,7 +284,7 @@ def test_a_timed_out_run_fails_with_what_it_printed(monkeypatch):
 
     monkeypatch.setattr(runner.subprocess, "run", fake)
     with pytest.raises(runner.ClaudeStopped) as stopped:
-        runner.run_claude_code("p", _CONFIG, _profile(), "/tmp/f.log", timeout=7)
+        _one()
     assert str(stopped.value) == "Claude Code timed out after 7 s before finishing"
     assert stopped.value.text == "Still going."
 
@@ -460,27 +456,22 @@ def test_the_real_cli_offers_each_lane_its_tools_and_no_memory(monkeypatch, tmp_
 
     monkeypatch.setattr(runner, "_check_offer", recording_offer)
     monkeypatch.setattr(runner, "_check_memory", recording_memory)
-    config = types.SimpleNamespace(claude_code_path=_CLI)
 
     for shipped in _shipped_profiles():
-        prof = shipped.model_copy(update={"worker_vault_path": tmp_path / shipped.id})
-        prof.agent_cwd.mkdir(parents=True)
+        cwd = tmp_path / shipped.id
+        cwd.mkdir()
         seen.clear()
         memories.clear()
-        # It never reached the API, and the CLI's error result fails the run by name
-        # in the CLI's own words — the shape of every stopped run, read on each press.
-        with pytest.raises(runner.ClaudeStopped, match="returned an error.*Not logged in"):
-            runner.run_claude_code("hi", config, prof, str(tmp_path / "f.log"),
-                                   timeout=120, session_id=str(uuid.uuid4()))
+        # The invocation a boxed run's guest builds (app/obsidianai-box/job/box_job.py
+        # `turn_argv`, the shape of runner.py `_command`). It never reached the API, and the
+        # CLI's error result names how it ended in the CLI's own words — the shape of every
+        # stopped run, read on each press.
+        cmd = runner._command(_CLI, "hi", model="haiku", tools=shipped.tools, max_turns=1)
+        out = runner._run(cmd + ["--session-id", str(uuid.uuid4())], max_turns=1, tools=shipped.tools,
+                          env=runner._claude_env(), timeout=120, label=shipped.id, cwd=str(cwd))
+        assert "returned an error" in out.ending and "Not logged in" in out.ending, shipped.id
         assert [sorted(x) for x in seen] == [SETTLED[shipped.id]], shipped.id
         assert memories == [None], (shipped.id, memories)
-
-    seen.clear()                                        # the speech script's shape
-    memories.clear()
-    with pytest.raises(runner.ClaudeStopped, match="Not logged in"):
-        runner.run_claude_code("hi", config, prof, str(tmp_path / "f.log"),
-                               timeout=120, tools=runner.NO_TOOLS)
-    assert seen == [[]] and memories == [None]
 
     seen.clear()                                        # the one-shots' shape
     memories.clear()

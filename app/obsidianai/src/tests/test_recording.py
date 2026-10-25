@@ -54,6 +54,7 @@ _stub(
     land_run=lambda *a, **k: None,
 )
 
+from claude.handback import Sent, Taken  # noqa: E402
 from handlers import recording  # noqa: E402 — must follow the stub injection
 import recording_scan  # noqa: E402
 from vault_profiles import VaultProfile  # noqa: E402
@@ -70,6 +71,7 @@ def _profile(tmp, **overrides):
         git_token_env="OBSIDIANAI_CAMPAIGNS_TOKEN",
         matrix_presence=False,
         scan_recording_jobs=True,
+        box_paths=["vault"],
     )
     base.update(overrides)
     return VaultProfile(**base)
@@ -94,26 +96,37 @@ def _seed_job_file(vault_work: Path, payload: dict) -> Path:
 
 
 
-def _clean_then(edits):
-    """changed_paths as the handler now asks it twice: clean right after the sync (the
-    pre-run sweep, 2026-09-06), then the agent's own edits for the diff-scope guard."""
-    calls = {"n": 0}
-
-    def f(*a, **k):
-        calls["n"] += 1
-        return [] if calls["n"] == 1 else list(edits)
-    return f
-
 def _config():
     return types.SimpleNamespace(
-        recording_job_timeout=14400,
         recording_scan_interval=3600,
         recording_scan_root="/unused",
         claude_code_path="claude",
     )
 
 
-# --- handler: idempotency, happy path, diff-scope guard ------------------------
+def _box(monkeypatch, ran=None, text="wrote the note"):
+    """The job's run in its box (handlers/recording.py `_job_in_box`) as a stand-in: the prompt it
+    was handed goes into `ran`, and it hands back nothing to take."""
+    def run(job, profile, prompt_text, **k):
+        if ran is not None:
+            ran.update(prompt=prompt_text, label=k.get("label"))
+        return recording._BoxRun(Taken(), "base", Sent(), text)
+    monkeypatch.setattr(recording, "_job_in_box", run)
+
+
+def _landing(monkeypatch):
+    """The real `_land_job` over a stand-in `land_run`: what it would put onto main, in one commit."""
+    landed = {}
+
+    def land_run(vault_path, base, writes, deletes, message, **k):
+        landed.update(base=base, writes=dict(writes), deletes=list(deletes), message=message, **k)
+        return types.SimpleNamespace(success=True, changes=[{"action": "create", "path": "vault/x.md"}],
+                                     message="ok"), []
+    monkeypatch.setattr(recording, "land_run", land_run)
+    return landed
+
+
+# --- handler: idempotency, the run in its box, its landing --------------------
 
 
 def test_idempotent_noop_when_job_file_absent(tmp_path, monkeypatch):
@@ -122,63 +135,36 @@ def test_idempotent_noop_when_job_file_absent(tmp_path, monkeypatch):
     monkeypatch.setattr(recording, "check_remote", lambda *a, **k: True)
     monkeypatch.setattr(recording, "_sync_recording_vault", lambda *a, **k: None)
     called = {"ran": False}
-    monkeypatch.setattr(recording, "run_claude_code",
-                        lambda *a, **k: called.__setitem__("ran", True) or "x")
+    monkeypatch.setattr(recording, "_job_in_box", lambda *a, **k: called.__setitem__("ran", True))
     job = {"id": "j1", "type": "recording_notes", "payload": _payload()}
     out = recording.handle_recording_notes(job, object(), _config(), prof)
     assert out["status"] == "already_done"
     assert called["ran"] is False        # no Claude spend on an already-done file
 
 
-def test_happy_path_archives_and_commits(tmp_path, monkeypatch):
+def test_happy_path_lands_with_the_archive(tmp_path, monkeypatch):
     prof = _profile(tmp_path)
     work = tmp_path / "work"
     work.mkdir()
     payload = _payload()
-    _seed_job_file(work, payload)
+    job_file = _seed_job_file(work, payload)
 
     monkeypatch.setattr(recording, "check_remote", lambda *a, **k: True)
     monkeypatch.setattr(recording, "_sync_recording_vault", lambda *a, **k: None)
-    monkeypatch.setattr(recording, "run_claude_code", lambda *a, **k: "wrote the note")
-    monkeypatch.setattr(recording, "changed_paths", _clean_then(["vault/Sessions/x.md", "vault/NPC/Kazrak.md"]))
-    pushes = {}
-    monkeypatch.setattr(recording, "commit_and_push",
-                        lambda path, msg, **k: pushes.update(msg=msg, token=k.get("token_env")) or _push_ok())
-    monkeypatch.setattr(recording, "get_changed_files",
-                        lambda *a, **k: [{"action": "create", "path": "vault/Sessions/x.md"}])
+    _box(monkeypatch)
+    landed = _landing(monkeypatch)
 
     job = {"id": "j2", "type": "recording_notes", "payload": payload}
     out = recording.handle_recording_notes(job, object(), _config(), prof)
 
-    assert out["status"] == "ok"
-    # job-file moved pending -> done (the same commit removes it from pending/)
-    assert not (work / payload["job_file"]).exists()
-    assert (work / "recording-jobs" / "done" / "2026-03-29_lChSYKIUxyBz__notes.json").exists()
-    assert pushes["token"] == "OBSIDIANAI_CAMPAIGNS_TOKEN"   # campaign write token used
-
-
-def test_diff_scope_guard_rejects_out_of_root_write(tmp_path, monkeypatch):
-    prof = _profile(tmp_path)
-    work = tmp_path / "work"
-    work.mkdir()
-    payload = _payload()
-    _seed_job_file(work, payload)
-
-    monkeypatch.setattr(recording, "check_remote", lambda *a, **k: True)
-    monkeypatch.setattr(recording, "_sync_recording_vault", lambda *a, **k: None)
-    monkeypatch.setattr(recording, "run_claude_code", lambda *a, **k: "did stuff")
-    # the agent wrote a CI file outside vault/ + recording-jobs/
-    monkeypatch.setattr(recording, "changed_paths", _clean_then(["vault/Sessions/x.md", "quartz.config.ts"]))
-    committed = {"called": False}
-    monkeypatch.setattr(recording, "commit_and_push",
-                        lambda *a, **k: committed.__setitem__("called", True) or _push_ok())
-
-    job = {"id": "j3", "type": "recording_notes", "payload": payload}
-    with pytest.raises(RuntimeError, match="outside"):
-        recording.handle_recording_notes(job, object(), _config(), prof)
-    assert committed["called"] is False                      # never committed the bad diff
-    # the job-file stays in pending/ (not archived) so it's re-enqueued next scan
-    assert (work / payload["job_file"]).exists()
+    assert out["status"] == "ok" and out["response"] == "wrote the note"
+    # the job-file leaves pending/ and lands in done/ in the same commit as the run's work
+    assert landed["deletes"] == [payload["job_file"]]
+    assert landed["writes"] == {
+        "recording-jobs/done/2026-03-29_lChSYKIUxyBz__notes.json": (job_file.read_bytes(), False)}
+    assert landed["message"] == "notes: session 2026-03-29_lChSYKIUxyBz (agentic, ADR-0038)"
+    assert landed["token_env"] == "OBSIDIANAI_CAMPAIGNS_TOKEN"   # campaign write token used
+    assert landed["force_paths"] == recording.FORCE_STAGE_ROOTS and landed["whole"] is True
 
 
 def test_task_block_carries_transcript_and_campaign():
@@ -222,30 +208,11 @@ def test_analysis_task_block_carries_mode_dir_and_exact_paths():
     assert "vault/session-analysis/descent-into-avernus/2026-03-29_lChSYKIUxyBz_table-dynamics.md" in block
 
 
-def test_analysis_diff_scope_is_prefix_session_analysis_only(monkeypatch):
-    roots = recording.ANALYSIS_WRITE_ROOTS
-    # in scope: the two analysis docs + the queue archive
-    monkeypatch.setattr(recording, "changed_paths", lambda *a, **k: [
-        "vault/session-analysis/descent-into-avernus/2026-03-29_dm-analysis.md",
-        "vault/session-analysis/descent-into-avernus/2026-03-29_table-dynamics.md",
-        "recording-jobs/done/s__analysis.json",
-    ])
-    recording._assert_diff_in_scope("/x", roots, "s")     # no raise
-
-    # out of scope: a stray edit to DM prep/entities — vault/ but NOT session-analysis/
-    # (this is the tighter guard: notes would allow vault/content/, analysis must not)
-    monkeypatch.setattr(recording, "changed_paths", lambda *a, **k: [
-        "vault/session-analysis/descent-into-avernus/2026-03-29_dm-analysis.md",
-        "vault/content/NPC/Zariel.md",
-    ])
-    with pytest.raises(RuntimeError, match="outside"):
-        recording._assert_diff_in_scope("/x", roots, "s")
-
-
 def test_analysis_happy_path_skips_index_and_commits_analysis_message(tmp_path, monkeypatch):
     prof = _profile(
         tmp_path, id="dm_analysis", system_prompt_file="recording_analysis.md",
         git_url="https://gitlab.manamesh.org/campaigns/avernus-dm-vault.git",
+        box_paths=["vault/session-analysis"],
     )
     work = tmp_path / "work"
     work.mkdir()
@@ -255,16 +222,8 @@ def test_analysis_happy_path_skips_index_and_commits_analysis_message(tmp_path, 
     monkeypatch.setattr(recording, "check_remote", lambda *a, **k: True)
     monkeypatch.setattr(recording, "_sync_recording_vault", lambda *a, **k: None)
     ran = {}
-    monkeypatch.setattr(recording, "run_claude_code",
-                        lambda prompt, *a, **k: ran.update(prompt=prompt) or "wrote analysis")
-    monkeypatch.setattr(recording, "changed_paths", _clean_then([
-        "vault/session-analysis/descent-into-avernus/2026-03-29_dm-analysis.md",
-        "vault/session-analysis/descent-into-avernus/2026-03-29_table-dynamics.md",
-    ]))
-    pushes = {}
-    monkeypatch.setattr(recording, "commit_and_push",
-                        lambda path, msg, **k: pushes.update(msg=msg) or _push_ok())
-    monkeypatch.setattr(recording, "get_changed_files", lambda *a, **k: [])
+    _box(monkeypatch, ran, "wrote analysis")
+    landed = _landing(monkeypatch)
     # build_index=False for analysis: the entity-index builder must NOT be called
     monkeypatch.setattr(recording, "build_entity_index_from_vault",
                         lambda *a, **k: pytest.fail("analysis must not build the entity index"))
@@ -273,11 +232,10 @@ def test_analysis_happy_path_skips_index_and_commits_analysis_message(tmp_path, 
     out = recording.handle_recording_analysis(job, object(), _config(), prof)
 
     assert out["status"] == "ok"
-    assert pushes["msg"].startswith("analysis: session")     # commit_kind drives the message
-    assert "mode: dm" in ran["prompt"]                       # the analysis task block was assembled
-    assert not (work / payload["job_file"]).exists()         # archived pending -> done
-    assert (work / "recording-jobs" / "done"
-            / "2026-03-29_lChSYKIUxyBz__analysis.json").exists()
+    assert landed["message"].startswith("analysis: session")   # commit_kind drives the message
+    assert "mode: dm" in ran["prompt"]                         # the analysis task block was assembled
+    assert landed["deletes"] == [payload["job_file"]]          # archived pending -> done
+    assert list(landed["writes"]) == ["recording-jobs/done/2026-03-29_lChSYKIUxyBz__analysis.json"]
 
 
 # --- handler: recording_meeting (Stage 3 — app/claude's last consumer) ---------
@@ -318,13 +276,8 @@ def test_meeting_happy_path_skips_index_and_commits_meeting_message(tmp_path, mo
     monkeypatch.setattr(recording, "check_remote", lambda *a, **k: True)
     monkeypatch.setattr(recording, "_sync_recording_vault", lambda *a, **k: None)
     ran = {}
-    monkeypatch.setattr(recording, "run_claude_code",
-                        lambda prompt, *a, **k: ran.update(prompt=prompt) or "wrote the summary")
-    monkeypatch.setattr(recording, "changed_paths", _clean_then(["vault/2026-06-11_Trace.md"]))
-    pushes = {}
-    monkeypatch.setattr(recording, "commit_and_push",
-                        lambda path, msg, **k: pushes.update(msg=msg, token=k.get("token_env")) or _push_ok())
-    monkeypatch.setattr(recording, "get_changed_files", lambda *a, **k: [])
+    _box(monkeypatch, ran, "wrote the summary")
+    landed = _landing(monkeypatch)
     # build_index=False for meetings: a standalone summary references no entities
     monkeypatch.setattr(recording, "build_entity_index_from_vault",
                         lambda *a, **k: pytest.fail("meeting must not build the entity index"))
@@ -333,32 +286,11 @@ def test_meeting_happy_path_skips_index_and_commits_meeting_message(tmp_path, mo
     out = recording.handle_recording_meeting(job, object(), _config(), prof)
 
     assert out["status"] == "ok"
-    assert pushes["msg"].startswith("meeting: session")      # commit_kind drives the message
-    assert pushes["token"] == "OBSIDIANAI_GITLAB_TOKEN"      # no git_token_env -> DEFAULT token
-    assert "channel: Trace" in ran["prompt"]                 # the meeting task block was assembled
-    assert not (work / payload["job_file"]).exists()         # archived pending -> done
-    assert (work / "recording-jobs" / "done"
-            / "2026-06-11_testid01__meeting.json").exists()
-
-
-def test_meeting_diff_scope_allows_vault_root(monkeypatch):
-    roots = recording.MEETING_WRITE_ROOTS
-    # in scope: the one summary file + the queue archive (vault/ root, like notes)
-    monkeypatch.setattr(recording, "changed_paths", lambda *a, **k: [
-        "vault/2026-06-11_Trace.md",
-        "recording-jobs/done/2026-06-11_testid01__meeting.json",
-    ])
-    recording._assert_diff_in_scope("/x", roots, "s")     # no raise
-
-    # out of scope: a stray write outside vault/ + recording-jobs/
-    monkeypatch.setattr(recording, "changed_paths", lambda *a, **k: [
-        "vault/2026-06-11_Trace.md", "quartz.config.ts",
-    ])
-    with pytest.raises(RuntimeError, match="outside"):
-        recording._assert_diff_in_scope("/x", roots, "s")
-
-
-# --- scanner: job-type parsing, payload read, enqueue, escalation --------------
+    assert landed["message"].startswith("meeting: session")    # commit_kind drives the message
+    assert landed["token_env"] == "OBSIDIANAI_GITLAB_TOKEN"    # no git_token_env -> DEFAULT token
+    assert "channel: Trace" in ran["prompt"]                   # the meeting task block was assembled
+    assert landed["deletes"] == [payload["job_file"]]          # archived pending -> done
+    assert list(landed["writes"]) == ["recording-jobs/done/2026-06-11_testid01__meeting.json"]
 
 
 def test_job_type_for_file():
@@ -538,7 +470,7 @@ def test_sync_failure_fails_the_job_before_the_agent_runs(tmp_path, monkeypatch)
         raise RuntimeError("git merge --ff-only refs/remotes/origin/main failed (rc=128): "
                            "Not possible to fast-forward")
     monkeypatch.setattr(recording, "pull", boom)
-    monkeypatch.setattr(recording, "run_claude_code",
+    monkeypatch.setattr(recording, "_job_in_box",
                         lambda *a, **k: pytest.fail("the agent must not run on an unsynced vault"))
     job = {"id": "j4", "type": "recording_notes", "payload": payload}
     with pytest.raises(RuntimeError, match="could not sync"):
@@ -554,14 +486,13 @@ def test_dirty_tree_after_sync_is_swept_before_the_agent_runs(tmp_path, monkeypa
     _seed_job_file(work, payload)
     monkeypatch.setattr(recording, "check_remote", lambda *a, **k: True)
     monkeypatch.setattr(recording, "_sync_recording_vault", lambda *a, **k: None)
-    # debris after the sync, clean after the sweep, the agent's own edit after the run
-    states = iter([["transcripts/s/transcript.txt"], [], ["vault/Sessions/x.md"]])
+    # debris after the sync, clean after the sweep
+    states = iter([["transcripts/s/transcript.txt"], []])
     monkeypatch.setattr(recording, "changed_paths", lambda *a, **k: next(states))
     swept = []
     monkeypatch.setattr(recording, "reset_clean", lambda path, **k: swept.append((path, k)))
-    monkeypatch.setattr(recording, "run_claude_code", lambda *a, **k: "wrote the note")
-    monkeypatch.setattr(recording, "commit_and_push", lambda *a, **k: _push_ok())
-    monkeypatch.setattr(recording, "get_changed_files", lambda *a, **k: [])
+    _box(monkeypatch)
+    _landing(monkeypatch)
     job = {"id": "j5", "type": "recording_notes", "payload": payload}
     out = recording.handle_recording_notes(job, object(), _config(), prof)
     assert out["status"] == "ok"
@@ -578,7 +509,7 @@ def test_dirty_tree_that_will_not_sweep_refuses_to_run(tmp_path, monkeypatch):
     monkeypatch.setattr(recording, "_sync_recording_vault", lambda *a, **k: None)
     monkeypatch.setattr(recording, "changed_paths", lambda *a, **k: ["vault/2026-09-06_unknown.md"])
     monkeypatch.setattr(recording, "reset_clean", lambda *a, **k: None)
-    monkeypatch.setattr(recording, "run_claude_code",
+    monkeypatch.setattr(recording, "_job_in_box",
                         lambda *a, **k: pytest.fail("the agent must not run on a dirty tree"))
     job = {"id": "j6", "type": "recording_notes", "payload": payload}
     with pytest.raises(RuntimeError, match="still dirty"):

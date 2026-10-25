@@ -24,7 +24,7 @@ this contract don't change. See docs/runbook-briefing.md.
 
 Security: email is UNTRUSTED, attacker-deliverable content, so the email agent
 runs in the dedicated headless `briefing` profile, offered Read/Write/Edit/Glob/Grep
-and nothing else (no Bash, no WebSearch, no WebFetch, no safe-curl; the runner's
+and nothing else (no Bash, no WebSearch, no WebFetch; the runner's
 --tools, checked against the CLI's own init event) — a prompt-injection mail has
 nothing to exfiltrate with. Since 2026-10-25 it runs in the agent's box
 (ADR-0095; [[obsidianai-headless-in-boxes]]): the gateway its only door, no
@@ -42,17 +42,15 @@ import json
 import logging
 import os
 import re
-import shutil
 
 from api_client import Bee1Client
 from claude.handback import Taken
-from claude.runner import resolve_model, run_claude_code, run_claude_oneshot
+from claude.runner import resolve_model, run_claude_oneshot
 from config import Settings
 from gmail_client import GmailReadonly, MailmeshEnvError
 from handlers.recording import (
     _archive_job_file,
     _assemble_recording_prompt,
-    _assert_diff_in_scope,
     _box_paths_within,
     _job_in_box,
     _land_job,
@@ -61,7 +59,7 @@ from handlers.recording import (
 from note_links import page_url
 from speech import strip_for_speech
 from tts_client import TtsClient, TtsError
-from vault.git_ops import TOKEN_ENV, add_local_exclude, check_remote, commit_and_push, head
+from vault.git_ops import TOKEN_ENV, check_remote, commit_and_push, head
 from vault_profiles import VaultProfile
 
 logger = logging.getLogger(__name__)
@@ -130,7 +128,6 @@ def handle_email_digest(
 
     date = payload["date"]
     job_file = payload["job_file"]
-    message_ids = list(payload.get("message_ids") or [])
     vault_path = str(profile.worker_vault_path)
     token_env = profile.git_token_env or TOKEN_ENV
 
@@ -148,79 +145,7 @@ def handle_email_digest(
         return {"status": "already_done", "date": date, "vault_id": profile.id}
 
     section_rel = os.path.join(SECTIONS_DIR, date, "email.md")
-    if profile.box_paths:
-        return _email_digest_in_box(job, api_client, profile, payload, section_rel)
-
-    section_abs = os.path.join(vault_path, section_rel)
-    os.makedirs(os.path.dirname(section_abs), exist_ok=True)
-
-    staging_root = os.path.join(vault_path, EMAIL_STAGING)
-    staged = 0
-    try:
-        if not message_ids:
-            # A quiet day: a deterministic stub — no staging, no agent, no spend.
-            with open(section_abs, "w", encoding="utf-8") as f:
-                f.write(QUIET_DAY)
-        else:
-            staged, missing = _stage_messages(
-                vault_path, date, message_ids, payload.get("window", "24h")
-            )
-            if staged == 0:
-                raise RuntimeError(
-                    f"could not fetch ANY of the {len(message_ids)} briefing "
-                    "messages — deferring the email section"
-                )
-            task_block = _build_email_task_block(
-                payload, staged=staged, missing=missing, section_rel=section_rel
-            )
-            prompt_text = _assemble_recording_prompt(
-                payload, profile,
-                prompt_file="email_digest.md",
-                index_mounts=False, build_index=False,
-                task_block=task_block,
-            )
-            logger.info(
-                "Running email_digest agent for %s (%d staged, %d missing)",
-                date, staged, len(missing),
-            )
-            run_claude_code(
-                prompt_text, config, profile,
-                os.path.join("/data/web-fetches", f"{job['id']}.log"),
-                timeout=config.recording_job_timeout,
-            )
-            if not os.path.isfile(section_abs):
-                raise RuntimeError(
-                    f"email agent finished without writing {section_rel}"
-                )
-    finally:
-        # Raw mail bodies never outlive the job (re-fetchable on retry).
-        shutil.rmtree(staging_root, ignore_errors=True)
-
-    _assert_diff_in_scope(vault_path, EMAIL_WRITE_ROOTS, date)
-
-    # Chain the assembler: the job file rides the SAME commit as the section
-    # (git = the durable queue), and a direct enqueue below skips the wait for
-    # the next hourly scan. Duplicate enqueues dedup in the backend.
-    assemble_rel = _assemble_job_rel(date)
-    assemble_abs = os.path.join(vault_path, assemble_rel)
-    if not os.path.exists(assemble_abs):
-        os.makedirs(os.path.dirname(assemble_abs), exist_ok=True)
-        with open(assemble_abs, "w", encoding="utf-8") as f:
-            json.dump({"session": date, "date": date}, f)
-
-    _archive_job_file(vault_path, job_file)
-    push = commit_and_push(
-        vault_path, f"briefing: email section {date} (ADR-0046)",
-        token_env=token_env, force_paths=FORCE_STAGE_ROOTS,
-    )
-    if not push.success:
-        raise RuntimeError(push.message)
-
-    _enqueue_assemble(api_client, profile, date, assemble_rel)
-    return {
-        "status": "ok", "date": date, "vault_id": profile.id,
-        "staged": staged, "ids": len(message_ids),
-    }
+    return _email_digest_in_box(job, api_client, profile, payload, section_rel)
 
 
 def _email_digest_in_box(
@@ -344,23 +269,6 @@ def _fetch_messages(
         indent=1,
     ).encode("utf-8")
     return files, len(index), missing
-
-
-def _stage_messages(
-    vault_path: str, date: str, message_ids: list[str], window: str
-) -> tuple[int, list[str]]:
-    """Refetch each id read-only into _email/<date>/ (git-excluded) — the email
-    agent's staging in the worker's own container. Returns (staged_count,
-    missing_ids)."""
-    files, staged, missing = _fetch_messages(date, message_ids, window)
-    add_local_exclude(vault_path, EMAIL_STAGING)
-    staging = os.path.join(vault_path, EMAIL_STAGING, date)
-    shutil.rmtree(staging, ignore_errors=True)  # a retry restages cleanly
-    os.makedirs(staging, exist_ok=True)
-    for name, data in files.items():
-        with open(os.path.join(staging, name), "wb") as f:
-            f.write(data)
-    return staged, missing
 
 
 def _build_email_task_block(

@@ -22,11 +22,11 @@
 rec {
   cli = pkgs.claude-code;
 
-  # The daily room's `todoist` command — app/obsidianai/src/todoist_cli.py, the file the container's
-  # PATH carries too. In a box its token is the run's Todoist stand-in and its address the gateway
+  # The daily room's `todoist` command — app/obsidianai/src/todoist_cli.py. Its token is the run's
+  # Todoist stand-in and its address the gateway
   # (TODOIST_API_TOKEN, TODOIST_API_BASE: ./job/box_job.py sets both for a run whose profile names
   # Todoist); any other box has neither, and the gateway refuses it ([[obsidianai-gateway-todoist]]).
-  # Isolated (-I), as the container's safe-curl: the agent runs it with an environment of its choosing.
+  # Isolated (-I): the agent runs it with an environment of its choosing.
   todoist = pkgs.runCommand "obsidianai-box-todoist" { } ''
     install -Dm555 ${../obsidianai/src/todoist_cli.py} $out/bin/todoist
     sed -i "1s|^#!.*|#!${pkgs.python3}/bin/python3 -I|" $out/bin/todoist

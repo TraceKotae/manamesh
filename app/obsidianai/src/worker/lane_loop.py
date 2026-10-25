@@ -46,12 +46,13 @@ def polling_loop(
     messages keep transcribing and answers keep being read aloud while the
     gate pauses claude-lane work.
 
-    The claude lane is several such loops (ADR-0095 §7): the container's, which
-    takes every claude-lane job of the vaults whose agent still runs in this
-    container (`not_vaults`), one at a time as before and `drain_ends` between
-    its jobs; and the boxed rooms' (`vaults`), each passing over a conversation
-    that has a run open (`free_conversations`) — so as many conversations are
-    answered at once as there are such loops, one run at a time within each.
+    The claude lane is several such loops (ADR-0095 §7): the boxed vaults'
+    (`vaults`), each passing over a conversation that has a run open
+    (`free_conversations`) — so as many conversations are answered at once as
+    there are such loops, one run at a time within each; and the container's,
+    which takes a job of any other vault (`not_vaults`) — one no profile names,
+    failed by name below, since every profile runs in the box — and calls
+    `drain_ends` between its looks.
 
     Each claimed job carries a `vault_id`. The dispatcher resolves it to
     a VaultProfile from the configured list and passes the profile to the

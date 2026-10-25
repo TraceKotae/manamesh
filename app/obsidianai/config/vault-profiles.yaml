@@ -303,7 +303,7 @@
 # vault/Briefing/<date>.md, speaks it via the tts portal, and voice-messages the
 # DAILY room. DELIBERATELY NOT the daily profile: tools are per-profile, and
 # email is untrusted attacker-deliverable content — this lane has NO network
-# tools (no Bash, no WebSearch, no safe-curl), so a prompt-injection mail has
+# tools (no Bash, no WebSearch, no WebFetch), so a prompt-injection mail has
 # nothing to exfiltrate with. daily keeps its interactive toolset; this stays
 # the isolated lane every future agentic briefing source runs in. Its box is shown
 # the day's mail, the section's folder and CLAUDE.md alone — none of the vault's

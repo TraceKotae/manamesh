@@ -1,4 +1,5 @@
-"""ask_claude handler: vault sync and read-only config mounts (tool curation:
+"""ask_claude handler: vault sync, read-only config mounts, and the run's way through the
+agent's box — its reply's lines (the box itself: test_room_in_box.py; tool curation:
 test_runner_tools.py).
 
 Import note: ask_claude is a WORKER module that imports worker-only
@@ -63,6 +64,7 @@ _stub(
 )
 
 from claude import runner  # noqa: E402 — the lifted Claude Code runner
+from claude.handback import Sent, Taken  # noqa: E402
 from handlers import ask_claude  # noqa: E402 — must follow the stub injection
 from vault_profiles import VaultProfile  # noqa: E402
 
@@ -81,13 +83,6 @@ def _profile(**overrides):
     return VaultProfile(**base)
 
 
-# The CLI's first event names the tools it offered; these profiles name none.
-_INIT_NO_TOOLS = '{"type":"system","subtype":"init","tools":[]}\n'
-# A finished run's last line, as the CLI prints it: a result line without its subtype
-# is one the runner does not know, and a run that ends in one fails.
-_RESULT_OK = '{"type":"result","subtype":"success","is_error":false,"result":"ok"}\n'
-
-
 def _writable(**overrides):
     return _profile(
         id="daily", display_name="Daily",
@@ -96,27 +91,16 @@ def _writable(**overrides):
     )
 
 
-def test_commit_and_push_inspects_worktree(monkeypatch):
-    seen = {"huc": False}
-    monkeypatch.setattr(ask_claude, "has_uncommitted_changes",
-                        lambda *a, **k: seen.__setitem__("huc", True) or False)
-    changes, conflict = ask_claude._commit_and_push(
-        "/w", "x", None, object(), _writable(),
-    )
-    assert seen["huc"] is True
-    assert changes == [] and conflict is None
-
-
 def test_sync_vault_uses_pull(monkeypatch):
     rec = {}
     monkeypatch.setattr(ask_claude, "ensure_vault",
                         lambda *a, **k: rec.setdefault("ensure_called", True))
     monkeypatch.setattr(ask_claude, "pull",
                         lambda path, *a, **k: rec.update(pull_path=path))
-    text, note = ask_claude._sync_vault(_writable(), "/w", [], "hey")
+    note = ask_claude._sync_vault(_writable(), "/w")
     assert rec["pull_path"] == "/w"          # the vault is pulled
     assert "ensure_called" not in rec        # no mounts -> ensure_vault not called
-    assert (text, note) == ("hey", None)     # a pull that worked adds nothing to the reply
+    assert note is None                      # a pull that worked adds nothing to the reply
 
 
 def test_a_failed_sync_is_said_in_the_reply(monkeypatch):
@@ -128,21 +112,24 @@ def test_a_failed_sync_is_said_in_the_reply(monkeypatch):
                            "error: external filter failed\n"
                            "fatal: vault/laws/new.pdf: smudge filter lfs failed")
     monkeypatch.setattr(ask_claude, "pull", failing)
-    text, note = ask_claude._sync_vault(_writable(), "/w", [], "hey")
-    assert text == "hey"
+    note = ask_claude._sync_vault(_writable(), "/w")
     assert note.startswith("⚠️ The vault could not be synced before this run")
     assert "smudge filter lfs failed" in note and "as they were here" in note
 
 
+def _copy(*_a, **_k):
+    return ask_claude._Copy(b"", Sent(), "base")
+
+
 def test_the_sync_line_reaches_the_reply_ahead_of_the_push_line(monkeypatch):
     monkeypatch.setattr(ask_claude, "check_remote", lambda *a, **k: True)
-    monkeypatch.setattr(ask_claude, "_sync_vault",
-                        lambda profile, path, att, text: (text, "⚠️ not synced (why)"))
+    monkeypatch.setattr(ask_claude, "_sync_vault", lambda profile, path: "⚠️ not synced (why)")
     monkeypatch.setattr(ask_claude, "_build_prompt",
                         lambda *a, **k: ("prompt", [], "sid", True, None))
-    monkeypatch.setattr(ask_claude, "run_claude_code", lambda *a, **k: "The answer.")
-    monkeypatch.setattr(ask_claude, "_commit_and_push",
-                        lambda *a, **k: ([], "ℹ️ Pushed to main, on top of 1 change(s)."))
+    monkeypatch.setattr(ask_claude, "_copy_for_box", _copy)
+    monkeypatch.setattr(ask_claude, "_run_in_box", lambda *a, **k: ("The answer.", [], Taken()))
+    monkeypatch.setattr(ask_claude, "_land_box_run",
+                        lambda *a, **k: ([], "ℹ️ Pushed to main, on top of 1 change(s).", None))
     client = types.SimpleNamespace(get_conversation=lambda conv_id: {"model": "opus"})
     job = {"id": "j1", "conversation_id": "c1", "payload": {"text": "hello"}}
     out = ask_claude.handle_ask_claude(
@@ -161,14 +148,16 @@ def test_the_tree_page_is_drawn_for_the_run_and_put_back_before_the_commit(monke
     order = []
     monkeypatch.setattr(ask_claude, "check_remote", lambda *a, **k: True)
     monkeypatch.setattr(ask_claude, "put_back", lambda path, rel: order.append(("put back", path, rel)))
-    monkeypatch.setattr(ask_claude, "_sync_vault",
-                        lambda profile, path, att, text: order.append("pull") or (text, None))
+    monkeypatch.setattr(ask_claude, "_sync_vault", lambda profile, path: order.append("pull"))
     monkeypatch.setattr(ask_claude, "redraw",
                         lambda path, root, git_repo: order.append(("draw", str(path), str(root))))
     monkeypatch.setattr(ask_claude, "_build_prompt",
                         lambda *a, **k: ("prompt", [], "sid", True, None))
-    monkeypatch.setattr(ask_claude, "run_claude_code", lambda *a, **k: order.append("run") or "The answer.")
-    monkeypatch.setattr(ask_claude, "_commit_and_push", lambda *a, **k: order.append("commit") or ([], None))
+    monkeypatch.setattr(ask_claude, "_copy_for_box", lambda *a: order.append("copy") or _copy())
+    monkeypatch.setattr(ask_claude, "_run_in_box",
+                        lambda *a, **k: order.append("run") or ("The answer.", [], Taken()))
+    monkeypatch.setattr(ask_claude, "_land_box_run",
+                        lambda *a, **k: order.append("commit") or ([], None, None))
     client = types.SimpleNamespace(get_conversation=lambda conv_id: {"model": "opus"})
     job = {"id": "j1", "conversation_id": "c1", "payload": {"text": "hello"}}
     config = types.SimpleNamespace(claude_code_path="claude", quartz_base_url="")
@@ -177,7 +166,7 @@ def test_the_tree_page_is_drawn_for_the_run_and_put_back_before_the_commit(monke
     out = ask_claude.handle_ask_claude(job, client, config, profile)
     back = ("put back", "/w", "vault/construction-tree.md")
     assert order == [back, "pull", ("draw", "/w/vault/construction-tree.md", "/w/vault"),
-                     "run", back, "commit"]
+                     "copy", "run", back, "commit"]
     assert out["response_text"] == "The answer."
 
     def not_drawn(*_):
@@ -190,7 +179,7 @@ def test_the_tree_page_is_drawn_for_the_run_and_put_back_before_the_commit(monke
     # a profile that names no tree: nothing is drawn and nothing put back
     del order[:]
     ask_claude.handle_ask_claude(job, client, config, _writable())
-    assert order == ["pull", "run", "commit"]
+    assert order == ["pull", "copy", "run", "commit"]
 
     # a page that could not be put back costs the run nothing
     def broken(*_):
@@ -200,36 +189,15 @@ def test_the_tree_page_is_drawn_for_the_run_and_put_back_before_the_commit(monke
     assert ask_claude.handle_ask_claude(job, client, config, profile)["response_text"] == "The answer."
 
 
-def test_run_claude_code_honors_timeout(monkeypatch):
-    # The recording handlers pass a multi-hour timeout; verify it reaches subprocess.
-    captured = {}
-
-    def fake_run(cmd, **kwargs):
-        captured["timeout"] = kwargs.get("timeout")
-        return types.SimpleNamespace(
-            stdout=_INIT_NO_TOOLS + _RESULT_OK, stderr="", returncode=0,
-        )
-
-    monkeypatch.setattr(runner.subprocess, "run", fake_run)
-    config = types.SimpleNamespace(claude_code_path="claude")
-    runner.run_claude_code(
-        "prompt", config, _profile(), "/tmp/fetch.log", timeout=14400,
-    )
-    assert captured["timeout"] == 14400
-
-
 def test_sync_vault_refreshes_config_mount(monkeypatch, tmp_path):
     """A profile with a config read_only_mount (the _config/_infra mount, ADR-0034):
     the mount refreshes via ensure_vault (clone-if-missing) with the least-privilege
-    read token + sparse exclusion + single-branch main, and its symlink is excluded
-    from the writable vault's git (never committed/published)."""
+    read token + sparse exclusion + single-branch main — the mirror the run's copy of the
+    mount is cut from (`_copy_for_box`) — and nothing is linked into the clone."""
     calls = []
     monkeypatch.setattr(ask_claude, "ensure_vault",
                         lambda url, path, **k: calls.append((url, path, k)))
     monkeypatch.setattr(ask_claude, "pull", lambda *a, **k: None)
-    excludes = []
-    monkeypatch.setattr(ask_claude, "add_local_exclude",
-                        lambda repo, pat: excludes.append((repo, pat)))
 
     work = tmp_path / "work"; (work / "vault").mkdir(parents=True)
     ro = tmp_path / "ro" / "manamesh-config"
@@ -247,7 +215,7 @@ def test_sync_vault_refreshes_config_mount(monkeypatch, tmp_path):
             "latest_branch": False,
         }],
     )
-    ask_claude._sync_vault(prof, str(work), [], "hi")
+    ask_claude._sync_vault(prof, str(work))
 
     assert len(calls) == 1                      # the vault used pull(), only the MOUNT used ensure_vault
     url, path, k = calls[0]
@@ -256,11 +224,8 @@ def test_sync_vault_refreshes_config_mount(monkeypatch, tmp_path):
     assert k["token_env"] == "OBSIDIANAI_INFRA_GITLAB_TOKEN"
     assert k["sparse_exclude"] == ("secrets/", ".sops.yaml", "secrets.yaml")
     assert k["latest_branch"] is False
-    # symlink created in the AGENT'S cwd (the vault inside the clone) AND
-    # excluded from the writable vault's git by its clone-relative path.
-    assert (work / "vault" / "_infra").is_symlink()
-    assert not (work / "_infra").exists()
-    assert (str(work), "vault/_infra") in excludes
+    # no link into the clone, where the agent stood until the cutover
+    assert not (work / "vault" / "_infra").exists() and not (work / "_infra").exists()
 
 
 # --- the vault inside the clone (2026-09-04): cwd, staging, reply paths ---------
@@ -275,51 +240,6 @@ def _vaulted(**overrides):
     )
     base.update(overrides)
     return _profile(**base)
-
-
-def test_run_claude_code_stands_in_the_vault(monkeypatch):
-    captured = {}
-
-    def fake_run(cmd, **kwargs):
-        captured["cwd"] = kwargs.get("cwd")
-        return types.SimpleNamespace(
-            stdout=_INIT_NO_TOOLS + _RESULT_OK, stderr="", returncode=0,
-        )
-
-    monkeypatch.setattr(runner.subprocess, "run", fake_run)
-    config = types.SimpleNamespace(claude_code_path="claude")
-    runner.run_claude_code("prompt", config, _vaulted(), "/tmp/fetch.log")
-    assert captured["cwd"] == "/w/vault"           # not the clone root
-    runner.run_claude_code("prompt", config, _writable(), "/tmp/fetch.log")
-    assert captured["cwd"] == "/w"                 # headless shape: unchanged
-
-
-def test_attachments_are_staged_inside_the_vault(monkeypatch, tmp_path):
-    monkeypatch.setattr(ask_claude, "pull", lambda *a, **k: None)
-    work = tmp_path / "work"; (work / "vault").mkdir(parents=True)
-    incoming = tmp_path / "incoming"; incoming.mkdir()
-    (incoming / "stg-1.pdf").write_bytes(b"%PDF")
-    monkeypatch.setattr(ask_claude.os.path, "join",
-                        _join_redirecting("/data/attachments/incoming", str(incoming)))
-    prof = _vaulted(worker_vault_path=str(work))
-    text, _note = ask_claude._sync_vault(prof, str(work), [{
-        "staging_filename": "stg-1.pdf", "original_name": "invoice.pdf",
-        "content_type": "application/pdf",
-    }], "")
-    assert (work / "vault" / "attachments" / "unprocessed" / "invoice.pdf").is_file()
-    assert not (work / "attachments").exists()      # nothing beside the vault
-    assert "attachments/unprocessed/" in text
-
-
-def _join_redirecting(fake_root, real_root):
-    import os as _os
-    real_join = _os.path.join
-
-    def join(*parts):
-        if parts and parts[0] == fake_root:
-            return real_join(real_root, *parts[1:])
-        return real_join(*parts)
-    return join
 
 
 def test_content_change_strips_vault_and_flags_strays():
@@ -381,50 +301,46 @@ def test_link_notes_failing_costs_the_links_not_the_answer(monkeypatch, caplog):
     assert "links of an answer in vault daily were not built" in caplog.text
 
 
-def test_commit_and_push_delivers_stranded_commits(monkeypatch):
+def test_a_landing_that_delivered_stranded_commits_says_so(monkeypatch):
     """No new edits this turn, but an earlier push GitLab never received left a
-    commit behind: the job still pushes, and the reply says what landed."""
-    monkeypatch.setattr(ask_claude, "has_uncommitted_changes", lambda *a, **k: False)
-    monkeypatch.setattr(ask_claude, "has_unpushed_commits", lambda *a, **k: True)
-    monkeypatch.setattr(ask_claude, "commit_and_push", lambda *a, **k: types.SimpleNamespace(
+    commit behind: the run's landing still pushes, and the reply says what landed."""
+    monkeypatch.setattr(ask_claude, "land_run", lambda *a, **k: (types.SimpleNamespace(
         success=True, pushed_pending=1, rebased=0, committed=False,
         message="Pushed to main, including 1 earlier change(s) an unreachable GitLab had left behind",
         changes=[{"action": "create", "path": "vault/test.md"}],
-    ))
+    ), []))
     reindexed = {}
     api = types.SimpleNamespace(trigger_reindex=lambda **k: reindexed.setdefault("v", k["vault_id"]))
-    changes, note = ask_claude._commit_and_push("/w", "hi", None, api, _vaulted())
+    changes, note, not_taken = ask_claude._land_box_run(_vaulted(), _copy(), Taken(), "hi", None, api)
     assert changes == [{"action": "create", "path": "test.md"}]
-    assert "earlier change" in note and reindexed["v"] == "daily"
+    assert "earlier change" in note and reindexed["v"] == "daily" and not_taken is None
 
 
-def test_commit_and_push_says_when_the_work_went_on_top_of_someone_elses(monkeypatch):
-    """main moved while the run worked: the push was put on top of it and landed
-    ([[obsidianai-push-rebase]]). The reply says so; a push that simply landed says nothing."""
-    monkeypatch.setattr(ask_claude, "has_uncommitted_changes", lambda *a, **k: True)
+def test_a_landing_on_top_of_someone_elses_work_says_so(monkeypatch):
+    """main moved while the run worked: its work was put on top of it and landed
+    ([[obsidianai-push-rebase]]). The reply says so; a landing that simply landed says nothing."""
     landed = dict(success=True, pushed_pending=0, committed=True,
                   changes=[{"action": "create", "path": "vault/test.md"}])
     api = types.SimpleNamespace(trigger_reindex=lambda **k: None)
-    monkeypatch.setattr(ask_claude, "commit_and_push", lambda *a, **k: types.SimpleNamespace(
+    monkeypatch.setattr(ask_claude, "land_run", lambda *a, **k: (types.SimpleNamespace(
         rebased=2, message="Pushed to main, on top of 2 change(s) made elsewhere while I worked",
-        **landed))
-    _changes, note = ask_claude._commit_and_push("/w", "hi", None, api, _vaulted())
+        **landed), []))
+    _changes, note, _ = ask_claude._land_box_run(_vaulted(), _copy(), Taken(), "hi", None, api)
     assert note == "ℹ️ Pushed to main, on top of 2 change(s) made elsewhere while I worked."
-    monkeypatch.setattr(ask_claude, "commit_and_push", lambda *a, **k: types.SimpleNamespace(
-        rebased=0, message="Pushed to main", **landed))
-    assert ask_claude._commit_and_push("/w", "hi", None, api, _vaulted())[1] is None
+    monkeypatch.setattr(ask_claude, "land_run", lambda *a, **k: (types.SimpleNamespace(
+        rebased=0, message="Pushed to main", **landed), []))
+    assert ask_claude._land_box_run(_vaulted(), _copy(), Taken(), "hi", None, api)[1] is None
 
 
-def test_commit_and_push_reports_unreachable_gitlab(monkeypatch):
-    monkeypatch.setattr(ask_claude, "has_uncommitted_changes", lambda *a, **k: True)
-    monkeypatch.setattr(ask_claude, "commit_and_push", lambda *a, **k: types.SimpleNamespace(
-        success=False, pushed_pending=0, committed=True, conflict_branch=None,
+def test_a_landing_gitlab_did_not_take_is_said(monkeypatch):
+    monkeypatch.setattr(ask_claude, "land_run", lambda *a, **k: (types.SimpleNamespace(
+        success=False, pushed_pending=0, rebased=0, committed=True, conflict_branch=None,
         message="I couldn't reach GitLab to save this (Could not connect to server). "
                 "Your changes are committed here and will be pushed with the next request.",
         changes=[{"action": "create", "path": "vault/test.md"}],
-    ))
+    ), []))
     api = types.SimpleNamespace(trigger_reindex=lambda **k: pytest.fail("no reindex on a failed push"))
-    changes, note = ask_claude._commit_and_push("/w", "hi", None, api, _vaulted())
+    changes, note, _ = ask_claude._land_box_run(_vaulted(), _copy(), Taken(), "hi", None, api)
     assert changes == [{"action": "create", "path": "test.md"}]
     assert note.startswith("I couldn't reach GitLab")
 
@@ -436,15 +352,16 @@ def test_a_stopped_run_fails_the_job_with_the_reason_first(monkeypatch):
     # The room sees everything the run wrote, under the reason (Daniel 2026-09-24: "i
     # prefer to see everything"); the reason is the first line, which the hub shows.
     monkeypatch.setattr(ask_claude, "check_remote", lambda *a, **k: True)
-    monkeypatch.setattr(ask_claude, "_sync_vault", lambda profile, path, att, text: (text, None))
+    monkeypatch.setattr(ask_claude, "_sync_vault", lambda profile, path: None)
     monkeypatch.setattr(ask_claude, "_build_prompt",
                         lambda *a, **k: ("prompt", [], "sid", True, None))
+    monkeypatch.setattr(ask_claude, "_copy_for_box", _copy)
 
     def stopped(*a, **k):
         raise runner.ClaudeStopped(
             "Claude Code stopped at its 500-turn limit before finishing", "Still going.")
 
-    monkeypatch.setattr(ask_claude, "run_claude_code", stopped)
+    monkeypatch.setattr(ask_claude, "_run_in_box", stopped)
     client = types.SimpleNamespace(get_conversation=lambda conv_id: {"model": "opus"})
     job = {"id": "j1", "conversation_id": "c1", "payload": {"text": "build a deck"}}
     with pytest.raises(RuntimeError) as failed:

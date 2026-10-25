@@ -170,7 +170,7 @@ def _notes_vault(tmp_path):
 
 
 def _config():
-    return types.SimpleNamespace(recording_job_timeout=14400, claude_code_path="claude")
+    return types.SimpleNamespace(claude_code_path="claude")
 
 
 # --- a recording job ----------------------------------------------------------------------------

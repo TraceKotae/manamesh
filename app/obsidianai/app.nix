@@ -1,6 +1,6 @@
 # app/obsidianai — the estate-written half of the assistant, as nix: the Python env both inner
-# units run in, the app root they run from, and the two guard scripts as store programs. ONE
-# definition, imported by two consumers so they can never drift apart (the claude-usage mold):
+# units run in and the app root they run from. ONE definition, imported by two consumers so they
+# can never drift apart (the claude-usage mold):
 #   * container.nix — what runs on msa2 (the two units' ExecStart + cwd + PATH);
 #   * flake.nix's `obsidianai-tests` check — what the forge gate tests: the SAME env plus pytest.
 # The retired CI lane pip-installed `src/requirements.txt` on python:3.11 for the tests while the
@@ -46,32 +46,5 @@ in
     find $out -name __pycache__ -type d -prune -exec rm -rf {} +
     test -f $out/main.py && test -f $out/worker/main.py && test -d $out/db/migrations \
       && test -d $out/worker/claude/prompts
-  '';
-
-  # safe-curl and todoist: the two programs the agent's prompts send it to through its Bash tool
-  # (`_base.md`'s downloads, `daily.md`'s tasks), on the worker's PATH under exactly those names. The Dockerfile made them root-owned 0755 so the `claude` user could run
-  # but never modify them (safe-curl is the SSRF guard); a store path is that boundary made
-  # stronger — read-only for everyone, root included. The shebang is rewritten to the same
-  # interpreter the units run, so the CLI's Bash tool needs no python on PATH to reach them.
-  # The agent runs safe-curl from its own Bash with an environment of its choosing, so safe-curl
-  # runs isolated (-I: no PYTHONPATH ahead of the stdlib its check imports) and names curl by
-  # store path, not by PATH ([[obsidianai-safe-curl-one-url]]). The build fires the first: under a
-  # PYTHONPATH that shadows `ipaddress`, the no-URL exit (79) must still come back.
-  tools = pkgs.runCommand "obsidianai-tools" { } ''
-    install -Dm555 ${./src/safe_curl.py} $out/bin/safe-curl
-    install -Dm555 ${./src/todoist_cli.py} $out/bin/todoist
-    sed -i "1s|^#!.*|#!${pyEnv}/bin/python3 -I|" $out/bin/safe-curl
-    sed -i "1s|^#!.*|#!${pyEnv}/bin/python3|" $out/bin/todoist
-    sed -i 's|^CURL = "curl"$|CURL = "${pkgs.curl}/bin/curl"|' $out/bin/safe-curl
-    grep -qx "#!${pyEnv}/bin/python3 -I" $out/bin/safe-curl
-    grep -qx "#!${pyEnv}/bin/python3" $out/bin/todoist
-    grep -qx 'CURL = "${pkgs.curl}/bin/curl"' $out/bin/safe-curl
-
-    mkdir poison && echo 'raise SystemExit(99)' > poison/ipaddress.py
-    rc=0; PYTHONPATH=$PWD/poison $out/bin/safe-curl 2>/dev/null || rc=$?
-    if [ "$rc" != 79 ]; then
-      echo "safe-curl under a poisoned PYTHONPATH exited $rc, not 79 (no URL)" >&2
-      exit 1
-    fi
   '';
 }

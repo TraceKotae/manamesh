@@ -178,15 +178,16 @@ class VaultProfile(BaseModel):
       VM of its own per run, handed a copy of the vault, whose copy comes back as data — and of it
       only regular files under these paths, relative to the repository's root, are committed
       (worker/claude/handback.py; ADR-0095 §6: the chat rooms' `vault` and the root `CLAUDE.md`, a
-      headless lane the roots its handler writes, which its handler holds it inside).
-      Empty, the default, runs the agent in the worker's own container as before. research_de first
-      (Daniel, 2026-10-24: *"research first, sure. Other rooms folow"*), the headless lanes next
-      (2026-10-25, [[obsidianai-headless-in-boxes]]).
+      headless lane the roots its handler writes, which its handler holds it inside). Every
+      profile the service loads names it — `load_profiles` refuses one that does not, since the
+      worker's container runs no agent after the cutover (2026-10-25): research_de first (Daniel,
+      2026-10-24: *"research first, sure. Other rooms folow"*), the headless lanes next, then the
+      other chat rooms ([[obsidianai-headless-in-boxes]], [[obsidianai-box-cutover]]).
     - todoist: the room's box reaches Todoist through the gateway (ADR-0095 §4): each of its runs gets
       a Todoist stand-in besides its own, which opens the three calls the `todoist` command makes and
       nothing else (app/obsidianai-gateway). Only daily sets it; read by the box's launcher, through
       the profile list the flake renders (hosts/msa2/obsidianai-box/render_profiles.py), never by the
-      worker — a run still in the container uses its own token until the cutover.
+      worker.
     """
 
     # Forward/backward-compatible: an image must not crash loading a profiles
@@ -458,6 +459,15 @@ def _load_from_yaml(path: Path) -> list[VaultProfile]:
         seen_ids.add(p.id)
         if p.quartz_slug:
             seen_slugs.add(p.quartz_slug)
+    # Every run of the assistant's agent happens in the agent's box (ADR-0095; the cutover of
+    # 2026-10-25): a profile that names no box_paths would have no way to run it, since the
+    # worker's container runs none — refused here, where every profile the service loads passes.
+    unboxed = [p.id for p in profiles if not p.box_paths]
+    if unboxed:
+        raise ValueError(
+            f"profiles {unboxed} name no box_paths: every agent run happens in the agent's box "
+            "(ADR-0095), and the worker's container runs none"
+        )
     if not profiles:
         raise ValueError(
             f"vault profiles YAML at {path} is empty — at least one profile required"

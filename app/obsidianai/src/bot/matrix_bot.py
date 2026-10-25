@@ -11,9 +11,6 @@ import nio
 
 from bot.bootstrap import ensure_orchestrator_rooms
 from bot.commands import (
-    handle_allow,
-    handle_allowlist,
-    handle_disallow,
     handle_end,
     handle_end_all,
     handle_model,
@@ -715,17 +712,6 @@ class MatrixBot:
                 self.settings.worker_heartbeat_timeout,
                 vault_id=profile.id,
             )
-
-        if text_lower == "!allow" or text_lower.startswith("!allow "):
-            arg = text[len("!allow"):].strip()
-            return await handle_allow(arg, self.settings.web_allowlist_path)
-
-        if text_lower == "!disallow" or text_lower.startswith("!disallow "):
-            arg = text[len("!disallow"):].strip()
-            return await handle_disallow(arg, self.settings.web_allowlist_path)
-
-        if text_lower == "!allowlist":
-            return await handle_allowlist(self.settings.web_allowlist_path)
 
         if text_lower == "!usage":
             return await handle_usage(self.settings.claude_usage_url)

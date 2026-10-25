@@ -23,7 +23,7 @@ from handlers.transcribe import handle_transcribe
 from lanes import BOX_LOOPS, SPEECH_LANE_TYPES, TRANSCRIBE_LANE_TYPES, boxed_vaults, claude_lane_types
 from recording_scan import recording_scan_loop
 from usage_gate import UsageGate
-from vault.git_ops import TOKEN_ENV, add_local_exclude, ensure_vault, push_pending
+from vault.git_ops import TOKEN_ENV, ensure_vault, push_pending
 from vault_profiles import ReadOnlyMount, VaultProfile
 
 logger = logging.getLogger(__name__)
@@ -57,23 +57,18 @@ _shutdown = threading.Event()
 
 
 def _setup_read_only_mount(profile: VaultProfile, mount: ReadOnlyMount) -> None:
-    """Clone (or pull) a read-only mirror at mount.local_path and symlink
-    it into the agent's working directory at mount.mount_into.
+    """Clone (or pull) a read-only mirror at mount.local_path: what a chat run's copy of the
+    mount is cut from (handlers/ask_claude.py `_copy_for_box`) and a recording job's transcript
+    is read from (handlers/recording.py `_transcript_for_box`). It lives outside the writable
+    vault, so it survives `git status` and `git clean`.
 
-    The result is that the agent's cwd (profile.agent_cwd — the clone root, or
-    content_subdir under it) has a directory entry like `_player/` that points
-    at the cloned mirror, so Claude can read it as part of its cwd. The
-    mount.local_path lives outside the writable vault so it survives
-    `git status` and `git clean`.
-
-    The symlink is idempotent: if it already exists and points at the
-    correct target, no-op. If it points at the wrong target, recreate.
-    If a non-symlink file/dir blocks the path, refuse loudly rather than
-    deleting it.
+    Until the cutover (2026-10-25, ADR-0095) the worker also linked the mirror into the clone at
+    mount_into, for the agent that ran in this container; no run reads that link any more. A link
+    this worker made — inside the clone, pointing at this mirror — is removed here; anything else
+    at that path was never ours and is left alone, named in the journal.
     """
-    # 1. Clone or pull the read-only mirror. A config mirror passes a
-    # least-privilege read token (git_token_env) and sparse_exclude so secret
-    # files never materialise; the player book uses the defaults.
+    # A config mirror passes a least-privilege read token (git_token_env) and sparse_exclude so
+    # secret files never materialise; the player book uses the defaults.
     mount_local = str(mount.local_path)
     logger.info(
         "Ensuring read-only mount %s at %s", mount.git_url, mount_local
@@ -85,42 +80,16 @@ def _setup_read_only_mount(profile: VaultProfile, mount: ReadOnlyMount) -> None:
         sparse_exclude=tuple(mount.sparse_exclude),
     )
 
-    # 2. Resolve the symlink path inside the agent's cwd, and keep it out of
-    # the writable vault's git (never committed, pushed, or Quartz-published)
-    # regardless of the upstream .gitignore.
-    link_path, exclude = profile.mount_link(mount)
-    if exclude:
-        add_local_exclude(str(profile.worker_vault_path), exclude)
-        # A link the pre-content_subdir worker left at the clone root (the same
-        # name, one level up) is stale once the cwd moved: drop it so nothing
-        # keeps reading a mirror from the wrong place.
-        legacy = profile.worker_vault_path / mount.mount_into
-        if profile.content_subdir and legacy != link_path and legacy.is_symlink():
-            legacy.unlink()
-            logger.info("Removed stale clone-root mount symlink %s", legacy)
-    target = mount.local_path
-
-    # 3. Create the parent dir if needed (e.g. for mount_into=foo/_player)
-    link_path.parent.mkdir(parents=True, exist_ok=True)
-
-    # 4. Idempotent symlink creation
-    if link_path.is_symlink():
-        try:
-            current_target = os.readlink(link_path)
-        except OSError:
-            current_target = None
-        if current_target and Path(current_target).resolve() == target.resolve():
-            return  # already correct
-        link_path.unlink()
-    elif link_path.exists():
-        raise RuntimeError(
-            f"refusing to replace non-symlink at {link_path} "
-            f"(read-only mount target was {target})"
-        )
-
-    link_path.symlink_to(target, target_is_directory=True)
-    logger.info("Symlinked %s -> %s", link_path, target)
-
+    link_path, _exclude = profile.mount_link(mount)
+    clone = profile.worker_vault_path
+    for stale in dict.fromkeys((link_path, clone / mount.mount_into)):
+        if not stale.is_relative_to(clone) or not (stale.is_symlink() or stale.exists()):
+            continue
+        if stale.is_symlink() and Path(os.readlink(stale)).resolve() == mount.local_path.resolve():
+            stale.unlink()
+            logger.info("Removed the read-only mount link %s, which no run reads since the cutover", stale)
+        else:
+            logger.warning("Left %s alone: it is not the mount link this worker made", stale)
 
 def main() -> None:
     settings = Settings()
@@ -149,11 +118,10 @@ def main() -> None:
         len(profiles), ", ".join(p.id for p in profiles),
     )
 
-    # Ensure each profile's full clone is available before processing jobs.
-    # The worker uses these as cwd for Claude Code. Failures here are
-    # tolerated (lazy retry on first job for that vault). Read-only mounts
-    # are also cloned and symlinked into the writable vault here so Claude
-    # can read them as part of its working directory.
+    # Ensure each profile's full clone is available before processing jobs: a run's copy is cut
+    # from it, and its work lands there. Failures here are tolerated (lazy retry on first job for
+    # that vault). Read-only mounts' mirrors are cloned here too — a run's copy of its mounts is
+    # cut from them.
     for profile in profiles:
         worker_path = str(profile.worker_vault_path)
         logger.info(
@@ -267,14 +235,15 @@ def main() -> None:
     logger.info("Heartbeat thread started (interval=%ds)", settings.heartbeat_interval)
 
     logger.info(
-        "Worker started, polling %s every %ds (claude lane: %s — boxed vaults %s in %d loops, every "
-        "other vault in this container's loop | transcription lane: %s | speech lane: %s)",
+        "Worker started, polling %s every %ds (claude lane: %s — boxed vaults %s in %d loops; this "
+        "container's loop runs no agent | transcription lane: %s | speech lane: %s)",
         settings.bee1_api_url, settings.poll_interval, ", ".join(CLAUDE_LANE_TYPES),
         ", ".join(boxed) or "none", len(box_threads),
         ", ".join(TRANSCRIBE_LANE_TYPES), ", ".join(SPEECH_LANE_TYPES),
     )
-    # The container's loop: every claude-lane job of the vaults whose agent still runs here, one
-    # at a time as before, the drain of `!end`'s marks between them.
+    # The container's loop runs no agent since the cutover (every profile names box_paths): it drains
+    # `!end`'s marks and a dead job's (box_ends.py), and fails by name a job of a vault no profile
+    # names.
     polling_loop(
         client, settings, profiles, HANDLERS, _shutdown,
         usage_gate=usage_gate, job_types=CLAUDE_LANE_TYPES, lane="claude",

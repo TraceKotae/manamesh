@@ -1994,8 +1994,8 @@
         # the container's two units run (app/obsidianai/app.nix — one definition, two consumers)
         # plus pytest. The CI lane ran it on python:3.11 while the image ran 3.14; this runs it
         # on the interpreter the box runs. Hermetic: NO network, NO model — the whisper
-        # anti-hallucination filter, safe-curl's SSRF predicate (the 100.64.0.0/10 mesh block is
-        # load-bearing), vault-profile validation, prompt assembly, the usage-gate verdicts, the
+        # anti-hallucination filter, the box's hand-back rules (what a run's copy may bring back
+        # into the clone), vault-profile validation, prompt assembly, the usage-gate verdicts, the
         # lanes, the recording queue — and each lane's tool offer, read from the CLI the worker
         # runs: logged out, it prints its init event (the offered tools) before it refuses, so a
         # press that moves claude-code to a version where --tools means something else reds here
@@ -2067,8 +2067,11 @@
         #   * a missing NAT member is a container with no way to the control plane;
         #   * the memory sweep gone means a CLI that stopped honouring the runner's auto-memory
         #     switch would keep what it wrote ([[obsidianai-auto-memory-off]]);
-        #   * poppler-utils off the worker's PATH means the CLI refuses every page-range PDF read
-        #     (pdftoppm) and no law gets its pdftotext copy ([[obsidianai-research-room]]).
+        #   * no agent runs in this container since the cutover (ADR-0095, 2026-10-25): a tool on
+        #     the worker's PATH beyond what the worker runs itself is the old way coming back (the
+        #     agent's tools are its box's — app/obsidianai-box/toolbox.nix, held by its self-test);
+        #     a Todoist token in the env file is a copy the gateway's no longer is the only one of;
+        #     and the transcript sweep gone would leave an agent's run here unremoved.
         obsidianai-invariants =
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
@@ -2123,8 +2126,18 @@
               ++ nixpkgs.lib.optional (!(builtins.elem "netbird-obsidianai.service" api.after))
                 "the api no longer orders after netbird — a stop would take the mesh down first and the api's shutdown could wait on Matrix sends past nspawn's timeout"
               ++ nixpkgs.lib.optional
-                (!(builtins.any (q: nixpkgs.lib.getName q == "poppler-utils") worker.path))
-                "poppler-utils is not on the worker's PATH — the CLI refuses page-range PDF reads (pdftoppm) and the laws get no text copy (pdftotext)";
+                # what the worker runs itself, and the five NixOS puts on every service's path
+                (nixpkgs.lib.subtractLists [ "claude-code" "git" "git-lfs" "ffmpeg"
+                                             "coreutils" "findutils" "gnugrep" "gnused" "systemd" ]
+                   (map nixpkgs.lib.getName worker.path) != [ ])
+                "the worker's PATH carries more than the one-turn calls' CLI, git, git-lfs, ffmpeg and NixOS's own five — no agent runs in the container since the cutover, and its tools are its box's"
+              ++ nixpkgs.lib.optional
+                (nixpkgs.lib.hasInfix "TODOIST" ctr.sops.templates."obsidianai-app.env".content
+                   || ctr.sops.secrets ? obsidianai_todoist_token)
+                "the container renders a Todoist token again — the gateway's copy is the only one since the cutover"
+              ++ nixpkgs.lib.optional
+                (!(builtins.elem "R /home/claude/.claude/projects/-data-vaults-*" ctr.systemd.tmpfiles.rules))
+                "the container no longer sweeps the agent's transcripts from its runs here — no agent runs here, and anything that looks like one goes";
           in
           pkgs.runCommand "obsidianai-invariants"
             { env.PROBLEMS = nixpkgs.lib.concatStringsSep "\n  - " problems; } ''
@@ -2133,7 +2146,7 @@
               echo "  - $PROBLEMS" >&2
               exit 1
             fi
-            echo "ok: pod retired, secrets from in-container sops, :8100 on wt0 only, CLI from nixpkgs, /data bind + uid 1000 lockstep, the tie on both units, the api after netbird, NAT member, memory swept, poppler on the worker"
+            echo "ok: pod retired, secrets from in-container sops, :8100 on wt0 only, CLI from nixpkgs, /data bind + uid 1000 lockstep, the tie on both units, the api after netbird, NAT member, memory swept, no agent's tool or Todoist token in the container, its transcripts swept"
             touch $out
           '';
 

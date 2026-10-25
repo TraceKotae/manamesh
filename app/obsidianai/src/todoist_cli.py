@@ -2,8 +2,7 @@
 """todoist — CLI wrapper for Todoist's API (v1).
 
 The daily room's agent lists, creates and closes Todoist tasks with it. It is a
-store program on the worker's PATH in the obsidianai container (app.nix), and in
-the agent's box (app/obsidianai-box/toolbox.nix) — where TODOIST_API_TOKEN is the
+store program in the agent's box (app/obsidianai-box/toolbox.nix) — where TODOIST_API_TOKEN is the
 run's Todoist stand-in and TODOIST_API_BASE the gateway on the box's loopback,
 which holds the real token and lets these three calls through and nothing else
 (ADR-0095 §4, [[obsidianai-gateway-todoist]]). Reads the token from
@@ -57,7 +56,7 @@ def _opener():
     and its one way out is the sandbox's proxy, which connects to the box's loopback itself (measured
     in a daily box on msa2, 2026-10-25). So for an address on loopback that proxy is asked even though
     the sandbox's NO_PROXY names loopback, and the login in its URL is sent as curl sends it. Anywhere
-    else — the container, Todoist's own address — urllib as it reads the environment."""
+    else — Todoist's own address, a run by hand — urllib as it reads the environment."""
     proxy = os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy") or ""
     if urlsplit(API_BASE).hostname not in ("127.0.0.1", "localhost") or not proxy:
         return build_opener(), {}
