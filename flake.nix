@@ -665,6 +665,10 @@
               env.SQUID_CONF = "${./app/obsidianai-squid/config/squid.conf}";
               env.NGINX_CONF = "${./app/obsidianai-gateway/config/nginx.conf}";
               env.FORWARD_CONF = "${./app/obsidianai-gateway/config/forward.conf}";
+              env.TODOIST_CONF = "${./app/obsidianai-gateway/config/todoist.conf}";
+              # what the gateway's pod makes before it starts, as msa2 renders it
+              env.OBSIDIANAI_GATEWAY_PRESTART =
+                self.nixosConfigurations.msa2.config.systemd.services.manamesh-pod-obsidianai-gateway.preStart;
               env.UPSTREAM_PY = "${./hosts/msa2/obsidianai-doors/stand_in_api.py}";
             } ''
             cd ${./hosts/msa2/obsidianai-doors}

@@ -19,31 +19,38 @@ asks the same and more, as root on msa2, of the doors as declared:
              written while it runs is honoured (a GET answered 403 — listed, and refused for its
              method — where an unlisted one gets 401), and refused again once dropped. Nothing of
              this look is ever sent to the API.
-  THE TOKEN  of a subscription token's shape; the gateway's copy the same as sops renders it now,
-             0400 to the gateway's uid alone; in no other file under the doors' folders, not in
-             docker's record of either seat, not in any of their processes' environment or command
-             line; the gateway's uid and squid's owned by no account and run by nothing else; the
-             copy refused through /proc/<pid>/root to uid 1000 and 65534. TLS from the gateway's own
-             network to the API verifies — no token sent.
+  TODOIST    the daily room's three calls ([[obsidianai-gateway-todoist]]): no stand-in and one it
+             does not list, 401; a run's model stand-in, 401 — it never opens Todoist. A Todoist
+             stand-in written while it runs is honoured (DELETE /todoist/api/v1/tasks answered 403 —
+             listed, and refused for its method), opens neither the model's door (401) nor a Todoist
+             path but the three (403) nor close by GET (403), and is refused again once dropped.
+             Nothing of this look is ever sent to Todoist.
+  THE TOKENS the subscription token of its shape, the Todoist token of a word nginx reads as written;
+             each copy the same as sops renders it now, 0400 to the gateway's uid alone; in no other
+             file under the doors' folders, not in docker's record of either seat, not in any of their
+             processes' environment or command line; the gateway's uid and squid's owned by no account
+             and run by nothing else; each copy refused through /proc/<pid>/root to uid 1000 and 65534.
+             TLS from the gateway's own network to the API and to Todoist verifies — no token sent.
   REACH      nothing but msa2's own host reaches either door: a throwaway seat on docker's default
              bridge and the obsidianai container's own network both go unanswered, while msa2 is
              answered.
 
-The look writes a name and password of its own into squid's file, and a stand-in of its own into the
-gateway's map, the way the box's launcher does for each run (./doors_files.py), and drops both
-before it ends — so the path that hands a run its credentials is fired on every look.
+The look writes a name and password of its own into squid's file, and a stand-in of its own into each
+of the gateway's two maps, the way the box's launcher does for a run (./doors_files.py), and drops
+them before it ends — so the path that hands a run its credentials is fired on every look.
 
 THREE ANSWERS, never two (CLAUDE.md). A row that is red is red at once. A row that could not look —
 docker did not run the seat, the public web answered nobody, a log line never came — holds the row's
 last push for DEFER_S, then reds it by name. The row's heartbeat (control/watchpi/gatus/config.yaml)
 is the bound on a check that does not run at all.
 
-NEVER PRINTED, anywhere: the token, a stand-in, a password, a hash — and the router's addresses,
+NEVER PRINTED, anywhere: either token, a stand-in, a password, a hash — and the router's addresses,
 which each row names by their place on squid's list.
 
 WHAT THIS CANNOT SEE, named: that a box reaches the doors at all (the box's relays — its own
 self-test, ../obsidianai-box/box_check.py); that the API answers a stand-in's POST (that would spend the subscription — the rig did
-it once, session 13); a name that answers differently the second time (the rig's 1u.ms row — a third
+it once, session 13), or Todoist a Todoist stand-in's call (that would read or change Daniel's tasks —
+session 28 did it once, before its merge); a name that answers differently the second time (the rig's 1u.ms row — a third
 party's DNS has no place in a look every 15 minutes); and the mesh's side, which has no path to a
 pod with no peer. Rotated logs that logrotate has compressed are not swept for the token.
 """
@@ -67,9 +74,13 @@ ROUTER_FRESH_S = 900     # D3: red once the router's list is 15 minutes old
 CHECK_NAME = "doors-check"
 KNOCK_NAME = "obsidianai-doors-knock"
 TOKEN_SHAPE = re.compile(r"sk-ant-oat01-[A-Za-z0-9_-]{20,}\Z")
+# Todoist's token, as nginx must read it inside "Bearer …" — no quote, backslash, $, ; or space
+TODOIST_SHAPE = re.compile(r"[A-Za-z0-9_-]{20,256}\Z")
 PUBLIC = "https://example.com/"
 PUBLIC_V6 = "https://[2606:4700:4700::1111]/"
 API_HOST = "api.anthropic.com"
+TODOIST_HOST = "api.todoist.com"
+TODOIST_TASKS = "/todoist/api/v1/tasks"
 
 # Refused by squid before it connects, every one: label, url.
 LITERALS = (
@@ -434,6 +445,13 @@ def look_gateway(a, rows, run=run, sleep=time.sleep):
         else:
             rows.red("gateway-standin-other-path", "the gateway, a listed stand-in, GET /v1/models: "
                      "wanted 403, got %s" % got)
+        got = via_gateway(base, "GET", TODOIST_TASKS, standin, run=run)
+        if got == "401":
+            rows.ok("the gateway, a listed model stand-in, GET %s: 401 — it never opens Todoist"
+                    % TODOIST_TASKS)
+        else:
+            rows.red("todoist-by-model-standin", "the gateway, a listed model stand-in, GET %s: wanted "
+                     "401, got %s" % (TODOIST_TASKS, got))
     else:
         rows.red("gateway-standin-not-listed", "the gateway: a stand-in written while it runs is not "
                  "listed after %s s (answered %s) — the reload did not happen" % (secs, got))
@@ -445,7 +463,52 @@ def look_gateway(a, rows, run=run, sleep=time.sleep):
     else:
         rows.red("gateway-standin-not-dropped", "the gateway: a dropped stand-in still answered %s "
                  "after %s s" % (got, secs))
+    look_todoist(a, rows, base, run=run, sleep=sleep)
     return True
+
+
+def look_todoist(a, rows, base, run=run, sleep=time.sleep):
+    """The Todoist calls' rows ([[obsidianai-gateway-todoist]]). Nothing here reaches Todoist: every
+    answer wanted is one nginx gives before it sends anything."""
+    for tok, what in ((None, "no stand-in"),
+                      ("doors-check-unlisted-" + secrets.token_hex(8), "a stand-in it does not list")):
+        got = via_gateway(base, "GET", TODOIST_TASKS, tok, run=run)
+        if got == "401":
+            rows.ok("the gateway, Todoist, %s, GET %s: 401" % (what, TODOIST_TASKS))
+        else:
+            rows.red("todoist-%s-%s" % ("no-standin" if tok is None else "unlisted", got),
+                     "the gateway, Todoist, %s, GET %s: wanted 401, got %s" % (what, TODOIST_TASKS, got))
+
+    standin = "doors-check-todoist-" + secrets.token_hex(24)
+    doors_files.set_standin(a.todoist_standins, CHECK_NAME, standin, a.gateway_uid, a.gateway_uid)
+    got, secs = wait_for(lambda: via_gateway(base, "DELETE", TODOIST_TASKS, standin, run=run), "403",
+                         sleep=sleep)
+    if got == "403":
+        rows.ok("the gateway: a Todoist stand-in written while it runs is listed after %s s (DELETE 403, "
+                "its method refused; nothing sent to Todoist)" % secs)
+        for method, path, code, key, what in (
+                ("GET", "/v1/messages", "401", "todoist-standin-model-door", "the model's door"),
+                ("GET", "/todoist/api/v1/projects", "403", "todoist-standin-other-path",
+                 "a Todoist path but the room's three"),
+                ("GET", TODOIST_TASKS + "/0/close", "403", "todoist-standin-close-by-get",
+                 "close by GET")):
+            got = via_gateway(base, method, path, standin, run=run)
+            if got == code:
+                rows.ok("the gateway, a listed Todoist stand-in, %s %s (%s): %s" % (method, path, what, code))
+            else:
+                rows.red(key, "the gateway, a listed Todoist stand-in, %s %s (%s): wanted %s, got %s"
+                         % (method, path, what, code, got))
+    else:
+        rows.red("todoist-standin-not-listed", "the gateway: a Todoist stand-in written while it runs is "
+                 "not listed after %s s (answered %s) — the reload did not happen" % (secs, got))
+    doors_files.drop_standin(a.todoist_standins, CHECK_NAME, a.gateway_uid, a.gateway_uid)
+    got, secs = wait_for(lambda: via_gateway(base, "DELETE", TODOIST_TASKS, standin, run=run), "401",
+                         sleep=sleep)
+    if got == "401":
+        rows.ok("the gateway: the Todoist stand-in dropped is refused again after %s s" % secs)
+    else:
+        rows.red("todoist-standin-not-dropped", "the gateway: a dropped Todoist stand-in still answered "
+                 "%s after %s s" % (got, secs))
 
 
 def container_seat(name, run=run):
@@ -475,59 +538,79 @@ def in_seat(pid, seat_id):
         return None
 
 
-def look_token(a, rows, run=run):
-    try:
-        with open(a.token_file, encoding="utf-8") as fh:
-            token = fh.read().strip()
-    except OSError:
-        token = ""
-    if not token:
-        rows.red("token-unread", "the token: %s holds nothing — the gateway has none" % a.token_file)
-        return
-    if TOKEN_SHAPE.match(token):
-        rows.ok("the token: a subscription token's shape, nothing nginx would read differently")
-    else:
-        rows.red("token-shape", "the token: not a subscription token's shape (sk-ant-oat01-…) — a "
-                 "stand-in or a placeholder, or a character nginx would read differently")
+def secrets_of(a):
+    """The gateway's two tokens, each as the look sweeps it: (its rows' key prefix, its name in a row,
+    the file sops renders it to, the nginx line sops renders, the gateway's copy of that line, the
+    shape it must have, the shape's words, the host its TLS is verified against)."""
+    return (("token", "the token", a.token_file, a.rendered, a.secret_copy, TOKEN_SHAPE,
+             "a subscription token's shape, nothing nginx would read differently", API_HOST),
+            ("todoist-token", "the Todoist token", a.todoist_token_file, a.todoist_rendered,
+             a.todoist_secret_copy, TODOIST_SHAPE, "a word nginx reads as written", TODOIST_HOST))
 
+
+def look_copy(rows, key, name, token, shape, shape_words, rendered_path, copy_path, gateway_uid):
+    """One token's own file and the gateway's copy of its line."""
+    if shape.match(token):
+        rows.ok("%s: %s" % (name, shape_words))
+    else:
+        rows.red("%s-shape" % key, "%s: not %s — a placeholder, or a character nginx would read "
+                 "differently" % (name, shape_words))
     try:
-        st_dir, st = os.stat(os.path.dirname(a.secret_copy)), os.stat(a.secret_copy)
-        with open(a.secret_copy, encoding="utf-8") as fh:
+        st_dir, st = os.stat(os.path.dirname(copy_path)), os.stat(copy_path)
+        with open(copy_path, encoding="utf-8") as fh:
             copy = fh.read()
-        with open(a.rendered, encoding="utf-8") as fh:
+        with open(rendered_path, encoding="utf-8") as fh:
             rendered = fh.read()
     except OSError as exc:
-        rows.red("token-copy-unread", "the gateway's copy: %s" % type(exc).__name__)
+        rows.red("%s-copy-unread" % key, "the gateway's copy of %s: %s" % (name, type(exc).__name__))
+        return
+    modes = (oct(st_dir.st_mode & 0o7777), st_dir.st_uid, oct(st.st_mode & 0o7777), st.st_uid)
+    if modes != ("0o500", gateway_uid, "0o400", gateway_uid):
+        rows.red("%s-copy-mode" % key, "the gateway's copy of %s: wanted its folder 0500 and itself 0400, "
+                 "both uid %d — read %s" % (name, gateway_uid, modes))
+    elif copy != rendered:
+        rows.red("%s-copy-stale" % key, "the gateway's copy of %s differs from what sops renders now — a "
+                 "rotation the pod has not restarted over" % name)
     else:
-        modes = (oct(st_dir.st_mode & 0o7777), st_dir.st_uid, oct(st.st_mode & 0o7777), st.st_uid)
-        if modes != ("0o500", a.gateway_uid, "0o400", a.gateway_uid):
-            rows.red("token-copy-mode", "the gateway's copy: wanted its folder 0500 and itself 0400, "
-                     "both uid %d — read %s" % (a.gateway_uid, modes))
-        elif copy != rendered:
-            rows.red("token-copy-stale", "the gateway's copy differs from what sops renders now — a "
-                     "rotation the pod has not restarted over")
-        else:
-            rows.ok("the gateway's copy: the token's line as sops renders it now, 0400 to uid %d "
-                    "alone, in memory" % a.gateway_uid)
+        rows.ok("the gateway's copy of %s: its line as sops renders it now, 0400 to uid %d alone, in "
+                "memory" % (name, gateway_uid))
 
-    hits, unread = files_holding(a.door_dir, token)
-    others = [p for p in hits if p != a.secret_copy]
-    if others:
-        rows.red("token-in-other-file", "files under the doors' folders that hold the token, besides "
-                 "the copy: %s" % " ".join(others))
-    elif unread:
-        rows.unread("token-files-unread", "files under the doors' folders that could not be read: %s"
-                    % " ".join(unread))
-    else:
-        rows.ok("files under the doors' folders that hold the token: the gateway's copy alone")
+
+def look_token(a, rows, run=run):
+    tokens = []     # (key, name, token, copy path) of each token that could be read
+    for key, name, token_file, rendered, copy, shape, words, _host in secrets_of(a):
+        try:
+            with open(token_file, encoding="utf-8") as fh:
+                token = fh.read().strip()
+        except OSError:
+            token = ""
+        if not token:
+            rows.red("%s-unread" % key, "%s: %s holds nothing — the gateway has none" % (name, token_file))
+            continue
+        look_copy(rows, key, name, token, shape, words, rendered, copy, a.gateway_uid)
+        tokens.append((key, name, token, copy))
+
+    for key, name, token, copy in tokens:
+        hits, unread = files_holding(a.door_dir, token)
+        others = [p for p in hits if p != copy]
+        if others:
+            rows.red("%s-in-other-file" % key, "files under the doors' folders that hold %s, besides its "
+                     "copy: %s" % (name, " ".join(others)))
+        elif unread:
+            rows.unread("%s-files-unread" % key, "files under the doors' folders that could not be read: %s"
+                        % " ".join(unread))
+        else:
+            rows.ok("files under the doors' folders that hold %s: the gateway's copy alone" % name)
 
     rc, out, _ = run(["docker", "inspect", a.squid_container, a.gateway_container], 30)
     if rc != 0 or not out.strip():
         rows.unread("docker-record-unread", "docker's record of the two seats: unread")
-    elif token in out:
-        rows.red("token-in-docker-record", "the token is in docker's record of a seat")
     else:
-        rows.ok("docker's record of either seat — environment, command, mounts: no token")
+        for key, name, token, _copy in tokens:
+            if token in out:
+                rows.red("%s-in-docker-record" % key, "%s is in docker's record of a seat" % name)
+            else:
+                rows.ok("docker's record of either seat — environment, command, mounts: not %s" % name)
 
     for door, uid, container in (("squid", a.squid_uid, a.squid_container),
                                  ("gateway", a.gateway_uid, a.gateway_container)):
@@ -554,58 +637,63 @@ def look_token(a, rows, run=run):
         else:
             rows.ok("uid %d: no account on msa2, and its %d process(es) all in the %s's seat"
                     % (uid, len(alive), door))
-        held = []
-        for pid in alive:
-            for part in ("environ", "cmdline"):
-                try:
-                    with open("/proc/%d/%s" % (pid, part), "rb") as fh:
-                        if token.encode("utf-8") in fh.read():
-                            held.append("%d/%s" % (pid, part))
-                except OSError:
-                    pass
-        if held:
-            rows.red("token-in-process", "the %s's processes hold the token: %s" % (door, " ".join(held)))
-        else:
-            rows.ok("the %s's %d process(es): no token in an environment or a command line"
-                    % (door, len(alive)))
+        for key, name, token, _copy in tokens:
+            held = []
+            for pid in alive:
+                for part in ("environ", "cmdline"):
+                    try:
+                        with open("/proc/%d/%s" % (pid, part), "rb") as fh:
+                            if token.encode("utf-8") in fh.read():
+                                held.append("%d/%s" % (pid, part))
+                    except OSError:
+                        pass
+            if held:
+                rows.red("%s-in-process" % key, "the %s's processes hold %s: %s" % (door, name, " ".join(held)))
+            else:
+                rows.ok("the %s's %d process(es): %s in no environment or command line"
+                        % (door, len(alive), name))
 
     seat = container_seat(a.gateway_container, run=run)
     pids = [seat[1]] if seat else []
     if pids:
-        p = "/proc/%d/root/secret/auth.conf" % pids[0]
-        for uid, want in ((a.gateway_uid, True), (1000, False), (65534, False)):
-            rc, _o, _e = run(["setpriv", "--reuid", str(uid), "--regid", str(uid), "--clear-groups",
-                              "test", "-r", p], 10)
-            if rc is None or rc > 1:
-                rows.unread("proc-root-unread", "the copy through /proc/<pid>/root: setpriv could not try")
-            elif (rc == 0) == want:
-                rows.ok("the copy through /proc/<pid>/root as uid %d: %s" % (
-                    uid, "readable — why that uid has no account or process on msa2" if want else "refused"))
-            else:
-                rows.red("token-readable-as-%d" % uid if not want else "proc-root-moved",
-                         "the copy through /proc/<pid>/root as uid %d: %s" % (
-                             uid, "readable" if not want else "refused — the copy is not where the seat reads it"))
+        for key, name, _file, _rendered, copy, _shape, _words, _host in secrets_of(a):
+            p = "/proc/%d/root/secret/%s" % (pids[0], os.path.basename(copy))
+            for uid, want in ((a.gateway_uid, True), (1000, False), (65534, False)):
+                rc, _o, _e = run(["setpriv", "--reuid", str(uid), "--regid", str(uid), "--clear-groups",
+                                  "test", "-r", p], 10)
+                prefix = "" if key == "token" else key + "-"
+                if rc is None or rc > 1:
+                    rows.unread("%sproc-root-unread" % prefix, "the copy of %s through /proc/<pid>/root: "
+                                "setpriv could not try" % name)
+                elif (rc == 0) == want:
+                    rows.ok("the copy of %s through /proc/<pid>/root as uid %d: %s" % (
+                        name, uid, "readable — why that uid has no account or process on msa2" if want else "refused"))
+                else:
+                    rows.red("%s-readable-as-%d" % (key, uid) if not want else "%sproc-root-moved" % prefix,
+                             "the copy of %s through /proc/<pid>/root as uid %d: %s" % (
+                                 name, uid, "readable" if not want else "refused — the copy is not where the seat reads it"))
 
-    try:
-        api_ip = socket.getaddrinfo(API_HOST, 443, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
-    except OSError:
-        api_ip = None
-    if not api_ip or not pids:
-        rows.unread("api-tls-unread", "TLS to the API: %s" % ("msa2 could not resolve it" if not api_ip
-                                                               else "no gateway process to enter"))
-        return
-    tls = ["openssl", "s_client", "-brief", "-connect", "%s:443" % api_ip, "-servername", API_HOST,
-           "-verify_return_error", "-CAfile", a.ca_file]
-    rc, out, err = run(["nsenter", "--net=/proc/%d/ns/net" % pids[0], "--"] + tls, 30, stdin="")
-    if rc == 0 and "Verification: OK" in out + err:
-        rows.ok("TLS from the gateway's own network to %s: verified — no token sent" % API_HOST)
-    else:
-        rc2, out2, err2 = run(tls, 30, stdin="")
-        if rc2 == 0 and "Verification: OK" in out2 + err2:
-            rows.red("api-tls-from-gateway", "TLS to %s fails from the gateway's network (openssl %s) "
-                     "and verifies from msa2" % (API_HOST, rc))
+    for key, host in (("api", API_HOST), ("todoist", TODOIST_HOST)):
+        try:
+            ip = socket.getaddrinfo(host, 443, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
+        except OSError:
+            ip = None
+        if not ip or not pids:
+            rows.unread("%s-tls-unread" % key, "TLS to %s: %s" % (host, "msa2 could not resolve it" if not ip
+                                                                    else "no gateway process to enter"))
+            continue
+        tls = ["openssl", "s_client", "-brief", "-connect", "%s:443" % ip, "-servername", host,
+               "-verify_return_error", "-CAfile", a.ca_file]
+        rc, out, err = run(["nsenter", "--net=/proc/%d/ns/net" % pids[0], "--"] + tls, 30, stdin="")
+        if rc == 0 and "Verification: OK" in out + err:
+            rows.ok("TLS from the gateway's own network to %s: verified — no token sent" % host)
         else:
-            rows.unread("api-away", "TLS to %s: fails from the gateway's network and from msa2" % API_HOST)
+            rc2, out2, err2 = run(tls, 30, stdin="")
+            if rc2 == 0 and "Verification: OK" in out2 + err2:
+                rows.red("%s-tls-from-gateway" % key, "TLS to %s fails from the gateway's network (openssl "
+                         "%s) and verifies from msa2" % (host, rc))
+            else:
+                rows.unread("%s-away" % key, "TLS to %s: fails from the gateway's network and from msa2" % host)
 
 
 def look_reach(a, rows, run=run):
@@ -652,6 +740,7 @@ def look(a, state_path, push_url, gatus_token, now=None, run=run, post=None):
     log = SquidLog(a.squid_log, CHECK_NAME)
     try:
         doors_files.drop_standin(a.standins, CHECK_NAME, a.gateway_uid, a.gateway_uid)
+        doors_files.drop_standin(a.todoist_standins, CHECK_NAME, a.gateway_uid, a.gateway_uid)
         doors_files.set_login(a.logins, CHECK_NAME, apr1(password, run=run), 0, a.squid_uid)
         look_squid(a, rows, (CHECK_NAME, password), log, now, run=run)
         look_gateway(a, rows, run=run)
@@ -660,6 +749,7 @@ def look(a, state_path, push_url, gatus_token, now=None, run=run, post=None):
     finally:
         doors_files.drop_login(a.logins, CHECK_NAME, 0, a.squid_uid)
         doors_files.drop_standin(a.standins, CHECK_NAME, a.gateway_uid, a.gateway_uid)
+        doors_files.drop_standin(a.todoist_standins, CHECK_NAME, a.gateway_uid, a.gateway_uid)
     kind, text, unread_since = verdict(rows, load_unread(state_path), now)
     save_unread(state_path, unread_since)
     if kind != "hold":
@@ -703,12 +793,16 @@ def parser():
     ap.add_argument("--host-address", default="", help="msa2's own LAN address, refused as a target")
     ap.add_argument("--logins", required=True, help="squid's file of run names")
     ap.add_argument("--standins", required=True, help="the gateway's map of run stand-ins")
+    ap.add_argument("--todoist-standins", required=True, help="the gateway's map of Todoist stand-ins")
     ap.add_argument("--squid-log", required=True)
     ap.add_argument("--router-list", required=True)
     ap.add_argument("--router-state", required=True)
     ap.add_argument("--token-file", required=True, help="the token as sops renders it, root's")
     ap.add_argument("--rendered", required=True, help="the nginx line sops renders")
     ap.add_argument("--secret-copy", required=True, help="the gateway's copy of that line")
+    ap.add_argument("--todoist-token-file", required=True, help="the Todoist token as sops renders it, root's")
+    ap.add_argument("--todoist-rendered", required=True, help="the Todoist token's nginx line, as sops renders it")
+    ap.add_argument("--todoist-secret-copy", required=True, help="the gateway's copy of that line")
     ap.add_argument("--door-dir", action="append", required=True, help="a folder of the doors' own")
     ap.add_argument("--ca-file", required=True)
     ap.add_argument("--knock-image", required=True, help="an image already in docker, with busybox")

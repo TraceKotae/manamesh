@@ -312,3 +312,17 @@ the subscription, and everything it reads goes to Anthropic (ADR-0030).
   in the box read-only at a share, are not built here. Its failure signal is the job's own: a failed
   headless job fails by name on the wall and in recording-stats, stays pending, and the scanner retries
   and escalates after three; the gate's suite fires each refusal (`tests/test_headless_in_box.py`).
+- **§4's Todoist — session 28, 2026-10-25** ([[obsidianai-gateway-todoist]]). The gateway holds a copy of
+  today's Todoist token (`todoist_token` in its sops file; Daniel: *"without a new credential"*) and lets
+  the daily room's three calls through with it — list, create, close (`config/nginx.conf`) — for a
+  stand-in of a list of its own (`todoist.map`), which the launcher writes for a run whose profile names
+  `todoist: true` (daily alone) and drops at its cleanup; anything else is refused before it is sent,
+  and a run's model stand-in opens no Todoist call nor a Todoist stand-in the model's door. The `todoist`
+  command is in the box's toolbox: its token there is the run's Todoist stand-in, which the agent's Bash
+  may hold — it opens the three calls and nothing else — and it reaches the gateway through Claude Code's
+  Bash sandbox's own proxy, which connects to the box's loopback itself (measured on msa2 this day). The
+  container keeps its own copy and command until the cutover. Its failure signals: the doors' row
+  (`obsidianai-doors-check`, a Todoist stand-in of its own written, listed and dropped on every look, the
+  token's copy swept as the subscription token's is) and the box's (each self-test's Todoist refusals);
+  no check calls Todoist with the token, so a token Todoist stops taking shows in the daily room's reply.
+  It adds no local path: the calls ride the gateway's relay.

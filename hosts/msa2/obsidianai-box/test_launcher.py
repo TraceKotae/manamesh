@@ -26,7 +26,7 @@ import doors_files
 import launcher
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PROFILES = {"daily": {"way_out": True, "tools": ["Bash", "Read", "WebFetch"]},
+PROFILES = {"daily": {"way_out": True, "tools": ["Bash", "Read", "WebFetch"], "todoist": True},
             "briefing": {"way_out": False, "tools": ["Read"]}}
 SESSION = "123e4567-e89b-12d3-a456-426614174000"
 
@@ -46,18 +46,26 @@ def tar_of(files, extra=()):
 
 class Gateway(http.server.BaseHTTPRequestHandler):
     """403 for a listed stand-in's GET, 401 for any other — the gateway's two answers that ask
-    nothing of the API (app/obsidianai-gateway/config/forward.conf)."""
+    nothing of the API (app/obsidianai-gateway/config/forward.conf); and the same for a Todoist
+    stand-in's DELETE on the Todoist path (nginx.conf), unless `todoist_lists` is off."""
     listed = set()
     list_all = False
+    todoist_lists = True
 
-    def do_GET(self):  # noqa: N802
+    def answer(self, listed):
         auth = self.headers.get("Authorization", "")
         token = auth[len("Bearer "):] if auth.startswith("Bearer ") else ""
-        ok = Gateway.list_all and token or token in Gateway.listed
+        ok = listed and (Gateway.list_all and token or token in Gateway.listed)
         self.send_response(403 if ok else 401)
         self.send_header("Server", "nginx")
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+    def do_GET(self):  # noqa: N802
+        self.answer(self.path == "/v1/messages")
+
+    def do_DELETE(self):  # noqa: N802
+        self.answer(self.path == "/todoist/api/v1/tasks" and Gateway.todoist_lists)
 
     def log_message(self, *_):
         pass
@@ -77,6 +85,7 @@ class Base(unittest.TestCase):
 
     def setUp(self):
         Gateway.list_all = True
+        Gateway.todoist_lists = True
         self.tmp = tempfile.mkdtemp(prefix="box-")
         t = self.tmp
         for d in ("runs", "instances", "locks", "conversations", "trees", "parked", "doors", "bin", "guest"):
@@ -107,7 +116,8 @@ class Base(unittest.TestCase):
                 "squid": {"address": "127.0.0.1", "port": 1, "uid": 1900,
                           "logins": os.path.join(t, "doors", "logins.htpasswd")},
                 "gateway": {"address": "127.0.0.1", "port": self.gw.server_address[1], "uid": 2000,
-                            "standins": os.path.join(t, "doors", "standins.map")},
+                            "standins": os.path.join(t, "doors", "standins.map"),
+                            "todoist_standins": os.path.join(t, "doors", "todoist.map")},
             },
             "profiles": os.path.join(t, "profiles.json"),
             "runs": os.path.join(t, "runs"), "instances": os.path.join(t, "instances"),
@@ -228,7 +238,12 @@ class Requests(Base):
 class Runs(Base):
     def files_hold(self, run):
         return (run in doors_files.logins(self.cfg["doors"]["squid"]["logins"]) or
-                run in doors_files.standins(self.cfg["doors"]["gateway"]["standins"]))
+                run in doors_files.standins(self.cfg["doors"]["gateway"]["standins"]) or
+                run in doors_files.standins(self.cfg["doors"]["gateway"]["todoist_standins"]))
+
+    def doors_json(self, run):
+        with open(os.path.join(self.cfg["runs"], run, "work", "doors.json")) as fh:
+            return json.load(fh)
 
     def test_a_chat_room_s_box_runs_and_is_gone_after_cleanup(self):
         r = self.req()
@@ -236,7 +251,13 @@ class Runs(Base):
         self.assertEqual(rc, 0, lines)
         events = [x.get("event") for x in lines if "event" in x]
         self.assertEqual(events, ["booting", "started"])
-        self.assertEqual(lines[0]["doors"], ["squid", "gateway"])
+        self.assertEqual(lines[0]["doors"], ["squid", "gateway", "todoist"])
+        # the daily room's profile names Todoist: its box holds a Todoist stand-in of its own, written
+        # to the gateway's Todoist list and to nothing else, and none of its model stand-in's shape
+        doors = self.doors_json(r["run"])
+        self.assertTrue(doors["todoist"].startswith("todoist-BOX-%s-" % r["run"]))
+        self.assertNotEqual(doors["todoist"], doors["standin"])
+        self.assertIn(r["run"], doors_files.standins(self.cfg["doors"]["gateway"]["todoist_standins"]))
         outs = [x["out"] for x in lines if "out" in x]
         self.assertEqual(len(outs), 3)
         end = lines[-1]
@@ -260,11 +281,24 @@ class Runs(Base):
         self.assertEqual(lines[0]["doors"], ["gateway"])
         self.assertEqual(lines[-1]["end"], "itself")
         self.assertNotIn(r["run"], doors_files.logins(self.cfg["doors"]["squid"]["logins"]))
+        self.assertNotIn(r["run"], doors_files.standins(self.cfg["doors"]["gateway"]["todoist_standins"]))
         run = os.path.join(self.cfg["runs"], r["run"])
         self.assertFalse(os.path.exists(os.path.join(run, "run", "vsock.sock_3128")))
-        with open(os.path.join(run, "work", "doors.json")) as fh:
-            self.assertIsNone(json.load(fh)["squid"])
+        doors = self.doors_json(r["run"])
+        self.assertIsNone(doors["squid"])
+        self.assertIsNone(doors["todoist"])         # a profile that does not name Todoist gets no stand-in
         self.assertEqual(launcher.cleanup(self.cfg, inst), 0)
+
+    def test_a_todoist_stand_in_the_gateway_never_lists(self):
+        Gateway.todoist_lists = False
+        self.cfg["listed_limit"] = 2
+        rc, lines, inst = self.ask(self.req())
+        self.assertEqual((rc, lines[-1]["end"]), (1, "failed"))
+        self.assertIn("never listed", lines[-1]["why"])
+        run = lines[0]["run"]
+        self.assertIn(run, doors_files.standins(self.cfg["doors"]["gateway"]["todoist_standins"]))
+        self.assertEqual(launcher.cleanup(self.cfg, inst), 0)
+        self.assertFalse(self.files_hold(run))      # cleanup drops the Todoist stand-in with the rest
 
     def test_the_box_s_lines_are_data(self):
         rc, lines, inst = self.ask(self.req(), scenario="forged-end")

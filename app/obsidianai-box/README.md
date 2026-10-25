@@ -32,8 +32,9 @@ its hourly self-test.
   and moved by the press — nothing is installed while a run waits (Daniel, 2026-10-23: *"build the box
   before its needed as a kind of template"*). The rig's toolbox, curl, node with npm, unzip, xz, zstd
   and sqlite (ADR-0095 §8), and python with the packages the rooms reached for: beautifulsoup4, lxml,
-  numpy, matplotlib, pillow, pypdf, pymupdf and pandas. **A package a room needs is one more line
-  there**, and one more name in its `modules` or `commands`, which the self-test asks the box for. What
+  numpy, matplotlib, pillow, pypdf, pymupdf and pandas; and the daily room's `todoist` command, whose
+  token in a box is the run's Todoist stand-in and whose address is the gateway (below). **A package a
+  room needs is one more line there**, and one more name in its `modules` or `commands`, which the self-test asks the box for. What
   a run installs itself goes into its conversation's storage through squid; compiled code installed
   that way is not provided for.
 - **What the agent may not change** (§3): `/etc/claude-code/managed-settings.json`, read-only like all
@@ -78,8 +79,9 @@ protocol:
    files and folders alone, unpacked as the box's uid. A tool the profile does not name, a body
    shorter than announced, a link in the tree, anything else unknown: refused, and why.
 2. **The launcher** (root, one per request) writes the run's credentials into the doors' own files —
-   a squid login for a chat room's box, a gateway stand-in for every box — makes the run's folders and
-   gives them to the box's uid, 2100, which has no account. As 2100 it starts a share daemon per
+   a squid login for a chat room's box, a gateway stand-in for every box, and a Todoist stand-in for a
+   box whose profile names Todoist (the daily room's, [[obsidianai-gateway-todoist]]) — makes the run's
+   folders and gives them to the box's uid, 2100, which has no account. As 2100 it starts a share daemon per
    folder, a relay per door (a headless lane's box gets no squid relay), and the monitor. Its unit
    fences them all: no address but the two doors', no device but `/dev/kvm`, the system read-only.
 3. **The answer** streams back as JSON lines — the launcher's events, each line of the box's carried
@@ -123,13 +125,28 @@ a result line of its making and nothing else; the empty result a resumed convers
 starts no clock. If the backstop ever stopped working, a held run would last to the ceiling — the
 gate's launcher tests fire it, and no row watches it.
 
+## Todoist from a box
+
+A run whose profile names Todoist (`todoist: true` in obsidianai's vault profiles — daily alone) is
+handed its Todoist stand-in as `TODOIST_API_TOKEN` and the gateway's Todoist address as
+`TODOIST_API_BASE`, and the `todoist` command uses both: the gateway lets the room's three calls
+through with the real token and refuses anything else ([`app/obsidianai-gateway`](../obsidianai-gateway/README.md)).
+Any other run has neither, and its model stand-in opens no Todoist call. The command runs inside
+Claude Code's Bash sandbox, whose `localhost` is its own: it reaches the gateway on the box's loopback
+through the sandbox's proxy, which connects there itself — measured in a daily box on msa2 on
+2026-10-25, a credential-free probe answered by the gateway's own 401 through that proxy and refused
+directly — so the command asks that proxy even though the sandbox's `NO_PROXY` names loopback. The
+stand-in sits in the agent's Bash environment by design: it opens Todoist's three calls and nothing
+else, and dies with the run.
+
 ## Is it working?
 
 `services_obsidianai-box` on the status board. `obsidianai-box-check` asks the socket for two boxes —
 a chat room's and a headless lane's — hourly, at boot and three minutes after every switch of msa2's
 system (a landing that changes the box among them), each running its self-test, which asks no model: the box's user, its CLI and how it starts,
 the template's commands and modules, loopback alone, a read-only root and settings, its storage,
-bubblewrap whole, and a refusal at each door through its relays; the chat box is handed a small tree
+bubblewrap whole, and a refusal at each door through its relays — the run's model stand-in refused at
+Todoist in both boxes, and the chat box's own Todoist stand-in listed and refused at the model's door; the chat box is handed a small tree
 and hands it back with the file it wrote, as a turn's vault copy travels — and from msa2's side the
 doors' logs naming each run, nothing sent on to the API, and nothing of either run left, no tree and
 no parked one. Its header

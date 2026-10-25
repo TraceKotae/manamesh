@@ -182,6 +182,11 @@ class VaultProfile(BaseModel):
       Empty, the default, runs the agent in the worker's own container as before. research_de first
       (Daniel, 2026-10-24: *"research first, sure. Other rooms folow"*), the headless lanes next
       (2026-10-25, [[obsidianai-headless-in-boxes]]).
+    - todoist: the room's box reaches Todoist through the gateway (ADR-0095 §4): each of its runs gets
+      a Todoist stand-in besides its own, which opens the three calls the `todoist` command makes and
+      nothing else (app/obsidianai-gateway). Only daily sets it; read by the box's launcher, through
+      the profile list the flake renders (hosts/msa2/obsidianai-box/render_profiles.py), never by the
+      worker — a run still in the container uses its own token until the cutover.
     """
 
     # Forward/backward-compatible: an image must not crash loading a profiles
@@ -228,6 +233,8 @@ class VaultProfile(BaseModel):
     isolate_cases: bool = False
     # The agent's box, and what of its copy is committed (docstring above).
     box_paths: list[str] = Field(default_factory=list)
+    # The box's run reaches Todoist through the gateway (docstring above).
+    todoist: bool = False
 
     @model_validator(mode="before")
     @classmethod

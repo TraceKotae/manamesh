@@ -187,6 +187,8 @@ class Ask(unittest.TestCase):
         self.assertIn("Proxy-Authorization: Basic ", job.connect_head("h:443", "run:pw"))
         self.assertNotIn("Proxy-Authorization", job.connect_head("h:443"))
         self.assertIn("Authorization: Bearer s", job.get_head("/v1/messages", "s"))
+        self.assertTrue(job.request_head("DELETE", "/todoist/api/v1/tasks", "t").startswith(
+            "DELETE /todoist/api/v1/tasks HTTP/1.1\r\n"))
 
 
 
@@ -197,7 +199,8 @@ FAKE_CLAUDE = """#!%s
 import json, os, sys
 print(json.dumps({"type": "system", "subtype": "init", "argv": sys.argv[1:], "cwd": os.getcwd(),
                   "env": {k: os.environ.get(k) for k in ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL",
-                          "HTTPS_PROXY", "https_proxy", "NO_PROXY", "ALL_PROXY")}}))
+                          "HTTPS_PROXY", "https_proxy", "NO_PROXY", "ALL_PROXY", "TODOIST_API_TOKEN",
+                          "TODOIST_API_BASE")}}))
 sys.stderr.write("a warning\\n")
 print("")
 print(json.dumps({"type": "result", "subtype": "success", "result": "done"}))
@@ -219,6 +222,7 @@ class Turn(unittest.TestCase):
         os.chmod(os.path.join(bin_dir, "claude"), 0o755)
         os.environ["PATH"] = bin_dir + os.pathsep + os.environ.get("PATH", "")
         os.environ["HTTPS_PROXY"] = "http://from-the-guest:1"      # the guest's own: never handed on
+        os.environ["TODOIST_API_TOKEN"] = "from-the-guest"         # nor this: a run's own, or none
         job.TURN, job.PROMPT, job.DOORS = (os.path.join(self.tmp, n) for n in ("turn.json", "prompt.txt", "doors.json"))
         self.tree = os.path.join(self.tmp, "tree")
         os.makedirs(os.path.join(self.tree, "vault"))
@@ -229,12 +233,13 @@ class Turn(unittest.TestCase):
         os.environ.update(env)
         shutil.rmtree(self.tmp)
 
-    def run_turn(self, turn=TURN, squid=True, exit_code=0):
+    def run_turn(self, turn=TURN, squid=True, exit_code=0, todoist=None):
         with open(job.TURN, "w") as fh:
             json.dump(turn, fh)
         with open(job.PROMPT, "w") as fh:
             fh.write("Grüße – the prompt")
-        doors = {"squid": "run-1:pw" if squid else None, "standin": "sk-ant-oat01-BOX-run-1-x"}
+        doors = {"squid": "run-1:pw" if squid else None, "standin": "sk-ant-oat01-BOX-run-1-x",
+                 "todoist": todoist}
         with open(job.DOORS, "w") as fh:
             json.dump(doors, fh)
         os.environ["FAKE_CLAUDE_EXIT"] = str(exit_code)
@@ -290,6 +295,18 @@ class Turn(unittest.TestCase):
         self.assertIsNone(env["HTTPS_PROXY"])
         self.assertIsNone(env["https_proxy"])
         self.assertIsNone(env["NO_PROXY"])
+
+    def test_a_run_with_a_todoist_stand_in_hands_it_to_the_todoist_command(self):
+        rc, lines = self.run_turn(todoist="todoist-BOX-run-1-y")
+        env = lines[0]["env"]
+        self.assertEqual(env["TODOIST_API_TOKEN"], "todoist-BOX-run-1-y")
+        self.assertEqual(env["TODOIST_API_BASE"], "http://127.0.0.1:8081/todoist/api/v1")
+        self.assertEqual(env["CLAUDE_CODE_OAUTH_TOKEN"], "sk-ant-oat01-BOX-run-1-x")   # each its own
+
+    def test_a_run_without_one_names_no_todoist(self):
+        env = self.run_turn()[1][0]["env"]
+        self.assertIsNone(env["TODOIST_API_TOKEN"])         # not even the guest's own
+        self.assertIsNone(env["TODOIST_API_BASE"])
 
     def test_the_job_ends_as_the_cli_did(self):
         rc, lines = self.run_turn(exit_code=1)

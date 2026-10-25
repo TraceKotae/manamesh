@@ -13,13 +13,15 @@
 #     (./lan-gear-doors/lan_gear_doors.py, omada-stats' env file), so there is one way to read the
 #     router — writes the list squid refuses, and tells squid when it changed. squid's unit does not
 #     start without a list. A failed read keeps the last one; the doors' row reds once it is 15 min old.
-#   * THE TOKEN (D1, "copy"). sops renders the one nginx line that sets it, root's; the gateway's unit
-#     copies it at every start into /run/obsidianai-gateway/secret, a folder in memory the seat binds.
-#     So the token is in no environment variable and docker's own record of the seat holds none of it,
+#   * THE TOKENS (D1, "copy"). sops renders the one nginx line that sets each — the subscription
+#     token's and the Todoist token's ([[obsidianai-gateway-todoist]]) — root's; the gateway's unit
+#     copies both at every start into /run/obsidianai-gateway/secret, a folder in memory the seat binds.
+#     So neither is in an environment variable and docker's own record of the seat holds none of them,
 #     and a rotation still lands: the pod restarts whenever app/obsidianai-gateway/secrets.yaml
 #     changes (modules/service-pod.nix keeps a pod's sops file in its source).
 #   * EACH RUN'S CREDENTIALS. squid's names (a htpasswd file it reads again by itself) and the
-#     gateway's stand-ins (an nginx map it is reloaded for, by obsidianai-gateway-standins.path) —
+#     gateway's stand-ins (an nginx map it is reloaded for, by obsidianai-gateway-standins.path), and
+#     for a run of a profile that names Todoist a second stand-in in a map of its own, todoist.map —
 #     files root writes the one way ./obsidianai-doors/doors_files.py writes them: under the folder's
 #     lock, a whole new file renamed into place. The check writes and drops one of each on every look;
 #     the box's launcher writes one of each per run, and needs no docker socket for it.
@@ -54,9 +56,12 @@ let
   routerState = "/var/lib/obsidianai-squid-router/state.json";
   logins = "/run/obsidianai-squid/logins/logins.htpasswd";
   standins = "/run/obsidianai-gateway-standins/standins.map";
+  todoistStandins = "/run/obsidianai-gateway-standins/todoist.map";
   secretDir = "/run/obsidianai-gateway/secret";
   tokenSecret = "obsidianai-gateway-token";
   authTemplate = "obsidianai-gateway-auth.conf";
+  todoistSecret = "obsidianai-gateway-todoist-token";
+  todoistTemplate = "obsidianai-gateway-todoist-auth.conf";
   sidecar = import ../../modules/netbird-sidecar-image.nix { inherit pkgs; };
   docker = "${pkgs.docker}/bin/docker";
 
@@ -80,12 +85,15 @@ let
     "--squid-uid ${toString doors.squid.uid}" "--squid-container ${doors.squid.container}"
     "--gateway-address ${doors.gateway.address}" "--gateway-port ${toString doors.gateway.port}"
     "--gateway-uid ${toString doors.gateway.uid}" "--gateway-container ${doors.gateway.container}"
-    "--logins ${logins}" "--standins ${standins}"
+    "--logins ${logins}" "--standins ${standins}" "--todoist-standins ${todoistStandins}"
     "--squid-log /var/log/obsidianai-squid/access.log"
     "--router-list ${routerList}" "--router-state ${routerState}"
     "--token-file ${config.sops.secrets.${tokenSecret}.path}"
     "--rendered ${config.sops.templates.${authTemplate}.path}"
     "--secret-copy ${secretDir}/auth.conf"
+    "--todoist-token-file ${config.sops.secrets.${todoistSecret}.path}"
+    "--todoist-rendered ${config.sops.templates.${todoistTemplate}.path}"
+    "--todoist-secret-copy ${secretDir}/todoist-auth.conf"
     "--ca-file ${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
     "--knock-image ${sidecar.imageName}:${sidecar.imageTag}"
     "--worker-machine obsidianai"
@@ -109,7 +117,7 @@ in
   config = {
     manamesh.obsidianaiDoors = {
       inherit (doors) squid gateway;
-      inherit logins standins routerList checkArgs;
+      inherit logins standins todoistStandins routerList checkArgs;
     };
 
     assertions = [
@@ -136,6 +144,7 @@ in
       "d /var/log/obsidianai-gateway 0700 ${toString doors.gateway.uid} ${toString doors.gateway.uid} -"
       "d /run/obsidianai-gateway-standins 0700 ${toString doors.gateway.uid} ${toString doors.gateway.uid} -"
       "f ${standins} 0400 ${toString doors.gateway.uid} ${toString doors.gateway.uid} -"
+      "f ${todoistStandins} 0400 ${toString doors.gateway.uid} ${toString doors.gateway.uid} -"
     ];
 
     # ── squid's pod: its address, and no start without the router's list (D3) ──
@@ -154,7 +163,7 @@ in
       '';
     };
 
-    # ── the gateway's pod: its address, and the token's line copied in at every start (D1) ──
+    # ── the gateway's pod: its address, and each token's line copied in at every start (D1) ──
     sops.secrets.${tokenSecret} = {
       sopsFile = ../../app/obsidianai-gateway/secrets.yaml;
       key = "claude_code_oauth_token";
@@ -162,6 +171,18 @@ in
     sops.templates.${authTemplate} = {
       content = ''
         proxy_set_header Authorization "Bearer ${config.sops.placeholder.${tokenSecret}}";
+      '';
+      mode = "0400";
+    };
+    # the Todoist token: a copy of today's, nothing minted or rotated for it (Daniel, 2026-10-25: "without
+    # a new credential"); app/obsidianai/secrets-container.yaml holds the other until the cutover
+    sops.secrets.${todoistSecret} = {
+      sopsFile = ../../app/obsidianai-gateway/secrets.yaml;
+      key = "todoist_token";
+    };
+    sops.templates.${todoistTemplate} = {
+      content = ''
+        proxy_set_header Authorization "Bearer ${config.sops.placeholder.${todoistSecret}}";
       '';
       mode = "0400";
     };
@@ -176,9 +197,17 @@ in
         RuntimeDirectoryMode = "0700";
       };
       preStart = ''
+        # every stand-in list nginx includes, made if missing: tmpfiles makes them, but a switch that
+        # adds a rule starts tmpfiles' resetup and this pod together, unordered (msa2, 2026-10-25), and
+        # nginx refuses an include it cannot open — the gate holds each include to a line here
+        for list in ${standins} ${todoistStandins}; do
+          [ -e "$list" ] || install -m 0400 -o ${toString doors.gateway.uid} -g ${toString doors.gateway.uid} /dev/null "$list"
+        done
         install -d -m 0500 -o ${toString doors.gateway.uid} -g ${toString doors.gateway.uid} ${secretDir}
         install -m 0400 -o ${toString doors.gateway.uid} -g ${toString doors.gateway.uid} \
           ${config.sops.templates.${authTemplate}.path} ${secretDir}/auth.conf
+        install -m 0400 -o ${toString doors.gateway.uid} -g ${toString doors.gateway.uid} \
+          ${config.sops.templates.${todoistTemplate}.path} ${secretDir}/todoist-auth.conf
       '';
     };
 
@@ -212,10 +241,10 @@ in
       };
     };
 
-    # ── each run's stand-in for the gateway: a write is followed by a reload ──
+    # ── each run's stand-ins for the gateway: a write to either list is followed by a reload ──
     systemd.paths.obsidianai-gateway-standins = {
       wantedBy = [ "paths.target" ];
-      pathConfig.PathChanged = standins;
+      pathConfig.PathChanged = [ standins todoistStandins ];
     };
     systemd.services.obsidianai-gateway-standins = {
       description = "Reload the agent box's gateway when the runs' stand-ins change (ADR-0095 §4)";

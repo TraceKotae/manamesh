@@ -5,9 +5,10 @@
 
 One entry a profile, by its id: the doors its box gets, and the tools a turn there may be offered. A
 chat room — a profile with a Matrix room, `matrix_presence` unset or true — gets the way out (squid)
-and the gateway; a headless lane gets the gateway alone (ADR-0095 §4, Daniel 2026-10-13). The tools
-are the profile's own `tools` ([[obsidianai-lane-tools]]); the launcher refuses a turn that asks for
-one the profile does not name (ADR-0095 §5). The launcher takes a profile from this list and no
+and the gateway; a headless lane gets the gateway alone (ADR-0095 §4, Daniel 2026-10-13). A profile
+that names `todoist: true` gets a Todoist stand-in for each run besides ([[obsidianai-gateway-todoist]]).
+The tools are the profile's own `tools` ([[obsidianai-lane-tools]]); the launcher refuses a turn that
+asks for one the profile does not name (ADR-0095 §5). The launcher takes a profile from this list and no
 other, so a profile is a box's only when obsidianai's own file names it. A file this cannot read
 whole fails the build, never a quiet skip.
 """
@@ -31,7 +32,10 @@ def render(profiles):
         tools = p.get("tools", [])
         if not isinstance(tools, list) or not all(isinstance(t, str) and t for t in tools):
             raise ValueError("%s: tools is not a list of names" % p["id"])
-        out[p["id"]] = {"way_out": presence, "tools": tools}
+        todoist = p.get("todoist", False)
+        if not isinstance(todoist, bool):
+            raise ValueError("%s: todoist is not true or false" % p["id"])
+        out[p["id"]] = {"way_out": presence, "tools": tools, "todoist": todoist}
     return out
 
 

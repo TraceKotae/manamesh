@@ -16,7 +16,8 @@ self-test (app/obsidianai-box/job/box_job.py), which asks no model. The answer i
   SQUID       its log names the chat box's run on a refused tunnel — the box's own name reached squid
   GATEWAY     its log names each box's run, and not one of their requests went on to the API
   AFTER       nothing of either run left: its folder, its tree, its instance, its credentials in both
-              doors' files, a process naming it
+              doors' files — the chat box's Todoist stand-in among them, the daily room's profile
+              naming Todoist ([[obsidianai-gateway-todoist]]) — a process naming it
 
 THREE ANSWERS, never two (CLAUDE.md). Red at once. A look that could not see — the socket gave no
 answer at all (busy, or a launcher that crashed before it spoke, which msa2's failed-unit row sees),
@@ -270,6 +271,8 @@ def leftovers(a, run, run_cmd=None):
         left.append("squid's login")
     if run in doors_files.standins(a.standins):
         left.append("the gateway's stand-in")
+    if run in doors_files.standins(a.todoist_standins):
+        left.append("the gateway's Todoist stand-in")
     rc, out, _ = run_cmd(["pgrep", "-f", "--", run], 10)
     if rc == 0 and out.strip():
         left.append("%d process(es)" % len(out.split()))
@@ -353,6 +356,7 @@ def parser():
     ap.add_argument("--gateway-log", required=True)
     ap.add_argument("--logins", required=True, help="squid's file of run names")
     ap.add_argument("--standins", required=True, help="the gateway's map of run stand-ins")
+    ap.add_argument("--todoist-standins", required=True, help="the gateway's map of Todoist stand-ins")
     ap.add_argument("--runs", required=True)
     ap.add_argument("--trees", required=True)
     ap.add_argument("--parked", required=True)

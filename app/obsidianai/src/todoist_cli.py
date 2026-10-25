@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""todoist — CLI wrapper for the Todoist REST API v2.
+"""todoist — CLI wrapper for Todoist's API (v1).
 
-Installed at /usr/local/bin/todoist in the obsidianai container so Claude
-can create and close tasks from the daily vault chat. Reads the API token
-from the TODOIST_API_TOKEN environment variable.
+The daily room's agent lists, creates and closes Todoist tasks with it. It is a
+store program on the worker's PATH in the obsidianai container (app.nix), and in
+the agent's box (app/obsidianai-box/toolbox.nix) — where TODOIST_API_TOKEN is the
+run's Todoist stand-in and TODOIST_API_BASE the gateway on the box's loopback,
+which holds the real token and lets these three calls through and nothing else
+(ADR-0095 §4, [[obsidianai-gateway-todoist]]). Reads the token from
+TODOIST_API_TOKEN, the address from TODOIST_API_BASE (Todoist's own when unset).
 
 Usage:
     todoist list                          List all active tasks
@@ -21,13 +25,15 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import sys
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.parse import unquote, urlsplit
+from urllib.request import ProxyHandler, Request, build_opener
 
-API_BASE = "https://api.todoist.com/api/v1"
+API_BASE = os.environ.get("TODOIST_API_BASE", "https://api.todoist.com/api/v1")
 
 
 def _check_vault() -> None:
@@ -45,6 +51,26 @@ def _token() -> str:
     return token
 
 
+def _opener():
+    """urllib's opener and the headers it needs. In the agent's box the command runs inside Claude
+    Code's Bash sandbox, whose localhost is its own — the gateway on the box's loopback is not there —
+    and its one way out is the sandbox's proxy, which connects to the box's loopback itself (measured
+    in a daily box on msa2, 2026-10-25). So for an address on loopback that proxy is asked even though
+    the sandbox's NO_PROXY names loopback, and the login in its URL is sent as curl sends it. Anywhere
+    else — the container, Todoist's own address — urllib as it reads the environment."""
+    proxy = os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy") or ""
+    if urlsplit(API_BASE).hostname not in ("127.0.0.1", "localhost") or not proxy:
+        return build_opener(), {}
+    p = urlsplit(proxy)
+    headers = {}
+    if p.username is not None:
+        login = unquote(p.username) + ":" + unquote(p.password or "")
+        headers["Proxy-Authorization"] = "Basic " + base64.b64encode(login.encode()).decode()
+    for name in ("NO_PROXY", "no_proxy"):   # urllib would send a loopback address past the proxy
+        os.environ.pop(name, None)
+    return build_opener(ProxyHandler({"http": f"{p.scheme}://{p.hostname}:{p.port or 80}"})), headers
+
+
 def _request(method: str, path: str, body: dict | None = None) -> dict | list | None:
     url = f"{API_BASE}/{path}"
     data = json.dumps(body).encode() if body else None
@@ -52,8 +78,11 @@ def _request(method: str, path: str, body: dict | None = None) -> dict | list | 
     req.add_header("Authorization", f"Bearer {_token()}")
     if data:
         req.add_header("Content-Type", "application/json")
+    opener, extra = _opener()
+    for name, value in extra.items():
+        req.add_header(name, value)
     try:
-        with urlopen(req, timeout=30) as resp:
+        with opener.open(req, timeout=30) as resp:
             if resp.status == 204:
                 return None
             result = json.loads(resp.read())

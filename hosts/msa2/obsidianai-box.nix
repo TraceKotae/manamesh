@@ -9,7 +9,8 @@
 #     run boxes — the worker's boxed loops, `BOX_LOOPS` in app/obsidianai/src/worker/lanes.py, which the
 #     gate's obsidianai suite holds to this — and the self-test's own.
 #   * THE LAUNCHER (./obsidianai-box/launcher.py), root for three things alone — the run's credentials
-#     in the doors' own files (./obsidianai-doors/doors_files.py), the run's folders, and the uid it
+#     in the doors' own files (./obsidianai-doors/doors_files.py; a Todoist stand-in besides for a
+#     profile that names Todoist, [[obsidianai-gateway-todoist]]), the run's folders, and the uid it
 #     drops to. Everything of the box runs as uid 2100: no account (an assertion keeps it so — through
 #     /proc/<pid>/root a process of the same uid reads what the box reads), no capability, /dev/kvm
 #     alone. Its unit's fences hold for the box's every process: no address but the two doors'
@@ -67,7 +68,8 @@ let
     door_ports = guest.doorPorts;
     doors = {
       squid = { inherit (doors.squid) address port uid; logins = doors.logins; };
-      gateway = { inherit (doors.gateway) address port uid; standins = doors.standins; };
+      gateway = { inherit (doors.gateway) address port uid; standins = doors.standins;
+                  todoist_standins = doors.todoistStandins; };
     };
     profiles = "${profiles}";
     runs = "${stateRoot}/runs";
@@ -120,7 +122,7 @@ let
     "--chat-profile daily" "--headless-profile briefing"
     "--squid-log /var/log/obsidianai-squid/access.log"
     "--gateway-log /var/log/obsidianai-gateway/access.log"
-    "--logins ${doors.logins}" "--standins ${doors.standins}"
+    "--logins ${doors.logins}" "--standins ${doors.standins}" "--todoist-standins ${doors.todoistStandins}"
     "--runs ${stateRoot}/runs" "--trees ${trees}" "--parked ${parked}"
     "--conversations ${conversations}" "--instances ${stateRoot}/instances"
     "--state /var/lib/obsidianai-box-check/state.json"

@@ -27,8 +27,10 @@ The kinds (/work/request.json, written by the launcher from a request it checked
             under the guest's managed settings, the tools and model of /work/turn.json, a new
             conversation (--session-id) or the one in its storage (--resume) — standing in the tree
             the launcher unpacked at /tree, with the run's stand-in for its token, the gateway for its
-            model and squid, when the box has it, for its way out. Every line the CLI prints goes to
-            the host as it is; then {"job": "cli-exit", "code", "stderr"}; the job ends as the CLI did.
+            model and squid, when the box has it, for its way out; and for a run whose profile names
+            Todoist, its Todoist stand-in and the gateway's Todoist address for the `todoist` command
+            ([[obsidianai-gateway-todoist]]). Every line the CLI prints goes to the host as it is; then
+            {"job": "cli-exit", "code", "stderr"}; the job ends as the CLI did.
 """
 
 import json
@@ -51,6 +53,8 @@ TREE_OUT = "selftest-out.txt"
 STDERR_TAIL = 4000
 PROXY_VARS = ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY", "all_proxy",
               "NO_PROXY", "no_proxy")
+TODOIST_VARS = ("TODOIST_API_TOKEN", "TODOIST_API_BASE")
+TODOIST_TASKS = "/todoist/api/v1/tasks"
 HOST_CID = 2
 GO_WAIT_S = 60
 # The CLI's model door during the self-test: a loopback port nothing listens on, so the CLI starts,
@@ -169,11 +173,15 @@ def connect_head(target, login=None):
     return head + "\r\n"
 
 
-def get_head(path, standin=None):
-    head = "GET %s HTTP/1.1\r\nHost: gateway\r\nConnection: close\r\n" % path
+def request_head(method, path, standin=None):
+    head = "%s %s HTTP/1.1\r\nHost: gateway\r\nConnection: close\r\n" % (method, path)
     if standin:
         head += "Authorization: Bearer %s\r\n" % standin
     return head + "\r\n"
+
+
+def get_head(path, standin=None):
+    return request_head("GET", path, standin)
 
 
 def is_squid(headers):
@@ -504,6 +512,21 @@ def selftest(stream, request, doors, expect):
         "the run's stand-in, a GET — listed, and refused for its method"))
     c.run("gateway-other-path", lambda: judge_gateway(
         ask(ports["gateway"], get_head("/v1/models", standin)), 403, "a path it does not list"))
+    # Todoist through the gateway ([[obsidianai-gateway-todoist]]): never by the run's model stand-in;
+    # by its Todoist stand-in when its profile names Todoist — listed (a DELETE, a method neither call
+    # takes, refused 403 where an unlisted one gets 401), and never at the model's door. Nothing is sent
+    # to Todoist.
+    c.run("gateway-todoist-model-standin", lambda: judge_gateway(
+        ask(ports["gateway"], get_head(TODOIST_TASKS, standin)), 401,
+        "the run's model stand-in at Todoist — it never opens it"))
+    if request.get("doors", {}).get("todoist"):
+        todoist = doors.get("todoist")
+        c.run("gateway-todoist-listed", lambda: judge_gateway(
+            ask(ports["gateway"], request_head("DELETE", TODOIST_TASKS, todoist)), 403,
+            "the run's Todoist stand-in, a DELETE — listed, and refused for its method"))
+        c.run("gateway-todoist-model-door", lambda: judge_gateway(
+            ask(ports["gateway"], get_head("/v1/messages", todoist)), 401,
+            "the run's Todoist stand-in at the model's door — it never opens it"))
 
     login = doors.get("squid")
     if request.get("doors", {}).get("squid"):
@@ -525,9 +548,15 @@ def selftest(stream, request, doors, expect):
 def turn_env(base, request, doors, ports):
     """The CLI's environment: the guest's own, with the run's stand-in for its token, the gateway for
     its model, and squid for its way out when the box has one — and no way out named when it has not."""
-    env = {k: v for k, v in base.items() if k not in PROXY_VARS}
+    env = {k: v for k, v in base.items() if k not in PROXY_VARS + TODOIST_VARS}
     env["CLAUDE_CODE_OAUTH_TOKEN"] = doors["standin"]
     env["ANTHROPIC_BASE_URL"] = "http://127.0.0.1:%d" % ports["gateway"]
+    # the `todoist` command's, for a run whose profile names Todoist: its Todoist stand-in, which the
+    # agent's Bash may hold — it opens the room's three Todoist calls and nothing else — and the
+    # gateway's Todoist address; for any other run neither
+    if doors.get("todoist"):
+        env["TODOIST_API_TOKEN"] = doors["todoist"]
+        env["TODOIST_API_BASE"] = "http://127.0.0.1:%d/todoist/api/v1" % ports["gateway"]
     if request.get("doors", {}).get("squid") and doors.get("squid"):
         url = "http://%s@127.0.0.1:%d" % (doors["squid"], ports["squid"])
         for k in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"):

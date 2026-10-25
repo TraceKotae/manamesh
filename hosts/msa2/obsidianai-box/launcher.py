@@ -15,7 +15,8 @@ THE REQUEST is one line of JSON. Every kind carries these four keys, each a stri
                 conversation's storage deleted, at `!end` and the 30-day cleanup)
   profile       a profile of the static list the flake renders from obsidianai's vault profiles;
                 it says which doors the box gets — a chat room squid and the gateway, a headless lane
-                the gateway alone (ADR-0095 §4) — and which tools a turn may be offered
+                the gateway alone (ADR-0095 §4), and a profile that names Todoist a Todoist stand-in
+                besides ([[obsidianai-gateway-todoist]]) — and which tools a turn may be offered
   conversation  whose storage the box gets: /var/lib/obsidianai-box/conversations/<conversation> —
                 its home and /tmp, kept until `end`. A self-test's is new, and goes with it
   run           this run's name — squid's login and the gateway's map name it, its folder is
@@ -615,13 +616,19 @@ def owner(cfg, door):
     return (0, d["uid"]) if door == "squid" else (d["uid"], d["uid"])
 
 
-def gateway_lists(cfg, standin, timeout=3.0):
-    """Does the gateway list this stand-in? A GET is refused 403 for its method when it does and 401
-    when it does not (app/obsidianai-gateway/config/forward.conf); nothing reaches the API."""
+# How the gateway is asked whether it lists a stand-in, without anything reaching the API or Todoist: a
+# method the path does not take, refused 403 when the stand-in is listed and 401 when it is not
+# (app/obsidianai-gateway/config/forward.conf and nginx.conf).
+LISTED_BY = {"model": ("GET", "/v1/messages"), "todoist": ("DELETE", "/todoist/api/v1/tasks")}
+
+
+def gateway_lists(cfg, standin, timeout=3.0, which="model"):
+    """Does the gateway list this stand-in, a run's model stand-in or its Todoist one? (LISTED_BY)"""
     d = cfg["doors"]["gateway"]
+    method, path = LISTED_BY[which]
     try:
         conn = http.client.HTTPConnection(d["address"], d["port"], timeout=timeout)
-        conn.request("GET", "/v1/messages", headers={"Authorization": "Bearer " + standin})
+        conn.request(method, path, headers={"Authorization": "Bearer " + standin})
         status = conn.getresponse().status
         conn.close()
         return status
@@ -629,13 +636,16 @@ def gateway_lists(cfg, standin, timeout=3.0):
         return None
 
 
-def wait_listed(cfg, standin, limit, done, sleep=0.1):
-    """Three answers running that list the stand-in — a reload's outgoing worker answers on the old
-    list for a moment (doors_files' writer rule) — within `limit` seconds; sets `done` with the verdict."""
+def wait_listed(cfg, standin, limit, done, sleep=0.1, todoist=None):
+    """Three answers running that list the stand-in — and the run's Todoist stand-in, when it has one
+    — a reload's outgoing worker answers on the old list for a moment (doors_files' writer rule) —
+    within `limit` seconds; sets `done` with the verdict."""
     deadline = time.monotonic() + limit
     streak = 0
     while time.monotonic() < deadline:
-        streak = streak + 1 if gateway_lists(cfg, standin) == 403 else 0
+        listed = gateway_lists(cfg, standin) == 403 and (
+            todoist is None or gateway_lists(cfg, todoist, which="todoist") == 403)
+        streak = streak + 1 if listed else 0
         if streak >= 3:
             done["listed"] = True
             break
@@ -872,9 +882,11 @@ def serve(cfg, instance, stdin, stdout, clock=time.monotonic):
         log("refused: %s" % why)
         return 0
     way_out = bool(profiles[req["profile"]].get("way_out"))
+    todoist = bool(profiles[req["profile"]].get("todoist"))
     p = places(cfg, req)
     state = {"run": req["run"], "conversation": req["conversation"], "kind": req["kind"],
-             "conv_made": False, "squid": way_out and req["kind"] != "end"}
+             "conv_made": False, "squid": way_out and req["kind"] != "end",
+             "todoist": todoist and req["kind"] != "end"}
     ifile = instance_file(cfg, instance)
     write_json(ifile, state, 0o600)
     if req["kind"] == "end":
@@ -894,13 +906,13 @@ def serve(cfg, instance, stdin, stdout, clock=time.monotonic):
         return 0
     held = []
     try:
-        return serve_box(cfg, req, p, state, ifile, asker, stdin, first, way_out, t0, clock, held)
+        return serve_box(cfg, req, p, state, ifile, asker, stdin, first, way_out, todoist, t0, clock, held)
     finally:
         for fd in held:
             os.close(fd)
 
 
-def serve_box(cfg, req, p, state, ifile, asker, stdin, first, way_out, t0, clock, held):
+def serve_box(cfg, req, p, state, ifile, asker, stdin, first, way_out, todoist, t0, clock, held):
     """A self-test's or a turn's run, from the conversation's lock — kept in `held`, for serve to let
     go of once the run is over, however it ended — to its end line."""
     box = None
@@ -950,13 +962,22 @@ def serve_box(cfg, req, p, state, ifile, asker, stdin, first, way_out, t0, clock
             login = "%s:%s" % (req["run"], password)
         uid, gid = owner(cfg, "gateway")
         doors_files.set_standin(cfg["doors"]["gateway"]["standins"], req["run"], standin, uid, gid)
+        # a profile that names Todoist: a stand-in of the Todoist list besides, which opens the three
+        # calls the `todoist` command makes and nothing else (app/obsidianai-gateway/config/nginx.conf)
+        todoist_standin = None
+        if todoist:
+            todoist_standin = "todoist-BOX-%s-%s" % (req["run"], secrets.token_hex(24))
+            doors_files.set_standin(cfg["doors"]["gateway"]["todoist_standins"], req["run"], todoist_standin,
+                                    uid, gid)
 
         # the run's folder: made and written by root, then given to the box whole
         write_json(os.path.join(p["run"], "work", "request.json"),
                    {"kind": req["kind"], "run": req["run"], "profile": req["profile"],
-                    "conversation": req["conversation"], "doors": {"squid": way_out, "gateway": True},
+                    "conversation": req["conversation"],
+                    "doors": {"squid": way_out, "gateway": True, "todoist": todoist},
                     "tree": has_tree}, 0o400)
-        write_json(os.path.join(p["run"], "work", "doors.json"), {"squid": login, "standin": standin}, 0o400)
+        write_json(os.path.join(p["run"], "work", "doors.json"),
+                   {"squid": login, "standin": standin, "todoist": todoist_standin}, 0o400)
         stream_path = os.path.join(p["run"], "run", "vsock.sock_%d" % cfg["stream_port"])
         listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         cwd = os.getcwd()
@@ -974,17 +995,18 @@ def serve_box(cfg, req, p, state, ifile, asker, stdin, first, way_out, t0, clock
             give(cfg, os.path.join(p["run"], rel))
 
         box = Box(cfg, req, p["run"], p["conv"], p["tree"], way_out)
-        log("run %s: %s for %s, doors %s%s" % (req["run"], req["kind"], req["profile"],
-                                                "squid and gateway" if way_out else "gateway alone",
-                                                ", a tree of %d bytes" % req["tree_bytes"] if has_tree else ""))
+        log("run %s: %s for %s, doors %s%s%s" % (req["run"], req["kind"], req["profile"],
+                                                  "squid and gateway" if way_out else "gateway alone",
+                                                  ", Todoist through the gateway" if todoist else "",
+                                                  ", a tree of %d bytes" % req["tree_bytes"] if has_tree else ""))
         box.start_shares_and_relays()
         listed = {"event": threading.Event()}
         threading.Thread(target=wait_listed, args=(cfg, standin, cfg["listed_limit"], listed),
-                         daemon=True).start()
+                         kwargs={"todoist": todoist_standin}, daemon=True).start()
         t_boot = clock()
         box.start_monitor()
         asker.say({"event": "booting", "run": req["run"], "profile": req["profile"],
-                   "doors": ["squid", "gateway"] if way_out else ["gateway"]})
+                   "doors": (["squid", "gateway"] if way_out else ["gateway"]) + (["todoist"] if todoist else [])})
         end = run_box(cfg, req, box, listener, listed, asker, t_boot, clock)
     except (Refused, Failed) as why:
         if box is not None:
@@ -1184,6 +1206,12 @@ def cleanup(cfg, instance):
             doors_files.drop_standin(cfg["doors"]["gateway"]["standins"], run, uid, gid)
         except (OSError, ValueError) as exc:
             bad.append("the gateway's stand-in (%s)" % type(exc).__name__)
+    if state.get("todoist"):
+        try:
+            uid, gid = owner(cfg, "gateway")
+            doors_files.drop_standin(cfg["doors"]["gateway"]["todoist_standins"], run, uid, gid)
+        except (OSError, ValueError) as exc:
+            bad.append("the gateway's Todoist stand-in (%s)" % type(exc).__name__)
     if state.get("squid"):
         try:
             uid, gid = owner(cfg, "squid")

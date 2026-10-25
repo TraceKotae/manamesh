@@ -148,7 +148,8 @@ class After(unittest.TestCase):
         self.a = argparse.Namespace(runs=os.path.join(t, "runs"), trees=os.path.join(t, "trees"),
                                     parked=os.path.join(t, "parked"), conversations=os.path.join(t, "conversations"),
                                     instances=os.path.join(t, "instances"), logins=os.path.join(t, "logins"),
-                                    standins=os.path.join(t, "standins"))
+                                    standins=os.path.join(t, "standins"),
+                                    todoist_standins=os.path.join(t, "todoist"))
 
     def tearDown(self):
         shutil.rmtree(self.tmp)
@@ -172,10 +173,12 @@ class After(unittest.TestCase):
             fh.write("r1:$apr1$x$y\n")
         with open(self.a.standins, "w") as fh:
             fh.write('"Bearer abc" r1;\n')
+        with open(self.a.todoist_standins, "w") as fh:
+            fh.write('"Bearer def" r1;\n')
         rows = self.judged(pgrep=(0, "123\n456\n", ""))
         text = rows.rows[0][2]
         for what in ("its folder", "its tree", "a parked tree", "its storage", "an instance", "squid's login",
-                     "the gateway's stand-in", "2 process(es)"):
+                     "the gateway's stand-in", "the gateway's Todoist stand-in", "2 process(es)"):
             self.assertIn(what, text)
 
     def test_processes_that_could_not_be_looked_for_are_unread(self):
@@ -210,6 +213,7 @@ class Look(unittest.TestCase):
             open(gw, "w").close()
             a = argparse.Namespace(socket="x", chat_profile="daily", headless_profile="briefing", squid_log=squid,
                                    gateway_log=gw, logins=os.path.join(tmp, "l"), standins=os.path.join(tmp, "s"),
+                                   todoist_standins=os.path.join(tmp, "td"),
                                    runs=os.path.join(tmp, "runs"), trees=os.path.join(tmp, "trees"),
                                    parked=os.path.join(tmp, "parked"), conversations=os.path.join(tmp, "conversations"),
                                    instances=os.path.join(tmp, "instances"), state=os.path.join(tmp, "state.json"),
@@ -308,17 +312,17 @@ class Tree(unittest.TestCase):
 
 class Profiles(unittest.TestCase):
     def test_chat_rooms_get_the_way_out_and_each_its_tools(self):
-        got = render_profiles.render([{"id": "daily", "tools": ["Bash", "Read"]},
+        got = render_profiles.render([{"id": "daily", "tools": ["Bash", "Read"], "todoist": True},
                                       {"id": "briefing", "matrix_presence": False, "tools": ["Read"]},
                                       {"id": "dnd", "matrix_presence": True}])
-        self.assertEqual(got, {"daily": {"way_out": True, "tools": ["Bash", "Read"]},
-                               "briefing": {"way_out": False, "tools": ["Read"]},
-                               "dnd": {"way_out": True, "tools": []}})
+        self.assertEqual(got, {"daily": {"way_out": True, "tools": ["Bash", "Read"], "todoist": True},
+                               "briefing": {"way_out": False, "tools": ["Read"], "todoist": False},
+                               "dnd": {"way_out": True, "tools": [], "todoist": False}})
 
     def test_what_it_cannot_read_whole_fails(self):
         for bad in (None, [], [{"name": "x"}], [{"id": "a"}, {"id": "a"}],
                     [{"id": "a", "matrix_presence": "no"}], [{"id": "a", "tools": "Bash"}],
-                    [{"id": "a", "tools": [""]}]):
+                    [{"id": "a", "tools": [""]}], [{"id": "a", "todoist": "yes"}]):
             with self.subTest(bad):
                 self.assertRaises(ValueError, render_profiles.render, bad)
 
@@ -337,6 +341,8 @@ class Profiles(unittest.TestCase):
                          ["daily", "dnd", "infra", "research_de"])
         self.assertIn("WebFetch", got["research_de"]["tools"])
         self.assertNotIn("Bash", got["briefing"]["tools"])
+        # Todoist through the gateway: the daily room's box alone ([[obsidianai-gateway-todoist]])
+        self.assertEqual(sorted(k for k, v in got.items() if v["todoist"]), ["daily"])
 
 
 def mount_of(path, entries):
@@ -416,6 +422,10 @@ class Msa2(unittest.TestCase):
         self.assertEqual(a.conversations, cfg["conversations"])
         self.assertEqual(a.logins, cfg["doors"]["squid"]["logins"])
         self.assertEqual(a.standins, cfg["doors"]["gateway"]["standins"])
+        self.assertEqual(a.todoist_standins, cfg["doors"]["gateway"]["todoist_standins"])
+        # the chat self-test's box is the one a Todoist stand-in is written for, the headless one's never
+        self.assertTrue(profiles[a.chat_profile]["todoist"])
+        self.assertFalse(profiles[a.headless_profile]["todoist"])
 
 
 if __name__ == "__main__":

@@ -628,8 +628,8 @@ plaintext never exists on msa2. Rotation = re-encrypt this file (`docs/runbook-s
 `restartUnits` restarts both units by itself.
 
 - `CLAUDE_CODE_OAUTH_TOKEN` — the SHARED subscription token (also app/claude — its own
-  container envelope holds its own copy); passed through to the `claude` subprocess.
-  Renewal ~2027-06: re-encrypt BOTH containers' files. The measurement rig
+  container envelope holds its own copy — and the agent box's gateway, a third); passed through to
+  the `claude` subprocess. Renewal ~2027-06: re-encrypt all three files (`runbook.md`). The measurement rig
   ([`tools/rig/`](tools/rig/README.md), "Rules") reads a copy into memory on msa2 only while one of
   its sessions runs, and takes it off again; none is there since 2026-10-22.
 - `OBSIDIANAI_GITLAB_TOKEN` — the vault **write** token. Injected into the git
@@ -642,7 +642,10 @@ plaintext never exists on msa2. Rotation = re-encrypt this file (`docs/runbook-s
   write token (ADR-0034). Cannot push; the agent subprocess never sees it.
 - `MATRIX_ACCESS_TOKEN` — the bot's static Matrix login, minted out-of-band from the
   `@obsidianai` admin account (runbook §Secrets); never password login.
-- `TODOIST_API_TOKEN` (optional) — the `todoist` wrapper.
+- `TODOIST_API_TOKEN` (optional) — the `todoist` wrapper in this container. The agent box's gateway
+  holds a copy since 2026-10-25 and hands a boxed daily run a stand-in instead
+  ([`app/obsidianai-gateway`](../obsidianai-gateway/README.md)); a renewal edits both files until the
+  cutover deletes this one.
 - `MAILMESH_CLIENT_ID_B64` / `MAILMESH_CLIENT_SECRET_B64` / `MAILMESH_DIGEST_REFRESH_TOKEN_B64`
   (optional, base64) — the `email_digest` handler's gmail.readonly credential (ADR-0046).
   ⚠ The client id+secret are ALSO kestra's (`app/mailmesh/secrets.yaml`, a permanent pod):

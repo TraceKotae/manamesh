@@ -1,14 +1,20 @@
 """checks.obsidianai-doors: the doors check's judging — each kind of squid answer read right, the
 router's list held to its fifteen minutes, three answers and the unread clock, the log read one line
-at a time under the look's own name, the token found in a file — and the arguments msa2 renders,
-parsed by the check's own parser."""
+at a time under the look's own name, a token found in a file, each token's copy judged, the Todoist
+rows against a gateway that answers as nginx would and against one that does not — and the arguments
+msa2 renders, parsed by the check's own parser."""
 
+import functools
 import os
+import re
 import shlex
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 import doors_check as dc
+import doors_files
 
 
 def refused_line(server="-:-", user="doors-check", url="127.0.0.1:443"):
@@ -165,6 +171,151 @@ class Files(unittest.TestCase):
                     "sk-ant-api03-" + "a" * 90):
             self.assertIsNone(dc.TOKEN_SHAPE.match(bad), bad)
 
+    def test_todoist_shape_is_a_word_nginx_reads_as_written(self):
+        self.assertTrue(dc.TODOIST_SHAPE.match("0123456789abcdef" * 2 + "01234567"))
+        for bad in ("", "short", "0123456789abcdef" * 2 + '"x', "0123456789abcdef" * 2 + " x",
+                    "0123456789abcdef" * 2 + "$host", "0123456789abcdef" * 2 + ";", "a" * 257):
+            self.assertIsNone(dc.TODOIST_SHAPE.match(bad), bad)
+
+
+class Copy(unittest.TestCase):
+    """One token's copy, every way it can be judged (look_copy)."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.secret = os.path.join(self.d, "secret")
+        os.mkdir(self.secret)
+        self.rendered = os.path.join(self.d, "rendered")
+        self.copy = os.path.join(self.secret, "todoist-auth.conf")
+        for path in (self.rendered, self.copy):
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write('proxy_set_header Authorization "Bearer %s";\n' % ("a" * 40))
+        os.chmod(self.copy, 0o400)
+        os.chmod(self.secret, 0o500)
+
+    def tearDown(self):
+        os.chmod(self.secret, 0o700)
+
+    def judged(self, token="a" * 40):
+        rows = dc.Rows()
+        dc.look_copy(rows, "todoist-token", "the Todoist token", token, dc.TODOIST_SHAPE, "a word",
+                     self.rendered, self.copy, os.getuid())
+        return [(st, k) for st, k, _t in rows.rows]
+
+    def test_as_rendered_in_memory(self):
+        self.assertEqual(self.judged(), [("ok", None), ("ok", None)])
+
+    def test_a_shape_nginx_would_read_otherwise(self):
+        self.assertEqual(self.judged("a" * 30 + '$x"')[0], ("red", "todoist-token-shape"))
+
+    def test_a_copy_the_pod_has_not_made_again(self):
+        with open(self.rendered, "a", encoding="utf-8") as fh:
+            fh.write("# rotated\n")
+        self.assertEqual(self.judged()[1], ("red", "todoist-token-copy-stale"))
+
+    def test_a_copy_too_open(self):
+        os.chmod(self.secret, 0o700)
+        self.assertEqual(self.judged()[1], ("red", "todoist-token-copy-mode"))
+
+    def test_no_copy(self):
+        os.chmod(self.secret, 0o700)
+        os.unlink(self.copy)
+        self.assertEqual(self.judged()[1], ("red", "todoist-token-copy-unread"))
+
+
+class FakeGateway:
+    """Answers the check's curl calls as app/obsidianai-gateway/config/nginx.conf does, from the two
+    stand-in files on disk — or, given `broken`, one answer otherwise, so each red row is fired."""
+
+    def __init__(self, standins, todoist, broken=None, lists=True):
+        self.standins, self.todoist, self.broken, self.lists = standins, todoist, broken, lists
+
+    @staticmethod
+    def tokens(path):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                return {m.group(1) for m in map(doors_files.STANDIN_LINE.match, fh.read().splitlines()) if m}
+        except FileNotFoundError:
+            return set()
+
+    def answer(self, method, path, tok):
+        model = tok in self.tokens(self.standins)
+        todo = self.lists and tok in self.tokens(self.todoist)
+        if (method, path) == self.broken:
+            return "200"
+        if path in ("/v1/messages", "/v1/messages/count_tokens"):
+            return "401" if not model else ("403" if method != "POST" else "200")
+        if path == "/todoist/api/v1/tasks":
+            return "401" if not todo else ("200" if method in ("GET", "POST") else "403")
+        if path.startswith("/todoist/api/v1/tasks/") and path.endswith("/close") and path.count("/") == 6:
+            return "401" if not todo else ("200" if method == "POST" else "403")
+        return "403"
+
+    def __call__(self, argv, timeout, stdin=None):
+        method, url = argv[argv.index("-X") + 1], argv[-1]
+        path = "/" + url.split("/", 3)[3]
+        tok = stdin.split("Bearer ", 1)[1].split('"')[0] if stdin and "Bearer " in stdin else None
+        return 0, self.answer(method, path, tok), ""
+
+
+class Todoist(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.mkdtemp()
+        self.a = types.SimpleNamespace(standins=os.path.join(d, "standins.map"),
+                                       todoist_standins=os.path.join(d, "todoist.map"),
+                                       gateway_uid=os.getuid())
+        self.patches = [mock.patch.object(dc, "wait_for", functools.partial(dc.wait_for, wait=0.5))]
+        # the files are written as this test's own user and group: the gateway's 2000 is no group here
+        for name in ("set_standin", "drop_standin"):
+            real = getattr(doors_files, name)
+            self.patches.append(mock.patch.object(
+                dc.doors_files, name,
+                functools.partial(lambda real, *a, **k: real(*a[:-2], os.getuid(), os.getgid(), **k), real)))
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def look(self, **kw):
+        rows = dc.Rows()
+        dc.look_todoist(self.a, rows, "gw:8081",
+                        run=FakeGateway(self.a.standins, self.a.todoist_standins, **kw), sleep=lambda s: None)
+        return rows
+
+    def test_as_nginx_answers_every_row_is_ok_and_nothing_is_left(self):
+        rows = self.look()
+        self.assertEqual([st for st, _k, _t in rows.rows], ["ok"] * 7, rows.lines())
+        self.assertEqual(doors_files.standins(self.a.todoist_standins), [])
+
+    def test_a_stand_in_the_reload_never_lists(self):
+        rows = self.look(lists=False)
+        self.assertIn(("red", "todoist-standin-not-listed"), [(st, k) for st, k, _t in rows.rows])
+
+    def test_each_call_it_must_refuse(self):
+        for broken, key in ((("GET", "/todoist/api/v1/projects"), "todoist-standin-other-path"),
+                            (("GET", "/todoist/api/v1/tasks/0/close"), "todoist-standin-close-by-get"),
+                            (("GET", "/v1/messages"), "todoist-standin-model-door"),
+                            (("GET", "/todoist/api/v1/tasks"), "todoist-no-standin-200")):
+            with self.subTest(key):
+                self.assertIn(("red", key), [(st, k) for st, k, _t in self.look(broken=broken).rows])
+
+
+class Includes(unittest.TestCase):
+    def test_every_list_nginx_includes_is_made_before_the_seat_starts(self):
+        """nginx refuses to start on an include it cannot open, and tmpfiles — which makes the lists —
+        runs unordered with the pod at a switch that adds one (msa2, 2026-10-25): so the pod's own start
+        makes each list nginx.conf includes from /standins, and a new one without its line reds here."""
+        pre, conf = os.environ.get("OBSIDIANAI_GATEWAY_PRESTART"), os.environ.get("NGINX_CONF")
+        if pre is None or conf is None:
+            self.skipTest("run outside checks.obsidianai-doors")
+        with open(conf, encoding="utf-8") as fh:
+            names = re.findall(r"include /standins/([A-Za-z0-9._-]+);", fh.read())
+        self.assertIn("todoist.map", names)
+        for name in names:
+            self.assertIn("/run/obsidianai-gateway-standins/" + name, pre, name)
+
 
 class Args(unittest.TestCase):
     def test_msa2s_rendered_arguments_parse(self):
@@ -175,6 +326,11 @@ class Args(unittest.TestCase):
         self.assertEqual((a.squid_uid, a.gateway_uid), (1900, 2000))
         self.assertTrue(a.secret_copy.startswith("/run/obsidianai-gateway/"))
         self.assertIn("/run/obsidianai-gateway", a.door_dir)
+        # the Todoist token's copy is where the seat reads it, and its stand-ins beside the others
+        self.assertEqual(os.path.dirname(a.todoist_secret_copy), os.path.dirname(a.secret_copy))
+        self.assertEqual(os.path.basename(a.todoist_secret_copy), "todoist-auth.conf")
+        self.assertEqual(os.path.dirname(a.todoist_standins), os.path.dirname(a.standins))
+        self.assertNotEqual(a.todoist_standins, a.standins)
 
 
 if __name__ == "__main__":
