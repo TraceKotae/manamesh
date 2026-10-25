@@ -7,6 +7,12 @@ rtc:
   tcp_port: 7881         # ICE-over-TCP fallback (acc_livekit_tcp)
   udp_port: 7882         # single-port UDP mux — all media through one port (acc_livekit_udp)
   use_external_ip: false # NEVER STUN-discover: peers are mesh-only (ADR-0028)
-  node_ip: __NODE_IP__   # the wt0 mesh IP — the ONLY address we advertise
+  node_ip: __NODE_IP__   # the wt0 mesh IPv4 — what every local IPv4 is advertised as
+  # Bind and gather on wt0 ONLY. The netns also holds docker's eth0, enumerated first:
+  # node_ip folded both IPv4s into one candidate and kept eth0's socket behind it, so
+  # IPv4 media was dead for every client, hidden while NetBird's IPv6 overlay carried
+  # them (ADR-0028 amendment 2026-10-25). wt0's IPv6 is advertised as itself.
+  interfaces:
+    includes: [wt0]
 logging:
   level: info

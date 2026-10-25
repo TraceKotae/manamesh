@@ -6,6 +6,7 @@
 - Runbook: `docs/runbook-foundry-livekit.md` (world switching, version bumps, in-world A/V config — lands with the Foundry pod)
 - Amended: 2026-06-19 — Foundry installs by **creds-based auto-download**, superseding the offline-cache-no-runtime-creds contract (see the *Decision* felddy paragraph). Version bumps no longer need a manually-seeded zip. See the Amendment section.
 - Amended: 2026-07-23 — ADR-0052: the one-license bound moved **eval-time → runtime** (Foundry joined the ADR-0045 on-demand game platform; both worlds enabled as dashboard tiles, at most one RUNNING — games-control 409 + `exclusiveInstances` ExecCondition). The world flip is two dashboard clicks, no longer a PR. See the note under *Decision*.
+- Amended: 2026-10-25 — the SFU binds and gathers on **`wt0` only** (`rtc.interfaces.includes`). IPv4 media had been dead for every client — the pod's docker `eth0` took the advertised IPv4 over — hidden while NetBird's IPv6 overlay carried every call. Clients are offered wt0's IPv4 and IPv6, superseding "exactly one host candidate". See the Amendment section.
 
 ## Context
 
@@ -99,3 +100,31 @@ the trade is reversed here in favour of hands-off, gate-driven version bumps.
 health-check do not exercise the container, so a download/credential failure is
 invisible to the loop (the standing post-start-breakage lesson) — confirm
 `https://<inst>.manamesh.org` after a bump; the revert is the fallback.
+
+## Amendment (2026-10-25): the SFU binds and gathers on wt0 only
+
+**What changed.** `app/livekit/config/livekit.yaml` sets `rtc.interfaces.includes: [wt0]`.
+The *Decision*'s "Clients receive exactly one host candidate — the mesh IP" is superseded:
+a client is offered wt0's two mesh addresses — the IPv4 as `rtc.node_ip`, NetBird's IPv6
+overlay address as itself — and nothing else.
+
+**Why.** The pod's netns holds two IPv4 addresses: docker's `eth0`, the sidecar's way out to
+NetBird, enumerated first, and `wt0`. LiveKit turns an explicit `node_ip` into one catch-all
+rewrite rule, so both became the same advertised candidate, and its ICE layer kept eth0's
+socket behind it and skipped wt0's as a duplicate. A client's checks to the mesh IPv4 landed
+on a socket that did not know the session and were dropped; the SFU's own checks left from
+the docker address, which the client's WireGuard drops. ICE over TCP failed the same way. IPv6
+escaped — one address, no rewrite — and NetBird's IPv6 overlay, a platform default no ADR
+decided (ADR-0002 §Amendment 2026-08-24), carried every call: the Phase-8 Matrix gate already
+captured its media over mesh IPv6 beside IPv4 ICE flows. It surfaced on 2026-10-25, when the
+one player whose PC offered no IPv6 candidate could not connect at all ([[livekit-ipv4-media]]).
+Reproduced with the pinned image in network namespaces shaped like the pod: without the filter
+an IPv4-only client failed as he did; with it, it carried 1.3 Mbps over udp4.
+
+**Consequences.** IPv4 works for every client again, so A/V no longer rests on the undeclared
+IPv6 default; browsers still prefer the IPv6 pair where they have one. If NetBird re-issues the
+overlay's IPv6 addresses while the SFU runs, as it did on 2026-08-24, the IPv6 candidate goes
+stale and IPv4 carries the call. Not taken: an IPv4-only SFU (`rtc.ips`), which would move every
+working client onto the path restored here; and `rtc.ips.includes` naming the mesh ranges, which
+would spell NetBird's ranges in a second place — `wt0` is the pod's own constant. The media path
+still has no Gatus row, so nothing alerts when either family breaks.

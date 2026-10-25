@@ -80,9 +80,10 @@ identity group and a one-off key, PR-2 appends the enrolled peer to both lists
 avclient-livekit (≥ 0.6.6) → LiveKit Server Type **Custom**, address
 `livekit.manamesh.org`, API key/secret from `app/livekit/secrets.yaml`.
 Configured per world (module settings live in the world DB) — done once for
-each world at restore (2026-06-12 train). Debug order when "connected but no
-media": `docker logs livekit-config-render` on msa2 (must print the wt0 IP),
-then `tcpdump` INSIDE the pod netns (`nsenter -t $(docker inspect -f
+each world at restore (2026-06-12 train). Debug order when A/V fails to
+connect or carries no media: the SFU's own record of the join first — how to
+read it is in `app/livekit/README.md` ("A join that fails") — then `tcpdump`
+INSIDE the pod netns (`nsenter -t $(docker inspect -f
 '{{.State.Pid}}' livekit-sidecar) -n tcpdump -ni wt0 udp port 7882`) — the
 HOST's wt0 is a different peer and sees nothing (gate lesson).
 
