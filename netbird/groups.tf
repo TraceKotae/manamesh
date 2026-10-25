@@ -166,10 +166,10 @@ resource "netbird_group" "frd_milo_laptop" { # Milo's laptop
   lifecycle { create_before_destroy = true }
 }
 
-# jonas-* — the SIXTH FRIEND (2026-10-25; new-user-onboarding.md): one PC, the D&D sites
-# audience. Identity only, like every frd_* group — capability lands declaratively in PR-2
-# (acc_* .peers) once the PC has enrolled and its peer name is known; until then the device
-# is INERT.
+# jonas-* — the SIXTH FRIEND (2026-10-25; new-user-onboarding.md): one PC, a player's seat at the
+# D&D table (acc_dndlog + acc_foundryvtt + acc_livekit, ADR-0028). Identity only, like every
+# frd_* group — capability lands declaratively in PR-2 (the three acc_* .peers) once the PC has
+# enrolled and its peer name is known; until then the device is INERT.
 resource "netbird_group" "frd_jonas_mainpc" { # Jonas's PC
   name = "frd_jonas_mainpc"
   lifecycle { create_before_destroy = true }
@@ -298,6 +298,13 @@ data "netbird_peer" "mum_megbook" { name = "megbook" }
 # verified via the peers API. His one-off key read used_times 1 at the same second as the peer's
 # last_login — spent by this enrollment and nobody else's.
 data "netbird_peer" "milo_laptop" { name = "MiloLaptop" }
+# Sixth friend Jonas — enrolled 2026-10-25 (PR-2 of his onboarding), a player's seat at the D&D table.
+# Peer name is the device-reported hostname, exact case (the GitHubPi lesson): the Windows PC came up
+# as "JonasPC", unique on the mesh by name, case and dns_label, inert at enrollment (All +
+# frd_jonas_mainpc only) and passing acc_baseline (Win11 10.0.26200.9711 / NB 0.81.4), verified via the
+# peers API. His one-off key read used_times 1 in the same second as the peer's last_login — spent by
+# this enrollment and nobody else's.
+data "netbird_peer" "jonas_mainpc" { name = "JonasPC" }
 
 resource "netbird_group" "acc_nextcloud" {
   name = "acc_nextcloud"
@@ -405,6 +412,7 @@ resource "netbird_group" "acc_dndlog" {
     data.netbird_peer.me_nixsurfer.id,  # the second admin station (ADR-0089, amended 2026-10-02) — reads the campaign sites the publish jobs write
     data.netbird_peer.sven_mainpc.id, # Sven reads both campaign sites (2026-09-12, after his table seat)
     data.netbird_peer.milo_laptop.id, # Milo reads both campaign sites (2026-09-12, after his table seat)
+    data.netbird_peer.jonas_mainpc.id,    # Jonas reads both campaign sites (2026-10-25, with his table seat)
     data.netbird_peer.robin_mainpc.id,   # Robin reads both campaign sites (2026-09-12): all three of her
     data.netbird_peer.robin_ipad.id,     #   devices, Daniel's choice — per person, like her nextcloud/livekit
     data.netbird_peer.robin_pixel6.id,   #   grants, not per seat like acc_foundryvtt
@@ -519,6 +527,7 @@ resource "netbird_group" "acc_livekit" {
     data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (at-the-table A/V from NixOS)
     data.netbird_peer.sven_mainpc.id, # in-Foundry A/V for the third player (2026-09-12)
     data.netbird_peer.milo_laptop.id, # in-Foundry A/V for the fourth player (2026-09-12)
+    data.netbird_peer.jonas_mainpc.id,    # in-Foundry A/V for the fifth player (2026-10-25)
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -667,6 +676,7 @@ resource "netbird_group" "acc_foundryvtt" {
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (DM's game client, per-seat)
     data.netbird_peer.sven_mainpc.id, # third player at the table (2026-09-12; he was minecraft-only until then)
     data.netbird_peer.milo_laptop.id, # fourth player at the table (2026-09-12, his only device)
+    data.netbird_peer.jonas_mainpc.id,    # fifth player at the table (2026-10-25, his only device)
   ])
   lifecycle { create_before_destroy = true }
 }
