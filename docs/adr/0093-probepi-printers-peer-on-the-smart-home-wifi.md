@@ -332,3 +332,28 @@ connection — and the live page in a headless Chromium drew 7079 pictures in fo
 the A1's still that fell due meanwhile was skipped, `paused — watched live`, and taken two seconds after its
 camera was let go; msa2 and probepi let each camera go ten seconds after its last viewer left. Task:
 [[printer-camera-hub-stream]].)*
+
+*(Amended 2026-10-25 #9 — **the printers' firmware moves from a USB stick or a microSD card, when
+Daniel wants it; LAN-only mode is never left for an update.** Session #7 of [[probepi-follow-ons]], on
+the agent's proposals (Daniel: *"yes full local route is preferrable."*; to whether that means never a
+cloud window, *"yes id install via usb or sd card."*; and how often, *"updates happen every few months,
+whenever i feel like it."*). In LAN-only mode the printers take no firmware from Bambu's cloud, and
+leaving the mode for an update costs a re-pair: a new access code on every seat and in probepi's
+`secrets/printers.yaml` (#2). So a printer moves only by the offline package Bambu publishes for it —
+from the H2D's USB stick, from the A1's microSD card — installed on its own screen whenever Daniel
+wants one, every few months; a release Bambu ships only through its cloud waits until it has a
+package. Nothing is built to say that a release exists: Daniel looks when he wants to (the agent's
+default under that answer) — a notice would be a task of its own, since probepi asks a printer for its
+state and never for its version. How an update is made, and what to look at after it:
+`control/lan/README.md`, "The printers". **Read before the call** (2026-10-25, Bambu's firmware
+download page and wiki): the newest packages were the A1's 01.08.00.00 (2026-05-13) and the H2D's
+01.03.00.00 (2026-03-23), while the printers run 01.08.01.00 and 01.04.00.00 (`control/lan`), taken
+over the cloud before LAN-only mode — so there is nothing to install yet, and the A1's 01.08.01.00
+still has no package; the page lists a package every two to seven months per printer. **Not proven
+here:** that an offline update keeps LAN-only mode and the access code — the wiki writes the route for
+a printer without internet and says nothing of either. The first update proves it: the printer's
+LAN-only switch after it, and the wall's next read of that printer, which draws a changed code red and
+says it once on ntfy (#2). Rejected: a cloud window once a month (Daniel's thought of 2026-10-17) — a
+re-pair on every seat and on probepi each time, and the printer on Bambu's cloud while it lasts; the
+packages on a fixed rhythm — Daniel moves them when he feels like it. Task:
+[[bambu-firmware-lan-only]].)*

@@ -220,6 +220,20 @@ with the access code in either mode, no Developer Mode. Leaving LAN-only mode co
 re-pair by its QR code and a new access code. Bambu Studio tries a cloud printer's local address
 on its own, for status and camera.
 
+**Their firmware** moves from a USB stick or a microSD card, never through Bambu's cloud, so LAN-only
+mode is never left for an update (ADR-0093's amendment #9). Daniel updates when he wants to, every few
+months; nothing says that a release exists. The package is the printer's own from Bambu's firmware
+download page (`bambulab.com/en/support/firmware-download/a1`, `…/h2d`), copied as downloaded — never
+renamed or unpacked — to the root of the A1's microSD card or of the H2D's USB stick (FAT32), and
+installed on the printer's screen under Settings → Firmware → Update Offline: about 20 minutes on the
+A1, 20–30 on the H2D, the power left on (Bambu's wiki, *Firmware Upgrade via microSD Card* and *Offline
+Firmware Update Guide for H2 Series*). Bambu publishes a package some time after the release, and a
+release without one waits for it: on 2026-10-25 the newest were the A1's 01.08.00.00 and the H2D's
+01.03.00.00, both older than what the printers run, and the A1's 01.08.01.00 still had none. No
+offline update has been made here yet. After the first, the printer's LAN-only switch says whether the
+mode survived it, and the wall whether the access code did: a refused code draws that printer red and
+says so once on ntfy (probepi's runbook, "A printer's access code").
+
 probepi reads the Bambus' progress for the wall that way, from its own address on 31: a look every
 15 min while a printer is idle, hanging up between looks, and a print followed on the line until it
 ends (probepi's `modules/bambu-report.nix`; the lanes, [[probepi-wall]]; the follow,
