@@ -16,19 +16,22 @@ two concurrently running worlds could not collide on one server + one API keypai
 - **Advertised addresses**: the SFU binds and gathers on `wt0` alone
   (`rtc.interfaces.includes`), so a client is offered wt0's two mesh addresses and
   nothing else — the IPv4 as `rtc.node_ip`, injected at every pod start by the
-  `config-render` one-shot (`config/render.sh`), and the IPv6 as itself; browsers
-  pick the IPv6 pair when they have one. Without the filter the pod's docker `eth0`
-  took the IPv4 offer over and IPv4 media was dead for every client (ADR-0028
-  amendment 2026-10-25). `use_external_ip: false` and no TURN — the mesh IS the NAT
-  traversal; the server asks no STUN server, but LiveKit still hands every client its
-  default public ones (Twilio, Google), since none are configured — the `srflx`
-  candidates in its log.
+  `config-render` one-shot (`config/render.sh`), and the IPv6 as itself; which pair
+  a dual-stack client picks is its own, and either works. Without the filter the
+  pod's docker `eth0` took the IPv4 offer over and IPv4 media was dead for every
+  client (ADR-0028 amendment 2026-10-25). `use_external_ip: false` and no TURN — the
+  mesh IS the NAT traversal; the server asks no STUN server, but LiveKit still hands
+  every client its default public ones (Twilio, Google), since none are configured —
+  the `srflx` candidates in its log.
 - **A join that fails** is in the SFU's own log, `docker logs livekit-server` on
   msa2 — read it soon after the session, msa2's journal rotates within days
   (`journalctl --system | head -1` shows how far back it reaches). Every join logs
   `participant active` with its candidates and the selected pair; one that never
   connects logs `ICE candidate pair stats`, and `requestsReceived: 0` on every pair
-  means none of the client's checks reached a socket that knew the session. The
+  means none of the client's checks reached a socket that knew the session. Whether
+  they reached the pod at all: the NetBird ACL counter in the pod's netns rises with
+  them (`nsenter -t $(docker inspect -f '{{.State.Pid}}' livekit-sidecar) -n iptables
+  -L NETBIRD-ACL-INPUT -v -n -x`, the `dpt:7882` line) — msa2 has no `tcpdump`. The
   advertised IPv4 is in the rendered config:
   `docker exec livekit-server cat /etc/livekit/livekit.yaml`.
 - **API keys**: `LIVEKIT_KEYS` env (`<key>: <secret>` — the space is part of the
@@ -67,6 +70,14 @@ Join from a mesh browser: `https://meet.livekit.io/custom?liveKitUrl=wss://livek
 `tcpdump` inside the pod's netns during a two-party call — the command is in
 [`app/foundryvtt/runbook-foundry-livekit.md`](../foundryvtt/runbook-foundry-livekit.md);
 msa2's own `wt0` is a different peer and sees nothing.
+
+The IPv4 path is checked by a client that has no IPv6: `lk load-test` with the key pair
+above, run in a user namespace whose only way out is `slirp4netns` (IPv4 unless asked
+for IPv6; `unshare --user --map-root-user --net --mount`, then
+`slirp4netns --configure --disable-host-loopback <pid> tap0` from outside), with
+`livekit.manamesh.org` pinned to its A record in the namespace's own `/etc/hosts`. The
+SFU must log `participant active` over `udp4`; with docker's `eth0` behind the offer,
+the same check read `requestsReceived: 0` on every pair (ADR-0028 amendment 2026-10-25).
 
 <!-- graph:begin -->
 ## Estate graph

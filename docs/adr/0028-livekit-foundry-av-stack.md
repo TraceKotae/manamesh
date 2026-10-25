@@ -122,9 +122,10 @@ Reproduced with the pinned image in network namespaces shaped like the pod: with
 an IPv4-only client failed as he did; with it, it carried 1.3 Mbps over udp4.
 
 **Consequences.** IPv4 works for every client again, so A/V no longer rests on the undeclared
-IPv6 default; browsers still prefer the IPv6 pair where they have one. If NetBird re-issues the
-overlay's IPv6 addresses while the SFU runs, as it did on 2026-08-24, the IPv6 candidate goes
-stale and IPv4 carries the call. Not taken: an IPv4-only SFU (`rtc.ips`), which would move every
+IPv6 default. Which pair a dual-stack client picks is its own: after the landing an IPv4-only
+probe, an IPv6-only one and a dual-stack one (which chose IPv4) all carried media. If NetBird
+re-issues the overlay's IPv6 addresses while the SFU runs, as it did on 2026-08-24, the IPv6
+candidate goes stale and IPv4 carries the call. Not taken: an IPv4-only SFU (`rtc.ips`), which would move every
 working client onto the path restored here; and `rtc.ips.includes` naming the mesh ranges, which
 would spell NetBird's ranges in a second place — `wt0` is the pod's own constant. The media path
 still has no Gatus row, so nothing alerts when either family breaks.
