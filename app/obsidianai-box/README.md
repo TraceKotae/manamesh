@@ -207,7 +207,7 @@ shapes has moved. To try them on a diagram from NixMain:
 a chat room's and a headless lane's — hourly, at boot and three minutes after every switch of msa2's
 system (a landing that changes the box among them), each running its self-test, which asks no model: the box's user, its CLI and how it starts,
 the template's commands and modules, loopback alone, a read-only root and settings, its storage,
-bubblewrap whole, and a refusal at each door through its relays — the run's model stand-in refused at
+bubblewrap whole, a small BPMN diagram laid out by `bpmn-layout` inside bubblewrap and refused once one of its shapes has moved, and a refusal at each door through its relays — the run's model stand-in refused at
 Todoist in both boxes, and the chat box's own Todoist stand-in listed and refused at the model's door; the chat box is handed a small tree
 and hands it back with the file it wrote, as a turn's vault copy travels, and a small copy of the daily
 room's read-only mount, which it reads back on `vault/_infra` — a read-only filesystem of its own with
