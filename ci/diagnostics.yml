@@ -18,7 +18,7 @@ lane:pipeline-probe:
   rules:
     - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/'
       when: manual
-  image: python:3.12-alpine@sha256:92abd2ba1bdfb48b1e2ac224b582dd1558d0d4bb11c903b126b5bf9c448fd656  # tracked: 3.12-alpine
+  image: python:3.12-alpine@sha256:b658b05ce9c4eb97ec6fc19424818a1f31993659c2b505a532f470e83807815d  # tracked: 3.12-alpine
   script:
     - |
       python3 - <<'PY'
@@ -50,7 +50,7 @@ claude:gate:
   rules:
     - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/'
       when: manual
-  image: python:3.12-alpine@sha256:92abd2ba1bdfb48b1e2ac224b582dd1558d0d4bb11c903b126b5bf9c448fd656  # tracked: 3.12-alpine
+  image: python:3.12-alpine@sha256:b658b05ce9c4eb97ec6fc19424818a1f31993659c2b505a532f470e83807815d  # tracked: 3.12-alpine
   script:
     - |
       python3 - <<'PY'
@@ -95,7 +95,7 @@ lane:build-probe:
   rules:
     - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/'
       when: manual
-  image: python:3.12-alpine@sha256:92abd2ba1bdfb48b1e2ac224b582dd1558d0d4bb11c903b126b5bf9c448fd656  # tracked: 3.12-alpine
+  image: python:3.12-alpine@sha256:b658b05ce9c4eb97ec6fc19424818a1f31993659c2b505a532f470e83807815d  # tracked: 3.12-alpine
   script:
     - echo "build lane running (check the pipeline probe is running simultaneously)"
     - sleep 60

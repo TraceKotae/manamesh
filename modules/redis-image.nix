@@ -36,10 +36,10 @@ let
 in
 pkgs.dockerTools.pullImage {
   imageName = "redis";
-  imageDigest = "sha256:5c02d7c0f8d75af45958c0294a8004f2e14b42df98a1103e3a669aa7ec787be6";
-  hash = "sha256-fpUPNL1GDmxCqTUNg5vmGHtXNBSlzfuDQiGFilHL+Qo=";
+  imageDigest = "sha256:0a014ae5c04f55c82aaad2314de411c7a203de1c4312c3e526939226a0185dd9";
+  hash = "sha256-UOJafqgcLFlGLBCyBN7VoqCQf5dRUb4R7BtlwPA82uQ=";
   finalImageName = "redis";
-  finalImageTag = "8.10.2-5c02d7c0f8d7";
+  finalImageTag = "8.10.3-0a014ae5c04f";
   os = "linux";
   arch = "amd64";
 }

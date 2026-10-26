@@ -46,10 +46,10 @@ let
 in
 pkgs.dockerTools.pullImage {
   imageName = "ghcr.io/element-hq/synapse";
-  imageDigest = "sha256:e98ab72138d90fa8b8876c6421fe78a9fdb181c0d7cc690ad740e5173e0c65e6";
-  hash = "sha256-qfzvtsS7XGJAJv0CxPD789qbRNln/G6Myfev12/n7Eg=";
+  imageDigest = "sha256:c3c21919a322f74d177a43bce8031adc81ef839ddd117a8dd03cfec350e76e02";
+  hash = "sha256-GgXHDbccTO82NNJtHLSlcQjHN9hZoFnBiI+iQAqQbTg=";
   finalImageName = "synapse";
-  finalImageTag = "v1.163.0-e98ab72138d9";
+  finalImageTag = "v1.163.2-c3c21919a322";
   os = "linux";
   arch = "amd64";
 }
