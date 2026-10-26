@@ -55,11 +55,20 @@ image from the nix store (`modules/service-pod.nix` `images`). The recipe's
 - **Versions move by the press's picker** (`update-press.py` `resolve_gitlab`): it
   reads BOTH instances' current pins (the forge's from its repo's `main`), takes the
   highest version reachable in **one legal hop** (never past an unvisited required
-  stop; landing on one is legal), pairs msa2's runner to the same major.minor, and
-  pre-checks the nixci gate-daemon floor (same major, ≤2 minors behind, ahead OK).
-  Anything unreadable, or a failed floor, **holds gitlab by name** — the rest of the
-  press proceeds. Instances behind the target move independently, so a held side
-  heals on the next unheld press.
+  stop; landing on one is legal) **among the versions nixci's runner pairs with** (the
+  floor: same major, the runner ≤2 minors behind, ahead OK), and pairs msa2's runner to
+  the same major.minor. A newer version the floor keeps out is named in the receipt —
+  *"19.5.1 waits until nixci's runner (19.2.1) reaches 19.3 — move nixci's runner"* —
+  beside the hop, or as the hold when nothing inside the floor is newer. Anything
+  unreadable **holds gitlab by name** — the rest of the press proceeds. Instances
+  behind the target move independently, so a held side heals on the next unheld press.
+- **nixci's runner sets GitLab's ceiling.** It is `nixpkgs-unstable`'s `gitlab-runner`
+  (nixci `modules/forge-runners.nix`), and every press moves nixci's lock, so the runner
+  follows nixpkgs by itself. Measured 2026-10-26: nixpkgs has carried 19.2.1 since
+  2026-08-11 with no update open, while the vendor ships 19.5.1 — and 19.5 is a required
+  stop, so GitLab stays at 19.4 until nixci's runner comes from elsewhere
+  ([[gitlab-runner-floor]]). That is what the receipt's *"move nixci's runner"* asks for;
+  moving nixci's nixpkgs alone cannot do it.
 - **Enforcement stays three-layered**: the picker proposes only legal hops; the
   admission tickets (`ci/gitlab-upgrade-ticket.sh` here, forgepi's
   `ci/upgrade-ticket.sh`) gate every MR — press-made or hand-made — and parse BOTH

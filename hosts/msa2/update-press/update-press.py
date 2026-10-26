@@ -824,6 +824,12 @@ def flake_update() -> str:
 # proceeds — a gitlab problem must never cancel the kernel's update. The admission
 # tickets stay the merge backstop; the one-way doors stay the switch backstop.
 #
+# nixci's runner floor is one of the path's rules ([[gitlab-runner-floor]]): it decides
+# which versions are candidates, and never vetoes the pick after it. Until 2026-10-26 it
+# vetoed — the pick took 19.5.1, the floor failed it, and both GitLabs stood on 19.4.2
+# for two weeks while 19.4.3, a critical patch release inside the floor, went untaken. A
+# newer version the floor keeps out rides the receipt with the runner version it needs.
+#
 # The picker moves VERSIONS only. A same-tag digest refresh is deliberately not
 # watched (gitlab's -ee.0 tags are immutable in practice), so a no-hop press
 # downloads nothing; a vendor re-tag, if it ever happens, rides a hand MR.
@@ -921,19 +927,42 @@ def pick_target(current: str, stops: list, available: list) -> tuple:
 def runner_floor(target: str, runner_v: str) -> tuple:
     """The pairing floor for the ONE gitlab-runner daemon (nixci) that gates BOTH
     instances' repos: same major hard, at most 2 minors behind the target, ahead
-    allowed — the tickets' rule, checked BEFORE any MR opens so a floor failure is
-    a named hold, never a press-cancelling gate red."""
+    allowed — the tickets' rule, checked BEFORE any MR opens. It decides which
+    versions are candidates at all (`floor_cap`), so a version it fails waits for a
+    later press instead of becoming a press-cancelling gate red."""
     t, r = _mm(target), _mm(runner_v)
     if r[0] != t[0]:
-        return (False, "nixci runner %s vs target %s: MAJOR mismatch — move nixci's "
-                       "nixpkgs first" % (runner_v, target))
+        return (False, "nixci runner %s vs target %s: MAJOR mismatch" % (runner_v, target))
     lag = t[1] - r[1]
     if lag > RUNNER_MINOR_LAG_MAX:
-        return (False, "nixci runner %s is %d minors behind target %s (floor %d) — "
-                       "move nixci's nixpkgs first" % (runner_v, lag, target,
-                                                      RUNNER_MINOR_LAG_MAX))
+        return (False, "nixci runner %s is %d minors behind target %s (floor %d)"
+                % (runner_v, lag, target, RUNNER_MINOR_LAG_MAX))
     return (True, "nixci runner %s paired (lag %d ≤ %d)"
             % (runner_v, max(lag, 0), RUNNER_MINOR_LAG_MAX))
+
+
+def runner_needed(version: str) -> str:
+    """Pure: the oldest runner major.minor `version` pairs with — the receipt's
+    'waits until nixci's runner reaches X.Y'."""
+    t = _mm(version)
+    return "%d.%d" % (t[0], max(t[1] - RUNNER_MINOR_LAG_MAX, 0))
+
+
+def floor_cap(base: str, stops: list, available: list, runner_v: str) -> tuple:
+    """Pure: the pick under nixci's runner floor. Only the versions the runner pairs
+    with are candidates, so the target is the highest of THEM one legal hop allows —
+    ADR-0075's rule, the floor among the path's rules. Returns (target, reason,
+    waits): `reason` is the pick's own over the candidates; `waits` names the hop
+    the floor keeps out and the runner version it needs — the receipt's remedy — or
+    '' when the floor keeps nothing out."""
+    target, reason = pick_target(base, stops,
+                                 [v for v in available if runner_floor(v, runner_v)[0]])
+    free = pick_target(base, stops, available)[0]
+    if _vt(free) <= _vt(target):
+        return (target, reason, "")
+    return (target, reason,
+            "%s waits until nixci's runner (%s) reaches %s — move nixci's runner "
+            "(update-guide.md §GitLab)" % (free, runner_v, runner_needed(free)))
 
 
 def pick_runner(target: str, runner_versions: list):
@@ -988,6 +1017,8 @@ def gitlab_summary() -> str:
             else:
                 parts.append("forge hop PARKED (sibling %s) — heals on the next "
                              "unheld press" % (sib or "unresolved"))
+        if g.get("waits"):
+            parts.append(g["waits"])
         return "gitlab: " + "; ".join(parts)
     if o == "held":
         return "gitlab: HELD — %s" % g.get("reason", "")
@@ -1200,11 +1231,13 @@ def _write_recipe(full_path: str, tag: str, digest: str, hash_: str):
 def resolve_gitlab(token: str, dry: bool = False):
     """The run's ONE gitlab decision: read BOTH instances' current versions (msa2
     from the workspace recipe, the forge from its repo's main — the skew-healing
-    read), pick the target from the lower one, prove the runner floor, prefetch
-    everything — and only then write (all-or-nothing: a failed prefetch leaves every
-    recipe untouched). Each instance behind the target moves independently, so a
-    hop held on one side heals on the next unheld press. Every exit names its
-    outcome in state (the which-exit rule): hop | current | held | dry."""
+    read), pick the target from the lower one among the versions nixci's runner
+    pairs with (`floor_cap`), prefetch everything — and only then write
+    (all-or-nothing: a failed prefetch leaves every recipe untouched). Each instance
+    behind the target moves independently, so a hop held on one side heals on the
+    next unheld press. A version the floor keeps out is named as `waits` — beside
+    the hop, or as the hold when nothing inside the floor is newer. Every exit names
+    its outcome in state (the which-exit rule): hop | current | held | dry."""
     def held(reason, **extra):
         _state["gitlab"] = {"outcome": "held", "reason": str(reason)[:300], **extra}
         write_state("2-resolve", "gitlab: HELD — %s" % reason)
@@ -1231,6 +1264,7 @@ def resolve_gitlab(token: str, dry: bool = False):
     except Exception as e:  # noqa: BLE001 — every unreadable input is the same hold
         held("inputs unreadable: %s" % e)
         return
+    # Nothing newer is legal on the path: current, and the runner is not asked.
     moves = instance_moves(msa2_cur, forge_cur, target)
     if not moves["msa2"] and not moves["forge"]:
         _state["gitlab"] = {"outcome": "current", "reason": reason,
@@ -1242,11 +1276,13 @@ def resolve_gitlab(token: str, dry: bool = False):
         daemon = nixci_runner_version(token)
         if not daemon:
             raise ValueError("no live runner manager reported a version")
-        ok, floor_reason = runner_floor(target, daemon)
-        if not ok:
-            held(floor_reason, current=msa2_cur, forge_current=forge_cur,
-                 target=target)
+        target, reason, waits = floor_cap(base, stops, sorted(server_avail), daemon)
+        moves = instance_moves(msa2_cur, forge_cur, target)
+        if not moves["msa2"] and not moves["forge"]:
+            held("at %s; %s" % (base, waits), current=msa2_cur,
+                 forge_current=forge_cur, target=target, waits=waits)
             return
+        floor_reason = runner_floor(target, daemon)[1]
         srv_info = server_avail[target]
         pin = _pin_tag(srv_info["tag"], srv_info["digest"])
         writes, runner_target = {}, None
@@ -1285,12 +1321,13 @@ def resolve_gitlab(token: str, dry: bool = False):
     _state["gitlab"] = {
         "outcome": "hop", "current": msa2_cur, "forge_current": forge_cur,
         "target": target, "moves": moves, "runner": runner_target,
-        "floor": floor_reason, "paths": sorted(writes),
+        "floor": floor_reason, "waits": waits, "paths": sorted(writes),
         "forge_recipe": forge_recipe}
-    write_state("2-resolve", "gitlab: target %s — moves: %s (runner %s; %s)"
+    write_state("2-resolve", "gitlab: target %s — moves: %s (runner %s; %s)%s"
                 % (target,
                    ", ".join(n for n, m in sorted(moves.items()) if m) or "none",
-                   runner_target or "unchanged", floor_reason))
+                   runner_target or "unchanged", floor_reason,
+                   "; " + waits if waits else ""))
 
 
 # --- point 2, the WALKER ([[press-recipe-versions]] part 1) and the sidecar's PAIRING ------
@@ -5785,6 +5822,29 @@ def _self_test():
     check("runner pick: newest patch in the target minor",
           pick_runner("19.3.0", ["19.2.2", "19.3.0", "19.3.2", "19.4.0"]), "19.3.2")
     check("runner pick: none published yet", pick_runner("19.7.0", ["19.6.1"]), None)
+    check("runner needed: two minors under the version", runner_needed("19.5.1"), "19.3")
+    check("runner needed: a new major's first minors need its .0",
+          runner_needed("20.1.0"), "20.0")
+    # The press of 2026-10-22 ([[gitlab-runner-floor]]): 19.5.1 is legal on the path but not
+    # for nixci's 19.2.1 — the floor bounds the pick to 19.4.3 and names what 19.5.1 waits
+    # for, where it used to hold GitLab whole.
+    wait_195 = ("19.5.1 waits until nixci's runner (19.2.1) reaches 19.3 — move nixci's "
+                "runner (update-guide.md §GitLab)")
+    av = ["19.4.2", "19.4.3", "19.5.0", "19.5.1"]
+    check("floor cap: the newest the runner pairs with, the wait named",
+          floor_cap("19.4.2", stops, av, "19.2.1"),
+          ("19.4.3", "19.4.2 → 19.4.3 — the newest in one legal hop", wait_195))
+    check("floor cap: nothing newer inside the floor — stays, the wait still named",
+          floor_cap("19.4.3", stops, av, "19.2.1")[0::2], ("19.4.3", wait_195))
+    check("floor cap: a runner that caught up keeps nothing out",
+          floor_cap("19.4.2", stops, av, "19.3.3"),
+          ("19.5.1", "19.4.2 → 19.5.1 — the newest in one legal hop", ""))
+    check("floor cap: a runner ahead pairs",
+          floor_cap("19.4.2", stops, av, "19.5.1")[0::2], ("19.5.1", ""))
+    check("floor cap: a new major waits on the runner's major",
+          floor_cap("19.11.2", ["17.5", "19.11"], ["19.11.3", "20.0.1"], "19.11.0")[0::2],
+          ("19.11.3", "20.0.1 waits until nixci's runner (19.11.0) reaches 20.0 — move "
+                      "nixci's runner (update-guide.md §GitLab)"))
     check("pin tag embeds digest12",
           _pin_tag("19.3.0-ee.0", "sha256:cccc5555666677778888"),
           "19.3.0-ee.0-cccc55556666")
@@ -5837,6 +5897,82 @@ def _self_test():
           ("; gitlab (forge) 19.2.2 → 19.3.0",
            "gitlab: forge 19.2.2 → 19.3.0"))
     _state["gitlab"], _state["siblings"] = saved_g, saved_s
+
+    # resolve_gitlab end to end, every input stubbed ([[gitlab-runner-floor]]): the shape of
+    # the 2026-10-22 press takes 19.4.3 on both instances and names 19.5.1's wait; the next
+    # press holds at 19.4.3 with that wait as its reason and writes nothing; a runner that
+    # reports no version holds; and with nothing newer published the runner is never asked.
+    gws = tempfile.mkdtemp(prefix="press-gitlab-")
+    D = {v: "sha256:" + c * 64 for v, c in (("19.4.2", "2"), ("19.4.3", "3"),
+                                            ("19.5.0", "5"), ("19.5.1", "6"))}
+    R = {"19.4.1": "sha256:" + "a" * 64, "19.5.1": "sha256:" + "b" * 64}
+    pub = {"gitlab/gitlab-ee": {v: {"tag": v + "-ee.0", "digest": d} for v, d in D.items()},
+           "gitlab/gitlab-runner": {v: {"tag": "v" + v, "digest": d} for v, d in R.items()}}
+    seen = {"forge": "19.4.2", "runner": "19.2.1", "asked": 0}
+
+    def _runner_stub(token):
+        seen["asked"] += 1
+        return seen["runner"]
+    for path, image, tag, digest in (
+            ("app/gitlab/image.nix", "gitlab/gitlab-ee", "19.4.2-ee.0-222222222222",
+             D["19.4.2"]),
+            (GITLAB_RUNNER_RECIPE["path"], "gitlab/gitlab-runner", "v19.4.1-aaaaaaaaaaaa",
+             R["19.4.1"])):
+        os.makedirs(os.path.dirname(os.path.join(gws, path)), exist_ok=True)
+        with open(os.path.join(gws, path), "w") as f:
+            f.write('{ pkgs }:\npkgs.dockerTools.pullImage {\n  imageName = "%s";\n'
+                    '  imageDigest = "%s";\n  hash = "sha256-old=";\n'
+                    '  finalImageTag = "%s";\n}\n' % (image, digest, tag))
+    real_g = (WORK_DIR, STATE_FILE, _http_get, hub_versions, forge_current_version,
+              nixci_runner_version, prefetch_image)
+    saved_gstate = json.dumps(_state)
+    globals().update(
+        WORK_DIR=gws, STATE_FILE=os.path.join(gws, "state.json"),
+        _http_get=lambda url: seeded_yml,
+        hub_versions=lambda image, *a: pub[image],
+        forge_current_version=lambda: seen["forge"],
+        nixci_runner_version=_runner_stub,
+        prefetch_image=lambda *a, **k: "sha256-new=")
+    try:
+        _state["siblings"] = {"forgepi": {"outcome": "ready"}}
+        resolve_gitlab("t")
+        g = _state["gitlab"]
+        check("gitlab e2e: the 2026-10-22 shape takes 19.4.3 on both and names the wait",
+              (g.get("outcome"), g.get("target"), g.get("moves"), g.get("runner"),
+               parse_recipe(open(os.path.join(gws, "app/gitlab/image.nix")).read())
+               ["finalImageTag"], (g.get("forge_recipe") or {}).get("tag"),
+               gitlab_summary()),
+              ("hop", "19.4.3", {"msa2": True, "forge": True}, "19.4.1",
+               "19.4.3-ee.0-333333333333", "19.4.3-ee.0-333333333333",
+               "gitlab: msa2 19.4.2 → 19.4.3 (runner 19.4.1); forge 19.4.2 → 19.4.3; "
+               + wait_195))
+        seen["forge"] = "19.4.3"
+        before = open(os.path.join(gws, "app/gitlab/image.nix")).read()
+        resolve_gitlab("t")
+        check("gitlab e2e: the next press holds at 19.4.3 with the wait as its reason, "
+              "writing nothing",
+              (_state["gitlab"]["outcome"], gitlab_summary(),
+               open(os.path.join(gws, "app/gitlab/image.nix")).read() == before),
+              ("held", "gitlab: HELD — at 19.4.3; " + wait_195, True))
+        seen["runner"] = None
+        resolve_gitlab("t")
+        check("gitlab e2e: a runner that reports no version holds by name",
+              (_state["gitlab"]["outcome"],
+               "no live runner manager reported a version" in _state["gitlab"]["reason"]),
+              ("held", True))
+        pub["gitlab/gitlab-ee"] = {v: i for v, i in pub["gitlab/gitlab-ee"].items()
+                                   if v in ("19.4.2", "19.4.3")}
+        seen["asked"] = 0
+        resolve_gitlab("t")
+        check("gitlab e2e: nothing newer published — current, and the runner is never asked",
+              (_state["gitlab"]["outcome"], seen["asked"]), ("current", 0))
+    finally:
+        (globals()["WORK_DIR"], globals()["STATE_FILE"], globals()["_http_get"],
+         globals()["hub_versions"], globals()["forge_current_version"],
+         globals()["nixci_runner_version"], globals()["prefetch_image"]) = real_g
+        _state.clear()
+        _state.update(json.loads(saved_gstate))
+        shutil.rmtree(gws, ignore_errors=True)
 
     # --- the walker ([[press-recipe-versions]] part 1) + the sidecar's pairing --------
     # Every decision is pure and proven here; the registry is stubbed the way every other
@@ -6170,7 +6306,6 @@ def _self_test():
         except ValueError as e:
             check("parse_tracking refuses: %s" % why, why in str(e), True)
 
-    import tempfile
     ws = tempfile.mkdtemp(prefix="press-walk-")
     os.makedirs(os.path.join(ws, "modules"))
     os.makedirs(os.path.join(ws, "app", "x"))
@@ -8680,7 +8815,10 @@ def _self_test():
           "takes it, per-drill wording so a hold is never announced as a red), "
           "path-ruled picker "
           "(recipes, stops, one-legal-hop rule incl. the illegal-jump refusal, "
-          "runner floor), 5.2's two-dialect stop list + the eval-resolved keep-up "
+          "the runner floor bounding the pick with the wait named, and resolve_gitlab "
+          "end to end: the hop under the floor, the hold at it, an unreadable runner, "
+          "the runner unasked when nothing is newer), 5.2's two-dialect stop list + "
+          "the eval-resolved keep-up "
           "check + the no-spelled-keep-up-unit scan (ADR-0080 rule 4), 5.2's receipt "
           "reader (a receipt of this run or refused by name, the live line naming the "
           "units still up, survivors/failed/UNREAD/keep-up each its own sentence by "

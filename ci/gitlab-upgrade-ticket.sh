@@ -212,7 +212,7 @@ verdict() {
   fi
   lag=$(( s_minor - r_minor ))
   if [ "$lag" -gt "$RUNNER_MINOR_LAG_MAX" ]; then
-    echo "runner $nr is $lag minors behind server $ns (floor: $RUNNER_MINOR_LAG_MAX) — move $RUNNER_COMPOSE in this MR, or land its own MR first"
+    echo "runner $nr is $lag minors behind server $ns (floor: $RUNNER_MINOR_LAG_MAX) — move $RUNNER_NIX in this MR, or land its own MR first"
     return 1
   fi
 
