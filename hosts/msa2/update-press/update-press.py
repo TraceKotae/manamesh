@@ -2546,12 +2546,16 @@ def copy_coupled(tree: str, dest_dir: str, rels: list) -> list:
     return done
 
 
-def source_successor(c: dict, forge: Forge, cur_rev: str) -> str:
+def source_successor(c: dict, forge: Forge, cur_rev: str) -> tuple:
     """The declared successor's line for the receipt — REPORTED, never taken (craig's
-    `master` is v3, quartz's `v5` is a hold with named blockers). A probe that cannot be
-    read WARNS with its reason: a successor decides nothing here, so holding the pin on it
-    would freeze a line that is otherwise perfectly resolvable (the recipe walker's
-    no-rider rule, same reasoning as postgres)."""
+    `master` is v3, quartz's `v5` is a hold with named blockers) — and whether it is still
+    PENDING: a `tags:` successor no tag matches yet, which the receipt says plainly and
+    without a warning — bpmn-auto-layout follows its 2.0.0 pre-releases, and the final 2.0.0
+    is the successor nobody has published ([[obsidianai-bpmn-layout]]). The tag list was
+    read, so "not published yet" is a reading, never a probe that could not look. A probe
+    that cannot be read WARNS with its reason: a successor decides nothing here, so holding
+    the pin on it would freeze a line that is otherwise perfectly resolvable (the recipe
+    walker's no-rider rule, same reasoning as postgres)."""
     kind, _, key = c["successor"].partition(":")
     try:
         if kind == "branch":
@@ -2560,12 +2564,16 @@ def source_successor(c: dict, forge: Forge, cur_rev: str) -> str:
             return ("successor %s exists (%s, %s%s) — reported, never taken: the hop is a "
                     "migration with its own session"
                     % (c["successor"], sha[:8], date[:10],
-                       ", %d ahead" % ahead if ahead is not None else ""))
-        tag, version, _ = pick_version_tag(forge.tags(), key)
+                       ", %d ahead" % ahead if ahead is not None else ""), False)
+        tags = forge.tags()
+        if not any(shape_re(key).fullmatch(tg) for tg in tags):
+            return ("successor %s not published yet (%d tags listed)"
+                    % (c["successor"], len(tags)), True)
+        tag, version, _ = pick_version_tag(tags, key)
         return ("successor %s exists (%s) — reported, never taken: the hop is a migration "
-                "with its own session" % (c["successor"], tag))
+                "with its own session" % (c["successor"], tag), False)
     except Exception as e:  # noqa: BLE001 — a successor probe never holds the pin
-        return "successor probe %s failed: %s" % (c["successor"], str(e)[:160])
+        return "successor probe %s failed: %s" % (c["successor"], str(e)[:160]), False
 
 
 def resolve_sources(dry: bool = False) -> list:
@@ -2627,7 +2635,8 @@ def resolve_sources(dry: bool = False) -> list:
                                           % (want, ", ".join(outside)))
                     current = (target_ver == cur_ver)
                 if c["successor"]:
-                    row["successor"] = source_successor(c, forge, cur_rev)
+                    line, pending = source_successor(c, forge, cur_rev)
+                    row["successor_pending" if pending else "successor"] = line
                 if current:
                     out[key] = {**row, "outcome": "current"}
                     continue
@@ -2698,6 +2707,8 @@ def _source_line(r: dict) -> str:
     for w in ("successor", "outside"):
         if r.get(w):
             s += " ⚠ " + r[w]
+    if r.get("successor_pending"):
+        s += " · " + r["successor_pending"]
     return s
 
 
@@ -6987,6 +6998,7 @@ def _self_test():
     sws = tempfile.mkdtemp(prefix="press-sources-")
     os.makedirs(os.path.join(sws, "app", "two"))
     os.makedirs(os.path.join(sws, "app", "quartzish"))
+    os.makedirs(os.path.join(sws, "app", "upcoming"))
     os.makedirs(os.path.join(sws, "modules"))
     tree = tempfile.mkdtemp(prefix="press-tree-")
     for rel, body in (("yarn.lock", "# a lock\n"), ("package.json", '{"v":"new"}\n'),
@@ -7020,6 +7032,14 @@ def _self_test():
         for rel in ("package.json", "package-lock.json"):
             with open(os.path.join(sws, "app/quartzish", rel), "w") as f:
                 f.write("{}\n")
+        # a line of pre-releases whose final is the successor nobody has published yet
+        # (bpmn-auto-layout's shape): the shape's one number is the pre-release's
+        with open(os.path.join(sws, "app/upcoming/default.nix"), "w") as f:
+            f.write("{ pkgs }:\nlet\n"
+                    '  trackedSource = "github:bpmn-io/bpmn-auto-layout";\n'
+                    '  trackedRef = "tags:v2.0.0-alpha.*";\n  successorRef = "tags:v2.*.*";\n'
+                    '  versionAttr = "alAlpha";\n  hashAttr = "alHash";\n'
+                    '  alAlpha = "2";\n  alHash = "sha256-al=";\nin 1\n')
         with open(os.path.join(sws, "modules/plain.nix"), "w") as f:
             f.write("{ pkgs }: pkgs.hello  # no contract: never touched\n")
 
@@ -7031,7 +7051,9 @@ def _self_test():
                                                   "2026-04-20T09:37:30Z"),
                                            "v5": ("075afd3f71" + "0" * 30,
                                                   "2026-08-12T12:27:29Z")}}
-        TAGS = {("nu774", "fdkaac"): ["v1.0.6", "v1.0.9", "v1.0.8", "v0.6.3", "v2.0.0-rc1"]}
+        TAGS = {("nu774", "fdkaac"): ["v1.0.6", "v1.0.9", "v1.0.8", "v0.6.3", "v2.0.0-rc1"],
+                ("bpmn-io", "bpmn-auto-layout"): ["v2.0.0-alpha.0", "v2.0.0-alpha.2",
+                                                  "v2.0.0-alpha.1", "v1.3.0"]}
         # a TAG resolves to a sha too — the walk pins the prefetch to a commit, never to a
         # name (the 2026-09-04 refusal: nix-prefetch-git echoes the resolved sha)
         FDK_SHA = "1b311f7cda11ddabc11bb0e6230506796a6018c5"
@@ -7040,7 +7062,7 @@ def _self_test():
             self.owner, self.repo = owner, repo
 
         def commit(self, ref):
-            if (self.owner, self.repo) == ("nu774", "fdkaac"):
+            if (self.owner, self.repo) in self.TAGS:
                 if ref not in self.TAGS[(self.owner, self.repo)]:
                     raise ValueError("no such ref %s" % ref)
                 return (self.FDK_SHA, "2026-08-03T12:37:42Z")
@@ -7069,14 +7091,16 @@ def _self_test():
     try:
         seed_sources()
         check("find_sources: only files carrying a contract",
-              find_sources(sws), ["app/quartzish/image.nix", "app/two/image.nix"])
+              find_sources(sws), ["app/quartzish/image.nix", "app/two/image.nix",
+                                  "app/upcoming/default.nix"])
         wrote = resolve_sources(dry=True)
         two = open(os.path.join(sws, "app/two/image.nix")).read()
         check("dry: nothing is written and nothing is prefetched",
               (wrote, OLDREV in two, "sha256-old=" in two), ([], True, True))
         check("dry: every pin still reports its exit and its successor",
               sorted((k.split("#")[-1], v["outcome"]) for k, v in _state["sources"].items()),
-              [("app/quartzish/image.nix", "dry"), ("craig", "dry"), ("fdkaac", "dry")])
+              [("app/quartzish/image.nix", "dry"), ("app/upcoming/default.nix", "current"),
+               ("craig", "dry"), ("fdkaac", "dry")])
         _state.pop("sources", None)
         wrote = resolve_sources()
         two = open(os.path.join(sws, "app/two/image.nix")).read()
@@ -7113,8 +7137,25 @@ def _self_test():
         resolve_sources()
         check("a pin already at its ref is current, not moved",
               sorted((k.split("#")[-1], v["outcome"]) for k, v in _state["sources"].items()),
-              [("app/quartzish/image.nix", "current"), ("craig", "current"),
-               ("fdkaac", "current")])
+              [("app/quartzish/image.nix", "current"), ("app/upcoming/default.nix", "current"),
+               ("craig", "current"), ("fdkaac", "current")])
+        up = _state["sources"]["app/upcoming/default.nix"]
+        check("a tags successor no tag matches yet is PENDING — said plainly, no warning",
+              (up.get("successor_pending"), "successor" in up, _source_line(up)),
+              ("successor tags:v2.*.* not published yet (4 tags listed)", False,
+               "bpmn-auto-layout current (2, tags:v2.0.0-alpha.*) · successor tags:v2.*.* "
+               "not published yet (4 tags listed)"))
+        _StubForge.TAGS[("bpmn-io", "bpmn-auto-layout")].append("v2.0.0")
+        try:
+            _state.pop("sources", None)
+            resolve_sources()
+        finally:
+            _StubForge.TAGS[("bpmn-io", "bpmn-auto-layout")].remove("v2.0.0")
+        up = _state["sources"]["app/upcoming/default.nix"]
+        check("...and once published it is REPORTED with its warning, never taken",
+              (up["outcome"], up.get("successor", "").split(" —")[0], "successor_pending" in up,
+               read_attr(open(os.path.join(sws, "app/upcoming/default.nix")).read(), "alAlpha")),
+              ("current", "successor tags:v2.*.* exists (v2.0.0)", False, "2"))
         # the sad paths, each forced once: an unreadable ref, a failed prefetch, a
         # contract whose attr is not in the file, a shape nothing matches
         seed_sources()

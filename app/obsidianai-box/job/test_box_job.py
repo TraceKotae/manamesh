@@ -122,6 +122,62 @@ class Sandbox(unittest.TestCase):
         self.assertEqual(job.interfaces(NETDEV + "  wt0: 0\n"), ["lo", "wt0"])
 
 
+class Bpmn(unittest.TestCase):
+    """The self-test's BPMN look (check_bpmn) with bubblewrap and bpmn-layout as a stand-in: what it asks,
+    each of its answers, and nothing left behind."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        self.ran = []
+        self.answers = [(0, "laid out"), (3, "arranged by hand")]
+        self.draws = True
+
+    def tearDown(self):
+        shutil.rmtree(self.home)
+
+    def sh(self, argv, timeout=60):
+        self.ran.append(argv)
+        folder = argv[argv.index("--chdir") + 1]
+        if len(self.ran) == 1 and self.draws:
+            with open(os.path.join(folder, "sample.bpmn"), "a", encoding="utf-8") as fh:
+                fh.write('<!-- oai:layout="x" --><bpmndi:BPMNShape id="a" bpmnElement="Start"/>'
+                         '<bpmndi:BPMNShape id="b" bpmnElement="Do">\n  <dc:Bounds x="216" y="80"/>'
+                         '<bpmndi:BPMNShape id="c" bpmnElement="End"/>')
+        return self.answers[len(self.ran) - 1]
+
+    def look(self):
+        return job.check_bpmn(self.home, run=self.sh)
+
+    def test_as_it_should_be(self):
+        state, detail = self.look()
+        self.assertEqual(state, "ok", detail)
+        self.assertEqual(len(self.ran), 2)
+        argv = self.ran[0]
+        folder = argv[argv.index("--chdir") + 1]
+        self.assertEqual(argv[:4], ["bwrap", "--unshare-user", "--unshare-pid", "--unshare-net"])
+        self.assertIn(["--bind", folder, folder], [argv[i:i + 3] for i in range(len(argv))])
+        self.assertEqual(argv[-2:], ["bpmn-layout", "sample.bpmn"])
+        self.assertEqual(os.listdir(self.home), [])
+
+    def test_a_layout_that_fails(self):
+        self.answers[0] = (1, "bpmn-layout: not laid out")
+        self.assertEqual(self.look()[0], "red")
+        self.assertEqual(len(self.ran), 1)
+        self.assertEqual(os.listdir(self.home), [])
+
+    def test_a_yes_that_drew_nothing(self):
+        self.draws = False
+        state, detail = self.look()
+        self.assertEqual(state, "red")
+        self.assertIn("not drawn and marked", detail)
+
+    def test_a_moved_shape_not_refused(self):
+        self.answers[1] = (0, "laid out")
+        state, detail = self.look()
+        self.assertEqual(state, "red")
+        self.assertIn("did not refuse", detail)
+
+
 class StreamAndChecks(unittest.TestCase):
     def test_lines_both_ways(self):
         a, b = socket.socketpair()

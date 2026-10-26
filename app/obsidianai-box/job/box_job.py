@@ -41,10 +41,13 @@ obsidianai-box-mounts unit before the job, binding each of the run's read-only m
 
 import json
 import os
+import re
+import shutil
 import socket
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -588,6 +591,64 @@ def check_mounts(request, ro=RO, tree=TREE, statvfs=os.statvfs, run=None, dev=de
                   "refused as the agent's user and from inside bubblewrap" % (", ".join(mounts), files_in))
 
 
+# The BPMN commands as the Research room uses them (the box's README, "BPMN diagrams"): a process of three
+# steps written without positions, laid out by `bpmn-layout` inside bubblewrap as Claude Code's sandbox
+# runs a command — the root read-only, its folder bound writable, /tmp a tmpfs — then asked again once one
+# of its shapes has moved, which it refuses. Nothing of it is left.
+BPMN_SAMPLE = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    '<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="D" targetNamespace="urn:selftest">\n'
+    '  <bpmn:process id="P" isExecutable="false">\n'
+    '    <bpmn:startEvent id="Start" name="Start"><bpmn:outgoing>F1</bpmn:outgoing></bpmn:startEvent>\n'
+    '    <bpmn:task id="Do" name="Do it"><bpmn:incoming>F1</bpmn:incoming><bpmn:outgoing>F2</bpmn:outgoing></bpmn:task>\n'
+    '    <bpmn:endEvent id="End" name="Done"><bpmn:incoming>F2</bpmn:incoming></bpmn:endEvent>\n'
+    '    <bpmn:sequenceFlow id="F1" sourceRef="Start" targetRef="Do" />\n'
+    '    <bpmn:sequenceFlow id="F2" sourceRef="Do" targetRef="End" />\n'
+    '  </bpmn:process>\n'
+    '</bpmn:definitions>\n')
+BPMN_NUDGE = re.compile(r'(bpmnElement="Do">\s*<dc:Bounds x=")([0-9.]+)')
+
+
+def judge_bpmn(laid, nudged):
+    """bpmn-layout's two answers on the sample: (exit, what it said, the file after) as written without
+    positions, then (exit, what it said) once the task's shape had moved."""
+    rc, out, text = laid
+    if rc != 0:
+        return "red", "bpmn-layout did not lay out the sample (exit %d): %s" % (rc, out.strip()[-200:])
+    if text.count("<bpmndi:BPMNShape ") != 3 or "oai:layout=" not in text:
+        return "red", "bpmn-layout said yes, and the sample is not drawn and marked: %s" % out.strip()[-200:]
+    if nudged is None:
+        return "red", "the laid-out sample has no shape of its task to move"
+    rc, out = nudged
+    if rc != 3:
+        return "red", "bpmn-layout did not refuse the sample once a shape had moved (exit %d): %s" % (
+            rc, out.strip()[-200:])
+    return "ok", "bpmn-layout drew the sample's 3 steps inside bubblewrap, marked it, and refused it once a shape had moved"
+
+
+def check_bpmn(home=None, run=None):
+    run = run or sh
+    scratch = tempfile.mkdtemp(prefix=".selftest-bpmn-", dir=home or os.environ["HOME"])
+    path = os.path.join(scratch, "sample.bpmn")
+    argv = ["bwrap", "--unshare-user", "--unshare-pid", "--unshare-net", "--ro-bind", "/", "/",
+            "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", scratch, scratch,
+            "--chdir", scratch, "bpmn-layout", "sample.bpmn"]
+    try:
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(BPMN_SAMPLE)
+        rc, out = run(argv, timeout=120)
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        laid, nudged = (rc, out, text), None
+        if rc == 0 and BPMN_NUDGE.search(text):
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(BPMN_NUDGE.sub(lambda mt: mt.group(1) + str(float(mt.group(2)) + 40), text, count=1))
+            nudged = run(argv, timeout=120)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    return judge_bpmn(laid, nudged)
+
+
 def selftest(stream, request, doors, expect):
     c = Checks(stream)
     ports = expect["doorPorts"]
@@ -603,6 +664,7 @@ def selftest(stream, request, doors, expect):
     c.run("mounts", check_mounts, request)
     c.run("settings", check_settings, expect)
     c.run("sandbox", check_sandbox)
+    c.run("bpmn", check_bpmn)
     c.run("cli-starts", check_cli_starts, expect)
 
     standin = doors.get("standin")

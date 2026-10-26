@@ -292,7 +292,9 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
 - **Source pins move too, since 2026-09-04** ([[craig-upstream-on-press]], session 33 — the
   fifth resolver, `resolve_sources`). Three images are compiled from somebody else's SOURCE at
   a pinned rev: craig (its upstream tree, plus its fdkaac helper), quartz-builder (Quartz v4) and
-  quartz (Quartz v5, `app/quartz/`, since 2026-10-02). Each
+  quartz (Quartz v5, `app/quartz/`, since 2026-10-02) — and so, since 2026-10-26, are the agent
+  box's two BPMN tools, bpmn.io's linter and layout command (`app/obsidianai-box/bpmn/`,
+  [[obsidianai-bpmn-layout]]). Each
   declares a contract in its own `let` attrset — `trackedSource = "github:<owner>/<repo>"`,
   `trackedRef`, the names of the attrs the press rewrites (`revAttr`, `hashAttr`,
   `versionAttr`, `yarnHashAttr`), optional `coupledFiles`, `successorRef` and `submodules` —
@@ -302,12 +304,23 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   "latest" means three different things here**: craig publishes no release, no tag and no
   version at all (branch), quartz's own upgrade path is a branch pull and its newest GitHub
   *release* is from 2023 (branch), fdkaac publishes tags and no releases (tags, using the
-  walker's own shape picker). What rides along in the same write: `yarnHashAttr` recomputed
-  from the `yarn.lock` INSIDE the fetched tree, and `coupledFiles` copied out of it (quartz's
-  vendored `package.json`/`package-lock.json`, whose build refuses to differ from the rev's).
-  A `successorRef` is reported in every receipt and NEVER taken — craig's `master` (v3 since
-  2026-08-30, [[craig-v3-hop]]) and quartz-builder's `v5` are migrations with their own
-  sessions — v5 has its own recipe, which the sites move to one by one ([[quartz-v5]]).
+  walker's own shape picker), and the two bpmn.io tools tag every release and keep their
+  `package-lock.json` at the tag (tags: bpmnlint on its major's line `v12.*.*`, bpmn-auto-layout
+  on the 2.0.0 pre-releases that alone carry its command, `v2.0.0-alpha.*`). What rides along in
+  the same write: `yarnHashAttr` recomputed from the `yarn.lock` INSIDE the fetched tree, and
+  `coupledFiles` copied out of it (quartz's and the BPMN tools' vendored
+  `package.json`/`package-lock.json`, whose builds refuse to differ from the rev's) — npm's lock
+  moves this way when its upstream keeps one in git, and a file from npm alone has no route yet
+  ([[press-npm-pins]]). A `successorRef` is reported in every receipt and NEVER taken — craig's
+  `master` (v3 since 2026-08-30, [[craig-v3-hop]]) and quartz-builder's `v5` are migrations with
+  their own sessions — v5 has its own recipe, which the sites move to one by one ([[quartz-v5]]).
+  A `tags:` successor that no tag matches yet reads `not published yet`, without the ⚠: the
+  tag list was read, and nobody has published one — bpmn-auto-layout's final 2.0.0 until it is
+  out (2026-10-26). **A `tags:` route's version is the shape's numbers alone** — the press writes
+  nothing else — so a shape with a literal part spells the recipe's version around them:
+  bpmnlint's `v12.*.*` keeps `bpmnlintMinorPatch = "0.0"` and its version `12.${…}`, where
+  `"12.0.0"` would have been rewritten to `0.0` by the next press (read with the press's own walk
+  before the merge). The declared-pin lint refuses a version attr that does not fit its shape.
   **Count the customers**:
   `grep -rc 'trackedSource = ' app modules --include='*.nix' | grep -v ':0'`
   (2026-09-04: `app/quartz-builder/image.nix:1`, `app/craig/image.nix:2`).

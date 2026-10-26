@@ -32,8 +32,9 @@ there). The box's other user is its hourly self-test.
   and moved by the press — nothing is installed while a run waits (Daniel, 2026-10-23: *"build the box
   before its needed as a kind of template"*). The rig's toolbox, curl, node with npm, unzip, xz, zstd
   and sqlite (ADR-0095 §8), and python with the packages the rooms reached for: beautifulsoup4, lxml,
-  numpy, matplotlib, pillow, pypdf, pymupdf and pandas; and the daily room's `todoist` command, whose
-  token in a box is the run's Todoist stand-in and whose address is the gateway (below). **A package a
+  numpy, matplotlib, pillow, pypdf, pymupdf and pandas; the daily room's `todoist` command, whose
+  token in a box is the run's Todoist stand-in and whose address is the gateway (below); and the
+  Research room's `bpmn-layout` and `bpmn-check` (below, "BPMN diagrams"). **A package a
   room needs is one more line there**, and one more name in its `modules` or `commands`, which the self-test asks the box for. What
   a run installs itself goes into its conversation's storage through squid; compiled code installed
   that way is not provided for.
@@ -157,6 +158,48 @@ through the sandbox's proxy, which connects there itself — measured in a daily
 directly — so the command asks that proxy even though the sandbox's `NO_PROXY` names loopback. The
 stand-in sits in the agent's Bash environment by design: it opens Todoist's three calls and nothing
 else, and dies with the run.
+
+## BPMN diagrams
+
+Every box carries two commands of ours for BPMN 2.0 diagrams (`bpmn/`, ADR-0095 §8,
+[[obsidianai-bpmn-layout]]), and only the Research room's prompt names them (Daniel, 2026-10-26: *"D6
+every box is fine."*). Both say what they found in plain lines and exit 0 when it is fine, 1 with each
+problem named, 2 when the file or the call is not one they can read, 3 when `bpmn-layout` refuses a
+drawing a person arranged.
+
+- **`bpmn-layout FILE`** lays out a diagram the room wrote without positions, in place. It checks the
+  model first — every flow named at both its ends (the `incoming`/`outgoing` children bpmnlint reads,
+  which Obsidian's editor writes), every process in a pool when there are several, every step but a
+  boundary event in exactly one lane with no lanes inside it, a drawing of nothing the model lacks —
+  then runs bpmn-auto-layout, takes no layout that warned, lints the result with bpmnlint's recommended
+  rules (`no-bpmndi` names an element the layout left undrawn), and only then replaces the file and
+  writes the **mark**: `oai:layout="sha256:…"` on the root element, a fingerprint of the drawing blind
+  to the order and ids of its entries. A drawing still exactly the layout's is the room's to lay out
+  again — the same bytes come back; one with no mark, or changed since — a shape moved or resized, a
+  colour, a label — was arranged by a person, and is refused with the file untouched (Daniel's D1,
+  *"a"*). The mark guards the room's mistakes and locks nothing; git keeps every version (D2: *"command
+  only for now"*).
+- **`bpmn-check FILE [--against COPY]`** checks a diagram without changing it, and with `--against` the
+  copy the room took before changing a diagram Daniel arranged: every shape and line of the copy still
+  drawn as it was — a pool or lane may grow to the right or down, a line whose ends changed may be
+  drawn anew, a shape may go with its element — so the room adds its own and moves none of his (D3
+  *"b"*).
+
+bpmn.io's two tools ride along by their store paths and are on no PATH, so the room reaches them
+through these rules alone: bpmnlint and bpmn-auto-layout (`bpmn/bpmnlint`, `bpmn/bpmn-auto-layout`),
+each built from its release tag's source with the runtime half of the lock the tag carries — no
+install script runs — and moved by the press's source route (the update guide's "Source pins move
+too"): bpmnlint on its major's line, bpmn-auto-layout on the 2.0.0 pre-releases that alone carry its
+command, its final 2.0.0 reported as the successor when it is out. bpmn-auto-layout runs from `lib/`:
+the release's command imports the bundle rollup makes, which joins `lib/` and compiles nothing.
+
+`checks.obsidianai-bpmn` fires every branch of the two commands on the tools msa2's guest carries —
+the layout tool's own crash, warning and undrawn shape through stand-ins — and the box's self-test (its
+`bpmn` check) lays out a small diagram inside bubblewrap in a real box and is refused once one of its
+shapes has moved. To try them on a diagram from NixMain:
+
+    nix build .#nixosConfigurations.msa2.config.manamesh.obsidianaiBox.guest.toolbox.bpmn.commands
+    ./result/bin/bpmn-check some.bpmn
 
 ## Is it working?
 

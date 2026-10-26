@@ -1,0 +1,108 @@
+{
+  "name": "bpmnlint",
+  "description": "Validate your BPMN diagrams based on configurable lint rules",
+  "version": "12.0.0",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./lib/index": "./lib/index.js",
+    "./lib/index.js": "./lib/index.js",
+    "./lib/linter": "./lib/linter.js",
+    "./lib/linter.js": "./lib/linter.js",
+    "./lib/resolver/helper": "./lib/resolver/helper.js",
+    "./lib/resolver/helper.js": "./lib/resolver/helper.js",
+    "./lib/resolver/node-resolver": "./lib/resolver/node-resolver.js",
+    "./lib/resolver/node-resolver.js": "./lib/resolver/node-resolver.js",
+    "./lib/resolver/static-resolver": "./lib/resolver/static-resolver.js",
+    "./lib/resolver/static-resolver.js": "./lib/resolver/static-resolver.js",
+    "./lib/support/compile-config": "./lib/support/compile-config.js",
+    "./lib/support/compile-config.js": "./lib/support/compile-config.js",
+    "./lib/test-rule": "./lib/test-rule.js",
+    "./lib/test-rule.js": "./lib/test-rule.js",
+    "./lib/testers/helper": "./lib/testers/helper.js",
+    "./lib/testers/helper.js": "./lib/testers/helper.js",
+    "./lib/traverse": "./lib/traverse.js",
+    "./lib/traverse.js": "./lib/traverse.js",
+    "./bin/bpmnlint": "./bin/bpmnlint.js",
+    "./bin/bpmnlint.js": "./bin/bpmnlint.js",
+    "./lib/testers/rule-tester": {
+      "types": "./lib/testers/rule-tester.d.ts",
+      "default": "./lib/testers/rule-tester.js"
+    },
+    "./lib/testers/rule-tester.js": {
+      "types": "./lib/testers/rule-tester.d.ts",
+      "default": "./lib/testers/rule-tester.js"
+    },
+    "./lib/types": {
+      "types": "./lib/types.d.ts"
+    },
+    "./rules/*.js": "./rules/*.js",
+    "./rules/*": "./rules/*.js",
+    "./config/*.js": "./config/*.js",
+    "./config/*": "./config/*.js",
+    "./package.json": "./package.json"
+  },
+  "keywords": [
+    "bpmnlint",
+    "bpmn",
+    "linter",
+    "cli",
+    "validation",
+    "rules"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bpmn-io/bpmnlint"
+  },
+  "author": "Seif Eddine Ghezala <siffogh3@gmail.com>",
+  "contributors": [
+    {
+      "name": "bpmn.io contributors",
+      "url": "https://github.com/bpmn-io"
+    }
+  ],
+  "engines": {
+    "node": ">= 24"
+  },
+  "license": "MIT",
+  "scripts": {
+    "all": "run-s lint lint:types test-coverage test:perf",
+    "lint": "eslint .",
+    "lint:types": "tsc",
+    "dev": "npm test -- --watch",
+    "test": "mocha --exclude \"test/integration/*/**\" --exclude \"test/performance/**\" \"test/**/*.*js\"",
+    "test:perf": "mocha \"test/performance/**/*.*js\"",
+    "test-coverage": "nyc --reporter=lcov --reporter=html npm test",
+    "generate-docs-images": "npx @bpmn-io/bpmnlint-generate-docs-images ."
+  },
+  "bin": {
+    "bpmnlint": "./bin/bpmnlint.js"
+  },
+  "dependencies": {
+    "@bpmn-io/lint-core": "^0.1.0",
+    "bpmn-moddle": "^10.1.0",
+    "bpmnlint-utils": "^1.1.1",
+    "min-dash": "^5.1.0"
+  },
+  "devDependencies": {
+    "@bpmn-io/bpmnlint-generate-docs-images": "^1.2.0",
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^24.13.3",
+    "chai": "^6.2.2",
+    "eslint": "^9.39.5",
+    "eslint-plugin-bpmn-io": "^2.3.1",
+    "execa": "^9.6.1",
+    "install-local": "^4.1.0",
+    "mocha": "^11.8.0",
+    "npm-run-all2": "^9.0.3",
+    "nyc": "^18.0.0",
+    "strip-indent": "^4.1.1",
+    "typescript": "^5.9.3"
+  },
+  "files": [
+    "bin",
+    "config",
+    "lib",
+    "rules"
+  ]
+}

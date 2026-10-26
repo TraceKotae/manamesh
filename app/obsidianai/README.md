@@ -219,6 +219,14 @@ only `.md`, and a whole law as a note would take the first-turn context's 50 000
 (`worker/vault/context.py`) on nearly every question. The site serves both: the publish job
 fetches `vault/`'s LFS files before it builds ([[publish-lfs-pointers]]).
 
+**BPMN diagrams** (since 2026-10-26, [[obsidianai-bpmn-layout]]; research_de's prompt alone names
+them). The room draws a process of `process-book/` as a BPMN 2.0 file beside its note, which shows it
+with the Obsidian plugin's `bpmn` block; it writes the model without positions and runs `bpmn-layout`,
+which draws, lints and marks it, and a diagram Daniel arranged it changes only by adding shapes of its
+own, checked with `bpmn-check --against` the copy it took first. The commands, their rules and the mark
+are the box's README, "BPMN diagrams". The site shows the block as text until it learns BPMN
+([[bpmn-on-the-sites]]).
+
 **The construction tree** (since 2026-09-25, [[obsidianai-research-tree]],
 [[obsidianai-research-tree-from-notes]]; research_de only — Daniel: *"Its the only repo that
 needs this"*). The Research vault maps its research as forks and candidate constructions, and

@@ -717,6 +717,24 @@
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
 
+        # The box's BPMN commands (ADR-0095 §8; app/obsidianai-box/README.md, "BPMN diagrams"): bpmn-layout
+        # and bpmn-check as msa2's guest carries them, on bpmn.io's two tools at the tags the press moves —
+        # every branch fired once, the layout tool's own failures through stand-ins — so a press that moves
+        # either tool into drawing or linting otherwise reds its own merge request.
+        obsidianai-bpmn =
+          let pkgs = self.nixosConfigurations.msa2.pkgs;
+              bpmn = self.nixosConfigurations.msa2.config.manamesh.obsidianaiBox.guest.toolbox.bpmn;
+          in pkgs.runCommand "obsidianai-bpmn-tests"
+            {
+              env.PYTHONDONTWRITEBYTECODE = "1";
+              env.BPMN_TOOLS = "${bpmn.commands}/libexec/bpmn_tools.py";
+              env.BPMN_BIN = "${bpmn.commands}/bin";
+            } ''
+            cd ${./app/obsidianai-box/bpmn}
+            ${pkgs.python3}/bin/python3 -W error::ResourceWarning -m unittest -v test_bpmn_tools
+            touch $out
+          '';
+
         # The mesh canary's probe (ADR-0072), every branch against a stub docker — above all
         # the one that was the live behaviour until 2026-10-05: a request that is answered
         # while the canary has no route of its own must not be made, let alone count.

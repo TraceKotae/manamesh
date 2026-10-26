@@ -30,6 +30,10 @@
   container — hundreds of commands a month in daily — and a write path in the managed file is one no
   other settings scope can add to (Daniel: *"D1 a) as recommended"*). Session 25 of
   [[obsidianai-agent-sandbox]].
+- Amended: 2026-10-26 — §8: every box carries bpmn.io's layout command and its linter, behind two
+  commands of ours, and only the Research room's prompt names them (Daniel: *"D6 every box is
+  fine."*); the two ride the press at their release tags, nothing moved by hand (his D5 question,
+  and the agent's answer his *"go"* followed). Session 27 of [[obsidianai-agent-sandbox]].
 - Deciders: Daniel
 - Amends, as the build lands: [0030](0030-obsidianai-assistant.md) (where the agent runs, its
   token, its tools, safe-curl), [0055](0055-obsidianai-transcription-lane.md) (rooms in parallel),
@@ -143,8 +147,10 @@ the subscription, and everything it reads goes to Anthropic (ADR-0030).
 8. **The toolbox.** The guest carries the rig's toolbox (`nix/toolbox.nix`: bash, coreutils,
    findutils, grep, sed, gawk, diffutils, gzip, tar, file, bc, xxd, jq, ripgrep, python3, perl, git,
    poppler-utils) and curl, node with npm, unzip, xz, zstd and sqlite; what else a run needs it
-   installs into its conversation's storage through the way out. safe-curl retires. Research's box
-   adds bpmn.io's layout command and its linter, pinned ([[obsidianai-bpmn-layout]]).
+   installs into its conversation's storage through the way out. safe-curl retires. Every box
+   carries bpmn.io's layout command and its linter, at the release tags the press moves, behind
+   `bpmn-layout` and `bpmn-check`; only the Research room's prompt names them (amended 2026-10-26,
+   [[obsidianai-bpmn-layout]]).
 
 9. **Its failure signal.** The gate builds the guest and cannot boot it while nixci gives its jobs
    no `/dev/kvm` ([[gate-boots-a-vm]]). Until it can, a self-test that asks no model — a box
@@ -380,3 +386,25 @@ the subscription, and everything it reads goes to Anthropic (ADR-0030).
   container kept of the agent's runs, the allowlist and its fetch logs are swept at the container's
   start (Daniel, 2026-10-25: *"D3 a) delete them"*). The worker stops linking the read-only mounts into
   the clones — each run's copy is cut from the mirrors (§2) — and removes the links it made.
+- **§8's BPMN commands — session 27, 2026-10-26** ([[obsidianai-bpmn-layout]]). Every box carries
+  `bpmn-layout` and `bpmn-check` (`app/obsidianai-box/bpmn/`): the first checks a diagram's model,
+  lays it out with bpmn-auto-layout, takes no layout that warned, lints the result with bpmnlint's
+  recommended rules and only then replaces the file, marking its drawing as the layout's; the second
+  checks without changing anything, and with `--against` a copy also that no shape or line already
+  there has moved. Their rules of our own: every flow named at both its ends, every process in a pool
+  when there are several, every step in exactly one lane — bpmn-auto-layout draws a step in no lane
+  into the top one without a word. The mark (Daniel's D1, *"a"*): a fingerprint of the drawing,
+  blind to the order and ids of its entries, in an attribute of a namespace of our own on the root
+  element; a drawing that is no longer exactly the layout's, or has no mark, was arranged by a person,
+  and `bpmn-layout` refuses it, the file untouched. It is held in the command alone (D2: *"command
+  only for now"*), and a change to a diagram Daniel arranged adds shapes of the room's own and moves
+  none of his (D3 *"b"*). The two bpmn.io tools are built from their release tags' sources with the
+  runtime half of the lock each tag carries, called by their store paths and on no PATH; the press
+  moves them on its source route — bpmnlint on its major's line, bpmn-auto-layout on the 2.0.0
+  pre-releases that alone carry its command, the final 2.0.0 reported as the successor once
+  published. The Research room's prompt says when to draw, where the file goes — beside its process
+  note in `process-book/`, shown by the Obsidian plugin's `bpmn` block (D4) — and how. Its failure
+  signals: `checks.obsidianai-bpmn`, every branch of the two commands fired on the tools msa2's
+  guest carries, so a press that moves either tool into drawing or linting otherwise reds its own
+  merge request; and the box's row, whose self-test lays out a small diagram inside bubblewrap in a
+  real box and is refused once one of its shapes has moved.
