@@ -1121,6 +1121,13 @@ was held — the row was red for seventeen minutes until the cleanup, run by han
 msa2 read 57 % that evening; the look before the button stays, for whichever row sits a step under
 its limit next.
 
+**A push row the press's own downtime turns red can outlive the wait.** `6-gatus` gives every
+row 30 minutes, but a row fed by a push changes only at its producer's next push. On 2026-10-26
+`services_taskmesh` took a failure at 21:12 from the hourly taskmesh-sync run, which could not
+clone from msa2's GitLab while it came back from the press's reboot; the next push was at 22:00,
+and the press ended red at 21:42 with the landing complete and the Pi round never started. A
+re-press finished the work ([[press-gatus-push-rows]]).
+
 Converge-window reds are **load, not outage**: a box switching its own generation
 starves its publisher (watchpi's measured worst case: 7m38s converge on 1 GB, Gatus
 starved, multi-row red storm, self-cleared), and heartbeat rows lapse during the
