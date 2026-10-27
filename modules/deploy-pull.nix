@@ -72,17 +72,19 @@
 #                       and the units that failed were not changed by this sha, so the
 #                       failure is logged, the sha recorded applied and never quarantined
 #                       (apply-lib.sh's same_generation; [[msa2-fstrim-activation-quarantine]]).
-#   * health-check + auto-rollback — after a LIVE switch, probe liveness; on failure
-#                       revert to the prior generation via switch-to-configuration (needs
-#                       no network) and quarantine the sha. This is the ONLY remote
-#                       recovery if a deploy breaks the mesh (microseg blocks LAN-SSH),
-#                       so it is on by default, not optional. NB: covers LIVE switches
-#                       only — a reboot-STAGED change (kernel/dbus, ADR-0021) has no
-#                       pre-activation check, and the post-reboot finalize switches onto
-#                       the generation already booted, so a failing probe there has
-#                       nothing to roll back to: logged, recorded applied, never
-#                       quarantined. A bad BOOT is console-recovery until systemd-boot
-#                       boot-counting lands (req. for Increment 2).
+#   * health-check + auto-rollback — after a LIVE switch, probe liveness; on failure revert to
+#                       the prior generation via switch-to-configuration (needs no network) and
+#                       quarantine the sha. This is the ONLY remote recovery if a deploy breaks
+#                       the mesh (microseg blocks LAN-SSH), so it is on by default, not
+#                       optional. Every line of the check counts and the journal names the one
+#                       that failed — until 2026-10-27 only the last line did
+#                       (./deploy-pull/health.nix, which also carries the drill that fires a
+#                       rollback on purpose). NB: covers LIVE switches only — a reboot-STAGED
+#                       change (kernel/dbus, ADR-0021) has no pre-activation check, and the
+#                       post-reboot finalize switches onto the generation already booted, so a
+#                       failing probe there has nothing to roll back to: logged, recorded
+#                       applied, never quarantined. A bad BOOT is console-recovery until
+#                       systemd-boot boot-counting lands (req. for Increment 2).
 #   * per-host splay  — hosts switch at staggered offsets, so a build-passing-but-
 #                       runtime-broken deploy never takes all three down at once.
 { config, lib, pkgs, ... }:
@@ -250,15 +252,15 @@ let
       fi
     fi
 
-    # Health-check with retries. `set -e` so EVERY assertion counts (incl. the
-    # per-host storage gates), not just the last line's exit.
+    # Health-check with retries: every line counts, the per-host storage gates included, and
+    # the line that failed is named. A script of its own (./deploy-pull/health.nix) — inside
+    # the `if ( set -e … )` this replaced, bash honoured the last line alone.
     healthy=0
-    for _ in 1 2 3 4 5; do
-      if ( set -e
-           ${cfg.healthCheckCommand}
-           ${cfg.extraHealthChecks}
-         ) >/dev/null 2>&1; then healthy=1; break; fi
-      sleep 10
+    for n in 1 2 3 4 5; do
+      if why=$(${healthScript} 2>&1); then healthy=1; break; fi
+      why=''${why##*$'\n'}
+      log "health check $n/5: ''${why:-failed, and printed nothing}"
+      [ "$n" = 5 ] || sleep 10
     done
 
     if [ "$healthy" = 1 ]; then
@@ -291,6 +293,13 @@ let
   # host's reasons, is this the generation already running — sourced by applyScript above,
   # harness at build the same way ([[press-one-run]] session 5).
   applyLib = import ./deploy-pull/apply-lib.nix { inherit pkgs; };
+
+  # The post-switch check as a script of its own, every line counting, the drill's line first;
+  # proven at build by its own harness ([[deploy-health-check-last-line]]).
+  healthScript = import ./deploy-pull/health.nix { inherit pkgs; } ''
+    ${cfg.healthCheckCommand}
+    ${cfg.extraHealthChecks}
+  '';
 
   # Best-effort verdict push (ADR-0033 push pattern, the health-publisher shape): reads the
   # state files and POSTs converged/staged as success, quarantined as failure — the state that
@@ -426,7 +435,7 @@ in {
         systemctl is-active --quiet sshd.service
         systemctl is-active --quiet netbird-mesh.service
       '';
-      description = "Shell run after a switch; non-zero exit ⇒ unhealthy ⇒ auto-rollback. Default: sshd + the mesh client are active.";
+      description = "Lines run after a live switch, as a script of their own (./deploy-pull/health.nix): ANY line failing ⇒ unhealthy ⇒ auto-rollback, and the journal names the line. Default: sshd + the mesh client are active.";
     };
 
     extraHealthChecks = lib.mkOption {
@@ -434,9 +443,9 @@ in {
       default = "";
       description = ''
         Per-host health assertions appended to healthCheckCommand — e.g. ZFS `tank`
-        import on nas/kopia, the NFS automount on msa2. Run under `set -e` with the
-        base checks, so ANY non-zero line ⇒ unhealthy ⇒ auto-rollback. This is what
-        makes a storage-breaking deploy (e.g. a kernel/ZFS bump) self-heal.
+        import on nas/kopia, the NFS automount on msa2. They run with the base checks in
+        one script under errexit, so ANY non-zero line ⇒ unhealthy ⇒ auto-rollback. This
+        is what makes a storage-breaking deploy (e.g. a kernel/ZFS bump) self-heal.
       '';
     };
 
