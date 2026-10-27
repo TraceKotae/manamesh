@@ -21,12 +21,22 @@ in
       set -uo pipefail
       tok="$(cat ${config.sops.secrets.GATUS_PUSH_TOKEN.path})"
       err=""
+      # Every read keeps its status out of errexit's reach and leaves a value the check after it
+      # reds on — a read that fails is said on the row, never pushed as "none" and never the end
+      # of the run before the push (ci/errexit-lint.py; unit-script-set-e-lint, 2026-10-08).
       health=$(zpool list -H -o health tank 2>/dev/null || echo MISSING)
       [ "$health" != "ONLINE" ] && err="''${err}tank-''${health},"
-      cap=$(zpool list -H -o capacity tank 2>/dev/null | tr -dc '0-9')
-      [ "''${cap:-0}" -ge 85 ] && err="''${err}tank-''${cap}pct,"
-      nf=$(systemctl list-units --state=failed --no-legend --plain --no-pager | wc -l)
-      [ "''${nf:-0}" -gt 0 ] && err="''${err}''${nf}-failed-units,"
+      cap=$(zpool list -H -o capacity tank 2>/dev/null | tr -dc '0-9') || cap=unread
+      case "$cap" in
+        "" | *[!0-9]*) [ "$health" = MISSING ] || err="''${err}tank-capacity-unread," ;;
+        *) if [ "$cap" -ge 85 ]; then err="''${err}tank-''${cap}pct,"; fi ;;
+      esac
+      nf=$(systemctl list-units --state=failed --no-legend --plain --no-pager | wc -l) || nf=unread
+      case "$nf" in
+        0) ;;
+        "" | *[!0-9]*) err="''${err}failed-units-unread," ;;
+        *) err="''${err}''${nf}-failed-units," ;;
+      esac
       if [ -z "$err" ]; then ok=true; else ok=false; fi
       curl -fsS -m 10 -X POST -H "Authorization: Bearer $tok" \
         "http://${pi}:8080/api/v1/endpoints/hosts_nas/external?success=''${ok}&error=''${err}" \

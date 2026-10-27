@@ -54,12 +54,13 @@ rm -f "$HEALTH_DRILL"
 expect "the drill disarmed: healthy again" drill healthy
 
 # why this file exists, measured each build: in the old shape a failing first line read healthy
+# errexit-ok: the old shape, run on purpose to measure it (ci/errexit-lint.py)
 if ( set -e
      test -e /nonexistent/first
      true
    ) >/dev/null 2>&1; then old=healthy; else old=unhealthy; fi
 if [ "$old" = healthy ]; then
-  ok "the old shape, if ( set -e … ), still reads a failing first line as healthy in this bash"
+  ok "the old shape, a set -e subshell as the condition, still reads a failing first line as healthy in this bash"
 else
   bad "the old shape now reads unhealthy — bash changed; re-read health.nix's header before trusting either"
 fi

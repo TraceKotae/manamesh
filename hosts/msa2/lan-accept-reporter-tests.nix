@@ -4,6 +4,7 @@
 # shell adds: a checker that crashed is said on the row, and one that ran is left alone.
 { pkgs }:
 let
+  asUnitScript = import ../../ci/as-unit-script.nix { inherit pkgs; };  # the unit's own `set -e`
   pushUrl = "http://gatus.invalid:8080/api/v1/endpoints/hosts_lan-accept/external";
   # the checker: exit STUB_CHECK_RC, and record that it was handed its arguments
   check = pkgs.writeShellScript "stub-lan-accept-check" ''
@@ -15,7 +16,7 @@ let
     printf '%s\n' "$*" >> "$STUB_DIR/curl-calls"
     exit "''${STUB_CURL_RC:-0}"
   '';
-  underTest = pkgs.writeShellScript "lan-accept-report-under-test"
+  underTest = asUnitScript "lan-accept-report-under-test"
     (import ./lan-accept-report.nix {
       inherit check curl pushUrl;
       tokenFile = "$STUB_DIR/token";

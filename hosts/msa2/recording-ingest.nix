@@ -144,6 +144,7 @@
         if [ -e "$dir/.complete" ]; then
           echo "complete marker: $session — ingesting without the settle wait"
         else
+          # errexit-ok: a folder find cannot read should end the run loudly; empty is the empty folder, skipped below
           newest=$(find "$dir" -type f -printf "%T@\n" | sort -rn | head -1 | cut -d. -f1)
           if [ -z "$newest" ]; then echo "skip (empty): $dir"; continue; fi
           if [ $((now - newest)) -lt 600 ]; then echo "not quiescent yet: $session"; continue; fi

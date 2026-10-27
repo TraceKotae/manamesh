@@ -4,6 +4,7 @@
 # that crashed is said on the row, and one that ran is left alone.
 { pkgs }:
 let
+  asUnitScript = import ../../ci/as-unit-script.nix { inherit pkgs; };  # the unit's own `set -e`
   pushUrl = "http://gatus.invalid:8080/api/v1/endpoints/services_obsidianai-box/external";
   # the checker: exit STUB_CHECK_RC, and record that it was handed its arguments
   check = pkgs.writeShellScript "stub-obsidianai-box-check" ''
@@ -15,7 +16,7 @@ let
     printf '%s\n' "$*" >> "$STUB_DIR/curl-calls"
     exit "''${STUB_CURL_RC:-0}"
   '';
-  underTest = pkgs.writeShellScript "obsidianai-box-report-under-test"
+  underTest = asUnitScript "obsidianai-box-report-under-test"
     (import ./obsidianai-box-report.nix {
       inherit check curl pushUrl;
       tokenFile = "$STUB_DIR/token";

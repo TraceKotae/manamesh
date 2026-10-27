@@ -6,19 +6,18 @@
 # The Pi only receives — it has no hosts:22 and can't run these checks itself (the role split).
 # A success=false push (a real problem) OR a missed heartbeat (host down / publisher wedged) alerts.
 #
-# ⭐⭐ BEFORE YOU COPY THIS FILE — the rule it obeys by luck, and the next one must obey on purpose:
+# ⭐⭐ BEFORE YOU COPY THIS FILE — the rule every publisher obeys:
 # **A HEALTH PUBLISHER MUST NOT BE ABLE TO EXIT BEFORE IT PUSHES.** NixOS wraps
 # `systemd.services.*.script` in `set -e`, and this script adds `pipefail`. Any command
-# substitution whose pipeline can legitimately report "nothing found" — `grep` with no match
-# exits 1 — therefore KILLS the script before the push, and a monitor that dies silently is
-# worse than no monitor, because its last green is load-bearing.
-# Nothing here trips it: `df`, `systemctl list-units` and `mountpoint -q` (in a conditional)
-# all succeed when the answer is "fine". That is luck, not design. The nixci port
-# (TraceKotae/nixci, modules/health-publisher.nix) asks GitHub whether any runner is online —
-# a question whose answer is sometimes "none" — and it exited 1 instead of reporting
-# `no-runner-online`, caught live 2026-08-04 by actually running the "stop it, watch red" test.
-# It now guards every gathering step with `|| var=default`. Do the same in any new publisher:
-# only the push is mandatory, everything it gathers is best-effort.
+# substitution that fails — `grep` with no match exits 1, a `systemctl` that cannot reach
+# systemd — therefore KILLS the script before the push, and a monitor that dies silently is
+# worse than no monitor, because its last green is load-bearing. The nixci port asked GitHub
+# whether any runner was online and exited 1 on "none" (caught live 2026-08-04 by the "stop it,
+# watch red" test); here the `df` and `systemctl list-units` reads did the same on the day they
+# could not answer, until 2026-10-27. Every read carries `|| var=<a value the check after it
+# reds on>` — `unread`, never a number that reads as fine, or a count it could not take is
+# pushed as none. The gate holds the shape (ci/errexit-lint.py), and ci/errexit-branches.sh fires
+# this script and its nas and kopia twins into those failures at build.
 #
 # READING THE VERDICT BACK (2026-08-09, learned while drilling gitlab-mirror-watch's failure
 # path — the same "stop it, watch red" test as above). You do not have to wait for an alert to
@@ -71,10 +70,20 @@ in
       set -uo pipefail
       tok="$(cat ${config.sops.secrets.GATUS_PUSH_TOKEN.path})"
       err=""
-      pct=$(df --output=pcent / | tail -1 | tr -dc '0-9')
-      [ "''${pct:-0}" -ge 90 ] && err="''${err}root-disk-''${pct}pct,"
-      nf=$(systemctl list-units --state=failed --no-legend --plain --no-pager | wc -l)
-      [ "''${nf:-0}" -gt 0 ] && err="''${err}''${nf}-failed-units,"
+      # Every read keeps its status out of errexit's reach and leaves a value the check after it
+      # reds on — a read that fails is said on the row, never pushed as "none" and never the end
+      # of the run before the push (ci/errexit-lint.py; unit-script-set-e-lint, 2026-10-08).
+      pct=$(df --output=pcent / | tail -1 | tr -dc '0-9') || pct=unread
+      case "$pct" in
+        "" | *[!0-9]*) err="''${err}root-disk-unread," ;;
+        *) if [ "$pct" -ge 90 ]; then err="''${err}root-disk-''${pct}pct,"; fi ;;
+      esac
+      nf=$(systemctl list-units --state=failed --no-legend --plain --no-pager | wc -l) || nf=unread
+      case "$nf" in
+        0) ;;
+        "" | *[!0-9]*) err="''${err}failed-units-unread," ;;
+        *) err="''${err}''${nf}-failed-units," ;;
+      esac
       # Lane-1 containers (ADR-0080): a container@ unit stays ACTIVE while units INSIDE
       # it fail — the host's failed-count above cannot see them, so ask each machine.
       #

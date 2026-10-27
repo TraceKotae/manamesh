@@ -132,7 +132,9 @@ let
   # The pod's nginx is reached as a browser reaches it — by name, over TLS — at the sidecar's docker address,
   # read at run time (the pod's network namespace is the sidecar's).
   run = ''
-    addr=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' silverbullet-sidecar 2>/dev/null)
+    # `|| addr=""`: a pod that is down has no sidecar to inspect, and docker's failure must reach the
+    # DEFER below — under the unit's errexit a bare assignment ended the run before it (ci/errexit-lint.py)
+    addr=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' silverbullet-sidecar 2>/dev/null) || addr=""
     if [ "$(docker inspect -f '{{.State.Running}}' silverbullet-app 2>/dev/null)" != true ] || [ -z "$addr" ]; then
       echo "DEFER silverbullet-app is not running — nothing applied or asserted; the next run converges"
       exit 0
@@ -236,7 +238,8 @@ in
     script = ''
       set -uo pipefail
       tok="$(cat ${config.sops.secrets.GATUS_PUSH_TOKEN.path})"
-      addr=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' silverbullet-sidecar 2>/dev/null)
+      # `|| addr=""`, as in `run` above: the stopped pod's failure must reach the unread line below
+      addr=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' silverbullet-sidecar 2>/dev/null) || addr=""
       if [ "$(docker inspect -f '{{.State.Running}}' silverbullet-app 2>/dev/null)" != true ] || [ -z "$addr" ]; then
         # The backup job stops the pod nightly, and every landing that changes it restarts it. A pod that
         # is down is `services_silverbullet`'s to report; this row is pushed nothing, and its heartbeat

@@ -162,6 +162,7 @@ ${waitReady}
         exit 0
       else
         # Quote the hook's OWN last words into the alert: it says exactly which anchor moved.
+        # errexit-ok: no pipefail in this unit, so the pipe's status is sed's — no FAILED line reads as empty, said below
         why=$(${docker} logs nextcloud-app 2>&1 \
                 | ${pkgs.gnugrep}/bin/grep -F '[adr0064-webhook-local-address] FAILED:' \
                 | tail -1 | sed 's/.*FAILED: //')
@@ -221,6 +222,7 @@ ${waitReady}
         want=$(jq -cn --arg e "$ev" --argjson f "$filter" \
                  '{httpMethod: "POST", uri: $ENV.HOOK_URL, event: $e, eventFilter: $f}')
         # Ours = same event AND our URL prefix (so a key rotation still matches its own row).
+        # errexit-ok: a list jq cannot read should fail the unit; empty is "no row of ours yet", the case below
         row=$(printf '%s' "$existing" | jq -c --arg e "$ev" --arg p "${hookPrefix}" \
                 'map(select(.event == $e and (.uri | startswith($p)))) | first // empty')
         if [ -z "$row" ]; then

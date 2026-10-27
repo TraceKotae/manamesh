@@ -5,6 +5,7 @@
 # answered while the canary has no route of its own must not count.
 { pkgs }:
 let
+  asUnitScript = import ../../ci/as-unit-script.nix { inherit pkgs; };  # the unit's own `set -e`
   pi = "100.94.182.150";
   # docker restart -t 5 meshcanary-sidecar            → exit STUB_RESTART_RC
   # docker exec … ip -o route get <pi>                → the pod's default route for the first
@@ -43,7 +44,7 @@ let
     esac
   '';
   probe = import ./meshcanary-probe.nix { docker = "${stub}/bin/docker"; inherit pi; };
-  underTest = pkgs.writeShellScript "meshcanary-probe-under-test" ''
+  underTest = asUnitScript "meshcanary-probe-under-test" ''
     set -uo pipefail
     ${probe}
     echo "ERR=$err"

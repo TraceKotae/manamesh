@@ -51,8 +51,14 @@ in
     script = ''
       set -uo pipefail
       tok="$(cat ${config.sops.secrets.GATUS_PUSH_TOKEN.path})"
-      err="$(${pkgs.python3}/bin/python3 ${checkPy})"
-      if [ -z "$err" ]; then ok=true; else ok=false; fi
+      # The exit status is read, not just the output (the gpu-hold-reporter rule): a checker that
+      # crashes pushes checker-crashed — under the unit's errexit a bare `err="$(…)"` ended the run
+      # without a push, and the row waited for its heartbeat (ci/errexit-lint.py).
+      if err="$(${pkgs.python3}/bin/python3 ${checkPy})"; then
+        if [ -z "$err" ]; then ok=true; else ok=false; fi
+      else
+        ok=false; err="checker-crashed"
+      fi
       # Best-effort: a failed push (Pi unreachable) is itself caught by Gatus's heartbeat
       # (the dead-man's-switch), so swallow curl errors and NEVER fail this unit.
       curl -fsS -m 10 -X POST -H "Authorization: Bearer $tok" \

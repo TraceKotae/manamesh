@@ -4,6 +4,7 @@
 # upgrade spends copying its code in ([[nextcloud-ready-version-window]]).
 { pkgs }:
 let
+  asUnitScript = import ../../ci/as-unit-script.nix { inherit pkgs; };  # the unit's own `set -e`
   # docker exec -u 33 nextcloud-app php occ status --output=json  → STUB_STATUS, or exit STUB_OCC_RC
   #   (the first STUB_FLIP_AFTER calls answer STUB_STATUS_BEFORE: a copy that completes mid-wait)
   # docker exec -u 33 nextcloud-app php -r '<version.php>'       → STUB_IMG, or exit 1 when empty
@@ -29,7 +30,7 @@ let
     occ = "${stub}/bin/docker exec -u 33 nextcloud-app php occ";
     unit = "nextcloud-test";
   };
-  underTest = pkgs.writeShellScript "nextcloud-ready-under-test" ''
+  underTest = asUnitScript "nextcloud-ready-under-test" ''
     set -u
     ${gate}
     echo READY

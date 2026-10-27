@@ -38,23 +38,36 @@ in
       set -uo pipefail
       tok="$(cat ${config.sops.secrets.GATUS_PUSH_TOKEN.path})"
       err=""
+      # Every read keeps its status out of errexit's reach and leaves a value the check after it
+      # reds on — a read that fails is said on the row, never pushed as "none" and never the end
+      # of the run before the push (ci/errexit-lint.py; unit-script-set-e-lint, 2026-10-08).
       # The signal this file was built for: a wedged deploy loop lands here within ~5 min
       # instead of waiting on deploy_kopia's 7h dead-man.
-      nf=$(systemctl list-units --state=failed --no-legend --plain --no-pager | wc -l)
-      [ "''${nf:-0}" -gt 0 ] && err="''${err}''${nf}-failed-units,"
+      nf=$(systemctl list-units --state=failed --no-legend --plain --no-pager | wc -l) || nf=unread
+      case "$nf" in
+        0) ;;
+        "" | *[!0-9]*) err="''${err}failed-units-unread," ;;
+        *) err="''${err}''${nf}-failed-units," ;;
+      esac
       # tank carries the Kopia repository — the estate's restore floor. Health and capacity
       # only, matching nas: scrub age, error counters and SMART are [[disk-integrity-gatus]]'s
       # and deliberately not pre-empted here.
       health=$(zpool list -H -o health tank 2>/dev/null || echo MISSING)
       [ "$health" != "ONLINE" ] && err="''${err}tank-''${health},"
-      cap=$(zpool list -H -o capacity tank 2>/dev/null | tr -dc '0-9')
-      [ "''${cap:-0}" -ge 85 ] && err="''${err}tank-''${cap}pct,"
+      cap=$(zpool list -H -o capacity tank 2>/dev/null | tr -dc '0-9') || cap=unread
+      case "$cap" in
+        "" | *[!0-9]*) [ "$health" = MISSING ] || err="''${err}tank-capacity-unread," ;;
+        *) if [ "$cap" -ge 85 ]; then err="''${err}tank-''${cap}pct,"; fi ;;
+      esac
       # The dataset the repo actually lives on — an imported pool with the dataset unmounted
       # still reads ONLINE, and deployPull.extraHealthChecks gates a DEPLOY on this pair
       # while nothing watched it between deploys.
       mountpoint -q /tank/kopia || err="''${err}tank-kopia-not-mounted,"
-      pct=$(df --output=pcent / | tail -1 | tr -dc '0-9')
-      [ "''${pct:-0}" -ge 90 ] && err="''${err}root-disk-''${pct}pct,"
+      pct=$(df --output=pcent / | tail -1 | tr -dc '0-9') || pct=unread
+      case "$pct" in
+        "" | *[!0-9]*) err="''${err}root-disk-unread," ;;
+        *) if [ "$pct" -ge 90 ]; then err="''${err}root-disk-''${pct}pct,"; fi ;;
+      esac
       if [ -z "$err" ]; then ok=true; else ok=false; fi
       curl -fsS -m 10 -X POST -H "Authorization: Bearer $tok" \
         "http://${pi}:8080/api/v1/endpoints/hosts_kopia/external?success=''${ok}&error=''${err}" \

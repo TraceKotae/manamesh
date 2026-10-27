@@ -170,6 +170,42 @@
         nas   = self.nixosConfigurations.nas.config.system.build.toplevel;
         kopia = self.nixosConfigurations.kopia.config.system.build.toplevel;
 
+        # The errexit lint ([[unit-script-set-e-lint]], ci/errexit-lint.py): every unit script the
+        # hosts run, their lane-1 containers' included, read for a guard errexit never lets run and
+        # an errexit that never fires — and the source, for the second as text. The four seeded
+        # unit scripts in ci/errexit-lint-fixture/ must red it as four hits, or the gate lost its teeth.
+        errexit-lint =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            lint = ./ci/errexit-lint.py;
+            units = pkgs.writeText "unit-scripts.json" (builtins.toJSON
+              (import ./ci/unit-scripts.nix { inherit (nixpkgs) lib; inherit (self) nixosConfigurations; }));
+            seeded = pkgs.writeText "errexit-lint-fixture.json" (builtins.toJSON (map
+              (f: { where = "fixture/${f}"; text = builtins.readFile (./ci/errexit-lint-fixture + "/${f}"); })
+              (builtins.attrNames (builtins.readDir ./ci/errexit-lint-fixture))));
+          in
+          pkgs.runCommand "errexit-lint" { nativeBuildInputs = [ pkgs.python3 pkgs.shfmt ]; } ''
+            python3 ${lint} --self-test
+            python3 ${lint} --units ${units} --source ${self}
+            rc=0; python3 ${lint} --units ${seeded} > seeded.txt || rc=$?
+            cat seeded.txt
+            n=$(grep -c -E '^fixture/[a-z-]+\.sh:[0-9]+: (skip|ignore) — ' seeded.txt) || n=0
+            if [ "$rc" != 1 ] || [ "$n" != 4 ]; then
+              echo "ERROR: the four seeded unit scripts did not red the lint as four hits (exit $rc, $n hits) — the gate lost its teeth"
+              exit 1
+            fi
+            touch $out
+          '';
+
+        # Each unit the 2026-10-08 sweep found, and msa2's publisher, from its own evaluated text
+        # under the unit's `set -e`, driven into the failure its guard was written for
+        # (ci/errexit-branches.nix).
+        errexit-branches = import ./ci/errexit-branches.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          inherit (nixpkgs) lib;
+          inherit (self) nixosConfigurations;
+        };
+
         # The Env-only overlay's gate tooth ([[service-shape-migrate-nextcloud]], the
         # quarantined 093d015 landing): a derived image inherits ONLY Env from its base
         # (ADR-0075 §Config overlay is Env-only, sharpened 2026-09-01), so a vendor-base
