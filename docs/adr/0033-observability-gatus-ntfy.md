@@ -86,7 +86,13 @@
   contract is the docker amendment's twin: a unit restarts only when broken.** A unit built to
   retry an absent dependency says so on its host's row after its third try in thirty minutes
   — nas's `kopia-connect`, every 2 minutes while kopia is away, did that once since August —
-  the dependency's absence seen from that side.
+  the dependency's absence seen from that side. **Drilled the hour it landed**: two throwaway
+  units failing every start, restarted every 15 s — on msa2 and inside dndlog — turned
+  `hosts_msa2` red by both names at 19:48:13Z (15 restarts each); email and ntfy TRIGGERED
+  19:48:13/14Z, read from watchpi's gatus journal. Stopped 19:48:43Z, the names stayed through
+  the push of 20:14:09Z and were gone from the push of 20:19:12Z, the first after their
+  third-last restart (19:48:06Z) left the window. The first real loop it named was dhcpcd's, at
+  20:09:05Z, inside the drill's red ([[dhcpcd-veth-segfault-loop]]).
 
 
 ## Context
