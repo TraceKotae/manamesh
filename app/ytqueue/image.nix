@@ -69,10 +69,10 @@
     versionFrom = "tag";
   in pkgs.dockerTools.pullImage {
     imageName = "ghcr.io/arabcoders/ytptube";
-    imageDigest = "sha256:3ba09ac58f0b541aa7182feb9198b44d3c62158a7749ec00d26de1abad7ca8d7";
-    hash = "sha256-Kc5e5Xp0m6qlBE17ThTynE9AV5hH7y43f1LIPMl1yfU=";
+    imageDigest = "sha256:a5b648c6c20d877cf90715415b1b31565dda9399020d80f186000fdd76474f86";
+    hash = "sha256-58I0izBpSxZdPFGRVpZj53wGEN629Hge8L16KZaHTzk=";
     finalImageName = "ytptube";
-    finalImageTag = "v2.7.5-3ba09ac58f0b";
+    finalImageTag = "v2.7.6-a5b648c6c20d";
     os = "linux";
     arch = "amd64";
   };
