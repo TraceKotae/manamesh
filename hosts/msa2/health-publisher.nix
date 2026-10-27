@@ -1,8 +1,8 @@
 # hosts/msa2/health-publisher.nix — push msa2 host health to Gatus on the Pi (ADR-0033, Increment 3).
 #
-# The host computes what only IT can see (root-NVMe usage, failed systemd units, the /tank NFS
-# automount the pods depend on, docker's verdict on each container) and POSTs success|failure to
-# Gatus's external endpoint `hosts_msa2`.
+# The host computes what only IT can see (root-NVMe usage, failed systemd units and units systemd
+# keeps restarting, the /tank NFS automount the pods depend on, docker's verdict on each
+# container) and POSTs success|failure to Gatus's external endpoint `hosts_msa2`.
 # The Pi only receives — it has no hosts:22 and can't run these checks itself (the role split).
 # A success=false push (a real problem) OR a missed heartbeat (host down / publisher wedged) alerts.
 #
@@ -64,7 +64,8 @@ in
     wants = [ "network-online.target" ];
     path = [ pkgs.curl pkgs.coreutils pkgs.util-linux pkgs.systemd
              (import ./ytqueue-pair-check.nix { inherit pkgs; })
-             (import ./container-health-check.nix { inherit pkgs; }) ];
+             (import ./container-health-check.nix { inherit pkgs; })
+             (import ../../modules/restart-loop-check.nix { inherit pkgs; }) ];
     serviceConfig.Type = "oneshot";
     script = ''
       set -uo pipefail
@@ -84,6 +85,12 @@ in
         "" | *[!0-9]*) err="''${err}failed-units-unread," ;;
         *) err="''${err}''${nf}-failed-units," ;;
       esac
+      # A unit systemd keeps restarting is never failed, so the count above cannot see a crash
+      # loop — dhcpcd's 295 dumps in two days went by green. ../../modules/restart-loop-check.nix
+      # reads systemd's own record of each automatic restart and names every unit at 3 in 30
+      # minutes (ADR-0033 amendment 2026-10-27); the same question goes into each container below.
+      rl=$(restart-loop-check) || rl="restarts-unread,"
+      err="''${err}''${rl}"
       # Lane-1 containers (ADR-0080): a container@ unit stays ACTIVE while units INSIDE
       # it fail — the host's failed-count above cannot see them, so ask each machine.
       #
@@ -120,6 +127,8 @@ in
           ""|*[!0-9]*) err="''${err}''${m}-inner-unreadable," ;;
           *)           err="''${err}''${m}-inner-''${cf}-failed," ;;
         esac
+        rl=$(restart-loop-check "$m") || rl="''${m}-inner-restarts-unread,"
+        err="''${err}''${rl}"
       done
       # Lane-2 containers (ADR-0080's docker lane) — the sweep above's twin: docker's own
       # verdict, a container it calls `unhealthy` or one stuck `restarting` in a crash loop

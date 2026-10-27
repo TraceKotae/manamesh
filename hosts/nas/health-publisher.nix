@@ -15,7 +15,8 @@ in
     description = "Push nas host health (ZFS) to Gatus on the Pi (ADR-0033, Increment 3)";
     after = [ "network-online.target" "zfs.target" ];
     wants = [ "network-online.target" ];
-    path = [ pkgs.curl pkgs.coreutils pkgs.systemd pkgs.zfs ];
+    path = [ pkgs.curl pkgs.coreutils pkgs.systemd pkgs.zfs
+             (import ../../modules/restart-loop-check.nix { inherit pkgs; }) ];
     serviceConfig.Type = "oneshot";
     script = ''
       set -uo pipefail
@@ -37,6 +38,9 @@ in
         "" | *[!0-9]*) err="''${err}failed-units-unread," ;;
         *) err="''${err}''${nf}-failed-units," ;;
       esac
+      # A unit systemd keeps restarting is never failed (../../modules/restart-loop-check.nix).
+      rl=$(restart-loop-check) || rl="restarts-unread,"
+      err="''${err}''${rl}"
       if [ -z "$err" ]; then ok=true; else ok=false; fi
       curl -fsS -m 10 -X POST -H "Authorization: Bearer $tok" \
         "http://${pi}:8080/api/v1/endpoints/hosts_nas/external?success=''${ok}&error=''${err}" \

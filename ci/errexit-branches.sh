@@ -36,6 +36,11 @@ stub jq 'echo "{}"'
 stub journalctl 'exit 0'
 stub ytqueue-pair-check 'exit 0'
 stub container-health-check 'exit 0'
+# the restart check: the host's answer, or one container's — a loop, or a check that fails
+stub restart-loop-check '
+if [ $# -eq 0 ]; then printf "%s" "${STUB_RESTARTS:-}"; exit "${STUB_RESTARTS_RC:-0}"; fi
+if [ "$1" = "${STUB_INNER_FAIL:-}" ]; then exit 1; fi
+if [ "$1" = "${STUB_INNER_LOOP:-}" ]; then printf "%s-inner-x-restarted-3x-in-30min," "$1"; fi'
 
 pass=0; fail=0
 # run UNIT [VAR=value …] — sets rc, out (stdout and stderr) and calls (curl's, one per line)
@@ -73,6 +78,12 @@ for host in nas kopia; do
   run "$u" STUB_CAP=91;             expect "$u: the pool at 91 %" 0 "$row?success=false&error=tank-91pct,"
   run "$u" STUB_HEALTH=DEGRADED;    expect "$u: the pool degraded" 0 "$row?success=false&error=tank-DEGRADED,"
 done
+for host in nas kopia msa2; do
+  u="$host-health-publisher"; row="hosts_$host/external"
+  run "$u" STUB_RESTARTS="dhcpcd-restarted-4x-in-30min,"
+  expect "$u: a unit restarted in a loop — named" 0 "$row?success=false&error=dhcpcd-restarted-4x-in-30min,"
+  run "$u" STUB_RESTARTS_RC=127;    expect "$u: the restart check could not run — said, the run goes on to its push" 0 "$row?success=false&error=restarts-unread,"
+done
 u=kopia-health-publisher; row="hosts_kopia/external"
 run "$u" STUB_DF=fail;              expect "$u: the root disk unreadable — said" 0 "$row?success=false&error=root-disk-unread,"
 run "$u" STUB_PCT=93;               expect "$u: the root disk at 93 %" 0 "$row?success=false&error=root-disk-93pct,"
@@ -85,6 +96,11 @@ run "$u" STUB_SYSTEMCTL=fail;       expect "$u: systemd cannot answer — said, 
 run "$u" STUB_PCT=91;               expect "$u: the root disk at 91 %" 0 "$row?success=false&error=root-disk-91pct,"
 run "$u" STUB_FAILED=1;             expect "$u: one failed unit" 0 "$row?success=false&error=1-failed-units,"
 run "$u" STUB_MOUNT_RC=1;           expect "$u: the NAS mount gone" 0 "$row?success=false&error=tank-not-mounted,"
+run "$u" STUB_ACTIVE_RC=0;          expect "$u: every container and docker up, nothing wrong" 0 "$row?success=true&error="
+run "$u" STUB_ACTIVE_RC=0 STUB_INNER_LOOP=claude
+expect "$u: a unit looping inside a container — named" 0 "$row?success=false&error=claude-inner-x-restarted-3x-in-30min,"
+run "$u" STUB_ACTIVE_RC=0 STUB_INNER_FAIL=claude
+expect "$u: a container's restart check could not run — said" 0 "$row?success=false&error=claude-inner-restarts-unread,"
 
 u=msa2-recording-lane-reporter; row="services_recording-lane/external"
 run "$u";                           expect "$u: clear" 0 "--data-urlencode success=true --data-urlencode error= http://100.94.182.150:8080/api/v1/endpoints/$row" "clear — no session is stuck"

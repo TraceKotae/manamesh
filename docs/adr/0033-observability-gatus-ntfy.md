@@ -68,6 +68,25 @@
   green 15:19:12, RESOLVED 15:19:12/13. `rm -f` takes docker's kill path, so no "using the
   force" line and no `container-force-killed`.
 - Amended: 2026-10-12 — **ntfy's front door takes a page on three addresses and a poke on every other** ([[poke-topics-fixed-body-row]], ADR-0008's amendment of the same day). The pager and the pokes share one ntfy, and with no login (this ADR: the mesh is the gate) every peer that reaches it reads every topic for twelve hours. So the door tells them apart by address: `/manamesh-alerts` and `/manamesh-update`, the phone's two topics, and `/`, where Gatus publishes ntfy's JSON with the topic inside, take a page under ntfy's own 128K; every other address takes 128 bytes and is answered 413 above that, before ntfy is asked. **A new publisher of pages therefore needs its address in `pageDoors` (`app/ntfy/container.nix`) before it publishes** — its pages are refused otherwise, and a publisher's refused page turns nothing red; `checks.ntfy-door` holds the four that exist to the list (the press, Gatus, the games reaper, nas's Pi watchdog), each read from where it is declared. What the door does not stop is a peer that means to publish: ntfy's JSON at the root may name any topic, and a message in the address or a header has no body to measure — said in `app/ntfy/README.md`, and not what the rule is for.
+- Amended: 2026-10-27 — **a unit systemd keeps restarting reds its host's row by name**
+  ([[restart-loops-unseen]], [[press-runs-itself]] #3) — the failed-units count's blind spot. A
+  unit between a crash and its automatic restart is `activating`, then `active` again, never
+  `failed`, so a crash loop went by under green rows: msa2's dhcpcd 295 times in two days,
+  imagegen-control 121 times in an evening. The publishers of msa2, nas and kopia now read
+  systemd's own record of each automatic restart — the journal entry PID 1 writes with `UNIT=`
+  (catalog `5eb03494…`) — through `modules/restart-loop-check.nix`, whose build proves every
+  verdict against a stub journalctl: `<unit>-restarted-<n>x-in-30min` for a unit restarted **3
+  or more times within 30 minutes of this boot**, `<machine>-inner-…` for one inside a lane-1
+  container, and `restarts-unread` when a journal cannot be read. Daniel's rule, and his *"no
+  exceptions"* (2026-10-27). A deliberate restart writes no record, so a press's stops and
+  starts do not count; thirty minutes lets a loop that has ended clear inside the press's
+  6-gatus wait. Rejected: the unit's `NRestarts` (found zeroed with the restarts behind it),
+  systemd's start limit as the detector (it turns a self-healing loop into an outage, and a
+  crash minutes apart never trips it), coredumps (blind to a loop of plain exits). **The
+  contract is the docker amendment's twin: a unit restarts only when broken.** A unit built to
+  retry an absent dependency says so on its host's row after its third try in thirty minutes
+  — nas's `kopia-connect`, every 2 minutes while kopia is away, did that once since August —
+  the dependency's absence seen from that side.
 
 
 ## Context

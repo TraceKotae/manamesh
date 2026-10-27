@@ -32,7 +32,8 @@ in
     description = "Push kopia host health (units, tank, root) to Gatus on the Pi (ADR-0033, Increment 3)";
     after = [ "network-online.target" "zfs.target" ];
     wants = [ "network-online.target" ];
-    path = [ pkgs.curl pkgs.coreutils pkgs.systemd pkgs.zfs pkgs.util-linux ];
+    path = [ pkgs.curl pkgs.coreutils pkgs.systemd pkgs.zfs pkgs.util-linux
+             (import ../../modules/restart-loop-check.nix { inherit pkgs; }) ];
     serviceConfig.Type = "oneshot";
     script = ''
       set -uo pipefail
@@ -49,6 +50,9 @@ in
         "" | *[!0-9]*) err="''${err}failed-units-unread," ;;
         *) err="''${err}''${nf}-failed-units," ;;
       esac
+      # A unit systemd keeps restarting is never failed (../../modules/restart-loop-check.nix).
+      rl=$(restart-loop-check) || rl="restarts-unread,"
+      err="''${err}''${rl}"
       # tank carries the Kopia repository — the estate's restore floor. Health and capacity
       # only, matching nas: scrub age, error counters and SMART are [[disk-integrity-gatus]]'s
       # and deliberately not pre-empted here.
