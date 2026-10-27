@@ -113,6 +113,10 @@ forge pair automerges below an attend line that keeps `gitlab-ee` human.**
 5. **`gitlab-runner` comes from a `nixpkgs-unstable` input in nixci** — the only way to
    close the major skew (stable's ceiling is 18.11.3). If unstable proves unreliable,
    pivot then; the skew watcher is the failure signal.
+   → **Pivoted 2026-10-27**: unstable stood on 19.2.1 for eleven weeks and held both GitLabs
+   on 19.4; nixci's runner is GitLab's own release binary since, moved by the press as GitLab's
+   pair ([ADR-0075](0075-store-built-images.md)'s amendment of that date). The watcher never
+   got a runner arm.
 6. **The pairing becomes an invariant with a tooth**: a skew watcher on msa2 (the
    `gitlab-mirror-watch` mold — timer → state file → failed unit → health publisher →
    Gatus → ntfy) with three arms: forge↔msa2 server-version divergence, runner↔server

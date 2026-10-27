@@ -109,8 +109,20 @@ let
     # same lock, same tool store path, tar on PATH → rc=0 and the known-good
     # hash; tar off it → rc=1 ([[craig-upstream-on-press]]).
     pkgs.gnutar
+    # nixci's runner ([[gitlab-runner-floor]] part 2): gpgv checks GitLab's signature on a
+    # release's release.sha256 before the press takes a hash from it.
+    pkgs.gnupg
     config.systemd.package
   ];
+
+  # GitLab's release key for nixci's runner: the armored key as GitLab publishes it ships in
+  # the repo, reviewable (update-press/gitlab-runner-release-key.asc); gpgv reads only a
+  # binary keyring, so it is dearmored here once. update-press.py pins the fingerprint
+  # (RUNNER_KEY_FPR) and its self-test reads this keyring for exactly that key.
+  runnerKeyring = pkgs.runCommand "gitlab-runner-release-keyring"
+    { nativeBuildInputs = [ pkgs.gnupg ]; } ''
+      gpg --homedir "$TMPDIR" --dearmor < ${src}/gitlab-runner-release-key.asc > $out
+    '';
 
   # What a NixOS service's PATH already holds before the wrapper adds anything (measured on
   # msa2 2026-09-14: `systemctl show -p Environment manamesh-update-resume` — coreutils,
@@ -131,6 +143,7 @@ let
   update-press = pkgs.runCommand "update-press"
     { nativeBuildInputs = [ pkgs.makeWrapper pkgs.python3 ]; } ''
       env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${unitPath} \
+        RUNNER_KEYRING=${runnerKeyring} \
         ${pkgs.python3}/bin/python3 ${src}/update-press.py --self-test
       install -Dm755 ${src}/update-press.py $out/bin/update-press
       wrapProgram $out/bin/update-press --prefix PATH : ${lib.makeBinPath pressTools}
@@ -188,6 +201,7 @@ let
     FORGE_REPO_URL = "https://forge.manamesh.org/architecture/manamesh.git";
     TOKEN_FILE = config.sops.secrets.forge_update_token.path;
     STATE_FILE = "/var/lib/manamesh-update/state.json";
+    RUNNER_KEYRING = "${runnerKeyring}";
     PI_LANE_COUNTERS = builtins.toJSON piLaneCounters;
     PI_ROUND_MAX_S = toString piRoundMaxS;
     WORK_DIR = "/var/lib/manamesh-update/repo";

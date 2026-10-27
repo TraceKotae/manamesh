@@ -455,6 +455,48 @@ the press has no route for an npm file, so they carry `# lockstep:` markers and 
 move makes a plugin ask for one the image does not carry. The route for npm files is
 [[press-npm-pins]], and the BPMN viewer [[bpmn-on-the-sites]] names would be the next of the kind.
 
+## Amendment (2026-10-27): nixci's runner — GitLab's own binary, moved as GitLab's pair
+
+**[[press-runs-itself]] session 6 ([[gitlab-runner-floor]] part 2).** nixci's gitlab-runner gates
+both GitLab instances, and the picker's floor lets GitLab move only as far as that runner allows. It
+came from a nixpkgs-unstable input (ADR-0071 §5) whose source build stood on 19.2.1 from 2026-08-11
+while GitLab shipped 19.5, a required stop, so both GitLabs stood on 19.4 — §5's *"if unstable
+proves unreliable, pivot then"*. Daniel's call of 2026-10-27, from four options: *"sounds like option
+2 is the only one that makes sense here"* — GitLab's own release binary, pinned in nixci
+(`modules/gitlab-runner-release.nix`) and moved by the press; the service is unchanged.
+
+**The pair** (Daniel, 2026-10-27: *"we want to alsways have gitlab and the gitlab runner move in
+sync"*, *"update to latest pair thats the next legal step"*). The picker's candidates are the versions
+the running runner allows **and whose runner GitLab has published**; GitLab takes the newest legal
+step among them, and nixci's runner the newest runner patch of that minor, in the same press — nixci
+merges at `4-siblings`, before either GitLab moves. The one exception is a GitLab major: the floor's
+same-major rule lets no 20.x GitLab pass a 19.x runner, so the runner crosses alone, one press ahead,
+and GitLab follows — the agent's proposal, which Daniel took: *"as recommended"*, then *"yes"* to the
+rule as built. A runner that leads is what the floor already allowed; one that trails across a major
+is what it forbids.
+
+**Three rules this pin needs:**
+
+1. **GitLab's signature, then the bytes, then the write** (Daniel, *"as recommended"*). The hash is
+   GitLab's own, from the release's `release.sha256`, taken only when `gpgv` finds a good signature
+   from GitLab's release key — pinned by fingerprint (`RUNNER_KEY_FPR`), the armored key in the repo
+   — and written only when the downloaded binary hashes to it. The key expires 2027-02-26; a lapsed
+   or replaced key holds the runner's move by name until a hand MR refreshes it, never an unchecked
+   pass.
+2. **Never down, and a hold splits the pair rather than stopping GitLab.** A runner move that cannot
+   be verified holds by name, and GitLab's hop goes on within what the running runner allows; the
+   receipt says the pair is split.
+3. **The gate runs the pin.** nixci's `checks.gitlab-runner` builds the binary and refuses any version
+   but the pinned one, so a pin that does not run cannot merge — which nixci's eval-only gate could not
+   see.
+
+**What tells when it fails:** a bad pin cannot merge; a binary that does not start reds `hosts_nixci`
+(its publisher checks the unit); a move the press could not make is named in its receipt. Nothing pages
+for a runner that merely stops moving until the forge leaves GitLab's backport window
+(`forge-version-watch`, arm 2) — that watcher has no runner arm, and this says so rather than implying
+one. The job helper image stays the runner's own pull by its version tag
+(`gitlab-runner-helper:x86_64-v<version>`), as under nixpkgs; loading it from a recipe was not taken.
+
 ## Consequences
 
 - **ADR-0073's twelve rules survive with two edits**: rule 4's `container@*` enumeration

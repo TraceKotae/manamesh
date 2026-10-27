@@ -52,23 +52,39 @@ recipes** — `app/gitlab/image.nix` + `app/gitlab-runner/image.nix` here,
 image from the nix store (`modules/service-pod.nix` `images`). The recipe's
 `finalImageTag` is *vendor tag + digest's first 12 hex* — the tag IS the pin.
 
-- **Versions move by the press's picker** (`update-press.py` `resolve_gitlab`): it
-  reads BOTH instances' current pins (the forge's from its repo's `main`), takes the
-  highest version reachable in **one legal hop** (never past an unvisited required
-  stop; landing on one is legal) **among the versions nixci's runner pairs with** (the
-  floor: same major, the runner ≤2 minors behind, ahead OK), and pairs msa2's runner to
-  the same major.minor. A newer version the floor keeps out is named in the receipt —
-  *"19.5.1 waits until nixci's runner (19.2.1) reaches 19.3 — move nixci's runner"* —
-  beside the hop, or as the hold when nothing inside the floor is newer. Anything
-  unreadable **holds gitlab by name** — the rest of the press proceeds. Instances
-  behind the target move independently, so a held side heals on the next unheld press.
-- **nixci's runner sets GitLab's ceiling.** It is `nixpkgs-unstable`'s `gitlab-runner`
-  (nixci `modules/forge-runners.nix`), and every press moves nixci's lock, so the runner
-  follows nixpkgs by itself. Measured 2026-10-26: nixpkgs has carried 19.2.1 since
-  2026-08-11 with no update open, while the vendor ships 19.5.1 — and 19.5 is a required
-  stop, so GitLab stays at 19.4 until nixci's runner comes from elsewhere
-  ([[gitlab-runner-floor]]). That is what the receipt's *"move nixci's runner"* asks for;
-  moving nixci's nixpkgs alone cannot do it.
+- **GitLab and nixci's runner move as a pair** (`update-press.py` `resolve_gitlab`,
+  Daniel 2026-10-27, [[gitlab-runner-floor]]). The picker reads BOTH instances' current
+  pins (the forge's from its repo's `main`) and takes the highest version reachable in
+  **one legal hop** (never past an unvisited required stop; landing on one is legal)
+  **among the versions whose runner GitLab has published and that the running runner
+  allows** (the floor: same major, the runner ≤2 minors behind, ahead OK). In the same
+  press nixci's runner moves to the newest runner patch of that minor, and msa2's own
+  runner too. A version kept out is named in the receipt — *"19.5.1 waits until
+  nixci's runner (19.2.1) reaches 19.3"*, or *"…waits for GitLab's 19.6 runner, not
+  published yet"* — beside the hop, or as the hold when nothing inside is newer.
+  Anything unreadable **holds gitlab by name** — the rest of the press proceeds.
+  Instances behind the target move independently, so a held side heals on the next
+  unheld press; a forge hop waiting for round 2 reads *"forge … in round 2"*.
+- **nixci's runner is GitLab's own release binary**, pinned in nixci's
+  `modules/gitlab-runner-release.nix` (`version` + GitLab's `hash`) and written by the
+  press into nixci's press MR, beside its lock. nixpkgs' source build, its home until
+  2026-10-27, stood on 19.2.1 from 2026-08-11 while GitLab shipped 19.5 (a required
+  stop) and held both GitLabs on 19.4. The runner never moves down, and it moves only
+  when GitLab's `release.sha256` for that version carries a good signature from
+  GitLab's release key (`hosts/msa2/update-press/gitlab-runner-release-key.asc`,
+  fingerprint pinned as `RUNNER_KEY_FPR`) and the downloaded bytes hash to it — else it
+  holds by name (*"nixci's runner HELD — …"*) while GitLab's own hop goes on, the pair
+  split and said so. **At a GitLab major the runner goes first**: the floor lets no
+  20.x GitLab pass a 19.x runner, so the press that finds the next step in a new major
+  moves the runner alone (*"crosses to 20.0 ahead of GitLab …"*) and GitLab follows on
+  the next press. nixci's gate builds the pin and runs it, so a pin that does not run
+  cannot merge. **The key expires 2027-02-26**: once GitLab extends or replaces it,
+  refresh the key file by hand MR (fetch it from the URL its docs name and check the
+  fingerprint they print); until then every runner move holds by name, never unchecked.
+- **A hand move of nixci's runner** writes `version` and the hash GitLab lists for
+  `binaries/gitlab-runner-linux-amd64` in that release's `release.sha256` (SRI form),
+  after `gpgv --keyring <the dearmored key> release.sha256.asc release.sha256` says
+  `Good signature` from that fingerprint — the same steps the press takes.
 - **Enforcement stays three-layered**: the picker proposes only legal hops; the
   admission tickets (`ci/gitlab-upgrade-ticket.sh` here, forgepi's
   `ci/upgrade-ticket.sh`) gate every MR — press-made or hand-made — and parse BOTH
@@ -575,7 +591,8 @@ renovate pins in `ci/forge-gate.yml`) — recovered from the retirement commit
 - **claude** — lane 1 since 2026-08-30 (`app/claude/container.nix`), the same shape: the
   LLM door's CLI and Python env move on every press. obsidianai followed the same day —
   no Claude-CLI npm pin remains anywhere (§4).
-- **gitlab / gitlab-runner / forge** — `pullImage` recipes moved by the path-ruled picker.
+- **gitlab / gitlab-runner / forge** — `pullImage` recipes moved by the path-ruled picker,
+  and **nixci's runner**, GitLab's release binary, moved with them as a pair (§GitLab).
 - **yt-dlp inside ytptube** — the one thing that updates *itself*
   (`YTP_YTDLP_AUTO_UPDATE: "true"`), outside the repo and outside any gate.
 

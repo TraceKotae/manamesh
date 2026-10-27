@@ -711,6 +711,8 @@ REQUIRED_TOOLS = {
                   "from the boot the run recorded",
     "manamesh-follow": "every download's wait — result, stall or ceiling — and the Pi "
                        "round's floor (modules/follow)",
+    "gpgv": "nixci's runner: GitLab's signature on the release's release.sha256",
+    "nix-prefetch-url": "nixci's runner: the release binary's bytes against that checksum",
 }
 
 
@@ -830,6 +832,13 @@ def flake_update() -> str:
 # for two weeks while 19.4.3, a critical patch release inside the floor, went untaken. A
 # newer version the floor keeps out rides the receipt with the runner version it needs.
 #
+# And since 2026-10-27 the picker MOVES that runner ([[gitlab-runner-floor]] part 2, Daniel's
+# call): nixci's pin is GitLab's own release binary, and each press moves GitLab and it as a
+# PAIR — GitLab to the newest legal step whose runner GitLab has published and the running
+# runner allows, nixci's runner to the newest patch of that same minor. Only a new major
+# turns the order around (`runner_plan`). nixpkgs' source build, the runner's home until
+# then, stood on 19.2.1 from 2026-08-11 while GitLab shipped 19.5 — a required stop.
+#
 # The picker moves VERSIONS only. A same-tag digest refresh is deliberately not
 # watched (gitlab's -ee.0 tags are immutable in practice), so a no-hop press
 # downloads nothing; a vendor re-tag, if it ever happens, rides a hand MR.
@@ -849,6 +858,86 @@ GITLAB_SERVER_RECIPES = [
 ]
 GITLAB_RUNNER_RECIPE = {"repo": "manamesh", "path": "app/gitlab-runner/image.nix",
                         "arch": "amd64"}
+
+# nixci's runner pin (nixci modules/gitlab-runner-release.nix), written by resolve_siblings into
+# that sibling's checkout like the forge's recipe. Its contract is two lines, `version` and
+# `hash`, each exactly once. The hash is GitLab's own, from the release's release.sha256, taken
+# only when GitLab's signature on that file checks out against the pinned release key, and
+# written only when the downloaded bytes hash to it.
+NIXCI_RUNNER_PIN = {"repo": "nixci", "path": "modules/gitlab-runner-release.nix"}
+RUNNER_RELEASE_URL = ("https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/"
+                      "v%s/%s")
+RUNNER_BINARY = "binaries/gitlab-runner-linux-amd64"
+# GitLab's package signing key, which also signs every release.sha256
+# (docs.gitlab.com/runner/install/linux-repository, read 2026-10-27). The armored key ships
+# beside this script (gitlab-runner-release-key.asc) and hosts/msa2/update-press.nix dearmors it
+# into RUNNER_KEYRING. It expires 2027-02-26: once GitLab extends or replaces it, the key file
+# needs a hand MR, and until then the runner's move holds by name — it never passes unchecked.
+RUNNER_KEY_FPR = "931DA69CFA3AFEBBC97DAA8C6C57C29C6BA75A4E"
+RUNNER_KEYRING = os.environ.get("RUNNER_KEYRING", "")
+
+
+def parse_runner_pin(text: str) -> dict:
+    """nixci's runner pin → {version, hash}: each attr exactly once, a literal double-quoted
+    string, the version X.Y.Z — the contract nixci's file and rewrite_runner_pin share. Pure."""
+    out = {}
+    for field in ("version", "hash"):
+        m = re.findall(r'^\s*%s\s*=\s*"([^"]+)"\s*;' % field, text, re.M)
+        if len(m) != 1:
+            raise ValueError("runner pin %s: %d matches (want exactly 1)" % (field, len(m)))
+        out[field] = m[0]
+    if not re.fullmatch(r"\d+\.\d+\.\d+", out["version"]):
+        raise ValueError("runner pin version %r is not X.Y.Z" % out["version"])
+    return out
+
+
+def rewrite_runner_pin(text: str, version: str, hash_: str) -> str:
+    """Line-targeted rewrite of the pin's two lines; anything but one replacement each means
+    the file left the contract — refuse. Pure."""
+    for field, val in (("version", version), ("hash", hash_)):
+        pat = re.compile(r'^(\s*%s\s*=\s*")[^"]*(";)' % field, re.M)
+        text, n = pat.subn(lambda m, v=val: m.group(1) + v + m.group(2), text)
+        if n != 1:
+            raise ValueError("runner pin %s: %d replacements (want exactly 1)" % (field, n))
+    return text
+
+
+def hex_to_sri(hexdigest: str) -> str:
+    """A sha256 in hex, as release.sha256 lists it → the SRI string the pin holds. Pure."""
+    if not re.fullmatch(r"[0-9a-f]{64}", hexdigest):
+        raise ValueError("sha256 %r is not 64 lowercase hex digits" % hexdigest)
+    return "sha256-" + base64.b64encode(bytes.fromhex(hexdigest)).decode()
+
+
+def release_sha256_entry(sums: str, name: str = RUNNER_BINARY) -> str:
+    """release.sha256 → the hex digest of `name`: exactly one `<hex> <name>` line, or refuse —
+    a missing or doubled entry is a checksum file that does not say what the pin needs. Pure."""
+    hits = [f[0] for f in (ln.split() for ln in sums.splitlines())
+            if len(f) == 2 and f[1] == name]
+    if len(hits) != 1:
+        raise ValueError("release.sha256 lists %s %d times (want exactly 1)"
+                         % (name, len(hits)))
+    return hits[0]
+
+
+def gpg_status_verdict(status: str, fpr: str):
+    """gpgv's --status-fd output → None when the signature is GOOD and VALID and the key's
+    primary fingerprint is `fpr`, else the reason to refuse. A bad signature, an expired,
+    revoked or unknown key, and a valid signature by any other key are all refusals. Pure."""
+    lines = [ln.split() for ln in status.splitlines() if ln.startswith("[GNUPG:] ")]
+    kinds = {ln[1] for ln in lines if len(ln) > 1}
+    for bad in ("BADSIG", "EXPKEYSIG", "EXPSIG", "REVKEYSIG", "ERRSIG", "NO_PUBKEY"):
+        if bad in kinds:
+            return "signature %s" % bad
+    if "GOODSIG" not in kinds:
+        return "no good signature in gpgv's status"
+    valid = [ln for ln in lines if len(ln) > 2 and ln[1] == "VALIDSIG"]
+    if len(valid) != 1:
+        return "%d VALIDSIG lines in gpgv's status (want exactly 1)" % len(valid)
+    primary = valid[0][-1]   # the line closes on the signing key's PRIMARY fingerprint
+    if primary.upper() != fpr.upper():
+        return "signed by %s, not GitLab's release key %s" % (primary, fpr)
+    return None
 
 
 def parse_recipe(text: str) -> dict:
@@ -948,21 +1037,44 @@ def runner_needed(version: str) -> str:
     return "%d.%d" % (t[0], max(t[1] - RUNNER_MINOR_LAG_MAX, 0))
 
 
-def floor_cap(base: str, stops: list, available: list, runner_v: str) -> tuple:
-    """Pure: the pick under nixci's runner floor. Only the versions the runner pairs
-    with are candidates, so the target is the highest of THEM one legal hop allows —
-    ADR-0075's rule, the floor among the path's rules. Returns (target, reason,
-    waits): `reason` is the pick's own over the candidates; `waits` names the hop
-    the floor keeps out and the runner version it needs — the receipt's remedy — or
-    '' when the floor keeps nothing out."""
+def floor_cap(base: str, stops: list, available: list, runner_v: str,
+              runner_versions: list) -> tuple:
+    """Pure: the pick under nixci's runner floor and the pair rule. The candidates are the
+    versions the RUNNING runner pairs with (the floor) whose own runner GitLab has published
+    (the pair: nixci's runner takes that minor in the same press), so the target is the
+    highest of THEM one legal hop allows — ADR-0075's rule, the floor and the pair among the
+    path's rules. Returns (target, reason, waits): `reason` is the pick's own over the
+    candidates; `waits` names the hop kept out and what it waits for, or '' when nothing is
+    kept out. What nixci's runner does about it this press is its own clause
+    (runner_clause)."""
     target, reason = pick_target(base, stops,
-                                 [v for v in available if runner_floor(v, runner_v)[0]])
+                                 [v for v in available if runner_floor(v, runner_v)[0]
+                                  and pick_runner(v, runner_versions)])
     free = pick_target(base, stops, available)[0]
     if _vt(free) <= _vt(target):
         return (target, reason, "")
-    return (target, reason,
-            "%s waits until nixci's runner (%s) reaches %s — move nixci's runner "
-            "(update-guide.md §GitLab)" % (free, runner_v, runner_needed(free)))
+    if not runner_floor(free, runner_v)[0]:
+        return (target, reason, "%s waits until nixci's runner (%s) reaches %s"
+                % (free, runner_v, runner_needed(free)))
+    return (target, reason, "%s waits for GitLab's %d.%d runner, not published yet"
+            % ((free,) + _mm(free)))
+
+
+def runner_plan(target: str, free: str, daemon, runner_versions: list) -> tuple:
+    """Pure: nixci's runner for this press — (version or None, why). The pair: the newest
+    runner patch in the minor GitLab stands on after this press (`target`). The one
+    exception is a new major: the floor lets no GitLab of a newer major pass a runner of the
+    old one, so when the next legal step (`free`, the path's pick before the floor) is in a
+    newer major than the running runner (`daemon`), the runner crosses first, into that
+    step's minor, and GitLab follows on the next press. None = GitLab has published no runner
+    in that minor yet."""
+    if daemon and _mm(free)[0] > _mm(daemon)[0]:
+        return (pick_runner(free, runner_versions),
+                "crosses to %d.%d ahead of GitLab %s — no %d.x GitLab passes a %d.x runner"
+                % (_mm(free) + (free, _mm(free)[0], _mm(daemon)[0])))
+    v = pick_runner(target, runner_versions)
+    return (v, ("pairs with GitLab %s" % target) if v
+            else "GitLab has published no %d.%d runner yet" % _mm(target))
 
 
 def pick_runner(target: str, runner_versions: list):
@@ -1000,9 +1112,10 @@ def gitlab_title_suffix() -> str:
 
 
 def gitlab_summary() -> str:
-    """Instance-honest: says which instance actually moves THIS run — including a
-    forge hop parked behind a held sibling MR (the recipe was staged into the
-    workspace but no MR carries it; the two-instance read heals it next press)."""
+    """Instance-honest: says which instance actually moves THIS run — a forge hop that
+    waits, gated, for round 2 named as that, and one parked behind a held sibling MR as
+    parked (the recipe was staged into the workspace but no MR carries it; the
+    two-instance read heals it next press) — and closes on nixci's runner clause."""
     g = _state.get("gitlab") or {}
     o = g.get("outcome")
     if o == "hop":
@@ -1014,17 +1127,37 @@ def gitlab_summary() -> str:
             sib = (_state.get("siblings") or {}).get("forgepi", {}).get("outcome")
             if sib in ("ready", "merged"):
                 parts.append("forge %s → %s" % (g["forge_current"], g["target"]))
+            elif sib == "gated":
+                # forgepi waits, gated green, for round 2 of the SAME press (the round split,
+                # 2026-08-25) — this clause read PARKED there for two months.
+                parts.append("forge %s → %s in round 2" % (g["forge_current"], g["target"]))
             else:
                 parts.append("forge hop PARKED (sibling %s) — heals on the next "
                              "unheld press" % (sib or "unresolved"))
         if g.get("waits"):
             parts.append(g["waits"])
-        return "gitlab: " + "; ".join(parts)
-    if o == "held":
-        return "gitlab: HELD — %s" % g.get("reason", "")
-    if o in ("current", "dry"):
-        return "gitlab: %s" % g.get("reason", o)
-    return "gitlab: not resolved this run"
+        out = "gitlab: " + "; ".join(parts)
+    elif o == "held":
+        out = "gitlab: HELD — %s" % g.get("reason", "")
+        if g.get("waits"):
+            out += "; " + g["waits"]
+    elif o in ("current", "dry"):
+        out = "gitlab: %s" % g.get("reason", o)
+    else:
+        out = "gitlab: not resolved this run"
+    rc = runner_clause()
+    return out + ("; " + rc if rc else "")
+
+
+def runner_clause() -> str:
+    """The receipt's clause for nixci's runner — EMPTY when it stays where it is, so a press
+    that moves nothing reads as it did. Pure over the state."""
+    r = _state.get("nixci_runner") or {}
+    if r.get("outcome") == "moved":
+        return "nixci's runner %s → %s (%s)" % (r.get("from"), r.get("to"), r.get("why"))
+    if r.get("outcome") == "held":
+        return "nixci's runner HELD — %s" % r.get("reason", "")
+    return ""
 
 
 def _http_get(url: str) -> str:
@@ -1232,15 +1365,22 @@ def resolve_gitlab(token: str, dry: bool = False):
     """The run's ONE gitlab decision: read BOTH instances' current versions (msa2
     from the workspace recipe, the forge from its repo's main — the skew-healing
     read), pick the target from the lower one among the versions nixci's runner
-    pairs with (`floor_cap`), prefetch everything — and only then write
-    (all-or-nothing: a failed prefetch leaves every recipe untouched). Each instance
-    behind the target moves independently, so a hop held on one side heals on the
-    next unheld press. A version the floor keeps out is named as `waits` — beside
-    the hop, or as the hold when nothing inside the floor is newer. Every exit names
-    its outcome in state (the which-exit rule): hop | current | held | dry."""
+    pairs with and whose own runner GitLab has published (`floor_cap`), plan nixci's
+    runner for the same press (`runner_plan`; resolve_siblings writes it into nixci's
+    checkout), prefetch everything — and only then write (all-or-nothing: a failed
+    prefetch leaves every recipe untouched). Each instance behind the target moves
+    independently, so a hop held on one side heals on the next unheld press. A version
+    kept out is named as `waits` — beside the hop, or as the hold when nothing inside
+    is newer. Every exit names its outcome in state (the which-exit rule): hop |
+    current | held | dry — and leaves nixci's runner a plan: the version that pairs
+    with where GitLab stands after this run, or None with the reason."""
     def held(reason, **extra):
         _state["gitlab"] = {"outcome": "held", "reason": str(reason)[:300], **extra}
-        write_state("2-resolve", "gitlab: HELD — %s" % reason)
+        write_state("2-resolve", "gitlab: HELD — %s%s"
+                    % (reason, "; " + extra["waits"] if extra.get("waits") else ""))
+
+    def plan(version, why):
+        _state["nixci_runner"] = {"target": version, "why": why}
 
     try:
         srv = parse_recipe(open(os.path.join(WORK_DIR, "app/gitlab/image.nix")).read())
@@ -1255,41 +1395,50 @@ def resolve_gitlab(token: str, dry: bool = False):
                                 "reason": ("would target %s (msa2-only view; the "
                                            "forge read, floor and prefetch run only "
                                            "in a real press)" % target)}
+            plan(None, "dry run — nixci's runner is resolved only in a real press")
             write_state("2-resolve", "gitlab (dry): msa2 %s, target %s"
                         % (msa2_cur, target))
             return
         forge_cur = forge_current_version()
         base = min((msa2_cur, forge_cur), key=_vt)
-        target, reason = pick_target(base, stops, sorted(server_avail))
+        free, reason = pick_target(base, stops, sorted(server_avail))
+        runner_avail = hub_versions("gitlab/gitlab-runner", "v", r"v\d+\.\d+\.\d+")
     except Exception as e:  # noqa: BLE001 — every unreadable input is the same hold
         held("inputs unreadable: %s" % e)
+        plan(None, "GitLab's inputs unreadable — nothing to pair with")
         return
-    # Nothing newer is legal on the path: current, and the runner is not asked.
-    moves = instance_moves(msa2_cur, forge_cur, target)
+    runner_versions = sorted(runner_avail)
+    # Nothing newer is legal on the path: current, and the running runner is not asked —
+    # nixci's runner pairs with the minor GitLab stays on, so a runner patch still moves.
+    moves = instance_moves(msa2_cur, forge_cur, free)
     if not moves["msa2"] and not moves["forge"]:
         _state["gitlab"] = {"outcome": "current", "reason": reason,
                             "current": msa2_cur, "forge_current": forge_cur}
+        plan(*runner_plan(base, base, None, runner_versions))
         write_state("2-resolve", "gitlab: current — %s (msa2 %s, forge %s)"
                     % (reason, msa2_cur, forge_cur))
         return
+    daemon, target = None, free
     try:
         daemon = nixci_runner_version(token)
         if not daemon:
             raise ValueError("no live runner manager reported a version")
-        target, reason, waits = floor_cap(base, stops, sorted(server_avail), daemon)
+        target, reason, waits = floor_cap(base, stops, sorted(server_avail), daemon,
+                                          runner_versions)
+        plan(*runner_plan(target, free, daemon, runner_versions))
         moves = instance_moves(msa2_cur, forge_cur, target)
         if not moves["msa2"] and not moves["forge"]:
-            held("at %s; %s" % (base, waits), current=msa2_cur,
-                 forge_current=forge_cur, target=target, waits=waits)
+            held("at %s" % base, current=msa2_cur, forge_current=forge_cur,
+                 target=target, waits=waits)
             return
         floor_reason = runner_floor(target, daemon)[1]
         srv_info = server_avail[target]
         pin = _pin_tag(srv_info["tag"], srv_info["digest"])
         writes, runner_target = {}, None
         if moves["msa2"]:
-            runner_avail = hub_versions("gitlab/gitlab-runner", "v",
-                                        r"v\d+\.\d+\.\d+")
-            runner_target = pick_runner(target, sorted(runner_avail))
+            # floor_cap takes only versions whose runner minor is published, so a pick
+            # always has one; the raise is the contract's last line, not a path.
+            runner_target = pick_runner(target, runner_versions)
             if not runner_target:
                 raise ValueError("no gitlab-runner tag published in %d.%d yet"
                                  % _mm(target))
@@ -1315,6 +1464,9 @@ def resolve_gitlab(token: str, dry: bool = False):
                                        "arm64", "gitlab-ee", pin)}
     except Exception as e:  # noqa: BLE001 — hold, never cancel the press
         held(e, current=msa2_cur, forge_current=forge_cur, target=target)
+        # GitLab stays where it stands this run, so nixci's runner pairs with THAT — or
+        # still crosses first at a new major, when the running runner was read.
+        plan(*runner_plan(base, free, daemon, runner_versions))
         return
     for path, (t, d, h) in writes.items():
         _write_recipe(os.path.join(WORK_DIR, path), t, d, h)
@@ -3005,10 +3157,13 @@ def ensure_sibling_workspace(repo: dict):
 
 
 def sibling_recipe_writes(repo: dict) -> list:
-    """Apply the press's path-ruled decision to this sibling's checkout — today:
-    forgepi's half of a gitlab hop ([[gitlab-update-path]]; same version + digest as
-    msa2's instance, the same-version rule). Returns the written paths; they commit
-    beside flake.lock and ride the sibling's normal MR."""
+    """Apply the press's path-ruled decision to this sibling's checkout: forgepi's half of
+    a gitlab hop ([[gitlab-update-path]]; same version + digest as msa2's instance, the
+    same-version rule), and nixci's runner pin, the pair's other half
+    ([[gitlab-runner-floor]]). Returns the written paths; they commit beside flake.lock
+    and ride the sibling's normal MR."""
+    if repo["name"] == NIXCI_RUNNER_PIN["repo"]:
+        return nixci_runner_write(repo)
     if repo["name"] != "forgepi":
         return []
     g = _state.get("gitlab") or {}
@@ -3019,6 +3174,92 @@ def sibling_recipe_writes(repo: dict) -> list:
                   fr["tag"], fr["digest"], fr["hash"])
     write_state("2-resolve", "forgepi: gitlab recipe → %s" % fr["tag"])
     return [fr["path"]]
+
+
+def verify_runner_release(version: str) -> str:
+    """GitLab's release.sha256 for `version`, its signature checked by gpgv against the
+    pinned release key → the binary's SRI hash; raises with the reason on anything else.
+    gpgv runs with an empty home of its own, so it consults no keyring but RUNNER_KEYRING,
+    and the verdict still names the key (gpg_status_verdict) — never "any key it holds"."""
+    if not RUNNER_KEYRING or not os.path.isfile(RUNNER_KEYRING):
+        raise ValueError("no release keyring at RUNNER_KEYRING=%r" % RUNNER_KEYRING)
+    sums = _http_get(RUNNER_RELEASE_URL % (version, "release.sha256"))
+    sig = _http_get(RUNNER_RELEASE_URL % (version, "release.sha256.asc"))
+    with tempfile.TemporaryDirectory(prefix="press-runner-sig-") as d:
+        for name, body in (("release.sha256", sums), ("release.sha256.asc", sig)):
+            with open(os.path.join(d, name), "w", encoding="utf-8", newline="") as f:
+                f.write(body)
+        p = subprocess.run(["gpgv", "--homedir", d, "--status-fd", "1",
+                            "--keyring", RUNNER_KEYRING,
+                            os.path.join(d, "release.sha256.asc"),
+                            os.path.join(d, "release.sha256")],
+                           capture_output=True, text=True)
+    why = gpg_status_verdict(p.stdout, RUNNER_KEY_FPR)
+    if why or p.returncode != 0:
+        raise ValueError("GitLab's release.sha256 for v%s: %s (gpgv rc=%d)"
+                         % (version, why or "gpgv refused", p.returncode))
+    return hex_to_sri(release_sha256_entry(sums))
+
+
+def prefetch_runner_binary(version: str) -> str:
+    """The release binary's bytes, downloaded into msa2's store under the follow rule →
+    their SRI hash. nix-prefetch-url names the path after the URL's file, as nixci's
+    fetchurl does, so msa2's cache builder finds it there when it builds nixci's main."""
+    url = RUNNER_RELEASE_URL % (version, RUNNER_BINARY)
+    p = run_fetch(["nix-prefetch-url", "--type", "sha256", url],
+                  "nix-prefetch-url gitlab-runner v%s" % version)
+    out = (p.stdout or "").split()
+    if p.returncode != 0 or not out:
+        raise ValueError("nix-prefetch-url %s rc=%d: %s"
+                         % (url, p.returncode, (p.stderr or "")[-300:]))
+    return nix32_to_sri(out[-1])
+
+
+def nixci_runner_write(repo: dict) -> list:
+    """nixci's half of the pair: move the runner pin to resolve_gitlab's plan, never down —
+    GitLab's signed checksum first, then the bytes, and only then the write (temp + rename).
+    Every exit names its outcome in state (the which-exit rule): moved | current | held;
+    a hold never stops the press, and GitLab's own hop does not wait on it. Returns the
+    written paths."""
+    r = _state.get("nixci_runner")
+    if not isinstance(r, dict):
+        r = _state["nixci_runner"] = {"target": None, "why": "not planned this run"}
+    path = os.path.join(repo["workdir"], NIXCI_RUNNER_PIN["path"])
+
+    def hold(why):
+        r.update(outcome="held", reason=str(why)[:300])
+        write_state("2-resolve", "nixci: runner HELD — %s" % why)
+        return []
+    try:
+        pin = parse_runner_pin(open(path).read())
+    except (OSError, ValueError) as e:
+        return hold("its pin unreadable at %s: %s" % (NIXCI_RUNNER_PIN["path"], e))
+    want = r.get("target")
+    r["from"] = pin["version"]
+    if not want:
+        return hold(r.get("why") or "no runner planned")
+    if _vt(want) <= _vt(pin["version"]):
+        r.update(outcome="current", to=pin["version"])
+        return []
+    try:
+        write_state("2-resolve", "nixci: runner %s → %s — GitLab's signed checksum…"
+                    % (pin["version"], want))
+        sri = verify_runner_release(want)
+        write_state("2-resolve", "nixci: runner v%s — downloading the binary…" % want)
+        got = prefetch_runner_binary(want)
+        if got != sri:
+            raise ValueError("the downloaded binary hashes %s, GitLab's signed checksum "
+                             "says %s" % (got, sri))
+        text = rewrite_runner_pin(open(path).read(), want, sri)
+    except Exception as e:  # noqa: BLE001 — hold, never cancel the press
+        return hold("v%s: %s" % (want, e))
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
+    r.update(outcome="moved", to=want, hash=sri)
+    write_state("2-resolve", "nixci: runner %s → %s (%s)" % (pin["version"], want, r["why"]))
+    return [NIXCI_RUNNER_PIN["path"]]
 
 
 def sibling_lane(repo: dict) -> str:
@@ -3187,6 +3428,27 @@ def resolve_siblings() -> list:
     return SIBLINGS
 
 
+def sibling_title_suffix(name: str) -> str:
+    """Pure over the state: a sibling MR title's suffix for what the picker wrote in it —
+    forgepi's GitLab hop, or nixci's runner move."""
+    if name == NIXCI_RUNNER_PIN["repo"]:
+        r = _state.get("nixci_runner") or {}
+        return ("; gitlab-runner %s → %s" % (r.get("from"), r.get("to"))
+                if r.get("outcome") == "moved" else "")
+    return gitlab_title_suffix()
+
+
+def sibling_extra_note(name: str, extra: list) -> str:
+    """Pure over the state: a sibling MR body's line for the picker's write in it."""
+    if name == NIXCI_RUNNER_PIN["repo"]:
+        return ("%s — this repo's half of the pair: %s ([[gitlab-runner-floor]]). GitLab's "
+                "release binary: its release.sha256 signed by GitLab's release key, the "
+                "downloaded bytes equal to it; this repo's gate builds the pin and runs it."
+                % (runner_clause(), ", ".join(extra)))
+    return ("%s — this repo's half: %s ([[gitlab-update-path]]; the ticket and the "
+            "self-update door gate it as any hand bump)." % (gitlab_summary(), ", ".join(extra)))
+
+
 def open_sibling_mrs(ready: list) -> list:
     """Push each ready sibling's branch and open/refresh its MR. Returns gate
     entries for watch_gates."""
@@ -3194,7 +3456,10 @@ def open_sibling_mrs(ready: list) -> list:
     for repo in ready:
         token = read_token(repo["token_file"], repo["name"])
         extra = repo.get("extra_paths") or []
-        title = title_for(repo["summary"]) + (gitlab_title_suffix() if extra else "")
+        # press_title, as manamesh's own MR: a runner move with no lock move is not a
+        # "flake.lock — refresh".
+        title = (press_title(lock_moved(repo["workdir"]), repo["summary"])
+                 + (sibling_title_suffix(repo["name"]) if extra else ""))
         body = "\n".join([
             "One-press update — the sibling resolve ([[update-one-press]] MR 4, "
             "point 2; six repos since [[press-six-repo-resolve]]). Opened by "
@@ -3209,9 +3474,7 @@ def open_sibling_mrs(ready: list) -> list:
             if sibling_lane(repo) == "prebuilt" else
             (repo.get("mr_note")
              or "Lock refresh; this repo's own gate and self-update lane land it."),
-        ] + (["", "%s — this repo's half: %s ([[gitlab-update-path]]; the ticket "
-              "and the self-update door gate it as any hand bump)."
-              % (gitlab_summary(), ", ".join(extra))] if extra else []))
+        ] + (["", sibling_extra_note(repo["name"], extra)] if extra else []))
         _sib_git(repo, "config", "user.name", "manamesh update-press")
         _sib_git(repo, "config", "user.email", "update-press@manamesh.org")
         _sib_git(repo, "commit", "-m", title, "--", "flake.lock", *extra)
@@ -5828,23 +6091,174 @@ def _self_test():
     # The press of 2026-10-22 ([[gitlab-runner-floor]]): 19.5.1 is legal on the path but not
     # for nixci's 19.2.1 — the floor bounds the pick to 19.4.3 and names what 19.5.1 waits
     # for, where it used to hold GitLab whole.
-    wait_195 = ("19.5.1 waits until nixci's runner (19.2.1) reaches 19.3 — move nixci's "
-                "runner (update-guide.md §GitLab)")
+    wait_195 = "19.5.1 waits until nixci's runner (19.2.1) reaches 19.3"
     av = ["19.4.2", "19.4.3", "19.5.0", "19.5.1"]
+    rv = ["19.2.6", "19.3.3", "19.4.1", "19.5.0", "19.5.1"]   # GitLab's runner releases
     check("floor cap: the newest the runner pairs with, the wait named",
-          floor_cap("19.4.2", stops, av, "19.2.1"),
+          floor_cap("19.4.2", stops, av, "19.2.1", rv),
           ("19.4.3", "19.4.2 → 19.4.3 — the newest in one legal hop", wait_195))
     check("floor cap: nothing newer inside the floor — stays, the wait still named",
-          floor_cap("19.4.3", stops, av, "19.2.1")[0::2], ("19.4.3", wait_195))
+          floor_cap("19.4.3", stops, av, "19.2.1", rv)[0::2], ("19.4.3", wait_195))
     check("floor cap: a runner that caught up keeps nothing out",
-          floor_cap("19.4.2", stops, av, "19.3.3"),
+          floor_cap("19.4.2", stops, av, "19.3.3", rv),
           ("19.5.1", "19.4.2 → 19.5.1 — the newest in one legal hop", ""))
     check("floor cap: a runner ahead pairs",
-          floor_cap("19.4.2", stops, av, "19.5.1")[0::2], ("19.5.1", ""))
+          floor_cap("19.4.2", stops, av, "19.5.1", rv)[0::2], ("19.5.1", ""))
     check("floor cap: a new major waits on the runner's major",
-          floor_cap("19.11.2", ["17.5", "19.11"], ["19.11.3", "20.0.1"], "19.11.0")[0::2],
-          ("19.11.3", "20.0.1 waits until nixci's runner (19.11.0) reaches 20.0 — move "
-                      "nixci's runner (update-guide.md §GitLab)"))
+          floor_cap("19.11.2", ["17.5", "19.11"], ["19.11.3", "20.0.1"], "19.11.0",
+                    ["19.11.1", "20.0.0"])[0::2],
+          ("19.11.3", "20.0.1 waits until nixci's runner (19.11.0) reaches 20.0"))
+    # The pair ([[gitlab-runner-floor]] part 2): a GitLab whose minor has no runner release
+    # yet is no candidate — 19.5.1's runner came out a day after its server.
+    check("floor cap: a minor with no runner release is no candidate — the newest pair "
+          "is taken, the wait named",
+          floor_cap("19.4.2", stops, av, "19.4.1", ["19.4.1"]),
+          ("19.4.3", "19.4.2 → 19.4.3 — the newest in one legal hop",
+           "19.5.1 waits for GitLab's 19.5 runner, not published yet"))
+    check("runner plan: the pair — the newest runner patch of the minor GitLab lands on",
+          runner_plan("19.5.1", "19.5.1", "19.4.1", rv),
+          ("19.5.1", "pairs with GitLab 19.5.1"))
+    check("runner plan: GitLab held by the floor — the runner pairs with where GitLab "
+          "stays, and the next press finds the floor open",
+          runner_plan("19.4.3", "19.5.1", "19.2.1", rv),
+          ("19.4.1", "pairs with GitLab 19.4.3"))
+    check("runner plan: a new major — the runner crosses first, GitLab follows",
+          runner_plan("19.11.3", "20.0.1", "19.11.0", ["19.11.1", "20.0.0"]),
+          ("20.0.0", "crosses to 20.0 ahead of GitLab 20.0.1 — no 20.x GitLab passes a "
+                     "19.x runner"))
+    check("runner plan: the running runner unread — no crossing guessed, it pairs",
+          runner_plan("19.11.3", "20.0.1", None, ["19.11.1", "20.0.0"])[0], "19.11.1")
+    check("runner plan: no runner release in the minor yet — None, and why",
+          runner_plan("19.6.0", "19.6.0", "19.5.1", rv),
+          (None, "GitLab has published no 19.6 runner yet"))
+
+    # nixci's pin, GitLab's checksum and its signature ([[gitlab-runner-floor]] part 2). The
+    # pin fixture is nixci's own file's shape: `inherit version;` and `inherit hash;` must not
+    # count as the attrs.
+    pin_text = ('{ lib, stdenvNoCC, fetchurl }:\nlet\n  version = "19.4.1";\n'
+                '  hash = "sha256-WhWbNsX/VP2pJI4AuwzftiwREqs3QfUoLASkHpTaEwY=";\nin\n'
+                'stdenvNoCC.mkDerivation {\n  pname = "gitlab-runner";\n  inherit version;\n'
+                '  src = fetchurl {\n    url = "https://x/v${version}/b";\n'
+                '    inherit hash;\n  };\n}\n')
+    check("runner pin: parsed",
+          parse_runner_pin(pin_text),
+          {"version": "19.4.1", "hash": "sha256-WhWbNsX/VP2pJI4AuwzftiwREqs3QfUoLASkHpTaEwY="})
+    moved_pin = rewrite_runner_pin(pin_text, "19.5.1", "sha256-new=")
+    check("runner pin: the rewrite moves its two lines and nothing else",
+          (parse_runner_pin(moved_pin),
+           moved_pin.replace('"19.5.1"', '"19.4.1"').replace(
+               "sha256-new=", "sha256-WhWbNsX/VP2pJI4AuwzftiwREqs3QfUoLASkHpTaEwY=")
+           == pin_text),
+          ({"version": "19.5.1", "hash": "sha256-new="}, True))
+    for label, bad in (("a doubled version", pin_text.replace("in\n", '  version = "1.2.3";\nin\n')),
+                       ("no hash attr", pin_text.replace("  hash = ", "  sha = ")),
+                       ("a version that is not X.Y.Z", pin_text.replace('"19.4.1"', '"19.4"'))):
+        try:
+            parse_runner_pin(bad)
+            check("runner pin: refuses %s" % label, "parsed", "ValueError")
+        except ValueError:
+            check("runner pin: refuses %s" % label, True, True)
+    check("hex → SRI against the measured pair (v19.4.1's binary, 2026-10-27)",
+          hex_to_sri("5a159b36c5ff54fda9248e00bb0cdfb62c1112ab3741f5282c04a41e94da1306"),
+          "sha256-WhWbNsX/VP2pJI4AuwzftiwREqs3QfUoLASkHpTaEwY=")
+    sums_fx = ("5a159b36c5ff54fda9248e00bb0cdfb62c1112ab3741f5282c04a41e94da1306\t"
+               "binaries/gitlab-runner-linux-amd64\n"
+               "0f5c1c1d0e9a5c8b1f1d1f8e4a4b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d\t"
+               "binaries/gitlab-runner-linux-amd64-fips\n")
+    check("release.sha256: the exact name's line, never its -fips neighbour",
+          release_sha256_entry(sums_fx)[:8], "5a159b36")
+    for label, bad in (("a missing entry", sums_fx.splitlines()[1]),
+                       ("a doubled entry", sums_fx + sums_fx.splitlines()[0] + "\n")):
+        try:
+            release_sha256_entry(bad)
+            check("release.sha256: refuses %s" % label, "read", "ValueError")
+        except ValueError:
+            check("release.sha256: refuses %s" % label, True, True)
+    # gpgv's status lines as v19.4.1's release.sha256 produced them (2026-10-27), and the ways
+    # a verdict must refuse: a bad signature, an expired, revoked or unknown key, a valid
+    # signature by another key, and no status at all.
+    good_status = (
+        "[GNUPG:] NEWSIG\n[GNUPG:] KEY_CONSIDERED %s 0\n"
+        "[GNUPG:] SIG_ID KqFuHuSCHbJPsKsF4Lwy1+doaAM 2026-09-24 1790228197\n"
+        "[GNUPG:] GOODSIG 6C57C29C6BA75A4E GitLab, Inc. <support@gitlab.com>\n"
+        "[GNUPG:] VALIDSIG %s 2026-09-24 1790228197 0 4 0 1 8 00 %s\n"
+        % (RUNNER_KEY_FPR, RUNNER_KEY_FPR, RUNNER_KEY_FPR))
+    check("signature: GitLab's good, valid signature passes",
+          gpg_status_verdict(good_status, RUNNER_KEY_FPR), None)
+    other = "5B625A6314C24AA53829ACBDDA99C594BA114B18"
+    for label, status, want in (
+            ("a bad signature", good_status.replace("GOODSIG", "BADSIG"), "signature BADSIG"),
+            ("an expired key", good_status.replace("GOODSIG", "EXPKEYSIG"),
+             "signature EXPKEYSIG"),
+            ("a revoked key", good_status.replace("GOODSIG", "REVKEYSIG"),
+             "signature REVKEYSIG"),
+            ("an unknown key",
+             "[GNUPG:] NEWSIG\n[GNUPG:] ERRSIG 6C57C29C6BA75A4E 1 8 00 1790228197 9 -\n"
+             "[GNUPG:] NO_PUBKEY 6C57C29C6BA75A4E\n", "signature ERRSIG"),
+            ("another key's valid signature", good_status.replace(
+                " 00 %s" % RUNNER_KEY_FPR, " 00 %s" % other),
+             "signed by %s, not GitLab's release key %s" % (other, RUNNER_KEY_FPR)),
+            ("no status at all", "", "no good signature in gpgv's status")):
+        check("signature: refuses %s" % label, gpg_status_verdict(status, RUNNER_KEY_FPR), want)
+    # The wiring, with gpgv itself: the release.sha256-shaped fixture above, signed by a key
+    # made for this test (NOT a release key — its uid says so), served through the stubbed
+    # fetch. verify_runner_release end to end: the good pair yields the binary's hash, one
+    # changed byte is refused, and the fixture's own good signature is refused once the
+    # pinned key is GitLab's.
+    fx_key = base64.b64decode(
+        "mDMEauCVcxYJKwYBBAHaRw8BAQdAlcP9GYlAZXs1aNrPBceExdgxkqYGolGbVc2/5NoK4A60MG1h"
+        "bmFtZXNoIHByZXNzIHNlbGYtdGVzdCBrZXkgKE5PVCBhIHJlbGVhc2Uga2V5KYiQBBMWCgA4FiEE"
+        "W2JaYxTCSqU4Kay92pnFlLoRSxgFAmrglXMCGwMFCwkIBwIGFQoJCAsCBBYCAwECHgECF4AACgkQ"
+        "2pnFlLoRSxgELAD/U1BbhrbYGSdI9igTKGorfZBmFN4Q4p1JbGhbKzXW+pAA/1/DibBkWsCqwKeY"
+        "kTzW8rQB5sKF5eb48r42uGpfo/sM")
+    fx_sig = ("-----BEGIN PGP SIGNATURE-----\n\n"
+              "iHUEABYKAB0WIQRbYlpjFMJKpTgprL3amcWUuhFLGAUCauCVcwAKCRDamcWUuhFL\n"
+              "GJLDAP9fVBrHdZcahpFCUxowuDlF7VAyA+fL8f5LEYsj4xiJ9wD/UY9QQUNl2EWA\n"
+              "gGVItYT0remtr69YL6m7KxvF+0pCCAQ=\n=nOor\n-----END PGP SIGNATURE-----\n")
+    fxd = tempfile.mkdtemp(prefix="press-runner-fx-")
+    with open(os.path.join(fxd, "key.gpg"), "wb") as f:
+        f.write(fx_key)
+    served = {"release.sha256": sums_fx, "release.sha256.asc": fx_sig}
+    real_v = (_http_get, RUNNER_KEYRING, RUNNER_KEY_FPR)
+    globals().update(_http_get=lambda url: served[url.rsplit("/", 1)[-1]],
+                     RUNNER_KEYRING=os.path.join(fxd, "key.gpg"), RUNNER_KEY_FPR=other)
+    try:
+        check("gpgv: the signed fixture yields its binary's hash",
+              verify_runner_release("19.4.1"),
+              "sha256-WhWbNsX/VP2pJI4AuwzftiwREqs3QfUoLASkHpTaEwY=")
+        served["release.sha256"] = sums_fx.replace("5a159b36", "5a159b37")
+        try:
+            verify_runner_release("19.4.1")
+            check("gpgv: one changed byte is refused", "verified", "ValueError")
+        except ValueError as e:
+            check("gpgv: one changed byte is refused", "signature BADSIG" in str(e), True)
+        served["release.sha256"] = sums_fx
+        globals()["RUNNER_KEY_FPR"] = real_v[2]
+        try:
+            verify_runner_release("19.4.1")
+            check("gpgv: a good signature by any key but GitLab's is refused",
+                  "verified", "ValueError")
+        except ValueError as e:
+            check("gpgv: a good signature by any key but GitLab's is refused",
+                  "not GitLab's release key" in str(e), True)
+    finally:
+        (globals()["_http_get"], globals()["RUNNER_KEYRING"],
+         globals()["RUNNER_KEY_FPR"]) = real_v
+        shutil.rmtree(fxd, ignore_errors=True)
+    # The keyring this build ships (hosts/msa2/update-press.nix dearmors the repo's key file
+    # into it) holds GitLab's release key by its pinned fingerprint — read with gpg, never
+    # assumed. An unset or unreadable keyring answers otherwise, and fails the check.
+    try:
+        with tempfile.TemporaryDirectory(prefix="press-gpg-") as gh:
+            p = subprocess.run(["gpg", "--homedir", gh, "--show-keys", "--with-colons",
+                                RUNNER_KEYRING], capture_output=True, text=True)
+        shipped = (p.returncode, RUNNER_KEY_FPR in [ln.split(":")[9] for ln in
+                                                    p.stdout.splitlines()
+                                                    if ln.startswith("fpr:")])
+    except (OSError, IndexError) as e:
+        shipped = ("unread", str(e)[:80])
+    check("the shipped release keyring holds GitLab's key %s (RUNNER_KEYRING=%r)"
+          % (RUNNER_KEY_FPR, RUNNER_KEYRING), shipped, (0, True))
     check("pin tag embeds digest12",
           _pin_tag("19.3.0-ee.0", "sha256:cccc5555666677778888"),
           "19.3.0-ee.0-cccc55556666")
@@ -5880,6 +6294,7 @@ def _self_test():
           {"msa2": False, "forge": False})
 
     saved_g, saved_s = _state.get("gitlab"), _state.get("siblings")
+    saved_r = _state.pop("nixci_runner", None)   # these clauses carry no runner move
     _state["gitlab"] = {"outcome": "hop", "current": "19.2.2",
                         "forge_current": "19.2.2", "target": "19.3.0",
                         "runner": "19.3.2",
@@ -5890,6 +6305,12 @@ def _self_test():
           ("; gitlab 19.2.2 → 19.3.0",
            "gitlab: msa2 19.2.2 → 19.3.0 (runner 19.3.2); forge hop PARKED "
            "(sibling held) — heals on the next unheld press"))
+    # Since the round split (2026-08-25) forgepi waits, gated green, for round 2 of the same
+    # press; the receipt read PARKED there until [[gitlab-runner-floor]] part 2.
+    _state["siblings"] = {"forgepi": {"outcome": "gated"}}
+    check("gitlab summary: a forge hop gated for round 2 reads as that, never PARKED",
+          gitlab_summary(),
+          "gitlab: msa2 19.2.2 → 19.3.0 (runner 19.3.2); forge 19.2.2 → 19.3.0 in round 2")
     _state["siblings"] = {"forgepi": {"outcome": "ready"}}
     _state["gitlab"]["moves"] = {"msa2": False, "forge": True}
     check("forge-only catch-up hop",
@@ -5897,6 +6318,8 @@ def _self_test():
           ("; gitlab (forge) 19.2.2 → 19.3.0",
            "gitlab: forge 19.2.2 → 19.3.0"))
     _state["gitlab"], _state["siblings"] = saved_g, saved_s
+    if saved_r is not None:
+        _state["nixci_runner"] = saved_r
 
     # resolve_gitlab end to end, every input stubbed ([[gitlab-runner-floor]]): the shape of
     # the 2026-10-22 press takes 19.4.3 on both instances and names 19.5.1's wait; the next
@@ -5924,7 +6347,8 @@ def _self_test():
                     '  imageDigest = "%s";\n  hash = "sha256-old=";\n'
                     '  finalImageTag = "%s";\n}\n' % (image, digest, tag))
     real_g = (WORK_DIR, STATE_FILE, _http_get, hub_versions, forge_current_version,
-              nixci_runner_version, prefetch_image)
+              nixci_runner_version, prefetch_image, verify_runner_release,
+              prefetch_runner_binary)
     saved_gstate = json.dumps(_state)
     globals().update(
         WORK_DIR=gws, STATE_FILE=os.path.join(gws, "state.json"),
@@ -5946,30 +6370,114 @@ def _self_test():
                "19.4.3-ee.0-333333333333", "19.4.3-ee.0-333333333333",
                "gitlab: msa2 19.4.2 → 19.4.3 (runner 19.4.1); forge 19.4.2 → 19.4.3; "
                + wait_195))
+        pair_1943 = {"target": "19.4.1", "why": "pairs with GitLab 19.4.3"}
+        check("gitlab e2e: nixci's runner planned to pair with that 19.4.3",
+              _state["nixci_runner"], pair_1943)
         seen["forge"] = "19.4.3"
         before = open(os.path.join(gws, "app/gitlab/image.nix")).read()
         resolve_gitlab("t")
         check("gitlab e2e: the next press holds at 19.4.3 with the wait as its reason, "
-              "writing nothing",
+              "writing nothing — and the stuck runner is planned to pair with where GitLab "
+              "stays, so the press after finds the floor open",
               (_state["gitlab"]["outcome"], gitlab_summary(),
-               open(os.path.join(gws, "app/gitlab/image.nix")).read() == before),
-              ("held", "gitlab: HELD — at 19.4.3; " + wait_195, True))
+               open(os.path.join(gws, "app/gitlab/image.nix")).read() == before,
+               _state["nixci_runner"]),
+              ("held", "gitlab: HELD — at 19.4.3; " + wait_195, True, pair_1943))
         seen["runner"] = None
         resolve_gitlab("t")
-        check("gitlab e2e: a runner that reports no version holds by name",
+        check("gitlab e2e: a runner that reports no version holds by name, and nixci's "
+              "runner still pairs with where GitLab stays",
               (_state["gitlab"]["outcome"],
-               "no live runner manager reported a version" in _state["gitlab"]["reason"]),
-              ("held", True))
+               "no live runner manager reported a version" in _state["gitlab"]["reason"],
+               _state["nixci_runner"]),
+              ("held", True, pair_1943))
         pub["gitlab/gitlab-ee"] = {v: i for v, i in pub["gitlab/gitlab-ee"].items()
                                    if v in ("19.4.2", "19.4.3")}
         seen["asked"] = 0
         resolve_gitlab("t")
-        check("gitlab e2e: nothing newer published — current, and the runner is never asked",
-              (_state["gitlab"]["outcome"], seen["asked"]), ("current", 0))
+        check("gitlab e2e: nothing newer published — current, the runner is never asked, "
+              "and a runner patch could still move",
+              (_state["gitlab"]["outcome"], seen["asked"], _state["nixci_runner"]),
+              ("current", 0, pair_1943))
+
+        # The press this change exists for ([[gitlab-runner-floor]] part 2): nixci's runner on
+        # 19.4.1, both GitLabs on 19.4.3, 19.5.1 and its runner published — GitLab and nixci's
+        # runner move to 19.5.1 as a pair in one press, and the receipt says the forge's half
+        # waits for round 2.
+        pub["gitlab/gitlab-ee"] = {v: {"tag": v + "-ee.0", "digest": d} for v, d in D.items()}
+        seen["runner"] = "19.4.1"
+        resolve_gitlab("t")
+        nws = os.path.join(gws, "nixci")
+        os.makedirs(os.path.join(nws, "modules"))
+        npath = os.path.join(nws, NIXCI_RUNNER_PIN["path"])
+        with open(npath, "w") as f:
+            f.write(pin_text)
+        nixci = {"name": "nixci", "workdir": nws}
+        globals().update(verify_runner_release=lambda v: "sha256-good=",
+                         prefetch_runner_binary=lambda v: "sha256-good=")
+        wrote = sibling_recipe_writes(nixci)
+        _state["siblings"] = {"forgepi": {"outcome": "gated"}}
+        check("gitlab e2e: the pair — both GitLabs and nixci's runner to 19.5.1 in one press",
+              (_state["gitlab"]["outcome"], _state["gitlab"]["target"], wrote,
+               parse_runner_pin(open(npath).read()), gitlab_summary(),
+               sibling_title_suffix("nixci")),
+              ("hop", "19.5.1", [NIXCI_RUNNER_PIN["path"]],
+               {"version": "19.5.1", "hash": "sha256-good="},
+               "gitlab: msa2 19.4.3 → 19.5.1 (runner 19.5.1); forge 19.4.3 → 19.5.1 in "
+               "round 2; nixci's runner 19.4.1 → 19.5.1 (pairs with GitLab 19.5.1)",
+               "; gitlab-runner 19.4.1 → 19.5.1"))
+        check("runner write: the pin already there — current, nothing written",
+              (sibling_recipe_writes(nixci), _state["nixci_runner"]["outcome"]),
+              ([], "current"))
+
+        def runner_case(pin_version, verify, prefetch, plan=("19.5.1", "pairs")):
+            """One nixci write against a pin at `pin_version`: (paths, outcome, reason,
+            the pin file untouched)."""
+            if pin_version:
+                with open(npath, "w") as f:
+                    f.write(pin_text.replace('"19.4.1"', '"%s"' % pin_version))
+            elif os.path.exists(npath):
+                os.unlink(npath)
+            before = open(npath).read() if pin_version else None
+            _state["nixci_runner"] = {"target": plan[0], "why": plan[1]}
+            globals().update(verify_runner_release=verify, prefetch_runner_binary=prefetch)
+            w = sibling_recipe_writes(nixci)
+            r = _state["nixci_runner"]
+            return (w, r.get("outcome"), r.get("reason") or "",
+                    (open(npath).read() == before) if pin_version else None)
+
+        def refuse(v):
+            raise ValueError("GitLab's release.sha256 for v%s: signature EXPKEYSIG (gpgv rc=0)"
+                             % v)
+        w, o, why, same = runner_case("19.4.1", refuse, lambda v: "sha256-good=")
+        check("runner write: a refused signature holds it by name, the pin untouched, "
+              "GitLab's hop going on — the receipt says the pair is split",
+              (w, o, "signature EXPKEYSIG" in why, same, _state["gitlab"]["outcome"],
+               runner_clause().startswith("nixci's runner HELD — v19.5.1: ")),
+              ([], "held", True, True, "hop", True))
+        w, o, why, same = runner_case("19.4.1", lambda v: "sha256-good=",
+                                      lambda v: "sha256-other=")
+        check("runner write: bytes that do not hash to GitLab's checksum hold, untouched",
+              (w, o, "the downloaded binary hashes sha256-other=" in why, same),
+              ([], "held", True, True))
+        w, o, why, same = runner_case("19.6.0", refuse, refuse)
+        check("runner write: a pin ahead of the plan is never moved down — nothing fetched",
+              (w, o, same), ([], "current", True))
+        w, o, why, same = runner_case(None, refuse, refuse)
+        check("runner write: an unreadable pin holds by name",
+              (w, o, "its pin unreadable at %s" % NIXCI_RUNNER_PIN["path"] in why),
+              ([], "held", True))
+        w, o, why, same = runner_case("19.4.1", refuse, refuse,
+                                      plan=(None, "GitLab's inputs unreadable — nothing "
+                                                  "to pair with"))
+        check("runner write: no plan holds with the plan's own reason, untouched",
+              (w, o, why, same),
+              ([], "held", "GitLab's inputs unreadable — nothing to pair with", True))
     finally:
         (globals()["WORK_DIR"], globals()["STATE_FILE"], globals()["_http_get"],
          globals()["hub_versions"], globals()["forge_current_version"],
-         globals()["nixci_runner_version"], globals()["prefetch_image"]) = real_g
+         globals()["nixci_runner_version"], globals()["prefetch_image"],
+         globals()["verify_runner_release"], globals()["prefetch_runner_binary"]) = real_g
         _state.clear()
         _state.update(json.loads(saved_gstate))
         shutil.rmtree(gws, ignore_errors=True)
@@ -8815,9 +9323,16 @@ def _self_test():
           "takes it, per-drill wording so a hold is never announced as a red), "
           "path-ruled picker "
           "(recipes, stops, one-legal-hop rule incl. the illegal-jump refusal, "
-          "the runner floor bounding the pick with the wait named, and resolve_gitlab "
-          "end to end: the hop under the floor, the hold at it, an unreadable runner, "
-          "the runner unasked when nothing is newer), 5.2's two-dialect stop list + "
+          "the runner floor bounding the pick with the wait named, the pair — a minor "
+          "with no runner release no candidate — and nixci's runner plan: the pair, "
+          "the stuck runner, a new major crossed first, none published; its pin "
+          "contract, GitLab's checksum entry and signature verdicts, gpgv on a signed "
+          "fixture — good, one changed byte, another key — and the shipped keyring's "
+          "fingerprint; and resolve_gitlab end to end: the hop under the floor, the hold "
+          "at it, an unreadable runner, the runner unasked when nothing is newer, the "
+          "pair moved in one press with the forge's half named for round 2, and the "
+          "runner's write current, never down, held by name on a refused signature, a "
+          "byte mismatch, an unreadable pin or no plan), 5.2's two-dialect stop list + "
           "the eval-resolved keep-up "
           "check + the no-spelled-keep-up-unit scan (ADR-0080 rule 4), 5.2's receipt "
           "reader (a receipt of this run or refused by name, the live line naming the "
