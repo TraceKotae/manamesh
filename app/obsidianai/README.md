@@ -298,6 +298,21 @@ prompt changes only by a landing of this repo. The Research prompt is therefore 
 on the vault's subject and on its structure: what the subject is, and the rules Daniel still
 tunes, live there.
 
+**When it writes** (since 2026-10-28, [[obsidianai-write-when-told]]). A chat room answers in the
+chat, and Daniel lets it know when something needs to be written down — "write this into the
+vault", or an edit as plain as "fix the typos in X"; the agent then condenses what the room has
+worked out into the notes it belongs in, without asking first (Daniel: *"i dont write into the
+vault in every turn and daniel will let me know if something needs to be written down"*). What he
+has not clearly closed goes in as open, his position quoted, and the reply names it. The rule is
+`_base.md`'s `VAULT WRITES`, so every chat room carries it and no headless lane sees it (they load
+their prompts without `_base.md`); `tests/test_prompt.py` holds every room's prompt to it. No code
+enforces it — no program can tell a request to write from a mention of writing, in text or in a
+voice message — so a stray write shows in the room itself: each reply lists every file its run
+committed. Two things still land unasked: a file sent in the chat, moved to `attachments/` as it
+arrives ([[obsidianai-uploads-wait-in-room]] keeps it in the room instead), and the Research room's
+laws and court rulings, fetched as an answer needs them. Plan mode starts on `!plan` alone; the
+first turn's search-term call no longer starts it.
+
 **What holds the tree in place** (read 2026-10-06 for Daniel's question — *"Rotating it out
 fully would be a mistake."*). Three layers hold it, not equally. This repo's code draws the
 page and keeps the cases apart, and the gate pins both switches to the Research profile

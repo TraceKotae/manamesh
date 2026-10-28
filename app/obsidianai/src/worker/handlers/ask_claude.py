@@ -519,10 +519,6 @@ def _build_prompt(
             api_client, profile, search_terms,
         )
 
-        if mode is None and search_terms.get("needs_plan"):
-            mode = "plan"
-            logger.info("Auto-detected plan mode for vault %s", profile.id)
-
         system_prompt = load_system_prompt(
             profile.system_prompt_file,
             quartz_site_url=profile.site_url(config.quartz_base_url),

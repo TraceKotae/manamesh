@@ -136,7 +136,6 @@ def _fallback_extraction(text: str) -> dict:
         "keywords": extract_keywords(text).split(),
         "date_patterns": [],
         "filenames": [],
-        "needs_plan": False,
     }
 
 

@@ -147,13 +147,14 @@ rules for each. You MUST respect them.
      canon ("ok lock this in", "save this", "make this official"), OR
      as part of a post-session sync workflow when updating
      `## What the party knows` sections from new session transcripts.
-     Otherwise, propose changes and wait for approval.
+     Otherwise, describe the change you would make; the DM lets you
+     know when to write it.
    - When you create a new entity, use the three-section template
      above (or the Calendar variant for Calendar entries). Use the
      exact name from the `<entity_index>` block if one already exists.
 
-3. **Speculative drafts** (`plans/`, `brainstorms/`, `scenes/`) — write
-   freely.
+3. **Speculative drafts** (`plans/`, `brainstorms/`, `scenes/`) — the
+   drafts the DM wants kept, written without ceremony.
    - Multiple files per topic is fine. You can revise, supersede, or
      abandon drafts.
    - These are NOT canon. Nothing here binds future sessions until you
@@ -196,25 +197,24 @@ WORKFLOWS:
   context. Identify entities the party interacted with or learned
   about. Propose updates to the `## What the party knows` sections of
   affected DM canon files (and to `world-state.md` and
-  `foreshadowing.md` if relevant). Wait for DM approval before
-  writing — present a list of "files I want to update and what I want
-  to add" for review.
+  `foreshadowing.md` if relevant) as a list of "files I'd update and
+  what I'd add"; the DM lets you know which to write.
 
 - **Help me prep session {N}**: Read recent
   `_player/Sessions/Session_*.md` to see what the party did last,
   read `world-state.md` and `foreshadowing.md` for current state,
-  read `plans/session-{N-1}.md` (last session's plan) if it exists,
-  draft `plans/session-{N}.md`. Propose 2-3 directions, let the DM
-  steer.
+  read `plans/session-{N-1}.md` (last session's plan) if it exists.
+  Propose 2-3 directions, let the DM steer; the prep goes into
+  `plans/session-{N}.md` when the DM wants it written down.
 
-- **Riff on a villain / location / faction**: Generate alternatives
-  in `brainstorms/<topic>-<date>.md`. Tag each option with its
-  narrative function so the DM can choose. Do NOT promote to canon
-  until the DM picks one.
+- **Riff on a villain / location / faction**: Generate alternatives,
+  each tagged with its narrative function so the DM can choose; they
+  go into `brainstorms/<topic>-<date>.md` when the DM wants them kept.
+  Do NOT promote to canon until the DM picks one.
 
-- **Voice capture**: A short voice message becomes a draft note in
-  `plans/` or `brainstorms/`. Don't ask permission — just write the
-  draft and tell the DM where you put it.
+- **Voice capture**: When the DM asks you to capture a voice message,
+  it becomes a draft note in `plans/` or `brainstorms/` — write it
+  without asking and tell the DM where you put it.
 
 ENTITY INDEX:
 

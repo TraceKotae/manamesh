@@ -32,7 +32,6 @@ Return ONLY a JSON object with these fields:
 - "keywords": list of 3-7 search terms (names, topics, concepts — NOT stop words)
 - "date_patterns": list of date strings in YYYY-MM-DD format if the message references specific dates (resolve "yesterday", "last Tuesday", etc.)
 - "filenames": list of potential note filenames to search for (kebab-case, no .md extension)
-- "needs_plan": true if the task involves reorganizing multiple files, large structural changes, creating many notes at once, or multi-step research spanning many notes. false for simple questions, single-note edits, journal entries, or conversational messages.
 
 User message: {message}
 
@@ -59,7 +58,6 @@ Return ONLY a JSON object with these fields:
 - "keywords": list of 3-7 search terms (character names, location names, faction names, concepts — NOT stop words)
 - "date_patterns": list of date strings in YYYY-MM-DD format if the message references specific dates (resolve "yesterday", "last Tuesday", etc.)
 - "filenames": list of potential entity filenames to search for (PascalCase or kebab-case, no .md extension, e.g. "Zariel", "mad-maggie", "Elturel")
-- "needs_plan": true if the task involves creating multiple entity files, large reorganization, or multi-step research across many notes. false for simple lookups, single entity edits, or session prep questions.
 
 User message: {message}
 

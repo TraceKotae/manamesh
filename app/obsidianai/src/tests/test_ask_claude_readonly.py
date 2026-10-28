@@ -384,3 +384,19 @@ def test_a_stopped_runs_message_keeps_its_latest_writing_under_the_event_limit()
     assert len(message) < ask_claude.STOPPED_TEXT_CHARS + 200
     assert ask_claude._stopped_message(runner.ClaudeStopped("Claude Code ended in x")) == \
         "Claude Code ended in x."
+
+
+def test_only_plan_starts_plan_mode(monkeypatch):
+    """A first turn's search-term call used to start plan mode by itself when it judged a task
+    big — eight times in two months, once for a brief Daniel wanted with no other file changed (Daniel,
+    2026-10-28: "remove the automatic start, keep !plan as is"). A verdict the model still gives
+    changes nothing, and `!plan` (mode "plan") still plans."""
+    monkeypatch.setattr(ask_claude, "extract_search_terms_with_claude",
+                        lambda *a, **k: {"keywords": ["brief"], "needs_plan": True})
+    monkeypatch.setattr(ask_claude, "build_vault_context", lambda *a, **k: [])
+    config = types.SimpleNamespace(claude_code_path="claude", quartz_base_url="")
+    for mode, planned in ((None, False), ("plan", True)):
+        prompt, _, _, first, mode_out = ask_claude._build_prompt(
+            "Write a status brief", None, config, _profile(), mode, None)
+        assert first and mode_out == mode
+        assert ("<plan_mode>" in prompt) is planned, mode

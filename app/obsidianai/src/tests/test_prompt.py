@@ -95,6 +95,26 @@ def test_no_boxed_room_s_prompt_offers_git():
         assert "git does not work here" in out, p.id
 
 
+def test_every_room_s_prompt_says_when_to_write():
+    """Each room's prompt used to cast the vault as the output of every turn, and the agent
+    wrote into it on nearly every one: a question in the Daily room started a note that took
+    30 commits in twelve days. When to write is one section of `_base.md` now, so every chat room
+    carries it (Daniel, 2026-10-28: "i dont write into the vault in every turn and daniel will
+    let me know if something needs to be written down"). The shipped profiles and the real
+    prompt files, as above."""
+    shipped = Path(os.environ.get("OBSIDIANAI_PROFILES_YAML")
+                   or Path(__file__).resolve().parents[2] / "config" / "vault-profiles.yaml")
+    rooms = [p for p in load_profiles(shipped) if p.matrix_presence]
+    assert rooms
+    for p in rooms:
+        out = load_system_prompt(p.system_prompt_file)
+        assert out.count("VAULT WRITES:") == 1, p.id
+        assert "Daniel lets you know when something needs to be written down" in out, p.id
+        assert "Don't offer or ask to write something down" in out, p.id
+        # what he has not settled is written as open, never asked about first
+        assert "in notes he asked you to write, write it as open" in out, p.id
+
+
 class TestAssemblePrompt:
     def test_minimal_has_system_and_current_message(self):
         out = assemble_prompt("SYS", None, [], "do the thing")
