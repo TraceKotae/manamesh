@@ -18,6 +18,14 @@
   ];
 
   networking.useDHCP = lib.mkDefault true;
+  # dhcpcd takes every interface it is not told to leave, and docker makes a host-side veth for
+  # each container: on msa2 it asked every one for a lease, an IPv6 router and a 169.254 address,
+  # and segfaulted (ipv6nd_expire) seconds after one went away — at each of the mesh canary's
+  # five-minute restarts ([[dhcpcd-veth-segfault-loop]]). NixOS's own modules deny the interfaces
+  # they make this way (netbird's wt0, the containers' ve-*); docker's does not, and docker's
+  # bridges dhcpcd never took. ⚠ A change to this list restarts dhcpcd on a live switch, so it
+  # lands reboot-laned — deploy-pull's stage-only marker ([[landing-restarts-dhcpcd-live]]).
+  networking.dhcpcd.denyInterfaces = lib.mkIf config.virtualisation.docker.enable [ "veth*" ];
 
   services.openssh = {
     enable = true;

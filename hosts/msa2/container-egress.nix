@@ -133,8 +133,9 @@
 # The last row is one neither chain above could see: a cable carries IPv6 link-local on both
 # ends, and both chains are IPv4 (docker pods have IPv6 off on eth0; a cable does not). And
 # the host holds more addresses than anyone lists — the LAN address, docker0, every street's
-# gateway, every cable's host end, a 169.254 address dhcpcd puts on each docker veth, the
-# mesh address, fe80 on every cable and street — the gear lesson once more. So
+# gateway, every cable's host end, the mesh address, fe80 on every cable and street, and until
+# 2026-10-28 a 169.254 address dhcpcd put on each docker veth (modules/base.nix) — the gear
+# lesson once more. So
 # MANAMESH-HOST, at the top of INPUT for IPv4 AND IPv6, keys on where a packet COMES FROM,
 # never on the host address it names: a container's interface (br-+, docker0, ve-+), or, for
 # IPv4, a container-land source on any interface but loopback — a street with a name nobody
