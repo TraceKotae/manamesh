@@ -41,6 +41,22 @@ stub restart-loop-check '
 if [ $# -eq 0 ]; then printf "%s" "${STUB_RESTARTS:-}"; exit "${STUB_RESTARTS_RC:-0}"; fi
 if [ "$1" = "${STUB_INNER_FAIL:-}" ]; then exit 1; fi
 if [ "$1" = "${STUB_INNER_LOOP:-}" ]; then printf "%s-inner-x-restarted-3x-in-30min," "$1"; fi'
+# git, for msa2's mirror watch: each pair's `main` per the case (a sha, or `fail`); estate-lib's
+# pair is public and must be asked with no credential — a helper offered there is refused
+stub git '
+url="${*: -2:1}"
+case "$url" in
+  https://forge.manamesh.org/architecture/manamesh.git) v="${STUB_GIT_FORGE:-aaaa}" ;;
+  https://gitlab.manamesh.org/manamesh/manamesh.git) v="${STUB_GIT_TARGET:-aaaa}" ;;
+  https://forge.manamesh.org/architecture/estate-lib.git) v="${STUB_GIT_EL_FORGE:-eeee}" ;;
+  https://gitlab.manamesh.org/architecture/estate-lib.git) v="${STUB_GIT_EL_COPY:-eeee}" ;;
+  *) echo "stub git: no answer for $*" >&2; exit 2 ;;
+esac
+case "$url" in *estate-lib.git)
+  [ "$2" = "credential.helper=" ] || { echo "stub git: a credential offered for a public repo: $2" >&2; exit 3; } ;;
+esac
+if [ "$v" = fail ]; then echo "fatal: unable to access $url: Could not resolve host" >&2; exit 128; fi
+printf "%s\trefs/heads/main\n" "$v"'
 
 pass=0; fail=0
 # run UNIT [VAR=value …] — sets rc, out (stdout and stderr) and calls (curl's, one per line)
@@ -122,6 +138,27 @@ u=msa2-ytqueue-lane-reporter; row="services_ytqueue-lane/external"
 run "$u";                           expect "$u: clear" 0 "$row?success=true&error="
 run "$u" STUB_CHECK_OUT=wedged-x;   expect "$u: a wedged lane" 0 "$row?success=false&error=wedged-x"
 run "$u" STUB_CHECK_RC=1;           expect "$u: the checker crashed — checker-crashed is pushed" 0 "$row?success=false&error=checker-crashed"
+
+# msa2's mirror watch, two pairs each judged on its own ([[press-runs-itself]] #35): a pair past
+# the tolerance fails the unit by name, the other is read all the same, and a GitLab that does
+# not answer is a skip. The state folder is the case's own; a stale clock is seeded in it.
+u=msa2-gitlab-mirror-watch
+run "$u" STATE_DIRECTORY="$(mktemp -d)"
+expect "$u: both pairs in sync" 0 "" "architecture/estate-lib: mirror in sync at eeee"
+sd=$(mktemp -d)
+run "$u" STATE_DIRECTORY="$sd" STUB_GIT_EL_COPY=dddd
+expect "$u: estate-lib's copy behind, first seen — tolerated" 0 "" "architecture/estate-lib: mirror behind (forge eeee, target dddd)"
+printf 'dddd %s\n' "$(( $(date +%s) - 1300 ))" > "$sd/behind-estate-lib"
+run "$u" STATE_DIRECTORY="$sd" STUB_GIT_EL_COPY=dddd
+expect "$u: estate-lib's copy behind past the tolerance — the unit fails" 1 "" "MIRROR STALE: architecture/estate-lib main=dddd"
+expect "$u: …and the stale pair is named in its last line" 1 "" "stale: architecture/estate-lib — check"
+sd=$(mktemp -d)
+printf 'bbbb %s\n' "$(( $(date +%s) - 1300 ))" > "$sd/behind"
+run "$u" STATE_DIRECTORY="$sd" STUB_GIT_TARGET=bbbb
+expect "$u: manamesh's mirror stale — the unit fails as before" 1 "" "MIRROR STALE: manamesh/manamesh main=bbbb"
+expect "$u: …and estate-lib's pair is still read" 1 "" "architecture/estate-lib: mirror in sync at eeee"
+run "$u" STATE_DIRECTORY="$(mktemp -d)" STUB_GIT_EL_COPY=fail
+expect "$u: msa2's GitLab not answering for the copy — a skip, never a failure" 0 "" "architecture/estate-lib: gitlab unreachable — skipping this tick"
 
 echo "errexit branches: $pass passed, $fail failed"
 [ "$fail" = 0 ]

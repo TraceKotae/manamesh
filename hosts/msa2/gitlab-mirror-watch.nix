@@ -23,6 +23,13 @@
 # mirror has not landed the merge, whatever the reason — a broken URL, a revoked token, a
 # mirror that was never re-enabled after a failure. Direction is deliberately NOT inferred:
 # the target being ahead means someone pushed to the mirror directly, which is just as wrong.
+#
+# Two pairs since 2026-10-28, each judged on its own and the unit failed if either is stale:
+# manamesh, and architecture/estate-lib — the code the repos share, whose copy on msa2's GitLab
+# nixci and forgepi build from (ADR-0096's amendment; the forge's remote-mirror id 4 writes it).
+# Both sides of that pair are public, so it is read with no credential at all. The update press
+# refuses to merge while the repos would lock different commits of it; this unit is what says
+# a broken mirror between presses.
 { config, pkgs, ... }:
 {
   # Read credential for the TARGET side. `gitlab_mirror_token` is the `monorepo-mirror`
@@ -35,7 +42,7 @@
   sops.secrets.gitlab_mirror_token.sopsFile = ../../app/gitlab/secrets.yaml;
 
   systemd.services.gitlab-mirror-watch = {
-    description = "Watch that the forge's push-mirror is reaching manamesh/manamesh (ADR-0070 §8)";
+    description = "Watch that the forge's push-mirrors reach manamesh/manamesh and architecture/estate-lib (ADR-0070 §8, ADR-0096)";
     after = [ "network-online.target" "netbird-mesh.service" ];
     wants = [ "network-online.target" ];
     path = [ pkgs.git pkgs.coreutils ];
@@ -45,9 +52,6 @@
     };
     script = ''
       set -uo pipefail
-      forge_url=https://forge.manamesh.org/architecture/manamesh.git
-      target_url=https://gitlab.manamesh.org/manamesh/manamesh.git
-      state="$STATE_DIRECTORY/behind"
       # A mirror push fires within seconds of the merge, but the tick that catches the gap
       # must not page for it. Tolerate one full window before failing: divergence is only
       # a fault once it PERSISTS across the same forge sha.
@@ -58,50 +62,68 @@
       forge_helper='!f() { echo "username=$(cat ${config.sops.secrets.forge_deploy_token_user.path})"; echo "password=$(cat ${config.sops.secrets.forge_deploy_token.path})"; }; f'
       target_helper='!f() { echo username=oauth2; echo "password=$(cat ${config.sops.secrets.gitlab_mirror_token.path})"; }; f'
 
-      # Unreachable is a clean SKIP, never a unit failure — the same rule the push unit
-      # learned the hard way (#42, 2026-06-10/2026-06-19): a tick landing inside a pod
-      # restart must mean "retry next tick", not a red unit and certainly not a quarantined
-      # deploy. Only a PERSISTENT divergence is a fault worth paging for.
-      if ! forge=$(git -c credential.helper="$forge_helper" ls-remote "$forge_url" refs/heads/main | cut -f1) || [ -z "$forge" ]; then
-        echo "forge unreachable — skipping this tick"
-        exit 0
-      fi
-      if ! target=$(git -c credential.helper="$target_helper" ls-remote "$target_url" refs/heads/main | cut -f1) || [ -z "$target" ]; then
-        echo "gitlab unreachable — skipping this tick"
-        exit 0
-      fi
+      # watch LABEL FORGE-URL FORGE-HELPER TARGET-URL TARGET-HELPER STATE — one pair; 1 = stale.
+      # An empty helper resets git's list: a public repo is read with no credential at all.
+      watch() {
+        local label="$1" forge_url="$2" forge_helper="$3" target_url="$4" target_helper="$5" state="$6"
+        local forge target now seen since age
+        # Unreachable is a clean SKIP, never a unit failure — the same rule the push unit
+        # learned the hard way (#42, 2026-06-10/2026-06-19): a tick landing inside a pod
+        # restart must mean "retry next tick", not a red unit and certainly not a quarantined
+        # deploy. Only a PERSISTENT divergence is a fault worth paging for.
+        if ! forge=$(git -c credential.helper="$forge_helper" ls-remote "$forge_url" refs/heads/main | cut -f1) || [ -z "$forge" ]; then
+          echo "$label: forge unreachable — skipping this tick"
+          return 0
+        fi
+        if ! target=$(git -c credential.helper="$target_helper" ls-remote "$target_url" refs/heads/main | cut -f1) || [ -z "$target" ]; then
+          echo "$label: gitlab unreachable — skipping this tick"
+          return 0
+        fi
 
-      if [ "$forge" = "$target" ]; then
-        rm -f "$state"
-        echo "mirror in sync at $forge"
-        exit 0
-      fi
+        if [ "$forge" = "$target" ]; then
+          rm -f "$state"
+          echo "$label: mirror in sync at $forge"
+          return 0
+        fi
 
-      # The clock is keyed on the TARGET sha, not the forge's — and that distinction is the
-      # whole correctness of this unit. Keying on the forge sha looks equivalent and is not:
-      # every new merge would reset the timer, so a mirror that died on a day with merges
-      # closer together than the tolerance would NEVER page. Keyed on the target, the timer
-      # only resets when the mirror actually moves something, which is the definition of
-      # alive — a mirror that is merely chasing a fast-moving main stays healthy, and one
-      # that has stopped writing gets exactly one window of grace no matter how busy main is.
-      now=$(date +%s)
-      seen=""
-      since=0
-      [ -r "$state" ] && read -r seen since < "$state"
-      if [ "$seen" != "$target" ]; then
-        printf '%s %s\n' "$target" "$now" > "$state"
-        echo "mirror behind (forge $forge, target $target) — target moved or first seen, tolerating"
-        exit 0
-      fi
+        # The clock is keyed on the TARGET sha, not the forge's — and that distinction is the
+        # whole correctness of this unit. Keying on the forge sha looks equivalent and is not:
+        # every new merge would reset the timer, so a mirror that died on a day with merges
+        # closer together than the tolerance would NEVER page. Keyed on the target, the timer
+        # only resets when the mirror actually moves something, which is the definition of
+        # alive — a mirror that is merely chasing a fast-moving main stays healthy, and one
+        # that has stopped writing gets exactly one window of grace no matter how busy main is.
+        now=$(date +%s)
+        seen=""
+        since=0
+        [ -r "$state" ] && read -r seen since < "$state"
+        if [ "$seen" != "$target" ]; then
+          printf '%s %s\n' "$target" "$now" > "$state"
+          echo "$label: mirror behind (forge $forge, target $target) — target moved or first seen, tolerating"
+          return 0
+        fi
 
-      age=$(( now - since ))
-      if [ "$age" -lt "$tolerance" ]; then
-        echo "mirror behind for ''${age}s (tolerance ''${tolerance}s) — still inside the push window"
-        exit 0
+        age=$(( now - since ))
+        if [ "$age" -lt "$tolerance" ]; then
+          echo "$label: mirror behind for ''${age}s (tolerance ''${tolerance}s) — still inside the push window"
+          return 0
+        fi
+        echo "MIRROR STALE: $label main=$target has been behind forge main=$forge for ''${age}s" >&2
+        return 1
+      }
+
+      # Each pair is judged whatever the other said: a call errexit cannot end.
+      stale=""
+      watch manamesh/manamesh https://forge.manamesh.org/architecture/manamesh.git "$forge_helper" \
+        https://gitlab.manamesh.org/manamesh/manamesh.git "$target_helper" \
+        "$STATE_DIRECTORY/behind" || stale="$stale manamesh/manamesh"
+      watch architecture/estate-lib https://forge.manamesh.org/architecture/estate-lib.git "" \
+        https://gitlab.manamesh.org/architecture/estate-lib.git "" \
+        "$STATE_DIRECTORY/behind-estate-lib" || stale="$stale architecture/estate-lib"
+      if [ -n "$stale" ]; then
+        echo "stale:$stale — check the forge's remote mirror of each: Settings -> Repository -> Mirroring repositories" >&2
+        exit 1
       fi
-      echo "MIRROR STALE: manamesh/manamesh main=$target has been behind forge main=$forge for ''${age}s" >&2
-      echo "check the forge's remote mirror: Settings -> Repository -> Mirroring repositories" >&2
-      exit 1
     '';
   };
 

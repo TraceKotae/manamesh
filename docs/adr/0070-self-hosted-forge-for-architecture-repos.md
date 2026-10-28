@@ -94,7 +94,10 @@
   share (Daniel: *"7. A"*). Its build needs the forge only when that pin moves, which happens only
   while the forge is up; a builder that has lost the files while the forge is dark reads a clone
   instead (`--override-input`, forgepi's README). The repo is public, so the `architecture` group
-  is too; its other projects stay private.
+  is too; its other projects stay private. **Withdrawn the same day by 0096's amendment** (session #35 of
+  [[press-runs-itself]]): forgepi's gate starts each job on an empty store, so a dark forge would
+  have failed every forgepi pipeline; forgepi and nixci read estate-lib's copy on msa2's GitLab
+  instead, which the forge's push mirror writes, and §4 holds without an exception.
 - Amended 2026-10-21 — **§3's device carve-out takes `megbook`**, mum's new laptop and
   `meglaptop`'s successor ([[meglaptop-omnibook]]): `TraceKotae/megbook` is GitHub-native like the
   two before it, and the `manamesh-renovate` App is installed on it. `meglaptop` leaves the

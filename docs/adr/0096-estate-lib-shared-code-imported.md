@@ -15,6 +15,10 @@
   it deploys), [0068](0068-container-lan-default-deny.md) (policy = reachability),
   [0073](0073-service-shapes-nix-native.md) and [0075](0075-store-built-images.md) (the press moves
   everything), [0033](0033-observability-gatus-ntfy.md) (the restart check's rule)
+- Amended 2026-10-28, in session #35 — **the repos on msa2's GitLab read estate-lib's copy there**,
+  and §4's exception is withdrawn (the Amendment below). Daniel: *"1. A, given we can warrant that
+  they really and always stay in sync."*, then *"lets stay in our own mesh then. yes, go on A.
+  public is ok"*.
 
 ## Context
 
@@ -75,7 +79,7 @@ evaluates with `--offline` (nix 2.34.9).
   once if it is wrong: estate-lib's own gate is the first line, each consumer's gate the second.
 - [[estate-gc-fanout-sync]]'s drift check is not wanted any more: the copies leave instead.
 - Taken on 2026-10-28 by manamesh (msa2, nas, kopia) and by probepi, wallpi, buildpi and watchpi
-  ([[press-runs-itself]] #31); nixci and forgepi take it in #35.
+  ([[press-runs-itself]] #31); nixci and forgepi take it in #35, from the copy (the Amendment).
 
 ## Alternatives considered
 
@@ -90,3 +94,57 @@ evaluates with `--offline` (nix 2.34.9).
   YubiKey sessions now, and a token for each new builder after.
 - **A push-mirror on msa2's GitLab for forgepi:** §4 to the letter, but one more mirror to watch,
   and a token for each of its readers — it could not be public there, where friends' dev peers read.
+
+## Amendment 2026-10-28 — nixci and forgepi read the copy on msa2's GitLab
+
+Read in session #35, before either repo took the input: §4 holds for a builder's store, not for
+the two gates.
+
+- **nixci's own gate cannot reach the forge.** It runs on msa2's untagged lane (ADR-0070 §4: no
+  box gates itself), whose jobs reach the mesh only through the runner pod's forwarder, which
+  carries claude alone; msa2's fourth fence chain drops every other packet a container sends to
+  the mesh (ADR-0068 #4, the row `mesh_container-fence`), and the runner's peer is not in
+  `srv_acc_forge`. The Context's "gate jobs on nixci" are the forge's repos', not nixci's own.
+- **forgepi's gate needs its source on every run.** `forgepi-gate` on nixci starts each job on an
+  empty store (only `forge-gate` keeps a /nix volume), so it would fetch estate-lib each pipeline,
+  not only when the pin moves. While the forge is dark every forgepi pipeline would fail, and
+  `manamesh/forgepi` merges only on a green one: no fix of forgepi could land through its gate —
+  the case ADR-0070 §1 keeps forgepi's config off the forge for.
+
+**Decision.** `gitlab.manamesh.org/architecture/estate-lib` is a read-only copy of the forge's
+repo, public like it (Daniel: *"public is ok"*), and the repos hosted on msa2's GitLab — nixci and
+forgepi — import it from there, at the same path. Each repo reads estate-lib from the GitLab that
+already hosts it, so no box's build or gate needs a GitLab it did not already need, and §4 holds
+for forgepi without an exception: ADR-0070 §4 stands as written. The forge stays the one place
+estate-lib changes. GitHub was weighed and left out: the estate stopped hosting its own code
+there on Daniel's call of 2026-08-04 (ADR-0070 §9), and a GitHub login would become enough to
+put code on every box at the next press — *"lets stay in our own mesh then."*
+
+**The two copies never differ where it matters, and never quietly** — the condition Daniel's go
+carried (*"given we can warrant that they really and always stay in sync"*):
+
+1. **Only the forge writes the copy.** Its remote mirror (id 4, protected branches only) pushes
+   with a project token on the copy (`forge-push-mirror`, `app/gitlab/README.md`); merge
+   requests, issues and CI are off there, and its `main` is protected and refuses a force push.
+   A commit on the copy is a commit of the forge, with the same content.
+2. **The forge pushes every change as it lands** — the first, estate-lib !1, reached the copy
+   2.4 s after its merge (2026-10-28 19:49:31Z → 19:49:34Z).
+3. **The press holds every repo to one commit.** At point 2 each sibling's estate-lib is held to
+   manamesh's, which reads the forge: a copy that trails is waited for, up to ten minutes, and its
+   input updated again; then every lock is compared, and a press whose repos would lock different
+   commits — or one commit with two contents — refuses before anything merges, each repo's pin
+   named (`hosts/msa2/update-press/update-press.py`, self-tested at build).
+4. **A copy that stays behind reds `hosts_msa2`.** msa2's `gitlab-mirror-watch` reads both sides
+   with no credential and fails after the same 20 minutes it gives manamesh's mirror; the row says
+   `1-failed-units` and the unit's journal names the pair. Fired at build in
+   `ci/errexit-branches.sh`.
+
+What a copy can still do is trail its source for the moments after a change lands, longer while
+msa2's GitLab cannot take the push; nothing reads it then without (3) passing first. A repo's
+hand bump of the input reads the copy as it stands — an attended merge request, as any hand bump.
+
+**Consequences.** A second URL for one repo, which the press moves like the first. One more
+mirror, watched by the unit that watches the first. The copy's audience is msa2's GitLab's —
+Daniel's devices, Robin's PC and the fleet — reading code only, by this ADR's rule. The way back
+for a builder that has lost the files while a GitLab is dark is unchanged: a clone,
+`--override-input estate-lib git+file://<clone>`.

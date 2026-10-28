@@ -31,6 +31,7 @@ let
     (under "msa2" "silverbullet-users")
     (under "msa2" "silverbullet-users-hourly")
     (under "msa2" "ytqueue-lane-reporter")
+    (under "msa2" "gitlab-mirror-watch")
   ];
 in
 pkgs.runCommand "errexit-branches" { } ''

@@ -391,7 +391,10 @@ _state = {"schema": "update-press/v2", "started": None, "updated": None,
           # group in the CI, runner and Kestra homes, each with its exit.
           "netbird": None, "recipes": None, "images": None,
           # GitLab's path-ruled hop ([[gitlab-update-path]]), the resolve's fourth subject.
-          "gitlab": None}
+          "gitlab": None,
+          # The estate-lib commit manamesh locks, which every sibling is held to, and who
+          # imports it ([[press-runs-itself]] #35, ADR-0096's amendment).
+          "estate_lib": None}
 # The state before anything touched it — a crash that is a new press's first record starts
 # from this, never from whatever a self-test left in memory (write_crash).
 _STATE_BLANK = json.dumps(_state)
@@ -3377,6 +3380,156 @@ def read_sibling_lock(workdir: str) -> dict:
         return {}
 
 
+# --- estate-lib, one commit in every repo ([[press-runs-itself]] #35, ADR-0096) -------
+# Every repo the press moves imports architecture/estate-lib, the code the repos share: the
+# forge's repos from the forge, nixci and forgepi from its read-only copy on msa2's GitLab,
+# which the forge's push mirror keeps current. A copy trails its source for the moments after
+# a change lands there — longer while msa2's GitLab cannot take the push — and a press that read
+# it in that window would land the boxes on two commits of the same code with every gate green.
+# So each sibling's pin is held to manamesh's (which reads the forge) right after the sibling's
+# own update, before its outcome is judged: a copy that trails is waited for, a bounded wait,
+# and its input updated again. Then every lock is compared once more, and a press whose repos
+# would still lock different commits refuses before anything merges.
+ESTATE_LIB = "estate-lib"     # the input's name in every repo's flake.nix
+ESTATE_LIB_WAIT_S = 600       # a push mirror lands in seconds; ten minutes is a broken one
+ESTATE_LIB_POLL_S = 20
+
+
+def estate_lib_pin(lock: dict) -> tuple:
+    """Pure (self-tested): what a parsed flake.lock pins of estate-lib. ('unread', None) when
+    the lock or the input's node cannot be read — not comparing is not knowing; ('absent',
+    None) when the repo has no such input — not a repo that imports it; ('pinned', pin) with
+    the pin's rev, narHash, url and ref otherwise."""
+    try:
+        nodes = lock["nodes"]
+        root = nodes[lock["root"]]["inputs"]
+    except (KeyError, TypeError):
+        return "unread", None
+    name = root.get(ESTATE_LIB)
+    if name is None:
+        return "absent", None
+    node = nodes.get(name) if isinstance(name, str) else None
+    locked = (node or {}).get("locked") or {}
+    original = (node or {}).get("original") or {}
+    pin = {"rev": locked.get("rev"), "narHash": locked.get("narHash"),
+           "url": original.get("url") or locked.get("url"),
+           "ref": original.get("ref") or locked.get("ref") or "main"}
+    if not (pin["rev"] and pin["narHash"] and pin["url"]):
+        return "unread", None
+    return "pinned", pin
+
+
+def estate_lib_step(pin: dict, ref: dict) -> str:
+    """Pure (self-tested): what a sibling's estate-lib pin asks of the press, held to
+    manamesh's (`ref`, read from the forge). 'same' — one commit, one content; 'trails' — another
+    source (a copy) on another commit: wait for the copy, then update the input again; 'moved' —
+    the same source on another commit: estate-lib moved during the press; 'differs' — one commit
+    with other content: a copy that is not its source."""
+    if pin["rev"] == ref["rev"]:
+        return "same" if pin["narHash"] == ref["narHash"] else "differs"
+    return "trails" if pin["url"] != ref["url"] else "moved"
+
+
+def estate_lib_verdict(pins: dict) -> str | None:
+    """Pure (self-tested): None when every repo that imports estate-lib locks one commit with
+    one content hash; else the reason to refuse, each repo's pin named. `pins` maps a repo to
+    what estate_lib_pin said of its lock; a lock that could not be read refuses, because a repo
+    whose pin is unknown is not known to be in step."""
+    unread = sorted(r for r, (st, _) in pins.items() if st == "unread")
+    if unread:
+        return ("estate-lib: the lock of %s could not be read — refusing before anything "
+                "merges: not comparing is not knowing" % ", ".join(unread))
+    pinned = {r: p for r, (st, p) in pins.items() if st == "pinned"}
+    if len({(p["rev"], p["narHash"]) for p in pinned.values()}) <= 1:
+        return None
+    return ("estate-lib: the repos would lock different commits — %s — refusing before "
+            "anything merges (a copy that trails its source, or a change that landed during "
+            "the press; the next press takes it)"
+            % "; ".join("%s %s (%s) from %s" % (r, p["rev"][:8], p["narHash"][7:19], p["url"])
+                        for r, p in sorted(pinned.items())))
+
+
+def remote_tip(url: str, ref: str) -> str:
+    """The commit a public remote's branch points at, or "" when it could not be read."""
+    try:
+        p = subprocess.run(["git", "ls-remote", url, "refs/heads/" + ref],
+                           capture_output=True, text=True, timeout=60,
+                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return p.stdout.split()[0] if p.returncode == 0 and p.stdout.split() else ""
+
+
+def note_estate_lib():
+    """manamesh's pin, right after its own update: what every sibling's is held to."""
+    st, pin = estate_lib_pin(read_sibling_lock(WORK_DIR))
+    _state["estate_lib"] = {"manamesh": st, "pin": pin}
+
+
+def align_estate_lib(repo: dict):
+    """Point 2, per sibling, after its `nix flake update` and before its outcome is judged:
+    its estate-lib held to manamesh's commit (the block comment above). Appends what an update
+    of the input changed to the sibling's summary, which its MR body carries."""
+    ref = (_state.get("estate_lib") or {}).get("pin")
+    st, pin = estate_lib_pin(read_sibling_lock(repo["workdir"]))
+    if not ref or st != "pinned":
+        return  # manamesh pins none, or this lock is unread or imports none: estate_lib_agreement names it
+    step = estate_lib_step(pin, ref)
+    if step == "same":
+        return
+    if step == "moved":
+        red("2-resolve", "%s: estate-lib moved during the press — %s locks %s, manamesh %s, "
+            "both from %s — refusing before anything merges; the next press takes it"
+            % (repo["name"], repo["name"], pin["rev"][:8], ref["rev"][:8], pin["url"]))
+    if step == "differs":
+        red("2-resolve", "%s: estate-lib %s from %s has other content than manamesh's from %s "
+            "(%s against %s) — a copy that is not its source; refusing before anything merges"
+            % (repo["name"], pin["rev"][:8], pin["url"], ref["url"], pin["narHash"],
+               ref["narHash"]))
+    write_state("2-resolve", "%s: estate-lib's copy %s is at %s, the forge at %s — waiting up "
+                "to %d s for its push mirror" % (repo["name"], pin["url"], pin["rev"][:8],
+                                                 ref["rev"][:8], ESTATE_LIB_WAIT_S))
+    deadline = time.monotonic() + ESTATE_LIB_WAIT_S
+    tip = remote_tip(pin["url"], pin["ref"])
+    while tip != ref["rev"]:
+        if time.monotonic() >= deadline:
+            red("2-resolve", "%s: estate-lib's copy %s still reads %s after %d s, the forge %s — "
+                "refusing before anything merges: the repos would lock different commits "
+                "(the push mirror on the forge's architecture/estate-lib; msa2's "
+                "gitlab-mirror-watch)" % (repo["name"], pin["url"], tip[:8] or "nothing",
+                                          ESTATE_LIB_WAIT_S, ref["rev"][:8]))
+        time.sleep(ESTATE_LIB_POLL_S)
+        tip = remote_tip(pin["url"], pin["ref"])
+    p = subprocess.run(["nix", "flake", "update", ESTATE_LIB], capture_output=True,
+                       text=True, cwd=repo["workdir"])
+    if p.returncode != 0:
+        red("2-resolve", "%s: `nix flake update %s` failed (rc=%d): %s"
+            % (repo["name"], ESTATE_LIB, p.returncode, (p.stderr or p.stdout)[-400:]))
+    repo["summary"] = "\n".join(s for s in (repo.get("summary"),
+                                            p.stderr.strip() or p.stdout.strip()) if s)
+    write_state("2-resolve", "%s: estate-lib's copy reached %s — the input updated again"
+                % (repo["name"], ref["rev"][:8]))
+
+
+def estate_lib_agreement(siblings: list):
+    """Point 2's last word on estate-lib, before any MR opens: every lock compared once more,
+    manamesh's and each sibling workspace's — a held sibling's too."""
+    pins = {"manamesh": estate_lib_pin(read_sibling_lock(WORK_DIR))}
+    for repo in siblings:
+        pins[repo["name"]] = estate_lib_pin(read_sibling_lock(repo["workdir"]))
+    reason = estate_lib_verdict(pins)
+    if reason:
+        red("2-resolve", reason)
+    importers = sorted(r for r, (st, _) in pins.items() if st == "pinned")
+    absent = sorted(r for r, (st, _) in pins.items() if st == "absent")
+    rev = next((p["rev"] for st, p in pins.values() if st == "pinned"), None)
+    _state["estate_lib"] = dict(_state.get("estate_lib") or {}, rev=rev,
+                                importers=importers, absent=absent)
+    write_state("2-resolve", "estate-lib: %s lock %s%s"
+                % (", ".join(importers) or "no repo", (rev or "nothing")[:8],
+                   "; no input in %s" % ", ".join(absent) if absent else ""))
+
+
 def resolve_siblings() -> list:
     """Point 2 for the standalone boxes: update each sibling's lock in its own
     workspace and record one outcome per repo — every exit named (the which-exit
@@ -3395,6 +3548,7 @@ def resolve_siblings() -> list:
             red("2-resolve", "%s: `nix flake update` failed (rc=%d): %s"
                 % (name, p.returncode, (p.stderr or p.stdout)[-400:]))
         repo["summary"] = (p.stderr.strip() or p.stdout.strip())
+        align_estate_lib(repo)  # before the outcome: an input updated again moves the lock
         repo["extra_paths"] = sibling_recipe_writes(repo)
         judged, drill = vendor_drill_lock(PRESS_DRILL, name,
                                           read_sibling_lock(repo["workdir"]))
@@ -5695,6 +5849,57 @@ def _self_test():
                             vlock("x", "nixos-26.05", follows=True))[1], "unavailable")
     check("drill: an unreadable lock → unavailable",
           vendor_drill_lock("vendor-hold", "wallpi", {})[1], "unavailable")
+
+    # estate-lib in step ([[press-runs-itself]] #35): the lock's shape is manamesh's own,
+    # read off its flake.lock 2026-10-28 — a files-only git input, `original` naming the URL.
+    forge_el = "https://forge.manamesh.org/architecture/estate-lib"
+    copy_el = "https://gitlab.manamesh.org/architecture/estate-lib"
+
+    def ellock(rev="d2eb58cc0000", nar="sha256-ZrLJLjjS1xvBn3Q9", url=forge_el, has=True):
+        inputs = {"nixpkgs": "nixpkgs"}
+        if has:
+            inputs[ESTATE_LIB] = ESTATE_LIB
+        return {"root": "root", "nodes": {
+            "root": {"inputs": inputs}, "nixpkgs": {},
+            ESTATE_LIB: {"flake": False,
+                         "locked": {"narHash": nar, "ref": "main", "rev": rev,
+                                    "type": "git", "url": url},
+                         "original": {"ref": "main", "type": "git", "url": url}}}}
+    _pf, _pc = estate_lib_pin(ellock())[1], estate_lib_pin(ellock(url=copy_el))[1]
+    check("estate-lib pin: a lock that imports it → its commit, content and source",
+          estate_lib_pin(ellock()), ("pinned", {"rev": "d2eb58cc0000", "narHash": "sha256-ZrLJLjjS1xvBn3Q9",
+                                                 "url": forge_el, "ref": "main"}))
+    check("estate-lib pin: a repo with no such input → absent, not a repo that imports it",
+          estate_lib_pin(ellock(has=False)), ("absent", None))
+    check("estate-lib pin: an unreadable lock → unread, never absent",
+          estate_lib_pin({}), ("unread", None))
+    _norev = ellock()
+    del _norev["nodes"][ESTATE_LIB]["locked"]["rev"]
+    check("estate-lib pin: a node without its commit → unread", estate_lib_pin(_norev)[0], "unread")
+    check("estate-lib step: the copy on the same commit → same", estate_lib_step(_pc, _pf), "same")
+    check("estate-lib step: the copy behind → trails (wait for its mirror)",
+          estate_lib_step(estate_lib_pin(ellock(rev="aaaa1111", url=copy_el))[1], _pf), "trails")
+    check("estate-lib step: the forge itself on another commit → moved during the press",
+          estate_lib_step(estate_lib_pin(ellock(rev="bbbb2222"))[1], _pf), "moved")
+    check("estate-lib step: one commit, other content → differs (a copy that is not its source)",
+          estate_lib_step(estate_lib_pin(ellock(nar="sha256-other", url=copy_el))[1], _pf), "differs")
+    check("estate-lib verdict: every repo on one commit → proceed",
+          estate_lib_verdict({"manamesh": ("pinned", _pf), "nixci": ("pinned", _pc),
+                              "wallpi": ("pinned", _pf)}), None)
+    check("estate-lib verdict: a repo without the input is no disagreement",
+          estate_lib_verdict({"manamesh": ("pinned", _pf), "probepi": ("absent", None)}), None)
+    _el_diff = estate_lib_verdict({"manamesh": ("pinned", _pf),
+                                   "forgepi": estate_lib_pin(ellock(rev="aaaa1111", url=copy_el))})
+    check("estate-lib verdict: two commits → refused, each repo's pin named",
+          bool(_el_diff and "different commits" in _el_diff and "forgepi aaaa1111" in _el_diff
+               and "manamesh d2eb58cc" in _el_diff), True)
+    check("estate-lib verdict: one commit with two contents → refused",
+          "different commits" in (estate_lib_verdict({
+              "manamesh": ("pinned", _pf),
+              "nixci": estate_lib_pin(ellock(nar="sha256-other", url=copy_el))}) or ""), True)
+    check("estate-lib verdict: a lock the press could not read → refused, never skipped",
+          "could not be read" in (estate_lib_verdict({"manamesh": ("pinned", _pf),
+                                                      "nixci": ("unread", None)}) or ""), True)
 
     # The point-0 gate's wording — per drill, and honest about which unit takes it.
     check("drill_note: nothing armed says nothing", drill_note("", "press"), "")
@@ -9346,7 +9551,7 @@ def _self_test():
           "machine incl. the false-landing trap and the reboot stages — rebooting/"
           "booted/committed/reverted, the per-box window, the loop seam — the "
           "defer-vs-red verdict, the "
-          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass) and its vendor-hold DRILL (the seam doctors one variable of one named sibling's lock and the REAL guard writes the hold, the same lock undrilled still passes, the caller's lock unmutated, no leak to another sibling or another drill, and a shape the seam cannot use is 'unavailable' rather than a silent pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), a merge that waits out a GitLab that is not answering (a refused connection and a booting front's 502 waited through, a lost reply read before anything is sent again, a merge at a head the press did not pin refused, the bound by name, an answer never waited on, the receipt clause per round; the gate and a re-gate reading it as unread to their green or their ceiling), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: counted from msa2's boot into the landing, a fresh green met, a fresh red failing it at the first read in the row's own words, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the release-line rider (lines read from the list and the smallest above taken, never N+2; the patch first, the wait named; a tag lagging a newer patch waits; a pre-release, a backwards tag and an unreadable list held by name; the trackedTag line moved with the pins, and the next press taking the next step — [[press-release-lines]]), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched), the press's own PATH (every required tool carries its why, a missing one is named in declaration order, and the two INHERITED from prefetch-yarn-deps' branches are declared rather than assumed), that tool's MASKING (node noise and stack frames dropped, the Error line and object dump kept, the worker-race named with the way to see the cause, a different rm failure not mistaken for it, the excerpt bounded), the self-test's own journal marker, and the waits that follow progress (a download under the real follow tool keeps its code, stdout and stderr; a stall and a ceiling hold by a verdict-first reason and land in the receipt; a missing report is an error; the gate reds a failed job at the first poll, never an old head's, a blip the gate retries or an unreadable job list, stalls only when nothing runs anywhere, follows a runner busy elsewhere and a 2-h job, and keeps its ceiling; the Pi round's lane reading — stages, a blind snapshot, counters over the floor, a restarted fetch, an unread counter, and the builder's CPU inside one long derivation: its own floor, a build begun again, unread, the 2026-09-23 night replayed), the waits that read their failure (main's gate followed to `deploy`: a failed job reds at the first poll, a newer pipeline buries the one it superseded, a green gate whose push never shows reds, a stall and the ceiling; an unreadable wave host named with its reason and how long; 6-finalize reds a quarantine at the read that sees it, starts an idle pull once a minute at most and holds its bound over a running one), and the run record's one writer (a crash marks the run it belongs to or leaves the record alone, a refused press writes nothing, the self-test leaves the state as it found it and holds no record)"
+          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass) and its vendor-hold DRILL (the seam doctors one variable of one named sibling's lock and the REAL guard writes the hold, the same lock undrilled still passes, the caller's lock unmutated, no leak to another sibling or another drill, and a shape the seam cannot use is 'unavailable' rather than a silent pass), estate-lib in step (a lock's pin read, an input absent told from a lock unread, a copy that trails told from a source that moved and from a copy with other content, every repo on one commit passing, two commits, two contents or an unread lock refused with each repo's pin named — [[press-runs-itself]] #35), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), a merge that waits out a GitLab that is not answering (a refused connection and a booting front's 502 waited through, a lost reply read before anything is sent again, a merge at a head the press did not pin refused, the bound by name, an answer never waited on, the receipt clause per round; the gate and a re-gate reading it as unread to their green or their ceiling), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: counted from msa2's boot into the landing, a fresh green met, a fresh red failing it at the first read in the row's own words, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the release-line rider (lines read from the list and the smallest above taken, never N+2; the patch first, the wait named; a tag lagging a newer patch waits; a pre-release, a backwards tag and an unreadable list held by name; the trackedTag line moved with the pins, and the next press taking the next step — [[press-release-lines]]), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched), the press's own PATH (every required tool carries its why, a missing one is named in declaration order, and the two INHERITED from prefetch-yarn-deps' branches are declared rather than assumed), that tool's MASKING (node noise and stack frames dropped, the Error line and object dump kept, the worker-race named with the way to see the cause, a different rm failure not mistaken for it, the excerpt bounded), the self-test's own journal marker, and the waits that follow progress (a download under the real follow tool keeps its code, stdout and stderr; a stall and a ceiling hold by a verdict-first reason and land in the receipt; a missing report is an error; the gate reds a failed job at the first poll, never an old head's, a blip the gate retries or an unreadable job list, stalls only when nothing runs anywhere, follows a runner busy elsewhere and a 2-h job, and keeps its ceiling; the Pi round's lane reading — stages, a blind snapshot, counters over the floor, a restarted fetch, an unread counter, and the builder's CPU inside one long derivation: its own floor, a build begun again, unread, the 2026-09-23 night replayed), the waits that read their failure (main's gate followed to `deploy`: a failed job reds at the first poll, a newer pipeline buries the one it superseded, a green gate whose push never shows reds, a stall and the ceiling; an unreadable wave host named with its reason and how long; 6-finalize reds a quarantine at the read that sees it, starts an idle pull once a minute at most and holds its bound over a running one), and the run record's one writer (a crash marks the run it belongs to or leaves the record alone, a refused press writes nothing, the self-test leaves the state as it found it and holds no record)"
           % (ran["n"], ran["n"]))
 
 
@@ -9476,6 +9681,7 @@ def _press():
     if not dry:
         ensure_workspace()
     summary = flake_update()
+    note_estate_lib()
     pins = prefetch_pins(token, dry=dry)
     print("[update-press] resolve: %s" % gitlab_summary())
     print("[update-press] resolve: %s" % recipes_summary())
@@ -9510,6 +9716,7 @@ def _press():
         return
 
     siblings = resolve_siblings()
+    estate_lib_agreement(siblings)
     ready = [r for r in siblings if r["outcome"] == "ready"]
 
     if not manamesh_moved and not ready:

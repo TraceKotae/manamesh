@@ -79,8 +79,9 @@ docs/                  the central docs shelf — placement law + index in docs/
 Three flake hosts, plus standalone boxes in repos of their own — nixci and the Pis (each owns
 its box; this repo owns their mesh identity and, for watchpi, the Gatus config). Code that more
 than one of these repos runs lives once, in `architecture/estate-lib` on the forge — public, code
-only — and each repo imports it as a flake input that the press moves
-([ADR-0096](docs/adr/0096-estate-lib-shared-code-imported.md)):
+only — and each repo imports it as a flake input that the press moves; nixci and forgepi, hosted on
+msa2's GitLab, read its read-only copy there, which the forge's push mirror writes and the press
+holds to one commit with the rest ([ADR-0096](docs/adr/0096-estate-lib-shared-code-imported.md)):
 
 | Host | Role |
 |------|------|

@@ -372,6 +372,18 @@ build locally"). Each sibling gets its own gated, sha-pinned MR on its own GitLa
 the receipt names every repo's outcome. First full round ran 2026-08-22
 (07:49–09:27Z; receipts in the done/ chronicle).
 
+**One estate-lib in every repo** ([[press-runs-itself]] #35, ADR-0096's amendment): every repo
+the press moves imports estate-lib, the code the repos share — the forge's repos from the forge,
+nixci and forgepi from its read-only copy on msa2's GitLab, which the forge's push mirror writes.
+At `2-resolve` each sibling's pin is held to manamesh's: a copy that trails is waited for (up
+to ten minutes, the wait named in the state line) and its input updated again; then every lock
+is compared, and a press whose repos would lock different commits — or one commit with two
+contents — stops red at `2-resolve` before anything merges, each repo's pin named. The receipt
+carries `estate_lib`: the commit, the repos that import it, and those that do not. Such a red
+means the copy's push mirror is broken (the forge's `architecture/estate-lib` → Settings →
+Repository → Mirroring repositories; msa2's `gitlab-mirror-watch` reds `hosts_msa2` for it
+between presses) or that estate-lib took a merge during the press — the next press takes it.
+
 **Two rounds since 2026-08-25** ([[press-arch-round-split]]): nixci (x86) merges in
 round 1 at `4-siblings` as before; the five aarch64 repos are held `gated` and merge in
 round 2, after `6-done`. The state file carries the round under `pi_round` — `point`
