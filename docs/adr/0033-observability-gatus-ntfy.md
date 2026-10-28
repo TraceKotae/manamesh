@@ -94,6 +94,18 @@
   the push of 20:14:09Z and were gone from the push of 20:19:12Z, the first after their
   third-last restart (19:48:06Z) left the window. The first real loop it named was dhcpcd's, at
   20:09:05Z, inside the drill's red ([[dhcpcd-veth-segfault-loop]]).
+- Amended: 2026-10-28 — **the boxes in repos of their own say what they could not read, and their
+  loops** ([[box-publishers-green-on-unread]], [[restart-loops-unseen]], [[press-runs-itself]]
+  #31). probepi's, wallpi's, buildpi's and watchpi's publishers pushed a disk or a failed-unit
+  count they could not read as zero — a green row from a publisher that could not look. Each now
+  says it on the row (`root-disk-unread`, `failed-units-unread`) and names a unit systemd keeps
+  restarting, through the same check manamesh's hosts run, imported from `architecture/estate-lib`
+  (ADR-0096). Each repo's gate runs its publisher's own text, as the unit runs it, into every
+  verdict through estate-lib's harness, and before each push both seeded reds were watched failing
+  in that check — the old `|| nf=0`, and the restart guard dropped. Read over each box's whole
+  journal before it landed, the rule named nothing still running: nixci's four GitHub runners
+  until 2026-08-09, probepi's netbird-mesh once at its 2026-10-17 boot. Each box's first push after
+  booting the change was green, 17:26–18:01Z; nixci and forgepi follow (#35).
 
 
 ## Context
