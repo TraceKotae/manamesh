@@ -33,8 +33,10 @@ contains the 03:05–03:55 backup window, so avoiding it covers both.
 > Corrected 2026-08-09 (it read `00:00–06:00`, and a round was run at 01:50 UTC against the
 > real cadence). ADR-0056 amendment #8 widened the loop's night window to **00:00–02:55** in
 > lockstep with the train's merge window, so the small hours before 03:00 are a fine time to
-> run a round — the loop is ticking every 5 min and finalizes promptly. Verified against the
-> live timer, which is the authority here: `OnCalendar=00..02,06..23:00/5:00 UTC`.
+> run a round. The live timer is the authority here, and since the poke became the fast path
+> it ticks every 30 min: `OnCalendar=*-*-* 00..02,06..23:00/30:00 UTC` (read on msa2
+> 2026-10-28). A hand round sends no poke, so each host finalizes at its next half-hour tick —
+> 18 to 24 minutes after its boot on 2026-10-28 ([[deploy-staged-reconcile-at-boot]]).
 
 > **Since 2026-09-05 a stop pass force-kills nothing** ([[msa2-shutdown-no-dataloss]]).
 > Until then every pass SIGKILLed 4–7 containers at compose's undeclared 10 s default —
@@ -122,7 +124,8 @@ contains the 03:05–03:55 backup window, so avoiding it covers both.
    `/tank` available. (If msa2 ever boots while nas is down, tank-backed pods strand with
    partial stacks: remedy = `ls /tank` to re-trigger the automount, then restart the
    affected pods.)
-5. **Verify** (merged ≠ landed): on each host the next loop tick logs
+5. **Verify** (merged ≠ landed): on each host the next loop tick — up to 30 min after its
+   boot; `merge-watch.sh` says `STAGED` until then — logs
    `rebooted into staged <sha> — finalizing` then `switched to <sha> and healthy`;
    `deploy` group 3× green; `reboot_*` shows the resolving green; spot-check services
    from a client peer (never a hairpin curl from msa2 itself).
