@@ -4,7 +4,7 @@
 # only nas can see `zpool` state. It POSTs success|failure to Gatus's external endpoint `hosts_nas`
 # over the mesh (no internet needed — hosts -> rpi5:8080). A degraded pool / high capacity / failed
 # unit pushes success=false; nas fully down (no push) trips Gatus's heartbeat (dead-man's-switch).
-{ config, pkgs, ... }:
+{ config, pkgs, estate-lib, ... }:
 let
   pi = "100.94.182.150"; # rpi5 control node's stable mesh IP (no DNS record — the whisper-IP precedent); Gatus :8080
 in
@@ -16,7 +16,7 @@ in
     after = [ "network-online.target" "zfs.target" ];
     wants = [ "network-online.target" ];
     path = [ pkgs.curl pkgs.coreutils pkgs.systemd pkgs.zfs
-             (import ../../modules/restart-loop-check.nix { inherit pkgs; }) ];
+             (import "${estate-lib}/restart-loop-check.nix" { inherit pkgs; }) ];
     serviceConfig.Type = "oneshot";
     script = ''
       set -uo pipefail
@@ -38,7 +38,7 @@ in
         "" | *[!0-9]*) err="''${err}failed-units-unread," ;;
         *) err="''${err}''${nf}-failed-units," ;;
       esac
-      # A unit systemd keeps restarting is never failed (../../modules/restart-loop-check.nix).
+      # A unit systemd keeps restarting is never failed (estate-lib's restart-loop-check.nix, ADR-0096).
       rl=$(restart-loop-check) || rl="restarts-unread,"
       err="''${err}''${rl}"
       if [ -z "$err" ]; then ok=true; else ok=false; fi

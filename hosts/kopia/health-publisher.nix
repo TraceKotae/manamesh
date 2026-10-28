@@ -21,7 +21,7 @@
 # Same shape as its siblings deliberately: one oneshot every 5 min, a single `success|error`
 # push to an external Gatus endpoint over the existing hosts -> rpi5:8080 grant, curl errors
 # swallowed because a push that never arrives is what the 11m heartbeat is for.
-{ config, pkgs, ... }:
+{ config, pkgs, estate-lib, ... }:
 let
   pi = "100.94.182.150"; # rpi5 control node's stable mesh IP (no DNS record — the whisper-IP precedent); Gatus :8080
 in
@@ -33,7 +33,7 @@ in
     after = [ "network-online.target" "zfs.target" ];
     wants = [ "network-online.target" ];
     path = [ pkgs.curl pkgs.coreutils pkgs.systemd pkgs.zfs pkgs.util-linux
-             (import ../../modules/restart-loop-check.nix { inherit pkgs; }) ];
+             (import "${estate-lib}/restart-loop-check.nix" { inherit pkgs; }) ];
     serviceConfig.Type = "oneshot";
     script = ''
       set -uo pipefail
@@ -50,7 +50,7 @@ in
         "" | *[!0-9]*) err="''${err}failed-units-unread," ;;
         *) err="''${err}''${nf}-failed-units," ;;
       esac
-      # A unit systemd keeps restarting is never failed (../../modules/restart-loop-check.nix).
+      # A unit systemd keeps restarting is never failed (estate-lib's restart-loop-check.nix, ADR-0096).
       rl=$(restart-loop-check) || rl="restarts-unread,"
       err="''${err}''${rl}"
       # tank carries the Kopia repository — the estate's restore floor. Health and capacity

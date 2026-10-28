@@ -988,7 +988,7 @@ chore that follows in session 25.
       **produced no hit, needed no waiver and passed green** — the lint's own promise had a
       floor it could not see. Fixed as a class, not as two files.
 
-### 7 · The sibling repos' non-nixpkgs inputs — 3 boxes
+### 7 · The sibling repos' non-nixpkgs inputs — 4 boxes
 
 Since 2026-09-02 the press resolves EVERY input in the Pi repos, probepi's too since 2026-10-17 (`update_inputs = [ ]`
 in `hosts/msa2/update-press.nix` — [[pi-repos-resolve-all-inputs]]), as it always did for
@@ -997,6 +997,10 @@ nothing else moved. Measured from each repo's `flake.lock` on `main`, 2026-08-23
 re-measured 2026-09-02 with a full `nix flake update` in scratch clones: nixpkgs and
 sops-nix moved on all four repos, nothing else did.
 
+- [x] **`estate-lib`** — the code the repos share, one copy on the forge (ADR-0096): manamesh,
+      probepi, wallpi, buildpi and watchpi import it since 2026-10-28, nixci and forgepi from
+      [[press-runs-itself]] #35. Every repo's resolve is a bare `nix flake update`, so the press
+      moves each pin by construction; nothing is held.
 - [x] **`nixos-raspberrypi`** (wallpi, forgepi, buildpi) — locked 2026-07-07, which **is**
       the `nixos-26.05` branch tip today. Frozen mechanism, zero debt right now — that is
       luck, not coverage: nothing would move it if it advanced, and the ADR-0074 rule returns

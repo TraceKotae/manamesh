@@ -74,7 +74,8 @@
   `failed`, so a crash loop went by under green rows: msa2's dhcpcd 295 times in two days,
   imagegen-control 121 times in an evening. The publishers of msa2, nas and kopia now read
   systemd's own record of each automatic restart — the journal entry PID 1 writes with `UNIT=`
-  (catalog `5eb03494…`) — through `modules/restart-loop-check.nix`, whose build proves every
+  (catalog `5eb03494…`) — through `restart-loop-check.nix` (in `architecture/estate-lib` since
+  2026-10-28, ADR-0096), whose build proves every
   verdict against a stub journalctl: `<unit>-restarted-<n>x-in-30min` for a unit restarted **3
   or more times within 30 minutes of this boot**, `<machine>-inner-…` for one inside a lane-1
   container, and `restarts-unread` when a journal cannot be read. Daniel's rule, and his *"no

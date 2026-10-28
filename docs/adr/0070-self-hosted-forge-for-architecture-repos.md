@@ -89,6 +89,12 @@
 - Amended 2026-10-14 — **§5 and §7: nixci is reached over the mesh or at its console, no
   longer over the LAN** ([[host-lan-accept-list]], session #2 of [[lan-topology-rework]]).
   The paragraph under §7 records it.
+- Amended 2026-10-28 by [0096](0096-estate-lib-shared-code-imported.md) — **§4's one exception:
+  forgepi takes an input from the forge it hosts**, `architecture/estate-lib`, the code the repos
+  share (Daniel: *"7. A"*). Its build needs the forge only when that pin moves, which happens only
+  while the forge is up; a builder that has lost the files while the forge is dark reads a clone
+  instead (`--override-input`, forgepi's README). The repo is public, so the `architecture` group
+  is too; its other projects stay private.
 - Amended 2026-10-21 — **§3's device carve-out takes `megbook`**, mum's new laptop and
   `meglaptop`'s successor ([[meglaptop-omnibook]]): `TraceKotae/megbook` is GitHub-native like the
   two before it, and the `manamesh-renovate` App is installed on it. `meglaptop` leaves the

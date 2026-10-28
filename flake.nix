@@ -27,8 +27,12 @@
     nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     disko = { url = "github:nix-community/disko"; inputs.nixpkgs.follows = "nixpkgs"; };
     sops-nix = { url = "github:Mic92/sops-nix"; inputs.nixpkgs.follows = "nixpkgs"; };
+    # The code this repo shares with the boxes in repos of their own — one copy, on the forge,
+    # public (code only), its files read with this repo's own nixpkgs (ADR-0096). The press
+    # moves it with every other input.
+    estate-lib = { url = "git+https://forge.manamesh.org/architecture/estate-lib?ref=main"; flake = false; };
   };
-  outputs = { self, nixpkgs, nixpkgs-unstable, disko, sops-nix, ... }:
+  outputs = { self, nixpkgs, nixpkgs-unstable, disko, sops-nix, estate-lib, ... }:
     let
       # Overlay from unstable, by NAME and nothing else (ADR-0019): `netbird` (not
       # netbird-ui — the stable module is kept; netbird-host.nix sets ui.enable = false so
@@ -85,8 +89,9 @@
         # lane-1 container evaluates its own NixOS system and cannot see this module list:
         # app/vaultwarden/container.nix imports sops-nix.nixosModules.sops INSIDE the
         # container so the vault decrypts its own secret with its own age identity
-        # ([[service-shape-migrate-vaultwarden]]).
-        specialArgs = { inherit sops-nix; };
+        # ([[service-shape-migrate-vaultwarden]]). estate-lib likewise: the publishers import
+        # the restart check from it (ADR-0096).
+        specialArgs = { inherit sops-nix estate-lib; };
         modules = [
           { nixpkgs.overlays = [ fromUnstable ]; }
           disko.nixosModules.disko

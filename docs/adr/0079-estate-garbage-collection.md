@@ -14,6 +14,11 @@
   (the quiet window the clock sits in), [0011](0011-backups-kopia.md) (the backup
   window it stays clear of), [0067](0067-hub-control-plane.md) (where the receipts
   render)
+- Amended 2026-10-28 by [0096](0096-estate-lib-shared-code-imported.md) — **the verbatim copies
+  leave.** The collector script, and every other piece two repos run, lives once in
+  `architecture/estate-lib`, which each repo imports as a flake input (Daniel: *"its time to go
+  down the "proper" route"*). The fan-out duty below holds for the copies that still exist, until
+  each set has moved ([[estate-lib-copies]]).
 
 ## Context
 

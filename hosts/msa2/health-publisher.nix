@@ -42,7 +42,7 @@
 # endpoint costs Daniel a page and a resolve, every time. Tell him before you run one, keep the
 # red as short as this, and read the ALERT DISPATCH from watchpi's journal rather than inferring
 # it from the tile — a threshold that changes elsewhere is invisible from here.
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, estate-lib, ... }:
 let
   # The rpi5 control node's stable mesh IP — it has no DNS record (control node), so target the IP
   # directly (the whisper-IP precedent). Gatus listens here on :8080 (--network=host).
@@ -65,7 +65,7 @@ in
     path = [ pkgs.curl pkgs.coreutils pkgs.util-linux pkgs.systemd
              (import ./ytqueue-pair-check.nix { inherit pkgs; })
              (import ./container-health-check.nix { inherit pkgs; })
-             (import ../../modules/restart-loop-check.nix { inherit pkgs; }) ];
+             (import "${estate-lib}/restart-loop-check.nix" { inherit pkgs; }) ];
     serviceConfig.Type = "oneshot";
     script = ''
       set -uo pipefail
@@ -86,7 +86,7 @@ in
         *) err="''${err}''${nf}-failed-units," ;;
       esac
       # A unit systemd keeps restarting is never failed, so the count above cannot see a crash
-      # loop — dhcpcd's 295 dumps in two days went by green. ../../modules/restart-loop-check.nix
+      # loop — dhcpcd's 295 dumps in two days went by green. estate-lib's restart-loop-check.nix
       # reads systemd's own record of each automatic restart and names every unit at 3 in 30
       # minutes (ADR-0033 amendment 2026-10-27); the same question goes into each container below.
       rl=$(restart-loop-check) || rl="restarts-unread,"

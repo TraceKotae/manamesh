@@ -77,7 +77,10 @@ docs/                  the central docs shelf — placement law + index in docs/
 ## Hosts & deploying
 
 Three flake hosts, plus standalone boxes in repos of their own — nixci and the Pis (each owns
-its box; this repo owns their mesh identity and, for watchpi, the Gatus config):
+its box; this repo owns their mesh identity and, for watchpi, the Gatus config). Code that more
+than one of these repos runs lives once, in `architecture/estate-lib` on the forge — public, code
+only — and each repo imports it as a flake input that the press moves
+([ADR-0096](docs/adr/0096-estate-lib-shared-code-imported.md)):
 
 | Host | Role |
 |------|------|
