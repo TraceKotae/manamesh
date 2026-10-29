@@ -215,5 +215,13 @@ recommended."*): a dead route shows when it is used, buildpi's own rows watch th
 the plugs would give them the say over updates that #6 keeps from the gear. While buildpi is dark the
 pages are too; the way in is then a tunnel through another box on 36 (`control/lan`, "The power
 plugs"). Rejected: a second router — a second box that forwards, for pages used rarely; a proxy on a
-box — a service where the platform already routes. The network: `netbird/networks.tf`; the plugs:
+box — a service where the platform already routes. Verified 2026-10-29: buildpi's forwarding landed
+first (buildpi !52), and before the route existed NetBird's forward filter already dropped whatever
+came from wt0 ungranted; the network's apply created its eight objects and changed nothing else, read
+by a whole-object diff; from NixMain and nixsurfer only the two plugs ride `wt0` — NixMain's WireGuard
+peer for buildpi carries no other address on 36 — both pages answered, and port 81, which the plugs
+refuse at once from 36, was dropped at buildpi; msa2 holds no route to them; one echo request wallpi
+sent from 36 through buildpi toward the mesh was dropped by FORWARD's policy, while its IPv6 twin never
+left wallpi — neighbour discovery between two Wi-Fi clients on 36 failed — so that branch is unfired;
+Daniel opened both pages and signed in from both desks. The network: `netbird/networks.tf`; the plugs:
 `control/lan/README.md`. Task: [[lan-power-plugs]].)*
