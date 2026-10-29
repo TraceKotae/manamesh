@@ -162,7 +162,6 @@ ${waitReady}
         exit 0
       else
         # Quote the hook's OWN last words into the alert: it says exactly which anchor moved.
-        # errexit-ok: no pipefail in this unit, so the pipe's status is sed's — no FAILED line reads as empty, said below
         why=$(${docker} logs nextcloud-app 2>&1 \
                 | ${pkgs.gnugrep}/bin/grep -F '[adr0064-webhook-local-address] FAILED:' \
                 | tail -1 | sed 's/.*FAILED: //')

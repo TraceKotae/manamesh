@@ -121,7 +121,9 @@ sleep 1
 # every refused line names no address it went to; the controls' lines are not refusals
 # TCP_DENIED or TCP_DENIED_ABORTED — the second when curl hangs up before squid has sent its
 # whole error page (the forge's runner, 2026-10-23); either is squid's own refusal
+# errexit-ok: || true takes grep -c's exit 1 on a count of 0; a log it cannot read leaves this empty, which the -eq 19 below fails
 refused=$(grep -c -E ' 403 TCP_DENIED[A-Z_]*/HIER_NONE -:- ' "$S/log/access.log" || true)
+# errexit-ok: a log it cannot read counts 0 here, and $refused, read from the same log, fails the check first
 went=$(grep ' 403 ' "$S/log/access.log" | grep -v -c ' -:- ' || true)
 if [ "$refused" -eq 19 ] && [ "$went" -eq 0 ]; then
   ok "squid's log: 19 refusals, each naming no address it went to, each under the run's name"

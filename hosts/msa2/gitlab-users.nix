@@ -348,7 +348,6 @@ in
       # Poll the DEFAULT ORGANIZATION row — present only once schema + data migrations
       # are in, and the exact row the create path dereferences. SKIP on the bound.
       for i in $(seq 1 120); do
-        # errexit-ok: no pipefail in this unit, so the pipe's status is tr's — an exec that fails reads as empty and the poll goes on
         n=$(${docker} exec gitlab gitlab-psql -t -c 'SELECT COUNT(*) FROM organizations' 2>/dev/null | tr -d '[:space:]')
         [ -n "$n" ] && [ "$n" -ge 1 ] && break
         [ "$i" = 120 ] && { echo "schema/seeds not ready after 1800s (first reconfigure still running?); skipping (re-runs next switch)"; exit 0; }

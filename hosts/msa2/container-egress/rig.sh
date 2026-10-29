@@ -36,7 +36,7 @@ if [ "${RIG_INSIDE:-}" != 1 ]; then
   exec env RIG_INSIDE=1 unshare --user --map-root-user --net --fork --kill-child "$0" "$@"
 fi
 START="$1"; STOP="$2"
-MESH_IF="$(sed -n 's/.* -o \([^ ]*\) .*/\1/p' "$START" | grep -v -e '^ve-' -e '^br-' | sort -u | head -n1)"
+MESH_IF="$(sed -n 's/.* -o \([^ ]*\) .*/\1/p' "$START" | grep -v -e '^ve-' -e '^br-' | sort -u | head -n1)" || MESH_IF=""
 [ -n "$MESH_IF" ] || { echo "rig: the start script names no mesh interface (no '-o <if>' rule)" >&2; exit 2; }
 
 work="$(mktemp -d)"

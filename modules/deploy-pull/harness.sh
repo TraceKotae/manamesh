@@ -52,6 +52,7 @@ check "  no log line" [ ! -s "$err" ]
 
 # 2. success after failures: the flaky command fails twice, then passes.
 cnt="$tmp/cnt"; rm -f "$cnt"
+# errexit-ok: the stub's own call counter — no file yet is no call yet, so 0 is the true count
 flaky() { c=$(cat "$cnt" 2>/dev/null || echo 0); c=$((c + 1)); echo "$c" > "$cnt"; [ "$c" -ge 3 ]; }
 rc=0; forge_retry t flaky 2>"$err" || rc=$?
 check "succeeds on attempt 3: rc 0" [ "$rc" = 0 ]

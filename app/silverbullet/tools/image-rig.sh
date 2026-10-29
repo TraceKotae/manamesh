@@ -93,9 +93,10 @@ PY
 
 rig_setup() { # the pod's setup seat, on an empty data folder
   mkdir -p "$DATA"
-  ( set -eu
-    . "$RIG/setup.env"
-    export SB_ADMIN_PASSWORD SB_OIDC_CLIENT_SECRET ROOTFS DATA
+  # a chain, not set -e: the || makes this subshell a condition, where bash ignores errexit
+  ( set -u
+    . "$RIG/setup.env" &&
+    export SB_ADMIN_PASSWORD SB_OIDC_CLIENT_SECRET ROOTFS DATA &&
     sh "$RIG/setup.sh" ) > "$RIG/setup.log" 2>&1 || { cat "$RIG/setup.log"; rig_fail "the setup seat refused (above)"; }
   grep -q '^setup: ok' "$RIG/setup.log" || { cat "$RIG/setup.log"; rig_fail "the setup seat did not say ok"; }
   PROVIDER_ID=$(sh -c '. "$1"; echo "$OIDC_PROVIDER_ID"' sh "$RIG/setup.env")
@@ -190,10 +191,11 @@ rig_twin() { # a bare repository standing in for the twin on GitLab, with a vaul
   mkdir -p "$TWIN_WORK/Folder"
   printf '# Deep Note\n\nIn a folder.\n' > "$TWIN_WORK/Folder/Deep Note.md"
   { printf '%%PDF-1.4 the rig\n'; head -c 4000 /dev/urandom; } > "$TWIN_WORK/doc.pdf"
-  ( set -eu; cd "$TWIN_WORK"
-    . "$RIG/server.env"; export PATH="$RIG/bin:$PATH"
-    git add -A && git commit -q -m 'the vault, as the rig has it'
-    git remote add origin "$TWIN_URL"
+  # a chain, not set -e: the || makes this subshell a condition, where bash ignores errexit
+  ( set -u; cd "$TWIN_WORK" &&
+    . "$RIG/server.env" && export PATH="$RIG/bin:$PATH" &&
+    git add -A && git commit -q -m 'the vault, as the rig has it' &&
+    git remote add origin "$TWIN_URL" &&
     git push -q origin main ) > "$RIG/twin.log" 2>&1 || { cat "$RIG/twin.log"; rig_fail "the twin could not be made"; }
   [ "$(git -C "$TWIN_WORK" cat-file -p HEAD:doc.pdf | head -n 1)" = 'version https://git-lfs.github.com/spec/v1' ] \
     || rig_fail "the twin's PDF is not an LFS pointer: the pod's settings did not route it"

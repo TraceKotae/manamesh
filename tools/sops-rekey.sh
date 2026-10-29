@@ -130,7 +130,7 @@ rekey_one() {
     recipients_of "$f" | grep -v -x -F -f <(printf '%s\n' "${rms[@]}") || true
     printf '%s\n' ${adds[@]+"${adds[@]}"}
   } | grep . | sort || true)
-  got=$(recipients_of "$tmp" | sort)
+  got=$(recipients_of "$tmp" | sort) || got=""
   if [ -z "$got" ] || [ "$want" != "$got" ]; then
     rm -f "$tmp"
     echo "      REFUSED: the result does not list exactly the expected recipients; the file is untouched."

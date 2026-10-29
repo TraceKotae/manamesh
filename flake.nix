@@ -176,9 +176,12 @@
         kopia = self.nixosConfigurations.kopia.config.system.build.toplevel;
 
         # The errexit lint ([[unit-script-set-e-lint]], ci/errexit-lint.py): every unit script the
-        # hosts run, their lane-1 containers' included, read for a guard errexit never lets run and
-        # an errexit that never fires — and the source, for the second as text. The four seeded
-        # unit scripts in ci/errexit-lint-fixture/ must red it as four hits, or the gate lost its teeth.
+        # hosts run, their lane-1 containers' included, and every tracked .sh file, read for a guard
+        # errexit never lets run, an errexit that never fires, and a count it could not read that
+        # passes as fine — and the .nix source, for the second as text. The six seeded unit scripts
+        # in ci/errexit-lint-fixture/ must red it as six hits, two of them the count's, and of the
+        # two .sh files in its files/ only the one that turns errexit on itself, or the gate lost
+        # its teeth.
         errexit-lint =
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
@@ -187,16 +190,20 @@
               (import ./ci/unit-scripts.nix { inherit (nixpkgs) lib; inherit (self) nixosConfigurations; }));
             seeded = pkgs.writeText "errexit-lint-fixture.json" (builtins.toJSON (map
               (f: { where = "fixture/${f}"; text = builtins.readFile (./ci/errexit-lint-fixture + "/${f}"); })
-              (builtins.attrNames (builtins.readDir ./ci/errexit-lint-fixture))));
+              (builtins.attrNames (nixpkgs.lib.filterAttrs (_: t: t == "regular")
+                (builtins.readDir ./ci/errexit-lint-fixture)))));
           in
           pkgs.runCommand "errexit-lint" { nativeBuildInputs = [ pkgs.python3 pkgs.shfmt ]; } ''
             python3 ${lint} --self-test
             python3 ${lint} --units ${units} --source ${self}
-            rc=0; python3 ${lint} --units ${seeded} > seeded.txt || rc=$?
+            rc=0; python3 ${lint} --units ${seeded} --source ${./ci/errexit-lint-fixture/files} > seeded.txt || rc=$?
             cat seeded.txt
-            n=$(grep -c -E '^fixture/[a-z-]+\.sh:[0-9]+: (skip|ignore) — ' seeded.txt) || n=0
-            if [ "$rc" != 1 ] || [ "$n" != 4 ]; then
-              echo "ERROR: the four seeded unit scripts did not red the lint as four hits (exit $rc, $n hits) — the gate lost its teeth"
+            n=$(grep -c -E '^fixture/[a-z-]+\.sh:[0-9]+: (skip|ignore|pass) — ' seeded.txt) || n=0
+            p=$(grep -c -E '^fixture/box-publisher-[a-z]+\.sh:[0-9]+: pass — ' seeded.txt) || p=0
+            on=$(grep -c -E '^errexit-on\.sh:[0-9]+: skip — ' seeded.txt) || on=0
+            off=$(grep -c -E '^errexit-off\.sh:' seeded.txt) || off=0
+            if [ "$rc" != 1 ] || [ "$n" != 6 ] || [ "$p" != 2 ] || [ "$on" != 1 ] || [ "$off" != 0 ]; then
+              echo "ERROR: the seeded scripts did not red the lint as six unit hits, two of them the count's, and one .sh hit from the file that turns errexit on (exit $rc; $n, $p, $on, $off) — the gate lost its teeth"
               exit 1
             fi
             touch $out

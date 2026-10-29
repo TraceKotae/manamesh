@@ -182,17 +182,17 @@ is_goal() { [[ ${F_TYPE[$1]:-} == goal ]]; }
 sessions_live() {
     local g=$1 n
     for n in ${G_SESS[$g]:-}; do
-        if [[ ${S_STATUS[$g#$n]} != dropped ]]; then printf '%s ' "$n"; fi
+        if [[ ${S_STATUS["$g#$n"]} != dropped ]]; then printf '%s ' "$n"; fi
     done
 }
 # the running session of GOAL, else the first planned one, else nothing
 session_next() {
     local g=$1 n
     for n in ${G_SESS[$g]:-}; do
-        if [[ ${S_STATUS[$g#$n]} == running ]]; then printf '%s' "$n"; return 0; fi
+        if [[ ${S_STATUS["$g#$n"]} == running ]]; then printf '%s' "$n"; return 0; fi
     done
     for n in ${G_SESS[$g]:-}; do
-        if [[ ${S_STATUS[$g#$n]} == planned ]]; then printf '%s' "$n"; return 0; fi
+        if [[ ${S_STATUS["$g#$n"]} == planned ]]; then printf '%s' "$n"; return 0; fi
     done
     return 0
 }
@@ -202,11 +202,12 @@ sessions_of_task() {
     for g in "${LIVE_SLUGS[@]}"; do
         if ! is_goal "$g"; then continue; fi
         for n in ${G_SESS[$g]:-}; do
-            for x in ${S_TASKS[$g#$n]}; do
+            for x in ${S_TASKS["$g#$n"]}; do
                 if [[ $x == "$t" ]]; then printf '%s#%s ' "$g" "$n"; fi
             done
         done
     done
+    return 0
 }
 
 # ---- the board ---------------------------------------------------------------
@@ -269,7 +270,7 @@ emit_goal() {
     task_line "$pad" "$g"
     for n in $(sessions_live "$g"); do
         total=$((total + 1))
-        if [[ ${S_STATUS[$g#$n]} == done ]]; then done_=$((done_ + 1)); fi
+        if [[ ${S_STATUS["$g#$n"]} == done ]]; then done_=$((done_ + 1)); fi
     done
     nxt=$(session_next "$g")
     if ((total == 0)); then
@@ -277,7 +278,7 @@ emit_goal() {
     else
         line="$pad    sessions: $total · $done_ done"
         if [[ -n $nxt ]]; then
-            line+=" · $([[ ${S_STATUS[$g#$nxt]} == running ]] && printf running || printf next) #$nxt ${S_TITLE[$g#$nxt]}"
+            line+=" · $([[ ${S_STATUS["$g#$nxt"]} == running ]] && printf running || printf next) #$nxt ${S_TITLE["$g#$nxt"]}"
         fi
     fi
     printf '%s\n' "$line"
@@ -407,7 +408,7 @@ brief_session() { # brief_session GOAL N
     printf '\n━━ earlier sessions of this goal\n'
     for m in ${G_SESS[$g]}; do
         if ((m >= n)); then break; fi
-        printf -- '- #%s %s — %s%s\n' "$m" "${S_TITLE[$g#$m]}" "${S_STATUS[$g#$m]}" \
+        printf -- '- #%s %s — %s%s\n' "$m" "${S_TITLE["$g#$m"]}" "${S_STATUS["$g#$m"]}" \
             "${S_KEY["$g#$m:record"]:+: ${S_KEY["$g#$m:record"]}}"
     done
     for t in ${S_TASKS[$id]}; do
@@ -428,7 +429,7 @@ cmd_brief() {
     local t=$1 g n ids
     if [[ $t == *#* ]]; then
         g=${t%%#*} n=${t#*#}
-        if ! is_goal "$g" || [[ -z ${S_STATUS[$g#$n]:-} ]]; then echo "brief: no session '$t'" >&2; exit 1; fi
+        if ! is_goal "$g" || [[ -z ${S_STATUS["$g#$n"]:-} ]]; then echo "brief: no session '$t'" >&2; exit 1; fi
         brief_session "$g" "$n"
         return 0
     fi
@@ -514,8 +515,8 @@ session_pos() {
 first_session_with() {
     local g=$1 t=$2 n x
     for n in ${G_SESS[$g]:-}; do
-        if [[ ${S_STATUS[$g#$n]} == dropped ]]; then continue; fi
-        for x in ${S_TASKS[$g#$n]}; do
+        if [[ ${S_STATUS["$g#$n"]} == dropped ]]; then continue; fi
+        for x in ${S_TASKS["$g#$n"]}; do
             if [[ $x == "$t" ]]; then printf '%s' "$n"; return 0; fi
         done
     done

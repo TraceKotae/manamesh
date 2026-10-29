@@ -53,6 +53,7 @@ yml=$(printf '%s' "$ntfyStart" | sed -n -E 's/.* serve -c ([^ ]+).*/\1/p')
 
 d=$(mktemp -d)
 FRONT=http://127.0.0.1:18443
+# errexit-ok: $yml was read as a file above, so sed cannot fail on it; the guard is for no listen-http in it
 BACK=$(sed -n -E 's/^listen-http: *"?([0-9.]+:[0-9]+)"?.*/\1/p' "$yml")
 [ -n "$BACK" ] || fail "ntfy's settings name no listen-http"
 BACK=http://$BACK
@@ -69,6 +70,7 @@ swap() { # <file> <exact line, a regex after leading blanks> <replacement; '' de
 }
 
 # The cap as the config under test has it: the one size the ntfy server block sets for itself.
+# errexit-ok: $conf was read as a file above, so awk cannot fail on it; the guard is for no cap in it
 cap=$(awk '/server_name ntfy\.manamesh\.org/{f=1} f&&/^\t\tclient_max_body_size [0-9]+;$/{gsub(/[^0-9]/,""); print; exit}' "$conf")
 [ -n "$cap" ] || fail "the ntfy server block sets no client_max_body_size in bytes: the rule is not in the config"
 doors=$(awk '/server_name ntfy\.manamesh\.org/{f=1} f&&/^\t\tlocation = /{print $3}' "$conf" | tr '\n' ' ')
