@@ -16,7 +16,7 @@
 # watch red" test); here the `df` and `systemctl list-units` reads did the same on the day they
 # could not answer, until 2026-10-27. Every read carries `|| var=<a value the check after it
 # reds on>` — `unread`, never a number that reads as fine, or a count it could not take is
-# pushed as none. The gate holds the shape (ci/errexit-lint.py), and ci/errexit-branches.sh fires
+# pushed as none. The gate holds the shape (estate-lib's errexit-lint.py), and ci/errexit-branches.sh fires
 # this script and its nas and kopia twins into those failures at build.
 #
 # READING THE VERDICT BACK (2026-08-09, learned while drilling gitlab-mirror-watch's failure
@@ -73,7 +73,7 @@ in
       err=""
       # Every read keeps its status out of errexit's reach and leaves a value the check after it
       # reds on — a read that fails is said on the row, never pushed as "none" and never the end
-      # of the run before the push (ci/errexit-lint.py; unit-script-set-e-lint, 2026-10-08).
+      # of the run before the push (estate-lib's errexit-lint.py; unit-script-set-e-lint, 2026-10-08).
       pct=$(df --output=pcent / | tail -1 | tr -dc '0-9') || pct=unread
       case "$pct" in
         "" | *[!0-9]*) err="''${err}root-disk-unread," ;;

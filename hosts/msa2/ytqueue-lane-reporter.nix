@@ -53,7 +53,7 @@ in
       tok="$(cat ${config.sops.secrets.GATUS_PUSH_TOKEN.path})"
       # The exit status is read, not just the output (the gpu-hold-reporter rule): a checker that
       # crashes pushes checker-crashed — under the unit's errexit a bare `err="$(…)"` ended the run
-      # without a push, and the row waited for its heartbeat (ci/errexit-lint.py).
+      # without a push, and the row waited for its heartbeat (estate-lib's errexit-lint.py).
       if err="$(${pkgs.python3}/bin/python3 ${checkPy})"; then
         if [ -z "$err" ]; then ok=true; else ok=false; fi
       else

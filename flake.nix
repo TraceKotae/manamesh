@@ -112,6 +112,10 @@
           ./hosts/${name}/configuration.nix
         ];
       };
+      # The checks of the shell the units run — the errexit lint and the PATH check — live in
+      # estate-lib with their fixtures (ADR-0096, amended 2026-10-29); this gate runs them over the
+      # three hosts, under this repo's pins.
+      unitChecks = import "${estate-lib}/unit-checks.nix" { pkgs = nixpkgs.legacyPackages.x86_64-linux; };
     in {
       # NixOS VM tests. Deliberately NOT `checks` — the forge runner is a docker executor
       # with a 3 GiB per-job cap and no /dev/kvm, so building these in the gate would OOM
@@ -175,39 +179,15 @@
         nas   = self.nixosConfigurations.nas.config.system.build.toplevel;
         kopia = self.nixosConfigurations.kopia.config.system.build.toplevel;
 
-        # The errexit lint ([[unit-script-set-e-lint]], ci/errexit-lint.py): every unit script the
-        # hosts run, their lane-1 containers' included, and every tracked .sh file, read for a guard
-        # errexit never lets run, an errexit that never fires, and a count it could not read that
-        # passes as fine — and the .nix source, for the second as text. The six seeded unit scripts
-        # in ci/errexit-lint-fixture/ must red it as six hits, two of them the count's, and of the
-        # two .sh files in its files/ only the one that turns errexit on itself, or the gate lost
-        # its teeth.
-        errexit-lint =
-          let
-            pkgs = nixpkgs.legacyPackages.x86_64-linux;
-            lint = ./ci/errexit-lint.py;
-            units = pkgs.writeText "unit-scripts.json" (builtins.toJSON
-              (import ./ci/unit-scripts.nix { inherit (nixpkgs) lib; inherit (self) nixosConfigurations; }));
-            seeded = pkgs.writeText "errexit-lint-fixture.json" (builtins.toJSON (map
-              (f: { where = "fixture/${f}"; text = builtins.readFile (./ci/errexit-lint-fixture + "/${f}"); })
-              (builtins.attrNames (nixpkgs.lib.filterAttrs (_: t: t == "regular")
-                (builtins.readDir ./ci/errexit-lint-fixture)))));
-          in
-          pkgs.runCommand "errexit-lint" { nativeBuildInputs = [ pkgs.python3 pkgs.shfmt ]; } ''
-            python3 ${lint} --self-test
-            python3 ${lint} --units ${units} --source ${self}
-            rc=0; python3 ${lint} --units ${seeded} --source ${./ci/errexit-lint-fixture/files} > seeded.txt || rc=$?
-            cat seeded.txt
-            n=$(grep -c -E '^fixture/[a-z-]+\.sh:[0-9]+: (skip|ignore|pass) — ' seeded.txt) || n=0
-            p=$(grep -c -E '^fixture/box-publisher-[a-z]+\.sh:[0-9]+: pass — ' seeded.txt) || p=0
-            on=$(grep -c -E '^errexit-on\.sh:[0-9]+: skip — ' seeded.txt) || on=0
-            off=$(grep -c -E '^errexit-off\.sh:' seeded.txt) || off=0
-            if [ "$rc" != 1 ] || [ "$n" != 6 ] || [ "$p" != 2 ] || [ "$on" != 1 ] || [ "$off" != 0 ]; then
-              echo "ERROR: the seeded scripts did not red the lint as six unit hits, two of them the count's, and one .sh hit from the file that turns errexit on (exit $rc; $n, $p, $on, $off) — the gate lost its teeth"
-              exit 1
-            fi
-            touch $out
-          '';
+        # The errexit lint ([[unit-script-set-e-lint]], estate-lib's errexit-lint.py): every unit
+        # script the hosts run, their lane-1 containers' included, and every tracked .sh file, read
+        # for a guard errexit never lets run, an errexit that never fires, and a count it could not
+        # read that passes as fine — and the .nix source, for the second as text — clean, and red
+        # as the seed alone with one seeded unit beside them. errexit-lint-seeds fires the lint's
+        # own fixture: six unit hits, two of them the count's, and of its two .sh files only the one
+        # that turns errexit on itself, or the gate lost its teeth.
+        errexit-lint = unitChecks.errexit { configurations = self.nixosConfigurations; source = self; };
+        errexit-lint-seeds = unitChecks.errexitTeeth;
 
         # Each unit the 2026-10-08 sweep found, and msa2's publisher, from its own evaluated text
         # under the unit's `set -e`, driven into the failure its guard was written for
@@ -218,16 +198,14 @@
           inherit (self) nixosConfigurations;
         };
 
-        # The PATH tooth ([[unit-script-set-e-lint]], ci/unit-path.nix): every shell text a
-        # declared service runs — the script NixOS wraps from `script`, an ExecStart script, a
-        # shell's -c string — read from the built systems of the three hosts and their lane-1
+        # The PATH tooth ([[unit-script-set-e-lint]], estate-lib's unit-path-lint.py): every shell
+        # text a declared service runs — the script NixOS wraps from `script`, an ExecStart script,
+        # a shell's -c string — read from the built systems of the three hosts and their lane-1
         # containers, each command word resolved on the PATH its unit runs with; those systems are
-        # the three checks above. unit-path-seeds proves its teeth without them.
-        inherit (import ./ci/unit-path.nix {
-          pkgs = nixpkgs.legacyPackages.x86_64-linux;
-          inherit (nixpkgs) lib;
-          inherit (self) nixosConfigurations;
-        }) unit-path unit-path-seeds;
+        # the three checks above. unit-path-seeds proves its teeth without them: the self-test,
+        # and estate-lib's seed services in a system of their own, red as six hits by name.
+        unit-path = unitChecks.path { configurations = self.nixosConfigurations; };
+        unit-path-seeds = unitChecks.pathTeeth;
 
         # The Env-only overlay's gate tooth ([[service-shape-migrate-nextcloud]], the
         # quarantined 093d015 landing): a derived image inherits ONLY Env from its base

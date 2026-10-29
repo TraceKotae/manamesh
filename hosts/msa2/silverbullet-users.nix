@@ -133,7 +133,7 @@ let
   # read at run time (the pod's network namespace is the sidecar's).
   run = ''
     # `|| addr=""`: a pod that is down has no sidecar to inspect, and docker's failure must reach the
-    # DEFER below — under the unit's errexit a bare assignment ended the run before it (ci/errexit-lint.py)
+    # DEFER below — under the unit's errexit a bare assignment ended the run before it (estate-lib's errexit-lint.py)
     addr=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' silverbullet-sidecar 2>/dev/null) || addr=""
     if [ "$(docker inspect -f '{{.State.Running}}' silverbullet-app 2>/dev/null)" != true ] || [ -z "$addr" ]; then
       echo "DEFER silverbullet-app is not running — nothing applied or asserted; the next run converges"

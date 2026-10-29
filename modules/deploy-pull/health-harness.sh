@@ -54,7 +54,7 @@ rm -f "$HEALTH_DRILL"
 expect "the drill disarmed: healthy again" drill healthy
 
 # why this file exists, measured each build: in the old shape a failing first line read healthy
-# errexit-ok: the old shape, run on purpose to measure it (ci/errexit-lint.py)
+# errexit-ok: the old shape, run on purpose to measure it (estate-lib's errexit-lint.py)
 if ( set -e
      test -e /nonexistent/first
      true

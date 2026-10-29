@@ -19,6 +19,8 @@
   and §4's exception is withdrawn (the Amendment below). Daniel: *"1. A, given we can warrant that
   they really and always stay in sync."*, then *"lets stay in our own mesh then. yes, go on A.
   public is ok"*.
+- Amended 2026-10-29, in session #38 — **the unit checks move here, and a box whose gate builds no
+  system runs the PATH check in its own build** (the second Amendment below). Daniel: *"2. A"*.
 
 ## Context
 
@@ -148,3 +150,28 @@ mirror, watched by the unit that watches the first. The copy's audience is msa2'
 Daniel's devices, Robin's PC and the fleet — reading code only, by this ADR's rule. The way back
 for a builder that has lost the files while a GitLab is dark is unchanged: a clone,
 `--override-input estate-lib git+file://<clone>`.
+
+## Amendment 2026-10-29 — the unit checks, and the PATH check in a box's own build
+
+Read in session #38 of [[press-runs-itself]], before the six box repos took the checks
+([[errexit-lint-box-repos]]): the errexit lint reads unit text, which any gate's evaluation gives,
+but the PATH check reads a built system, and five of the six box gates build none — they evaluate
+an aarch64 system on nixci's x86 runner, and buildpi builds it after the merge (ADR-0078). Building
+it in the gate would make every Pi merge request, the press's included, wait for the Pi lane:
+ADR-0078's *"The press never waits on a build"*.
+
+**Decision** (Daniel: *"2. A"*). `errexit-lint.py` and `unit-path-lint.py` move here from
+manamesh's `ci/` with their code unchanged, their fixtures with them, and `unit-checks.nix` gives
+every repo the checks it runs over its own systems, each red as a seed alone with one seeded unit
+beside the repo's own. Every box repo's gate runs the errexit check, and asserts that its system
+carries the PATH check (`pathDeclared`). The PATH check runs as one of the system's own
+`system.checks` (`unit-path-module.nix`): the build of the system — on buildpi for a Pi, at nixci's
+own switch — fails on a hit, named, before anything runs it. manamesh's gate, which builds its
+toplevels anyway, keeps its PATH check before the merge.
+
+**Consequences.** A PATH hit on a box surfaces after its merge and before any box runs it: buildpi's
+row names the target and the Pi keeps the system it runs, or nixci's self-update fails. Every route
+to a running system passes through that build, a hand merge in a repo whose gate may be skipped
+included ([[forge-repo-merge-settings]]). The check reads a view of the toplevel's parts — etc, sw
+and systemd — since a check cannot read the toplevel whose build waits for it, and it refuses a
+system with lane-1 containers, which no box has, rather than leave their units unread.

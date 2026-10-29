@@ -24,7 +24,7 @@ in
       err=""
       # Every read keeps its status out of errexit's reach and leaves a value the check after it
       # reds on — a read that fails is said on the row, never pushed as "none" and never the end
-      # of the run before the push (ci/errexit-lint.py; unit-script-set-e-lint, 2026-10-08).
+      # of the run before the push (estate-lib's errexit-lint.py; unit-script-set-e-lint, 2026-10-08).
       health=$(zpool list -H -o health tank 2>/dev/null || echo MISSING)
       [ "$health" != "ONLINE" ] && err="''${err}tank-''${health},"
       cap=$(zpool list -H -o capacity tank 2>/dev/null | tr -dc '0-9') || cap=unread

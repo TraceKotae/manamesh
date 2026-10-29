@@ -71,7 +71,7 @@ in
       why="$(mktemp)"
       # The status is kept beside the assignment: under the unit's errexit a bare `err="$(…)"` ended
       # the run at a checker that said 3 or crashed, before the case below could say which
-      # (ci/errexit-lint.py; unit-script-set-e-lint).
+      # (estate-lib's errexit-lint.py; unit-script-set-e-lint).
       rc=0
       err="$(timeout 150 ${recording-lane-check}/bin/recording-lane-check \
         --env-file ${envFile} ${lib.concatMapStringsSep " " (q: "--queue ${lib.escapeShellArg q}") extraQueues} 2>"$why")" || rc=$?
