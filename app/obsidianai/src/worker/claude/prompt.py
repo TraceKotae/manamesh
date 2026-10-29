@@ -128,6 +128,28 @@ def load_system_prompt(
     return combined
 
 
+def not_landed_block(parked: dict | None) -> str | None:
+    """The work of the conversation's last turn that main could not take (the api's
+    `last_turn_parked`: its branch, where that is, its files, how the reply said it), as the next
+    turn is told it. Facts alone: what to do with them is the system prompt's (`_base.md`, GIT)."""
+    if not isinstance(parked, dict) or not parked.get("branch"):
+        return None
+    files = [f for f in parked.get("files") or [] if isinstance(f, str)]
+    shown = ", ".join(files[:10]) + (f" and {len(files) - 10} more" if len(files) > 10 else "")
+    where = ("on GitLab, for Daniel to merge by hand" if parked.get("on_gitlab")
+             else "in the worker's clone alone: it never reached GitLab")
+    lines = ["<previous_turn_not_landed>",
+             "The changes of your previous turn did not go into the vault.",
+             f"Branch: {parked['branch']} — {where}"]
+    if shown:
+        lines.append(f"Files: {shown}")
+    if parked.get("said"):
+        lines.append(f"Your reply then ended: {parked['said']}")
+    lines += ["Your working copy holds the vault as it is now, without those changes.",
+              "</previous_turn_not_landed>"]
+    return "\n".join(lines)
+
+
 def assemble_prompt(
     system_prompt: str,
     conversation: dict | None,
@@ -135,6 +157,7 @@ def assemble_prompt(
     current_message: str,
     entity_index_text: str | None = None,
     plan_mode: bool = False,
+    not_landed: dict | None = None,
 ) -> str:
     """Assemble the full prompt for a Claude Code call.
 
@@ -152,6 +175,9 @@ def assemble_prompt(
     `plan_mode` injects a planning instruction block that tells Claude
     to produce a concrete plan rather than executing changes or asking
     clarifying questions.
+
+    `not_landed` is the last turn's work main could not take (`not_landed_block`),
+    told just before the current message.
     """
     parts = [f"<system_prompt>\n{system_prompt}\n</system_prompt>"]
 
@@ -217,6 +243,10 @@ def assemble_prompt(
             history_parts.append("</conversation_history>")
             parts.append("\n".join(history_parts))
 
+    block = not_landed_block(not_landed)
+    if block:
+        parts.append(block)
+
     # Current message
     parts.append(f"<current_message>\n{current_message}\n</current_message>")
 
@@ -226,13 +256,16 @@ def assemble_prompt(
 def assemble_resume_prompt(
     vault_context: list[dict],
     current_message: str,
+    not_landed: dict | None = None,
 ) -> str:
     """Assemble a lightweight prompt for resumed sessions.
 
     No system prompt or conversation history — Claude Code's --resume
     manages that internally. Vault context is paths-only (no file
     content) to avoid bloating the session's context window across
-    turns. Claude can Read/Grep any file it needs from its cwd.
+    turns. Claude can Read/Grep any file it needs from its cwd. The last
+    turn's work main could not take comes before the message (`not_landed_block`):
+    the resumed agent saw its own answer, never the push's line under it.
     """
     parts = []
 
@@ -245,6 +278,10 @@ def assemble_resume_prompt(
             context_parts.append(f"- {note['path']}")
         context_parts.append("</vault_context>")
         parts.append("\n".join(context_parts))
+
+    block = not_landed_block(not_landed)
+    if block:
+        parts.append(block)
 
     parts.append(f"<current_message>\n{current_message}\n</current_message>")
     return "\n\n".join(parts)

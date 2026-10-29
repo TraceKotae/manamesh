@@ -80,6 +80,10 @@ class ConversationResponse(BaseModel):
     # pre-feature room (the worker treats it as "fable").
     model: str | None = None
     messages: list[MessageResponse] = []
+    # The work of the conversation's last finished turn that did not go onto main — its branch, its
+    # files and what the room was told (the job's result, `parked`) — or None. The next turn's prompt
+    # carries it (claude/prompt.py), so the agent knows.
+    last_turn_parked: dict | None = None
 
 
 # --- Vault ---

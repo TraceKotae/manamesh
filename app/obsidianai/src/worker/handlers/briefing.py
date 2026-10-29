@@ -42,6 +42,7 @@ import json
 import logging
 import os
 import re
+from urllib.parse import quote
 
 from api_client import Bee1Client
 from claude.handback import Taken
@@ -59,7 +60,7 @@ from handlers.recording import (
 from note_links import page_url
 from speech import strip_for_speech
 from tts_client import TtsClient, TtsError
-from vault.git_ops import TOKEN_ENV, check_remote, commit_and_push, head
+from vault.git_ops import TOKEN_ENV, check_remote, commit_and_push, head, open_conflict_branches
 from vault_profiles import VaultProfile
 
 logger = logging.getLogger(__name__)
@@ -90,6 +91,13 @@ REQUIRED_SECTIONS = ("email",)
 # Known sections render in this order; unknown extras follow alphabetically —
 # so a brand-new producer needs NO change here to be included.
 SECTION_ORDER = ("email",)
+
+# The one section the assembly writes itself: the assistant's work that waits for Daniel to merge
+# it, in every vault (Daniel, 2026-10-29: "morning briefing is a good place so a)"). Not a Kestra
+# source, as the runbook's deterministic ones are: the worker already holds the token that reads
+# every vault's repository, and a flow would need a new one.
+VAULTS_SECTION = "vaults"
+_CONFLICT_DAY = re.compile(r"ai/conflict-(\d{8})-")
 
 # Where assemble drops the fetched wav for the backend's Matrix upload (worker
 # and backend share the container filesystem; /data is the shared volume).
@@ -334,6 +342,9 @@ def handle_briefing_assemble(
         raise RuntimeError(
             f"briefing sections not ready for {date} (missing: {missing}); deferring"
         )
+    vaults = _vaults_section(config.get_vault_profiles())
+    if vaults:
+        sections[VAULTS_SECTION] = vaults
 
     note_text = _merge_sections(date, sections)
     note_rel = os.path.join(NOTE_DIR, f"{date}.md")
@@ -387,6 +398,50 @@ def _collect_sections(vault_path: str, date: str) -> dict[str, str]:
         if text:
             out[name[:-3]] = text
     return out
+
+
+def _vaults_section(profiles: list[VaultProfile]) -> str | None:
+    """The assistant's work that waits for Daniel to merge it, one line a branch, in every vault's
+    repository (git_ops.open_conflict_branches): on GitLab, with a link that opens its merge
+    request; or kept in a worker's clone alone. A repository it could not read is said, never
+    skipped. None when every repository was read and none has any."""
+    groups: dict[str, list[VaultProfile]] = {}
+    for p in profiles:
+        groups.setdefault(p.repository, []).append(p)
+    lines = []
+    for group in groups.values():
+        first = group[0]
+        name = first.display_name
+        try:
+            on_gitlab, here = open_conflict_branches(
+                first.git_url, [str(p.worker_vault_path) for p in group],
+                token_env=first.git_token_env or TOKEN_ENV)
+        except Exception as exc:  # noqa: BLE001 — a repository not read is said in the note
+            logger.warning("The waiting branches of %s could not be read: %s", name, exc)
+            lines.append(f"- {name}: I couldn't read its branches this morning, so a change there "
+                         "may be missing from this list.")
+            continue
+        web = first.git_url.strip().rstrip("/").removesuffix(".git")
+        for branch in on_gitlab:
+            form = f"{web}/-/merge_requests/new?merge_request%5Bsource_branch%5D={quote(branch, safe='')}"
+            lines.append(f"- {name}: a change{_branch_day(branch)} could not go onto main — "
+                         f"[merge it on GitLab]({form}).")
+        for branch in here:
+            lines.append(f"- {name}: a change{_branch_day(branch)} could not go onto main and never "
+                         f"reached GitLab; the worker's clone keeps it, on {branch}.")
+    if not lines:
+        return None
+    return "# Vault changes to merge\n\n" + "\n".join(lines)
+
+
+def _branch_day(branch: str) -> str:
+    """' from October 3', the day the branch's name carries; '' when it carries none."""
+    m = _CONFLICT_DAY.match(branch)
+    try:
+        day = _dt.datetime.strptime(m.group(1), "%Y%m%d").date() if m else None
+    except ValueError:
+        day = None
+    return f" from {day.strftime('%B %d').replace(' 0', ' ')}" if day else ""
 
 
 def _merge_sections(date: str, sections: dict[str, str]) -> str:

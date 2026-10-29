@@ -40,7 +40,9 @@ waiting.
 > loop back. The alternative turned down below — parallel claude lanes, for the shared subscription
 > and interleaved pushes to one vault — is what this amendment answers: the subscription is the
 > estate's runs alone (Daniel, 2026-10-24: *"Subscription tokens are not a concern here. Our runs are
-> the only ones."*), and the pushes land one at a time under the clone's lock.
+> the only ones."*), and the pushes land one at a time under the clone's lock. Narrowed 2026-10-29 by
+> §7's amendment: one run at a time per repository (Daniel: *"repo"*), so two runs of one vault no
+> longer meet in git's merge — only an edit from elsewhere moves main under a run.
 
 > **Amended 2026-09-15 by [ADR-0087](0087-obsidianai-answers-read-aloud.md): a third lane,
 > speech** — `speak_reply`, a workspace answer read aloud, in its own serial loop with no usage

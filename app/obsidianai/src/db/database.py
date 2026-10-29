@@ -418,7 +418,7 @@ class Database:
         types: list[str] | None = None,
         vaults: list[str] | None = None,
         not_vaults: list[str] | None = None,
-        free_conversations: bool = False,
+        repositories: dict[str, str] | None = None,
     ) -> Job | None:
         """Oldest pending job, optionally restricted to the given job types.
 
@@ -428,15 +428,25 @@ class Database:
 
         The claude lane's loops split it by vault (ADR-0095 §7): the boxed rooms'
         loops ask for `vaults`, the container's loop for every other (`not_vaults`;
-        an empty `vaults` matches nothing). `free_conversations` passes over a job
-        whose conversation has a job of these same types running, so a message waits
-        behind its own conversation's open run and no other — a speech job of the
-        conversation is another lane's, and holds nothing here. Ties go by the row's
-        order, so two loops asking at once are offered the same job, not two of one
-        conversation.
+        an empty `vaults` matches nothing). `repositories` — each vault's repository
+        (VaultProfile.repository) — passes over a job whose repository has a job of
+        these same types running: one run at a time per repository, whichever profile
+        writes it, so a run starts from what the one before it wrote. Its own
+        conversation's and its own vault's count whatever the map says, and a speech
+        job is another lane's and holds nothing here. The check and the pick are one
+        statement, so a claim landing between them cannot let a second run of one
+        repository through; and ties go by the row's order, so two loops asking at once
+        are offered the same job, not two of one repository.
         """
         where = ["j.status='pending'"]
         args: list = []
+        head = ""
+        if repositories:
+            # the map as a table the statement reads (dict order: one row per vault)
+            head = ("WITH repo(vault_id, repository) AS (VALUES "
+                    + ", ".join("(?, ?)" for _ in repositories) + ") ")
+            for vault_id, repository in repositories.items():
+                args += [vault_id, repository]
         if types:
             where.append(f"j.type IN ({','.join('?' * len(types))})")
             args += types
@@ -448,19 +458,48 @@ class Database:
         if not_vaults:
             where.append(f"j.vault_id NOT IN ({','.join('?' * len(not_vaults))})")
             args += not_vaults
-        if free_conversations:
-            busy = ("SELECT 1 FROM jobs p WHERE p.status='processing' "
-                    "AND p.conversation_id=j.conversation_id")
+        if repositories is not None:
+            same = "p.conversation_id=j.conversation_id OR p.vault_id=j.vault_id"
+            if repositories:
+                same += (" OR p.vault_id IN (SELECT b.vault_id FROM repo a JOIN repo b "
+                         "ON a.repository=b.repository WHERE a.vault_id=j.vault_id)")
+            busy = f"SELECT 1 FROM jobs p WHERE p.status='processing' AND ({same})"
             if types:
                 busy += f" AND p.type IN ({','.join('?' * len(types))})"
                 args += types
             where.append(f"NOT EXISTS ({busy})")
         rows = await self.db.execute_fetchall(
-            f"SELECT j.* FROM jobs j WHERE {' AND '.join(where)} "
+            f"{head}SELECT j.* FROM jobs j WHERE {' AND '.join(where)} "
             "ORDER BY j.created_at ASC, j.rowid ASC LIMIT 1",
             tuple(args),
         )
         return _row_to_job(rows[0]) if rows else None
+
+    async def get_jobs(self, status: str, types: list[str] | None = None) -> list[Job]:
+        """Every job in `status`, of `types` when given, oldest first."""
+        sql = "SELECT * FROM jobs WHERE status=?"
+        args: list = [status]
+        if types:
+            sql += f" AND type IN ({','.join('?' * len(types))})"
+            args += types
+        rows = await self.db.execute_fetchall(sql + " ORDER BY created_at ASC, rowid ASC", tuple(args))
+        return [_row_to_job(r) for r in rows]
+
+    async def get_last_turn_result(self, conversation_id: str) -> dict | None:
+        """The result of a conversation's last finished turn — its newest ask_claude job that is
+        done or failed (a failed one has none) — or None."""
+        rows = await self.db.execute_fetchall(
+            "SELECT result FROM jobs WHERE conversation_id=? AND type='ask_claude' "
+            "AND status IN ('done', 'failed') ORDER BY completed_at DESC, rowid DESC LIMIT 1",
+            (conversation_id,),
+        )
+        if not rows or not rows[0]["result"]:
+            return None
+        try:
+            result = json.loads(rows[0]["result"])
+        except ValueError:
+            return None
+        return result if isinstance(result, dict) else None
 
     async def claim_job(self, job_id: str) -> bool:
         cursor = await self.db.execute(

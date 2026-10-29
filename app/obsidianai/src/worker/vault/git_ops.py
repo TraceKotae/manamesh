@@ -92,7 +92,10 @@ _TOKEN_ENVS = (TOKEN_ENV, INFRA_TOKEN_ENV)
 @dataclass
 class PushResult:
     success: bool
+    # The branch on the forge that holds work main could not take, for a human to merge.
     conflict_branch: str | None = None
+    # Such a branch that never reached the forge: it is in this clone alone (`_branch_off`).
+    kept_branch: str | None = None
     message: str = ""
     # True when THIS call made a commit (False: only earlier stranded commits, or
     # nothing at all, were pushed).
@@ -780,7 +783,9 @@ def _ignored(path: str, rel: str) -> bool:
 def _branch_off(path: str, authed: str, commit: str, base: str, why: str) -> PushResult:
     """A run's commit that cannot go onto main, on an `ai/conflict-*` branch of its own on the forge
     for a human to merge, main left as it was — `_create_conflict_branch`'s answer, for a commit
-    main never held. The branch is made here first, so the work is kept when the push fails too."""
+    main never held. The branch is made here first, so the work is kept when the push fails too;
+    once the forge holds it, the clone's own copy goes, so a branch here is one that never got there
+    (open_conflict_branches)."""
     changes = _changes_since(path, base, commit)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     branch = f"ai/conflict-{stamp}-{commit[:7]}"
@@ -793,15 +798,27 @@ def _branch_off(path: str, authed: str, commit: str, base: str, why: str) -> Pus
         said = (f"GitLab refused to take this ({_gitlab_words(str(e))})" if _is_rejected(str(e))
                 else f"I couldn't reach GitLab to save this ({short_reason(e)})")
         return PushResult(
-            success=False, changes=changes,
+            success=False, kept_branch=branch, changes=changes,
             message=(f"{why} {said}. My changes are kept on branch `{branch}` in the worker's "
                      "clone, and need a hand to reach GitLab."),
         )
+    _drop_local_copy(path, branch)
     return PushResult(
         success=False, conflict_branch=branch, changes=changes,
         message=(f"{why} I've saved my changes to branch `{branch}`. "
                  "You can merge it manually when ready."),
     )
+
+
+def _drop_local_copy(path: str, branch: str) -> None:
+    """The clone's copy of a conflict branch the forge now holds: a copy left here would read as one
+    that never got there (open_conflict_branches). The work is on the forge, so a failure here
+    costs the landing nothing — it is named, for the copy to be deleted by hand."""
+    try:
+        _run_git(path, "branch", "-D", branch)
+    except GitError as e:
+        logger.warning("The clone keeps a copy of %s, which GitLab holds; the briefing will list it as "
+                       "never having got there until it is deleted here: %s", branch, e)
 
 
 def _is_rejected(msg: str) -> bool:
@@ -1049,6 +1066,29 @@ def check_remote(path: str, token_env: str = TOKEN_ENV) -> bool:
         return False
 
 
+CONFLICT_PREFIX = "ai/conflict-"
+
+
+def open_conflict_branches(url: str, clones: list[str],
+                           token_env: str = TOKEN_ENV) -> tuple[list[str], list[str]]:
+    """The work that waits for a human to merge it into the repository at `url`: the
+    `ai/conflict-*` branches GitLab holds, and those in the worker's `clones` of it alone — kept
+    there when their push failed. GitLab's list is read with ls-remote, so a branch merged or
+    deleted there is gone from it; a clone keeps no copy of one GitLab holds (`_branch_off`,
+    `_create_conflict_branch`). A read that fails raises GitError — never an empty list."""
+    out = _run_git(None, "ls-remote", "--heads", _authed(url, token_env),
+                   f"refs/heads/{CONFLICT_PREFIX}*")
+    on_forge = sorted(line.split("\t", 1)[1].removeprefix("refs/heads/")
+                      for line in out.splitlines() if "\t" in line)
+    here: set[str] = set()
+    for clone in clones:
+        if os.path.isdir(os.path.join(clone, ".git")):
+            listed = _run_git(clone, "for-each-ref", "--format=%(refname:short)",
+                              f"refs/heads/{CONFLICT_PREFIX}*")
+            here.update(b for b in listed.split() if b not in on_forge)
+    return on_forge, sorted(here)
+
+
 def ensure_scan_clone(path: str, url: str, token_env: str = TOKEN_ENV) -> None:
     """Clone (or refresh) a dedicated, LFS-skipped, single-branch-main working
     clone and hard-reset its worktree to fresh origin/main.
@@ -1143,6 +1183,7 @@ def _create_conflict_branch(
     # about LFS content. Run with the smudge on, it asked for an LFS credential nobody has
     # and died halfway through the reset (2026-09-06, the meetings wedge).
     _run_git(path, "checkout", "main")
+    _drop_local_copy(path, branch_name)
     _fetch_main(path, authed_url)
     reset_clean(path)
 

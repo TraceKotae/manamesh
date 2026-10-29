@@ -201,6 +201,33 @@ def test_a_clone_with_debris_where_the_move_writes_branches_the_run_off(tmp_path
 
 
 @pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_the_work_waiting_to_be_merged_is_read_from_gitlab_and_from_the_clone_alone(tmp_path, monkeypatch):
+    # The morning briefing lists the work that waits for Daniel to merge it ([[obsidianai-one-run-per-repo]]):
+    # the branches GitLab holds, and one whose push failed, which only the clone has — so the clone
+    # keeps no copy of a branch GitLab holds, and a branch merged or deleted there leaves the list.
+    monkeypatch.delenv("OBSIDIANAI_GITLAB_TOKEN", raising=False)
+    work, bare = _vault(tmp_path)
+    base = git_ops.head(str(work))
+    _land(work, base, {"vault/a.md": b"one, the first run's\ntwo\nthree\n"})
+    second, _ = _land(work, base, {"vault/a.md": b"one, the second run's\ntwo\nthree\n"})
+    branch = second.conflict_branch
+    assert branch and second.kept_branch is None
+    assert _git(work, "branch", "--list", "ai/*").strip() == ""
+    assert git_ops.open_conflict_branches(str(bare), [str(work)]) == ([branch], [])
+    # a third run of that base while GitLab is gone: its branch stays in the clone alone, and is listed
+    _git(work, "remote", "set-url", "origin", str(tmp_path / "nowhere.git"))
+    third, _ = _land(work, base, {"vault/a.md": b"one, the third run's\ntwo\nthree\n"})
+    kept = third.kept_branch
+    assert not third.success and third.conflict_branch is None and kept.startswith("ai/conflict-")
+    assert f"`{kept}` in the worker's clone" in third.message
+    assert git_ops.open_conflict_branches(str(bare), [str(work), str(tmp_path / "no-clone")]) == ([branch], [kept])
+    _git(bare, "branch", "-D", branch)                     # merged or deleted on GitLab
+    assert git_ops.open_conflict_branches(str(bare), [str(work)]) == ([], [kept])
+    with pytest.raises(git_ops.GitError):                  # unread is a fault, never an empty list
+        git_ops.open_conflict_branches(str(tmp_path / "nowhere.git"), [str(work)])
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
 def test_a_run_lands_through_folders_alone_never_a_link(tmp_path, monkeypatch):
     # handback's commit always took a file this way: through folders that are folders in the run's
     # base and on the clone's disk — a read-only mount's link among what is not — and never over
@@ -335,12 +362,12 @@ def test_a_box_run_end_to_end(tmp_path, monkeypatch, handler):
     text, fetched, taken = ask_claude._run_in_box(
         "the prompt", profile, copy, "c-1", "123e4567-e89b-12d3-a456-426614174000", True, "opus")
     api = _Api()
-    changes, push_note, note = ask_claude._land_box_run(profile, copy, taken, "the message", None, api)
+    changes, push_note, note, parked = ask_claude._land_box_run(profile, copy, taken, "the message", None, api)
     assert "vault/cases/b/b-secret.md" not in seen["names"]          # the case it was not shown
     assert "vault/cases/b/case-b.md" in seen["names"]
     assert text == "done in the box"
     assert sorted(c["path"] for c in changes) == ["a.md", "gone.md", "new.md"]   # as the reply lists them
-    assert push_note is None and api.reindexed == ["research_de"]
+    assert push_note is None and parked is None and api.reindexed == ["research_de"]
     assert _git(bare, "show", "main:vault/a.md") == "a, changed\n"
     assert "vault/gone.md" not in _git(bare, "ls-tree", "-r", "--name-only", "main")
     assert (work / "vault/a.md").read_text() == "a, changed\n" and not (work / "vault/gone.md").exists()

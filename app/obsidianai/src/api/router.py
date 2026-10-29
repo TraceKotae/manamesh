@@ -104,20 +104,23 @@ async def get_pending_job(
     types: str | None = None,
     vaults: str | None = None,
     not_vaults: str | None = None,
-    free_conversations: bool = False,
+    free_repositories: bool = False,
 ) -> JobResponse | None:
     """Oldest pending job. `types` (comma-separated) restricts the claim to
     one worker lane's job types (ADR-0055); omitted keeps the global FIFO.
     `vaults` / `not_vaults` (comma-separated) split the claude lane between the
-    boxed rooms' loops and the container's, and `free_conversations` passes over a
-    conversation with a run of the lane open (ADR-0095 §7; Database.get_pending_job)."""
+    boxed rooms' loops and the container's, and `free_repositories` passes over a
+    job whose repository has a run of the lane open — each vault's repository read
+    from the profiles here (ADR-0095 §7; Database.get_pending_job)."""
     def _list(raw: str | None) -> list[str] | None:
         return [v for v in raw.split(",") if v] if raw is not None else None
 
     type_list = [t for t in types.split(",") if t] if types else None
+    repositories = ({p.id: p.repository for p in _vault_profiles(request)}
+                    if free_repositories else None)
     job = await _db(request).get_pending_job(
         type_list, vaults=_list(vaults), not_vaults=_list(not_vaults),
-        free_conversations=free_conversations,
+        repositories=repositories,
     )
     if job is None:
         return Response(status_code=204)
@@ -630,6 +633,8 @@ async def get_conversation(conv_id: str, request: Request) -> ConversationRespon
     if conv is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
     messages = await db.get_conversation_messages(conv_id)
+    last_turn = await db.get_last_turn_result(conv_id) or {}
+    parked = last_turn.get("parked")
     return ConversationResponse(
         id=conv.id,
         created_at=conv.created_at,
@@ -638,6 +643,7 @@ async def get_conversation(conv_id: str, request: Request) -> ConversationRespon
         vault_id=conv.vault_id,
         claude_session_id=conv.claude_session_id,
         model=conv.model,
+        last_turn_parked=parked if isinstance(parked, dict) else None,
         messages=[
             MessageResponse(
                 id=m.id,

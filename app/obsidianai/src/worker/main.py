@@ -205,9 +205,10 @@ def main() -> None:
     set_usage_gate(usage_gate)
 
     # The boxed rooms' loops (ADR-0095 §7): their runs happen in the agent's box, up to BOX_LOOPS at
-    # once, one at a time within a conversation — a message for a conversation whose run is still
-    # open waits behind it, and no other. The launcher's socket holds the same ceiling, with the
-    # self-test's box beside them (hosts/msa2/obsidianai-box.nix `maxBoxes`).
+    # once, one at a time per repository — a job whose repository has a run open, a room's or a
+    # headless lane's, waits behind it, and no other (Daniel, 2026-10-28: "repo"). The launcher's
+    # socket holds the same ceiling, with the self-test's box beside them
+    # (hosts/msa2/obsidianai-box.nix `maxBoxes`).
     boxed = boxed_vaults(profiles)
     box_threads = []
     for n in range(1, BOX_LOOPS + 1) if boxed else ():
@@ -216,7 +217,7 @@ def main() -> None:
             target=polling_loop,
             args=(Bee1Client(settings.bee1_api_url), settings, profiles, HANDLERS, _shutdown),
             kwargs={"usage_gate": usage_gate, "job_types": CLAUDE_LANE_TYPES, "lane": f"box-{n}",
-                    "vaults": boxed, "free_conversations": True},
+                    "vaults": boxed, "one_per_repository": True},
             daemon=True,
         )
         thread.start()

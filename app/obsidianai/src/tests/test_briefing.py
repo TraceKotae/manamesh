@@ -53,6 +53,7 @@ _stub(
     file_landed_at=lambda *a, **k: None,
     head=lambda *a, **k: "base",
     land_run=lambda *a, **k: None,
+    open_conflict_branches=lambda *a, **k: ([], []),
 )
 
 import recording_scan  # noqa: E402
@@ -151,10 +152,11 @@ class _Client:
         return True
 
 
-def _config():
+def _config(profiles=()):
     return SimpleNamespace(
         tts_url="http://tts:8000",
         quartz_base_url="https://vault.manamesh.org", claude_code_path="claude",
+        get_vault_profiles=lambda: list(profiles),
     )
 
 
@@ -410,3 +412,77 @@ def test_assemble_survives_tts_failure(tmp_path, monkeypatch):
     assert (work / "vault" / "Briefing" / f"{date}.md").exists()
     assert not client.audio
     assert "audio unavailable" in client.notifications[0][0]
+
+
+# ---------------------------------------------------------------------------
+# the work waiting to be merged ([[obsidianai-one-run-per-repo]])
+# ---------------------------------------------------------------------------
+
+
+def _vault_profile(id, name, repo, tmp):
+    return VaultProfile(id=id, display_name=name, git_url=f"https://gitlab.manamesh.org/campaigns/{repo}.git",
+                        worker_vault_path=str(tmp / id / "work"), index_path=str(tmp / id / "index"),
+                        system_prompt_file="p.md", box_paths=["vault"])
+
+
+def test_the_vaults_section_lists_each_repository_s_waiting_work_and_says_what_it_could_not_read(
+        tmp_path, monkeypatch):
+    # Daniel, 2026-10-29 (D1 "a)"): the open conflict branches are listed in the morning briefing.
+    profiles = [_vault_profile("daily", "Daily", "obsidianbuddy", tmp_path),
+                _vault_profile("research_de", "Research DE", "research-de", tmp_path),
+                _vault_profile("meetings", "Meeting Minutes", "meeting-minutes", tmp_path),
+                _vault_profile("briefing", "Morning Briefing", "obsidianbuddy", tmp_path),
+                _vault_profile("pirates", "Pirate Campaign", "pirate-campaign", tmp_path)]
+    asked = []
+
+    def branches(url, clones, token_env=None):
+        asked.append((url, clones, token_env))
+        if "meeting-minutes" in url:
+            raise RuntimeError("git ls-remote … failed (rc=128)")
+        return {"obsidianbuddy": (["ai/conflict-20261003-101010"], []),
+                "research-de": ([], ["ai/conflict-20261028-090000-abc1234"]),
+                "pirate-campaign": ([], [])}[url.rsplit("/", 1)[1].removesuffix(".git")]
+    monkeypatch.setattr(briefing, "open_conflict_branches", branches)
+    section = briefing._vaults_section(profiles)
+    # one read a repository, every clone of it named, with the token every vault is read with
+    assert [(u.rsplit("/", 1)[1], len(c), t) for u, c, t in asked] == [
+        ("obsidianbuddy.git", 2, "OBSIDIANAI_GITLAB_TOKEN"), ("research-de.git", 1, "OBSIDIANAI_GITLAB_TOKEN"),
+        ("meeting-minutes.git", 1, "OBSIDIANAI_GITLAB_TOKEN"), ("pirate-campaign.git", 1, "OBSIDIANAI_GITLAB_TOKEN")]
+    assert asked[0][1] == [str(tmp_path / "daily" / "work"), str(tmp_path / "briefing" / "work")]
+    assert section.split("\n") == [
+        "# Vault changes to merge",
+        "",
+        "- Daily: a change from October 3 could not go onto main — [merge it on GitLab]"
+        "(https://gitlab.manamesh.org/campaigns/obsidianbuddy/-/merge_requests/new"
+        "?merge_request%5Bsource_branch%5D=ai%2Fconflict-20261003-101010).",
+        "- Research DE: a change from October 28 could not go onto main and never reached GitLab; "
+        "the worker's clone keeps it, on ai/conflict-20261028-090000-abc1234.",
+        "- Meeting Minutes: I couldn't read its branches this morning, so a change there may be missing "
+        "from this list.",
+    ]
+    # the link's text alone is spoken
+    assert "https://" not in briefing.strip_for_speech(section)
+
+
+def test_no_vaults_section_when_every_repository_was_read_and_none_waits(tmp_path, monkeypatch):
+    monkeypatch.setattr(briefing, "open_conflict_branches", lambda *a, **k: ([], []))
+    assert briefing._vaults_section([_vault_profile("daily", "Daily", "obsidianbuddy", tmp_path)]) is None
+    assert briefing._vaults_section([]) is None
+    assert briefing._branch_day("ai/conflict-20261003-101010-abc1234") == " from October 3"
+    assert briefing._branch_day("ai/conflict-nodate") == ""
+    assert briefing._branch_day("ai/conflict-20261399-101010") == ""
+
+
+def test_assemble_puts_the_waiting_work_in_the_note(tmp_path, monkeypatch):
+    date = "2026-10-30"
+    work, payload = _seed_assemble(tmp_path, date)
+    _quiet_sync(monkeypatch)
+    monkeypatch.setattr(briefing, "_speak_and_deliver", lambda *a, **k: True)
+    monkeypatch.setattr(briefing, "open_conflict_branches",
+                        lambda *a, **k: (["ai/conflict-20261029-120000-abc1234"], []))
+    result = briefing.handle_briefing_assemble(
+        {"id": "a1", "payload": payload}, _Client(), _config([_profile(tmp_path)]), _profile(tmp_path))
+    note = (work / "vault" / "Briefing" / f"{date}.md").read_text()
+    assert note.index("# Email") < note.index("# Vault changes to merge")
+    assert "- Morning Briefing: a change from October 29 could not go onto main" in note
+    assert result["sections"] == ["email", "vaults"]

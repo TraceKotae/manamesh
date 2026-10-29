@@ -787,6 +787,9 @@ def test_a_real_conflict_still_branches_the_work_off_and_names_the_note(cloned_r
     assert git_ops.unpushed_commits(str(work)) == 0 and _clean_on_main(work)   # local main == the forge's
     assert (work / "vault" / "index.md").read_text() == "# home (theirs)\n"
     assert not (work / "vault" / "fine.md").exists()
+    # the forge holds the branch, so the clone keeps no copy (git_ops.open_conflict_branches)
+    assert _branches(work) == ["main"]
+    assert git_ops.open_conflict_branches(str(bare), [str(work)]) == ([res.conflict_branch], [])
 
 
 @pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
@@ -1141,6 +1144,9 @@ def test_conflict_branch_return_to_main_resets_and_sweeps(monkeypatch):
     res = git_ops._create_conflict_branch("/clone", "https://AUTH@host/x.git", changes=[])
     assert res.success is False and res.conflict_branch.startswith("ai/conflict-")
     assert [a[0] for a in calls if a[0] in ("fetch", "reset", "clean")] == ["fetch", "reset", "clean"]
+    # pushed, the branch is the forge's: back on main, the clone's copy goes before the sweep
+    assert calls.index(("checkout", "main")) < calls.index(("branch", "-D", res.conflict_branch)) \
+        < [a[0] for a in calls].index("fetch")
 
 
 @pytest.mark.skipif(not _HAS_GIT, reason="git not installed")

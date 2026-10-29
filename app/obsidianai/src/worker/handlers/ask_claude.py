@@ -54,9 +54,10 @@ STOPPED_TEXT_CHARS = 16_000
 # open, ADR-0095 §7): what its end adds — the commit, the fetched lines — goes under this line.
 NOTHING_AFTER = "Nothing more after the answer above — the run is over."
 
-# One lock a clone (ADR-0095 §7): runs happen up to three at once, conversations of one vault among
-# them, and everything they do to their vault's clone — the sync, the case isolation, the tree page,
-# the prompt, the copy, the landing — happens under it; the run itself does not.
+# One lock a clone: everything a run does to its vault's clone — the sync, the case isolation, the
+# tree page, the prompt, the copy, the landing — happens under it; the run itself does not. The
+# boxed loops never run two jobs of one repository at once (ADR-0095 §7, lane_loop.repository_held),
+# so in the service it is never waited on; it keeps the clone whole should this handler be called so.
 _CLONE_LOCKS: dict[str, threading.Lock] = {}
 _CLONE_LOCKS_GUARD = threading.Lock()
 
@@ -174,7 +175,7 @@ def handle_ask_claude(
         # commit: it redraws it from this run's push, seconds later. The run lands what was
         # taken from what it handed back, on the main it was shown.
         _put_tree_back(profile)
-        vault_changes, push_note, box_note = _land_box_run(
+        vault_changes, push_note, box_note, parked = _land_box_run(
             profile, copy, taken, user_text, mode, api_client,
         )
         for src in box_sources:          # the run's attachments, now in the vault or let go by it
@@ -191,7 +192,7 @@ def handle_ask_claude(
     return _format_result(
         response_text, vault_changes, vault_context,
         fetched_urls, push_note, mode,
-        model_used=model_used, fable_room=fable_room,
+        model_used=model_used, fable_room=fable_room, parked=parked,
     )
 
 
@@ -302,11 +303,12 @@ def _land_box_run(
     user_text: str,
     mode: str | None,
     api_client: Bee1Client,
-) -> tuple[list[dict], str | None, str | None]:
+) -> tuple[list[dict], str | None, str | None, dict | None]:
     """What a boxed run handed back, landed under the clone's lock: a commit on the main the run was
     shown, put onto main by git's three-way merge and pushed (git_ops.land_run). Returns the changes
-    as the reply lists them, a line for the push when it did not simply land, and the line naming what
-    was not taken."""
+    as the reply lists them, a line for the push when it did not simply land, the line naming what
+    was not taken, and the work main could not take when it waits on a branch — the room's next turn
+    is told (the job's result, `parked`)."""
     vault_path = str(profile.worker_vault_path)
     commit_msg = f"AI: plan for {user_text[:50]}" if mode == "plan" else f"AI: {user_text[:50]}"
     push_result, refused = land_run(
@@ -327,7 +329,12 @@ def _land_box_run(
             api_client.trigger_reindex(vault_id=profile.id)
         except Exception:
             logger.warning("Failed to trigger reindex")
-    return vault_changes, push_note, not_taken_note(taken)
+    parked = None
+    branch = push_result.conflict_branch or push_result.kept_branch
+    if branch:
+        parked = {"branch": branch, "on_gitlab": bool(push_result.conflict_branch),
+                  "files": [c["path"] for c in vault_changes], "said": push_result.message}
+    return vault_changes, push_note, not_taken_note(taken), parked
 
 
 def _webfetch_urls(stream_text: str) -> list[str]:
@@ -496,6 +503,8 @@ def _build_prompt(
         )
     )
     is_first_turn = claude_session_id is None or not has_prior_assistant
+    # The last turn's work that main could not take (the api's `last_turn_parked`): this turn is told.
+    not_landed = (conversation or {}).get("last_turn_parked")
 
     if is_first_turn and not claude_session_id:
         claude_session_id = str(uuid.uuid4())
@@ -541,17 +550,19 @@ def _build_prompt(
             system_prompt, conversation, vault_context, user_text,
             entity_index_text=entity_index_text,
             plan_mode=(mode == "plan"),
+            not_landed=not_landed,
         )
     else:
         # Resume: skip Sonnet extraction + FTS5 search entirely.
         recent_paths = get_recent_notes(vault_path, limit=5)
         vault_context = [{"path": p} for p in recent_paths]
-        prompt_text = assemble_resume_prompt(vault_context, user_text)
+        prompt_text = assemble_resume_prompt(vault_context, user_text, not_landed=not_landed)
 
     logger.info(
-        "Assembled %s prompt for vault %s: %d chars, %d context notes",
+        "Assembled %s prompt for vault %s: %d chars, %d context notes%s",
         "first-turn" if is_first_turn else "resume",
         profile.id, len(prompt_text), len(vault_context),
+        f", told of the last turn's work on {not_landed.get('branch')}" if not_landed else "",
     )
 
     return prompt_text, vault_context, claude_session_id, is_first_turn, mode
@@ -598,12 +609,15 @@ def _format_result(
     *,
     model_used: str | None = None,
     fable_room: bool = False,
+    parked: dict | None = None,
 ) -> dict:
     """Build the result dict, applying plan-mode prefixes and the push note.
 
     A Fable room's result carries the footer facts (ADR-0051): the router
     renders "⚡ Fable week: N%" on every reply there, plus the forced-to-opus
     note when the 95% guard overrode the room's choice. Opus rooms carry none.
+    The run's work that waits on a branch is `parked`: the api hands it to the
+    conversation's next turn (Database.get_last_turn_result).
     """
     plan_file = None
     if mode == "plan":
@@ -629,6 +643,8 @@ def _format_result(
     }
     if plan_file:
         result["plan_file"] = plan_file
+    if parked:
+        result["parked"] = parked
 
     if model_used is not None:
         result["model_used"] = model_used

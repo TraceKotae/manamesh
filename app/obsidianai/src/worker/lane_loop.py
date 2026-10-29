@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from contextlib import contextmanager
 
 from vault_profiles import get_profile_by_id
 
@@ -19,6 +20,36 @@ logger = logging.getLogger(__name__)
 # between runs, at most once a minute — `!end` is not in a hurry, and a run of the conversation
 # that is still open makes the box refuse until it is over.
 BOX_ENDS_EVERY_S = 60
+
+# The repositories the boxed loops' runs hold, each for a whole job (ADR-0095 §7): the queue never
+# hands out a second run of one repository, and this keeps it so should it ever do — the second
+# waits here, and says so.
+_REPOSITORIES: dict[str, threading.Lock] = {}
+_HOLDERS: dict[str, str] = {}
+_REPOSITORIES_GUARD = threading.Lock()
+
+
+@contextmanager
+def repository_held(profile, job_id: str):
+    """The profile's repository, held while the job runs. A wait here is a fault of the queue's,
+    named in the journal with the job that holds it."""
+    repository = profile.repository
+    with _REPOSITORIES_GUARD:
+        lock = _REPOSITORIES.setdefault(repository, threading.Lock())
+        holder = _HOLDERS.get(repository)
+    if not lock.acquire(blocking=False):
+        logger.error("Job %s (vault %s) waits for repository %s, which job %s holds: the queue handed "
+                     "out a second run of one repository (ADR-0095 §7)",
+                     job_id, profile.id, repository, holder or "?")
+        lock.acquire()
+    with _REPOSITORIES_GUARD:
+        _HOLDERS[repository] = job_id
+    try:
+        yield
+    finally:
+        with _REPOSITORIES_GUARD:
+            _HOLDERS.pop(repository, None)
+        lock.release()
 
 
 def polling_loop(
@@ -33,7 +64,7 @@ def polling_loop(
     lane: str = "claude",
     vaults: tuple[str, ...] | None = None,
     not_vaults: tuple[str, ...] | None = None,
-    free_conversations: bool = False,
+    one_per_repository: bool = False,
     drain_ends=None,
 ) -> None:
     """Serial job-processing loop for ONE lane (ADR-0055, ADR-0087).
@@ -47,12 +78,12 @@ def polling_loop(
     gate pauses claude-lane work.
 
     The claude lane is several such loops (ADR-0095 §7): the boxed vaults'
-    (`vaults`), each passing over a conversation that has a run open
-    (`free_conversations`) — so as many conversations are answered at once as
-    there are such loops, one run at a time within each; and the container's,
-    which takes a job of any other vault (`not_vaults`) — one no profile names,
-    failed by name below, since every profile runs in the box — and calls
-    `drain_ends` between its looks.
+    (`vaults`), each passing over a job whose repository has a run open and
+    holding its job's repository while it runs (`one_per_repository`) — so as many
+    repositories are worked at once as there are such loops, one run at a time in
+    each, whichever profile writes it; and the container's, which takes a job of
+    any other vault (`not_vaults`) — one no profile names, failed by name below,
+    since every profile runs in the box — and calls `drain_ends` between its looks.
 
     Each claimed job carries a `vault_id`. The dispatcher resolves it to
     a VaultProfile from the configured list and passes the profile to the
@@ -70,7 +101,7 @@ def polling_loop(
                 except Exception:
                     logger.exception("Asking the box to end conversations failed; next time")
             job = client.get_pending_job(job_types, vaults=vaults, not_vaults=not_vaults,
-                                         free_conversations=free_conversations)
+                                         free_repositories=one_per_repository)
             if job is None:
                 shutdown.wait(config.poll_interval)
                 continue
@@ -112,7 +143,11 @@ def polling_loop(
                 client.fail_job(job_id, f"Unknown job type: {job_type}")
                 continue
 
-            result = handler(job, client, config, profile)
+            if one_per_repository:
+                with repository_held(profile, job_id):
+                    result = handler(job, client, config, profile)
+            else:
+                result = handler(job, client, config, profile)
             client.complete_job(job_id, result)
             logger.info("Completed job %s (lane=%s)", job_id, lane)
 

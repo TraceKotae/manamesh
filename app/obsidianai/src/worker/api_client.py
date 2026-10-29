@@ -17,12 +17,12 @@ class Bee1Client:
         self, types: tuple[str, ...] | None = None, *,
         vaults: tuple[str, ...] | None = None,
         not_vaults: tuple[str, ...] | None = None,
-        free_conversations: bool = False,
+        free_repositories: bool = False,
     ) -> dict | None:
         """Oldest pending job, restricted to `types` when given — each worker
         lane polls with its own job-type set (ADR-0055) — and, for the claude
         lane's loops, to `vaults` or away from `not_vaults`, passing over a
-        conversation whose run is still open (ADR-0095 §7)."""
+        job whose repository has a run open (ADR-0095 §7)."""
         params = {}
         if types:
             params["types"] = ",".join(types)
@@ -30,8 +30,8 @@ class Bee1Client:
             params["vaults"] = ",".join(vaults)
         if not_vaults:
             params["not_vaults"] = ",".join(not_vaults)
-        if free_conversations:
-            params["free_conversations"] = "true"
+        if free_repositories:
+            params["free_repositories"] = "true"
         params = params or None
         try:
             resp = self.session.get(

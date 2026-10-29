@@ -129,7 +129,7 @@ def test_the_sync_line_reaches_the_reply_ahead_of_the_push_line(monkeypatch):
     monkeypatch.setattr(ask_claude, "_copy_for_box", _copy)
     monkeypatch.setattr(ask_claude, "_run_in_box", lambda *a, **k: ("The answer.", [], Taken()))
     monkeypatch.setattr(ask_claude, "_land_box_run",
-                        lambda *a, **k: ([], "ℹ️ Pushed to main, on top of 1 change(s).", None))
+                        lambda *a, **k: ([], "ℹ️ Pushed to main, on top of 1 change(s).", None, None))
     client = types.SimpleNamespace(get_conversation=lambda conv_id: {"model": "opus"})
     job = {"id": "j1", "conversation_id": "c1", "payload": {"text": "hello"}}
     out = ask_claude.handle_ask_claude(
@@ -157,7 +157,7 @@ def test_the_tree_page_is_drawn_for_the_run_and_put_back_before_the_commit(monke
     monkeypatch.setattr(ask_claude, "_run_in_box",
                         lambda *a, **k: order.append("run") or ("The answer.", [], Taken()))
     monkeypatch.setattr(ask_claude, "_land_box_run",
-                        lambda *a, **k: order.append("commit") or ([], None, None))
+                        lambda *a, **k: order.append("commit") or ([], None, None, None))
     client = types.SimpleNamespace(get_conversation=lambda conv_id: {"model": "opus"})
     job = {"id": "j1", "conversation_id": "c1", "payload": {"text": "hello"}}
     config = types.SimpleNamespace(claude_code_path="claude", quartz_base_url="")
@@ -305,27 +305,27 @@ def test_a_landing_that_delivered_stranded_commits_says_so(monkeypatch):
     """No new edits this turn, but an earlier push GitLab never received left a
     commit behind: the run's landing still pushes, and the reply says what landed."""
     monkeypatch.setattr(ask_claude, "land_run", lambda *a, **k: (types.SimpleNamespace(
-        success=True, pushed_pending=1, rebased=0, committed=False,
+        success=True, pushed_pending=1, rebased=0, committed=False, conflict_branch=None, kept_branch=None,
         message="Pushed to main, including 1 earlier change(s) an unreachable GitLab had left behind",
         changes=[{"action": "create", "path": "vault/test.md"}],
     ), []))
     reindexed = {}
     api = types.SimpleNamespace(trigger_reindex=lambda **k: reindexed.setdefault("v", k["vault_id"]))
-    changes, note, not_taken = ask_claude._land_box_run(_vaulted(), _copy(), Taken(), "hi", None, api)
+    changes, note, not_taken, parked = ask_claude._land_box_run(_vaulted(), _copy(), Taken(), "hi", None, api)
     assert changes == [{"action": "create", "path": "test.md"}]
-    assert "earlier change" in note and reindexed["v"] == "daily" and not_taken is None
+    assert "earlier change" in note and reindexed["v"] == "daily" and not_taken is None and parked is None
 
 
 def test_a_landing_on_top_of_someone_elses_work_says_so(monkeypatch):
     """main moved while the run worked: its work was put on top of it and landed
     ([[obsidianai-push-rebase]]). The reply says so; a landing that simply landed says nothing."""
-    landed = dict(success=True, pushed_pending=0, committed=True,
+    landed = dict(success=True, pushed_pending=0, committed=True, conflict_branch=None, kept_branch=None,
                   changes=[{"action": "create", "path": "vault/test.md"}])
     api = types.SimpleNamespace(trigger_reindex=lambda **k: None)
     monkeypatch.setattr(ask_claude, "land_run", lambda *a, **k: (types.SimpleNamespace(
         rebased=2, message="Pushed to main, on top of 2 change(s) made elsewhere while I worked",
         **landed), []))
-    _changes, note, _ = ask_claude._land_box_run(_vaulted(), _copy(), Taken(), "hi", None, api)
+    _changes, note, _, _parked = ask_claude._land_box_run(_vaulted(), _copy(), Taken(), "hi", None, api)
     assert note == "ℹ️ Pushed to main, on top of 2 change(s) made elsewhere while I worked."
     monkeypatch.setattr(ask_claude, "land_run", lambda *a, **k: (types.SimpleNamespace(
         rebased=0, message="Pushed to main", **landed), []))
@@ -334,15 +334,37 @@ def test_a_landing_on_top_of_someone_elses_work_says_so(monkeypatch):
 
 def test_a_landing_gitlab_did_not_take_is_said(monkeypatch):
     monkeypatch.setattr(ask_claude, "land_run", lambda *a, **k: (types.SimpleNamespace(
-        success=False, pushed_pending=0, rebased=0, committed=True, conflict_branch=None,
+        success=False, pushed_pending=0, rebased=0, committed=True, conflict_branch=None, kept_branch=None,
         message="I couldn't reach GitLab to save this (Could not connect to server). "
                 "Your changes are committed here and will be pushed with the next request.",
         changes=[{"action": "create", "path": "vault/test.md"}],
     ), []))
     api = types.SimpleNamespace(trigger_reindex=lambda **k: pytest.fail("no reindex on a failed push"))
-    changes, note, _ = ask_claude._land_box_run(_vaulted(), _copy(), Taken(), "hi", None, api)
+    changes, note, _, parked = ask_claude._land_box_run(_vaulted(), _copy(), Taken(), "hi", None, api)
     assert changes == [{"action": "create", "path": "test.md"}]
     assert note.startswith("I couldn't reach GitLab")
+    assert parked is None              # committed here, and pushed with the next request: nothing waits
+
+
+@pytest.mark.parametrize("on_gitlab", [True, False])
+def test_a_landing_whose_work_waits_on_a_branch_hands_it_to_the_next_turn(monkeypatch, on_gitlab):
+    """Work main could not take waits on a branch — GitLab's, or the clone's alone when its push
+    failed — and the job's result names it, so the conversation's next turn is told
+    ([[obsidianai-one-run-per-repo]]; the api's `last_turn_parked`)."""
+    branch = "ai/conflict-20261029-101500-abc1234"
+    said = f"I couldn't push to main: `vault/test.md` changed there while I worked. I've saved my changes to branch `{branch}`."
+    monkeypatch.setattr(ask_claude, "land_run", lambda *a, **k: (types.SimpleNamespace(
+        success=False, pushed_pending=0, rebased=0, committed=False,
+        conflict_branch=branch if on_gitlab else None, kept_branch=None if on_gitlab else branch,
+        message=said, changes=[{"action": "modify", "path": "vault/test.md"}],
+    ), []))
+    api = types.SimpleNamespace(trigger_reindex=lambda **k: pytest.fail("no reindex on a failed push"))
+    changes, note, _, parked = ask_claude._land_box_run(_vaulted(), _copy(), Taken(), "hi", None, api)
+    assert note == said
+    assert parked == {"branch": branch, "on_gitlab": on_gitlab, "files": ["test.md"], "said": said}
+    result = ask_claude._format_result("The answer.", changes, [], [], note, None, parked=parked)
+    assert result["parked"] == parked
+    assert "parked" not in ask_claude._format_result("The answer.", [], [], [], None, None)
 
 
 # --- a stopped run ([[obsidianai-long-runs]]) ----------------------------------------

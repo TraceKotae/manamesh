@@ -13,8 +13,9 @@ the *add-a-source recipe*.
 ~07:05 email_digest ── refetch ids READ-ONLY → the mail into the agent's BOX as data →
         NO-NETWORK agent (the gateway its only door) writes briefing/sections/<date>/email.md
         ── chains <date>__briefing.json (same commit + direct enqueue)
-~07:10 briefing_assemble ── merges sections → vault/Briefing/<date>.md (deterministic;
-        repo CI publishes) ── AI call #2: English SPOKEN SCRIPT (German items translated,
+~07:10 briefing_assemble ── merges sections + the vaults' open conflict branches (read from
+        GitLab then) → vault/Briefing/<date>.md (deterministic; repo CI publishes) ── AI call #2:
+        English SPOKEN SCRIPT (German items translated,
         times/numbers untouchable, falls back to the raw strip on failure) ── tts
         target=briefing format=opus → /tank/media/briefings/<date>_morning-briefing.opus ──
         MSC3245 VOICE MESSAGE + text ping → the daily room
@@ -43,6 +44,19 @@ briefing/sections/<date>/<source>.md        # <date> = YYYY-MM-DD, <source> = [a
 - Same-day rewrite = overwrite the file (idempotent).
 - Sections render in `SECTION_ORDER` (worker/handlers/briefing.py), unknown stems
   alphabetically after — **a new producer is included with zero assembler change**.
+
+### The assembler's own section: vault changes to merge
+
+One section is no source's file. At assembly the worker lists the assistant's work that waits for
+Daniel to merge it: every vault repository's open `ai/conflict-*` branches — GitLab's, read with
+`ls-remote`, each with a link to its merge request form, and any a worker clone alone keeps because
+its push failed — as `# Vault changes to merge`, stem `vaults`, after the sources
+(`_vaults_section` in `worker/handlers/briefing.py`). A repository it could not read is named in
+the section, never skipped; with every repository read and nothing open there is no section, and a
+branch leaves it once merged or deleted on GitLab. It is the worker's and not a Kestra flow, the
+rule below, because the worker already holds the token that reads every vault and a flow would
+need a new one (Daniel, 2026-10-29: *"morning briefing is a good place so a)"*;
+[[obsidianai-one-run-per-repo]]).
 
 ### Adding a DETERMINISTIC source (weather, Todoist…)
 

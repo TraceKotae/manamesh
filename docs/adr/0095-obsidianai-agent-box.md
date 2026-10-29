@@ -34,6 +34,17 @@
   commands of ours, and only the Research room's prompt names them (Daniel: *"D6 every box is
   fine."*); the two ride the press at their release tags, nothing moved by hand (his D5 question,
   and the agent's answer his *"go"* followed). Session 27 of [[obsidianai-agent-sandbox]].
+- Amended: 2026-10-29 — §7: runs happen one at a time per repository, whichever profile writes it —
+  daily's rooms and the morning briefing write obsidianbuddy, dnd's rooms and the DM analysis
+  avernus-dm-vault — so every run starts from what the one before it wrote, and git's merge no longer
+  decides between two runs' notes (Daniel, 2026-10-28: *"hmm leaning towards "serial per repository"
+  if im being honest."*, its key *"repo"*; 2026-10-29: *"D0 yes thats still my call."*). It reverses
+  his call of session 29, two runs of one vault put onto main by git's three-way merge (*"as
+  recommended"*). A room's message held behind another conversation's run gets a line in its room
+  naming that run (*"yes"*), and the line stays (D2 *"a)"*); work that still lands on a conflict
+  branch, because an edit from Obsidian or SilverBullet moved main under a run, reaches the room's
+  next turn, and the open branches are listed in the morning briefing (D1 *"a)"*). Session 33 of
+  [[obsidianai-agent-sandbox]].
 - Deciders: Daniel
 - Amends, as the build lands: [0030](0030-obsidianai-assistant.md) (where the agent runs, its
   token, its tools, safe-curl), [0055](0055-obsidianai-transcription-lane.md) (rooms in parallel),
@@ -137,9 +148,10 @@ the subscription, and everything it reads goes to Anthropic (ADR-0030).
    that does not finish leaves its worktree parked with its conversation, deleted with it; nothing
    of it is committed.
 
-7. **Runs.** One at a time within a conversation, in parallel across conversations and lanes,
-   three boxes at most (*"Agree as recommeded"*). The worker posts each answer as it arrives; a
-   message for a conversation whose run is still open waits behind it. A run may stay open on a
+7. **Runs.** One at a time per repository, whichever profile writes it (amended 2026-10-29), in
+   parallel across repositories, three boxes at most (*"Agree as recommeded"*). The worker posts each
+   answer as it arrives; a job whose repository has a run open waits behind it, and a room's message
+   held behind another conversation's run is told so in its room. A run may stay open on a
    background command for 60 minutes after its first answer, and every run keeps the 4-hour
    ceiling; the launcher's clock enforces both, since the CLI takes no shorter limit. This amends
    ADR-0055's one claude lane when it lands.
@@ -408,3 +420,25 @@ the subscription, and everything it reads goes to Anthropic (ADR-0030).
   guest carries, so a press that moves either tool into drawing or linting otherwise reds its own
   merge request; and the box's row, whose self-test lays out a small diagram inside bubblewrap in a
   real box and is refused once one of its shapes has moved.
+- **§7's one run per repository — session 33, 2026-10-29** ([[obsidianai-one-run-per-repo]]). The
+  queue offers a boxed job only while no other job of its repository runs: the api reads each vault's
+  repository from the profiles (`VaultProfile.repository`, the `git_url` as one key), and the check
+  and the pick are one SQL statement with ties by the row's order, so a claim cannot slip a second run
+  of one repository past it; the job's own conversation and vault always count. The worker holds the
+  repository for the whole job (`lane_loop.repository_held`), so two runs of one repository never
+  overlap even should the queue err, and a wait there is logged as an error naming the job that holds
+  it. A clone is one profile's: the profiles file refuses two naming one. The backend looks every five
+  seconds for a room's message held behind another conversation's run and posts one line into its
+  room naming that run — a room by its title, linked; a headless lane by its name; a run that has
+  answered and is finishing a command it left running, said so (`src/bot/waiting.py`). A run's work
+  on an `ai/conflict-*` branch is named in its job's result (`parked`), the api hands it to the
+  conversation's next turn (`last_turn_parked`), whose prompt carries a `<previous_turn_not_landed>`
+  block — the branch, where it is, the files, what the reply said — and every room's prompt says to
+  tell Daniel and make the changes again only when he asks. A clone keeps no copy of a branch GitLab
+  holds, so a branch there is one whose push failed; the morning briefing's assembly lists every
+  repository's open branches — GitLab's, each with a link to its merge request form, and those kept in
+  a clone alone — and names a repository it could not read. That section is the worker's own, not a
+  Kestra source as the runbook's deterministic ones are: the worker already holds the token that reads
+  every vault, and a flow would need a new one. Its failure signals: the hold's error in the worker's
+  journal, and `checks.obsidianai-tests`, where the queue's, the hold's, the waiting line's, the next
+  turn's and the list's tests each went red once on a planted fault before the merge.

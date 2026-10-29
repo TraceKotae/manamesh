@@ -105,8 +105,19 @@ lane is several loops, split by vault** (since 2026-10-24, ADR-0095 §7; `src/wo
 every vault's agent runs in the agent's box since the cutover (2026-10-25), and the boxed vaults get
 three loops of their own; the container's loop runs no agent any more — it asks the box to delete
 ended conversations' storage (below), and fails by name a job of a vault no profile names. **Up to
-three conversations are answered at once**, one run at a time within each: a message for a conversation whose
-run is still open waits behind it, and no other does (a voice render of the last answer holds nothing).
+three runs at once, one at a time per repository** (since 2026-10-29, session 33 of
+[[obsidianai-agent-sandbox]]; Daniel: *"repo"*): a job whose repository has a run open waits behind
+it — another room's of the same vault, or a headless lane's that writes the same repository, as the
+morning briefing writes daily's obsidianbuddy and the DM analysis dnd's avernus-dm-vault — and no
+other does (a voice render of the last answer holds nothing), so every run starts from what the one
+before it wrote. The api reads each vault's repository from the profiles (`VaultProfile.repository`)
+and checks and picks in one statement; the worker holds the repository for the whole job
+(`lane_loop.repository_held`) and logs an error naming both jobs should it ever wait there. A run that
+answered and stays open on a command it left running holds its repository up to the 60-minute
+backstop, and any run up to the 4-hour ceiling. **A room's message held behind another conversation's
+run is told so in its room**, once, by a line naming that run — the room by its title, linked, or the
+lane by its name — which stays in the room (`src/bot/waiting.py`; Daniel, 2026-10-29: *"a)"*). A
+profile's clone is its own: the profiles file refuses two naming one.
 A headless lane's jobs share one conversation (`rec-<vault>`), so the loops run each lane one job at a
 time, in its order — the briefing's assembly after its email section. The launcher's socket admits those three
 and the self-test's box (`maxBoxes`), and the gate holds the two together; a turn that still meets a full
@@ -138,12 +149,18 @@ lists what was committed, and older history is out of the agent's reach (*"D2 a)
 files under `vault/` and the root `CLAUDE.md`** — never a link, a nested `.git`, `.claude/`,
 `.mcp.json`, anything under `.obsidian/`, the tree page, or a file of a case the run was not shown —
 (`src/worker/claude/handback.py`), and lands them as a commit on the main the run was shown, which
-git's three-way merge puts onto main (`land_run` in `src/worker/vault/git_ops.py`): two conversations
-of one vault can run at once, so another run's work may have landed meanwhile — a run whose changes
-touch the same lines as that one's goes to an `ai/conflict-*` branch of its own and the reply says so,
-as a push that lost its race always has; one on top of it says that too (`ℹ️ … on top of N change(s)
-made elsewhere`). Everything a boxed run does to the clone — the sync, the case isolation, the tree
-page, the prompt, the copy, the landing — happens under the clone's lock; the run itself does not. What a run left that was not taken is named in the reply
+git's three-way merge puts onto main (`land_run` in `src/worker/vault/git_ops.py`). Runs of one
+repository take turns, so main moves under a run only by an edit from elsewhere — Daniel's Obsidian or
+SilverBullet, silverbullet-sync's tree commits — and a run whose changes touch the same lines goes to
+an `ai/conflict-*` branch of its own and the reply says so, as a push that lost its race always has;
+one put on top says that too (`ℹ️ … on top of N change(s) made elsewhere`). **Work on a conflict
+branch is followed up** (session 33): the job's result names it (`parked`), the room's next turn is
+told — a `<previous_turn_not_landed>` block before its message, and `_base.md` has the agent say so
+and make the changes again only when Daniel asks — and the morning briefing lists every vault's open
+branches, each with a link to its merge request form (`docs/runbook-briefing.md`). A clone keeps no
+copy of a branch GitLab holds, so one in a clone is a branch whose push failed. Everything a boxed run
+does to the clone — the sync, the case isolation, the tree page, the prompt, the copy, the landing —
+happens under the clone's lock; the run itself does not. What a run left that was not taken is named in the reply
 (`⚠️ Not taken from this run: …`); its fetches come from squid's log (`🌐 Fetched:`, `⛔ Refused:` for
 squid's own refusals; https shows the host, or the URL a WebFetch named). A run that did not finish
 commits nothing; its copy stays parked on msa2 until the room ends. **An answer the run stays open
@@ -605,7 +622,11 @@ scanner, the worker's start:
   when `main` moved again after the third rebase, or when GitLab says no on its own
   (`! [remote rejected]` — a hook, a protected branch; never retried), the work is parked on
   `ai/conflict-<stamp>` and local `main` goes back to the forge's. The reply names why — the
-  notes that clash, or GitLab's own words — and the branch.
+  notes that clash, or GitLab's own words — and the branch. Once GitLab holds the branch the clone
+  drops its own copy, so a conflict branch in a clone is one whose push failed (a run's commit main
+  never held is kept there when GitLab is gone). A chat room's next turn is told what did not land,
+  and the morning briefing lists every open one until it is merged or deleted on GitLab
+  (session 33 of [[obsidianai-agent-sandbox]]).
 - **It never reached GitLab.** The commit stays on local `main`, the reply says so, and the next
   request — or the worker's next start — pushes it (`origin/main..HEAD` is the clone's own
   record; `pull()` fetches into that ref, a successful push moves it).

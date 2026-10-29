@@ -38,6 +38,13 @@ ALIAS_PREFIX = "obsidianai-"
 ALIAS_SPACE_SUFFIX = "-space"
 
 
+def repository_key(git_url: str) -> str:
+    """A repository's URL as one key: GitLab's paths are case-blind, and a trailing slash or
+    `.git` names the same repository."""
+    key = git_url.strip().lower().rstrip("/")
+    return key.removesuffix(".git").rstrip("/")
+
+
 def _check_sparse_exclude(v: list[str]) -> list[str]:
     """Validate sparse-exclude entries: non-empty, no '..' traversal (the
     worktree must never be escaped). Shared by VaultProfile and ReadOnlyMount."""
@@ -303,6 +310,13 @@ class VaultProfile(BaseModel):
             return self.worker_vault_path / self.content_subdir
         return self.worker_vault_path
 
+    @property
+    def repository(self) -> str:
+        """The repository this profile writes, one key for every profile that names it: daily and
+        the briefing write obsidianbuddy, dnd and the DM analysis avernus-dm-vault. A run holds
+        it from start to end (ADR-0095 §7: one run at a time per repository)."""
+        return repository_key(self.git_url)
+
     def content_rel(self, repo_rel: str) -> str | None:
         """A clone-relative path as the agent (and the published site) sees it —
         relative to content_subdir; None when the path lies outside it."""
@@ -436,9 +450,19 @@ def _load_from_yaml(path: Path) -> list[VaultProfile]:
     seen_ids: set[str] = set()
     seen_rooms: set[str] = set()
     seen_slugs: set[str] = set()
+    seen_clones: dict[str, str] = {}
     for p in profiles:
         if p.id in seen_ids:
             raise ValueError(f"duplicate vault profile id: {p.id!r}")
+        # A clone is one profile's: a run holds its profile's repository (ADR-0095 §7), and that
+        # covers the clone only while no other profile works in it — under another repository's hold.
+        clone = str(p.worker_vault_path)
+        if clone in seen_clones:
+            raise ValueError(
+                f"profiles {seen_clones[clone]!r} and {p.id!r} name one clone {clone!r}: "
+                "each profile works in a clone of its own"
+            )
+        seen_clones[clone] = p.id
         # matrix_room_id is optional (the bot self-provisions and fills it at
         # runtime). Only pinned, non-None values are checked for the strict
         # 1:1 binding — two profiles still cannot share an explicit room. The

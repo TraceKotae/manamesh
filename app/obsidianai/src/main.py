@@ -11,6 +11,7 @@ from fastapi import FastAPI
 
 from api.router import health_router, router
 from bot.matrix_bot import MatrixBot
+from bot.waiting import waiting_loop
 from config import Settings
 from db.database import Database
 from vault.indexer import VaultIndexer
@@ -167,6 +168,7 @@ async def lifespan(app: FastAPI):
     app.state.bot = bot
     bot_task = None
     cleanup_task = None
+    waiting_task = None
     index_task = None
     try:
         await bot.start()
@@ -197,6 +199,10 @@ async def lifespan(app: FastAPI):
 
         cleanup_task = asyncio.create_task(_cleanup_loop())
 
+        # A room's message held behind another conversation's run of its repository is told so in
+        # its room, once (bot/waiting.py, ADR-0095 §7). After the bot's first sync, like the indexing.
+        waiting_task = asyncio.create_task(waiting_loop(db, bot, vault_profiles))
+
         # Deferred startup indexing — blocks on bot.first_sync, so it can't
         # lose the sidecar race. Same setting gates it as the lifespan-time
         # indexing it replaces. (No bot ⇒ no proof-of-mesh ⇒ no reindex: the
@@ -225,6 +231,12 @@ async def lifespan(app: FastAPI):
         cleanup_task.cancel()
         try:
             await cleanup_task
+        except asyncio.CancelledError:
+            pass
+    if waiting_task:
+        waiting_task.cancel()
+        try:
+            await waiting_task
         except asyncio.CancelledError:
             pass
     if bot_task:
