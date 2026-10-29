@@ -53,7 +53,16 @@
 # in two homes (here and nixci's runner config), drifted 19 days unseen, and the day the
 # press moved it eleven jobs died at gitlab-runner's own shell probe with `shell not
 # found`: the volume is a snapshot of the first image that mounted it and hid the moved
-# image's /nix — an image that keeps
+# image's /nix — an image that keeps nothing under the mount is the fix, and the volume is
+# now a cache the box creates non-empty, roots per pipeline (flake-check below) and collects
+# weekly (nixci's forge-gate-nix-gc). kestra-validate and authentik-walk keep their own
+# images: each is a pod's image, lockstep with its recipe, and carries no /nix. Jobs must
+# carry tags: [nix] — the runner record is untagged-off. Every job runs under a 12 GiB
+# docker memory cap, two jobs wide (nixci !35, 2026-09-04: fewer, bigger jobs for the press
+# era; the bot era ran five slots at 3g, then 5g — [[gate-realisation-memory]]'s Log has the
+# history). A NEW JOB CLASS HEAVIER THAN FLAKE-CHECK dies at that cap, red and re-runnable,
+# by design — before adding one, re-measure and raise the cap in nixci's forge-runners.nix,
+# not here.
 # ⚠ THE IMAGE CARRIES busybox, bash AND nix — NOTHING ELSE. Every other binary a job
 # shells out to comes from `nix shell --inputs-from . nixpkgs#<tool>`, and that is a claim
 # about EVERY job, including the ones that rarely run. Two did not obey it and nobody
@@ -62,16 +71,10 @@
 # 2026-09-04 and 2026-09-05 — so the first MR that did found them broken (127, and a
 # swallowed read that became a wrong verdict). When enumerating what an image must carry,
 # enumerate the DORMANT consumers too; the always-on jobs are the ones that already told you.
-# nothing under the mount is the fix, and the volume is now a cache the box creates
-# non-empty, roots per pipeline (flake-check below) and collects weekly (nixci's
-# forge-gate-nix-gc). kestra-validate and authentik-walk keep their own images: each is a
-# pod's image, lockstep with its recipe, and carries no /nix. Jobs must carry tags: [nix]
-# — the runner record is untagged-off. Every job runs under a 12 GiB docker memory
-# cap, two jobs wide (nixci !35, 2026-09-04: fewer, bigger jobs for the press era; the
-# bot era ran five slots at 3g, then 5g — [[gate-realisation-memory]]'s Log has the
-# history). A NEW JOB CLASS HEAVIER THAN
-# FLAKE-CHECK dies at that cap, red and re-runnable, by design — before adding
-# one, re-measure and raise the cap in nixci's forge-runners.nix, not here.
+# nix itself is one: it runs `git` to fetch a git input — estate-lib (ADR-0096) — and the
+# volume hid that while it held the source, until the weekly collection would have cleared
+# it ([[gate-git-input-fetch]]). So a job that evaluates the flake puts git on its PATH
+# before anything else, and flake-check fetches every git input into an empty store.
 #
 # TOOL DISCIPLINE: every nix invocation resolves nixpkgs from THIS repo's flake.lock
 # via `--inputs-from .` — never the flake registry. ENFORCED since 2026-08-17 by
@@ -198,6 +201,15 @@ variables:
 # a commit changes, so that no admin station has to evaluate one. Keep nix's own output in
 # this log: quieted or piped away, every landing awaits all three boxes and says the gate's
 # record is unread.
+# ⚠ GIT FIRST, AND EVERY GIT INPUT FETCHED COLD (2026-10-28, [[gate-git-input-fetch]]). nix runs
+# `git` to fetch a git input and the image has none (header), so the job puts this repo's
+# gitMinimal on PATH before it evaluates anything. The volume usually holds estate-lib's source
+# and then nothing fetches it — until nixci's Monday collection clears it, and the next press that
+# moves the pin would go red here. So the job fetches every git input of flake.lock into an EMPTY
+# store, with the nix and PATH the check runs with, and names each one: a gate that cannot fetch
+# its inputs reds in the merge request, not after a collection. The four Pi repos' gates carry
+# the same lines. The result is one string on purpose: `nix eval` prints a failed element of a
+# LIST inline as «error: …» and exits 0 (measured, nix 2.34.9).
 flake-check:
   extends: .gate-job
   stage: gate
@@ -206,6 +218,13 @@ flake-check:
     - |
       nix_latest=$(nix build --no-link --print-out-paths --inputs-from . 'nixpkgs#nixVersions.latest^out')
       "$nix_latest/bin/nix" --version
+      git_minimal=$(nix build --no-link --print-out-paths --inputs-from . 'nixpkgs#gitMinimal^out')
+      export PATH="$git_minimal/bin:$PATH"
+      "$nix_latest/bin/nix" --store "$(mktemp -d)" eval --raw --impure --expr '
+        let git = builtins.filter (n: (n.locked.type or "") == "git")
+              (builtins.attrValues (builtins.fromJSON (builtins.readFile ./flake.lock)).nodes);
+        in "git inputs fetched into an empty store: ${toString (builtins.length git)}\n"
+           + builtins.concatStringsSep "" (map (n: "  ${n.locked.url} ${n.locked.rev} ${(builtins.fetchTree (removeAttrs n.locked [ "dir" ])).narHash}\n") git)'
       "$nix_latest/bin/nix" flake check --print-build-logs
       echo "flake-check memory.peak: $(cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo unread) bytes"
     # A root per pipeline for the closures this check just built, so nixci's weekly
