@@ -41,7 +41,9 @@
   if im being honest."*, its key *"repo"*; 2026-10-29: *"D0 yes thats still my call."*). It reverses
   his call of session 29, two runs of one vault put onto main by git's three-way merge (*"as
   recommended"*). A room's message held behind another conversation's run gets a line in its room
-  naming that run (*"yes"*), and the line stays (D2 *"a)"*); work that still lands on a conflict
+  naming that run (*"yes"*), which goes with the ⏳ when the answer comes (first kept, D2 *"a)"*;
+  then, having seen it: *"I actually think we can remove them however once we get an answer? similar
+  how the ack emojis are handled."*); work that still lands on a conflict
   branch, because an edit from Obsidian or SilverBullet moved main under a run, reaches the room's
   next turn, and the open branches are listed in the morning briefing (D1 *"a)"*). Session 33 of
   [[obsidianai-agent-sandbox]].
@@ -430,7 +432,10 @@ the subscription, and everything it reads goes to Anthropic (ADR-0030).
   it. A clone is one profile's: the profiles file refuses two naming one. The backend looks every five
   seconds for a room's message held behind another conversation's run and posts one line into its
   room naming that run — a room by its title, linked; a headless lane by its name; a run that has
-  answered and is finishing a command it left running, said so (`src/bot/waiting.py`). A run's work
+  answered and is finishing a command it left running, said so (`src/bot/waiting.py`); the line's
+  event is kept in the job's payload, which marks the message told across a restart, and the answer —
+  at the run's end, while it stays open, or as a failure — takes it away with the ⏳ (the second
+  landing of the session). A run's work
   on an `ai/conflict-*` branch is named in its job's result (`parked`), the api hands it to the
   conversation's next turn (`last_turn_parked`), whose prompt carries a `<previous_turn_not_landed>`
   block — the branch, where it is, the files, what the reply said — and every room's prompt says to

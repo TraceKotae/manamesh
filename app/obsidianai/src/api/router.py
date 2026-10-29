@@ -95,6 +95,14 @@ async def _safe_redact(bot, event_id: str | None, room_id: str | None) -> None:
         logger.warning("Failed to redact ack message %s", event_id)
 
 
+async def _redact_waiting_line(bot, job, room_id: str | None) -> None:
+    """The line that told a room its message waited behind another conversation's run
+    (bot/waiting.py) goes with the ⏳ when the answer comes (Daniel, 2026-10-29: "I actually
+    think we can remove them however once we get an answer? similar how the ack emojis are
+    handled.")."""
+    await _safe_redact(bot, json.loads(job.payload).get("wait_event_id"), room_id)
+
+
 # --- Jobs ---
 
 
@@ -316,6 +324,7 @@ async def _complete_ask_claude(job, body, request, db, bot, ack_event_id) -> Non
     send to Matrix."""
     room_id = await _room_for_job(request, job)
     await _safe_redact(bot, ack_event_id, room_id)
+    await _redact_waiting_line(bot, job, room_id)
 
     response_text = body.result.get("response_text", "")
     vault_changes = body.result.get("vault_changes")
@@ -508,6 +517,7 @@ async def fail_job(job_id: str, body: JobFailRequest, request: Request) -> dict:
     bot = _bot(request)
     ack_event_id = json.loads(job.payload).get("ack_event_id")
     await _safe_redact(bot, ack_event_id, room_id)
+    await _redact_waiting_line(bot, job, room_id)
 
     # Headless recording jobs have no room (room_id is None): a failure stays in
     # recording-jobs/pending/ and the scanner re-enqueues / escalates, so there
@@ -550,6 +560,7 @@ async def post_answer(job_id: str, body: JobAnswerRequest, request: Request) -> 
         logger.exception("Failed to send the answer job %s posted while its run stays open", job.id)
         return {"posted": False}
     await _safe_redact(bot, json.loads(job.payload).get("ack_event_id"), room_id)
+    await _redact_waiting_line(bot, job, room_id)
     await db.create_message(
         conversation_id=job.conversation_id,
         role="assistant",

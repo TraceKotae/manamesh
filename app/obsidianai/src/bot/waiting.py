@@ -5,9 +5,13 @@ Runs happen one at a time per repository: the queue offers a job only while no o
 repository runs (db/database.py `get_pending_job`), whichever profile writes it — daily's rooms and
 the morning briefing share obsidianbuddy, dnd's and the DM analysis share avernus-dm-vault. A room's
 message held that way gets one line in its room naming the run it waits behind: a room's by its
-title, a headless lane's by its name (Daniel, 2026-10-28: "yes"). The line stays in the room — true
-when it is written, and the room keeps why its answer came late (Daniel, 2026-10-29: "a)"). A
-message waiting behind its own conversation's run, or for a free box, gets none, as before.
+title, a headless lane's by its name (Daniel, 2026-10-28: "yes"). It is told once — the line's event
+is kept in the job's payload beside its ⏳ (Database.mark_waiting_told), which a restart of the
+backend keeps too — and the line goes with the ⏳ when the answer comes (api/router.py; Daniel,
+2026-10-29, having seen it: "I actually think we can remove them however once we get an answer?
+similar how the ack emojis are handled."). It names the run open when the message was held, not
+the queue ahead ("no i dont think i need the entire queue."). A message waiting behind its own
+conversation's run, or for a free box, gets none, as before.
 
 One loop in the backend looks every few seconds (main.py), so every way a room's job is made — a
 message, a file, a voice message's transcript, a new room's first message — is covered in one place.
@@ -15,6 +19,7 @@ message, a file, a voice message's transcript, a new room's first message — is
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from datetime import datetime, timezone
 
@@ -34,9 +39,9 @@ def _when(stamp: str | None) -> datetime | None:
         return None
 
 
-async def held_behind(db, profiles) -> tuple[list[tuple], set[str]]:
-    """Each room message the queue holds behind another conversation's run of its repository, with
-    the run that started first; and the ids of every room message still waiting."""
+async def held_behind(db, profiles) -> list[tuple]:
+    """Each room message the queue holds behind another conversation's run of its repository and
+    whose room was not told yet, with the run that started first."""
     lanes_of_their_own = set(TRANSCRIBE_LANE_TYPES) | set(SPEECH_LANE_TYPES)
     running = [j for j in await db.get_jobs("processing") if j.type not in lanes_of_their_own]
     waiting = await db.get_jobs("pending", ["ask_claude"])
@@ -47,11 +52,13 @@ async def held_behind(db, profiles) -> tuple[list[tuple], set[str]]:
 
     held = []
     for job in waiting:
+        if "wait_event_id" in json.loads(job.payload or "{}"):
+            continue                                        # told already
         ahead = [r for r in running
                  if repo(r.vault_id) == repo(job.vault_id) and r.conversation_id != job.conversation_id]
         if ahead:
             held.append((job, min(ahead, key=lambda r: r.picked_up_at or "")))
-    return held, {j.id for j in waiting}
+    return held
 
 
 async def waiting_line(db, profiles, run, now: datetime | None = None) -> str:
@@ -78,35 +85,27 @@ async def waiting_line(db, profiles, run, now: datetime | None = None) -> str:
     return f"⏳ Waiting behind {who}{since} — one run at a time per repository."
 
 
-async def tell_waiting(db, bot, profiles, told: set[str]) -> set[str]:
-    """One line into the room of each message newly held behind another conversation's run.
-    Returns the ids told that are still waiting — a message is told once."""
-    held, waiting = await held_behind(db, profiles)
-    told = told & waiting
-    for job, run in held:
-        if job.id in told:
-            continue
-        told.add(job.id)
+async def tell_waiting(db, bot, profiles) -> None:
+    """One line into the room of each message newly held behind another conversation's run, its
+    event kept in the job's payload: a message is told once, and its answer takes the line away."""
+    for job, run in await held_behind(db, profiles):
         conv = await db.get_conversation(job.conversation_id)
         room = conv.matrix_room_id if conv else None
-        if not room:
-            continue
-        line = await waiting_line(db, profiles, run)
-        if await bot.send_message(line, room):
+        event = await bot.send_message(await waiting_line(db, profiles, run), room) if room else None
+        await db.mark_waiting_told(job.id, event)
+        if event:
             logger.info("Job %s waits behind job %s of its repository; its room is told", job.id, run.id)
         else:
             logger.warning("Job %s waits behind job %s, and its room could not be told", job.id, run.id)
-    return told
 
 
 async def waiting_loop(db, bot, profiles, every: float = WAITING_EVERY_S) -> None:
     """The backend's look (main.py): from the bot's first sync on, every `every` seconds. A look
     that fails is named in the journal and the next one comes as usual."""
     await bot.first_sync.wait()
-    told: set[str] = set()
     while True:
         try:
-            told = await tell_waiting(db, bot, profiles, told)
+            await tell_waiting(db, bot, profiles)
         except Exception:
             logger.exception("Telling held messages' rooms failed; next time")
         await asyncio.sleep(every)

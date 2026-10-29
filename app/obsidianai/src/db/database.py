@@ -485,6 +485,16 @@ class Database:
         rows = await self.db.execute_fetchall(sql + " ORDER BY created_at ASC, rowid ASC", tuple(args))
         return [_row_to_job(r) for r in rows]
 
+    async def mark_waiting_told(self, job_id: str, event_id: str | None) -> None:
+        """A held message's room was told what it waits behind (bot/waiting.py): the line's event,
+        in the job's payload beside its ⏳ ack, for the answer to take away with it. "" when the
+        line could not be sent — told all the same, once."""
+        await self.db.execute(
+            "UPDATE jobs SET payload=json_set(payload, '$.wait_event_id', ?) WHERE id=?",
+            (event_id or "", job_id),
+        )
+        await self.db.commit()
+
     async def get_last_turn_result(self, conversation_id: str) -> dict | None:
         """The result of a conversation's last finished turn — its newest ask_claude job that is
         done or failed (a failed one has none) — or None."""

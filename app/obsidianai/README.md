@@ -116,8 +116,12 @@ and checks and picks in one statement; the worker holds the repository for the w
 answered and stays open on a command it left running holds its repository up to the 60-minute
 backstop, and any run up to the 4-hour ceiling. **A room's message held behind another conversation's
 run is told so in its room**, once, by a line naming that run — the room by its title, linked, or the
-lane by its name — which stays in the room (`src/bot/waiting.py`; Daniel, 2026-10-29: *"a)"*). A
-profile's clone is its own: the profiles file refuses two naming one.
+lane by its name — which goes with the ⏳ when the answer comes (`src/bot/waiting.py`; Daniel,
+2026-10-29: *"I actually think we can remove them however once we get an answer? similar how the ack
+emojis are handled."*). The line's event is kept in the job's payload beside the ⏳'s, so a restart of
+the backend does not tell a message twice. It names the run open when the message was held, not the
+queue ahead (*"no i dont think i need the entire queue."*). A profile's clone is its own: the profiles
+file refuses two naming one.
 A headless lane's jobs share one conversation (`rec-<vault>`), so the loops run each lane one job at a
 time, in its order — the briefing's assembly after its email section. The launcher's socket admits those three
 and the self-test's box (`maxBoxes`), and the gate holds the two together; a turn that still meets a full

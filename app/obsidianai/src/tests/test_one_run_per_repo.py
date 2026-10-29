@@ -8,6 +8,7 @@ block the next turn's prompt carries, with the rule every room's prompt gives fo
 """
 import asyncio
 import importlib.util
+import json
 import logging
 import os
 import sys
@@ -82,10 +83,10 @@ def test_a_room_s_message_held_behind_another_conversation_s_run_of_its_reposito
             read_aloud = await _room(db, "research_de", "Read aloud", "!aloud:m")
             speak = await db.create_job(read_aloud.id, "speak_reply", {"text": "x"}, vault_id="research_de")
             await db.claim_job(speak.id)
-            pairs, waiting = await held_behind(db, PROFILES)
+            pairs = await held_behind(db, PROFILES)
+            # not its own conversation's message, not another repository's, not the briefing's (no room)
             assert [(j.id, r.id) for j, r in pairs] == [(held.id, running.id)]
-            assert waiting == {held.id, own.id, free.id}          # a room's messages; the briefing has no room
-            assert headless.id not in waiting
+            assert {own.id, free.id, headless.id}.isdisjoint(j.id for j, _ in pairs)
     _run(go())
 
 
@@ -98,7 +99,7 @@ def test_a_daily_room_s_message_held_behind_the_morning_briefing(tmp_path):
             await db.claim_job(briefing.id)
             room = await _room(db, "daily", "Groceries", "!groc:m")
             held = await db.create_job(room.id, "ask_claude", {"text": "1"}, vault_id="daily")
-            pairs, _ = await held_behind(db, PROFILES)
+            pairs = await held_behind(db, PROFILES)
             assert [(j.id, r.id) for j, r in pairs] == [(held.id, briefing.id)]
             line = await waiting_line(db, PROFILES, pairs[0][1])
             assert line.startswith("⏳ Waiting behind the Morning Briefing, started just now")
@@ -129,7 +130,7 @@ def test_the_line_names_the_room_its_age_and_an_answer_already_given(tmp_path):
     _run(go())
 
 
-def test_each_held_message_s_room_is_told_once(tmp_path, caplog):
+def test_each_held_message_s_room_is_told_once_and_a_restart_does_not_tell_it_again(tmp_path, caplog):
     caplog.set_level("INFO", logger="bot.waiting")
 
     async def go():
@@ -138,20 +139,20 @@ def test_each_held_message_s_room_is_told_once(tmp_path, caplog):
             other = await _room(db, "daily", "Groceries", "!groc:m")
             run = await db.create_job(garden.id, "ask_claude", {"text": "1"}, vault_id="daily")
             await db.claim_job(run.id)
-            held = await db.create_job(other.id, "ask_claude", {"text": "2"}, vault_id="daily")
+            held = await db.create_job(other.id, "ask_claude", {"text": "2", "ack_event_id": "$ack"}, vault_id="daily")
             bot = _Bot()
-            told = await tell_waiting(db, bot, PROFILES, set())
-            assert told == {held.id} and len(bot.sent) == 1
+            await tell_waiting(db, bot, PROFILES)
+            assert len(bot.sent) == 1
             assert bot.sent[0][0] == "!groc:m" and "[Garden plan]" in bot.sent[0][1]
-            told = await tell_waiting(db, bot, PROFILES, told)
-            assert len(bot.sent) == 1                                 # once
+            # the line's event beside the ack, for the answer to take away; the payload stays whole
+            assert json.loads((await db.get_job(held.id)).payload) == {
+                "text": "2", "ack_event_id": "$ack", "wait_event_id": "$event"}
+            await tell_waiting(db, bot, PROFILES)                   # once …
+            await tell_waiting(db, _Bot(), PROFILES)                # … and a restarted backend knows it
+            assert len(bot.sent) == 1
             second = await db.create_job(other.id, "ask_claude", {"text": "3"}, vault_id="daily")
-            told = await tell_waiting(db, bot, PROFILES, told)
-            assert len(bot.sent) == 2 and told == {held.id, second.id}
-            await db.complete_job(run.id, {})                        # the run is over: nothing more said,
-            await db.claim_job(held.id)                              # and what started leaves the told set
-            told = await tell_waiting(db, bot, PROFILES, told)
-            assert told == {second.id} and len(bot.sent) == 2
+            await tell_waiting(db, bot, PROFILES)
+            assert len(bot.sent) == 2 and "wait_event_id" in json.loads((await db.get_job(second.id)).payload)
             assert sum("its room is told" in r.getMessage() for r in caplog.records) == 2
     _run(go())
 
@@ -163,13 +164,63 @@ def test_a_room_that_could_not_be_told_is_named_in_the_journal_once(tmp_path, ca
             other = await _room(db, "daily", "Groceries", "!groc:m")
             run = await db.create_job(garden.id, "ask_claude", {"text": "1"}, vault_id="daily")
             await db.claim_job(run.id)
-            await db.create_job(other.id, "ask_claude", {"text": "2"}, vault_id="daily")
+            held = await db.create_job(other.id, "ask_claude", {"text": "2"}, vault_id="daily")
             bot = _Bot(ok=False)
-            told = await tell_waiting(db, bot, PROFILES, set())
-            await tell_waiting(db, bot, PROFILES, told)
+            await tell_waiting(db, bot, PROFILES)
+            await tell_waiting(db, bot, PROFILES)
             assert len(bot.sent) == 1
+            assert json.loads((await db.get_job(held.id)).payload)["wait_event_id"] == ""   # nothing to take away
             assert sum(r.levelno == logging.WARNING and "could not be told" in r.getMessage()
                        for r in caplog.records) == 1
+    _run(go())
+
+
+class _RedactingBot(_Bot):
+    def __init__(self):
+        super().__init__()
+        self.redacted = []
+
+    async def redact_message(self, event_id, room_id):
+        self.redacted.append((event_id, room_id))
+
+
+def test_the_answer_takes_the_line_away_with_its_ack(tmp_path):
+    # Daniel, 2026-10-29, having seen the lines live: "I actually think we can remove them however
+    # once we get an answer? similar how the ack emojis are handled." — the answer at the run's end,
+    # an answer the run stays open after, and a failure each take both away.
+    from api import router
+    from api.schemas import JobAnswerRequest, JobCompleteRequest, JobFailRequest
+
+    async def go():
+        async with _fresh_db(tmp_path) as db:
+            bot = _RedactingBot()
+            state = types.SimpleNamespace(db=db, bot=bot, vault_profiles=PROFILES,
+                                          settings=types.SimpleNamespace(quartz_base_url="", silverbullet_spaces={}))
+            request = types.SimpleNamespace(app=types.SimpleNamespace(state=state))
+            room = await _room(db, "daily", "Groceries", "!groc:m")
+
+            async def held_job():
+                job = await db.create_job(room.id, "ask_claude", {"text": "q", "ack_event_id": "$ack"},
+                                          vault_id="daily")
+                await db.mark_waiting_told(job.id, "$wait")
+                await db.claim_job(job.id)
+                return job
+            job = await held_job()
+            await router.complete_job(job.id, JobCompleteRequest(result={"response_text": "done"}), request)
+            assert bot.redacted == [("$ack", "!groc:m"), ("$wait", "!groc:m")]
+            bot.redacted.clear()
+            job = await held_job()
+            await router.post_answer(job.id, JobAnswerRequest(text="started"), request)
+            assert bot.redacted == [("$ack", "!groc:m"), ("$wait", "!groc:m")]
+            bot.redacted.clear()
+            job = await held_job()
+            await router.fail_job(job.id, JobFailRequest(error="stopped"), request)
+            assert bot.redacted == [("$ack", "!groc:m"), ("$wait", "!groc:m")]
+            bot.redacted.clear()
+            plain = await db.create_job(room.id, "ask_claude", {"text": "q", "ack_event_id": "$ack"}, vault_id="daily")
+            await db.claim_job(plain.id)                            # a message that never waited: its ack alone
+            await router.complete_job(plain.id, JobCompleteRequest(result={"response_text": "done"}), request)
+            assert bot.redacted == [("$ack", "!groc:m")]
     _run(go())
 
 
