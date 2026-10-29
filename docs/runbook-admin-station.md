@@ -89,7 +89,9 @@ section is written for nixsurfer, and nixmain differs only in names.
 **What is inside:** `~/.ssh` (the admin key that is root on all eight boxes), `~/.config/glab-cli`
 (both forge tokens), `~/.config/gh` (the GitHub CLI token — github.com deploys nothing on the
 estate, but a merge to nixsurfer's or megbook's `main` updates that laptop),
-`/var/lib/netbird-mesh` (the mesh identity) and the Nextcloud app password.
+`/var/lib/netbird-mesh` (the mesh identity), the Nextcloud app password and, since 2026-10-29,
+KWallet (`~/.local/share/kwalletd`: Brave's cookie key and the Nextcloud desktop client's login —
+nixsurfer's ADR-0028).
 With it closed the tablet has **no mesh, no SSH and no forge** — that is the point, and it is why
 the machine still updates itself: the update engine pulls github over HTTPS with a root-owned
 deploy key that was never in the store (its ADR-0003).
@@ -234,7 +236,9 @@ host key was one until 2026-10-01; it left with ADR-0009's amendment of that day
    every machine at once, so log the surviving station's `gh` back in afterwards (on nixsurfer
    with `--insecure-storage`, which keeps the token inside the store — its ADR-0022 §9).
 5. Nothing else. Its YubiKey-opened store is ciphertext without the key, and the estate's
-   secrets never had a copy there.
+   secrets never had a copy there. Its Obsidian vaults are not in the store: the desktop client
+   keeps them on the plain disk (`~/NCRepoSync`, by Daniel's call — nixsurfer's ADR-0028), so
+   whoever has the tablet can read them.
 
 ## Losing a YubiKey
 
