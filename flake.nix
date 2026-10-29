@@ -218,6 +218,17 @@
           inherit (self) nixosConfigurations;
         };
 
+        # The PATH tooth ([[unit-script-set-e-lint]], ci/unit-path.nix): every shell text a
+        # declared service runs — the script NixOS wraps from `script`, an ExecStart script, a
+        # shell's -c string — read from the built systems of the three hosts and their lane-1
+        # containers, each command word resolved on the PATH its unit runs with; those systems are
+        # the three checks above. unit-path-seeds proves its teeth without them.
+        inherit (import ./ci/unit-path.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          inherit (nixpkgs) lib;
+          inherit (self) nixosConfigurations;
+        }) unit-path unit-path-seeds;
+
         # The Env-only overlay's gate tooth ([[service-shape-migrate-nextcloud]], the
         # quarantined 093d015 landing): a derived image inherits ONLY Env from its base
         # (ADR-0075 §Config overlay is Env-only, sharpened 2026-09-01), so a vendor-base
