@@ -197,3 +197,23 @@ the router holding two global addresses, so each is looked at by its interface; 
 its recovery fired by the runbook's drill and were read back from ntfy. The quiet line fires live when
 device SSH goes off in #7. The record: `control/lan/doors.nix`; how it runs:
 `docs/runbook-omada-stats.md`, "The doors watch". Task: [[lan-gear-doors-watch]].)*
+
+*(Amended 2026-10-29 #8 — **the power plugs are reached from Daniel's two desks, through buildpi.**
+Session #17 of [[lan-topology-rework]]. #2 put the plugs on 36, where nothing outside 36 reached
+them; now NixMain and nixsurfer open both plugs' pages from wherever they are, and nothing else on 36
+is reached. The NetBird network `plugs` routes each plug's reserved address alone — `192.168.36.20/32`
+(plug-gear) and `.21/32` (plug-estate) — through buildpi, a box on 36 behind neither plug, with
+masquerade, so a plug sees buildpi's address; one policy, `acc_plugs_tcp`, opens tcp/80 to
+`acc_plugs` under the `acc_baseline` floor — the printers' mold (ADR-0093's amendment, ADR-0013's
+`res_` class). buildpi forwards in both families with FORWARD's policy DROP (ADR-0068 #11): from the
+LAN side it hands on replies alone, from the mesh only what NetBird's filter accepts. **Daniel,
+2026-10-29:** buildpi alone (*"1. buildpi, no second router"*); the two desks, not his phone (*"2.
+nixmain and nixsurfer - no phone (pixel6)"*); both plugs on both (*"3. a"*), though plug-gear's page
+can switch off the network that carries it, after which only its button or its own timer brings it
+back; port 80 alone (*"4. ok port 80"*); and **no failure signal of its own** (*"5. no alert as
+recommended."*): a dead route shows when it is used, buildpi's own rows watch the box, and a row on
+the plugs would give them the say over updates that #6 keeps from the gear. While buildpi is dark the
+pages are too; the way in is then a tunnel through another box on 36 (`control/lan`, "The power
+plugs"). Rejected: a second router — a second box that forwards, for pages used rarely; a proxy on a
+box — a service where the platform already routes. The network: `netbird/networks.tf`; the plugs:
+`control/lan/README.md`. Task: [[lan-power-plugs]].)*

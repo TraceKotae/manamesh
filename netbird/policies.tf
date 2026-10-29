@@ -1507,3 +1507,26 @@ resource "netbird_policy" "acc_printers_h2d_tcp" {
     ]
   }
 }
+
+# ---- the plugs ([[lan-power-plugs]], ADR-0004's amendment #8): both plugs' pages, nothing else on 36 ----
+
+# acc_plugs -> res_plug_gear + res_plug_estate: the two Shelly plugs' pages through buildpi — HTTP on 80,
+# the page and the calls it makes back to the plug (Daniel, 2026-10-29: *"4. ok port 80"*), each call
+# behind the plug's own password. The two open the same port, so one policy (ADR-0013's amendment: one per
+# capability and protocol where the ports are the same). plug-gear's page can switch off the network that
+# carries it — then only its button or its own timer brings it back (control/lan); both plugs on both
+# seats at Daniel's *"3. a"*. Human-facing => the acc_baseline floor.
+resource "netbird_policy" "acc_plugs_tcp" {
+  name                  = "acc_plugs_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "plugs-http"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["80"]
+    bidirectional = false
+    sources       = [netbird_group.acc_plugs.id]
+    destinations  = [netbird_group.res_plug_gear.id, netbird_group.res_plug_estate.id]
+  }
+}

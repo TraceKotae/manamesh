@@ -154,9 +154,16 @@ none does — they run no schedule, script or webhook, and they have no second W
 back on: the fallback is disabled, and the key it held cannot be erased through the API.
 Matter is on, with no fabric and not commissionable.
 
-They are the first members of 36 that run no estate firewall: a box on 36 reaches them,
-nothing outside 36 does (36's switch rule). Managing them from anywhere else is
-[[lan-power-plugs]]'s open part.
+They are the first members of 36 that run no estate firewall: a box on 36 reaches them, and
+from outside 36 only Daniel's two desks do — NixMain and nixsurfer, through buildpi, on
+tcp/80 alone (`netbird/networks.tf`, `acc_plugs_tcp`; ADR-0004 #8). Each opens
+`http://192.168.36.20/` (plug-gear) or `http://192.168.36.21/` (plug-estate) from wherever it
+is and signs in; a plug sees buildpi's address, never the desk's. **plug-gear's page can switch
+off the network that carries it**, and from then on only its button or its own timer (below)
+brings it back. While buildpi is dark the pages are too, and nothing says so (no alert, at
+Daniel's call): the way in is then a tunnel through another box on 36, such as
+`ssh -N -L 8080:192.168.36.21:80 daniel@wallpi` and `http://localhost:8080/` — through
+wallpi on 2026-10-29 the page answered and a call without the password got 401.
 
 **After a power cut both stay off, and the network with them**, and that is intended (Daniel,
 2026-10-16): their power-on state is `off` — the update to 2.1.0 rewrote the old default

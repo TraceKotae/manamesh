@@ -1,4 +1,6 @@
-# netbird/networks.tf — the printers' network (ADR-0093's amendment of 2026-10-17, [[probepi-printing]]):
+# netbird/networks.tf — the estate's NetBird Networks: the printers' here, the plugs' below.
+#
+# The printers' network (ADR-0093's amendment of 2026-10-17, [[probepi-printing]]):
 # the printers on the smart-home Wi-Fi (VLAN 31), reached from Daniel's seats through probepi, the one
 # estate box there. A NetBird Network: each printer one host resource at its DHCP reservation
 # (control/lan, "The printers"), probepi its one router, and who reaches which port is the
@@ -9,7 +11,7 @@
 #   * peer, not peer_groups — one router; a printer behind a dark probepi is unreachable, by design.
 #   * ⚠ a res_* group holds its resource and is never edited in place: provider 0.0.10's group update
 #     sends the resource ids it reads back in a shape its own request cannot carry (netbird/README.md,
-#     "The printers' network").
+#     "The routed networks").
 
 resource "netbird_network" "printers" {
   name        = "printers"
@@ -48,5 +50,46 @@ resource "netbird_network_resource" "printer_h2d" {
   description = "Bambu H2D (00-00-5E-00-53-0B), reserved at .31.5, in LAN-only mode"
   address     = "192.168.31.5/32"
   groups      = [netbird_group.res_printer_h2d.id]
+  enabled     = true
+}
+
+# The plugs' network (ADR-0004's amendment #8, [[lan-power-plugs]]): the two power plugs on
+# HouseWiFi (VLAN 36), reached from Daniel's two desks through buildpi, a box on 36 behind neither
+# plug (control/lan, "The power plugs"). The printers' mold: each plug one host resource at its DHCP
+# reservation, buildpi its one router, and who reaches them is acc_plugs_tcp (policies.tf) — tcp/80,
+# the page and the calls it makes. Nothing else on 36 is routed. The ⚠ above holds for res_plug_* too.
+#
+#   * masquerade = true — 36 knows no way back to the mesh, so a plug sees buildpi's own address.
+#   * peer, not peer_groups — one router (Daniel, 2026-10-29: *"buildpi, no second router"*); while
+#     buildpi is dark the pages are too, and the way in is a tunnel through another box on 36 (control/lan).
+
+resource "netbird_network" "plugs" {
+  name        = "plugs"
+  description = "The two power plugs on HouseWiFi (VLAN 36), routed through buildpi — ADR-0004 #8"
+}
+
+resource "netbird_network_router" "plugs_buildpi" {
+  network_id = netbird_network.plugs.id
+  peer       = data.netbird_peer.buildpi.id # groups.tf
+  masquerade = true
+  metric     = 9999
+  enabled    = true
+}
+
+resource "netbird_network_resource" "plug_gear" {
+  network_id  = netbird_network.plugs.id
+  name        = "plug-gear"
+  description = "Shelly Plug M Gen3 (00-00-5E-00-53-03) powering the network gear, reserved at .36.20"
+  address     = "192.168.36.20/32"
+  groups      = [netbird_group.res_plug_gear.id]
+  enabled     = true
+}
+
+resource "netbird_network_resource" "plug_estate" {
+  network_id  = netbird_network.plugs.id
+  name        = "plug-estate"
+  description = "Shelly Plug M Gen3 (00-00-5E-00-53-02) powering msa2, nas and kopia, reserved at .36.21"
+  address     = "192.168.36.21/32"
+  groups      = [netbird_group.res_plug_estate.id]
   enabled     = true
 }

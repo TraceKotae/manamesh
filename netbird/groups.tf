@@ -1385,3 +1385,29 @@ resource "netbird_group" "acc_printers" {
   ])
   lifecycle { create_before_destroy = true }
 }
+
+# ---- the plugs ([[lan-power-plugs]]): routed from Daniel's two desks through buildpi (networks.tf) ----
+
+# res_plug_<plug> -> one plug's host resource in the `plugs` network: the res_* class above, one per plug,
+# holding that plug alone and no peer — created once and never edited (networks.tf).
+resource "netbird_group" "res_plug_gear" {
+  name = "res_plug_gear"
+  lifecycle { create_before_destroy = true }
+}
+
+resource "netbird_group" "res_plug_estate" {
+  name = "res_plug_estate"
+  lifecycle { create_before_destroy = true }
+}
+
+# acc_plugs -> the plugs' resources: the seats that open the plugs' pages through buildpi. Daniel,
+# 2026-10-29: *"nixmain and nixsurfer - no phone (pixel6)"*. A member receives both plugs' routes, on the
+# policy's port. Declarative membership via the data sources declared above for acc_nextcloud.
+resource "netbird_group" "acc_plugs" {
+  name = "acc_plugs"
+  peers = sort([
+    data.netbird_peer.me_nixsurfer.id, # Daniel's nixsurfer laptop
+    data.netbird_peer.nixmain.id,      # Daniel's NixMain — the first admin station
+  ])
+  lifecycle { create_before_destroy = true }
+}
