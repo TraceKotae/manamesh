@@ -10,7 +10,8 @@ serialization note; the edgewalk lane since 2026-07-15):
 
 - **untagged lane** (`manamesh-ci`, instance-wide): plain jobs that set their own image —
   edgewalk's `tasks-lint` and `golden-smoke`, taskmesh's `test`, ci-smoke, the manual
-  `claude:gate` and `lane:build-probe`. It BUILT the in-house images rootless
+  `claude:gate` and `lane:build-probe`. Since 2026-10-30 it admits `pull_policy: never` too, for
+  edgewalk's `tasks-lint` on `forge-gate:nix` (below). It BUILT the in-house images rootless
   (`moby/buildkit:rootless`) and pushed them to `registry.manamesh.org` until 2026-09-03
   (ADR-0017, amended by ADR-0020); that role retired with the last such image
   ([[registry-machinery-retire]] — the tool images are nix builds, `hosts/msa2/ci-images.nix`).
@@ -30,10 +31,12 @@ serialization note; the edgewalk lane since 2026-07-15):
   spent 5710s re-pulling it on a slow cache.nixos.org day vs the ~100s baseline). Project-scoping +
   the tag keep the warm store OUT of image builds and image builds OUT of the warm store; edgewalk's
   `tasks-lint` and `golden-smoke` deliberately stay untagged on the build lane: the first needs no warm
-  store, and the second stays player-shaped. Edgewalk's CI file holds the lane's image by digest since
-  2026-10-30, because a moved image cannot start on the seeded volume (fired that day);
-  [[edgewalk-nix-volume-seed]] replaces the hold. Reset lever: `docker volume rm edgewalk-nix` (one cold
-  run follows). Edgewalk's `docs/ci.md` "The runner" mirrors this contract.
+  store, and the second stays player-shaped. Since 2026-10-30 this lane admits `pull_policy: never` for
+  `forge-gate:nix`, estate-lib's `gate-image.nix` built from this repo's nixpkgs and loaded by
+  `hosts/msa2/ci-images.nix` ([[edgewalk-nix-volume-seed]]): it keeps nothing under `/nix`, so it can move
+  under the volume, where a moved `nixos/nix` could not start (fired that day). Reset lever:
+  `docker volume rm edgewalk-nix` (one cold run follows). Edgewalk's `docs/ci.md` "The runner" mirrors this
+  contract.
 
 A pure GitOps *consumer* — never in the deploy path; its output into the estate is the published
 site trees (the registry push ended with the build role).

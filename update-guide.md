@@ -267,7 +267,9 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   pipeline is still the proof (it runs on whatever image nixci serves). One job builds
   with another nix: since 2026-09-14 `flake-check` takes manamesh's own
   `nixVersions.latest`, so the press's nixpkgs move moves it ([[gate-realisation-memory]],
-  ADR-0070 §5). The day before,
+  ADR-0070 §5). msa2 loads the same recipe for edgewalk's jobs, estate-lib's `gate-image.nix`, built from
+  THIS repo's nixpkgs, so its image moves with this `flake.lock` and between presses the two boxes' copies
+  can differ ([[edgewalk-nix-volume-seed]]). The day before,
   the walk moved the pinned line once and eleven jobs died with `shell not found`: nixci's
   `/nix` volume was a snapshot of the first image that mounted it and hid the moved image's
   store; now the volume is a cache the box creates non-empty, roots per pipeline and

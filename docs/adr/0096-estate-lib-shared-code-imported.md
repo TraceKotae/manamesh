@@ -26,6 +26,10 @@
   session reads the manual: *"2. A"*.
 - Amended 2026-10-30, in [[one-task-tool]] #3 and #4 — **zaneyos takes the input, and §2's rule means
   configuration** (the fourth Amendment below). Daniel: *"configuration as recommended"*.
+- Amended 2026-10-30, in [[one-task-tool]] #5 — **edgewalk takes the input** (the fifth Amendment below).
+  Daniel: *"I actually meant the goal of having the same taskboard for manamesh, zaneyos and egdewalk"*.
+- Amended 2026-10-30, in [[one-task-tool]] #6 — **the gate's job image and a lane's `/nix` cache volume move
+  here** (the sixth Amendment below). Daniel: *"D1 a)"*.
 
 ## Context
 
@@ -266,3 +270,22 @@ about 20 s: the tool needs nix, and when the store has lost the files, msa2's Gi
 keeps checking its board with the tool it names, so the three repos can run different commits, and nothing says
 when edgewalk's lags. What `tasks/` holds is identical at every pin the three hold today (`git diff`).
 
+## Amendment 2026-10-30 — the gate's job image and a lane's /nix cache volume
+
+Read in [[edgewalk-nix-volume-seed]], before msa2's edgewalk lane took the shape nixci's gate has had since
+2026-09-04. That task's notes, older than this ADR, asked for the recipe as "a manamesh derivation too", and for the
+collector "one unit for the class if a second volume makes it worth generalising": a second copy of each, which §1
+rules out.
+
+**Decision** (Daniel: *"D1 a)"*). `gate-image.nix` and `nix-cache-volume.nix` live in estate-lib, and nixci and
+manamesh hand them their own nixpkgs, volume, tag and runner's unit. The recipe moved as it was: at nixci's pin the
+image is the same derivation from either file, and so are the runner's and the loader's units. The collector moved
+with what a box of several lanes needs: it waits only behind jobs that mount its volume, because on msa2 a long
+transcribe would otherwise hold it and fail its unit; with no root it collects nothing, because a collection there
+would empty the cache; and a read of docker that fails is said. Its units take the volume's name, so nixci's keep
+theirs. The publisher's half, the timer's state and the receipt's age, moved with it (`publisherCheck`).
+
+**Consequences.** This is the first code here that runs as a service of its own on a box, not as a check or a
+publisher's read. A change to the recipe moves every gate at the next press, so estate-lib's gate reads the built
+stream as docker does and refuses an image of store links. msa2's image is built from manamesh's nixpkgs and nixci's
+from nixci's, so between presses the two can differ.

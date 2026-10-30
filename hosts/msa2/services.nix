@@ -1,4 +1,4 @@
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, estate-lib, ... }:
 # Service pods that run on msa2 — one `enable` line per service (ADR-0016).
 # The pod pattern is proven by app/hello; real services land here from Phase 5.2 on.
 # To add one, follow new-service-onboarding.md:
@@ -650,6 +650,11 @@
     # mold, its own name, `quartz:ci`, for the publish jobs that have moved to v5; v4's leaves when
     # the last site has ([[quartz-v4-leaves]]).
     (import ../../app/quartz/image.nix { inherit pkgs; })
+    # forge-gate — the gate's job image ([[edgewalk-nix-volume-seed]], 2026-10-30): estate-lib's recipe,
+    # nixci's gate lanes run the same one, built here from this repo's nixpkgs and loaded as
+    # `forge-gate:nix` for edgewalk's jobs. It keeps nothing under /nix, so it can move under the
+    # lane's volume.
+    (import "${estate-lib}/gate-image.nix" { inherit pkgs; })
   ];
 
   # craig — Phase 8: Craig-the-Discord-recorder, bog-standard upstream in a baked

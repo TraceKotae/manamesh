@@ -50,6 +50,11 @@ check_interval = 3
     # the gitlab sidecar — app/gitlab/compose.yaml). Do NOT enable FF_NETWORK_PER_BUILD.
     network_mode = "manamesh-ci"
 
+    # The store-loaded gate image ([[edgewalk-nix-volume-seed]], 2026-10-30): hosts/msa2/ci-images.nix
+    # docker-loads `forge-gate:nix`, and edgewalk's tasks-lint names it `pull_policy: never` — so
+    # `never` is admitted by name, as on the pipeline lane below; `always` stays every other job's.
+    allowed_pull_policies = ["always", "never"]
+
     # Caps so a build can't starve co-resident GitLab on msa2 (32c / 91 GiB).
     cpus = "8"
     memory = "8g"
@@ -111,8 +116,8 @@ check_interval = 3
   limit = 1                # serial among itself — wall-clock parity with the measured baselines
 
   [runners.docker]
-    # Floor only — every edgewalk job sets image: itself (nixos/nix / debian); same pinned
-    # ref as the other lanes so all three bump together.
+    # Floor only — every edgewalk job on this lane names its image itself; same pinned ref as
+    # the other lanes so all three bump together.
     image = "moby/buildkit:rootless@sha256:f68752a5a94acfcdad2d07867b7075601a421638e17fc5f28efc1c814d0c4f89"  # tracked: rootless
     privileged = false
     # Parity with the other lanes (nix's build sandbox wants user-ns/clone freedom; the
@@ -132,6 +137,10 @@ check_interval = 3
     # next job re-seeds, one cold run). Growth ≈ one ~2.5GB closure per edgewalk
     # flake-lock bump. Backup-EXEMPT re-seedable cache (README §Backup).
     volumes = ["edgewalk-nix:/nix"]
+    # The store-loaded gate image ([[edgewalk-nix-volume-seed]], 2026-10-30), the pipeline lane's
+    # `never` for the same reason: hosts/msa2/ci-images.nix loads `forge-gate:nix`, which keeps
+    # nothing under /nix, and a missing load fails the job by name.
+    allowed_pull_policies = ["always", "never"]
     # Same caps as the build lane — the edgewalk baselines were measured under these.
     cpus = "8"
     memory = "8g"

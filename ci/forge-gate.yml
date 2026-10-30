@@ -45,7 +45,7 @@
 # decision, 2026-08-08 — delta-only substitution; a wiped volume just means one cold
 # run). NO `image:` in this file since 2026-09-04 ([[gate-image-nix-cache]]): every job
 # runs in the runner's OWN default image, `forge-gate:nix` — a nix build of nixci's
-# nixpkgs (its modules/gate-image.nix: static busybox, bash and nix copied OUTSIDE /nix,
+# nixpkgs (estate-lib's gate-image.nix: static busybox, bash and nix copied OUTSIDE /nix,
 # no store layers) docker-loaded on that box at every converge — so the image's nix
 # version has one home, nixci's flake.lock, moved by every press and named in the
 # receipt's `siblings:` clause. One job builds with another nix: flake-check takes THIS
