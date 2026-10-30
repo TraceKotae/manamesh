@@ -168,18 +168,18 @@ everything else lands where the placement law puts it (the last rule under "Sess
 ## Sessions & the task queue
 
 - **The live queue is `docs/tasks/`** — one file per task, slug = identity, board via
-  `tools/tasks.sh list`, format law in `docs/tasks/README.md`: a task is a goal you pick
-  up — its What in plain words, an optional one-line Done means, its Log — never steps or
-  criteria, because the route is designed in the session that does the work. Any branch
-  whose work opens, advances or closes a task updates the task file in the same branch
-  (`tasks.sh lint` before committing task changes).
+  `tools/tasks.sh list`, format law in `tools/tasks.sh manual`, this repo's rules in the
+  queue's README: a task is a goal you pick up — its What in plain words, an optional
+  one-line Done means, its Log — never steps or criteria, because the route is designed in
+  the session that does the work. Any branch whose work opens, advances or closes a task
+  updates the task file in the same branch (`tasks.sh lint` before committing task changes).
 - **Sessions start at the board: `tasks.sh list --live`, then `tasks.sh next` and
   `tasks.sh brief` for the session you take.** Goals are lanes: at most one session
   `running` per goal (lint); sessions of different goals run in parallel in their own
   worktrees, and `active` means *being worked in a session*, not landing. Parked or
   absorbed intent is untrusted — its work restarts at re-verifying the premise, never at
   build.
-- Work session-sized: one MR per session is the ideal shape. Oversized intents get split
+- Work session-sized, with as many MRs as the work needs (Daniel). Oversized intents get split
   into queued tasks before work starts, not discovered mid-flight.
 - **In a design session the agent proposes and Daniel settles — nothing else closes a
   question.** Never write *settled*, *decided*, *agreed* or *done* about a question Daniel

@@ -397,15 +397,18 @@ authentik-walk:
       esac
       log_tail; exit 1
 
-# The task queue's gate (docs/tasks/, format law in its README) — board state is
+# The task queue's gate (docs/tasks/, format law in `tools/tasks.sh manual`) — board state is
 # exactly as true as the checkout only if a stale board cannot merge. gawk via nix:
-# neither the NixOS runner PATH nor this image guarantees awk.
+# neither the NixOS runner PATH nor this image guarantees awk. git the same way: tools/tasks.sh
+# runs the copy of the tool flake.lock pins, and nix needs git to fetch it once nixci's Monday
+# collection has cleared it from the volume ([[gate-git-input-fetch]]). The log names the copy
+# that ran.
 tasks-lint:
   extends: .gate-job
   stage: gate
   timeout: 10m
   script:
-    - nix shell --inputs-from . nixpkgs#gawk --command tools/tasks.sh lint
+    - nix shell --inputs-from . nixpkgs#gawk nixpkgs#gitMinimal --command tools/tasks.sh lint
 
 # Reference integrity ([[ref-integrity-lint]] → done/): in a repo whose premise is
 # "the repo is the only memory", a renamed file is silent memory corruption — the

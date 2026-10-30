@@ -17,17 +17,23 @@ heading that names the tool's path in backticks.
 ### `tools/tasks.sh` — the task queue
 
 What work exists and what comes next: the board, the next session of each goal, the brief
-a session starts from, and whether every task file is valid. The format it reads, and the
-full list of its commands, is the task law: `docs/tasks/README.md`
-("The tool").
+a session starts from, and whether every task file is valid. The tool lives in estate-lib
+(`tasks/`, ADR-0096), and this file is the thin wrapper that runs the copy `flake.lock` pins.
+The format it reads and the full list of its commands are its manual, `tools/tasks.sh
+manual`; what is manamesh's own is in `docs/tasks/README.md`.
 
 - **Answers:** `lint` prints `tasks: OK — …`, or one `lint:` line per problem and exits 1;
-  warnings are printed and never fail it. `new` and `close` stamp dates in UTC.
+  warnings are printed and never fail it. `new` and `close` stamp dates in UTC. `manual` prints
+  the pinned copy's manual, so what it says is what this repo's tool enforces.
 - **Cannot see:** whether anything is landing — task state is file state. `list --live`,
   and `lint` outside CI, append the `estate-sync.sh` hint for that.
-- **Runs in the gate:** `tasks-lint`, on every pipeline. A flake check also compares the
-  wall's board page with `tasks.sh list`, so the two cannot quietly disagree.
-- Plain bash and POSIX awk; no flake needed.
+- **Runs in the gate:** `tasks-lint`, on every pipeline, whose log names the copy it ran. A
+  flake check also compares the wall's board page with the pinned copy's `list`, so the two
+  cannot quietly disagree.
+- Needs `nix`, and the forge and `git` when the store has lost the pinned files; without them
+  it says so and exits 1. With the forge dark a clone runs too, from this repo: `bash
+  /path/to/estate-lib/tasks/tasks.sh …`, which is also how a change to the tool is tried
+  before its pin moves.
 
 ### `tools/merge-watch.sh` — land a change and say how it ended
 

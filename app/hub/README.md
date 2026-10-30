@@ -1888,6 +1888,10 @@ diffs its rendered board against `tools/tasks.sh list` **byte for byte** on the 
 tree. A drift reds the gate rather than showing up as a wall that quietly disagrees
 with the tool about what work exists. It was forced red once, with a `later` default
 that stopped matching: five rows vanished from the page and the check named all five.
+The tool lives in estate-lib since 2026-10-30 (ADR-0096) and the collector here, so a change to
+what the board draws lands there first, and this repo takes it in a merge request of its own
+ahead of the next press: the pin, the board regenerated and the collector's copy together. A
+press that gets there first goes red on it, at `tasks-lint` and at this check.
 
 ### the cams page (`cams.html`)
 

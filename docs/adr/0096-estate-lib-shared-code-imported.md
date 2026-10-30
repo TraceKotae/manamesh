@@ -21,6 +21,9 @@
   public is ok"*.
 - Amended 2026-10-29, in session #38 — **the unit checks move here, and a box whose gate builds no
   system runs the PATH check in its own build** (the second Amendment below). Daniel: *"2. A"*.
+- Amended 2026-10-30, in [[one-task-tool]] #1 and #2 — **the task board's tool and its manual move
+  here** (the third Amendment below). Daniel, 2026-10-29: *"sounds good"*; 2026-10-30, on how a
+  session reads the manual: *"2. A"*.
 
 ## Context
 
@@ -175,3 +178,34 @@ to a running system passes through that build, a hand merge in a repo whose gate
 included ([[forge-repo-merge-settings]]). The check reads a view of the toplevel's parts — etc, sw
 and systemd — since a check cannot read the toplevel whose build waits for it, and it refuses a
 system with lane-1 containers, which no box has, rather than leave their units unread.
+
+## Amendment 2026-10-30 — the task board's tool
+
+Read in [[one-task-tool]], before zaneyos took a board: the tool was on its second copy already —
+edgewalk's, and manamesh's ported from it — and a third was next, the antipattern this ADR exists to
+end. It is the first piece here that is not about a box, and estate-lib's README and its rules hold
+for it unchanged.
+
+**Decision.** `tasks/tasks.sh` and its manual `tasks/README.md` live in estate-lib, and the law the tool
+enforces moves with it (Daniel, 2026-10-29: *"sounds good"*, *"as recommended"*). The tool finds the
+repo from the working directory and reads what differs per repo — the live hint's command and the
+old-form date — from the front matter of that repo's `docs/tasks/README.md`, which keeps the repo's own
+rules and its board. manamesh runs the pinned copy through a thin `tools/tasks.sh`, which reads the pin
+out of `flake.lock` instead of evaluating the flake, so the command and every reference to it stay as
+they were. `tools/tasks.sh manual` prints the pinned manual, so a session reads exactly the law the
+copy in use enforces, offline (Daniel, 2026-10-30: *"2. A"*). zaneyos joins in [[zaneyos-task-board]].
+
+**Consequences.**
+- The board's tool, which needed only bash and awk, now needs `nix`, and the forge and `git` when the
+  store has lost the files. Without them it says so and exits 1; a clone's copy, run directly, is the
+  way back. No host runs it. The gate's `tasks-lint` puts git on its PATH, for the reason the
+  flake-check job does ([[gate-git-input-fetch]]).
+- A change to what the board draws lands in estate-lib first, while manamesh's second parser of the
+  grammar, `hosts/msa2/board-stats/board_stats.py`, stays here. The next pin move reds `tasks-lint`
+  and `board-stats-agreement`, a press's merge request included, so manamesh takes such a change by
+  hand first: the pin, the board regenerated and the parser's copy in one merge request
+  (`app/hub/README.md`).
+- A new file here moves no system. Measured on the commit that added these: msa2, nas, kopia, nixci,
+  forgepi, wallpi, buildpi, watchpi and probepi evaluate to the same derivation with it as with the
+  commit before. Both sides of that comparison took `--override-input`, because the override itself
+  marks a flake dirty and so moves any box that embeds `self.rev`, whatever the input holds.

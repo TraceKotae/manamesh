@@ -1091,27 +1091,25 @@
         # quietly disagreeing with `tasks.sh list` about what work exists.
         #
         # ⚠ Both halves read THIS checkout, so a difference is always code and never two
-        # different trees. The tree is copied because tasks.sh cd's to its own parent and
-        # the store path is read-only.
+        # different trees. The tool is the copy flake.lock pins, run directly: a build has no
+        # nix for tools/tasks.sh to call, and the tool finds the repo from where it is run. A
+        # change to what the board draws lands in estate-lib first and reds this at the next
+        # pin move: the pin and the copy below move in one merge request (app/hub/README.md).
         board-stats-agreement =
           let pkgs = nixpkgs.legacyPackages.x86_64-linux;
           in pkgs.runCommand "board-stats-agreement"
             { nativeBuildInputs = [ pkgs.bash pkgs.gawk pkgs.coreutils pkgs.findutils
                                     pkgs.diffutils pkgs.python3 ];
               env.PYTHONDONTWRITEBYTECODE = "1"; } ''
-            cp -r ${./.} tree
-            chmod -R u+w tree
-            cd tree
-            patchShebangs tools/tasks.sh
-            LC_ALL=C tools/tasks.sh list > from-tool.txt
-            python3 hosts/msa2/board-stats/board_stats.py --repo . --board > from-collector.txt
+            (cd ${./.} && LC_ALL=C bash ${estate-lib}/tasks/tasks.sh list) > from-tool.txt
+            python3 ${./.}/hosts/msa2/board-stats/board_stats.py --repo ${./.} --board > from-collector.txt
             if ! diff -u from-tool.txt from-collector.txt > board.diff; then
               echo "the board page's collector DISAGREES with tools/tasks.sh:" >&2
               cat board.diff >&2
               echo "" >&2
               echo "hosts/msa2/board-stats/board_stats.py renders a COPY of board_text()." >&2
-              echo "Whichever half is right, both must say it: fix the copy, or change" >&2
-              echo "both together if the board's grammar itself moved." >&2
+              echo "Whichever half is right, both must say it: fix the copy, or, if the board's" >&2
+              echo "grammar itself moved in estate-lib, move the pin and the copy in one MR." >&2
               exit 1
             fi
             echo "ok: $(wc -l < from-tool.txt) board lines identical from both parsers"
