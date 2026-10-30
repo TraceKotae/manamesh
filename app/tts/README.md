@@ -43,8 +43,9 @@ serves any "submit work → get an artifact" job:
 | `GET /health` → `{queue_depth, worker_alive}` | liveness + backlog |
 
 Async submit→poll — the right shape for slow batch, and slower since the card: a render runs at
-about **1× realtime** and can wait its turn for the card behind a transcribe (hours, by
-decision — [[gpu-job-queue]]). **wav** is requested by default; per-job `format` overrides
+about **1× realtime** (0.3–0.4× since 2026-10-20, a kernel bug: `hosts/msa2/dgpu.md`) and can
+wait its turn for the card behind a transcribe (hours, by decision — [[gpu-job-queue]]).
+**wav** is requested by default; per-job `format` overrides
 (see Formats below).
 
 ## Targets (the registry — `app/targets.py`)

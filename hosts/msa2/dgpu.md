@@ -199,6 +199,40 @@ indistinguishable in the journal from a bad card.
 > remains a number to watch per ADR-0083 §5. It is simply a different question from this one,
 > and reading it as the cause cost a session. Forensics: [[gpu-wrong-answers]].
 
+## Slow speech renders since 2026-10-20 — a kernel fix that arrived half
+
+Since msa2 booted 6.18.57 (2026-10-20 18:08Z) every Higgs job spends about 500 s loading its
+model, where it used to take 6–7.5 s, and then renders at 0.3–0.4× realtime instead of about
+0.9×. A briefing takes about 17 minutes instead of 3. Every job still finishes and no row goes
+red. The card and the disk are fine: a kernel bug burns CPU while weights are copied to the card.
+7.x kernels have the fix; no 6.18 kernel has it yet.
+
+**What it looks like.** [measured 2026-10-23] The weights come from the page cache (13.7 MB read
+from disk in a whole load), there is no memory pressure, the driver's counters show no evictions
+and no copy-engine time, and the loading thread sits at 99 % kernel time in `kfd_ioctl` (SVM) →
+`svm_range_set_attr` → `svm_range_validate_and_map` → `amdgpu_hmm_range_get_pages` →
+`hmm_range_fault`. [measured 2026-10-30] `load_s` 501.2 and `rtf` 0.378 in
+`/var/lib/tts/state/engine.json`.
+
+**Why.** [read 2026-10-30] 6.18.57 took *drm/amdgpu: fix amdgpu_hmm_range_get_pages* (upstream
+`962d684b5dc0`, cherry-picked from `c08972f55594`). It reads the memory notifier's sequence number
+once instead of on each retry but keeps the retry loop, so a stale number spins out the full 1 s
+timeout. The follow-up, `342981fff328` (*drop retry loop in amdgpu_hmm_range_get_pages*), carries
+no stable tag. It is in 7.2, 7.3, 7.0.13 and 7.1.1, and not in 6.18.58, 6.18.59, the queue for
+6.18.60 (2026-10-30), 6.12.114 or 6.6.160; against 6.18.59 its first hunk fails on context.
+[ROCm/TheRock#9257](https://github.com/ROCm/TheRock/issues/9257) reports the same on other Radeon
+cards: safetensors' default mapping is writable, the case that spins, and adding that one commit
+to a bad kernel took a 32 MiB copy from 16 s to 17 ms. *Inferred here: msa2 has never been patched,
+so the link rests on the stack, the source and that report.*
+
+**Who else.** whisper is not affected ([measured 2026-10-23] large-v3 loads in 6.0 s). imagegen is
+unread: no session has run on this kernel (the last ended 2026-10-20 17:28Z), and it runs without
+`--disable-mmap`, the workaround reported for ComfyUI. That flag, and `HSA_USE_SVM=0` for the
+speech engine, are untested here.
+
+**To retire this section:** `load_s` near 7 s and `rtf` near 0.9 on a live job, after a kernel with
+the fix. Which kernel msa2 runs next is [[kernel-tracks]].
+
 ## PyTorch on this card: use a vendor image, not nixpkgs (2026-09-07)
 
 **`python3Packages.torchWithRocm` does not build at the estate's pin, and a nixpkgs bump does
