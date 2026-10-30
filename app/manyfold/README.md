@@ -116,7 +116,8 @@ Manyfold keeps its settings in its database, so they are written down here rathe
   `compose.yaml`: without it Manyfold builds `http://` links, which time out, because the mesh opens
   only :443. Bambu Studio is only offered on `.3mf` files, because it does not seem to open anything
   else by link (Manyfold's own comment, read in 0.153.0's source); Orca is also offered on `.stl` and
-  `.step`, among others.
+  `.step`, among others. The link is proven by fetching it as a slicer would, with no cookie; no slicer
+  has yet been seen opening one (2026-10-30).
 - **A model deleted soon after its upload leaves a `.nfs…` file** in its folder on the NAS, because a
   background worker still has the file open (measured twice, 2026-10-30). The pod's next stop removes
   it, the nightly backup's at the latest. The empty folder stays and is harmless.
