@@ -14,6 +14,7 @@ let
     text
     [
       { re = "/run/secrets/GATUS_PUSH_TOKEN"; to = "$STUB_DIR/token"; }
+      { re = "/var/lib/edgewalk-nix-gc/receipt.json"; to = "$STUB_DIR/receipt.json"; }
       { re = "/nix/store/[a-z0-9]{32}-recording-lane-check/bin/recording-lane-check"; to = "$STUB_DIR/bin/recording-lane-check"; }
       { re = "/nix/store/[a-z0-9]{32}-python3-[^/]+/bin/python3"; to = "$STUB_DIR/bin/python3"; }
     ];

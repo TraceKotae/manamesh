@@ -970,13 +970,14 @@ chore that follows in session 25.
       and, per sibling repo, `git grep -c nixos/nix -- .gitlab-ci.yml` → 0.
 - [ ] **nixci's OWN gate image** — `nixos/nix:2.35.2@sha256:…` in nixci's `.gitlab-ci.yml`,
       the last hand-typed nix version in the estate's gates: that repo is gated on msa2's
-      untagged lane (a runner must never gate its own fix), which loads no job image yet.
-      [[nixci-own-gate-loaded-image]] closes it once msa2's loader holds the gate image
-      ([[edgewalk-nix-volume-seed]]). *Check:* `git -C <nixci clone> grep -c nixos/nix -- .gitlab-ci.yml`.
-- [ ] **edgewalk's flake lane** — `nixos/nix@sha256:377d…` in edgewalk's `.gitlab-ci.yml`, held by hand
-      since 2026-10-30 because a moved image cannot start on the lane's seeded volume. Nothing moves it, and
-      edgewalk is outside the press. [[edgewalk-nix-volume-seed]] replaces it with a loaded image.
-      *Check:* `git -C <edgewalk clone> grep -c nixos/nix -- .gitlab-ci.yml`.
+      untagged lane (a runner must never gate its own fix). msa2's loader holds `forge-gate:nix` and
+      that lane admits it since 2026-10-30 ([[edgewalk-nix-volume-seed]]), so
+      [[nixci-own-gate-loaded-image]] can close it. *Check:* `git -C <nixci clone> grep -c nixos/nix -- .gitlab-ci.yml`.
+- [x] **~~edgewalk's flake lane~~ — CLOSED 2026-10-30 ([[edgewalk-nix-volume-seed]])**: held for an afternoon on
+      `nixos/nix@sha256:377d…`, because a moved image could not start on the lane's seeded volume. It runs
+      `forge-gate:nix` now, built from this repo's nixpkgs and moved by this repo's `flake.lock`, though edgewalk
+      itself is outside the press, and the lane refuses any other image.
+      *Check:* `git -C <edgewalk clone> grep -c nixos/nix -- .gitlab-ci.yml` → 0.
 
 ### 6 · Kestra flow task images — 2 boxes
 

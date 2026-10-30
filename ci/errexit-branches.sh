@@ -19,6 +19,10 @@ stub zpool '
 if [ "${STUB_POOL:-}" = missing ]; then echo "cannot open '"'"'tank'"'"': no such pool" >&2; exit 1; fi
 case "$*" in *health*) echo "${STUB_HEALTH:-ONLINE}" ;; *capacity*) echo "${STUB_CAP:-42}%" ;; *) exit 99 ;; esac'
 stub systemctl '
+# the collector'"'"'s timer answers by its own variable: `STUB_SYSTEMCTL` is the failed-unit count'"'"'s case
+if [ "$1" = is-active ] && [ "$2" = edgewalk-nix-gc.timer ]; then
+  echo "${STUB_GC_TIMER:-active}"; [ "${STUB_GC_TIMER:-active}" = active ]; exit
+fi
 if [ "${STUB_SYSTEMCTL:-}" = fail ]; then echo "Failed to connect to bus: No such file or directory" >&2; exit 1; fi
 case "$1" in
   is-active) exit "${STUB_ACTIVE_RC:-3}" ;;   # inactive: msa2 asks after its containers and docker
@@ -28,6 +32,11 @@ stub df '
 if [ "${STUB_DF:-}" = fail ]; then echo "df: /: Input/output error" >&2; exit 1; fi
 printf "Use%%\n %s%%\n" "${STUB_PCT:-42}"'
 stub mountpoint 'exit "${STUB_MOUNT_RC:-0}"'
+# the collector's receipt: real unless a case says, so its age is a real read
+stub stat '
+if [ "${STUB_STAT:-}" = fail ]; then echo "stat: cannot statx: Input/output error" >&2; exit 1; fi
+if [ "${STUB_STAT:-}" = old ]; then echo $(( $(date +%s) - 9 * 86400 )); exit 0; fi
+exec '"$(command -v stat)"' "$@"'
 # the recording lane's checker, and python3 for ytqueue's checker and SilverBullet's
 stub recording-lane-check 'printf "%s" "${STUB_CHECK_WHY:-}" >&2; printf "%s" "${STUB_CHECK_OUT:-}"; exit "${STUB_CHECK_RC:-0}"'
 stub python3 'cat >/dev/null; printf "%s" "${STUB_CHECK_OUT:-}"; exit "${STUB_CHECK_RC:-0}"'
@@ -65,6 +74,7 @@ run() {
   STUB_DIR=$(mktemp -d); export STUB_DIR
   cp -a "$stubs" "$STUB_DIR/bin"
   printf 's3cret\n' > "$STUB_DIR/token"
+  case " $* " in *" STUB_NO_RECEIPT=1 "*) ;; *) touch "$STUB_DIR/receipt.json" ;; esac
   rc=0
   out=$(env PATH="$STUB_DIR/bin:$PATH" "$@" "$units/$unit" 2>&1 </dev/null) || rc=$?
   calls=""
@@ -113,6 +123,10 @@ run "$u" STUB_PCT=91;               expect "$u: the root disk at 91 %" 0 "$row?s
 run "$u" STUB_FAILED=1;             expect "$u: one failed unit" 0 "$row?success=false&error=1-failed-units,"
 run "$u" STUB_MOUNT_RC=1;           expect "$u: the NAS mount gone" 0 "$row?success=false&error=tank-not-mounted,"
 run "$u" STUB_ACTIVE_RC=0;          expect "$u: every container and docker up, nothing wrong" 0 "$row?success=true&error="
+run "$u" STUB_GC_TIMER=inactive;    expect "$u: the cache collector's timer stopped" 0 "$row?success=false&error=edgewalk-nix-gc-timer-inactive,"
+run "$u" STUB_STAT=old;             expect "$u: the collector's receipt nine days old" 0 "$row?success=false&error=edgewalk-nix-gc-overdue,"
+run "$u" STUB_NO_RECEIPT=1;         expect "$u: no receipt — said, never read as a fresh one" 0 "$row?success=false&error=edgewalk-nix-gc-receipt-absent,"
+run "$u" STUB_STAT=fail;            expect "$u: the receipt's age unreadable — said" 0 "$row?success=false&error=edgewalk-nix-gc-receipt-unread,"
 run "$u" STUB_ACTIVE_RC=0 STUB_INNER_LOOP=claude
 expect "$u: a unit looping inside a container — named" 0 "$row?success=false&error=claude-inner-x-restarted-3x-in-30min,"
 run "$u" STUB_ACTIVE_RC=0 STUB_INNER_FAIL=claude

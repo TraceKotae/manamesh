@@ -182,6 +182,10 @@ in
       # are the paths that actually recur — which is why this scope is the useful one.
       journalctl -q -b --grep "using the force" --since "@''${gen}" 2>/dev/null | grep -q . \
         && err="''${err}container-force-killed,"
+      # The edgewalk lane's cache collector (./edgewalk-nix-cache.nix): a failed run is in the count
+      # above; its module says what nothing else would catch, a timer that stopped firing and a
+      # receipt too old, absent or unread.
+      ${config.manamesh.nixCacheVolume.publisherCheck}
       if [ -z "$err" ]; then ok=true; else ok=false; fi
       # Best-effort: a FAILED push (curl error / Pi unreachable) is itself caught by Gatus's
       # heartbeat (the dead-man's-switch), so swallow curl errors here.

@@ -34,9 +34,13 @@ serialization note; the edgewalk lane since 2026-07-15):
   store, and the second stays player-shaped. Since 2026-10-30 this lane admits `pull_policy: never` for
   `forge-gate:nix`, estate-lib's `gate-image.nix` built from this repo's nixpkgs and loaded by
   `hosts/msa2/ci-images.nix` ([[edgewalk-nix-volume-seed]]): it keeps nothing under `/nix`, so it can move
-  under the volume, where a moved `nixos/nix` could not start (fired that day). Reset lever:
-  `docker volume rm edgewalk-nix` (one cold run follows). Edgewalk's `docs/ci.md` "The runner" mirrors this
-  contract.
+  under the volume, where a moved `nixos/nix` could not start (fired that day). The lane admits no other
+  image (`allowed_images`), and a job that names one is refused by name. The volume is a cache and nothing
+  else (`hosts/msa2/edgewalk-nix-cache.nix`): the box creates it non-empty, `dotnet-test` roots both shells
+  per pipeline, and `edgewalk-nix-gc` keeps the newest six and collects weekly, Mon 02:30; a failed run or a
+  timer that stopped reds `hosts_msa2`, and its receipt is `/var/lib/edgewalk-nix-gc/receipt.json`. Reset
+  lever: `docker volume rm edgewalk-nix` with no job on it (one cold run follows). Edgewalk's `docs/ci.md`
+  "The runner" mirrors this contract.
 
 A pure GitOps *consumer* — never in the deploy path; its output into the estate is the published
 site trees (the registry push ended with the build role).
@@ -75,9 +79,8 @@ The runner holds **no durable state worth backing up**:
   GitLab-side record is lost, re-mint the token and refresh sops.
 - `.runner_system_id` (under `/var/lib/gitlab-runner/config`) regenerates on start.
 - Job workspaces are ephemeral; the registry (unused since 2026-09-03, still live) keeps its own backup source.
-- The `edgewalk-nix` volume (the edgewalk lane's persistent `/nix`) is a **re-seedable substitute
-  cache** — `docker volume rm edgewalk-nix` and the next job rebuilds it from the image +
-  cache.nixos.org. Cache, not state.
+- The `edgewalk-nix` volume (the edgewalk lane's persistent `/nix`) is a **substitute cache** —
+  `docker volume rm edgewalk-nix` and the next job rebuilds it from cache.nixos.org. Cache, not state.
 
 So there is **no Kopia source** for this service — a conscious skip, recorded here.
 

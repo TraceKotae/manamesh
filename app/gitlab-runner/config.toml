@@ -105,8 +105,8 @@ check_interval = 3
 # cache.nixos.org at ~kB/s, vs the ~100s baseline (#486/#492). Kept OFF the build lane so
 # a persistent writable store never mounts into image builds: a poisoned store path would
 # outlive the job that planted it and ship in edgewalk artifacts (supply-chain crossing).
-# Edgewalk's two plain-Debian jobs (tasks-lint, golden-smoke) deliberately stay untagged
-# on the build lane — no warm store there keeps the smoke gate player-shaped. Edgewalk
+# Edgewalk's tasks-lint and golden-smoke deliberately stay untagged on the build lane — the
+# first needs no warm store, and none there keeps the smoke gate player-shaped. Edgewalk
 # docs/ci.md "The runner" is the map to this block.
 [[runners]]
   name = "edgewalk-ci"
@@ -128,15 +128,20 @@ check_interval = 3
     # gitlab sidecar aliases and reach cache.nixos.org/gradle over WAN NAT — same as the
     # other lanes. Do NOT enable FF_NETWORK_PER_BUILD.
     network_mode = "manamesh-ci"
-    # ⭐ the point of this lane: /nix persists in a named volume (the executor creates it
-    # on first use; docker seeds it from the job image's /nix). SHARED across
+    # ⭐ the point of this lane: /nix persists in a named volume, a cache and nothing else
+    # (hosts/msa2/edgewalk-nix-cache.nix, estate-lib's nix-cache-volume.nix). The box creates
+    # it non-empty so no image can seed it, the job image keeps nothing under /nix so it can
+    # hide nothing a job needs, edgewalk's dotnet-test roots both shells per pipeline, and
+    # edgewalk-nix-gc keeps the newest six and collects weekly. Reset lever: docker volume rm
+    # edgewalk-nix with no job on it; the next job starts empty, one cold run. SHARED across
     # ref-protection levels (FEAT manual exports included) — fine while edgewalk has no
-    # untrusted pushers; revisit before it gains contributors. NO automatic GC,
-    # deliberately: job workspaces leave no GC roots, so any nix-collect-garbage equals a
-    # full wipe — the wipe IS the GC (reset lever: docker volume rm edgewalk-nix; the
-    # next job re-seeds, one cold run). Growth ≈ one ~2.5GB closure per edgewalk
-    # flake-lock bump. Backup-EXEMPT re-seedable cache (README §Backup).
+    # untrusted pushers; revisit before it gains contributors. Backup-EXEMPT cache (README
+    # §Backup).
     volumes = ["edgewalk-nix:/nix"]
+    # The fence, the rule on nixci's gate lane: only the loaded image runs here, so a job that
+    # types a pinned nixos/nix again is refused by name at preparation, instead of dying under
+    # a volume that hides its store or seeding an emptied one.
+    allowed_images = ["forge-gate*"]
     # The store-loaded gate image ([[edgewalk-nix-volume-seed]], 2026-10-30), the pipeline lane's
     # `never` for the same reason: hosts/msa2/ci-images.nix loads `forge-gate:nix`, which keeps
     # nothing under /nix, and a missing load fails the job by name.

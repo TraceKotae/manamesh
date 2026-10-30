@@ -72,6 +72,7 @@
     ./update-press.nix # manamesh-update.service: the one-press update job ([[update-one-press]])
     ./update-control.nix # the hub's update button -> systemctl start manamesh-update (MR 3)
     ./imagegen-control.nix # the wall's end-imagegen button: one verb on a unix socket only the hub container sees — [[imagegen-wall-release]]
+    ./edgewalk-nix-cache.nix # the edgewalk lane's /nix volume: a cache the box creates and collects (estate-lib's nix-cache-volume.nix)
     ./ci-images.nix # the CI tool images' loader: store-built dnd-worker:ci onto this daemon at every converge, named by CI with pull_policy never — [[ci-tool-images-nix]]
     ./kestra-task-images.nix # the same mold at the exec sandbox's socket: the flows' task image into podman-in-a-container, because Kestra cannot pull by digest — [[kestra-task-images-loaded]]
     ./power.nix # amd-pstate EPP posture: stop millisecond background wakeups buying a 5.09 GHz boost (measured −10% idle draw)
