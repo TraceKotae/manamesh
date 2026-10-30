@@ -268,8 +268,8 @@ output "setup_key_tts" {
   sensitive = true
 }
 
-# games — the games dashboard (ADR-0045). Read on the Pi (`sudo manamesh-tofu output -raw
-# setup_key_games`) after the identity applies, then into app/games/secrets.yaml (sops).
+# games — the games dashboard (ADR-0045). Revoked and never used (setup-keys.tf): a re-mint is read
+# on the Pi (`sudo manamesh-tofu output -raw setup_key_games`).
 output "setup_key_games" {
   value     = netbird_setup_key.games.key
   sensitive = true

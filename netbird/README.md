@@ -5,8 +5,38 @@ keys, one-way per-protocol policies, posture checks (the `acc_baseline` floor on
 human policies), and the `manamesh.org` split-horizon DNS zone — all applied
 with the `netbirdio/netbird` provider.
 
-Authored in **Phase 2** (see `../implementation-checklist.md`). The single manual
-dashboard step is creating the service-user API token Terraform authenticates with.
+Authored in **Phase 2** (see `../implementation-checklist.md`). The service user and its
+first API token were made by hand on the dashboard; renewing the token is the next section.
+
+## The API token
+
+Everything here runs on one token: `secrets/netbird-token.yaml`, on the service user `terraform`,
+Admin role (`variables.tf` says why). NetBird gives a token 365 days at most, and nothing warns
+before it runs out: that day watchpi's reconcile fails and the Gatus rows `netbird-msa2`, `-nas`
+and `-kopia` go red. `tools/netbird-token.sh list` says when. Peers never read it. Its readers
+are all on watchpi: the reconcile and the daily drift plan open the file on each run, Gatus only
+when it starts (`modules/gatus.nix` in watchpi's repo).
+
+To renew it, while the old one still works:
+
+1. `tools/netbird-token.sh mint`, from a checkout on a branch. On watchpi the old token makes the
+   new one, which is tried and written into the file with watchpi's own key, so the value is only
+   ever in that box's memory and in the file.
+2. The recipient check (`docs/runbook-sops.md`), commit, land. `merge-watch` says it did not watch
+   watchpi.
+3. On watchpi, `sudo systemctl start manamesh-reconcile`, and read `reconcile: complete at <sha>`
+   in its journal. Then `sudo systemctl restart gatus`; the three rows answer at their next round,
+   five minutes at most.
+4. `tools/netbird-token.sh list`, twice, more than five minutes apart: the old token's last use
+   stands still while the new one's moves. A token still moving means a reader nobody listed, so
+   find it before going on.
+5. `tools/netbird-token.sh retire <old token's id> <the commit before the landing>`. It deletes
+   the old token and reads back a 401 for the old value and a 200 for the new one.
+
+A token that has already expired cannot make its successor. Make the new one on the dashboard
+with the owner's login, and put it in the file at a hidden prompt (`docs/runbook-sops.md`).
+Stop `cliphist`'s `wl-paste --watch` first: on NixMain what you copy lands on the plain disk, in
+`~/.cache/cliphist/db`, and is wiped only at the next login.
 
 ## How the provider moves — attended, never by the press ([[tofu-providers-attended]])
 

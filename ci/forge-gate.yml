@@ -746,6 +746,8 @@ sops-guard:
     # throwaway keys. The image carries busybox, bash and nix, so what they call comes from nix.
     - nix shell --inputs-from . nixpkgs#sops nixpkgs#age nixpkgs#git nixpkgs#coreutils nixpkgs#diffutils nixpkgs#gnugrep nixpkgs#gnused nixpkgs#gawk --command tools/sops-rekey.sh --self-test
     - nix shell --inputs-from . nixpkgs#sops nixpkgs#age nixpkgs#coreutils nixpkgs#gnugrep nixpkgs#gnused --command tools/breakglass-ceremony.sh --self-test
+    # The tool that changes a value nobody may see: every ending against a stand-in API.
+    - nix shell --inputs-from . nixpkgs#sops nixpkgs#age nixpkgs#git nixpkgs#jq nixpkgs#coreutils nixpkgs#gnugrep nixpkgs#gnused nixpkgs#findutils --command tools/netbird-token.sh --self-test
 
 # The OTHER half of `.githooks/pre-commit` (ADR-0009): no raw private-key material
 # anywhere in the tree. `sops-guard` above asks about the files at sops-managed PATHS — are

@@ -62,6 +62,16 @@ for neither.
 From the repo root: `nix develop --command sops <path>` — CWD is already right, the
 creation rules match by path. Steps 3–6 still apply.
 
+One value can be set with no editor and no plaintext file, and without reaching any process's
+arguments:
+
+    read -rs value
+    printf '%s' "$value" | jq -Rs . | nix develop --command sops set --value-stdin <path> '["NAME"]'
+
+`sops set` wants a JSON string, which `jq -Rs .` makes: a raw value is refused with exit 7 and
+the file left alone, and so is a run that cannot open the file. The data key and the recipients
+stay byte for byte as they were, so every recipient still opens it (fired 2026-10-30, sops 3.13.3).
+
 ## Editing another repo's secrets
 
 `cd` into that repo, use ITS devShell if it has one (age-plugin-yubikey must be in

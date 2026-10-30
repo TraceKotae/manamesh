@@ -811,15 +811,18 @@ resource "netbird_setup_key" "jonas_mainpc" {
 # ALSO a games-control consumer (the dashboard's buttons call the daemon on host_msa2:8720) — but
 # that membership is PEERS-MANAGED on srv_acc_gamesctl (groups.tf), NOT granted here: the Phase-7
 # rule (a group is either peers-managed or auto_groups-fed, never both) — the original auto_groups
-# grant was stripped by the very next reconcile because tofu owned that group's peers list. The
-# key is one-off and SPENT, so this cleanup is inert for the live peer; it exists so a re-mint
-# can never re-arm the trap. Source-of-truth for NB_SETUP_KEY -> sops app/games/secrets.yaml.
+# grant was stripped by the very next reconcile because tofu owned that group's peers list. That
+# cleanup replaced the key on 2026-07-03, after its predecessor had enrolled the live peer, so this
+# one was never used, and the old break-glass key may open it in the history: it is revoked
+# ([[exposed-secrets-rotation]], ADR-0009's 2026-10-30 amendment). A re-mint takes `revoked` out
+# first. The identity lives in the container now (app/games/container.nix).
 resource "netbird_setup_key" "games" {
   name           = "scar-games"
   type           = "one-off"
   ephemeral      = false # persistent peer (must not auto-remove when offline)
   expiry_seconds = local.key_expiry
   usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  revoked        = true
   auto_groups = [
     netbird_group.scar_games.id,
   ]

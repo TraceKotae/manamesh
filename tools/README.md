@@ -171,6 +171,28 @@ key and the new recipient list, one decrypt — one YubiKey touch — per file.
   the history, where every earlier version still opens with the key that left.
 - Works in any repo, the box repos included; needs `sops`, `age` and `git`.
 
+### `tools/netbird-token.sh` — NetBird's API token gets a new value
+
+The token tofu and Gatus use runs out after 365 days at most, and a new value should never pass
+through a station, a clipboard or a transcript. This does the work on watchpi, over ssh, with
+watchpi's own age key, which is a recipient of the file.
+
+- **Run** from the root of a manamesh checkout: `list`, `mint` or `retire TOKEN_ID REV`. The
+  order, and what to do once a token has expired, is "The API token" in
+  [`netbird/README.md`](../netbird/README.md).
+- **Answers:** `list` prints each token's id, name and dates, never a value. `mint` leaves the new
+  value in `secrets/netbird-token.yaml`, or names what failed, exits 1 and leaves the file alone,
+  deleting a token it had already made. `retire` ends `OK:` only when the old value gets a 401 and
+  the current one a 200, and it first needs the old value accepted, so that refusal means something.
+- **Refuses:** a mint while two tokens exist or when the box's file is not the branch's, and a
+  retire of the newest token or of a commit holding the value in use.
+- **Runs in the gate:** `sops-guard` runs its `--self-test` — each ending against a stand-in API
+  with throwaway keys, and no value in any output or in the arguments of `curl`, `jq` or `sops`.
+- **Cannot see:** whether every reader has moved, which is `list`'s last-use column read twice by
+  hand; and tokens on human users, which NetBird does not show the service user.
+- Needs `ssh` to `daniel@watchpi` with passwordless sudo there, and `sops`, `jq`, `curl` and `git`
+  on the box.
+
 ### `tools/breakglass-ceremony.sh` — the break-glass key, made and used offline
 
 The break-glass key is the spare for both YubiKeys: one line of text that opens every

@@ -84,7 +84,7 @@ Three envelopes, and the token is in two of them **for good**:
   (`games-control.nix` reads it as `token_file`), plus `games_control_token_b64` for kestra's
   reaper flow. Both are permanent consumers, which is why this is a second encryption and
   not a move: **a rotation edits both files** (the obsidianai/kestra Google-pair precedent).
-  The pod's `games_nb_setup_key` is spent — the identity is seeded — and retired.
+  The pod's `games_nb_setup_key` is retired: the identity is seeded.
 - The token must stay free of literal `$` (nginx expands variables in a `proxy_set_header`
   value, rendered or not); ours is url-safe random.
 

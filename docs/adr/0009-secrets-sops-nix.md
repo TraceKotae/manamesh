@@ -92,6 +92,8 @@ and for several the wrong order stops backups, Pi landings or the gates.
 
 **Why NetBird's token is the exception.** It works from anywhere and has the Admin role, so it
 can put a new machine on the mesh, which is the one thing the admin key cannot do from outside.
+The one setup key still unspent, `scar-games`, goes with it (Daniel: *"D2 yes"*): the old key may
+open it in the history, nothing uses it, and a peer using it could reach nothing.
 
 **What stays readable** to a holder of the old key and a copy of a repo's history, for good:
 every value written before that repo's re-key and not changed since. That includes the six
