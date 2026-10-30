@@ -5,7 +5,8 @@
 - Deciders: Daniel
 - Amended: 2026-06-06 — break-glass air-gapped (not a password manager); reuse the existing YubiKey recipients; dropped the dangling `old/cockpit/SECRETS.md` reference; service secrets co-located in `app/<svc>/secrets.yaml` (recipient policy stays central in `.sops.yaml`)
 - Amended: 2026-07-22 — the stated CI guard is now real: the `sops-guard` job in `.github/workflows/flake-check.yml` rejects any file at a sops-managed path that is not sops ciphertext, and the deploy fast-forward requires it
-- Amended: 2026-10-01 — the break-glass key is replaced after it was exposed, and from now on touches a machine on an offline stick only; no machine is in the admin set (NixMain's host key leaves); a recipient that leaves is removed with a new data key, not with `updatekeys` — the section at the end
+- Amended: 2026-10-01 — the break-glass key is replaced after it was exposed, and from now on touches a machine on an offline stick only; no machine is in the admin set (NixMain's host key leaves); a recipient that leaves is removed with a new data key, not with `updatekeys` — its section at the end
+- Amended: 2026-10-30 — the values the old break-glass key could open stay as they are, an accepted risk, save NetBird's API token — the last section
 
 ## Context
 
@@ -76,3 +77,27 @@ key no longer met this ADR's own condition — "confirmed air-gapped" — so it 
 **What this does not do.** Every earlier version of every file still opens with the old
 break-glass key through the git history, in every clone. The secrets themselves get new
 values in the sessions that follow.
+
+## Amendment 2026-10-30 — the old key's values stay, save NetBird's API token
+
+**Daniel's call, 2026-10-30:** *"lets rotate netbird only."* The section above ends by saying
+the secrets get new values in the sessions that follow; that now holds for one secret. His
+words are in `docs/tasks/resecure-manamesh.md`'s Log (in `done/` once the goal closes).
+
+**This is an accepted risk, not a finding that nothing happened.** Nothing shows the old key
+was read, and a read of a local file would leave no trace. Only code running as `daniel` on
+NixMain, or an administrator on Windows, could have read it, and either could also read
+NixMain's admin key, which stays as well. Changing every value is about a hundred credentials,
+and for several the wrong order stops backups, Pi landings or the gates.
+
+**Why NetBird's token is the exception.** It works from anywhere and has the Admin role, so it
+can put a new machine on the mesh, which is the one thing the admin key cannot do from outside.
+
+**What stays readable** to a holder of the old key and a copy of a repo's history, for good:
+every value written before that repo's re-key and not changed since. That includes the six
+container keys in `secrets/hosts/msa2-*-ctr.yaml`, and through them today's
+`secrets-container.yaml` files, whatever is written there next. It also includes both
+stations' store recovery keys.
+
+**What changing that would take,** credential by credential, is in
+`docs/tasks/exposed-secrets-rotation.md`'s Log.

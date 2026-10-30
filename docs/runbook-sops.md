@@ -98,7 +98,15 @@ see that. In another repo, `cd` there first — it re-keys the repo it is run in
 
 A re-key does not reach the history. Every earlier version of a file still opens with the
 key that left, in every clone, so when that key was exposed the values themselves need
-new values.
+new values. (The one time this was weighed, only NetBird's API token moved: ADR-0009's
+2026-10-30 amendment.)
+
+A key kept inside a sops file is exposed with that file. Each container key in
+`secrets/hosts/msa2-*-ctr.yaml` is one, and it opens that container's `secrets-container.yaml`,
+so a value written there stays readable to whoever could open the old file until the
+container's key is replaced too. Replacing one takes two landings: `<svc>-age-seed` does not
+run again on a new value, so a key and its re-key in one landing would restart the container
+on the stale key, with its service down (read from the unit, not fired yet).
 
 ### What a re-key restarts
 
