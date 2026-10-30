@@ -78,9 +78,9 @@
   # inherit gid 33 (NC read). /tank/craig stays root:root 0755 (bot writes as root, the
   # exporter reads ro). tmpfiles runs after local-fs.target, i.e. after the zfs mounts —
   # it adjusts the mounted datasets, never a pre-mount shadow dir.
-  # /tank/manyfold (ADR-0086) is the model library, written only by Manyfold as uid/gid 33 — Daniel's
-  # call, so a later Nextcloud view needs no chown. Declared here rather than chowned once by hand, so
-  # a rebuilt pool cannot hand the app a root-owned library it cannot write.
+  # /tank/manyfold and /tank/manyfold-fdm (ADR-0086) are the model libraries, written only by Manyfold
+  # as uid/gid 33 — Daniel's call, so a later Nextcloud view needs no chown. Declared here rather than
+  # chowned once by hand, so a rebuilt pool cannot hand the app a root-owned library it cannot write.
   # /tank/imagegen (ADR-0088) holds ComfyUI's pictures: work/ and input/ are the imagegen pod's
   # output and input directories (written as uid/gid 33), library/ is what Daniel keeps. 2775 = setgid,
   # the /tank/recordings stance: whatever lands there stays group 33, so the Nextcloud view the
@@ -93,6 +93,7 @@
     "d /tank/recordings 2775 33 33 -"
     "d /tank/craig 0755 root root -"
     "d /tank/manyfold 0755 33 33 -"
+    "d /tank/manyfold-fdm 0755 33 33 -"
     "d /tank/imagegen 2775 33 33 -"
     "d /tank/imagegen/work 2775 33 33 -"
     "d /tank/imagegen/input 2775 33 33 -"

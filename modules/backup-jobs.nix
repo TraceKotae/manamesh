@@ -117,11 +117,12 @@
         # vaultwarden's proven-good 03:42, clear of the ~03:30/04:00 WAN-drop windows.
         tts = { nasPaths = [ "/tank/tts" ]; at = "03:44"; };
         # manyfold (the 3D-model library, ADR-0086): the SQLite database + plugins under
-        # /var/lib/manyfold/config and the models on tank/manyfold — a restore PAIR (the database
-        # describes the files; models are often bought, or gone from where they came from), captured in
-        # one pod-stopped window. 03:40 UTC (Daniel, 2026-09-13) — a free gap beside vaultwarden's
-        # proven-good 03:42, clear of the ~03:30/04:00 WAN-drop windows.
-        manyfold = { msa2Paths = [ "/var/lib/manyfold/config" ]; nasPaths = [ "/tank/manyfold" ]; at = "03:40"; };
+        # /var/lib/manyfold/config and the models on tank/manyfold (the MSLA library) and
+        # tank/manyfold-fdm (FDM) — a restore PAIR (one database describes both libraries' files; models
+        # are often bought, or gone from where they came from), captured in one pod-stopped window, which
+        # is why FDM is a path here and never a job of its own. 03:40 UTC (Daniel, 2026-09-13) — a free
+        # gap beside vaultwarden's proven-good 03:42, clear of the ~03:30/04:00 WAN-drop windows.
+        manyfold = { msa2Paths = [ "/var/lib/manyfold/config" ]; nasPaths = [ "/tank/manyfold" "/tank/manyfold-fdm" ]; at = "03:40"; };
         # imagegen (ComfyUI on the card, ADR-0088): what Daniel MADE — his saved workflows and settings
         # under ComfyUI's user directory on msa2 NVMe (its SQLite file rides along; a database never
         # goes on NFS), the pictures he keeps (tank/imagegen/library) and the photos he brought to

@@ -131,14 +131,27 @@
       # (modules/backup-jobs.nix `manyfold`). Create live first (`zfs create -o recordsize=1M
       # tank/manyfold` on nas, done 2026-09-13); /tank is crossmnt, so msa2 needs no mount change.
       # DEDUPLICATED (Daniel, 2026-09-13; ADR-0086 §4 amended): models share byte-identical parts (the
-      # busts), so identical blocks are stored once. The only dataset here that does. disko applies
-      # `options` only when it creates a dataset, so on the running pool the property was set live
-      # (`zfs set dedup=blake3 tank/manyfold`), and this line reproduces it on a rebuild. Only blocks
-      # written after that deduplicate. At 1M records the table stays tiny — about 10,000 entries per
-      # 10 GB — and the pool has OpenZFS 2.4's fast_dedup; writes and deletes consult it, reads never.
+      # busts), so identical blocks are stored once. It and manyfold-fdm below are the only datasets here
+      # that do. disko applies `options` only when it creates a dataset, so on the running pool the
+      # property was set live (`zfs set dedup=blake3 tank/manyfold`), and this line reproduces it on a
+      # rebuild. Only blocks written after that deduplicate. At 1M records the table stays tiny — about
+      # 10,000 entries per 10 GB — and the pool has OpenZFS 2.4's fast_dedup; writes and deletes consult
+      # it, reads never.
       datasets.manyfold = {
         type = "zfs_fs";
         mountpoint = "/tank/manyfold";
+        options.recordsize = "1M";
+        options.dedup = "blake3";
+      };
+      # Manyfold's second library, FDM prints (ADR-0086 §4 as amended 2026-10-30), bound at /libraries-fdm
+      # beside the first: Manyfold refuses a library inside another, and /libraries is one. The same terms
+      # as above — Manyfold the only writer as uid/gid 33 (configuration.nix), backed up in the same job
+      # and window — and deduplicated too (Daniel, 2026-10-30): the table is the pool's, so a file in both
+      # libraries is stored once. Created live with both options (`zfs create -o recordsize=1M -o
+      # dedup=blake3 tank/manyfold-fdm` on nas, done 2026-10-30).
+      datasets.manyfold-fdm = {
+        type = "zfs_fs";
+        mountpoint = "/tank/manyfold-fdm";
         options.recordsize = "1M";
         options.dedup = "blake3";
       };

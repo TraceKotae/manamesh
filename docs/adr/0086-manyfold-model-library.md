@@ -2,7 +2,8 @@
 
 - Status: Accepted — decided by Daniel in the design session of 2026-09-13 and his go on the build
   the same day; the build is [[manyfold-library]]. [amended 2026-09-13, Daniel's call: the library
-  dataset deduplicates — §4.]
+  dataset deduplicates — §4.] [amended 2026-10-30, Daniel's call: a second library, for FDM prints, on
+  a dataset of its own — §4, §5; the build is [[manyfold-fdm-library]].]
 - Date: 2026-09-13
 - Deciders: Daniel
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2),
@@ -47,15 +48,27 @@ broken. There is no first-class nix path, so ADR-0080's ladder puts Manyfold in 
    on reads; at the dataset's 1M records the table is about 10,000 entries per 10 GB, and the pool
    runs OpenZFS 2.4 with fast_dedup. Only blocks written after the change deduplicate. Proven when
    enabled: two identical 64 MiB writes gave 64 blocks allocated and 128 referenced.
+   *Amended 2026-10-30 (Daniel):* FDM prints get a library of their own, `FDM`, on a dataset of their
+   own, `tank/manyfold-fdm`, bound at `/libraries-fdm`, beside the first library, named `MSLA` in the
+   app, which does not move. It stays one Manyfold: one pod, one database, one mesh group, so
+   whoever reaches the page administers both. The bind is a sibling because `/libraries` is itself a
+   library and Manyfold refuses a library inside another. The new dataset deduplicates too, so
+   `tank/manyfold` is no longer the only one. Daniel: *"dedup on its free today"*, shown that the first
+   dataset's table then held 226 blocks with none shared, against the agent's proposal of off. The table
+   is the pool's, so identical files are stored once across both libraries. Proven before any model
+   landed: a plain write of a `tank/manyfold` file into the new dataset left the table at 226 blocks
+   allocated, and took its five blocks to two references each.
 5. **One restore pair in Kopia** (ADR-0011): `/var/lib/manyfold/config` and `/tank/manyfold`,
-   snapshotted in one pod-stopped window, nightly at 03:40 UTC.
+   snapshotted in one pod-stopped window, nightly at 03:40 UTC. *Amended 2026-10-30:*
+   `/tank/manyfold-fdm` joins the same job, because one database describes both libraries: all three
+   sources come from one window, and a separate job could not promise that.
 6. **The image moves with the press** (`trackedTag = "*.*.*"`), like every vendor recipe.
 
 ## Consequences
 
 - Anyone who reaches the page is an administrator: they can delete models — which deletes the
   folders on the NAS — and change every setting. The mesh group decides who that is, and Kopia is the
-  undo. Accepted for a two-person library.
+  undo. Accepted for a two-person library. No library can be kept from anyone who reaches the page.
 - Multiuser stays available as a later, deliberate change: an environment variable
   (`MULTIUSER=enabled`) and a restart, with the administrator's first-use credentials as its sign-in.
 - The pod's one inbound rule is `acc_manyfold -> scar_manyfold:443`. The app's own port and its Redis
@@ -78,3 +91,7 @@ broken. There is no first-class nix path, so ADR-0080's ladder puts Manyfold in 
 - **A folder Nextcloud also shows, or one under `tank/media`** — not chosen: Daniel picked a dataset of
   its own with Manyfold the only writer. Manyfold deletes model folders and writes its own files into
   them, and ADR-0011 wants a backup source nothing else shares.
+- **For FDM (2026-10-30): one dataset with two folders** — no new dataset or Kopia source, but the live
+  library's files move by hand and its bind is re-pointed in step with a landing. **A tag instead** — no
+  folder tree, upload target or navigation link of its own. **A second Manyfold pod** — a second
+  database and mesh identity, with nothing to separate between the same two people.

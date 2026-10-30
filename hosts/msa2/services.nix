@@ -316,7 +316,7 @@
     # No tmpfiles line resurrects it; the leftover dir on msa2 is inert and can be removed by hand.)
     # manyfold (the 3D-model library, ADR-0086): /config holds the SQLite database + plugins. The image's
     # entrypoint starts as root and drops to PUID/PGID 33, and SQLite writes its journal beside the database,
-    # so /config itself must already be 33-owned. Backed up nightly with tank/manyfold as one pair.
+    # so /config itself must already be 33-owned. Backed up nightly with its two NAS datasets as one pair.
     "d /var/lib/manyfold 0750 33 33 -"
     "d /var/lib/manyfold/config 0750 33 33 -"
     # authentik (the sign-in service, ADR-0090): PostgreSQL's cluster (uid 70, strict — pg18 lands it in the
@@ -1116,11 +1116,12 @@
   # manyfold — the 3D-model library for Daniel and Robin (app/manyfold/, ADR-0086), mesh-only. H2S pod
   # (sidecar + manyfold-solo + nginx). SQLite and its own Redis live inside the app container, so NO db
   # container and NO db password. /config on msa2 NVMe at /var/lib/manyfold/config (tmpfiles above, 33:33 —
-  # the image drops to PUID/PGID 33); the models on the NAS tank/manyfold, bind-mounted rw. Single-user:
-  # acc_manyfold (Daniel's four devices + Robin's three) -> :443 is the whole gate. Two secrets, split the
-  # nextcloud way: the mesh key on netbird.keyFile, and SECRET_KEY_BASE — which signs the session cookies
-  # and the links handed to slicers, so changing it signs everyone out — on environmentFiles. Backed up
-  # with tank/manyfold as one pair (modules/backup-jobs.nix). Images store-loaded (ADR-0075; lane 2 per
+  # the image drops to PUID/PGID 33); the models on the NAS tank/manyfold and tank/manyfold-fdm, one per
+  # library, bind-mounted rw. Single-user: acc_manyfold (Daniel's four devices + Robin's three) -> :443 is
+  # the whole gate. Two secrets, split the nextcloud way: the mesh key on netbird.keyFile, and
+  # SECRET_KEY_BASE — which signs the session cookies and the links handed to slicers, so changing it
+  # signs everyone out — on environmentFiles. Backed up with both datasets as one pair
+  # (modules/backup-jobs.nix). Images store-loaded (ADR-0075; lane 2 per
   # ADR-0080): manyfold-solo from app/manyfold/image.nix, plus the shared nginx/sidecar recipes.
   sops.secrets."manyfold_nb_setup_key".sopsFile = ../../app/manyfold/secrets.yaml;
   sops.secrets."manyfold_secret_key_base".sopsFile = ../../app/manyfold/secrets.yaml;

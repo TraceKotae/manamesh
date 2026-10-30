@@ -7,9 +7,10 @@
 #
 # WHAT IT IS: a web library for printable models (STL and kin) — browse, tag, upload, preview in the
 # browser, hand a model to a slicer. SINGLE-USER: every visitor is signed in as the one administrator,
-# so the acc_manyfold group IS the gate (README.md). The models live on the NAS (tank/manyfold, NFS,
-# uid/gid 33); the SQLite database and plugins in /config on msa2 NVMe. Backed up nightly as one restore
-# pair — /config and tank/manyfold in one pod-stopped window (modules/backup-jobs.nix `manyfold`).
+# so the acc_manyfold group IS the gate (README.md). The models live on the NAS, a dataset per library
+# (tank/manyfold = MSLA, tank/manyfold-fdm = FDM; NFS, uid/gid 33); the SQLite database and plugins in
+# /config on msa2 NVMe. Backed up nightly as one restore pair — /config and both datasets in one
+# pod-stopped window (modules/backup-jobs.nix `manyfold`).
 #
 # Images store-loaded (ADR-0075; lane 2 per ADR-0080): manyfold-solo from app/manyfold/image.nix, nginx
 # + sidecar from the shared estate recipes. The press moves the recipe on every run.
@@ -57,7 +58,8 @@ services:
       SECRET_KEY_BASE: ${SECRET_KEY_BASE:?set SECRET_KEY_BASE (sops -> EnvironmentFile in services.nix)}
     volumes:
       - /var/lib/manyfold/config:/config # NVMe — manyfold.sqlite3 + plugins/ (a database never goes on NFS, ADR-0014)
-      - /tank/manyfold:/libraries        # NAS, rw — the model library (created in the UI with the path /libraries)
+      - /tank/manyfold:/libraries        # NAS, rw — the MSLA library (created in the UI with the path /libraries)
+      - /tank/manyfold-fdm:/libraries-fdm # NAS, rw — the FDM library, beside the first: Manyfold refuses a library inside another
     restart: unless-stopped
 
   # nginx — terminates the *.manamesh.org wildcard (RO mount) and reverse-proxies Manyfold on loopback with
