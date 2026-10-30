@@ -39,7 +39,8 @@ serialization note; the edgewalk lane since 2026-07-15):
   else (`hosts/msa2/edgewalk-nix-cache.nix`): the box creates it non-empty, `dotnet-test` roots both shells
   per pipeline, and `edgewalk-nix-gc` keeps the newest six and collects weekly, Mon 02:30; a failed run or a
   timer that stopped reds `hosts_msa2`, and its receipt is `/var/lib/edgewalk-nix-gc/receipt.json`. Reset
-  lever: `docker volume rm edgewalk-nix` with no job on it (one cold run follows). Edgewalk's `docs/ci.md`
+  lever: `docker volume rm edgewalk-nix` with no job on it, then `systemctl start edgewalk-nix-volume`; one
+  cold run follows (measured 2026-10-30: 561 s against 205 s warm, 2.8 GiB downloaded). Edgewalk's `docs/ci.md`
   "The runner" mirrors this contract.
 
 A pure GitOps *consumer* — never in the deploy path; its output into the estate is the published
