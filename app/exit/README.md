@@ -143,8 +143,10 @@ Two signals, each for one half of "is the exit working":
   container running, enrolled, msa2 up. It reds during a press like every service row.
 - **`exit-tunnel-watch`** inside the container → **`hosts_msa2`** (`exit-inner-1-failed`) — **the
   tunnel is alive**: a handshake with Mullvad in the last 180 s. Fired once on purpose at the
-  migration (the task's Log). Signal only — WireGuard re-handshakes on its own; nothing restarts
-  the tunnel.
+  migration (the task's Log). Signal only: WireGuard retries on its own but keeps its source port,
+  and on 2026-10-30 that one flow had died past msa2 while the relay went on answering ping
+  ([[exit-tunnel-no-handshake]]). Nothing moves the port by itself; the last command below does,
+  and a handshake followed within 5 s, no restart.
 
 Ops, from msa2:
 
@@ -154,6 +156,7 @@ journalctl -M exit -u exit-tunnel-watch -n 5                                 # t
 systemd-run -M exit --collect -qP /run/current-system/sw/bin/wg show mlv0    # handshake, transfer
 systemd-run -M exit --collect -qP /run/current-system/sw/bin/nft list table inet exit   # the drop counter
 systemd-run -M exit --collect -qP /run/current-system/sw/bin/ip rule         # the steering rules
+systemd-run -M exit --collect -qP /run/current-system/sw/bin/wg set mlv0 listen-port 0   # a dead tunnel: a new source port
 ```
 
 ## Notes
