@@ -24,6 +24,8 @@
 - Amended 2026-10-30, in [[one-task-tool]] #1 and #2 — **the task board's tool and its manual move
   here** (the third Amendment below). Daniel, 2026-10-29: *"sounds good"*; 2026-10-30, on how a
   session reads the manual: *"2. A"*.
+- Amended 2026-10-30, in [[one-task-tool]] #3 and #4 — **zaneyos takes the input, and §2's rule means
+  configuration** (the fourth Amendment below). Daniel: *"configuration as recommended"*.
 
 ## Context
 
@@ -209,3 +211,32 @@ copy in use enforces, offline (Daniel, 2026-10-30: *"2. A"*). zaneyos joins in [
   forgepi, wallpi, buildpi, watchpi and probepi evaluate to the same derivation with it as with the
   commit before. Both sides of that comparison took `--override-input`, because the override itself
   marks a flake dirty and so moves any box that embeds `self.rev`, whatever the input holds.
+
+## Amendment 2026-10-30 — zaneyos takes the input, and what §2's rule means
+
+**zaneyos imports estate-lib for the task tool**, from the forge (Daniel, 2026-10-29: *"sounds good"*),
+and its board is guarded on NixMain (zaneyos ADR 0011). It is the first importer that builds no box of
+the estate and lives on GitHub. Its pin is outside the press: `zcli update` moves it, and the one-commit
+check of the 2026-10-28 amendment's point 3 does not see it. Measured: no module there reads the input,
+so its system evaluates to the same derivation with it and without it, even with the lock on a commit
+that does not exist and the forge blocked.
+
+**§2's rule — "It never holds an address, a host name, a token or a secret" — means configuration**
+(Daniel, 2026-10-30: *"configuration as recommended"*). No code here reads any of those from this repo:
+what a piece needs to know about a box, the box's repo hands it, which is the rule's own stated reason.
+A token or a secret appears nowhere. A comment, a fixture or the README may name a box, to say what
+happened on it or who imports what, and nothing may depend on that.
+
+Measured before the call ([[estate-lib-host-names]]): by the box names, 14 lines outside the README,
+comments but for one stub journal line in a test, and 14 in it; none is a value any code reads, and the
+task tool and its manual hold none. The other reading, everything, would have cost the README its
+importer table, since repo names are host names, and its import URLs, and a check whose name list could
+not live in this repo. The readers are mesh peers only (§2; read, not probed from outside the mesh), and
+this repo's staying in the mesh is the 2026-10-28 amendment's *"lets stay in our own mesh then."*
+
+**A check holds the half it can.** `no-addresses.nix` in estate-lib's gate reds an address or the estate's
+domain in any file but the README, naming it; the tree had no such line when it landed. A host name read
+as a value has no check, because its list would be the host names, and the README says so.
+
+**Consequences.** The rule says what it protects, and the files already kept to that. If this repo ever
+left the mesh, its comments and fixtures would be a new question, and this amendment does not answer it.
