@@ -44,7 +44,10 @@ services:
   # s6-setuidgid. So NO `user:` here — those chowns need root — and /config itself is pre-owned 33:33 by
   # tmpfiles (hosts/msa2/services.nix), because SQLite writes its journal beside the database.
   # PUBLIC_HOSTNAME makes Rails trust that TLS ended in front of it (assume_ssl) and names the host in
-  # the links it builds (no port — nginx is on 443). HTTPS_ONLY stays unset: nginx already sends HSTS.
+  # the links it builds (no port — nginx is on 443). HTTPS_ONLY makes those links https: unset, Rails builds
+  # http:// ones, and the link "Open in slicer" hands a slicer is one of them, which times out because the
+  # mesh opens only :443. It also marks the session cookie secure; the HSTS header stays nginx's alone
+  # (config/nginx.conf).
   app:
     image: ${MANYFOLD_SOLO_IMAGE:?store-loaded image (app/manyfold/image.nix -> services.nix images)}
     container_name: manyfold-app
@@ -55,6 +58,7 @@ services:
       PUID: "33"                         # ⭐ the uid/gid the app runs as once the entrypoint drops root —
       PGID: "33"                         #   the library's owner on the NAS (Daniel's call: 33:33)
       PUBLIC_HOSTNAME: manyfold.manamesh.org
+      HTTPS_ONLY: enabled
       SECRET_KEY_BASE: ${SECRET_KEY_BASE:?set SECRET_KEY_BASE (sops -> EnvironmentFile in services.nix)}
     volumes:
       - /var/lib/manyfold/config:/config # NVMe — manyfold.sqlite3 + plugins/ (a database never goes on NFS, ADR-0014)

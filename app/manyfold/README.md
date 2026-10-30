@@ -79,7 +79,9 @@ Manyfold keeps its settings in its database, so they are written down here rathe
   render made on msa2 by `f3d` — about 2 s for a 65 MiB STL — and cards and pages show that image
   instead of loading the mesh. It is saved as `.manyfold/derivatives/<file>/render.<ext>` in the
   model's folder: a PNG, whatever the extension says. A model that renders on its side was probably
-  exported Y-up; tick **Y Up** on the file's edit page and it renders again.
+  exported Y-up; tick **Y Up** on the file's edit page and it renders again. **A `.3mf` gets no
+  render:** `f3d` could not load the one tried in 0.153.0 (`failed to load scene`), and none of the
+  three in the library on 2026-10-30 had one. Add an image to the model if its card should show one.
 - **Image thumbnails** (the same page): off.
 - **Libraries → Show libraries: on** (2026-10-30). The navigation bar gets a link per library and the
   upload form a Library field, which starts on the default library. With it off, that field is gone
@@ -109,8 +111,13 @@ Manyfold keeps its settings in its database, so they are written down here rathe
   GLTF (www.gstatic.com), LDraw parts (raw.githubusercontent.com) and Rhino `.3dm` (cdn.jsdelivr.net).
   The browser downloads code; no model data leaves. Left unblocked on purpose — a content security
   policy would break those previews.
-- **"Open in slicer"** hands the slicer a signed `https://manyfold.manamesh.org/…` link, so the slicer
-  must run on one of the seven devices. Bambu Studio is only offered on `.3mf` files, because it does
-  not seem to open anything else by link (Manyfold's own comment, read in 0.153.0's source); Orca is
-  also offered on `.stl` and `.step`, among others.
+- **"Open in slicer"** hands the slicer a signed `https://manyfold.manamesh.org/…` link, good for an
+  hour, so the slicer must run on one of the seven devices. The `https` comes from `HTTPS_ONLY` in
+  `compose.yaml`: without it Manyfold builds `http://` links, which time out, because the mesh opens
+  only :443. Bambu Studio is only offered on `.3mf` files, because it does not seem to open anything
+  else by link (Manyfold's own comment, read in 0.153.0's source); Orca is also offered on `.stl` and
+  `.step`, among others.
+- **A model deleted soon after its upload leaves a `.nfs…` file** in its folder on the NAS, because a
+  background worker still has the file open (measured twice, 2026-10-30). The pod's next stop removes
+  it, the nightly backup's at the latest. The empty folder stays and is harmless.
 - Federation and usage reporting stay at their off defaults.

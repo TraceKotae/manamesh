@@ -124,7 +124,7 @@ Lane 1 has no image at all: the service is built into the host's toplevel, and t
 
 ## 9. Verify — the vertical-slice gates
 1. Up: **[lane 1]** `systemctl status container@<name>` **and** `systemctl -M <name> --failed` — the container unit stays green while inner units fail, so the second command is the real check. **[lane 2]** `systemctl status manamesh-pod-<svc>`; `docker compose ps`.
-2. (H2S) TLS valid at `https://<svc>.manamesh.org` from a mesh peer.
+2. (H2S) TLS valid at `https://<svc>.manamesh.org` from a mesh peer. **If the app builds absolute links** — share links, mail, a link it hands another program — read one and fetch it: it must be `https://` with no port, because the mesh opens only :443 and an `http://` link just times out, with every row green. Many apps build `https` only when told to (Manyfold's `HTTPS_ONLY`, found 2026-10-30).
 3. DB reachable; NAS data dir mounted.
 4. A peer **in** the capability group reaches it; a peer **not** in it is **denied** (test both — ADR-0013).
 5. (stateful) a **distinct, isolated** Kopia source is declared per §10 (or a justified exclusion is recorded).
