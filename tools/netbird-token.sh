@@ -89,6 +89,14 @@ show_tokens() {
   printf '%s' "$tokens" | jq -r '.[] | "\(.id)  \(.name)  created \(.created_at[0:19])  expires \(.expiration_date[0:10])  last used \((.last_used // "never")[0:19])"' >&2
 }
 
+# NetBird's two ways of saying no: 401 to a value it cannot parse, 404 `invalid token: pat: … not
+# found` to one it once issued (measured 2026-10-30). Any other 404 may be a moved path, and a
+# probe that did not reach the check says nothing about the token.
+refused() {
+  [ "$code" != 401 ] || return 0
+  [ "$code" = 404 ] && printf '%s' "$body" | jq -e '(.message // "") | startswith("invalid token")' >/dev/null 2>&1
+}
+
 make_work() {
   work=$(mktemp -d -p "$WORK_ROOT" netbird-token.XXXXXX)
   trap 'rm -rf "$work"' EXIT
@@ -177,10 +185,10 @@ box_retire() { # TOKEN_ID REV
   fi
   for try in 1 2 3 4 5; do
     api "$old" GET /users
-    [ "$code" != 401 ] || break
+    if refused; then break; fi
     sleep "$WAIT"
   done
-  [ "$code" = 401 ] || die "NOT REFUSED: the old value answers http $code on $try tries"
+  refused || die "NOT REFUSED: the old value answers http $code on $try tries"
   say "the old value, after the delete: http $code"
   api "$current" GET /users
   [ "$code" = 200 ] || die "the current value answers http $code. Make another on the dashboard (netbird/README.md)."
@@ -295,7 +303,13 @@ mode=$(cat "$FAKE_STATE/mode")
 [ "$mode" != down ] || exit 7
 db=$FAKE_STATE/tokens.json
 reply() { printf '%s\n%s' "$2" "$1"; exit 0; }
-"$FAKE_JQ" -e --arg v "$token" 'any(.[]; .value == $v and (.dead | not))' "$db" >/dev/null || reply 401 '{"code":401}'
+if ! "$FAKE_JQ" -e --arg v "$token" 'any(.[]; .value == $v and (.dead | not))' "$db" >/dev/null; then
+  case "$mode" in
+    plain_404) reply 404 '{"code":404,"message":"no such path"}' ;;
+    refused_401) reply 401 '{"code":401,"message":"token invalid"}' ;;
+    *) reply 404 '{"code":404,"message":"invalid token: pat: its-hash not found"}' ;;
+  esac
+fi
 path=${url#*/api}
 case "$method$path" in
   GET/users) [ "$mode" != garbled_users ] || reply 200 'not json'; reply 200 '[{"id":"svc","is_current":true,"is_service_user":true},{"id":"human","is_current":false,"is_service_user":false}]' ;;
@@ -450,7 +464,7 @@ FAKE
   box retire old1 "$oldrev"
   expect "the retire exits 0" "$rc" 0
   expect "one token is left" "$(count)" 1
-  expect "the old value is read back refused" "$(has "$tmp/err" 'after the delete: http 401')" yes
+  expect "the old value is read back refused" "$(has "$tmp/err" 'after the delete: http 404')" yes
   expect "the probe had seen it accepted" "$(has "$tmp/err" 'before the delete: http 200')" yes
   expect "no value on stderr" "$(has "$tmp/err" "$newv")" no
   expect "no value in any process's arguments" "$(has "$state/argv.log" "$newv")$(has "$state/argv.log" "$oldv")" nono
@@ -458,6 +472,15 @@ FAKE
   box retire old1 "$oldrev"
   expect "a second retire finds it gone, and still reads the refusal" "$rc" 0
   expect "and says so" "$(has "$tmp/err" 'already gone')" yes
+
+  mode refused_401
+  box retire old1 "$oldrev"
+  expect "a 401 is a refusal too" "$rc" 0
+  mode plain_404
+  box retire old1 "$oldrev"
+  expect "a 404 that does not name the token is no refusal" "$rc" 1
+  expect "and says so" "$(has "$tmp/err" 'NOT REFUSED')" yes
+  mode normal
 
   # The station's half: a failed or foreign answer never reaches the file.
   local st=$tmp/station fake=$tmp/fake

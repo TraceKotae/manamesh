@@ -31,7 +31,8 @@ To renew it, while the old one still works:
    stands still while the new one's moves. A token still moving means a reader nobody listed, so
    find it before going on.
 5. `tools/netbird-token.sh retire <old token's id> <the commit before the landing>`. It deletes
-   the old token and reads back a 401 for the old value and a 200 for the new one.
+   the old token and reads back that NetBird refuses the old value and accepts the new one. A token
+   it once issued gets `404 invalid token: pat: … not found`; a value it never issued gets a 401.
 
 A token that has already expired cannot make its successor. Make the new one on the dashboard
 with the owner's login, and put it in the file at a hidden prompt (`docs/runbook-sops.md`).

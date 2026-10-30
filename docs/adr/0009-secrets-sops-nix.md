@@ -102,4 +102,4 @@ container keys in `secrets/hosts/msa2-*-ctr.yaml`, and through them today's
 stations' store recovery keys.
 
 **What changing that would take,** credential by credential, is in
-`docs/tasks/exposed-secrets-rotation.md`'s Log.
+`docs/tasks/done/exposed-secrets-rotation.md`'s Log.

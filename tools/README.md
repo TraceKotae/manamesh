@@ -182,8 +182,9 @@ watchpi's own age key, which is a recipient of the file.
   [`netbird/README.md`](../netbird/README.md).
 - **Answers:** `list` prints each token's id, name and dates, never a value. `mint` leaves the new
   value in `secrets/netbird-token.yaml`, or names what failed, exits 1 and leaves the file alone,
-  deleting a token it had already made. `retire` ends `OK:` only when the old value gets a 401 and
-  the current one a 200, and it first needs the old value accepted, so that refusal means something.
+  deleting a token it had already made. `retire` ends `OK:` only when NetBird refuses the old value
+  (a 401, or a 404 saying `invalid token`) and accepts the current one, and it first needs the old
+  value accepted, so that refusal means something.
 - **Refuses:** a mint while two tokens exist or when the box's file is not the branch's, and a
   retire of the newest token or of a commit holding the value in use.
 - **Runs in the gate:** `sops-guard` runs its `--self-test` — each ending against a stand-in API
