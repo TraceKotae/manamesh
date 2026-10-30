@@ -39,8 +39,8 @@
 #     .255, vault .254, claudeusage .253, vaultwarden .252); the shared NAT masquerades it out
 #     the uplink for the NetBird control plane, the relays and the Anthropic API.
 #   * container name == peer name: `claude` is 6 characters, so no split (claude-usage needed one).
-#   * an ORDINARY live-switch landing — still read `switch-to-configuration dry-activate`'s
-#     would-restart list before merging; dhcpcd or udevd there means stop and redesign.
+#   * an ORDINARY live-switch landing — one that would restart dhcpcd or udevd
+#     stages by itself and owes the host a reboot (modules/deploy-pull.nix, its switch refusal).
 #   * kernel-mode WireGuard inside the container netns: enableTun + the src_valid_mark sysctl.
 #   * nixpkgs.pkgs = host pkgs — mandatory (the nested-eval RAM tax); per-container stateVersion.
 #   * hand-run commands inside: `systemd-run -M claude --collect …` with ABSOLUTE paths, or the

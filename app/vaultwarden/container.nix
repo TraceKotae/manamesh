@@ -58,8 +58,8 @@
 #     source 172.16/12 and covers this container with no new rule.
 #   * container name <= 11 chars (veth IFNAMSIZ). "vaultwarden" is EXACTLY 11, so unlike
 #     claude-usage the container name and the peer name are the same string here.
-#   * an ORDINARY live-switch landing — still read `switch-to-configuration dry-activate`'s
-#     would-restart list before merging; dhcpcd or udevd there means stop and redesign.
+#   * an ORDINARY live-switch landing — one that would restart dhcpcd or udevd
+#     stages by itself and owes the host a reboot (modules/deploy-pull.nix, its switch refusal).
 #   * kernel-mode WireGuard inside the container netns: enableTun + the src_valid_mark
 #     sysctl mirror the docker sidecar's requirements 1:1.
 #   * nixpkgs.pkgs = host pkgs — mandatory from container one (the nested-eval RAM tax).

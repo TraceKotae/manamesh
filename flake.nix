@@ -198,6 +198,14 @@
           inherit (self) nixosConfigurations;
         };
 
+        # The switch refusal (modules/deploy-pull.nix): seeded changes to one host, asked of the
+        # pin's own pre-switch check, so a nixpkgs that moves that check reds here first.
+        deploy-switch-guard = import ./ci/switch-guard.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          inherit (nixpkgs) lib;
+          inherit (self) nixosConfigurations;
+        };
+
         # The PATH tooth ([[unit-script-set-e-lint]], estate-lib's unit-path-lint.py): every shell
         # text a declared service runs — the script NixOS wraps from `script`, an ExecStart script,
         # a shell's -c string — read from the built systems of the three hosts and their lane-1

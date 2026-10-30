@@ -41,6 +41,40 @@ esac
 EOF
 chmod +x "$stub"
 
+# A stub `switch-to-configuration`: STC_STUB_MODE picks its answer, each in the words the pin's
+# check uses (nixos/modules/system/activation/switchable-system.nix). ci/switch-guard.nix fires
+# the real check; this holds what the apply does with each answer.
+stc="$tmp/switch-to-configuration"
+printf '#!%s\n' "$BASH" > "$stc"
+cat >> "$stc" <<'EOF'
+[ "$*" = check ] || { echo "stub stc: unexpected arguments: $*" >&2; exit 99; }
+case "${STC_STUB_MODE:-}" in
+  ok)     echo -n "Checking switch inhibitors..." >&2; echo " done" >&2 ;;
+  refuse) cat >&2 <<'WORDS'
+Checking switch inhibitors...
+There are changes to critical components of the system:
+
+dhcpcd.service : /nix/store/aaaa-unit-dhcpcd.service -> /nix/store/bbbb-unit-dhcpcd.service
+
+Switching into this system is not recommended.
+You probably want to run 'nixos-rebuild boot' and reboot your system instead.
+
+If you really want to switch into this configuration directly, then
+you can set NIXOS_NO_CHECK=1 to ignore pre-switch checks.
+
+WARNING: doing so might cause the switch to fail or your system to become unstable.
+
+Pre-switch check 'switchInhibitors' failed
+Pre-switch checks failed
+WORDS
+          exit 1 ;;
+  locked) echo "Could not acquire lock" >&2; exit 100 ;;
+  silent) exit 3 ;;
+  *)      echo "stub stc: STC_STUB_MODE unset" >&2; exit 99 ;;
+esac
+EOF
+chmod +x "$stc"
+
 # shellcheck disable=SC1090
 . "$lib"
 export DEPLOY_BUILD_SLEEP=0
@@ -137,6 +171,35 @@ check "unread current answers not-same (the safe side)" not_ same_generation "$A
 check "an empty NEW is not-same" not_ same_generation "" "$tmp/profile" "$tmp/current-a"
 check "  (a second profile chain resolves too)" same_generation "$B" "$tmp/profile-b" "$tmp/current-b"
 
+# --- switch_allowed -------------------------------------------------------------------
+rc=0; STC_STUB_MODE=ok switch_allowed "$stc" 2>"$err" || rc=$?
+check "the switch allows it: rc 0" [ "$rc" = 0 ]
+check "  logs nothing" [ ! -s "$err" ]
+
+rc=0; STC_STUB_MODE=refuse switch_allowed "$stc" 2>"$err" || rc=$?
+check "the switch refuses it: rc 1" [ "$rc" = 1 ]
+check "  says so" grep -q '^\[deploy-apply\] the switch refuses this system live:$' "$err"
+check "  names what moved" \
+  grep -q '^    dhcpcd.service : /nix/store/aaaa-unit-dhcpcd.service -> /nix/store/bbbb-unit-dhcpcd.service$' "$err"
+check "  the check's advice on forcing it stays out" not_grep 'NIXOS_NO_CHECK' "$err"
+
+rc=0; STC_STUB_MODE=locked switch_allowed "$stc" 2>"$err" || rc=$?
+check "another switch holds the lock: rc 1, the safe side" [ "$rc" = 1 ]
+check "  not called a refusal" not_grep 'refuses' "$err"
+check "  the exit and the reason named" grep -q '^\[deploy-apply\] could not ask the switch (exit 100)' "$err"
+check "  the switch's own words kept" grep -q '^    Could not acquire lock$' "$err"
+
+rc=0; STC_STUB_MODE=silent switch_allowed "$stc" 2>"$err" || rc=$?
+check "a death with no words: rc 1" [ "$rc" = 1 ]
+check "  said to be silent" grep -q '^    (it printed nothing)$' "$err"
+
+rc=0; switch_allowed "$tmp/no-such-switch" 2>"$err" || rc=$?
+check "a system with no switch: rc 1" [ "$rc" = 1 ]
+check "  named as a question it could not answer" grep -q 'could not ask the switch (exit 127)' "$err"
+
+rc=0; DEPLOY_LOG_TAG=apply-test STC_STUB_MODE=refuse switch_allowed "$stc" 2>"$err" || rc=$?
+check "DEPLOY_LOG_TAG names the caller here too" grep -q '^\[apply-test\] the switch refuses' "$err"
+
 # --- the apply's own call shape -------------------------------------------------------
 # Exactly the line deploy-pull.nix runs: capture stdout, sentinel on failure, guard.
 rm -f "$cnt"
@@ -146,6 +209,13 @@ check "  the log lines went to stderr, not into the path" [ "$(grep -c 'build at
 new=$(NIX_STUB_MODE=fail build_toplevel "$stub" "$ref" 2>"$err") || new=""
 guard=0; [ -n "$new" ] || guard=1
 check "unit shape: past the bound the sentinel is empty and the guard fires" [ "$guard" = 1 ]
+ask_stage() { local r=$1; if [ "$r" = 0 ] && ! switch_allowed "$stc"; then r=1; fi; echo "$r"; }
+check "unit shape: a live landing the switch refuses becomes a stage" \
+  [ "$(STC_STUB_MODE=refuse ask_stage 0 2>/dev/null)" = 1 ]
+check "unit shape: a live landing the switch allows stays live" [ "$(STC_STUB_MODE=ok ask_stage 0)" = 0 ]
+check "unit shape: a landing already staging stays one" [ "$(STC_STUB_MODE=nonsense ask_stage 1)" = 1 ]
+check "  and never asks (the stub would have said why it could not answer)" \
+  [ -z "$(STC_STUB_MODE=nonsense ask_stage 1 2>&1 >/dev/null)" ]
 
 echo "apply-lib harness: $pass passed, $fail failed"
 [ "$fail" = 0 ]

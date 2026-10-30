@@ -36,9 +36,8 @@
 #     host flips boot.enableContainers and thereby dhcpcd's deny list, which is why that
 #     one shipped reboot-laned. msa2's dhcpcd config already carries `ve-* vb-*`
 #     (measured 2026-08-23 — read it from `systemctl show dhcpcd -p ExecStart --value`,
-#     NOT /etc/dhcpcd.conf, which does not exist on this box). The lesson still binds:
-#     read `switch-to-configuration dry-activate`'s would-restart list before merging,
-#     and if dhcpcd or udevd appear, stop and redesign.
+#     NOT /etc/dhcpcd.conf, which does not exist on this box). A landing that would restart
+#     dhcpcd or udevd stages by itself and owes the host a reboot (modules/deploy-pull.nix, its switch refusal).
 #   * kernel-mode WireGuard inside the container netns: enableTun + the src_valid_mark
 #     sysctl (netns-scoped) mirror the docker sidecar's requirements 1:1.
 #   * nixpkgs.pkgs = host pkgs — mandatory from container one (the nested-eval RAM tax).

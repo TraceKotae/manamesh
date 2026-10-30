@@ -153,10 +153,9 @@ everything else lands where the placement law puts it (the last rule under "Sess
   (`ExecStopPost`), never in a trap; a name that lives in two dialects resolved once at
   eval, never spelled in a script; a parser and its trigger changed together.
 - **Measure from the other side.** Who can reach a new door; where a removed thing is
-  still read from; what a knob restarts (`switch-to-configuration dry-activate` — dhcpcd
-  or udevd on that list means redesign or the reboot lane); what a partial-model provider
-  clears on its first write (diff the full object before and after). Hold everything but
-  the one variable.
+  still read from; what a knob restarts (`switch-to-configuration dry-activate`); what a
+  partial-model provider clears on its first write (diff the full object before and after).
+  Hold everything but the one variable.
 - **When a property cannot be observed deterministically, change the question.** Assert
   that the mechanism is declared rather than that its effect happened; summon a probe that
   consumes the capacity it tests instead of running it always.

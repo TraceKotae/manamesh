@@ -13,6 +13,15 @@ cannot stage a reboot, so a round is rare and, by Daniel's simplification, **est
 when one host has the debt the others typically share the same lock bump — stop everything,
 reboot everything, verify everything once.
 
+A landing **the switch refuses** stages the same way, on the host it changes and no other: one
+that would restart dhcpcd or udevd, or flip dbus (`system.switch.inhibitors`, the header of
+`modules/deploy-pull.nix`; [[landing-restarts-dhcpcd-live]]). The journal names what moved, in
+the lines above `reboot-required change STAGED`. Either a reboot pays that debt, or a later sha
+that takes the change back: it passes the check against the system still running, switches live
+and clears the debt with no reboot. While a host is staged, `merge-watch.sh` holds everyone's merges;
+`--anyway` is for that later sha. `nixos-rebuild switch` by hand meets the same refusal, and
+`NIXOS_NO_CHECK=1` forces it, which is the restart the refusal was there to stop.
+
 ## Signals (Increment A, 2026-07-22)
 
 - **Gatus `reboot` group** (`reboot_msa2` / `reboot_nas` / `reboot_kopia`): pushed only while a

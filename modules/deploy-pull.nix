@@ -58,6 +58,13 @@
 #                       So a door is proven BEFORE it opens: msa2 wires gitlab-ee's
 #                       preflight here (migrations drained + a fresh restore pair bought).
 #                       Three-valued on purpose — proceed / defer-and-retry / refuse.
+#   * switch refusal  — a landing the switch would refuse waits for the reboot instead, on the
+#                       host it changes and no other. This module lists dhcpcd's and udevd's
+#                       units as `system.switch.inhibitors`, so a landing that would restart
+#                       either stages with no marker to remember: on 2026-08-22 that restart
+#                       took msa2 off the network for 75 minutes. The apply asks with the
+#                       switch's own `check`, and the refusal also binds a switch by hand
+#                       (`NIXOS_NO_CHECK=1` forces it). [[landing-restarts-dhcpcd-live]]
 #   * activation rollback — a commit that BUILDS but fails to ACTIVATE (`nixos-rebuild
 #                       switch` nonzero: a unit refused to start — e.g. a pod's `compose
 #                       up`, twice on 2026-06-09 — or an ADR-0021 critical-component
@@ -103,7 +110,7 @@ let
     export PATH=/run/current-system/sw/bin:$PATH HOME=/root
     REPO="$1"; HOST="$2"; TARGET="$3"; STATE="$4"
     log() { echo "[deploy-apply] $*"; }
-    . ${applyLib}/apply-lib.sh   # build_toplevel, same_generation — its harness runs at build
+    . ${applyLib}/apply-lib.sh   # build_toplevel, same_generation, switch_allowed — its harness runs at build
 
     # Push the final verdict (applied / staged / QUARANTINED) whatever path exits (ADR-0033).
     trap '${reportScript} "$STATE" "$TARGET"' EXIT
@@ -130,10 +137,8 @@ let
     # comment still named the retired deploy token as its auth.
 
     # Reboot-required? kernel/initrd/kernel-modules differ from the booted system. NB:
-    # a bare dbus-implementation flip is NOT in this triad — it's caught transitively via
-    # the kernel bump that accompanies it in practice (25.11→26.05); a dbus-only swap
-    # falls through to the live switch below, hits the status-4 refusal, and is safely
-    # quarantined (stalled, not bricked). kernel-modules is mildly over-conservative — a
+    # a bare dbus-implementation flip is NOT in this triad: the switch refuses it, so the
+    # switch_allowed question below stages it. kernel-modules is mildly over-conservative — a
     # pure modulePackages change on an unchanged kernel is live-switchable but we force a
     # reboot for it (an ABI mismatch is nastier than a wasted reboot). ADR-0021.
     # If so, STAGE with `boot` (no live activation → no dbus/critical-component
@@ -169,6 +174,16 @@ let
         # ([[gitlab-update-path]] MR 4; the estate-nix-native 📌 step-6 note).
         press_stage=1
       fi
+    fi
+
+    # --- the switch's own refusal ([[landing-restarts-dhcpcd-live]], ADR-0021) ---------
+    # Asked of a landing that would otherwise go live, against the system running now: a host
+    # already staged asks again each landing, and stays staged until a reboot or a sha that
+    # takes the change back. Any answer but yes is a stage; the same refusal met inside the
+    # live switch below would roll this landing back and quarantine it.
+    if [ "$reboot_required" = 0 ] && ! switch_allowed "$new/bin/switch-to-configuration"; then
+      log "$TARGET cannot go live on this host (above) — staging via boot"
+      reboot_required=1
     fi
 
     # --- one-way-door preflight (per-host hook, [[gitlab-pod-lane]] PR 3) -------------
@@ -225,10 +240,10 @@ let
     # unit whose `compose up` refuses lands exactly here, with the OLD pod already down).
     # Quarantine alone would strand the host LIVE on the broken generation until a fix-SHA
     # arrives, while the profile names a generation that never validated — so roll back
-    # first (the health-check mechanism below). For the ADR-0021 critical-component
-    # (dbus) refusal class the rollback's own switch-to-configuration may refuse again —
-    # logged best-effort; state ends no worse than the old stall, with the profile
-    # truthfully back on the prior generation either way.
+    # first (the health-check mechanism below). When the prior generation is a staged one
+    # whose inhibitors differ from this one's, the rollback's own switch-to-configuration
+    # refuses, which is the point: it would restart what the stage held back. Logged
+    # best-effort, with the profile truthfully back on the prior generation either way.
     #
     # EXCEPT when this sha builds the generation already running (same_generation): every
     # prose-only sha, and every post-reboot finalize. The switch changes nothing there, so
@@ -289,9 +304,9 @@ let
   # "a self-test that runs only when the unit starts is invisible to the gate").
   forgeRetry = import ./deploy-pull/retry-lib.nix { inherit pkgs; };
 
-  # The apply's two questions before it may blame a sha — did the build fail for this
-  # host's reasons, is this the generation already running — sourced by applyScript above,
-  # harness at build the same way ([[press-one-run]] session 5).
+  # The apply's questions: did the build fail for this host's reasons, is this the generation
+  # already running ([[press-one-run]] session 5), will the switch take it live — sourced by
+  # applyScript above, harness at build the same way.
   applyLib = import ./deploy-pull/apply-lib.nix { inherit pkgs; };
 
   # The post-switch check as a script of its own, every line counting, the drill's line first;
@@ -468,7 +483,9 @@ in {
         since its last reboot. nas/kopia collected real reboot debt from a landing
         that changed nothing for them (cleared by a deliberate round). Expect
         fleet-wide staging when hand-using the marker; the debt is honest (their
-        booted system genuinely differs) but somebody has to reboot it away.
+        booted system genuinely differs) but somebody has to reboot it away. A dhcpcd
+        or udevd restart needs no marker: the switch refusal (this file's header)
+        stages it on the host it changes, and only there.
       '';
     };
 
@@ -552,6 +569,20 @@ in {
         '';
       })
     ];
+
+    # What a live switch must not restart (the header's "switch refusal"): the switch compares
+    # these strings between the running system and the new one, so each names everything that
+    # would make it restart the unit. dhcpcd's unit is whole in NixOS's module, its config's store
+    # path in its ExecStart. udevd's is a drop-in over the systemd package's own unit, its rules
+    # in its restart trigger. A key the running system lacks is ignored, so the landing that adds
+    # one is not refused. ci/switch-guard.nix fires seeded changes at the pin's own check.
+    system.switch.inhibitors =
+      lib.optionalAttrs (config.systemd.units ? "dhcpcd.service") {
+        "dhcpcd.service" = "${config.systemd.units."dhcpcd.service".unit}";
+      }
+      // lib.optionalAttrs (config.systemd.units ? "systemd-udevd.service") {
+        "systemd-udevd.service" = "${config.systemd.units."systemd-udevd.service".unit} ${config.systemd.package}";
+      };
 
     # Verdict-push credential (only when reporting): the shared Gatus push token — the same
     # secret the host health-publishers use (mkDefault so their declaration wins where both

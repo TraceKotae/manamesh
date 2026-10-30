@@ -52,8 +52,8 @@
 #     (the worker's one-turn calls) and Google; the agent's web and Todoist go through its box's
 #     doors (ADR-0095 §4).
 #   * container name == peer name: `obsidianai` is 10 characters, so no split.
-#   * an ORDINARY live-switch landing — still read `switch-to-configuration dry-activate`'s
-#     would-restart list before merging; dhcpcd or udevd there means stop and redesign.
+#   * an ORDINARY live-switch landing — one that would restart dhcpcd or udevd
+#     stages by itself and owes the host a reboot (modules/deploy-pull.nix, its switch refusal).
 #   * kernel-mode WireGuard inside the container netns: enableTun + the src_valid_mark sysctl.
 #   * nixpkgs.pkgs = host pkgs — mandatory (the nested-eval RAM tax); per-container stateVersion.
 #   * no mesh DNS for the public names: the three the pod pinned via extra_hosts are

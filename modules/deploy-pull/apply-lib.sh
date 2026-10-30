@@ -6,7 +6,7 @@
 #
 # A quarantine says "this sha is bad: never apply it again" (ADR-0020 §2). The 2026-09-13
 # update set a good landing aside twice for failures that were not the sha's own
-# ([[press-one-run]] session 5) — one per function below.
+# ([[press-one-run]] session 5) — build_toplevel and same_generation below, one each.
 #
 # ⭐ build_toplevel — A SHA THE GATE BUILT FAILS TO BUILD HERE ONLY FOR THIS HOST'S REASONS.
 # `deploy` advances only after main's `nix flake check`, which builds every host's toplevel
@@ -27,6 +27,13 @@
 # on a pending upgrade one second into the finalize switch, which exited 4, "rolled back"
 # to itself and quarantined the sha msa2 was running ([[msa2-fstrim-activation-quarantine]];
 # on 2026-09-06 the same, through fstrim).
+#
+# ⭐ switch_allowed — THE SWITCH ITSELF SAYS WHETHER A LANDING MAY GO LIVE. A system whose
+# `system.switch.inhibitors` differ from the running one's is refused by `switch`
+# (modules/deploy-pull.nix declares dhcpcd's and udevd's, nixpkgs dbus's), and a refusal met
+# inside the live switch would roll back and quarantine a good landing. `check` asks the same
+# question and does nothing else — no activation, no secrets written — so the apply asks it
+# first and stages what it hears refused ([[landing-restarts-dhcpcd-live]]).
 #
 # Seams (env, for the harness — the unit never sets them): DEPLOY_BUILD_ATTEMPTS (attempts
 # in all, default 3), DEPLOY_BUILD_SLEEP (seconds between them, default 300),
@@ -96,4 +103,24 @@ same_generation() {
   prof=$(readlink -e "$2") || return 1
   cur=$(readlink -e "$3") || return 1
   [ "$new" = "$prof" ] && [ "$new" = "$cur" ]
+}
+
+# switch_allowed STC — true when STC's `check` exits 0. Anything else is a no, with its reason
+# on stderr: 1 is the switch's refusal, and any other exit (100: another switch holds the lock)
+# is a question it could not answer, which falls to the same safe side — the landing stages,
+# and the next landing asks again. The excerpt is the lines that name what moved; the check's
+# advice on forcing a switch stays out of a journal nobody is forcing anything from.
+switch_allowed() {
+  local stc="$1" tag="${DEPLOY_LOG_TAG:-deploy-apply}" rc=0 out lines l
+  out=$("$stc" check 2>&1) || rc=$?
+  if [ "$rc" = 0 ]; then return 0; fi
+  if [ "$rc" = 1 ]; then
+    echo "[$tag] the switch refuses this system live:" >&2
+  else
+    echo "[$tag] could not ask the switch (exit $rc), so this system is not known to be safe live:" >&2
+  fi
+  lines=$(grep -F -e ' -> ' <<<"$out") || lines="$out"
+  if [ -z "$lines" ]; then lines="(it printed nothing)"; fi
+  while IFS= read -r l; do echo "    $l" >&2; done <<<"$lines"
+  return 1
 }

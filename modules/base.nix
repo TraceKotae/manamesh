@@ -23,8 +23,8 @@
   # and segfaulted (ipv6nd_expire) seconds after one went away — at each of the mesh canary's
   # five-minute restarts ([[dhcpcd-veth-segfault-loop]]). NixOS's own modules deny the interfaces
   # they make this way (netbird's wt0, the containers' ve-*); docker's does not, and docker's
-  # bridges dhcpcd never took. ⚠ A change to this list restarts dhcpcd on a live switch, so it
-  # lands reboot-laned — deploy-pull's stage-only marker ([[landing-restarts-dhcpcd-live]]).
+  # bridges dhcpcd never took. ⚠ A change to this list would restart dhcpcd on a live switch, so
+  # it stages by itself and owes each host it changes a reboot (deploy-pull's switch refusal).
   networking.dhcpcd.denyInterfaces = lib.mkIf config.virtualisation.docker.enable [ "veth*" ];
 
   services.openssh = {

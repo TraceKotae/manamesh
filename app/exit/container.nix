@@ -42,8 +42,8 @@
 #     Mullvad handshake itself. Devices' FORWARDED traffic never touches the cable: it leaves
 #     inside mlv0, which rides the cable as WireGuard UDP toward Mullvad.
 #   * container name == peer name: `exit` is 4 characters.
-#   * an ORDINARY live-switch landing — still read `switch-to-configuration dry-activate`'s
-#     would-restart list before merging; dhcpcd or udevd there means stop and redesign.
+#   * an ORDINARY live-switch landing — one that would restart dhcpcd or udevd
+#     stages by itself and owes the host a reboot (modules/deploy-pull.nix, its switch refusal).
 #     `boot.kernelModules` gaining `wireguard` restarts systemd-modules-load (the module is
 #     already loaded on msa2 — netbird's own wt0 is kernel WireGuard); that one is expected.
 #   * kernel-mode WireGuard inside the container netns: enableTun + the src_valid_mark sysctl

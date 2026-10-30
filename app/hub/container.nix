@@ -66,9 +66,8 @@
 #   * container name == peer name: `hub` is 3 characters.
 #   * the door is open on wt0 ONLY (ADR-0080's cable rule) — the host's MANAMESH-VETH
 #     denies the cable anyway; this keeps the container honest on its own.
-#   * an ORDINARY live-switch landing (vault measured it): still read
-#     `switch-to-configuration dry-activate`'s would-restart list before merging — dhcpcd
-#     or udevd there means stop and redesign.
+#   * an ORDINARY live-switch landing (vault measured it) — one that would restart dhcpcd or udevd
+#     stages by itself and owes the host a reboot (modules/deploy-pull.nix, its switch refusal).
 #   * kernel-mode WireGuard inside the container netns: enableTun + the src_valid_mark
 #     sysctl mirror the docker sidecar's requirements 1:1.
 #   * nixpkgs.pkgs = host pkgs — mandatory (the nested-eval RAM tax); per-container

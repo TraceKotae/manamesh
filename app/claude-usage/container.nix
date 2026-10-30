@@ -38,9 +38,8 @@
 #     this container with no new rule. The shared NAT is a plain MASQUERADE of the /24
 #     out the uplink, so the meter's egress to api.anthropic.com works as it did through
 #     the pod's default network.
-#   * an ORDINARY live-switch landing (vault measured it): still read
-#     `switch-to-configuration dry-activate`'s would-restart list before merging — dhcpcd
-#     or udevd there means stop and redesign.
+#   * an ORDINARY live-switch landing (vault measured it) — one that would restart dhcpcd or udevd
+#     stages by itself and owes the host a reboot (modules/deploy-pull.nix, its switch refusal).
 #   * kernel-mode WireGuard inside the container netns: enableTun + the src_valid_mark
 #     sysctl mirror the docker sidecar's requirements 1:1.
 #   * nixpkgs.pkgs = host pkgs — mandatory from container one (the nested-eval RAM tax).
