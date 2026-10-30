@@ -971,6 +971,10 @@ chore that follows in session 25.
       untagged lane (a runner must never gate its own fix), which loads no job image yet.
       [[nixci-own-gate-loaded-image]] closes it once msa2's loader holds the gate image
       ([[edgewalk-nix-volume-seed]]). *Check:* `git -C <nixci clone> grep -c nixos/nix -- .gitlab-ci.yml`.
+- [ ] **edgewalk's flake lane** — `nixos/nix@sha256:377d…` in edgewalk's `.gitlab-ci.yml`, held by hand
+      since 2026-10-30 because a moved image cannot start on the lane's seeded volume. Nothing moves it, and
+      edgewalk is outside the press. [[edgewalk-nix-volume-seed]] replaces it with a loaded image.
+      *Check:* `git -C <edgewalk clone> grep -c nixos/nix -- .gitlab-ci.yml`.
 
 ### 6 · Kestra flow task images — 2 boxes
 

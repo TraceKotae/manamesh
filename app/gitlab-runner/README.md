@@ -29,9 +29,11 @@ serialization note; the edgewalk lane since 2026-07-15):
   (named volume `edgewalk-nix` — the ~2.5GB toolchain closure pulls once, not per job; edgewalk #491
   spent 5710s re-pulling it on a slow cache.nixos.org day vs the ~100s baseline). Project-scoping +
   the tag keep the warm store OUT of image builds and image builds OUT of the warm store; edgewalk's
-  plain-Debian jobs (tasks-lint, golden-smoke) deliberately stay untagged on the build lane so the
-  smoke gate stays player-shaped. Reset lever: `docker volume rm edgewalk-nix` (one cold run
-  follows). Edgewalk's `docs/ci.md` "The runner" mirrors this contract.
+  `tasks-lint` and `golden-smoke` deliberately stay untagged on the build lane: the first needs no warm
+  store, and the second stays player-shaped. Edgewalk's CI file holds the lane's image by digest since
+  2026-10-30, because a moved image cannot start on the seeded volume (fired that day);
+  [[edgewalk-nix-volume-seed]] replaces the hold. Reset lever: `docker volume rm edgewalk-nix` (one cold
+  run follows). Edgewalk's `docs/ci.md` "The runner" mirrors this contract.
 
 A pure GitOps *consumer* — never in the deploy path; its output into the estate is the published
 site trees (the registry push ended with the build role).

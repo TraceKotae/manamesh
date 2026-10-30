@@ -240,3 +240,29 @@ as a value has no check, because its list would be the host names, and the READM
 
 **Consequences.** The rule says what it protects, and the files already kept to that. If this repo ever
 left the mesh, its comments and fixtures would be a new question, and this amendment does not answer it.
+
+## Amendment 2026-10-30 — edgewalk takes the input
+
+**edgewalk imports estate-lib for the task tool**, so the three repos that keep a board run one tool
+(Daniel, 2026-10-30: *"I actually meant the goal of having the same taskboard for manamesh, zaneyos and
+egdewalk"*). It reads the copy on msa2's GitLab, where it lives, by the 2026-10-28 amendment's rule. Like
+zaneyos it builds no box of the estate and its pin is outside the press: a branch of its own moves it by
+hand, and the one-commit check does not see it. Measured: no output reads the input, both its devShells
+are the same derivations with it and without it, and nixpkgs did not move.
+
+**Its queue takes the shared form, and the tool does not learn edgewalk's vocabulary** (*"D2 a)"*): all 103
+tasks got an `area`, `round` became `change`, `ratify` became `investigate`, and the 63 live tasks got a
+`## What` ahead of their old text, behind the old-form note. A rule per repo in the tool was the other way,
+and it would have made three dialects of one tool.
+
+**Each repo refuses a stale board at the door it has.** manamesh's gate; zaneyos's commit hook; on edgewalk,
+"pipelines must succeed" (*"D4 a)"*), so a merge request with a stale or invalid board cannot merge. A direct
+push to `develop` still lands, and its pipeline reds. Protecting `develop` would refuse that too, and would also
+hand edgewalk's protected signing key to every job on that branch, which is why it stays a question of its own
+on edgewalk's board (`develop-protection-drift`).
+
+**Consequences.** `tasks-lint` there left plain Debian for the nix image, with awk from the same lock, and costs
+about 20 s: the tool needs nix, and when the store has lost the files, msa2's GitLab. A pin that has not moved
+keeps checking its board with the tool it names, so the three repos can run different commits, and nothing says
+when edgewalk's lags. What `tasks/` holds is identical at every pin the three hold today (`git diff`).
+
