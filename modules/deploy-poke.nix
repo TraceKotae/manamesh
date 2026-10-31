@@ -32,6 +32,14 @@
 # instead, and a poke inside it is dropped with a log line — the timer converges at 06:00
 # exactly as it does today.
 #
+# ⭐ THE BOX ALSO POKES ITSELF, ONCE, AFTER A BOOT ([[deploy-staged-reconcile-at-boot]]). A staged
+# landing finalizes in the pull, and whether a box has rebooted into it changes at one moment,
+# which nothing used to poke: each box read `staged` for 13 to 24 minutes after its reboot, until
+# its next half-hour tick (measured 2026-08-30, 2026-10-08, 2026-10-28). It runs the same script
+# as a received poke, so a boot inside the quiet hours waits for the timer like any other. The
+# press's own poke at 6-finalize, which failed DNS on every press, went with it: a boot answers
+# both of its jobs, because the reboot clears a pull that failed mid-ladder and this poke reruns it.
+#
 # Failure posture: the subscription is a long-running service, so its death is the estate's
 # signal that the fast path is gone. `Restart=always` rides out transient blips (the mesh
 # flapping, ntfy restarting during a deploy), but a START LIMIT deliberately lets it give
@@ -118,6 +126,24 @@ in
         # the subscription is unauthenticated by design (see the header).
         User = "root";
       };
+    };
+
+    # The boot's own poke (the header). ci/boot-poke.nix holds both units and fires the script.
+    systemd.services.manamesh-deploy-boot-poke = {
+      description = "Poke this host's own pull once after a boot, so a staged landing finalizes now";
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = pokeScript;
+      };
+    };
+    systemd.timers.manamesh-deploy-boot-poke = {
+      description = "Poke this host's own pull once after a boot";
+      wantedBy = [ "timers.target" ];
+      # OnActiveSec, NOT OnBootSec — the mold's #42 lesson: an OnBootSec long past fires at once
+      # when a switch starts the timer, inside that switch. Two minutes clears the boot's own name
+      # race (msa2's first mesh name answered at +55 s on 2026-10-08), and the pull's dark-forge
+      # wait covers the rest. A switch that changes this timer re-arms it: one idle ls-remote.
+      timerConfig.OnActiveSec = "2min";
     };
   };
 }

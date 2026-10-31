@@ -206,6 +206,14 @@
           inherit (self) nixosConfigurations;
         };
 
+        # A box pokes its own pull once after a boot (modules/deploy-poke.nix): both units read on
+        # every host, and the script run inside and outside the quiet hours.
+        deploy-boot-poke = import ./ci/boot-poke.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          inherit (nixpkgs) lib;
+          inherit (self) nixosConfigurations;
+        };
+
         # The PATH tooth ([[unit-script-set-e-lint]], estate-lib's unit-path-lint.py): every shell
         # text a declared service runs — the script NixOS wraps from `script`, an ExecStart script,
         # a shell's -c string — read from the built systems of the three hosts and their lane-1

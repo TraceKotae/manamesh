@@ -1270,7 +1270,7 @@ body { overscroll-behavior-y: contain; }
 /* SKIPPED is a third state and it is not "done" — the node draws its own slash;
    this only stops the name claiming the station ran. */
 .pstage.skip .pname { font-style: italic; opacity: .7; }
-/* An INTERLOPER — `deploy-poke-miss`, `ntfy-miss`: written into the run's points
+/* An INTERLOPER — `ntfy-miss`: written into the run's points
    without ever being a station. A mark on the neighbouring cell, never a cell. */
 .pstage.note::after { content: ""; position: absolute; top: 9px; left: 50%;
   width: 4px; height: 4px; margin-left: -2px; border-radius: 50%;

@@ -193,13 +193,6 @@ GATUS_API = os.environ.get("GATUS_API", "http://100.94.182.150:8080/api/v1")
 # so there is nothing left to probe (release-proven: wallpi landed 5880666 — the
 # rev the probe HELD on 2026-08-21 — via the lane, without compiling a thing).
 SIBLINGS = json.loads(os.environ["SIBLINGS"]) if os.environ.get("SIBLINGS") else []
-# Point 6's estate-wide deploy-pull poke (zero capability: subscribers only ever
-# `systemctl start` their own pull): clears any deploy-pull unit that 502-failed
-# against forgepi's mid-ladder forge restart, and accelerates nas/kopia's
-# staged->applied bookkeeping (measured 2026-08-18 23:01Z).
-DEPLOY_POKE_TOPIC = os.environ.get("DEPLOY_POKE_TOPIC",
-                                   "https://ntfy.manamesh.org/manamesh-deploy")
-
 # The gate's wait follows its jobs ([[press-one-run]] session 2). It used to end at 45 min
 # while the gate's own flake-check was allowed 120 (ci/forge-gate.yml, since 2026-09-09) —
 # two copies of one number, and the press's the smaller ([[press-gate-wait-under-job-timeout]]);
@@ -5158,16 +5151,10 @@ def resume():
     _state["points"]["5.8-reboot"] = "%s · %s" % (
         _state["points"].get("5.8-reboot") or "rebooted", note or "no receipt")
     print("[update-press] 5.8-reboot receipt: %s" % (note or "none"))
-    write_state("6-finalize", "msa2 back — poking deploy-pull to finalize %s" % landed[:8])
-    # Estate-wide deploy-pull poke (best-effort, zero capability — subscribers only
-    # ever `systemctl start` their own pull): clears any pull unit that 502-failed
-    # against forgepi's mid-ladder forge restart, and accelerates nas/kopia's
-    # staged->applied bookkeeping flip (measured 2026-08-18 23:01Z).
-    try:
-        urllib.request.urlopen(urllib.request.Request(
-            DEPLOY_POKE_TOPIC, data=b"go", method="POST"), timeout=15).read()
-    except Exception as e:  # noqa: BLE001 — best-effort; the miss is recorded
-        _state["points"]["deploy-poke-miss"] = "%s: %s" % (type(e).__name__, e)
+    # nas and kopia finalize by themselves, each from the poke it gives itself after its boot
+    # (modules/deploy-poke.nix). This run waits on msa2 alone. It poked the estate here until
+    # 2026-10-31, and that POST failed DNS on every press read: msa2's names answer at about +55 s.
+    write_state("6-finalize", "msa2 back — finalizing %s" % landed[:8])
     wait_finalize(landed)
     write_state("6-pods", "waiting for pods to autostart (deliberately-off stays off)")
     if not KEEP_UP_UNITS:

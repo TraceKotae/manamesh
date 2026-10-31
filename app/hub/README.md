@@ -1442,9 +1442,9 @@ tracks**, because the press is not one walk:
 
    Three states beyond done/next: **skipped** (dashed and slashed — a station that
    legitimately no-opped), **red** at its own station, and **interloper marks** —
-   `deploy-poke-miss` and `ntfy-miss` are written straight into the run's `points` and
-   are annotations on the walk, so they draw as a dot above the neighbouring station rather
-   than as a station of their own.
+   `ntfy-miss` is written straight into the run's `points` and is an annotation on the
+   walk, so it draws as a dot above the neighbouring station rather than as a station of
+   its own.
 2. **The tail** — the four Pi targets from `pibuilder`'s own manifest. Until 2026-08-25
    their MRs merged at `4-siblings` and each converged on its own clock behind the
    ladder, so `6-done` was a lie about the estate. **Since [[press-arch-round-split]]

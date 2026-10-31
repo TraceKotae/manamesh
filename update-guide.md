@@ -1243,6 +1243,12 @@ Each of these reds the moment its failure is readable, and names what it could n
 | `4-staged`, each wave host holding the landing | a quarantine or a live switch, by host | the line names the host `UNREAD since the wait began (ssh rc=255: …)` or `for N min`, and the 60-min bound repeats it |
 | `6-finalize`, msa2 applying what it rebooted into | msa2's `quarantined` naming the landing | the line shows `applied … staged …` and `deploy-pull <state>`; the pull is started without blocking whenever idle (once a minute at most), so the 25-min bound holds |
 
+**nas and kopia finalize by themselves.** Each pokes its own pull two minutes after its boot
+(`modules/deploy-poke.nix`), so it reads `applied` a few minutes after `5.6` and `5.7` bring it back,
+and a boot inside the quiet hours waits for the 06:00 tick. The press waits on msa2 alone at
+`6-finalize`, and until 2026-10-31 it poked the estate there, a POST that failed DNS on every press
+read ([[deploy-staged-reconcile-at-boot]], [[press-deploy-poke-dns]]).
+
 **One record, three writers.** `/var/lib/manamesh-update/state.json` is written by the press, the
 resume tail (every boot and every activation) and the Pi round, and each writes it only once
 the run in it is its own: a new press after its one-change-in-flight check, the tail on a run

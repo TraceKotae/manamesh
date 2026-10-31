@@ -3680,7 +3680,7 @@ function pressModel(d, now) {
     .map(([k]) => k));
 
   // Interlopers: `points` mixes stations with incident notes written straight into
-  // the dict (`deploy-poke-miss`, `ntfy-miss`). Insertion order is preserved, so the
+  // the dict (`ntfy-miss`). Insertion order is preserved, so the
   // station written just before one is where it happened — it becomes a MARK on that
   // cell, never a cell of its own, which is what the old ladder rows got wrong.
   const marks = new Set();

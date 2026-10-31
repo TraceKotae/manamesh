@@ -358,8 +358,6 @@ let
         lane = "prebuilt";
       }
     ];
-    # Point 6's estate-wide deploy-pull poke (zero capability; ADR-0049 lane).
-    DEPLOY_POKE_TOPIC = "https://ntfy.manamesh.org/manamesh-deploy";
   };
 in
 {
