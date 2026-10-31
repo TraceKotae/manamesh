@@ -54,10 +54,10 @@ let
 in
 pkgs.dockerTools.pullImage {
   imageName = "ghcr.io/remsky/kokoro-fastapi-cpu";
-  imageDigest = "sha256:ee3111d6a2c903ed62f3b4fa19543c6901205ed39fce3c177e895b34a8386b9c";
-  hash = "sha256-s39T2gu/m9qyK4PKe0YXVQH4JC4s9cC5XFZhBuGvB6k=";
+  imageDigest = "sha256:cbcc28802fb5d1eaaba8b91e38b0e872a669e85831c513cf6a29c709cbe25405";
+  hash = "sha256-Avr/0QetD4rotlLy9svRTginibg4xtgJv1laBa2xs9k=";
   finalImageName = "kokoro";
-  finalImageTag = "v0.9.0-ee3111d6a2c9";
+  finalImageTag = "v0.9.2-cbcc28802fb5";
   os = "linux";
   arch = "amd64";
 }
