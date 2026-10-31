@@ -1535,8 +1535,9 @@ Three behaviours that exist to stop the wall lying, and each is BOUNDED:
   start failing, only from a station the run marks `blind`. A failing poll then draws the
   ladder frozen with the elapsed running off the local clock. **Past `BLIND_BOUND_S` it turns
   to alarm with the number attached** — an expected absence that could swallow a genuine msa2
-  death would be strictly worse than saying nothing. That bound stays a placeholder until a
-  real run measures the window.
+  death would be strictly worse than saying nothing. The bound is 10 min, 1.7 × the worst window
+  measured from the hub going dark to its first fresh payload (5m46s on 2026-08-30; 2m27s on
+  2026-10-31).
 - **The band reads its own age.** At any other station, no word for 30 s says so on the band
   (`no word from msa2 for …`), and past the same bound it alarms with the station it stopped
   at. msa2 serves its last payload for about a minute and a half after it returns, and

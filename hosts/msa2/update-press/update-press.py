@@ -4738,7 +4738,8 @@ def stop_pods():
                         "the pager would go dark for the whole run: %s" % " ".join(down))
     if problems:
         red("5.2-stop-pods", "%s — %s" % (line, "; ".join(problems)))
-    write_state("5.2-stop-pods", "%s (hub + ntfy up)" % line)
+    write_state("5.2-stop-pods", "%s (hub + ntfy up)" % line,
+                k=r.get("stopped") or 0, n=r.get("total"))
 
 
 def ntfy_backup():
@@ -4792,7 +4793,8 @@ def backup_all():
     if failed:
         red("5.4-backup-all", "backup FAILED: %s — journalctl -u <unit>; run stopped "
             "before any reboot" % " ".join(failed))
-    write_state("5.4-backup-all", "all %d backups green" % len(units))
+    write_state("5.4-backup-all", "all %d backups green" % len(units),
+                k=len(units), n=len(units))
 
 
 def wave(point: str, host: str, addr: str, want_top: str):

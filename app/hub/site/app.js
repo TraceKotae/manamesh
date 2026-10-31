@@ -3568,11 +3568,12 @@ const PNODE_D = 30;     // node diameter in the ladder
 const PDROP = 22;       // one level of the valley
 const PLEVELS = 2;      // 0 = up · 1 = services down · 2 = the wall goes blind
 
-// How long the calm face may last once msa2 goes away at 5.8-reboot. A
-// PLACEHOLDER, deliberately generous: nobody has measured the real blind window,
-// and the first press run after the producer change replaces this with
-// median(5.8-reboot) x 2. Until then the elapsed counter is on screen the whole
-// time, so a viewer can see which side of the bound they are on without knowing it.
+// How long the calm face may last once msa2 goes away at 5.8-reboot. Measured from the hub
+// going dark to its first fresh payload: 2m27s on 2026-10-31, about 3m30s on 2026-10-08, and
+// 2m43s and 5m46s on 2026-08-30, the last a reboot that carried more. Twice the middle of
+// those would be about 6 min, a thin margin over the worst, and a late alarm costs little:
+// hosts_msa2 pages by itself. So the bound stays at 1.7 x the worst, and the elapsed counter
+// is on screen the whole time.
 const BLIND_BOUND_S = 600;
 const BLIND_KEY = "press-blind";
 
