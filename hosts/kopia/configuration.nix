@@ -12,6 +12,9 @@
   ];
 
   networking.hostName = "kopia";
+  # The drill of [[landing-restarts-dhcpcd-live]]: an interface nothing is called, which changes
+  # dhcpcd's configuration on this host alone. The next merge request takes it back.
+  networking.dhcpcd.denyInterfaces = [ "manamesh-drill*" ];
   disko.devices.disk.main.device = "/dev/nvme0n1";
 
   # CPU microcode from the OS ([[microcode-on-press]], 2026-09-02): the AMD blob is

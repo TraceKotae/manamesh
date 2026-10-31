@@ -14,6 +14,9 @@
   ];
 
   networking.hostName = "nas";
+  # The drill's other half ([[landing-restarts-dhcpcd-live]]): a change that restarts nothing of
+  # the network, which must still switch live. The next merge request takes it back.
+  environment.etc."manamesh-drill-33".text = "the switch refusal's drill\n";
   disko.devices.disk.main.device = "/dev/nvme0n1";
 
   # CPU microcode from the OS ([[microcode-on-press]], 2026-09-02): Intel's blob (~15 MB —
