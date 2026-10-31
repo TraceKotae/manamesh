@@ -290,7 +290,7 @@ body {
    where the verdict should be, which is the worst possible failure for this
    object: it looks like a legitimate "not started".
 
-   Size comes from `--d`, set per context (press ladder, work lane, press tail).
+   Size comes from `--d`, set per context (press ladder, work lane).
    The 44-unit viewBox is internal; nothing outside the node scales with it. */
 .node { position: relative; z-index: 1; display: block; flex: 0 0 auto;
         width: var(--d, 32px); height: var(--d, 32px); }
@@ -339,9 +339,8 @@ body {
 
 /* ── the rail: one link per station, and the link IS the claim ────────────────
    Connected means an ordered walk; unconnected means parallel work with no order
-   between the boxes. The press tail is four Pis converging on their own clocks,
-   so it draws no rail at all — a rail there would claim a sequence they do not
-   have. One idiom, two meanings, and nothing to read.
+   between the boxes: a rail there would claim a sequence they do not have. One
+   idiom, two meanings, and nothing to read.
 
    ⭐ ONE SVG PER LINK, not one polyline behind the whole ladder — a measurement
    decision rather than a drawing one. A shared polyline has to be laid out from
@@ -952,8 +951,8 @@ body { overscroll-behavior-y: contain; }
 .cistage:only-child > .node { margin-right: 0; }
 .cistage:only-child > .ciname { text-align: left; margin-right: 0; }
 /* ⭐ A PARALLEL block: several jobs in one stage draw as nodes with NO rail between
-   them — the rail is a claim about order, and inside the stage there is none (the
-   press tail's device, README §the rail). The ordered station after the block keeps
+   them — the rail is a claim about order, and inside the stage there is none
+   (README §the rail). The ordered station after the block keeps
    its link, so the lane still reads as "these, then that". Names stay: a red or lit
    node must be nameable from the sofa, and the ellipsis rule below already bounds a
    long one ([[hub-parallel-stage-nodes]]). `.nolink` does the hiding; this rule is
@@ -1287,51 +1286,26 @@ body { overscroll-behavior-y: contain; }
            letter-spacing: .18em; text-transform: uppercase; color: var(--dim);
            line-height: 1.7; }
 .psay dd { margin: 0; font-size: 15px; color: var(--ink-2); }
-.psay dd:last-of-type { color: var(--dim); }
-
-/* ── the tail: the Pi lane, which outlives the ladder ─────────────────────────
-   Sibling MRs merge at 4-siblings and then converge on their own clocks. These
-   boxes are still working long after 6-done, which is why 6-done alone is a lie
-   about the estate. Parallel, not sequential — so five small bars, NOT a pipe:
-   a pipe would claim an order these do not have. */
-.ptail { margin-top: 16px; border-top: 1px solid var(--rule); padding-top: 12px; }
-.ptailname { font-family: var(--legend); font-weight: 600; font-size: 10px;
-             letter-spacing: .18em; text-transform: uppercase; color: var(--dim); }
-.ptailnote { margin-left: 10px; letter-spacing: .1em; }
-/* ⭐ inline-block, and setText is the reason. `transform` does NOTHING on a
-   non-replaced inline box, so the roll's translateY would silently drop and only the
-   opacity half would play — a half-working animation that looks exactly like a
-   working one from across the room. These two sit inside a sentence, so they stay
-   inline-flowed; they just need a box that can be transformed. Guarded by the
-   `roll: no rolled element is inline` assertion, which reads every [data-txt] on the
-   page and so covers whatever gets swept next. */
-#p-tailrev, #p-tailnote { display: inline-block; }
-.ptailrow { display: flex; gap: 20px; margin-top: 9px; }
-/* ⭐ NO RAIL HERE, and that absence is the fact this row exists to state. These
-   four converge on their own clocks with no order between them, so they get the
-   node and not the link — the same object, minus the claim. */
-.pbox { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 11px; }
-.pbox > .node { --d: 26px; }
-.pboxtxt { min-width: 0; }
-/* Name and state sit TOGETHER at the box's left edge. space-between pushed them to
-   opposite ends of a 280px box, which put one box's state hard against the next
-   box's name and made five labelled bars read as one run-on line. */
-/* `block` to match its sibling below — and because an inline box cannot carry the
-   roll's transform (see #p-tailrev above). */
-.pboxname { display: block; font-size: 12px; color: var(--ink-2); }
-.pboxstate { display: block; color: var(--dim); font-family: var(--mono);
-             font-size: 11px; min-width: 0; overflow: hidden;
-             text-overflow: ellipsis; white-space: nowrap; }
-.pbox.done .pboxname { color: var(--dim); }
-.pbox.bad .pboxname, .pbox.bad .pboxstate { color: var(--alarm); }
+#p-next { color: var(--dim); }
+/* The words a red run stopped on stay whole, and a long one wraps no further than this. */
+#p-now { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3;
+         overflow: hidden; }
+/* An interloper's words, the dot's meaning. One line, cut by the box and not by the code. */
+#p-note { color: var(--warn); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#p-note.hidden, #p-note-k.hidden { display: none; }
+/* The run's verdict on the band's three minutes. */
+.pressband[data-verdict="red"] .pstation { color: var(--alarm); }
+.pressband[data-verdict="cancelled"] .pstation { color: var(--warn); }
+.pressband[data-verdict="green"] .pstation { color: var(--ok); }
 
 /* ── the blind window ─────────────────────────────────────────────────────────
-   At 5.8-reboot msa2 goes down, and the hub pod runs ON msa2 — so the wall loses
+   At 5.8-reboot msa2 goes down, and the hub runs ON msa2 — so the wall loses
    everything, not just one feed, at the biggest moment of the biggest job. The
    calm face is TIME-BOXED: the elapsed counter is always on screen, and past the
-   bound this whole band escalates to the real dead-pod face with the number
-   attached. An expected absence that could swallow a genuine msa2 death would be
-   strictly worse than today, so the box is short and it is visible.
+   bound this line turns to alarm with the number attached. An expected absence
+   that could swallow a genuine msa2 death would be strictly worse than today, so
+   the box is short and it is visible. The same line says when the run's word has
+   stopped at any other station.
    `away`, not `blind`: renderWork OWNS `.blind` inside this same zone and removes
    any it finds when the hot-and-empty read clears. */
 .pressband.away .pladder { opacity: .4; }
@@ -1386,7 +1360,7 @@ body { overscroll-behavior-y: contain; }
      neighbour takes to move aside is part of the SEQUENCE, not a global constant: the
      room has to visibly open before the new thing starts building in it. The default
      keeps every list that has no pace of its own behaving as before. */
-  .wrow, .minerow, .jobrow, .sgroup, .pstage, .pbox, .delivrow {
+  .wrow, .minerow, .jobrow, .sgroup, .pstage, .delivrow {
     transition: transform var(--shove, 220ms) var(--out);
   }
 

@@ -213,3 +213,24 @@ running print in its room, a finished one's lap, a pause the printer raised, and
 does not know drawn as the lane; each assertion broken on purpose once and red by name.
 bambu-stats' tests for the face, each forced red once; and the live wall ([[printer-lane-room]]'s
 Log).
+
+## Amendment (2026-10-31): the press publishes its walk
+
+Decider: Daniel, in session #5 of [[press-runs-itself]] (*"1 A"*, *"3 A"*, *"4 A"*), on the agent's
+proposal. This is the producer change the decision above left to [[hub-press-optics]].
+
+`LADDER` in `hosts/msa2/update-press/update-press.py` is the one home of the stations. The run
+publishes them as `update_press.acts`, hoststats relays them whole, and the page keeps no copy. An
+act is the contract's, `st` and `since` and `k` of `n`, plus what the band's device needs: `id` (the
+point it is), `ph`, `say`, `down`, `blind`. `st` gains `skip` here, the explicit state this ADR said
+the press owed, for a station the run passes or never reached. `name` is the word under the node, as
+in any lane. The record's `ended` is the second the verdict was written (the 2026-09-29 amendment's
+field), and the band holds for `DONE_LAP_S` after it, green or red. A point the walk does not list
+cannot hide the band: the walk stays where the run stood and the header names the point. The band's
+second track, the tail of Pi targets read from `pibuilder`, is gone, because the Pi round has its
+own lanes.
+
+Proof: the press's self-test reds a station it writes and `LADDER` lacks, and folds `walk_acts`
+through every state; `check.py` draws every scene through the press's own list, the blind window and
+the age read past their bound among them, each assertion broken on purpose once; and the live wall
+([[hub-press-optics]]'s Log).

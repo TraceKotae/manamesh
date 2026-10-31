@@ -2087,10 +2087,11 @@ def update_press_state() -> dict | None:
     # MRs merge only after 6-done, in their own unit, and this is where that round
     # narrates itself — point/points/verdict/detail of its own plus `boxes`, one
     # stage per Pi. Relayed whole, never re-judged; `siblings` and `landed` stay
-    # out (nothing on the wall reads them).
+    # out (nothing on the wall reads them). `acts` is the run's own walk and `ended` the second
+    # its verdict was written: the band draws both and keeps no copy ([[hub-press-optics]]).
     return {k: data.get(k) for k in
             ("started", "updated", "point", "points", "verdict", "detail", "mr",
-             "pi_round")}
+             "pi_round", "acts", "ended")}
 
 
 # ── the Pi round as contract records (ADR-0081) ───────────────────────────────────

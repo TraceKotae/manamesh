@@ -418,7 +418,7 @@ function areas() {
   const SEL = "#band, #spine, #pressband, #zone, #pane-att, #shelf, #pane-mine, #pane-next";
   const found = [...document.querySelectorAll(SEL)];
   const LISTS = ["spinegroups", "work", "shelf", "attlist", "minelist", "nextlist",
-                 "p-ladder", "p-tailrow"];
+                 "p-ladder"];
   const orphans = [];
   const homes = {};
   for (const id of LISTS) {
@@ -559,7 +559,6 @@ function nodes() {
   });
   const band = document.getElementById("pressband");
   const lad = document.getElementById("p-ladder");
-  const tail = document.getElementById("p-tailrow");
   return {
     lanes, rows,
     // The zone header, read as text: "N running · M done" keeps a lap out of the count
@@ -572,10 +571,18 @@ function nodes() {
     // element went missing.
     bandHidden: band.classList.contains("hidden"),
     ladder: lad && !band.classList.contains("hidden") ? walk(lad, ".pstage") : null,
-    tail: tail && tail.querySelector(".pbox")
-      ? { boxes: tail.querySelectorAll(".pbox").length,
-          links: tail.querySelectorAll(".rlink").length }
-      : null,
+    band: band.classList.contains("hidden") ? null : {
+      away: band.classList.contains("away"),
+      overdue: band.classList.contains("overdue"),
+      blind: band.querySelector(".pblind")?.textContent ?? "",
+      station: document.getElementById("p-station")?.textContent ?? "",
+      now: document.getElementById("p-now")?.textContent ?? "",
+      next: document.getElementById("p-next")?.textContent ?? "",
+      note: document.getElementById("p-note")?.textContent ?? "",
+      noteShown: !document.getElementById("p-note")?.classList.contains("hidden"),
+    },
+    offline: !document.getElementById("offline").classList.contains("hidden"),
+    att: [...document.querySelectorAll("#attlist .minerow")].map((row) => row.textContent),
     armed: armed(),
   };
 }
@@ -684,6 +691,9 @@ function emit(payload) {
 
 const tapMode = new URLSearchParams(location.search).get("tap");
 const wantTap = tapMode === "1";
+// How long the page runs before it is measured. Most questions are about the first answer; the
+// band's blind window is about what time does to it (WAIT_MS).
+const waitMs = Number(new URLSearchParams(location.search).get("wait")) || 2600;
 
 setTimeout(() => {
   const out = measure();
@@ -719,7 +729,7 @@ setTimeout(() => {
       emit(out);
     }, 1200);
   }, 250);
-}, 2600);
+}, waitMs);
 """
 
 
@@ -1392,12 +1402,6 @@ def assert_nodes(m, r, scenario):
     blankx = [c["name"] for c in cells
               if c["st"] == "bad" and (c["disc"] < 1 or c["cross"] < 1)]
     r.check("nodes: a failed station rests as a cross", not blankx, str(blankx))
-
-    if n.get("tail"):
-        # ⭐ The tail's MISSING rail is the fact it exists to state: four Pis on their
-        # own clocks, and a link between them would claim an order they do not have.
-        r.check("tail: parallel work draws no rail", n["tail"]["links"] == 0,
-                f"{n['tail']['boxes']} boxes, {n['tail']['links']} links")
 
     # Under this pass motion is FORCED OFF, so the reduced-motion branch has to be
     # genuinely quiet — not merely un-looked-at.
@@ -2209,7 +2213,9 @@ def assert_valley(m, r):
     if not lad:
         r.check("valley: the press band renders", False, "no ladder")
         return
-    r.check("valley: eighteen stations", len(lad) == 18, f"{len(lad)}")
+    want = len(preview.press_module().LADDER)
+    r.check("valley: every station of the press's own ladder", len(lad) == want,
+            f"{len(lad)} of {want}")
     levels = sorted({c["y"] for c in lad})
     r.check("valley: three levels", len(levels) == 3, str(levels))
     if len(levels) == 3:
@@ -2222,6 +2228,140 @@ def assert_valley(m, r):
     r.check("valley: a legitimately skipped station is neither done nor running",
             sorted(c["name"] for c in lad if c["st"] == "skip") == ["forge", "wallpi"],
             str([c["name"] for c in lad if c["st"] == "skip"]))
+
+
+def _band(m):
+    return (m.get("nodes") or {}).get("band") or {}
+
+
+def _lit(m):
+    return [c["name"] for c in ((m.get("nodes") or {}).get("ladder") or []) if c["st"] == "run"]
+
+
+def assert_press_counts(m, r):
+    """A station the run counts fills; every other lit one orbits."""
+    lad = (m.get("nodes") or {}).get("ladder") or []
+    lit = [c for c in lad if c["st"] == "run"]
+    r.check("count: the backup station is lit", [c["name"] for c in lit] == ["backup"], str(lit))
+    r.check("count: and it fills, 6 of 15, instead of orbiting",
+            bool(lit) and lit[0]["indet"] is False, str(lit))
+
+
+def assert_press_bar(m, r):
+    """[[press-band-hidden-at-landing-bar]]: the band stays up at 6-bar."""
+    n = m.get("nodes") or {}
+    r.check("bar: the band stays open at 6-bar", n.get("bandHidden") is False,
+            repr(n.get("bandHidden")))
+    r.check("bar: and lights its own station", _lit(m) == ["bar"], str(_lit(m)))
+
+
+def assert_press_off_ladder(m, r):
+    """The class: a point the walk does not list leaves the band up and names itself."""
+    n = m.get("nodes") or {}
+    r.check("off the ladder: the band stays open", n.get("bandHidden") is False,
+            repr(n.get("bandHidden")))
+    r.check("off the ladder: the header names the point",
+            _band(m).get("station") == "6-something-new", repr(_band(m).get("station")))
+    r.check("off the ladder: the walk stays where the run stood", _lit(m) == ["pods"], str(_lit(m)))
+
+
+def assert_press_blind(m, r):
+    """msa2 rebooting, seen: the calm line, nothing alarming yet."""
+    b = _band(m)
+    r.check("blind: the band stays open with the hub gone", b.get("away") is True, repr(b))
+    r.check("blind: it says why", "msa2 rebooting" in b.get("blind", ""), repr(b.get("blind")))
+    r.check("blind: it is not alarming yet", b.get("overdue") is False, repr(b.get("overdue")))
+    r.check("blind: the deepest station is lit", _lit(m) == ["REBOOT"], str(_lit(m)))
+
+
+def assert_press_overdue(m, r):
+    """msa2 rebooting and never back: past the bound the same line reads as broken."""
+    b = _band(m)
+    r.check("overdue: past the bound the band alarms by itself", b.get("overdue") is True, repr(b))
+    r.check("overdue: it says msa2 has not returned", "has not returned" in b.get("blind", ""),
+            repr(b.get("blind")))
+    r.check("overdue: the page's own banner says the hub is gone",
+            (m.get("nodes") or {}).get("offline") is True, repr((m.get("nodes") or {}).get("offline")))
+
+
+def assert_press_quiet(m, r):
+    """No word at a station nobody announced: said, and calm."""
+    b = _band(m)
+    r.check("quiet: the band's own age read speaks", b.get("away") is True, repr(b))
+    r.check("quiet: it says how long", "no word from msa2" in b.get("blind", ""), repr(b.get("blind")))
+    r.check("quiet: it is not alarming yet", b.get("overdue") is False, repr(b.get("overdue")))
+
+
+def assert_press_quiet_over(m, r):
+    """The same past the bound, with no latch ever armed."""
+    b = _band(m)
+    r.check("quiet over: past the bound the band alarms by itself", b.get("overdue") is True, repr(b))
+    r.check("quiet over: it names the station it stopped at", "5.4-backup-all" in b.get("blind", ""),
+            repr(b.get("blind")))
+
+
+def assert_press_held(m, r):
+    """The band's three minutes after a green verdict: the run's end, with nothing lit."""
+    n, b = m.get("nodes") or {}, _band(m)
+    r.check("held: the band stays open after its verdict", n.get("bandHidden") is False,
+            repr(n.get("bandHidden")))
+    r.check("held: the header says the verdict", b.get("station") == "6-done · green",
+            repr(b.get("station")))
+    r.check("held: nothing is lit", _lit(m) == [], str(_lit(m)))
+    r.check("held: the receipt is cut to its sentence",
+            b.get("now") == "round 1 green — x86 landed, estate green", repr(b.get("now")))
+    r.check("held: next is the Pi round's lanes", "Pi round" in b.get("next", ""), repr(b.get("next")))
+
+
+def assert_press_held_red(m, r):
+    """A red press stays on the glass, red at its own station — it used to fold at once and this
+    cell was never drawn (measured 2026-10-07)."""
+    n, b = m.get("nodes") or {}, _band(m)
+    r.check("held red: the band stays open", n.get("bandHidden") is False, repr(n.get("bandHidden")))
+    r.check("held red: the header says it", b.get("station") == "5.4-backup-all · red",
+            repr(b.get("station")))
+    bad = [c["name"] for c in (n.get("ladder") or []) if c["st"] == "bad"]
+    r.check("held red: its station is the red one", bad == ["backup"], str(bad))
+    r.check("held red: its reason stays whole", "kopia-backup-nextcloud" in b.get("now", ""),
+            repr(b.get("now")))
+    r.check("held red: nothing is said to come next", "stopped here" in b.get("next", ""),
+            repr(b.get("next")))
+
+
+def assert_press_hold_over(m, r):
+    """Past its three minutes the band folds like any lane."""
+    n = m.get("nodes") or {}
+    r.check("hold over: the band is closed", n.get("bandHidden") is True, repr(n.get("bandHidden")))
+
+
+def assert_press_mark(m, r):
+    """An interloper says what it is: the dot's meaning on the band's note line."""
+    b = _band(m)
+    r.check("mark: the note line shows", b.get("noteShown") is True, repr(b))
+    r.check("mark: it names the note, the station and the words",
+            all(w in b.get("note", "") for w in ("ntfy-miss", "5.4-backup-all", "URLError")),
+            repr(b.get("note")))
+
+
+def assert_press_no_mark(m, r):
+    """A run with no interloper has no note line."""
+    r.check("no mark: the note line stays hidden", _band(m).get("noteShown") is False, repr(_band(m)))
+
+
+def assert_press_faults(m, r):
+    """While the press has the services off, the feeds' reds are one calm row by source."""
+    rows = [t for t in (m.get("nodes") or {}).get("att") or [] if t.startswith("feeds")]
+    r.check("faults: the feeds' notes are one row", len(rows) == 1, str(rows))
+    r.check("faults: it says they are expected", bool(rows) and "expected" in rows[0], str(rows))
+    r.check("faults: it counts them by source",
+            bool(rows) and "recordings 9" in rows[0] and "ci 3" in rows[0], str(rows))
+
+
+def assert_press_faults_up(m, r):
+    """With the services back the same notes are faults again, row by row."""
+    rows = [t for t in (m.get("nodes") or {}).get("att") or [] if t.startswith("feeds")]
+    r.check("faults up: every note has its row", len(rows) == 13, str(len(rows)))
+    r.check("faults up: and none says expected", not any("expected" in t for t in rows), str(rows[:2]))
 
 
 def assert_armed(m, r):
@@ -2479,12 +2619,30 @@ def assert_gpuhot(m, r):
             g.get("queueHidden") is True, repr(g.get("queue")))
 
 
+# How long a scenario's page runs before it is measured, in virtual milliseconds. The blind window
+# is about what time does to the band: one poll, then the hub gone, past the wall's bound.
+WAIT_MS = {"pressblind": 8000, "pressquiet": 8000,
+           "pressoverdue": 625000, "pressquietover": 625000}
+
 PLAN = {
     "live": (None, True),
     "idle": (None, False),
     "gate": (None, False),
-    "press": (assert_valley, False),
+    "press": (lambda m, r: (assert_valley(m, r), assert_press_no_mark(m, r)), False),
     "pressstale": (assert_no_phantom_press, False),
+    "presscount": (assert_press_counts, False),
+    "pressbar": (assert_press_bar, False),
+    "pressoff": (assert_press_off_ladder, False),
+    "pressblind": (assert_press_blind, False),
+    "pressoverdue": (assert_press_overdue, False),
+    "pressquiet": (assert_press_quiet, False),
+    "pressquietover": (assert_press_quiet_over, False),
+    "presshold": (assert_press_held, False),
+    "pressholdred": (assert_press_held_red, False),
+    "pressholdover": (assert_press_hold_over, False),
+    "pressmark": (assert_press_mark, False),
+    "pressfaults": (assert_press_faults, False),
+    "pressfaultsup": (assert_press_faults_up, False),
     "storm": (assert_storm, False),
     "recording": (assert_parked, False),
     "jobs": (assert_jobs, False),
@@ -2710,7 +2868,8 @@ def find_chromium(explicit: str | None) -> str:
              "`nix shell nixpkgs#chromium`")
 
 
-def render(chromium: str, url: str, motion: bool = False, profile: str | None = None) -> dict:
+def render(chromium: str, url: str, motion: bool = False, profile: str | None = None,
+           budget_ms: int = 12000) -> dict:
     """Load the page and read the probe's answer back out of the serialized DOM.
 
     ⭐ REDUCED MOTION IS FORCED, and it is not a convenience — it is what makes a
@@ -2741,7 +2900,7 @@ def render(chromium: str, url: str, motion: bool = False, profile: str | None = 
     # cams page's memory); otherwise each render starts clean.
     if profile:
         argv.append(f"--user-data-dir={profile}")
-    argv += ["--window-size=1920,1080", "--virtual-time-budget=12000", "--dump-dom", url]
+    argv += ["--window-size=1920,1080", f"--virtual-time-budget={budget_ms}", "--dump-dom", url]
     run = subprocess.run(argv, capture_output=True, text=True, timeout=180)
     m = re.search(r"CHECK (\{.*\})", run.stdout, re.S)
     if not m:
@@ -2780,8 +2939,12 @@ def measure_scenario(name, fixtures_dir, chromium, want_tap=False, motion=False)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         mode = "1" if want_tap is True else want_tap
-        url = f"http://127.0.0.1:{port}/_check.html" + (f"?tap={mode}" if want_tap else "")
-        return render(chromium, url, motion=motion)
+        query = [f"tap={mode}"] if want_tap else []
+        wait = WAIT_MS.get(name)
+        if wait:
+            query.append(f"wait={wait}")
+        url = f"http://127.0.0.1:{port}/_check.html" + ("?" + "&".join(query) if query else "")
+        return render(chromium, url, motion=motion, **({"budget_ms": wait + 4000} if wait else {}))
     finally:
         srv.shutdown()
 
@@ -2806,7 +2969,7 @@ def run_scenario(name, fixtures_dir, chromium, want_tap) -> int:
 # the stylesheet, not of a scenario's data — the same rules arm on every page — so
 # sweeping every scenario without the reduced-motion flag would buy nothing and
 # double the suite's wall clock. `press` is the scenario chosen because it puts the
-# most objects on screen at once: a ladder, a tail and the work lanes.
+# most objects on screen at once: a ladder and the work lanes.
 MOTION_SCENARIO = "press"
 
 

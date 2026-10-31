@@ -1820,7 +1820,7 @@ function forgeModel(d, mem) {
   const stageActs = (stages) => (stages ?? []).flatMap((s) => {
     // ⭐ A stage holding several jobs is PARALLEL WORK: one node per job and no rail
     // between them — the rail is a claim about order, and inside the stage there is
-    // none (README §the rail; the press tail's device). Each node fills against its
+    // none (README §the rail). Each node fills against its
     // OWN norm. The forge gate has been this shape since 2026-08-27, and the
     // one-summary-per-stage cut drew its whole walk as a single node whose caption
     // cycled through job names ([[hub-parallel-stage-nodes]]).
@@ -2297,8 +2297,24 @@ function exceptionRows(d, rows, forgeRow) {
   // hoststats' own degraded notes, last: the replacement signal for the drawer
   // that used to grey — a dead ci-stats collector ("ci stats stale") now NAMES
   // itself on the wall instead of quietly emptying the zone.
-  for (const noteStr of d.degraded ?? []) {
-    out.push({ label: "feeds", value: String(noteStr).slice(0, 34), cls: "warn" });
+  // ⭐ Except while the press has the services off. Then these are its own doing — 13 rows on
+  // 2026-08-30, nine for recordings alone, each cut at 34 characters where the difference
+  // starts — under a heading that says "wrong, and nobody is on it". One row, by source, with
+  // the same re-caption and the same bound as the spine's verdict.
+  const notes = (d.degraded ?? []).map(String);
+  if (notes.length && pressDownNow(d)) {
+    const by = new Map();
+    for (const n of notes) {
+      const src = n.split(":")[0].trim();
+      by.set(src, (by.get(src) ?? 0) + 1);
+    }
+    out.push({ key: "feeds|press", label: "feeds",
+      value: `${notes.length} down · expected — the press is at ${d.update_press.point}`,
+      note: [...by].sort((x, y) => y[1] - x[1]).map(([src, c]) => `${src} ${c}`).join(" · ") });
+  } else {
+    for (const noteStr of notes) {
+      out.push({ label: "feeds", value: noteStr.slice(0, 34), cls: "warn" });
+    }
   }
   return out;
 }
@@ -3535,42 +3551,14 @@ function hash32(str) {
 
 // ── the press band ────────────────────────────────────────────────────────────
 //
-// ⭐ In the SHIPPED estate this ladder is meant to be published BY THE RUN, not
-// written here — the `pibuilder` precedent, where the producer emits its own
-// manifest and the hub renders it without re-judging. It is a copy for now, and
-// that copy is a known debt tracked in docs/tasks/hub-press-optics.md: the day a
-// station is added to update-press.py this list is silently wrong. Note the ids do
-// NOT sort — the run order is 4-merge -> 4-staged -> 4-siblings, which sorts as
-// merge/siblings/staged. Order has to be declared, never derived.
+// ⭐ The stations are the RUN's. update-press.py publishes its walk as `acts` — LADDER there
+// is the one home of their order and their words (ADR-0081) — and this draws them without
+// re-judging, the `pibuilder` precedent. An act carries `st` (done, on, wait, bad or skip),
+// `since`, `k` of `n` where the station has an honest count, the words `ph`, `name` and `say`,
+// `down` where the services are off and `blind` where the wall goes too. A copy of the list
+// lived here until 2026-10-31, and a station the copy lacked hid the whole band
+// ([[press-band-hidden-at-landing-bar]]).
 //
-// `down`: the estate is unreachable at this station. 5.2-stop-pods stops 26 service
-// units — pods AND lane-1 container@* (hub and ntfy excepted — orchestrate()
-// REFUSES the ladder if either is in the stop list) and nothing returns until
-// 6-pods. Nine of eighteen, and that span is what the profile draws.
-const LADDER = [
-  { id: "0-preflight",     ph: "prepare",  short: "0",         say: "the preflight checks" },
-  { id: "2-resolve",       ph: "prepare",  short: "2-resolve", say: "resolving the four repos" },
-  { id: "3-gate",          ph: "land",     short: "gate",      say: "the gate" },
-  { id: "4-merge",         ph: "land",     short: "merge",     say: "the merge" },
-  { id: "4-staged",        ph: "land",     short: "staged",    say: "staging the hosts" },
-  { id: "4-siblings",      ph: "land",     short: "siblings",  say: "the sibling merges" },
-  { id: "5.1-wallpi",      ph: "the wave", short: "wallpi",    say: "wallpi" },
-  { id: "5.2-stop-pods",   ph: "the wave", short: "stop",      say: "stopping the pods", down: true },
-  { id: "5.3-ntfy-backup", ph: "the wave", short: "ntfy",      say: "the ntfy backup",   down: true },
-  { id: "5.4-backup-all",  ph: "the wave", short: "backup",    say: "backing up every service", down: true },
-  { id: "5.5-forgepi",     ph: "the wave", short: "forge",     say: "forgepi",           down: true },
-  { id: "5.6-nas",         ph: "the wave", short: "nas",       say: "the nas reboot",    down: true },
-  { id: "5.7-kopia",       ph: "the wave", short: "kopia",     say: "the kopia reboot",  down: true },
-  // `blind`, not just `down`: the hub pod runs ON msa2, so this is the only station
-  // where the wall itself stops reporting. It is the valley's deepest step.
-  { id: "5.8-reboot",      ph: "the wave", short: "REBOOT",    say: "the msa2 reboot",   down: true, blind: true },
-  { id: "6-finalize",      ph: "finish",   short: "finalize",  say: "finalizing",        down: true },
-  { id: "6-pods",          ph: "finish",   short: "pods",      say: "the pods coming back", down: true },
-  { id: "6-gatus",         ph: "finish",   short: "gatus",     say: "waiting for green" },
-  { id: "6-done",          ph: "finish",   short: "done",      say: "done" },
-];
-const LADDER_IDS = new Set(LADDER.map((l) => l.id));
-
 // ⭐ The valley's geometry, in pixels, and this is its ONE home — renderPressBand
 // writes all three onto `.pladder` as custom properties and app.css reads them
 // back. A node's box, the space kept below it so the names never move, and the two
@@ -3612,16 +3600,21 @@ function pressBusy(d) {
   return up != null && up.point != null && up.verdict == null;
 }
 
+// How old the run's word may be before the band says so, on any station. The zone's own age
+// chip goes stale at the same 30 s, and the blind latch below speaks for 5.8 from 20 s.
+const PRESS_QUIET_S = 30;
+
 // ⭐ The latch. At 5.8-reboot msa2 goes down, and the hub pod runs ON msa2 — so the
 // wall loses everything, not just one feed, at the biggest moment of the biggest
 // job. This stamps the expectation into sessionStorage BEFORE the fetches start
-// failing, and only ever from an OBSERVED 5.8-reboot: an msa2 that dies at any
-// other moment still gets the ordinary dead-pod face, unchanged. The calm face is
+// failing, and only ever from an OBSERVED station the run marks `blind`: an msa2 that
+// dies at any other moment says so through the band's own age read instead. The press
+// holds 15 s at that station so a page can see it (WALL_BEAT_S). The calm face is
 // time-boxed by BLIND_BOUND_S, because an expected absence that could swallow a
 // genuine msa2 death would be strictly worse than saying nothing.
-function armBlindLatch(point) {
+function armBlindLatch(blind) {
   try {
-    if (point === "5.8-reboot") {
+    if (blind) {
       if (!sessionStorage.getItem(BLIND_KEY)) {
         sessionStorage.setItem(BLIND_KEY, String(Math.round(Date.now() / 1000)));
       }
@@ -3635,118 +3628,128 @@ function blindSince() {
   } catch { return null; }
 }
 
-// The tail: nixci and the four Pi targets converge on their OWN clocks after
-// 4-siblings, so 6-done is a lie about the estate — the ladder finishes while the
-// Pis are still chewing. Built from `pibuilder`'s own manifest, rendered and never
-// re-judged. nixci is NOT here yet: it converges on its :14/:15 timer and publishes
-// no per-run state, so the row would have to be invented. Four boxes honestly beat
-// five with one guess.
-function pressTail(d) {
-  const pb = d.pibuilder;
-  const targets = pb?.targets ?? {};
-  const names = Object.keys(targets);
-  if (!names.length) return null;
-  const boxes = names.map((name) => {
-    const t = targets[name];
-    let st = "todo"; let note = "queued";
-    if (t.last_error) { st = "bad"; note = String(t.last_error).slice(0, 44); }
-    else if (t.building) { st = "on"; note = t.progress ? String(t.progress).slice(0, 44) : "building"; }
-    // ⭐ Before the served/stale conclusions, because they are exactly what a failed
-    // probe could not establish: buildpi reached nothing, so it learned nothing
-    // (its pibuilder.nix, the verdict split). `wait` — not `bad`: this box may well
-    // be fine, and the press that stops gitlab at 5.2 causes this every single run.
-    else if (t.probe_error) { st = "wait"; note = `can't reach source · ${String(t.probe_error).split(" (")[0]}`; }
-    else if (t.stale) { st = "bad"; note = `stale — wants ${shortSha(t.wanted_rev) ?? "?"}`; }
-    else if (t.built_rev && !t.served) { st = "on"; note = "awaiting serve"; }
-    else if (t.built_rev) { st = "done"; note = "served"; }
-    else { note = "no build yet"; }
-    return { name, st, fill: null, note };
-  });
-  const rev = targets[names[0]]?.wanted_rev ?? null;
-  return { rev, boxes, live: pb.live !== false };
+// Where the run stands on its own walk. A point the walk does not list leaves it where the run
+// last stood, so a station nobody told the ladder about cannot hide the band: the header names
+// the point. A record with no walk at all, from before it, draws its words over an empty ladder.
+function pressWalk(p) {
+  const acts = Array.isArray(p.acts) ? p.acts : [];
+  let idx = acts.findIndex((a) => a.id === p.point);
+  if (idx < 0) idx = acts.findIndex((a) => a.st === "on" || a.st === "bad");
+  return { acts, idx, act: acts[idx] ?? null };
+}
+
+// The services are off at this moment of a live run: what makes the estate's reds its own.
+function pressDownNow(d) {
+  return pressBusy(d) && !!pressWalk(d.update_press).act?.down;
+}
+
+// The three minutes every finished lane gets (DONE_LAP_S), timed on the payload's clock from
+// the second the run wrote its verdict. Green or red: a red that folded at once left the wall at
+// the moment it mattered, its red station never drawn (measured 2026-10-07). A record with no
+// `ended` is from before this and is simply over, which is also what keeps a finished run's
+// state file from opening the band ([[hub-press-band-phantom]]).
+function pressHeld(d, now) {
+  const p = d.update_press;
+  return p != null && p.point != null && p.verdict != null
+    && typeof p.ended === "number" && inLap(p.ended, payloadClock(d, now));
 }
 
 function pressModel(d, now) {
   const p = d.update_press;
-  if (!p || !p.point || !pressBusy(d)) return null;
-  const idx = LADDER.findIndex((l) => l.id === p.point);
-  if (idx < 0) return null;             // a station this copy of the ladder lacks
-
-  // The producer does not publish `skipped` yet, so it is derived from the detail
-  // the run already writes ("no wave — …"). A heuristic, and marked as one: it is
-  // replaced by an explicit field in the same change that adds per-station stamps.
-  const skipped = new Set(Object.entries(p.points ?? {})
-    .filter(([k, v]) => LADDER_IDS.has(k) && /^no wave\b/.test(String(v)))
-    .map(([k]) => k));
+  if (!p || !p.point) return null;
+  const busy = pressBusy(d);
+  if (!busy && !pressHeld(d, now)) return null;
+  const { acts, idx, act } = pressWalk(p);
+  const ids = new Set(acts.map((a) => a.id));
 
   // Interlopers: `points` mixes stations with incident notes written straight into
-  // the dict (`ntfy-miss`). Insertion order is preserved, so the
-  // station written just before one is where it happened — it becomes a MARK on that
-  // cell, never a cell of its own, which is what the old ladder rows got wrong.
-  const marks = new Set();
+  // the dict (`ntfy-miss`). Insertion order is preserved, so the station written just
+  // before one is where it happened — it becomes a MARK on that cell, never a cell of
+  // its own, and its words go on the band's note line: a bare dot said nothing of what
+  // happened (Daniel, 2026-08-30: "no individual status"). The handover to round 2 is
+  // in `points` too and is no incident.
+  const marks = new Map();
   let prev = null;
-  for (const k of Object.keys(p.points ?? {})) {
-    if (LADDER_IDS.has(k)) prev = k;
-    else if (prev) marks.add(prev);
+  for (const [k, v] of Object.entries(p.points ?? {})) {
+    if (ids.has(k)) prev = k;
+    else if (prev && k !== p.point && k !== "6-pi-round") {
+      marks.set(prev, [...(marks.get(prev) ?? []), `${k}: ${v}`]);
+    }
   }
+  const note = [...marks].flatMap(([at, ms]) => ms.map((m) => `${at} — ${m}`))
+    .slice(-2).join(" · ");
 
   let lastPh = null;
   let prevLvl = 0;
-  const cells = LADDER.map((l, i) => {
-    const newphase = l.ph !== lastPh;
-    lastPh = l.ph;
-    let st = "todo";
-    if (skipped.has(l.id)) st = "skip";
-    else if (i < idx) st = "done";
-    else if (i === idx) st = p.verdict === "red" ? "bad" : "on";
+  const cells = acts.map((a, i) => {
+    const newphase = a.ph !== lastPh;
+    lastPh = a.ph;
     // ⭐ The valley's three levels, and the middle one is flat on purpose: the hub
     // stays UP through the wave and keeps reporting, so `down` means the SERVICES
-    // are off, not that the wall is blind. Only 5.8-reboot takes the wall with it,
+    // are off, not that the wall is blind. Only the reboot takes the wall with it,
     // and it drops one step further so the blind window keeps its own mark rather
     // than disappearing into a nine-station trough.
-    const lvl = l.blind ? 2 : l.down ? 1 : 0;
-    // A station fills ONLY where a genuine fraction exists — and the state file
-    // carries none today, so every lit station orbits. Deliberately NOT filled
-    // against the station's own timeout: a full arc is a walk complete, a full
-    // deadline is a walk overrun, and one shape cannot honestly mean both.
-    const cell = { key: l.id, name: l.short, ph: l.ph, newphase, lvl, prevLvl,
+    const lvl = a.blind ? 2 : a.down ? 1 : 0;
+    // A station fills ONLY where the run counted something, and every other lit one
+    // orbits. Deliberately NOT filled against the station's own timeout: a full arc is
+    // a walk complete, a full deadline is a walk overrun, and one shape cannot honestly
+    // mean both.
+    const cell = { key: a.id, name: a.name, ph: a.ph, newphase, lvl, prevLvl,
                    first: i === 0, walked: i <= idx,
-                   st, fill: null, mark: marks.has(l.id) };
+                   st: !a.st || a.st === "wait" ? "todo" : a.st,
+                   fill: actFill(a, now)?.fill ?? null, mark: marks.has(a.id) };
     prevLvl = lvl;
     return cell;
   });
 
-  const ahead = LADDER.slice(idx + 1).filter((l) => !skipped.has(l.id));
-  const say = ahead.slice(0, 3).map((l) => l.say);
-  let next = say.length > 1 ? `${say.slice(0, -1).join(", ")}, then ${say[say.length - 1]}`
-    : say[0] ?? "nothing — the ladder is done";
-  if (!LADDER[idx].down && ahead.slice(0, 3).some((l) => l.down)) next += " — services go down";
-  if (LADDER[idx].down && !ahead.some((l) => l.down)) next += " — services come back";
+  let next;
+  if (busy) {
+    const ahead = idx < 0 ? [] : acts.slice(idx + 1).filter((a) => a.st !== "skip");
+    const say = ahead.slice(0, 3).map((a) => a.say);
+    next = say.length > 1 ? `${say.slice(0, -1).join(", ")}, then ${say[say.length - 1]}`
+      : say[0] ?? "nothing — the ladder is done";
+    if (!act?.down && ahead.slice(0, 3).some((a) => a.down)) next += " — services go down";
+    if (act?.down && !ahead.some((a) => a.down)) next += " — services come back";
+  } else if (p.verdict !== "green") {
+    next = "nothing — the run stopped here";
+  } else {
+    const round = p.pi_round;
+    next = round?.point && round.verdict == null
+      ? "the Pi round, in its own lanes" : "nothing — the run is over";
+  }
 
-  const since = (iso) => {
-    const t = Date.parse(iso) / 1000;
-    return Number.isFinite(t) ? Math.max(0, now - t) : null;
+  const epoch = (iso) => {
+    const t = Date.parse(iso);
+    return Number.isFinite(t) ? t / 1000 : null;
   };
-  const runS = p.started ? since(p.started) : null;
-  // `stamps` is the producer field that does not exist yet; when it lands, "how long
-  // has THIS station been running" stops being underivable.
-  const stationS = p.stamps?.[p.point] ? since(p.stamps[p.point]) : null;
+  const startS = p.started ? epoch(p.started) : null;
+  const sinceS = act?.since ? epoch(act.since) : null;
 
-  armBlindLatch(p.point);
+  armBlindLatch(busy && !!act?.blind);
   const armed = blindSince();
-  const blindS = armed && ageSeconds(d.collected_at) > 20 ? Math.max(0, now - armed) : null;
+  // Two ways the run's word stops coming, and the band says which. The latch: a station the
+  // run announced as blind, timed from the moment this page saw it. The age read: no word
+  // at any other station, timed off the payload's own stamp. After msa2 returns it serves its
+  // last payload for a minute and a half, and both of these keep speaking until a fresh one.
+  const age = ageSeconds(d.collected_at);
+  const blindS = armed && age > 20 ? Math.max(0, now - armed) : null;
+  const quietS = !armed && age > PRESS_QUIET_S ? age : null;
 
+  const words = p.detail ?? p.points?.[p.point] ?? "";
   return {
     station: p.point,
-    downNow: !!LADDER[idx].down,
-    elapsed: runS == null ? "?" : fmtDur(runS),
-    stationFor: stationS == null ? null : fmtDur(stationS),
+    verdict: p.verdict ?? null,
+    downNow: busy && !!act?.down,
+    elapsed: startS == null ? "?" : fmtDur(Math.max(0, (busy ? now : p.ended) - startS)),
+    stationFor: !busy || sinceS == null ? null : fmtDur(Math.max(0, now - sinceS)),
     cells,
-    now: p.detail ?? p.points?.[p.point] ?? "",
+    // A green run's last line is its whole receipt, thousands of characters; the band holds
+    // the sentence. A red's words are the reason, and they stay whole.
+    now: p.verdict === "green" ? String(words).split(". ")[0] : words,
     next,
+    note,
     mr: p.mr ? `!${String(p.mr).split("/").pop()}` : "",
-    blindS, overdue: blindS != null && blindS > BLIND_BOUND_S,
-    tail: pressTail(d),
+    blindS, quietS, overdue: (blindS ?? quietS ?? 0) > BLIND_BOUND_S,
   };
 }
 
@@ -3763,10 +3766,11 @@ function renderPressBand(d) {
   // `away`, NOT `blind`: renderWorkLanes OWNS `.blind` inside this same zone and
   // removes any it finds when the hot-and-empty read clears — which would delete
   // this whole band from the DOM and throw on the next render.
-  band.classList.toggle("away", p.blindS != null);
+  band.classList.toggle("away", p.blindS != null || p.quietS != null);
   band.classList.toggle("overdue", !!p.overdue);
+  band.dataset.verdict = p.verdict ?? "";
 
-  setText($("p-station"), p.station);
+  setText($("p-station"), p.verdict ? `${p.station} · ${p.verdict}` : p.station);
   setText($("p-elapsed"), p.stationFor
     ? `${p.elapsed} · here ${p.stationFor}` : p.elapsed);
   setText($("p-mr"), p.mr);
@@ -3812,51 +3816,27 @@ function renderPressBand(d) {
 
   setText($("p-now"), p.now || "—");
   setText($("p-next"), p.next);
+  $("p-note-k").classList.toggle("hidden", !p.note);
+  $("p-note").classList.toggle("hidden", !p.note);
+  setText($("p-note"), p.note);
 
+  const away = p.blindS != null || p.quietS != null;
   let bl = band.querySelector(".pblind");
-  if (p.blindS != null && !bl) {
+  if (away && !bl) {
     bl = document.createElement("p");
     bl.className = "pblind";
     band.querySelector(".psay").after(bl);
-  } else if (p.blindS == null && bl) { bl.remove(); bl = null; }
+  } else if (!away && bl) { bl.remove(); bl = null; }
   if (bl) {
-    setText(bl, p.overdue
-      ? `msa2 has not returned in ${fmtDur(p.blindS)} — expected ~${fmtDur(BLIND_BOUND_S / 2)}`
-      : `msa2 rebooting — the wall is blind until it returns · ${fmtDur(p.blindS)}`);
+    setText(bl, p.blindS != null
+      ? (p.overdue
+        ? `msa2 has not returned in ${fmtDur(p.blindS)} — expected ~${fmtDur(BLIND_BOUND_S / 2)}`
+        : `msa2 rebooting — the wall is blind until it returns · ${fmtDur(p.blindS)}`)
+      : (p.overdue
+        ? `no word from msa2 for ${fmtDur(p.quietS)}, last at ${p.station} — no press explains this`
+        : `no word from msa2 for ${fmtDur(p.quietS)} — this is the run as it last stood`));
   }
 
-  const tail = $("p-tail");
-  tail.classList.toggle("hidden", !p.tail);
-  if (p.tail) {
-    setText($("p-tailrev"), shortSha(p.tail.rev) ?? "?");
-    const left = p.tail.boxes.filter((b) => b.st !== "done").length;
-    setText($("p-tailnote"), left
-      ? `${left} still converging · own clocks` : "all boxes hold it");
-    syncList($("p-tailrow"), p.tail.boxes, {
-      pace: PACE.tile,
-      key: (b) => b.name,
-      create: () => {
-        const el = document.createElement("div");
-        el.className = "pbox";
-        // No link: these four converge on their OWN clocks and a rail between them
-        // would claim an order they do not have.
-        el.appendChild(makeNode());
-        const txt = document.createElement("div");
-        txt.className = "pboxtxt";
-        txt.innerHTML = '<span class="pboxname"></span><span class="pboxstate"></span>';
-        el.appendChild(txt);
-        return el;
-      },
-      update: (el, b) => {
-        el.className = `pbox ${b.st}`;
-        setText(el.querySelector(".pboxname"), b.name);
-        setText(el.querySelector(".pboxstate"), b.note ?? "");
-        const node = el.querySelector(".node");
-        setNode(node, nodeState(b.st));
-        setArc(node, b, false, 0);
-      },
-    });
-  }
   return p;
 }
 

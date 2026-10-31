@@ -50,6 +50,8 @@ from zoneinfo import ZoneInfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SITE = os.path.join(HERE, "..", "site")
+# The press's own source: its LADDER and walk_acts are what every press fixture is drawn from.
+PRESS_PY = os.path.join(HERE, "..", "..", "..", "hosts", "msa2", "update-press", "update-press.py")
 NGINX_CONF = os.path.join(HERE, "..", "container.nix")
 ROUTES = ("host", "omada", "estate", "agenda", "board")
 # /api/board/closed is a SECOND route on the board feed (the chronicle the reader
@@ -720,17 +722,10 @@ def scenario_pressclose(fx):
     """
     host = fx["host"]
     busy = copy.deepcopy(host)
-    busy["update_press"] = {"schema": "update-press/v1", "point": "0-preflight",
-                            "points": {"0-preflight": "checking kopia + forge"},
-                            "verdict": None, "detail": "checking kopia + forge",
-                            "mr": None, "started": _iso(_now() - 20),
-                            "updated": _iso(_now() - 20), "pi_round": None}
+    busy["update_press"] = press_record("0-preflight", started_ago=20)
     done = copy.deepcopy(host)
-    done["update_press"] = {**busy["update_press"], "point": "2-resolve",
-                            "points": {"0-preflight": "checking kopia + forge",
-                                       "2-resolve": "nothing to update — no-op press"},
-                            "verdict": "green",
-                            "detail": "nothing to update — no-op press"}
+    done["update_press"] = press_record("2-resolve", verdict="green", started_ago=20,
+                                        ended=_now() - 3600)
     fx["host"] = busy
     fx["_host2"] = done
     fx["_flip_after"] = 2
@@ -1853,33 +1848,73 @@ def _reel_beat() -> int:
     return int((time.time() - _REEL_T0) / REEL_BEAT_S)
 
 
-# ⭐ THE THIRD COPY of the ladder, and it is a known debt: the truth is every
-# `write_state()` call site in hosts/msa2/update-press/update-press.py, app.js
-# holds a copy, and this is a copy of the copy. pressModel BAILS on a station its
-# ladder lacks, so a divergence here shows up as an empty band, not a wrong one.
-# All three die together when the run publishes its own ladder ([[hub-press-optics]]).
-REEL_LADDER = [
-    ("0-preflight", "checking kopia + forge"),
-    ("2-resolve", "resolving the four repos"),
-    ("3-gate", "manamesh running"),
-    ("4-merge", "landed 29c95495, deploy advanced"),
-    ("4-staged", "waiting for kopia on 29c95495"),
-    ("4-siblings", "nixci, wallpi, forgepi merged"),
-    ("5.1-wallpi", "no wave — wallpi already holds the rev"),
-    ("5.2-stop-pods", "stopping 26 service units"),
-    ("5.3-ntfy-backup", "ntfy backed up"),
-    ("5.4-backup-all", "starting kopia-backup-nextcloud (6/10, 20-s stagger)"),
-    ("5.5-forgepi", "no wave — forgepi already holds the rev"),
-    ("5.6-nas", "nas rebooting"),
-    ("5.7-kopia", "kopia rebooting"),
-    ("5.8-reboot", "msa2 rebooting"),
-    ("6-finalize", "finalizing"),
-    ("6-pods", "the pods coming back"),
-    ("6-gatus", "waiting for green"),
-    ("6-done", "done"),
-]
+# What each station says in a fixture. The stations are not listed here: the press's LADDER is
+# read by path, so a station added there is a station in every scene.
+REEL_DETAIL = {
+    "0-preflight": "checking kopia + forge",
+    "2-resolve": "resolving every repo",
+    "3-gate": "manamesh running",
+    "4-merge": "landed 29c95495, deploy advanced",
+    "4-staged": "waiting for kopia on 29c95495",
+    "4-siblings": "nixci merged; the Pi repos held for round 2",
+    "5.1-wallpi": "no wave — wallpi's MR waits for the Pi round",
+    "5.2-stop-pods": "stopping 26 service units",
+    "5.3-ntfy-backup": "ntfy backed up",
+    "5.4-backup-all": "starting kopia-backup-nextcloud (6/10, 20-s stagger)",
+    "5.5-forgepi": "no wave — forgepi's MR waits for the Pi round",
+    "5.6-nas": "nas rebooting",
+    "5.7-kopia": "kopia rebooting",
+    "5.8-reboot": "msa2 rebooting",
+    "6-finalize": "finalizing",
+    "6-pods": "the pods coming back",
+    "6-bar": "pods up — waiting for a green since msa2 booted",
+    "6-gatus": "waiting for green",
+    "6-done": "done",
+}
+PRESS_MR = "https://forge.manamesh.org/architecture/manamesh/-/merge_requests/379"
+_press = None
+
+
+def press_module():
+    """update-press.py by path, on first use and never at import: `check.py --static` runs in a
+    sandbox that holds app/hub alone."""
+    global _press
+    if _press is None:
+        spec = importlib.util.spec_from_file_location("update_press", PRESS_PY)
+        _press = importlib.util.module_from_spec(spec)
+        sys.dont_write_bytecode = True
+        spec.loader.exec_module(_press)
+    return _press
+
+
+def press_ladder():
+    return [(a["id"], REEL_DETAIL.get(a["id"], a["say"])) for a in press_module().LADDER]
+
+
+def press_record(point, verdict=None, started_ago=26 * 60, ended=None, k=None, n=None):
+    """A press's record as its run writes it, standing at `point`: the walk through the press's
+    own walk_acts, so a fixture cannot draw a state the run could not. The no-wave stations are
+    passed as the run passes them, and 6-bar too unless the run stands at it."""
+    press = press_module()
+    stamp = _iso(_now())
+    walk = [dict(a, st="wait") for a in press.LADDER]
+    points = {}
+    for sid, detail in press_ladder():
+        skip = sid in ("5.1-wallpi", "5.5-forgepi") or (sid == "6-bar" and point != "6-bar")
+        walk = press.walk_acts(walk, sid, stamp, skip=skip)
+        points[sid] = detail
+        if sid == point:
+            break
+    if k is not None:
+        walk = press.walk_acts(walk, point, stamp, k=k, n=n)
+    if verdict:
+        walk = press.walk_acts(walk, point, stamp, verdict=verdict)
+    return {"started": _iso(_now() - started_ago), "updated": stamp, "point": point,
+            "points": points, "verdict": verdict, "detail": points[point], "mr": PRESS_MR,
+            "pi_round": None, "acts": walk, "ended": ended}
+
+
 REEL_IDLE = 6                # beats with NO press: the band folds away and back
-REEL_LAP = len(REEL_LADDER) + REEL_IDLE
 
 
 def _reel_host(host, beat):
@@ -1892,26 +1927,18 @@ def _reel_host(host, beat):
     host["collected_at"] = stamp
     host["heavy_at"] = stamp
 
-    i = beat % REEL_LAP
+    ladder = press_ladder()
+    i = beat % (len(ladder) + REEL_IDLE)
     units = host.setdefault("units", {})
-    if i >= len(REEL_LADDER):
+    if i >= len(ladder):
         # The quiet tail of the lap: a finished run is not a running one, so the
         # whole band has to go away — which is the fold this exists to exercise.
         units["update_press"] = "inactive"
-        host["update_press"] = {
-            "started": stamp, "updated": stamp, "point": REEL_LADDER[-1][0],
-            "points": {k: v for k, v in REEL_LADDER}, "verdict": "ok",
-            "detail": "done", "mr": None}
+        host["update_press"] = press_record(ladder[-1][0], verdict="green",
+                                            ended=_now() - 3600)
     else:
-        point, detail = REEL_LADDER[i]
         units["update_press"] = "active"
-        host["update_press"] = {
-            "started": time.strftime("%Y-%m-%dT%H:%M:%SZ",
-                                     time.gmtime(time.time() - (i + 1) * 140)),
-            "updated": stamp, "point": point,
-            "points": {k: v for k, v in REEL_LADDER[:i + 1]},
-            "verdict": None, "detail": detail,
-            "mr": "https://forge.manamesh.org/architecture/manamesh/-/merge_requests/379"}
+        host["update_press"] = press_record(ladder[i][0], started_ago=(i + 1) * 140)
 
     # ── the forge gate, landing its jobs one by one, then deploying, then quiet ──
     #
@@ -2021,19 +2048,135 @@ def scenario_press(fx):
     deepest step. All three levels and every station state on one screen.
     """
     host = fx.get("host") or {}
-    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    walked = REEL_LADDER[:12]                     # 0-preflight … 5.6-nas
     host.setdefault("units", {})["update_press"] = "active"
-    host["update_press"] = {
-        "started": time.strftime("%Y-%m-%dT%H:%M:%SZ",
-                                 time.gmtime(time.time() - 26 * 60)),
-        "updated": stamp, "point": "5.6-nas",
-        "points": {k: v for k, v in walked},
-        "verdict": None, "detail": "nas rebooting",
-        "mr": "https://forge.manamesh.org/architecture/manamesh/-/merge_requests/379",
-    }
+    host["update_press"] = press_record("5.6-nas")
     fx["host"] = host
     return fx
+
+
+def scenario_presscount(fx):
+    """A station that counts: the run at 5.4 with 6 of 15 backups finished, so its node fills
+    instead of orbiting."""
+    host = fx.get("host") or {}
+    host.setdefault("units", {})["update_press"] = "active"
+    host["update_press"] = press_record("5.4-backup-all", k=6, n=15)
+    fx["host"] = host
+    return fx
+
+
+def scenario_pressbar(fx):
+    """The landing bar's wait ([[press-band-hidden-at-landing-bar]]): the band stays up at 6-bar,
+    the station the wall's old copy of the list did not have."""
+    host = fx.get("host") or {}
+    host.setdefault("units", {})["update_press"] = "active"
+    host["update_press"] = press_record("6-bar")
+    fx["host"] = host
+    return fx
+
+
+def _press_scene(fx, rec, degraded=None):
+    host = fx.get("host") or {}
+    host.setdefault("units", {})["update_press"] = "active" if rec["verdict"] is None else "inactive"
+    host["update_press"] = rec
+    if degraded is not None:
+        host["degraded"] = degraded
+    fx["host"] = host
+    return fx
+
+
+def scenario_presshold(fx):
+    """The band's three minutes after a green verdict: 6-done with its whole receipt as the run
+    writes it, one minute old, round 2 already in its own lanes."""
+    rec = press_record("6-done", verdict="green", ended=_now() - 60)
+    rec["detail"] = ("round 1 green — x86 landed, estate green. gitlab: msa2 19.4.3 → 19.5.1. "
+                     "recipes: sidecar current (0.81.2); nginx current (1.31.8-alpine). "
+                     "siblings: nixci merged 7e96c1f9; wallpi gated")
+    rec["pi_round"] = {"started": _iso(_now() - 50), "updated": _iso(_now() - 5),
+                       "point": "7-pi-merge", "points": {}, "verdict": None, "detail": "",
+                       "boxes": {}}
+    return _press_scene(fx, rec)
+
+
+def scenario_pressholdred(fx):
+    """A red press on the glass: red at its station, one minute old, the reason whole."""
+    rec = press_record("5.4-backup-all", verdict="red", ended=_now() - 60)
+    rec["detail"] = "backup FAILED: kopia-backup-nextcloud.service — journalctl -u <unit>; run stopped"
+    return _press_scene(fx, rec)
+
+
+def scenario_pressholdover(fx):
+    """Past the three minutes: the same green run, folded."""
+    return _press_scene(fx, press_record("6-done", verdict="green", ended=_now() - 200))
+
+
+def scenario_pressmark(fx):
+    """An interloper, written straight into `points`: it marks the station it happened at."""
+    rec = press_record("5.4-backup-all")
+    rec["points"]["ntfy-miss"] = "URLError: <urlopen error [Errno -2] Name or service not known>"
+    return _press_scene(fx, rec)
+
+
+# What the feeds said at 5.4 on 2026-08-30, the ladder's own doing ([[hub-press-optics]]).
+PRESS_FAULTS = ([f"recordings: {c} {w} unreadable: HTTP 502"
+                 for c in ("avernus", "pirates", "party") for w in ("pipelines", "pending", "failed")]
+                + ["kestra: unreadable: connection refused"]
+                + [f"ci: gitlab {p}: HTTP 502" for p in ("edgewalk", "manamesh-vault", "obsidianbuddy")])
+
+
+def scenario_pressfaults(fx):
+    """The feeds' reds while the press has the services off: one calm row, by source."""
+    return _press_scene(fx, press_record("5.4-backup-all"), degraded=PRESS_FAULTS)
+
+
+def scenario_pressfaultsup(fx):
+    """The same notes at 6-gatus, the services back: faults again, row by row."""
+    return _press_scene(fx, press_record("6-gatus"), degraded=PRESS_FAULTS)
+
+
+def scenario_pressoff(fx):
+    """A point the run's walk does not list: the walk stays where the run stood and the header
+    names the point. This is the class [[press-band-hidden-at-landing-bar]] was one case of."""
+    host = fx.get("host") or {}
+    host.setdefault("units", {})["update_press"] = "active"
+    rec = press_record("6-pods")
+    rec.update(point="6-something-new", detail="a station nobody told the ladder about")
+    rec["points"]["6-something-new"] = rec["detail"]
+    host["update_press"] = rec
+    fx["host"] = host
+    return fx
+
+
+def _press_goes_dark(fx, point, stale_s):
+    """The run at `point`, then the hub gone: one answer, then 502s on every route. The one answer
+    is `stale_s` old already, so the page has passed its own age limits by the time it reads."""
+    host = fx.get("host") or {}
+    host.setdefault("units", {})["update_press"] = "active"
+    host["update_press"] = press_record(point)
+    host["collected_at"] = _iso(_now() - stale_s)
+    fx["host"] = host
+    fx["_dark_after"] = 1
+    return fx
+
+
+def scenario_pressblind(fx):
+    """msa2 rebooting, seen: the latch armed from the station, the hub gone, the calm line."""
+    return _press_goes_dark(fx, "5.8-reboot", 25)
+
+
+def scenario_pressoverdue(fx):
+    """msa2 rebooting, and it never comes back: past the bound the line turns to alarm by itself.
+    check.py runs this one on eleven minutes of virtual time."""
+    return _press_goes_dark(fx, "5.8-reboot", 25)
+
+
+def scenario_pressquiet(fx):
+    """The hub gone at a station nobody announced: the age read says so, calmly at first."""
+    return _press_goes_dark(fx, "5.4-backup-all", 40)
+
+
+def scenario_pressquietover(fx):
+    """The same past the bound: no word for eleven minutes reads as broken with no latch armed."""
+    return _press_goes_dark(fx, "5.4-backup-all", 40)
 
 
 def scenario_pressstale(fx):
@@ -2051,16 +2194,12 @@ def scenario_pressstale(fx):
     is the only kind a DOM dump answers honestly.
     """
     host = fx.get("host") or {}
-    done = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 2 * 86400))
+    done = _now() - 2 * 86400
     host.setdefault("units", {})["update_press"] = "inactive"
     host["units"]["update_press_resume"] = "active"
-    host["update_press"] = {
-        "started": time.strftime("%Y-%m-%dT%H:%M:%SZ",
-                                 time.gmtime(time.time() - 2 * 86400 - 28 * 60)),
-        "updated": done, "point": "6-done",
-        "points": {k: v for k, v in REEL_LADDER},
-        "verdict": "green", "detail": "estate green — run complete", "mr": None,
-    }
+    rec = press_record("6-done", verdict="green", started_ago=2 * 86400 + 28 * 60, ended=done)
+    rec.update(updated=_iso(done), detail="estate green — run complete", mr=None)
+    host["update_press"] = rec
     fx["host"] = host
     return fx
 
@@ -2270,6 +2409,13 @@ SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "whisperlastunread": scenario_whisperlastunread,
              "whisperlastbare": scenario_whisperlastbare,
              "reel": scenario_reel, "press": scenario_press,
+             "presscount": scenario_presscount, "pressbar": scenario_pressbar,
+             "pressoff": scenario_pressoff, "pressblind": scenario_pressblind,
+             "pressoverdue": scenario_pressoverdue, "pressquiet": scenario_pressquiet,
+             "pressquietover": scenario_pressquietover,
+             "presshold": scenario_presshold, "pressholdred": scenario_pressholdred,
+             "pressholdover": scenario_pressholdover, "pressmark": scenario_pressmark,
+             "pressfaults": scenario_pressfaults, "pressfaultsup": scenario_pressfaultsup,
              "pressstale": scenario_pressstale,
              "renderfault": scenario_renderfault,
              "idle": scenario_idle, "stress": scenario_stress, "dark": scenario_dark,
@@ -2315,6 +2461,14 @@ def build_handler(fixtures: dict, csp: str):
 
         def do_GET(self):
             route = self.path.split("?")[0].removeprefix("/api/")
+            # The hub gone ([[hub-press-optics]]): after N host polls every feed answers 502, as
+            # the box's nginx would not even do; to the page's fetch it is the same failed read.
+            if self.path.startswith("/api/") and "_dark_after" in fixtures:
+                if route == "host":
+                    hits["host"] += 1
+                if hits["host"] > fixtures["_dark_after"]:
+                    self.send_error(502)
+                    return
             if (self.path.startswith("/api/") and route in fixtures
                     and not route.startswith("_")):
                 payload = fixtures[route]

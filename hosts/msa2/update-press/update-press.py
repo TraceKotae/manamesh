@@ -168,6 +168,8 @@ STOP_POLL_S = 2
 # transaction then stops this unit within seconds, so "still up" past bound + this is a
 # reboot that did not happen, never a slow one.
 REBOOT_GRACE_S = 60
+# 5.8's pause before the shutdown, for the wall (orchestrate): hoststats' tick + the page's poll + a margin.
+WALL_BEAT_S = 15
 # Backup job names for 5.4 (everything except ntfy, which is point 5.3's own step).
 BACKUP_JOBS = sorted(os.environ.get("BACKUP_JOBS", "").split())
 REBOOT_KEY_FILE = os.environ.get("REBOOT_KEY_FILE", "/run/secrets/reboot_trigger_key")
@@ -373,9 +375,49 @@ DRILL_MODE = {"wave-reject": "press", "pi-merge-reject": "pi-round",
 # subject so it cannot wander onto forgepi, which carries the forge.
 VENDOR_DRILL_SIBLING = "wallpi"
 
-_state = {"schema": "update-press/v2", "started": None, "updated": None,
+# The walk, published with the run ([[hub-press-optics]]; ADR-0081: the press owes the contract its
+# per-station `since` and an explicit skip). This is the one home of the stations' order and of what
+# the wall says about each: `acts` below reaches the wall through hoststats, app.js keeps no copy,
+# preview.py reads this one, and the self-test holds every station this file writes to it. The ids
+# do NOT sort — the run order is 4-merge -> 4-staged -> 4-siblings — so order is declared here.
+#   name   the wall's word under the node, say  what its "next" line calls the station
+#   down   the services are off: 5.2 stops them, the hub and ntfy excepted, and 6-pods sees them back
+#   blind  the wall goes too. The hub runs on msa2, so this is msa2's reboot and nothing else
+LADDER = (
+    {"id": "0-preflight", "name": "0", "ph": "prepare", "say": "the preflight checks"},
+    {"id": "2-resolve", "name": "2-resolve", "ph": "prepare", "say": "resolving every repo"},
+    {"id": "3-gate", "name": "gate", "ph": "land", "say": "the gate"},
+    {"id": "4-merge", "name": "merge", "ph": "land", "say": "the merge"},
+    {"id": "4-staged", "name": "staged", "ph": "land", "say": "staging the hosts"},
+    {"id": "4-siblings", "name": "siblings", "ph": "land", "say": "the sibling merges"},
+    {"id": "5.1-wallpi", "name": "wallpi", "ph": "the wave", "say": "wallpi"},
+    {"id": "5.2-stop-pods", "name": "stop", "ph": "the wave", "say": "stopping the pods",
+     "down": True},
+    {"id": "5.3-ntfy-backup", "name": "ntfy", "ph": "the wave", "say": "the ntfy backup",
+     "down": True},
+    {"id": "5.4-backup-all", "name": "backup", "ph": "the wave",
+     "say": "backing up every service", "down": True},
+    {"id": "5.5-forgepi", "name": "forge", "ph": "the wave", "say": "forgepi", "down": True},
+    {"id": "5.6-nas", "name": "nas", "ph": "the wave", "say": "the nas reboot", "down": True},
+    {"id": "5.7-kopia", "name": "kopia", "ph": "the wave", "say": "the kopia reboot", "down": True},
+    {"id": "5.8-reboot", "name": "REBOOT", "ph": "the wave", "say": "the msa2 reboot", "down": True,
+     "blind": True},
+    {"id": "6-finalize", "name": "finalize", "ph": "finish", "say": "finalizing", "down": True},
+    {"id": "6-pods", "name": "pods", "ph": "finish", "say": "the pods coming back", "down": True},
+    {"id": "6-bar", "name": "bar", "ph": "finish", "say": "the moved services' own checks"},
+    {"id": "6-gatus", "name": "gatus", "ph": "finish", "say": "waiting for green"},
+    {"id": "6-done", "name": "done", "ph": "finish", "say": "done"},
+)
+# Points this file writes that are not stations: a config red before the ladder starts, and the
+# unhandled crash. Round 2's are its own (`7-*`, write_round). The self-test holds the rest to LADDER.
+NOT_STATIONS = ("5-config", "CRASH")
+
+_state = {"schema": "update-press/v3", "started": None, "updated": None,
           "point": None, "points": {}, "verdict": None, "detail": "", "mr": None,
           "landed": None, "siblings": {}, "pi_round": None,
+          # The walk as the wall draws it (walk_acts), and the second the run's verdict was
+          # written, which is what the band's three minutes after it are timed from.
+          "acts": [dict(a, st="wait") for a in LADDER], "ended": None,
           # The boot this run started under — what tells the resume tail a parked
           # run from a live one ([[press-resume-boot-premise]], measured 2026-09-03).
           "boot_id": None,
@@ -439,7 +481,38 @@ def _flush():
 SELF_TEST = False   # set for the always-on self-test's duration; see write_state
 
 
-def write_state(point: str, detail: str = "", verdict=None):
+def walk_acts(acts: list, point: str, at: str, verdict=None, skip: bool = False,
+              k: int = None, n: int = None) -> list:
+    """Pure (self-tested): the walk after one write. Each act's `st` is the contract's `done`,
+    `on`, `wait` or `bad` (ADR-0081), or `skip`: a station the run passes without working, or
+    never reached because it ended green earlier. `since` is when the run last walked into a
+    station, and `k` of `n` an honest count where a station has one. A point off the ladder
+    moves nothing, so a red there marks the station the run stands at, and the record's own
+    `point` names it. Going back — a rebase returns to the gate — is a walk like any other."""
+    walk = [dict(a) for a in acts]
+    ids = [a["id"] for a in walk]
+    was = next((i for i, a in enumerate(walk) if a.get("st") in ("on", "bad")), None)
+    here = ids.index(point) if point in ids else was
+    if here is None:
+        return walk
+    for i, a in enumerate(walk):
+        if i < here:
+            a["st"] = "skip" if a.get("st") == "skip" else "done"
+        elif i > here:
+            a["st"] = "skip" if a.get("st") == "skip" or verdict == "green" else "wait"
+        elif skip:
+            a["st"] = "skip"
+        else:
+            a["st"] = ("on" if verdict is None else "done" if verdict == "green" else "bad")
+    if here != was:
+        walk[here]["since"] = at
+    if k is not None and n:
+        walk[here].update(k=k, n=n)
+    return walk
+
+
+def write_state(point: str, detail: str = "", verdict=None, skip: bool = False,
+                k: int = None, n: int = None):
     """Atomic state write — every point transition lands here; hoststats relays it.
     In pi-round MODE the same call addresses `pi_round` (round 2's own object), so
     a Pi-round point can never move round 1's `point`/`verdict`."""
@@ -450,8 +523,12 @@ def write_state(point: str, detail: str = "", verdict=None):
     _state["point"] = point
     _state["points"][point] = detail or "ok"
     _state["detail"] = detail
+    # .get: a record from before the walk can be loaded, by the crash handler above all.
+    _state["acts"] = walk_acts(_state.get("acts") or [dict(a, st="wait") for a in LADDER],
+                               point, _state["updated"], verdict, skip, k, n)
     if verdict is not None:
         _state["verdict"] = verdict
+        _state["ended"] = int(time.time())
     _flush()
     # The self-test's fixtures are production-SHAPED by design (a real-looking rev, a
     # real-looking version hop), so its state lines were indistinguishable from a live
@@ -4606,8 +4683,7 @@ def stop_pods():
     reds on it afterwards, by unit. Its own read of the kept-up pair (KEEP_UP_UNITS,
     resolved at eval) stays as an independent check on the same rule. Until 2026-09-06
     this looped `systemctl stop` one unit at a time: 2m38s / 2m24s measured
-    2026-08-30, against ~40 s for the unit's single transaction. The state KEY stays
-    `5.2-stop-pods`: the wall's station table pins it (app/hub/site/app.js)."""
+    2026-08-30, against ~40 s for the unit's single transaction."""
     ctrs = [u for u in STOP_UNITS if u.startswith("container@")]
     write_state("5.2-stop-pods", "stopping %d units via %s — %d pods + %d lane-1 "
                 "containers (hub + ntfy stay up)"
@@ -4630,7 +4706,7 @@ def stop_pods():
         if r is not None and not r.get("done"):
             line = stop_progress_line(r, time.monotonic() - t0)
             if line != last:
-                write_state("5.2-stop-pods", line)
+                write_state("5.2-stop-pods", line, k=r.get("stopped") or 0, n=r.get("total"))
                 last = line
         time.sleep(STOP_POLL_S)
     gave_up = proc.poll() is None
@@ -4688,21 +4764,27 @@ def backup_all():
     1 min -> 20 s 2026-08-22), then WAIT for all; any failure reds the run with
     the job named."""
     units = ["kopia-backup-%s.service" % j for j in BACKUP_JOBS]
+
+    def busy(names):
+        return [u for u in names
+                if _sctl("is-active", u).stdout.strip() in ("active", "activating")]
+
     for i, u in enumerate(units):
         write_state("5.4-backup-all", "starting %s (%d/%d, 20-s stagger)"
-                    % (u, i + 1, len(units)))
+                    % (u, i + 1, len(units)),
+                    k=i - len(busy(units[:i])), n=len(units))
         if _sctl("start", "--no-block", u).returncode != 0:
             red("5.4-backup-all", "could not enqueue %s" % u)
         if i < len(units) - 1:
             time.sleep(20)
     deadline = time.monotonic() + BACKUP_MAX_S
     while time.monotonic() < deadline:
-        running = [u for u in units
-                   if _sctl("is-active", u).stdout.strip() in ("active", "activating")]
+        running = busy(units)
         if not running:
             break
         write_state("5.4-backup-all", "waiting on %d: %s" % (len(running), " ".join(
-            u.removeprefix("kopia-backup-").removesuffix(".service") for u in running)))
+            u.removeprefix("kopia-backup-").removesuffix(".service") for u in running)),
+            k=len(units) - len(running), n=len(units))
         time.sleep(BACKUP_POLL_S)
     else:
         red("5.4-backup-all", "backups still running after %d min" % (BACKUP_MAX_S // 60))
@@ -4767,17 +4849,18 @@ def orchestrate(landed: str, expect_stage: bool = True, after_staged=None):
          "accepted (no mute — Daniel 2026-08-18). %s"
          % (landed[:8], sibling_summary()))
     write_state("5.1-wallpi", "no wave — %s; its reboot is the box's own, watched by "
-                "round 2 ([[pi-reboot-round]])" % sib_note("wallpi"))
+                "round 2 ([[pi-reboot-round]])" % sib_note("wallpi"), skip=True)
     stop_pods()
     ntfy_backup()
     backup_all()
     write_state("5.5-forgepi", "no wave — %s; the forge stays up through the ladder "
-                "(its restart rides forgepi's switch, in round 2)" % sib_note("forgepi"))
+                "(its restart rides forgepi's switch, in round 2)" % sib_note("forgepi"),
+                skip=True)
     wave("5.6-nas", "nas", NAS_ADDR, staged_top["nas"])
     wave("5.7-kopia", "kopia", KOPIA_ADDR, staged_top["kopia"])
     mode, _ = staged_verdict(local_deploy_state(), landed)
     if mode == "pending" or (mode == "live-switched" and expect_stage):
-        red("5.8-msa2-reboot", "msa2 no longer holds %s as staged/applied (%s) — "
+        red("5.8-reboot", "msa2 no longer holds %s as staged/applied (%s) — "
             "refusing to reboot" % (landed[:8], mode))
     # 5.8 is a CALLER of the estate's one shutdown ([[msa2-safe-reboot]]): the unit
     # runs the stop unit (a no-op here — 5.2 took the pods down and every backup's trap
@@ -4794,6 +4877,11 @@ def orchestrate(landed: str, expect_stage: bool = True, after_staged=None):
                 % SAFE_REBOOT_UNIT)
     ntfy("update run: msa2 rebooting now through the prepared shutdown (the dashboard "
          "gaps here) — the resume tail reports point 6 when it's back.")
+    # The wall has to SEE this station to say what the dark means ([[hub-press-optics]]): the
+    # shutdown drops the hub about three seconds after it starts, and on 2026-08-30 (twice) and
+    # 2026-10-08 no page ever read `5.8-reboot`. A page reads it through hoststats' 5-s tick and its
+    # own 5-s poll, so this waits out both. A page that still misses it falls to its own age read.
+    time.sleep(WALL_BEAT_S)
     p = _sctl("start", "--no-block", SAFE_REBOOT_UNIT)
     if p.returncode != 0:
         red("5.8-reboot", "could not start %s (rc=%d: %s) — msa2 did NOT reboot; the run "
@@ -5186,6 +5274,8 @@ def resume():
     else:
         red("6-pods", "pods still starting after %d min" % (RESUME_PODS_MAX_S // 60))
     bars = landing_bars(_state.get("recipes"))
+    if not bars:
+        write_state("6-bar", "no moved service declares a landing bar", skip=True)
     if bars:
         # FRESH counts from msa2's boot into the landing (the bar's header above). Unread, it
         # falls back to now — the stricter reading, which can only hold a good landing, never
@@ -8163,6 +8253,76 @@ def _self_test():
     except (OSError, ValueError) as e:  # noqa: BLE001 — an unreadable self is a failure
         spelled = ["<own source unreadable: %s>" % e]
     check("keep-up names are never spelled as units outside the self-test", spelled, [])
+    # The walk the wall draws ([[hub-press-optics]]). Every station this file writes is on the
+    # ladder, and every station on the ladder is written: the wall used to keep its own copy of
+    # the list and hide the whole band at a station it lacked ([[press-band-hidden-at-landing-bar]]),
+    # and a station added here without a line in LADDER would still draw no cell of its own.
+    written = set()
+    for line in body.splitlines():
+        if not line.lstrip().startswith("#"):
+            written.update(re.findall(r'\b(?:write_state|red|wave)\("([^"]+)"', line))
+    written = {w for w in written if not w.startswith("7-") and w not in NOT_STATIONS}
+    ladder_ids = [a["id"] for a in LADDER]
+    check("ladder: every station written is on it", sorted(written - set(ladder_ids)), [])
+    check("ladder: every station on it is written", sorted(set(ladder_ids) - written), [])
+    check("ladder: the run's walk starts as the ladder, all waiting",
+          [(a["id"], a["st"]) for a in json.loads(_STATE_BLANK)["acts"]],
+          [(i, "wait") for i in ladder_ids])
+
+    def walk_of(*writes, acts=None):
+        """Fold writes through walk_acts: each (point, stamp) plus its keywords."""
+        walk = acts if acts is not None else [dict(a, st="wait") for a in LADDER]
+        for w in writes:
+            walk = walk_acts(walk, w[0], w[1], **(w[2] if len(w) > 2 else {}))
+        return walk
+
+    def sts(walk, *ids):
+        by = {a["id"]: a for a in walk}
+        return [by[i]["st"] for i in ids]
+
+    w = walk_of(("0-preflight", "t0"), ("2-resolve", "t1"))
+    check("walk: a station walked past is done and the next is on",
+          sts(w, "0-preflight", "2-resolve", "3-gate"), ["done", "on", "wait"])
+    check("walk: since is when the run walked in", next(a for a in w if a["id"] == "2-resolve")["since"], "t1")
+    w2 = walk_of(("2-resolve", "t9"), acts=w)
+    check("walk: a second line at one station keeps its since",
+          next(a for a in w2 if a["id"] == "2-resolve")["since"], "t1")
+    w3 = walk_of(("5.1-wallpi", "t2", {"skip": True}), ("5.2-stop-pods", "t3", {"k": 3, "n": 29}), acts=w)
+    check("walk: a skipped station stays skipped behind the run",
+          sts(w3, "4-merge", "5.1-wallpi", "5.2-stop-pods"), ["done", "skip", "on"])
+    stop = next(a for a in w3 if a["id"] == "5.2-stop-pods")
+    check("walk: a count rides its station", (stop["k"], stop["n"]), (3, 29))
+    w4 = walk_of(("5.2-stop-pods", "t4", {"k": 0, "n": None}), acts=w3)
+    check("walk: a count with no total is no count",
+          next(a for a in w4 if a["id"] == "5.2-stop-pods")["k"], 3)
+    w5 = walk_of(("5.4-backup-all", "t5", {"verdict": "red"}), acts=w3)
+    check("walk: a red is bad at its station and the rest still wait",
+          sts(w5, "5.2-stop-pods", "5.4-backup-all", "5.6-nas"), ["done", "bad", "wait"])
+    w6 = walk_of(("5-config", "t5", {"verdict": "red"}), acts=w3)
+    check("walk: a red off the ladder marks the station the run stands at",
+          sts(w6, "5.1-wallpi", "5.2-stop-pods", "5.3-ntfy-backup"), ["skip", "bad", "wait"])
+    w7 = walk_of(("0-preflight", "t0"), ("2-resolve", "t1", {"verdict": "green"}))
+    check("walk: a green before the end leaves the rest never reached",
+          sts(w7, "0-preflight", "2-resolve", "3-gate", "6-done"), ["done", "done", "skip", "skip"])
+    w8 = walk_of(("3-gate", "t1"), ("4-merge", "t2"), ("3-gate", "t3"))
+    check("walk: going back to a station walks back",
+          sts(w8, "2-resolve", "3-gate", "4-merge"), ["done", "on", "wait"])
+    check("walk: going back enters the station again",
+          next(a for a in w8 if a["id"] == "3-gate")["since"], "t3")
+    check("walk: a point off the ladder with no station under it moves nothing",
+          sts(walk_of(("CRASH", "t0", {"verdict": "red"})), "0-preflight", "6-done"), ["wait", "wait"])
+    pure = [dict(a, st="wait") for a in LADDER]
+    walk_acts(pure, "3-gate", "t0")
+    check("walk: it writes nothing into the walk it was given",
+          sts(pure, "3-gate"), ["wait"])
+    saved_walk = json.dumps(_state)
+    write_state("3-gate", "seed")
+    check("walk: a write with no verdict has no end", _state["ended"], None)
+    write_state("3-gate", "seed", verdict="red")
+    check("walk: the verdict's write stamps the end", isinstance(_state["ended"], int), True)
+    check("walk: and walks the station", sts(_state["acts"], "3-gate"), ["bad"])
+    _state.clear()
+    _state.update(json.loads(saved_walk))
     # The record's three holders, by the call that makes each one its holder: a shape that
     # never holds narrates to the journal only, and the wall freezes with no red.
     try:

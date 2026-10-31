@@ -717,8 +717,8 @@ and is the bug: it puts that centre half a node further right than every neighbo
 the one lane on the page that fails to line up is the lane that made the rule necessary.
 
 ⭐ **The rail is a claim about order.** Connected = an ordered walk; no rail = parallel work
-with no order between the boxes. The press tail draws nodes and NO links, and that absence
-is the fact it exists to state. **A CI stage holding several jobs draws the same way**
+with no order between the boxes, and that absence is a fact the page states. **A CI stage
+holding several jobs draws that way**
 (since 2026-08-27, [[hub-parallel-stage-nodes]]): one `par` node per job, no rail between
 them, each filling against its own norm, and the ordered station after the block — the
 gate's `deploy` — resumes the rail; the note counts that stage's jobs `k/n`. The forge gate
@@ -1255,8 +1255,8 @@ trackless lanes; each one leaves that loop as its producer joins the contract, a
 flows did on 2026-10-06 (*a kestra flow ends*, above).
 The timer rows hold their lap there meanwhile, built by the page from the row's own `ended`.
 The press is a contract producer whose renderer stays specialised — its band is a valley
-profile, not a lane — and it owes the contract per-station stamps and an explicit skip
-state (ADR-0081; the producer change lands with [[hub-press-optics]]).
+profile, not a lane — and it publishes its stations with their stamps and an explicit skip
+(ADR-0081's amendment of 2026-10-31, [[hub-press-optics]]).
 
 **The generic path is gated, not merely documented**: `check.py --scenario jobs` renders
 six producers this file has no code for and asserts one rule of the bar law each, plus
@@ -1424,58 +1424,58 @@ same waiters under the holder.
 
 The update press takes the TOP of the in-flight zone while it runs, rather than sharing a
 lane: it stops every service, backs everything up and reboots the machines one at a time,
-and on the old panel it appeared as a short list of text lines in a corner. It has **two
-tracks**, because the press is not one walk:
+and on the old panel it appeared as a short list of text lines in a corner.
 
-1. **The ladder** — 18 fixed, ordered stations (`0-preflight … 6-done`). Because they are
-   fixed, *"what's next" is free*: it is the engraved stations ahead of the lit one, which
-   is the whole argument for the walk over a log — a log can only say where you have been.
+**The stations are the run's** (ADR-0081's amendment of 2026-10-31). `LADDER` in
+`hosts/msa2/update-press/update-press.py` is the one home of the stations, their order and
+what the wall says about each; the run publishes the walk as `update_press.acts`, each
+station with its `st` (`done`, `on`, `wait`, `bad`, `skip`), its `since`, and `k` of `n`
+where it counts something, and the page draws that without re-judging. The press's
+self-test reds a station this file writes and `LADDER` lacks, and `preview.py` draws its
+fixtures through the press's own `LADDER` and `walk_acts`. A point the walk does not list
+still cannot hide the band: the walk stays where the run stood and the header names the
+point. A copy of the list lived in the page until 2026-10-31, and at a station the copy
+lacked — `6-bar` from 2026-09-03 — the whole band disappeared
+([[press-band-hidden-at-landing-bar]]).
 
-   ⭐ **The ladder is a VALLEY** (Daniel chose valley over plateau, 2026-08-23). Nine of the
-   eighteen are the OUTAGE, and the rail DROPS for them, so the dangerous part of the run
-   has a silhouette and needs no caption. One correction is why the floor is flat: **the hub
-   deliberately stays up through the wave and keeps reporting**, so the dip means *services
-   are down*, not *the wall is blind*. `5.8-reboot` is the one station that takes the wall
-   with it — the hub pod runs ON msa2 — and it drops one step further, so the blind window
-   keeps its own mark instead of disappearing into a nine-station trough. A station moves as
-   one object, node and name together; only the phase labels are pinned to the top line.
+Because the stations are known ahead, *"what's next" is free*: it is the engraved stations
+ahead of the lit one, which is the whole argument for the walk over a log — a log can only
+say where you have been.
 
-   Three states beyond done/next: **skipped** (dashed and slashed — a station that
-   legitimately no-opped), **red** at its own station, and **interloper marks** —
-   `ntfy-miss` is written straight into the run's `points` and is an annotation on the
-   walk, so it draws as a dot above the neighbouring station rather than as a station of
-   its own.
-2. **The tail** — the four Pi targets from `pibuilder`'s own manifest. Until 2026-08-25
-   their MRs merged at `4-siblings` and each converged on its own clock behind the
-   ladder, so `6-done` was a lie about the estate. **Since [[press-arch-round-split]]
-   they merge only AFTER `6-done`, in round 2** (`manamesh-update-pi-round.service`), so
-   `6-done` is exactly what it says — round 1, the x86 estate, landed and green — and the
-   Pi round narrates itself in `update_press.pi_round`: its own `point`
-   (`7-pi-merge` → `7-pi-lane` → `7-pi-done`), `verdict`, `started`/`updated`, and
-   `boxes.<pi>` with a stage (`gated` → `merged` → `waiting-builder` → `building` →
-   `built` → `downloading` → `landed` → `rebooting` → `booted` → `committed`, or `dark`
-   = deferred, `failed`, `reverted` — the reboot stages since
-   [[press-pi-round-reboot-stages]]), a `note`, a `tip`, per-stage `stamps`,
-   `landed_at`, and past a landing `booted_at_seen`, `reboot_promised` and
-   `window_closed` (the round's evidence; `update-guide.md` §Two rounds).
-   `pressBusy()` folds the band at `6-done`
-   by design (the run's verdict is set); rendering the round is
-   [[pi-lane-progress-visibility]]'s own area — until it lands, this tail still reads
-   only `pibuilder`, and the ladder's 18 stations are unchanged.
+⭐ **The ladder is a VALLEY** (Daniel chose valley over plateau, 2026-08-23). Nine of the
+stations are the OUTAGE, and the rail DROPS for them, so the dangerous part of the run
+has a silhouette and needs no caption. One correction is why the floor is flat: **the hub
+deliberately stays up through the wave and keeps reporting**, so the dip means *services
+are down*, not *the wall is blind*. `5.8-reboot` is the one station that takes the wall
+with it — the hub runs ON msa2 — and it drops one step further, so the blind window
+keeps its own mark instead of disappearing into a nine-station trough. A station moves as
+one object, node and name together; only the phase labels are pinned to the top line.
 
-   A tail box has a fourth state besides done/building/red: **`wait` — "can't reach
-   source"**, drawn from the manifest's per-target `probe_error`
-   ([[pibuilder-rollup-verdicts]]). buildpi could not ls-remote/clone/fetch that repo, so
-   it learned nothing about the box either way — which is NOT the same as the box being
-   broken, and is exactly what a press causes for itself when 5.2 stops msa2's gitlab pod.
-   The shelf's **pi builder** chip says the same thing at rest: `n/4 checked` · *can't
-   reach N sources*, warn rather than bad. It only goes red once buildpi promotes the
-   unknown into a real `last_error` — an hour of continuous unreachability — because a
-   defer nobody bounds is just silence. Parallel, not sequential, so they draw as nodes with **no rail
-   between them** — the same object as a ladder station, minus the claim of an order they
-   do not have. (nixci belongs here and is absent: it
-   converges on its own `:14/:15` timer and publishes no per-run state, so the row would
-   have to be invented.)
+Three states beyond done/next: **skipped** (dashed and slashed — a station the run passes
+without working, or never reached because it ended green earlier), **red** at its own
+station, and **interloper marks** — `ntfy-miss` is written straight into the run's `points`
+and is an annotation on the walk, so it draws as a dot above the station it happened at, and
+its words go on the band's `note` line. A station that counts fills, and every other lit one
+orbits.
+
+**Round 2 is not on the band.** Since [[press-arch-round-split]] the Pi repos merge only
+AFTER `6-done`, in `manamesh-update-pi-round.service`, so `6-done` is exactly what it says —
+round 1, the x86 estate, landed and green — and the Pi round narrates itself in
+`update_press.pi_round`: its own `point` (`7-pi-merge` → `7-pi-lane` → `7-pi-done`),
+`verdict`, `started`/`updated`, and `boxes.<pi>` with a stage (`gated` → `merged` →
+`waiting-builder` → `building` → `built` → `downloading` → `landed` → `rebooting` →
+`booted` → `committed`, or `dark` = deferred, `failed`, `reverted` — the reboot stages since
+[[press-pi-round-reboot-stages]]), a `note`, a `tip`, per-stage `stamps`, `landed_at`, and
+past a landing `booted_at_seen`, `reboot_promised` and `window_closed` (the round's evidence;
+`update-guide.md` §Two rounds). The wall draws it as the round's own lanes
+(`hoststats.pi_round_jobs`, §the job contract). The band's old second track, a tail of the Pi
+targets read from `pibuilder`, is gone: it drew last week's builds as `served` over a round 1
+in which no Pi moves ([[hub-press-optics]], Daniel, 2026-10-31).
+
+The shelf's **pi builder** chip reads the same manifest at rest: `n/4 checked` · *can't reach
+N sources*, warn rather than bad. It only goes red once buildpi promotes the unknown into a
+real `last_error` — an hour of continuous unreachability — because a defer nobody bounds is
+just silence ([[pibuilder-rollup-verdicts]]).
 
 **The verdict scales with the count, and can never wedge the teeth.** Naming every down
 check was right for the two or three this estate usually loses and catastrophic at scale:
@@ -1510,27 +1510,38 @@ Three behaviours that exist to stop the wall lying, and each is BOUNDED:
   state shows nothing here, because that case's signal is the unit's own failure reddening
   `hosts_msa2`, and a band drawn from a state file that is not this run's is the failure
   being fixed. `preview.py --scenario pressstale` is that exact pair, and `check.py` asserts
-  the band stays shut — against the old renderer it draws all 18 stations.
+  the band stays shut — against the old renderer it draws the whole ladder.
+
+- **It holds three minutes after its verdict**, green or red, the same `DONE_LAP_S` every
+  lane gets and on the same payload clock, from the second the run wrote the verdict (`ended`;
+  Daniel, 2026-10-31). A red station was never drawn before: the band folded on the sample that
+  carried the red. A green run's detail is its whole receipt, so the band holds its first
+  sentence; a red's words are the reason and stay whole. A record with no `ended` is simply
+  over.
 
 - **The red storm is explained, not hidden.** `5.2-stop-pods` stops 26 service units on
   purpose (pods plus lane-1 containers, ADR-0080's two dialects), so Gatus reddens on purpose — the run's own note calls it "a red storm
   (accepted)". While the run stands inside the down span the spine's verdict reads
   `N down · expected — the press is at <station>` and drops the alarm colour. Every red
   tooth still shows; only the summary is re-captioned, and only inside that span.
-- **The blind window.** At `5.8-reboot` msa2 reboots — and the hub pod runs ON msa2, so
+- **The attention pane is told too.** While the services are off, hoststats' `degraded` notes
+  are the ladder's own doing — 13 rows on 2026-08-30, each cut at 34 characters — so they draw
+  as one calm row, counted by source. Outside that span they are faults, row by row.
+- **The blind window.** At `5.8-reboot` msa2 reboots — and the hub runs ON msa2, so
   the wall loses everything, not just one feed, at the biggest moment of the biggest job.
-  The page latches `{station, since}` into `sessionStorage` *before* the fetches start
-  failing, and only ever from an observed `5.8-reboot`. A failing poll then draws the
-  ladder frozen with the elapsed running off the local clock. **Past `BLIND_BOUND_S` it
-  escalates to the real dead-pod face with the number attached** — an expected absence
-  that could swallow a genuine msa2 death would be strictly worse than saying nothing.
-  That bound is a placeholder until a real run measures the window.
-
-⭐ **Known debt:** the ladder is a COPY in `app.js`. It belongs to the run — the
-`pibuilder` precedent, where the producer publishes its own manifest and the hub renders
-it without re-judging — and the day a station is added to `update-press.py` this copy is
-silently wrong. Per-station timestamps are missing for the same reason, which is why no
-station can FILL and every lit one only pulses. Both are `docs/tasks/hub-press-optics.md`.
+  The press holds 15 s at that station (`WALL_BEAT_S`) because a page has to see it: the
+  shutdown drops the hub about three seconds after it starts, and on the presses measured no
+  page ever read it. The page latches the moment into `sessionStorage` *before* the fetches
+  start failing, only from a station the run marks `blind`. A failing poll then draws the
+  ladder frozen with the elapsed running off the local clock. **Past `BLIND_BOUND_S` it turns
+  to alarm with the number attached** — an expected absence that could swallow a genuine msa2
+  death would be strictly worse than saying nothing. That bound stays a placeholder until a
+  real run measures the window.
+- **The band reads its own age.** At any other station, no word for 30 s says so on the band
+  (`no word from msa2 for …`), and past the same bound it alarms with the station it stopped
+  at. msa2 serves its last payload for about a minute and a half after it returns, and
+  both reads keep speaking until a fresh one arrives. `check.py` fires all four: the scenes
+  `pressblind`, `pressoverdue`, `pressquiet` and `pressquietover` answer one poll, then 502.
 
 The rules, each one bought by a live sighting:
 
@@ -2009,9 +2020,9 @@ made it shrink under the finger. Exit 0 or 1, with the measured numbers printed.
 It also asserts the **status node and its rail**: every link runs centre to centre (the
 check that catches a link box the viewBox silently sized to 1700 px), a link's ends sit
 on the node centres it claims to join, a running arc never closes and an unstarted one
-draws nothing, a resolved station RESTS as its glyph with no animation needed to reveal
-it, and the press tail draws no rail at all. The `press` scenario pins the run mid-wave
-so the **valley** itself is assertable — eighteen stations, three levels, `5.8-reboot`
+draws nothing, and a resolved station RESTS as its glyph with no animation needed to reveal
+it. The `press` scenario pins the run mid-wave
+so the **valley** itself is assertable — every station of the press's own ladder, three levels, `5.8-reboot`
 alone at the deepest, both legitimate skips behind it. `reel` could not do that job: it
 walks the ladder on a wall clock, so a gate keyed on it would pass three runs in four.
 

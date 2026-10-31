@@ -614,6 +614,18 @@ class TestUpdatePressState(unittest.TestCase):
         self.assertNotIn("siblings", got)
         self.assertNotIn("landed", got)
 
+    def test_the_runs_own_walk_rides_the_relay(self):
+        acts = [{"id": "6-done", "name": "done", "ph": "finish", "say": "done", "st": "done",
+                 "since": "2026-10-31T10:00:00Z"}]
+        got = self._relay({"point": "6-done", "verdict": "green", "acts": acts, "ended": 1793440800})
+        self.assertEqual(got["acts"], acts)
+        self.assertEqual(got["ended"], 1793440800)
+
+    def test_a_record_from_before_the_walk_relays_null_not_absence(self):
+        got = self._relay({"point": "6-done", "verdict": "green"})
+        self.assertIsNone(got["acts"])
+        self.assertIsNone(got["ended"])
+
     def test_a_run_without_a_round_relays_null_not_absence(self):
         got = self._relay({"point": "2-resolve", "verdict": None})
         self.assertIn("pi_round", got)
