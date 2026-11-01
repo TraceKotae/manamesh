@@ -17,6 +17,8 @@ alarm reds on `engine` and stays quiet about `caller`, which is a contract betwe
 that would otherwise live in two places and drift in one.
 """
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -91,10 +93,10 @@ class _Fixture(unittest.TestCase):
         conn.commit()
         conn.close()
 
-    def _state(self, job=None, updated_ago=0):
+    def _state(self, job=None, updated_ago=0, last=None):
         with open(self.state, "w") as fh:
             json.dump({"schema": "tts-engine/v1", "updated": int(NOW - updated_ago),
-                       "job": job, "last": None, "engine": {}}, fh)
+                       "job": job, "last": last, "engine": {}}, fh)
 
     def _verdict(self):
         return chk.verdict(self.db, self.state, now=NOW)
@@ -302,9 +304,10 @@ class TestWaitingBehindASession(_Fixture):
             self.assertTrue(v and not any(c in v for c in " &?#\n"), v)
 
     def test_the_command_line_takes_the_session_or_nothing(self):
-        self.assertEqual(chk.main([self.db, self.state, self.snap]), 2)
-        self.assertEqual(chk.main([self.db, self.state]), 0)
-        self.assertEqual(chk.main([self.db, self.state, self.snap, "imagegen", "43200"]), 0)
+        memo = os.path.join(self.dir, "card-job.json")
+        self.assertEqual(chk.main([self.db, self.state, memo, self.snap]), 2)
+        self.assertEqual(chk.main([self.db, self.state, memo]), 0)
+        self.assertEqual(chk.main([self.db, self.state, memo, self.snap, "imagegen", "43200"]), 0)
 
 
 class TestNoCardRenderInFlight(_Fixture):
@@ -510,6 +513,154 @@ class TestTheDeployWindow(_Fixture):
         conn.close()
         self.assertNotIn("fault", cols)
         self.assertIn("status", cols)
+
+
+class TestCardJobSpeed(_Fixture):
+    """Every job finished and the row stayed green while a kernel bug took Higgs's load from
+    7 s to 500 s. The October numbers are the ones fired here."""
+
+    def setUp(self):
+        super().setUp()
+        self.memo = os.path.join(self.dir, "card-job.json")
+
+    @staticmethod
+    def _finished(**over):
+        receipt = {"ok": True, "device": "card", "finished": int(NOW) - 60, "elapsed_s": 190.0,
+                   "engine_s": 170.0, "load_s": 7.2, "audio_s": 152.0, "rtf": 0.894}
+        receipt.update(over)
+        return receipt
+
+    def _judge(self):
+        return chk.verdict(self.db, self.state, now=NOW, memo_path=self.memo)
+
+    def test_a_healthy_job_is_quiet(self):
+        self._state(last=self._finished())
+        self.assertEqual(self._judge(), "")
+
+    def test_the_bug_of_october_reds_on_both_counts(self):
+        self._state(last=self._finished(load_s=507.1, rtf=0.299))
+        self.assertEqual(self._judge(), "card-load-slow-507s,card-render-slow-rtf-0.30")
+
+    def test_a_slow_load_alone_reds(self):
+        self._state(last=self._finished(load_s=chk.LOAD_SLOW_S + 1))
+        self.assertEqual(self._judge(), "card-load-slow-121s")
+
+    def test_a_slow_render_alone_reds(self):
+        self._state(last=self._finished(rtf=chk.RTF_SLOW - 0.01))
+        self.assertEqual(self._judge(), "card-render-slow-rtf-0.59")
+
+    def test_the_bounds_themselves_are_healthy(self):
+        self._state(last=self._finished(load_s=chk.LOAD_SLOW_S, rtf=chk.RTF_SLOW))
+        self.assertEqual(self._judge(), "")
+
+    def test_a_short_texts_rate_is_not_judged_but_its_load_is(self):
+        self._state(last=self._finished(audio_s=chk.RTF_MIN_AUDIO_S - 1, rtf=0.2))
+        self.assertEqual(self._judge(), "")
+        self._state(last=self._finished(audio_s=chk.RTF_MIN_AUDIO_S - 1, rtf=0.2, load_s=500))
+        self.assertEqual(self._judge(), "card-load-slow-500s")
+
+    def test_no_job_yet_has_nothing_to_judge(self):
+        self._state()
+        self.assertEqual(self._judge(), "")
+        self.assertFalse(os.path.exists(self.memo))
+
+    def test_the_pods_nightly_restart_does_not_read_as_the_slowness_ending(self):
+        self._state(last=self._finished(load_s=507.1))
+        self.assertEqual(self._judge(), "card-load-slow-507s")
+        self._state(last=None)
+        self.assertEqual(self._judge(), "card-load-slow-507s")
+
+    def test_the_next_healthy_job_clears_it_and_stays_cleared(self):
+        self._state(last=self._finished(load_s=507.1))
+        self._judge()
+        self._state(last=self._finished())
+        self.assertEqual(self._judge(), "")
+        self._state(last=None)
+        self.assertEqual(self._judge(), "")
+
+    def test_a_failed_job_neither_sets_nor_clears_it(self):
+        self._state(last=self._finished(ok=False, load_s=900))
+        self.assertEqual(self._judge(), "")
+        self.assertFalse(os.path.exists(self.memo))
+        self._state(last=self._finished(load_s=507.1))
+        self._judge()
+        self._state(last=self._finished(ok=False, load_s=7.0))
+        self.assertEqual(self._judge(), "card-load-slow-507s")
+
+    def test_a_progress_file_that_is_gone_leaves_the_kept_numbers_judged(self):
+        self._state(last=self._finished(load_s=507.1))
+        self._judge()
+        os.unlink(self.state)
+        self.assertEqual(self._judge(), "card-load-slow-507s")
+
+    def test_kept_numbers_that_cannot_be_read_are_unread_never_fine(self):
+        self._state()
+        with open(self.memo, "w") as fh:
+            fh.write("not json")
+        self.assertEqual(self._judge(), "card-job-unread-JSONDecodeError")
+        with open(self.memo, "w") as fh:
+            fh.write("[1]")
+        self.assertEqual(self._judge(), "card-job-unread-NotAnObject")
+
+    def test_numbers_that_cannot_be_kept_are_loud_and_still_judged(self):
+        self.memo = os.path.join(self.dir, "no-such-dir", "card-job.json")
+        self._state(last=self._finished(load_s=507.1))
+        self.assertEqual(self._judge(),
+                         "card-job-unwritten-FileNotFoundError,card-load-slow-507s")
+
+    def test_a_field_that_is_not_a_number_is_not_judged_and_does_not_crash(self):
+        self._state(last=self._finished(load_s="unread", rtf=None, audio_s=None))
+        self.assertEqual(self._judge(), "")
+
+    def test_it_is_carried_beside_a_wedged_render(self):
+        self._job("2222bbbb-x", "processing", created_ago=900, picked_ago=880)
+        self._state(job={"chunk": 3, "chunks": 9, "waiting_for_card": False},
+                    updated_ago=chk.NO_CHUNK_S + 60, last=self._finished(load_s=507.1))
+        self.assertEqual(self._judge(),
+                         "no-progress-2222bbbb-11m-chunk-3-of-9,card-load-slow-507s")
+
+    def test_the_verdicts_are_safe_for_gatus(self):
+        self._state(last=self._finished(load_s=507.1, rtf=0.299))
+        verdict = self._judge()
+        self.assertTrue(verdict)
+        for bad in (" ", "&", "?", "#", "\n"):
+            self.assertNotIn(bad, verdict)
+
+    def test_the_reporters_command_line_reaches_the_verdict(self):
+        self._state(last=self._finished(load_s=507.1))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(chk.main([self.db, self.state, self.memo]), 0)
+        self.assertEqual(out.getvalue().strip(), "card-load-slow-507s")
+
+    def test_a_command_line_it_does_not_take_is_refused(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(chk.main([self.db, self.state]), 2)
+        self.assertIn("usage:", err.getvalue())
+
+
+class TestTheEngineContract(unittest.TestCase):
+    """The fields judged above are written by app/tts/engine, so the suite scans the producer:
+    a rename over there reds this gate instead of turning the alarm off in silence. Fails
+    rather than skips without the source."""
+
+    def _read(self, variable):
+        src = os.environ.get(variable, "")
+        self.assertTrue(src and os.path.exists(src),
+                        "%s must point at the speech engine's source" % variable)
+        with open(src) as fh:
+            return fh.read()
+
+    def test_the_engines_receipt_still_carries_the_fields_this_judges(self):
+        text = self._read("TTS_ENGINE_SUPERVISOR_PY")
+        for field in ('"device": "card"', '"load_s": r.load_s', '"audio_s":', '"rtf":'):
+            self.assertIn(field, text)
+
+    def test_the_engines_last_job_still_says_whether_it_finished(self):
+        text = self._read("TTS_ENGINE_MAIN_PY")
+        for field in ('"finished":', '"ok": ok', '"last":'):
+            self.assertIn(field, text)
 
 
 class TestTheFaultContract(unittest.TestCase):

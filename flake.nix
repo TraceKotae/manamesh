@@ -979,6 +979,8 @@
               env.PYTHONDONTWRITEBYTECODE = "1";
               env.TTS_MIGRATIONS_DIR = "${./app/tts/app/migrations}";
               env.TTS_HANDLER_PY = "${./app/tts/app/handler.py}";
+              env.TTS_ENGINE_SUPERVISOR_PY = "${./app/tts/engine/supervisor.py}";
+              env.TTS_ENGINE_MAIN_PY = "${./app/tts/engine/main.py}";
             } ''
             cd ${./hosts/msa2/tts-lane-check}
             ${pkgs.python3}/bin/python3 -m unittest discover -v .

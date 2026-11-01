@@ -131,7 +131,10 @@ on kokoro, by portal transcode on higgs).
   caught by the `services_tts-lane` Gatus alarm (ADR-0043 wedged-lane compensator) — which since
   2026-09-12 reads the card engine's **progress file** rather than a wall clock, because at ~1×
   realtime a long audiobook and a wedged render look identical on a clock, and a job waiting its
-  turn for the card looks like neither (`hosts/msa2/tts-lane-check/`, ADR-0085 §7).
+  turn for the card looks like neither (`hosts/msa2/tts-lane-check/`, ADR-0085 §7). The same row
+  goes red when the last finished Higgs job was slow: past 120 s to load its model, or below 0.6×
+  realtime on 30 s of audio or more. It stays red through a pod restart, until the next job runs
+  at a healthy speed.
 - **Be best-effort.** A TTS failure must not break the client's primary job (obsidianai still sends its
   text reply if the synth fails).
 - **Lift, don't reinvent.** whisper is the same S2S submit-poll shape — a `tts_client.py` is the mirror

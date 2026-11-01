@@ -310,6 +310,9 @@ sized for the first.
   for a portal stuck either side of its POST — and a progress file that cannot be read while a job
   is in flight is **`state-unread`**, never a pass. The reporter now reads the checker's **exit
   status** as well as its output; the inline version could crash and push green.
+  *(Amended 2026-11-01, [[card-job-slow-alarm]] — the row also goes red on a slow job, which pages,
+  by Daniel's call: past 120 s to load, or below 0.6× realtime on 30 s of audio or more. A kernel bug
+  took the load from 7 s to 500 s with every job finishing and this row green.)*
 
 Both are [[tts-card-lane]]'s to build, and neither is a gate on the engine.
 

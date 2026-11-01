@@ -32,6 +32,9 @@ let
   # (app/tts/compose.yaml, tmpfiles in hosts/msa2/services.nix).
   db = "/var/lib/tts/db/tts.db";
   stateFile = "/var/lib/tts/state/engine.json";
+  # Where the checker keeps the last card job's numbers past the pod's nightly restart, which
+  # empties the engine's own copy. This unit's StateDirectory below.
+  cardJobFile = "/var/lib/tts-lane-reporter/card-job.json";
 
   # WHO HOLDS THE CARD, for the one wait that is healthy however long it lasts (ADR-0088): a speech
   # job behind imagegen's session. The checker is handed hoststats' snapshot (which relays the
@@ -55,7 +58,10 @@ in
     after = [ "network-online.target" ];
     wants = [ "network-online.target" ];
     path = [ pkgs.curl pkgs.coreutils ];
-    serviceConfig.Type = "oneshot";
+    serviceConfig = {
+      Type = "oneshot";
+      StateDirectory = "tts-lane-reporter";
+    };
     script = ''
       set -uo pipefail
       tok="$(cat ${config.sops.secrets.GATUS_PUSH_TOKEN.path})"
@@ -64,7 +70,7 @@ in
       # stdout and `[ -z "$err" ]` read that silence as healthy. A green push from a broken
       # watcher is the worst state this file can be in, and it was reachable for the whole
       # life of the inline version.
-      if err="$(${tts-lane-check}/bin/tts-lane-check ${db} ${stateFile}${sessionArgs} 2>/dev/null)"; then
+      if err="$(${tts-lane-check}/bin/tts-lane-check ${db} ${stateFile} ${cardJobFile}${sessionArgs} 2>/dev/null)"; then
         if [ -z "$err" ]; then ok=true; else ok=false; fi
       else
         ok=false; err="checker-crashed"

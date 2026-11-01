@@ -5,7 +5,7 @@ ADR-0085).
 Run by hosts/msa2/tts-lane-reporter.nix every ~5 min:
 
     tts-lane-check /var/lib/tts/db/tts.db /var/lib/tts/state/engine.json \
-        /var/lib/hoststats/latest.json imagegen 43200
+        /var/lib/tts-lane-reporter/card-job.json /var/lib/hoststats/latest.json imagegen 43200
 
 Prints ONE line on stdout: empty = healthy, anything else = the error string Gatus shows.
 Exit 0 either way; a crash exits non-zero and the reporter pushes `checker-crashed` — it
@@ -43,6 +43,17 @@ Verdicts, in the order they are tested:
   worker-stalled-<N>s                    pending jobs and nothing processing at all
   failed-<id>-engine-<N>m                a job failed on an ENGINE fault within FAILED_WINDOW_S
   failed-<id>-unclassified-<N>m          ...and the column that would classify it is absent
+  card-load-slow-<N>s                    the last finished card job took past LOAD_SLOW_S to load
+  card-render-slow-rtf-<R>               ...or rendered below RTF_SLOW times realtime
+  card-job-unread-<Error>                what is kept of the last card job could not be read
+  card-job-unwritten-<Error>             ...or could not be kept
+
+THE LAST CARD JOB'S SPEED IS KEPT HERE, not read off the engine alone. Every job finishes and
+the row stayed green while a kernel bug took Higgs's load from 7 s to 500 s, for three days
+before anyone looked (hosts/msa2/dgpu.md). The engine's `last` holds the numbers, but it is
+memory: the nightly backup restarts the pod and leaves it null, which would read as the slowness
+ending and page again at the next briefing. So this check keeps the numbers in its own file, and
+only the next finished job changes them.
 
 ABSENT IS NOT FAILED. A missing DB is a portal that has never run (a fresh box, a first
 deploy) and is not this alarm's business; a DB that exists and refuses to be read is
@@ -106,6 +117,13 @@ FAILED_WINDOW_S = 1800
 # falling outside the rule.
 FAULT_CLASSES = ("engine", "caller", "portal")
 FAULT_RED = "engine"
+# How slow a finished card job may be (Daniel, 2026-11-01: this pages). Healthy is a load of
+# 6-7.5 s and about 0.9x realtime; the bug of 2026-10-20 was about 500 s and 0.3-0.4x. Both
+# bounds sit far from either, and the load's leaves room for a cold page cache after a reboot.
+LOAD_SLOW_S = 120
+RTF_SLOW = 0.6
+# A short text is mostly the first piece's warmup, so its rate says nothing about the card.
+RTF_MIN_AUDIO_S = 30
 
 
 def _age(stamp, now):
@@ -160,12 +178,62 @@ def _card_holder(snap_path, now):
     return (str(head["who"]), head["at"]), ""
 
 
-def verdict(db_path, state_path, now=None, session=None):
+def _last_card_job(state_path, memo_path):
+    """The numbers of the last finished card job: (record|None, [verdicts about keeping them]).
+
+    A job that finished is written to `memo_path` and judged from there on; a null `last` (the
+    pod restarted), an unreadable progress file or a failed job leaves the kept numbers alone.
+    No file yet means no card job has finished since this check began: nothing to judge."""
+    state, _ = _read_state(state_path)
+    last = state.get("last") if state is not None else None
+    if isinstance(last, dict) and last.get("ok") is True and last.get("device") == "card":
+        record = {key: last.get(key) for key in ("finished", "load_s", "rtf", "audio_s")}
+        tmp = memo_path + ".tmp"
+        try:
+            with open(tmp, "w") as fh:
+                json.dump(record, fh)
+            os.replace(tmp, memo_path)
+        except OSError as exc:
+            return record, ["card-job-unwritten-%s" % type(exc).__name__]
+        return record, []
+    try:
+        with open(memo_path) as fh:
+            record = json.load(fh)
+    except FileNotFoundError:
+        return None, []
+    except (OSError, ValueError) as exc:
+        return None, ["card-job-unread-%s" % type(exc).__name__]
+    if not isinstance(record, dict):
+        return None, ["card-job-unread-NotAnObject"]
+    return record, []
+
+
+def _is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _card_job_speed(state_path, memo_path):
+    """The verdicts about how fast the last finished card job ran."""
+    record, out = _last_card_job(state_path, memo_path)
+    if record is None:
+        return out
+    load_s, rtf, audio_s = record.get("load_s"), record.get("rtf"), record.get("audio_s")
+    if _is_number(load_s) and load_s > LOAD_SLOW_S:
+        out.append("card-load-slow-%ds" % load_s)
+    if _is_number(rtf) and _is_number(audio_s) and audio_s >= RTF_MIN_AUDIO_S and rtf < RTF_SLOW:
+        out.append("card-render-slow-rtf-%.2f" % rtf)
+    return out
+
+
+def verdict(db_path, state_path, now=None, session=None, memo_path=None):
     """The one line the reporter pushes: "" when healthy, else the error string.
 
     `session` = (hoststats snapshot path, the session consumer's ticket name, its backstop in
     seconds) — hosts/msa2/dgpu.nix's one declaration, passed by the reporter. None = this host
-    has no session-shaped consumer, and every wait is judged the old way."""
+    has no session-shaped consumer, and every wait is judged the old way.
+
+    `memo_path` = where the last card job's numbers are kept. main() always passes it; only the
+    suites that test something else leave it out."""
     now = time.time() if now is None else now
     if not os.path.exists(db_path):
         return ""                      # never deployed, or never run: not this alarm's business
@@ -271,6 +339,9 @@ def verdict(db_path, state_path, now=None, session=None):
                 # thing this verdict exists for — so it is loud rather than assumed benign.
                 out.append("failed-%s-unclassified-%dm" % (failed[0][:8], fail_age // 60))
 
+    if memo_path is not None:
+        out.extend(_card_job_speed(state_path, memo_path))
+
     return ",".join(out)
 
 
@@ -294,11 +365,12 @@ def _long_wait(short, waited, ahead, session, now):
 
 
 def main(argv):
-    if len(argv) not in (2, 5):
-        sys.stderr.write("usage: tts-lane-check DB STATE_FILE [HOSTSTATS SESSION_WHO SESSION_MAX_S]\n")
+    if len(argv) not in (3, 6):
+        sys.stderr.write("usage: tts-lane-check DB STATE_FILE CARD_JOB_FILE "
+                         "[HOSTSTATS SESSION_WHO SESSION_MAX_S]\n")
         return 2
-    session = (argv[2], argv[3], int(argv[4])) if len(argv) == 5 else None
-    print(verdict(argv[0], argv[1], session=session))
+    session = (argv[3], argv[4], int(argv[5])) if len(argv) == 6 else None
+    print(verdict(argv[0], argv[1], session=session, memo_path=argv[2]))
     return 0
 
 
