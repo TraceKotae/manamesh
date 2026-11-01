@@ -621,6 +621,63 @@ def press_title(lock_moved_: bool, summary: str) -> str:
 TITLE_MAX = 255
 
 
+# The two kernel lines a nixpkgs revision offers (ADR-0097): `latest` is what msa2 runs and `default`
+# what nas, kopia and nixci run, so a press can carry a new line to msa2 a day or two after its release.
+KERNELS_EXPR = ('let p = (builtins.getFlake "github:NixOS/nixpkgs/%s")'
+                '.legacyPackages.x86_64-linux; in { default = p.linuxPackages.kernel.version; '
+                'latest = p.linuxPackages_latest.kernel.version; }')
+
+
+def nixpkgs_rev(lock: dict) -> str:
+    """Pure: the revision of a flake.lock's root `nixpkgs` input. Raises on any other shape."""
+    nodes = lock["nodes"]
+    return nodes[nodes[lock["root"]]["inputs"]["nixpkgs"]]["locked"]["rev"]
+
+
+def kernels_at(rev: str) -> dict:
+    """What the two lines are at a nixpkgs revision. Raises when it could not be read."""
+    p = subprocess.run(["nix", "eval", "--impure", "--json", "--expr", KERNELS_EXPR % rev],
+                       capture_output=True, text=True, timeout=5 * 60)
+    if p.returncode != 0:
+        raise ValueError("nix eval rc=%d: %s" % (p.returncode, (p.stderr or "")[-200:]))
+    return json.loads(p.stdout)
+
+
+def read_kernel_moves(cwd: str | None = None) -> dict | None:
+    """What this press's lock does to the two lines: None when nixpkgs did not move, else
+    {"old": …, "new": …}, or {"unread": why}. It only names what moved, so what it could not
+    read must never stop the run: the title says so, and the kernels land the same."""
+    cwd = cwd or WORK_DIR
+    try:
+        head = subprocess.run(["git", "show", "HEAD:flake.lock"], capture_output=True, text=True,
+                              cwd=cwd, timeout=60, check=True).stdout
+        before = nixpkgs_rev(json.loads(head))
+        with open(os.path.join(cwd, "flake.lock")) as fh:
+            after = nixpkgs_rev(json.load(fh))
+        if before == after:
+            return None
+        return {"old": kernels_at(before), "new": kernels_at(after)}
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
+        return {"unread": "%s: %s" % (type(e).__name__, str(e)[:200])}
+
+
+def kernel_title_suffix() -> str:
+    """'; kernels: latest 7.3 → 7.3.1, default 6.18.59 → 6.18.60', with `(new line)` when a
+    line changes, and `; kernels unread` when the read failed. Nothing when neither moved.
+    Pure over _state."""
+    k = _state.get("kernels")
+    if not k:
+        return ""
+    if k.get("unread"):
+        return "; kernels unread"
+    line = lambda v: ".".join(str(v).split(".")[:2])  # noqa: E731
+    parts = ["%s %s → %s%s" % (t, k["old"].get(t), k["new"].get(t),
+                               "" if line(k["old"].get(t)) == line(k["new"].get(t))
+                               else " (new line)")
+             for t in ("latest", "default") if k["old"].get(t) != k["new"].get(t)]
+    return "; kernels: %s" % ", ".join(parts) if parts else ""
+
+
 def moved_clause(label: str, names: list, compact: bool) -> str:
     """'; recipes: nginx, redis', or '; recipes: 2 moved' when compact — a list the title
     has no room for is counted, never cut mid-name. Pure."""
@@ -645,7 +702,7 @@ def mr_title(lock_moved_: bool, summary: str) -> str:
     when the lock moved too. Past TITLE_MAX its lists collapse to counts (`recipes: 13
     moved`); the MR body keeps every name. Pure over _state."""
     def compose(compact: bool) -> str:
-        t = (press_title(lock_moved_, summary) + gitlab_title_suffix()
+        t = (press_title(lock_moved_, summary) + kernel_title_suffix() + gitlab_title_suffix()
              + recipes_title_suffix(compact) + images_title_suffix(compact)
              + sources_title_suffix(compact))
         return t.replace("press; ", "press: ", 1) if t.startswith("press; ") else t
@@ -5873,6 +5930,38 @@ def _self_test():
           mr_title(False, "nothing moved"), "press: sidecar 0.77.0 → 0.77.1; recipes: nginx")
     _state["recipes"], _state["netbird"], _state["gitlab"] = _saved_title_state
 
+    # The kernels a press moves (ADR-0097): only what moved, a new line said plainly, a read that
+    # failed said too, and the title's other clauses after it.
+    _saved_kernels = _state.pop("kernels", None)
+    check("kernels: no read at all → no clause", kernel_title_suffix(), "")
+    _state["kernels"] = None
+    check("kernels: nixpkgs did not move → no clause", kernel_title_suffix(), "")
+    _state["kernels"] = {"old": {"latest": "7.3", "default": "6.18.59"},
+                         "new": {"latest": "7.3.1", "default": "6.18.60"}}
+    check("kernels: both moved inside their lines", kernel_title_suffix(),
+          "; kernels: latest 7.3 → 7.3.1, default 6.18.59 → 6.18.60")
+    check("kernels: after the base, before the rest",
+          mr_title(True, seeded).split(";")[1], " kernels: latest 7.3 → 7.3.1, default 6.18.59 → 6.18.60")
+    _state["kernels"] = {"old": {"latest": "7.3.2", "default": "6.18.60"},
+                         "new": {"latest": "7.4", "default": "6.18.60"}}
+    check("kernels: a new line is said, and what did not move is not", kernel_title_suffix(),
+          "; kernels: latest 7.3.2 → 7.4 (new line)")
+    _state["kernels"] = {"old": {"latest": "7.3", "default": "6.18.60"},
+                         "new": {"latest": "7.3", "default": "6.18.60"}}
+    check("kernels: nixpkgs moved and the kernels did not → no clause", kernel_title_suffix(), "")
+    _state["kernels"] = {"unread": "ValueError: nix eval rc=1"}
+    check("kernels: a read that failed is said, never silence", kernel_title_suffix(),
+          "; kernels unread")
+    del _state["kernels"]
+    if _saved_kernels is not None:
+        _state["kernels"] = _saved_kernels
+    _lock = {"root": "root", "nodes": {"root": {"inputs": {"nixpkgs": "nixpkgs_2"}},
+                                       "nixpkgs_2": {"locked": {"rev": "abc"}}}}
+    check("nixpkgs_rev: follows the root's name for the input", nixpkgs_rev(_lock), "abc")
+    with tempfile.TemporaryDirectory() as _d:
+        check("read_kernel_moves: a directory that is no repo is unread, and does not raise",
+              set(read_kernel_moves(_d) or {}), {"unread"})
+
     def vlock(v_ref, e_ref, follows=False, vendor=True):
         inputs = {"nixpkgs": "nixpkgs_2"}
         if vendor:
@@ -9838,12 +9927,14 @@ def _press():
     print("[update-press] resolve: %s" % sources_summary())
     moved_lock = lock_moved()
     manamesh_moved = moved_lock or bool(pins)
+    if moved_lock:
+        _state["kernels"] = read_kernel_moves()
 
     if dry:
         # Dry run stays manamesh-only: sibling workspaces + credentials live on msa2.
         if manamesh_moved:
             print("update-press (dry-run): would open/refresh %s as %r"
-                  % (BRANCH, title_for(summary)))
+                  % (BRANCH, mr_title(moved_lock, summary)))
             subprocess.run(["git", "--no-pager", "diff", "--stat", "--",
                             "flake.lock"], cwd=WORK_DIR)
         else:

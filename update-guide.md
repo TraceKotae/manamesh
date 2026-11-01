@@ -284,8 +284,9 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   `(line hop 2026.8 → 2026.11)` and a waiting one as its `⚠ line … is out` warning, a lockstep file as
   `+ci/forge-gate.yml`, a landing bar as `pending` in
   the MR body and `met <stamp>` at 6-done, and a file's two recipes as one
-  `pair(ytqueue): …` clause. The MR title names only what moved (`; sidecar 0.77.0 → 0.77.1;
-  recipes: nginx, redis`), inside GitLab's 255-character limit: past it each list is
+  `pair(ytqueue): …` clause. The MR title names only what moved (`; kernels: latest 7.3 → 7.3.1,
+  default 6.18.59 → 6.18.60; sidecar 0.77.0 → 0.77.1; recipes: nginx, redis`, with `(new line)` when a
+  kernel changes line, ADR-0097), inside GitLab's 255-character limit: past it each list is
   counted (`recipes: 13 moved`) while the body keeps every name, the door every MR passes
   cuts anything still longer, and an MR GitLab refuses stops the run red at `2-resolve` in
   GitLab's own words — on 2026-09-23 a nine-day press's 305-character title crashed the run

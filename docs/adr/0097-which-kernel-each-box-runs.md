@@ -44,7 +44,8 @@ wants kernel fixes to arrive faster and leaned towards the newest line for every
 ## Consequences
 
 - A press can carry a new line to msa2 a day or two after its release. The press stays a button, so
-  someone is there; [[press-title-names-kernel]] makes the title say so before it is pressed.
+  someone is there, and its title says so with `(new line)` before its reboots
+  ([[press-title-names-kernel]]).
 - The card was only measured on 6.18 before this move. `hosts/msa2/dgpu.md` says what has been re-read
   on 7.3, and the rest holds on 7.x only once it has been.
 - A slow card job now pages (`services_tts-lane`, ADR-0085 §7's amendment), the failure signal this move
