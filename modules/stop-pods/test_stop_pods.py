@@ -384,8 +384,22 @@ class TestForcedContainers(unittest.TestCase):
             sp.forced_containers(1757100000, {})
         args, kwargs = r.call_args
         self.assertIn("@1757100000", args[0])
-        self.assertIn("docker.service", args[0])
         self.assertEqual(kwargs["env"]["TZ"], "UTC")
+
+    def test_a_container_s_log_quoting_docker_s_words_is_no_force_kill(self):
+        """A container's log comes through docker.service too, under the container's id, as
+        GitLab's did on 2026-11-01. Asked for docker's own lines, the journal gives only those;
+        asked for the unit's, the receipt would list the quote, named by no container."""
+        quote = ('Nov 01 18:36:00 msa2 8935b01fd93e[5746]: {"class":"ProcessCommitWorker",'
+                 '"args":["a message saying using the force"]}')
+
+        def journal(argv, **_kw):
+            own = "-t" in argv and argv[argv.index("-t") + 1] == "dockerd"
+            return subprocess.CompletedProcess(
+                [], 0, self.LINE if own else self.LINE + "\n" + quote, "")
+        with mock.patch.object(sp.subprocess, "run", side_effect=journal):
+            got = sp.forced_containers(1, {})
+        self.assertEqual([g["id"] for g in got], ["3bd20d604d4c"])
 
 
 class TestEveryReadIsBoundedAndHonest(unittest.TestCase):

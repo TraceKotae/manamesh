@@ -34,6 +34,11 @@ wildcard, no separate nginx/db container); the host wiring is in `hosts/msa2/ser
   (it pulls its repo from here every quarter of an hour) and msa2's `recording-lane-reporter`
   ([[unit-script-set-e-lint]]). Starting each once more clears it. The pod's NetBird client draws a new
   relay at every start ([[mesh-home-relay-far-away]]).
+- **Its job log quotes commit messages into msa2's journal.** When a commit that references something
+  (`!N`, `#N`) reaches `main` here, `ProcessCommitWorker` logs the whole commit, message included, under
+  the container's id: 14 of 14 such commits and none of the 25 without a reference, measured 2026-11-01.
+  So anything that searches that journal's text must name who is speaking
+  ([[force-kill-check-reads-quotes]], ADR-0033).
 
 ## CI runner + instance settings (Phase 5.2b)
 

@@ -41,8 +41,32 @@ exec '"$(command -v stat)"' "$@"'
 stub recording-lane-check 'printf "%s" "${STUB_CHECK_WHY:-}" >&2; printf "%s" "${STUB_CHECK_OUT:-}"; exit "${STUB_CHECK_RC:-0}"'
 stub python3 'cat >/dev/null; printf "%s" "${STUB_CHECK_OUT:-}"; exit "${STUB_CHECK_RC:-0}"'
 stub jq 'echo "{}"'
+# msa2's publisher reads the journal: a small one of the case's own, one "IDENTIFIER|message" per line
+# of STUB_JOURNAL, answered as the real tool does, by the identifier asked for, by --grep and by -n. It
+# holds one of docker's ordinary lines unless the case says otherwise, as msa2's does. An answer past one
+# write ends as the real one does in front of `grep -q`, which has left at the first match: 141
+# (measured on msa2 2026-11-01: 3980 bytes answered 0, 4424 bytes 141, six runs of six each).
+stub journalctl '
+[ "${STUB_JOURNAL_RC:-0}" = 0 ] || { echo "Failed to open the journal" >&2; exit "$STUB_JOURNAL_RC"; }
+id=""; want=""; n=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -t) id="$2"; shift ;;
+    --grep) want="$2"; shift ;;
+    -n) n="$2"; shift ;;
+  esac
+  shift
+done
+got=$(printf "%s\n" "${STUB_JOURNAL-dockerd|level=info msg=\"an ordinary line\"}" | while IFS="|" read -r who what; do
+  [ -z "$id" ] || [ "$who" = "$id" ] || continue
+  [ -z "$want" ] || printf "%s\n" "$what" | grep -qF -- "$want" || continue
+  printf "%s\n" "$what"
+done)
+if [ -z "$got" ]; then [ -z "$want" ]; exit; fi   # no match: 1 with --grep, 0 without
+[ -z "$n" ] || got=$(printf "%s\n" "$got" | tail -n "$n")
+printf "%s\n" "$got"
+[ "${#got}" -le 4096 ] || exit 141'
 # msa2's publisher reads these as well; each answers "nothing to say"
-stub journalctl 'exit 0'
 stub ytqueue-pair-check 'exit 0'
 stub container-health-check 'exit 0'
 # the restart check: the host's answer, or one container's — a loop, or a check that fails
@@ -131,6 +155,32 @@ run "$u" STUB_ACTIVE_RC=0 STUB_INNER_LOOP=claude
 expect "$u: a unit looping inside a container — named" 0 "$row?success=false&error=claude-inner-x-restarted-3x-in-30min,"
 run "$u" STUB_ACTIVE_RC=0 STUB_INNER_FAIL=claude
 expect "$u: a container's restart check could not run — said" 0 "$row?success=false&error=claude-inner-restarts-unread,"
+# Words in the journal count by who said them ([[force-kill-check-reads-quotes]]): a container's log
+# reaches the same journal under the container's id, and a commit message quoted in GitLab's log paged.
+ordinary='dockerd|level=info msg="an ordinary line"'
+forced='Container failed to exit within 5s of signal 15 - using the force'
+cycle='x.service: Found ordering cycle on y.service'
+quote='8935b01fd93e|{"class":"ProcessCommitWorker","args":["a message saying'
+run "$u" STUB_JOURNAL="$ordinary"$'\n'"dockerd|level=info msg=\"$forced\" container=b950b0f4e0dc"
+expect "$u: docker had to force a container — its own line reds" 0 "$row?success=false&error=container-force-killed,"
+run "$u" STUB_JOURNAL="$ordinary"$'\n'"$quote $forced\"]}"
+expect "$u: a container's log quoting docker's words — nothing" 0 "$row?success=true&error="
+run "$u" STUB_JOURNAL="$ordinary"$'\n'"systemd|$cycle"
+expect "$u: an ordering cycle in systemd's own line reds" 0 "$row?success=false&error=boot-ordering-cycle,"
+run "$u" STUB_JOURNAL="$ordinary"$'\n'"$quote $cycle\"]}"
+expect "$u: a container's log quoting systemd's words — nothing" 0 "$row?success=true&error="
+# More matches than `grep -q` can take before it leaves must still red: the worst day must not read as none.
+many() { for _ in $(seq 1 "$1"); do printf '%s\n' "$2"; done; }
+run "$u" STUB_JOURNAL="$ordinary"$'\n'"$(many 60 "dockerd|level=info msg=\"$forced\" container=b950b0f4e0dc")"
+expect "$u: docker forced sixty containers — still reds" 0 "$row?success=false&error=container-force-killed,"
+run "$u" STUB_JOURNAL="$ordinary"$'\n'"$(many 200 "systemd|$cycle")"
+expect "$u: systemd's own line two hundred times — still reds" 0 "$row?success=false&error=boot-ordering-cycle,"
+run "$u" STUB_ACTIVE_RC=0 STUB_JOURNAL="$quote nothing of docker's\"]}"
+expect "$u: docker up and nothing under its name — the read is blind, and said" 0 "$row?success=false&error=docker-journal-unread,"
+run "$u" STUB_ACTIVE_RC=0 STUB_JOURNAL_RC=1
+expect "$u: docker up and a journal that cannot answer — said" 0 "$row?success=false&error=docker-journal-unread,"
+run "$u" STUB_JOURNAL_RC=1
+expect "$u: docker down — its lines are not asked for" 0 "$row?success=true&error="
 
 u=msa2-recording-lane-reporter; row="services_recording-lane/external"
 run "$u";                           expect "$u: clear" 0 "--data-urlencode success=true --data-urlencode error= http://100.94.182.150:8080/api/v1/endpoints/$row" "clear — no session is stuck"

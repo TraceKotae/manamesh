@@ -173,11 +173,12 @@ def forced_containers(since_epoch, names):
 
     `--since @<epoch>`, never a formatted stamp: journalctl reads the BOX's timezone and
     msa2 runs CEST, so a bare UTC stamp lands two hours early and returns nothing
-    (CLAUDE.md). Scoped to docker.service — verified 2026-09-05 to carry all 92 such lines
-    in a 25-hour window, i.e. the same count as an unscoped read."""
+    (CLAUDE.md). `-t dockerd`, docker's own lines: a container's log comes through
+    docker.service as well, under the container's id, so by that unit a log line quoting
+    these words would read as a force-kill ([[force-kill-check-reads-quotes]])."""
     try:
         p = subprocess.run(
-            ["journalctl", "-q", "-u", "docker.service", "--no-pager",
+            ["journalctl", "-q", "-t", "dockerd", "--no-pager",
              "--since", "@%d" % since_epoch, "--grep", "using the force"],
             capture_output=True, text=True, timeout=SCTL_TIMEOUT_S,
             env={**os.environ, "TZ": "UTC"})

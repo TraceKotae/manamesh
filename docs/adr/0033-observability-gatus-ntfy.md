@@ -106,6 +106,16 @@
   journal before it landed, the rule named nothing still running: nixci's four GitHub runners
   until 2026-08-09, probepi's netbird-mesh once at its 2026-10-17 boot. Each box's first push after
   booting the change was green, 17:26–18:01Z; nixci and forgepi follow (#35).
+- Amended: 2026-11-01 — **a journal check reads the speaker's own lines, and asks for one**
+  ([[force-kill-check-reads-quotes]]). msa2's publisher searched the whole journal for the words
+  docker and systemd log, and every container's log reaches that journal, so a commit message quoted
+  in GitLab's log paged `hosts_msa2` with nothing killed. Both checks, and the stop pass's receipt,
+  now name the identifier (`-t dockerd`, `-t systemd`), because neither the unit nor the process
+  tells a container's log from docker's own. Since a named tag can go blind, `docker-journal-unread`
+  reds when docker is up and its tag has said nothing for an hour; PID 1's tag has no such signal.
+  Both checks also ask for one line (`-n 1`). `grep -q` leaves at the first match, journalctl dies
+  writing the rest, and under `pipefail` that read as no match: past about 4 KB of matches the red
+  never fired, so a pod that kept ignoring its signal would have turned the row green again.
 
 
 ## Context
