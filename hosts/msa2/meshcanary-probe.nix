@@ -39,11 +39,12 @@
 # pods' 120 s floor). Measured on msa2 over 562 of these restarts, 10-30 to 11-01, from the
 # sidecar's own shutdown lines: a stop takes 3.15 s (median) and 3.42 s at worst. In the internet
 # drop of 11-01 03:30Z it was still at work when the 5 s ran out, its engine stopped at 4.76 s
-# against the usual 0.58 s, so about 7.3 s all told (inferred). docker's "using the force" then
-# held hosts_msa2 red for seven hours over a sidecar doing as it was told
-# ([[meshcanary-force-kill-row]]). 30 s is four times that, and it fits the unit: 30 s and 24 tries
-# of up to 10 s stay inside the reporter's TimeoutStartSec of 5 min, where the pods' 120 s would
-# not. A sidecar still not stopped after 30 s is a fault, and reds that row as it should.
+# against the usual 0.7 s, and a fixed 2.00 s always follows that, so about 6.8 s all told
+# (inferred). docker's "using the force" then held hosts_msa2 red for seven hours over a sidecar
+# doing as it was told ([[meshcanary-force-kill-row]]). 30 s is four times that, and it fits the
+# unit: 30 s and 24 tries of up to 10 s stay inside the reporter's TimeoutStartSec of 5 min, where
+# the pods' 120 s would not. A sidecar still not stopped after 30 s is a fault, and reds that row
+# as it should. Fired on msa2 the same day, by holding the stop for 10.75 s: app/meshcanary/README.md.
 #
 # THE SEAM: MESHCANARY_TRIES and MESHCANARY_SLEEP_S override the 24 x 5 s; the suite beside
 # this file (./meshcanary-probe-tests.nix, checks.meshcanary-probe-tests) fires every branch

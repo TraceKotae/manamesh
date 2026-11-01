@@ -17,9 +17,19 @@ every established tunnel stayed green and every ordinary probe with it.
   route of its own), `no-fresh-handshake-in-120s` (it did, and nothing answered over it),
   `canary-restart-failed`. Each tick's answer is one line in the unit's journal:
   `journalctl -u meshcanary-reporter -n 5` on msa2.
-- **The restart gives the sidecar 30 s to stop**, so an internet drop, when a stop takes twice as
-  long, does not end in docker's force-kill and `hosts_msa2`'s `container-force-killed`
-  ([[meshcanary-force-kill-row]]; the measurement is in `hosts/msa2/meshcanary-probe.nix`).
+- **The restart gives the sidecar 30 s to stop**, so a slow stop like the one in the internet drop
+  of 2026-11-01 does not end in docker's force-kill and `hosts_msa2`'s `container-force-killed`
+  ([[meshcanary-force-kill-row]]; the measurement is in `hosts/msa2/meshcanary-probe.nix`). A
+  sidecar that takes longer than that is a fault, and reds that row by design.
+- **That limit was fired on 2026-11-01**, and this is how to fire it again, right after a tick
+  (`systemctl list-timers meshcanary-reporter.timer`). Hold the daemon so its stop runs long, the
+  thaw armed first: the host pid from `docker top meshcanary-sidecar -eo pid,args`, then
+  `systemd-run --collect --on-active=8s /run/current-system/sw/bin/kill -CONT <pid>`,
+  `kill -STOP <pid>` and `systemctl start --no-block meshcanary-reporter`. The two `Shutting down
+  NetBird daemon` lines of `journalctl CONTAINER_NAME=meshcanary-sidecar` were 10.75 s apart, with
+  no force-kill and a green tile. Cutting the sidecar's network does not do it: three cuts with
+  `iptables -j DROP` in its namespace, up to a minute before the restart, stopped in 2.9 s as usual.
+  What slowed the stop in the real drop is not known.
 - **The verdict travels over msa2's own established tunnel**, which survives a brokering
   outage — so a red arrives as `success=false` on the `mesh_handshake-canary` tile, not
   merely a missed heartbeat.
