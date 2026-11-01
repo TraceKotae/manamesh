@@ -425,8 +425,10 @@ Pi round is still active (one change in flight).
 nixpkgs' newest line (`linuxPackages_latest`), and a press can carry a new line to it a day or two after
 its release. nas, kopia, nixci, watchpi and probepi run nixpkgs' default. wallpi, buildpi and forgepi run
 their vendor's `main`, which is an older snapshot of its `develop` that nvmd promotes by hand. A press
-moves all of these with no hand, but nixci only boots a kernel when someone reboots it
-([[nixci-reboot-into-kernel]]), and the vendor's kernel only moves when nvmd cuts a release.
+moves all of these with no hand, and the vendor's kernel only moves when nvmd cuts a release. nixci is
+not a wave of the press's ladder: it boots an installed kernel by itself, with one try at it, at the
+first self-update tick after its landing that finds no container running, and `reboot_nixci` says when
+it could not (ADR-0097's amendment; `modules/kernel-reboot.nix` and the README in nixci's repo).
 
 The standing posture: **manual kernel bumps do not happen.** watchpi (mainline)
 gets kernel moves with every nixpkgs press but runs the old kernel until a reboot;

@@ -6,6 +6,7 @@
   on their vendor's `main` for now, the question left open for his own research — *"A right now - i
   want to spend more time researching here"*.
 - Date: 2026-11-01
+- Amended: 2026-11-01 — nixci boots the kernel it has installed, with one try at it (below)
 - Deciders: Daniel
 - Anchors: [0021](0021-reboot-required-updates-orchestration.md) (a kernel lands by a reboot),
   [0073](0073-service-shapes-nix-native.md) (the press moves it),
@@ -65,3 +66,33 @@ wants kernel fixes to arrive faster and leaned towards the newest line for every
   stable tag. A request goes out under Daniel's name either way.
 - **A named line on the storage boxes (7.2).** It evaluates, but its name is about to end.
 - **Following the vendor's `develop`, or pinning one of its commits.** Open, in Daniel's hands.
+
+## Amendment 2026-11-01 — nixci boots the kernel it has installed
+
+nixci's self-update only switches, so a kernel a press moved sat installed and unused until someone
+rebooted the box: 15 days on 6.18.55 with 6.18.59 installed, and without the fix for CVE-2026-98432.
+Daniel: *"we should add a followuptask for something to reboot it"*. On the agent's three options for
+its net, a plain reboot, one try, or only a signal until boot counting: *"one try as proposed"*.
+
+**nixci reboots itself** (`modules/kernel-reboot.nix` and the README in its own repo, which hold the
+operating detail). At the end of each self-update tick whose fetch passed, when the kernel, initrd or
+modules installed differ from the ones booted and no container is running, it gives the new one one
+try and reboots: the newest generation that boots the running kernel becomes the default, the new one
+boots once, and the runner finishes what it holds first. A tick on the new kernel that has fetched over
+the mesh with the runner running clears the default. Each kernel gets one try. `reboot_nixci` carries
+the debt under the rules of the estate's other reboot rows, and reds at once on a kernel it tried and
+is not running.
+
+**This departs from ADR-0021 for one box until 26.11.** ADR-0021 makes boot counting the prerequisite
+of an unattended reboot, and 26.05 has none. The one try is the hand procedure of
+`docs/runbook-reboot-round.md` done by machinery, with `panic=10` and `boot.panic_on_fail`, so a panic
+or a failed initrd falls back with nobody there. A hang or a dead network is a press of the power
+button, with no monitor or keyboard. What a bad boot costs here is smaller too: a dark nixci pauses
+deploys and no service, the box is stateless, and a kernel reaches it by a press, which someone is
+attending. It retires when [[boot-counting]] reaches this box: 26.11's `bootCounting` does the same
+thing, and renames the entries this finds by name, so until then it refuses by name instead of
+rebooting without a net.
+
+ADR-0057's *"estate reboots/reaps no longer touch CI"* stands: this reboot is the box's own, not a wave
+of the press's ladder, and the press needs nothing of nixci after merging it but its rows green. This
+closes the last bullet of Consequences.

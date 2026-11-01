@@ -28,7 +28,8 @@ and clears the debt with no reboot. While a host is staged, `merge-watch.sh` hol
   reboot is staged — green while the debt is **<24h** old, **red + email/ntfy once overdue**
   (error text carries the age in hours), one resolving green when the round completes. No
   heartbeat: stale green between rounds is normal. `deploy_<host>` stays green throughout
-  (staged IS healthy — deliberate).
+  (staged IS healthy — deliberate). `reboot_nixci` follows the same rules from another pusher: no
+  round touches nixci, which boots its own kernel (nixci's README, *Its kernel*, has its words).
 - On-host: `journalctl -u manamesh-deploy-apply` shows `reboot-required change STAGED`;
   state files `/var/lib/manamesh/state/{staged,staged_top,staged_since}` (`staged_since` =
   epoch when the debt began; survives restages).

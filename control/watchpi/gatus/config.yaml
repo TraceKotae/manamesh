@@ -1716,6 +1716,20 @@ external-endpoints:
       - type: ntfy
         failure-threshold: 2
         success-threshold: 1
+  # nixci's debt has its own pusher and these same rules (ADR-0097's amendment): its
+  # nixci-kernel-reboot unit pushes at each self-update tick while the kernel it booted is not the
+  # one installed, and reds at once on a kernel it tried and is not running. The words it can say
+  # are in nixci's README, Its kernel.
+  - name: nixci
+    group: reboot
+    token: "${GATUS_PUSH_TOKEN}"
+    alerts:
+      - type: email
+        failure-threshold: 2
+        success-threshold: 1
+      - type: ntfy
+        failure-threshold: 2
+        success-threshold: 1
 
   # Scheduled-flow outcome heartbeats (2026-07-21 "make failure visible", the taskmesh pattern
   # generalized): each scheduled Kestra flow's FINAL task pushes success; its errors: pushes
