@@ -42,6 +42,14 @@
 # endpoint costs Daniel a page and a resolve, every time. Tell him before you run one, keep the
 # red as short as this, and read the ALERT DISPATCH from watchpi's journal rather than inferring
 # it from the tile — a threshold that changes elsewhere is invisible from here.
+#
+# FIRING THE JOURNAL CHECKS WITHOUT A PAGE ([[force-kill-check-reads-quotes]]). A line that only
+# quotes their words is safe while the filters hold, and the row staying green is the proof:
+#   printf '%s\n' 'a line quoting the words' | docker exec -i gitlab sh -c 'cat > /proc/1/fd/1'
+# It stays in scope until the next switch, so the next run must read it. A commit message cannot
+# test this: a switch moves the generation about 3 minutes after every merge, and a run may not fall
+# in that gap. Docker's own line pages on the first run that reads it and holds the row red until the
+# next switch, so read a retained one instead, with the check's own pipeline over `-b -1`.
 { config, lib, pkgs, estate-lib, ... }:
 let
   # The rpi5 control node's stable mesh IP — it has no DNS record (control node), so target the IP
