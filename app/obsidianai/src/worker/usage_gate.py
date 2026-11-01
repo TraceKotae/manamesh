@@ -7,8 +7,8 @@ for 5 minutes. (claude-usage holds the user:profile OAuth login the estate
 setup-token lacks; obsidianai just reads the number over the mesh.)
 
 Fail-open: if claude-usage is unreachable or reports the credential unavailable
-(ok:false), jobs run. An override file at /data/usage-unpause (written by the
-!unpause bot command) bypasses gating for 6 hours.
+(ok:false), or the gate itself goes wrong, jobs run. An override file at
+/data/usage-unpause (written by the !unpause bot command) bypasses gating for 6 hours.
 """
 
 import functools
@@ -41,6 +41,10 @@ VERDICT_FILE = Path("/data/usage-gate.json")
 # for interactive chat + the rest of the estate. `!unpause` (global, 6h) is
 # the "process now" override for back-catalog runs. The gate pauses the claude
 # lane only — the transcription lane runs ungated (ADR-0055).
+#
+# A threshold binds only a window the meter reports, and a plan without the limit reports none:
+# Daniel's "ultra" plan has no five-hour limit, his "pro" plan has one, and he moves between them
+# (2026-11-01), so `five_hour: null` is a normal state of the reply and comes and goes.
 THRESHOLD_5H = 80
 THRESHOLD_7D = 95
 
@@ -72,6 +76,12 @@ def _format_reset_delta(resets_at: str) -> str:
         return f"{minutes}m"
     except (ValueError, TypeError):
         return "unknown"
+
+
+def _window(data: dict | None, key: str) -> dict:
+    """One window of the meter's body, {} when it reports none (THRESHOLD_5H's note)."""
+    window = (data or {}).get(key)
+    return window if isinstance(window, dict) else {}
 
 
 def _locked(method):
@@ -157,24 +167,24 @@ class UsageGate:
         def _ep(window):
             try:
                 return int(datetime.fromisoformat(
-                    (data or {}).get(window, {}).get("resets_at", "")).timestamp())
+                    _window(data, window).get("resets_at", "")).timestamp())
             except (ValueError, TypeError):
                 return None
 
-        resets = [e for w in (tripped or []) if (e := _ep(w)) is not None]
-        verdict = {
-            "gated": gated,
-            "tripped": tripped or [],
-            "resets_at": min(resets) if resets else None,
-            "u5h": (data or {}).get("five_hour", {}).get("utilization"),
-            "u7d": (data or {}).get("seven_day", {}).get("utilization"),
-            "override": override,
-            "fail_open": fail_open,
-        }
-        now = time.time()
-        if verdict == self._last_verdict and now - self._verdict_written_at < 60:
-            return
         try:
+            resets = [e for w in (tripped or []) if (e := _ep(w)) is not None]
+            verdict = {
+                "gated": gated,
+                "tripped": tripped or [],
+                "resets_at": min(resets) if resets else None,
+                "u5h": _window(data, "five_hour").get("utilization"),
+                "u7d": _window(data, "seven_day").get("utilization"),
+                "override": override,
+                "fail_open": fail_open,
+            }
+            now = time.time()
+            if verdict == self._last_verdict and now - self._verdict_written_at < 60:
+                return
             tmp = f"{VERDICT_FILE}.tmp"
             with open(tmp, "w") as fh:
                 json.dump({**verdict, "checked_at": int(now)}, fh)
@@ -183,13 +193,25 @@ class UsageGate:
             self._verdict_written_at = now
         except OSError:
             pass
+        except Exception:
+            logger.exception("The usage verdict could not be written; the gate's decision stands")
 
     @_locked
     def allows_processing(self) -> bool:
         """Return True if the worker should claim and process jobs.
 
-        Fail-open: returns True if usage data is unavailable.
+        Fail-open: returns True if usage data is unavailable, and if the decision itself goes
+        wrong. A gate that raises holds every job, which is the one thing it must never do: on
+        2026-11-01 it held them for ten hours ([[obsidianai-usage-empty-window]]).
         """
+        try:
+            return self._decide()
+        except Exception:
+            logger.exception("The usage gate went wrong; failing open, jobs run")
+            self._write_verdict(False, fail_open=True)
+            return True
+
+    def _decide(self) -> bool:
         if self._is_override_active():
             if self._paused:
                 self._paused = False
@@ -209,16 +231,16 @@ class UsageGate:
         # Evaluate thresholds
         reasons = []
         tripped = []
-        five_hour = data.get("five_hour")
-        if five_hour and (five_hour.get("utilization") or 0) >= THRESHOLD_5H:
+        five_hour = _window(data, "five_hour")
+        if (five_hour.get("utilization") or 0) >= THRESHOLD_5H:
             reset = _format_reset_delta(five_hour.get("resets_at", ""))
             reasons.append(
                 f"5-hour at {five_hour['utilization']:.0f}% (resets in {reset})"
             )
             tripped.append("five_hour")
 
-        seven_day = data.get("seven_day")
-        if seven_day and (seven_day.get("utilization") or 0) >= THRESHOLD_7D:
+        seven_day = _window(data, "seven_day")
+        if (seven_day.get("utilization") or 0) >= THRESHOLD_7D:
             reset = _format_reset_delta(seven_day.get("resets_at", ""))
             reasons.append(
                 f"7-day at {seven_day['utilization']:.0f}% (resets in {reset})"

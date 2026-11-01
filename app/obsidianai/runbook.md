@@ -53,7 +53,10 @@ mode, Todoist), commits, and publishes a Quartz site to `vault.manamesh.org`.
   the briefing lane (Daniel 2026-07-22) stay `opus`; no headless profile
   floats.
 - The **pause gates are separate and unchanged**: ≥80% 5h / ≥95% 7d
-  account-wide (fail-open, `!unpause` overrides for 6h); the Fable guard
+  account-wide (fail-open, `!unpause` overrides for 6h); the 5h gate binds
+  only on a plan with that limit, and a plan without it reports no window
+  (`app/claude-usage/README.md`), so the wall's verdict then reads `u5h: null`,
+  not a number. The gate itself failing also lets jobs through. The Fable guard
   only switches models, it never pauses. The gates pause the **claude lane
   only** — the transcription lane (`transcribe`+`create_room`: whisper +
   the haiku/opus one-shots, ADR-0055) keeps draining, so voice messages

@@ -63,7 +63,8 @@ whisper's concurrency model verbatim: ONE generation at a time, FIFO
 server-side now (`app/usage.py`): the queue head holds before dispatch while the
 subscription's 5h window sits at ≥ 80% utilization, so consumers just see a longer
 long-poll — exactly whisper's busy semantics. FAIL-OPEN: if the (undocumented) usage
-endpoint rejects the setup-token or breaks, work proceeds and a truly shut window
+endpoint rejects the setup-token or breaks, or the plan has no 5h limit to report
+(`app/claude-usage/README.md`), work proceeds and a truly shut window
 surfaces as the CLI's own limit error, forwarded as 503 **with the reset time**.
 
 > **Probed 2026-06-12 (P0.0):** the endpoint answers **403

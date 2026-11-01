@@ -773,3 +773,24 @@ def test_the_gate_is_asked_by_one_loop_at_a_time(monkeypatch):
     for t in callers:
         t.join(10)
     assert most[0] == 1
+
+
+def test_a_job_runs_while_a_usage_window_is_empty(tmp_path, monkeypatch):
+    # The gate itself, in the loop: the reply of 2026-11-01, and the job it held for ten hours.
+    import usage_gate as ug
+
+    monkeypatch.setattr(ug, "VERDICT_FILE", tmp_path / "usage-gate.json")
+    monkeypatch.setattr(ug, "UNPAUSE_FILE", tmp_path / "usage-unpause")
+    monkeypatch.setattr(lane_loop, "LOOKS", LaneLooks(stuck_after_s=0.05))
+    gate = ug.UsageGate(types_mod.SimpleNamespace(send_notification=lambda *a, **k: None), "http://unused")
+    monkeypatch.setattr(gate, "_fetch_usage", lambda: {
+        "ok": True, "five_hour": None,
+        "seven_day": {"utilization": 35.0, "resets_at": "2026-11-02T16:59:59+00:00"},
+    })
+    client = _OneJob()
+    with _lane_and_heartbeat(client, {"ask_claude": lambda *a: {}}, gate) as beats:
+        assert _until(lambda: client.completed == ["j1"])
+        assert client.failed == []
+        time.sleep(0.1)
+        assert lane_loop.LOOKS.stuck() == []
+        assert not _silent(beats)

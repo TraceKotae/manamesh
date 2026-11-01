@@ -168,6 +168,12 @@ when the next re-seed is due.
 
 - The service serves **raw** usage (5h/7d utilization + `extra_usage` + the raw
   `limits`); each consumer applies its own thresholds.
+- **`five_hour` is `null` on a plan without that limit, and that is normal.** Daniel's "ultra"
+  plan dropped the limit in late October 2026, his "pro" plan has it, and he moves between the
+  two, so the window comes and goes with the plan (`limits[]` then carries no `session` either;
+  measured 2026-11-01). An idle window on a plan that has it reads `0.0`, not `null`. A consumer
+  takes `null` as "no limit to gate on", never as a fault and never as 0
+  ([[obsidianai-usage-empty-window]]).
 - **`seven_day_fable`** (ADR-0050) is the scoped Fable weekly window. The
   upstream API shape changed with the 2026-07 Fable plan addition (verified
   live 2026-07-21): the flat per-model keys (`seven_day_opus`/`seven_day_sonnet`)
@@ -175,9 +181,8 @@ when the next re-seed is due.
   `kind: "weekly_scoped"` entries whose `scope.model.display_name` names the
   model (`id` is null). `normalize()` lifts the Fable one into
   `seven_day_fable` (a flat upstream key would take precedence if it ever
-  appears); the account-wide `five_hour`/`seven_day` keys still exist upstream
-  and match `limits[]`'s `session`/`weekly_all`, so the old gate fields are
-  unaffected. If Fable ever vanishes from `limits[]`, `seven_day_fable` goes
+  appears); the account-wide `five_hour`/`seven_day` keys match `limits[]`'s
+  `session`/`weekly_all`. If Fable ever vanishes from `limits[]`, `seven_day_fable` goes
   null and obsidianai's picker degrades to opus (safe) — re-verify the raw
   shape from the container before touching thresholds — as the meter's user, from
   the unit's own working directory and Python env:
