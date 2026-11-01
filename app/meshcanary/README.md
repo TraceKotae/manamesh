@@ -17,6 +17,9 @@ every established tunnel stayed green and every ordinary probe with it.
   route of its own), `no-fresh-handshake-in-120s` (it did, and nothing answered over it),
   `canary-restart-failed`. Each tick's answer is one line in the unit's journal:
   `journalctl -u meshcanary-reporter -n 5` on msa2.
+- **The restart gives the sidecar 30 s to stop**, so an internet drop, when a stop takes twice as
+  long, does not end in docker's force-kill and `hosts_msa2`'s `container-force-killed`
+  ([[meshcanary-force-kill-row]]; the measurement is in `hosts/msa2/meshcanary-probe.nix`).
 - **The verdict travels over msa2's own established tunnel**, which survives a brokering
   outage — so a red arrives as `success=false` on the `mesh_handshake-canary` tile, not
   merely a missed heartbeat.

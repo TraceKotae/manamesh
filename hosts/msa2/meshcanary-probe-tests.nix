@@ -7,7 +7,7 @@
 let
   asUnitScript = import ../../ci/as-unit-script.nix { inherit pkgs; };  # the unit's own `set -e`
   pi = "100.94.182.150";
-  # docker restart -t 5 meshcanary-sidecar            → exit STUB_RESTART_RC
+  # docker restart -t 30 meshcanary-sidecar           → exit STUB_RESTART_RC
   # docker exec … ip -o route get <pi>                → the pod's default route for the first
   #                                                     STUB_OWN_AFTER calls ("never": always),
   #                                                     then a route of the canary's own;
@@ -22,7 +22,7 @@ let
   stub = pkgs.writeShellScriptBin "docker" ''
     bump() { n=$(cat "$STUB_DIR/$1" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$STUB_DIR/$1"; }
     case "$*" in
-      "restart -t 5 meshcanary-sidecar")
+      "restart -t 30 meshcanary-sidecar")
         bump restarts; exit "''${STUB_RESTART_RC:-0}" ;;
       "exec meshcanary-sidecar ip -o route get ${pi}")
         bump routes
