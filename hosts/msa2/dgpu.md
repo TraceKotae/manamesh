@@ -231,7 +231,7 @@ unread: no session has run on this kernel (the last ended 2026-10-20 17:28Z), an
 speech engine, are untested here.
 
 **To retire this section:** `load_s` near 7 s and `rtf` near 0.9 on a live job, after a kernel with
-the fix. Which kernel msa2 runs next is [[kernel-tracks]].
+the fix. msa2 moved to nixpkgs' newest line for this (ADR-0097, [[msa2-kernel-latest]]).
 
 ## PyTorch on this card: use a vendor image, not nixpkgs (2026-09-07)
 

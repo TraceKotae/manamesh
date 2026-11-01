@@ -19,6 +19,7 @@
     ./storage.nix       # NFS mount of the NAS tank over the mesh (ADR-0014)
     ./tls.nix           # *.manamesh.org wildcard via ACME Cloudflare DNS-01 (ADR-0006)
     ./igpu.nix          # AMD iGPU (Radeon 610M) render node + VAAPI — shared host capability (ADR-0039)
+    ./kernel.nix        # which kernel this box runs, and what a panic does (ADR-0097)
     ./dgpu.nix          # AMD discrete GPU (Radeon AI PRO R9700 over OCuLink): OverDrive bit for fan control; the driver already does the rest (ADR-0082)
     ./gitlab-mirror-watch.nix # the mirror is GitLab-native now; this only watches it (ADR-0070 §8)
     ./forge-version-watch.nix # the ADR-0071 pairing invariant's tooth: pair skew + upstream window

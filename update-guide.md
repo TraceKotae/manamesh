@@ -420,6 +420,13 @@ Pi round is still active (one change in flight).
 
 ## Kernels — nobody bumps them by hand (Daniel, 2026-08-22)
 
+**Which kernel each box runs is [ADR-0097](docs/adr/0097-which-kernel-each-box-runs.md).** msa2 runs
+nixpkgs' newest line (`linuxPackages_latest`), and a press can carry a new line to it a day or two after
+its release. nas, kopia, nixci, watchpi and probepi run nixpkgs' default. wallpi, buildpi and forgepi run
+their vendor's `main`, which is an older snapshot of its `develop` that nvmd promotes by hand. A press
+moves all of these with no hand, but nixci only boots a kernel when someone reboots it
+([[nixci-reboot-into-kernel]]), and the vendor's kernel only moves when nvmd cuts a release.
+
 The standing posture: **manual kernel bumps do not happen.** watchpi (mainline)
 gets kernel moves with every nixpkgs press but runs the old kernel until a reboot;
 the vendor Pis' kernels sit at the pinned vendor input until the automation lands.
