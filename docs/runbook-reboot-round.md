@@ -188,20 +188,14 @@ reboots 21:53–21:58 UTC, finalize complete 22:03, ~10 min end to end).
   used to fail `tryboot-health` outright
   (pi-cold-boot-health-clock); that budget is
   monotonic now, but the reading trap is unchanged.
-- ⚠ **msa2's `bootctl status` names a Talos entry as the default, and msa2 does not start it**
-  (measured 2026-10-12). The machine ran Talos before NixOS, and two things of it are still in the
-  mainboard's memory, where no NixOS generation reaches. The loader's variable `LoaderEntryDefault`
-  says `Talos-v1.13.2~2.efi`: the loader looks for that entry, finds none — its own list of the
-  boot, `LoaderEntries`, held twenty NixOS generations and nothing else, and no Talos file is on
-  `/boot` — and takes the default NixOS wrote into `loader.conf`. And the firmware keeps a boot
-  entry titled *Talos Linux UKI*, outside its boot order (*Linux Boot Manager*, *UEFI OS*, the
-  built-in shell), whose file is the boot partition's fallback loader — NixOS's own. So read what
-  msa2 starts next from the block **`Default Boot Loader Entry`** of the same output, or from
-  `bootctl list`'s `(default)` — never from the `Default Entry:` line under *Current Boot Loader*,
-  which prints the variable. nas and kopia carry neither. Nothing needs them gone, and clearing
-  either is a write to the mainboard's memory: `bootctl set-default ""` for the variable, the
-  firmware's setup for the entry ([[boot-counting]]'s Log has the reads, and why the variable is
-  that task's ground).
+- ⚠ **msa2's firmware keeps a Talos boot entry, and msa2 does not start it** (measured 2026-10-12).
+  The machine ran Talos before NixOS. The entry, titled *Talos Linux UKI*, sits outside the boot order
+  (*Linux Boot Manager*, *UEFI OS*, the built-in shell), and its file is the boot partition's fallback
+  loader, which is NixOS's own. Nothing needs it gone; removing it is the firmware's setup. The
+  loader's variable `LoaderEntryDefault` also named Talos, until it was cleared on 2026-11-01 (below).
+  When that variable is set, the `Default Entry:` line under *Current Boot Loader* prints it, and a
+  name with no entry behind it does nothing: read what a box starts next from `bootctl list`'s
+  `(default)`.
 
 **Alternative vehicle — the reaper (drill-proven 2026-07-21):** powering on the reaper Pi
 halts the whole estate — msa2 first and alone, then every other box at once
@@ -212,9 +206,36 @@ bare `systemctl poweroff` (ADR-0026 amendment, `modules/reaper-target.nix`), so 
 break-glass kill gets the careful path too. Never auth-test the reaper key — verify
 statically at `/etc/ssh/authorized_keys.d/reaper` (memory: `reaper-pi`).
 
+## One try at a new kernel
+
+A flake host has no boot counting until 26.11 ([[boot-counting]]), so a staged generation becomes the
+default, and a kernel that will not boot means the console. For a kernel line the box has never run,
+keep the generation before it as the default and give the new one a single try (ADR-0097). On the box,
+once the landing has staged generation N:
+
+```sh
+bootctl set-default nixos-generation-<N-1>.conf   # what every boot takes
+bootctl set-oneshot nixos-generation-<N>.conf     # except the next one
+bootctl status; bootctl list                      # read both back
+manamesh-safe-stop reboot
+```
+
+- **A panic or a failed initrd falls back by itself on msa2**, which has `panic=10` and
+  `boot.panic_on_fail` (`hosts/msa2/kernel.nix`). nas and kopia have neither, so they stop there.
+- **A hang or a dead network needs a power cycle**, but no monitor or keyboard: the next boot takes the
+  default. msa2's plug, `plug-estate`, also cuts nas and kopia (`control/lan/README.md`).
+- **Clear it once the new kernel has proven itself:** `bootctl set-default ""`, then read back that
+  `LoaderEntryDefault` is gone. Left set, it holds the box on the old generation through every later
+  landing, a press's reboots included.
+- `LoaderEntryOneShot` is consumed by the boot that reads it. The variable named Talos survived every
+  landing since NixOS went on this box, so `nixos-rebuild` leaves these alone.
+- Used once, on msa2 for 7.3 on 2026-11-01: 7.3 booted at the first try, 57 s dark. So the fallback
+  itself has never fired on msa2. wallpi's tryboot drill fired the same panic path
+  ([[pi-tryboot-fallback]]).
+
 ## Bad-boot caveat (unchanged from ADR-0021)
 
 A staged generation has **no pre-activation check**, and a post-reboot rollback is a no-op —
 a kernel that fails to boot is **console recovery** until systemd-boot boot-counting lands
 (the Increment 2 prerequisite) — the older generation from the boot menu, or root's console
-login (README, *Hosts & deploying*; kopia needs a graphics card slotted in). This is why the round is attended, never scheduled.
+login (README, *Hosts & deploying*; kopia needs a graphics card slotted in). This is why the round is attended, never scheduled. For a new kernel line, one try (above) narrows that.

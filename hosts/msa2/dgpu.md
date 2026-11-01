@@ -199,39 +199,47 @@ indistinguishable in the journal from a bad card.
 > remains a number to watch per ADR-0083 §5. It is simply a different question from this one,
 > and reading it as the cause cost a session. Forensics: [[gpu-wrong-answers]].
 
-## Slow speech renders since 2026-10-20 — a kernel fix that arrived half
+## Slow speech renders, 2026-10-20 to 11-01 — a kernel fix that arrived half
 
-Since msa2 booted 6.18.57 (2026-10-20 18:08Z) every Higgs job spends about 500 s loading its
-model, where it used to take 6–7.5 s, and then renders at 0.3–0.4× realtime instead of about
-0.9×. A briefing takes about 17 minutes instead of 3. Every job still finishes and no row goes
-red. The card and the disk are fine: a kernel bug burns CPU while weights are copied to the card.
-7.x kernels have the fix; no 6.18 kernel has it yet.
+From 6.18.57 (2026-10-20 18:08Z) every Higgs job spent about 500 s loading its model, where it used
+to take 6–7.5 s, and then rendered at 0.1–0.4× realtime instead of about 0.9×. A briefing took about
+17 minutes instead of 3. Every job still finished and no row went red. The card and the disk were
+fine: a kernel bug burned CPU while weights were copied to the card. msa2 left it behind by moving to
+nixpkgs' newest line (ADR-0097). On any kernel without `342981fff328` it comes back, and
+`services_tts-lane` now pages on it (`card-load-slow-…`, `card-render-slow-…`).
+
+| Kernel, 2026-11-01 unless noted | Text | `load_s` | `rtf` |
+|---|---|---|---|
+| 6.18.57, the briefing of 10-31 | 2047 chars | 507.1 | 0.299 |
+| 6.18.59 | 679 chars | 514.3 | 0.106 |
+| 7.3.0, page cache cold after the reboot | the same 679 | 16.2 | 0.728 |
+| 7.3.0, page cache warm | the same words, three times over: 2039 | 8.4 | 0.953 |
 
 **What it looks like.** [measured 2026-10-23] The weights come from the page cache (13.7 MB read
 from disk in a whole load), there is no memory pressure, the driver's counters show no evictions
 and no copy-engine time, and the loading thread sits at 99 % kernel time in `kfd_ioctl` (SVM) →
 `svm_range_set_attr` → `svm_range_validate_and_map` → `amdgpu_hmm_range_get_pages` →
-`hmm_range_fault`. [measured 2026-10-30] `load_s` 501.2 and `rtf` 0.378 in
-`/var/lib/tts/state/engine.json`.
+`hmm_range_fault`.
 
 **Why.** [read 2026-10-30] 6.18.57 took *drm/amdgpu: fix amdgpu_hmm_range_get_pages* (upstream
 `962d684b5dc0`, cherry-picked from `c08972f55594`). It reads the memory notifier's sequence number
 once instead of on each retry but keeps the retry loop, so a stale number spins out the full 1 s
 timeout. The follow-up, `342981fff328` (*drop retry loop in amdgpu_hmm_range_get_pages*), carries
-no stable tag. It is in 7.2, 7.3, 7.0.13 and 7.1.1, and not in 6.18.58, 6.18.59, the queue for
-6.18.60 (2026-10-30), 6.12.114 or 6.6.160; against 6.18.59 its first hunk fails on context.
-[ROCm/TheRock#9257](https://github.com/ROCm/TheRock/issues/9257) reports the same on other Radeon
-cards: safetensors' default mapping is writable, the case that spins, and adding that one commit
-to a bad kernel took a 32 MiB copy from 16 s to 17 ms. *Inferred here: msa2 has never been patched,
-so the link rests on the stack, the source and that report.*
+no stable tag. It is in 7.2, 7.3, 7.0.13 and 7.1.1. [read 2026-11-01] 6.12.114 and 6.6.160 took the
+first half too; 6.18.60, 6.12.115 and 6.6.161 still have the loop, and the stable queue of 10-31 does
+not hold the follow-up. Against 6.18.60 only its first hunk's context differs; 6.6.161 refuses both
+hunks. [ROCm/TheRock#9257](https://github.com/ROCm/TheRock/issues/9257) reports the same on other
+Radeon cards: safetensors' default mapping is writable, the case that spins.
 
-**Who else.** whisper is not affected ([measured 2026-10-23] large-v3 loads in 6.0 s). imagegen is
-unread: no session has run on this kernel (the last ended 2026-10-20 17:28Z), and it runs without
-`--disable-mmap`, the workaround reported for ComfyUI. That flag, and `HSA_USE_SVM=0` for the
-speech engine, are untested here.
+**Who else.** whisper was not affected ([measured 2026-10-23] large-v3 loads in 6.0 s; 6.1 s on
+7.3.0). imagegen is unread: no session has run on 7.x, and none had run on 6.18.57 when this was last
+read on 10-30, so whether the bug reached it was not seen.
 
-**To retire this section:** `load_s` near 7 s and `rtf` near 0.9 on a live job, after a kernel with
-the fix. msa2 moved to nixpkgs' newest line for this (ADR-0097, [[msa2-kernel-latest]]).
+**What has been re-read on 7.3.0** [measured 2026-11-01]: BACO is forced and the card is back asleep
+within seconds of a job; the link runs 2.5 GT/s asleep and 8 GT/s awake; the fan climbs to about
+3500 rpm in about 75 s of work, at edge 59 °C and junction 93 °C after two minutes; no correctable
+errors across three jobs and a boot of 27 minutes; whisper's transcript of a Higgs render came back
+word for word. Everything else on this page was measured on 6.18.
 
 ## PyTorch on this card: use a vendor image, not nixpkgs (2026-09-07)
 
@@ -394,7 +402,7 @@ What the operator needs, in one place; the mechanism is `app/imagegen/README.md`
 ```sh
 d=/sys/bus/pci/devices/0000:06:00.0
 cat $d/power/runtime_status                      # suspended = asleep (good), active, or error
-cat /sys/bus/pci/devices/0000:00:01.1/current_link_speed   # 2.5 GT/s asleep, 16 GT/s awake
+cat /sys/bus/pci/devices/0000:00:01.1/current_link_speed   # 2.5 GT/s asleep, 8 GT/s awake (Gen3 by choice)
 journalctl -b -k | grep -c 'Correctable error message received'   # AER count this boot
 journalctl -b -k | grep 'for runtime pm'          # must say "Forcing BACO for runtime pm"
 journalctl -b -k | grep -c 'SMU is resumed successfully'  # WAKES this boot — one line per wake
