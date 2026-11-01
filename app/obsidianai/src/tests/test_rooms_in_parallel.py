@@ -3,8 +3,9 @@
 loops working three repositories at once and a fourth waiting for a free loop; a job waiting behind
 its repository's open run — another room's, or a headless lane's of the same repository — and no
 other; the worker holding a run's repository for the whole job; the heartbeat that stops when a
-lane's thread has died; the worker's loops and the box's socket held to one ceiling; a headless
-lane's jobs in the boxed loops one at a time, in their order; and the usage gate the loops share.
+lane's thread has died, or while its looks at the queue get no answer; the worker's loops and the
+box's socket held to one ceiling; a headless lane's jobs in the boxed loops one at a time, in their
+order; and the usage gate the loops share.
 
 The loops run as worker/lane_loop.py has them, over the api's own Database (real aiosqlite on a tmp
 file, on an event loop of its own) — the claim is SQL's, so the test asks SQL. Two runs of one vault
@@ -16,15 +17,23 @@ import os
 import threading
 import time
 import types as types_mod
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 
 import pytest
+import requests
 
+import lane_loop
 from api_client import Bee1Client
 from db.database import Database
-from lane_loop import heartbeat_loop, polling_loop, repository_held
+from lane_loop import LaneLooks, heartbeat_loop, polling_loop, repository_held
 from lanes import BOX_LOOPS, boxed_vaults
 from vault_profiles import VaultProfile
+
+
+@pytest.fixture(autouse=True)
+def _own_looks(monkeypatch):
+    # The process's one LaneLooks would carry a test's failed looks into the next.
+    monkeypatch.setattr(lane_loop, "LOOKS", LaneLooks())
 
 
 def _run(coro):
@@ -478,6 +487,217 @@ def test_a_dead_lane_stops_the_heartbeat(caplog):
     finally:
         shutdown.set()
         hb.join(5)
+
+
+class _OneJob:
+    """A client with one job on offer until it is claimed, keeping what the loop did with it."""
+
+    def __init__(self):
+        self.job = {"id": "j1", "type": "ask_claude", "vault_id": "research_de"}
+        self.claims, self.completed, self.failed = [], [], []
+
+    def get_pending_job(self, *a, **k):
+        return self.job
+
+    def claim_job(self, job_id):
+        self.claims.append(job_id)
+        self.job = None
+        return True
+
+    def complete_job(self, job_id, result):
+        self.completed.append(job_id)
+
+    def fail_job(self, job_id, error):
+        self.failed.append(job_id)
+
+
+class _Gate:
+    """A usage gate that raises while `broken`, as the worker's did on a null window (2026-11-01)."""
+
+    def __init__(self, broken=True, opens=True):
+        self.broken, self.opens = broken, opens
+
+    def allows_processing(self):
+        if self.broken:
+            raise AttributeError("'NoneType' object has no attribute 'get'")
+        return self.opens
+
+
+@contextmanager
+def _lane_and_heartbeat(client, handlers=None, gate=None):
+    beats, shutdown = [], threading.Event()
+    threads = [
+        threading.Thread(target=polling_loop,
+                         args=(client, types_mod.SimpleNamespace(poll_interval=0.01), [_profile()],
+                               handlers or {}, shutdown),
+                         kwargs=dict(usage_gate=gate, lane="box-1"), daemon=True),
+        threading.Thread(target=heartbeat_loop,
+                         args=(types_mod.SimpleNamespace(send_heartbeat=lambda: beats.append(1)), 0.01, shutdown),
+                         daemon=True),
+    ]
+    for t in threads:
+        t.start()
+    try:
+        yield beats
+    finally:
+        shutdown.set()
+        for t in threads:
+            t.join(5)
+
+
+def _silent(beats):
+    time.sleep(0.05)
+    counted = len(beats)
+    time.sleep(0.2)
+    return len(beats) == counted
+
+
+def test_a_lane_that_gets_no_answer_stops_the_heartbeat_until_it_gets_one(monkeypatch, caplog):
+    # The fault of 2026-11-01: the loop alive, its job pending, its heartbeat beating.
+    monkeypatch.setattr(lane_loop, "LOOKS", LaneLooks(stuck_after_s=0.05))
+    client, gate, ran = _OneJob(), _Gate(), threading.Event()
+    with _lane_and_heartbeat(client, {"ask_claude": lambda *a: ran.set() or {}}, gate) as beats:
+        assert _until(lambda: lane_loop.LOOKS.stuck() == ["box-1"])
+        assert _silent(beats)
+        assert "box-1" in caplog.text
+        # The job was never claimed, so it stays the queue's: nothing to report failed.
+        assert client.claims == [] and client.failed == []
+        gate.broken = False
+        assert _until(ran.is_set)
+        counted = len(beats)
+        assert _until(lambda: len(beats) > counted)
+        assert lane_loop.LOOKS.stuck() == []
+        assert _until(lambda: client.completed == ["j1"])
+        assert client.failed == []
+
+
+class _ClaimApiDown(_OneJob):
+    def claim_job(self, job_id):
+        raise requests.ConnectionError("the api is gone")
+
+
+class _PendingApiDown(_OneJob):
+    def get_pending_job(self, *a, **k):
+        raise requests.ConnectionError("the api is gone")
+
+
+@pytest.mark.parametrize("client", [_ClaimApiDown(), _PendingApiDown()], ids=["claim", "pending"])
+def test_an_api_that_cannot_answer_stops_the_heartbeat(client, monkeypatch):
+    monkeypatch.setattr(lane_loop, "LOOKS", LaneLooks(stuck_after_s=0.05))
+    with _lane_and_heartbeat(client) as beats:
+        assert _until(lambda: lane_loop.LOOKS.stuck() == ["box-1"])
+        assert _silent(beats)
+    assert client.failed == []
+
+
+def test_any_answer_ends_it(monkeypatch):
+    # The api back with an empty queue, the gate back and saying wait: neither claims a job, and
+    # the lane can take jobs again all the same.
+    monkeypatch.setattr(lane_loop, "LOOKS", LaneLooks(stuck_after_s=0.05))
+
+    class _ApiBack(_PendingApiDown):
+        down = True
+
+        def get_pending_job(self, *a, **k):
+            if self.down:
+                return super().get_pending_job(*a, **k)
+
+    api = _ApiBack()
+    with _lane_and_heartbeat(api) as beats:
+        assert _until(lambda: lane_loop.LOOKS.stuck() == ["box-1"])
+        assert _silent(beats)
+        api.down = False
+        counted = len(beats)
+        assert _until(lambda: len(beats) > counted)
+    gate = _Gate(opens=False)
+    with _lane_and_heartbeat(_OneJob(), gate=gate) as beats:
+        assert _until(lambda: lane_loop.LOOKS.stuck() == ["box-1"])
+        assert _silent(beats)
+        gate.broken = False
+        counted = len(beats)
+        assert _until(lambda: len(beats) > counted)
+
+
+def test_the_client_tells_no_answer_from_no_job():
+    class _Session:
+        def __init__(self, status=None, fault=None):
+            self.status, self.fault = status, fault
+
+        def _answer(self):
+            if self.fault:
+                raise self.fault
+
+            def raise_for_status():
+                if self.status >= 400:
+                    raise requests.HTTPError(str(self.status))
+            return types_mod.SimpleNamespace(status_code=self.status, raise_for_status=raise_for_status)
+
+        def get(self, url, params=None, timeout=None):
+            return self._answer()
+
+        def post(self, url, timeout=None):
+            return self._answer()
+
+    client = Bee1Client("http://bee1:8100")
+    client.session = _Session(status=204)
+    assert client.get_pending_job() is None             # the queue's answer: none
+    client.session = _Session(status=409)
+    assert client.claim_job("j1") is False              # the queue's answer: another loop has it
+    client.session = _Session(status=200)
+    assert client.claim_job("j1") is True
+    for broken in (_Session(status=500), _Session(fault=requests.ConnectionError("gone"))):
+        client.session = broken
+        with pytest.raises(requests.RequestException):
+            client.get_pending_job()
+        with pytest.raises(requests.RequestException):
+            client.claim_job("j1")
+
+
+def test_an_empty_queue_and_a_paused_gate_are_answers(monkeypatch):
+    monkeypatch.setattr(lane_loop, "LOOKS", LaneLooks(stuck_after_s=0.05))
+    empty = _OneJob()
+    empty.job = None
+    paused = _OneJob()
+    for client, gate in ((empty, None), (paused, _Gate(broken=False, opens=False))):
+        with _lane_and_heartbeat(client, gate=gate) as beats:
+            time.sleep(0.2)
+            assert lane_loop.LOOKS.stuck() == []
+            assert not _silent(beats)
+    assert paused.claims == []
+
+
+def test_a_long_job_is_not_held_against_its_lane(monkeypatch):
+    # A run lasts as long as it lasts: a claim is the look's answer, whatever came before it.
+    monkeypatch.setattr(lane_loop, "LOOKS", LaneLooks(stuck_after_s=0.05))
+    client, gate = _OneJob(), _Gate()
+    running, let_go = threading.Event(), threading.Event()
+
+    def handler(*a):
+        running.set()
+        assert let_go.wait(10)
+        return {}
+    with _lane_and_heartbeat(client, {"ask_claude": handler}, gate) as beats:
+        assert _until(lambda: lane_loop.LOOKS.stuck() == ["box-1"])
+        gate.broken = False
+        assert _until(running.is_set)
+        time.sleep(0.2)
+        assert lane_loop.LOOKS.stuck() == []
+        assert not _silent(beats)
+        let_go.set()
+        assert _until(lambda: client.completed == ["j1"])
+
+
+def test_a_job_that_fails_is_reported_and_is_not_the_lane_s_fault(monkeypatch):
+    monkeypatch.setattr(lane_loop, "LOOKS", LaneLooks(stuck_after_s=0.05))
+    client = _OneJob()
+
+    def handler(*a):
+        raise RuntimeError("the run went wrong")
+    with _lane_and_heartbeat(client, {"ask_claude": handler}) as beats:
+        assert _until(lambda: client.failed == ["j1"])
+        time.sleep(0.2)
+        assert lane_loop.LOOKS.stuck() == []
+        assert not _silent(beats)
 
 
 # --- one ceiling ------------------------------------------------------------------------------------

@@ -47,6 +47,10 @@
   branch, because an edit from Obsidian or SilverBullet moved main under a run, reaches the room's
   next turn, and the open branches are listed in the morning briefing (D1 *"a)"*). Session 33 of
   [[obsidianai-agent-sandbox]].
+- Amended: 2026-11-01 — §7: a lane stops the worker's heartbeat when its looks at the queue have all failed for
+  two minutes, as well as when its thread has died, and starts it again on its next answer. On 2026-11-01 the
+  usage gate raised before every claim for ten hours, the loops alive and every row green
+  ([[obsidianai-usage-empty-window]]). An empty queue, a paused gate and a run in progress are not failed looks.
 - Deciders: Daniel
 - Amends, as the build lands: [0030](0030-obsidianai-assistant.md) (where the agent runs, its
   token, its tools, safe-curl), [0055](0055-obsidianai-transcription-lane.md) (rooms in parallel),

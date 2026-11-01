@@ -28,6 +28,45 @@ _REPOSITORIES: dict[str, threading.Lock] = {}
 _HOLDERS: dict[str, str] = {}
 _REPOSITORIES_GUARD = threading.Lock()
 
+# How long a lane's looks at the queue may all fail before it counts as unable to take jobs.
+LOOK_STUCK_S = 120
+
+
+class LaneLooks:
+    """Which lanes get no answer from their looks at the queue, and since when.
+
+    A look ends in an answer: no job, the gate says wait, a claim won or lost. Everything it asks has
+    a bound of its own (the api and the meter 10 s, the gate's lock held only across those), so a look
+    that cannot answer raises rather than hangs and its loop goes round again: the thread alive, the
+    job pending, the heartbeat beating. On 2026-11-01 that ran for ten hours under a green row
+    ([[obsidianai-usage-empty-window]]). A run in progress is no look, so it is never held against
+    its lane, nor is a paused gate, which is an answer and tells its own rooms.
+    """
+
+    def __init__(self, stuck_after_s: float = LOOK_STUCK_S) -> None:
+        self._stuck_after_s = stuck_after_s
+        self._failing: dict[str, float] = {}
+        self._guard = threading.Lock()
+
+    def failed(self, lane: str) -> None:
+        with self._guard:
+            self._failing.setdefault(lane, time.monotonic())
+
+    def answered(self, lane: str) -> None:
+        with self._guard:
+            self._failing.pop(lane, None)
+
+    def stuck(self) -> list[str]:
+        now = time.monotonic()
+        with self._guard:
+            return sorted(lane for lane, since in self._failing.items()
+                          if now - since >= self._stuck_after_s)
+
+
+# One for the process, so a lane that main.py adds later cannot go unwatched: every polling_loop tells
+# it, and the heartbeat reads it.
+LOOKS = LaneLooks()
+
 
 @contextmanager
 def repository_held(profile, job_id: str):
@@ -93,6 +132,7 @@ def polling_loop(
     last_ends = 0.0
     while not shutdown.is_set():
         job = None
+        claimed = False
         try:
             if drain_ends is not None and time.monotonic() - last_ends >= BOX_ENDS_EVERY_S:
                 last_ends = time.monotonic()
@@ -103,11 +143,13 @@ def polling_loop(
             job = client.get_pending_job(job_types, vaults=vaults, not_vaults=not_vaults,
                                          free_repositories=one_per_repository)
             if job is None:
+                LOOKS.answered(lane)
                 shutdown.wait(config.poll_interval)
                 continue
 
             # Usage gate: check before claiming. Job stays pending if paused.
             if usage_gate is not None and not usage_gate.allows_processing():
+                LOOKS.answered(lane)
                 shutdown.wait(config.poll_interval)
                 continue
 
@@ -115,7 +157,9 @@ def polling_loop(
             job_type = job["type"]
             job_vault_id = job.get("vault_id", "daily")
 
-            if not client.claim_job(job_id):
+            won = client.claim_job(job_id)
+            LOOKS.answered(lane)
+            if not won:
                 # The boxed loops ask together, and all but one lose a new job's claim: their race
                 # is the design, and the journal says only who took it. A lone lane losing one is not.
                 if vaults is not None:
@@ -123,6 +167,7 @@ def polling_loop(
                 else:
                     logger.warning("Failed to claim job %s, skipping (lane=%s)", job_id, lane)
                 continue
+            claimed = True
             logger.info(
                 "Picked up job %s (type=%s, vault=%s, lane=%s)",
                 job_id, job_type, job_vault_id, lane,
@@ -154,32 +199,50 @@ def polling_loop(
         except KeyboardInterrupt:
             break
         except Exception as e:
-            logger.exception("Error processing job")
-            if job:
+            if claimed:
+                logger.exception("Error processing job")
                 try:
                     client.fail_job(job["id"], str(e))
                 except Exception:
                     logger.exception("Failed to report job failure")
+            else:
+                # Before its claim a job is still the queue's and still pending: there is nothing to
+                # fail, and the api would refuse it. This is the lane's fault, not the job's.
+                LOOKS.failed(lane)
+                logger.exception("Lane %s got no answer from its look at the queue", lane)
             shutdown.wait(config.poll_interval)
 
 
 def heartbeat_loop(client, interval: int, shutdown: threading.Event,
                    threads: tuple[threading.Thread, ...] = ()) -> None:
-    """Send heartbeats to the api on a regular interval — while every one of `threads` lives.
+    """Send heartbeats to the api on a regular interval — while every one of `threads` lives and no
+    lane is stuck (LaneLooks).
 
     A lane's loop catches every job's error, so a lane thread that has died is a fault of the loop
     itself, and nothing else would show it: its rooms would wait, and the api would still read the
-    worker online. With a thread dead the heartbeat stops, the api's `worker_online` goes false
-    after its timeout, and the Gatus row `obsidianai` goes red; the journal names the thread."""
+    worker online. With a thread dead, or a lane whose looks have all failed for LOOK_STUCK_S, the
+    heartbeat stops, the api's `worker_online` goes false after its timeout, and the Gatus row
+    `obsidianai` goes red; the journal names the thread or the lane. A dead thread stays dead until
+    the worker restarts; a stuck lane's next answer starts the heartbeat again."""
     named: set[str] = set()
+    said_stuck: set[str] = set()
     while not shutdown.is_set():
         dead = [t.name for t in threads if not t.is_alive()]
-        if dead:
-            new = [name for name in dead if name not in named]
-            if new:
-                logger.error("Worker thread(s) died: %s — the heartbeat stops, so the worker reads "
-                             "as offline until it is restarted", ", ".join(new))
-                named.update(new)
-        else:
+        stuck = LOOKS.stuck()
+        new = [name for name in dead if name not in named]
+        if new:
+            logger.error("Worker thread(s) died: %s — the heartbeat stops, so the worker reads "
+                         "as offline until it is restarted", ", ".join(new))
+            named.update(new)
+        new_stuck = [lane for lane in stuck if lane not in said_stuck]
+        if new_stuck:
+            logger.error("Lane(s) %s cannot take jobs: their looks at the queue have all failed — the "
+                         "heartbeat stops, so the worker reads as offline until they get an answer",
+                         ", ".join(new_stuck))
+        back = said_stuck.difference(stuck)
+        if back:
+            logger.info("Lane(s) %s got an answer from the queue again", ", ".join(sorted(back)))
+        said_stuck = set(stuck)
+        if not dead and not stuck:
             client.send_heartbeat()
         shutdown.wait(interval)

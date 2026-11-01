@@ -22,7 +22,9 @@ class Bee1Client:
         """Oldest pending job, restricted to `types` when given — each worker
         lane polls with its own job-type set (ADR-0055) — and, for the claude
         lane's loops, to `vaults` or away from `not_vaults`, passing over a
-        job whose repository has a run open (ADR-0095 §7)."""
+        job whose repository has a run open (ADR-0095 §7). None means the queue answered that it has
+        none; an api that cannot answer raises, and the lane's loop tells the two apart
+        (lane_loop.LaneLooks)."""
         params = {}
         if types:
             params["types"] = ",".join(types)
@@ -33,32 +35,26 @@ class Bee1Client:
         if free_repositories:
             params["free_repositories"] = "true"
         params = params or None
-        try:
-            resp = self.session.get(
-                f"{self.base_url}/jobs/pending",
-                params=params,
-                timeout=self.timeout,
-            )
-            if resp.status_code == 204:
-                return None
-            resp.raise_for_status()
-            return resp.json()
-        except requests.RequestException:
-            logger.exception("Failed to get pending job")
+        resp = self.session.get(
+            f"{self.base_url}/jobs/pending",
+            params=params,
+            timeout=self.timeout,
+        )
+        if resp.status_code == 204:
             return None
+        resp.raise_for_status()
+        return resp.json()
 
     def claim_job(self, job_id: str) -> bool:
-        try:
-            resp = self.session.post(
-                f"{self.base_url}/jobs/{job_id}/claim", timeout=self.timeout
-            )
-            if resp.status_code == 409:      # already claimed: the caller says what that means
-                return False
-            resp.raise_for_status()
-            return True
-        except requests.RequestException:
-            logger.exception("Failed to claim job %s", job_id)
+        """True when the claim is won, False when another loop had it first; an api that cannot answer
+        raises, as in get_pending_job."""
+        resp = self.session.post(
+            f"{self.base_url}/jobs/{job_id}/claim", timeout=self.timeout
+        )
+        if resp.status_code == 409:      # already claimed: the caller says what that means
             return False
+        resp.raise_for_status()
+        return True
 
     def create_recording_job(
         self, vault_id: str, job_type: str, payload: dict

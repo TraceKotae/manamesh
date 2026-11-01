@@ -128,7 +128,9 @@ and the self-test's box (`maxBoxes`), and the gate holds the two together; a tur
 socket — systemd lets a fifth connection go unread — asks again for up to two minutes
 (`src/worker/claude/box.py`, `BoxBusy`). A lane whose thread has
 died stops the worker's heartbeat, so the Gatus row `obsidianai` goes red rather than its rooms
-waiting in silence. Offline-tolerant: messages queue when the worker is
+waiting in silence, and so does a lane whose looks at the queue have all failed for two minutes: the
+api or the usage gate raising before the claim. Its next answer starts the heartbeat again. An empty
+queue, a paused gate and a long run are not failed looks (`src/worker/lane_loop.py`, `LaneLooks`). Offline-tolerant: messages queue when the worker is
 down, drain FIFO per lane. The 30-day ephemeral-room cleanup and `!end` (purge
 the room, delete the conversation's storage in the box — its CLI transcript with it, below) are
 kept verbatim. The worker commits and pushes — Claude is told not to.

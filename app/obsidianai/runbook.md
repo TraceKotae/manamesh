@@ -212,7 +212,7 @@ host change (the forge gate runs the hermetic suite against the env the box runs
   (`-b` — a reused unit name would otherwise show an older boot's tidy tail). Healthy startup:
   `Indexed N notes for vault daily/dnd`, `Bootstrapped profile …`, `Initial sync complete, now
   listening`, and the worker's `Worker started, polling …`.
-- **Off-host monitor (since 2026-07-22):** Gatus on the Pi probes `http://100.94.253.88:8100/api/health` every 2m (`services/obsidianai`; grant `srv_acc_monitor_obsidianai_tcp`) and asserts `status == ok` **and `worker_online == true`** — a dead/wedged agentic worker (jobs queueing silently) pages within ~10 min, not on the next unanswered Matrix message.
+- **Off-host monitor (since 2026-07-22):** Gatus on the Pi probes `http://100.94.253.88:8100/api/health` every 2m (`services/obsidianai`; grant `srv_acc_monitor_obsidianai_tcp`) and asserts `status == ok` **and `worker_online == true`** — a dead/wedged agentic worker (jobs queueing silently) pages within ~10 min, not on the next unanswered Matrix message. Since 2026-11-01 that includes a lane that is alive but cannot take jobs: its looks at the queue have all failed for two minutes, the journal says `Lane(s) … cannot take jobs` with each failure's traceback above it, and the row clears by itself on the lane's next answer.
 - **Restart (re-index, recover stale clones):** `ssh root@msa2 systemctl restart container@obsidianai.service`
   (the whole container — the pod-era `down && up`), or inside it `systemctl -M obsidianai restart obsidianai-api`
   (the tie restarts the worker with it). A one-off command inside is `systemd-run -M obsidianai --collect -p User=claude <absolute path> …`
