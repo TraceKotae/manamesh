@@ -232,7 +232,16 @@ manamesh-safe-stop reboot
   landing since NixOS went on this box, so `nixos-rebuild` leaves these alone.
 - Used once, on msa2 for 7.3 on 2026-11-01: 7.3 booted at the first try, 57 s dark. So the fallback
   itself has never fired on msa2. wallpi's tryboot drill fired the same panic path
-  ([[pi-tryboot-fallback]]).
+  ([[pi-tryboot-fallback]]), and nixci, which takes a one try by machinery at every kernel it installs
+  (ADR-0097's amendment), fired this loader's fallback on 2026-11-02: the failed boot panicked 2.5 s in,
+  and the box was back on the default 59 s after the reboot ([[nixci-reboot-into-kernel]]).
+- **To drill it, take `init=` out of the new generation's entry; do not point it elsewhere.** With no
+  `init=`, `initrd-find-nixos-closure` fails, `initrd.target` falls to `emergency.target`, and
+  `boot.panic_on_fail` panics there (fired). `[R]` The same unit takes `init=/nonexistent` for a system
+  it need not activate and goes on to switch root; `[I]` PID 1 then falls back to the root's
+  `/sbin/init`, so that boot would not fail, and the drill would prove nothing (not fired). A switch
+  rewrites every entry, so the next landing repairs the broken one, and the drill's panic is in
+  `/var/lib/systemd/pstore`, since that boot's journal never flushed.
 
 ## Bad-boot caveat (unchanged from ADR-0021)
 

@@ -232,14 +232,21 @@ hunks. [ROCm/TheRock#9257](https://github.com/ROCm/TheRock/issues/9257) reports 
 Radeon cards: safetensors' default mapping is writable, the case that spins.
 
 **Who else.** whisper was not affected ([measured 2026-10-23] large-v3 loads in 6.0 s; 6.1 s on
-7.3.0). imagegen is unread: no session has run on 7.x, and none had run on 6.18.57 when this was last
-read on 10-30, so whether the bug reached it was not seen.
+7.3.0). imagegen probably was [inferred 2026-11-01 from its `receipts.jsonl`, which names no model]:
+four of the 16 prompts on 6.18.57 ran 1,767 to 5,423 s, past the longest of the 2,055 before it,
+1,754 s. The 64 prompts on 7.3.0 took a median 14.9 s and at most 719 s; the 93 of 10-20, hours before
+6.18.57 landed, a median 12.1 s and at most 649 s.
 
 **What has been re-read on 7.3.0** [measured 2026-11-01]: BACO is forced and the card is back asleep
 within seconds of a job; the link runs 2.5 GT/s asleep and 8 GT/s awake; the fan climbs to about
 3500 rpm in about 75 s of work, at edge 59 °C and junction 93 °C after two minutes; no correctable
 errors across three jobs and a boot of 27 minutes; whisper's transcript of a Higgs render came back
-word for word. Everything else on this page was measured on 6.18.
+word for word. imagegen's self-test gives the reference picture twice: 22.6 s and 22.3 s with its files
+in msa2's memory, against 70.0 s and 20.7 s on 10-13. Its first run after a 64-prompt session took
+515.7 s and 75.6 s, also the right picture; an unbuffered read of a model from the NAS gave 91.9 MB/s
+against 10-13's 92, so the link is not it, and what took the rest was not found. No correctable errors
+across that session and both self-tests, by each session's receipt. Everything else on this page was
+measured on 6.18.
 
 ## PyTorch on this card: use a vendor image, not nixpkgs (2026-09-07)
 

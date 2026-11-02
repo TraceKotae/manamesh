@@ -86,7 +86,8 @@ is not running.
 **This departs from ADR-0021 for one box until 26.11.** ADR-0021 makes boot counting the prerequisite
 of an unattended reboot, and 26.05 has none. The one try is the hand procedure of
 `docs/runbook-reboot-round.md` done by machinery, with `panic=10` and `boot.panic_on_fail`, so a panic
-or a failed initrd falls back with nobody there. A hang or a dead network is a press of the power
+or a failed initrd falls back with nobody there (fired on 2026-11-02: 59 s dark, back on the running
+kernel, the row red; [[nixci-reboot-into-kernel]]). A hang or a dead network is a press of the power
 button, with no monitor or keyboard. What a bad boot costs here is smaller too: a dark nixci pauses
 deploys and no service, the box is stateless, and a kernel reaches it by a press, which someone is
 attending. It retires when [[boot-counting]] reaches this box: 26.11's `bootCounting` does the same
