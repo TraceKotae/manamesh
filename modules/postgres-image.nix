@@ -44,10 +44,10 @@ let
 in
 pkgs.dockerTools.pullImage {
   imageName = "postgres";
-  imageDigest = "sha256:979bccfde35445db618c65107d27d08c6c21339d8dc3ad4c830c6633947be0e4";
-  hash = "sha256-vkQmpFFIou6j0C2E3rLgpF8nvXk4BrsIe5U8gAX7F4o=";
+  imageDigest = "sha256:3a4264520e121176619f54ff867d12774bc81e95e7b84db58d63bccdb6144b81";
+  hash = "sha256-7j1Wlb8WJgpLOnB5JXGqjXzN6EEsuZkYDyiPcLoh1C0=";
   finalImageName = "postgres";
-  finalImageTag = "18.6-979bccfde354";
+  finalImageTag = "18.6-3a4264520e12";
   os = "linux";
   arch = "amd64";
 }
