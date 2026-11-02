@@ -722,6 +722,13 @@
               # what the gateway's pod makes before it starts, as msa2 renders it
               env.OBSIDIANAI_GATEWAY_PRESTART =
                 self.nixosConfigurations.msa2.config.systemd.services.manamesh-pod-obsidianai-gateway.preStart;
+              # the gateway's reload as msa2 renders it: what starts it, its limit, its run's own text
+              env.OBSIDIANAI_RELOAD_PATH_UNIT =
+                self.nixosConfigurations.msa2.config.systemd.units."obsidianai-gateway-standins.path".text;
+              env.OBSIDIANAI_RELOAD_UNIT =
+                self.nixosConfigurations.msa2.config.systemd.units."obsidianai-gateway-standins.service".text;
+              env.OBSIDIANAI_RELOAD_SCRIPT =
+                self.nixosConfigurations.msa2.config.systemd.services.obsidianai-gateway-standins.script;
               env.UPSTREAM_PY = "${./hosts/msa2/obsidianai-doors/stand_in_api.py}";
             } ''
             cd ${./hosts/msa2/obsidianai-doors}
@@ -756,6 +763,9 @@
               # the launcher unit's writable paths, each a mount of its own: a tree parks by a rename
               env.OBSIDIANAI_BOX_RW_PATHS = toString
                 self.nixosConfigurations.msa2.config.systemd.services."obsidianai-box@".serviceConfig.ReadWritePaths;
+              # what starts the gateway's reload: the flag the launcher leaves must be the one it watches
+              env.OBSIDIANAI_RELOAD_PATH_UNIT =
+                self.nixosConfigurations.msa2.config.systemd.units."obsidianai-gateway-standins.path".text;
             } ''
             cd ${./app/obsidianai-box/job}
             ${python}/bin/python3 -W error::ResourceWarning -m unittest -v test_box_job

@@ -444,6 +444,17 @@ class Msa2(unittest.TestCase):
         self.assertEqual(mount_of(cfg["trees"], rw.split()), mount_of(cfg["parked"], rw.split()))
         self.assertIsNotNone(mount_of(cfg["trees"], rw.split()), "trees/ is not writable at all")
 
+    def test_the_launcher_writes_the_flag_the_gateway_s_reload_watches(self):
+        """The launcher's unit is read-only but for its ReadWritePaths, so a flag elsewhere would fail
+        every run; and a flag the path unit does not watch would reload nothing."""
+        rw, unit = os.environ.get("OBSIDIANAI_BOX_RW_PATHS"), os.environ.get("OBSIDIANAI_RELOAD_PATH_UNIT")
+        if rw is None or unit is None:
+            self.fail("the gate hands in the launcher unit's ReadWritePaths and the reload's path unit")
+        with open(self.cfg_path) as fh:
+            flag = json.load(fh)["doors"]["gateway"]["reload_flag"]
+        self.assertIsNotNone(mount_of(flag, rw.split()), "the launcher's unit cannot write the flag")
+        self.assertIn("PathExists=%s\n" % flag, unit)
+
     def test_the_check_s_arguments_name_profiles_of_both_shapes(self):
         import shlex
         a = box_check.parser().parse_args(shlex.split(self.args))

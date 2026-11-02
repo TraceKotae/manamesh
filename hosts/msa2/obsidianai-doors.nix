@@ -20,11 +20,12 @@
 #     and a rotation still lands: the pod restarts whenever app/obsidianai-gateway/secrets.yaml
 #     changes (modules/service-pod.nix keeps a pod's sops file in its source).
 #   * EACH RUN'S CREDENTIALS. squid's names (a htpasswd file it reads again by itself) and the
-#     gateway's stand-ins (an nginx map it is reloaded for, by obsidianai-gateway-standins.path), and
-#     for a run of a profile that names Todoist a second stand-in in a map of its own, todoist.map —
-#     files root writes the one way ./obsidianai-doors/doors_files.py writes them: under the folder's
-#     lock, a whole new file renamed into place. The check writes and drops one of each on every look;
-#     the box's launcher writes one of each per run, and needs no docker socket for it.
+#     gateway's stand-ins (an nginx map it is reloaded for), and for a run of a profile that names
+#     Todoist a second stand-in in a map of its own, todoist.map — files root writes the one way
+#     ./obsidianai-doors/doors_files.py writes them: under the folder's lock, a whole new file renamed
+#     into place, and for a stand-in a flag left beside them, which starts the reload (below). The check
+#     writes and drops one of each on every look; the box's launcher writes one of each per run, and
+#     needs no docker socket for it.
 #   * THE LOGS. squid's and nginx's own files under /var/log, rotated daily and kept 30 days; in no
 #     journal and in no backup (the pods hold nothing else, so Kopia has no source here).
 #   * THE CHECK. obsidianai-doors-check every 15 minutes, pushing services_obsidianai-doors
@@ -57,6 +58,8 @@ let
   logins = "/run/obsidianai-squid/logins/logins.htpasswd";
   standins = "/run/obsidianai-gateway-standins/standins.map";
   todoistStandins = "/run/obsidianai-gateway-standins/todoist.map";
+  # beside the lists, in the one folder of the gateway's the launcher's unit may write
+  reloadFlag = "/run/obsidianai-gateway-standins/.reload";
   secretDir = "/run/obsidianai-gateway/secret";
   tokenSecret = "obsidianai-gateway-token";
   authTemplate = "obsidianai-gateway-auth.conf";
@@ -86,6 +89,7 @@ let
     "--gateway-address ${doors.gateway.address}" "--gateway-port ${toString doors.gateway.port}"
     "--gateway-uid ${toString doors.gateway.uid}" "--gateway-container ${doors.gateway.container}"
     "--logins ${logins}" "--standins ${standins}" "--todoist-standins ${todoistStandins}"
+    "--reload-flag ${reloadFlag}"
     "--squid-log /var/log/obsidianai-squid/access.log"
     "--router-list ${routerList}" "--router-state ${routerState}"
     "--token-file ${config.sops.secrets.${tokenSecret}.path}"
@@ -117,7 +121,7 @@ in
   config = {
     manamesh.obsidianaiDoors = {
       inherit (doors) squid gateway;
-      inherit logins standins todoistStandins routerList checkArgs;
+      inherit logins standins todoistStandins reloadFlag routerList checkArgs;
     };
 
     assertions = [
@@ -241,17 +245,32 @@ in
       };
     };
 
-    # ── each run's stand-ins for the gateway: a write to either list is followed by a reload ──
+    # ── each run's stand-ins for the gateway: a write to either list leaves a flag, and a reload takes it ──
+    # PathExists on the flag, NOT PathChanged on the lists. A start that comes while the oneshot runs
+    # joins the run, and when a run ends systemd looks again for what exists, never for what changed: a
+    # write that landed after nginx read the lists and before the run ended went unread until the next
+    # write. So the run takes the flag BEFORE it signals nginx, and a later write leaves the flag again —
+    # the Pi lane's shape, ./pibuilder-fetch.nix, for the same fault ([[pi-lane-poke-absorbed]]).
     systemd.paths.obsidianai-gateway-standins = {
       wantedBy = [ "paths.target" ];
-      pathConfig.PathChanged = [ standins todoistStandins ];
+      pathConfig.PathExists = reloadFlag;
     };
     systemd.services.obsidianai-gateway-standins = {
       description = "Reload the agent box's gateway when the runs' stand-ins change (ADR-0095 §4)";
       after = [ "docker.service" ];
+      # systemd's default of 5 starts in 10 s fails this service and the path unit with it, and the path
+      # unit then watches nothing until a hand starts it: a doors look and a self-test together went past
+      # it, and every box failed for 13 hours (2026-11-02). 60 in 60 s is out of reach of real traffic — a
+      # peak of 8 in any 60 s, 22 from three boxes, a self-test and a look together — and a run that could
+      # not take its flag, which the path starts again at once, still fails loudly in seconds.
+      unitConfig = {
+        StartLimitIntervalSec = 60;
+        StartLimitBurst = 60;
+      };
       serviceConfig.Type = "oneshot";
       script = ''
         set -u
+        rm -f ${reloadFlag}
         rc=0
         out=$(${docker} container inspect -f '{{.State.Running}}' ${doors.gateway.container} 2>&1) || rc=$?
         if [ "$rc" -eq 0 ] && [ "$out" = true ]; then

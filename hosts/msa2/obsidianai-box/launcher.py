@@ -1024,14 +1024,16 @@ def serve_box(cfg, req, p, state, ifile, asker, stdin, first, way_out, todoist, 
             doors_files.set_login(cfg["doors"]["squid"]["logins"], req["run"], apr1(cfg, password), uid, gid)
             login = "%s:%s" % (req["run"], password)
         uid, gid = owner(cfg, "gateway")
-        doors_files.set_standin(cfg["doors"]["gateway"]["standins"], req["run"], standin, uid, gid)
+        reload_flag = cfg["doors"]["gateway"]["reload_flag"]
+        doors_files.set_standin(cfg["doors"]["gateway"]["standins"], req["run"], standin, uid, gid,
+                                reload_flag=reload_flag)
         # a profile that names Todoist: a stand-in of the Todoist list besides, which opens the three
         # calls the `todoist` command makes and nothing else (app/obsidianai-gateway/config/nginx.conf)
         todoist_standin = None
         if todoist:
             todoist_standin = "todoist-BOX-%s-%s" % (req["run"], secrets.token_hex(24))
             doors_files.set_standin(cfg["doors"]["gateway"]["todoist_standins"], req["run"], todoist_standin,
-                                    uid, gid)
+                                    uid, gid, reload_flag=reload_flag)
 
         # the run's folder: made and written by root, then given to the box whole
         write_json(os.path.join(p["run"], "work", "request.json"),
@@ -1277,13 +1279,15 @@ def cleanup(cfg, instance):
     if state.get("kind") != "end":
         try:
             uid, gid = owner(cfg, "gateway")
-            doors_files.drop_standin(cfg["doors"]["gateway"]["standins"], run, uid, gid)
+            doors_files.drop_standin(cfg["doors"]["gateway"]["standins"], run, uid, gid,
+                                     reload_flag=cfg["doors"]["gateway"]["reload_flag"])
         except (OSError, ValueError) as exc:
             bad.append("the gateway's stand-in (%s)" % type(exc).__name__)
     if state.get("todoist"):
         try:
             uid, gid = owner(cfg, "gateway")
-            doors_files.drop_standin(cfg["doors"]["gateway"]["todoist_standins"], run, uid, gid)
+            doors_files.drop_standin(cfg["doors"]["gateway"]["todoist_standins"], run, uid, gid,
+                                     reload_flag=cfg["doors"]["gateway"]["reload_flag"])
         except (OSError, ValueError) as exc:
             bad.append("the gateway's Todoist stand-in (%s)" % type(exc).__name__)
     if state.get("squid"):

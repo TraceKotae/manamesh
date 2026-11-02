@@ -2,8 +2,8 @@
 
 hosts/msa2/obsidianai-doors.nix: squid reads each run's name and apr1 hash from a htpasswd file and
 reads it again by itself when it changes; the gateway reads each run's stand-in from an nginx map and
-is reloaded by a path unit when it changes. Root writes both — the doors' check on every look, and
-the box's launcher for every run (../obsidianai-box/launcher.py) — so a writer:
+is reloaded when a write leaves the flag beside it. Root writes both — the doors' check on every look,
+and the box's launcher for every run (../obsidianai-box/launcher.py) — so a writer:
 
   * takes the lock beside the file (`.lock` in its folder) for the whole read-change-write, so two
     writers never lose each other's lines;
@@ -14,6 +14,9 @@ the box's launcher for every run (../obsidianai-box/launcher.py) — so a writer
     again only when that second changes, so a line written in the second of its last read stayed
     unseen — a run's login refused 407 until some later write (msa2's drill, 2026-10-23; reproduced
     on NixMain five times in five);
+  * leaves the reload's flag after a stand-in write that changed a list, after the rename, so the
+    reload it starts reads that write — an argument every stand-in write must name, so no writer can
+    forget it (why a flag and not a watch on the lists: obsidianai-doors.nix);
   * never prints a password, a hash or a stand-in.
 
 A name is lowercase letters, digits and dashes — the shape every run's name has, and the one that
@@ -104,19 +107,27 @@ def _standin_of(line):
     return m.group(2) if m else None
 
 
-def set_standin(path, name, standin, uid, gid, mode=0o400):
+def _flag_reload(changed, reload_flag):
+    """Leave the gateway's reload flag when a list changed; a flag already there stays one flag."""
+    if changed:
+        os.close(os.open(reload_flag, os.O_WRONLY | os.O_CREAT, 0o600))
+    return changed
+
+
+def set_standin(path, name, standin, uid, gid, mode=0o400, *, reload_flag):
     """The gateway's map: `"Bearer <stand-in>" <name>;`, one a run. A stand-in that nginx would read
     differently — a quote, a backslash, a space, a semicolon — is refused here, never written."""
     _name(name)
     if not standin or not re.match(r"[A-Za-z0-9._~+/=-]+\Z", standin):
         raise ValueError("a stand-in is letters, digits and -._~+/= alone")
-    return _rewrite(path, lambda line: _standin_of(line) != name,
-                    '"Bearer %s" %s;' % (standin, name), uid, gid, mode)
+    return _flag_reload(_rewrite(path, lambda line: _standin_of(line) != name,
+                                 '"Bearer %s" %s;' % (standin, name), uid, gid, mode), reload_flag)
 
 
-def drop_standin(path, name, uid, gid, mode=0o400):
+def drop_standin(path, name, uid, gid, mode=0o400, *, reload_flag):
     _name(name)
-    return _rewrite(path, lambda line: _standin_of(line) != name, None, uid, gid, mode)
+    return _flag_reload(_rewrite(path, lambda line: _standin_of(line) != name, None, uid, gid, mode),
+                        reload_flag)
 
 
 def standins(path):

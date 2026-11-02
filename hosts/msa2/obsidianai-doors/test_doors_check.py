@@ -8,6 +8,8 @@ import functools
 import os
 import re
 import shlex
+import shutil
+import subprocess
 import tempfile
 import types
 import unittest
@@ -263,6 +265,7 @@ class Todoist(unittest.TestCase):
         d = tempfile.mkdtemp()
         self.a = types.SimpleNamespace(standins=os.path.join(d, "standins.map"),
                                        todoist_standins=os.path.join(d, "todoist.map"),
+                                       reload_flag=os.path.join(d, ".reload"),
                                        gateway_uid=os.getuid())
         self.patches = [mock.patch.object(dc, "wait_for", functools.partial(dc.wait_for, wait=0.5))]
         # the files are written as this test's own user and group: the gateway's 2000 is no group here
@@ -331,6 +334,80 @@ class Args(unittest.TestCase):
         self.assertEqual(os.path.basename(a.todoist_secret_copy), "todoist-auth.conf")
         self.assertEqual(os.path.dirname(a.todoist_standins), os.path.dirname(a.standins))
         self.assertNotEqual(a.todoist_standins, a.standins)
+        self.assertEqual(os.path.dirname(a.reload_flag), os.path.dirname(a.standins))
+
+
+class Reload(unittest.TestCase):
+    """The gateway's reload as msa2 renders it (hosts/msa2/obsidianai-doors.nix says why this shape):
+    the flag alone starts it, its limit stands above real traffic, and its run takes the flag before
+    it signals nginx — fired here from the unit's own text, under its `set -e`, against a docker that
+    records whether the flag was still there when nginx was signalled. The gate cannot run systemd,
+    so what systemd does with these lines was fired on NixMain and on msa2
+    ([[obsidianai-gateway-reload-flag]]'s Log)."""
+
+    DOCKER = """#!%s
+case "$1 $2" in
+  "container inspect")
+    if [ -n "${STUB_UNREAD:-}" ]; then echo "Cannot connect to the Docker daemon" >&2; exit 1; fi
+    echo true ;;
+  "kill --signal")
+    if [ -e "$STUB_FLAG" ]; then echo flag-there >> "$STUB_LOG"; else echo flag-taken >> "$STUB_LOG"; fi ;;
+esac
+"""
+
+    def setUp(self):
+        rendered = [os.environ.get(k) for k in ("OBSIDIANAI_DOORS_CHECK_ARGS", "OBSIDIANAI_RELOAD_PATH_UNIT",
+                                                "OBSIDIANAI_RELOAD_UNIT", "OBSIDIANAI_RELOAD_SCRIPT")]
+        if None in rendered:
+            self.skipTest("run outside checks.obsidianai-doors")
+        args, self.path_unit, self.unit, self.script = rendered
+        self.flag = dc.parser().parse_args(shlex.split(args)).reload_flag
+
+    def fire(self, take_fails=False, **env):
+        """The run's text with its docker and its flag put in a folder of this test's: (exit status,
+        what docker saw, whether the flag is still there)."""
+        d = tempfile.mkdtemp()
+        docker, flag, log = (os.path.join(d, n) for n in ("docker", ".reload", "log"))
+        with open(docker, "w", encoding="utf-8") as fh:
+            fh.write(self.DOCKER % shutil.which("bash"))
+        os.chmod(docker, 0o755)
+        if take_fails:  # a folder, with something in it: `rm -f` refuses it
+            os.makedirs(os.path.join(flag, "x"))
+        else:
+            open(flag, "w", encoding="utf-8").close()
+        text = re.sub(r"/nix/store/[^/\s]+/bin/docker\b", docker, self.script).replace(self.flag, flag)
+        self.assertIn(docker, text)
+        self.assertIn(flag, text)
+        done = subprocess.run(["bash", "-e", "-c", text], capture_output=True, check=False, text=True,
+                              env=dict(os.environ, STUB_FLAG=flag, STUB_LOG=log, **env))
+        saw = []
+        if os.path.exists(log):
+            with open(log, encoding="utf-8") as fh:
+                saw = fh.read().split()
+        return done.returncode, saw, os.path.lexists(flag)
+
+    def test_the_flag_alone_starts_it(self):
+        self.assertIn("PathExists=%s\n" % self.flag, self.path_unit)
+        for edge in ("PathChanged=", "PathModified="):
+            self.assertNotIn(edge, self.path_unit)
+
+    def test_its_limit_stands_above_real_traffic(self):
+        # systemd's default 5 in 10 s took the reload and its watch down for good, on real traffic
+        self.assertIn("StartLimitIntervalSec=60\n", self.unit)
+        self.assertIn("StartLimitBurst=60\n", self.unit)
+
+    def test_the_run_takes_the_flag_before_it_signals_nginx(self):
+        self.assertEqual(self.fire(), (0, ["flag-taken"], False))
+
+    def test_a_docker_that_cannot_say_fails_the_unit_and_the_flag_is_taken(self):
+        # the flag left there would have the path start it again at once, for as long as docker is away
+        self.assertEqual(self.fire(STUB_UNREAD="1"), (1, [], False))
+
+    def test_a_run_that_cannot_take_the_flag_signals_nothing_and_fails(self):
+        # the path starts it again at once: that loop is what the limit is left to end, loudly
+        rc, saw, there = self.fire(take_fails=True)
+        self.assertNotEqual(rc, 0)
+        self.assertEqual((saw, there), ([], True))
 
 
 if __name__ == "__main__":

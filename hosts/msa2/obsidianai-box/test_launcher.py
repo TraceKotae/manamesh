@@ -119,7 +119,8 @@ class Base(unittest.TestCase):
                           "logins": os.path.join(t, "doors", "logins.htpasswd")},
                 "gateway": {"address": "127.0.0.1", "port": self.gw.server_address[1], "uid": 2000,
                             "standins": os.path.join(t, "doors", "standins.map"),
-                            "todoist_standins": os.path.join(t, "doors", "todoist.map")},
+                            "todoist_standins": os.path.join(t, "doors", "todoist.map"),
+                            "reload_flag": os.path.join(t, "doors", ".reload")},
             },
             "profiles": os.path.join(t, "profiles.json"),
             "runs": os.path.join(t, "runs"), "instances": os.path.join(t, "instances"),
@@ -260,6 +261,8 @@ class Runs(Base):
         self.assertTrue(doors["todoist"].startswith("todoist-BOX-%s-" % r["run"]))
         self.assertNotEqual(doors["todoist"], doors["standin"])
         self.assertIn(r["run"], doors_files.standins(self.cfg["doors"]["gateway"]["todoist_standins"]))
+        # and the writes left the flag that reloads the gateway (no reload unit runs here to take it)
+        self.assertTrue(os.path.exists(self.cfg["doors"]["gateway"]["reload_flag"]))
         outs = [x["out"] for x in lines if "out" in x]
         self.assertEqual(len(outs), 3)
         end = lines[-1]

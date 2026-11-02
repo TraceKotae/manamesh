@@ -433,7 +433,8 @@ def look_gateway(a, rows, run=run, sleep=time.sleep):
                      "the gateway, %s, %s %s: wanted %s, got %s" % (what, method, path, code, got))
 
     standin = "doors-check-" + secrets.token_hex(24)
-    doors_files.set_standin(a.standins, CHECK_NAME, standin, a.gateway_uid, a.gateway_uid)
+    doors_files.set_standin(a.standins, CHECK_NAME, standin, a.gateway_uid, a.gateway_uid,
+                            reload_flag=a.reload_flag)
     got, secs = wait_for(lambda: via_gateway(base, "GET", "/v1/messages", standin, run=run), "403",
                          sleep=sleep)
     if got == "403":
@@ -455,7 +456,7 @@ def look_gateway(a, rows, run=run, sleep=time.sleep):
     else:
         rows.red("gateway-standin-not-listed", "the gateway: a stand-in written while it runs is not "
                  "listed after %s s (answered %s) — the reload did not happen" % (secs, got))
-    doors_files.drop_standin(a.standins, CHECK_NAME, a.gateway_uid, a.gateway_uid)
+    doors_files.drop_standin(a.standins, CHECK_NAME, a.gateway_uid, a.gateway_uid, reload_flag=a.reload_flag)
     got, secs = wait_for(lambda: via_gateway(base, "GET", "/v1/messages", standin, run=run), "401",
                          sleep=sleep)
     if got == "401":
@@ -480,7 +481,8 @@ def look_todoist(a, rows, base, run=run, sleep=time.sleep):
                      "the gateway, Todoist, %s, GET %s: wanted 401, got %s" % (what, TODOIST_TASKS, got))
 
     standin = "doors-check-todoist-" + secrets.token_hex(24)
-    doors_files.set_standin(a.todoist_standins, CHECK_NAME, standin, a.gateway_uid, a.gateway_uid)
+    doors_files.set_standin(a.todoist_standins, CHECK_NAME, standin, a.gateway_uid, a.gateway_uid,
+                            reload_flag=a.reload_flag)
     got, secs = wait_for(lambda: via_gateway(base, "DELETE", TODOIST_TASKS, standin, run=run), "403",
                          sleep=sleep)
     if got == "403":
@@ -501,7 +503,8 @@ def look_todoist(a, rows, base, run=run, sleep=time.sleep):
     else:
         rows.red("todoist-standin-not-listed", "the gateway: a Todoist stand-in written while it runs is "
                  "not listed after %s s (answered %s) — the reload did not happen" % (secs, got))
-    doors_files.drop_standin(a.todoist_standins, CHECK_NAME, a.gateway_uid, a.gateway_uid)
+    doors_files.drop_standin(a.todoist_standins, CHECK_NAME, a.gateway_uid, a.gateway_uid,
+                             reload_flag=a.reload_flag)
     got, secs = wait_for(lambda: via_gateway(base, "DELETE", TODOIST_TASKS, standin, run=run), "401",
                          sleep=sleep)
     if got == "401":
@@ -739,8 +742,9 @@ def look(a, state_path, push_url, gatus_token, now=None, run=run, post=None):
     password = secrets.token_hex(16)
     log = SquidLog(a.squid_log, CHECK_NAME)
     try:
-        doors_files.drop_standin(a.standins, CHECK_NAME, a.gateway_uid, a.gateway_uid)
-        doors_files.drop_standin(a.todoist_standins, CHECK_NAME, a.gateway_uid, a.gateway_uid)
+        doors_files.drop_standin(a.standins, CHECK_NAME, a.gateway_uid, a.gateway_uid, reload_flag=a.reload_flag)
+        doors_files.drop_standin(a.todoist_standins, CHECK_NAME, a.gateway_uid, a.gateway_uid,
+                                 reload_flag=a.reload_flag)
         doors_files.set_login(a.logins, CHECK_NAME, apr1(password, run=run), 0, a.squid_uid)
         look_squid(a, rows, (CHECK_NAME, password), log, now, run=run)
         look_gateway(a, rows, run=run)
@@ -748,8 +752,9 @@ def look(a, state_path, push_url, gatus_token, now=None, run=run, post=None):
         look_reach(a, rows, run=run)
     finally:
         doors_files.drop_login(a.logins, CHECK_NAME, 0, a.squid_uid)
-        doors_files.drop_standin(a.standins, CHECK_NAME, a.gateway_uid, a.gateway_uid)
-        doors_files.drop_standin(a.todoist_standins, CHECK_NAME, a.gateway_uid, a.gateway_uid)
+        doors_files.drop_standin(a.standins, CHECK_NAME, a.gateway_uid, a.gateway_uid, reload_flag=a.reload_flag)
+        doors_files.drop_standin(a.todoist_standins, CHECK_NAME, a.gateway_uid, a.gateway_uid,
+                                 reload_flag=a.reload_flag)
     kind, text, unread_since = verdict(rows, load_unread(state_path), now)
     save_unread(state_path, unread_since)
     if kind != "hold":
@@ -794,6 +799,7 @@ def parser():
     ap.add_argument("--logins", required=True, help="squid's file of run names")
     ap.add_argument("--standins", required=True, help="the gateway's map of run stand-ins")
     ap.add_argument("--todoist-standins", required=True, help="the gateway's map of Todoist stand-ins")
+    ap.add_argument("--reload-flag", required=True, help="what a stand-in write leaves for the gateway's reload")
     ap.add_argument("--squid-log", required=True)
     ap.add_argument("--router-list", required=True)
     ap.add_argument("--router-state", required=True)

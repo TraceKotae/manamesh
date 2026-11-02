@@ -1,12 +1,13 @@
 """checks.obsidianai-doors: the doors' two credential files — every write keeps the other runs'
 lines, renames a whole file into place with the mode the door reads it by, and refuses what would
-break either format."""
+break either format; a stand-in write that changed a list leaves the reload's flag, after the rename."""
 
 import os
 import stat
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 import doors_files as df
 
@@ -66,29 +67,70 @@ class Standins(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         self.path = os.path.join(self.dir, "standins.map")
+        self.flag = os.path.join(self.dir, ".reload")
 
     def test_add_drop_and_names_only(self):
-        self.assertTrue(df.set_standin(self.path, "run-a", "standin-aaa", UID, GID))
-        self.assertTrue(df.set_standin(self.path, "doors-check", "standin-bbb", UID, GID))
+        self.assertTrue(df.set_standin(self.path, "run-a", "standin-aaa", UID, GID, reload_flag=self.flag))
+        self.assertTrue(df.set_standin(self.path, "doors-check", "standin-bbb", UID, GID, reload_flag=self.flag))
         self.assertEqual(df.standins(self.path), ["run-a", "doors-check"])
         with open(self.path, encoding="utf-8") as fh:
             self.assertIn('"Bearer standin-bbb" doors-check;\n', fh.read())
         self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o400)
-        self.assertTrue(df.drop_standin(self.path, "doors-check", UID, GID))
+        self.assertTrue(df.drop_standin(self.path, "doors-check", UID, GID, reload_flag=self.flag))
         self.assertEqual(df.standins(self.path), ["run-a"])
 
     def test_refuses_what_nginx_would_read_differently(self):
         for bad in ('a"b', "a b", "a;b", "a\\b", "", "a\nb"):
             with self.assertRaises(ValueError, msg=bad):
-                df.set_standin(self.path, "run-a", bad, UID, GID)
+                df.set_standin(self.path, "run-a", bad, UID, GID, reload_flag=self.flag)
+        self.assertFalse(os.path.exists(self.flag))
 
     def test_a_line_it_cannot_read_is_named_and_kept(self):
         with open(self.path, "w", encoding="utf-8") as fh:
             fh.write("garbage line\n")
         os.chmod(self.path, 0o600)
         self.assertEqual(df.standins(self.path), ["?"])
-        df.set_standin(self.path, "run-a", "standin-aaa", UID, GID)
+        df.set_standin(self.path, "run-a", "standin-aaa", UID, GID, reload_flag=self.flag)
         self.assertEqual(df.standins(self.path), ["?", "run-a"])
+
+    def test_a_write_that_changed_a_list_leaves_the_flag_after_the_rename(self):
+        """The flag starts the reload that reads the write, so it must not be there before the write
+        is: a reload it started early could take the flag and read the old list."""
+        replace, there = os.replace, []
+
+        def spying(src, dst):
+            there.append(os.path.exists(self.flag))
+            replace(src, dst)
+
+        with mock.patch.object(df.os, "replace", spying):
+            df.set_standin(self.path, "run-a", "standin-aaa", UID, GID, reload_flag=self.flag)
+        self.assertEqual(there, [False])
+        self.assertTrue(os.path.exists(self.flag))
+        os.unlink(self.flag)
+        with mock.patch.object(df.os, "replace", spying):
+            df.drop_standin(self.path, "run-a", UID, GID, reload_flag=self.flag)
+        self.assertEqual(there, [False, False])
+        self.assertTrue(os.path.exists(self.flag))
+
+    def test_a_write_that_changed_nothing_leaves_no_flag(self):
+        """Every look starts and ends by dropping its own stand-ins, mostly from lists without them:
+        those must not reload the gateway."""
+        df.set_standin(self.path, "run-a", "standin-aaa", UID, GID, reload_flag=self.flag)
+        os.unlink(self.flag)
+        self.assertFalse(df.drop_standin(self.path, "run-z", UID, GID, reload_flag=self.flag))
+        self.assertFalse(df.set_standin(self.path, "run-a", "standin-aaa", UID, GID, reload_flag=self.flag))
+        self.assertFalse(os.path.exists(self.flag))
+
+    def test_a_flag_already_there_is_one_flag(self):
+        df.set_standin(self.path, "run-a", "standin-aaa", UID, GID, reload_flag=self.flag)
+        df.set_standin(self.path, "run-b", "standin-bbb", UID, GID, reload_flag=self.flag)
+        self.assertEqual(sorted(os.listdir(self.dir)), [".lock", ".reload", "standins.map"])
+
+    def test_no_writer_can_forget_the_flag(self):
+        with self.assertRaises(TypeError):
+            df.set_standin(self.path, "run-a", "standin-aaa", UID, GID)
+        with self.assertRaises(TypeError):
+            df.drop_standin(self.path, "run-a", UID, GID)
 
 
 if __name__ == "__main__":

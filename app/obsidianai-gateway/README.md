@@ -80,8 +80,15 @@ A run's stand-in is written by root into `/run/obsidianai-gateway-standins/stand
 `"Bearer <stand-in>" <run name>;` — the one way `hosts/msa2/obsidianai-doors/doors_files.py` writes
 it: under the folder's lock, a whole new file renamed into place. A run whose profile names Todoist
 gets a second, written the same way into `todoist.map` beside it; the log's `box=` names the run by
-whichever list holds the stand-in a request carried. The path unit `obsidianai-gateway-standins.path`
-sees a change to either and reloads nginx (SIGHUP), so the writer needs no docker socket. The check
+whichever list holds the stand-in a request carried. A write that changes either list then leaves a
+flag beside them, `.reload`. The path unit `obsidianai-gateway-standins.path` starts a reload whenever
+the flag is there, and the reload takes the flag before it signals nginx (SIGHUP), so the writer needs
+no docker socket and no write goes unread: one that lands while a reload is running leaves the flag
+again, and systemd starts another when that one ends. A reload's limit is 60 starts in 60 s, far above
+real traffic; if it is ever hit, the reload and its path unit both fail, and no new stand-in is listed
+until they are started again:
+`systemctl reset-failed obsidianai-gateway-standins.service obsidianai-gateway-standins.path 'obsidianai-box@*'`,
+then `systemctl start obsidianai-gateway-standins.path obsidianai-gateway-standins.service`. The check
 tells a listed stand-in from an unlisted one without asking the API or Todoist anything: a GET to
 `/v1/messages` with a listed stand-in, a DELETE to `/todoist/api/v1/tasks` with a listed Todoist
 stand-in, is refused for its method (403); an unlisted one never gets that far (401). The check writes one of its own and drops it on every look; the box's launcher
@@ -97,7 +104,7 @@ the old list (the gate saw it, 2026-10-23). The list lives in memory: a reboot e
 | the pod | `manamesh-pod-obsidianai-gateway`, seat `obsidianai-gateway` at `172.30.1.2:8081` |
 | each request, one line | `/var/log/obsidianai-gateway/access.log` — time, run, method, path, status, the API's status, sizes, seconds; never a header |
 | nginx's own messages | `/var/log/obsidianai-gateway/error.log`; what it says before reading its configuration, `journalctl -u manamesh-pod-obsidianai-gateway` |
-| the stand-ins, and their reloads | `/run/obsidianai-gateway-standins/standins.map` and `todoist.map` (2000:2000 0400); `journalctl -u obsidianai-gateway-standins -b` |
+| the stand-ins, and their reloads | `/run/obsidianai-gateway-standins/standins.map` and `todoist.map` (2000:2000 0400), `.reload` there only for the moment before a reload takes it; `journalctl -u obsidianai-gateway-standins -b` |
 | the tokens' copies | `/run/obsidianai-gateway/secret/auth.conf` and `todoist-auth.conf` — gone when the pod stops, made again at its start |
 
 The logs are kept 30 days (logrotate, daily, then SIGUSR1), in no journal and no backup — there is
@@ -105,7 +112,8 @@ nothing else to keep, so there is no Kopia source.
 
 **Its failure signal** is the Gatus row `services_obsidianai-doors` — `obsidianai-doors-check`, every
 15 minutes; every row with `journalctl -u obsidianai-doors-check -b`. No docker health check (the
-image has nothing to run one with): a crash loop reds `hosts_msa2` as `obsidianai-gateway-restarting`.
+image has nothing to run one with): a crash loop reds `hosts_msa2` as `obsidianai-gateway-restarting`,
+and a failed reload or path unit reds it as failed units, alongside the row's `-not-listed` tokens.
 No check calls Todoist with the token: a token Todoist stops taking shows as the `todoist` command's
 error in the daily room's reply, as it did before the gateway.
 

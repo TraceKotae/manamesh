@@ -71,7 +71,7 @@ let
     doors = {
       squid = { inherit (doors.squid) address port uid; logins = doors.logins; };
       gateway = { inherit (doors.gateway) address port uid; standins = doors.standins;
-                  todoist_standins = doors.todoistStandins; };
+                  todoist_standins = doors.todoistStandins; reload_flag = doors.reloadFlag; };
     };
     profiles = "${profiles}";
     runs = "${stateRoot}/runs";
