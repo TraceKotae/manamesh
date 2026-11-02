@@ -244,9 +244,49 @@ errors across three jobs and a boot of 27 minutes; whisper's transcript of a Hig
 word for word. imagegen's self-test gives the reference picture twice: 22.6 s and 22.3 s with its files
 in msa2's memory, against 70.0 s and 20.7 s on 10-13. Its first run after a 64-prompt session took
 515.7 s and 75.6 s, also the right picture; an unbuffered read of a model from the NAS gave 91.9 MB/s
-against 10-13's 92, so the link is not it, and what took the rest was not found. No correctable errors
-across that session and both self-tests, by each session's receipt. Everything else on this page was
-measured on 6.18.
+against 10-13's 92, so the link is not it, and what took the rest is the next section [inferred
+2026-11-02]. No correctable errors across that session and both self-tests, by each session's receipt.
+
+**On 7.3.1** [measured 2026-11-02, its first boot]: Higgs 16.0 s and 0.716× with msa2's memory cold, and
+8.4 s and 0.952× warm at 1,979 characters; whisper's transcript of that render came back word for word,
+but for *2nd* where the text said *second*; no correctable errors across both jobs, the transcript and
+the self-test, and the card back asleep after them. The self-test gave the reference picture twice:
+888.2 s, then 21.3 s (the next section). Everything else on this page was measured on 6.18.
+
+## First loads on 7.2 and later — read-ahead that stops (2026-11-02)
+
+From 7.2 on, a program that touches a mapped file in more than a hundred scattered places gets no more
+read-ahead on that open file, however it reads afterwards, and each page then costs a round trip. On the
+NAS link that is about 5.5 MB/s where the link carries 90. imagegen's engine loads its models through
+such a mapping, so part of a model's first load comes that way. 6.18 does not do this, and msa2 is the
+only box on a line that does. [[latest-cold-load-readahead]] holds what is to be done about it.
+
+**What it costs.** [measured 2026-11-02, one run, the NAS idle] The self-test's first picture on 7.3.1
+with msa2's memory cold took 888.2 s of the 900 it allows, and its second 21.3 s. The same files took
+3 min 59 s through the door on 6.18 on 10-13. Only part of the load was slow: 1.85 GB of the 13.1 GB model
+had arrived after twelve minutes, and the rest in under three. So a larger model's cost cannot be worked
+out from this one. A first self-test after a reboot can end `unread` with nothing wrong: run it again,
+with what it read now in memory.
+
+**What it looks like.** [measured 2026-11-02] One engine thread in `D` in `folio_wait_bit_common`, under
+`kfd_ioctl` → `svm_range_set_attr` → `svm_range_validate_and_map` → `amdgpu_hmm_range_get_pages` →
+`hmm_range_fault_locked` → `filemap_fault` → `filemap_read_folio` → `nfs_read_folio`, at 1,377 major faults
+a second and 5 MB/s, so 4 KiB each, with the NAS at load 0.26 and 4 reads a second. It is the same driver
+path as the slow renders above, but those spun on the CPU and this waits on the network.
+
+**Why.** [read 2026-11-02] `0b9c0aeba938` and `9b0fcac3cfe7` (`mm/filemap.c`) stopped counting fault-around
+and a read-around's own retry as hits. They are in 7.2, 7.3, 7.4-rc1 and master, and not in 7.1 or at
+6.18.y's tip. Above 100 misses `do_sync_mmap_readahead` stops reading ahead, and with no read-ahead no later
+fault can be a hit, so that open file never recovers. [measured] Without the card, the same script on a
+cold temp file, 64 MiB touched a page at a time: on 7.3.1 one major fault alone, and 16,384 after 2,000
+touches 1 MiB apart; on 6.18.60 one and one. Over NFS on msa2, 80 to 90 MiB/s alone and 5.7 after them.
+`madvise(MADV_SEQUENTIAL)` brings back 128 KiB a fault, a new open of the file brings back all of it, and
+`POSIX_FADV_SEQUENTIAL` at the open does nothing. [inferred] That the engine's load is this fault: same
+signature, and no other early return left in that function. Nothing exposes the counter, and what makes
+the engine's scattered touches was not read.
+
+**What helps today.** What was read stays in memory, and a copy on msa2's own disk still runs at 278 MiB/s
+in this state [measured on a temp file] (`app/imagegen/README.md`, *Making one model fast again*).
 
 ## PyTorch on this card: use a vendor image, not nixpkgs (2026-09-07)
 
