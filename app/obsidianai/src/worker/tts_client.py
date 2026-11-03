@@ -16,6 +16,8 @@ import logging
 import time
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +41,23 @@ logger = logging.getLogger(__name__)
 DEFAULT_WAIT_SECONDS = 1800
 POLL_INTERVAL = 2.0
 
+# A poll or an audio fetch that loses its connection is asked again; the submit never is.
+#
+# On 2026-11-03 one status poll for an answer being read aloud found its connection closed with
+# no answer ("Remote end closed connection without response"). With no second try the job failed,
+# and the portal finished the audio nine minutes later: the third answer lost so since 2026-10-27,
+# all three long renders, whose many polls give a stall more chances ([[obsidianai-tts-poll-drop]]).
+# The likely cause, not proven: obsidianai and tts are two peers on msa2 that reach each other
+# through a NetBird relay (ADR-0068), the portal's uvicorn closes a connection quiet for 5 s, and
+# a poll that stalls on the relay for a few seconds arrives at a closed connection.
+#
+# Five more tries, the first at once and the rest after 2, 4, 8 and 16 s: a portal still
+# unreachable after that fails the job as before. Only GET is retried — asking for a job or its
+# audio again changes nothing — and the submit keeps requests' default of no retry, because a
+# submit sent twice renders twice. urllib3 logs each retry as a WARNING, `Retrying (Retry(total=…))
+# after connection broken by …`, and that line in the worker's journal is the only trace of one.
+POLL_RETRY = Retry(total=5, backoff_factor=1, allowed_methods=frozenset({"GET"}))
+
 
 class TtsError(RuntimeError):
     pass
@@ -49,6 +68,8 @@ class TtsClient:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.session = requests.Session()
+        self.session.mount("http://", HTTPAdapter(max_retries=POLL_RETRY))
+        self.session.mount("https://", HTTPAdapter(max_retries=POLL_RETRY))
 
     def synthesise(
         self,
@@ -76,7 +97,8 @@ class TtsClient:
             body["model"] = model
         if fmt:
             body["format"] = fmt
-        resp = self.session.post(
+        # Not through self.session: the submit keeps requests' default of no retry (POLL_RETRY).
+        resp = requests.post(
             f"{self.base_url}/jobs", json=body, timeout=self.timeout
         )
         if resp.status_code != 200:

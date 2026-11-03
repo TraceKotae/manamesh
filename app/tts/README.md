@@ -97,6 +97,12 @@ GET  http://tts:8000/jobs/<id>          # poll until {"status":"done"} (or "fail
 GET  http://tts:8000/jobs/<id>/audio    # the wav bytes (ephemeral target)
 ```
 
+Retry a poll or a fetch whose connection drops, and never the submit: sent twice, it renders twice.
+A pod's or a container's peer reaches the portal through a NetBird relay (ADR-0068), and a long
+render means many polls, so one of them can find its connection closed — obsidianai lost three
+voice messages that way before its client retried (`POLL_RETRY` in
+`app/obsidianai/src/worker/tts_client.py`).
+
 Pick the **target** by what should happen to the audio:
 - **`ephemeral`** — fetch it back via `/jobs/<id>/audio` (7-day retention): the "read me this text" case
   (a Kestra agenda read-back, an obsidianai voice reply attached to Matrix).

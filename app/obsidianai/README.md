@@ -433,7 +433,11 @@ room, kept by `!new`).
   the file. The render takes its turn on the card with whisper's jobs, so a long transcribe
   delays it, and it delays a transcription — a voice message's too — the same way.
 - **When it fails:** the room gets `🔇 Couldn't read that answer aloud: <reason>`; the text is
-  untouched. The wait ends at 21 600 s, the portal's own ceiling for a render.
+  untouched. The wait ends at 21 600 s, the portal's own ceiling for a render. A poll or the
+  audio fetch that loses its connection is tried five more times over 30 s before the job fails,
+  and the submit never is, since sent twice it renders twice (`POLL_RETRY` in
+  `src/worker/tts_client.py`, since 2026-11-03: until then one dropped poll lost the voice message
+  of a render the portal went on to finish).
 - **On the wall:** the message's strip ends in a `speak` station, filled with the render's
   pieces as the engine counts them ([[hub-oai-speak-stage]]). Two facts make that exact rather
   than guessed: `speak_reply` carries the message that started its chain, like `transcribe` and

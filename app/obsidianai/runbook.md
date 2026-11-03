@@ -103,7 +103,11 @@ room it sets the default for new workspaces (README §Answers read aloud has the
   answer, the CLI or its login is failing, and the rooms' own answers fail on the same CLI.
 - **A `🔇 Couldn't read that answer aloud` line** is a failed `speak_reply` job, its reason cut to
   one line. An `engine` fault on the portal also reds `services_tts-lane` (card refusals, a dead
-  engine); a poll that failed mid-wait (the portal restarting) is only in the room and the job row.
+  engine). A poll or audio fetch that loses its connection is tried five more times over 30 s
+  first (`POLL_RETRY` in `src/worker/tts_client.py`); one that still fails is only in the room and
+  the job row, its reason naming `Max retries exceeded`. A try that worked the second time is only
+  in the worker's journal:
+  `ssh root@msa2 'TZ=UTC journalctl -M obsidianai -u obsidianai-worker | grep "Retrying ("'`.
 - **A voice message arrives long after its text:** the render waited for the card behind
   whisper — expected while a recording transcribes. The reverse holds too: a voice message's
   🎤 echo can wait behind a long render. The wall's GPU lanes show who holds the card.
