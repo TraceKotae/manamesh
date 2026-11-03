@@ -12,8 +12,8 @@ first API token were made by hand on the dashboard; renewing the token is the ne
 
 Everything here runs on one token: `secrets/netbird-token.yaml`, on the service user `terraform`,
 Admin role (`variables.tf` says why). NetBird gives a token 365 days at most, and nothing warns
-before it runs out: that day watchpi's reconcile fails and the Gatus rows `netbird-msa2`, `-nas`
-and `-kopia` go red. `tools/netbird-token.sh list` says when. Peers never read it. Its readers
+before it runs out: that day watchpi's reconcile fails and the Gatus rows `netbird-msa2`, `-nas`,
+`-kopia` and `-client-updates` go red. `tools/netbird-token.sh list` says when. Peers never read it. Its readers
 are all on watchpi: the reconcile and the daily drift plan open the file on each run, Gatus only
 when it starts (`modules/gatus.nix` in watchpi's repo).
 
@@ -25,7 +25,7 @@ To renew it, while the old one still works:
 2. The recipient check (`docs/runbook-sops.md`), commit, land. `merge-watch` says it did not watch
    watchpi.
 3. On watchpi, `sudo systemctl start manamesh-reconcile`, and read `reconcile: complete at <sha>`
-   in its journal. Then `sudo systemctl restart gatus`; the three rows answer at their next round,
+   in its journal. Then `sudo systemctl restart gatus`; the four rows answer at their next round,
    five minutes at most.
 4. `tools/netbird-token.sh list`, twice, more than five minutes apart: the old token's last use
    stands still while the new one's moves. A token still moving means a reader nobody listed, so
@@ -143,6 +143,25 @@ objects it wrote; that is what the dumps are for.
 
 The daily `manamesh-drift-plan` on watchpi is the standing drift signal; [[mesh-drift-gatus]]
 gives it a Gatus row.
+
+## The posture floor ([[ipad-zero-peers]])
+
+`acc_baseline` (`posture-checks.tf`) admits a human peer to its `acc_*` policies only on a
+non-EOL OS. NetBird evaluates it on its own servers and fails a check it cannot evaluate
+closed, logged nowhere we can read: the peer stays `connected`, its groups stand, and it
+receives no peers at all — its app reads 0 peers. So the sign of a refusal is a connected
+human peer whose `/api/peers/<id>/accessible-peers` is empty while a group-mate's is not;
+then read its `os` and `kernel_version` on `/api/peers` against the floor. Until 2026-11-03
+the floor also checked the client version, and NetBird's iOS app 0.4.1 reports
+`ci-cb7ca8ef` there (netbirdio/ios-client#238): Robin's iPad held every grant and reached
+nothing for five weeks (ADR-0002's amendment of that date).
+
+Clients stay current by updating instead. The account's Settings » Clients holds
+auto-update `latest` with **Force**, set by hand on the dashboard — account settings stay
+out of tofu (ADR-0002, 2026-08-24) — and Gatus's `netbird-client-updates` row reds when
+either drifts. NetBird's updater reaches Windows and macOS PKG installs only; it checks
+every 30 minutes and restarts the client to install. Phones update from their stores, the
+estate's boxes by the press.
 
 ## The routed networks ([[probepi-printing]], [[lan-power-plugs]])
 

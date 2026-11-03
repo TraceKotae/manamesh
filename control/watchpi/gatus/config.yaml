@@ -571,6 +571,30 @@ endpoints:
       - type: email
       - type: ntfy
 
+  # NetBird's forced client updates (ADR-0002's 2026-11-03 amendment) — this row IS that
+  # setting's declaration. The account's Settings » Clients holds auto-update `latest` +
+  # Force, set by hand on the dashboard: account settings stay out of tofu (provider v0.0.11
+  # has no auto_update_always, and its writes still clear ipv6_enabled_groups). Red = Force
+  # off or the method moved off `latest` (or the API unread, as for the rows above). It
+  # replaced the posture floor's client-version check: Windows and macOS clients stay
+  # current by updating instead of being refused (netbird/README.md §The posture floor).
+  - name: netbird-client-updates
+    group: mesh
+    url: "https://api.netbird.io/api/accounts"
+    interval: 5m
+    headers:
+      Authorization: "Token ${NETBIRD_API_TOKEN}"
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY][0].settings.auto_update_version == latest"
+      - "[BODY][0].settings.auto_update_always == true"
+    alerts:
+      - type: email
+      - type: ntfy
+        description: >-
+          NetBird's forced client updates are off, or not on latest: Settings » Clients on the
+          dashboard (ADR-0002, 2026-11-03).
+
   # games-control — the games platform's control daemon on msa2's wt0 (ADR-0045). The ONLY
   # games probe by design: game pods are an expected-down class (manual-start + idle reaper)
   # and the dashboard pod is deliberately unprobed so the off-mode flip (games.enable=false)

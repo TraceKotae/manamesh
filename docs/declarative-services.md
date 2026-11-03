@@ -51,7 +51,7 @@ A friend is a set of **machines (peers)**, never a NetBird user (setup keys only
 - **Identity** — a `frd_<owner>_<machine>` group: the unit of per-machine revocation, never a policy source.
 - **Capability** — append the enrolled peer to the service's **`acc_<svc>.peers`** list (`groups.tf`). This is the policy *source* (declarative membership; `auto_groups` can't retag an already-enrolled peer).
 - **Policy** — `acc_<svc>_tcp` (one per capability/protocol, one-way, under the default-deny estate): `acc_<svc> → scar_<svc>:<port>`.
-- **Posture** — human `acc_*` policies carry the **`acc_baseline`** floor (NetBird ≥ 0.60 on a non-EOL OS). Machine policies (`srv_acc_*`) stay posture-free.
+- **Posture** — human `acc_*` policies carry the **`acc_baseline`** floor (a non-EOL OS; a refused peer stays connected and receives no peers — `netbird/README.md` §The posture floor). Machine policies (`srv_acc_*`) stay posture-free.
 - **DNS** rides along — `acc_<svc>` sits in the zone's `distribution_groups`.
 
 ### The two-PR flow (the approval gate, ADR-0002 amendment)
