@@ -1891,16 +1891,18 @@
         # the REAL aiohttp app against a real child process (supervisor/fakecomfy.py, a stand-in
         # that answers the routes the supervisor uses the way ComfyUI v0.36.0 does) and a real card
         # queue in a temp directory — spawn, reap, a crash, a refusal, the wait behind another
-        # holder, the drain past the backstop, the self-test's three verdicts. aiohttp and pillow
-        # come from nixpkgs here and from the wheel tree in the pod: same API, and nothing in the
-        # suite imports torch or needs a card. Loopback only — the sandbox has it.
+        # holder, the drain past the backstop, the self-test's three verdicts, and the reader that
+        # reads a prompt's model files beside it (ADR-0098) — a mode-000 weight among them, which is
+        # why this build must not run as root. aiohttp, pillow and pyyaml come from nixpkgs here and
+        # from the image or the wheel tree in the pod: same API, and nothing in the suite imports
+        # torch or needs a card. Loopback only — the sandbox has it.
         imagegen-supervisor-tests =
           let pkgs = nixpkgs.legacyPackages.x86_64-linux;
           in pkgs.runCommand "imagegen-supervisor-tests"
             {
               env.PYTHONDONTWRITEBYTECODE = "1";
               nativeBuildInputs = [
-                (pkgs.python3.withPackages (ps: [ ps.aiohttp ps.pillow ]))
+                (pkgs.python3.withPackages (ps: [ ps.aiohttp ps.pillow ps.pyyaml ]))
               ];
             } ''
             cd ${./app/imagegen}

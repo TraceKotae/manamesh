@@ -259,15 +259,15 @@ From 7.2 on, once a program has touched a mapped file in more than a hundred sca
 stops reading ahead on that open file, and every later page costs a round trip of its own: about 7 MB/s on
 the NAS link, which carries 90. imagegen's engine does exactly that to every model file it loads, so a
 large part of every first load from the NAS arrives a page at a time. 6.18 does not do this, and msa2 is
-the only box on a line that does. [[latest-cold-load-readahead]] holds what is to be done about it.
+the only box on a line that does. Since 2026-11-03 imagegen's supervisor reads each prompt's model files
+beside ComfyUI, which brings a first load back to the link's speed (ADR-0098; *What helps*, below).
 
-**What it costs.** [measured 2026-11-03, msa2's memory cold, the NAS idle] Krea 2's first picture took
-700 s on 7.3.1, where 6.18 took 239 s (10-13); 512 s of it went to the page-at-a-time reads. MiniMax H3's
-first 5 s clip took 54 min 17 s, where 6.18 took 12 min 38 s; about 44 minutes went to them. In both, the
-same bytes at the link's speed would have cost what 6.18 did. (11-02's self-test, 888 s, was the same
-fault; [measured] Daniel's Krea 2 load of 11-01 on 7.3.0 took 248 s, because when the slow part ends
-varies — below.) A first self-test after a reboot can end `unread` with nothing wrong: run it again, with
-what it read now in memory.
+**What it costs** without the reader. [measured 2026-11-03, msa2's memory cold, the NAS idle] Krea 2's
+first picture took 700 s on 7.3.1, where 6.18 took 239 s (10-13); 512 s of it went to the page-at-a-time
+reads. MiniMax H3's first 5 s clip took 54 min 17 s, where 6.18 took 12 min 38 s; about 44 minutes went
+to them. In both, the same bytes at the link's speed would have cost what 6.18 did. (11-02's self-test,
+888 s of its 900, was the same fault; [measured] Daniel's Krea 2 load of 11-01 on 7.3.0 took 248 s,
+because when the slow part ends varies — below.)
 
 **What trips it.** [measured 2026-11-03, bpftrace reading `file->f_ra.mmap_miss` at every fault, py-spy for
 the engine's frames] ComfyUI loads a `.safetensors` file through safetensors, which maps the whole file
@@ -304,6 +304,11 @@ brings in only 1 MiB). [measured] Reading the files sequentially first, then the
 files in 175 s at 107 MB/s, then the picture in 38 s, with no counter past 100 — 213 s in all. A copy on
 msa2's own disk runs at 278 MiB/s in the tripped state (temp file, 11-02; `app/imagegen/README.md`,
 *Making one model fast again*). The tools these numbers came from are in `app/imagegen/tools/readahead/`.
+**What runs now** (ADR-0098): the supervisor reads a prompt's files sequentially *beside* the prompt,
+which goes to ComfyUI at once. [measured 2026-11-03, the bench, Krea 2 cold] 190 s to the picture: the
+read took 18.6 GB in 177 s (~105 MB/s, the VAE, the text encoder and the model in that order), and
+ComfyUI's text encoding ended 2 s after its file was in, its sampler 12 s after the model's. The
+self-test's first render took 184 s cold.
 
 **Open.** [measured 2026-11-03] While those files were read with 42 GiB free and no limit on the reading
 cgroup, msa2 reclaimed the first-read file's pages as it went (5.24 → 3.0 GB), and a re-read left 3.77 GB.
