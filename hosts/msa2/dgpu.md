@@ -253,40 +253,61 @@ but for *2nd* where the text said *second*; no correctable errors across both jo
 the self-test, and the card back asleep after them. The self-test gave the reference picture twice:
 888.2 s, then 21.3 s (the next section). Everything else on this page was measured on 6.18.
 
-## First loads on 7.2 and later — read-ahead that stops (2026-11-02)
+## First loads on 7.2 and later — read-ahead that stops (2026-11-02, traced 2026-11-03)
 
-From 7.2 on, a program that touches a mapped file in more than a hundred scattered places gets no more
-read-ahead on that open file, however it reads afterwards, and each page then costs a round trip. On the
-NAS link that is about 5.5 MB/s where the link carries 90. imagegen's engine loads its models through
-such a mapping, so part of a model's first load comes that way. 6.18 does not do this, and msa2 is the
-only box on a line that does. [[latest-cold-load-readahead]] holds what is to be done about it.
+From 7.2 on, once a program has touched a mapped file in more than a hundred scattered places, the kernel
+stops reading ahead on that open file, and every later page costs a round trip of its own: about 7 MB/s on
+the NAS link, which carries 90. imagegen's engine does exactly that to every model file it loads, so a
+large part of every first load from the NAS arrives a page at a time. 6.18 does not do this, and msa2 is
+the only box on a line that does. [[latest-cold-load-readahead]] holds what is to be done about it.
 
-**What it costs.** [measured 2026-11-02, one run, the NAS idle] The self-test's first picture on 7.3.1
-with msa2's memory cold took 888.2 s of the 900 it allows, and its second 21.3 s. The same files took
-3 min 59 s through the door on 6.18 on 10-13. Only part of the load was slow: 1.85 GB of the 13.1 GB model
-had arrived after twelve minutes, and the rest in under three. So a larger model's cost cannot be worked
-out from this one. A first self-test after a reboot can end `unread` with nothing wrong: run it again,
-with what it read now in memory.
+**What it costs.** [measured 2026-11-03, msa2's memory cold, the NAS idle] Krea 2's first picture took
+700 s on 7.3.1, where 6.18 took 239 s (10-13); 512 s of it went to the page-at-a-time reads. MiniMax H3's
+first 5 s clip took 54 min 17 s, where 6.18 took 12 min 38 s; about 44 minutes went to them. In both, the
+same bytes at the link's speed would have cost what 6.18 did. (11-02's self-test, 888 s, was the same
+fault; [measured] Daniel's Krea 2 load of 11-01 on 7.3.0 took 248 s, because when the slow part ends
+varies — below.) A first self-test after a reboot can end `unread` with nothing wrong: run it again, with
+what it read now in memory.
 
-**What it looks like.** [measured 2026-11-02] One engine thread in `D` in `folio_wait_bit_common`, under
-`kfd_ioctl` → `svm_range_set_attr` → `svm_range_validate_and_map` → `amdgpu_hmm_range_get_pages` →
-`hmm_range_fault_locked` → `filemap_fault` → `filemap_read_folio` → `nfs_read_folio`, at 1,377 major faults
-a second and 5 MB/s, so 4 KiB each, with the NAS at load 0.26 and 4 reads a second. It is the same driver
-path as the slow renders above, but those spun on the CPU and this waits on the network.
+**What trips it.** [measured 2026-11-03, bpftrace reading `file->f_ra.mmap_miss` at every fault, py-spy for
+the engine's frames] ComfyUI loads a `.safetensors` file through safetensors, which maps the whole file
+(`torch.UntypedStorage.from_file`, a private writable mapping) and builds one tensor view per entry
+(`load_torch_file`'s `get_tensor` loop). Building each view takes one read fault on that tensor, mostly on
+its last page. A model file holds hundreds of tensors spread across it, so the miss count passes 100
+within 0.4–4.5 s of the mapping, before a single weight is copied. The card's driver then pulls the weights
+through the same mapping (`kfd_ioctl` → `svm_range_set_attr` → `svm_range_validate_and_map` →
+`amdgpu_hmm_range_get_pages`, 32 MiB at a time → `hmm_range_fault` → `filemap_fault` → `nfs_read_folio`),
+each page a separate 4 KiB read, about 1,800 a second. The same reads by several CPU threads at once (H3's
+video VAE) still reached 67 MB/s; one thread or the card's driver cannot.
 
-**Why.** [read 2026-11-02] `0b9c0aeba938` and `9b0fcac3cfe7` (`mm/filemap.c`) stopped counting fault-around
-and a read-around's own retry as hits. They are in 7.2, 7.3, 7.4-rc1 and master, and not in 7.1 or at
-6.18.y's tip. Above 100 misses `do_sync_mmap_readahead` stops reading ahead, and with no read-ahead no later
-fault can be a hit, so that open file never recovers. [measured] Without the card, the same script on a
-cold temp file, 64 MiB touched a page at a time: on 7.3.1 one major fault alone, and 16,384 after 2,000
-touches 1 MiB apart; on 6.18.60 one and one. Over NFS on msa2, 80 to 90 MiB/s alone and 5.7 after them.
-`madvise(MADV_SEQUENTIAL)` brings back 128 KiB a fault, a new open of the file brings back all of it, and
-`POSIX_FADV_SEQUENTIAL` at the open does nothing. [inferred] That the engine's load is this fault: same
-signature, and no other early return left in that function. Nothing exposes the counter, and what makes
-the engine's scattered touches was not read.
+**When it ends.** [measured] The first hundred touches did get the usual read-around, a 256 KiB window at the
+end of their tensors. In both turns checked (Krea 2's two files), the card's walk had just entered one of
+those windows and carried on into the next tensor; read-ahead started again there (172 async read-aheads
+in that second, none before), stayed ahead, and about 900 hits later the count was back under 100, after
+which the file arrived at link speed. [inferred] So how long a load crawls depends on the order the engine
+loads tensors in, not on the file's size: Krea 2's text encoder crawled 249 s, its DiT 263 s, H3's text
+encoder 25 minutes and its DiT 19.
 
-**What helps today.** What was read stays in memory, and a copy on msa2's own disk still runs at 278 MiB/s
-in this state [measured on a temp file] (`app/imagegen/README.md`, *Making one model fast again*).
+**Why it is the kernel.** [read] `0b9c0aeba938` and `9b0fcac3cfe7` (`mm/filemap.c`, in 7.2, 7.3, 7.4-rc1 and
+master, not in 7.1 or at 6.18.y's tip) count only the faulting page as a hit and no longer the
+read-around's own retry, so above 100 misses `do_sync_mmap_readahead` returns before reading ahead. Their
+author meant sparse access to switch read-around off (the RFC: 223 GiB read for 1 % random access of a
+20 GiB file) and tested random, stride and sequential access each on a fresh cache, never sparse access
+followed by sequential on one open file. [measured] A 115-line C program with no card, no PyTorch and no
+NFS: 16,384 major faults for a 64 MiB read after 2,000 sparse touches on msa2 (7.3.1) and NixMain
+(7.2.14-zen), one on nixci (6.18.60). Not done: one machine on both lines, and a revert of the two commits.
+No report of it on linux-mm or regressions up to 2026-11-03 (subjects read over NNTP).
+
+**What helps.** [measured on msa2 over NFS, the program after a sparse pass] `madvise(MADV_SEQUENTIAL)` on the
+mapping 52 MiB/s, a new open of the file 96, and `MADV_WILLNEED` or `POSIX_FADV_WILLNEED` nothing (each
+brings in only 1 MiB). [measured] Reading the files sequentially first, then the prompt: Krea 2's three
+files in 175 s at 107 MB/s, then the picture in 38 s, with no counter past 100 — 213 s in all. A copy on
+msa2's own disk runs at 278 MiB/s in the tripped state (temp file, 11-02; `app/imagegen/README.md`,
+*Making one model fast again*). The tools these numbers came from are in `app/imagegen/tools/readahead/`.
+
+**Open.** [measured 2026-11-03] While those files were read with 42 GiB free and no limit on the reading
+cgroup, msa2 reclaimed the first-read file's pages as it went (5.24 → 3.0 GB), and a re-read left 3.77 GB.
+Unread why; it bears on how long a model stays warm on this box.
 
 ## PyTorch on this card: use a vendor image, not nixpkgs (2026-09-07)
 
