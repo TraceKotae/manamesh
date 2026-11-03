@@ -56,6 +56,9 @@ Measured: Krea 2's three files read first with `dd`, then the same prompt, 213 s
 - A read that turns out to be unneeded still costs the link and the NAS until its prompt ends.
 - The read's pages count against the engine's 72 GB like the pages ComfyUI's own load would bring in;
   they come in sooner.
+- A model whose files and working memory together outgrow msa2 gets most of its time back, not all of
+  it. MiniMax H3's first clip took about what it did on 6.18 and its next one two minutes longer,
+  because part of what the reader brings in is dropped again before ComfyUI reaches it (Measurements).
 - If a fix to the kernel lands, the reader should cost nothing: ComfyUI and the reader then want the
   same pages, and the NAS sends each once `[inferred]`. Whether to keep it then is a later call.
 
@@ -85,20 +88,35 @@ The seven routes laid out for Daniel on 2026-11-03, with what each would buy
 ## Measurements
 
 On msa2, kernel 7.3.1, 2026-11-03. The rows marked *bench* ran this supervisor on the real card from
-`app/imagegen/tools/bench/`, before the merge. Krea 2's three files (18.6 GB) were dropped from memory
-before each cold run, and each row is one run.
+`app/imagegen/tools/bench/`, before the merge; the rows marked *door* went through
+`imagegen.manamesh.org` after it landed. Each model's files were dropped from memory before each cold
+run, and each row is one run.
 
-| Krea 2 Turbo, one picture | Run to picture | The read |
+| Krea 2 Turbo, one picture (18.6 GB) | Run to picture | The read |
 |---|---|---|
 | 6.18, cold, through the door (2026-10-13) | 239 s | — |
 | 7.3.1, cold, nothing read first (session 6) | 700 s | — |
 | 7.3.1, cold, the files read first with `dd`, then the prompt (session 6) | 213 s in all | 175 s |
-| **7.3.1, cold, the reader beside it** (bench) | **190.0 s** | 18.6 GB in 177.1 s |
-| the same, warm (bench) | 11.1 s | 0.6 s, from memory |
-| the self-test, cold: first run, then second (bench) | 184.2 s, then 21.9 s, `identical`, the reference | 178.5 s, then 0.6 s |
+| **7.3.1, cold, the reader beside it** (bench / door) | **190.0 s / 190.4 s** | 18.6 GB in 177.1 s / 178.0 s |
+| the same, warm (bench / door) | 11.1 s / 11.0 s | 0.6 s, from memory |
+| the self-test, cold: first run, then second (bench / door) | 184.2 s then 21.9 s / 184.7 s then 22.0 s, `identical`, the reference | 178.5 s / 178.6 s |
 
-The reader took the VAE in 2.5 s, the text encoder in 49.9 s and the model in 124.7 s. ComfyUI's text
-encoding ended 2 s after the encoder's file was in, and its sampler 12 s after the model's. The
-failure fired on the same bench: an unreadable stand-in for the VAE in the NVMe folder, which ComfyUI
+| MiniMax H3, `h3-t2v`, a 5 s clip (55.9 GB) | 6.18 (2026-10-13) | 7.3.1, nothing read first (session 6) | **7.3.1, the reader beside it** (door) |
+|---|---|---|---|
+| the first clip, cold | 12 min 38 s | 54 min 17 s | **13 min 26 s**, the read 591 s |
+| the next clip | 10 min 42 s | — | **12 min 58 s**, the read 477 s |
+
+For Krea 2 the reader took the VAE in 2.5 s, the text encoder in 49.9 s and the model in 124.7 s, and
+ComfyUI kept pace with it: its text encoding ended 2 s after the encoder's file was in, its sampler 12 s
+after the model's. H3 does not fit: its working memory peaked at 58 GB beside its 56 GB of files, and
+with the rest of msa2 that is more than the box's 91 GB. So part of what the reader brought in was
+dropped again before ComfyUI reached it — the model's file fell from 20.7 GB in memory to 13 within half
+a minute in the first clip, and was dropped while it was still being read in the second — while the
+engine's own 72 GB was never reached (`memory.events`: `high` and `max` 0). In the second clip ComfyUI
+still held the VAEs and went to the text encoder first, while the reader spent 92 s re-reading the
+5.2 GB video VAE: the order costs there what it saves in a first clip, where ComfyUI's VAE loader runs
+first.
+
+The failure fired on the bench: an unreadable stand-in for the VAE in the NVMe folder, which ComfyUI
 and the reader both look at first, made the receipt `failed` with `PermissionError` and the path. The
 other two files were still read, and the prompt rendered in 11.0 s.

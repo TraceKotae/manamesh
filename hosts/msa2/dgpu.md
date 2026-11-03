@@ -305,14 +305,22 @@ files in 175 s at 107 MB/s, then the picture in 38 s, with no counter past 100 �
 msa2's own disk runs at 278 MiB/s in the tripped state (temp file, 11-02; `app/imagegen/README.md`,
 *Making one model fast again*). The tools these numbers came from are in `app/imagegen/tools/readahead/`.
 **What runs now** (ADR-0098): the supervisor reads a prompt's files sequentially *beside* the prompt,
-which goes to ComfyUI at once. [measured 2026-11-03, the bench, Krea 2 cold] 190 s to the picture: the
-read took 18.6 GB in 177 s (~105 MB/s, the VAE, the text encoder and the model in that order), and
-ComfyUI's text encoding ended 2 s after its file was in, its sampler 12 s after the model's. The
-self-test's first render took 184 s cold.
+which goes to ComfyUI at once. [measured 2026-11-03, Krea 2 cold, on the bench and again through the
+door] 190 s to the picture: the read took 18.6 GB in 177 s (~105 MB/s, the VAE, the text encoder and the
+model in that order), and ComfyUI's text encoding ended 2 s after its file was in, its sampler 12 s after
+the model's. The self-test's first render took 185 s cold. MiniMax H3 through the door: its first clip
+cold 13 min 26 s, the next 12 min 58 s (6.18: 12 min 38 s and 10 min 42 s), each read of its 55.9 GB
+taking 591 and 477 s — H3 gets most of its time back, not all (*Open*, below).
 
 **Open.** [measured 2026-11-03] While those files were read with 42 GiB free and no limit on the reading
 cgroup, msa2 reclaimed the first-read file's pages as it went (5.24 → 3.0 GB), and a re-read left 3.77 GB.
-Unread why; it bears on how long a model stays warm on this box.
+Unread why; it bears on how long a model stays warm on this box. [measured 2026-11-03, H3 through the
+door, every 10 s] The same happens to H3's files, and there the reason is plain: H3's working memory
+peaked at 58 GB beside its 56 GB of files, which with the rest of the box is more than msa2's 91 GB. The
+engine's own 72 GB was never reached (`memory.events` `high` and `max` 0) while the model's file fell
+from 20.7 GB in memory to 13 within half a minute of being read. So it is the box's memory, not the
+pod's limit, that sends a large model back to the NAS. [inferred] Pages the reader read once are the
+coldest kind under msa2's MGLRU (`lru_gen` on) and go first, before pages ComfyUI's mapping touched.
 
 ## PyTorch on this card: use a vendor image, not nixpkgs (2026-09-07)
 
