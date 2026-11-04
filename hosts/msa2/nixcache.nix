@@ -56,6 +56,9 @@
 let
   cfg = config.manamesh.nixcache;
   root = "/var/lib/nixcache";
+  # The estate's bounded wait (modules/deploy-pull/forge-retry.sh), for the builder's reads of a
+  # target's repo: below, in buildTarget.
+  forgeRetry = import ../../modules/deploy-pull/retry-lib.nix { inherit pkgs; };
 
   # The build-target registry (the games-control allowlist shape): one entry per fleet
   # machine msa2 pre-builds. Adding one = an entry here + its read-only credential in
@@ -258,7 +261,14 @@ let
       git config --global --add safe.directory "$src" 2>/dev/null || true
       git -C "$src" remote set-url origin "$url"
 
-      remote_sha=$(git "''${auth[@]}" -C "$src" ls-remote origin "refs/heads/$branch" | cut -f1)
+      # ⭐ A READ OF THE REPO WAITS OUT A DARK FORGE ([[nixcache-summon-forge-away]]). A summon comes
+      # with a Pi round's landings, and forgepi's own reboots the forge for ~4 min: an ls-remote
+      # inside it latched the target failed, hosts_msa2 counted nixcache-summon's failed unit, and
+      # the row stayed red until a hand re-ran the summon — in each Pi round of 10-26, 10-27 and
+      # 10-31, once with the forge up (a blip). A summon has no next tick, so the read waits here:
+      # forge_retry's 16 × 30 s, the bound the hosts' pulls wait a dark forge (Daniel, 2026-08-28).
+      # Past it the target still fails by name, as before.
+      remote_sha=$(forge_retry "$name ls-remote" git "''${auth[@]}" -C "$src" ls-remote origin "refs/heads/$branch" | cut -f1)
       [ -n "$remote_sha" ] || { fail "$name" - "ls-remote failed (offline? credential revoked?)"; exit 0; }
 
       built=$(cat "$ROOT/state/$name.rev" 2>/dev/null || echo "")
@@ -270,7 +280,7 @@ let
         exit 0
       fi
 
-      git "''${auth[@]}" -C "$src" fetch --force origin "$branch" || { fail "$name" "$remote_sha" "fetch failed"; exit 0; }
+      forge_retry "$name fetch" git "''${auth[@]}" -C "$src" fetch --force origin "$branch" || { fail "$name" "$remote_sha" "fetch failed"; exit 0; }
       git -C "$src" checkout --force --detach "$remote_sha" || { fail "$name" "$remote_sha" "checkout failed"; exit 0; }
 
       log "$name: building $remote_sha ($attr) [lane: ${if t.dispatch or false then "buildpi-native" else "local"}${lib.optionalString (!(t.dispatch or false)) ", cores: ${toString localBuildCores}"}]"
@@ -413,6 +423,10 @@ in
         ROOT=${root}
         mkdir -p "$ROOT/src" "$ROOT/roots" "$ROOT/state"
         log() { echo "[nixcache-build] $*"; }
+        # forge_retry, for each target's ls-remote and fetch (buildTarget). Its lines go to stderr
+        # under this tag, so the captured sha stays clean.
+        . ${forgeRetry}/forge-retry.sh
+        export FORGE_RETRY_TAG=nixcache-build
 
         # Persistent-failure marker: <rev> <first-failure-epoch> <reason>. The FIRST
         # failure stamps the time and later ticks keep that stamp, so the marker's age is

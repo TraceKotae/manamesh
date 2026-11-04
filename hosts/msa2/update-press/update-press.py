@@ -179,6 +179,24 @@ KOPIA_ADDR = urllib.parse.urlparse(KOPIA_SERVER).hostname or "100.94.4.51"
 DEPLOY_STATE_DIR = os.environ.get("DEPLOY_STATE_DIR", "/var/lib/manamesh/state")
 GATUS_API = os.environ.get("GATUS_API", "http://100.94.182.150:8080/api/v1")
 
+# --- the press's note ([[forgepi-self-update-round-retry]], ADR-0073's amendment of 2026-11-04) ---
+# The ladder stops msa2's GitLab, and the boxes whose own config lives there poll it every 15
+# minutes (forgepi, nixci: `press_note` in update-press.nix's SIBLINGS). A tick inside the absence
+# failed its unit and paged, on every press since 2026-08-26, and 6-gatus then waited on the two rows
+# the press had caused itself. Their quick red stays — it is the one alarm for a box cut off from a
+# source that is fine — and the press says when it is the cause (Daniel, 2026-11-04): a note on the
+# branch NOTE_BRANCH of each such repo, written when the merge has landed, read by the box only while
+# its source does not answer (estate-lib's press-note.nix spells the branch and the file once, for
+# the reader and for this writer), and deleted once GitLab answers again. Its expiry is for a run
+# that dies on the way. The numbers are update-press.nix's: the note's life, how long the ladder
+# waits for every box to have fetched it, and what must be left of it when the ladder starts.
+NOTE_BRANCH = os.environ.get("PRESS_NOTE_BRANCH", "")
+NOTE_FILE = os.environ.get("PRESS_NOTE_FILE", "")
+NOTE_LIFE_S = int(os.environ.get("PRESS_NOTE_LIFE") or 0)
+NOTE_DELIVERY_S = int(os.environ.get("PRESS_NOTE_DELIVERY") or 0)
+NOTE_MIN_LEFT_S = int(os.environ.get("PRESS_NOTE_MIN_LEFT") or 0)
+NOTE_GIT_TIMEOUT_S = 60  # a push to a GitLab that has gone dark must end, never hang the run
+
 # --- the sibling resolve (MR 4; six repos since [[press-six-repo-resolve]]) ---
 # Each sibling entry (baked by hosts/msa2/update-press.nix): name, api (WHICH GitLab —
 # two exist, and the host is set per repo, never trusted from a default), project,
@@ -390,6 +408,7 @@ LADDER = (
     {"id": "4-merge", "name": "merge", "ph": "land", "say": "the merge"},
     {"id": "4-staged", "name": "staged", "ph": "land", "say": "staging the hosts"},
     {"id": "4-siblings", "name": "siblings", "ph": "land", "say": "the sibling merges"},
+    {"id": "4-note", "name": "note", "ph": "land", "say": "the boxes reading the press's note"},
     {"id": "5.1-wallpi", "name": "wallpi", "ph": "the wave", "say": "wallpi"},
     {"id": "5.2-stop-pods", "name": "stop", "ph": "the wave", "say": "stopping the pods",
      "down": True},
@@ -429,7 +448,10 @@ _state = {"schema": "update-press/v3", "started": None, "updated": None,
           "gitlab": None,
           # The estate-lib commit manamesh locks, which every sibling is held to, and who
           # imports it ([[press-runs-itself]] #35, ADR-0096's amendment).
-          "estate_lib": None}
+          "estate_lib": None,
+          # The press's note to the boxes whose source the ladder stops: when it was written,
+          # until when it holds, each repo's outcome, and when it was deleted (write_note).
+          "note": None}
 # The state before anything touched it — a crash that is a new press's first record starts
 # from this, never from whatever a self-test left in memory (write_crash).
 _STATE_BLANK = json.dumps(_state)
@@ -726,6 +748,16 @@ def red(point: str, reason: str, cancelled: bool = False) -> "NoReturn":
     ntfy("%s %s at point %s: %s%s" % (what, verdict.upper(), point, reason,
                                       " — Pi MRs left open, unmerged: %s" % ", ".join(left)
                                       if left else ""))
+    # A run that ends here deletes the press's note on the way out, after the page: where
+    # GitLab is up — before the ladder, or after it — the boxes stop reading it at once; where it
+    # is dark, the note lapses at its expiry, which is the guarantee this only shortens. Only the
+    # run that holds the record has a note to clear (a refused press reads the last run's).
+    if MODE != "pi-round" and _HOLDS_RECORD:
+        try:
+            clear_note(timeout=15)
+        except Exception as e:  # noqa: BLE001 — the red stands whatever the cleanup does
+            print("[update-press] the press's note was not deleted on the way out (%s); it "
+                  "lapses at its expiry" % _clip(e))
     sys.exit("update-press: %s at %s — %s" % (verdict, point, reason))
 
 
@@ -894,6 +926,14 @@ def preflight(token: str):
     # config error, and it refuses HERE — the one point every shape of the run passes
     # through, with nothing touched — not at 5.2 with the merge landed, or at 5.8 with
     # the estate stopped.
+    # The press's note: the boxes that read it are named in SIBLINGS, so the names it is written
+    # by must be baked beside them (update-press.nix, from estate-lib's press-note.nix).
+    readers = [r["name"] for r in note_siblings()]
+    if readers and not (NOTE_BRANCH and NOTE_FILE and NOTE_LIFE_S and NOTE_DELIVERY_S
+                        and NOTE_MIN_LEFT_S):
+        red("0-preflight", "%s read the press's note, and its branch, file or timings are not "
+            "baked (PRESS_NOTE_*) — hosts/msa2/update-press.nix takes them from estate-lib's "
+            "press-note.nix" % ", ".join(readers), cancelled=True)
     for u in (STOP_UNIT, SAFE_REBOOT_UNIT):
         if not u or _sctl("cat", u).returncode != 0:
             red("0-preflight", "the ladder's unit %r is not declared on this box — 5.2 "
@@ -4885,6 +4925,196 @@ def wave(point: str, host: str, addr: str, want_top: str):
         "needed" % (host, WAVE_MAX_S // 60))
 
 
+# --- point 4, its last station: the press's note (NOTE_BRANCH above) --------------------------------
+
+def note_siblings() -> list:
+    """The siblings whose box reads the press's note: update-press.nix marks them `press_note`,
+    because their repo lives on the GitLab the ladder stops."""
+    return [r for r in SIBLINGS if r.get("press_note")]
+
+
+def note_text(press: str, until: int) -> str:
+    """Pure (self-tested): the note as estate-lib's press-note.nix reads it. `press=` names the run
+    in the box's journal; `until=` is the unix second it stops holding."""
+    return "press=%s\nuntil=%d\n" % (press, until)
+
+
+def note_plan(written_s: int, until: int, now: int) -> tuple:
+    """Pure (self-tested): what 4-note does — ("go", 0), ("wait", seconds) or ("renew", 0). The
+    ladder starts once the note has been out NOTE_DELIVERY_S, a tick of every box that reads it
+    and that tick's fetch, and while NOTE_MIN_LEFT_S of it is left for the ladder and the restart.
+    A note the staging used up is written again, never stretched where it stands: a box holds the
+    note it fetched, so a longer one counts only once the boxes have had their tick."""
+    wait = max(0, written_s + NOTE_DELIVERY_S - now)
+    if until - (now + wait) < NOTE_MIN_LEFT_S:
+        return ("renew", 0)
+    return ("wait", wait) if wait else ("go", 0)
+
+
+def _hms(epoch: int) -> str:
+    return datetime.fromtimestamp(epoch, timezone.utc).strftime("%H:%M:%SZ")
+
+
+def _clip(e, n: int = 200) -> str:
+    """An error's last line, bounded: sized for the sentence it goes into."""
+    lines = str(e).strip().splitlines()
+    return (lines[-1] if lines else type(e).__name__)[:n]
+
+
+def note_summary(n) -> str:
+    """Pure (self-tested): the note in one clause, for its station and the receipt."""
+    if not n:
+        return "no box reads the press's note"
+    repos = n.get("repos") or {}
+    reached = sorted(k for k, v in repos.items() if not v.startswith("not reached"))
+    missed = sorted(k for k, v in repos.items() if v.startswith("not reached"))
+    s = ("the press's note went to %s at %s, until %s" % (", ".join(reached), _hms(n["written_s"]),
+                                                        _hms(n["until"]))
+         if reached else "the press's note reached no box")
+    if missed:
+        s += "; it did not reach %s (%s) — that box fails during the ladder, as before" % (
+            ", ".join(missed), "; ".join(repos[k][len("not reached: "):] for k in missed))
+    if n.get("cleared"):
+        s += "; deleted %s" % n["cleared"][11:19] + "Z"
+    elif any(v == "written" for v in repos.values()) and n.get("clear_errors"):
+        s += "; still out, to lapse at %s: %s" % (_hms(n["until"]), "; ".join(
+            "%s: %s" % kv for kv in sorted(n["clear_errors"].items())))
+    return s
+
+
+def note_receipt(st: dict) -> str:
+    """Pure (self-tested): the receipt's clause for the note, in the rebase_note mold — leading
+    space, trailing period — and empty when no box reads one."""
+    n = (st or {}).get("note")
+    if not n:
+        return ""
+    s = note_summary(n)
+    return " " + s[0].upper() + s[1:] + "."
+
+
+def _note_git(repo: dict, *args, data: str = None, cred: bool = False,
+              timeout: int = NOTE_GIT_TIMEOUT_S) -> str:
+    """git in a sibling's press workspace, for the note: stdout back, bounded, never prompting, and
+    a failure raised with git's own last words — the caller records it against that repo."""
+    cmd = ["git"]
+    if cred:
+        cmd += ["-c", "credential.helper=%s" % _cred_helper(repo["token_file"])]
+    p = subprocess.run(cmd + list(args), input=data, capture_output=True, text=True,
+                       cwd=repo["workdir"], timeout=timeout,
+                       env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+    if p.returncode != 0:
+        raise RuntimeError("git %s: rc=%d %s" % (" ".join(args)[:60], p.returncode,
+                                                 _clip(p.stderr or p.stdout or "")))
+    return p.stdout.strip()
+
+
+def write_note(repo: dict, text: str, timeout: int = NOTE_GIT_TIMEOUT_S):
+    """The note on NOTE_BRANCH of one sibling's repo: an orphan commit holding NOTE_FILE alone,
+    force-pushed. No CI file is in its tree, so the push starts no pipeline. Raises on any failure."""
+    if not os.path.isdir(os.path.join(repo["workdir"], ".git")):
+        raise RuntimeError("no press workspace at %s" % repo["workdir"])
+    blob = _note_git(repo, "hash-object", "-w", "--stdin", data=text, timeout=timeout)
+    tree = _note_git(repo, "mktree", data="100644 blob %s\t%s\n" % (blob, NOTE_FILE),
+                     timeout=timeout)
+    commit = _note_git(repo, "-c", "user.name=manamesh update-press",
+                       "-c", "user.email=update-press@manamesh.org", "commit-tree", tree,
+                       "-m", "the press's note: " + " ".join(text.split()), timeout=timeout)
+    _note_git(repo, "push", "--force", "origin", "%s:refs/heads/%s" % (commit, NOTE_BRANCH),
+              cred=True, timeout=timeout)
+
+
+def delete_note(repo: dict, timeout: int = NOTE_GIT_TIMEOUT_S) -> str:
+    """NOTE_BRANCH deleted from one sibling's repo: "deleted", or "absent" when it was not there —
+    asked first, because a delete of a ref that is not there exits 0 with a bare warning (git 2.54
+    into a local repo, read 2026-11-04). Raises on anything else."""
+    ref = "refs/heads/%s" % NOTE_BRANCH
+    if not _note_git(repo, "ls-remote", "origin", ref, cred=True, timeout=timeout):
+        return "absent"
+    _note_git(repo, "push", "origin", ":" + ref, cred=True, timeout=timeout)
+    return "deleted"
+
+
+def announce_note():
+    """The note's write, orchestrate's first act once the ladder may run: to every sibling whose box
+    reads it. A repo it does not reach is recorded and the run goes on — that box fails during the
+    ladder as it always did, and the receipt says so: the note buys quiet, never safety."""
+    sibs = note_siblings()
+    if not sibs:
+        return
+    now = int(time.time())
+    until = now + NOTE_LIFE_S
+    text = note_text("update-press %s" % (_state.get("started") or _now()), until)
+    repos = {}
+    for r in sibs:
+        try:
+            write_note(r, text)
+            repos[r["name"]] = "written"
+        except Exception as e:  # noqa: BLE001 — every failure is the one outcome: not reached
+            repos[r["name"]] = "not reached: %s" % _clip(e)
+    _state["note"] = {"written": _now(), "written_s": now, "until": until, "repos": repos,
+                      "cleared": None}
+    _flush()
+    print("[update-press]%s %s" % (" [self-test]" if SELF_TEST else "",
+                                   note_summary(_state["note"])))
+
+
+def clear_note(timeout: int = NOTE_GIT_TIMEOUT_S) -> bool:
+    """The note deleted from every repo it reached: True once none is left out there, or none was
+    written. A delete that fails is recorded and tried again at the next call; until then that
+    box's note runs to its expiry."""
+    n = _state.get("note")
+    if not n or n.get("cleared"):
+        return True
+    left = []
+    for r in note_siblings():
+        if n["repos"].get(r["name"]) != "written":
+            continue
+        try:
+            n["repos"][r["name"]] = delete_note(r, timeout=timeout)
+            (n.get("clear_errors") or {}).pop(r["name"], None)
+        except Exception as e:  # noqa: BLE001 — recorded; the expiry still ends it
+            n.setdefault("clear_errors", {})[r["name"]] = _clip(e)
+            left.append(r["name"])
+    if not left:
+        n["cleared"] = _now()
+    _flush()
+    return not left
+
+
+def note_wait():
+    """Station 4-note: the ladder starts no sooner than NOTE_DELIVERY_S after the note was written,
+    and with NOTE_MIN_LEFT_S of it left. A note the staging used up is written again and waited for
+    again — once: a fresh note can only wait and then go (update-press.nix asserts the numbers)."""
+    verb, wait = "go", 0
+    for _ in range(2):
+        n = _state.get("note")
+        if not n:
+            write_state("4-note", "no box reads the press's note", skip=True)
+            return
+        if not any(v == "written" for v in n["repos"].values()):
+            write_state("4-note", "%s — the ladder goes on without it" % note_summary(n),
+                        skip=True)
+            return
+        now = int(time.time())
+        verb, wait = note_plan(n["written_s"], n["until"], now)
+        if verb != "renew":
+            break
+        write_state("4-note", "%s — too little of it is left for the ladder: writing it again"
+                    % note_summary(n))
+        announce_note()
+    n = _state["note"]
+    if verb == "renew":
+        write_state("4-note", "%s — it cannot hold for the ladder (life %d s, %d s of it needed after "
+                    "a %d s wait); the ladder goes on, and a box may fail during it as before"
+                    % (note_summary(n), NOTE_LIFE_S, NOTE_MIN_LEFT_S, NOTE_DELIVERY_S))
+        return
+    if verb == "wait":
+        write_state("4-note", "%s — the ladder waits until %s, so every box has fetched it"
+                    % (note_summary(n), _hms(int(time.time()) + wait)))
+        time.sleep(wait)
+    write_state("4-note", "%s — every box has had its tick to fetch it" % note_summary(n))
+
+
 def orchestrate(landed: str, expect_stage: bool = True, after_staged=None):
     """Points 5.1-5.8. Serial, every step named in state (hoststats relays it),
     ntfy at the moments the wall cannot show. after_staged: the sibling merges
@@ -4900,9 +5130,14 @@ def orchestrate(landed: str, expect_stage: bool = True, after_staged=None):
     # The drill's refusal and its announcement moved to point 0 on 2026-09-05
     # (`announce_drill`) — a gate at 5-config is three points too late for a seam that
     # acts at point 2, and a typo'd name had already opened and merged an MR by here.
+    # The press's note goes out now, while the hosts stage, so its delivery wait at 4-note
+    # overlaps the staging ([[forgepi-self-update-round-retry]]). Every shape of the run that
+    # reaches the ladder passes through here, the sibling-only run's staged debt included.
+    announce_note()
     staged_top = wait_staged(landed, expect_stage)
     if after_staged:
         after_staged()
+    note_wait()
     ntfy("update run: %s staged on msa2+nas+kopia, nothing activated. Starting the "
          "ladder: pods stop, backups, reboot waves. Gatus red storm expected and "
          "accepted (no mute — Daniel 2026-08-18). %s"
@@ -5353,6 +5588,9 @@ def resume():
     deadline = time.monotonic() + RESUME_GATUS_MAX_S
     reds = ["not-yet-queried"]
     while time.monotonic() < deadline:
+        # The press's note goes as soon as GitLab answers again: a delete into a GitLab still
+        # booting fails fast (502) and is tried again on the next pass ([[forgepi-self-update-round-retry]]).
+        clear_note(timeout=30)
         try:
             reds = gatus_red_endpoints()
         except Exception as e:  # noqa: BLE001 — the read is retried to the deadline
@@ -5364,18 +5602,19 @@ def resume():
     if reds:
         red("6-gatus", "estate not green within %d min — still red: %s"
             % (RESUME_GATUS_MAX_S // 60, ", ".join(sorted(map(str, reds))[:12])))
+    clear_note(timeout=30)
     write_state("6-done", "round 1 green — x86 landed, estate green. %s. %s. %s. %s. %s%s%s"
                 % (gitlab_summary(), recipes_summary(), images_summary(),
                    sources_summary(), sibling_summary(),
                    rebase_note(_state) + forge_wait_note(_state, "4"),
-                   reboot_note(_state) + downloads_note(_state)),
+                   reboot_note(_state) + downloads_note(_state) + note_receipt(_state)),
                 verdict="green")
     ntfy("update round 1 COMPLETE: %s activated on msa2/nas/kopia — backups taken, "
          "nas/kopia/msa2 rebooted, pods up, Gatus green. %s. %s. %s. %s. %s.%s%s %s%s"
          % (landed[:8], gitlab_summary(), recipes_summary(), images_summary(),
             sources_summary(), sibling_summary(),
             rebase_note(_state) + forge_wait_note(_state, "4"),
-            reboot_note(_state) + downloads_note(_state),
+            reboot_note(_state) + downloads_note(_state) + note_receipt(_state),
             st.get("mr") or "",
             " Round 2 (the Pi round) starts now: %s." % ", ".join(gated_pis())
             if gated_pis() else ""))
@@ -9747,6 +9986,121 @@ def _self_test():
         _state.clear()
         _state.update(snapshot)
 
+    # The press's note ([[forgepi-self-update-round-retry]]): what it says, when the ladder may go,
+    # its clause, its station's three endings, and a real write and delete against a repo in a
+    # scratch directory — the branch holds the note alone in an orphan commit, a second delete finds
+    # it gone, and a remote that is not there raises for the caller to record.
+    check("the note: its branch and file are baked from estate-lib's press-note.nix",
+          bool(NOTE_BRANCH and NOTE_FILE), True)
+    check("note_text: press= names the run, until= the second it lapses",
+          note_text("update-press 2026-11-05T18:00:00Z", 1800000000),
+          "press=update-press 2026-11-05T18:00:00Z\nuntil=1800000000\n")
+    real_note_timing = (NOTE_LIFE_S, NOTE_DELIVERY_S, NOTE_MIN_LEFT_S)
+    real_note_sibs, real_note_sleep = SIBLINGS, time.sleep
+    note_snapshot = json.dumps(_state)
+    globals().update(NOTE_LIFE_S=5400, NOTE_DELIVERY_S=960, NOTE_MIN_LEFT_S=3600)
+    try:
+        w = 1800000000
+        check("note_plan: just written → the boxes' tick first", note_plan(w, w + 5400, w),
+              ("wait", 960))
+        check("note_plan: out a tick, life enough → go", note_plan(w, w + 5400, w + 960), ("go", 0))
+        check("note_plan: the staging took 20 min → go at once", note_plan(w, w + 5400, w + 1200),
+              ("go", 0))
+        check("note_plan: the staging took 45 min, 45 of the 60 needed left → written again",
+              note_plan(w, w + 5400, w + 2700), ("renew", 0))
+        check("note_plan: enough now, not after the wait → written again",
+              note_plan(w, w + 4200, w + 300), ("renew", 0))
+        check("note_plan: a note written again can only wait, then go",
+              note_plan(w + 2700, w + 2700 + 5400, w + 2700), ("wait", 960))
+        n = {"written": "2026-11-05T18:00:00Z", "written_s": w, "until": w + 5400, "cleared": None,
+             "repos": {"nixci": "written", "forgepi": "not reached: git push: rc=128 refused"}}
+        check("note_summary: whom it reached, whom not and why", note_summary(n),
+              "the press's note went to nixci at 08:00:00Z, until 09:30:00Z; it did not reach "
+              "forgepi (git push: rc=128 refused) — that box fails during the ladder, as before")
+        n2 = dict(n, repos={"nixci": "deleted", "forgepi": "absent"},
+                  cleared="2026-11-05T18:41:07Z")
+        check("note_receipt: deleted, in the rebase_note mold", note_receipt({"note": n2}),
+              " The press's note went to forgepi, nixci at 08:00:00Z, until 09:30:00Z; deleted "
+              "18:41:07Z.")
+        n3 = dict(n, repos={"nixci": "written"}, clear_errors={"nixci": "git push: rc=128 502"})
+        check("note_summary: a delete that failed says the note runs to its expiry",
+              note_summary(n3), "the press's note went to nixci at 08:00:00Z, until 09:30:00Z; "
+              "still out, to lapse at 09:30:00Z: nixci: git push: rc=128 502")
+        check("note_receipt: no box reads one → nothing", note_receipt({"note": None}), "")
+
+        slept = []
+        time.sleep = lambda s: slept.append(s)
+        now = int(time.time())
+        _state["note"] = {"written": "x", "written_s": now, "until": now + 5400,
+                          "repos": {"box": "written"}, "cleared": None}
+        note_wait()
+        check("note_wait: a fresh note → the ladder waits the boxes' tick, at its station",
+              (len(slept) == 1 and 955 <= slept[0] <= 960, _state["point"]), (True, "4-note"))
+        slept.clear()
+        _state["note"] = None
+        note_wait()
+        check("note_wait: no box reads a note → the station passed, no wait",
+              (slept, [a["st"] for a in _state["acts"] if a["id"] == "4-note"]), ([], ["skip"]))
+        globals()["SIBLINGS"] = []
+        _state["note"] = {"written": "x", "written_s": now - 2700, "until": now + 2700,
+                          "repos": {"box": "written"}, "cleared": None}
+        note_wait()
+        # No sibling to write to: the renewal finds the same used-up note, and the station says so.
+        check("note_wait: a note the staging used up is written again, and one that cannot hold "
+              "is said, with no wait", ("cannot hold for the ladder" in _state["detail"], slept),
+              (True, []))
+
+        with tempfile.TemporaryDirectory() as td:
+            def q(*a):
+                return subprocess.run(list(a), capture_output=True, text=True)
+            bare, wd = os.path.join(td, "up.git"), os.path.join(td, "box")
+            q("git", "init", "-q", "--bare", "-b", "main", bare)
+            q("git", "clone", "-q", bare, wd)
+            tok = os.path.join(td, "token")
+            with open(tok, "w") as f:
+                f.write("unused: a local remote asks no credential\n")
+            box = {"name": "box", "workdir": wd, "token_file": tok, "press_note": True}
+            globals()["SIBLINGS"] = [box, {"name": "other", "workdir": td}]
+            check("note_siblings: the boxes marked press_note alone",
+                  [r["name"] for r in note_siblings()], ["box"])
+            _state["note"] = None
+            announce_note()
+            n = _state.get("note") or {}
+            check("announce_note: written, and recorded", n.get("repos"), {"box": "written"})
+            ref = "refs/heads/" + NOTE_BRANCH
+            check("write_note: the note's branch holds the note alone",
+                  q("git", "-C", bare, "ls-tree", "--name-only", ref).stdout.split(), [NOTE_FILE])
+            check("write_note: an orphan commit, so no CI file and no pipeline",
+                  len(q("git", "-C", bare, "rev-list", "--parents", "-n", "1", ref).stdout.split()), 1)
+            body = q("git", "-C", bare, "show", "%s:%s" % (ref, NOTE_FILE)).stdout
+            check("write_note: the note as press-note.nix reads it",
+                  (body.startswith("press=update-press "), body.endswith("\nuntil=%d\n" % n["until"]),
+                   n["until"] - n["written_s"]), (True, True, 5400))
+            check("clear_note: deleted, and the run says so",
+                  (clear_note(), n["repos"], bool(n.get("cleared")),
+                   q("git", "-C", bare, "rev-parse", "-q", "--verify", ref).returncode),
+                  (True, {"box": "deleted"}, True, 1))
+            check("delete_note: a branch already gone → absent", delete_note(box), "absent")
+            q("git", "-C", wd, "remote", "set-url", "origin", os.path.join(td, "nowhere.git"))
+            try:
+                write_note(box, note_text("x", w))
+                got = "wrote"
+            except RuntimeError:
+                got = "raised"
+            check("write_note: a remote that is not there raises, for the caller to record", got,
+                  "raised")
+            _state["note"] = None
+            announce_note()
+            check("announce_note: a repo it cannot reach is recorded, and the run goes on",
+                  ((_state["note"] or {}).get("repos") or {}).get("box", "")[:12], "not reached:")
+    finally:
+        time.sleep = real_note_sleep
+        globals()["SIBLINGS"] = real_note_sibs
+        globals().update(zip(("NOTE_LIFE_S", "NOTE_DELIVERY_S", "NOTE_MIN_LEFT_S"),
+                             real_note_timing))
+        _state.clear()
+        _state.update(json.loads(note_snapshot))
+
     check("self-test: every block leaves the run state exactly as it found it",
           json.dumps(_state, sort_keys=True), state_at_start)
     check("self-test: it ends holding no record", _HOLDS_RECORD, False)
@@ -9789,7 +10143,7 @@ def _self_test():
           "machine incl. the false-landing trap and the reboot stages — rebooting/"
           "booted/committed/reverted, the per-box window, the loop seam — the "
           "defer-vs-red verdict, the "
-          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass) and its vendor-hold DRILL (the seam doctors one variable of one named sibling's lock and the REAL guard writes the hold, the same lock undrilled still passes, the caller's lock unmutated, no leak to another sibling or another drill, and a shape the seam cannot use is 'unavailable' rather than a silent pass), estate-lib in step (a lock's pin read, an input absent told from a lock unread, a copy that trails told from a source that moved and from a copy with other content, every repo on one commit passing, two commits, two contents or an unread lock refused with each repo's pin named — [[press-runs-itself]] #35), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), a merge that waits out a GitLab that is not answering (a refused connection and a booting front's 502 waited through, a lost reply read before anything is sent again, a merge at a head the press did not pin refused, the bound by name, an answer never waited on, the receipt clause per round; the gate and a re-gate reading it as unread to their green or their ceiling), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: counted from msa2's boot into the landing, a fresh green met, a fresh red failing it at the first read in the row's own words, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the release-line rider (lines read from the list and the smallest above taken, never N+2; the patch first, the wait named; a tag lagging a newer patch waits; a pre-release, a backwards tag and an unreadable list held by name; the trackedTag line moved with the pins, and the next press taking the next step — [[press-release-lines]]), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched), the press's own PATH (every required tool carries its why, a missing one is named in declaration order, and the two INHERITED from prefetch-yarn-deps' branches are declared rather than assumed), that tool's MASKING (node noise and stack frames dropped, the Error line and object dump kept, the worker-race named with the way to see the cause, a different rm failure not mistaken for it, the excerpt bounded), the self-test's own journal marker, and the waits that follow progress (a download under the real follow tool keeps its code, stdout and stderr; a stall and a ceiling hold by a verdict-first reason and land in the receipt; a missing report is an error; the gate reds a failed job at the first poll, never an old head's, a blip the gate retries or an unreadable job list, stalls only when nothing runs anywhere, follows a runner busy elsewhere and a 2-h job, and keeps its ceiling; the Pi round's lane reading — stages, a blind snapshot, counters over the floor, a restarted fetch, an unread counter, and the builder's CPU inside one long derivation: its own floor, a build begun again, unread, the 2026-09-23 night replayed), the waits that read their failure (main's gate followed to `deploy`: a failed job reds at the first poll, a newer pipeline buries the one it superseded, a green gate whose push never shows reds, a stall and the ceiling; an unreadable wave host named with its reason and how long; 6-finalize reds a quarantine at the read that sees it, starts an idle pull once a minute at most and holds its bound over a running one), and the run record's one writer (a crash marks the run it belongs to or leaves the record alone, a refused press writes nothing, the self-test leaves the state as it found it and holds no record)"
+          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass) and its vendor-hold DRILL (the seam doctors one variable of one named sibling's lock and the REAL guard writes the hold, the same lock undrilled still passes, the caller's lock unmutated, no leak to another sibling or another drill, and a shape the seam cannot use is 'unavailable' rather than a silent pass), estate-lib in step (a lock's pin read, an input absent told from a lock unread, a copy that trails told from a source that moved and from a copy with other content, every repo on one commit passing, two commits, two contents or an unread lock refused with each repo's pin named — [[press-runs-itself]] #35), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), a merge that waits out a GitLab that is not answering (a refused connection and a booting front's 502 waited through, a lost reply read before anything is sent again, a merge at a head the press did not pin refused, the bound by name, an answer never waited on, the receipt clause per round; the gate and a re-gate reading it as unread to their green or their ceiling), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: counted from msa2's boot into the landing, a fresh green met, a fresh red failing it at the first read in the row's own words, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the release-line rider (lines read from the list and the smallest above taken, never N+2; the patch first, the wait named; a tag lagging a newer patch waits; a pre-release, a backwards tag and an unreadable list held by name; the trackedTag line moved with the pins, and the next press taking the next step — [[press-release-lines]]), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched), the press's own PATH (every required tool carries its why, a missing one is named in declaration order, and the two INHERITED from prefetch-yarn-deps' branches are declared rather than assumed), that tool's MASKING (node noise and stack frames dropped, the Error line and object dump kept, the worker-race named with the way to see the cause, a different rm failure not mistaken for it, the excerpt bounded), the self-test's own journal marker, and the waits that follow progress (a download under the real follow tool keeps its code, stdout and stderr; a stall and a ceiling hold by a verdict-first reason and land in the receipt; a missing report is an error; the gate reds a failed job at the first poll, never an old head's, a blip the gate retries or an unreadable job list, stalls only when nothing runs anywhere, follows a runner busy elsewhere and a 2-h job, and keeps its ceiling; the Pi round's lane reading — stages, a blind snapshot, counters over the floor, a restarted fetch, an unread counter, and the builder's CPU inside one long derivation: its own floor, a build begun again, unread, the 2026-09-23 night replayed), the waits that read their failure (main's gate followed to `deploy`: a failed job reds at the first poll, a newer pipeline buries the one it superseded, a green gate whose push never shows reds, a stall and the ceiling; an unreadable wave host named with its reason and how long; 6-finalize reds a quarantine at the read that sees it, starts an idle pull once a minute at most and holds its bound over a running one), the press's note (its text; the ladder's plan — wait, go, written again; its clause; 4-note's three endings; a real write and delete in a scratch repo, the note alone in an orphan commit, a second delete finding it gone, a remote that is not there recorded and the run going on — [[forgepi-self-update-round-retry]]), and and the run record's one writer (a crash marks the run it belongs to or leaves the record alone, a refused press writes nothing, the self-test leaves the state as it found it and holds no record)"
           % (ran["n"], ran["n"]))
 
 

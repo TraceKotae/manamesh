@@ -1178,6 +1178,18 @@ clone from msa2's GitLab while it came back from the press's reboot; the next pu
 and the press ended red at 21:42 with the landing complete and the Pi round never started. A
 re-press finished the work ([[press-gatus-push-rows]]).
 
+**The press tells forgepi and nixci it is taking msa2's GitLab away** (ADR-0073's amendment of
+2026-11-04, [[forgepi-self-update-round-retry]]). Both pull their own config from msa2's GitLab every
+15 minutes, and the ladder stops it for about 14. When the merge lands the press leaves a note on
+each box's repo — the branch `press-note/away`, written as estate-lib's `press-note.nix` reads it —
+and the station `4-note` holds the ladder until every box has had a tick to fetch it: 16 minutes
+after the note, mostly inside the staging. The press deletes it at `6-gatus`, once GitLab answers.
+Meanwhile a box whose fetch fails defers only while gitlab.manamesh.org does not answer and that
+note holds — 90 minutes at most — and its journal says `DEFER: … the press (…) said it is away until
+…`; any other failure reds `hosts_forgepi` or `hosts_nixci` at once, as before. The receipt names
+whom the note reached and when it was deleted; a box it did not reach fails during the ladder as it
+always did.
+
 Converge-window reds are **load, not outage**: a box switching its own generation
 starves its publisher (watchpi's measured worst case: 7m38s converge on 1 GB, Gatus
 starved, multi-row red storm, self-cleared), and heartbeat rows lapse during the

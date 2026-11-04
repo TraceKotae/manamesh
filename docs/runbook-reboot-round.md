@@ -157,8 +157,9 @@ reboots 21:53–21:58 UTC, finalize complete 22:03, ~10 min end to end).
   with no intervention (2026-08-15: failed 21:58:05, recovered 22:11:10). **Do not nudge
   it**, and do not read it as a forge outage: the forge is on forgepi and never goes down in
   a round — check `deploy_forge-gate-manamesh`, which stays green, before believing deploys
-  are paused. Widening that retry budget so the round stops producing a false host fault is
-  [[forgepi-self-update-round-retry]] — it ships in forgepi's own repo, not this one.
+  are paused. **A press no longer does this** (2026-11-04, [[forgepi-self-update-round-retry]]):
+  it leaves a note on forgepi's repo before its ladder, and the tick defers while the note holds
+  and msa2's GitLab is dark. A hand round like this one writes no note, so here the red stays.
 - ⚠ **`hosts_nixci` reds the same way, and it has NO retry at all** (found 2026-09-06 on the
   first live `manamesh-safe-stop poweroff`). `nixci-self-update.service` polls
   **`gitlab.manamesh.org` — msa2's GitLab** — every 15 minutes, and its 22:29:30Z tick landed
@@ -166,8 +167,9 @@ reboots 21:53–21:58 UTC, finalize complete 22:03, ~10 min end to end).
   `status=128`, failed in 73 ms. Where forgepi's unit at least retries 5 × 30 s, nixci's gives
   up on the first attempt, so it reds on a *shorter* msa2 gap than forgepi does. It cleared on
   its own at the next tick (22:44:08Z, 14 min) with no intervention — **do not nudge it**.
-  Widening it is the same fix as [[forgepi-self-update-round-retry]] and ships in **nixci's own
-  repo**, not this one.
+  Since 2026-11-04 nixci retries 5 × 30 s like forgepi, and a press's absence is announced to it
+  the same way ([[forgepi-self-update-round-retry]]); a hand round writes no note, so a tick inside
+  its ~4 min still reds.
 - ⚠ **`systemctl list-units "manamesh-pod-*" --state=running` reports ZERO on a perfectly
   healthy msa2.** The pod units are oneshot + `RemainAfterExit`, so their healthy state is
   `active (exited)` and the `running` filter matches none of them. Verify pods with

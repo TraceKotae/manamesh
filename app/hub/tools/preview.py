@@ -1857,6 +1857,7 @@ REEL_DETAIL = {
     "4-merge": "landed 29c95495, deploy advanced",
     "4-staged": "waiting for kopia on 29c95495",
     "4-siblings": "nixci merged; the Pi repos held for round 2",
+    "4-note": "the press's note went to forgepi, nixci at 22:14:02Z — the ladder waits until 22:30:02Z",
     "5.1-wallpi": "no wave — wallpi's MR waits for the Pi round",
     "5.2-stop-pods": "stopping 26 service units",
     "5.3-ntfy-backup": "ntfy backed up",

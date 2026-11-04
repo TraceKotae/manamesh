@@ -295,3 +295,31 @@ deltas from what is written above:
   *(2026-08-25: the Pis are **round 2** — merged and verified only after this ladder
   has certified green, by their own unit; ADR-0078's amendment of the same date,
   [[press-arch-round-split]].)*
+
+## Amendment (2026-11-04): the press says when it takes a box's source away
+
+The ladder stops msa2's GitLab for its backups and reboots msa2 — about 14 minutes — and forgepi
+and nixci pull their own config from it every 15. A tick inside that absence failed its unit, so
+both rows went red and paged on every press since 2026-08-26, and `6-gatus` waited on rows the press
+had caused itself ([[forgepi-self-update-round-retry]]; one of the two prerequisites above that gate
+the timer). Daniel weighed a box that waits out any outage up to a bound and chose instead: *"tell
+the units that a press is running"* — a bounded wait would hold back the one alarm for a box cut
+off from a source that is fine.
+
+- **The note.** When its merge has landed, the press leaves a note — `press=`, `until=` — on the
+  branch `press-note/away` of the repo of every box whose source the ladder stops (`press_note` in
+  `hosts/msa2/update-press.nix`), and deletes it at `6-gatus` once GitLab answers again; a run that
+  ends red deletes it on the way out where GitLab is up. The note lives 90 minutes, so a run that
+  dies leaves no lasting silence. It sits in the box's own repo, the press's existing write path and
+  the box's existing read path, so it asks no trust the repo did not have (Daniel, over a file the
+  press would write on each box by SSH).
+- **The station.** `4-note` holds the ladder until every reader has had a tick to fetch the note —
+  16 minutes after it went out, usually inside the staging — and until enough of it is left for
+  the ladder and the restart; a note the staging used up is written again.
+- **The reader** is estate-lib's `press-note.nix` (ADR-0096): a box defers only while its source
+  does not answer and the note it last fetched holds, and fails by name otherwise — as before. It
+  refuses a note more than two hours ahead, whatever wrote it.
+
+What it does not cover: a hand reboot round of msa2 (`docs/runbook-reboot-round.md`) writes no
+note, so there the two rows red as before.
+

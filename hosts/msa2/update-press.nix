@@ -54,9 +54,21 @@
 # 5.8 is `systemctl start --no-block` on the ONE shutdown unit (modules/safe-stop.nix),
 # whose receipt the resume tail reads back out of the journal by boot id. The unit
 # names and both bounds are in `pressEnv` below, from eval.
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, estate-lib, ... }:
 let
   cfg = config.manamesh.updatePress;
+
+  # The press's note ([[forgepi-self-update-round-retry]], ADR-0073's amendment of 2026-11-04): the
+  # ladder stops msa2's GitLab, and the boxes whose config lives there (`press_note` in SIBLINGS)
+  # read a note the press leaves on their repo instead of failing while it is away. estate-lib's
+  # press-note.nix spells the branch and the file once, for those readers and for this writer, and
+  # caps how far ahead a reader believes one. The numbers are the press's: the note lives 90 min,
+  # the ladder waits 16 for every reader's tick (they poll every 15) and their fetch, and starts
+  # only with 60 of it left — the ladder and the restart took 11 and about 15 on 2026-10-31.
+  pressNote = import "${estate-lib}/press-note.nix" { inherit pkgs; };
+  noteLifeS = 90 * 60;
+  noteDeliveryS = 16 * 60;
+  noteMinLeftS = 60 * 60;
 
   src = ./update-press;
 
@@ -144,6 +156,7 @@ let
     { nativeBuildInputs = [ pkgs.makeWrapper pkgs.python3 ]; } ''
       env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${unitPath} \
         RUNNER_KEYRING=${runnerKeyring} \
+        PRESS_NOTE_BRANCH=${pressNote.branch} PRESS_NOTE_FILE=${pressNote.file} \
         ${pkgs.python3}/bin/python3 ${src}/update-press.py --self-test
       install -Dm755 ${src}/update-press.py $out/bin/update-press
       wrapProgram $out/bin/update-press --prefix PATH : ${lib.makeBinPath pressTools}
@@ -237,6 +250,12 @@ let
     # writes it, the hub serves it as /api/host. One relay, one set of Pi pins, and a
     # verdict that IS what the wall shows.
     HOSTSTATS_FILE = "/var/lib/hoststats/latest.json";
+    # The press's note (pressNote above): its names from estate-lib, its timings from here.
+    PRESS_NOTE_BRANCH = pressNote.branch;
+    PRESS_NOTE_FILE = pressNote.file;
+    PRESS_NOTE_LIFE = toString noteLifeS;
+    PRESS_NOTE_DELIVERY = toString noteDeliveryS;
+    PRESS_NOTE_MIN_LEFT = toString noteMinLeftS;
     # Lazy credential helper (the deploy-pull idiom): git reads the helper's
     # stdout, so the token never enters argv or the environment — only the path
     # does. Any non-blank username works for a project access token over HTTPS.
@@ -285,6 +304,9 @@ let
         workdir = "/var/lib/manamesh-update/repos/nixci";
         update_inputs = [ ];
         arch = "x86_64";
+        # Its box pulls this repo from msa2's GitLab, which the ladder stops: the press leaves its
+        # note here, and nixci's self-update reads it (estate-lib's press-note.nix).
+        press_note = true;
         mr_note = "Full lock refresh (x86_64, Hydra-cached; nixci's own gate evals the toplevel; its ungated q15 self-update is the recorded accepted risk).";
       }
       {
@@ -310,6 +332,9 @@ let
         workdir = "/var/lib/manamesh-update/repos/forgepi";
         update_inputs = [ ];
         arch = "aarch64";
+        # Its box pulls this repo from msa2's GitLab, which the ladder stops: the press leaves its
+        # note here, and forgepi's self-update reads it (estate-lib's press-note.nix).
+        press_note = true;
         # Cut over 2026-08-22 (ADR-0078, the last on-box Pi — the alignment probe
         # and its PI_SUBSTITUTERS/PI_TRUSTED_KEYS machinery retired with this flip).
         lane = "prebuilt";
@@ -403,7 +428,15 @@ in
     # only be found at 5.2 or 5.8 — after the merge, with the estate half-stopped — so it
     # refuses here, at eval (the reaper-target mold). Point 0 re-checks the running
     # generation with `systemctl cat` for the same reason at the runtime end.
-    assertions = map (u: {
+    # The note's numbers hold together: a reader refuses one further ahead than estate-lib's cap,
+    # and a freshly written note must outlast the delivery wait with the ladder's share left —
+    # what lets 4-note write it again at most once (update-press.py's note_wait).
+    assertions = [{
+      assertion = noteLifeS <= pressNote.maxAheadS && noteDeliveryS + noteMinLeftS <= noteLifeS;
+      message = "update-press: the press's note lives ${toString noteLifeS} s — no more than "
+        + "estate-lib's cap of ${toString pressNote.maxAheadS} s, and at least the delivery wait "
+        + "(${toString noteDeliveryS} s) plus what the ladder needs left (${toString noteMinLeftS} s).";
+    }] ++ map (u: {
       assertion = config.systemd.services ? ${lib.removeSuffix ".service" u};
       message = "update-press: the ladder calls ${u}, which this host does not declare — "
         + "import modules/stop-pods.nix and modules/safe-stop.nix (5.2 and 5.8 are callers "
