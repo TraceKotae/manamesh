@@ -279,7 +279,7 @@ authentik-walk:
     name: ghcr.io/goauthentik/server:2026.8.5@sha256:602227a86455d6772e3d16b7d852713c4f864f40df5df894abd1285bb53979a5  # lockstep: app/authentik/image.nix
     entrypoint: [""]
   services:
-    - name: postgres:18-alpine@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5  # tracked: 18-alpine
+    - name: postgres:18-alpine@sha256:eaef288f54a90a909e49f0121d5d047a5e974e922699de4249625cf7cde34f36  # tracked: 18-alpine
       alias: db
   variables:
     # The scratch database's own login, in this job's own containers — nothing to keep secret.
