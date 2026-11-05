@@ -17,4 +17,18 @@
   # (docs/runbook-reboot-round.md) that reset lands on the generation before it, so a kernel that
   # panics needs nobody at the console.
   boot.kernelParams = [ "panic=10" "boot.panic_on_fail" ];
+
+  # A freeze resets the box too (ADR-0097, amendment 2026-11-05). systemd feeds the chipset's
+  # SP5100 TCO watchdog from the initrd on, so a kernel that stops scheduling is reset when the
+  # timer runs out, and behind one try it comes back on the generation before. A hard lockup, one
+  # CPU stuck with interrupts off, may leave PID 1 running on the others and the watchdog fed, so
+  # the NMI watchdog (on by default) panics instead, and panic=10 resets.
+  #
+  # 10 minutes, not seconds: PID 1 arms recording-ingest.path's watch on /tank, a hard NFS mount, at
+  # every reload, so while nas is away a reload can hold PID 1 inside NFS. A nas reboot must not
+  # reset msa2; a freeze still ends in minutes rather than when someone walks to the box.
+  boot.initrd.kernelModules = [ "sp5100_tco" ];
+  boot.initrd.systemd.settings.Manager.RuntimeWatchdogSec = "10min";
+  systemd.settings.Manager.RuntimeWatchdogSec = "10min";
+  boot.kernel.sysctl."kernel.hardlockup_panic" = 1;
 }

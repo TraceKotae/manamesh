@@ -97,3 +97,24 @@ rebooting without a net.
 ADR-0057's *"estate reboots/reaps no longer touch CI"* stands: this reboot is the box's own, not a wave
 of the press's ladder, and the press needs nothing of nixci after merging it but its rows green. This
 closes the last bullet of Consequences.
+
+## Amendment 2026-11-05 — a freeze resets msa2 too
+
+Decision 4 gives a new line on msa2 one try, and `panic=10` with `boot.panic_on_fail` turns a panic or a
+failed initrd into the reset that makes the try fall back. A freeze made no reset: msa2 stayed dark until
+someone reached it, or cut `plug-estate`, which takes nas and kopia down with it
+(`docs/runbook-reboot-round.md`). Measured 2026-11-04: `RuntimeWatchdogUSec=0`, the chipset's SP5100 TCO
+loaded and idle, `hardlockup_panic=0`. On the agent's proposal, Daniel: *"1+2 as recommended"*.
+
+**systemd feeds the SP5100 TCO from the initrd on, with a 10-minute timeout, and a hard lockup panics**
+(`hosts/msa2/kernel.nix`). A kernel that stops scheduling is reset when the timer runs out. A CPU stuck
+with interrupts off can leave PID 1 running on the others and the watchdog fed, so the NMI watchdog
+panics instead, and `panic=10` resets. Behind one try, either lands on the generation before.
+
+Ten minutes, because PID 1 arms `recording-ingest.path`'s watch on `/tank`, a hard NFS mount, at every
+reload: while nas is away, a reload can hold PID 1 inside NFS with nothing wrong on msa2. A nas reboot
+must not reset msa2, and a freeze still ends in minutes instead of when someone notices.
+
+Not covered: a box that runs with no network, and a hang inside the kernel's device shutdown, where the
+TCO driver has already stopped the watchdog (`hosts/msa2/dgpu.md`). Those stay with [[boot-counting]].
+The hard-lockup panic is declared and unfired: msa2's kernel carries no lkdtm to provoke one.

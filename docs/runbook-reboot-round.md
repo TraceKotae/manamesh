@@ -225,8 +225,12 @@ manamesh-safe-stop reboot
 
 - **A panic or a failed initrd falls back by itself on msa2**, which has `panic=10` and
   `boot.panic_on_fail` (`hosts/msa2/kernel.nix`). nas and kopia have neither, so they stop there.
-- **A hang or a dead network needs a power cycle**, but no monitor or keyboard: the next boot takes the
-  default. msa2's plug, `plug-estate`, also cuts nas and kopia (`control/lan/README.md`).
+- **On msa2 a freeze falls back by itself too, within 10 minutes:** systemd feeds the chipset's
+  watchdog from the initrd on, and a hard lockup panics (`hosts/msa2/kernel.nix`, ADR-0097's
+  amendment of 2026-11-05). nas and kopia have neither.
+- **A dead network needs a power cycle, and so does a hang on nas or kopia**, but no monitor or
+  keyboard: the next boot takes the default. msa2's plug, `plug-estate`, also cuts nas and kopia
+  (`control/lan/README.md`).
 - **Clear it once the new kernel has proven itself:** `bootctl set-default ""`, then read back that
   `LoaderEntryDefault` is gone. Left set, it holds the box on the old generation through every later
   landing, a press's reboots included.
