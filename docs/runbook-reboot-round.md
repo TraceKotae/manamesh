@@ -226,8 +226,10 @@ manamesh-safe-stop reboot
 - **A panic or a failed initrd falls back by itself on msa2**, which has `panic=10` and
   `boot.panic_on_fail` (`hosts/msa2/kernel.nix`). nas and kopia have neither, so they stop there.
 - **On msa2 a freeze falls back by itself too, within 10 minutes:** systemd feeds the chipset's
-  watchdog from the initrd on, and a hard lockup panics (`hosts/msa2/kernel.nix`, ADR-0097's
-  amendment of 2026-11-05). nas and kopia have neither.
+  watchdog from about 4 s after the kernel starts, and a hard lockup panics (`hosts/msa2/kernel.nix`,
+  ADR-0097's amendment of 2026-11-05, fired that day). nas and kopia have neither. A hand reboot or
+  a drill takes msa2's GitLab away without telling nixci, so `hosts_nixci` reds until its next
+  self-update tick finds GitLab back (2026-11-05).
 - **A dead network needs a power cycle, and so does a hang on nas or kopia**, but no monitor or
   keyboard: the next boot takes the default. msa2's plug, `plug-estate`, also cuts nas and kopia
   (`control/lan/README.md`).

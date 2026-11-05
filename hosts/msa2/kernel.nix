@@ -19,10 +19,16 @@
   boot.kernelParams = [ "panic=10" "boot.panic_on_fail" ];
 
   # A freeze resets the box too (ADR-0097, amendment 2026-11-05). systemd feeds the chipset's
-  # SP5100 TCO watchdog from the initrd on, so a kernel that stops scheduling is reset when the
-  # timer runs out, and behind one try it comes back on the generation before. A hard lockup, one
-  # CPU stuck with interrupts off, may leave PID 1 running on the others and the watchdog fed, so
-  # the NMI watchdog (on by default) panics instead, and panic=10 resets.
+  # SP5100 TCO watchdog, so a kernel that stops scheduling is reset when the timer runs out, and
+  # behind one try it comes back on the generation before. Fired 2026-11-05: left unfed, msa2 reset
+  # itself, and its next boot read "hardware watchdog timer expired". A hard lockup, one CPU stuck
+  # with interrupts off, may leave PID 1 running on the others and the watchdog fed, so the NMI
+  # watchdog (on by default) panics instead, and panic=10 resets.
+  #
+  # From about 4 s after the kernel starts: the driver loaded in the initrd puts the device there
+  # when the system's systemd starts, and it takes it at once. The initrd's own systemd retries a
+  # missing device only every 5 s (systemd's watchdog.c) and is gone after 3.5 s, so on a normal
+  # boot it never takes it; an initrd that runs longer would.
   #
   # 10 minutes, not seconds: PID 1 arms recording-ingest.path's watch on /tank, a hard NFS mount, at
   # every reload, so while nas is away a reload can hold PID 1 inside NFS. A nas reboot must not

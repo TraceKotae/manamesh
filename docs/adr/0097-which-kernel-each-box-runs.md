@@ -106,7 +106,7 @@ someone reached it, or cut `plug-estate`, which takes nas and kopia down with it
 (`docs/runbook-reboot-round.md`). Measured 2026-11-04: `RuntimeWatchdogUSec=0`, the chipset's SP5100 TCO
 loaded and idle, `hardlockup_panic=0`. On the agent's proposal, Daniel: *"1+2 as recommended"*.
 
-**systemd feeds the SP5100 TCO from the initrd on, with a 10-minute timeout, and a hard lockup panics**
+**systemd feeds the SP5100 TCO with a 10-minute timeout, and a hard lockup panics**
 (`hosts/msa2/kernel.nix`). A kernel that stops scheduling is reset when the timer runs out. A CPU stuck
 with interrupts off can leave PID 1 running on the others and the watchdog fed, so the NMI watchdog
 panics instead, and `panic=10` resets. Behind one try, either lands on the generation before.
@@ -118,3 +118,11 @@ must not reset msa2, and a freeze still ends in minutes instead of when someone 
 Not covered: a box that runs with no network, and a hang inside the kernel's device shutdown, where the
 TCO driver has already stopped the watchdog (`hosts/msa2/dgpu.md`). Those stay with [[boot-counting]].
 The hard-lockup panic is declared and unfired: msa2's kernel carries no lkdtm to provoke one.
+
+Fired 2026-11-05 ([[msa2-freeze-resets]]): with every service stopped, the watchdog was started and left
+unfed at 17:28:37Z. msa2 went dark 81 s later and was back on its next generation, taken through one try,
+and its kernel read `Previous system reset reason [0x02000800]: hardware watchdog timer expired`, the driver's
+`bootstatus` 32. systemd took the watchdog with its 10 minutes 4.2 s after the kernel started. The initrd's own
+systemd did not: it retries a missing device only every 5 s, and the driver appears just after it starts,
+while the initrd is over at 3.5 s. Loading the driver in the initrd is what lets the system's systemd take it
+at once; an initrd that runs past 5 s would take it too (systemd 260's `watchdog.c`, unfired).
