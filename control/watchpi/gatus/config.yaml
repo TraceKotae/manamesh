@@ -956,11 +956,13 @@ external-endpoints:
   #     would be 2–3 pushes and WOULD page — honest by the publisher's own reading (forge
   #     unreachable = the gate runner cannot validate = deploys paused): priced, not
   #     suppressed;
-  #   - the OTHER red this row shows on every press is `1-failed-units`: nixci-self-update
-  #     polls msa2's GitLab, which a press takes away ~13.5 min (measured 2026-08-26
-  #     18:07:54Z → 18:21:30Z: pods stopped for backups, reboot, pods up), far past its
-  #     retry budget. Self-heals on its next q15 tick (~15 min red, 18:14–18:33Z that day);
-  #     the [[forgepi-self-update-round-retry]] class, which the press makes systematic.
+  #   - the OTHER red this row showed on every press, `1-failed-units`, is gone since the
+  #     press's note (ADR-0073's amendment of 2026-11-04, [[forgepi-self-update-round-retry]]):
+  #     nixci-self-update polls msa2's GitLab, which a press takes away ~13 min, and a tick
+  #     inside that absence now defers on the note instead of failing. Measured on the press
+  #     of 2026-11-05: both of nixci's ticks inside the absence deferred, every push green,
+  #     and `6-gatus` never waited on this row. A hand round of reboots writes no note, so a
+  #     tick inside msa2's reboot there still fails and reds the row until its next tick.
   # Pure silence reds the heartbeat at ~11 min and pages at the second miss (~22 min) — down
   # from 4.5 h. The publisher's own retries (`--retry 2 --retry-delay 5`) still absorb
   # sub-blip API noise one layer down.
