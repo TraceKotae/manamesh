@@ -56,8 +56,12 @@ network read (25, 27, 28 and 36; 2026-10-17).
 A network's DHCP also names its DNS servers: 26 hands out the router (`192.168.26.1`), 36
 hands out `1.1.1.1` and `9.9.9.9` — it was made in 35's shape, and stays so at Daniel's call
 (both read on watchpi, 2026-10-16). Since 2026-10-17 26's lookups reach the router over UDP
-alone; watchpi's wire has `1.1.1.1` and `9.9.9.9` beside it. From 36 the router's own
-addresses on other networks are filtered, its DNS included.
+alone. From 36 the router's own addresses on other networks are filtered, its DNS included,
+so a box with legs on two networks asks servers either leg reaches: watchpi's wire and Wi-Fi
+both ask `1.1.1.1` and `9.9.9.9` whatever their networks hand out, since 2026-11-06 (its
+`modules/wifi.nix`). NetBird keeps the servers it read at its start for its own lookups, and
+the router 26 hands out had left the mesh's relays unreachable on watchpi's standby
+([[watchpi-standby-netbird-dns]]; wallpi's fallback cable, [[wallpi-fallback-cable-dns]]).
 
 31 carries a 2.4 GHz-only client cleanly: watchpi's radio joined in 2.9 s and reached the
 router, the internet and every device on 31 without a lost packet (2026-10-16). A dual-band
