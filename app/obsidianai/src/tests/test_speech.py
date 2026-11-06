@@ -1,8 +1,10 @@
 """Text on its way to the speech portal (worker/speech.py, ADR-0087): an assistant answer
-flattened into prose, and the voice picked for its language. Pure functions, no I/O."""
+flattened into prose, its language told, and the voice each model reads that language in
+(tts_models.py). Pure functions, no I/O."""
 import pytest
 
-from speech import VOICES, detect_language, files_changed, speech_text
+from speech import detect_language, files_changed, speech_text
+from tts_models import DEFAULT_MODEL, VOICES
 
 
 class TestDetectLanguage:
@@ -32,9 +34,15 @@ class TestDetectLanguage:
         # "in", "so", "was", "also", "will", "an": all spelled alike — a tie, so English.
         assert detect_language("in so was also will an") == "en"
 
-    def test_every_language_it_can_answer_has_a_voice(self):
-        assert set(VOICES) == {"de", "en"}
-        assert VOICES["de"] == "pick_de_prose_04" and VOICES["en"] == "boson_mabel"
+    def test_every_model_reads_every_language_it_can_answer(self):
+        # The two languages detect_language answers, each read by every model a room can pick
+        # (ADR-0087 as amended 2026-11-06) — higgs and kokoro only, Daniel's call.
+        assert set(VOICES) == {"higgs", "kokoro"}
+        assert all(set(voices) == {"de", "en"} for voices in VOICES.values())
+        assert VOICES["higgs"] == {"de": "pick_de_prose_04", "en": "boson_mabel"}   # ADR-0085 §2
+        # Kokoro has no German voice, so af_heart reads German too: mangled, and accepted.
+        assert VOICES["kokoro"] == {"de": "af_heart", "en": "af_heart"}
+        assert DEFAULT_MODEL in VOICES and DEFAULT_MODEL == "higgs"
 
 
 class TestFilesChanged:

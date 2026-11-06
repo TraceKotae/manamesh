@@ -366,13 +366,16 @@ async def _complete_ask_claude(job, body, request, db, bot, ack_event_id) -> Non
 
 
 async def _queue_speech(db, job, text: str, changed: int) -> None:
-    """A speech job behind an answer, in a room whose answers are read aloud (ADR-0087)."""
+    """A speech job behind an answer, in a room whose answers are read aloud (ADR-0087). It
+    carries the model the room reads each language with (!tts-eng / !tts-ger, the amendment of
+    2026-11-06), as the room had them when the answer was posted: the language is told only once
+    the worker has the text it will speak."""
     conv = await db.get_conversation(job.conversation_id)
     if conv is not None and conv.tts:
         await db.create_job(
             conversation_id=job.conversation_id,
             job_type="speak_reply",
-            payload={"text": text, "changed": changed},
+            payload={"text": text, "changed": changed, "models": conv.tts_models()},
             message_id=job.message_id,
             vault_id=job.vault_id,
         )

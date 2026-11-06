@@ -18,10 +18,12 @@ from bot.commands import (
     handle_new_ephemeral,
     handle_status,
     handle_tts,
+    handle_tts_model,
     handle_unpause,
     handle_usage,
     parse_model_command,
     parse_tts_command,
+    parse_tts_model_command,
 )
 from bot.help import render_help
 from db.database import Database
@@ -748,6 +750,17 @@ class MatrixBot:
                 is_orchestrator=is_orchestrator, room_id=room_id, choice=choice,
             )
 
+        # !tts-eng / !tts-ger (ADR-0087 as amended 2026-11-06): the model that reads each
+        # language's answers aloud, scoped like !model.
+        is_tts_model, language, model, err = parse_tts_model_command(text)
+        if is_tts_model:
+            if err:
+                return err
+            return await handle_tts_model(
+                self.db, profile, is_orchestrator=is_orchestrator, room_id=room_id,
+                language=language, choice=model,
+            )
+
         # !tts (ADR-0087): answers read aloud, scoped like !model.
         is_tts, on, err = parse_tts_command(text)
         if is_tts:
@@ -1037,12 +1050,15 @@ class MatrixBot:
     async def _new_workspace_conversation(self, profile: VaultProfile):
         """The conversation for a workspace about to be spawned from `profile`'s
         orchestrator room, stamped with that room's sticky defaults — the model
-        (ADR-0051) and whether answers are read aloud (ADR-0087). Later !model or
-        !tts switches in the orchestrator never touch rooms already opened."""
+        (ADR-0051), whether answers are read aloud and the models that read each
+        language (ADR-0087). Later !model, !tts, !tts-eng or !tts-ger switches in the
+        orchestrator never touch rooms already opened."""
         return await self.db.create_conversation(
             vault_id=profile.id,
             model=await self.db.get_spawn_model(profile.id),
             tts=await self.db.get_spawn_tts(profile.id),
+            tts_model_en=await self.db.get_spawn_tts_model(profile.id, "en"),
+            tts_model_de=await self.db.get_spawn_tts_model(profile.id, "de"),
         )
 
     async def _handle_orchestrator_message(

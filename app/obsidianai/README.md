@@ -91,7 +91,7 @@ ephemeral room msg ─▶ ask_claude (resume that room's Claude Code session)
         ├─ worker takes back what the profile allows, commits + pushes (main moved → put on top, pushed again; a real conflict → ai/conflict-*; unreachable → kept, retried); reindex FTS5
         ├─ reply with 📝/✏️ [[note]] + 🔗 published-url footers
         └─ !tts on? speak_reply (speech lane) ─▶ Opus rewrites the answer for listening
-                 ─▶ tts portal, Higgs ─▶ 🔊 voice message after the text
+                 ─▶ tts portal, the room's model for its language (Higgs by default) ─▶ 🔊 voice message after the text
 ```
 
 **Three worker lanes behind one SQLite job queue** drive it (ADR-0055, ADR-0087;
@@ -412,6 +412,17 @@ voice message reading it. In a main room `!tts on`/`off` sets the default for wo
 afterwards (the `!model` shape: `spawn_tts:<vault>` in `worker_state`, `conversations.tts` per
 room, kept by `!new`).
 
+**Which model reads it** (since 2026-11-06, ADR-0087's amendment, [[obsidianai-tts-model-commands]]):
+`!tts-eng <model>` and `!tts-ger <model>` choose the model that reads a room's English and its German
+answers — `higgs`, the card and the default, or `kokoro`, the CPU at about ten times realtime.
+`src/tts_models.py` is the one list of models and their voices, so another model is a line there
+once the portal routes to it. They are scoped like `!tts` (in a main room `spawn_tts_model_en:<vault>`
+and `spawn_tts_model_de:<vault>`, in a workspace `conversations.tts_model_en` / `tts_model_de` from
+migration 007, kept by `!new`; alone they show the setting), and they never switch reading on or off —
+that stays `!tts on` / `!tts off`. Kokoro has no German voice: `!tts-ger kokoro` reads German in
+`af_heart`, mangled, and that is accepted (Daniel). A Kokoro render needs no card and still waits behind
+any render ahead of it, in the speech lane and in the portal's one worker — by his call, no lane of its own.
+
 - **What is read:** a version of the answer written for listening, never its footers (since
   2026-10-03, ADR-0087's amendment). Before the render, one Opus turn that is offered no tools
   rewrites the answer (`listening_version` in `src/worker/handlers/speak_reply.py`). Its prompt,
@@ -425,13 +436,16 @@ room, kept by `!new`).
   version failed — <reason>`.
 - **Nothing checks that a rewrite kept every fact.** The room's text is the record, and the job
   row keeps what was spoken beside it (`spoken`, and `read`: which of the two texts it was).
-- **Which voice:** the language of what is spoken decides — `pick_de_prose_04` for German,
-  `boson_mabel` for English (ADR-0085 §2) — by a count of words each language gives away; a tie
-  is English.
-- **How:** `speak_reply` sends the portal `model: higgs`, `format: opus`, `target: ephemeral`,
-  drops the audio in `/data/speech-replies/`, and the backend posts it (MSC3245) and deletes
-  the file. The render takes its turn on the card with whisper's jobs, so a long transcribe
-  delays it, and it delays a transcription — a voice message's too — the same way.
+- **Which voice:** the language of what is spoken decides — by a count of words each language
+  gives away; a tie is English — and with it the model (above) and that model's voice for it: on
+  higgs `pick_de_prose_04` for German and `boson_mabel` for English (ADR-0085 §2), on kokoro
+  `af_heart` for both.
+- **How:** `speak_reply` sends the portal the room's model for that language — the router puts
+  both of the room's models on the job when the answer is posted — with `format: opus` and
+  `target: ephemeral`, drops the audio in `/data/speech-replies/`, and the backend posts it
+  (MSC3245) and deletes the file. A model it does not know fails the job by name. A Higgs render
+  takes its turn on the card with whisper's jobs, so a long transcribe delays it, and it delays a
+  transcription — a voice message's too — the same way.
 - **When it fails:** the room gets `🔇 Couldn't read that answer aloud: <reason>`; the text is
   untouched. The wait ends at 21 600 s, the portal's own ceiling for a render. A poll or the
   audio fetch that loses its connection is tried five more times over 30 s before the job fails,

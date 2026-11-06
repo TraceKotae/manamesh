@@ -56,7 +56,9 @@ def _profile():
 
 def _matched_words() -> set[str]:
     """Every `!word` a string literal in bot/*.py starts with — the words the code matches.
-    help.py is the table itself and is left out; docstrings are prose, not matching."""
+    help.py is the table itself and is left out; docstrings are prose, not matching. A word
+    runs on across a hyphen followed by a letter, so `!tts-eng` is a command of its own and
+    not one more `!tts` (2026-11-06); a bare `!tts-` prefix still reads as `!tts`."""
     words: set[str] = set()
     for path in sorted(BOT_DIR.glob("*.py")):
         if path.name == "help.py":
@@ -69,7 +71,7 @@ def _matched_words() -> set[str]:
         for node in ast.walk(tree):
             if (isinstance(node, ast.Constant) and isinstance(node.value, str)
                     and id(node) not in docstrings):
-                m = re.match(r"![a-z]+", node.value)
+                m = re.match(r"![a-z]+(?:-[a-z]+)*", node.value)
                 if m:
                     words.add(m.group(0))
     return words
@@ -81,8 +83,9 @@ def _documented_words() -> set[str]:
 
 class TestTableMatchesCode:
     def test_the_scan_sees_the_commands(self):
-        # Guards the guard: a scan that found nothing would make both tests below vacuous.
-        assert {"!end", "!model", "!plan", "!help"} <= _matched_words()
+        # Guards the guard: a scan that found nothing would make both tests below vacuous, and
+        # one that stopped at a hyphen would let a `!tts-eng` line outlive its command.
+        assert {"!end", "!model", "!plan", "!help", "!tts-eng", "!model-fable"} <= _matched_words()
 
     def test_every_matched_command_is_documented(self):
         missing = _matched_words() - _documented_words()

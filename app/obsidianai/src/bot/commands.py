@@ -6,6 +6,7 @@ import httpx
 
 from bot.session_cleanup import cleanup_sessions_for_conversations
 from db.database import Database
+from tts_models import VOICES
 
 logger = logging.getLogger(__name__)
 
@@ -28,8 +29,8 @@ async def handle_new(db: Database, vault_id: str = "daily") -> str:
 async def handle_new_ephemeral(db: Database, room_id: str) -> str:
     """Reset the session in an ephemeral room. Archives current conversation,
     creates a new one with the same matrix_room_id but no claude_session_id.
-    The room's model choice (ADR-0051) and its read-aloud setting (ADR-0087)
-    survive the reset."""
+    The room's model choice (ADR-0051), its read-aloud setting and the models
+    that read it aloud (ADR-0087) survive the reset."""
     conv = await db.get_conversation_by_room(room_id)
     vault_id = conv.vault_id if conv else "daily"
     if conv:
@@ -39,6 +40,8 @@ async def handle_new_ephemeral(db: Database, room_id: str) -> str:
         vault_id=vault_id, matrix_room_id=room_id,
         model=conv.model if conv else None,
         tts=conv.tts if conv else False,
+        tts_model_en=conv.tts_model_en if conv else None,
+        tts_model_de=conv.tts_model_de if conv else None,
     )
     logger.info(
         "Created new conversation %s in room %s", new_conv.id, room_id,
@@ -126,6 +129,8 @@ def parse_tts_command(text: str) -> tuple[bool, bool | None, str | None]:
     unknown argument. Accepted forms: `!tts on`, `!tts off`, bare `!tts`.
     """
     t = " ".join(text.lower().split())
+    if t.partition(" ")[0] in _TTS_MODEL_COMMANDS:
+        return False, None, None   # parse_tts_model_command's, whichever is asked first
     if t == "!tts on":
         return True, True, None
     if t == "!tts off":
@@ -133,7 +138,10 @@ def parse_tts_command(text: str) -> tuple[bool, bool | None, str | None]:
     if t == "!tts":
         return True, None, None
     if t.startswith("!tts ") or t.startswith("!tts-"):
-        return True, None, "Only `on` and `off` here — use `!tts on` or `!tts off`."
+        return True, None, (
+            "Only `on` and `off` here — use `!tts on` or `!tts off`. "
+            "`!tts-eng` and `!tts-ger` choose the model that reads each language."
+        )
     return False, None, None
 
 
@@ -183,6 +191,77 @@ async def handle_tts(
             "as a voice message."
         )
     return "Answers in this workspace are text only now."
+
+
+# --- The model that reads answers aloud, per language (ADR-0087 as amended 2026-11-06) ---
+
+# One command for each language speech.detect_language tells apart (Daniel, 2026-11-06: "!tts-eng
+# and !tts-ger can set the model"); the models they take are tts_models.VOICES's keys.
+_TTS_MODEL_COMMANDS = {"!tts-eng": "en", "!tts-ger": "de"}
+_LANGUAGE_LABEL = {"en": "English", "de": "German"}
+
+
+def parse_tts_model_command(text: str) -> tuple[bool, str | None, str | None, str | None]:
+    """Parse `!tts-eng <model>` / `!tts-ger <model>`.
+
+    Returns (is_command, language, choice, error): language is "en" or "de"; choice is a
+    tts_models.VOICES key, None = show the current one; error is a user-facing complaint for a
+    model obsidianai does not know. Bare `!tts-eng` / `!tts-ger` shows the state.
+    """
+    word, _, arg = " ".join(text.lower().split()).partition(" ")
+    language = _TTS_MODEL_COMMANDS.get(word)
+    if language is None:
+        return False, None, None, None
+    if not arg:
+        return True, language, None, None
+    if arg in VOICES:
+        return True, language, arg, None
+    names = [f"`{model}`" for model in VOICES]
+    listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+    return True, language, None, (
+        f"Only {listed} here — use " + " or ".join(f"`{word} {model}`" for model in VOICES) + "."
+    )
+
+
+async def handle_tts_model(
+    db: Database,
+    profile,
+    *,
+    is_orchestrator: bool,
+    room_id: str | None,
+    language: str,
+    choice: str | None,
+) -> str:
+    """!tts-eng / !tts-ger (ADR-0087 as amended 2026-11-06), scoped exactly like !model and !tts.
+
+    In an ORCHESTRATOR room it sets the model new workspaces read that language with; existing
+    rooms keep theirs. In an EPHEMERAL room it switches just that room, in place. Bare shows the
+    state. Whether answers are read aloud at all stays !tts's alone (Daniel: "!tts on / !tts off
+    (untouched)"), so a room that is not read aloud is told so when its model changes.
+    """
+    label = _LANGUAGE_LABEL[language]
+    if is_orchestrator:
+        if choice is None:
+            current = await db.get_spawn_tts_model(profile.id, language)
+            return f"New {profile.display_name} workspaces read {label} answers with **{current}**."
+        await db.set_spawn_tts_model(profile.id, language, choice)
+        logger.info("Spawn tts model (%s) for vault %s -> %s", language, profile.id, choice)
+        return (
+            f"New {profile.display_name} workspaces will read {label} answers with "
+            f"**{choice}** (existing rooms keep theirs)."
+        )
+
+    conv = await db.get_conversation_by_room(room_id)
+    if conv is None:
+        return "This room has no active conversation."
+    if choice is None:
+        return f"This workspace reads {label} answers with **{conv.tts_models()[language]}**."
+    await db.set_conversation_tts_model(conv.id, language, choice)
+    logger.info("Room %s tts model (%s) -> %s", room_id, language, choice)
+    reply = f"This workspace now reads {label} answers with **{choice}**."
+    if not conv.tts:
+        reply += " Its answers are read aloud once `!tts on` is set."
+    return reply
 
 
 async def handle_end(db: Database, bot, room_id: str, sender: str) -> None:

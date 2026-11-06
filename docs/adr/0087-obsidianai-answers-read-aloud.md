@@ -3,7 +3,8 @@
 - Status: Accepted — requested by Daniel on 2026-09-15; §3 (the voice) and §4 (the lane) are
   his choices from that session, §4 with his amendment that all work on the card is sequential,
   and the rest is the design shown to him before the build. Amended 2026-10-03: an answer is
-  rewritten for listening before it is read (the amendment below)
+  rewritten for listening before it is read (the amendment below). Amended 2026-11-06: each room
+  picks the model that reads each language, `!tts-eng` / `!tts-ger` (the second amendment below)
 - Date: 2026-09-15
 - Deciders: Daniel
 - Amends: [0055](0055-obsidianai-transcription-lane.md) (two worker lanes become three)
@@ -32,6 +33,11 @@ Claude lane.
 > rendered. §2's rule is what reads the answer when that turn fails; §3's "no extra AI call" is
 > true of the voice pick only; and §4's lane stays ungated although speech now spends Claude
 > usage.
+>
+> **Amended 2026-11-06 (the second amendment below §5): the model is no longer always Higgs.**
+> `!tts-eng` and `!tts-ger` pick, per room, the model that reads each language — higgs or kokoro.
+> §2's `model: higgs` is now the default a room reads with until it picks, and §3's voices are
+> Higgs's; §1's `!tts on` / `!tts off` are unchanged.
 
 ### 1 · `!tts`, scoped exactly like `!model`
 
@@ -136,6 +142,54 @@ input for tts, not its output quality."*
 Considered and not taken: **Sonnet**, on the measurement above; **a prompt of rules** for tables,
 numbers and sources, tried at 685 words and dropped at Daniel's word; **the gate** — reading the
 answer as written while it is paused, or waiting behind it — offered, and he chose ungated.
+
+## Amendment (2026-11-06): each room picks the model that reads each language ([[obsidianai-tts-model-commands]])
+
+Every answer was read by Higgs on the card: minutes per answer, and a wait behind whisper whenever
+the card is busy. Daniel asked for *"switchable voice models (higgs - kokoro) per room via command"*
+and, on the plan shown to him, made five calls; the goal [[obsidianai-tts-models]] keeps them in his
+words.
+
+**The commands (§1).** *"!tts on / !tts off (untouched) !tts-eng model / !tts-ger model"*.
+`!tts-eng <model>` and `!tts-ger <model>` choose the model that reads a room's English and its
+German answers; alone they show it. They are scoped as §1 scopes `!tts` — in a main room the
+default for workspaces opened after it (`spawn_tts_model_en:<vault>` and `spawn_tts_model_de:<vault>`
+in `worker_state`), in a workspace that room in place (`conversations.tts_model_en` and
+`tts_model_de`, migration 007), kept by `!new`, stamped by the same one helper — and they never
+switch reading on or off. A room that never picked, every room from before included, reads on
+higgs as it did.
+
+**The models.** *"We keep only kokoro and higgs for now (to be explicit about the different models
+- we dont add them now.)"* `app/obsidianai/src/tts_models.py` is the one list — model, language,
+voice — read by the bot (what the commands accept) and by the worker (what it sends the portal).
+*"This will allow us to plug in different models as well"*: another model is a line there once the
+portal routes to it.
+
+**The voice (§3).** The language is told by §3's count as before, and it now picks the room's model
+for that language and then that model's voice: on higgs `pick_de_prose_04` and `boson_mabel` as
+before, on kokoro `af_heart` for both (*"yes we keep af_heart as the kokoro voice."*). Kokoro has no
+German voice [measured 2026-11-06: v0.9.2 lists US and UK English, Spanish, French, Hindi, Italian,
+Japanese, Portuguese and Mandarin voices], so German on Kokoro comes out mangled: *"setting !tts-ger
+kokoro results in mangled speach accepted"*. The listening version stays in the answer's language.
+
+**The job (§2).** The router puts both of the room's models on the speech job when the answer is
+posted, because the language is told only once the worker has the text it will speak; a job from
+before carries none and reads on higgs. A model the list does not know fails the job by name, and
+the room gets §5's line: the job is never rendered in another model's voice, the portal's own rule
+(ADR-0085 §5).
+
+**The lane (§4) is unchanged** (Daniel: *"a"*). A Kokoro render needs no card, yet it waits behind
+any render ahead of it — in the speech lane, and in the portal's one worker (ADR-0043), a Higgs
+render waiting for the card included. A lane of Kokoro's own in both places was offered and not
+taken: it would split the portal's one lane, which the wall and the lane alarm stand on.
+
+**Kokoro's role widens with this** — a person's standing choice for speed, where ADR-0085 §5 kept it
+for manual reruns. That is recorded where Kokoro's role lives, ADR-0085 §8.
+
+Considered and not taken: **one model per room** (`!tts kokoro`), the plan's first shape, replaced
+by his per-language commands; **translating German for a room read by Kokoro**, the briefing's rule
+(ADR-0085 §6) and the plan's recommendation — he took the mangled German instead; **a lane of
+Kokoro's own**, above.
 
 ## Consequences
 

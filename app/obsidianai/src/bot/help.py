@@ -10,6 +10,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from tts_models import VOICES
+
+# The speech models `!tts-eng` / `!tts-ger` take, as the list names them.
+_MODELS = " or ".join(f"`{model}`" for model in VOICES)
+
 
 @dataclass(frozen=True)
 class HelpEntry:
@@ -42,7 +47,8 @@ HELP: tuple[HelpEntry, ...] = (
              "to confirm)",
     ),
     HelpEntry(
-        "`!model fable` · `!model opus`", ("!model", "!fable", "!opus"),
+        "`!model fable` · `!model opus`",
+        ("!model", "!model-fable", "!model-opus", "!fable", "!opus"),
         workspace="switch this workspace's model (`!fable` / `!opus` for short; "
                   "`!model` alone shows it)",
         main="set the model new workspaces open on (`!model` alone shows it)",
@@ -52,6 +58,13 @@ HELP: tuple[HelpEntry, ...] = (
         workspace="read this workspace's answers aloud as voice messages, or stop "
                   "(`!tts` alone shows it)",
         main="whether new workspaces read their answers aloud (`!tts` alone shows it)",
+    ),
+    HelpEntry(
+        "`!tts-eng <model>` · `!tts-ger <model>`", ("!tts-eng", "!tts-ger"),
+        workspace=f"which model reads this workspace's English or German answers aloud — "
+                  f"{_MODELS} (alone shows it)",
+        main=f"which model new workspaces read English or German answers with — {_MODELS} "
+             f"(alone shows it)",
     ),
     HelpEntry(
         "`!status`", ("!status",),

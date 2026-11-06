@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+from tts_models import DEFAULT_MODEL
+
 
 @dataclass
 class Conversation:
@@ -20,6 +22,16 @@ class Conversation:
     # Answers read aloud (ADR-0087). Stamped from the orchestrator's spawn default at room
     # creation, changed in place by !tts; False for every room from before the feature.
     tts: bool = False
+    # The model that reads this room's English / German answers aloud (ADR-0087 as amended
+    # 2026-11-06): a tts_models.VOICES key, stamped from the orchestrator's spawn defaults at room
+    # creation and changed in place by !tts-eng / !tts-ger. None = tts_models.DEFAULT_MODEL —
+    # every room from before the commands.
+    tts_model_en: str | None = None
+    tts_model_de: str | None = None
+
+    def tts_models(self) -> dict[str, str]:
+        """The model that reads each language's answers here, the default for one never set."""
+        return {"en": self.tts_model_en or DEFAULT_MODEL, "de": self.tts_model_de or DEFAULT_MODEL}
 
 
 @dataclass

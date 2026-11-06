@@ -349,7 +349,9 @@ class TestRoute:
                 kept = [m for m in await db.get_conversation_messages(conv.id) if m.role == "assistant"]
                 assert [m.content_text for m in kept] == ["STARTED"]
                 speech = await db.get_pending_job(["speak_reply"])
-                assert json.loads(speech.payload) == {"text": "STARTED", "changed": 0}
+                assert json.loads(speech.payload) == {
+                    "text": "STARTED", "changed": 0, "models": {"en": "higgs", "de": "higgs"},
+                }
                 assert speech.message_id == asked.id               # the chain's, as the end's own
                 assert (await db.get_job(job.id)).status == "processing"   # the job is not over
         _run(go())

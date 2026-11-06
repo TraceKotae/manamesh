@@ -148,6 +148,58 @@ class TestHandler:
         assert fake_portal.calls[0][2]["voice"] == "pick_de_prose_04"
         assert result["language"] == "de"
 
+
+GERMAN = "Ich habe die Notiz angelegt und mit dem Projekt verknüpft."
+
+
+class TestTheRoomsModel:
+    """ADR-0087 as amended 2026-11-06: each language is read by the model the room chose for it
+    (!tts-eng / !tts-ger), which the router puts on the job, in that model's voice for it."""
+
+    def test_kokoro_reads_english_in_af_heart(self, fake_portal, listening):
+        listening.says = "Done. I linked your guitar note to the plan."
+        result = speak_reply.handle_speak_reply(
+            _job(ANSWER, models={"en": "kokoro", "de": "higgs"}), None, _config(), _profile(),
+        )
+        kw = fake_portal.calls[0][2]
+        assert (kw["model"], kw["voice"], kw["fmt"]) == ("kokoro", "af_heart", "opus")
+        assert (result["language"], result["model"], result["voice"]) == ("en", "kokoro", "af_heart")
+
+    def test_each_language_reads_with_its_own_model(self, fake_portal, listening):
+        listening.says = GERMAN
+        result = speak_reply.handle_speak_reply(
+            _job("**Erledigt:** [[Notiz]] angelegt.", models={"en": "kokoro", "de": "higgs"}),
+            None, _config(), _profile(),
+        )
+        kw = fake_portal.calls[0][2]
+        assert (kw["model"], kw["voice"]) == ("higgs", "pick_de_prose_04")
+        assert result["model"] == "higgs"
+
+    def test_german_on_kokoro_is_read_in_af_heart(self, fake_portal, listening):
+        # Kokoro has no German voice, so its English one reads it: mangled, and accepted (Daniel,
+        # 2026-11-06). The text is not translated — the listening version stays in German.
+        listening.says = GERMAN
+        speak_reply.handle_speak_reply(
+            _job("**Erledigt:** [[Notiz]] angelegt.", models={"en": "higgs", "de": "kokoro"}),
+            None, _config(), _profile(),
+        )
+        (_url, text, kw), = fake_portal.calls
+        assert (kw["model"], kw["voice"]) == ("kokoro", "af_heart") and text == GERMAN
+
+    def test_a_job_from_before_the_commands_reads_on_higgs(self, fake_portal, listening):
+        result = speak_reply.handle_speak_reply(_job(ANSWER), None, _config(), _profile())
+        kw = fake_portal.calls[0][2]
+        assert (kw["model"], kw["voice"]) == ("higgs", "boson_mabel")
+        assert result["model"] == "higgs"
+
+    def test_a_model_it_does_not_know_fails_the_job_by_name(self, fake_portal, listening):
+        # Never rendered in another model's voice: the job fails, and the room gets its one line.
+        with pytest.raises(RuntimeError, match="'piper'"):
+            speak_reply.handle_speak_reply(
+                _job(ANSWER, models={"en": "piper", "de": "higgs"}), None, _config(), _profile(),
+            )
+        assert fake_portal.calls == []
+
     def test_an_edit_link_into_the_space_is_never_read_aloud(self, fake_portal, listening):
         # A vault with a SilverBullet space has `([edit](…))` behind every note an answer names
         # (note_links.py). A link's text is what is read, so neither the model nor the plain
@@ -253,10 +305,10 @@ def _request(db, bot):
     )))
 
 
-async def _answered(db, bot, *, tts, changes=None):
+async def _answered(db, bot, *, tts, changes=None, **room):
     """A person's message, its answer job, and that job completed — the bot's own order: the
     message row first, then the job carrying it (bot/matrix_bot.py)."""
-    conv = await db.create_conversation(vault_id="daily", matrix_room_id="!ws:hs", tts=tts)
+    conv = await db.create_conversation(vault_id="daily", matrix_room_id="!ws:hs", tts=tts, **room)
     asked = await db.create_message(conv.id, "user", content_text="q")
     job = await db.create_job(conv.id, "ask_claude", {"text": "q"}, message_id=asked.id,
                               vault_id="daily")
@@ -278,8 +330,12 @@ class TestRouterQueuesSpeech:
                 assert bot.texts == [("!ws:hs", "Here is **the** answer.")]
                 job = await db.get_pending_job(["speak_reply"])
                 assert job is not None and job.conversation_id == conv.id
-                # The answer as it was written, and how many files its run changed: none.
-                assert json.loads(job.payload) == {"text": "Here is **the** answer.", "changed": 0}
+                # The answer as it was written, how many files its run changed (none), and the
+                # model each language is read with: a room that never chose reads on higgs.
+                assert json.loads(job.payload) == {
+                    "text": "Here is **the** answer.", "changed": 0,
+                    "models": {"en": "higgs", "de": "higgs"},
+                }
                 # The CHAIN's message, like every other link — never the assistant message it
                 # reads: the wall keys a message's strip on this id, and the speech drew as a
                 # strip of its own while it carried the answer's ([[hub-oai-speak-stage]]).
@@ -299,7 +355,18 @@ class TestRouterQueuesSpeech:
                 # The footers name the files in the room's text; the speech gets the count.
                 assert "Guitar" in bot.texts[0][1] and "Chords" in bot.texts[0][1]
                 job = await db.get_pending_job(["speak_reply"])
-                assert json.loads(job.payload) == {"text": "Here is **the** answer.", "changed": 2}
+                assert json.loads(job.payload) == {
+                    "text": "Here is **the** answer.", "changed": 2,
+                    "models": {"en": "higgs", "de": "higgs"},
+                }
+        _run(go())
+
+    def test_the_speech_job_carries_the_models_the_room_reads_with(self, tmp_path):
+        async def go():
+            async with _fresh_db(tmp_path) as db:
+                await _answered(db, _Bot(), tts=True, tts_model_en="kokoro")
+                job = await db.get_pending_job(["speak_reply"])
+                assert json.loads(job.payload)["models"] == {"en": "kokoro", "de": "higgs"}
         _run(go())
 
     def test_a_room_with_tts_off_gets_none(self, tmp_path):

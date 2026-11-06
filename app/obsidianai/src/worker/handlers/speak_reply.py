@@ -2,9 +2,11 @@
 
 The router enqueues one after posting an answer's text in a room whose answers are read aloud
 (`!tts on`). This handler has the answer rewritten for listening — one Opus turn, offered no
-tools — picks the voice by the language of what will be spoken, has the speech portal render it
-on Higgs, and drops the audio on the shared /data volume; the router's completion posts it into
-the room as a voice message and deletes the file.
+tools — tells the language of what will be spoken, has the speech portal render it on the model
+the room reads that language with (`!tts-eng` / `!tts-ger`, Higgs unless the room chose
+otherwise — ADR-0087 as amended 2026-11-06) in that model's voice for it, and drops the audio on
+the shared /data volume; the router's completion posts it into the room as a voice message and
+deletes the file.
 
 The rewrite is best effort: when it fails, the answer is read as written, its markup stripped by
 rule (speech.py), and the job's result says so — the router then says it in one line under the
@@ -13,7 +15,9 @@ record, and the result keeps what was spoken beside it.
 
 It runs in the speech lane (worker/lanes.py) — never behind a Claude job and never in front
 of one — because a render can wait a long time: the card takes one job at a time, whisper's
-included, in the order they arrive; the lane changes nothing about that order. The text
+included, in the order they arrive; the lane changes nothing about that order. A Kokoro render
+needs no card, and still waits behind any render ahead of it, in this lane and in the portal's
+one worker (Daniel's call, 2026-11-06: no lane of its own). The text
 answer is already in the room, so everything here is a follow-up that may fail; a failure is
 the job's, and the room hears about it in one line (api/router.py fail_job).
 """
@@ -28,8 +32,9 @@ from claude.prompt import PROMPTS_DIR
 from claude.runner import run_claude_oneshot
 from config import Settings
 from note_links import without_edit_links
-from speech import VOICES, detect_language, files_changed, speech_text
+from speech import detect_language, files_changed, speech_text
 from tts_client import TtsClient
+from tts_models import DEFAULT_MODEL, VOICES
 from vault_profiles import VaultProfile
 
 logger = logging.getLogger(__name__)
@@ -109,19 +114,29 @@ def handle_speak_reply(
         spoken = as_written
 
     language = detect_language(spoken)
-    voice = VOICES[language]
+    # The model the room reads this language with, as the router put it on the job when the
+    # answer was posted (!tts-eng / !tts-ger). A job from before the commands names none and
+    # reads on the default model, as it did. A model this table does not know is refused by name,
+    # never rendered in another model's voice — the portal's own rule (app/tts/app/engines.py).
+    model = (payload.get("models") or {}).get(language) or DEFAULT_MODEL
+    if model not in VOICES:
+        raise RuntimeError(
+            f"this room reads {language} answers with {model!r}, a speech model obsidianai "
+            "does not know"
+        )
+    voice = VOICES[model][language]
     # What git changed, in one sentence (Daniel: "3 files changed"): the footers that name the
     # files stay text.
     changed = payload.get("changed")
     if isinstance(changed, int) and changed > 0:
         spoken = f"{spoken}\n\n{files_changed(changed, language)}"
     logger.info(
-        "Reading job %s aloud: %d chars (%s, the answer has %d), language=%s, voice=%s",
+        "Reading job %s aloud: %d chars (%s, the answer has %d), language=%s, model=%s, voice=%s",
         job["id"], len(spoken), "as written" if listening_error else "listening version",
-        len(answer), language, voice,
+        len(answer), language, model, voice,
     )
     audio = TtsClient(config.tts_url).synthesise(
-        spoken, target="ephemeral", model="higgs", voice=voice, fmt="opus",
+        spoken, target="ephemeral", model=model, voice=voice, fmt="opus",
         filename=RENDER_FILENAME.format(job_id=job["id"]), wait_seconds=WAIT_SECONDS,
     )
 
@@ -130,7 +145,7 @@ def handle_speak_reply(
     with open(path, "wb") as f:
         f.write(audio)
     result = {
-        "audio_path": path, "language": language, "voice": voice,
+        "audio_path": path, "language": language, "model": model, "voice": voice,
         "chars": len(spoken), "bytes": len(audio),
         # Which text was read, and the text itself: the receipt to hold against the answer.
         "read": "as written" if listening_error else "listening version",

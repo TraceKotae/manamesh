@@ -74,8 +74,9 @@ Retention is declared but **not yet enforced**; an age-prune (the ytqueue hardco
 ## Using the portal (client onboarding)
 
 Any peer that can reach `scar_tts:8000` is a client. Kestra was the first; obsidianai speaks its
-morning briefing (ADR-0046) and, on request, its workspace answers (`!tts`, ADR-0087 — the
-voice picked by each answer's language); audiobook producers and D&D narration are the same
+morning briefing (ADR-0046) and, on request, its workspace answers (`!tts`, ADR-0087 — on the
+model each room picked for the answer's language, Higgs unless `!tts-eng` / `!tts-ger` say
+otherwise, in that model's voice for it); audiobook producers and D&D narration are the same
 shape. To onboard a new one:
 
 **1. Mesh access to `scar_tts:8000`** (`netbird/`, ADR-0013):
@@ -114,8 +115,8 @@ Pick the **target** by what should happen to the audio:
 
 Optional job fields (all default sanely): `model` (`higgs` on the card by default, or `kokoro`;
 anything else is a 400), `voice` (a name the CHOSEN engine knows — `boson_mabel`/
-`pick_de_prose_04` for higgs, `af_heart` and ~59 others for kokoro; empty takes the engine's
-own default), `format` (`wav` default; `opus`/`mp3`/`flac` available on either engine — natively
+`pick_de_prose_04` for higgs, `af_heart` or another that `GET /v1/audio/voices` lists for
+kokoro; empty takes the engine's own default), `format` (`wav` default; `opus`/`mp3`/`flac` available on either engine — natively
 on kokoro, by portal transcode on higgs).
 
 **Design around these:**
@@ -180,7 +181,10 @@ ADR-0043's own noted "multi-engine, routed on the job `model` field", built at l
 > job** with the reason in `error` and `fault: engine`, because Kokoro's answer is a *different
 > voice* — degrading to it silently means a briefing that arrives sounding wrong. Kokoro is
 > reached by an explicit `model: kokoro` on a resubmit: the lane for *"we are wedged and need
-> to reprocess or unwedge right now but explicitly"*.
+> to reprocess or unwedge right now but explicitly"*. Since 2026-11-06 it is also a standing
+> choice made for speed — an obsidianai room's `!tts-eng kokoro` / `!tts-ger kokoro` (ADR-0085
+> §8 amended; Daniel: *"in this case we adjust simply for speed. I think the old adr was too
+> harsh."*). Either way a person chose it; the portal never does.
 >
 > **A failure is not silent, though.** `GET /jobs/{id}` carries `engine` and `fault`
 > (`engine` | `caller` | `portal`), and the `services_tts-lane` Gatus row goes **red for 30
@@ -273,8 +277,10 @@ pays ~8 s of model load and the port's first-chunk warmup on top.
 `ghcr.io/remsky/kokoro-fastapi-cpu` (Apache-2.0), the vendor's image verbatim as a `pullImage`
 recipe (`kokoro-image.nix`) whose tag names its version where the old `:latest@sha256:…` line hid
 it. The model is **bundled** in the image (no HF download, no cache mount). CPU-only (msa2's iGPU
-is video-only, ADR-0039) and fast — ~10× realtime. Default voice **`af_heart`**; ~60 voices ship
-in the image (`GET /v1/audio/voices`).
+is video-only, ADR-0039) and fast — ~10× realtime. Default voice **`af_heart`**; the voices that
+ship in the image are what `GET /v1/audio/voices` lists, and none of them is German [measured
+2026-11-06, v0.9.2] — so an obsidianai room that has Kokoro read German hears `af_heart` mangle it,
+which Daniel accepted.
 
 **Why this stays a vendor image, when `python3Packages.kokoro` is right there in the pin:** that
 package is the *library*; what runs here is remsky's FastAPI **server**, which upstream ships only
@@ -287,8 +293,10 @@ the whole pod in lane 2: one netns is one runtime, so the least nix-native membe
 prefetch command, including the flags whose absence produces a hash mismatch.
 
 Kokoro's original choice came out of a live A/B (ADR-0043 amendment): Chatterbox was underwhelming
-and Orpheus-3B too "synthy". It keeps two jobs under ADR-0085: the declared fallback, and the fast
-path for anything that wants speed over voice.
+and Orpheus-3B too "synthy". It keeps two jobs under ADR-0085: the explicit manual lane, and the fast
+path for anything that wants speed over voice — since 2026-11-06 any obsidianai room that picks it
+for a language (§8 amended). Its jobs still queue behind whatever is ahead of them in the portal's
+one worker, a Higgs render waiting for the card included (Daniel's call: no lane of its own).
 
 ## Voices (the registry — `/tank/tts/voices/`)
 

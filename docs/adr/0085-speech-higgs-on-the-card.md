@@ -4,7 +4,8 @@
   2026-09-12) and the shape session of 2026-09-12; the engine's own build follows in
   [[tts-card-lane]]. [amended 2026-09-13, Daniel's call: the engine's image moves by hand, never
   by the press — §3.] [amended 2026-10-24, Daniel's call: the briefing waits 1800 s for its
-  audio — §7.]
+  audio — §7.] [amended 2026-11-06, Daniel's call: Kokoro is also a person's standing choice made
+  for speed — an obsidianai room's `!tts-eng` / `!tts-ger` — §5, §8.]
 - Date: 2026-09-12
 - Deciders: Daniel
 - Amends: [0043](0043-tts-portal.md) (the engine is no longer Kokoro alone — the portal routes
@@ -235,7 +236,8 @@ fallback is Kokoro, and it is loud… a card refusal re-runs the job on Kokoro",
 *"yes kokoro as fallback"* at the shape session that morning.] His words on being asked
 whether a 503 should re-run on Kokoro: *"Failing jobs are accepted. I dont think anything
 but a manual rerun should use the backup/fallback lane. THese are for 'we are wedged and
-need to reprocess or unwedge right now but explicitly'"*.
+need to reprocess or unwedge right now but explicitly'"*. [amended 2026-11-06: a person may also
+choose it to stand, for speed — §8.]
 
 This is not a departure from ADR-0083 §3 — it is the withdrawal of the exception §5 had
 carved out of it. §3's own default is *"refuse the job with a distinguishable error — never
@@ -323,6 +325,14 @@ The fast path for anything that wants speed over voice, and — since §5's amen
 person, never reached for by the portal on its own. Its container, its image and `af_heart` are
 untouched by this ADR. ADR-0083 §3's "both CPU paths remain" holds; what changed is that reaching
 this one is a decision rather than a reflex.
+
+[amended 2026-11-06, Daniel's call — ADR-0087's second amendment, [[obsidianai-tts-models]]: the
+decision may also **stand**. An obsidianai room picks the model that reads each language,
+`!tts-eng kokoro` / `!tts-ger kokoro`, and keeps it until it picks again — Kokoro chosen for speed,
+where §5 kept it for a rerun. Asked whether that may stand beside §5's words, he answered: *"yes.
+in this case we adjust simply for speed. I think the old adr was too harsh."* What it does not
+change: the portal still never picks Kokoro by itself — a card refusal fails its job — and the voice
+stays per engine: `af_heart` reads both languages there, German mangled, which he accepted.]
 
 Because the two engines answer in **different voices**, the per-engine default voice is what makes
 that resubmit one field: `kokoro` → `af_heart`, `higgs` → `boson_mabel`, so a rerun needs no

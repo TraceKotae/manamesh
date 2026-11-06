@@ -7,10 +7,15 @@ from pathlib import Path
 import aiosqlite
 
 from db.models import Conversation, Job, Message
+from tts_models import DEFAULT_MODEL
 
 logger = logging.getLogger(__name__)
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
+
+# The column that holds a room's model for each language (migration 007). A fixed map, so a
+# language that is not one of these is a KeyError and never part of an UPDATE's text.
+_TTS_MODEL_COLUMN = {"en": "tts_model_en", "de": "tts_model_de"}
 
 
 class Database:
@@ -67,6 +72,8 @@ class Database:
         matrix_room_id: str | None = None,
         model: str | None = None,
         tts: bool = False,
+        tts_model_en: str | None = None,
+        tts_model_de: str | None = None,
     ) -> Conversation:
         conv = Conversation(
             id=_uuid(),
@@ -77,13 +84,17 @@ class Database:
             matrix_room_id=matrix_room_id,
             model=model,
             tts=tts,
+            tts_model_en=tts_model_en,
+            tts_model_de=tts_model_de,
         )
         await self.db.execute(
             "INSERT INTO conversations "
-            "(id, created_at, updated_at, status, vault_id, matrix_room_id, model, tts) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "(id, created_at, updated_at, status, vault_id, matrix_room_id, model, tts, "
+            "tts_model_en, tts_model_de) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (conv.id, conv.created_at, conv.updated_at, conv.status,
-             conv.vault_id, conv.matrix_room_id, conv.model, int(conv.tts)),
+             conv.vault_id, conv.matrix_room_id, conv.model, int(conv.tts),
+             conv.tts_model_en, conv.tts_model_de),
         )
         await self.db.commit()
         return conv
@@ -278,6 +289,27 @@ class Database:
 
     async def set_spawn_tts(self, vault_id: str, on: bool) -> None:
         await self.set_worker_state(f"spawn_tts:{vault_id}", "on" if on else "off")
+
+    # --- The model that reads answers aloud, per language (ADR-0087 as amended 2026-11-06) ---
+
+    async def set_conversation_tts_model(self, conv_id: str, language: str, model: str) -> None:
+        """Room-scoped !tts-eng / !tts-ger: the model that reads THIS room's answers in
+        `language` ("en" or "de")."""
+        await self.db.execute(
+            f"UPDATE conversations SET {_TTS_MODEL_COLUMN[language]}=?, updated_at=? WHERE id=?",
+            (model, _now(), conv_id),
+        )
+        await self.db.commit()
+
+    async def get_spawn_tts_model(self, vault_id: str, language: str) -> str:
+        """The orchestrator room's sticky spawn default for the model that reads `language` —
+        the spawn_model shape, in the same worker_state KV. The default model until the first
+        !tts-eng / !tts-ger in that main room."""
+        value = await self.get_worker_state(_spawn_tts_model_key(vault_id, language))
+        return value or DEFAULT_MODEL
+
+    async def set_spawn_tts_model(self, vault_id: str, language: str, model: str) -> None:
+        await self.set_worker_state(_spawn_tts_model_key(vault_id, language), model)
 
     # --- Cleanup ---
 
@@ -718,6 +750,14 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _spawn_tts_model_key(vault_id: str, language: str) -> str:
+    """worker_state's key for a main room's spawn default of the model reading `language` —
+    the rooms' two languages alone, so a typo never writes a key nothing reads."""
+    if language not in _TTS_MODEL_COLUMN:
+        raise KeyError(f"no speech model setting for language {language!r}")
+    return f"spawn_tts_model_{language}:{vault_id}"
+
+
 def _row_to_conversation(row: aiosqlite.Row) -> Conversation:
     return Conversation(
         id=row["id"],
@@ -732,6 +772,8 @@ def _row_to_conversation(row: aiosqlite.Row) -> Conversation:
         cleanup_warned_at=row["cleanup_warned_at"],
         model=row["model"],
         tts=bool(row["tts"]),
+        tts_model_en=row["tts_model_en"],
+        tts_model_de=row["tts_model_de"],
     )
 
 

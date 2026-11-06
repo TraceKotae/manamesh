@@ -1,18 +1,16 @@
-"""Text on its way to the speech portal: markdown flattened into prose, and the voice picked
-for its language.
+"""Text on its way to the speech portal: markdown flattened into prose, and its language told,
+which picks the voice.
 
 Two consumers: the spoken morning briefing (handlers/briefing.py, ADR-0046) and the spoken
 workspace answers (handlers/speak_reply.py, ADR-0087). An answer is rewritten for listening
 by a model first; `speech_text` strips whatever markup that rewrite still carries, and is
-what reads the answer as written when the rewrite fails.
+what reads the answer as written when the rewrite fails. The portal does no language detection
+by design, so a caller that may send either language names the voice: the voice each model reads
+each language in is tts_models.VOICES.
 """
 from __future__ import annotations
 
 import re
-
-# One Higgs voice per language, for every pipeline (ADR-0085 §2, Daniel). The portal does no
-# language detection by design, so a caller that may send either language names the voice.
-VOICES = {"de": "pick_de_prose_04", "en": "boson_mabel"}
 
 # Short words that give a text's language away. A word spelled the same in both languages
 # is in neither list — `in`, `so`, `was`, `also`, `will`, `an`, `am`, `um`, `man`, `her`,
