@@ -323,3 +323,29 @@ off from a source that is fine.
 What it does not cover: a hand reboot round of msa2 (`docs/runbook-reboot-round.md`) writes no
 note, so there the two rows red as before.
 
+## Amendment (2026-11-06): point 0 reads what a person read before the button
+
+`6-gatus` waits for every row to be green, whatever made it red, so a press started against a red
+row ended red there — after the estate had been stopped and rebooted, and without the Pi round —
+and one started inside a NetBird outage left every peer it restarted off the mesh until NetBird
+recovered (ntfy for 14½ minutes on 2026-10-12, [[landing-restarts-peer-in-netbird-outage]]). The
+person at the button read the status page, msa2's disk and NetBird first; a press on a timer has
+nobody to. Daniel chose, 2026-11-06 ([[press-preflight-reads]]):
+
+- **Point 0 reads the estate after its config checks**: every row on the status page green, the
+  reboot debt of the three hosts the ladder reboots excepted; msa2's root disk under 85 %, read as
+  `hosts_msa2` reads it, which reds at 90; NetBird's management answering a request without a token
+  as it does while it is up. A red row or a silent NetBird is waited on for up to 30 minutes and then
+  refused by name, with nothing touched — the gate's bounded defer; a full disk refuses at once. A
+  red row blocks the button too (*"2. A"*): that press would have ended red at `6-gatus` anyway,
+  after the reboots.
+- **The ladder asks NetBird again** at its door, the station `4-mesh`, just before 5.2 stops the
+  services, for the same 30 minutes; past them the run stops red with nothing stopped, the landing
+  staged for the next press's ladder.
+- **Left to others**: the same hold for every other landing is the host's own apply's
+  ([[landing-restarts-peer-in-netbird-outage]], Daniel's split), and a refused press still fails its
+  unit and pages through `hosts_msa2` — how a timer's run that cannot start yet ends is
+  [[press-timer]]'s.
+
+With it, of the two prerequisites above only [[boot-counting]] still gates the timer.
+

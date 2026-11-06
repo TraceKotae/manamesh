@@ -179,6 +179,36 @@ KOPIA_ADDR = urllib.parse.urlparse(KOPIA_SERVER).hostname or "100.94.4.51"
 DEPLOY_STATE_DIR = os.environ.get("DEPLOY_STATE_DIR", "/var/lib/manamesh/state")
 GATUS_API = os.environ.get("GATUS_API", "http://100.94.182.150:8080/api/v1")
 
+# --- point 0's reads of the estate ([[press-preflight-reads]], ADR-0073's amendment of 2026-11-06) ---
+# What a person read before the button, the press now reads itself (Daniel, 2026-11-06): the status
+# page, msa2's root disk and NetBird's management. A press started against a red row ends red at
+# 6-gatus with the estate rebooted and no Pi round (on 2026-10-09 hosts_msa2 had read
+# root-disk-90pct for twenty hours at the button); one started inside a NetBird outage leaves every
+# peer it restarts off the mesh (ntfy for 14½ min on 2026-10-12). A red row and a NetBird that does
+# not answer are WAITED on — read again every ESTATE_POLL_S, refused by name past ESTATE_WAIT_S; a
+# full disk refuses at once, since waiting frees nothing. ESTATE_WAIT_S is env-overridable like
+# PI_STALL_S, for a drill's runtime drop-in; the module never sets it.
+ESTATE_WAIT_S = int(os.environ.get("ESTATE_WAIT_S", str(30 * 60)))
+ESTATE_POLL_S = 30
+# msa2's root, read as hosts_msa2's publisher reads it (`df --output=pcent /`, rounded up), and
+# refused five points under that row's red at 90: on 2026-10-12 a landing took msa2 from 89 to 89.5,
+# and the Pi round then fetched 5.3 G more ([[msa2-root-disk-at-the-press]]).
+DISK_PATH, DISK_LIMIT_PCT = "/", 85
+# The red rows a press clears by itself: the reboot debt (ADR-0021) of the three hosts its ladder
+# reboots. A press that meets that debt always runs the ladder (`staged_hosts_on`), and the reboot is
+# the cure. nixci's row is not one of them: red there is a kernel it tried and is not running.
+REBOOT_DEBT_ROWS = ("reboot_msa2", "reboot_nas", "reboot_kopia")
+# NetBird's management, where every client a landing restarts must log in again (ADR-0002). Asked
+# without a token it answers 401 while it is up (measured 2026-11-06), and it answered 503 through
+# the outage of 2026-10-12 — when a restarted client got no interface back. update-press.nix bakes
+# the address from modules/netbird-host.nix's managementUrl, the hosted default while that is unset.
+NETBIRD_MANAGEMENT = os.environ.get("NETBIRD_MANAGEMENT", "https://api.netbird.io")
+NETBIRD_UP_CODES = (401, 403)
+NETBIRD_TIMEOUT_S = 15
+# Where the NetBird drills send the request instead: msa2's own loopback discard port, where nothing
+# listens, so the connection is refused at once.
+DRILL_DEAD_URL = "http://127.0.0.1:9"
+
 # --- the press's note ([[forgepi-self-update-round-retry]], ADR-0073's amendment of 2026-11-04) ---
 # The ladder stops msa2's GitLab, and the boxes whose own config lives there poll it every 15
 # minutes (forgepi, nixci: `press_note` in update-press.nix's SIBLINGS). A tick inside the absence
@@ -382,11 +412,23 @@ KNOWN_DRILLS = {
                     "— the other siblings resolve normally and the LADDER RUNS GREEN; "
                     "the proof is the hold's own reason in the state file, the ntfy line "
                     "and the receipt, not a red"),
+    "preflight-red": ("0-preflight", "point 0's read of the status page meets one red row more, "
+                      "drill_preflight-red, on every read — the press WAITS out ESTATE_WAIT_S and "
+                      "REFUSES naming it; nothing is touched"),
+    "preflight-disk": ("0-preflight", "point 0 holds msa2's real root disk to a limit of 1 % — "
+                       "the press REFUSES at once on the real reading; nothing is touched"),
+    "preflight-netbird": ("0-preflight", "point 0 asks for NetBird's management at %s, where "
+                          "nothing listens — the press WAITS out ESTATE_WAIT_S and REFUSES naming "
+                          "what it got; nothing is touched" % DRILL_DEAD_URL),
+    "ladder-netbird": ("4-mesh", "the ladder's door asks for NetBird's management at %s on its "
+                       "first two reads and at NetBird itself after them — the ladder WAITS about "
+                       "a minute, then RUNS as in any press" % DRILL_DEAD_URL),
 }
 # Which unit each drill's point belongs to — so the round can say "armed, but not mine"
 # instead of announcing a red it will never produce.
 DRILL_MODE = {"wave-reject": "press", "pi-merge-reject": "pi-round",
-              "vendor-hold": "press"}
+              "vendor-hold": "press", "preflight-red": "press", "preflight-disk": "press",
+              "preflight-netbird": "press", "ladder-netbird": "press"}
 # vendor-hold's one named sibling. wallpi by choice: it carries the vendor input the
 # guard is about, and a press that does not refresh the wall's lock costs the estate
 # nothing (the next press takes it). Never derived from SIBLINGS — a drill names its
@@ -409,6 +451,7 @@ LADDER = (
     {"id": "4-staged", "name": "staged", "ph": "land", "say": "staging the hosts"},
     {"id": "4-siblings", "name": "siblings", "ph": "land", "say": "the sibling merges"},
     {"id": "4-note", "name": "note", "ph": "land", "say": "the boxes reading the press's note"},
+    {"id": "4-mesh", "name": "mesh", "ph": "land", "say": "NetBird's management, before the ladder"},
     {"id": "5.1-wallpi", "name": "wallpi", "ph": "the wave", "say": "wallpi"},
     {"id": "5.2-stop-pods", "name": "stop", "ph": "the wave", "say": "stopping the pods",
      "down": True},
@@ -960,6 +1003,211 @@ def preflight(token: str):
         except Exception as e:  # noqa: BLE001 — same verdict
             red("0-preflight", "%s unreachable or token rejected on %s (%s)"
                 % (repo["name"], repo["api"], e), cancelled=True)
+    # Last, because it is the one read that can wait: every config error above refuses first.
+    preflight_estate()
+
+
+# --- point 0's reads of the estate, and the ladder's door ([[press-preflight-reads]]) ----------
+
+def estate_reds(eps, passing=REBOOT_DEBT_ROWS) -> tuple:
+    """Pure (self-tested): the status page as point 0 reads it — (the red rows that hold the
+    press, the red rows that pass because the press's own reboot clears them)."""
+    reds = red_keys(eps)
+    return [k for k in reds if k not in passing], [k for k in reds if k in passing]
+
+
+def disk_pct(st) -> int:
+    """Pure (self-tested): `df`'s Use% from a statvfs result — used over used plus what an
+    unprivileged writer may still take, rounded UP, which is how hosts_msa2's publisher reads it
+    (89.01 is 90). A filesystem that reports no blocks is a reading the press could not take."""
+    used = st.f_blocks - st.f_bfree
+    total = used + st.f_bavail
+    if total <= 0:
+        raise ValueError("statvfs reports %d usable blocks" % total)
+    return -(-used * 100 // total)
+
+
+def read_disk_pct() -> int:
+    return disk_pct(os.statvfs(DISK_PATH))
+
+
+def ask_netbird(base: str):
+    """One request to NetBird's management, without a token: the HTTP status it answered with,
+    or the exception that stood in for an answer (a refused connection, a timeout)."""
+    try:
+        with urllib.request.urlopen(base.rstrip("/") + "/api/peers",
+                                    timeout=NETBIRD_TIMEOUT_S) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+    except Exception as e:  # noqa: BLE001 — no answer, in whatever words the socket gives
+        return e
+
+
+def mesh_verdict(got) -> str | None:
+    """Pure (self-tested): None when NetBird's management answered as it does while it is up,
+    else what it did instead. `got` is the HTTP status it answered with, or the exception that
+    stood in for an answer."""
+    if isinstance(got, int):
+        return None if got in NETBIRD_UP_CODES else "it answered HTTP %d" % got
+    if isinstance(got, urllib.error.URLError):
+        return "no answer: %s" % _clip(got.reason)
+    return "no answer: %s: %s" % (type(got).__name__, _clip(got))
+
+
+def drill_reds(drill: str, held: list) -> list:
+    """Pure (self-tested): preflight-red's seam — the real read's red rows, and one more."""
+    return held + ["drill_preflight-red"] if drill == "preflight-red" else held
+
+
+def drill_disk_limit(drill: str, limit: int) -> int:
+    """Pure (self-tested): preflight-disk's seam — the real reading, held to 1 %."""
+    return 1 if drill == "preflight-disk" else limit
+
+
+def drill_netbird(drill: str, point: str, nth: int, base: str) -> str:
+    """Pure (self-tested): the NetBird drills' seam — the address the nth read (from 1) at
+    `point` asks: DRILL_DEAD_URL on every read of point 0 under preflight-netbird and on the
+    first two of the ladder's door under ladder-netbird, NetBird itself on every other."""
+    if (drill == "preflight-netbird" and point == "0-preflight") or \
+            (drill == "ladder-netbird" and point == "4-mesh" and nth <= 2):
+        return DRILL_DEAD_URL
+    return base
+
+
+def estate_wait(point: str, read, max_s: int, poll_s: int = None, clock=None, sleep=None):
+    """Hold `point` while `read()` names a problem — [] is the go — reading again every poll_s up
+    to max_s, and writing the station only when what it says has changed. Returns (seconds
+    waited, what the first read named, what the last read still named): the last is [] when the
+    problems cleared, and the caller refuses on anything else."""
+    poll_s = ESTATE_POLL_S if poll_s is None else poll_s
+    clock = clock or time.monotonic
+    sleep = sleep or time.sleep
+    start, until = clock(), int(time.time()) + max_s
+    first, said = None, None
+    while True:
+        problems = list(read())
+        waited = int(clock() - start)
+        if first is None:
+            first = problems
+        if not problems or waited >= max_s:
+            return waited, first, problems
+        line = ("waiting — %s; read again every %d s, and refused at %s if it has not cleared"
+                % ("; ".join(problems), poll_s, _hms(until)))
+        if line != said:
+            write_state(point, line)
+            said = line
+        sleep(poll_s)
+
+
+def record_estate_wait(point: str, waited: int, first: list):
+    """A station that waited on the estate, kept for the receipt (estate_wait_note)."""
+    _state.setdefault("estate_waits", []).append(
+        {"point": point, "waited_s": waited, "for": "; ".join(first)[:300]})
+    _flush()
+
+
+def estate_wait_note(st: dict) -> str:
+    """Pure (self-tested): the receipt's clause for a station that waited on the estate — EMPTY
+    when none did, so an ordinary receipt reads as it did."""
+    ws = [w for w in (st or {}).get("estate_waits") or [] if isinstance(w, dict)]
+    if not ws:
+        return ""
+    return (" Waited on the estate: %s."
+            % "; ".join("%s %d s for %s" % (w.get("point", "?"), w.get("waited_s") or 0,
+                                           w.get("for", "?")) for w in ws))
+
+
+def preflight_estate():
+    """Point 0's reads of the estate, after its config checks — what a person read before the
+    button (update-guide.md, During a press). msa2's root disk refuses at once; a red row on the
+    status page, or a NetBird that does not answer, holds the press for up to ESTATE_WAIT_S and is
+    then refused by name. Nothing has been touched yet, so every refusal is free."""
+    try:
+        pct = read_disk_pct()
+    except (OSError, ValueError) as e:
+        red("0-preflight", "msa2's root disk could not be read (%s) — a reading the press could "
+            "not take is not one under its limit" % _clip(e), cancelled=True)
+    limit = drill_disk_limit(PRESS_DRILL, DISK_LIMIT_PCT)
+    if pct >= limit:
+        red("0-preflight", "msa2's root disk is at %d %% and the press refuses at %d %%: the row "
+            "turns red at 90, and the landing and the Pi round's fetch each take a step of their "
+            "own — make the space first (update-guide.md, During a press)" % (pct, limit),
+            cancelled=True)
+    seen = {"n": 0, "rows": 0, "passed": [], "code": None}
+
+    def read():
+        seen["n"] += 1
+        problems = []
+        try:
+            eps = gatus_statuses(results=1)
+            held, seen["passed"] = estate_reds(eps)
+            seen["rows"] = len(eps)
+            held = drill_reds(PRESS_DRILL, held)
+            if held:
+                problems.append("%s red on the status page" % ", ".join(sorted(held)))
+        except Exception as e:  # noqa: BLE001 — unread holds the press; it is never a pass
+            problems.append("the status page could not be read (%s)" % _clip(e))
+        got = ask_netbird(drill_netbird(PRESS_DRILL, "0-preflight", seen["n"],
+                                        NETBIRD_MANAGEMENT))
+        why = mesh_verdict(got)
+        if why:
+            problems.append("NetBird's management did not answer as it does while it is up "
+                            "(%s)" % why)
+        else:
+            seen["code"] = got
+        return problems
+
+    write_state("0-preflight", "reading the estate: the status page, NetBird's management — "
+                "msa2's root disk is at %d %%" % pct)
+    waited, first, still = estate_wait("0-preflight", read, ESTATE_WAIT_S)
+    if still:
+        red("0-preflight", "%s — still so after %d s of waiting: the press refuses, nothing "
+            "touched" % ("; ".join(still), waited), cancelled=True)
+    if waited:
+        record_estate_wait("0-preflight", waited, first)
+    write_state("0-preflight", "the estate as a person reads it before the button: %s, msa2's "
+                "root disk at %d %%, NetBird's management answering (HTTP %s)%s"
+                % ("every row green (%d)" % seen["rows"] if not seen["passed"] else
+                   "every row green (%d) but %s — reboot debt, which this press's reboots clear"
+                   % (seen["rows"], ", ".join(seen["passed"])),
+                   pct, seen["code"], "; it waited %d s for that" % waited if waited else ""))
+
+
+def mesh_door(landed: str):
+    """Station 4-mesh, the last before 5.2 stops the services: NetBird's management must answer,
+    or every peer the ladder restarts stays off the mesh until it does (ntfy, 14½ min on
+    2026-10-12 — [[landing-restarts-peer-in-netbird-outage]]). Point 0 asked too, but the gate
+    alone can take an hour and a half. Held for up to ESTATE_WAIT_S, then the run stops red with
+    nothing stopped. A wait that used up the press's note goes back to 4-note, which writes it
+    again by its own plan, and NetBird is asked once more after it, inside what is left of the
+    bound — the walk's going back is a rebase's too (walk_acts)."""
+    seen = {"n": 0, "code": None}
+
+    def read():
+        seen["n"] += 1
+        got = ask_netbird(drill_netbird(PRESS_DRILL, "4-mesh", seen["n"], NETBIRD_MANAGEMENT))
+        why = mesh_verdict(got)
+        if why:
+            return ["NetBird's management did not answer as it does while it is up (%s)" % why]
+        seen["code"] = got
+        return []
+
+    waited, first, still = estate_wait("4-mesh", read, ESTATE_WAIT_S)
+    if waited and not still:
+        record_estate_wait("4-mesh", waited, first)
+        n = _state.get("note")
+        if n and any(v == "written" for v in n["repos"].values()) \
+                and note_plan(n["written_s"], n["until"], int(time.time()))[0] == "renew":
+            note_wait()
+            more, _, still = estate_wait("4-mesh", read, max(ESTATE_WAIT_S - waited, 0))
+            waited += more
+    if still:
+        red("4-mesh", "%s — still so after %d s of waiting: the ladder did not start and nothing "
+            "was stopped or rebooted; %s stays staged on msa2, nas and kopia, and the next press "
+            "runs the ladder to finish it" % ("; ".join(still), waited, landed[:8]))
+    write_state("4-mesh", "NetBird's management answered (HTTP %s)%s — the ladder starts"
+                % (seen["code"], " after %d s of waiting" % waited if waited else ""))
 
 
 # --- point 2 ---------------------------------------------------------------------
@@ -5138,6 +5386,7 @@ def orchestrate(landed: str, expect_stage: bool = True, after_staged=None):
     if after_staged:
         after_staged()
     note_wait()
+    mesh_door(landed)
     ntfy("update run: %s staged on msa2+nas+kopia, nothing activated. Starting the "
          "ladder: pods stop, backups, reboot waves. Gatus red storm expected and "
          "accepted (no mute — Daniel 2026-08-18). %s"
@@ -5397,16 +5646,27 @@ def wait_landing_bars(bars: list, since: float, max_s: int = None):
         time.sleep(BAR_POLL_S)
 
 
-def gatus_red_endpoints() -> list:
+def gatus_statuses(results: int = 100) -> list:
+    """Every row on the status page with its newest `results` results — Gatus pages a row's
+    results, never the rows (measured 2026-11-06: 83 rows at pageSize=1 and at 100)."""
     with urllib.request.urlopen(urllib.request.Request(
-            GATUS_API + "/endpoints/statuses?page=1&pageSize=100"), timeout=20) as r:
-        eps = json.loads(r.read().decode())
+            GATUS_API + "/endpoints/statuses?page=1&pageSize=%d" % results), timeout=20) as r:
+        return json.loads(r.read().decode())
+
+
+def red_keys(eps) -> list:
+    """Pure (self-tested): the rows whose newest result failed. A row with no result yet is no
+    row: a push row exists only after its first push."""
     reds = []
-    for ep in eps:
+    for ep in eps or []:
         results = ep.get("results") or []
         if results and not results[-1].get("success"):  # results are oldest-first
             reds.append(ep.get("key") or ep.get("name", "?"))
     return reds
+
+
+def gatus_red_endpoints() -> list:
+    return red_keys(gatus_statuses())
 
 
 def pi_round_pending(st) -> bool:
@@ -5606,14 +5866,14 @@ def resume():
     write_state("6-done", "round 1 green — x86 landed, estate green. %s. %s. %s. %s. %s%s%s"
                 % (gitlab_summary(), recipes_summary(), images_summary(),
                    sources_summary(), sibling_summary(),
-                   rebase_note(_state) + forge_wait_note(_state, "4"),
+                   rebase_note(_state) + forge_wait_note(_state, "4") + estate_wait_note(_state),
                    reboot_note(_state) + downloads_note(_state) + note_receipt(_state)),
                 verdict="green")
     ntfy("update round 1 COMPLETE: %s activated on msa2/nas/kopia — backups taken, "
          "nas/kopia/msa2 rebooted, pods up, Gatus green. %s. %s. %s. %s. %s.%s%s %s%s"
          % (landed[:8], gitlab_summary(), recipes_summary(), images_summary(),
             sources_summary(), sibling_summary(),
-            rebase_note(_state) + forge_wait_note(_state, "4"),
+            rebase_note(_state) + forge_wait_note(_state, "4") + estate_wait_note(_state),
             reboot_note(_state) + downloads_note(_state) + note_receipt(_state),
             st.get("mr") or "",
             " Round 2 (the Pi round) starts now: %s." % ", ".join(gated_pis())
@@ -10101,6 +10361,241 @@ def _self_test():
         _state.clear()
         _state.update(json.loads(note_snapshot))
 
+    # Point 0's reads of the estate and the ladder's door ([[press-preflight-reads]], ADR-0073's
+    # amendment of 2026-11-06): each verdict pure, each seam both ways, the wait's endings on a clock of
+    # its own, and point 0 and the door end to end on stand-ins for Gatus, NetBird and the disk.
+    ids = [a["id"] for a in LADDER]
+    check("ladder: the door on NetBird comes after the note and before the first stop",
+          ids.index("4-note") < ids.index("4-mesh") < ids.index("5.1-wallpi")
+          < ids.index("5.2-stop-pods"), True)
+    check("ladder: at the door the services are still up",
+          [bool(a.get("down") or a.get("blind")) for a in LADDER if a["id"] == "4-mesh"], [False])
+
+    def _ep(key, *oks):
+        return {"key": key, "results": [{"success": ok} for ok in oks]}
+
+    eps = [_ep("hosts_msa2", False, True), _ep("services_taskmesh", True, False),
+           _ep("reboot_nas", False), _ep("reboot_nixci", False), {"key": "hosts_new", "results": []}]
+    check("red_keys: the newest result decides, and a row with none yet is no row",
+          red_keys(eps), ["services_taskmesh", "reboot_nas", "reboot_nixci"])
+    check("estate_reds: the three hosts' reboot debt passes; nixci's red and the rest hold",
+          estate_reds(eps), (["services_taskmesh", "reboot_nixci"], ["reboot_nas"]))
+
+    class _Vfs:
+        def __init__(self, blocks, bfree, bavail):
+            self.f_blocks, self.f_bfree, self.f_bavail = blocks, bfree, bavail
+
+    check("disk_pct: df's Use%, rounded up — 89.01 is 90", disk_pct(_Vfs(10000, 1099, 1099)), 90)
+    check("disk_pct: exactly 85 is 85", disk_pct(_Vfs(1000, 150, 150)), 85)
+    check("disk_pct: blocks kept for root are neither used nor available, as in df",
+          disk_pct(_Vfs(1000, 200, 100)), 89)
+    try:
+        disk_pct(_Vfs(0, 0, 0))
+        got = "a number"
+    except ValueError:
+        got = "unread"
+    check("disk_pct: a filesystem that reports no blocks is a reading not taken", got, "unread")
+
+    refused = urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
+    check("mesh_verdict: 401 and 403 to a request without a token are management up",
+          (mesh_verdict(401), mesh_verdict(403)), (None, None))
+    check("mesh_verdict: the outage's 503, and a 200 no token earns, are not",
+          (mesh_verdict(503), mesh_verdict(200)), ("it answered HTTP 503", "it answered HTTP 200"))
+    check("mesh_verdict: a refused connection and a timeout, each in its own words",
+          (mesh_verdict(refused), mesh_verdict(TimeoutError("timed out"))),
+          ("no answer: [Errno 111] Connection refused", "no answer: TimeoutError: timed out"))
+
+    check("drill_reds: preflight-red adds its row, any other drill or none leaves the read alone",
+          (drill_reds("preflight-red", ["a"]), drill_reds("preflight-disk", ["a"]), drill_reds("", [])),
+          (["a", "drill_preflight-red"], ["a"], []))
+    check("drill_disk_limit: preflight-disk holds the real reading to 1 %, nothing else moves it",
+          (drill_disk_limit("preflight-disk", 85), drill_disk_limit("preflight-red", 85),
+           drill_disk_limit("", 85)), (1, 85, 85))
+    nb = "https://netbird.example"
+    check("drill_netbird: preflight-netbird sends every read of point 0 to the dead address, "
+          "none of the door's",
+          [drill_netbird("preflight-netbird", "0-preflight", i, nb) for i in (1, 9)]
+          + [drill_netbird("preflight-netbird", "4-mesh", 1, nb)],
+          [DRILL_DEAD_URL, DRILL_DEAD_URL, nb])
+    check("drill_netbird: ladder-netbird sends the door's first two reads there, then NetBird, "
+          "and none of point 0's",
+          [drill_netbird("ladder-netbird", "4-mesh", i, nb) for i in (1, 2, 3)]
+          + [drill_netbird("ladder-netbird", "0-preflight", 1, nb)],
+          [DRILL_DEAD_URL, DRILL_DEAD_URL, nb, nb])
+    check("drill_netbird: no drill asks NetBird itself", drill_netbird("", "4-mesh", 1, nb), nb)
+    check("drills: the four are the press's, each at the point that takes it",
+          [(DRILL_MODE[d], KNOWN_DRILLS[d][0])
+           for d in ("preflight-red", "preflight-disk", "preflight-netbird", "ladder-netbird")],
+          [("press", "0-preflight")] * 3 + [("press", "4-mesh")])
+    check("drill_note: a wait drill says it waits and refuses, the disk's that it refuses at "
+          "once, the door's that the ladder runs",
+          ("WAITS" in drill_note("preflight-netbird", "press")
+           and "REFUSES" in drill_note("preflight-netbird", "press"),
+           "REFUSES at once" in drill_note("preflight-disk", "press"),
+           "RUNS as in any press" in drill_note("ladder-netbird", "press")), (True, True, True))
+
+    check("estate_wait_note: nothing waited → nothing", estate_wait_note({"estate_waits": []}), "")
+    check("estate_wait_note: each wait by station, seconds and cause",
+          estate_wait_note({"estate_waits": [
+              {"point": "0-preflight", "waited_s": 90, "for": "hosts_msa2 red on the status page"},
+              {"point": "4-mesh", "waited_s": 60, "for": "NetBird quiet"}]}),
+          " Waited on the estate: 0-preflight 90 s for hosts_msa2 red on the status page; "
+          "4-mesh 60 s for NetBird quiet.")
+
+    real_est = {k: globals()[k] for k in (
+        "gatus_statuses", "ask_netbird", "read_disk_pct", "ntfy", "note_wait", "write_state",
+        "PRESS_DRILL", "ESTATE_WAIT_S", "NOTE_LIFE_S", "NOTE_DELIVERY_S", "NOTE_MIN_LEFT_S")}
+    real_est_sleep, real_est_mono = time.sleep, time.monotonic
+    est_snapshot = json.dumps(_state)
+    clock, naps, wrote, pages, replans = {"t": 0.0}, [], [], [], []
+
+    def _nap(sec):
+        naps.append(sec)
+        clock["t"] += sec
+
+    def _ws(point, detail="", *a, **k):
+        wrote.append((point, detail))
+        return real_est["write_state"](point, detail, *a, **k)
+
+    try:
+        time.sleep, time.monotonic = _nap, (lambda: clock["t"])
+        globals().update(write_state=_ws, ntfy=pages.append, ESTATE_WAIT_S=120, PRESS_DRILL="",
+                         NOTE_LIFE_S=5400, NOTE_DELIVERY_S=960, NOTE_MIN_LEFT_S=3600)
+
+        check("estate_wait: nothing named → the go at once, no nap, nothing written",
+              (estate_wait("0-preflight", lambda: [], 1800), naps, wrote), ((0, [], []), [], []))
+        script = [["x red"], ["x red"], []]
+        check("estate_wait: named twice, then clear → the go after two naps, the first cause kept",
+              (estate_wait("0-preflight", lambda: script.pop(0), 1800), naps),
+              ((60, ["x red"], []), [30, 30]))
+        check("estate_wait: the station says why it waits, written once while that holds",
+              [(p, d[:38]) for p, d in wrote], [("0-preflight", "waiting — x red; read again every 30 s")])
+        naps.clear()
+        check("estate_wait: never clear → back at the bound with what is still named, read every poll",
+              (estate_wait("4-mesh", lambda: ["y"], 120), naps), ((120, ["y"], ["y"]), [30, 30, 30, 30]))
+        naps.clear()
+        check("estate_wait: a bound of 0 reads once and waits not at all",
+              (estate_wait("4-mesh", lambda: ["z"], 0), naps), ((0, ["z"], ["z"]), []))
+
+        green = [_ep("hosts_msa2", True), _ep("reboot_nas", False)]
+        rows = {"seq": [green]}
+
+        def _gatus(results=100):
+            got = rows["seq"].pop(0) if len(rows["seq"]) > 1 else rows["seq"][0]
+            if isinstance(got, Exception):
+                raise got
+            return got
+
+        def _eio():
+            raise OSError("EIO")
+
+        globals().update(gatus_statuses=_gatus, read_disk_pct=lambda: 64,
+                         ask_netbird=lambda base: refused if base == DRILL_DEAD_URL else 401)
+
+        def _pre():
+            clock["t"] = 0.0
+            _state.pop("estate_waits", None)
+            _state["verdict"] = None
+            try:
+                preflight_estate()
+                return "go", _state["detail"]
+            except SystemExit:
+                return _state.get("verdict"), _state["detail"]
+
+        verdict, said = _pre()
+        check("point 0: a green page with reboot debt goes, and names the debt it lets through",
+              (verdict, "every row green (2) but reboot_nas — reboot debt" in said,
+               "root disk at 64 %" in said, "(HTTP 401)" in said, _state.get("estate_waits")),
+              ("go", True, True, True, None))
+        globals()["read_disk_pct"] = lambda: 85
+        verdict, said = _pre()
+        check("point 0: msa2's root disk at the limit refuses at once, by its numbers",
+              (verdict, "is at 85 % and the press refuses at 85 %" in said, clock["t"]),
+              ("cancelled", True, 0.0))
+        globals()["read_disk_pct"] = _eio
+        verdict, said = _pre()
+        check("point 0: a disk it could not read refuses — unread is never under the limit",
+              (verdict, "could not be read (EIO)" in said), ("cancelled", True))
+        globals()["read_disk_pct"] = lambda: 64
+        rows["seq"] = [OSError("timed out"), [_ep("hosts_msa2", False)], green]
+        verdict, said = _pre()
+        check("point 0: an unread page, then a red row, are waited on, and the clear goes on",
+              (verdict, "it waited 60 s for that" in said,
+               [(w["point"], w["waited_s"], w["for"][:42]) for w in _state.get("estate_waits") or []]),
+              ("go", True, [("0-preflight", 60, "the status page could not be read (timed o")]))
+        rows["seq"] = [[_ep("services_x", False)]]
+        pages.clear()
+        verdict, said = _pre()
+        check("point 0: a row that stays red is refused at the bound by name, nothing touched, paged",
+              (verdict, said.startswith("services_x red on the status page — still so after 120 s"),
+               said.endswith("the press refuses, nothing touched"),
+               pages[-1].startswith("update run CANCELLED at point 0-preflight: services_x red")),
+              ("cancelled", True, True, True))
+        rows["seq"] = [green]
+        globals()["PRESS_DRILL"] = "preflight-netbird"
+        verdict, said = _pre()
+        check("point 0, preflight-netbird: the silence is waited on and refused, in the socket's words",
+              (verdict, said.startswith("NetBird's management did not answer as it does while it is "
+                                        "up (no answer: [Errno 111] Connection refused) — still so")),
+              ("cancelled", True))
+        globals()["PRESS_DRILL"] = "preflight-red"
+        verdict, said = _pre()
+        check("point 0, preflight-red: the drill's row on a green page is refused at the bound",
+              (verdict, said.startswith("drill_preflight-red red on the status page — still so")),
+              ("cancelled", True))
+        globals()["PRESS_DRILL"] = "preflight-disk"
+        verdict, said = _pre()
+        check("point 0, preflight-disk: the real reading, held to 1 %",
+              (verdict, "is at 64 % and the press refuses at 1 %" in said), ("cancelled", True))
+
+        globals().update(PRESS_DRILL="", note_wait=lambda: replans.append(_state["point"]))
+        _state.update(note=None, verdict=None)
+        _state.pop("estate_waits", None)
+        clock["t"] = 0.0
+        mesh_door("a" * 40)
+        check("the door: NetBird answering → the ladder starts, no wait, no note re-planned",
+              (_state["point"], _state["detail"], replans, _state.get("estate_waits")),
+              ("4-mesh", "NetBird's management answered (HTTP 401) — the ladder starts", [], None))
+        now = int(time.time())
+        _state["note"] = {"written": "x", "written_s": now - 3000, "until": now + 2400,
+                          "repos": {"box": "written"}, "cleared": None}
+        globals()["PRESS_DRILL"] = "ladder-netbird"
+        clock["t"] = 0.0
+        mesh_door("a" * 40)
+        check("the door, ladder-netbird: two dead reads waited out, the used-up note sent back to "
+              "4-note, NetBird asked again, then the ladder",
+              (_state["point"], _state["detail"], replans,
+               [(w["point"], w["waited_s"]) for w in _state.get("estate_waits") or []]),
+              ("4-mesh", "NetBird's management answered (HTTP 401) after 60 s of waiting — the "
+               "ladder starts", ["4-mesh"], [("4-mesh", 60)]))
+        replans.clear()
+        _state["note"]["until"] = now + 5000
+        _state.pop("estate_waits", None)
+        clock["t"] = 0.0
+        mesh_door("a" * 40)
+        check("the door: a wait that leaves the note enough life does not go back to 4-note",
+              (replans, [(w["point"], w["waited_s"]) for w in _state.get("estate_waits") or []]),
+              ([], [("4-mesh", 60)]))
+        globals().update(PRESS_DRILL="", ask_netbird=lambda base: 503)
+        _state.update(note=None, verdict=None)
+        clock["t"] = 0.0
+        try:
+            mesh_door("b" * 40)
+            out = "no exit"
+        except SystemExit:
+            out = _state["detail"]
+        check("the door: a NetBird that does not answer stops the run red, nothing stopped, by name",
+              (_state["verdict"], out.startswith("NetBird's management did not answer as it does "
+                                                 "while it is up (it answered HTTP 503) — still so "
+                                                 "after 120 s"),
+               "nothing was stopped or rebooted; bbbbbbbb stays staged" in out),
+              ("red", True, True))
+    finally:
+        time.sleep, time.monotonic = real_est_sleep, real_est_mono
+        globals().update(real_est)
+        _state.clear()
+        _state.update(json.loads(est_snapshot))
+
     check("self-test: every block leaves the run state exactly as it found it",
           json.dumps(_state, sort_keys=True), state_at_start)
     check("self-test: it ends holding no record", _HOLDS_RECORD, False)
@@ -10143,7 +10638,7 @@ def _self_test():
           "machine incl. the false-landing trap and the reboot stages — rebooting/"
           "booted/committed/reverted, the per-box window, the loop seam — the "
           "defer-vs-red verdict, the "
-          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass) and its vendor-hold DRILL (the seam doctors one variable of one named sibling's lock and the REAL guard writes the hold, the same lock undrilled still passes, the caller's lock unmutated, no leak to another sibling or another drill, and a shape the seam cannot use is 'unavailable' rather than a silent pass), estate-lib in step (a lock's pin read, an input absent told from a lock unread, a copy that trails told from a source that moved and from a copy with other content, every repo on one commit passing, two commits, two contents or an unread lock refused with each repo's pin named — [[press-runs-itself]] #35), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), a merge that waits out a GitLab that is not answering (a refused connection and a booting front's 502 waited through, a lost reply read before anything is sent again, a merge at a head the press did not pin refused, the bound by name, an answer never waited on, the receipt clause per round; the gate and a re-gate reading it as unread to their green or their ceiling), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: counted from msa2's boot into the landing, a fresh green met, a fresh red failing it at the first read in the row's own words, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the release-line rider (lines read from the list and the smallest above taken, never N+2; the patch first, the wait named; a tag lagging a newer patch waits; a pre-release, a backwards tag and an unreadable list held by name; the trackedTag line moved with the pins, and the next press taking the next step — [[press-release-lines]]), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched), the press's own PATH (every required tool carries its why, a missing one is named in declaration order, and the two INHERITED from prefetch-yarn-deps' branches are declared rather than assumed), that tool's MASKING (node noise and stack frames dropped, the Error line and object dump kept, the worker-race named with the way to see the cause, a different rm failure not mistaken for it, the excerpt bounded), the self-test's own journal marker, and the waits that follow progress (a download under the real follow tool keeps its code, stdout and stderr; a stall and a ceiling hold by a verdict-first reason and land in the receipt; a missing report is an error; the gate reds a failed job at the first poll, never an old head's, a blip the gate retries or an unreadable job list, stalls only when nothing runs anywhere, follows a runner busy elsewhere and a 2-h job, and keeps its ceiling; the Pi round's lane reading — stages, a blind snapshot, counters over the floor, a restarted fetch, an unread counter, and the builder's CPU inside one long derivation: its own floor, a build begun again, unread, the 2026-09-23 night replayed), the waits that read their failure (main's gate followed to `deploy`: a failed job reds at the first poll, a newer pipeline buries the one it superseded, a green gate whose push never shows reds, a stall and the ceiling; an unreadable wave host named with its reason and how long; 6-finalize reds a quarantine at the read that sees it, starts an idle pull once a minute at most and holds its bound over a running one), the press's note (its text; the ladder's plan — wait, go, written again; its clause; 4-note's three endings; a real write and delete in a scratch repo, the note alone in an orphan commit, a second delete finding it gone, a remote that is not there recorded and the run going on — [[forgepi-self-update-round-retry]]), and and the run record's one writer (a crash marks the run it belongs to or leaves the record alone, a refused press writes nothing, the self-test leaves the state as it found it and holds no record)"
+          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass) and its vendor-hold DRILL (the seam doctors one variable of one named sibling's lock and the REAL guard writes the hold, the same lock undrilled still passes, the caller's lock unmutated, no leak to another sibling or another drill, and a shape the seam cannot use is 'unavailable' rather than a silent pass), estate-lib in step (a lock's pin read, an input absent told from a lock unread, a copy that trails told from a source that moved and from a copy with other content, every repo on one commit passing, two commits, two contents or an unread lock refused with each repo's pin named — [[press-runs-itself]] #35), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), a merge that waits out a GitLab that is not answering (a refused connection and a booting front's 502 waited through, a lost reply read before anything is sent again, a merge at a head the press did not pin refused, the bound by name, an answer never waited on, the receipt clause per round; the gate and a re-gate reading it as unread to their green or their ceiling), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: counted from msa2's boot into the landing, a fresh green met, a fresh red failing it at the first read in the row's own words, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the release-line rider (lines read from the list and the smallest above taken, never N+2; the patch first, the wait named; a tag lagging a newer patch waits; a pre-release, a backwards tag and an unreadable list held by name; the trackedTag line moved with the pins, and the next press taking the next step — [[press-release-lines]]), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched), the press's own PATH (every required tool carries its why, a missing one is named in declaration order, and the two INHERITED from prefetch-yarn-deps' branches are declared rather than assumed), that tool's MASKING (node noise and stack frames dropped, the Error line and object dump kept, the worker-race named with the way to see the cause, a different rm failure not mistaken for it, the excerpt bounded), the self-test's own journal marker, and the waits that follow progress (a download under the real follow tool keeps its code, stdout and stderr; a stall and a ceiling hold by a verdict-first reason and land in the receipt; a missing report is an error; the gate reds a failed job at the first poll, never an old head's, a blip the gate retries or an unreadable job list, stalls only when nothing runs anywhere, follows a runner busy elsewhere and a 2-h job, and keeps its ceiling; the Pi round's lane reading — stages, a blind snapshot, counters over the floor, a restarted fetch, an unread counter, and the builder's CPU inside one long derivation: its own floor, a build begun again, unread, the 2026-09-23 night replayed), the waits that read their failure (main's gate followed to `deploy`: a failed job reds at the first poll, a newer pipeline buries the one it superseded, a green gate whose push never shows reds, a stall and the ceiling; an unreadable wave host named with its reason and how long; 6-finalize reds a quarantine at the read that sees it, starts an idle pull once a minute at most and holds its bound over a running one), the press's note (its text; the ladder's plan — wait, go, written again; its clause; 4-note's three endings; a real write and delete in a scratch repo, the note alone in an orphan commit, a second delete finding it gone, a remote that is not there recorded and the run going on — [[forgepi-self-update-round-retry]]), point 0's reads of the estate (the newest result decides, the three hosts' reboot debt passing and nixci's not, df's Use%% rounded up and a disk not read refused, NetBird's 401 as up and a 503, a refused connection or a timeout as not, the wait's go, clear and bound on a clock of its own, each refusal paged by name, the four drills' seams both ways) and the ladder's door (NetBird answering, two dead reads waited out with a used-up note sent back to 4-note, and the red with nothing stopped — [[press-preflight-reads]]), and the run record's one writer (a crash marks the run it belongs to or leaves the record alone, a refused press writes nothing, the self-test leaves the state as it found it and holds no record)"
           % (ran["n"], ran["n"]))
 
 
@@ -10331,9 +10826,9 @@ def _press():
                            " (unread: %s)" % ",".join(unread) if unread else ""))
             orchestrate(tip, expect_stage=False)
             return
-        write_state("2-resolve", "nothing to update — no-op press. %s. %s. %s. %s. %s"
+        write_state("2-resolve", "nothing to update — no-op press. %s. %s. %s. %s. %s%s"
                     % (gitlab_summary(), recipes_summary(), images_summary(),
-                       sources_summary(), sibling_summary()),
+                       sources_summary(), sibling_summary(), estate_wait_note(_state)),
                     verdict="green")
         ntfy("update press: nothing to update (flake inputs current; %s; %s; %s; %s). %s"
              % (gitlab_summary(), recipes_summary(), images_summary(), sources_summary(),
@@ -10399,8 +10894,9 @@ def _press():
             orchestrate(tip, expect_stage=False)
             return
         write_state("4-siblings", "x86 sibling landings merged — each converges via "
-                    "its own lane; nothing to stage on the wave hosts. %s%s"
-                    % (sibling_summary(), forge_wait_note(_state, "4")), verdict="green")
+                    "its own lane; nothing to stage on the wave hosts. %s%s%s"
+                    % (sibling_summary(), forge_wait_note(_state, "4"),
+                       estate_wait_note(_state)), verdict="green")
         ntfy("update press: sibling-only round 1 complete — %s. nixci converges on "
              "its timer (≤15 min)%s" % (sibling_summary(),
                                         "; the Pi round starts now: %s."

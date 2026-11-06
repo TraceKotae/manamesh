@@ -245,6 +245,11 @@ let
     # Point 6's estate-green read: the same Pi IP:port the push side uses
     # (modules/deploy-pull.nix reportScript). GET measured from msa2 2026-08-18.
     GATUS_API = "http://100.94.182.150:8080/api/v1";
+    # Point 0 and the ladder's door ask NetBird's management whether a client the ladder restarts
+    # could log in again ([[press-preflight-reads]]): the address the host agent itself is given
+    # (modules/netbird-host.nix), NetBird's hosted default while that is unset.
+    NETBIRD_MANAGEMENT = if config.manamesh.netbirdHost.managementUrl != null
+      then config.manamesh.netbirdHost.managementUrl else "https://api.netbird.io";
     # Point 7's lane read (round 2): the wall's own relay of buildpi's manifest
     # (`pibuilder.targets`) and each Pi's pihealth (`pis`) — hosts/msa2/hoststats.nix
     # writes it, the hub serves it as /api/host. One relay, one set of Pi pins, and a
@@ -476,6 +481,11 @@ in
       };
       # No wantedBy, no timer: started by the press alone. The timer arrives only
       # behind [[boot-counting]] (ADR-0073 — it gates the timer, not the button).
+      # Drill seams (update-guide.md, "Drilling the press"): `systemctl edit --runtime
+      # manamesh-update` -> Environment=PRESS_DRILL=<name> — wave-reject, vendor-hold, and point
+      # 0's preflight-red, preflight-disk and preflight-netbird (refused, nothing touched) and the
+      # ladder's door's ladder-netbird — with Environment=ESTATE_WAIT_S=120 to shorten point 0's
+      # and the door's wait. Tear the drop-in down afterwards.
     };
 
     # The post-reboot resume tail (point 6): runs at EVERY boot; a boot with no run

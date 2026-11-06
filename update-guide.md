@@ -1147,29 +1147,38 @@ and a local `.claude/worktrees/` checkout trips both.
 
 ## During a press — reading the board (measured 2026-08-20/21, Daniel's option-4 call)
 
-**Read Gatus before the button.** `6-gatus` waits 30 minutes for *every* row to be green,
-whatever made it red, and point 0 does not look at Gatus. A row that is red before the press
-for a reason a reboot does not clear therefore ends the run red at `6-gatus`, with the
-landing complete and the Pi round never started. On 2026-10-09 `hosts_msa2` had read
-`root-disk-90pct` for twenty hours when the button was pressed; only msa2's own cleanup,
-started by hand inside the drain (`systemctl start estate-gc.service`: 92 s, 21 G), let that
-run end green ([[press-one-run-proof]]'s closing Log).
+**Point 0 reads what a person used to read before the button** (Daniel, 2026-11-06,
+[[press-preflight-reads]]). `6-gatus` waits 30 minutes for *every* row to be green, whatever made
+it red, so a row already red at the button ended the run red there — after the estate had been
+stopped and rebooted, and without the Pi round: on 2026-10-09 `hosts_msa2` had read
+`root-disk-90pct` for twenty hours when the button was pressed. After its config checks, point 0
+now reads three things:
 
-**A green row one step under its limit is read too — msa2's root disk above all.** The host
-row turns red at 90 and reads `df`'s percentage, which rounds up: 89.01 is 90. On 2026-10-12
-all 76 rows were green at the button, msa2 at 89; the landing itself — a GitLab image, four
-other recipes, one more generation — took it to 89.5, and `6-gatus` waited on
-`root-disk-90pct`. The cleanup had run that night and found 5.9 G more in the drain, 2.1 G
-short of reading 89; the run ended green only because a model download of 2026-09-07 in
-root's cache (2.9 G), which nothing mounted or named, was deleted by hand at Daniel's word,
-nine minutes before the wait would have ended red. So before the button:
-`ssh root@msa2 'df --output=pcent /'`, and at 89 the space is made first — the cleanup frees
-only what has become garbage since its own last run. The Pi round took it over the line once more
-that night: msa2 fetches the four Pi systems to serve them, 5.3 G, after both verdicts, so nothing
-was held — the row was red for seventeen minutes until the cleanup, run by hand again, freed 5.0 G
-([[msa2-root-disk-at-the-press]]). Since 2026-10-13 imagegen's weights, 561 GiB, live on the NAS and
-msa2 read 57 % that evening; the look before the button stays, for whichever row sits a step under
-its limit next.
+- **The status page.** Every row must be green. The reboot debt of msa2, nas and kopia passes,
+  because the press's own reboots clear it; nixci's does not, since red there is a kernel it tried
+  and is not running. A page point 0 cannot read is a wait, never a pass. A red row blocks the
+  button too — Daniel: *"2. A"* — so a row that is known to be red is fixed, or made to tell the
+  truth, before the press.
+- **msa2's root disk**, as `hosts_msa2` reads it (`df --output=pcent /`, rounded up): at **85 % or
+  more the press refuses at once**, since waiting frees nothing. The row turns red at 90, and on
+  2026-10-12 a landing took msa2 from 89 to 89.5 and the Pi round fetched 5.3 G more after it
+  ([[msa2-root-disk-at-the-press]]). The space is made first: `systemctl start estate-gc.service`
+  frees what has become garbage since its own last run, and what it cannot free is looked for by
+  hand.
+- **NetBird's management.** Asked without a token it answers 401 while it is up; through the
+  outage of 2026-10-12 it answered 503, and a container restarted then got no mesh interface back
+  for 14½ minutes ([[landing-restarts-peer-in-netbird-outage]]).
+
+A red row or a NetBird that does not answer is **waited on**: point 0 reads again every 30 s for up
+to 30 minutes, with the reason on the wall's band, and then refuses with what is still wrong. A
+refusal pages `CANCELLED` on `manamesh-update` with nothing touched — and fails the unit, so
+`hosts_msa2` reads `1-failed-units` until the press is started again or `systemctl reset-failed
+manamesh-update` clears it; a press started right after waits that row out like any other. The
+ladder asks NetBird once more at its door, **`4-mesh`**, just before 5.2 stops the services, because
+the gate alone took 89 minutes on 2026-10-31. A NetBird still silent there after 30 minutes stops
+the run red with nothing stopped, the landing staged on all three hosts for the next press's
+ladder; a wait that used up the press's note sends it again through `4-note` first. A station
+that waited says so in the receipt: `Waited on the estate: …`.
 
 **A push row the press's own downtime turns red can outlive the wait.** `6-gatus` gives every
 row 30 minutes, but a row fed by a push changes only at its producer's next push. On 2026-10-26
@@ -1408,7 +1417,7 @@ silence as `unread` (`MR unread — its GitLab is not answering (…)`): no stal
 only its ceiling — its MR read used to crash the run instead. `deploy`'s wait already read an
 unreadable forge as `unread`.
 
-### Drilling the press — the three seams ([[press-vendor-hold-drill]])
+### Drilling the press — its seams ([[press-vendor-hold-drill]], [[press-preflight-reads]])
 
 A failure branch that has never executed is unshipped code, so the press carries seams that
 make it take a named exit on purpose. `PRESS_DRILL` is read from the environment and armed as
@@ -1422,6 +1431,10 @@ box `/etc/systemd/system` is a store symlink, so there is no persistent form.
 | `wave-reject` | `manamesh-update` | `5.6-nas` | nas gets a deliberately-unknown reboot request, the lane's real allowlist rejects it — **the ladder stops red**, nothing reboots |
 | `vendor-hold` | `manamesh-update` | `2-resolve` | the release guard holds **wallpi**, opens no MR for it — the other siblings resolve normally and **the ladder runs green** *(fired 2026-09-05 08:22Z)* |
 | `pi-merge-reject` | `manamesh-update-pi-round` | `7-pi-merge` | round 2 refuses wallpi's merge by name — **the round ends red**, its MR stays open for the next press |
+| `preflight-red` | `manamesh-update` | `0-preflight` | the status page meets one red row more, `drill_preflight-red`, on every read — **point 0 waits, then refuses** naming it; nothing is touched |
+| `preflight-disk` | `manamesh-update` | `0-preflight` | msa2's real root disk is held to a limit of 1 % — **point 0 refuses at once** on the real reading |
+| `preflight-netbird` | `manamesh-update` | `0-preflight` | NetBird's management is asked at `127.0.0.1:9`, where nothing listens — **point 0 waits, then refuses** in the socket's words |
+| `ladder-netbird` | `manamesh-update` | `4-mesh` | the ladder's door asks that dead address on its first two reads and NetBird after — **the ladder waits a minute, then runs** as in any press |
 
 **The gate is at point 0** (`announce_drill`, moved there 2026-09-05): an unknown name refuses
 the press at `0-preflight` where nothing has been touched, and an armed known one is announced
@@ -1433,9 +1446,12 @@ returns at `4-siblings` and never calls `orchestrate()`, which is precisely the 
 paths it is never. The round
 keeps its own copy of the gate (`7-config`); it is a separate unit with a separate drop-in.
 Each drill's announcement is its own line, so a hold is never announced as a red.
-**When to arm which**: the two press drills go on before the button; the round's goes on
+**When to arm which**: the press's drills go on before the button; the round's goes on
 *mid-press*, inside the window §The Pi lane above defines — which also holds the round's
-three bound drills (`PI_STALL_S`, `PI_ROUND_MAX_S`, `PI_BOX_WINDOW_S`).
+three bound drills (`PI_STALL_S`, `PI_ROUND_MAX_S`, `PI_BOX_WINDOW_S`). Point 0's two wait drills
+take `Environment=ESTATE_WAIT_S=120` in the same drop-in, or each holds the unit for the full 30
+minutes before its refusal; the refusals touch nothing and do not reboot msa2, so their drop-in is
+taken down by hand like a sibling-only press's (below).
 
 ⚠ **`vendor-hold` is not a red drill, and that is the point.** A held sibling is an exit the
 press is *built to walk past* — the proof is the hold's own reason in `state.json`, the ntfy
