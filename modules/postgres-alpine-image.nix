@@ -51,10 +51,10 @@ let
 in
 pkgs.dockerTools.pullImage {
   imageName = "postgres";
-  imageDigest = "sha256:eaef288f54a90a909e49f0121d5d047a5e974e922699de4249625cf7cde34f36";
-  hash = "sha256-b5Zael69ieF2AvGZ2IbDwj4Wdn4KwfDsY5k6QD3aI6M=";
+  imageDigest = "sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395";
+  hash = "sha256-wRw27sICLsScRpZjVcn4fQOPUCpl6W20ZSY5bnK5L88=";
   finalImageName = "postgres-alpine";
-  finalImageTag = "18.6-alpine-eaef288f54a9";
+  finalImageTag = "18.6-alpine-123b17998cca";
   os = "linux";
   arch = "amd64";
 }
