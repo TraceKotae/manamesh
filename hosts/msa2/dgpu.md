@@ -296,7 +296,9 @@ author meant sparse access to switch read-around off (the RFC: 223 GiB read for 
 followed by sequential on one open file. [measured] A 115-line C program with no card, no PyTorch and no
 NFS: 16,384 major faults for a 64 MiB read after 2,000 sparse touches on msa2 (7.3.1) and NixMain
 (7.2.14-zen), one on nixci (6.18.60). Not done: one machine on both lines, and a revert of the two commits.
-No report of it on linux-mm or regressions up to 2026-11-03 (subjects read over NNTP).
+Reported upstream on 2026-11-05, after no earlier report turned up on linux-mm or regressions (subjects
+read over NNTP): [lore](https://lore.kernel.org/all/20261105192517.228523-1-tracekotae@gmail.com/), tracked
+by regzbot.
 
 **What helps.** [measured on msa2 over NFS, the program after a sparse pass] `madvise(MADV_SEQUENTIAL)` on the
 mapping 52 MiB/s, a new open of the file 96, and `MADV_WILLNEED` or `POSIX_FADV_WILLNEED` nothing (each
