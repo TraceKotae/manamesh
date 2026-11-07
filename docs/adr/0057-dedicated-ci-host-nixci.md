@@ -22,6 +22,9 @@
   repo's weekly Renovate lane are gone (Renovate returns via manamesh's
   forge-train-and-bots); Decision 3's `workflow_dispatch` cloud override on manamesh's
   flake-check remains until the manamesh cutover retires it (ADR-0070 §7).
+- Amended by: [ADR-0101](0101-one-press-one-order.md) (2026-11-07) — nixci joins the press's one order: it stages with every
+  box and the press reboots it right after msa2, so during a press the estate's reboots reach CI
+  (Daniel: *"yes nixci joins the order."*).
 
 ## Context
 

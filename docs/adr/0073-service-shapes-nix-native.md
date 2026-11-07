@@ -19,6 +19,9 @@
   [0020](0020-gitops-engine-decoupled-deploy-path.md) (the pull loop, and *"no part of the
   loop depends on a box it deploys"*); [0057](0057-dedicated-ci-host-nixci.md) and
   [0060](0060-estate-nix-build-cache.md) (why nixci gates and msa2 builds)
+- Amended by: [ADR-0101](0101-one-press-one-order.md) (2026-11-07) — one press, one order: every box stages at the merge, then
+  the press reboots them one at a time — nas, kopia, msa2, nixci, the routers, the watch-tower,
+  the forge last — and checks each booted what it staged.
 
 ## Context
 

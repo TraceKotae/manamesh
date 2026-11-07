@@ -56,6 +56,8 @@
   took 51 s inside one run, against ~6.5 min and a page before. The two post-bound verdicts
   (`FAILED`, `DEFERRED`) remain stub-proven only — reaching them live needs a builder dark
   for over 4 minutes.
+- Amended by: [ADR-0101](0101-one-press-one-order.md) (2026-11-07) — the 2026-08-25 split into two rounds holds for the Pis
+  alone, inside the press's one order and before the forge, and is deleted when buildpi retires.
 
 
 ## Context
