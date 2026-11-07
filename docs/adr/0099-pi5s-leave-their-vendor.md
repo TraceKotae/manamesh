@@ -7,6 +7,10 @@
   moves: the fan's driver — *"not sure if i want software or RP1 PWM driver yet"*.
 - Date: 2026-11-07
 - Deciders: Daniel
+- Amended: 2026-11-07, the same day — **not carried out.** The three Pi 5s retire instead
+  ([[pi-consolidation]]) and stay as they are until each one leaves — Daniel: *"the pis will remain
+  untouched until the cutover since work there would be discareded in a few days"*. What this record
+  amends stands as before while a Pi 5 runs, and [[kernel-tracks]]' sessions 10–15 are dropped.
 - Amends: [0097](0097-which-kernel-each-box-runs.md) decision 3 (the Pi 5s on their vendor's `main`),
   [0062](0062-wallpi-wall-display-host.md) (its platform choices: the vendor kernel, its loader, its
   cache), [0074](0074-aarch64-builder-and-cache.md) decisions 3 and 6 (trusting the vendor's cache until
