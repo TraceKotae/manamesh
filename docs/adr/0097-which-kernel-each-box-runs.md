@@ -7,6 +7,8 @@
   want to spend more time researching here"*.
 - Date: 2026-11-01
 - Amended: 2026-11-01 — nixci boots the kernel it has installed, with one try at it (below)
+- Amended by: [0099](0099-pi5s-leave-their-vendor.md) (2026-11-07) — decision 3: the Pi 5s leave their
+  vendor for nixpkgs' newest line, booted from their NVMe by a loader of the estate's
 - Deciders: Daniel
 - Anchors: [0021](0021-reboot-required-updates-orchestration.md) (a kernel lands by a reboot),
   [0073](0073-service-shapes-nix-native.md) (the press moves it),
@@ -36,7 +38,9 @@ wants kernel fixes to arrive faster and leaned towards the newest line for every
 2. **nas, kopia, nixci, watchpi and probepi run nixpkgs' default**, which is 6.18 today and moves when
    NixOS moves it. Nothing on them needs a newer line, and on nas and kopia nothing else evaluates
    for long.
-3. **wallpi, buildpi and forgepi stay on their vendor's `main`** for now, at 6.18.34. Daniel is
+3. *Amended by [ADR-0099](0099-pi5s-leave-their-vendor.md) (2026-11-07): the Pi 5s move to nixpkgs'
+   `linuxPackages_latest`, one box at a time, and nvmd leaves.* As decided on 2026-11-01:
+   **wallpi, buildpi and forgepi stay on their vendor's `main`** for now, at 6.18.34. Daniel is
    researching this himself. The vendor's `main` is an older snapshot of its `develop`, which has
    6.18.59; what following it would and would not promise is in the goal's Briefing.
 4. **The first boot of a new line on msa2 gets one try** when someone is attending it

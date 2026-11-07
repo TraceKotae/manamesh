@@ -3,6 +3,9 @@
 - Status: Accepted
 - Date: 2026-08-01
 - Deciders: Daniel
+- Amended by: [ADR-0099](0099-pi5s-leave-their-vendor.md) (2026-11-07) — the platform choices below give
+  way: nixpkgs' kernel in place of the vendor's, the estate's own copy of the firmware-direct loader, and
+  no vendor cache. The boot itself (firmware-direct from the NVMe, generations under `os_prefix`) stays.
 - Amended by: [ADR-0074](0074-aarch64-builder-and-cache.md) (2026-08-17) — two lines below
   are superseded. The *"deliberately not `follows`-overridden"* rule on the vendor's nixpkgs
   is permitted for a **branch-local** rev change and returns in full at a release-branch

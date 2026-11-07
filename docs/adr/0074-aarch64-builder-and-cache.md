@@ -16,6 +16,9 @@
   the press stops probing alignment for cutover hosts and the vendor cachix stops being
   the thing a Pi rev waits on. The emulation backstop (decision 2 as narrowed) is
   unchanged.
+- Amended by: [0099](0099-pi5s-leave-their-vendor.md) (2026-11-07) — **decision 6's exit is taken, by the
+  estate's own route rather than NixOS's**: the Pi 5s move to nixpkgs' kernel with a loader of the
+  estate's, so decision 3's trust in the vendor's cache retires with nvmd.
 - **RELEASED: 2026-08-22 03:04Z — the decision-5 release proof ran.** wallpi landed
   nixpkgs 5880666 (the exact rev the probe HELD both Pis on, 2026-08-21 08:42Z
   receipt) entirely through the lane: buildpi built the rev's system (the perturbed
