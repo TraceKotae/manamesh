@@ -209,6 +209,44 @@ bare `systemctl poweroff` (ADR-0026 amendment, `modules/reaper-target.nix`), so 
 break-glass kill gets the careful path too. Never auth-test the reaper key — verify
 statically at `/etc/ssh/authorized_keys.d/reaper` (memory: `reaper-pi`).
 
+## After a power cut
+
+When the house loses power, every box goes down at once, with none of the careful stopping above,
+and only the Pis start again by themselves when it returns. Both smart plugs come back switched
+off, so the network and the three flake hosts stay dark until someone switches them on. And nothing
+on the estate reaches anything else until the internet is back as well: after a boot, the mesh can
+only form through NetBird's hosted management server (ADR-0002).
+
+1. Press `plug-gear`'s button: the network comes back, and the internet after it.
+2. Press `plug-estate`'s button: nas starts by itself.
+3. Press msa2's, kopia's and nixci's buttons; the GPU dock follows msa2. Who is on which plug and
+   what starts alone is [`control/lan/README.md`](../control/lan/README.md), "The power plugs".
+
+msa2 waits up to 10 minutes from its first use of `/tank` for the mesh to reach nas
+(`hosts/msa2/storage.nix`). If the internet is not back by then, the units that need `/tank` are
+cancelled — inactive, not failed, so `systemctl --failed` misses them — and each wants a
+`systemctl start` once it is; `systemctl list-dependencies --reverse tank.mount` names them.
+
+- **Turns red, then heals:** `hosts_nixci`. nixci's self-update catches up its missed tick seconds
+  after its boot (`Persistent=true`) and gives msa2's GitLab two minutes — less than GitLab takes
+  when msa2 started at the same time. It is the round's red above, with no note to defer on, and the
+  next tick clears it; do not nudge it. nas's `kopia-connect` fails its first run while kopia is
+  still off and retries every two minutes by itself; that one never shows red.
+- **Misleads:** Gatus's history. watchpi has no battery clock (the Pi trap above), so until the
+  internet is back Gatus stamps its results as far in the past as the power was gone, and the first
+  failures after the boot read as if they came at the moment of the cut. Harmless after any unclean
+  stop: every Postgres logs `automatic recovery in progress`, NetBird logs `failed to restore
+  residual state`, and its sidecars log `Try 'iptables -h'`.
+- **Verify:** every Gatus row green, the `deploy` rows included; `systemctl --failed` empty on msa2,
+  nas and kopia; `zpool status -x` on nas and kopia; on msa2, `findmnt /tank` and the `/tank` units
+  above active; and the Pis without a login, at `https://hub.manamesh.org/api/host` — under `.pis`,
+  each box booted on its committed system with nothing pending.
+
+Measured once, on 2026-11-07, after about 23 minutes without power ([[power-cut-recovery]]): the
+Pis started at once, the internet was back 5½ minutes after the power, every Gatus row but
+`hosts_nixci` was green 4½ minutes after msa2's kernel started — gitlab last, as after a round —
+and `hosts_nixci` 8 minutes after that, at nixci's next tick.
+
 ## One try at a new kernel
 
 A flake host has no boot counting until 26.11 ([[boot-counting]]), so a staged generation becomes the

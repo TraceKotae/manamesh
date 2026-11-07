@@ -148,7 +148,7 @@ UPnP is off (read 2026-10-17), so no device can ask it to open a port to the int
 
 Two Shelly Plug M Gen3 (`S3PL-30110EU`, firmware 2.1.0 since 2026-10-16) sit between the wall
 and the house's machines. **`plug-estate`** (`00-00-5E-00-53-02`, `192.168.36.21`, ~120 W) powers msa2 with its
-GPU dock, nas and kopia — the Pis and nixci are on a separate plug (Daniel, 2026-10-16); **`plug-gear`** (`00-00-5E-00-53-03`, `192.168.36.20`, ~20 W)
+GPU dock, nas and kopia — the Pis and nixci are on no smart plug (Daniel, 2026-10-16 and 2026-11-07); **`plug-gear`** (`00-00-5E-00-53-03`, `192.168.36.20`, ~20 W)
 powers the router, the controller, the switch and the access point — switched off, the
 network goes with it, and only its button or its own timer (below) brings it back. Each joins
 HouseWiFi on a key of its own and answers its web API behind a password (user `admin`);
@@ -185,7 +185,11 @@ then reports `source: timer`, and its own uptime runs on. That is how the gear w
 cold-started from afar on 2026-10-16 ("Changing it"). With every box behind it shut down,
 plug-estate still reads about 18 W. When its power returns, nas starts by itself, while kopia
 and msa2 wait for their power buttons (Daniel, 2026-10-16) — as do nixci and the Pis after a
-poweroff.
+poweroff — and msa2's GPU dock follows msa2 with no button of its own (Daniel, 2026-11-07;
+[ADR-0082](../../docs/adr/0082-msa2-discrete-gpu-oculink.md)). After a power cut the Pis start as
+soon as the wall has power again, and nixci waits for its button (Daniel, 2026-11-07); the whole
+restart, in order, is "After a power cut" in
+[`docs/runbook-reboot-round.md`](../../docs/runbook-reboot-round.md).
 
 A call that needs the password goes as `GET /rpc/<Method>` with HTTP digest auth; `POST /rpc`
 with digest answers 400, on 1.8.99 and on 2.1.0 alike (2026-10-16).

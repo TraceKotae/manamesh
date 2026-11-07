@@ -122,7 +122,7 @@ drained to their component folders 2026-08-21, `docs-colocate-drain`):
 
 - [`runbook-backups.md`](runbook-backups.md) — operating the Kopia backup system.
 - [`runbook-reboot-round.md`](runbook-reboot-round.md) — the orchestrated
-  reboot-required maintenance window.
+  reboot-required maintenance window, and the restart after a power cut.
 - [`runbook-briefing.md`](runbook-briefing.md) — the daily briefing (composite:
   producers + assembler + tts + Matrix).
 - [`runbook-nixcache.md`](runbook-nixcache.md) — the in-estate nix cache lane.
