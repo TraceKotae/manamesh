@@ -132,6 +132,25 @@ resource "netbird_policy" "srv_acc_kopia_ssh_tcp" {
   }
 }
 
+# msa2 -> nixci:22 — the press's reboot lane onto nixci, which joins the press's one order
+# right after msa2 (ADR-0101, [[press-one-order]]). kopia's lane above verbatim: host_msa2 the
+# only source, the privilege bounded ON nixci by a forced command that answers exactly
+# `status` / `reboot`. nixci's sshd opens on wt0 alone, refuses root and takes keys only
+# (nixci repo configuration.nix), so this lets msa2 reach that one user and nothing else.
+resource "netbird_policy" "srv_acc_nixci_ssh_tcp" {
+  name    = "srv_acc_nixci_ssh_tcp"
+  enabled = true
+  rule {
+    name          = "nixci-reboot-trigger-ssh"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["22"]
+    bidirectional = false
+    sources       = [netbird_group.host_msa2.id]
+    destinations  = [netbird_group.host_nixci.id]
+  }
+}
+
 # msa2 -> kestra:443 — the kestra-stats collector polls running executions and
 # the schedule for the hub's jobs card (hosts/msa2/kestra-stats.nix): read-only
 # API queries under the same basicAuth the UI uses; auth above L4 as always,

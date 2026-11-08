@@ -426,6 +426,14 @@ in
       hostNames = [ "100.94.4.51" ];
       publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFsrPzBQ9rwIC4+YFIXA+DXn4ZZ9tsM04puFquQMhAeT";
     };
+    # nixci's host key, read live 2026-11-08 (ssh-keyscan over the mesh) and matched against its
+    # sops identity (ssh-to-age gives the nixci repo's `host_nixci` recipient) — pinned for the
+    # reboot lane onto nixci ([[press-one-order]], netbird `srv_acc_nixci_ssh_tcp`). The address
+    # is lan-accept-reporter.nix's; re-read and re-pin both if nixci is ever reinstalled.
+    programs.ssh.knownHosts.nixci-mesh = {
+      hostNames = [ "100.94.167.39" ];
+      publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHak6YT33alwS2l24IdyvlO8QBJxcslxZ9D4j01DzO71";
+    };
 
     environment.systemPackages = [ update-press ];
 
