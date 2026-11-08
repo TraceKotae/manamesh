@@ -204,9 +204,13 @@ graph, the search and the explorer were drawn. The gate runs it on every rebuild
 live site from an admin station:
 
 ```sh
-node app/quartz/site-probe.mjs --chromium "$(command -v chromium)" \
-  --url https://vault.manamesh.org/meetings --page "" --page <a note> --expect "":graph --expect "":search
+env -u LD_LIBRARY_PATH nix shell --inputs-from . nixpkgs#chromium nixpkgs#nodejs_22 --command sh -c \
+  'node app/quartz/site-probe.mjs --chromium "$(command -v chromium)" --url https://vault.manamesh.org/meetings --page "" --page <a note> --expect "":graph --expect "":search'
 ```
+
+The Chromium is the flake's own. `env -u LD_LIBRARY_PATH` is for NixMain, whose session exports
+its system's `alsa-lib`, built against a newer glibc than the flake's Chromium, which then does not
+start (`GLIBC_2.43 not found`); the probe reports that as "not read", exit 2.
 
 **What none of this can see:** something a note itself embeds from outside — an image linked by its
 web address, a video embed — which is the note's content and is published as written; a preconnect,
