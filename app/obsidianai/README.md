@@ -221,15 +221,31 @@ leaves its folder empty for that run, and the reply says so (`⚠️ Empty in th
 
 **What each run may use.** A run is offered exactly the tools its vault profile names (`tools` in
 `config/vault-profiles.yaml` — Daniel's sets, pinned in `src/tests/test_runner_tools.py`): the chat
-rooms get Bash, the file tools and the web; the recording lanes Bash and the file tools; the email
-briefing only the file tools; the one-turn calls (a room's title, search terms, the voice echo,
-an answer's listening version, the briefing's spoken script) nothing. `--tools` does the limiting; `--allowedTools`, which the
+rooms get Bash, the file tools, the web and agents; the recording lanes Bash, the file tools and
+agents; the email briefing the file tools and agents; the one-turn calls (a room's title, search terms,
+the voice echo, an answer's listening version, the briefing's spoken script) nothing. `--tools` does the limiting; `--allowedTools`, which the
 runner passed until 2026-09-16, restricts nothing under its `bypassPermissions`, so until then every
 lane was offered every tool. Each run fails when the CLI's init event names other tools than it
 asked for, and the gate's `obsidianai-tests` asks the CLI the worker runs, logged out, for every
 lane's offer, so a claude-code bump that changes the flag reds there. Bash is offered whole — the
 flag names tools, not commands — and in the box it runs in Claude Code's own sandbox: a chat room's
 one way out is squid, and a headless lane's box has none but the model's door (above).
+
+**Agents** (since 2026-11-08, [[obsidianai-box-agents]]). Every lane is also offered Task, the tool that
+starts agents — Claude Code's subagents: Explore, Plan, general-purpose, or a fork of the run itself —
+named as the CLI's init event names it (the API offers it as Agent; Daniel: *"D1 all"*). An agent is
+part of the run's own CLI, inside its box, with the run's tools or fewer, and may start agents of its
+own. Every agent runs on opus at max effort, whatever its definition or its call names, a fork excepted,
+which stays on the run's own model (*"D3 opus with max effort"*, *"Forks stay, on the run's model"*); the
+box's guest sets that, and the run's own effort with it, so every lane runs at max — the gate holds both
+(`src/tests/test_box_agents.py`, the real CLI against a stand-in API). **No agent's text reaches the
+room**: the reply carries the run's own words and one line for each agent the run started, where it
+started it — `🤖 Explore — <its task>`, and `(stopped before it finished)` when it was (*"D2 a"*); an
+agent's words go to the run, which answers from them. An agent runs in the background unless its call
+says otherwise, and the CLI holds the run's whole answer back until its agents have ended — so a run that
+starts one answers once, at its end, and the box's backstop never starts for it; the CLI stops an agent
+still running 60 minutes after the run's last turn (*"60 min, like the backstop"*), and every run keeps
+the 4-hour ceiling.
 
 **PDFs** (since 2026-09-24, [[obsidianai-research-room]]). The CLI reads a short PDF whole and a
 long one only by page range, which it renders with poppler's `pdftoppm` — without it every

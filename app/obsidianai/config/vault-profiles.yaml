@@ -45,8 +45,11 @@
   # [[obsidianai-lane-tools]]; pinned in src/tests/test_runner_tools.py). The chat rooms
   # keep theirs, WebFetch included, and Bash is offered whole: in the agent's box both
   # reach the web through squid alone, which refuses the estate and logs every fetch
-  # (ADR-0095 §4).
-  tools: [Bash, Read, Write, Edit, Glob, Grep, WebSearch, WebFetch]
+  # (ADR-0095 §4). Every lane is offered Task as well — the tool that starts agents,
+  # Claude Code's subagents, named as the CLI's init event names it (the API offers it as
+  # Agent) — and every agent runs on opus at max effort, which the box's guest sets
+  # (Daniel 2026-11-08: "D1 all", "D3 opus with max effort"; [[obsidianai-box-agents]]).
+  tools: [Bash, Read, Write, Edit, Glob, Grep, WebSearch, WebFetch, Task]
   read_only_mounts:
     # The manamesh estate config (the SAME secret-free view as #obsidianai-infra,
     # ADR-0034) mounted READ-ONLY at _infra/ (inside the agent's cwd, i.e.
@@ -84,7 +87,7 @@
   index_path: /data/vaults/dnd/index
   system_prompt_file: dm_avernus.md
   taxonomy: dnd
-  tools: [Bash, Read, Write, Edit, Glob, Grep, WebSearch, WebFetch]   # a chat room (daily's note)
+  tools: [Bash, Read, Write, Edit, Glob, Grep, WebSearch, WebFetch, Task]   # a chat room (daily's note)
   read_only_mounts:
     # The player-facing book, cloned READ-ONLY outside the writable clone and
     # symlinked to <avernus-dm-vault clone>/vault/_player so the DM assistant
@@ -111,7 +114,7 @@
   index_path: /data/vaults/infra/index
   system_prompt_file: infra.md
   taxonomy: freeform
-  tools: [Bash, Read, Write, Edit, Glob, Grep, WebSearch, WebFetch]   # a chat room (daily's note)
+  tools: [Bash, Read, Write, Edit, Glob, Grep, WebSearch, WebFetch, Task]   # a chat room (daily's note)
   read_only_mounts:
     # The live manamesh config mounted READ-ONLY at _config/ (the SAME secret-free
     # view as the daily _infra mount), inside the agent's cwd (<work>/vault/_config):
@@ -145,7 +148,7 @@
   index_path: /data/vaults/research-de/index
   system_prompt_file: research_de.md
   taxonomy: freeform
-  tools: [Bash, Read, Write, Edit, Glob, Grep, WebSearch, WebFetch]   # a chat room (daily's note)
+  tools: [Bash, Read, Write, Edit, Glob, Grep, WebSearch, WebFetch, Task]   # a chat room (daily's note)
   quartz_render: true
   quartz_slug: research-de      # -> vault.manamesh.org/research-de/ (repo SLUG=research-de SITE=vault)
   isolate_cases: true          # only the focused case's files on the agent's disk — this vault only
@@ -198,7 +201,7 @@
       latest_branch: false
   # No web (Daniel 2026-09-15): Bash stays for ease of use, and since the box "no
   # internet" holds by itself — its only door is the model's.
-  tools: [Bash, Read, Write, Edit, Glob, Grep]
+  tools: [Bash, Read, Write, Edit, Glob, Grep, Task]
   model: opus                   # PIN — recording pipeline stays off Fable (ADR-0050)
   effort: max                   # Daniel 2026-10-25: "opus with effort level max for the live lanes" (the Stage-1 spike validated high)
   quartz_render: false          # the content repo's own publish CI renders Quartz
@@ -219,7 +222,7 @@
       mount_into: _recordings
       sparse_exclude: ["recordings/"]
       latest_branch: false
-  tools: [Bash, Read, Write, Edit, Glob, Grep]   # a recording lane (avernus's note)
+  tools: [Bash, Read, Write, Edit, Glob, Grep, Task]   # a recording lane (avernus's note)
   model: opus                   # PIN — recording pipeline stays off Fable (ADR-0050)
   effort: max                   # as avernus
   quartz_render: false
@@ -261,7 +264,7 @@
       mount_into: _recordings_pirates
       sparse_exclude: ["recordings/"]
       latest_branch: false
-  tools: [Bash, Read, Write, Edit, Glob, Grep]   # a recording lane (avernus's note)
+  tools: [Bash, Read, Write, Edit, Glob, Grep, Task]   # a recording lane (avernus's note)
   model: opus                   # PIN — recording pipeline stays off Fable (ADR-0050)
   effort: max                   # as avernus
   quartz_render: false
@@ -288,7 +291,7 @@
   taxonomy: freeform
   matrix_presence: false
   scan_recording_jobs: true
-  tools: [Bash, Read, Write, Edit, Glob, Grep]   # a recording lane (avernus's note)
+  tools: [Bash, Read, Write, Edit, Glob, Grep, Task]   # a recording lane (avernus's note)
   model: opus                   # PIN — recording pipeline stays off Fable (ADR-0050)
   effort: max                   # as avernus
   quartz_render: false
@@ -320,8 +323,9 @@
   scan_recording_jobs: true
   # Only what the job needs (Daniel 2026-09-15: "disallow everything not directly needed"):
   # read the staged mail, write one section. No Bash, no web. The morning's speech script
-  # runs under this profile with no tools at all (handlers/briefing.py).
-  tools: [Read, Write, Edit, Glob, Grep]
+  # runs under this profile with no tools at all (handlers/briefing.py). Task, which starts
+  # agents, as every lane (Daniel 2026-11-08: "D1 all").
+  tools: [Read, Write, Edit, Glob, Grep, Task]
   model: opus                   # PIN (Daniel 2026-07-22): the daily briefing stays off Fable (ADR-0051)
   effort: max                   # Daniel 2026-07-05: the briefing gets full effort
   quartz_render: false          # obsidianbuddy's own publish CI renders on push

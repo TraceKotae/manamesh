@@ -45,6 +45,18 @@ there). The box's other user is its hourly self-test.
   conversation's storage (Daniel, 2026-10-25: *"D1 a) as recommended"*); once the file names a write
   path no other settings scope may add one, and the paths the CLI protects stay refused inside it.
   Telemetry is off for every CLI the job starts.
+- **The agents a run starts** ([[obsidianai-box-agents]]): every lane is offered Task, and an agent is
+  part of the run's own CLI — inside this box, with the run's tools or fewer, through its two doors. The
+  job's environment (`agentEnv` in `default.nix`) puts every agent on opus at max effort whatever its
+  definition or its call names, a fork — the run itself carrying on — excepted, which stays on the run's
+  model (Daniel, 2026-11-08: *"D3 opus with max effort"*, *"Forks stay, on the run's model"*); and it lets
+  a run wait on its agents 60 minutes after its last turn, where the CLI would stop them after 10 and
+  drop their work (*"60 min, like the backstop"*). An agent runs in the background unless its call says
+  otherwise, and the CLI holds the run's answer back until its agents end — so the turn's backstop
+  (below), which starts at the first answer, never starts for one, and its 4-hour ceiling still does.
+  The CLI's variables have changed meaning within weeks, so the gate reads their effect, not their
+  values: `tests/test_box_agents.py` in obsidianai's suite runs the CLI in this job's environment
+  against a stand-in API and reads what each agent asks for.
 - **Its folders**, each a share: `/work`, the run's own — its request, its two credentials, a turn's
   prompt and knobs — in msa2's memory and gone with the run; `/tree`, the copy of the vault the run
   works on, which the worker hands in and gets back as data (below), on msa2's disk; `/conv`, the

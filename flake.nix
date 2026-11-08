@@ -2104,6 +2104,11 @@
               # The profile list the box's launcher reads: each chat room's read-only mounts where the
               # worker cuts them are where the launcher mounts them (tests/test_room_in_box.py, ADR-0095 §2).
               env.OBSIDIANAI_BOX_PROFILES = "${self.nixosConfigurations.msa2.config.manamesh.obsidianaiBox.profiles}";
+              # The environment the box's job hands every CLI it starts, as msa2's guest evaluates it: the
+              # agents' test runs the CLI in it against a stand-in API (tests/test_box_agents.py,
+              # [[obsidianai-box-agents]]) — every agent on opus at max effort, read from what it asks for.
+              env.OBSIDIANAI_BOX_JOB_ENV =
+                builtins.toJSON self.nixosConfigurations.msa2.config.manamesh.obsidianaiBox.guest.jobEnv;
               # git: the git_ops suite drives real local repos (push classification,
               # the stranded-commit paths, sparse mirrors); without the binary those
               # tests skipif-away and the gate proves nothing about them (2026-09-04).
@@ -2123,6 +2128,8 @@
             test -n "$OBSIDIANAI_BOX_SOCKET_MAX" || { echo "msa2 declares no ceiling on the box's socket" >&2; exit 1; }
             # and the mounts' test skips without the launcher's profile list; here it must run
             test -s "$OBSIDIANAI_BOX_PROFILES" || { echo "msa2 renders no profile list for the box" >&2; exit 1; }
+            # and the agents' test skips without the box job's environment; here it must run
+            test -n "$OBSIDIANAI_BOX_JOB_ENV" || { echo "msa2's guest names no environment for its job" >&2; exit 1; }
             # the shipped profiles file, so the schema gate reads what the box mounts
             export OBSIDIANAI_PROFILES_YAML=${./app/obsidianai/config/vault-profiles.yaml}
             cd ${./app/obsidianai/src}

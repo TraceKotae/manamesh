@@ -184,7 +184,8 @@
         # worker runs it ([[obsidianai-auto-memory-off]])
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
         CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1";
-      };
+        # and every agent a run starts on opus at max effort (./default.nix, [[obsidianai-box-agents]])
+      } // box.agentEnv;
       serviceConfig = {
         Type = "oneshot";
         User = "claude";

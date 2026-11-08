@@ -283,6 +283,15 @@ def _run(
     )
 
 
+def _agent_line(started: dict, status: str | None = None) -> str:
+    """The reply's line for an agent the run started ([[obsidianai-box-agents]], Daniel's D2 "a"): its
+    kind and the task it was given, and how it ended when that was not done."""
+    line = f"🤖 {started.get('subagent_type') or 'agent'} — {started.get('description') or 'no description'}"
+    if status and status != "completed":
+        line += f" ({status} before it finished)" if status in ("stopped", "killed") else f" ({status})"
+    return line
+
+
 def _read(stdout: str) -> _Stream:
     """Parse --output-format stream-json --verbose output, as far as it goes.
 
@@ -291,14 +300,26 @@ def _read(stdout: str) -> _Stream:
     which loses intermediate text (questions, observations) that Claude outputs
     between tool calls — and Daniel reads all of it (2026-09-24: "i prefer to see
     everything"). The stream is one JSON object per line: the `system/init` event
-    first (with the offered tools and the model), every text block from
-    `type=assistant` messages, and the final `type=result` line for metadata and
-    error detection. A run killed mid-way leaves a stream with no result line."""
+    first (with the offered tools and the model) — again before each turn a
+    background command or agent starts — every text block from `type=assistant`
+    messages, and the final `type=result` line for metadata and error detection. A
+    run killed mid-way leaves a stream with no result line.
+
+    An agent the run starts (Claude Code's subagents, [[obsidianai-box-agents]]) writes
+    into the same stream, each of its lines marked with the `parent_tool_use_id` of the
+    call that started it; the run's own lines carry null. None of an agent's text is the
+    reply: the agent reports to the run, which answers from it (Daniel, 2026-11-08: "D2
+    a"). In its place the reply has one line for each agent the run itself started, from
+    the CLI's own record — `system/task_started` of a `local_agent` at spawn depth 1 —
+    and that line says so when its `task_notification` ends it any other way than done
+    (measured on 2.1.318 against a stand-in API: an agent's text reaches the stream when
+    it runs in the background and not when it runs in the foreground)."""
     text_parts: list[str] = []
     result_meta: dict | None = None
     offered: object = None
     memory: object = None
     model: str | None = None
+    agents: dict[str, tuple[int, dict]] = {}   # an agent's tool_use_id -> its line's place, its start
 
     for line in stdout.splitlines():
         line = line.strip()
@@ -310,11 +331,24 @@ def _read(stdout: str) -> _Stream:
             continue
 
         obj_type = obj.get("type")
+        if obj_type in ("assistant", "user") and obj.get("parent_tool_use_id") is not None:
+            continue   # an agent's own line: what it says goes to the run, not the room
 
         if obj_type == "system" and obj.get("subtype") == "init":
             offered = obj.get("tools")
             memory = obj.get("memory_paths")
             model = obj.get("model")
+
+        elif (obj_type == "system" and obj.get("subtype") == "task_started"
+              and obj.get("task_type") == "local_agent" and obj.get("spawn_depth") == 1
+              and isinstance(obj.get("tool_use_id"), str) and obj["tool_use_id"] not in agents):
+            agents[obj["tool_use_id"]] = (len(text_parts), obj)
+            text_parts.append(_agent_line(obj))
+
+        elif (obj_type == "system" and obj.get("subtype") == "task_notification"
+              and isinstance(obj.get("tool_use_id"), str) and obj["tool_use_id"] in agents):
+            at, started = agents[obj["tool_use_id"]]
+            text_parts[at] = _agent_line(started, obj.get("status") if isinstance(obj.get("status"), str) else None)
 
         elif obj_type == "assistant":
             for block in obj.get("message", {}).get("content", []):

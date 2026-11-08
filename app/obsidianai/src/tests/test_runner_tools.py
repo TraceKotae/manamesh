@@ -41,10 +41,11 @@ context = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(context)
 
 # Daniel's sets (2026-09-15, the task's Log). Changing a lane's tools means changing
-# this table too — on purpose.
-CHAT = ["Bash", "Edit", "Glob", "Grep", "Read", "WebFetch", "WebSearch", "Write"]
-RECORDING = ["Bash", "Edit", "Glob", "Grep", "Read", "Write"]   # "bash can stay"; no web
-EMAIL = ["Edit", "Glob", "Grep", "Read", "Write"]              # "disallow everything not directly needed"
+# this table too — on purpose. Task, the tool that starts agents, joined every set on
+# 2026-11-08 (*"D1 all"*, [[obsidianai-box-agents]]); the CLI's init event names it Task.
+CHAT = ["Bash", "Edit", "Glob", "Grep", "Read", "Task", "WebFetch", "WebSearch", "Write"]
+RECORDING = ["Bash", "Edit", "Glob", "Grep", "Read", "Task", "Write"]   # "bash can stay"; no web
+EMAIL = ["Edit", "Glob", "Grep", "Read", "Task", "Write"]              # "disallow everything not directly needed"
 SETTLED = {
     "daily": CHAT, "dnd": CHAT, "infra": CHAT, "research_de": CHAT,   # research_de: Daniel 2026-09-24
     "avernus": RECORDING, "pirates": RECORDING, "dm_analysis": RECORDING,

@@ -51,6 +51,14 @@
   two minutes, as well as when its thread has died, and starts it again on its next answer. On 2026-11-01 the
   usage gate raised before every claim for ten hours, the loops alive and every row green
   ([[obsidianai-usage-empty-window]]). An empty queue, a paused gate and a run in progress are not failed looks.
+- Amended: 2026-11-08 — §3: every lane is offered Task as well, the tool that starts agents — Claude Code's subagents,
+  which run inside the run's box with its tools or fewer (Daniel: *"D1 all"*). Every agent runs on opus at max effort,
+  whatever its definition or its call names (*"D3 opus with max effort"*), but a fork — the run itself carrying on —
+  which stays on the run's own model (*"Forks stay, on the run's model"*); a room's reply names each agent the run
+  started and carries none of an agent's text (*"D2 a"*). §7: an agent in the background holds the run's whole answer
+  back until it ends, so the backstop, which starts at the first answer, never starts for it; the CLI itself stops an
+  agent still running 60 minutes after the run's last turn, where it would stop it after ten (*"60 min, like the
+  backstop"*), and every run keeps the 4-hour ceiling. Session 34 of [[obsidianai-agent-sandbox]].
 - Deciders: Daniel
 - Amends, as the build lands: [0030](0030-obsidianai-assistant.md) (where the agent runs, its
   token, its tools, safe-curl), [0055](0055-obsidianai-transcription-lane.md) (rooms in parallel),
@@ -451,3 +459,17 @@ the subscription, and everything it reads goes to Anthropic (ADR-0030).
   every vault, and a flow would need a new one. Its failure signals: the hold's error in the worker's
   journal, and `checks.obsidianai-tests`, where the queue's, the hold's, the waiting line's, the next
   turn's and the list's tests each went red once on a planted fault before the merge.
+- **§3's agents — session 34, 2026-11-08** ([[obsidianai-box-agents]]). Every profile's `tools` names Task, the name
+  the CLI's init event gives the Agent tool, and the launcher, reading the same file, admits it. The guest's job hands
+  every CLI it starts `agentEnv` (`app/obsidianai-box/default.nix`): `CLAUDE_CODE_SUBAGENT_MODEL=opus` with `_FORCE`,
+  since a model named on the call and Explore's and Plan's own `inherit` beat the variable alone;
+  `CLAUDE_CODE_EFFORT_LEVEL=max`, since an effort named on the call beats `CLAUDE_CODE_SUBAGENT_EFFORT` — it sets the
+  run's own effort too, max in every lane; and `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` at 60 minutes, which leaves a
+  background command of the run's own alone. Measured on the pinned CLI, 2.1.318, against a stand-in API that played
+  the model: an agent's text reaches the stream, marked with its call's `parent_tool_use_id`, when it runs in the
+  background, and the run prints both its answers only once its agents have ended. The runner's reader drops every
+  line of an agent's and puts one line in the reply for each agent the run started, from the CLI's own
+  `task_started` and `task_notification`. Its failure signal is the gate's: `tests/test_box_agents.py` runs the real
+  CLI in the guest job's evaluated environment against that stand-in — each agent kind's request on opus at max, a
+  fork's on the run's model, an agent stopped by the CLI's limit, the reply's lines — each fired red once before the
+  merge, and the real-CLI offer test reads Task in every lane's offer.

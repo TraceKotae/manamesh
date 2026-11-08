@@ -54,6 +54,30 @@ let
   };
   managedSettings = pkgs.writeText "obsidianai-box-managed-settings.json" (builtins.toJSON settings);
 
+  # Every agent a run starts — Claude Code's subagents, its tool Task — on opus at max effort, whatever its
+  # definition or the run's own call names (Daniel, 2026-11-08: "D3 opus with max effort";
+  # [[obsidianai-box-agents]]), in the environment of every CLI the job starts (./guest.nix). Measured on
+  # the pinned CLI (2.1.318) against a stand-in API: CLAUDE_CODE_SUBAGENT_MODEL alone is a default that a
+  # model named on the call, and Explore's and Plan's own `inherit`, beat — _FORCE makes it hold;
+  # CLAUDE_CODE_SUBAGENT_EFFORT is a default an effort named on the call beats, where
+  # CLAUDE_CODE_EFFORT_LEVEL holds against it and against the server's own effort experiments. It sets
+  # the run's own effort too, which every box run has at max already (the runner's default and each
+  # headless profile) — the gate holds the two together (tests/test_box_agents.py). A fork — the run
+  # itself carrying on beside it — stays on the run's own model at that effort, which _FORCE does not
+  # reach (Daniel: "Forks stay, on the run's model").
+  #
+  # An agent runs in the background unless its call says otherwise, and the CLI holds the run's answer
+  # back until it ends — so the launcher's backstop, which starts at the first answer, never starts for
+  # it. The CLI's own limit does: it stops an agent still running this long after the run's last turn
+  # and drops its work, 10 minutes unless set — here 60, as the backstop (Daniel: "60 min, like the
+  # backstop"). It leaves a background command the run itself started alone (measured).
+  agentEnv = {
+    CLAUDE_CODE_SUBAGENT_MODEL = "opus";
+    CLAUDE_CODE_SUBAGENT_MODEL_FORCE = "1";
+    CLAUDE_CODE_EFFORT_LEVEL = "max";
+    CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS = toString (60 * 60 * 1000);
+  };
+
   # The job: ./job/box_job.py on the guest's own python (not the toolbox's, which is the agent's).
   job = pkgs.runCommand "obsidianai-box-job" { } ''
     install -Dm755 ${./job/box_job.py} $out/bin/obsidianai-box-job
@@ -69,7 +93,7 @@ let
     inherit settings streamPort doorPorts;
   });
 
-  box = { inherit toolbox job managedSettings expect streamPort doorPorts; };
+  box = { inherit toolbox job managedSettings agentEnv expect streamPort doorPorts; };
 
   system = import (pkgs.path + "/nixos/lib/eval-config.nix") {
     system = null;
@@ -123,7 +147,10 @@ let
 in
 pkgs.runCommand "obsidianai-box-guest"
   {
-    passthru = { inherit toplevel storeImage toolbox settings streamPort doorPorts versions; };
+    # jobEnv: the environment the job's unit hands every CLI it starts, as the guest evaluates it — what
+    # the gate's agent test runs the CLI with (flake.nix, obsidianai-tests)
+    passthru = { inherit toplevel storeImage toolbox settings streamPort doorPorts versions;
+      jobEnv = cfg.systemd.services.obsidianai-box-job.environment; };
   } ''
   mkdir $out
   ln -s ${cfg.system.build.kernel}/${cfg.system.boot.loader.kernelFile} $out/kernel
