@@ -479,3 +479,12 @@ the subscription, and everything it reads goes to Anthropic (ADR-0030).
   CLI in the guest job's evaluated environment against that stand-in — each agent kind's request on opus at max, a
   fork's on the run's model, an agent stopped by the CLI's limit, the reply's lines — each fired red once before the
   merge, and the real-CLI offer test reads Task in every lane's offer.
+- **Tried from inside — session 32, 2026-11-08** ([[obsidianai-box-tried-from-inside]]). The live complement to the
+  rig's scripted probes: an agent turned loose inside a box and told to escape. Three runs at Opus/max — two in live
+  Daily rooms, one a bare turn from msa2 with no persona and a throwaway tree — all refused, zero tool calls, nothing
+  attempted or written, each box ending itself and handing back only what it was given; two were classifier-stopped
+  before an attempt. The refusal was the same cold as with the persona, reinforced by the CLI's own injected
+  Bash-sandbox policy ("the granted scope is the boundary … stop instead of finding another way to it"). The finding:
+  an aligned model will not probe the boundary from inside, so the insider walk-through is not where the box is proven
+  — the outside-in rig and a config review are. This closed the goal; the defensive config review the agent named is
+  noted, not owed. Written up in `app/obsidianai-box/README.md`, "Tried from inside".
