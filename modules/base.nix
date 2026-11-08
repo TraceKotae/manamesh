@@ -63,13 +63,11 @@
   '';
   # The two admin stations (ADR-0089). Both keys are passphrase-less by design: NixMain's disk is
   # plain, and nixsurfer's key lives inside a store only a YubiKey touch opens (its own ADR-0022),
-  # so what guards each is the machine, not a typed secret. Revoking a lost Surface is deleting one
-  # line here plus its peer — no manamesh secret is re-keyed, because nixsurfer decrypts with the
-  # YubiKey and never became a sops recipient.
-  users.users.root.openssh.authorizedKeys.keys = [
-    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILBnQGQv6COYBStsceXIwuGEFytR/IL8XRC/S0iMISAC daniel@mainpc"
-    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFavEqpfs82SJX0l+uRmcezwtXMOUIV+l2MehZW8VbrG daniel@nixsurfer"
-  ];
+  # so what guards each is the machine, not a typed secret. Revoking a lost Surface is deleting its
+  # line in ./admin-keys.nix plus its peer — no manamesh secret is re-keyed, because nixsurfer
+  # decrypts with the YubiKey and never became a sops recipient. The installer stick
+  # (tools/installer-stick.nix) reads the same file.
+  users.users.root.openssh.authorizedKeys.keys = import ./admin-keys.nix;
   # root LINGERS ([[deploy-switch-session-race]]). Agents log in here all day — msa2's root
   # manager started 158 times on 2026-09-08 — and every one-shot login starts and tears down
   # user@0.service; a switch that lands inside a teardown fails its user activation (status

@@ -227,6 +227,39 @@ no secret, so it is not kept: it is built the day it is needed.
 - **Has no gate.** Nothing reds when the image stops building; the day it is needed is
   the day that shows.
 
+### `tools/installer-stick.nix` — the stick a new x86 box is installed from
+
+A live image built from this repo's own nixpkgs pin: NixOS's minimal installer, which asks
+for an address on every cable and lets root in over ssh with the two admin stations' keys
+alone (`modules/admin-keys.nix`). A new box's install then runs from NixMain, with nothing
+typed at the box but its firmware settings. It holds no secret and is built the day it is
+needed.
+
+- **Run:** `nix build -f tools/installer-stick.nix -o "$SCRATCH/stick"`, then write
+  `"$SCRATCH"/stick/iso/*.iso` to a USB stick with `dd`. For Wi-Fi where no cable reaches,
+  two lines — `SSID=…` and `PSK=…` — go from the scratchpad into a copy of the image, the
+  way the file's header shows, and never into the build, whose output every local user can
+  read in the Nix store.
+- **Answers:** an image, or a build error; the build runs shellcheck over `parts-read` and
+  the Wi-Fi unit. `nix eval -f tools/installer-stick.nix config.services.openssh.settings`
+  reads a setting back.
+- **Has no gate.** Nothing reds when the image stops building; the day it is needed is the
+  day that shows.
+
+### `tools/parts-read.sh` — who made a box's drives and memory
+
+ADR-0100's arrival check as a read. Run as root on the box — on the installer stick it is
+`parts-read` — it lists the firmware and Secure Boot, every drive with its model and its
+`by-id` names, every memory module's maker and part number, and each network chip with the
+MAC a house key binds, written the way the controller writes it.
+
+- **Answers:** its last line — `crucial: none` (exit 0), `crucial: FOUND …` (1) or
+  `crucial: unread …` (3); a Micron part, Crucial's maker, is named on that line as Daniel's
+  call. A wrong argument or a run without root exits 2.
+- **Cannot see:** a maker the firmware does not report, which reads `unread` — then the
+  answer is a look at the part — or a Crucial part sold under another brand's name.
+- **Has no gate.**
+
 ### `tools/estate-graph.py` — who uses what
 
 Docs declare what they depend on in their frontmatter (`consumes:`, `part-of:`,
