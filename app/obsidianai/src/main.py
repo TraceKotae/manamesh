@@ -138,11 +138,22 @@ async def lifespan(app: FastAPI):
                 len(requeued), [j.id for j in requeued],
             )
         if failed:
-            logger.warning(
-                "Startup sweep: failed %d job(s) after %d retries: %s",
-                len(failed), settings.job_max_auto_retries,
-                [j.id for j in failed],
-            )
+            # Two ways a job lands in `failed`, logged apart so the journal reads true:
+            # a no-retry type (ask_claude) is failed the moment it is caught, with no
+            # retries behind it; everything else only after it exhausted the budget.
+            by_policy = [j for j in failed if j.type in NO_AUTO_RETRY_TYPES]
+            exhausted = [j for j in failed if j.type not in NO_AUTO_RETRY_TYPES]
+            if by_policy:
+                logger.warning(
+                    "Startup sweep: failed %d caught job(s) not re-run by policy: %s",
+                    len(by_policy), [j.id for j in by_policy],
+                )
+            if exhausted:
+                logger.warning(
+                    "Startup sweep: failed %d job(s) after %d retries: %s",
+                    len(exhausted), settings.job_max_auto_retries,
+                    [j.id for j in exhausted],
+                )
         if not requeued and not failed:
             logger.info("Startup sweep: no stale processing jobs")
         app.state.startup_reaped_failures = failed
