@@ -1473,8 +1473,12 @@
         # `quartz-publish`, the script every v5 publish job runs, on fixture repos in the sandbox (no
         # network), then the site it wrote opened in headless Chromium. It asserts what the jobs rely
         # on and fires every refusal once, so a Quartz move that changes what the publish rests on —
-        # a plugin's CDN address, the words Quartz reports a fault in, the address shape — fails HERE,
-        # at the press's gate, and never at a publish:
+        # a plugin's CDN address, the marks Quartz reports a fault with, the address shape, the shape
+        # of the settings — fails HERE, at the press's gate, and never at a publish. A refusal is held
+        # to the words of the step that refused and to the thing its case planted, never to Quartz's
+        # sentence about it: upstream rewords those, and a rewording that still refuses is no fault
+        # ([[quartz-fixture-upstream-wording]]). A miss is named and counted and the run goes on, to
+        # fail at its end — on 2026-11-08 the first miss, a reworded sentence, hid a second fault:
         #   1. a repo with no settings (the meetings site) publishes under its sub-path: lowercase
         #      addresses, a redirect page at each old one, the sub-path in every absolute address and
         #      never upstream's own, the site's own fonts and libraries;
@@ -1484,12 +1488,13 @@
         #   3. analytics: the stock defaults refused by name, one site per provider of the tree's own
         #      list refused, a provider on its own host published clean through the settings step;
         #   4. the publish refuses, leaving nothing served: v4 settings, a plugin that is not
-        #      installed, a plugin that throws, two pages on one address, a font the site cannot serve;
+        #      installed, a plugin that throws, two pages on one address, a font the site cannot
+        #      serve, settings that still name a plugin Quartz has taken into its core;
         #   5. the tools' own refusals: no settings file, a CDN host planted in a page, a library
         #      address the image does not carry, a directory with nothing to read;
         #   6. the vault sites' look (app/quartz/quartz.config.vault.yaml, [[quartz-v5-vault-sites]]):
         #      a site published with that file, and each difference it makes read back from the
-        #      pages against the same vault on upstream's defaults;
+        #      pages against the same vault on upstream's defaults; a note marked a draft stays off it;
         #   7. obsidianai's links (app/obsidianai/src/note_links.py): the address it computes for a
         #      note, against the pages Quartz made of a vault of awkward names, and the note it finds
         #      for a [[wikilink]] — Obsidian's rule — against Quartz's own link, each by the relation
@@ -1504,7 +1509,9 @@
           pkgs.runCommand "quartz-fixture"
             { nativeBuildInputs = [ p.nodejs p.publish p.quartzSettings p.noAnalytics p.outsideGuard p.analyticsGuard pkgs.python3 ]; } ''
             export HOME=$TMPDIR
-            fail() { echo "quartz-fixture: $*" >&2; exit 1; }
+            misses=0
+            fail() { echo "quartz-fixture: $*" >&2; misses=$((misses + 1)); }   # counted; the run fails at its end
+            passed() { local m=$1; shift; if [ "$misses" = "$m" ]; then echo "$*"; fi; }   # a step's line, only when it missed nothing
             tree=${p.quartz}/opt/quartz
             chromium=${pkgs.chromium}/bin/chromium
             mkdir -p repos sites
@@ -1516,7 +1523,7 @@
             printf -- '# Second Note\n\nBack to [[index]]. Math: $a^2+b^2=c^2$ and\n\n$$\n\\int_0^1 x^2\\,dx = \\tfrac{1}{3}\n$$\n' > "repos/site/vault/Second Note.md"
             printf -- '# Diagram\n\n```mermaid\ngraph TD\n  A[Start] --> B{Choice}\n  B -->|yes| C[Done]\n```\n\nSee [[Second Note]].\n' > repos/site/vault/Diagram.md
             printf -- '# Deep Note\n\nIn a folder. [[index]]\n' > "repos/site/vault/Folder/Deep Note.md"
-            printf -- '# Inline\n\nAn inline #inlinetag in a sentence, and **bold that ends in #7**\n' > repos/site/vault/Inline.md
+            printf -- '# Inline\n\nAn inline #inlinetag in a sentence, and **bold that ends in #7**\n\nA quote as typed: it\047s fine.\n' > repos/site/vault/Inline.md
             printf '\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\xcf\xc0\xf0\x1f\x00\x05\x00\x01\xff\x89\x99=\x1d\x00\x00\x00\x00IEND\xaeB`\x82' > "repos/site/vault/Maps/Map One.png"
 
             # 1. The meetings site's case: no settings in the repo.
@@ -1545,6 +1552,7 @@
               || fail "site-probe refused the published site (above)"
             # ... and on a stock build of the same vault — upstream's defaults at our address, no publish
             # step: refused, naming the CDN. The same site is step 3's stock case.
+            m=$misses
             cp -aL "$tree" stocktree && chmod -R u+w stocktree
             (cd stocktree \
               && node -e 'const Y=require("yaml"),fs=require("fs"),d=Y.parseDocument(fs.readFileSync("quartz.config.default.yaml","utf8"));d.setIn(["configuration","baseUrl"],"vault.manamesh.org/fixture");fs.writeFileSync("quartz.config.yaml",d.toString())' \
@@ -1552,9 +1560,10 @@
             rc=0; node ${p.probe} --chromium "$chromium" --serve stock --prefix /fixture --page "" > probe-stock.log 2>&1 || rc=$?
             [ "$rc" = 1 ] || { cat probe-stock.log; fail "site-probe answered $rc on a stock build, want 1"; }
             grep -q 'cdn\.jsdelivr\.net' probe-stock.log || { cat probe-stock.log; fail "site-probe's refusal of a stock build does not name cdn.jsdelivr.net"; }
-            echo "site-probe refused the stock build: $(grep -c '^   http' probe-stock.log) outside request(s)"
+            passed "$m" "site-probe refused the stock build: $(grep -c '^   http' probe-stock.log) outside request(s)"
 
             # 3. Analytics. The stock defaults (Plausible) with no settings step: refused by name.
+            m=$misses
             rc=0; analytics-guard stock 2> guard-stock.log || rc=$?
             [ "$rc" = 1 ] || fail "analytics-guard answered $rc on a stock-defaults site, want 1"
             grep -q 'plausible\.io' guard-stock.log || fail "the refusal of a stock-defaults site does not name plausible.io: $(cat guard-stock.log)"
@@ -1568,7 +1577,7 @@
               rc=0; analytics-guard "site-$pr" 2> "guard-$pr.log" || rc=$?
               [ "$rc" = 1 ] || fail "analytics-guard answered $rc on a site built with provider $pr, want 1 — the markers have no line that sees it"
             done
-            echo "analytics-guard refused all $(echo "$providers" | wc -w) providers: $(echo $providers)"
+            passed "$m" "analytics-guard refused all $(echo "$providers" | wc -w) providers: $(echo $providers)"
             # The same provider on its own host, through the publish: published clean of that host.
             grep -rq 'analytics-fixture\.invalid' site-matomo || fail "the matomo site does not carry its host — the control cannot see"
             mkdir -p repos/own && cp -r repos/site/vault repos/own/
@@ -1576,25 +1585,35 @@
             (cd repos/own && SITE=vault SLUG=own quartz-publish --work "$TMPDIR/work" --root "$TMPDIR/sites") || fail "the publish of a repo whose settings switch matomo on failed"
             if grep -rl 'analytics-fixture\.invalid' "$TMPDIR/sites/vault/own"; then fail "the settings step ran and the site still carries the provider's host"; fi
 
-            # 4. The publish's refusals: each exits as named, says why, and serves nothing.
-            refused() {  # refused <repo> <want exit> <words> [extra quartz-publish args]
-              local name=$1 want=$2 words=$3; shift 3
+            # 4. The publish's refusals: each exits as named, says why in the words of the step that
+            # refused, names what its case planted, and serves nothing. Both are read from the refusal
+            # itself — its first REFUSED or "cannot serve" line on — and never from Quartz's log above
+            # it, which names the planted plugin whether the publish refuses or not.
+            refused() {  # refused <repo> <want exit> <why> <what> [extra quartz-publish args]
+              local name=$1 want=$2 why=$3 what=$4 m=$misses; shift 4
               local rc=0
               (cd "repos/$name" && SITE=vault SLUG="case-$name" CAMPAIGN="$name" quartz-publish --work "$TMPDIR/work" --root "$TMPDIR/sites" "$@") > "$name.log" 2>&1 || rc=$?
-              [ "$rc" = "$want" ] || { cat "$name.log"; fail "the publish answered $rc on $name, want $want"; }
-              grep -q "$words" "$name.log" || { cat "$name.log"; fail "the publish's refusal of $name does not say '$words'"; }
+              [ "$rc" = "$want" ] || fail "the publish answered $rc on $name, want $want"
+              sed -n -E '/REFUSED|cannot serve/,$p' "$name.log" > "$name.refusal"
+              grep -qF -- "$why" "$name.refusal" || fail "the publish's refusal of $name does not say '$why'"
+              grep -qF -- "$what" "$name.refusal" || fail "the publish's refusal of $name does not name '$what'"
               [ ! -e "$TMPDIR/sites/vault/case-$name" ] || fail "the publish refused $name and served it anyway"
-              echo "refused as designed: $name ($rc) — $(grep -m1 -E 'REFUSED|cannot serve' "$name.log" | cut -c1-160)"
+              if [ "$misses" = "$m" ]; then
+                echo "refused as designed: $name ($rc) — $(head -n1 "$name.refusal" | cut -c1-160)"
+              else
+                cat "$name.log"
+              fi
             }
             plain() { mkdir -p "repos/$1/vault"; printf '# Home\n\nA note.\n' > "repos/$1/vault/index.md"; }
             withplugin() {  # withplugin <case> <source>
               plain "$1"
               (cd stocktree && S="$2" O="../repos/$1/quartz.config.yaml" node -e 'const Y=require("yaml"),fs=require("fs"),d=Y.parseDocument(fs.readFileSync("quartz.config.default.yaml","utf8"));d.get("plugins").add(d.createNode({source:process.env.S,enabled:true}));fs.writeFileSync(process.env.O,d.toString())')
             }
+            fault='Quartz reported a fault and exited 0'   # the publish's words for a fault read from Quartz's log
             plain v4; printf 'export default {}\n' > repos/v4/quartz.config.ts
-            refused v4 2 "Quartz v4's settings"
+            refused v4 2 "is Quartz v4's settings" quartz.config.ts
             withplugin missing @quartz-community/no-such-plugin
-            refused missing 1 'Could not load plugin'
+            refused missing 1 "$fault" no-such-plugin
             # A plugin that throws while loading, installed the way an npm plugin is (a scoped name, its
             # package.json exported, its category declared) in a copy of the tree.
             cp -aL "$tree" throwtree && chmod -R u+w throwtree
@@ -1602,13 +1621,20 @@
             printf '{"name":"@fixture/thrower","version":"1.0.0","type":"module","main":"index.js","exports":{".":"./index.js","./package.json":"./package.json"},"quartz":{"name":"thrower","category":"transformer","version":"1.0.0"}}\n' > throwtree/node_modules/@fixture/thrower/package.json
             printf 'export default function FixtureThrower() { throw new Error("fixture: this plugin throws while loading") }\n' > throwtree/node_modules/@fixture/thrower/index.js
             withplugin thrower @fixture/thrower
-            refused thrower 1 'Failed to instantiate plugin' --tree "$TMPDIR/throwtree"
+            refused thrower 1 "$fault" 'fixture: this plugin throws while loading' --tree "$TMPDIR/throwtree"
             rm -rf throwtree
+            # Two pages on one address: the one fault Quartz prints without a mark, so its words are
+            # what the publish matches — and what the refusal names.
             plain collision; printf '# One\n' > repos/collision/vault/Foo.md; printf '# Two\n' > repos/collision/vault/foo.md
-            refused collision 1 'slug collision'
+            refused collision 1 "$fault" 'slug collision'
             plain font
             (cd stocktree && node -e 'const Y=require("yaml"),fs=require("fs"),d=Y.parseDocument(fs.readFileSync("quartz.config.default.yaml","utf8"));d.setIn(["configuration","theme","typography","header"],"Comic Sans MS");fs.writeFileSync("../repos/font/quartz.config.yaml",d.toString())')
-            refused font 2 'cannot serve: Comic Sans MS'
+            refused font 2 'cannot serve' 'Comic Sans MS'
+            # Settings that still name a plugin Quartz has taken into its core: the site builds, and
+            # Quartz says so with a ⚠, which refuses as a ✗ does. Since a plugin that is not installed
+            # went from ⚠ to ✗ (2026-11-08), this is the case that holds the publish to Quartz's warnings.
+            withplugin legacy @quartz-community/crawl-links
+            refused legacy 1 "$fault" crawl-links
 
             # 5. The tools' own refusals.
             mkdir no-settings
@@ -1636,11 +1662,20 @@
             # `# vault:` differences is read back from the pages — against step 1's site, the same
             # vault on upstream's defaults, so a mark upstream renames fails on the control and a
             # check never passes for want of looking.
+            m=$misses
             mkdir -p repos/vaultlook && cp -r repos/site/vault repos/vaultlook/
+            printf -- '---\ndraft: true\n---\n\n# A draft\n\nNot for the site yet.\n' > repos/vaultlook/vault/Draft.md
+            printf -- '---\ndraft: false\n---\n\n# Not a draft\n\nFor the site.\n' > "repos/vaultlook/vault/Not Draft.md"
             cp --no-preserve=mode ${./app/quartz/quartz.config.vault.yaml} repos/vaultlook/quartz.config.yaml   # the store's copy is read-only; a checkout's is not
             (cd repos/vaultlook && SITE=vault SLUG=vaultlook quartz-publish --work "$TMPDIR/work" --root "$TMPDIR/sites") \
               || fail "the publish with the vault settings failed"
             v=$TMPDIR/sites/vault/vaultlook
+            # A note marked a draft stays off the site, its text included: a plugin the settings named
+            # did that until 2026-11-08, Quartz itself since. The note beside it, marked draft: false,
+            # is what proves the read can see.
+            test -s "$v/not-draft.html" || fail "the vault settings' site has no not-draft.html — the draft check cannot see"
+            if test -e "$v/draft.html"; then fail "the vault settings' site publishes a note marked draft: true"; fi
+            if grep -rqF 'Not for the site yet' "$v"; then fail "a draft's text is on the vault settings' site"; fi
             differs() {  # differs <page> <mark> <upstream's defaults write it: yes|no> <what the vault settings do>
               local page=$1 mark=$2 control=$3 what=$4
               # a page that is not there has no mark either: unread, never clean
@@ -1675,6 +1710,10 @@
             if test -e "$v/tags/inlinetag.html"; then fail "the vault settings switch inline tags off, and the site has a tag page for one"; fi
             grep -q '#inlinetag' "$v/inline.html" || fail "the vault settings' site does not show the inline #tag as the text it is"
             grep -q '<strong>bold that ends in #7</strong>' "$v/inline.html" || fail "the vault settings' site lost the bold of text that ends in a #number"
+            # Quotes as typed, as Obsidian shows them (enableSmartyPants: false): upstream's defaults
+            # curl them, and on 2026-11-08's Quartz curled 76 of them the wrong way on 40 vault pages.
+            differs inline.html 'it’s fine' yes "quotes as typed"
+            grep -qF "it's fine" "$v/inline.html" || fail "the vault settings' site does not show the quote as typed"
             # Every link a full page load: the single-page router is the one script that listens for the
             # browser's back button.
             routers() {
@@ -1690,7 +1729,7 @@
               --page "" --page second-note --page diagram --page folder/ \
               --expect "":graph --expect "":search --expect "":explorer --expect second-note:katex --expect diagram:mermaid \
               || fail "site-probe refused the site published with the vault settings (above)"
-            echo "the vault settings: every marked difference read back from the site"
+            passed "$m" "the vault settings: every marked difference read back from the site, and the draft left off it"
 
             # 7. obsidianai's links. It computes a note's address in Python — Quartz's own rule,
             # written a second time — and finds the note a [[wikilink]] names by Obsidian's rule,
@@ -1733,14 +1772,16 @@
             linkscheck() { python3 ${./app/quartz/links-check.py} "$@"; }
             linkscheck ${./app/obsidianai/src/note_links.py} $l "$TMPDIR/sites/vault/links" repos/links/relations \
               || fail "obsidianai's note_links.py and Quartz stand otherwise to each other than declared, on an address or a link (above)"
+            m=$misses
             mkdir wrong-rule && sed 's/\.lower()//' ${./app/obsidianai/src/note_links.py} > wrong-rule/note_links.py
             if cmp -s wrong-rule/note_links.py ${./app/obsidianai/src/note_links.py}; then fail "the wrong copy of note_links.py is the right one — nothing was taken out of it"; fi
             rc=0; linkscheck wrong-rule/note_links.py $l "$TMPDIR/sites/vault/links" repos/links/relations 2> links-wrong.log || rc=$?
             [ "$rc" = 1 ] || { cat links-wrong.log; fail "links-check answered $rc on a rule that does not lowercase, want 1"; }
             grep -q '^links-check: Second Note.md: .*redirect page' links-wrong.log || { cat links-wrong.log; fail "links-check's refusal does not name Second Note.md as landing on a redirect page"; }
             grep -q '^links-check: \[\[second note\]\]: note_links links nothing, Quartz links second-note.html' links-wrong.log || { cat links-wrong.log; fail "links-check's refusal does not name the link Quartz resolves and the wrong rule does not"; }
-            echo "links-check refused the rule that does not lowercase: $(grep -c '^links-check: ' links-wrong.log) line(s)"
+            passed "$m" "links-check refused the rule that does not lowercase: $(grep -c '^links-check: ' links-wrong.log) line(s)"
             # the lookup as it was until 2026-10-09 — the site's reading alone — against the same declarations
+            m=$misses
             mkdir site-alone && sed 's/ranked = self\.candidates(target, source)/ranked = []/' ${./app/obsidianai/src/note_links.py} > site-alone/note_links.py
             if cmp -s site-alone/note_links.py ${./app/obsidianai/src/note_links.py}; then fail "the site-alone copy of note_links.py is the right one — nothing was taken out of it"; fi
             rc=0; linkscheck site-alone/note_links.py $l "$TMPDIR/sites/vault/links" repos/links/relations 2> links-site-alone.log || rc=$?
@@ -1751,8 +1792,9 @@
                         '[[Pick]]: both link elsewhere/pick.html — declared other-page'; do
               grep -qF "links-check: $want" links-site-alone.log || { cat links-site-alone.log; fail "links-check's refusal of the site-alone lookup does not say: $want"; }
             done
-            echo "links-check refused the lookup that is the site's alone: $(grep -c '^links-check: ' links-site-alone.log) line(s)"
+            passed "$m" "links-check refused the lookup that is the site's alone: $(grep -c '^links-check: ' links-site-alone.log) line(s)"
             # no relation declared: each of the three kinds is named as it is observed
+            m=$misses
             rc=0; linkscheck ${./app/obsidianai/src/note_links.py} $l "$TMPDIR/sites/vault/links" 2> links-undeclared.log || rc=$?
             [ "$rc" = 1 ] || { cat links-undeclared.log; fail "links-check answered $rc with no relation declared, want 1"; }
             for want in "[[Nested]]: note_links links sub/nested/index.html, Quartz's own link opens nothing" \
@@ -1761,13 +1803,14 @@
                         '[[Pick]]: note_links links pick/index.html, Quartz elsewhere/pick.html'; do
               grep -qF "links-check: $want" links-undeclared.log || { cat links-undeclared.log; fail "links-check, with no relation declared, does not say: $want"; }
             done
-            echo "links-check refused the undeclared relations: $(grep -c '^links-check: ' links-undeclared.log) line(s)"
+            passed "$m" "links-check refused the undeclared relations: $(grep -c '^links-check: ' links-undeclared.log) line(s)"
             printf '%s\n' 'obsidian-only [[Not In The Index]]' > relations-stray
             rc=0; linkscheck ${./app/obsidianai/src/note_links.py} $l "$TMPDIR/sites/vault/links" relations-stray 2> /dev/null || rc=$?
             [ "$rc" = 2 ] || fail "links-check answered $rc on a declared link the vault's index does not have, want 2"
             mkdir no-notes
             rc=0; linkscheck ${./app/obsidianai/src/note_links.py} no-notes "$TMPDIR/sites/vault/links" 2> /dev/null || rc=$?
             [ "$rc" = 2 ] || fail "links-check answered $rc on a vault with nothing in it, want 2"
+            if [ "$misses" != 0 ]; then echo "quartz-fixture: $misses check(s) missed — each is named above" >&2; exit 1; fi
             touch $out
           '';
 

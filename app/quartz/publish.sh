@@ -8,8 +8,8 @@
 # A publish job runs it after its `git lfs pull`; the gate's test runs the same script on fixture
 # repos. Every refusal exits non-zero BEFORE rsync, so the served site stays as it was:
 #   2 = could not run (an argument, SITE, SLUG, no vault/, v4-shaped settings in the repo)
-#   1 = refused what it built (Quartz failed or reported a plugin, emitter or address fault, or a
-#       guard refused the site)
+#   1 = refused what it built (Quartz failed, or reported an error, a warning or one of the faults
+#       below, or a guard refused the site)
 
 usage() {
   echo "usage: [SITE=vault|dndlog SLUG=<slug> CAMPAIGN=<title>] quartz-publish [--tree DIR] [--work DIR] [--root DIR] [--repo DIR]" >&2
@@ -69,17 +69,22 @@ qrc=0
 node quartz/bootstrap-cli.mjs build -d "$repo/vault" -o "$work/public" > "$log" 2>&1 || qrc=$?
 cat "$log"
 [ "$qrc" = 0 ] || refuse "Quartz exited $qrc"
-# Quartz v5 reports these faults and still exits 0 (the goal's Briefing, measured 2026-10-01): a
-# plugin that throws while loading, a plugin that is not installed or not a plugin, an emitter that
-# fails, two pages that land on one address. The words are Quartz's own (quartz/plugins/loader/
-# config-loader.ts, quartz/processors/emit.ts, quartz/util/slugCollisions.ts); checks.quartz-fixture
-# fires three of them on every rebuild, so a rewording upstream fails the gate, not a publish.
+# Quartz v5 reports these faults and still exits 0 (the goal's Briefing, measured 2026-10-01 and
+# again on 2026-11-08's Quartz): a plugin that is not installed, is not a plugin or throws while
+# loading, an emitter that fails, two pages that land on one address. Quartz's own diagnostics
+# (quartz/util/diagnostics.ts) put ✗ before an error and ⚠ before a warning, and both refuse here:
+# a warning is also how Quartz says a feature has nothing feeding it, or that the settings name a
+# plugin it has taken into its core. Three faults are printed without a mark, so Quartz's words are
+# matched: two pages on one address (quartz/util/slugCollisions.ts), an emitter that fails
+# (quartz/processors/emit.ts), a plugin's components or frames that fail to load (quartz/plugins/
+# loader/); and a plugin that fails to install, which only a git plugin source can. A plugin's own
+# plain "Warning:" line stays a warning — the link-preview images' font fetch is one.
+# checks.quartz-fixture fires ✗, ⚠ and the collision words on every rebuild, so a Quartz move that
+# stops a planted fault from refusing fails the gate, not a publish.
 # The log is read without its colours, and a read that fails is a refusal, never a clean log.
 sed -E 's/\x1b\[[0-9;]*m//g' "$log" > "$log.plain"
 grc=0
-faults=$(grep -E -e '^(✗|⚠)' \
-  -e 'Failed to (install|instantiate|load manifest)' -e 'Could not (load|determine)' \
-  -e 'did not return a valid plugin instance|missing the required methods|has no factory function' \
+faults=$(grep -E -e '^(✗|⚠)' -e 'Failed to install' \
   -e 'declares (components|frames) but failed to load' -e 'Emitter "[^"]*" failed|emitter failure' \
   -e 'slug collisions? detected' "$log.plain") || grc=$?
 case $grc in

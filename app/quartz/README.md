@@ -85,7 +85,8 @@ colours and footer link, and a new vault repo starts from it
 page load; breadcrumbs are on every page, the index too; the search and the dark-mode button each
 have a line of their own; the explorer and the table of contents show on a desktop only, and no
 explorer on a folder or a tag page; a note's tags sit under its title; a note is dated by its
-frontmatter or its file, never by git; no `#word` in a note's text is a tag (below); and what
+frontmatter or its file, never by git; no `#word` in a note's text is a tag, and quotes, dashes
+and dots stay as typed (both below); and what
 Quartz's defaults switch on that these sites never
 showed is off or hidden — the reader-mode button, the properties panel, the favicon, the
 link-preview images and the CNAME file. Only the properties panel is new in v5: stock v4 had the
@@ -93,6 +94,29 @@ reader-mode button, the favicon and the link-preview images too, and these repos
 them out.
 `layout.byPageType.<type>.exclude` is compared with a plugin's whole source, so it names
 `"@quartz-community/explorer"`; the bare name upstream's default uses there excludes nothing.
+
+**Links, drafts and the content index are Quartz's own** since its commit of 2026-11-08: the file
+sets them under `configuration` (`links`, `contentIndex`) and names no plugin for them, and a note
+whose frontmatter says `draft: true` stays off the site. Settings that still name the old plugins —
+`crawl-links`, `remove-draft`, `content-index` — build the same site, but Quartz warns about each and
+the publish refuses a warning ("What Quartz reports", below), so a repo's copy names none of them.
+
+**Markdown renders as Obsidian renders it** since 2026-11-08 (Daniel: *"As in Obsidian"*): the
+Obsidian plugin's 2.x parses with Obsidian's own rules. Measured that day on every page of the four
+sites against the live one, 374 pages:
+
+- **A single line break in a paragraph is a line break** — as in Obsidian with "Strict line breaks"
+  off, which all four vaults leave it; before, it was a space (85 pages).
+- **A table needs an empty line above it.** Glued to the line before, it shows as text, as in
+  Obsidian (2 pages).
+- **`$` is math only where Obsidian reads it so:** `$0.10–0.50/review at … prices` stays text,
+  where it became garbled math (12 pages).
+- **A single `~` strikes nothing**; `~~text~~` strikes through. Before, the text between two single
+  `~` was struck (5 pages).
+- **Quotes, dashes and dots stay as typed** (`enableSmartyPants: false`; Daniel: *"As typed, like
+  Obsidian"*): with upstream's smart quotes the new parser curled 76 of them the wrong way on 40
+  pages, so 308 pages now show the straight quotes that were typed.
+- An italic span across a paragraph break shows its `*`, and a long run of `_` is drawn shorter.
 
 **Inline tags are off** (`parseTags: false` on the Obsidian plugin; Daniel, 2026-10-03: *"yes lets
 set it"*). Under v5's defaults a `#number` that ends a bold or italic span became a tag and the
@@ -107,9 +131,9 @@ What a vault site does differently under v5, measured on the four vaults on 2026
 with this image's `quartz-publish` and opened beside the live v4 site in headless Chromium (a desktop
 and a phone, light and dark), and after the move every page's text compared with the v4 page saved
 before it. The boxes sit where they sat and the colours are the same. The differences are Quartz
-v5's and its plugins' own, and no setting was found for them; the folder in a link's text, the
-arrows and the tilde were reported to their plugins on 2026-10-03 ([[quartz-v5-upstream-reports]]
-holds the three reports and what to do here when one is fixed):
+v5's and its plugins' own, and no setting was found for them; the folder in a link's text and the
+arrows were reported to their plugins on 2026-10-03 ([[quartz-v5-upstream-reports]] holds the
+reports and what to do here when one is fixed):
 
 - **Addresses are lowercase.** A page whose path had a capital keeps a redirect page at its old
   address; an old folder address (`/Briefing/`), tag address or file address answers 403 or 404
@@ -118,8 +142,6 @@ holds the three reports and what to do here when one is fixed):
   ([`app/obsidianai/README.md`](../obsidianai/README.md), "Links to notes are built in code") —
   the gate's test below holds that copy to Quartz.
 - **`->`, `=>` and `<-` stay as typed.** v4 drew them as arrows.
-- **Two `~` can strike through what lies between them**: `about ~20 W here and (~€120) there`
-  strikes "20 W here and (". v4 left such tildes alone.
 - **A link written with a folder and a space shows the folder.** `[[Location/Cloud Peaks]]` reads
   "Location/Cloud Peaks" where v4 wrote "Cloud Peaks": the links plugin shortens a link's text only
   when it equals the link's address, and a space makes the two differ. Count them in a repo:
@@ -130,8 +152,8 @@ holds the three reports and what to do here when one is fixed):
   wraps onto a second line on a phone.
 - **A character the site's fonts lack** — an arrow, a star — is drawn in the browser's default font:
   the fonts plugin sets the font variables to the family's name alone, without v4's list of fallbacks.
-- Two that are better: a closing quote after `?` or `…` points the right way, and a link written in
-  another case than its note opens the note, so a page can list backlinks it did not have.
+- One that is better: a link written in another case than its note opens the note, so a page can
+  list backlinks it did not have.
 
 **Dates.** A note with no date in its frontmatter is dated by its file's time — under both versions
 the time in the runner's checkout, which the runner keeps between jobs. The move kept every page's
@@ -139,13 +161,16 @@ date; a build from a fresh clone dates every such note that day.
 
 ## What Quartz reports and the publish refuses
 
-Quartz v5 exits 0 on several faults (the goal's Briefing, measured 2026-10-01): a plugin that throws
-while loading, one that is not installed or is not a plugin, an emitter that fails, two notes that
-land on one address. `quartz-publish` reads Quartz's log for those words and refuses the build — it
-reads Quartz's own wording, which is why the gate fires three of them on every rebuild of the image.
-Quartz's warnings that it could not fetch the fonts for the link-preview images (the OG-image
-plugin, which fetches them from Google at build time) stay warnings: the images are left out and the
-site is published.
+Quartz v5 exits 0 on several faults (the goal's Briefing, measured 2026-10-01, and again on the
+Quartz of 2026-11-08): a plugin that throws while loading, one that is not installed or is not a
+plugin, an emitter that fails, two notes that land on one address. Quartz marks what it reports —
+✗ before an error, ⚠ before a warning — and `quartz-publish` refuses a build whose log carries
+either. A warning is not always a broken page: Quartz also warns when the settings still name a
+plugin it has taken into its core (below), and that refuses all the same, so the settings move
+with Quartz. Two notes on one address and an emitter that fails are printed without a mark, so for
+those the publish reads Quartz's words. A plugin's own plain `Warning:` lines stay warnings — the
+link-preview images' font fetch from Google among them (the OG-image plugin, off on the vault
+sites): the images are left out and the site is published.
 
 ## Served from the site
 
@@ -194,7 +219,11 @@ that is not on the guard's list, which only the browser run finds, on the pages 
   it to the head of v5's branch and refreshes the vendored `package.json` and `package-lock.json` from
   that tree in the same write (the version rule in v4's recipe header holds for v5). The plugins are
   npm packages in that lockfile and move with it. v5's branch moves; a head that breaks the build or
-  the gate's test stops that press at its gate.
+  the gate's test stops that press at its gate. A head that changes what the vault sites' settings
+  must say — the one of 2026-11-08 took three plugins into Quartz's core — cannot reach them through
+  the press, which writes no content repo: it moves in a change of its own, with the settings file
+  here, and the vault repos' copies follow once msa2 has loaded the image, never before
+  ([[quartz-fixture-upstream-wording]]).
 - **The site's libraries and fonts** are seven npm files in `site-libs.nix`, each checked against
   the integrity npm publishes for it: KaTeX 0.16.11 and Mermaid 11.4.0 — the versions the plugins name
   — d3 7.9.0 and pixi.js 8.22.0 for the majors the graph plugin names, and the three Fontsource font
@@ -222,11 +251,15 @@ sandbox, with no network, and opens what it wrote in headless Chromium. It asser
 (lowercase, a redirect page at each old one, the sub-path in every absolute address and never
 upstream's), that every page asks only the site and draws what it should, and fires every refusal
 once: the stock defaults and each analytics provider of the tree's own list, v4 settings, a plugin
-that is not installed, one that throws, two notes on one address, a font the site cannot serve, and
-the guards' own exits. Last it publishes a site with the vault sites' settings
-(`quartz.config.vault.yaml`) and reads each of that file's differences back from the pages, against
-the same vault on upstream's defaults — a mark upstream renames fails on that control, never passes
-for want of looking.
+that is not installed, one that throws, two notes on one address, a font the site cannot serve,
+settings that still name a plugin Quartz has taken into its core, and the guards' own exits. A
+refusal must say why in the words of the step that refused and name what its case planted — the
+plugin, the thrown message, the font — never Quartz's sentence about it, which upstream rewords.
+Last it publishes a site with the vault sites' settings (`quartz.config.vault.yaml`) and reads each
+of that file's differences back from the pages, against the same vault on upstream's defaults — a
+mark upstream renames fails on that control, never passes for want of looking — and a note marked
+`draft: true` must stay off that site. A miss is named and counted and the run goes on, so one gate
+run lists every miss; it fails at its end.
 
 Its last step is for obsidianai, which computes a note's address in Python
 (`app/obsidianai/src/note_links.py`) — Quartz's own rule, written a second time — and finds the note a

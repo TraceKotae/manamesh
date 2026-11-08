@@ -8,6 +8,11 @@
 # the marked lines back from the pages (checks.quartz-fixture), so a Quartz move that changes what one
 # of them rests on stops at the press's gate, not at a publish.
 #
+# Links, drafts and the content index are Quartz's own since its 2026-11-08 commit — set under
+# `configuration` (`links`, `contentIndex`; drafts stay off a site unless `drafts.publish` says
+# otherwise). Settings that still name their old plugins (`crawl-links`, `remove-draft`,
+# `content-index`) are refused by the publish: Quartz warns about them, and a warning refuses.
+#
 # What the publish owns, whatever this file says: `baseUrl`, both `fontOrigin`s and `analytics`.
 configuration:
   pageTitle: Vault                # vault: the repo's own title
@@ -50,6 +55,11 @@ configuration:
         tertiary: "#84a59d"
         highlight: rgba(143, 159, 169, 0.15)
         textHighlight: "#b3aa0288"
+  links:
+    markdownLinkResolution: shortest
+  contentIndex:
+    enableSiteMap: true
+    enableRSS: true
 plugins:
   - source: "@quartz-community/created-modified-date"
     enabled: true
@@ -67,15 +77,17 @@ plugins:
         dark: github-dark
       keepBackground: false
     order: 20
+  - source: "@quartz-community/github-flavored-markdown"
+    enabled: true
+    options:
+      enableSmartyPants: false    # vault: quotes, dashes and dots as typed, as Obsidian shows them — smart quotes came out the wrong way
+    order: 30
   - source: "@quartz-community/obsidian-flavored-markdown"
     enabled: true
     options:
       enableInHtmlEmbed: false
       enableCheckbox: false       # vault: a task's box is drawn, not clickable, as under v4
       parseTags: false            # vault: no `#word` in a note's text is a tag — a `#2` that ends bold text became one and took the bold
-    order: 30
-  - source: "@quartz-community/github-flavored-markdown"
-    enabled: true
     order: 40
   - source: "@quartz-community/table-of-contents"
     enabled: true
@@ -84,11 +96,6 @@ plugins:
       position: right
       priority: 30
       display: desktop-only       # vault: as under v4
-  - source: "@quartz-community/crawl-links"
-    enabled: true
-    options:
-      markdownLinkResolution: shortest
-    order: 60
   - source: "@quartz-community/description"
     enabled: true
     order: 70
@@ -100,9 +107,6 @@ plugins:
   - source: "@quartz-community/citations"
     enabled: false
     order: 85
-  - source: "@quartz-community/hard-line-breaks"
-    enabled: false
-    order: 90
   - source: "@quartz-community/ox-hugo"
     enabled: false
     order: 91
@@ -116,17 +120,10 @@ plugins:
     options:
       theme: tokyo-night
       mode: both
-  - source: "@quartz-community/remove-draft"
-    enabled: true
   - source: "@quartz-community/explicit-publish"
     enabled: false
   - source: "@quartz-community/alias-redirects"
     enabled: true
-  - source: "@quartz-community/content-index"
-    enabled: true
-    options:
-      enableSiteMap: true
-      enableRSS: true
   - source: "@quartz-community/favicon"
     enabled: false                # vault: the v4 sites carried none
   - source: "@quartz-community/og-image"
@@ -229,7 +226,7 @@ plugins:
     options: {}
     order: 50
   - source: "@quartz-community/note-properties"
-    enabled: true                 # it is also what reads a note's frontmatter
+    enabled: true
     options:
       includeAll: false
       includedProperties:
@@ -238,8 +235,6 @@ plugins:
         - aliases
       excludedProperties: []
       hidePropertiesView: true    # vault: no properties panel on the page — v5's own addition
-      delimiters: ---
-      language: yaml
     order: 5
     layout:
       position: beforeBody
