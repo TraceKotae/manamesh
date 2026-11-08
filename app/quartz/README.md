@@ -108,7 +108,7 @@ sites against the live one, 374 pages:
 - **A single line break in a paragraph is a line break** — as in Obsidian with "Strict line breaks"
   off, which all four vaults leave it; before, it was a space (85 pages).
 - **A table needs an empty line above it.** Glued to the line before, it shows as text, as in
-  Obsidian (2 pages).
+  Obsidian (1 page). A `\|` inside code in a table cell keeps its backslash (1 page).
 - **`$` is math only where Obsidian reads it so:** `$0.10–0.50/review at … prices` stays text,
   where it became garbled math (12 pages).
 - **A single `~` strikes nothing**; `~~text~~` strikes through. Before, the text between two single
