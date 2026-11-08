@@ -18,6 +18,12 @@ from vault.indexer import VaultIndexer
 
 logger = logging.getLogger(__name__)
 
+# Job types the startup sweep never auto-retries: a caught job of one of these is failed
+# outright, not requeued. A boxed chat answer (ask_claude) caught by a landing is gone with
+# its box and is not run again — Daniel resends by hand, so a restart never spends the
+# subscription twice (ADR-0095 §7; [[obsidianai-landing-reruns-boxed-answer]]).
+NO_AUTO_RETRY_TYPES = frozenset({"ask_claude"})
+
 
 def setup_logging(level: str) -> None:
     logging.basicConfig(
@@ -108,18 +114,23 @@ async def lifespan(app: FastAPI):
     logger.info("Database initialized at %s", settings.db_path)
 
     # Stale-job recovery: sweep any jobs left in 'processing' state by a
-    # previous worker run. Each gets one of two outcomes:
+    # previous worker run. Each gets one of three outcomes:
+    #   - type in NO_AUTO_RETRY_TYPES (ask_claude): marked failed at once,
+    #     never requeued — a boxed chat answer caught by a landing is not run
+    #     again (the constant above says why).
     #   - retry_count < JOB_MAX_AUTO_RETRIES: requeued (status reset to
-    #     'pending', retry_count++) so the next polling pass picks it up
-    #   - else: marked failed; the bot will post a "please resend"
-    #     notification in the corresponding vault's room once it's done
-    #     joining its configured rooms (see MatrixBot._drain_startup_reaped_failures)
+    #     'pending', retry_count++) so the next polling pass picks it up. A
+    #     spoken answer (speak_reply) and the headless lanes keep this budget.
+    #   - else: marked failed.
+    # A failed job's room gets a "please resend" notification once the bot has
+    # joined its rooms (see MatrixBot._drain_startup_reaped_failures).
     # Always set the attribute first so a sweep crash leaves the bot
     # with a sane empty list rather than AttributeError on access.
     app.state.startup_reaped_failures = []
     try:
         requeued, failed = await db.reap_stale_processing_jobs(
-            settings.job_max_auto_retries
+            settings.job_max_auto_retries,
+            no_retry_types=NO_AUTO_RETRY_TYPES,
         )
         if requeued:
             logger.info(

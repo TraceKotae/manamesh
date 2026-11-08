@@ -14,6 +14,7 @@ resolves. These drive that method with a stubbed ensure_orchestrator_rooms
 that models the mesh coming up after N attempts — no real matrix/nio calls.
 """
 import asyncio
+import json
 import types
 
 import nio
@@ -147,3 +148,84 @@ class TestFirstSyncEvent:
 
         assert seen["event_set_at_provision"] is True
         assert bot.first_sync.is_set()
+
+
+class TestDrainStartupReapedFailures:
+    """A job the startup sweep failed is notified in its OWN room and its ⏳/ack
+    redacted — a caught boxed chat answer's resend notice reaches the ephemeral
+    room it was asked in, not the orchestrator room
+    ([[obsidianai-landing-reruns-boxed-answer]])."""
+
+    @staticmethod
+    def _reaped_job(job_type, *, conversation_id, vault_id="research_de", payload=None):
+        from db.models import Job
+        return Job(
+            id=f"job-{job_type}",
+            conversation_id=conversation_id,
+            type=job_type,
+            status="failed",
+            payload=json.dumps(payload or {}),
+            created_at="2026-11-08T00:00:00Z",
+            vault_id=vault_id,
+        )
+
+    def _bot(self, job, conv):
+        profiles = [_profile("research_de")]
+        profiles[0].matrix_room_id = "!orchestrator:matrix.manamesh.org"
+        bot = _make_bot(profiles)
+        bot._startup_reaped_failures = [job]
+
+        class _DB:
+            async def get_conversation(self, conv_id):
+                return conv if (conv is not None and conv.id == conv_id) else None
+
+        bot.db = _DB()
+        sent, redacted = [], []
+
+        async def _send(body, room_id):
+            sent.append((room_id, body))
+
+        async def _redact(event_id, room_id):
+            redacted.append((room_id, event_id))
+
+        bot.send_message = _send
+        bot.redact_message = _redact
+        return bot, sent, redacted
+
+    def test_ask_claude_notifies_the_ephemeral_room_and_redacts(self):
+        conv = types.SimpleNamespace(id="conv1", matrix_room_id="!ephemeral:matrix.manamesh.org")
+        job = self._reaped_job(
+            "ask_claude", conversation_id="conv1",
+            payload={"wait_event_id": "$wait", "ack_event_id": "$ack"},
+        )
+        bot, sent, redacted = self._bot(job, conv)
+        _run(bot._drain_startup_reaped_failures())
+        assert [room for room, _ in sent] == ["!ephemeral:matrix.manamesh.org"]
+        assert ("!ephemeral:matrix.manamesh.org", "$wait") in redacted
+        assert ("!ephemeral:matrix.manamesh.org", "$ack") in redacted
+        assert bot._startup_reaped_failures == []
+
+    def test_falls_back_to_orchestrator_room_without_an_ephemeral_room(self):
+        # A conversation with no matrix_room_id (e.g. a main-room job): the notice
+        # goes to the profile's orchestrator room, as before.
+        conv = types.SimpleNamespace(id="conv1", matrix_room_id=None)
+        job = self._reaped_job("transcribe", conversation_id="conv1", payload={})
+        bot, sent, redacted = self._bot(job, conv)
+        _run(bot._drain_startup_reaped_failures())
+        assert [room for room, _ in sent] == ["!orchestrator:matrix.manamesh.org"]
+
+    def test_speak_reply_is_not_notified(self):
+        conv = types.SimpleNamespace(id="conv1", matrix_room_id="!ephemeral:matrix.manamesh.org")
+        job = self._reaped_job("speak_reply", conversation_id="conv1", payload={})
+        bot, sent, redacted = self._bot(job, conv)
+        _run(bot._drain_startup_reaped_failures())
+        assert sent == [] and redacted == []
+        assert bot._startup_reaped_failures == []
+
+    def test_missing_wait_and_ack_redact_nothing(self):
+        conv = types.SimpleNamespace(id="conv1", matrix_room_id="!ephemeral:matrix.manamesh.org")
+        job = self._reaped_job("ask_claude", conversation_id="conv1", payload={})
+        bot, sent, redacted = self._bot(job, conv)
+        _run(bot._drain_startup_reaped_failures())
+        assert [room for room, _ in sent] == ["!ephemeral:matrix.manamesh.org"]
+        assert redacted == []

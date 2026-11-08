@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import os
 import re
@@ -365,7 +366,8 @@ class MatrixBot:
 
     async def _drain_startup_reaped_failures(self) -> None:
         """Post a Matrix notification for each job that the bee1 startup
-        sweep marked as failed after exhausting auto-retries.
+        sweep marked as failed — a boxed chat answer caught by a landing (failed
+        at once, never re-run; ADR-0095 §7) or a job that exhausted its auto-retries.
 
         Called once, immediately after the initial sync completes and
         configured invites have been accepted — i.e. the moment the bot
@@ -398,6 +400,22 @@ class MatrixBot:
                     "read aloud", job.id,
                 )
                 continue
+            # The job's OWN room — an ephemeral chat room for a chat answer, the
+            # profile's orchestrator room otherwise — the same resolution the live
+            # fail path uses (api/router.py _room_for_job), so a caught answer's
+            # resend notice reaches the room it was asked in, not the main room.
+            room_id = await self._room_for_reaped_job(job, profile)
+            if not room_id:
+                logger.warning(
+                    "Reaped failure for job %s resolved no room; skipping notification",
+                    job.id,
+                )
+                continue
+            # Redact the ⏳ waiting line and the ack, as the live fail path does, so a
+            # caught answer's room is not left with a stale "working on it" above the notice.
+            payload = json.loads(job.payload) if job.payload else {}
+            await self._safe_redact(payload.get("wait_event_id"), room_id)
+            await self._safe_redact(payload.get("ack_event_id"), room_id)
             if job.type == "transcribe":
                 body = (
                     "Your previous voice message couldn't be processed because "
@@ -409,13 +427,32 @@ class MatrixBot:
                     "I was restarted before it finished. Please resend it."
                 )
             try:
-                await self.send_message(body, profile.matrix_room_id)
+                await self.send_message(body, room_id)
             except Exception:
                 logger.exception(
                     "Failed to send reaped-failure notification for job %s",
                     job.id,
                 )
         self._startup_reaped_failures.clear()
+
+    async def _room_for_reaped_job(self, job, profile) -> str | None:
+        """The room a reaped job's notice belongs in: its conversation's ephemeral room
+        when it has one, the profile's orchestrator room otherwise — mirrors
+        api/router.py `_room_for_job`, which the live fail path uses."""
+        conv = await self.db.get_conversation(job.conversation_id)
+        if conv and conv.matrix_room_id:
+            return conv.matrix_room_id
+        return profile.matrix_room_id
+
+    async def _safe_redact(self, event_id: str | None, room_id: str | None) -> None:
+        """Redact a message, swallowing errors; a no-op if either arg is missing
+        (mirrors api/router.py `_safe_redact`)."""
+        if not event_id or not room_id:
+            return
+        try:
+            await self.redact_message(event_id, room_id)
+        except Exception:
+            logger.warning("Failed to redact message %s in %s", event_id, room_id)
 
     def register_ephemeral_room(self, room_id: str, vault_id: str) -> None:
         """Register a newly created ephemeral room in the in-memory cache."""

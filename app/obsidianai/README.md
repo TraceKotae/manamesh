@@ -40,13 +40,19 @@ the next full hour). `matrix.manamesh.org` / `gitlab.manamesh.org` / `ntfy.manam
 are `networking.hosts` entries in the container (no mesh DNS for the public names,
 ADR-0025 — the pod's `extra_hosts`, moved); TLS still verifies the names against the
 wildcard. The two units are TIED (`units-tie.nix`, proven by `tests/obsidianai-unit-tie.nix`):
-if either dies, both restart, worker after api — the api's startup sweep is what requeues a
-job the worker died inside. **A stop is not a death, and an answer caught by one is not run
-again:** at a landing the worker is stopped before the api and reports the run the stop killed
-as failed, so the room gets that error and the message is sent again by hand. Daniel keeps it
-that way (2026-10-03: *"i dont want a restarting job to amass token usage"*). A spoken answer
-caught the same way is left `processing`, so the sweep requeues it and it is rewritten and
-rendered again. Measured on the landing of 2026-10-03, with one of each in flight: both units
+if either dies, both restart, worker after api — the api's startup sweep is what reaps a
+job the worker died inside. **A stop is not a death, and a boxed answer caught by one is not run
+again:** since every run moved into a box (2026-10-25, ADR-0095) a landing's stop kills the
+worker but not the run, which is gone with its box, so the worker cannot report it — instead
+the api's startup sweep *fails* a caught `ask_claude` job outright, never requeuing it, and the
+bot posts a "restarted, please resend" notice in that job's own room (the ephemeral chat room,
+not the orchestrator room) with the ⏳ and the ack redacted, so the message is sent again by hand
+([[obsidianai-landing-reruns-boxed-answer]]). Before the cutover the agent ran inside the worker's
+own unit, so the stop raised into the lane loop and the worker failed the job itself; the outcome is
+the same, the mechanism moved. Daniel keeps it that way (2026-10-03: *"i dont want a restarting job
+to amass token usage"*; reaffirmed 2026-11-08 for boxed answers). A spoken answer caught the same
+way is left `processing`, so the sweep requeues it and it is rewritten and rendered again. Measured
+on the landing of 2026-10-03, with one of each in flight: both units
 were down for six seconds. The api orders after the container's netbird unit, so a stop
 takes the api down while the mesh still carries its last Matrix sends, and its shutdown is bounded
 at 20 s — a mid-job stop once outlived nspawn's 90 s and quarantined a good landing

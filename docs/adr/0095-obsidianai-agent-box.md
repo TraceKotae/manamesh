@@ -168,7 +168,13 @@ the subscription, and everything it reads goes to Anthropic (ADR-0030).
    held behind another conversation's run is told so in its room. A run may stay open on a
    background command for 60 minutes after its first answer, and every run keeps the 4-hour
    ceiling; the launcher's clock enforces both, since the CLI takes no shorter limit. This amends
-   ADR-0055's one claude lane when it lands.
+   ADR-0055's one claude lane when it lands. **A chat answer caught by a landing is not run again**
+   (amended 2026-11-08, Daniel's D1 *"a"*): the stop kills the worker but not the run, which is gone
+   with its box, so the api's startup sweep *fails* a caught `ask_claude` job instead of requeuing it
+   and the bot posts a "please resend" notice in that job's own room — Daniel resends by hand, as
+   before the cutover, so a restart never spends the subscription twice (2026-10-03: *"i dont want a
+   restarting job to amass token usage"*). A spoken answer caught the same way is still requeued
+   ([[obsidianai-landing-reruns-boxed-answer]]).
 
 8. **The toolbox.** The guest carries the rig's toolbox (`nix/toolbox.nix`: bash, coreutils,
    findutils, grep, sed, gawk, diffutils, gzip, tar, file, bc, xxd, jq, ripgrep, python3, perl, git,

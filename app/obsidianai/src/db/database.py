@@ -571,19 +571,26 @@ class Database:
         return cursor.rowcount == 1
 
     async def reap_stale_processing_jobs(
-        self, max_retries: int
+        self, max_retries: int, no_retry_types: frozenset[str] = frozenset()
     ) -> tuple[list[Job], list[Job]]:
         """Recover jobs stuck in 'processing' state from a previous worker run.
 
         Called once at bee1 backend startup (from main.lifespan), before
         the bot starts sending messages. For each row with status='processing':
-          - If retry_count < max_retries: increment retry_count, reset
+          - If its type is in `no_retry_types`: mark failed at once, never
+            requeued, whatever its retry_count. A boxed chat answer (ask_claude)
+            caught by a landing is not run again (Daniel 2026-10-03, 2026-11-08;
+            ADR-0095 §7): since the cutover its run is in a box the worker's death
+            does not kill, so the run is already gone, and re-running it spends the
+            subscription a second time on an answer Daniel resends himself
+            ([[obsidianai-landing-reruns-boxed-answer]]).
+          - Else if retry_count < max_retries: increment retry_count, reset
             status to 'pending', clear picked_up_at. Returned in the first
             list so the worker's polling loop will pick it up again.
           - Else: mark status='failed' with a clear error message and
-            set completed_at. Returned in the second list so the bot
-            drainer can post a "please resend" notification in the
-            corresponding vault's Matrix room.
+            set completed_at. A failed job is returned in the second list so the
+            bot drainer can post a "please resend" notification in the job's own
+            Matrix room.
 
         Note on the audio file lifecycle: when a transcribe job hits the
         retry cap and is marked failed, its `.ogg` at /data/audio/<uuid>.ogg
@@ -601,7 +608,7 @@ class Database:
         failed: list[Job] = []
         for row in rows:
             job = _row_to_job(row)
-            if job.retry_count < max_retries:
+            if job.type not in no_retry_types and job.retry_count < max_retries:
                 await self.db.execute(
                     "UPDATE jobs SET status='pending', "
                     "retry_count=retry_count+1, picked_up_at=NULL "
@@ -613,10 +620,16 @@ class Database:
                 job.picked_up_at = None
                 requeued.append(job)
             else:
-                error_msg = (
-                    f"worker restarted mid-job after {job.retry_count} "
-                    f"auto-retries; resend to try again"
-                )
+                if job.type in no_retry_types:
+                    error_msg = (
+                        "the assistant was restarted before this answer finished; "
+                        "it is not run again — send the message to try again"
+                    )
+                else:
+                    error_msg = (
+                        f"worker restarted mid-job after {job.retry_count} "
+                        f"auto-retries; resend to try again"
+                    )
                 completed_at = _now()
                 await self.db.execute(
                     "UPDATE jobs SET status='failed', error=?, completed_at=? "
