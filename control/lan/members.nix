@@ -16,6 +16,7 @@
     "00-00-5E-00-53-0E" = "wallpi"; # its onboard radio, off since; no entry binds it, the controller still knows it on 36
     "00-00-5E-00-53-03" = "plug-gear";
     "00-00-5E-00-53-02" = "plug-estate";
+    "00-00-5E-00-53-10" = "route36pi"; # the reaper's old board, a Pi 3 B+ (manamesh [[pi-consolidation]])
   };
   "31" = {
     "00-00-5E-00-53-06" = "bambu-a1";
