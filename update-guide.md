@@ -9,7 +9,8 @@ declared `pullImage` recipes, into one MR per repo that moved; gates them, sha-m
 manamesh under the **stage-only marker** (hosts `boot`, nothing activates) — rebasing and
 re-gating first if a foreign sha landed while the gate ran ([[press-merge-rebase]], the
 rebase paragraph below) — backs up everything, then activates by reboot waves nas → kopia
-→ msa2 and drains Gatus green.
+→ msa2, drains Gatus green, and then reboots the boxes after msa2 in ADR-0101's one order —
+nixci first (`6-boxes`, below).
 **That is round 1 — x86.** Since 2026-08-25 the press is **one button, two rounds, split
 by architecture** ([[press-arch-round-split]], ADR-0078 amendment): the five Pi repos'
 MRs are gated alongside everyone's but merge only in **round 2**, after round 1 has
@@ -387,9 +388,22 @@ means the copy's push mirror is broken (the forge's `architecture/estate-lib` �
 Repository → Mirroring repositories; msa2's `gitlab-mirror-watch` reds `hosts_msa2` for it
 between presses) or that estate-lib took a merge during the press — the next press takes it.
 
+**The boxes after msa2** (ADR-0101, [[press-one-order]], since 2026-11-08): a sibling marked
+`stage` in `hosts/msa2/update-press.nix` — nixci today, the forge's Beelink and the others as they
+join — merges at `4-siblings` with the stage marker, so its box stages (`nixos-rebuild boot`) and
+waits; once the note has been out, point 4 reads through the box's reboot lane (estate-lib's
+`reboot-lane.nix`, the one nas and kopia have) that it staged — a box that went live or never
+stages stops the press before any pod stops. After `6-gatus` is green, `6-boxes` reboots each such
+box in order through its lane and reads it back on what it staged, a new boot id and `booted =
+staged_top`, as the nas and kopia waves do, its pool unasked; a box that staged nothing this run is
+rebooted all the same, into a stage an earlier run left or into the system it runs. nixci's own
+unit does the reboot: one try for a moved kernel, a plain reboot otherwise (its README, *The press's
+reboot*). A sibling-only press stages and reboots such a box with no ladder. The resume unit's
+start limit grows by one wave per box.
+
 **Two rounds since 2026-08-25** ([[press-arch-round-split]]): nixci (x86) merges in
-round 1 at `4-siblings` as before; the five aarch64 repos are held `gated` and merge in
-round 2, after `6-done`. The state file carries the round under `pi_round` — `point`
+round 1 at `4-siblings`, with the stage marker since 2026-11-08 (above); the five aarch64 repos
+are held `gated` and merge in round 2, after `6-done`. The state file carries the round under `pi_round` — `point`
 (`7-pi-merge` → `7-pi-lane` → `7-pi-done`), `verdict`, and one `boxes.<pi>` entry with
 its stage (`gated` → `merged` → `waiting-builder` → `building` → `built` →
 `downloading` → `landed` → `rebooting` → `booted` → `committed`, or `dark` = deferred,

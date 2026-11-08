@@ -468,6 +468,7 @@ LADDER = (
     {"id": "6-pods", "name": "pods", "ph": "finish", "say": "the pods coming back", "down": True},
     {"id": "6-bar", "name": "bar", "ph": "finish", "say": "the moved services' own checks"},
     {"id": "6-gatus", "name": "gatus", "ph": "finish", "say": "waiting for green"},
+    {"id": "6-boxes", "name": "boxes", "ph": "finish", "say": "the boxes after msa2"},
     {"id": "6-done", "name": "done", "ph": "finish", "say": "done"},
 )
 # Points this file writes that are not stations: a config red before the ladder starts, and the
@@ -4067,9 +4068,12 @@ def merge_siblings(gates: list, shas: dict):
     after the wave hosts hold the manamesh landing. The aarch64 siblings are
     recorded `gated` and left open for round 2 ([[press-arch-round-split]]): nothing
     aarch64 is in flight while 6-gatus certifies, and the forge stays up through the
-    ladder (its restart used to ride forgepi's mid-ladder switch). No stage-only
-    marker: each box converges through its own lane, and the merge itself fires
-    that repo's webhooks (poke + builder summon) — nothing to start."""
+    ladder (its restart used to ride forgepi's mid-ladder switch). A box in the press's
+    one order after msa2 (`stage`, ADR-0101) merges with the stage marker: its box stages
+    and waits, point 4 reads that it did (stage_siblings) and 6-boxes reboots it. The
+    others merge without it and converge through their own lanes; the merge itself
+    fires that repo's webhooks (poke + builder summon) — nothing to start."""
+    staging = {r["name"] for r in staged_siblings()}
     for g in gates:
         if g["name"] == "manamesh":
             continue
@@ -4083,7 +4087,8 @@ def merge_siblings(gates: list, shas: dict):
             continue
         try:
             landed = merge(g["token"], g["iid"], shas[g["name"]], g["title"],
-                           base=g["base"], project=g["project"], marker=False,
+                           base=g["base"], project=g["project"],
+                           marker=g["name"] in staging,
                            regate=lambda nh, g=g: regate_one(g, nh, "4-siblings"),
                            point="4-siblings", name=g["name"])
         except MergeRefused as e:
@@ -4091,8 +4096,108 @@ def merge_siblings(gates: list, shas: dict):
             red("4-siblings", str(e))
         sib["landed"] = landed
         sib["outcome"] = "merged"
-        write_state("4-siblings", "%s merged %s — converging via its own lane"
-                    % (g["name"], landed[:8]))
+        write_state("4-siblings", "%s merged %s — %s" % (
+            g["name"], landed[:8],
+            "it stages, and the press reboots it after msa2 (6-boxes)"
+            if g["name"] in staging else "converging via its own lane"))
+
+
+def staged_siblings() -> list:
+    """The boxes in the press's one order after msa2 (ADR-0101), in the order the press reboots
+    them: update-press.nix marks each `stage` and gives its reboot lane's `addr`."""
+    return [r for r in SIBLINGS if r.get("stage")]
+
+
+def stage_siblings():
+    """Point 4, once the siblings merged and the note was out: each box in the order after msa2
+    that merged this run holds its landing STAGED — or a no-op — and nothing live, read through
+    its reboot lane as the wave hosts are at 4-staged. Its reboot target is captured here, before
+    any reboot, and rides the run's state into the resume tail, whose 6-boxes reboots it. A box
+    that does not stage stops the press before any pod stops (ADR-0101 decision 1)."""
+    for r in staged_siblings():
+        name = r["name"]
+        sib = _state["siblings"].get(name) or {}
+        landed = sib.get("landed")
+        if sib.get("outcome") != "merged" or not landed:
+            continue  # nothing new on that box this run: 6-boxes reads what it holds then
+        seen: dict = {}
+        unread: dict = {}
+        deadline = time.monotonic() + STAGE_MAX_S
+        while True:
+            st, why = host_read(r["addr"])
+            if st is None:
+                unread.setdefault(name, {"since": time.monotonic()})["why"] = why
+            else:
+                unread.pop(name, None)
+                seen[name] = st
+                mode, top = staged_verdict(st, landed)
+                if mode == "live-switched":
+                    red("4-siblings", "%s LIVE-SWITCHED %s — the stage marker did not hold; "
+                        "stopping before any pod stop or reboot" % (name, landed[:8]))
+                if mode == "quarantined":
+                    red("4-siblings", "%s QUARANTINED %s — its landing was rolled back"
+                        % (name, landed[:8]))
+                if mode in ("staged", "noop") and top:
+                    sib["staged_top"] = top
+                    write_state("4-siblings", "%s %s %s — the press reboots it after msa2 "
+                                "(6-boxes)" % (name, mode, landed[:8]))
+                    break
+            line = stage_wait_line({name: r["addr"]}, seen, unread, time.monotonic())
+            if time.monotonic() >= deadline:
+                red("4-siblings", "%s did not stage %s within %d min — %s"
+                    % (name, landed[:8], STAGE_MAX_S // 60, line))
+            write_state("4-siblings", "waiting on %s to stage %s: %s" % (name, landed[:8], line))
+            time.sleep(STAGE_POLL_S)
+
+
+def box_target(st: dict) -> tuple:
+    """Pure (self-tested): what a box in the order after msa2 reboots into when this run
+    captured no stage for it — ('stage', top) for a stage an earlier run left and nobody
+    booted, ('current', profile) when nothing is staged (every press reboots every box,
+    ADR-0078's amendment), or ('unread', why) when its lane could not say."""
+    staged, top = st.get("staged", ""), st.get("staged_top", "")
+    if "unread" in (staged, top):
+        return ("unread", "its stage's files could not be read (staged=%s, staged_top=%s)"
+                % (staged or "none", top or "none"))
+    if staged and top and st.get("booted") != top:
+        return ("stage", top)
+    if not st.get("profile"):
+        return ("unread", "its lane names no system profile")
+    return ("current", st["profile"])
+
+
+def boxes_after_msa2():
+    """6-boxes: the boxes in the press's one order after msa2 (ADR-0101), one at a time, each
+    checked before the next — rebooted through its lane and watched back into the system it
+    staged (wave(), with no pool to ask after). The target is the one point 4 captured, or, for a
+    box that staged nothing this run, what box_target reads it holding now."""
+    boxes = staged_siblings()
+    if not boxes:
+        write_state("6-boxes", "no box after msa2 in the press's order", skip=True)
+        return
+    for r in boxes:
+        name = r["name"]
+        sib = _state["siblings"].setdefault(name, {})
+        top = sib.get("staged_top")
+        if not top:
+            st, why = host_read(r["addr"])
+            if st is None:
+                red("6-boxes", "%s could not be read before its reboot: %s" % (name, why))
+            kind, top = box_target(st)
+            if kind == "unread":
+                red("6-boxes", "%s: %s — not rebooting it blind" % (name, top))
+            write_state("6-boxes", "%s staged nothing this run — rebooting it into %s"
+                        % (name, "the stage an earlier run left" if kind == "stage"
+                           else "the system it runs"))
+        wave("6-boxes", name, r["addr"], top, pool=False)
+        sib["rebooted"] = top
+    write_state("6-boxes", "back, each on what it staged: %s" % ", ".join(r["name"] for r in boxes))
+
+
+def boxes_note() -> str:
+    """The boxes 6-boxes rebooted, for the receipt and the pager."""
+    done = [n for n, s in sorted((_state.get("siblings") or {}).items()) if s.get("rebooted")]
+    return " %s rebooted after msa2." % ", ".join(done) if done else ""
 
 
 def sib_note(name: str) -> str:
@@ -5142,11 +5247,12 @@ def backup_all():
                 k=len(units), n=len(units))
 
 
-def wave(point: str, host: str, addr: str, want_top: str):
-    """5.6/5.7: reboot one wave host and watch it RETURN — back means a NEW boot
-    (boot_id changed — for a no-op host `booted == want_top` is true BEFORE the
+def wave(point: str, host: str, addr: str, want_top: str, pool: bool = True):
+    """5.6/5.7, and 6-boxes: reboot one host and watch it RETURN — back means a NEW
+    boot (boot_id changed — for a no-op host `booted == want_top` is true BEFORE the
     reboot too, so booted alone would pass without one) into want_top (the target
-    captured at 4-staged) with its tank pool ONLINE."""
+    captured before any reboot) with its tank pool ONLINE — or, for a box that has no
+    pool (pool=False: the boxes after msa2), the pool unasked."""
     st0 = host_state(addr)
     pre_boot_id = (st0 or {}).get("boot_id", "")
     write_state(point, "%s: reboot -> watch it return" % host)
@@ -5160,9 +5266,9 @@ def wave(point: str, host: str, addr: str, want_top: str):
         st = host_state(addr)
         if st is not None and st.get("boot_id") and st["boot_id"] != pre_boot_id:
             booted = st.get("booted", "")
-            if booted == want_top and st.get("pool") == "ONLINE":
-                write_state(point, "%s back: rebooted into the expected generation, "
-                            "pool ONLINE" % host)
+            if booted == want_top and (not pool or st.get("pool") == "ONLINE"):
+                write_state(point, "%s back: rebooted into the expected generation%s"
+                            % (host, ", pool ONLINE" if pool else ""))
                 return
             if booted and booted != want_top:
                 red(point, "%s booted %s but the expected generation was %s — bad boot "
@@ -5386,6 +5492,8 @@ def orchestrate(landed: str, expect_stage: bool = True, after_staged=None):
     if after_staged:
         after_staged()
     note_wait()
+    # The boxes after msa2 merged with the marker in after_staged; by now their tick has fetched it.
+    stage_siblings()
     mesh_door(landed)
     ntfy("update run: %s staged on msa2+nas+kopia, nothing activated. Starting the "
          "ladder: pods stop, backups, reboot waves. Gatus red storm expected and "
@@ -5863,15 +5971,17 @@ def resume():
         red("6-gatus", "estate not green within %d min — still red: %s"
             % (RESUME_GATUS_MAX_S // 60, ", ".join(sorted(map(str, reds))[:12])))
     clear_note(timeout=30)
-    write_state("6-done", "round 1 green — x86 landed, estate green. %s. %s. %s. %s. %s%s%s"
-                % (gitlab_summary(), recipes_summary(), images_summary(),
+    # ADR-0101's order: nas, kopia, msa2 — the estate green — then the boxes after msa2.
+    boxes_after_msa2()
+    write_state("6-done", "round 1 green — x86 landed, estate green.%s %s. %s. %s. %s. %s%s%s"
+                % (boxes_note(), gitlab_summary(), recipes_summary(), images_summary(),
                    sources_summary(), sibling_summary(),
                    rebase_note(_state) + forge_wait_note(_state, "4") + estate_wait_note(_state),
                    reboot_note(_state) + downloads_note(_state) + note_receipt(_state)),
                 verdict="green")
     ntfy("update round 1 COMPLETE: %s activated on msa2/nas/kopia — backups taken, "
-         "nas/kopia/msa2 rebooted, pods up, Gatus green. %s. %s. %s. %s. %s.%s%s %s%s"
-         % (landed[:8], gitlab_summary(), recipes_summary(), images_summary(),
+         "nas/kopia/msa2 rebooted, pods up, Gatus green.%s %s. %s. %s. %s. %s.%s%s %s%s"
+         % (landed[:8], boxes_note(), gitlab_summary(), recipes_summary(), images_summary(),
             sources_summary(), sibling_summary(),
             rebase_note(_state) + forge_wait_note(_state, "4") + estate_wait_note(_state),
             reboot_note(_state) + downloads_note(_state) + note_receipt(_state),
@@ -10095,6 +10205,113 @@ def _self_test():
                                       660),
                       "a UNREAD since the wait began (w) · b at applied bbbbbbbb, staged cccccccc"
                       " · c UNREAD for 10 min (x) · d not read yet")
+
+                # The boxes after msa2 (ADR-0101, [[press-one-order]]): a sibling marked `stage`
+                # merges with the marker, point 4 reads it staged through its lane, and 6-boxes
+                # reboots it — each branch driven once, on the moved clock.
+                real_box = (SIBLINGS, _state["siblings"], wave, merge)
+                NX = "100.94.167.39"
+                NL = "d" * 40
+                globals()["SIBLINGS"] = [{"name": "nixci", "stage": True, "addr": NX},
+                                         {"name": "wallpi"}]
+                try:
+                    check("staged_siblings: only the boxes marked `stage`, in their order",
+                          [r["name"] for r in staged_siblings()], ["nixci"])
+
+                    def box_reading(script):
+                        n = {"i": -1}
+
+                        def read(addr):
+                            if addr != NX:
+                                raise AssertionError("read a box that is not in the order: %r" % addr)
+                            n["i"] += 1
+                            return script[min(n["i"], len(script) - 1)]
+                        return read
+                    _state["siblings"] = {"nixci": {"outcome": "merged", "landed": NL}}
+                    globals()["host_read"] = box_reading(
+                        [({"applied": "a" * 40}, None),
+                         ({"staged": NL, "staged_top": "/nix/store/nx"}, None)])
+                    stage_siblings()
+                    check("stage_siblings: a box that staged its landing hands 6-boxes its target",
+                          _state["siblings"]["nixci"].get("staged_top"), "/nix/store/nx")
+                    _state["siblings"] = {"nixci": {"outcome": "merged", "landed": NL}}
+                    globals()["host_read"] = box_reading(
+                        [({"applied": NL, "profile": "/nix/store/new", "booted": "/nix/store/old"}, None)])
+                    out = exit_detail(stage_siblings)
+                    check("stage_siblings: a box that went live reds before any pod stops",
+                          "nixci LIVE-SWITCHED dddddddd" in out, True)
+                    _state["siblings"] = {"nixci": {"outcome": "merged", "landed": NL}}
+                    globals()["host_read"] = box_reading(
+                        [({"applied": "a" * 40}, None), (None, "ssh rc=255: No route to host")])
+                    out = exit_detail(stage_siblings)
+                    check("stage_siblings: a box that never stages is named at the bound, with its last word",
+                          ("nixci did not stage dddddddd within 60 min" in out,
+                           "nixci UNREAD for" in out and "No route to host" in out), (True, True))
+                    _state["siblings"] = {"nixci": {"outcome": "noop"}}
+                    globals()["host_read"] = box_reading([])
+                    stage_siblings()
+                    check("stage_siblings: a box with nothing merged this run is not read at all",
+                          _state["siblings"]["nixci"].get("staged_top"), None)
+
+                    check("box_target: a stage an earlier run left and nobody booted",
+                          box_target({"staged": NL, "staged_top": "/s", "booted": "/b", "profile": "/s"}),
+                          ("stage", "/s"))
+                    check("box_target: nothing staged — the system it runs",
+                          box_target({"staged": "", "staged_top": "", "booted": "/b", "profile": "/p"}),
+                          ("current", "/p"))
+                    check("box_target: a stage already booted is no stage",
+                          box_target({"staged": NL, "staged_top": "/s", "booted": "/s", "profile": "/s"}),
+                          ("current", "/s"))
+                    check("box_target: a stage file its lane could not read is unread, never booted blind",
+                          box_target({"staged": "unread", "staged_top": "", "profile": "/p"})[0], "unread")
+                    check("box_target: no profile named is unread",
+                          box_target({"staged": "", "staged_top": "", "profile": ""})[0], "unread")
+
+                    waves = []
+                    globals()["wave"] = lambda pt, h, a, top, pool=True: waves.append((pt, h, a, top, pool))
+                    _state["siblings"] = {"nixci": {"outcome": "merged", "landed": NL,
+                                                    "staged_top": "/nix/store/nx"}}
+                    boxes_after_msa2()
+                    check("boxes_after_msa2: the target point 4 captured, through the lane, no pool asked",
+                          waves, [("6-boxes", "nixci", NX, "/nix/store/nx", False)])
+                    check("boxes_note: the receipt names the box rebooted after msa2",
+                          boxes_note(), " nixci rebooted after msa2.")
+                    waves.clear()
+                    _state["siblings"] = {"nixci": {"outcome": "noop"}}
+                    globals()["host_read"] = box_reading(
+                        [({"staged": "", "staged_top": "", "booted": "/b", "profile": "/p"}, None)])
+                    boxes_after_msa2()
+                    check("boxes_after_msa2: a box that staged nothing is rebooted into what it runs",
+                          waves, [("6-boxes", "nixci", NX, "/p", False)])
+                    waves.clear()
+                    _state["siblings"] = {}
+                    globals()["host_read"] = box_reading([(None, "ssh rc=255: Connection refused")])
+                    out = exit_detail(boxes_after_msa2)
+                    check("boxes_after_msa2: a box its lane cannot read is never rebooted blind",
+                          ("nixci could not be read before its reboot" in out, waves), (True, []))
+                    globals()["SIBLINGS"] = [{"name": "wallpi"}]
+                    boxes_after_msa2()
+                    check("boxes_after_msa2: no box in the order, nothing rebooted, the station skipped",
+                          (waves, _state["acts"][[a["id"] for a in _state["acts"]].index("6-boxes")]["st"]),
+                          ([], "skip"))
+
+                    globals()["SIBLINGS"] = [{"name": "nixci", "stage": True, "addr": NX},
+                                             {"name": "forgepi"}]
+                    marks = {}
+                    globals()["merge"] = lambda tok, iid, sha, title, marker=True, name="", **k: (
+                        marks.__setitem__(name, marker) or sha)
+                    _state["siblings"] = {"nixci": {"round": "x86"}, "forgepi": {"round": "x86"}}
+                    merge_siblings([{"name": "manamesh"},
+                                    {"name": "nixci", "token": "t", "iid": 1, "title": "x",
+                                     "base": None, "project": None},
+                                    {"name": "forgepi", "token": "t", "iid": 2, "title": "y",
+                                     "base": None, "project": None}],
+                                   {"nixci": NL, "forgepi": "e" * 40})
+                    check("merge_siblings: the box in the order merges with the stage marker, the others without",
+                          marks, {"nixci": True, "forgepi": False})
+                finally:
+                    (globals()["SIBLINGS"], _state["siblings"], globals()["wave"],
+                     globals()["merge"]) = real_box
                 globals()["host_read"] = real_reads[2]
 
                 def finalize_box(states, units, start_rc=0):
@@ -10893,15 +11110,21 @@ def _press():
                            " (unread: %s)" % ",".join(unread) if unread else ""))
             orchestrate(tip, expect_stage=False)
             return
-        write_state("4-siblings", "x86 sibling landings merged — each converges via "
-                    "its own lane; nothing to stage on the wave hosts. %s%s%s"
-                    % (sibling_summary(), forge_wait_note(_state, "4"),
-                       estate_wait_note(_state)), verdict="green")
-        ntfy("update press: sibling-only round 1 complete — %s. nixci converges on "
-             "its timer (≤15 min)%s" % (sibling_summary(),
-                                        "; the Pi round starts now: %s."
-                                        % ", ".join(gated_pis()) if gated_pis()
-                                        else "."))
+        # A box after msa2 that merged stages and waits: no ladder runs, so its reboot is here.
+        if any((_state["siblings"].get(r["name"]) or {}).get("outcome") == "merged"
+               for r in staged_siblings()):
+            stage_siblings()
+            boxes_after_msa2()
+        write_state("6-boxes" if boxes_note() else "4-siblings",
+                    "x86 sibling landings merged — %snothing to stage on the wave hosts. "
+                    "%s%s%s" % ("each converges via its own lane; " if not boxes_note()
+                                else boxes_note().strip() + " ",
+                                sibling_summary(), forge_wait_note(_state, "4"),
+                                estate_wait_note(_state)), verdict="green")
+        ntfy("update press: sibling-only round 1 complete — %s.%s%s" % (
+            sibling_summary(),
+            boxes_note() or " Nothing staged on the boxes after msa2.",
+            " The Pi round starts now: %s." % ", ".join(gated_pis()) if gated_pis() else ""))
         # Nothing x86 is in flight, so round 2 needs no green to wait for.
         hand_off_pi_round()
         return

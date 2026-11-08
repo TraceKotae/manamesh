@@ -66,6 +66,8 @@ let
   # the ladder waits 16 for every reader's tick (they poll every 15) and their fetch, and starts
   # only with 60 of it left — the ladder and the restart took 11 and about 15 on 2026-10-31.
   pressNote = import "${estate-lib}/press-note.nix" { inherit pkgs; };
+  # The boxes the press reboots after msa2, one wave each at `6-boxes` (ADR-0101).
+  stagedBoxes = lib.count (r: r.stage or false) (builtins.fromJSON pressEnv.SIBLINGS);
   noteLifeS = 90 * 60;
   noteDeliveryS = 16 * 60;
   noteMinLeftS = 60 * 60;
@@ -312,7 +314,13 @@ let
         # Its box pulls this repo from msa2's GitLab, which the ladder stops: the press leaves its
         # note here, and nixci's self-update reads it (estate-lib's press-note.nix).
         press_note = true;
-        mr_note = "Full lock refresh (x86_64, Hydra-cached; nixci's own gate evals the toplevel; its ungated q15 self-update is the recorded accepted risk).";
+        # It joins the press's one order (ADR-0101, [[press-one-order]]): its merge carries the stage
+        # marker, so its self-update stages and waits, and the press reboots it right after msa2 —
+        # `6-boxes`, through its reboot lane at `addr` (netbird `srv_acc_nixci_ssh_tcp`; its host key
+        # pinned below), where its own reboot unit gives a moved kernel one try.
+        stage = true;
+        addr = "100.94.167.39";
+        mr_note = "Full lock refresh (x86_64, Hydra-cached; nixci's own gate evals the toplevel). The merge carries the stage marker: nixci stages, and the press reboots it right after msa2 (ADR-0101).";
       }
       {
         name = "wallpi";
@@ -445,6 +453,13 @@ in
     # and a freshly written note must outlast the delivery wait with the ladder's share left —
     # what lets 4-note write it again at most once (update-press.py's note_wait).
     assertions = [{
+      # The stage marker has one text: the press writes deploy-pull's, and the boxes beyond the
+      # triangle read estate-lib's (nixci's self-update) — the two cannot part.
+      assertion = config.manamesh.deployPull.pressStageMarker == pressNote.stageMarker;
+      message = "update-press: deploy-pull's stage marker (${config.manamesh.deployPull.pressStageMarker}) "
+        + "is not estate-lib's (${pressNote.stageMarker}), which nixci's self-update reads — a press "
+        + "merge would go live there.";
+    } {
       assertion = noteLifeS <= pressNote.maxAheadS && noteDeliveryS + noteMinLeftS <= noteLifeS;
       message = "update-press: the press's note lives ${toString noteLifeS} s — no more than "
         + "estate-lib's cap of ${toString pressNote.maxAheadS} s, and at least the delivery wait "
@@ -509,8 +524,11 @@ in
       environment = pressEnv;
       serviceConfig = {
         Type = "oneshot";
-        # finalize (25) + pods (20) + Gatus drain (30) + the round-2 handoff (seconds).
-        TimeoutStartSec = "2h";
+        # The tail's own bounds (update-press.py): finalize 25 + pods 20 + the moved services'
+        # bars 25 + the Gatus drain 30 min, then one wave of up to 20 min per box the press reboots
+        # after msa2 (`6-boxes`, the siblings marked `stage`), and 30 min to spare for the round-2
+        # handoff and the reads between — so a box joining the order cannot outgrow it.
+        TimeoutStartSec = "${toString (25 + 20 + 25 + 30 + 20 * stagedBoxes + 30)}min";
         ExecStart = "${update-press}/bin/update-press --resume";
       };
     };

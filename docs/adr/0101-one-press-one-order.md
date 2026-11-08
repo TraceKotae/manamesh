@@ -85,3 +85,24 @@ before we even activate, then a reboot, just making sure the new stuff boots up.
 - **Three repos split along the update path** — the triangle and the routers in manamesh; nixci, the
   forge and the watch-tower in one repo on msa2's GitLab; estate-lib — the agent's proposal, to cut
   the press's merge requests from six to two. Not chosen: decision 5.
+
+## Amendment 2026-11-08 — how the press reboots a box beyond the triangle
+
+Decided in [[press-one-order]]'s build, on Daniel's call for the one point the decision left open
+for him: *"b"* — the box's own one try, not a plain reboot.
+
+- **The lane.** The press reaches each box after msa2 the way it reaches nas and kopia: a user whose
+  key can only ask `status` or `reboot` — estate-lib's `reboot-lane.nix` now, one copy for every box,
+  with the box's state directory, its pool (none for the boxes beyond the triangle) and its own reboot
+  unit as options. Each box needs a policy from msa2 (`srv_acc_<box>_ssh_tcp`) and msa2's pin of its
+  host key.
+- **The stage.** A sibling marked `stage` merges with the stage marker, whose one text is estate-lib's
+  `press-note.nix` `stageMarker` (manamesh asserts deploy-pull's equals it); the box's self-update
+  stages on it and waits. Point 4 reads the stage through the lane before any pod stops.
+- **The reboot.** `6-boxes`, after `6-gatus`, reboots each such box in order and reads that it booted
+  what it staged. `reboot` starts the box's own unit: on nixci, the one try of ADR-0097 when kernel,
+  initrd or modules moved, and a plain reboot when they did not, since a one try then guards nothing.
+  It retires with the one try at 26.11's boot counting.
+- **Still open, for the boxes that join next:** the forge's Beelink goes last, after round 2, which
+  runs in a unit of its own — a station there, built in [[forge-on-beelink]].
+

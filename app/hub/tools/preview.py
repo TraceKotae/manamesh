@@ -1871,6 +1871,7 @@ REEL_DETAIL = {
     "6-pods": "the pods coming back",
     "6-bar": "pods up — waiting for a green since msa2 booted",
     "6-gatus": "waiting for green",
+    "6-boxes": "nixci: reboot -> watch it return",
     "6-done": "done",
 }
 PRESS_MR = "https://forge.manamesh.org/architecture/manamesh/-/merge_requests/379"
