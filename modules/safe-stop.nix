@@ -95,8 +95,8 @@ let
   # The deadline is read out of the mission script rather than copied, because a copy is
   # the drift this whole file exists to avoid — and because that list has gone stale
   # before (forgepi was an untracked omission from TARGETS for weeks, its own README
-  # says so). ⚠ What this checks is the REPO's mission script; the card lags until it is
-  # re-baked (control/rpi3-reaper/README.md), so this bounds intent, not the SD card.
+  # says so). The reaper that ran it retired on 2026-11-08; the file stays as the estate's
+  # shutdown order and its deadlines (control/rpi3-reaper/README.md).
   missionText = builtins.readFile ../control/rpi3-reaper/reaper-mission.sh;
   reaperDeadlineSec =
     let hits = builtins.filter (x: builtins.isList x)
@@ -226,12 +226,11 @@ in
           + "= ${toString stopBoundSec}s stop + ${toString pairBoundSec}s pair + "
           + "${toString syncBudgetSec}s flush) plus ${toString shutdownBudgetSec}s for the "
           + "shutdown itself exceeds the reaper's ${toString reaperDeadlineSec}s deadline "
-          + "for this host (control/rpi3-reaper/reaper-mission.sh TARGETS). The reaper does "
-          + "not wait past its deadline — it logs `proceeding anyway` and kills the NEXT "
+          + "for this host (control/rpi3-reaper/reaper-mission.sh TARGETS). The order does "
+          + "not wait past a deadline — the reaper logged `proceeding anyway` and killed the NEXT "
           + "host, which for msa2 is nas, under a hard NFS mount msa2 still holds "
           + "(ADR-0021). Either lower a stop leash (modules/service-pod.nix) or raise this "
-          + "host's deadline in TARGETS — and re-bake the reaper's card, which does not "
-          + "pull.";
+          + "host's deadline in TARGETS.";
       }
     ];
   };

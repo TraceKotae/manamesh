@@ -51,6 +51,15 @@ output "setup_key_probepi" {
   sensitive = true
 }
 
+# route36pi — the Pi 3 on VLAN 36 ([[pi-consolidation]]). Read on the applier
+# (`ssh daniel@watchpi sudo manamesh-tofu output -raw setup_key_route36pi`, redirected into a
+# scratchpad file, never printed) after the key applies, then into the route36pi repo's
+# secrets/route36pi.yaml (sops) — consumed once at its first boot as peer `route36pi`.
+output "setup_key_route36pi" {
+  value     = netbird_setup_key.route36pi.key
+  sensitive = true
+}
+
 output "setup_key_admin_nixmain" {
   value     = netbird_setup_key.admin_nixmain.key
   sensitive = true
@@ -154,11 +163,6 @@ output "setup_key_obsidianai" {
 # The shared single-identity key (ADR-0052 amendment) — replaced the two per-world keys.
 output "setup_key_foundryvtt" {
   value     = netbird_setup_key.foundryvtt.key
-  sensitive = true
-}
-
-output "setup_key_reaper" {
-  value     = netbird_setup_key.reaper.key
   sensitive = true
 }
 

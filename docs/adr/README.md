@@ -29,7 +29,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0023](0023-public-dns-transactional-email.md) | Public DNS for transactional email (the one public footprint) | Accepted |
 | [0024](0024-self-hosted-github-runner-build-gate.md) | Self-hosted GitHub runner on msa2 for a fast build gate (with cloud fallback) | Superseded by 0057 (amended by 0070) |
 | [0025](0025-monorepo-mirror-and-registry-pull-path.md) | Monorepo mirror into GitLab + deploy-time registry pull path | Accepted — the mirror stands; the registry pull path retired 2026-09-04 ([[registry-machinery-retire]]; amended by 0070) |
-| [0026](0026-break-glass-fleet-shutdown-reaper.md) | Break-glass fleet shutdown: the reaper Pi (power-on = graceful estate poweroff) | Accepted |
+| [0026](0026-break-glass-fleet-shutdown-reaper.md) | Break-glass fleet shutdown: the reaper Pi (power-on = graceful estate poweroff) | Accepted — the reaper retired 2026-11-08; the estate is shut down by hand until the wall's button ([[fleet-off-button]]) |
 | [0027](0027-recording-pipeline.md) | The recording pipeline: Craig → campaign repos → published sites | Accepted (amended by 0030, 0038; amended 2026-10-07 — a session stuck for good holds a Gatus row red until somebody acts; audio that comes back as nothing fails the transcription) |
 | [0028](0028-livekit-foundry-av-stack.md) | The A/V stack: LiveKit SFU + Foundry world instances | Accepted (amended by 0052; amended 2026-10-25 — the SFU binds and gathers on `wt0` only, so IPv4 media works again; clients are offered wt0's IPv4 and IPv6) |
 | [0029](0029-matrix-friends-only-comms.md) | Matrix: friends-only Synapse + Element X, calls on the estate SFU | Accepted (amended by 0030, 0048) |

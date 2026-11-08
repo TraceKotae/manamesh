@@ -1078,9 +1078,7 @@ sops-nix moved on all four repos, nothing else did.
       ships for family 0x1a. The blob moves with `nix flake update` from here on.
 - [ ] **BIOS / UEFI** — msa2 **1.02** (2025-06-16), nas **1820** (2025-05-15), kopia **P3.40**
       (2024-01-18). No mechanism, and each is an attended reboot.
-- [x] **rpi3-reaper** — **SETTLED by design (ADR-0026)**: Raspberry Pi OS, `apt` runs on each
-      boot, and the box is normally powered *off* — so it self-updates, but only during a
-      drill or a kill. Months of gap is the intended shape, not a defect.
+- [x] **rpi3-reaper** — retired 2026-11-08 ([[reaper-retired]]); nothing left to update.
 - [ ] **OC200 / router / switch** — not declarative in any form, no mechanism.
       [[triangle-containment]] and its three children are the queued answer.
 

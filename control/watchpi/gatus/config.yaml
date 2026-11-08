@@ -524,9 +524,8 @@ endpoints:
   # always-on infra peer (the API's ?name= filter returns a single-element array) and assert it is
   # connected. One endpoint per infra host — Gatus's jsonpath reads [BODY][0]; it does NOT support
   # gjson #(...) array queries, so we filter server-side instead. Scoped to msa2/nas/kopia ONLY:
-  # friend devices, the dual-boot WinMain, the nixsurfer laptop, stopped game-world peers (Foundry
-# included since ADR-0052) and the
-  # (off) reaper are legitimately disconnected, so a blanket check would page constantly. This is
+  # friend devices, the dual-boot WinMain, the nixsurfer laptop and stopped game-world peers (Foundry
+# included since ADR-0052) are legitimately disconnected, so a blanket check would page constantly. This is
   # also kopia's only MESH-level monitor (it has no service probe; it gained a host-health
   # publisher on 2026-08-16 — `hosts_kopia` above, which is what now covers a sick box). Connection-
   # only (the API exposes no per-peer relay flag). Token = ${NETBIRD_API_TOKEN} (reused from

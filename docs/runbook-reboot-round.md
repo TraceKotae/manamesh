@@ -200,14 +200,20 @@ reboots 21:53–21:58 UTC, finalize complete 22:03, ~10 min end to end).
   name with no entry behind it does nothing: read what a box starts next from `bootctl list`'s
   `(default)`.
 
-**Alternative vehicle — the reaper (drill-proven 2026-07-21):** powering on the reaper Pi
-halts the whole estate — msa2 first and alone, then every other box at once
-(ADR-0026 amendment, 2026-09-25) — and powers itself off; then power the hosts back on **storage-first (kopia/nas, then msa2)**
-and the staged generations activate at boot. Use it when a full power cycle is wanted
-anyway. Since 2026-09-06 its forced command is this same prepared shutdown rather than a
-bare `systemctl poweroff` (ADR-0026 amendment, `modules/reaper-target.nix`), so a
-break-glass kill gets the careful path too. Never auth-test the reaper key — verify
-statically at `/etc/ssh/authorized_keys.d/reaper` (memory: `reaper-pi`).
+**Taking the whole estate down by hand** — the reaper Pi did this until it retired on
+2026-11-08 ([[reaper-retired]]); a button on the wall will take its place
+([[fleet-off-button]]). The order is the reaper's (`control/rpi3-reaper/reaper-mission.sh`):
+msa2 first and alone, then every other box at once. From an admin station:
+
+1. `ssh root@msa2 manamesh-safe-stop poweroff`, then wait until msa2 is dark — its port 22 on
+   the mesh silent for a minute.
+2. Then the rest at once: `manamesh-safe-stop poweroff` on nas and kopia as root, and
+   `sudo systemctl poweroff` as `daniel@<box>` on nixci and the Pis, which have no safe stop.
+
+Power the hosts back on **storage-first (kopia/nas, then msa2)**; the staged generations
+activate at boot. Each flake host's receipt is in `journalctl -b -1 -u
+manamesh-safe-poweroff` once it is back. Done this way on 2026-10-12, when the reaper did not
+reach the mesh ([[reaper-not-on-mesh]]).
 
 ## After a power cut
 

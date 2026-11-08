@@ -64,9 +64,7 @@ resource "netbird_setup_key" "kopia" {
 # hosts -> watchpi:8080 Gatus-push route with zero policy changes. srv_acc_* grew with the
 # estate lanes: nixcache (2026-07-31), gitlab + forge (forge-runners, 2026-08-08) — the
 # GitLab gate runners and the box's own self-update ride the mesh to gitlab/forge on :443.
-# NB: the reaper's hosts:22 grant now reaches nixci too — inert (no
-# reaper user on the box; L4 open, auth refused), and powering off CI in an estate-dark
-# drill would be correct anyway. Source-of-truth for the key value -> the NIXCI repo's
+# Source-of-truth for the key value -> the NIXCI repo's
 # secrets/nixci.yaml (sops key `netbird-setup-key`), not a manamesh sops file.
 resource "netbird_setup_key" "nixci" {
   name           = "host-nixci"
@@ -145,7 +143,7 @@ resource "netbird_setup_key" "buildpi" {
 
 # probepi — the Pi 3 on the smart-home Wi-Fi (VLAN 31), the printers' peer (standalone repo
 # architecture/probepi on the forge; ADR-0093). Host-class like buildpi: host_probepi + hosts
-# brings admin -> hosts:22, the reaper's path, the mesh DNS zone and hosts -> watchpi:8080
+# brings admin -> hosts:22, the mesh DNS zone and hosts -> watchpi:8080
 # with zero policy changes — and as a SOURCE `hosts` reaches nothing else. srv_acc_forge,
 # srv_acc_nixcache and srv_acc_pibuilder are peers-MANAGED, so those memberships land in the
 # follow-up MR once the peer exists. The key value's home is the PROBEPI repo's
@@ -158,6 +156,25 @@ resource "netbird_setup_key" "probepi" {
   usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
   auto_groups = [
     netbird_group.host_probepi.id,
+    netbird_group.hosts.id,
+  ]
+}
+
+# route36pi — the Pi 3 on the house Wi-Fi (VLAN 36), the reaper's old board, which takes over
+# the route to the power plugs from buildpi ([[pi-consolidation]], [[plugs-on-pi3]]; standalone
+# repo architecture/route36pi on the forge). Host-class like probepi: host_route36pi + hosts
+# brings admin -> hosts:22, the mesh DNS zone and hosts -> watchpi:8080 with zero policy
+# changes. srv_acc_forge and srv_acc_nixcache are peers-MANAGED, so those memberships land in
+# the follow-up MR once the peer exists. The key value's home is the ROUTE36PI repo's
+# secrets/route36pi.yaml (sops key `netbird-setup-key`), not a manamesh sops file.
+resource "netbird_setup_key" "route36pi" {
+  name           = "host-route36pi"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.host_route36pi.id,
     netbird_group.hosts.id,
   ]
 }
@@ -512,7 +529,7 @@ resource "netbird_setup_key" "livekit" {
 # :443 is the entire inbound surface; federation is off inside the homeserver). TWO
 # auto_groups: the scar identity PLUS srv_acc_livekit — the pod's lk-jwt-service is a mesh
 # CLIENT of the SFU (room-service calls at token issue), and key-seeded membership is the
-# codified path for an attribute-less srv_acc group (the reaper precedent; never
+# codified path for an attribute-less srv_acc group (the srv_acc_whisper lesson; never
 # half-manage via `peers`). Persistent peer; identity survives pod down/up via the
 # nb-state volume, and its stable mesh IP matters twice: the matrix.manamesh.org A-record
 # AND the extra_hosts pin lk-jwt uses to reach livekit.manamesh.org (pods have no mesh
@@ -568,24 +585,6 @@ resource "netbird_setup_key" "foundryvtt" {
   usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
   auto_groups = [
     netbird_group.scar_foundryvtt.id,
-  ]
-}
-
-# reaper — ADR-0026 break-glass kill-switch Pi (control/rpi3-reaper/). Control-class
-# like watchpi: one-off, PERSISTENT (the Pi is off for months at a time — must not
-# auto-remove), enrolled once at commissioning. auto_groups carry its identity + its
-# single capability. The key value is pulled on the applier
-# (`sudo manamesh-tofu output -raw setup_key_reaper`) and staged on the SD's boot
-# partition for first-boot self-enrollment (spent there; the Pi deletes the file).
-resource "netbird_setup_key" "reaper" {
-  name           = "control-reaper"
-  type           = "one-off"
-  ephemeral      = false # persistent peer (must not auto-remove when offline)
-  expiry_seconds = local.key_expiry
-  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
-  auto_groups = [
-    netbird_group.frd_me_reaper.id,
-    netbird_group.srv_acc_hosts_ssh.id, # the reaper's one capability: hosts:22 (poweroff-only above L4)
   ]
 }
 

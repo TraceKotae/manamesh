@@ -56,6 +56,10 @@ resource "netbird_group" "host_probepi" { # Pi-3 printers' peer on the smart-hom
   name = "host_probepi"
   lifecycle { create_before_destroy = true }
 }
+resource "netbird_group" "host_route36pi" { # Pi-3 on the house Wi-Fi, VLAN 36 — the reaper's old board, the plugs' router to be (standalone repo architecture/route36pi on the forge; [[pi-consolidation]])
+  name = "host_route36pi"
+  lifecycle { create_before_destroy = true }
+}
 resource "netbird_group" "hosts" { # aggregate; every host_* also joins it
   name = "hosts"
   lifecycle { create_before_destroy = true }
@@ -72,10 +76,6 @@ resource "netbird_group" "frd_me_watchpi" { # watch-tower Pi (terraform runner +
 moved {
   from = netbird_group.frd_me_rpi5
   to   = netbird_group.frd_me_watchpi
-}
-resource "netbird_group" "frd_me_reaper" { # reaper Pi — break-glass kill switch (ADR-0026); control-class like watchpi, NOT admin
-  name = "frd_me_reaper"
-  lifecycle { create_before_destroy = true }
 }
 
 # Friend machines (ADR-0013): one identity group per HUMAN DEVICE — the unit of
@@ -203,16 +203,6 @@ resource "netbird_group" "admin" { # -> hosts:22
     # needs a key that does not exist on that disk until Daniel touches the key.
     data.netbird_peer.me_nixsurfer.id,
   ])
-  lifecycle { create_before_destroy = true }
-}
-# srv_acc_hosts_ssh -> hosts:22 (ADR-0026) — the reaper's ONLY capability; machine-class
-# SSH whose real privilege is bounded on the hosts (forced command = poweroff,
-# modules/reaper-target.nix). NO `peers` attribute on purpose: membership is seeded
-# solely by the reaper key's auto_groups at enrollment, and an attribute-less group
-# never fights the seed on reconcile (the srv_acc_whisper lesson). If `peers` is ever
-# added here, the reaper must be in the list or the next tick strips it.
-resource "netbird_group" "srv_acc_hosts_ssh" {
-  name = "srv_acc_hosts_ssh"
   lifecycle { create_before_destroy = true }
 }
 # acc_gitlab -> scar_gitlab:443 (GitLab web/API/registry). DECLARATIVE membership (the
@@ -556,9 +546,9 @@ resource "netbird_group" "acc_matrix" {
 # at token issue) over the same :443 the wss signal rides. Machine-to-machine; humans stay
 # on acc_livekit, never conflated (ADR-0013). NO `peers` attribute on purpose: membership
 # is seeded solely by the scar-matrix key's auto_groups at enrollment, and an
-# attribute-less group never fights the seed on reconcile (the srv_acc_whisper lesson —
-# see srv_acc_hosts_ssh above). If `peers` is ever added here, the matrix peer must be in
-# the list or the next tick strips it.
+# attribute-less group never fights the seed on reconcile (the srv_acc_whisper lesson).
+# If `peers` is ever added here, the matrix peer must be in the list or the next tick
+# strips it.
 resource "netbird_group" "srv_acc_livekit" {
   name = "srv_acc_livekit"
   lifecycle { create_before_destroy = true }

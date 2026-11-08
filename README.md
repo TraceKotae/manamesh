@@ -40,7 +40,7 @@ Every load-bearing choice — with its reasoning, alternatives, and consequences
 ### Eyes, and a kill switch
 
 - **Observability** is an *outside* observer: **Gatus** on the Pi black-box-probes every service over the mesh and watches cert expiry, while hosts push white-box health to it behind a **dead-man's switch**; alerts fan out to email (Mailgun) and self-hosted **ntfy** ([ADR-0033](docs/adr/0033-observability-gatus-ntfy.md), supersedes ADR-0015).
-- **Break-glass shutdown** is physical: a normally-off **reaper Pi** that, on power-on, gracefully powers the whole fleet down in order ([ADR-0026](docs/adr/0026-break-glass-fleet-shutdown-reaper.md)).
+- **Break-glass shutdown** is by hand since the reaper Pi, which powered the whole fleet down in order when switched on, retired on 2026-11-08: msa2 first until it is dark, then every other box, in the order `control/rpi3-reaper/reaper-mission.sh` keeps (`docs/runbook-reboot-round.md`); a button on the wall will take its place ([ADR-0026](docs/adr/0026-break-glass-fleet-shutdown-reaper.md), [[fleet-off-button]]).
 
 ## Services
 
@@ -67,7 +67,7 @@ app/<svc>/             one self-contained pod per service — runnable compose.y
 netbird/               Terraform for the mesh: groups, setup keys, policies, split-horizon DNS, posture     (ADR-0002, 0013)
 dns/                   Terraform for the one public footprint: transactional-email DNS                      (ADR-0023)
 ci/                    GitLab CI: the forge gate + the recording pipeline                                   (ADR-0027, 0070)
-control/<device>/      off-estate devices: watchpi (Gatus config; box's OS = architecture/watchpi), rpi3-reaper (kill switch), lan (the home network's intended shape) (ADR-0022, 0033, 0026, 0076, 0004)
+control/<device>/      off-estate devices: watchpi (Gatus config; box's OS = architecture/watchpi), rpi3-reaper (the estate's shutdown order), lan (the home network's intended shape) (ADR-0022, 0033, 0026, 0076, 0004)
 secrets/               sops-encrypted shared/infra secrets (per-service secrets live in app/<svc>/)         (ADR-0009)
 sites/                 static site sources published by the recording pipeline
 docs/adr/              the decisions — start here
@@ -93,7 +93,6 @@ holds to one commit with the rest ([ADR-0096](docs/adr/0096-estate-lib-shared-co
 | **watchpi** (`control/`, own repo: `architecture/watchpi`) | always-on Pi 3 — applies the mesh Terraform and runs Gatus, the outside observer (ADR-0076); Pi-lane consumer |
 | **buildpi** (own repo: `architecture/buildpi`) | Pi 5, the native aarch64 builder and the Pi lane's orchestrator (ADR-0077/0078): builds every Pi's system ahead of the consumer, serves the build manifest |
 | **probepi** (own repo: `architecture/probepi`) | Pi 3 on the smart-home Wi-Fi (VLAN 31), the only estate box there — the printers' peer: it will carry printing and scanning from Daniel's seats to the printers over the mesh and read the 3D printers' progress for the wall (ADR-0093); runs from its SD card; Pi-lane consumer |
-| **rpi3** (`control/`) | the reaper — normally off; power-on = graceful fleet shutdown |
 
 All NixOS hosts share the baseline in `modules/base.nix` (systemd-boot, key-only SSH over the mesh only — a host's LAN side takes the mesh's port and nothing else, [ADR-0068](docs/adr/0068-container-lan-default-deny.md) #6, as the five boxes in their own repos do, #7, and msa2 reads every box's list back, #9, what each forwards from the LAN included, #10; FORWARD's policy is DROP on every box, #11 — and root's console password, #8) and track **stable nixpkgs** (currently `nixos-26.05`) with a **netbird-only unstable overlay** ([ADR-0019](docs/adr/0019-netbird-from-unstable-overlay.md)). Day to day you don't deploy by hand — you merge, and hosts converge (see the GitOps flow above). For bootstrap or break-glass:
 

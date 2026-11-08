@@ -26,7 +26,7 @@ resource "netbird_policy" "srv_acc_nas_nfs_tcp" {
 # nas-resident Kopia snapshot over SSH. host_msa2 is the ONLY source (reuses the per-host
 # group msa2 already joins — no new group, no re-enrollment). Real privilege is bounded ON
 # the NAS by a forced command (run exactly one snapshot unit; hosts/nas/backups.nix), the
-# same shape as the reaper's hosts:22 grant (ADR-0011/0026). Machine-to-machine.
+# shape modules/reaper-target.nix set (ADR-0011/0026). Machine-to-machine.
 resource "netbird_policy" "srv_acc_nas_ssh_tcp" {
   name        = "srv_acc_nas_ssh_tcp"
   description = "msa2 -> nas:22 under a forced command: the nas-resident kopia snapshot trigger (hosts/nas/backups.nix) and the press's reboot lane (modules/reboot-trigger.nix)"
@@ -153,7 +153,7 @@ resource "netbird_policy" "srv_acc_kestra_stats_tcp" {
 
 # admin -> :22 SSH. Source is the admin group (nixmain, plus nixsurfer since 2026-09-20 — ADR-0089).
 # Destinations: the infra hosts
-# (msa2/nas/kopia) and the two control Pis (watchpi/reaper) for commissioning/maintenance,
+# (msa2/nas/kopia) and the control Pi (watchpi) for commissioning/maintenance,
 # frd_me_nixsurfer so nixmain can SSH Daniel's other personal NixOS workstation (the laptop),
 # plus frd_mum_megbook so nixmain can SSH mum's NixOS laptop, megbook, for remote troubleshooting
 # (2026-10-21, [[megbook-install]]; friend device, but the same nixmain-SSH-a-NixOS-box capability —
@@ -174,7 +174,6 @@ resource "netbird_policy" "admin_tcp" {
     destinations = [
       netbird_group.hosts.id,            # msa2/nas/kopia infra
       netbird_group.frd_me_watchpi.id,   # watch-tower Pi: commissioning/maintenance
-      netbird_group.frd_me_reaper.id,    # reaper Pi: commissioning/maintenance
       netbird_group.frd_me_nixsurfer.id, # Daniel's NixOS laptop (personal workstation)
       netbird_group.frd_mum_megbook.id,  # mum's NixOS laptop (megbook) — remote troubleshooting
     ]
@@ -652,32 +651,6 @@ resource "netbird_policy" "acc_foundryvtt_tcp" {
   }
 }
 
-# srv_acc_hosts_ssh -> hosts:22 + frd_me_watchpi:22 — the reaper's kill path (ADR-0026).
-# Machine-to-machine, so NO posture check; one-way like every grant. L4 opens the same
-# port as admin_tcp, but the real capability is far narrower: on the targets, the
-# reaper user's forced command + scoped sudo make ANY authentication exactly
-# `systemctl poweroff` (modules/reaper-target.nix; watchpi's copy lives in its own
-# repo). Destination is the `hosts` aggregate so a future host is reaper-reachable by
-# default — add it to the mission script's ordered TARGETS too
-# (control/rpi3-reaper/reaper-mission.sh). frd_me_rpi5 (now frd_me_watchpi) was added
-# 2026-07-28: the observability Pi is killed DEAD LAST (total blindness accepted —
-# Daniel: the mesh is off intentionally, no alarm storm wanted). ⚠ The SD-baked mission
-# list still names githubpi until the next armed-run patch window
-# ([[wallpi-reaper-target]]).
-resource "netbird_policy" "srv_acc_hosts_ssh_tcp" {
-  name    = "srv_acc_hosts_ssh_tcp"
-  enabled = true
-  rule {
-    name          = "reaper-ssh"
-    action        = "accept"
-    protocol      = "tcp"
-    ports         = ["22"]
-    bidirectional = false
-    sources       = [netbird_group.srv_acc_hosts_ssh.id]
-    destinations  = [netbird_group.hosts.id, netbird_group.frd_me_watchpi.id]
-  }
-}
-
 # acc_ntfy -> scar_ntfy:443 — the alert push server (Phase 9, ADR-0033): ntfy's HTTP API
 # (publish + the subscribe stream) behind the pod's nginx. Human-facing => the acc_baseline
 # hygiene floor applies to its SOURCES (the n8n/vault pattern). Daniel's devices subscribe;
@@ -1134,7 +1107,7 @@ resource "netbird_policy" "srv_acc_pibuilder_tcp" {
 # host_msa2 as the sole source reuses the group msa2 already joins — the
 # srv_acc_kopia_stats precedent: no new group, no re-enrollment. Destinations are the
 # per-host groups; watchpi has no host_* group (it is control-class, ADR-0076), so
-# frd_me_watchpi stands in — the srv_acc_hosts_ssh precedent, already used that way.
+# frd_me_watchpi stands in, as admin_tcp already uses it.
 # Machine-to-machine, no posture, one-way. The payload is store paths, revs and two
 # booleans: nothing secret, but fleet-only anyway — it names the estate's private repos.
 # probepi's port also serves what the 3D printers report to it (/bambu/latest.json, since
