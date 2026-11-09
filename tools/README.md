@@ -245,6 +245,9 @@ needed.
   reads a setting back.
 - **Has no gate.** Nothing reds when the image stops building; the day it is needed is the
   day that shows.
+- **Its Wi-Fi joined on neither Beelink** (2026-11-09): the profile from `wifi.env` worked in
+  QEMU, but on both MINI-S13s the radio held no address on the stick; not investigated — the
+  stick was not to be used again (Daniel). Bring a cable.
 
 ### `tools/parts-read.sh` — who made a box's drives and memory
 
