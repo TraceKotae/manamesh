@@ -192,6 +192,14 @@ let
         # merges, squash default, merges need a green pipeline) — BEFORE this line
         # merges, for the same reconciler-raises reason.
         { project = "manamesh/nixci"; access = "maintainer"; }
+        # forgebee's box config (ADR-0070 §4; [[beelinks-on-mesh]]): the Beelink that takes the forge
+        # over from forgepi, so its config can never live on the forge either — hosted here beside
+        # forgepi's and nixci's, gated on nixci's runner. Maintainer, PROJECT-level for the same
+        # one-way reason as forgepi above. Project created 2026-11-09 by rails one-shot (id 30,
+        # private, merges need a green pipeline, squash default), and this membership granted by the
+        # same kind of one-shot at Daniel's word, before this line merged — the reconciler adopts it,
+        # and raises on a declared-but-missing project.
+        { project = "manamesh/forgebee"; access = "maintainer"; }
       ];
     };
     # Roberta (Robin) — first FRIEND with GitLab access (2026-06-13; mainpc only, acc_gitlab.peers).
