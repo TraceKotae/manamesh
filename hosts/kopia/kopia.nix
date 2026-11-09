@@ -110,15 +110,17 @@ in {
       # /var/lib/gitlab/logs and nothing deeper-named. config/ (omnibus config +
       # gitlab-secrets.json) and data/ (Postgres + Gitaly + Redis) — everything a restore
       # actually needs — are untouched.
-      for src in root@msa2:/var/lib/gitlab root@forgepi:/var/lib/gitlab; do
+      # forgebee holds the forge from 2026-11 ([[forge-on-beelink]]); forgepi's snapshots stay.
+      for src in root@msa2:/var/lib/gitlab root@forgepi:/var/lib/gitlab root@forgebee:/var/lib/gitlab; do
         ${kopia} policy set "$src" --add-ignore '/logs'
       done
       # Client accounts are username@hostname; clients connect with this password.
       # add-or-set keeps it idempotent across restarts. nas is pre-provisioned for the
       # Phase-9 NAS-resident Nextcloud client; msa2 is the orchestrator/client; forgepi
-      # is the forge Pi's resident client (ADR-0070 §10, joined 2026-08-07).
+      # is the forge Pi's resident client (ADR-0070 §10, joined 2026-08-07); forgebee is the
+      # forge's box from 2026-11 ([[forge-on-beelink]]) — forgepi's account stays for its history.
       client_pw="$(cat ${config.sops.secrets."kopia/server_password".path})"
-      for u in root@msa2 root@nas root@forgepi; do
+      for u in root@msa2 root@nas root@forgepi root@forgebee; do
         ${kopia} server user add "$u" --user-password="$client_pw" 2>/dev/null \
           || ${kopia} server user set "$u" --user-password="$client_pw"
       done

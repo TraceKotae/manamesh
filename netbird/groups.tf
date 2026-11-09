@@ -188,8 +188,20 @@ resource "netbird_group" "srv_acc_nas_nfs" { # -> host_nas:2049
   name = "srv_acc_nas_nfs"
   lifecycle { create_before_destroy = true }
 }
-resource "netbird_group" "srv_acc_kopia" { # -> host_kopia:51515
+# srv_acc_kopia -> host_kopia:51515 — the kopia repo's clients. Seeded by the msa2, nas and forgepi
+# setup keys until forgebee, the forge's box from 2026-11, enrolled without it (auto_groups are not
+# retroactive): DECLARED membership since then, the srv_acc_gitlab lesson — the three members the
+# applier's state recorded at its 19:14Z write of 2026-11-09, and forgebee ([[forge-on-beelink]]).
+# forgepi leaves with its retirement.
+data "netbird_peer" "forgebee" { name = "forgebee" } # host peer; enrolled 2026-11-09 ([[beelinks-on-mesh]])
+resource "netbird_group" "srv_acc_kopia" {
   name = "srv_acc_kopia"
+  peers = sort([
+    data.netbird_peer.msa2.id,     # the orchestrator's own snapshots (data source in dns.tf)
+    data.netbird_peer.nas.id,      # the NAS-resident client (data source in dns.tf)
+    data.netbird_peer.forgepi.id,  # the forge's snapshots until 2026-11 — its history stays in the repo
+    data.netbird_peer.forgebee.id, # the forge's snapshots, root@forgebee:/var/lib/gitlab
+  ])
   lifecycle { create_before_destroy = true }
 }
 # admin — who may SSH the estate (admin_tcp, policies.tf). DECLARED membership since 2026-09-20

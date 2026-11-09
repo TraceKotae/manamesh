@@ -59,6 +59,24 @@ resource "netbird_policy" "srv_acc_forgepi_ssh_tcp" {
   }
 }
 
+# msa2 -> forgebee:22 — the same trigger for the forge's snapshot on the box that hosts it since
+# 2026-11 ([[forge-on-beelink]]): forgebee's `kopiatrigger` forced command runs exactly one snapshot
+# unit (forgebee repo modules/kopia-backup.nix). The press's reboot lane will take the same door
+# ([[forge-beelink]] #4). Machine-to-machine, no posture check.
+resource "netbird_policy" "srv_acc_forgebee_ssh_tcp" {
+  name    = "srv_acc_forgebee_ssh_tcp"
+  enabled = true
+  rule {
+    name          = "forgebee-backup-trigger-ssh"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["22"]
+    bidirectional = false
+    sources       = [netbird_group.host_msa2.id]
+    destinations  = [netbird_group.host_forgebee.id]
+  }
+}
+
 # msa2 -> buildpi:22 — msa2's nix-daemon dispatches aarch64 builds to the native builder
 # over ssh-ng (ADR-0077; releases ADR-0074's decision-5 alignment hold). Unlike the two
 # backup triggers above this is a real nix remote-build login, not a forced command —
@@ -1194,6 +1212,24 @@ resource "netbird_policy" "srv_acc_nixci_facts_tcp" {
     bidirectional = false
     sources       = [netbird_group.host_msa2.id]
     destinations  = [netbird_group.host_nixci.id]
+  }
+}
+
+# msa2 -> forgebee:8733 — forgebee's LAN-side firewall as netfilter holds it, served read-only on
+# its wt0 by nixci's lan-facts module (forgebee repo modules/lan-facts.nix), for msa2's
+# lan-accept-reporter (ADR-0068 #9) — srv_acc_nixci_facts_tcp's shape and reasons, for the box
+# that runs the forge's docker since 2026-11 ([[forge-on-beelink]]). Firewall rules: nothing secret.
+resource "netbird_policy" "srv_acc_forgebee_facts_tcp" {
+  name    = "srv_acc_forgebee_facts_tcp"
+  enabled = true
+  rule {
+    name          = "forgebee-lan-facts"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["8733"]
+    bidirectional = false
+    sources       = [netbird_group.host_msa2.id]
+    destinations  = [netbird_group.host_forgebee.id]
   }
 }
 
