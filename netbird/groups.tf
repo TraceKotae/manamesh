@@ -60,6 +60,14 @@ resource "netbird_group" "host_route36pi" { # Pi-3 on the house Wi-Fi, VLAN 36 โ
   name = "host_route36pi"
   lifecycle { create_before_destroy = true }
 }
+resource "netbird_group" "host_forgebee" { # Beelink MINI-S13 that takes over the forge from forgepi (standalone repo manamesh/forgebee on msa2's GitLab, ADR-0070 ยง4; [[forge-beelink]])
+  name = "host_forgebee"
+  lifecycle { create_before_destroy = true }
+}
+resource "netbird_group" "host_wallbee" { # Beelink MINI-S13 that takes over the wall from wallpi and Gatus from watchpi (standalone repo architecture/wallbee on the forge; [[pi-consolidation]])
+  name = "host_wallbee"
+  lifecycle { create_before_destroy = true }
+}
 resource "netbird_group" "hosts" { # aggregate; every host_* also joins it
   name = "hosts"
   lifecycle { create_before_destroy = true }

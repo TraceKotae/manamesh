@@ -60,6 +60,19 @@ output "setup_key_route36pi" {
   sensitive = true
 }
 
+# forgebee and wallbee — the two Beelinks ([[beelinks-on-mesh]]). Read on the applier
+# (`ssh daniel@watchpi sudo manamesh-tofu output -raw setup_key_<box>`, redirected into a
+# scratchpad file, never printed) after the keys apply, then into each box repo's
+# secrets/<box>.yaml (sops) — consumed once at its first boot as peer `<box>`.
+output "setup_key_forgebee" {
+  value     = netbird_setup_key.forgebee.key
+  sensitive = true
+}
+output "setup_key_wallbee" {
+  value     = netbird_setup_key.wallbee.key
+  sensitive = true
+}
+
 output "setup_key_admin_nixmain" {
   value     = netbird_setup_key.admin_nixmain.key
   sensitive = true

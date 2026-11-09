@@ -257,7 +257,10 @@ MAC a house key binds, written the way the controller writes it.
   `crucial: unread …` (3); a Micron part, Crucial's maker, is named on that line as Daniel's
   call. A wrong argument or a run without root exits 2.
 - **Cannot see:** a maker the firmware does not report, which reads `unread` — then the
-  answer is a look at the part — or a Crucial part sold under another brand's name.
+  answer is a look at the part — or a Crucial part sold under another brand's name. A maker
+  of zeros is one it does not report, with or without `0x`: the first Beelink's memory said
+  `0x0000`, which read `none` until 2026-11-09. A drive whose model names no maker (the
+  Beelinks' `SSD 512GB`) is judged by that model alone.
 - **Has no gate.**
 
 ### `tools/estate-graph.py` — who uses what

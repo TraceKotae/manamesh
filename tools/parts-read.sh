@@ -178,8 +178,13 @@ if dmi=$(dmidecode -t 17 2>&1); then
     nmods=$((nmods + 1))
     printf '%s: %s %s %s  maker %s  part %s\n' "$loc" "$size" "$type" "$speed" \
       "${maker:-(none)}" "${part:-(none)}"
-    case ${maker,,} in
-      "" | unknown | "not specified" | undefined | "to be filled by o.e.m." | 0000 | 00000000 | "no dimm")
+    # A maker of zeros is a module that sent no JEDEC code: the firmware writes it with or
+    # without `0x` (the first Beelink's said `0x0000`, 2026-11-09), so the prefix goes first.
+    mk=${maker,,}
+    mk=${mk#0x}
+    if [[ $mk =~ ^0+$ ]]; then mk=0000; fi
+    case $mk in
+      "" | unknown | "not specified" | undefined | "to be filled by o.e.m." | 0000 | "no dimm")
         if [[ $part =~ ^CT[0-9] ]]; then
           found+=("memory $loc: part $part")
         else

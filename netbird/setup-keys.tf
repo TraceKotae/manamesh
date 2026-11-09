@@ -179,6 +179,38 @@ resource "netbird_setup_key" "route36pi" {
   ]
 }
 
+# forgebee and wallbee — the two Beelink MINI-S13s ([[beelinks-on-mesh]]): forgebee takes the
+# forge over from forgepi ([[forge-on-beelink]]; its repo manamesh/forgebee on msa2's GitLab,
+# ADR-0070 §4), wallbee the wall from wallpi and Gatus from watchpi ([[wall-on-watchtower-box]],
+# [[watchtower-on-beelink]]; its repo architecture/wallbee on the forge). Host-class like nixci:
+# host_<box> + hosts brings admin -> hosts:22, the mesh DNS zone and hosts -> watchpi:8080 with
+# zero policy changes, and nothing else — each box's service session adds its own grants. These
+# are the HOSTS' identities: the forge-sidecar's and the watch-tower's move over on their own. The
+# key values' homes are the box repos' secrets/<box>.yaml (sops key `netbird-setup-key`).
+resource "netbird_setup_key" "forgebee" {
+  name           = "host-forgebee"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.host_forgebee.id,
+    netbird_group.hosts.id,
+  ]
+}
+
+resource "netbird_setup_key" "wallbee" {
+  name           = "host-wallbee"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.host_wallbee.id,
+    netbird_group.hosts.id,
+  ]
+}
+
 resource "netbird_setup_key" "admin_nixmain" {
   name           = "admin-nixmain"
   type           = "one-off"
