@@ -47,7 +47,10 @@ behind" number below as a gap, not as a settled choice.
 ## GitLab — both instances update by press ([[gitlab-update-path]], ADR-0075 amendment)
 
 Two GitLab EE omnibus pods: `gitlab.manamesh.org` on msa2 and the forge
-(`forge.manamesh.org`) on forgepi. Since 2026-08-21 their pins live as **pullImage
+(`forge.manamesh.org`) on forgebee — on forgepi until 2026-11-09 ([[forge-on-beelink]]). ⚠ Until
+[[forgebee-in-the-press]] lands, the press still reads and writes the forge's pin in
+`manamesh/forgepi`, which no longer runs it, so no press runs before then (Daniel, 2026-11-09).
+Since 2026-08-21 their pins live as **pullImage
 recipes** — `app/gitlab/image.nix` + `app/gitlab-runner/image.nix` here,
 `app/forge/image.nix` in `manamesh/forgepi` — not in compose; the pod loads the
 image from the nix store (`modules/service-pod.nix` `images`). The recipe's

@@ -41,10 +41,10 @@
             default = [ ];
             description = "NAS tank source path(s) for ${name} (each a distinct root@nas: source; snapshotted nas-side, no msa2 hop).";
           };
-          forgepiPaths = lib.mkOption {
+          forgebeePaths = lib.mkOption {
             type = lib.types.listOf lib.types.str;
             default = [ ];
-            description = "forgepi NVMe source path(s) for ${name} (each a distinct root@forgepi: source; snapshotted forgepi-side over the mesh, no msa2 hop — ADR-0070 §10).";
+            description = "forgebee source path(s) for ${name} (each a distinct root@forgebee: source; snapshotted forgebee-side over the mesh, no msa2 hop — ADR-0070 §10).";
           };
           at = lib.mkOption {
             type = lib.types.str;
@@ -57,14 +57,14 @@
         nextcloud = { msa2Paths = [ "/var/lib/nextcloud" ]; nasPaths = [ "/tank/nextcloud" ]; at = "03:05"; };
         gitlab    = { msa2Paths = [ "/var/lib/gitlab" ];    nasPaths = [ "/tank/gitlab" ];    at = "03:20"; };
         matrix    = { msa2Paths = [ "/var/lib/matrix" ];    nasPaths = [ "/tank/matrix" ];    at = "03:35"; };
-        # forgepi-resident (ADR-0070 §10): the architecture forge's GitLab tree — Postgres +
-        # Gitaly repos + /etc/gitlab config & gitlab-secrets.json, all NVMe-local to the Pi.
-        # Snapshotted forgepi-side by its own kopia client (msa2 only triggers + waits, the
-        # nas idiom); the forgepi-resident unit does its own stop -> snapshot -> start.
-        # Joined BEFORE the pod exists: the tree is created empty by the forgepi repo's
-        # tmpfiles rule, so the window membership verifies ahead of the gitlab-pod task.
+        # forgebee-resident (ADR-0070 §10): the architecture forge's GitLab tree — Postgres +
+        # Gitaly repos + /etc/gitlab config & gitlab-secrets.json, all local to the box that
+        # hosts the forge: forgepi until 2026-11-09, forgebee since ([[forge-on-beelink]]).
+        # Snapshotted forgebee-side by its own kopia client as root@forgebee (msa2 only triggers
+        # + waits, the nas idiom); the forgebee-resident unit does its own stop -> snapshot ->
+        # start. forgepi's snapshots stay in the repo under root@forgepi.
         # 03:08 UTC — early-window slot beside 03:05/03:12, clear of ~03:30/04:00 WAN drops.
-        forge = { forgepiPaths = [ "/var/lib/gitlab" ]; at = "03:08"; };
+        forge = { forgebeePaths = [ "/var/lib/gitlab" ]; at = "03:08"; };
         # msa2-only:
         craig = { msa2Paths = [ "/var/lib/craig" ]; at = "03:50"; };
         # ntfy (the pager): cache.db + user.db under /var/lib/ntfy. Was backup-EXEMPT

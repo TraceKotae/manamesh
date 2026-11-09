@@ -155,8 +155,8 @@ reboots 21:53–21:58 UTC, finalize complete 22:03, ~10 min end to end).
   ~4 min, against ~2 min of retry. So roughly **one round in five** lands a tick inside the
   gap, the unit fails, and the host reporter says `1-failed-units`. The next tick clears it
   with no intervention (2026-08-15: failed 21:58:05, recovered 22:11:10). **Do not nudge
-  it**, and do not read it as a forge outage: the forge is on forgepi and never goes down in
-  a round — check `deploy_forge-gate-manamesh`, which stays green, before believing deploys
+  it**, and do not read it as a forge outage: the forge is on forgebee (forgepi until
+  2026-11-09) and never goes down in a round — check `deploy_forge-gate-manamesh`, which stays green, before believing deploys
   are paused. **A press no longer does this** (2026-11-04, [[forgepi-self-update-round-retry]]):
   it leaves a note on forgepi's repo before its ladder, and the tick defers while the note holds
   and msa2's GitLab is dark. A hand round like this one writes no note, so here the red stays.

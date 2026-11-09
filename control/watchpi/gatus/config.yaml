@@ -156,6 +156,9 @@ endpoints:
   # The forge-gate rows (5-min pull) failed once and paged nothing, as their interval says.
   # This does NOT make a dead forge silent — hosts_forgepi still pages on the first missed
   # heartbeat (11 min), and a forge that stays dark past 6 min pages here.
+  # Since 2026-11-09 the forge runs on forgebee, which does not reboot itself after landings
+  # ([[forge-on-beelink]]): the threshold below stays as measured on forgepi until forgebee's own
+  # reboot window is measured ([[forgebee-in-the-press]]).
   - name: forge
     group: services
     url: "https://forge.manamesh.org/"

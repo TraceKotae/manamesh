@@ -102,6 +102,20 @@
   `meglaptop`'s successor ([[meglaptop-omnibook]]): `TraceKotae/megbook` is GitHub-native like the
   two before it, and the `manamesh-renovate` App is installed on it. `meglaptop` leaves the
   carve-out when its repo is archived at the Yoga's decommission ([[meglaptop-decommission]]).
+- Amended 2026-11-09 — **§2: the forge's box is forgebee, a Beelink MINI-S13 (x86), no longer a
+  Pi** ([[forge-beelink]], [[forge-on-beelink]]). forgepi's NVMe drive kept leaving its bus, and
+  Daniel replaced the box with an x86 mini PC *"basically another nixci box"*. The pod is the
+  same — GitLab EE omnibus in a container, so §2's reason holds: the host OS stays almost
+  irrelevant to the forge. It moved by GitLab's documented server move, a full `gitlab-backup`
+  restored onto the same version (Daniel: *"yes"*; PostgreSQL's own files do not cross from
+  aarch64 to x86 safely — `char` signedness), and the sidecar's NetBird state was carried, so the
+  forge kept its peer `forge` and its mesh address. **§4 holds as written**: the box's config is
+  `manamesh/forgebee` on msa2's GitLab, gated on nixci. §2's Pi specifics (ADR-0062's pattern, the
+  vendor kernel, the image built on the Pi) and §6's eval-only gate no longer describe the forge's
+  box: forgebee is installed by nixos-anywhere from NixMain like nixci, and its gate evaluates an
+  x86 system. **§10**: the kopia source is `root@forgebee:/var/lib/gitlab`; forgepi's snapshots stay
+  as history. forgepi hosts nothing and retires later; the press lands forgebee from
+  [[forgebee-in-the-press]] on (ADR-0101).
 
 ## Context
 

@@ -79,7 +79,7 @@ docs/                  the central docs shelf — placement law + index in docs/
 Three flake hosts, plus standalone boxes in repos of their own — nixci and the Pis (each owns
 its box; this repo owns their mesh identity and, for watchpi, the Gatus config). Code that more
 than one of these repos runs lives once, in `architecture/estate-lib` on the forge — public, code
-only — and each repo imports it as a flake input that the press moves; nixci and forgepi, hosted on
+only — and each repo imports it as a flake input that the press moves; nixci, forgepi and forgebee, hosted on
 msa2's GitLab, read its read-only copy there, which the forge's push mirror writes and the press
 holds to one commit with the rest ([ADR-0096](docs/adr/0096-estate-lib-shared-code-imported.md)):
 
@@ -89,7 +89,9 @@ holds to one commit with the rest ([ADR-0096](docs/adr/0096-estate-lib-shared-co
 | **nas** | ZFS mirror + NFS server; serves `/tank` over the mesh |
 | **kopia** | ZFS mirror holding the ECC-protected Kopia backup repo; wakes on a schedule |
 | **wallpi** (own repo: `architecture/wallpi`) | Pi 5 kiosk driving the wall display (ADR-0062); Pi-lane consumer |
-| **forgepi** (own repo: `manamesh/forgepi` on msa2's GitLab) | Pi 5 hosting the forge — GitLab EE at `forge.manamesh.org` (ADR-0070); Pi-lane consumer |
+| **forgebee** (own repo: `manamesh/forgebee` on msa2's GitLab) | Beelink MINI-S13 (x86, nixci's mold) hosting the forge — GitLab EE at `forge.manamesh.org` (ADR-0070) — since 2026-11-09, moved from forgepi with its data and its mesh address ([[forge-on-beelink]]); not yet in the press ([[forgebee-in-the-press]]) |
+| **wallbee** (own repo: `architecture/wallbee`) | Beelink MINI-S13 for the wall and, later, Gatus — on the mesh, no service yet ([[pi-consolidation]]) |
+| **forgepi** (own repo: `manamesh/forgepi` on msa2's GitLab) | Pi 5 that hosted the forge until 2026-11-09; hosts nothing, stays up in the Pi lane until its retirement |
 | **watchpi** (`control/`, own repo: `architecture/watchpi`) | always-on Pi 3 — applies the mesh Terraform and runs Gatus, the outside observer (ADR-0076); Pi-lane consumer |
 | **buildpi** (own repo: `architecture/buildpi`) | Pi 5, the native aarch64 builder and the Pi lane's orchestrator (ADR-0077/0078): builds every Pi's system ahead of the consumer, serves the build manifest |
 | **probepi** (own repo: `architecture/probepi`) | Pi 3 on the smart-home Wi-Fi (VLAN 31), the only estate box there — the printers' peer: it will carry printing and scanning from Daniel's seats to the printers over the mesh and read the 3D printers' progress for the wall (ADR-0093); runs from its SD card; Pi-lane consumer |

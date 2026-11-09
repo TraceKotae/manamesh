@@ -43,7 +43,7 @@ gitlab-runner, hello, livekit, obsidianai, vault, whisper.
   build-time assertion refuses any msa2-resident job (one with `msa2Paths`) whose service is
   neither a declared pod nor a declared container, so the next lane-1 migration fails the
   gate instead of quietly snapshotting live. Jobs with no `msa2Paths` are resident elsewhere
-  (`forge` snapshots forgepi-side and does its own stop/start) and are exempt.
+  (`forge` snapshots forgebee-side and does its own stop/start) and are exempt.
   ⚠ If a container's NAME differs from its service name (the 11-char veth limit forced
   `claude-usage` → `claudeusage`), the **job key must match the container name** — the
   assertion is what turns that mismatch into a build failure rather than a silent live

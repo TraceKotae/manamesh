@@ -60,7 +60,7 @@ glab config set host forge.manamesh.org     # writes THIS clone's .git/glab-cli/
 
 It is per-clone and lives inside `.git`, so a fresh clone needs it again.
 
-**SSH.** `root@msa2|nas|kopia`; `daniel@nixci|forgepi|watchpi|buildpi|wallpi|probepi` — all answer
+**SSH.** `root@msa2|nas|kopia`; `daniel@nixci|forgebee|wallbee|forgepi|watchpi|buildpi|wallpi|probepi` — all answer
 from either station.
 Bare peer names resolve over NetBird DNS — `getent hosts msa2`.
 SSH is for verification, not mutation: let the reconcile loops converge, and close root

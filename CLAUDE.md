@@ -37,7 +37,7 @@ ADR. Investigation is sized to the task at hand — and it is never the thing to
 
 ## How work ships
 
-- **The forge is `forge.manamesh.org`** — GitLab EE on `forgepi`, mesh-only, ADR-0070.
+- **The forge is `forge.manamesh.org`** — GitLab EE on `forgebee`, mesh-only, ADR-0070.
   `architecture/manamesh` is the origin; github.com hosts nothing the estate deploys.
   MR → squash-merge to `main` → the gate fast-forwards `deploy` (`ci/forge-gate.yml`'s
   `advance-deploy`; the FF gate is the safety boundary) → the forge pokes each host, which
@@ -78,7 +78,7 @@ ADR. Investigation is sized to the task at hand — and it is never the thing to
   mid-switch can fail that box's update.
   **Access:** admin stations nixmain + nixsurfer. Flake hosts (msa2/nas/kopia) take
   `root@<host>` from both (`modules/base.nix`, prohibit-password); standalone boxes (nixci,
-  forgepi, watchpi, buildpi, wallpi, probepi) refuse root — `daniel@<host>`, either
+  forgebee, wallbee, the Pis) refuse root — `daniel@<host>`, either
   station's key, each box's repo is truth. Bare peer names resolve from an admin workstation
   via NetBird peer DNS (`getent hosts <peer>`). The always-on watch-tower is peer `watchpi`
   (own repo `architecture/watchpi`; its Gatus config lives HERE in `control/watchpi/gatus/`).
@@ -256,7 +256,7 @@ everything else lands where the placement law puts it (the last rule under "Sess
   verdict as its last line, the exit code its class. Run it bare and in the background,
   and again when it says `UNFINISHED`; never write a landing watcher by hand. A box repo
   still lands by hand: the merge pinned to the MR's head (`sha=`), the title your own,
-  main's tip read back — watchpi, buildpi and forgepi add a merge commit on the squash.
+  main's tip read back — watchpi, buildpi, forgepi and forgebee add a merge commit on the squash.
 - **Any other watcher** — a reboot, a press, a Pi landing — watches for FAILURE with the
   same priority as success and exits on it at once; its timeout is the backstop for
   hangs, never the failure detector. It keys on an observation NEWER than its trigger and

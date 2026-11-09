@@ -29,8 +29,11 @@ let
   nasMeshIp = "100.94.1.94"; # nas wt0 (stable per peer); re-pin if nas re-enrolls
   nasKeyPath = config.sops.secrets.nas_backup_ssh_key.path;
 
-  forgepiMeshIp = "100.94.239.217"; # forgepi wt0 (enrolled 2026-08-07); re-pin if it re-enrolls
-  forgepiKeyPath = config.sops.secrets.forgepi_backup_ssh_key.path;
+  # The forge's box: forgebee since 2026-11-09 ([[forge-on-beelink]]), its host peer's wt0
+  # (enrolled 2026-11-09); re-pin if it re-enrolls. The trigger key is the one msa2 has held
+  # since forgepi's join, reused (the secret keeps its forgepi name).
+  forgebeeMeshIp = "100.94.200.1";
+  forgebeeKeyPath = config.sops.secrets.forgepi_backup_ssh_key.path;
 
   # Which systemd unit(s) hold <svc> RUNNING on this box, in BOTH service dialects
   # (ADR-0080 rule 4): a lane-1 service is one `container@<svc>`, a lane-2 service is
@@ -64,7 +67,7 @@ let
   # An msa2-resident job (one with msa2Paths) must name a service THIS host actually
   # runs, in one dialect or the other — otherwise `serviceUnitsFor` silently resolves to
   # a pod unit that does not exist and the tolerant branch calls a live tree cold.
-  # Jobs with no msa2Paths are resident elsewhere (`forge` snapshots forgepi-side, which
+  # Jobs with no msa2Paths are resident elsewhere (`forge` snapshots forgebee-side, which
   # does its own stop/start — ADR-0070 §10) and are exempt by construction.
   #
   # This is the guard, not the comment above it: jellyfin, ntfy and matrix all hold a job
@@ -91,15 +94,15 @@ let
           -o ConnectTimeout=20 -o ServerAliveInterval=60 -o ServerAliveCountMax=240 \
           kopiatrigger@${nasMeshIp} "${svc}" || rc=1
       '';
-      # The forge Pi's snapshots ride the exact nas idiom: forced command, --wait,
-      # keepalive. The pod stop/start half lives forgepi-SIDE (the pod is local there;
-      # ADR-0070 §10) — msa2 only triggers and waits. For a forgepi-only service this
-      # unit's pod loop no-ops by the existing absent-unit tolerance.
-      forgepiTrigger = lib.optionalString (job.forgepiPaths or [ ] != [ ]) ''
-        echo "==> triggering forgepi-resident snapshot for ${svc}"
-        ssh -i ${forgepiKeyPath} -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+      # The forge's snapshots ride the exact nas idiom: forced command, --wait, keepalive.
+      # The pod stop/start half lives forgebee-SIDE (the pod is local there; ADR-0070 §10)
+      # — msa2 only triggers and waits. For a forgebee-only service this unit's pod loop
+      # no-ops by the existing absent-unit tolerance.
+      forgebeeTrigger = lib.optionalString (job.forgebeePaths or [ ] != [ ]) ''
+        echo "==> triggering forgebee-resident snapshot for ${svc}"
+        ssh -i ${forgebeeKeyPath} -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
           -o ConnectTimeout=20 -o ServerAliveInterval=60 -o ServerAliveCountMax=240 \
-          kopiatrigger@${forgepiMeshIp} "${svc}" || rc=1
+          kopiatrigger@${forgebeeMeshIp} "${svc}" || rc=1
       '';
     in
     lib.nameValuePair "kopia-backup-${svc}" {
@@ -177,7 +180,7 @@ let
           kopia-mesh snapshot create "$p" || rc=1
         done
         ${nasTrigger}
-        ${forgepiTrigger}
+        ${forgebeeTrigger}
         if [ "$rc" -ne 0 ]; then echo "ERROR: one or more ${svc} snapshots FAILED" >&2; fi
         # Success stamp: the WHOLE job (every msa2 path, and the nas half if any) in one
         # clean window. Failure paths leave the old mtime standing — staleness is the signal.
@@ -241,19 +244,20 @@ in
     publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGOcGcLOYSnGgHTSiHpKplAv5xzsKfaMqV0WdroOC/Ee";
   };
 
-  # Private key for the msa2 -> forgepi snapshot trigger (forced command on the forge Pi,
-  # ADR-0070 §10 — the nas idiom verbatim). host_msa2 decrypts unattended.
+  # Private key for the msa2 -> forge-box snapshot trigger (forced command on forgebee, as on
+  # forgepi before it — ADR-0070 §10, the nas idiom verbatim). host_msa2 decrypts unattended.
   sops.secrets.forgepi_backup_ssh_key = {
     sopsFile = ../../secrets/hosts/msa2-forgepi-backup.yaml;
     key = "ssh_key";
     mode = "0400";
   };
 
-  # forgepi's host key, generated + staged at commissioning (2026-08-07) — the same key
-  # that is its sops age identity. Pinned for the trigger SSH.
-  programs.ssh.knownHosts.forgepi-mesh = {
-    hostNames = [ forgepiMeshIp ];
-    publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGFwmGqHCK9xxE8/Y2SEsCSmCczVtq3CkH+Snz9IIRdh";
+  # forgebee's host key, generated + staged at its install (2026-11-09) — the same key that is
+  # its sops age identity (forgebee repo .sops.yaml `host_forgebee`, which this key converts to
+  # by ssh-to-age, read 2026-11-09). Pinned for the trigger SSH.
+  programs.ssh.knownHosts.forgebee-mesh = {
+    hostNames = [ forgebeeMeshIp ];
+    publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHji4JBAjEN0en70IGb7dRjWXWqWlRW1xCmiHGrD9d7h";
   };
 
   systemd.services = lib.mapAttrs' mkService jobs;
