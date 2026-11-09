@@ -26,7 +26,7 @@ router's own ports, **2x** on a switch port, **3x** on Wi-Fi. Each network is it
 | 22 | admin | switch port 2 | nixsurfer, Daniel's seat | internet; estate networks on the mesh's port; the management LAN |
 | 25, 27, 28 | nas, kopia, msa2 | switch ports 5, 7, 8 | one box each | internet; estate networks on the mesh's port; 28 also `192.168.0.1` udp/161 and `192.168.0.2` tcp/443 (`omada-stats`) |
 | 26 | watchpi | switch port 6 | watchpi's wire `.3` since 2026-10-16 (DHCP) | as 25 |
-| 36 | HouseWiFi | Wi-Fi | buildpi `.2`, forgepi `.3`, nixci `.4` since 2026-10-15; watchpi's standby Wi-Fi `.5` since 2026-10-16; wallpi `.7` — its only carrier, through its USB adapter — since 2026-10-24 (DHCP; its onboard radio, `.6` from 2026-10-16, is off and no key binds it); the power plugs `plug-gear` `.20` and `plug-estate` `.21` since 2026-10-16 (reserved — [The power plugs](#the-power-plugs)) | as 25; never the management LAN |
+| 36 | HouseWiFi | Wi-Fi | buildpi `.2`, forgepi `.3`, nixci `.4` since 2026-10-15; watchpi's standby Wi-Fi `.5` since 2026-10-16; wallpi `.7` — its only carrier, through its USB adapter — since 2026-10-24 (DHCP; its onboard radio, `.6` from 2026-10-16, is off and no key binds it); the power plugs `plug-gear` `.20` and `plug-estate` `.21` since 2026-10-16 (reserved — [The power plugs](#the-power-plugs)); forgebee `.8` since 2026-11-09 (DHCP) | as 25; never the management LAN |
 | 31 | SmartWiFi | Wi-Fi, switch port 4 | the Hue bridge (port 4, since 2026-10-15); the Bambu A1, the Bambu H2D and the HP since 2026-10-16 — the A1 `.3`, the H2D `.5` and the HP `.7` reserved since 2026-10-17 ([The printers](#the-printers)); probepi, the printers' Pi and the only estate box here, since 2026-10-17 (DHCP; ADR-0093) | internet only — no other network, never the management LAN |
 | 30 | GuestWiFi | Wi-Fi | guests — Daniel's and Robin's phones and PCs, Robin's iPad — the Ecovacs vacuum and the GL.iNet travel router, whose cable is wallpi's fallback when its Wi-Fi is broken (out since 2026-10-24) | internet only (a guest network) |
 | 35 | SpareWiFi | none | nothing — its SSID was deleted on 2026-10-16, the network kept unused (Daniel) | internet only (a guest network) |
@@ -314,7 +314,8 @@ token can change the network. During [[lan-topology-rework]] a temporary control
 and the agent's write tool did, each change announced, read back and journaled; both go when
 the rework ends. The controller's web API takes the body its own editor sends, not the shape
 a read returns. Back the controller up before and after a change — its own backup, settings
-only. After the gear's cold start (2026-10-16) every backup asked for that evening sat at 0%;
+only, taken by hand on the controller's page: driven through its API, *"the controller backup …
+is known to fail"* (Daniel, 2026-11-09). After the gear's cold start (2026-10-16) every backup asked for that evening sat at 0%;
 the next day each finished at once again, from the controller's page and through its API, the
 controller up since the cold start (2026-10-17; the cause unread). A device that moves
 networks moves in its own repo when the move is a box's, and one that joins 36 or 31 for good

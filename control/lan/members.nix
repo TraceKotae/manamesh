@@ -18,6 +18,7 @@
     "00-00-5E-00-53-02" = "plug-estate";
     "00-00-5E-00-53-10" = "route36pi"; # the reaper's old board, a Pi 3 B+ (manamesh [[pi-consolidation]])
     "00-00-5E-00-53-14" = "forgebee"; # the Beelink taking the forge over, its CNVi radio's own MAC (manamesh [[beelinks-on-mesh]])
+    "00-00-5E-00-53-13" = "wallbee"; # the Beelink taking the wall and Gatus over, its CNVi radio's own MAC (manamesh [[beelinks-on-mesh]])
   };
   "31" = {
     "00-00-5E-00-53-06" = "bambu-a1";
