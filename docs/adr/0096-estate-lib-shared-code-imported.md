@@ -30,6 +30,8 @@
   Daniel: *"I actually meant the goal of having the same taskboard for manamesh, zaneyos and egdewalk"*.
 - Amended 2026-10-30, in [[one-task-tool]] #6 — **the gate's job image and a lane's `/nix` cache volume move
   here** (the sixth Amendment below). Daniel: *"D1 a)"*.
+- Amended 2026-11-10, in [[nix-http2-off]] — **the Nix settings every estate Nix runs with live here** (the
+  seventh Amendment below). Daniel: *"estate lib"*.
 
 ## Context
 
@@ -289,3 +291,31 @@ theirs. The publisher's half, the timer's state and the receipt's age, moved wit
 publisher's read. A change to the recipe moves every gate at the next press, so estate-lib's gate reads the built
 stream as docker does and refuses an image of store links. msa2's image is built from manamesh's nixpkgs and nixci's
 from nixci's, so between presses the two can differ.
+
+## Amendment 2026-11-10 — the Nix settings every estate Nix runs with
+
+Read in [[nix-http2-off]], before any repo set it: by default Nix sends every download from one host over a single
+HTTP/2 connection, and on the estate's line one connection to cache.nixos.org's Fastly edge runs anywhere from 0.05
+to 7 MB/s. Nix 2.34.9 fetching eight packages got 11.3 MB/s once and 0.5 the next time with HTTP/2, and 10.0 and 9.0
+over eight HTTP/1.1 connections (zaneyos ADR 0016, measured 2026-11-10); the forge gate timed out twice on it that
+evening. msa2, nas, kopia, nixci, forgebee and wallbee all ran the default (`nix config show`, read on each).
+
+**Decision** (Daniel, 2026-11-10: *"estate lib"*). `nix-settings.nix` holds the settings every estate Nix runs with,
+as a NixOS module a system imports, and `gate-image.nix` writes the same settings into the gate's `nix.conf`. It
+holds `http2 = false` alone (*"as recommended"*). A setting that says nothing about any box is code by §2's rule as
+the 2026-10-30 amendment reads it: it holds no address, host name, token or secret. The x86 estate takes it
+(*"as recommended"*): manamesh's three hosts and msa2's edgewalk lane, nixci and its gate image and forgebee from the
+copy, and wallbee. The Pis are leaving, and they take their systems from harmonia, plain HTTP that never spoke
+HTTP/2; nixci's own gate runs the official image on msa2's lane until [[nixci-own-gate-loaded-image]]; and no
+workstation takes it (*"no workstations need it"*) — NixMain sets the same in zaneyos (its ADR 0016).
+
+**Consequences.**
+- A box takes a change to the list when its pin of this repo moves. The switch restarts nix-daemon, whose restart
+  trigger is `nix.conf` (read on msa2), and its socket stays up.
+- Each download from cache.nixos.org gets a connection of its own: up to `max-substitution-jobs` (16) at once, from
+  a pool of `http-connections` (25), both left at their defaults because eight connections already reached the
+  line's speed. A large file still rides one connection, so a bad draw can still slow an update's tail.
+- A box that wants another value says so with `lib.mkForce`. A value the gate image cannot write fails its
+  evaluation, and a setting the box's Nix does not know fails its `nix.conf`'s build.
+- No automatic failure signal: a regression looks like a slow download. The check during a substitution, as root,
+  is `ss -tnp state established '( dport = :443 )'` — several of nix-daemon's connections, not one.

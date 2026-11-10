@@ -1,4 +1,4 @@
-{ config, pkgs, lib, ... }:
+{ config, pkgs, lib, estate-lib, ... }:
 # Baseline shared by every manamesh host: boot, key-only SSH, Nix flakes, basics.
 # Per-host hardware/hostname live in hosts/<host>/; service pods come from
 # modules/service-pod.nix. (Entry is the daniel@mainpc SSH key; NetBird is layered
@@ -112,6 +112,10 @@
   ];
 
   nix.settings.experimental-features = [ "nix-command" "flakes" ];
+  # The settings every estate Nix runs with, one copy in estate-lib (ADR-0096's amendment of
+  # 2026-11-10, [[nix-http2-off]]): HTTP/2 off, so each download from cache.nixos.org gets a
+  # connection of its own instead of all of them waiting behind one that can crawl.
+  imports = [ "${estate-lib}/nix-settings.nix" ];
   environment.systemPackages = with pkgs; [ git vim ];
   time.timeZone = "Europe/Berlin";
   system.stateVersion = "25.11";
