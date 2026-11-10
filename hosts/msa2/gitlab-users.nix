@@ -122,7 +122,8 @@ let
     ]
     # forgebee's repo lives here as well — the box that hosts the forge since 2026-11-09 — and the same
     # poke wakes its self-update the moment `main` moves ([[forgebee-updates-itself]]). One hook, not
-    # forgepi's two: an x86 box builds its own system, as nixci does, so no builder is told.
+    # forgepi's two: no builder is told — forgebee builds its own system, and whether msa2 builds it
+    # ahead, as it does nixci's, is [[forgebee-on-harmonia]]'s.
     ++ [
       { project = "manamesh/forgebee"; url = "https://ntfy.manamesh.org/forgebee-deploy"; events = [ "push" ]; branch = "main"; body = push; }
     ];

@@ -89,7 +89,7 @@ holds to one commit with the rest ([ADR-0096](docs/adr/0096-estate-lib-shared-co
 | **nas** | ZFS mirror + NFS server; serves `/tank` over the mesh |
 | **kopia** | ZFS mirror holding the ECC-protected Kopia backup repo; wakes on a schedule |
 | **wallpi** (own repo: `architecture/wallpi`) | Pi 5 kiosk driving the wall display (ADR-0062); Pi-lane consumer |
-| **forgebee** (own repo: `manamesh/forgebee` on msa2's GitLab) | Beelink MINI-S13 (x86, nixci's mold) hosting the forge — GitLab EE at `forge.manamesh.org` (ADR-0070) — since 2026-11-09, moved from forgepi with its data and its mesh address ([[forge-on-beelink]]); not yet in the press ([[forgebee-in-the-press]]) |
+| **forgebee** (own repo: `manamesh/forgebee` on msa2's GitLab) | Beelink MINI-S13 (x86, nixci's mold) hosting the forge — GitLab EE at `forge.manamesh.org` (ADR-0070) — since 2026-11-09, moved from forgepi with its data and its mesh address ([[forge-on-beelink]]); takes every merge to its repo by itself within seconds, woken through ntfy, and refuses a landing that moves its GitLab ([[forgebee-updates-itself]]); not yet in the press ([[forgebee-in-the-press]]) |
 | **wallbee** (own repo: `architecture/wallbee`) | Beelink MINI-S13 for the wall and, later, Gatus — on the mesh, no service yet ([[pi-consolidation]]) |
 | **forgepi** (own repo: `manamesh/forgepi` on msa2's GitLab) | Pi 5 that hosted the forge until 2026-11-09; hosts nothing, stays up in the Pi lane until its retirement |
 | **watchpi** (`control/`, own repo: `architecture/watchpi`) | always-on Pi 3 — applies the mesh Terraform and runs Gatus, the outside observer (ADR-0076); Pi-lane consumer |
