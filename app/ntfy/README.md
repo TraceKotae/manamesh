@@ -62,7 +62,7 @@ not the IP — the wildcard cert is for the name) → subscribe to **`manamesh-a
 (Gatus down/resolved + the games reaper's stop announcements) and, since 2026-09-01,
 **`manamesh-update`** (the press's run verdicts). **No login** (mesh-gated). Every other
 topic (`manamesh-deploy`, `manamesh-builders`, `manamesh-ci-poke`, `manamesh-pibuilder`,
-`obsidianai-scan`, `silverbullet-sync`, `<pi>-deploy`) is machine-to-machine — not for the phone. **A poke's
+`obsidianai-scan`, `silverbullet-sync`, `<box>-deploy` for wallpi, forgepi and forgebee) is machine-to-machine — not for the phone. **A poke's
 message says nothing of what fired it**: every webhook that publishes one is declared with a fixed body,
 `{"poke":"push"}` or `{"poke":"ci"}` (`hosts/msa2/gitlab-users.nix` for msa2's GitLab, forgepi's
 `modules/forge-users.nix` for the forge; [[poke-hooks-publish-payload]], 2026-10-12), and a hand poke is

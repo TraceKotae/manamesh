@@ -106,3 +106,22 @@ for him: *"b"* — the box's own one try, not a plain reboot.
 - **Still open, for the boxes that join next:** the forge's Beelink goes last, after round 2, which
   runs in a unit of its own — a station there, built in [[forge-on-beelink]].
 
+
+## Amendment 2026-11-10 — the move into the order, re-planned
+
+Daniel's call in [[forge-beelink]] #4's session, on the agent's proposals for how forgebee joins:
+*"1. Retire the pis by migrating their services to the beelinks like we did for the forge. 2. Remove
+the pis from the press 3. Design the press 4. Build the press"* — accepting that no press runs until
+then: *"provided i dont care about updates arriving a bit later, even if its 14d for example"*.
+
+- **Decision 6 is replaced.** The forge's Beelink does not join the order from its first day, and round
+  2 is not kept for the Pis until buildpi retires: the Pis' jobs move to the Beelinks and the Pis leave
+  the press ([[pi-round-retired]]), then the press is designed again for the boxes that remain and built
+  ([[press-after-the-pis]]), forgebee in it ([[forgebee-in-the-press]]).
+- **No press runs meanwhile.** The rule is Daniel's, in prose: *"Im the only one pressing. in prose is
+  enough."*
+- **The station the 2026-11-08 amendment left open — the forge after round 2 — is not built.** Where the
+  forge goes in the order is the design session's (Daniel: *"lets queue a proper design session for the
+  press of the future"*).
+- Until then forgebee takes every merge to its own repo by itself, woken through ntfy as msa2 is, and
+  refuses a merge that moves its GitLab ([[forgebee-updates-itself]]).

@@ -119,6 +119,12 @@ let
     ++ [
       { project = "manamesh/forgepi"; url = "https://ntfy.manamesh.org/forgepi-deploy"; events = [ "push" ]; branch = "main"; body = push; }
       { project = "manamesh/forgepi"; url = "https://ntfy.manamesh.org/manamesh-builders"; events = [ "push" ]; branch = "main"; body = push; }
+    ]
+    # forgebee's repo lives here as well — the box that hosts the forge since 2026-11-09 — and the same
+    # poke wakes its self-update the moment `main` moves ([[forgebee-updates-itself]]). One hook, not
+    # forgepi's two: an x86 box builds its own system, as nixci does, so no builder is told.
+    ++ [
+      { project = "manamesh/forgebee"; url = "https://ntfy.manamesh.org/forgebee-deploy"; events = [ "push" ]; branch = "main"; body = push; }
     ];
 
   # The twins' group ([[silverbullet-twins-own-group]]; ADR-0092 amended 2026-10-13): where the

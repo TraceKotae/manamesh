@@ -27,6 +27,14 @@ pin-bot) retired 2026-08-18 per ADR-0073. Being days behind between presses is a
 gitlab-class path-ruled services needing more care rather than less. Read every "days
 behind" number below as a gap, not as a settled choice.
 
+**No press runs until the press is built again (Daniel, 2026-11-10).** The forge moved to forgebee on
+2026-11-09, and the press does not land that box: it reads the forge's GitLab from forgepi's repo and
+never stages forgebee. Daniel's order is to move the Pis' jobs to the Beelinks, take the Pis out of the
+press, then design and build it again for the boxes that remain ([[press-after-the-pis]], ADR-0101's
+2026-11-10 amendment); updates wait meanwhile — *"even if its 14d for example"*. The rule is prose,
+not machinery: *"Im the only one pressing."* forgebee takes merges to its own repo by itself meanwhile
+([[forgebee-updates-itself]]).
+
 **Moved by hand, each by decision** — the list CLAUDE.md points at:
 
 - **minecraft** — no automated bumps of any kind

@@ -145,7 +145,7 @@ EVENT=$(python3 -c 'import json; print(json.dumps({"object_kind": "push", "proje
 up rule
 say
 say "== 1. a poke topic takes a poke and nothing larger"
-for t in manamesh-deploy manamesh-ci-poke wallpi-deploy forgepi-deploy manamesh-builders manamesh-pibuilder obsidianai-scan silverbullet-sync a-topic-nobody-listed; do
+for t in manamesh-deploy manamesh-ci-poke wallpi-deploy forgepi-deploy forgebee-deploy manamesh-builders manamesh-pibuilder obsidianai-scan silverbullet-sync a-topic-nobody-listed; do
   expect 200 15 "$t" "$t: a poke of 15 bytes" -d "$POKE" "$FRONT/$t"
   expect 413 15 "$t" "$t: 2000 bytes" --data-binary @"$d/b2000" "$FRONT/$t"
 done

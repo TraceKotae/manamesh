@@ -355,6 +355,11 @@ resource "netbird_group" "srv_acc_gitlab" {
     # read-only deploy token (ADR-0070 §4: msa2 gates the forge Pi's config; this
     # grant is that sentence's mesh half). Post-enrollment append, same lesson.
     data.netbird_peer.forgepi.id,
+    # forgebee's self-update, the same grant for the box that hosts the forge since 2026-11-09: it
+    # pulls manamesh/forgebee from msa2's GitLab over a read-only deploy token, and its flake reads
+    # estate-lib's copy there (ADR-0070 §4, ADR-0096; [[forgebee-updates-itself]]). Post-enrollment
+    # append, same lesson.
+    data.netbird_peer.forgebee.id,
     # nixci's forgepi-project runner long-polls msa2's GitLab for the forgepi repo's
     # gate jobs (ADR-0070 §4/§5 as revised 2026-08-08: architecture gates on nixci,
     # including the one architecture repo hosted HERE). Peers-managed append.
@@ -1041,9 +1046,10 @@ resource "netbird_group" "srv_acc_ntfy" {
     data.netbird_peer.msa2.id,       # poke subscriber (deploy-event-poke)
     data.netbird_peer.kopia.id,      # poke subscriber — sleeps through pokes, converges on wake
     data.netbird_peer.forge.id,      # the POKE PUBLISHER: the forge webhook on `deploy` pushes + ci-poke pipeline/job events + wallpi-deploy pushes ([[pi-deploy-poke]])
-    data.netbird_peer.gitlab.id,     # CI-poke publisher: pipeline/job webhooks on the mirror + edgewalk ([[hub-ci-poke]]) + forgepi-deploy pushes ([[pi-deploy-poke]])
+    data.netbird_peer.gitlab.id,     # CI-poke publisher: pipeline/job webhooks on the mirror + edgewalk ([[hub-ci-poke]]) + forgepi-deploy and forgebee-deploy pushes ([[pi-deploy-poke]], [[forgebee-updates-itself]])
     data.netbird_peer.wallpi.id,     # poke subscriber (2026-08-18, [[pi-deploy-poke]]): its update-poke unit listens on wallpi-deploy
     data.netbird_peer.forgepi.id,    # poke subscriber, same — listens on forgepi-deploy
+    data.netbird_peer.forgebee.id,   # poke subscriber (2026-11-10, [[forgebee-updates-itself]]): its self-update's poke listens on forgebee-deploy
     data.netbird_peer.obsidianai.id, # poke SUBSCRIBER (2026-08-27, [[recording-pipeline-pokes]]): its recording scanner listens on obsidianai-scan; the content repos' push-to-main hooks on msa2's GitLab (gitlab-users.nix) publish it
     data.netbird_peer.buildpi.id,    # Pi-lane orchestrator (2026-08-21, ADR-0078): SUBSCRIBES manamesh-builders (build trigger) and PUBLISHES manamesh-pibuilder (msa2's fetch poke) — reverses the 2026-08-21-morning "no ntfy membership" call, deliberately: the orchestrator is the summoned-not-polled shape that call preserved
     # poke SUBSCRIBER ([[silverbullet-sync]], ADR-0092): its worker holds the silverbullet-sync
