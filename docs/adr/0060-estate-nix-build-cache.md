@@ -22,6 +22,11 @@
   box only downloads): a dead msa2 or buildpi pauses Pi updates, never running systems —
   break-glass is the retained on-box lane, by hand. The x86 fleet keeps invariant 1
   verbatim; msa2 stays the sole signer and writer.
+- Amended by: [ADR-0102](0102-the-press-in-three-parts.md) (2026-11-11) — **every x86 box and
+  every gate takes from the cache.** Each asks harmonia first and cache.nixos.org second, on
+  cache.nixos.org's key alone, so invariants 1 and 2 stand as written and msa2 stays the sole
+  signer; the cache mirrors what cache.nixos.org serves (ADR-0074's decision 1, replaced). A
+  design, not yet built. The laptops' lane is unchanged.
 
 ## Context
 

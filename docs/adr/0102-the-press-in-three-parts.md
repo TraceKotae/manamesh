@@ -1,0 +1,209 @@
+# 102. The press in three parts, and msa2's store feeds every box and gate
+
+- Status: Accepted — Daniel's calls of 2026-11-10 and 2026-11-11, in [[pi-consolidation]]'s design
+  session (#12): *"1. Download and build 2. Stage on all devices for reboot 3. Stop the services;
+  backup and reboot each box"*; *"Part 1 does not touch any other repos, everything stays on msa2"*;
+  *"Download while staging is the better model in my mind"*; *"All boxes, every time"*; *"closing
+  main would be preferrable"*. A design, not yet built: no press runs until it is
+  ([[press-after-the-pis]], [[harmonia-store]]; ADR-0101's amendment of 2026-11-10).
+- Date: 2026-11-11
+- Deciders: Daniel
+- Amends: [0073](0073-service-shapes-nix-native.md) (the press's routine),
+  [0101](0101-one-press-one-order.md) (the order is the x86 boxes'; the forge's snapshot; the freeze),
+  [0060](0060-estate-nix-build-cache.md) (who takes from the cache),
+  [0074](0074-aarch64-builder-and-cache.md) (decision 1: the estate mirrors)
+- Anchors: [0068](0068-container-lan-default-deny.md) (every path between boxes is a mesh policy),
+  [0070](0070-self-hosted-forge-for-architecture-repos.md) (no box gates what controls it),
+  [0011](0011-backups-kopia.md) (the backups),
+  [0021](0021-reboot-required-updates-orchestration.md) (a bad boot, and what gates the timer),
+  [0096](0096-estate-lib-shared-code-imported.md) (the Nix settings the repos share)
+
+## Context
+
+The press is rebuilt once the Pis have left it (ADR-0101's amendment of 2026-11-10). Daniel set the
+frame for its design: the x86 boxes alone — msa2, nas, kopia, nixci, forgebee, wallbee — *"we ignore
+the pis for now, we build the press for the x86, the pis are an afterthought"*; the half of the press
+that decides what moves *"is on the table too"*; the network is taken as it stands; and an automatic
+cadence is the aim. Read and measured for it, 2026-11-10 and 2026-11-11:
+
+- **The same bytes cross the internet several times in one press.** msa2 fetches the moved images
+  when it resolves; nixci's gate fetches them again and builds all three systems into a volume
+  nothing is served from ([[gate-heavy-derivations]]); then msa2, nas and kopia each fetch and build
+  their own system — msa2 built 2,035 derivations itself while it staged an eleven-day move
+  ([[host-nix-scheduler-memory]]). No flake host names a substituter, and nixci's own gate and
+  forgebee's start every run on an empty store. On 2026-11-10 one 47.5 MB file took 20 and 25
+  minutes from cache.nixos.org ([[harmonia-store]]).
+- **msa2 already holds most of every other box's system.** Of nas's running system, 1.69 GiB, its
+  store lacks 84 MiB; of kopia's, 1.68 GiB, it lacks 70 MiB; and 767 of the 953 paths of nixci's system
+  are in msa2's own. What is missing is each box's own glue: its units, its configuration files and
+  the system that ties them together. Daniel: *"all of our x86 boxes should be strong enough to build
+  that glue with ease."*
+- **harmonia reaches few.** Its group, `srv_acc_nixcache`, holds nixci, the Pis, nixsurfer and
+  NixMain, and the press never starts the cache's builder.
+- **What a box has to trust.** harmonia serves a package that came from cache.nixos.org with
+  cache.nixos.org's signature beside msa2's, and an image or a source tree is named by its own
+  content. Tested with a store that trusts cache.nixos.org's key alone: it took an upstream package
+  and a source tree from harmonia, and refused a path msa2 had built.
+- **The network.** msa2, nas and kopia are wired, and msa2 reads the NAS at 92 to 107 MB/s over the
+  mesh (`hosts/msa2/dgpu.md`). nixci, forgebee and wallbee are on Wi-Fi behind a trunk that negotiates
+  100 Mbit/s (`control/lan/README.md`): harmonia gave nixci 11 MB/s, and it sends uncompressed.
+  ADR-0074 kept the estate from mirroring cache.nixos.org because its peers were relayed; since
+  2026-10-15 the direct lane reaches every estate network
+  ([ADR-0004](0004-all-mesh-connectivity.md)).
+- **Today's press** is one file of 11,154 lines run as three units: one resumes after msa2's own
+  reboot, one lands the Pis. It names msa2, nas and kopia in its code, and forgebee and wallbee
+  nowhere.
+
+## Decision
+
+1. **A press has three parts** — Daniel's split.
+
+   | Part | Where | What it does | What it leaves behind |
+   |---|---|---|---|
+   | 1 · Download and build | msa2 alone | decides what moves, downloads it, and builds each box's system once as a rehearsal | a fuller store on msa2 |
+   | 2 · Stage | the repos and every box | the merge requests and their gates, the merge, then each box downloads from msa2, builds its own glue and sets the system for its next boot | the update merged, every box staged |
+   | 3 · Stop, back up, reboot | every box, in order | msa2's services stop, the snapshots are taken, and the boxes reboot one at a time, each read back on what it staged | every box running the update |
+
+   - **Part 1 reads the other repos and writes to none.** Its product is the packages. To know which
+     packages a box needs, msa2 evaluates that box's configuration, and the simplest way to fetch
+     exactly those is to build the box's system there once. That rehearsal's glue is never shipped
+     (*"just the packages where glue is handled by the boxes"*). It is also the first place a box
+     whose system would not build can show, since the gates of the boxes' own repos only evaluate.
+     The rehearsal is the agent's proposal; Daniel: *"ok"*.
+   - **Part 2 downloads while it stages** (*"Download while staging is the better model in my
+     mind"*). A box learns of the merge as it does today, by its poke or its timer; the press does
+     not start a box's staging itself. The hosts drop pokes from 03:00 to 06:00 UTC and take no timed
+     pull between 02:30 and 06:00, so the press declines to start part 2 when those hours are too
+     near (*"we can just decline to start the press"*).
+   - **Part 3 means a reboot** (*"a press (Part 3) means a reboot"*): all six boxes, every time
+     (*"All boxes, every time"*), whether or not a box's system changed.
+
+   As in ADR-0101, every repo is gated and merged and every box staged before any box reboots.
+
+2. **msa2's store feeds every box and every gate.** Each of the other five boxes, and the Nix of
+   every gate, asks harmonia first and cache.nixos.org second.
+   - **No box loses its own way to build.** With msa2 away a box fetches from cache.nixos.org as it
+     does today, so ADR-0060's first two invariants stand as written. Asked whether a box's update
+     may depend on msa2, Daniel: *"yes it may"*; the design does not use it.
+   - **No new trust.** No box and no gate needs another key than cache.nixos.org's. That key covers
+     every package, image and source msa2 holds, and leaves out what msa2 built itself: each box
+     builds its own glue, and a gate's verdict never rests on a build of msa2's (ADR-0073's rule 10).
+   - **The estate mirrors.** ADR-0074's decision 1 is replaced: its ground was relayed peers, and a
+     mirrored package is still cache.nixos.org's to vouch for.
+   - **Each reaches it over the mesh, by policy** (ADR-0068): nas, kopia, forgebee and wallbee join
+     the cache's group; nixci's two gate lanes take through nixci's own grant; msa2's own lane takes
+     through its runner's forwarder and one policy, as it reaches claude. Every gate lane keeps a
+     `/nix` volume beside harmonia. The agent's proposal; Daniel: *"ok"*.
+
+3. **The wall chooses how far a press runs** — to part 1, 2 or 3 (*"on the wall I should also be able
+   to select until which stage I want to run the press"*). A run does what is missing up to that part
+   and stops, and a later press goes on from where the estate stands.
+
+4. **From the merge until part 3 ends the repos are frozen, and the press closes `main`.** A box
+   stages whatever its repo's `main` holds, so a merge after the press's own would be staged on top
+   of it and could not go live before the reboot, and one landing during part 3 could change what a
+   box boots after the press has read it. The freeze starts at the merge, not at the start of part 2:
+   while the gates run, a merge by hand only makes the press rebase and gate again. For that span the
+   press closes `main` to merges on the four repos (*"closing main would be preferrable"*), and opens
+   it when the last box is back.
+
+5. **The order is the x86 boxes', and the forge is last.** nas, kopia, msa2 — the estate green on
+   Gatus — then nixci, wallbee, forgebee: ADR-0101's order without the routers, wallbee being the
+   watch-tower once Gatus has moved there ([[watchtower-on-beelink]]). The forge stays up until its
+   own turn, and the forge box's own reboot unit stops it and takes its snapshot right before the box
+   goes down. The agent's proposal; Daniel: *"ok"*.
+
+6. **Each GitLab has the same door.** Its migrations have finished before its box may stage, and its
+   snapshot is taken right before the reboot that migrates: by part 3's backups for msa2's GitLab, by
+   the forge box's reboot unit for the forge. The agent's proposal; Daniel: *"ok"*.
+
+7. **A box that falls back, or does not come back, holds the press.** The order stops there, as
+   ADR-0101 has it, and no press starts again until Daniel lifts the hold; the next night does not
+   try again (*"as recommended"*).
+
+8. **Part 3 takes its own snapshots, and the nightly backups stay** for as long as the press does not
+   run every night. If it comes to run every night, the old routine is switched off and the backups
+   are the press's (*"once we setup the press to run daily we will disable the old backup routine
+   and its a part of the press"*).
+
+9. **The cadence is not set.** *"cadence is not set in stone. "Every night" is just my current
+   thinking. Perhaps we settle on every 3 days or every 7 days."* Part 1 runs on a timer from the
+   day it is built — daily, in that thinking — since it touches nothing. Parts 2 and 3 are started
+   from the wall until a bad boot falls back by itself: boot counting, which gates the timer and not
+   the button (ADR-0073, ADR-0021). After that they run on a timer. A row turns red when updates
+   existed and three nights passed without one being activated; the number is sized again with the
+   cadence. The timers and the row are the agent's proposal; Daniel: *"ok"*.
+
+10. **The first run is proven in steps**, so that a failure says which: part 1 alone by day, as often
+    as it takes; then an empty landing, which moves nothing, through parts 2 and 3; then everything
+    that moved during the wait, with GitLab held by name; then the GitLab hop. The agent's proposal;
+    Daniel: *"ok"*.
+
+11. **What moves keeps its rules.** The resolve half was on the table and keeps what `update-guide.md`
+    describes: what the press moves, how far, and that an unreadable input holds one subject by name.
+    ADR-0073's rule that every repo takes one nixpkgs revision stands; today's press updates each
+    repo's lock by itself, and the rebuilt one holds them to one. Decision 10 needs GitLab held by
+    name by hand: a recipe and an image line can be held so today, GitLab's picker cannot.
+
+## Consequences
+
+- **What a press costs.** All six boxes reboot at every press, and msa2's services are down together
+  while the snapshots and msa2's reboot run: about a quarter of an hour, by the last presses' ladders
+  ([[press-timer]]).
+- **After part 2 the estate is in between.** The update is merged and staged: the way back is a
+  revert, not a button; `main` is closed; and any reboot, a power cut included, boots the update
+  without its backups. Running to part 2 and stopping there is meant to be short.
+- **A box that fails to download while it stages leaves the estate half staged**, until part 3 can
+  run or the update is reverted. Daniel took that over the boxes downloading in part 1.
+- **A held press keeps `main` closed.** Lifting the hold opens it, so a fix can merge only after
+  that.
+- **The Wi-Fi boxes gain steadiness, not speed.** 11 MB/s of uncompressed data is less than
+  cache.nixos.org gives on a good night, and several times what it gave on 2026-11-10.
+- **nixci still builds all three systems for its verdict.** It fetches each press's packages from
+  msa2 and compiles again what msa2 compiled itself ([[gate-heavy-derivations]]).
+- **Replaced:** Daniel's call of 2026-08-08, recorded in nixci's `modules/forge-runners.nix`, that
+  left the estate's cache out of the gate; and, once that lane is built, ADR-0096's sentence that
+  msa2's forwarder carries claude alone.
+- **Unproven, each the build's to prove before anything relies on it:**
+  - a gate job on nixci reaching harmonia — the grant covers nixci, and no job has asked;
+  - harmonia's speed on the wire to nas and kopia;
+  - whether the forge, on GitLab's free tier, lets a token change who may merge to `main`. If it
+    does not, a gate job that fails while the press holds its freeze closes `main` on the
+    fast-forward repos, which forgebee's is not;
+  - whether any box needs a package that only msa2 builds.
+- **Not decided here:**
+  - the cadence and the hours;
+  - what a press that runs every night does about the backups on a night it is held or has nothing
+    to activate;
+  - whether nixci keeps the trust in msa2's signature it has had since 2026-07-31, and its pre-built
+    system with it;
+  - the Pi 3 routers, whose footing is open ([[pi3-without-buildpi]]), and the laptops' lane, which
+    stays as it is;
+  - how the press is built inside, which is the build's. The agent proposed jobs that read where the
+    estate stands each time they run, in place of the unit that resumes after msa2's reboot.
+
+## Alternatives considered
+
+- **Two jobs, the second in the backup window** — the agent's first proposal: one job that resolved,
+  built, gated, merged and staged in the late evening, and one that rebooted at night. Not taken for
+  Daniel's three parts: it staged hours ahead and needed a merge deadline to do so.
+- **The boxes downloading in part 1**, each building from the press's branch before anything merged
+  — the agent's reading of "download and build". Not taken: *"Download while staging is the better
+  model in my mind."*
+- **msa2 building each box's whole system, and the boxes trusting its signature** — the agent's
+  wording. Not taken: msa2's product is the packages.
+- **The merge requests and gates in part 1** — the agent's table. Not taken: *"Part 1 does not touch
+  any other repos, everything stays on msa2."*
+- **The press asking each box to stage over its lane**, because a poke lost near the quiet hours
+  costs the night. Not taken: *"not an issue, we can just decline to start the press."*
+- **Part 3 refusing to start while a box's stage is not its repo's `main`, with `main` left open** —
+  the agent's pick for holding the freeze. Not taken: *"closing main would be preferrable."*
+- **Rebooting only the boxes whose system changed.** Not taken: *"All boxes, every time."*
+- **Trying again the next night after a fall-back.** Not taken (decision 7).
+- **Pins kept in data files**, which the resolver would write whole instead of editing Nix source —
+  the agent's proposal, withdrawn on Daniel's question which gap it would close: none on record,
+  since the gate builds every moved recipe and a bad write cannot land.
+- **Moving the press to the box that reboots last.** msa2 was chosen as that box on 2026-08-17
+  ([[update-one-press]]), and the forge is last now. Weighed by the agent and not proposed: msa2
+  holds the store, the services, the backups and the lanes, and the forge's box would hold a way into
+  every other.

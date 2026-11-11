@@ -19,6 +19,12 @@
 - Amended by: [0099](0099-pi5s-leave-their-vendor.md) (2026-11-07) — **decision 6's exit is taken, by the
   estate's own route rather than NixOS's**: the Pi 5s move to nixpkgs' kernel with a loader of the
   estate's, so decision 3's trust in the vendor's cache retires with nvmd.
+- Amended by: [0102](0102-the-press-in-three-parts.md) (2026-11-11) — **decision 1 is replaced: the
+  estate mirrors.** Its ground was relayed peers, and since 2026-10-15 the direct lane reaches every
+  estate network (ADR-0004). What harmonia serves from cache.nixos.org keeps cache.nixos.org's
+  signature beside msa2's (tested 2026-11-11 with a store that trusts that key alone), so a
+  mirrored package is still upstream's to vouch for — which answers the entry under *Rejected, with
+  reasons* below. A design, not yet built.
 - **RELEASED: 2026-08-22 03:04Z — the decision-5 release proof ran.** wallpi landed
   nixpkgs 5880666 (the exact rev the probe HELD both Pis on, 2026-08-21 08:42Z
   receipt) entirely through the lane: buildpi built the rev's system (the perturbed

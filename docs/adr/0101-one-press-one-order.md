@@ -12,6 +12,10 @@
 - Anchors: [0021](0021-reboot-required-updates-orchestration.md) (the staged boot),
   [0070](0070-self-hosted-forge-for-architecture-repos.md) (where each box's repo lives),
   [0096](0096-estate-lib-shared-code-imported.md) (the code the repos share)
+- Amended by: [0102](0102-the-press-in-three-parts.md) (2026-11-11) — the press is designed in
+  three parts for the x86 boxes alone: the order is nas, kopia, msa2, nixci, wallbee, forgebee,
+  the routers left out; the forge box's own reboot unit takes its snapshot at its turn; and the
+  repos are frozen from the merge until the last box is back.
 
 ## Context
 

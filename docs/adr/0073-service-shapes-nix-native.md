@@ -22,6 +22,10 @@
 - Amended by: [ADR-0101](0101-one-press-one-order.md) (2026-11-07) — one press, one order: every box stages at the merge, then
   the press reboots them one at a time — nas, kopia, msa2, nixci, the routers, the watch-tower,
   the forge last — and checks each booted what it staged.
+- Amended by: [ADR-0102](0102-the-press-in-three-parts.md) (2026-11-11) — the press's routine becomes
+  three parts — msa2 downloads and builds, every box stages, then each is backed up and rebooted, all
+  six at every press — and the wall chooses how far a press runs. Rules 10 to 12, one nixpkgs
+  revision for every repo and the timer's gate on boot counting stand. A design, not yet built.
 
 ## Context
 
