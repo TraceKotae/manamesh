@@ -1191,6 +1191,9 @@ resource "netbird_group" "acc_forge" {
 # load-bearing (post-flip, a missing grant would block the deploy that fixes it).
 # rpi5 needed its own membership rather than piggybacking srv_acc_monitor_tcp: that
 # is the Gatus PROBE grant, and the control lane must not ride a monitoring policy.
+# wallbee's host peer (enrolled 2026-11-09, [[beelinks-on-mesh]]), named here for its first
+# peers-managed membership, the last line of the list below.
+data "netbird_peer" "wallbee" { name = "wallbee" }
 resource "netbird_group" "srv_acc_forge" {
   name = "srv_acc_forge"
   peers = sort([
@@ -1206,6 +1209,10 @@ resource "netbird_group" "srv_acc_forge" {
     # through this door like every other puller, over a read-only deploy token of its own
     # ([[applier-on-forge]], ADR-0022). Pre-staged 2026-11-11, alone, before anything used it.
     data.netbird_peer.forgebee.id,
+    # wallbee: its repo, architecture/wallbee, lives on the forge, and the box reads it there once
+    # it updates itself ([[wall-on-watchtower-box]]). Pre-staged 2026-11-11, alone, before anything
+    # uses it — and the first change the applier wrote from forgebee ([[applier-on-forge]]).
+    data.netbird_peer.wallbee.id,
   ])
   lifecycle { create_before_destroy = true }
 }
