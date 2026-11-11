@@ -223,9 +223,9 @@ everything else lands where the placement law puts it (the last rule under "Sess
   materialized backlinks). Placing or moving any doc starts there.
 - `tools/README.md` — the repo's tools, and the commands an agent runs on the estate's
   boxes: what each answers, how it reports, and what it cannot see.
-- `new-service-onboarding.md`, `service-offboarding.md`, `new-user-onboarding.md` — the
-  onboard/offboard guides (`implementation-checklist.md` is the historical build ledger,
-  not live process).
+- `new-service-onboarding.md`, `service-offboarding.md`, `box-offboarding.md`,
+  `new-user-onboarding.md` — the onboard/offboard guides (`implementation-checklist.md` is the
+  historical build ledger, not live process).
 
 ## Repo cautions
 

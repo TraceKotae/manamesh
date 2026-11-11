@@ -166,5 +166,5 @@ craig's build/update deepdive → [`app/craig/update-mechanism.md`](../app/craig
 the Minecraft set → [`app/minecraft/`](../app/minecraft/).
 
 Root-level guides (rule 4's other shelf): `new-service-onboarding.md`,
-`service-offboarding.md`, `new-user-onboarding.md`, `update-guide.md`;
+`service-offboarding.md`, `box-offboarding.md`, `new-user-onboarding.md`, `update-guide.md`;
 `implementation-checklist.md` is the historical build ledger.

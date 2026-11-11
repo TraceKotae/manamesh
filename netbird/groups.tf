@@ -355,11 +355,6 @@ resource "netbird_group" "srv_acc_gitlab" {
     # name `forgepi-gate` from the first of them — long-polls msa2's GitLab for their gate jobs
     # (ADR-0070 §4/§5 as revised 2026-08-08: architecture gates on nixci). Peers-managed append.
     data.netbird_peer.nixci.id,
-    # buildpi's pibuilder cloned manamesh/forgepi here to build its system ahead of the consumer
-    # (ADR-0078; found by the lane's own named error on its first pass, 2026-08-21). forgepi's
-    # target is leaving buildpi's list, and this seat leaves once that has landed
-    # ([[forgepi-retired]]): nothing else of buildpi's reaches msa2's GitLab.
-    data.netbird_peer.buildpi.id,
     # the silverbullet-sync worker — fetches and pushes a vault repo and its SilverBullet twin,
     # git and Git LFS over HTTPS (ADR-0092). Post-enrollment append, the obsidianai lesson above:
     # its key seeds scar_silverbullet_sync alone.
