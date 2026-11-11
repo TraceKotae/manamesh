@@ -56,6 +56,12 @@ for neither.
    at the gate. In another repo, point it at that repo: `--root <its clone>` reads that
    repo's `.sops.yaml` and files the same way (all five box repos, 2026-10-03). Treat any
    extra or missing key it names as re-encrypt before anything else happens.
+7. **A touch has fifteen seconds, and a missed one reads like a wrong key.** A decrypt whose
+   touch does not come ends in `yubikey plugin: Failed to decrypt YubiKey stanza` for the key
+   that is plugged in — beside `Could not open YubiKey` for the one that is not — and exit 128.
+   Nothing is wrong: run it again. When the person is not sitting at the key, say when it will
+   blink and run the decrypt in a loop that stops at the first success (2026-11-11: four
+   windows ran out before one was touched).
 
 ## Editing this repo's secrets
 
