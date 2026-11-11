@@ -122,8 +122,9 @@ let
     ]
     # forgebee's repo lives here as well — the box that hosts the forge since 2026-11-09 — and the same
     # poke wakes its self-update the moment `main` moves ([[forgebee-updates-itself]]). One hook, not
-    # forgepi's two: no builder is told — forgebee builds its own system, and whether msa2 builds it
-    # ahead, as it does nixci's, is [[forgebee-on-harmonia]]'s.
+    # forgepi's two: no builder is told — forgebee builds its own system, and msa2 does not build it
+    # ahead: it takes its packages from harmonia with every box once [[harmonia-store]] is built
+    # (ADR-0102).
     ++ [
       { project = "manamesh/forgebee"; url = "https://ntfy.manamesh.org/forgebee-deploy"; events = [ "push" ]; branch = "main"; body = push; }
     ];
