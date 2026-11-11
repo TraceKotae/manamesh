@@ -1045,11 +1045,12 @@ resource "netbird_group" "srv_acc_ntfy" {
     data.netbird_peer.nas.id,        # pi-watchdog publisher (peer declared in dns.tf) + poke subscriber
     data.netbird_peer.msa2.id,       # poke subscriber (deploy-event-poke)
     data.netbird_peer.kopia.id,      # poke subscriber — sleeps through pokes, converges on wake
-    data.netbird_peer.forge.id,      # the POKE PUBLISHER: the forge webhook on `deploy` pushes + ci-poke pipeline/job events + wallpi-deploy pushes ([[pi-deploy-poke]])
+    data.netbird_peer.forge.id,      # the POKE PUBLISHER: the forge webhook on `deploy` pushes + ci-poke pipeline/job events + wallpi-deploy and wallbee-deploy pushes ([[pi-deploy-poke]], [[wallbee-updates-itself]])
     data.netbird_peer.gitlab.id,     # CI-poke publisher: pipeline/job webhooks on the mirror + edgewalk ([[hub-ci-poke]]) + forgepi-deploy and forgebee-deploy pushes ([[pi-deploy-poke]], [[forgebee-updates-itself]])
     data.netbird_peer.wallpi.id,     # poke subscriber (2026-08-18, [[pi-deploy-poke]]): its update-poke unit listens on wallpi-deploy
     data.netbird_peer.forgepi.id,    # poke subscriber, same — listens on forgepi-deploy
     data.netbird_peer.forgebee.id,   # poke subscriber (2026-11-10, [[forgebee-updates-itself]]): its self-update's poke listens on forgebee-deploy
+    data.netbird_peer.wallbee.id,    # poke subscriber, the same ([[wallbee-updates-itself]]): its self-update's poke listens on wallbee-deploy, which the forge's hook on architecture/wallbee publishes; landed alone and first, so the subscription finds its door open (the peer is declared at srv_acc_forge, below)
     data.netbird_peer.obsidianai.id, # poke SUBSCRIBER (2026-08-27, [[recording-pipeline-pokes]]): its recording scanner listens on obsidianai-scan; the content repos' push-to-main hooks on msa2's GitLab (gitlab-users.nix) publish it
     data.netbird_peer.buildpi.id,    # Pi-lane orchestrator (2026-08-21, ADR-0078): SUBSCRIBES manamesh-builders (build trigger) and PUBLISHES manamesh-pibuilder (msa2's fetch poke) — reverses the 2026-08-21-morning "no ntfy membership" call, deliberately: the orchestrator is the summoned-not-polled shape that call preserved
     # poke SUBSCRIBER ([[silverbullet-sync]], ADR-0092): its worker holds the silverbullet-sync
