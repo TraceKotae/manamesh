@@ -137,8 +137,9 @@ agent's proposal of how it is stopped there, *"2. ok"* (2026-11-11).
   reverted by the next tick. `manamesh-tofu` by hand is not held: it is the operator's own tool.
 - **A hold nobody released is seen.** A Pi that was powered off was conspicuous; a flag is not, and a
   hold left standing stops the mesh from following the repo. `hosts_forgebee` reds on one older than
-  six hours (`applier-held-<N>h`). The six hours are the agent's proposal, a setting of the module
-  (`manamesh.applier.holdBoundHours`).
+  six hours (`applier-held-<N>h`) — the agent's proposal, Daniel the same day: *"6h ok"*. It is a
+  setting of the module (`manamesh.applier.holdBoundHours`), and the signal was fired once on purpose:
+  red on Gatus at 14:08:38Z on a flag aged to seven hours, green five seconds later on its release.
 - **A box with no state refuses.** Against no state a plan reads as "create everything". So on a box
   whose state is missing `manamesh-tofu` runs only the commands that read none, and an enabled applier
   fails its tick by name. That is watchpi since the states left it, and forgebee should they be lost.
