@@ -1202,6 +1202,10 @@ resource "netbird_group" "srv_acc_forge" {
     data.netbird_peer.wallpi.id,  # self-update pulls architecture/wallpi (forge-fleet-repos, 2026-08-08)
     data.netbird_peer.buildpi.id, # self-update pulls architecture/buildpi (ADR-0077; per-project deploy token buildpi-pull)
     data.netbird_peer.probepi.id, # self-update reads architecture/probepi's tip (ADR-0093; per-project deploy token probepi-self-update)
+    # forgebee, the box that hosts the forge: its applier pulls architecture/manamesh's `deploy`
+    # through this door like every other puller, over a read-only deploy token of its own
+    # ([[applier-on-forge]], ADR-0022). Pre-staged 2026-11-11, alone, before anything used it.
+    data.netbird_peer.forgebee.id,
   ])
   lifecycle { create_before_destroy = true }
 }

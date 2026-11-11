@@ -24,6 +24,12 @@ keys:
   # Gatus host; host-key-derived age identity (ADR-0009). Sole Pi recipient since the
   # rpi5 retire (2026-08-20).
   - &watchpi    age1kgmwtv5l52gqjv6w96zv6v377rwmpmtu72g6rl5aju67gnp87ems88ajyn
+  # forgebee — the Beelink that hosts the forge and takes the mesh's Terraform over from
+  # watchpi ([[applier-on-forge]], ADR-0022): its host-key-derived age identity opens the two
+  # token files the applier reads — the two rules that name it below — and nothing else in
+  # this repo. The box's own secrets live in its repo (manamesh/forgebee on msa2's GitLab),
+  # whose .sops.yaml carries this same key; read off the live box before it was written here.
+  - &host_forgebee age1s9m4jrkf0v8skmr8fkfduj8aqywmuwcrt4pk6cauarx847q5g9qq9jqk9s
   # --- container keys (a lane-1 container decrypting its OWN secret, ADR-0080) ---
   # vaultwarden's container identity ([[service-shape-migrate-vaultwarden]]). The estate
   # convention is that a thing needing a secret unattended becomes a RECIPIENT, and an
@@ -224,11 +230,14 @@ creation_rules:
   - path_regex: secrets/cloudflare\.yaml$
     key_groups:
       - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
-  # Cloudflare token for the watch-tower's dns/ tofu (ADR-0023: public mg.manamesh.org email
-  # records). watchpi (IaC runner) + admin set — NOT msa2 (its acme uses cloudflare.yaml above).
+  # Cloudflare token for the dns/ tofu (ADR-0023: public mg.manamesh.org email records): the
+  # applier's box + admin set — NOT msa2 (its acme uses cloudflare.yaml above). The applier moves
+  # from watchpi to forgebee ([[applier-on-forge]]), so both are listed: forgebee joined before it
+  # read anything, and watchpi leaves every file it is in at once, when it retires
+  # ([[watchtower-on-beelink]]; Daniel, 2026-11-11).
   - path_regex: secrets/cloudflare-tofu\.yaml$
     key_groups:
-      - age: [*watchpi, *yubikey1, *yubikey2, *breakglass]
+      - age: [*watchpi, *host_forgebee, *yubikey1, *yubikey2, *breakglass]
   # vaultwarden's container-side secret: decrypted INSIDE the lane-1 container by its own
   # age identity, so the CONTAINER key is the unattended decryptor here and msa2's is not a
   # recipient at all — the point of the shape is that the plaintext never exists on the host.
@@ -387,7 +396,15 @@ creation_rules:
   - path_regex: secrets/(nixmain|nixsurfer)-store\.yaml$
     key_groups:
       - age: [*yubikey1, *yubikey2, *breakglass]
-  # Shared infra (e.g. the NetBird API token) -> the watchpi terraform runner + msa2 + admin set.
+  # NetBird's API token (netbird/README.md, "The API token"): the applier's reconcile and drift
+  # plan read it on forgebee, and Gatus reads it on watchpi for its four mesh rows until Gatus
+  # moves ([[applier-on-forge]], [[watchtower-on-beelink]]). msa2 stays listed as it was under the
+  # catch-all below — it reads nothing here, and taking a key off is a re-key, not this change.
+  # ⚠ Must stay matched above the catch-all, which does not name forgebee.
+  - path_regex: secrets/netbird-token\.yaml$
+    key_groups:
+      - age: [*watchpi, *host_forgebee, *host_msa2, *yubikey1, *yubikey2, *breakglass]
+  # Shared infra that names no rule of its own -> watchpi + msa2 + admin set.
   - path_regex: secrets/.*\.yaml$
     key_groups:
       - age: [*watchpi, *host_msa2, *yubikey1, *yubikey2, *breakglass]
