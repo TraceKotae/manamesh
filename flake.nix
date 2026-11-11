@@ -3190,8 +3190,8 @@
             # gate: `sops-guard` (ciphertext at sops-managed paths) and `private-key-guard`
             # (raw key material anywhere) in ci/forge-gate.yml.
             git config --local core.hooksPath .githooks 2>/dev/null || true
-            # The estate runs TWO GitLabs — forgepi's forge.manamesh.org (this repo's origin,
-            # ADR-0070) and msa2's gitlab.manamesh.org (which hosts manamesh/forgepi). This
+            # The estate runs TWO GitLabs — the forge, forge.manamesh.org (this repo's origin,
+            # ADR-0070), and msa2's gitlab.manamesh.org (which hosts the box repos). This
             # shell exported GITLAB_HOST=forge.manamesh.org from 2026-08-10 to 2026-08-31,
             # when glab ignored the git remote. It no longer does — glab 1.99 resolves the
             # host from the CURRENT REPO's remote — and the export OVERRODE that resolution:

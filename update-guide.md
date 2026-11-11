@@ -61,6 +61,9 @@ Two GitLab EE omnibus pods: `gitlab.manamesh.org` on msa2 and the forge
 (`forge.manamesh.org`) on forgebee — on forgepi until 2026-11-09 ([[forge-on-beelink]]). ⚠ Until
 [[forgebee-in-the-press]] lands, the press still reads and writes the forge's pin in
 `manamesh/forgepi`, which no longer runs it, so no press runs before then (Daniel, 2026-11-09).
+forgepi itself retired on 2026-11-11 ([[forgepi-retired]]): the press's lists, its `5.5-forgepi`
+station and its `update-press` token stay as they are until the press is rebuilt (Daniel,
+2026-11-11), which is why that repo is kept and never deleted.
 Since 2026-08-21 their pins live as **pullImage
 recipes** — `app/gitlab/image.nix` + `app/gitlab-runner/image.nix` here,
 `app/forge/image.nix` in `manamesh/forgepi` — not in compose; the pod loads the
@@ -392,7 +395,7 @@ the receipt names every repo's outcome. First full round ran 2026-08-22
 
 **One estate-lib in every repo** ([[press-runs-itself]] #35, ADR-0096's amendment): every repo
 the press moves imports estate-lib, the code the repos share — the forge's repos from the forge,
-nixci and forgepi from its read-only copy on msa2's GitLab, which the forge's push mirror writes.
+nixci and forgebee from its read-only copy on msa2's GitLab, which the forge's push mirror writes.
 At `2-resolve` each sibling's pin is held to manamesh's: a copy that trails is waited for (up
 to ten minutes, the wait named in the state line) and its input updated again; then every lock
 is compared, and a press whose repos would lock different commits — or one commit with two
@@ -451,7 +454,7 @@ Pi round is still active (one change in flight).
 
 **Which kernel each box runs is [ADR-0097](docs/adr/0097-which-kernel-each-box-runs.md).** msa2 runs
 nixpkgs' newest line (`linuxPackages_latest`), and a press can carry a new line to it a day or two after
-its release. nas, kopia, nixci, watchpi and probepi run nixpkgs' default. wallpi, buildpi and forgepi run
+its release. nas, kopia, nixci, watchpi and probepi run nixpkgs' default. wallpi and buildpi run
 their vendor's `main`, which is an older snapshot of its `develop` that nvmd promotes by hand. A press
 moves all of these with no hand, and the vendor's kernel only moves when nvmd cuts a release. nixci is
 not a wave of the press's ladder: it boots an installed kernel by itself, with one try at it, at the
@@ -481,7 +484,7 @@ NixOS release than the estate's (ADR-0078 §Amendment 2026-08-28 — ADR-0074's 
 tooth); the kernel *version* moves when nvmd bumps it on `main`. watchpi's mainline kernel
 takes effect on the press that moves it.
 
-**Tryboot is live on the three Pi 5s — wallpi, buildpi, forgepi (2026-08-25, ADR-0078
+**Tryboot is live on the Pi 5s — wallpi and buildpi, and forgepi until it retired (2026-08-25, ADR-0078
 §Amendment "tryboot").** On a box with it, `FIRMWARE:/nixos/default/` is the *committed* generation — the last one that
 booted and passed `boot-complete.target` — and a switch writes `tryboot.txt` for the
 new one instead of making it the default. So: a plain `reboot` or a power cycle boots
@@ -544,14 +547,14 @@ wait, no alignment hold.
 - **An unserved rev is a visible defer, never a red on the Pi** — the box logs the
   awaited rev and retries on its tick; the red belongs to the builder.
 - **A merge is built on its poke, and a poked box lands on its poke** (2026-10-23). Every
-  Pi repo's webhook pokes `manamesh-builders` — the forge's repos' are declared in forgepi's
-  `modules/forge-users.nix`, forgepi's own in `hosts/msa2/gitlab-users.nix`; until that day
+  Pi repo's webhook pokes `manamesh-builders` — declared in the forge box's repo, forgebee's
+  `modules/forge-users.nix`; until that day
   watchpi's, buildpi's and probepi's merges waited for buildpi's 15-min tick
   ([[pi-repos-builder-poke]]). A poke that lands while buildpi is mid-pass, or msa2's fetch
   mid-run, gets a pass of its own right after — each listener drops a flag that a systemd
   path unit (`PathExists=`) acts on — where it used to join the run already going and wait
   for the next tick: every press's Pi round lost forgepi's poke that way
-  ([[pi-lane-poke-absorbed]]). And the box's own poke (`wallpi-deploy`, `forgepi-deploy`)
+  ([[pi-lane-poke-absorbed]]). And the box's own poke (`wallpi-deploy`)
   comes from buildpi, in the pass that first says its system is served; msa2's fetch used to
   send it seconds earlier, and the box deferred a whole tick ([[pi-lane-poke-before-served]]).
   probepi, watchpi and buildpi have no topic and land on their own quarter-hour ticks.

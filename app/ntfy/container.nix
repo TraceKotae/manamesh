@@ -95,7 +95,7 @@ let
   # in `pageDoors`, and ntfy never sees it. What it is for is one mistake — a GitLab webhook made by
   # hand, which sends the whole event as its body (commit texts, file names, authors' addresses, 2 to
   # 15 KB) to a topic every peer that reaches ntfy can read for twelve hours. A declared poke is 13 or
-  # 15 bytes (hosts/msa2/gitlab-users.nix, forgepi's modules/forge-users.nix), a hand poke `go`.
+  # 15 bytes (hosts/msa2/gitlab-users.nix, forgebee's modules/forge-users.nix), a hand poke `go`.
   #   * It is default-deny by address: a topic nobody listed here is a poke topic.
   #   * ntfy's own limit is not touched (128K, below): one number for all of ntfy cannot sit between
   #     the press's own pages — 1.8 KB for the completion page of 2026-10-09, cut nowhere — and the

@@ -25,7 +25,7 @@ for neither.
 ## The traps, and the moves that avoid them
 
 1. **`sops` picks `.sops.yaml` by CWD, not by the file's path.** Editing another
-   repo's secrets (nixci, forgepi) from here silently re-encrypts them to THIS repo's
+   repo's secrets (nixci, forgebee) from here silently re-encrypts them to THIS repo's
    recipients, dropping their host key — the box then fails at activation, nothing
    fails earlier. `cd` into the target repo AND pass `--config <path>`.
 2. **The two global flags take opposite positions.** `--config` goes **before** the
@@ -194,7 +194,7 @@ because it decrypts only when it starts. So every reader opens the new files bef
    reconcile opens both on every tick, so after the landing one kicked tick that ends
    `reconcile: complete` is the proof (2026-11-11: both boxes opened the re-keyed files before
    the merge, and the files as they were on main refused forgebee).
-6. **Each box with its own repo** — buildpi, wallpi, watchpi, forgepi and nixci, when
+6. **Each box with its own repo** — buildpi, wallpi, watchpi and nixci, when
    their repo is re-keyed — proves itself the way a flake host does, except that msa2
    builds its system and the box only downloads it. The branch's tree goes to msa2
    (`git archive <branch> | ssh root@msa2 'tar -x -C <dir>'`, so the station evaluates

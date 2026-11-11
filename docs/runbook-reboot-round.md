@@ -147,28 +147,22 @@ contains the 03:05–03:55 backup window, so avoiding it covers both.
 Both found running a real round (flake.lock → kernel 6.18.43→6.18.44 on all three hosts;
 reboots 21:53–21:58 UTC, finalize complete 22:03, ~10 min end to end).
 
-- ⚠ **`hosts_forgepi` reds if the round overlaps a forgepi self-update tick — expected, and
-  it self-heals.** `forgepi-self-update.service` polls **`gitlab.manamesh.org`, which is
-  msa2's** GitLab, every 15 minutes. It already retries for transient unreachability
-  (5 × 30 s, its own comment says "mesh/DNS may still be settling"), but a round takes msa2
-  away for longer than that budget once GitLab's post-boot start is counted — measured
-  ~4 min, against ~2 min of retry. So roughly **one round in five** lands a tick inside the
-  gap, the unit fails, and the host reporter says `1-failed-units`. The next tick clears it
-  with no intervention (2026-08-15: failed 21:58:05, recovered 22:11:10). **Do not nudge
-  it**, and do not read it as a forge outage: the forge is on forgebee (forgepi until
-  2026-11-09) and never goes down in a round — check `deploy_forge-gate-manamesh`, which stays green, before believing deploys
-  are paused. **A press no longer does this** (2026-11-04, [[forgepi-self-update-round-retry]]):
-  it leaves a note on forgepi's repo before its ladder, and the tick defers while the note holds
-  and msa2's GitLab is dark. A hand round like this one writes no note, so here the red stays.
-- ⚠ **`hosts_nixci` reds the same way, and it has NO retry at all** (found 2026-09-06 on the
+- **`hosts_forgepi` used to red here** whenever a round overlapped a forgepi self-update tick,
+  about one round in five: the box took its updates from `gitlab.manamesh.org`, **msa2's**
+  GitLab, which a round takes away for ~4 min. forgepi retired on 2026-11-11 and its row left
+  with it ([[forgepi-retired]]). forgebee, which holds the forge now, takes its updates from the
+  same GitLab; whether a hand round reds `hosts_forgebee` has not been measured. The forge itself
+  never goes down in a round — check `deploy_forge-gate-manamesh`, which stays green, before
+  believing deploys are paused.
+- ⚠ **`hosts_nixci` reds in a hand round, and it had NO retry at all** (found 2026-09-06 on the
   first live `manamesh-safe-stop poweroff`). `nixci-self-update.service` polls
   **`gitlab.manamesh.org` — msa2's GitLab** — every 15 minutes, and its 22:29:30Z tick landed
   14 s into the outage: `Failed to connect to gitlab.manamesh.org:443 after 24 ms`,
-  `status=128`, failed in 73 ms. Where forgepi's unit at least retries 5 × 30 s, nixci's gives
-  up on the first attempt, so it reds on a *shorter* msa2 gap than forgepi does. It cleared on
+  `status=128`, failed in 73 ms. It gave up on the first attempt then, so it reddened on a
+  shorter msa2 gap than forgepi's unit, which retried 5 × 30 s. It cleared on
   its own at the next tick (22:44:08Z, 14 min) with no intervention — **do not nudge it**.
-  Since 2026-11-04 nixci retries 5 × 30 s like forgepi, and a press's absence is announced to it
-  the same way ([[forgepi-self-update-round-retry]]); a hand round writes no note, so a tick inside
+  Since 2026-11-04 nixci retries 5 × 30 s, and a press's absence is announced to it by a note on
+  its repo ([[forgepi-self-update-round-retry]]); a hand round writes no note, so a tick inside
   its ~4 min still reds.
 - ⚠ **`systemctl list-units "manamesh-pod-*" --state=running` reports ZERO on a perfectly
   healthy msa2.** The pod units are oneshot + `RemainAfterExit`, so their healthy state is
@@ -208,7 +202,8 @@ msa2 first and alone, then every other box at once. From an admin station:
 1. `ssh root@msa2 manamesh-safe-stop poweroff`, then wait until msa2 is dark — its port 22 on
    the mesh silent for a minute.
 2. Then the rest at once: `manamesh-safe-stop poweroff` on nas and kopia as root, and
-   `sudo systemctl poweroff` as `daniel@<box>` on nixci and the Pis, which have no safe stop.
+   `sudo systemctl poweroff` as `daniel@<box>` on nixci, forgebee, wallbee and the Pis, which
+   have no safe stop.
 
 Power the hosts back on **storage-first (kopia/nas, then msa2)**; the staged generations
 activate at boot. Each flake host's receipt is in `journalctl -b -1 -u

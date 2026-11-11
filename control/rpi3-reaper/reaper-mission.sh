@@ -29,7 +29,7 @@ LOG="$BOOTFS/reaper-log.txt"
 # Phase-9 design), nixci (CI, ADR-0057; runner is ephemeral, an interrupted job
 # re-queues), wallpi (wall display, ADR-0062 — stateless kiosk), buildpi (native aarch64
 # builder, ADR-0077 — stateless; an interrupted nix build is atomic and simply re-runs),
-# forgepi (the forge, ADR-0070; 480s grace, GitLab omnibus stops slowly), watchpi (the
+# watchpi (the
 # watch-tower, ADR-0076 — no longer dead last: it sees msa2 go and then goes with the
 # wave; total blindness stays the accepted break-glass semantics, Daniel 2026-07-28).
 # Format: name:mesh-ip:dark-deadline-seconds — and modules/safe-stop.nix reads each
@@ -41,7 +41,7 @@ LOG="$BOOTFS/reaper-log.txt"
 # A new host: add it anywhere after msa2 (the hosts aggregate already grants the policy
 # path; watchpi rides its own frd_me_watchpi destination grant instead — the group
 # formerly named frd_me_rpi5, relabeled at the 2026-08-20 retire).
-TARGETS="msa2:100.94.12.253:720 nas:100.94.1.94:480 kopia:100.94.4.51:300 nixci:100.94.167.39:300 wallpi:100.94.250.63:300 buildpi:100.94.82.208:300 forgepi:100.94.239.217:480 watchpi:100.94.182.150:300 probepi:100.94.130.54:300"
+TARGETS="msa2:100.94.12.253:720 nas:100.94.1.94:480 kopia:100.94.4.51:300 nixci:100.94.167.39:300 wallpi:100.94.250.63:300 buildpi:100.94.82.208:300 watchpi:100.94.182.150:300 probepi:100.94.130.54:300"
 
 log() {
   local line

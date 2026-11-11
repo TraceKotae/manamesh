@@ -80,7 +80,7 @@ every run, so removals propagate and hand-edits inside the markers heal themselv
   against `adr/NNNN-*.md` and stay one-way — nothing is ever written into an ADR.
 - **`forbids:` declares a mesh path that must never exist** — an app front door only,
   bare entries naming mesh identities (a `scar_<x>` group, which need not be an app
-  folder here: `forge` is the pod on forgepi). Any policy that joins the two, either
+  folder here: `forge` is the pod on forgebee). Any policy that joins the two, either
   way, is red with the policy as evidence, and membership follows groups computed
   from other groups. One-way like `adr`, never materialized. First use: Authentik
   forbids `gitlab` and `forge` (ADR-0090).
