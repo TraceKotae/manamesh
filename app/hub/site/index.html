@@ -83,6 +83,18 @@
     </a>
   </nav>
 
+  <!-- ═══ the wall's screen — the wall alone, this page alone ═══
+       A button at the rail's foot that switches the wall's screen off, and the cover that
+       is drawn while it is off and takes the touch that wakes it (app.js, "the wall's
+       screen"). Not IN the rail: the rail is the same on every page — check.py compares
+       the copies — and this is home's, where the wall rests. Both start hidden and stay
+       hidden in every browser but the wall's, whose own box answers for its screen. -->
+  <button type="button" class="wallscreen hidden" id="screen-off">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg>
+    <span>screen off</span>
+  </button>
+  <div class="dark hidden" id="dark"></div>
+
   <div class="panel">
 
     <!-- ═══ the band — saturation, at three metres. NEVER MOVES. ═══════════════

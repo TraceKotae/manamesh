@@ -4092,17 +4092,81 @@ async function pollVersion() {
 
 // ---------------------------------------------------------------- the wall marker
 //
-// wallpi's kiosk URL carries `?wall=1`. Home has no idle timer — it IS the resting page
+// The wall's kiosk URL carries `?wall=1`. Home has no idle timer — it IS the resting page
 // the others return to — but it is where the kiosk starts, so this is where the marker
 // gets stashed. sessionStorage, so it survives navigation to /agenda.html within that
 // tab and dies with the session; a desktop viewer never sets it and is never affected.
 //
-// ⭐ NOTHING IN THIS FILE READS IT, and that is not dead code: the one consumer is
-// agenda.js's 60-minute return-home, on a page the wall navigates to from here. It
-// looked write-only for the first time on 2026-08-22, when the quiet window that had
-// been its second reader was removed (see "asking, and not" below).
+// Two readers: agenda.js's 60-minute return-home, on a page the wall navigates to from
+// here, and the wall's screen below — the one thing in this file that only the wall does.
 if (new URLSearchParams(location.search).get("wall") === "1") {
   try { sessionStorage.setItem("wall", "1"); } catch { /* private mode: just skip */ }
+}
+function isWall() {
+  try { return sessionStorage.getItem("wall") === "1"; } catch { return false; }
+}
+
+// ---------------------------------------------------------------- the wall's screen
+//
+// The wall's box runs through the night, so the wall goes dark by the button at the rail's
+// foot and wakes at a touch (ADR-0062's amendment of 2026-11-11). The switch is a small
+// program on the wall's own box — kiosk-screen, on its loopback, which the page's
+// Content-Security-Policy admits by its port (container.nix) and which answers this page's
+// origin alone (architecture/wallbee, README «The wall»). Only the wall asks it: `isWall`
+// gates every line here, so no other viewer's browser is ever sent to its own loopback.
+//
+// ⭐ THE SCREEN'S POWER IS THE BOX'S TO SAY, never this page's to remember — the box wakes
+// its screen by itself at any input, whatever this page believes. `wallScreen` is its last
+// answer and nothing more:
+//   "on"   the button is offered.
+//   "off"  DARK: the cover is drawn, and the page stops asking the estate (shouldPoll) —
+//          a powered-down output does not set `document.hidden`, so nothing else would
+//          tell it. It goes on asking the box, which costs the estate nothing.
+//   null   no answer, an error, or a power the box could not read: the wall as it was
+//          before it had a button — lit as far as the page knows, asking, no button.
+//
+// `wallAsked` holds the estate's polls back until the box has answered once, or failed to:
+// a page that loads while the wall is dark — a new build, a browser that started again —
+// learns that before its first poll, not after it. Off the wall it is true from the start.
+const WALL_SCREEN = "http://127.0.0.1:8734/v1/screen";
+const WALL_SCREEN_EVERY_MS = 3_000;
+let wallScreen = null;
+let wallAsked = !isWall();
+
+function setWallScreen(power) {
+  const was = wallScreen;
+  wallScreen = power === "on" || power === "off" ? power : null;
+  $("screen-off")?.classList.toggle("hidden", wallScreen !== "on");
+  $("dark")?.classList.toggle("hidden", wallScreen !== "off");
+  // Waking must not show a minute of stale panel while an interval runs down.
+  if (was === "off" && wallScreen !== "off") resumePolls();
+}
+
+// One question or one switch, and the box's answer applied — its power as it read it back,
+// after a switch that failed too. No answer within the bound is no answer.
+async function askWallScreen(path = "", method = "GET") {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 2_500);
+  try {
+    const r = await fetch(WALL_SCREEN + path, { method, cache: "no-store", signal: ctl.signal });
+    setWallScreen((await r.json()).power);
+  } catch {
+    setWallScreen(null);
+  } finally {
+    clearTimeout(timer);
+    if (!wallAsked) { wallAsked = true; resumePolls(); }
+  }
+}
+
+function wireWallScreen() {
+  if (!isWall()) return;
+  $("screen-off")?.addEventListener("click", () => askWallScreen("/off", "POST"));
+  // The cover takes the touch that wakes the wall, so that touch presses nothing under it,
+  // and asks for the screen in the same moment — the box's own wake (kiosk-screen-wake)
+  // needs a quiet second before it, this does not.
+  $("dark")?.addEventListener("pointerdown", () => askWallScreen("/on", "POST"));
+  askWallScreen();
+  setInterval(() => askWallScreen(), WALL_SCREEN_EVERY_MS);
 }
 
 // ---------------------------------------------------------------- the parked cursor
@@ -4126,25 +4190,29 @@ addEventListener("pointermove", (e) => {
 // that stops asking is a host that stops collecting: no OC200 poll, no SNMP sample, no
 // GitHub read, nothing. Pausing here is the whole saving.
 //
-// ONE reason to stop asking: `document.hidden` — a phone in a pocket, a backgrounded
-// desktop tab. Instant, exact, and it needs no clock.
+// TWO reasons to stop asking. `document.hidden` — a phone in a pocket, a backgrounded
+// desktop tab: instant, exact, and it needs no clock. And the wall's screen switched off
+// (the section above): powering an output down does NOT set `document.hidden` — the
+// compositor does it and the page has no idea — so the wall asks its own box, and a wall
+// that is dark asks the estate for nothing.
 //
-// ⭐ THERE WAS A SECOND ONE UNTIL 2026-08-22: a QUIET WINDOW that paused the wall
-// 00:30–06:25 Berlin, because wlopm blanking the panel does NOT set `document.hidden`
-// (the compositor powers the output down; the page has no idea), so the always-on kiosk
-// would otherwise have kept every collector awake all night in front of a black screen.
-// It went with wallpi's night blanking (architecture/wallpi, modules/kiosk.nix, same
-// day): the wall is a 24/7 live panel whose off switch is its power supply, and a box
-// that is off makes no requests — so demand reads the panel's REAL state now instead of
-// a clock duplicated across two repos, and a wall walked up to at 03:00 shows live
-// numbers rather than the frozen 00:29 frame the window used to leave behind. A wall
-// left powered on overnight collects all night: a bill, not a fault.
+// ⭐ THE SECOND REASON IS THE SCREEN'S REAL STATE, NEVER A CLOCK. Until 2026-08-22 it was
+// a quiet window, 00:30–06:25 Berlin, the same two numbers hand-copied into wallpi's night
+// blanking in another repo; it went when the wall became a panel that was on or unplugged.
+// A wall walked up to at 03:00 and touched shows live numbers, and a wall left lit
+// overnight collects all night: a bill, not a fault.
 //
 // `pollVersion` sits outside all of this: it fetches the page's own files, none of them
-// /api/* routes, and it is how a merged PR reaches the wall unattended.
+// /api/* routes, and it is how a merged PR reaches the wall unattended — a dark one too.
 
 function shouldPoll() {
-  return !document.hidden;
+  return !document.hidden && wallAsked && wallScreen !== "off";
+}
+
+// Back from not asking — a phone unlocked, the wall woken, the box's first answer in:
+// ask at once, instead of waiting out an interval that never started.
+function resumePolls() {
+  if (shouldPoll()) { pollHost(); pollOmada(); pollEstate(); }
 }
 
 // One driver per feed. Each checks demand itself rather than being started and stopped,
@@ -4186,6 +4254,7 @@ setInterval(() => {
 }, 1000);
 
 wireUpdatePress();
+wireWallScreen();
 $("gpu-release")?.addEventListener("click", onReleaseTap);   // a <button>: Enter and Space are native
 drive(pollHost, 5_000);
 drive(pollOmada, 30_000);
@@ -4193,9 +4262,7 @@ drive(pollEstate, 60_000);
 pollVersion();
 setInterval(pollVersion, 300_000);
 
-// Coming back to the page (unlocking a phone, waking the wall) must not show a minute
-// of stale panel while an interval runs down.
-addEventListener("visibilitychange", () => {
-  if (shouldPoll()) { pollHost(); pollOmada(); pollEstate(); }
-});
+// Coming back to the page (unlocking a phone) must not show a minute of stale panel
+// while an interval runs down.
+addEventListener("visibilitychange", resumePolls);
 

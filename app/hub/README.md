@@ -251,7 +251,7 @@ Data leaves the host through a bind mount; demand arrives through one.
 | the mount | `container.nix` — `/var/lib/hub-demand` at `/srv/demand` (the only RW bind) |
 | the ownership | `hosts/msa2/hub-demand.nix` — dir + logs owned by the inner nginx uid (60), logs pre-created |
 | the gate | `hosts/msa2/hub-demand.nix` + each collector's `ExecCondition` |
-| the page half | `site/app.js`, `agenda.js`, `board.js` — each pauses on `document.hidden`, and nothing else |
+| the page half | `site/app.js`, `agenda.js`, `board.js` — each pauses on `document.hidden`; `app.js` also while the wall's screen is switched off («the wall's screen», below) |
 
 Notes that are easy to get wrong, all of them silent when wrong:
 
@@ -286,14 +286,14 @@ Notes that are easy to get wrong, all of them silent when wrong:
   calls an external API: adding one fires a call on every host at the deploy that adds
   it. Only the first switch does this; afterwards tmpfiles finds the file present and
   changes nothing.
-- **The wall has no idle state: it is on, or it is unplugged.** It used to have one, and
-  the reason is worth keeping: wlopm powers the output down without setting
-  `document.hidden`, so a blanked kiosk goes on asking, and `app.js` carried a quiet
-  window (00:30–06:25 Berlin) to stop it. That window and wallpi's night blanking were
-  both removed 2026-08-22 — the panel is a 24/7 live instrument and Daniel powers the box
-  off when he wants it dark. An unpowered box asks for nothing, so the gate now reads the
-  panel's real state instead of a clock duplicated across two repos. **If the box is left
-  on overnight the estate collects all night** — a bill, not a fault, and nothing pages.
+- **A dark wall asks for nothing, and the page learns that it is dark from its own box.**
+  wlopm powers an output down without setting `document.hidden`, so a blanked kiosk goes
+  on asking unless something tells the page. Until 2026-08-22 that was a quiet window in
+  `app.js` (00:30–06:25 Berlin), two numbers hand-copied into wallpi's night blanking;
+  both went when the wall became a panel that was on or unplugged. On wallbee, which runs
+  through the night, the page asks the box for its screen's real state («the wall's
+  screen», below) — never a clock. wallpi, the wall until the panel moves, still has no
+  switch: **left on overnight, it collects all night** — a bill, not a fault.
 - **Machines are allowed to want things.** The speedtest quiet gate runs at 06:12 UTC
   with nobody awake; it `poke`s the Omada feed and starts the collector rather than
   reading a stale snapshot and silently concluding the line was quiet.
@@ -315,6 +315,39 @@ hub-demand poke omada                  # want a feed on behalf of a machine
 systemctl list-timers 'hub*' 'omada*'  # the gated cadences
 journalctl -u omada-stats -n 5         # "skipping: omada last wanted 900s ago (ttl 120s)"
 ```
+
+### the wall's screen — dark by a button, awake at a touch
+
+The wall's box runs through the night, so the wall is switched off at the wall: a button at
+the foot of the home page's rail, *screen off*, and any touch to wake it (ADR-0062's
+amendment of 2026-11-11). The button is the wall's alone — no other viewer sees it or can
+switch the wall.
+
+- **The switch is on the wall's own box.** The page asks `http://127.0.0.1:8734/v1/screen`
+  — `kiosk-screen`, a small program on the loopback of the machine the browser runs on
+  (`architecture/wallbee`, README «The wall»). No route of this pod is involved, and neither
+  is msa2 or the mesh: a light switch that needs the estate up would be a worse one. Every
+  other write on this page goes through the pod to a daemon on msa2; this is the one that
+  acts on the box the page is drawn on.
+- **Only the wall asks.** Every line of it in `app.js` is gated on the `?wall=1` marker, so
+  no other browser is ever sent to its own loopback. The pod's `connect-src` admits that one
+  port (`container.nix`); without the word the browser refuses the request before it leaves.
+- **The box says what the screen is, and the page only repeats it.** Every three seconds the
+  page reads the screen's power: `on` offers the button; `off` draws a black cover over the
+  whole page and stops the estate's polls (`shouldPoll`), which is what rests msa2's
+  collectors; no answer, or one the box could not read, is the wall as it was before it had
+  a button — lit as far as the page knows, asking, no button.
+- **Waking has two hands.** The box lights its screen by itself at any input, with no help
+  from the page. The cover takes that same touch, so it presses nothing under it, and asks
+  for the screen in the same moment — the page is back at once instead of at its next read.
+- **A page that loads while the wall is dark stays quiet.** The estate's polls wait for the
+  box's first answer, so a new build reaching a dark wall — `pollVersion` goes on while it
+  is dark — reloads it into the cover without one request to `/api/*`.
+- **`check.py` does not drive it.** The page's part was fired branch by branch on
+  2026-11-11 against a windowed Chromium under labwc with no display, the preview server and
+  wallbee's built `kiosk-screen`: the button, twenty dark seconds with no `/api/*` request,
+  a key and a touch on the cover waking it, a reload while dark, the program gone and back,
+  and a tab without the marker asking nothing ([[wall-on-watchtower-box]]'s Log has the rig).
 
 ## §design — the panel reads as a load dashboard
 
@@ -1743,7 +1776,7 @@ fixture, because it builds its feed from today's date.
 
 The kiosk's resting page is the home screen, so any other page **returns home after 60
 minutes idle**. Gated on the wall alone — a desktop tab that yanks itself home would be
-obnoxious — via `?wall=1` in wallpi's kiosk URL, stashed in `sessionStorage` so it
+obnoxious — via `?wall=1` in the wall's kiosk URL (wallpi's, and wallbee's), stashed in `sessionStorage` so it
 survives navigation between hub pages. The other half of that gate lives in
 `TraceKotae/wallpi` (`modules/kiosk.nix`) and landed in its #8: the **browser** opens
 `https://hub.manamesh.org/?wall=1` while the readiness gate keeps probing the bare URL,
