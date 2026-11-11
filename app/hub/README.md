@@ -291,9 +291,9 @@ Notes that are easy to get wrong, all of them silent when wrong:
   on asking unless something tells the page. Until 2026-08-22 that was a quiet window in
   `app.js` (00:30–06:25 Berlin), two numbers hand-copied into wallpi's night blanking;
   both went when the wall became a panel that was on or unplugged. On wallbee, which runs
-  through the night, the page asks the box for its screen's real state («the wall's
-  screen», below) — never a clock. wallpi, the wall until the panel moves, still has no
-  switch: **left on overnight, it collects all night** — a bill, not a fault.
+  through the night and is the wall since 2026-11-11, the page asks the box for its
+  screen's real state («the wall's screen», below) — never a clock. Any other browser
+  left open on this page overnight still **collects all night** — a bill, not a fault.
 - **Machines are allowed to want things.** The speedtest quiet gate runs at 06:12 UTC
   with nobody awake; it `poke`s the Omada feed and starts the collector rather than
   reading a stale snapshot and silently concluding the line was quiet.
