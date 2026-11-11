@@ -77,7 +77,7 @@ resource "netbird_group" "frd_me_nixmain" { # admin workstation identity
   name = "frd_me_nixmain"
   lifecycle { create_before_destroy = true }
 }
-resource "netbird_group" "frd_me_watchpi" { # watch-tower Pi (terraform runner + Gatus; NOT admin — off the deploy/host-SSH path). Renamed in place from frd_me_rpi5 at the retire step (ADR-0076 decision 6; provider updates name without replace, verified v0.0.9 source)
+resource "netbird_group" "frd_me_watchpi" { # watch-tower Pi (Gatus, and the terraform runner until forgebee took that over on 2026-11-11; NOT admin — off the deploy/host-SSH path). Renamed in place from frd_me_rpi5 at the retire step (ADR-0076 decision 6; provider updates name without replace, verified v0.0.9 source)
   name = "frd_me_watchpi"
   lifecycle { create_before_destroy = true }
 }

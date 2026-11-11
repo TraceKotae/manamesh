@@ -135,9 +135,9 @@ five re-keyed systems listed a dbus reload and nothing else.
 ### Before a re-key is merged
 
 On a branch nothing is at risk: git still holds every file as it was. The risk is the
-landing — a host that cannot open its files rolls back and quarantines, and watchpi's
-Gatus would not notice until its next restart, because it decrypts only when it starts.
-So every reader opens the new files before the merge:
+landing — a host that cannot open its files rolls back and quarantines, the applier on
+forgebee fails its next tick, and watchpi's Gatus would not notice until its next restart,
+because it decrypts only when it starts. So every reader opens the new files before the merge:
 
 1. **The files.** The recipient check (step 6 above) is green, and
    `tools/sops-rekey.sh --list …` finds nothing left.
@@ -181,7 +181,13 @@ So every reader opens the new files before the merge:
 
 5. **watchpi** opens each file it reads with the `sops` its Gatus wrapper uses and its own
    key (`/var/lib/manamesh/age.key`), output discarded. After the landing, restart Gatus
-   once, so the long-running reader has opened them too.
+   once, so the long-running reader has opened them too. **forgebee**, the applier since
+   2026-11-11, opens the two it reads — `secrets/netbird-token.yaml` and
+   `secrets/cloudflare-tofu.yaml` — the same way, with its own key at the same path and the
+   `sops` on `manamesh-tofu`'s PATH (`netbird/README.md`, «How the provider moves», step 2). Its
+   reconcile opens both on every tick, so after the landing one kicked tick that ends
+   `reconcile: complete` is the proof (2026-11-11: both boxes opened the re-keyed files before
+   the merge, and the files as they were on main refused forgebee).
 6. **Each box with its own repo** — buildpi, wallpi, watchpi, forgepi and nixci, when
    their repo is re-keyed — proves itself the way a flake host does, except that msa2
    builds its system and the box only downloads it. The branch's tree goes to msa2

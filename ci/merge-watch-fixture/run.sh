@@ -328,7 +328,26 @@ check "a box with no live row is unread until it has one" 0 "LANDED" "kopia appl
 world
 change feature netbird/a.tf
 run land feature --title 'mesh: a policy'
-check "what the boxes do not speak for is named" 0 "LANDED" "not watched: watchpi's reconcile, every 30 min"
+check "what the boxes do not speak for is named" 0 "LANDED" "not watched: forgebee's reconcile, every 30 min"
+
+world
+change feature control/watchpi/gatus/config.yaml
+run land feature --title 'gatus: a row'
+check "Gatus's config is watchpi's checkout to read, not the applier's" 0 "LANDED" "not watched: watchpi's checkout, which Gatus reads, every 30 min"
+
+world
+change feature secrets/netbird-token.yaml
+run land feature --title 'mesh: the token'
+check "a file both boxes read names both" 0 "LANDED" "not watched: forgebee's reconcile, every 30 min, watchpi's checkout, which Gatus reads, every 30 min"
+
+world
+change feature docs/a.md
+run land feature --title 'docs'
+check "a change neither reads names neither" 0 "LANDED" "merged"
+if grep -qF "not watched" "$W/out"; then
+    fail=$((fail + 1))
+    printf 'FAIL  %-58s %s\n' "a docs change is said to be unwatched" "$(tail -n 1 "$W/out")"
+fi
 
 # ---- before the push -------------------------------------------------------------------------
 world

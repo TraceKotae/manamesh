@@ -11,6 +11,10 @@
   window below reads "within ~30 min"; the instant kick for a mesh change that
   must not wait is `sudo systemctl start manamesh-reconcile` on watchpi, and the
   break-glass procedure is unchanged in kind.
+- Amended: 2026-11-11 ([[applier-on-forge]], Daniel) — **the applier is `forgebee`, the box
+  that hosts the forge, and break-glass stops it with a hold instead of powering a Pi off**
+  (the Amendment at the end). Where the text below says "the Pi", read "the applier"; the
+  kick is `sudo systemctl start manamesh-reconcile` on forgebee.
 
 ## Context
 
@@ -104,3 +108,43 @@ can. Three properties make auto-apply acceptable anyway:
   exposure and no runner.
 - **Keep apply manual (status quo).** Rejected: it is the last non-GitOps step, and the
   recovery story above makes automation safe.
+
+## Amendment 2026-11-11 — the applier is forgebee, and break-glass is a hold
+
+Decided in [[pi-consolidation]] #2 on Daniel's calls: the applier moves to the forge's box —
+*"netbird Terraform could go onto the forge, which fits its role."* (2026-11-07) — and, to the
+agent's proposal of how it is stopped there, *"2. ok"* (2026-11-11).
+
+- **Where it runs.** `forgebee`, the Beelink that hosts the forge, plans and applies `netbird/` and
+  `dns/` every 30 minutes and runs the daily drift plan (its repo, `modules/manamesh-reconcile.nix`).
+  watchpi keeps Gatus and still pulls `deploy`, for Gatus's config alone. The move followed ADR-0076
+  decision 7: watchpi's applier off, the two states carried over once with their hashes equal on both
+  ends, forgebee's applier on, and one real write read back from NetBird's API.
+- **What stays true of "Why this is safe".** Broken HCL still cannot reach `deploy`. The applier still
+  reaches NetBird's and Cloudflare's APIs over the internet, and its own code still lives outside the
+  repository it applies — in forgebee's repo, on msa2's GitLab. It reads `deploy` from the forge's own
+  door over the mesh, through `srv_acc_forge`, as watchpi has since ADR-0070: a merged change that
+  takes that grant away stops the applier's pull, and so the revert's too. The way back is then one
+  edit on the dashboard — the peer put back into the group — after which the applier pulls the
+  revert by itself; no hold is needed, because a tick that cannot pull plans nothing. The forge and
+  its reader are one box now, and the path between them stays on it (0.9 ms to connect, measured).
+- **Break-glass: the hold.** Step 1 above, "power off the Pi", cannot be taken on the box that hosts
+  the forge. The applier is stopped by a flag instead: `manamesh-applier hold <why>`, as root at
+  forgebee's console or over ssh. It waits for a tick in flight; from then on every tick says `HELD`
+  in the journal and does nothing — no pull, no plan, no apply — until `manamesh-applier release`.
+  The flag survives a reboot, so "codify before the Pi comes back up" becomes "codify before the
+  release": steps 2 and 3 stand as written, and a change that is not on `deploy` at the release is
+  reverted by the next tick. `manamesh-tofu` by hand is not held: it is the operator's own tool.
+- **A hold nobody released is seen.** A Pi that was powered off was conspicuous; a flag is not, and a
+  hold left standing stops the mesh from following the repo. `hosts_forgebee` reds on one older than
+  six hours (`applier-held-<N>h`). The six hours are the agent's proposal, a setting of the module
+  (`manamesh.applier.holdBoundHours`).
+- **A box with no state refuses.** Against no state a plan reads as "create everything". So on a box
+  whose state is missing `manamesh-tofu` runs only the commands that read none, and an enabled applier
+  fails its tick by name. That is watchpi since the states left it, and forgebee should they be lost.
+
+Weighed and not taken: reading `deploy` from the forge's repository on the box's own disk, with no
+mesh policy and no token in the path (Gitaly's storage is not an interface, and ADR-0068 would have to
+record a local path for it); stopping the timers by hand with `systemctl`, as the procedures did on
+watchpi (it does not survive a reboot, and nothing shows it); powering the applier's box off, as before
+(it is the forge).

@@ -111,7 +111,8 @@ the machine references the name, or NXDOMAIN negative-caching bites):
 **1. manamesh PR — mesh membership.** In `netbird/groups.tf`, append the machine's peer
 to `srv_acc_nixcache.peers` (inside the `sort([...])`, keep the per-peer comment; mind
 the #595 header rules). Nothing else: the policy, DNS record, and zone distribution ride
-the group. Wait for the Pi's ~5-min tofu reconcile, then verify **from that machine**:
+the group. Wait for the applier's tofu reconcile — forgebee's, every 30 minutes, or kicked there
+with `sudo systemctl start manamesh-reconcile` — then verify **from that machine**:
 
 ```sh
 curl -s http://nixcache.manamesh.org:5000/nix-cache-info   # expect StoreDir: /nix/store

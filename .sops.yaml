@@ -20,9 +20,9 @@ keys:
   - &host_msa2  age17fwfagzutm5tkr3pwsq4amqkwc083m8rfnsjzfr7lryaedwsa9fs3ryzyc
   - &host_nas   age1r6s3zgcuwswu70ykhh6qkrqh64a3zulqmg95m0gjjr29g7lthfhscl65yu
   - &host_kopia age1rtnee4tq7yefqutv4jcxgwkgfwxpmtjelhqhjwkpluhzvua9u5tqrl557r
-  # watchpi — the watch-tower (ADR-0076, [[gatus-tofu-to-pi3]]): terraform runner +
-  # Gatus host; host-key-derived age identity (ADR-0009). Sole Pi recipient since the
-  # rpi5 retire (2026-08-20).
+  # watchpi — the watch-tower (ADR-0076, [[gatus-tofu-to-pi3]]): Gatus host, and the
+  # terraform runner until 2026-11-11, when forgebee took that over; host-key-derived age
+  # identity (ADR-0009). Sole Pi recipient since the rpi5 retire (2026-08-20).
   - &watchpi    age1kgmwtv5l52gqjv6w96zv6v377rwmpmtu72g6rl5aju67gnp87ems88ajyn
   # forgebee — the Beelink that hosts the forge and takes the mesh's Terraform over from
   # watchpi ([[applier-on-forge]], ADR-0022): its host-key-derived age identity opens the two

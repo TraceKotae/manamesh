@@ -10,6 +10,9 @@
   [0019](0019-netbird-from-unstable-overlay.md) (scoped deviation: watchpi takes
   `netbird` from *stable* nixpkgs — see decision 4; the flake hosts keep the overlay),
   [0008](0008-gitops-deploy-pull-runner.md) (the "always-on Pi" is watchpi hereafter)
+- Amended: 2026-11-11 ([[applier-on-forge]], Daniel) — **the applier left watchpi for forgebee**
+  ([0022](0022-mesh-auto-reconcile.md)'s amendment of that date). Of decision 1's jobs the box keeps
+  Gatus and the Pi self-watch; the Amendment at the end.
 - Anchors: [0074](0074-aarch64-builder-and-cache.md) (the builder this deliberately does
   NOT depend on, and the "measure eval before adding a 1 GB host" instruction this
   followed), [0070](0070-self-hosted-forge-for-architecture-repos.md) (repo home),
@@ -135,3 +138,20 @@ is the tighter constraint. Measure before adding one."*
 - **Waiting for the aarch64 builder** — inverts the dependency: the builder is blocked
   on this move for its hardware, and a mainline Pi 3 has nothing for a builder to
   build.
+
+## Amendment 2026-11-11 — the applier leaves for forgebee
+
+Daniel, 2026-11-07, in [[pi-consolidation]]: *"netbird Terraform could go onto the forge, which fits
+its role."* Carried out in that arc's session 2 ([[applier-on-forge]]).
+
+- **Decision 1, narrowed.** The `netbird/` + `dns/` tofu reconciles and the drift plan run on
+  forgebee, the box that hosts the forge (ADR-0022's amendment of this date). watchpi keeps Gatus and
+  the Pi self-watch until Gatus moves too ([[watchtower-on-beelink]]); the reaper's slot went with the
+  reaper (ADR-0026, 2026-11-08).
+- **Decision 5 stands, and is why watchpi still pulls.** Gatus's config is read from the `deploy`
+  checkout, so the box's reconcile keeps running with the applier off: it pulls and says so.
+- **Decision 7, followed a second time.** The new box was proven first with its applier off — the
+  pull, both token files opened, both roots initialised, the hold drilled. Then watchpi's applier went
+  off, the two states moved once, and forgebee's applier went on. watchpi stays a recipient of the two
+  token files until it retires, because Gatus reads NetBird's token for its mesh rows (Daniel,
+  2026-11-11); its `manamesh-tofu` refuses everything that would read a state.

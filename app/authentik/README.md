@@ -15,7 +15,7 @@ administrator, which only Daniel's two admin stations can reach
 
 **No GitLab server may ever take its sign-ins from this service** — not the forge, not msa2's GitLab,
 not for anyone's account, not even for other people (Daniel). The reason: the forge holds the repository
-every host deploys from, and the watch-tower applies the mesh's own rules from that same repository, so
+every host deploys from, and its box applies the mesh's own rules from that same repository, so
 a GitLab that trusted Authentik would hand whoever controls Authentik the whole estate, NetBird
 included. OIDC cannot work without a network path between the two, and the gate refuses one: this
 file's `forbids: [gitlab, forge]` makes `tools/estate-graph.py` red any mesh rule that joins them,

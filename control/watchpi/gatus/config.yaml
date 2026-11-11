@@ -532,7 +532,8 @@ endpoints:
   # also kopia's only MESH-level monitor (it has no service probe; it gained a host-health
   # publisher on 2026-08-16 — `hosts_kopia` above, which is what now covers a sick box). Connection-
   # only (the API exposes no per-peer relay flag). Token = ${NETBIRD_API_TOKEN} (reused from
-  # secrets/netbird-token.yaml; the Pi already holds it for tofu).
+  # secrets/netbird-token.yaml, tofu's token: the Pi held it as the applier until 2026-11-11 and
+  # stays a recipient of that file for these rows, [[applier-on-forge]]).
   - name: netbird-msa2
     group: mesh
     url: "https://api.netbird.io/api/peers?name=msa2"

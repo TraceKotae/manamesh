@@ -120,7 +120,7 @@ YTPTube 2.6.7 sent its page as fresh for a year.
 
 ## Secrets
 `secrets.yaml` holds only `ytqueue_nb_setup_key` (the NB setup key; sops, decrypted by msa2 + the admin set).
-Source-of-truth is `netbird/` (cycle 1): `sudo manamesh-tofu output -raw setup_key_ytqueue` on the Pi →
+Source-of-truth is `netbird/` (cycle 1): `sudo manamesh-tofu output -raw setup_key_ytqueue` on the applier (forgebee) →
 `nix develop --command sops app/ytqueue/secrets.yaml`.
 
 ## Backups — EXEMPT (recorded here per onboarding §10 / ADR-0011)

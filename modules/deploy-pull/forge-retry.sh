@@ -2,12 +2,14 @@
 # forge-retry.sh — the estate's bounded wait. Sourced by modules/deploy-pull.nix's unit
 # script and by hosts/msa2/pibuilder-fetch.nix (the Pi lane's copy, added 2026-08-28).
 #
-# ⚠ THE watchpi PACT, HELD AGAIN SINCE 2026-09-03. This text also lives in watchpi's own
-# repo at modules/manamesh-reconcile/forge-retry.sh, and the two are BYTE-IDENTICAL. The
+# ⚠ THE PACT — THREE COPIES SINCE 2026-11-11. This text lives in manamesh at
+# modules/deploy-pull/forge-retry.sh and, at modules/manamesh-reconcile/forge-retry.sh, in
+# watchpi's repo and in forgebee's — the applier's module carried it there with the mesh's
+# Terraform (manamesh [[applier-on-forge]]) — and the three are BYTE-IDENTICAL. The
 # 2026-08-28 drift — this copy's FORGE_RETRY_HINT / FORGE_RETRY_GAVE_UP seams, added so a
 # second caller can say why ITS dependency is dark — closed when watchpi took the edit at
 # its next touch ([[watchpi-applier-pristine-checkout]]), exactly as this paragraph then
-# said it would. An edit to either copy is an edit to both, in the same session; a copy
+# said it would. An edit to one copy is an edit to all three, in the same session; a copy
 # that must drift says so HERE, with the reason and the date. Do not "fix" a divergence by
 # reverting the seam: the Pi lane needs it, and a journal that blames the forge for a
 # buildpi reboot is the misleading-signal class this estate spends its sessions removing.

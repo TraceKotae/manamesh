@@ -8,14 +8,36 @@ with the `netbirdio/netbird` provider.
 Authored in **Phase 2** (see `../implementation-checklist.md`). The service user and its
 first API token were made by hand on the dashboard; renewing the token is the next section.
 
+## The applier
+
+One box applies this root and `dns/`: **forgebee**, the box that hosts the forge, since 2026-11-11
+(ADR-0022's amendment; watchpi until then, [[applier-on-forge]]). Every 30 minutes its
+`manamesh-reconcile` pulls `deploy`, plans both roots and applies a plan that holds a difference;
+`manamesh-drift-plan` plans once a day and only alerts. A run that fails leaves its unit failed
+and `hosts_forgebee` red. Operating it — the units, tofu by hand (`manamesh-tofu`,
+`manamesh-tofu-dns`), where the states are — is forgebee's README, «The mesh's Terraform»; what
+this page keeps is what a change to the mesh needs.
+
+- **Stopping it** for a change made by hand — a dashboard edit, a peer renamed through the API —
+  is a hold: `sudo manamesh-applier hold <why>` on forgebee, then the change, then
+  `sudo manamesh-applier release`. While held, no tick pulls, plans or applies; `hosts_forgebee`
+  names a hold left standing six hours. It replaces "stop the timers" in every procedure here.
+- **The state is read by field, never by line.** tofu writes it as one line, and it holds every
+  setup key in the clear: a `grep`, `head` or `cat` over `terraform.tfstate` prints all of them — a
+  grep for three field names did on 2026-11-11, into an agent's transcript, and the one key still
+  live had to be replaced. `sudo manamesh-applier facts` prints size, date, tofu's version, serial
+  and counts; a key is read with `sudo manamesh-tofu output -raw <name>`, redirected into a file.
+
 ## The API token
 
 Everything here runs on one token: `secrets/netbird-token.yaml`, on the service user `terraform`,
 Admin role (`variables.tf` says why). NetBird gives a token 365 days at most, and nothing warns
-before it runs out: that day watchpi's reconcile fails and the Gatus rows `netbird-msa2`, `-nas`,
+before it runs out: that day the applier's reconcile fails and the Gatus rows `netbird-msa2`, `-nas`,
 `-kopia` and `-client-updates` go red. `tools/netbird-token.sh list` says when. Peers never read it. Its readers
-are all on watchpi: the reconcile and the daily drift plan open the file on each run, Gatus only
-when it starts (`modules/gatus.nix` in watchpi's repo).
+are on two boxes: on forgebee, the reconcile and the daily drift plan open the file on each run; on
+watchpi, Gatus opens it only when it starts (`modules/gatus.nix` in watchpi's repo), until Gatus
+moves ([[watchtower-on-beelink]]). The tool still does its work on watchpi, which stays a recipient
+of the file that long.
 
 To renew it, while the old one still works:
 
@@ -24,9 +46,9 @@ To renew it, while the old one still works:
    ever in that box's memory and in the file.
 2. The recipient check (`docs/runbook-sops.md`), commit, land. `merge-watch` says it did not watch
    watchpi.
-3. On watchpi, `sudo systemctl start manamesh-reconcile`, and read `reconcile: complete at <sha>`
-   in its journal. Then `sudo systemctl restart gatus`; the four rows answer at their next round,
-   five minutes at most.
+3. On forgebee, `sudo systemctl start manamesh-reconcile`, and read `reconcile: complete at <sha>`
+   in its journal. Then on watchpi the same command — there it only pulls the new file — and
+   `sudo systemctl restart gatus`; the four rows answer at their next round, five minutes at most.
 4. `tools/netbird-token.sh list`, twice, more than five minutes apart: the old token's last use
    stands still while the new one's moves. A token still moving means a reader nobody listed, so
    find it before going on.
@@ -46,39 +68,41 @@ not touch, by decision (ADR-0075 §Amendment 2026-09-02): a provider that models
 a whole-object API clears every field it does not model, and only when it WRITES — the
 2026-08-24 incident turned mesh IPv6 off with nothing red (ADR-0002 §Amendment 2026-08-24).
 So a bump is a hand MR under the **full-object diff rule**, and the mechanism already refuses
-to auto-apply one: watchpi's reconcile runs `tofu plan` with no `init`, so a lock that names a
+to auto-apply one: the applier's reconcile runs `tofu plan` with no `init`, so a lock that names a
 provider the box has not downloaded fails the tick BY NAME until someone runs the init.
 
 1. **Pin + locks on a workstation, no secrets.** Edit `version` in `provider.tf`, delete
    `.terraform.lock.hcl`, then
-   `nix shell --inputs-from . nixpkgs#opentofu -c tofu -chdir=netbird providers lock -platform=linux_amd64 -platform=linux_arm64`
-   — both platforms, because the gate inits on nixci (amd64) and the applier is watchpi
-   (arm64); `tofu providers lock` refuses to move a version the lock already pins, hence the
-   delete. Diff the provider's resource docs between the two tags for every resource type
+   `nix shell --inputs-from . nixpkgs#opentofu -c tofu -chdir=netbird providers lock -platform=linux_amd64`
+   — the platform of the gate (nixci) and of the applier (forgebee), both amd64 since 2026-11-11;
+   the arm64 hashes the lock carried were watchpi's. `tofu providers lock` refuses to move a
+   version the lock already pins, hence the delete. Diff the provider's resource docs between the two tags for every resource type
    this root uses (`grep -h -oE '^resource "[a-z_]+"' netbird/*.tf | sort -u`).
-2. **Read the plan before it can apply.** On watchpi, as root, plan from a scratch copy of the
-   applier's state with the MR's `provider.tf` + lock — never from the applier's checkout:
-   `cp -r /var/lib/manamesh/repo/netbird /tmp/nb-plan`, drop the MR files in, then inside
-   `/var/lib/manamesh/repo`: `SOPS_AGE_KEY_FILE=/var/lib/manamesh/age.key sops exec-env secrets/netbird-token.yaml 'tofu -chdir=/tmp/nb-plan init && tofu -chdir=/tmp/nb-plan plan -detailed-exitcode'`.
+2. **Read the plan before it can apply.** On the applier (forgebee), as root, plan from a scratch
+   copy of its state with the MR's `provider.tf` + lock — never from the applier's checkout:
+   `install -d -m 700 /run/nb-plan && cp -r /var/lib/manamesh/repo/netbird/. /run/nb-plan/`, drop the
+   MR files in, then inside `/var/lib/manamesh/repo`:
+   `SOPS_AGE_KEY_FILE=/var/lib/manamesh/age.key sops exec-env secrets/netbird-token.yaml 'tofu -chdir=/run/nb-plan init && tofu -chdir=/run/nb-plan plan -detailed-exitcode'`.
    `sops` and `tofu` are on no root PATH there, `sudo -i`'s included — only inside
    `manamesh-tofu`'s wrapper, so take its PATH first (steps 3 and 5 too):
    `export PATH="$(sed -n 's/^export PATH="\(.*\):\$PATH"$/\1/p' "$(readlink -f "$(command -v manamesh-tofu)")"):$PATH"`
-   (measured 2026-10-24, [[meglaptop-decommission]]). The copy carries the state, setup-key values
-   included: delete it once the plan is read.
+   (measured on watchpi 2026-10-24, [[meglaptop-decommission]]; forgebee's wrapper has the same
+   line). The copy carries the state, setup-key values included — hence `/run`, which is memory —
+   and is deleted once the plan is read.
    A plan that wants to update resources you did not edit is the trap showing itself — stop
    and read every attribute; the expected plan is exactly the writes the MR makes on purpose.
 3. **Dump the full objects before** (`/api/groups`, `policies`, `setup-keys`, `routes`,
    `dns/zones` + each zone's records, `posture-checks`, `accounts`, `networks`, `peers`) with
    the same `exec-env`; keys sorted, one file per endpoint. Every endpoint must have returned
    `200` with a count — a `404` is unread, not empty.
-4. **Merge, then init before the next tick:** `sudo manamesh-tofu init` (pulls `deploy`, inits
-   this root); for `dns/`, in the checkout as root, `sops exec-env secrets/cloudflare-tofu.yaml 'tofu -chdir=dns init'`.
+4. **Merge, then init before the next tick,** on the applier: `sudo manamesh-tofu init` (pulls
+   `deploy`, inits this root); for `dns/`, `sudo manamesh-tofu-dns init`.
    No hand step before it any more: since 2026-09-03 the reconcile fetches and
    `reset --hard`s, so anything `init` writes into the tracked lock files is discarded at the
    next tick instead of making the pull refuse ([[watchpi-applier-pristine-checkout]]; the
    old advice was to `git checkout --` the two files first, after a dirty lock cost 2 min
-   36 s of "forge dark?" on 2026-09-02). Step 1 locking BOTH platforms is what keeps `init`
-   from writing at all — that part still matters. The OpenTofu state and the provider dirs
+   36 s of "forge dark?" on 2026-09-02). Step 1 locking the applier's platform is what keeps
+   `init` from writing at all — that part still matters. The OpenTofu state and the provider dirs
    live in the same checkout as ignored files and `reset --hard` never touches those; never
    `git clean -x` there.
    Then `sudo systemctl start manamesh-reconcile` and read its journal: the apply must be the
@@ -92,14 +116,15 @@ provider the box has not downloaded fails the tick BY NAME until someone runs th
 
 ## A reconcile that fails at the plan wrote nothing
 
-The Pi's reconcile plans only when `deploy` moved, and a plan reads every object in the account — about
+The applier's reconcile plans on every tick, and a plan reads every object in the account — about
 150 API calls. When NetBird's hosted API answers some of them `504` the plan fails by name
 (`error code 504, error unmarshalling body`, on resources the change never touched), nothing is written,
-the unit stays `failed` and `hosts_watchpi` reds `1-failed-units` until a later run succeeds — measured
-2026-09-17 at the imagegen name's landing: one tick lost, red for one report. The next tick retries by
-itself; to end the red sooner, check that the API answers again (a full dump, step 3 above, all `200`) and
-start it by hand — `sudo systemctl start manamesh-reconcile` — then read the plan in its journal exactly
-as for any other landing. A plan that fails on the resources the MR DID touch is a different matter:
+the unit stays `failed` and the applier's host row — `hosts_forgebee`, `hosts_watchpi` until 2026-11-11 —
+reds `1-failed-units` until a later run succeeds — measured 2026-09-17 at the imagegen name's landing:
+one tick lost, red for one report. The next tick retries by itself; to end the red sooner, check that
+the API answers again (a full dump, step 3 above, all `200`) and start it by hand on the applier —
+`sudo systemctl start manamesh-reconcile` — then read the plan in its journal exactly as for any other
+landing. A plan that fails on the resources the MR DID touch is a different matter:
 that is the change, not the weather.
 
 ## Verifying a grant landed ([[dnd-table-seats]])
@@ -128,8 +153,8 @@ included ([[megbook-install]]). So before suspecting the change, read the client
 error`) and NetBird's status (`https://status.netbird.io/api/v2/summary.json`, which named a
 *Management Service* incident).
 
-**Without the API** — a dump needs the token: a YubiKey touch on a station, or root on
-watchpi — the applier's own record answers most of it ([[nixsurfer-station-parity]]). On watchpi,
+**Without the API** — a dump needs the token: a YubiKey touch on a station, or root on the
+applier — the applier's own record answers most of it ([[nixsurfer-station-parity]]). On forgebee,
 `sudo systemctl start manamesh-reconcile`, then read that run in the unit's journal: the plan
 names every object it will write and every element it adds or removes, the apply ends
 `Resources: N added, M changed, K destroyed`, the run ends `reconcile: complete at <sha>`, and
@@ -141,7 +166,7 @@ hundreds of them ahead of its plan (357 on 2026-10-02), and a `head` over the jo
 back with no plan in it. What this cannot see is a field the provider does not model on the
 objects it wrote; that is what the dumps are for.
 
-The daily `manamesh-drift-plan` on watchpi is the standing drift signal; [[mesh-drift-gatus]]
+The daily `manamesh-drift-plan` on the applier is the standing drift signal; [[mesh-drift-gatus]]
 gives it a Gatus row.
 
 ## The posture floor ([[ipad-zero-peers]])

@@ -358,7 +358,7 @@ and it sits under `tools/` so it cannot rehash the pod's source.
 The only secret is the NetBird setup key. After the cycle-1 tofu identity applies, create it:
 
 ```
-sudo manamesh-tofu output -raw setup_key_tts        # on the rpi5 applier
+sudo manamesh-tofu output -raw setup_key_tts        # on the applier (forgebee)
 sops app/tts/secrets.yaml                            # add:  tts_nb_setup_key: <the key>
 ```
 

@@ -152,7 +152,7 @@ when the next re-seed is due.
 - **NetBird identity lost** (the container's state dir
   `/var/lib/nixos-containers/claudeusage/var/lib/netbird-claude-usage/` is
   gone — it is not backed up, exactly as the pod's `nb-state` volume was not).
-  The one-off setup key is spent, so this is a fresh enrollment: on the Pi,
+  The one-off setup key is spent, so this is a fresh enrollment: on the applier (forgebee),
   `sudo manamesh-tofu taint netbird_setup_key.claude_usage && sudo manamesh-tofu apply`,
   then give the container the new key ONCE — the NixOS netbird module reads it from
   a `NB_SETUP_KEY_FILE` credential (a host-rendered sops file bind-mounted in; the key

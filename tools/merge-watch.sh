@@ -66,8 +66,8 @@
 #     `deploy`, no force-push, no rebase.
 #
 # CANNOT SEE: whether the change WORKS — `applied` is the box's word that it switched and passed
-# its health check, nothing more; watchpi's reconcile and msa2's GitLab (the verdict names them
-# when the change touches what they read); the five box repos.
+# its health check, nothing more; forgebee's reconcile, watchpi's checkout and msa2's GitLab (the
+# verdict names them when the change touches what they read); the box repos.
 #
 # Test seams (the fixture sets them; a normal run sets none): MW_ORIGIN_URL, HUB_API, MW_GATUS,
 # MW_STATE_DIR, MW_HOUR_UTC, and the MW_*_S bounds below.
@@ -598,9 +598,13 @@ quiet_read() {
 unwatched() { # consumers of this commit that no box's `applied` speaks for
     local files out=()
     files=$(git diff --name-only "$S^" "$S" 2>/dev/null) || { echo "unknown: the commit's files could not be read here" && return; }
-    # watchpi reads these from its own checkout of `deploy`, on its 30-minute reconcile (ADR-0022, ADR-0076)
-    ! grep -qE '^(netbird/|dns/|control/watchpi/|secrets/(netbird-token|cloudflare-tofu|monitoring|gatus-push)\.yaml$)' <<<"$files" \
-        || out+=("watchpi's reconcile, every 30 min")
+    # forgebee, the applier, plans these from its own checkout of `deploy` on its 30-minute reconcile
+    # (ADR-0022, since 2026-11-11; watchpi until then)
+    ! grep -qE '^(netbird/|dns/|secrets/(netbird-token|cloudflare-tofu)\.yaml$)' <<<"$files" \
+        || out+=("forgebee's reconcile, every 30 min")
+    # watchpi still pulls `deploy` every 30 minutes, and Gatus reads these from that checkout (ADR-0076)
+    ! grep -qE '^(control/watchpi/|secrets/(netbird-token|monitoring|gatus-push)\.yaml$)' <<<"$files" \
+        || out+=("watchpi's checkout, which Gatus reads, every 30 min")
     # msa2's GitLab mirrors main at the merge and runs these from there (.gitlab-ci.yml, ADR-0025)
     ! grep -qE '^(\.gitlab-ci\.yml$|ci/(recording-[a-z]+|diagnostics)\.yml$|sites/landing/)' <<<"$files" \
         || out+=("msa2's GitLab, which took its CI files at the merge")

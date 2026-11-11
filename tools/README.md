@@ -80,8 +80,9 @@ nothing else, so run it in the background and read the line it ends on.
   log of two pipelines among it — the hub's `/api/host`, the `deploy_<box>` rows through
   `status.manamesh.org`, and the forge's poke delivery log when a box is late.
 - **Cannot see:** whether the change works — `applied` is the box's word that it switched
-  and passed its health check, nothing more. watchpi's reconcile and msa2's GitLab: the
-  verdict says "not watched" when the change touches what they read. Any CI file but the
+  and passed its health check, nothing more. forgebee's reconcile (the mesh's Terraform),
+  watchpi's checkout (Gatus's config) and msa2's GitLab: the verdict says "not watched" when
+  the change touches what they read. Any CI file but the
   forge gate's own, which is the only one it lints. The box repos, which it refuses.
 - **Runs in the gate:** the flake check `merge-watch-selftest` runs its `--self-test` —
   every ending fired once against a stand-in forge and hub
@@ -175,7 +176,8 @@ key and the new recipient list, one decrypt — one YubiKey touch — per file.
 
 The token tofu and Gatus use runs out after 365 days at most, and a new value should never pass
 through a station, a clipboard or a transcript. This does the work on watchpi, over ssh, with
-watchpi's own age key, which is a recipient of the file.
+watchpi's own age key, which is a recipient of the file — still there while Gatus is, although
+tofu's applier is forgebee since 2026-11-11.
 
 - **Run** from the root of a manamesh checkout: `list`, `mint` or `retire TOKEN_ID REV`. The
   order, and what to do once a token has expired, is "The API token" in
