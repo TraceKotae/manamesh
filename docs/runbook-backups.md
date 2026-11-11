@@ -21,6 +21,12 @@ reuse a path across services). Defined once in `modules/backup-jobs.nix`.
 Multi-source services (nextcloud/gitlab/matrix) are a **restore pair** captured in ONE
 pod-stopped window (the DB on msa2 references blobs/media on the nas).
 
+**forge** is forgebee-resident: one job, three `root@forgebee:` sources — the mesh's two
+Terraform states (`/run/kopia-backup-forgebee-forge/applier-states`, copied under the applier's
+lock before the pod stops), then, with the pod stopped, `/var/lib/gitlab` and the forge's mesh
+identity (`/var/lib/docker/volumes/manamesh-forge_nb-state/_data`). The order a restore follows,
+and the states' own restore, are forgebee's README («The forge», «The mesh's Terraform»).
+
 **Exempt** (no source, recorded in `app/<svc>/README.md`): claude, dndlog, dnd-worker,
 gitlab-runner, hello, livekit, obsidianai, vault, whisper.
 
@@ -225,12 +231,13 @@ named volume (the failure mode of "snapshot ran, but it was an empty dir"):
   (registry/lfs/artifacts/packages/uploads), `/tank/matrix` media.
 
 ### NOT backed up — verified reconstructible (deliberate, not silent loss)
-`nb-state` (every sidecar = mesh identity → re-enroll from the sops setup key) · `claude-state`,
+`nb-state` (every sidecar = mesh identity → re-enroll from the sops setup key — but the forge's,
+which nas, kopia and nixci pin by address, is in the forge's job: a re-enrolled forge would move) · `claude-state`,
 matrix `rendered`, livekit `lk-config` (Claude runtime / config-render, derived from sops+git) ·
 craig-redis + gitlab-runner cache (ephemeral) · `/var/lib/obsidianai` (vault working copies —
 the real state is the git repos, which ARE backed up) · whisper model-cache (re-pullable).
 
 ### Out-of-scope DR deps (NOT data, but needed for a bare-metal rebuild)
 Each host's `ssh_host_ed25519_key` = its sops age identity (a from-scratch host gets a new key
-→ re-key secrets with the YubiKeys/admin set + re-enroll) · rpi5 terraform state (off-estate).
-Neither is in the Kopia repo by design; both are the path to true 3-2-1 later.
+→ re-key secrets with the YubiKeys/admin set + re-enroll). Not in the Kopia repo by design; the
+path to true 3-2-1 later. The mesh's Terraform states are in it, with the forge's job (above).

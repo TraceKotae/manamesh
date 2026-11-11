@@ -25,7 +25,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0019](0019-netbird-from-unstable-overlay.md) | NetBird from nixpkgs-unstable via overlay, CLI-only | Accepted |
 | [0020](0020-gitops-engine-decoupled-deploy-path.md) | GitOps engine: deploy path decoupled from the estate (Actions gate + pull loop + Pi terraform) | Accepted (amended by 0022/0070; 2026-09-14 a quarantine names the sha's own fault) |
 | [0021](0021-reboot-required-updates-orchestration.md) | Reboot-required updates: staged boot + storage-aware orchestration | Proposed (amended by 0073; 2026-09-14 the finalize no longer quarantines its booted generation; 2026-10-30 a landing the switch would refuse stages) |
-| [0022](0022-mesh-auto-reconcile.md) | Mesh control plane auto-reconciles from git | Accepted (amended by 0076 — the cadence 30 min; amended 2026-11-11 — the applier is forgebee, and break-glass stops it with a hold) |
+| [0022](0022-mesh-auto-reconcile.md) | Mesh control plane auto-reconciles from git | Accepted (amended by 0076 — the cadence 30 min; amended 2026-11-11 — the applier is forgebee, and break-glass stops it with a hold; and the two states are backed up with the forge's job, as they are) |
 | [0023](0023-public-dns-transactional-email.md) | Public DNS for transactional email (the one public footprint) | Accepted |
 | [0024](0024-self-hosted-github-runner-build-gate.md) | Self-hosted GitHub runner on msa2 for a fast build gate (with cloud fallback) | Superseded by 0057 (amended by 0070) |
 | [0025](0025-monorepo-mirror-and-registry-pull-path.md) | Monorepo mirror into GitLab + deploy-time registry pull path | Accepted — the mirror stands; the registry pull path retired 2026-09-04 ([[registry-machinery-retire]]; amended by 0070) |

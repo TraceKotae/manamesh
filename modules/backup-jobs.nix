@@ -63,8 +63,19 @@
         # Snapshotted forgebee-side by its own kopia client as root@forgebee (msa2 only triggers
         # + waits, the nas idiom); the forgebee-resident unit does its own stop -> snapshot ->
         # start. forgepi's snapshots stay in the repo under root@forgepi.
+        # The same job takes the mesh's two Terraform states (forgebee applies netbird/ and dns/,
+        # ADR-0022) and the forge's mesh identity, the sidecar's nb-state ([[applier-state-backup]]).
+        # forgebee's modules/kopia-backup.nix types the three paths and snapshots them; msa2 reads
+        # this list only for being non-empty, so it names them for the reader, in the job's order.
         # 03:08 UTC — early-window slot beside 03:05/03:12, clear of ~03:30/04:00 WAN drops.
-        forge = { forgebeePaths = [ "/var/lib/gitlab" ]; at = "03:08"; };
+        forge = {
+          forgebeePaths = [
+            "/run/kopia-backup-forgebee-forge/applier-states"
+            "/var/lib/gitlab"
+            "/var/lib/docker/volumes/manamesh-forge_nb-state/_data"
+          ];
+          at = "03:08";
+        };
         # msa2-only:
         craig = { msa2Paths = [ "/var/lib/craig" ]; at = "03:50"; };
         # ntfy (the pager): cache.db + user.db under /var/lib/ntfy. Was backup-EXEMPT

@@ -27,6 +27,10 @@ this page keeps is what a change to the mesh needs.
   grep for three field names did on 2026-11-11, into an agent's transcript, and the one key still
   live had to be replaced. `sudo manamesh-applier facts` prints size, date, tofu's version, serial
   and counts; a key is read with `sudo manamesh-tofu output -raw <name>`, redirected into a file.
+- **The states are backed up** every night with the forge's job, as they are (Daniel: *"as is."*):
+  root on kopia, msa2 and nas can read their setup keys there, besides root on forgebee. A disk
+  that loses them is a restore, forgebee's README, «Restoring the states from kopia» — no longer
+  every object imported again by hand (ADR-0022, the amendment on the states' backup).
 
 ## The API token
 

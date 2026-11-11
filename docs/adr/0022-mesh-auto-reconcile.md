@@ -15,6 +15,9 @@
   that hosts the forge, and break-glass stops it with a hold instead of powering a Pi off**
   (the Amendment at the end). Where the text below says "the Pi", read "the applier"; the
   kick is `sudo systemctl start manamesh-reconcile` on forgebee.
+- Amended: 2026-11-11 ([[applier-state-backup]], Daniel) — **the two states are backed up every
+  night with the forge's kopia job, as they are**, so root on kopia, msa2 and nas can read their
+  setup keys too, and a disk that loses them is a restore (the last Amendment).
 
 ## Context
 
@@ -149,3 +152,28 @@ mesh policy and no token in the path (Gitaly's storage is not an interface, and 
 record a local path for it); stopping the timers by hand with `systemctl`, as the procedures did on
 watchpi (it does not survive a reboot, and nothing shows it); powering the applier's box off, as before
 (it is the forge).
+
+## Amendment 2026-11-11 — the two states are backed up, as they are
+
+Decided in [[pi-consolidation]] #18 ([[applier-state-backup]]) on Daniel's calls: a copy goes into
+kopia as it is, like every service's data — *"as is."* — and it rides the forge's own nightly job —
+*"everything in the forge job"*.
+
+- **What is taken.** forgebee's `kopia-backup-forgebee-forge`, which msa2's `forge` job starts at
+  03:08 UTC, copies both states whole under the applier's lock (`manamesh-applier copy-states`) into
+  its own folder under `/run` and snapshots that as `root@forgebee` before the forge's pod stops. A
+  state that is missing, empty or unreadable, a copy that differs from its original, or a lock still
+  held after five minutes fails the job, and no copy is kept that night. The same job takes the forge's
+  mesh identity, the sidecar's NetBird state, with the pod stopped.
+- **Who can read it.** The states hold every setup key in the clear. In kopia they are open to root
+  on kopia, msa2 and nas as well as to root on forgebee: every kopia client shares one password, and
+  root on kopia reads every snapshot (`docs/runbook-backups.md`).
+- **What a lost disk costs.** "A box with no state refuses" stands; what follows the refusal is a
+  restore — forgebee's README, «Restoring the states from kopia» — instead of every object imported
+  again by hand. Drilled on 2026-11-11: both states restored from that evening's snapshot equalled
+  the live ones byte for byte, and a plan from each said no changes.
+
+Weighed and not taken: a copy encrypted to forgebee's key and the admin set, which keeps the keys as
+closed as before at the price of machinery that can fail quietly and a YubiKey touch at a restore
+after a lost disk; a job of its own beside the forge's, with its own name in the morning's verdict
+and a drill that never stops GitLab.
