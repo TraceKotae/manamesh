@@ -150,3 +150,24 @@ Commissioned the same day; every claim above exercised live:
   estate *host* (declarative, self-updating, sops, mesh DNS consumer), not an
   off-estate control device; ADR-0020's "one non-NixOS box" exception stays
   exceptional. Rejected.
+
+## Amendment 2026-11-11 — the wall moves to wallbee, and its screen can be switched off
+
+Daniel, 2026-11-07, in [[pi-consolidation]]: *"We can just add a button to the dashboard that turns
+off the hdmi / screen. The wall+forge beelink can then run through the night."*; then, on which
+box, *"yes, the wall on beelink2."*; and on 2026-11-11, asked whether the button should also work
+from his other seats: *"just the wall for now"*.
+
+- **The box.** The wall's display is driven by `wallbee`, a Beelink MINI-S13 (x86, nixci's mold)
+  in a repo of its own, `architecture/wallbee` on the forge — the standalone shape this ADR chose
+  for wallpi, kept. What this ADR decided for a Pi 5 — the vendor's kernel, the firmware-direct
+  loader, the substitute-only self-update — is wallpi's alone and ends with that box.
+- **The screen has an off state.** Since 2026-08-22 the wall was on, or its box was unplugged
+  (wallpi `modules/kiosk.nix`; `app/hub/README.md`, §demand). On wallbee a button on the dashboard
+  turns the screen off and a touch turns it on, and the box itself runs through the night — which
+  is why its Gatus row has a heartbeat where wallpi's has none ([[wallbee-updates-itself]]). The
+  button acts at the wall alone.
+- **The mesh.** wallbee's host holds the three doors wallpi's holds for the kiosk — `acc_hub`,
+  `acc_status`, `acc_games` — from this date, beside wallpi's.
+- **Until the panel moves, wallpi is the wall.** The kiosk and the button are built and proven on
+  wallbee first ([[pi-consolidation]] #21); the panel moves after (#3), and wallpi retires then.

@@ -719,8 +719,8 @@ resource "netbird_group" "acc_ntfy" {
 # status.html frames this page for the kiosk (the app/games pairing, ADR-0062), and without this
 # membership the frame could never load — the policy, not the CSP, was the missing half. The
 # wall is Daniel's own display, so the audience is unchanged; it already passes acc_baseline as
-# a member of acc_hub and acc_games. Declarative membership (all three enrolled long ago;
-# auto_groups can't retag them).
+# a member of acc_hub and acc_games. Declarative membership (every member was enrolled before
+# it joined; auto_groups can't retag an enrolled peer).
 resource "netbird_group" "acc_status" {
   name = "acc_status"
   peers = sort([
@@ -728,6 +728,7 @@ resource "netbird_group" "acc_status" {
     data.netbird_peer.daniel_pixel6.id,
     data.netbird_peer.wallpi.id,       # the wall panel (ADR-0062) — renders status.manamesh.org in the hub's iframe
     data.netbird_peer.me_nixsurfer.id, # the second admin station (ADR-0089) — Gatus from the Surface
+    data.netbird_peer.wallbee.id,      # the wall's next box (ADR-0062's amendment of 2026-11-11, [[wall-on-watchtower-box]]) — the same frame, beside wallpi until the wall moves
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -961,6 +962,7 @@ resource "netbird_group" "acc_games" {
     data.netbird_peer.kira_mainpc.id, # Kira — second friend at the MC table (2026-07-03, cycle-2 gate)
     data.netbird_peer.sven_mainpc.id, # Sven — third friend at the MC table (2026-07-03, PR-2 = the ADR-0002 approval)
     data.netbird_peer.wallpi.id,        # the wall panel (ADR-0062) — renders games.manamesh.org in the hub's iframe
+    data.netbird_peer.wallbee.id,       # the wall's next box (ADR-0062's amendment of 2026-11-11, [[wall-on-watchtower-box]]) — the same frame, beside wallpi until the wall moves
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -1142,6 +1144,11 @@ resource "netbird_group" "acc_hub" {
     data.netbird_peer.nixmain.id,
     data.netbird_peer.wallpi.id,       # the wall panel (ADR-0062) — kiosk points at hub.manamesh.org
     data.netbird_peer.me_nixsurfer.id, # the second admin station (ADR-0089) — tools/estate-sync.sh reads /api/host before every merge
+    # wallbee, the wall's next box (ADR-0062's amendment of 2026-11-11): its kiosk is built and
+    # proven on the box before the wall moves, so its host holds the wall's three doors — this
+    # one, acc_status and acc_games — beside wallpi until wallpi retires
+    # ([[wall-on-watchtower-box]]). Landed alone and first, so the kiosk finds its doors open.
+    data.netbird_peer.wallbee.id,
   ])
   lifecycle { create_before_destroy = true }
 }
