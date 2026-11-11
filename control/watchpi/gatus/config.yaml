@@ -1053,6 +1053,25 @@ external-endpoints:
       - type: ntfy
         failure-threshold: 1
         success-threshold: 1
+  # wallbee — the Beelink that takes the wall and Gatus over ([[wallbee-updates-itself]]): forgebee's
+  # publisher without the applier's hold (wallbee repo modules/health-publisher.nix — root disk,
+  # failed units, a failed self-update among them, restart loops, MemAvailable, unread crash
+  # records). The same 5-min push against an 11m heartbeat: this box runs through the night, so its
+  # silence is a fault — where wallpi's row, below, has no heartbeat because that box is switched
+  # off at night (Daniel, 2026-11-11: "yes as recommended"). Landed WITH its pusher: the box
+  # pushed before this row existed, so the row armed on a live feed.
+  - name: wallbee
+    group: hosts
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 11m
+    alerts:
+      - type: email
+        failure-threshold: 1
+        success-threshold: 1
+      - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
 
   # buildpi — the native aarch64 builder Pi 5 (ADR-0077; the ex-githubpi hardware). Same
   # publisher/leash shape as forgepi. Its publisher deliberately asserts failed-units +
@@ -1188,6 +1207,17 @@ external-endpoints:
   # The 200h leash runs from the row's landing (a heartbeat row arms when the config lands), and the
   # box's first run — the Monday after — falls inside it.
   - name: forgebee-gc
+    group: gc
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 200h
+    alerts:
+      - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
+  # wallbee's weekly GC (wallbee repo modules/estate-gc.nix, Mon 02:30) — forgebee-gc's shape, and
+  # the same arming: the leash runs from this row's landing.
+  - name: wallbee-gc
     group: gc
     token: "${GATUS_PUSH_TOKEN}"
     heartbeat:

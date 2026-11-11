@@ -13,10 +13,10 @@
 # bound, and nothing while it is held.
 #
 # THE BOXES, declared once, here. msa2 reads itself; nas writes its table onto the tank msa2
-# mounts (hosts/nas/hubstats.nix); kopia, nixci and forgebee serve theirs on their mesh side
-# (hosts/kopia/hubstats.nix; nixci's and forgebee's repos, modules/lan-facts.nix —
-# netbird/policies.tf srv_acc_nixci_facts_tcp and srv_acc_forgebee_facts_tcp grant msa2 the
-# read); the Pis already carry theirs in the
+# mounts (hosts/nas/hubstats.nix); kopia, nixci, forgebee and wallbee serve theirs on their mesh
+# side (hosts/kopia/hubstats.nix; nixci's, forgebee's and wallbee's repos, modules/lan-facts.nix —
+# netbird/policies.tf srv_acc_nixci_facts_tcp, srv_acc_forgebee_facts_tcp and
+# srv_acc_wallbee_facts_tcp grant msa2 the read); the Pis already carry theirs in the
 # pihealth facts that hoststats fetches. wallpi is dark BY DESIGN (the wall, off most nights):
 # its unread is never red, only a door it was last seen with (Daniel, 2026-10-14).
 #
@@ -31,6 +31,10 @@ let
   # forgebee's mesh address, the same way (enrolled 2026-11-09, [[beelinks-on-mesh]]); it serves
   # nixci's lan-facts module on wt0:8733 (netbird/policies.tf srv_acc_forgebee_facts_tcp).
   forgebee = "100.94.200.1";
+  # wallbee's, the same way (enrolled 2026-11-09, [[beelinks-on-mesh]]); the same module on
+  # wt0:8733 since [[wallbee-updates-itself]] (netbird/policies.tf srv_acc_wallbee_facts_tcp).
+  # Read like every always-on box: it runs through the night, so it is not in `dark` below.
+  wallbee = "100.94.218.218";
   # hoststats' cache of the Pis' facts (hoststats/hoststats.py PIHEALTH_CACHE): the raw
   # documents, filter tables included, which /api/host's named `pis` keys leave out
   piCache = "/var/lib/hoststats/pihealth-cache.json";
@@ -41,6 +45,7 @@ let
     "kopia=url:http://${kopia}:8731/filter.json"
     "nixci=url:http://${nixci}:8733/filter.json"
     "forgebee=url:http://${forgebee}:8733/filter.json"
+    "wallbee=url:http://${wallbee}:8733/filter.json"
     "wallpi=pihealth:${piCache}"
     "watchpi=pihealth:${piCache}"
     "forgepi=pihealth:${piCache}"

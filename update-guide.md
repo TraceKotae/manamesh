@@ -32,8 +32,8 @@ behind" number below as a gap, not as a settled choice.
 never stages forgebee. Daniel's order is to move the Pis' jobs to the Beelinks, take the Pis out of the
 press, then design and build it again for the boxes that remain ([[press-after-the-pis]], ADR-0101's
 2026-11-10 amendment); updates wait meanwhile — *"even if its 14d for example"*. The rule is prose,
-not machinery: *"Im the only one pressing."* forgebee takes merges to its own repo by itself meanwhile
-([[forgebee-updates-itself]]). The press to be built is designed since 2026-11-11, in
+not machinery: *"Im the only one pressing."* forgebee and wallbee take merges to their own repos by
+themselves meanwhile ([[forgebee-updates-itself]], [[wallbee-updates-itself]]). The press to be built is designed since 2026-11-11, in
 [ADR-0102](docs/adr/0102-the-press-in-three-parts.md): three parts — msa2 downloads and builds, every
 box stages, then each is backed up and rebooted — with msa2's store feeding every box and gate.
 Everything below describes the press as it stands today.
