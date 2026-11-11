@@ -171,3 +171,8 @@ from his other seats: *"just the wall for now"*.
   `acc_status`, `acc_games` — from this date, beside wallpi's.
 - **Until the panel moves, wallpi is the wall.** The kiosk and the button are built and proven on
   wallbee first ([[pi-consolidation]] #21); the panel moves after (#3), and wallpi retires then.
+- **As built** (#21, the same day, on the wall's own panel): the switch is a small program on
+  wallbee's loopback that the hub's page asks — no door on the mesh, msa2 not in its path — and
+  any input wakes the screen with no help from the page. How it works and how it is read is the
+  two front doors': `architecture/wallbee`'s README, «The wall», and
+  [`app/hub/README.md`](../../app/hub/README.md), «the wall's screen».

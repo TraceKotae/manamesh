@@ -1056,7 +1056,9 @@ external-endpoints:
   # wallbee — the Beelink that takes the wall and Gatus over ([[wallbee-updates-itself]]): forgebee's
   # publisher without the applier's hold (wallbee repo modules/health-publisher.nix — root disk,
   # failed units, a failed self-update among them, restart loops, MemAvailable, unread crash
-  # records). The same 5-min push against an 11m heartbeat: this box runs through the night, so its
+  # records — and, since the wall's kiosk runs on it, the wall: a page that stopped asking the
+  # box for its screen, or a kiosk session that does not answer, [[wall-on-watchtower-box]];
+  # fired once on purpose, 2026-11-11). The same 5-min push against an 11m heartbeat: this box runs through the night, so its
   # silence is a fault — where wallpi's row, below, has no heartbeat because that box is switched
   # off at night (Daniel, 2026-11-11: "yes as recommended"). Landed WITH its pusher: the box
   # pushed before this row existed, so the row armed on a live feed.
