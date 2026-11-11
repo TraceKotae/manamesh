@@ -44,10 +44,6 @@ resource "netbird_group" "host_wallpi" { # Pi-5 wall-display host (standalone re
   name = "host_wallpi"
   lifecycle { create_before_destroy = true }
 }
-resource "netbird_group" "host_forgepi" { # Pi-5 architecture-forge host (standalone repo manamesh/forgepi on msa2's GitLab; ADR-0070)
-  name = "host_forgepi"
-  lifecycle { create_before_destroy = true }
-}
 resource "netbird_group" "host_buildpi" { # Pi-5 native aarch64 builder, ex-githubpi hardware (standalone repo architecture/buildpi on the forge; ADR-0077)
   name = "host_buildpi"
   lifecycle { create_before_destroy = true }
@@ -192,14 +188,13 @@ resource "netbird_group" "srv_acc_nas_nfs" { # -> host_nas:2049
 # setup keys until forgebee, the forge's box from 2026-11, enrolled without it (auto_groups are not
 # retroactive): DECLARED membership since then, the srv_acc_gitlab lesson — the three members the
 # applier's state recorded at its 19:14Z write of 2026-11-09, and forgebee ([[forge-on-beelink]]).
-# forgepi leaves with its retirement.
+# forgepi left with its retirement ([[forgepi-retired]]).
 data "netbird_peer" "forgebee" { name = "forgebee" } # host peer; enrolled 2026-11-09 ([[beelinks-on-mesh]])
 resource "netbird_group" "srv_acc_kopia" {
   name = "srv_acc_kopia"
   peers = sort([
     data.netbird_peer.msa2.id,     # the orchestrator's own snapshots (data source in dns.tf)
     data.netbird_peer.nas.id,      # the NAS-resident client (data source in dns.tf)
-    data.netbird_peer.forgepi.id,  # the forge's snapshots until 2026-11 — its history stays in the repo
     data.netbird_peer.forgebee.id, # the forge's snapshots, root@forgebee:/var/lib/gitlab
   ])
   lifecycle { create_before_destroy = true }
@@ -337,7 +332,6 @@ resource "netbird_group" "acc_nextcloud" {
 # serves registry.manamesh.org by SNI; the `docker pull` of custom images at pod-deploy time that
 # was this grant's other job retired 2026-09-04 — [[registry-machinery-retire]]). Declarative membership (msa2 enrolled long ago; auto_groups can't retag it) via the
 # data source declared in dns.tf. Humans stay on acc_gitlab — never conflated (ADR-0013).
-data "netbird_peer" "forgepi" { name = "forgepi" } # host peer; enrolled at commissioning (ADR-0070)
 resource "netbird_group" "srv_acc_gitlab" {
   name = "srv_acc_gitlab"
   peers = sort([
@@ -351,24 +345,20 @@ resource "netbird_group" "srv_acc_gitlab" {
     # reaches GitLab, the matrix-notify precedent). Post-enrollment append (the
     # srv_acc_matrix/srv_acc_tts pattern): the kestra key seeds only scar_kestra.
     data.netbird_peer.kestra.id,
-    # forgepi's self-update pulls manamesh/forgepi from msa2's GitLab q15min over a
-    # read-only deploy token (ADR-0070 §4: msa2 gates the forge Pi's config; this
-    # grant is that sentence's mesh half). Post-enrollment append, same lesson.
-    data.netbird_peer.forgepi.id,
-    # forgebee's self-update, the same grant for the box that hosts the forge since 2026-11-09: it
-    # pulls manamesh/forgebee from msa2's GitLab over a read-only deploy token, and its flake reads
-    # estate-lib's copy there (ADR-0070 §4, ADR-0096; [[forgebee-updates-itself]]). Post-enrollment
-    # append, same lesson.
+    # forgebee's self-update — the box that hosts the forge since 2026-11-09: it pulls
+    # manamesh/forgebee from msa2's GitLab over a read-only deploy token, and its flake reads
+    # estate-lib's copy there (ADR-0070 §4: msa2 gates the forge box's config, and this grant is
+    # that sentence's mesh half; ADR-0096; [[forgebee-updates-itself]]). Post-enrollment append:
+    # the setup key can't seed a peers-managed group.
     data.netbird_peer.forgebee.id,
-    # nixci's forgepi-project runner long-polls msa2's GitLab for the forgepi repo's
-    # gate jobs (ADR-0070 §4/§5 as revised 2026-08-08: architecture gates on nixci,
-    # including the one architecture repo hosted HERE). Peers-managed append.
+    # nixci's runner for the box repos hosted HERE — forgebee's and nixci's own; it keeps the
+    # name `forgepi-gate` from the first of them — long-polls msa2's GitLab for their gate jobs
+    # (ADR-0070 §4/§5 as revised 2026-08-08: architecture gates on nixci). Peers-managed append.
     data.netbird_peer.nixci.id,
-    # buildpi's pibuilder clones manamesh/forgepi (the one aarch64 repo hosted on
-    # msa2's GitLab) to build its system ahead of the consumer (ADR-0078). Found
-    # by the lane's own named error on its first pass — "forgepi: ls-remote
-    # failed", 2026-08-21 21:47Z: srv_acc_forge covers only the forge, and
-    # nothing granted buildpi -> scar_gitlab. Peers-managed append, same lesson.
+    # buildpi's pibuilder cloned manamesh/forgepi here to build its system ahead of the consumer
+    # (ADR-0078; found by the lane's own named error on its first pass, 2026-08-21). forgepi's
+    # target is leaving buildpi's list, and this seat leaves once that has landed
+    # ([[forgepi-retired]]): nothing else of buildpi's reaches msa2's GitLab.
     data.netbird_peer.buildpi.id,
     # the silverbullet-sync worker — fetches and pushes a vault repo and its SilverBullet twin,
     # git and Git LFS over HTTPS (ADR-0092). Post-enrollment append, the obsidianai lesson above:
@@ -1048,9 +1038,8 @@ resource "netbird_group" "srv_acc_ntfy" {
     data.netbird_peer.msa2.id,       # poke subscriber (deploy-event-poke)
     data.netbird_peer.kopia.id,      # poke subscriber — sleeps through pokes, converges on wake
     data.netbird_peer.forge.id,      # the POKE PUBLISHER: the forge webhook on `deploy` pushes + ci-poke pipeline/job events + wallpi-deploy and wallbee-deploy pushes ([[pi-deploy-poke]], [[wallbee-updates-itself]])
-    data.netbird_peer.gitlab.id,     # CI-poke publisher: pipeline/job webhooks on the mirror + edgewalk ([[hub-ci-poke]]) + forgepi-deploy and forgebee-deploy pushes ([[pi-deploy-poke]], [[forgebee-updates-itself]])
+    data.netbird_peer.gitlab.id,     # CI-poke publisher: pipeline/job webhooks on the mirror + edgewalk ([[hub-ci-poke]]) + forgebee-deploy pushes ([[pi-deploy-poke]], [[forgebee-updates-itself]])
     data.netbird_peer.wallpi.id,     # poke subscriber (2026-08-18, [[pi-deploy-poke]]): its update-poke unit listens on wallpi-deploy
-    data.netbird_peer.forgepi.id,    # poke subscriber, same — listens on forgepi-deploy
     data.netbird_peer.forgebee.id,   # poke subscriber (2026-11-10, [[forgebee-updates-itself]]): its self-update's poke listens on forgebee-deploy
     data.netbird_peer.wallbee.id,    # poke subscriber, the same ([[wallbee-updates-itself]]): its self-update's poke listens on wallbee-deploy, which the forge's hook on architecture/wallbee publishes; landed alone and first, so the subscription finds its door open (the peer is declared at srv_acc_forge, below)
     data.netbird_peer.obsidianai.id, # poke SUBSCRIBER (2026-08-27, [[recording-pipeline-pokes]]): its recording scanner listens on obsidianai-scan; the content repos' push-to-main hooks on msa2's GitLab (gitlab-users.nix) publish it
@@ -1091,7 +1080,6 @@ resource "netbird_group" "srv_acc_nixcache" {
     data.netbird_peer.me_nixsurfer.id, # the original motivation: Surface-kernel weeks become downloads (nixsurfer ADR-0020)
     data.netbird_peer.nixmain.id,      # admin verification path (never hairpin-probe from msa2 itself)
     data.netbird_peer.nixci.id,        # 2nd proving lane (2026-07-31): the UNATTENDED machinery — self-update substitutes its own closure, CI flake-checks hit msa2's warm store (closes the ADR-0057 lament)
-    data.netbird_peer.forgepi.id,      # aarch64 consumer (2026-08-18, ADR-0074 / [[pi-nixcache-consumers]]): fetches the estate-stdenv kernel-config class only harmonia serves
     data.netbird_peer.wallpi.id,       # aarch64 consumer, same — ⚠ this membership CREATES msa2↔wallpi reachability: no other policy pairs them (measured 2026-08-17, wallpi absent from msa2's peer list)
     data.netbird_peer.buildpi.id,      # the native builder (ADR-0077): substitutes its own converge glue from harmonia; its build PRODUCTS flow the other way, over the msa2->buildpi:22 dispatch lane, never through this grant
     data.netbird_peer.watchpi.id,      # prebuilt-lane consumer (ADR-0078, joining at its cutover): downloads its complete system from harmonia — the box its runbook says must never eval finally doesn't have to. Fleet-owned, so the ACL warning above holds.
@@ -1114,7 +1102,6 @@ resource "netbird_group" "srv_acc_pibuilder" {
   peers = sort([
     data.netbird_peer.msa2.id,    # pibuilder-fetch + hoststats relay (hosts/msa2/pibuilder-fetch.nix)
     data.netbird_peer.wallpi.id,  # prebuilt-lane consumer (first cutover, ADR-0078)
-    data.netbird_peer.forgepi.id, # prebuilt-lane consumer (cutover follows wallpi + watchpi)
     data.netbird_peer.watchpi.id, # Gatus body assertions now; prebuilt-lane consumer at its cutover
     data.netbird_peer.probepi.id, # prebuilt-lane consumer (ADR-0093)
   ])
@@ -1153,13 +1140,13 @@ resource "netbird_group" "acc_hub" {
   lifecycle { create_before_destroy = true }
 }
 
-# ---- forge (ADR-0070): the architecture forge on forgepi ----
+# ---- forge (ADR-0070): the architecture forge, on forgebee since 2026-11-09 ----
 
-# scar_forge -> the forge GitLab pod's sidecar ON FORGEPI — the one pod whose compose
-# lives in the forgepi repo, not app/ here (§4: forgepi's config is never gated by what
-# forgepi hosts), while its mesh identity stays in THIS tofu root like every peer
+# scar_forge -> the forge GitLab pod's sidecar on forgebee — the one pod whose compose
+# lives in that box's repo, not app/ here (§4: the forge box's config is never gated by what
+# the box hosts), while its mesh identity stays in THIS tofu root like every peer
 # (netbird/ is the single access-control plane, ADR-0013). The omnibus bundled nginx
-# terminates its OWN *.manamesh.org wildcard on :443 — forgepi runs a second
+# terminates its OWN *.manamesh.org wildcard on :443 — the forge's box runs a second
 # security.acme issuer (the ADR-0006 2026-08-08 amendment). Attribute-less, seeded
 # solely by the scar-forge key (the scar_* convention).
 resource "netbird_group" "scar_forge" {
@@ -1186,7 +1173,7 @@ resource "netbird_group" "acc_forge" {
 }
 
 # srv_acc_forge -> scar_forge:443 — SERVER-side forge reach (ADR-0070 §5 as revised
-# 2026-08-08, the forge-runners task): nixci's instance runner long-polls forgepi's
+# 2026-08-08, the forge-runners task): nixci's instance runner long-polls the forge's
 # GitLab for jobs and clones over git-HTTPS — the SOLE architecture gate box; the
 # msa2 forge-runner was not built. Machine-to-machine, so it mirrors srv_acc_gitlab:
 # humans stay on acc_forge, never conflated (ADR-0013). Peers-MANAGED (all enrolled

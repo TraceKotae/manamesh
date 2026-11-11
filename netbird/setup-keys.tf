@@ -97,29 +97,6 @@ resource "netbird_setup_key" "wallpi" {
   ]
 }
 
-# forgepi — the Pi-5 architecture-forge host (standalone repo manamesh/forgepi on msa2's
-# GitLab, never on the box itself; ADR-0070 §4). Host-class peer: host_forgepi + hosts —
-# inherits admin -> hosts:22, the mesh DNS zone and the hosts -> watchpi:8080 Gatus-push
-# route with zero policy changes. PLUS srv_acc_kopia (the nas shape): the box joins the
-# orchestrated backup window (ADR-0070 §10), and auto_groups are not retroactive — the
-# tier must ride the key at mint time. Deliberately NOT srv_acc_gitlab: that group is
-# peers-MANAGED, so self-update's reach to scar_gitlab:443 lands as a post-enrollment
-# peers append (the srv_acc_whisper lesson), never an auto_groups seed. Source-of-truth
-# for the key value -> the FORGEPI repo's secrets/forgepi.yaml (sops key
-# `netbird-setup-key`), not a manamesh sops file.
-resource "netbird_setup_key" "forgepi" {
-  name           = "host-forgepi"
-  type           = "one-off"
-  ephemeral      = false # persistent peer (must not auto-remove when offline)
-  expiry_seconds = local.key_expiry
-  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
-  auto_groups = [
-    netbird_group.host_forgepi.id,
-    netbird_group.hosts.id,
-    netbird_group.srv_acc_kopia.id, # forgepi-resident kopia client -> kopia (GitLab data; ADR-0070 §10)
-  ]
-}
-
 # buildpi — the Pi-5 native aarch64 builder on the ex-githubpi hardware (standalone repo
 # architecture/buildpi on the forge; ADR-0077). Host-class peer: host_buildpi + hosts —
 # inherits admin -> hosts:22, the mesh DNS zone and the hosts -> watchpi:8080 Gatus-push
@@ -905,14 +882,14 @@ resource "netbird_setup_key" "hub" {
   ]
 }
 
-# forge — the architecture-forge GitLab pod ON FORGEPI (ADR-0070; the estate's second
-# omnibus). The one pod whose compose lives in the FORGEPI repo, not app/ here (§4:
-# forgepi's config is never gated by what forgepi hosts) — but its mesh identity stays in
+# forge — the architecture-forge GitLab pod, on forgebee since 2026-11-09 (ADR-0070; the estate's
+# second omnibus). The one pod whose compose lives in its box's repo, not app/ here (§4: the forge
+# box's config is never gated by what the box hosts) — but its mesh identity stays in
 # this tofu root like every peer (ADR-0013). H2S shape: persistent peer so its mesh IP
 # stays stable for the forge.manamesh.org DNS record (added once the sidecar enrolls, the
 # standard two-step). auto_groups seed ONLY scar_forge — acc_forge is peers-managed and
 # human-only anyway (the srv_acc_whisper lesson). Source-of-truth for NB_SETUP_KEY ->
-# the FORGEPI repo's secrets/forgepi.yaml (sops), not a manamesh sops file.
+# the forge box's repo (forgebee's secrets/forge.yaml, sops), not a manamesh sops file.
 resource "netbird_setup_key" "forge" {
   name           = "scar-forge"
   type           = "one-off"

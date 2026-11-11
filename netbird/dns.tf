@@ -397,11 +397,11 @@ resource "netbird_dns_record" "hub" {
   content = data.netbird_peer.hub.ip
 }
 
-# forge — the architecture forge ON FORGEPI (ADR-0070; the one pod living outside this
-# monorepo, forgepi:app/forge). Its sidecar enrolled at the 2026-08-08 pod deploy (peer
-# `forge`), so this lookup resolves. Reachable on :443 via acc_forge -> scar_forge
+# forge — the architecture forge on forgebee, on forgepi until 2026-11-09 (ADR-0070; the one pod
+# living outside this monorepo, forgebee:app/forge). Its sidecar enrolled at the 2026-08-08 pod
+# deploy (peer `forge`) and its state moved with the forge, so this lookup resolves. Reachable on :443 via acc_forge -> scar_forge
 # (policies.tf); resolution distributed to acc_forge (zone above). TLS behind this name
-# is issued ON forgepi — the ADR-0006 second issuer — so the Gatus probe on this name
+# is issued on the forge's box — the ADR-0006 second issuer — so the Gatus probe on this name
 # carries its own cert-expiry condition (the hello canary only proves msa2's copy).
 data "netbird_peer" "forge" { name = "forge" }
 

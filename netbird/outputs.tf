@@ -32,13 +32,6 @@ output "setup_key_wallpi" {
   value     = netbird_setup_key.wallpi.key
   sensitive = true
 }
-# forgepi — the architecture-forge Pi (ADR-0070). Read on the applier (`sudo manamesh-tofu
-# output -raw setup_key_forgepi`) after the identity applies, then into the forgepi
-# repo's secrets/forgepi.yaml (sops) — the box self-updates it onto disk.
-output "setup_key_forgepi" {
-  value     = netbird_setup_key.forgepi.key
-  sensitive = true
-}
 # buildpi — the native aarch64 builder Pi (ADR-0077). Read on the applier
 # (`ssh daniel@forgebee sudo manamesh-tofu output -raw setup_key_buildpi`) after the key
 # applies, then into the buildpi repo's secrets/buildpi.yaml (sops) — consumed once at
@@ -318,9 +311,9 @@ output "setup_key_hub" {
   sensitive = true
 }
 
-# forge — the architecture-forge pod on forgepi (ADR-0070). Read on the applier (`sudo manamesh-tofu
-# output -raw setup_key_forge`) after the identity applies, then into the FORGEPI repo's
-# secrets/forgepi.yaml (sops) for the pod deploy — never a manamesh sops file.
+# forge — the architecture-forge pod, on forgebee since 2026-11-09 (ADR-0070). Read on the applier
+# (`sudo manamesh-tofu output -raw setup_key_forge`) after the identity applies, then into the forge
+# box's repo (forgebee's secrets/forge.yaml, sops) for the pod deploy — never a manamesh sops file.
 output "setup_key_forge" {
   value     = netbird_setup_key.forge.key
   sensitive = true

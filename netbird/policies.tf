@@ -42,23 +42,6 @@ resource "netbird_policy" "srv_acc_nas_ssh_tcp" {
   }
 }
 
-# msa2 -> forgepi:22 — the same orchestrator triggers the forgepi-resident snapshot
-# (ADR-0070 §10; the nas trigger's shape verbatim). Privilege bounded ON forgepi by a
-# forced command running exactly one snapshot unit. Machine-to-machine, no posture check.
-resource "netbird_policy" "srv_acc_forgepi_ssh_tcp" {
-  name    = "srv_acc_forgepi_ssh_tcp"
-  enabled = true
-  rule {
-    name          = "forgepi-backup-trigger-ssh"
-    action        = "accept"
-    protocol      = "tcp"
-    ports         = ["22"]
-    bidirectional = false
-    sources       = [netbird_group.host_msa2.id]
-    destinations  = [netbird_group.host_forgepi.id]
-  }
-}
-
 # msa2 -> forgebee:22 — the same trigger for the forge's snapshot on the box that hosts it since
 # 2026-11 ([[forge-on-beelink]]): forgebee's `kopiatrigger` forced command runs exactly one snapshot
 # unit (forgebee repo modules/kopia-backup.nix). The press's reboot lane will take the same door
@@ -741,7 +724,7 @@ resource "netbird_policy" "srv_acc_monitor_tcp" {
       netbird_group.scar_kestra.id,       # the orchestrator's HTTPS surface (200 on /ping + cert-expiry; ADR-0041)
       netbird_group.scar_ytqueue.id,      # the download portal's HTTPS surface (200 on /api/ping + cert-expiry; ADR-0042)
       netbird_group.scar_hub.id,          # the wall/desk dashboard's HTTPS surface (200 on / + cert-expiry; ADR-0062)
-      netbird_group.scar_forge.id,        # the architecture forge's HTTPS surface on forgepi (ADR-0070) — its cert comes from forgepi's OWN issuer, so its probe carries its own cert-expiry condition
+      netbird_group.scar_forge.id,        # the architecture forge's HTTPS surface (ADR-0070) — its cert comes from the forge box's OWN issuer, so its probe carries its own cert-expiry condition
       netbird_group.scar_manyfold.id,     # the 3D-model library's HTTPS surface (200 on /health; ADR-0086)
       netbird_group.scar_imagegen.id,     # ComfyUI's door (200 on /_session/healthz, which never starts a session; ADR-0088)
       netbird_group.scar_authentik.id,    # the sign-in service's PEOPLE'S door (200 on /-/health/ready/; ADR-0090) — :443 only, never its :8443
@@ -1164,7 +1147,6 @@ resource "netbird_policy" "srv_acc_pihealth_tcp" {
     sources       = [netbird_group.host_msa2.id]
     destinations = [
       netbird_group.host_wallpi.id,
-      netbird_group.host_forgepi.id,
       netbird_group.host_buildpi.id,
       netbird_group.host_probepi.id, # the printers' Pi 3 (ADR-0093) — over the relay
       netbird_group.frd_me_watchpi.id,
@@ -1271,13 +1253,13 @@ resource "netbird_policy" "acc_hub_tcp" {
   }
 }
 
-# acc_forge -> scar_forge:443 — forge.manamesh.org, the architecture forge on forgepi
+# acc_forge -> scar_forge:443 — forge.manamesh.org, the architecture forge on forgebee
 # (ADR-0070): GitLab web/API/git-over-HTTPS behind the omnibus bundled nginx. Daniel's
 # dev seats only — the estate's control plane lives here, so the audience is the
 # operator's (the acc_hub posture); the friend dev audience stays on acc_gitlab. Human-
 # facing => the acc_baseline hygiene floor applies to its SOURCES (posture-checks.tf).
-# Forge *box* admin is separate and unchanged (ADR-0013): host_forgepi is in `hosts`,
-# so the existing admin -> hosts:22 grant covers SSHing forgepi for gitlab-ctl /
+# Forge *box* admin is separate and unchanged (ADR-0013): host_forgebee is in `hosts`,
+# so the existing admin -> hosts:22 grant covers SSHing forgebee for gitlab-ctl /
 # gitlab-rails console. Machine reach (runners, self-updates) arrives as its own
 # srv_acc_ grant with the forge-runners task, never by widening this rule.
 resource "netbird_policy" "acc_forge_tcp" {
