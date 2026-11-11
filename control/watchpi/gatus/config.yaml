@@ -138,14 +138,14 @@ endpoints:
       - type: email
       - type: ntfy
 
-  # forge — the architecture forge on forgepi (ADR-0070). Carries its OWN cert-expiry
-  # condition: forgepi runs the estate's SECOND ACME issuer (ADR-0006 amendment
-  # 2026-08-08), so its wildcard copy renews on its own clock — the hello canary above
+  # forge — the architecture forge on forgebee, on forgepi until 2026-11-09 (ADR-0070). Carries
+  # its OWN cert-expiry condition: the forge's box runs the estate's SECOND ACME issuer (ADR-0006
+  # amendment 2026-08-08), so its wildcard copy renews on its own clock — the hello canary above
   # only ever proves msa2's copy.
   # ⭐ ntfy threshold 3, not the default 2 — sized to a MEASURED window, the hosts_nixci
-  # reasoning ([[pi-reboot-collateral]], 2026-08-27): forgepi reboots itself after every
-  # landing from [[pi-reboot-round]] session 5 on, and a forgepi reboot darkens the forge
-  # from the reboot command until GitLab's puma serves again — 4 min 03 s on the hand
+  # reasoning ([[pi-reboot-collateral]], 2026-08-27): forgepi rebooted itself after every
+  # landing from [[pi-reboot-round]] session 5 on, and a forgepi reboot darkened the forge
+  # from the reboot command until GitLab's puma served again — 4 min 03 s on the hand
   # `reboot-tryboot` of 2026-08-27 21:31:54Z (2-s probes from a workstation: 502 at +3 s as
   # the pod stopped, connection refused +5 s → +2:15, 502 with nginx up and puma not
   # +2:17 → +4:01, serving at 21:35:57Z). This row that night: ok 21:31:54, FAIL 21:33:54
@@ -154,7 +154,7 @@ endpoints:
   # Three fit only when the first lands inside the window's first ~3 s — priced, not
   # suppressed. Email stays at the default 4 (8 min): a forge dark that long is real.
   # The forge-gate rows (5-min pull) failed once and paged nothing, as their interval says.
-  # This does NOT make a dead forge silent — hosts_forgepi still pages on the first missed
+  # This does NOT make a dead forge silent — hosts_forgebee pages on the first missed
   # heartbeat (11 min), and a forge that stays dark past 6 min pages here.
   # Since 2026-11-09 the forge runs on forgebee, which does not reboot itself after landings
   # ([[forge-on-beelink]]): the threshold below stays as measured on forgepi until forgebee's own
@@ -165,7 +165,7 @@ endpoints:
     interval: 2m
     conditions:
       - "[STATUS] == 200"                              # sign_in redirect -> 200, the gitlab probe's shape
-      - "[CERTIFICATE_EXPIRATION] > 240h"              # forgepi's own issuer: 10-day early warning
+      - "[CERTIFICATE_EXPIRATION] > 240h"              # the forge box's own issuer: 10-day early warning
     alerts:
       - type: email
       - type: ntfy
@@ -823,7 +823,7 @@ external-endpoints:
   # host fact (zpool / failed units / disk / tank), not a probe blip — first red pages.
   # A PULLER's transient is the puller's to absorb, never these rows' to tolerate: since
   # 2026-08-28 deploy-pull waits out a dark forge 16 × 30 s before it fails by name
-  # (modules/deploy-pull/forge-retry.sh — a forgepi self-reboot is 4:03, an image hop 7:07),
+  # (modules/deploy-pull/forge-retry.sh — a forgepi self-reboot was 4:03, an image hop 7:07),
   # so a forge absence inside that bound reds nothing here ([[forge-away-puller-reds]]).
   - name: msa2
     group: hosts
@@ -983,64 +983,17 @@ external-endpoints:
         failure-threshold: 2
         success-threshold: 1
 
-  # forgepi (2026-08-10) — since the GitHub cutover EVERY estate change ships through this box,
-  # and until now it was the only estate host nothing watched from the INSIDE. The three signals
-  # that existed — services/forge and the two deploy/forge-gate-* rows — are all outside-in HTTP:
-  # they answer "is GitLab answering?", never "is the host healthy?". On 2026-08-10 the box hung
-  # hard for ~54 min, needed a physical power cut, and paused estate deploys throughout
-  # (ADR-0070 §7) — and the estate saw it only as a service red, with no host-level evidence of
-  # any kind. That gap is what this tile closes.
-  #
-  # ⭐ WHAT IT CATCHES THAT NOTHING ELSE DOES: a failed `forgepi-self-update`. The box then stops
-  # converging while GitLab keeps serving happily, so every outside-in probe stays green and
-  # `main` quietly stops reaching the forge's own host. Seen twice in the hour this was built
-  # (transient NetBird-stub DNS: `cache.nixos.org` at 21:11, `gitlab.manamesh.org` at 21:46) —
-  # both self-cleared, and nothing anywhere knew either had happened.
-  #
-  # ⭐ THIS TILE VETOES ESTATE UPDATES, and here that is legitimate in the strongest form
-  # available. An estate-green gate walks every endpoint in this file and parks on any red
-  # (the retired train's §1 did; the one-press job's precondition will — it reads `results`,
-  # never `alerts`). forgepi HOSTS THE ORIGIN — a sick
-  # forgepi means nothing can be merged, mirrored or deployed anyway, so parking is correct
-  # behaviour rather than collateral damage. That is the nixci test, met for the same reason.
-  #
-  # 5-minute cadence / 11m heartbeat / threshold 1/1 — the msa2+nas+watchpi shape, NOT
-  # nixci's hourly special case. nixci pushes hourly because its predicate is a remote API call
-  # that can flap; everything forgepi's publisher asserts (failed units, root disk, MemAvailable)
-  # is a cheap local read that cannot, so there is no reason to accept nixci's deliberate ~1 h
-  # detection lag on the box the whole estate now ships through.
-  #
-  # Deliberately NOT asserted, so a green tile is never over-read: GitLab's own health (already
-  # probed from outside, which is stronger evidence than the box's opinion of itself — duplicating
-  # it would turn one failure into two pages), and memory PRESSURE (`psi=1` landed only on
-  # 2026-08-10, so there is no baseline; a threshold with a veto over estate updates attached must
-  # not be a guess. forgepi's flight recorder samples PSI every 60 s and a gate can be added here
-  # later on that evidence).
-  #
-  # Reboots ([[pi-reboot-collateral]], 2026-08-27 — the box reboots itself after every landing
-  # from [[pi-reboot-round]] session 5 on): the same 5-min push / 3-min post-boot push arithmetic
-  # as watchpi's row (worst gap ≈ 9 min < 11). Measured on the hand `reboot-tryboot` of
-  # 2026-08-27 21:31:54Z: booted 21:32:25Z, committed by 21:33:25Z, last push before 21:27:28Z,
-  # first push after 21:35:48Z (boot+3:23) — an 8:20 gap, no miss.
-  # The reboot's real cost is the FORGE, not this tile: see services/forge.
-  - name: forgepi
-    group: hosts
-    token: "${GATUS_PUSH_TOKEN}"
-    heartbeat:
-      interval: 11m          # publisher pushes every ~5m; a >11m gap = host down / publisher wedged
-    alerts:
-      - type: email
-        failure-threshold: 1
-        success-threshold: 1
-      - type: ntfy
-        failure-threshold: 1
-        success-threshold: 1
   # forgebee — the Beelink that hosts the forge from 2026-11 ([[forge-on-beelink]]): forgepi's
   # publisher moved with the forge (forgebee repo modules/health-publisher.nix — root disk, failed
   # units, restart loops, MemAvailable, unread crash records; GitLab's own health stays the
   # outside rows' job, services/forge). The same 5-min push against an 11m heartbeat; it does not
   # reboot itself after landings, so no reboot arithmetic. Landed WITH its pusher: the box pushed
   # before this row existed (the push API 404s until it does), so the row armed on a live feed.
+  # The box HOSTS THE ORIGIN: a sick one means nothing can be merged or deployed anyway, so a red
+  # here may park an estate update, which is the nixci test met for the same reason. And the
+  # 5-minute push with first-red-pages is msa2's, nas's and watchpi's shape, not nixci's hourly
+  # one: everything this publisher asserts is a cheap local read that cannot flap. forgepi's row,
+  # which carried this reasoning from 2026-08-10, left with the box ([[forgepi-retired]]).
   - name: forgebee
     group: hosts
     token: "${GATUS_PUSH_TOKEN}"
@@ -1076,7 +1029,7 @@ external-endpoints:
         success-threshold: 1
 
   # buildpi — the native aarch64 builder Pi 5 (ADR-0077; the ex-githubpi hardware). Same
-  # publisher/leash shape as forgepi. Its publisher deliberately asserts failed-units +
+  # publisher/leash shape as forgebee. Its publisher deliberately asserts failed-units +
   # root-disk ONLY (no memory floor): a builder legitimately pins memory for hours, and
   # a red tile here parks the update press. Heartbeat detection is leash + gatus's
   # heartbeat-eval cadence ≈ 2× the leash (measured 2026-08-20 on the watchpi drill:
@@ -1179,7 +1132,7 @@ external-endpoints:
 
   # Weekly estate-GC verdicts, the standalone boxes (ADR-0079 / [[pi-gc-rollout]]).
   # Each box's estate-gc unit pushes success|failure right after its Mon 02:30 run
-  # (pusher: modules/estate-gc.nix in each box's OWN repo — forgepi, nixci, watchpi,
+  # (pusher: modules/estate-gc.nix in each box's OWN repo — nixci, watchpi,
   # buildpi; the row and its pusher move together, per the rule at the top of this
   # section). The fast failure half needs no row here: a red estate-gc unit already
   # reds hosts_<box> via failed-units within ~5 min. What THESE rows add is the
@@ -1196,16 +1149,7 @@ external-endpoints:
   # BECAUSE it has no leash, and a 200h gc leash is the freeze shape all over again.
   # wallpi runs the same GC module, off-Gatus, receipt-only; a FAILED gc run is caught
   # by its publisher's failed-units count (the fast half), the silent-timer half is not.
-  - name: forgepi-gc
-    group: gc
-    token: "${GATUS_PUSH_TOKEN}"
-    heartbeat:
-      interval: 200h
-    alerts:
-      - type: ntfy
-        failure-threshold: 1
-        success-threshold: 1
-  # forgebee's weekly GC (forgebee repo modules/estate-gc.nix, Mon 02:30) — forgepi-gc's shape.
+  # forgebee's weekly GC (forgebee repo modules/estate-gc.nix, Mon 02:30) — the shape of the rows above.
   # The 200h leash runs from the row's landing (a heartbeat row arms when the config lands), and the
   # box's first run — the Monday after — falls inside it.
   - name: forgebee-gc

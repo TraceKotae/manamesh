@@ -130,7 +130,6 @@ PIBUILDER_CACHE = "/var/lib/hoststats/pibuilder-cache.json"
 PIHEALTH_URLS = {
     "wallpi": "http://100.94.250.63:8733/latest.json",
     "watchpi": "http://100.94.182.150:8733/latest.json",
-    "forgepi": "http://100.94.239.217:8733/latest.json",
     "buildpi": "http://100.94.82.208:8733/latest.json",
     "probepi": "http://100.94.130.54:8733/latest.json",
 }

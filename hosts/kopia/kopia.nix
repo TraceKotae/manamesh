@@ -116,11 +116,12 @@ in {
       done
       # Client accounts are username@hostname; clients connect with this password.
       # add-or-set keeps it idempotent across restarts. nas is pre-provisioned for the
-      # Phase-9 NAS-resident Nextcloud client; msa2 is the orchestrator/client; forgepi
-      # is the forge Pi's resident client (ADR-0070 §10, joined 2026-08-07); forgebee is the
-      # forge's box from 2026-11 ([[forge-on-beelink]]) — forgepi's account stays for its history.
+      # Phase-9 NAS-resident Nextcloud client; msa2 is the orchestrator/client; forgebee is the
+      # forge's box from 2026-11 ([[forge-on-beelink]]). forgepi's account (ADR-0070 §10, joined
+      # 2026-08-07) left with the box and was deleted by hand — this loop only ever adds — while
+      # its snapshots stay as the forge's history ([[forgepi-retired]]).
       client_pw="$(cat ${config.sops.secrets."kopia/server_password".path})"
-      for u in root@msa2 root@nas root@forgepi root@forgebee; do
+      for u in root@msa2 root@nas root@forgebee; do
         ${kopia} server user add "$u" --user-password="$client_pw" 2>/dev/null \
           || ${kopia} server user set "$u" --user-password="$client_pw"
       done

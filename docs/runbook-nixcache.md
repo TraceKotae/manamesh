@@ -31,10 +31,11 @@ Four ways a build starts, and no others:
   `curl -d go https://ntfy.manamesh.org/manamesh-builders` — from any peer that can reach
   ntfy (either admin station, the phone). msa2's `nixcache-poke` subscription starts a summon per
   message. This is the path for hand-landed commits — and since 2026-08-18
-  ([[pi-deploy-poke]]) both Pi repos publish it automatically: push-to-main webhooks on
-  `architecture/wallpi` (forge) and `manamesh/forgepi` (msa2's GitLab) summon the builder
-  on every landing, so harmonia's Pi-class roots track the tips without a hand. (The same
-  landings also poke each Pi's own self-update via `<pi>-deploy` topics.)
+  ([[pi-deploy-poke]]) the Pi 5 repo publishes it automatically: the push-to-main webhook on
+  `architecture/wallpi` (forge) summons the builder on every landing, so harmonia's Pi-class
+  root tracks the tip without a hand; `manamesh/forgepi` (msa2's GitLab) did the same until
+  forgepi retired ([[forgepi-retired]]). (The same landing also pokes the Pi's own self-update
+  via its `<pi>-deploy` topic.)
 - **A hand on msa2**: `systemctl start nixcache-summon` (queues behind any in-flight
   build, runs fresh, prints per-target verdicts, exits nonzero on failure).
 - **One aimed clock** (`nixcache-renovate-summon`, Fri **08:37 UTC**): a summon 20 min
@@ -182,7 +183,7 @@ nixci). A machine can be a consumer without being a target.
    working tree ([the sops runbook](runbook-sops.md) says why). Register the `.pub` on
    the GitHub repo (Settings → Deploy keys, read-only), e.g.
    `gh api repos/TraceKotae/<repo>/keys -f title="msa2 nixcache builder (read-only, ADR-0060)" -f key="$(cat …pub)" -F read_only=true`.
-   Repo on **msa2's own GitLab** (nixci, forgepi) or on **the forge**
+   Repo on **msa2's own GitLab** (nixci) or on **the forge**
    (`forge.manamesh.org`, wallpi): mint a project **deploy token** instead
    (`read_repository`, no expiry — the app/gitlab/README.md DB-side class); the credential
    is a username+token pair. `glab` reaches both instances, but only the forge is its

@@ -365,8 +365,7 @@ class TheArguments(unittest.TestCase):
         self.assertEqual(boxes, {"msa2": "local", "nas": "file", "kopia": "url", "nixci": "url",
                                  "forgebee": "url", "wallbee": "url",
                                  "wallpi": "pihealth", "watchpi": "pihealth",
-                                 "forgepi": "pihealth", "buildpi": "pihealth",
-                                 "probepi": "pihealth"})
+                                 "buildpi": "pihealth", "probepi": "pihealth"})
         self.assertEqual(dark, ["wallpi"])
 
     def test_a_box_that_is_not_read_cannot_be_dark(self):

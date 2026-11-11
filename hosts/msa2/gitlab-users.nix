@@ -87,7 +87,7 @@ let
   # never a hook made in the UI — one made by hand sends the whole event, which ntfy's front door
   # answers 413 since 2026-10-12 (app/ntfy/container.nix, the door rule; [[poke-topics-fixed-body-row]])
   # — a body here stays under its 128 bytes. The forge's own pokes are declared the same way
-  # in forgepi's repo (modules/forge-users.nix, [[forge-poke-hooks-declared]]).
+  # in forgebee's repo (modules/forge-users.nix, [[forge-poke-hooks-declared]]).
   pokes =
     let
       push = builtins.toJSON { poke = "push"; };
@@ -113,16 +113,10 @@ let
       "campaigns/meeting-minutes"
       "campaigns/avernus-dm-vault"
     ]
-    # forgepi's repo lives on THIS GitLab, so its pokes are this file's ([[pi-deploy-poke]]): its
-    # `main` moved -> buildpi and msa2 build it, and forgepi pulls. Made by hand 2026-08-18,
-    # adopted here 2026-10-12 — the loop finds a hook by its address.
-    ++ [
-      { project = "manamesh/forgepi"; url = "https://ntfy.manamesh.org/forgepi-deploy"; events = [ "push" ]; branch = "main"; body = push; }
-      { project = "manamesh/forgepi"; url = "https://ntfy.manamesh.org/manamesh-builders"; events = [ "push" ]; branch = "main"; body = push; }
-    ]
-    # forgebee's repo lives here as well — the box that hosts the forge since 2026-11-09 — and the same
-    # poke wakes its self-update the moment `main` moves ([[forgebee-updates-itself]]). One hook, not
-    # forgepi's two: no builder is told — forgebee builds its own system, and msa2 does not build it
+    # forgebee's repo lives on THIS GitLab — the box that hosts the forge since 2026-11-09 — so its
+    # poke is this file's: it wakes the box's self-update the moment `main` moves
+    # ([[forgebee-updates-itself]]). One hook, where forgepi's repo had two until the box retired
+    # ([[forgepi-retired]]): no builder is told — forgebee builds its own system, and msa2 does not build it
     # ahead: it takes its packages from harmonia with every box once [[harmonia-store]] is built
     # (ADR-0102).
     ++ [
@@ -182,28 +176,27 @@ let
         { group = "campaigns"; access = "owner"; } # the DM owns the campaign repos
         { group = twinsGroup; access = "owner"; } # the twins' group has one member (`groups` above)
         { project = "manamesh/manamesh"; access = "reporter"; } # reads the deployed monorepo mirror
-        # forgepi's box config (ADR-0070 §4): the forge Pi's standalone repo lives on THIS
-        # GitLab — manamesh will live on the box it configures, so it can never host it —
-        # and msa2 gates it. Maintainer, and PROJECT-level on purpose: daniel must stay
+        # The box repos that live on THIS GitLab (ADR-0070 §4): a box the forge depends on cannot
+        # keep its config on the forge. Maintainer, and PROJECT-level on purpose: daniel must stay
         # Reporter on the mirror (one-way by design; a `manamesh` GROUP grant would inherit
-        # write access past it). Project created 2026-08-07 by rails one-shot (id 21,
-        # private, merges need a green pipeline) — the DB-side provisioning class,
-        # app/gitlab/README.md. Created BEFORE this line merges: the reconciler below
-        # raises on a declared-but-missing project and would roll the deploy back.
-        { project = "manamesh/forgepi"; access = "maintainer"; }
+        # write access past it). Each project is created BEFORE its line merges — the DB-side
+        # provisioning class, app/gitlab/README.md: the reconciler below raises on a
+        # declared-but-missing project and would roll the deploy back. forgepi's repo was the
+        # first (2026-08-07, id 21); its line left with the box, and the project stays, archived
+        # ([[forgepi-retired]]).
         # nixci's box config (ADR-0070 §4 as revised 2026-08-08; forge-nixci-repo): the
         # CI box runs every OTHER architecture repo's gate, so its own config is the one
-        # deliberate exception to nixci-gates-all — hosted here beside forgepi's and
+        # deliberate exception to nixci-gates-all — hosted here and
         # gated by msa2's untagged lane (self-gating circularity). Maintainer,
-        # PROJECT-level for the same one-way reason as forgepi above. Project created
+        # PROJECT-level for the one-way reason above. Project created
         # 2026-08-08 by the README's short-lived-PAT one-shot (id 23, private, ff-only
         # merges, squash default, merges need a green pipeline) — BEFORE this line
         # merges, for the same reconciler-raises reason.
         { project = "manamesh/nixci"; access = "maintainer"; }
         # forgebee's box config (ADR-0070 §4; [[beelinks-on-mesh]]): the Beelink that takes the forge
         # over from forgepi, so its config can never live on the forge either — hosted here beside
-        # forgepi's and nixci's, gated on nixci's runner. Maintainer, PROJECT-level for the same
-        # one-way reason as forgepi above. Project created 2026-11-09 by rails one-shot (id 30,
+        # nixci's, gated on nixci's runner. Maintainer, PROJECT-level for the
+        # one-way reason above. Project created 2026-11-09 by rails one-shot (id 30,
         # private, merges need a green pipeline, squash default), and this membership granted by the
         # same kind of one-shot at Daniel's word, before this line merged — the reconciler adopts it,
         # and raises on a declared-but-missing project.
@@ -238,7 +231,6 @@ let
       admin = false;
       enabled = false; # blocked — retired identity, kept for MR-history attribution
       memberships = [
-        { project = "manamesh/forgepi"; access = "maintainer"; }
         { project = "manamesh/nixci"; access = "maintainer"; }
       ];
     };
@@ -480,7 +472,7 @@ in
       end
 
       # --- poke webhooks: ensure-exists + assert (the `pokes` list in nix: ci-poke, enqueue-poke
-      #     and forgepi's two; forgepi's own driver runs the same loop for the forge's) ---
+      #     and forgebee's; forgebee's own driver runs the same loop for the forge's) ---
       # Found by ADDRESS, so a hook made by hand is adopted in place and never doubled. Every
       # event flag is asserted, the ones a poke must NOT have included (a hook defaults to
       # push_events: true). custom_webhook_template makes the message EMPTY of the event, not

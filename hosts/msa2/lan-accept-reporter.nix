@@ -48,7 +48,6 @@ let
     "wallbee=url:http://${wallbee}:8733/filter.json"
     "wallpi=pihealth:${piCache}"
     "watchpi=pihealth:${piCache}"
-    "forgepi=pihealth:${piCache}"
     "buildpi=pihealth:${piCache}"
     "probepi=pihealth:${piCache}"
   ];
