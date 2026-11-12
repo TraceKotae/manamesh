@@ -30,6 +30,11 @@ keys:
   # this repo. The box's own secrets live in its repo (manamesh/forgebee on msa2's GitLab),
   # whose .sops.yaml carries this same key; read off the live box before it was written here.
   - &host_forgebee age1s9m4jrkf0v8skmr8fkfduj8aqywmuwcrt4pk6cauarx847q5g9qq9jqk9s
+  # wallbee — the Beelink that takes Gatus over from watchpi as a docker pod ([[watchtower-on-beelink]],
+  # ADR-0076's amendment of 2026-11-12): its host-key-derived age identity opens the three files
+  # Gatus starts with — monitoring, gatus-push, netbird-token, the rules that name it below — and
+  # nothing else in this repo. The box's own secrets live in its repo (architecture/wallbee).
+  - &host_wallbee age1ukgvfc0e9d7v6t4vh9u85nsu9904m7hlcd04tkx5ph8gff5hhp6syz0ure
   # --- container keys (a lane-1 container decrypting its OWN secret, ADR-0080) ---
   # vaultwarden's container identity ([[service-shape-migrate-vaultwarden]]). The estate
   # convention is that a thing needing a secret unattended becomes a RECIPIENT, and an
@@ -364,14 +369,14 @@ creation_rules:
   # cloudflare-tofu precedent above).
   - path_regex: secrets/monitoring\.yaml$
     key_groups:
-      - age: [*watchpi, *yubikey1, *yubikey2, *breakglass]
+      - age: [*watchpi, *host_wallbee, *yubikey1, *yubikey2, *breakglass]
   # Gatus external-endpoint push token (ADR-0033, Increment 3): the SHARED secret between the Pi
   # (Gatus config token field) and the host-health publishers on msa2 + nas. Pi + every pushing
   # host + admin set. kopia added 2026-07-22 for its deploy-loop verdict (deploy_kopia) — it
   # still pushes no host-health (backups_nightly covers its actual job).
   - path_regex: secrets/gatus-push\.yaml$
     key_groups:
-      - age: [*watchpi, *host_msa2, *host_nas, *host_kopia, *yubikey1, *yubikey2, *breakglass]
+      - age: [*watchpi, *host_wallbee, *host_msa2, *host_nas, *host_kopia, *yubikey1, *yubikey2, *breakglass]
   # Estate nix build + binary cache (ADR-0060): the harmonia narinfo SIGNING key + the
   # per-repo read-only GitHub deploy keys the builder pulls fleet repos with. msa2 decrypts
   # unattended at activation; the admin set recovers. NOT the watch-tower — the signing key mints the
@@ -403,7 +408,7 @@ creation_rules:
   # ⚠ Must stay matched above the catch-all, which does not name forgebee.
   - path_regex: secrets/netbird-token\.yaml$
     key_groups:
-      - age: [*watchpi, *host_forgebee, *host_msa2, *yubikey1, *yubikey2, *breakglass]
+      - age: [*watchpi, *host_wallbee, *host_forgebee, *host_msa2, *yubikey1, *yubikey2, *breakglass]
   # Shared infra that names no rule of its own -> watchpi + msa2 + admin set.
   - path_regex: secrets/.*\.yaml$
     key_groups:
