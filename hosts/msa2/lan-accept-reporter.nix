@@ -1,5 +1,5 @@
 # hosts/msa2/lan-accept-reporter.nix — read every estate box's LAN-side firewall back, judge it
-# with the gate's own walk, and push the answer to Gatus on the Pi as the row
+# with the gate's own walk, and push the answer to Gatus as the row
 # `hosts_lan-accept` (ADR-0068 #9; the ADR-0033 host-push pattern).
 #
 # Every box takes the mesh's port and nothing else from the LAN (ADR-0068 #6, #7) — one
@@ -17,13 +17,14 @@
 # side (hosts/kopia/hubstats.nix; nixci's, forgebee's and wallbee's repos, modules/lan-facts.nix —
 # netbird/policies.tf srv_acc_nixci_facts_tcp, srv_acc_forgebee_facts_tcp and
 # srv_acc_wallbee_facts_tcp grant msa2 the read); the Pis already carry theirs in the
-# pihealth facts that hoststats fetches. wallpi is dark BY DESIGN (the wall, off most nights):
-# its unread is never red, only a door it was last seen with (Daniel, 2026-10-14).
+# pihealth facts that hoststats fetches. A box dark BY DESIGN is never red for being unread,
+# only for a door it was last seen with (Daniel, 2026-10-14, for wallpi, the wall off most
+# nights); `dark` is empty since wallpi retired ([[pi-consolidation]] #3).
 #
 # Reuses GATUS_PUSH_TOKEN (declared in health-publisher.nix, co-imported on msa2).
 { config, lib, pkgs, ... }:
 let
-  pi = "100.94.182.150"; # rpi5 control node (Gatus :8080 on wt0); no DNS record -> by IP (the whisper-IP precedent)
+  pi = "100.94.182.150"; # the watch-tower (Gatus :8080, its pod on wallbee on watchpi's identity); no DNS record -> by IP (the whisper-IP precedent)
   # kopia's address as the backup client already declares it (modules/kopia-client.nix),
   # never typed a second time
   kopia = builtins.head (builtins.match "[a-z]+://([^:/]+).*" config.manamesh.kopiaClient.serverAddress);
@@ -46,11 +47,10 @@ let
     "nixci=url:http://${nixci}:8733/filter.json"
     "forgebee=url:http://${forgebee}:8733/filter.json"
     "wallbee=url:http://${wallbee}:8733/filter.json"
-    "wallpi=pihealth:${piCache}"
     "buildpi=pihealth:${piCache}"
     "probepi=pihealth:${piCache}"
   ];
-  dark = [ "wallpi" ];
+  dark = [ ];
 
   lan-accept-check = pkgs.runCommand "lan-accept-check"
     { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''

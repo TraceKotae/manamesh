@@ -31,11 +31,12 @@ Four ways a build starts, and no others:
   `curl -d go https://ntfy.manamesh.org/manamesh-builders` — from any peer that can reach
   ntfy (either admin station, the phone). msa2's `nixcache-poke` subscription starts a summon per
   message. This is the path for hand-landed commits — and since 2026-08-18
-  ([[pi-deploy-poke]]) the Pi 5 repo publishes it automatically: the push-to-main webhook on
-  `architecture/wallpi` (forge) summons the builder on every landing, so harmonia's Pi-class
-  root tracks the tip without a hand; `manamesh/forgepi` (msa2's GitLab) did the same until
-  forgepi retired ([[forgepi-retired]]). (The same landing also pokes the Pi's own self-update
-  via its `<pi>-deploy` topic.)
+  ([[pi-deploy-poke]]) the Pi repos on the forge publish it on every landing, through their
+  push-to-main webhooks (forgebee `modules/forge-users.nix`). harmonia's Pi-class root — wallpi's
+  kernel `configfile` — tracked its repo's tip that way until wallpi retired
+  ([[pi-consolidation]] #3), and `manamesh/forgepi` (msa2's GitLab) did the same until forgepi
+  retired ([[forgepi-retired]]); no Pi target is left. (wallpi's landing also poked the box's own
+  self-update, through its `wallpi-deploy` topic.)
 - **A hand on msa2**: `systemctl start nixcache-summon` (queues behind any in-flight
   build, runs fresh, prints per-target verdicts, exits nonzero on failure).
 - **One aimed clock** (`nixcache-renovate-summon`, Fri **08:37 UTC**): a summon 20 min
@@ -184,7 +185,7 @@ nixci). A machine can be a consumer without being a target.
    the GitHub repo (Settings → Deploy keys, read-only), e.g.
    `gh api repos/TraceKotae/<repo>/keys -f title="msa2 nixcache builder (read-only, ADR-0060)" -f key="$(cat …pub)" -F read_only=true`.
    Repo on **msa2's own GitLab** (nixci) or on **the forge**
-   (`forge.manamesh.org`, wallpi): mint a project **deploy token** instead
+   (`forge.manamesh.org`): mint a project **deploy token** instead
    (`read_repository`, no expiry — the app/gitlab/README.md DB-side class); the credential
    is a username+token pair. `glab` reaches both instances, but only the forge is its
    default host, so name the other explicitly — and the array field needs a JSON body:

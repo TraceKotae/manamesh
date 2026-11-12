@@ -128,9 +128,8 @@ PIBUILDER_CACHE = "/var/lib/hoststats/pibuilder-cache.json"
 # Re-pin here if a Pi ever re-enrolls — buildpi's is the same address pibuilder-fetch
 # already pins. watchpi left this list when Gatus moved to wallbee and took its address along:
 # the address every health publisher pushes to is a pod now, which serves no facts
-# ([[watchtower-on-beelink]]).
+# ([[watchtower-on-beelink]]); wallpi left it when it retired ([[pi-consolidation]] #3).
 PIHEALTH_URLS = {
-    "wallpi": "http://100.94.250.63:8733/latest.json",
     "buildpi": "http://100.94.82.208:8733/latest.json",
     "probepi": "http://100.94.130.54:8733/latest.json",
 }
@@ -2376,8 +2375,8 @@ def pihealth(degraded: list[str]) -> dict | None:
     """Every Pi's booted-vs-current facts: live when the box answers, cached when dark.
 
     ⭐ A DARK PI IS NOT DEGRADED, and this is the whole reason the collector is not
-    just four copies of kopia_box. wallpi is switched off for long stretches BY
-    DESIGN — that is exactly why its Gatus row carries no heartbeat
+    just copies of kopia_box. A Pi may be switched off for long stretches BY DESIGN —
+    wallpi was, until it retired, which is why its Gatus row carried no heartbeat
     ([[wallpi-health-publisher]]: "wallpi is offline" must never redden, "wallpi
     failed an update" must be loud). So an unanswered poll holds the last known
     facts with their age, and a box that has NEVER answered is simply absent. None

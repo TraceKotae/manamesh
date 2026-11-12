@@ -384,12 +384,12 @@ creation_rules:
   # The -nixci sibling holds that target's GitLab deploy-token pair (ADR-0070 §4: nixci's
   # repo moved to msa2's GitLab, forge-nixci-repo 2026-08-08) — its own file so the flip
   # was a pure encrypt (the separate-file precedent above); fold into
-  # msa2-nixcache.yaml at any attended sops session if preferred. -wallpi (ADR-0074) is the
-  # aarch64 target's deploy token, on the forge, added the same way and for the same reason;
-  # -forgepi, its twin on msa2's GitLab, left with the box. ⚠ These names MUST stay matched here: the catch-all
+  # msa2-nixcache.yaml at any attended sops session if preferred. The aarch64 targets' deploy
+  # tokens had files of their own, added the same way; -forgepi and -wallpi left with their
+  # boxes. ⚠ These names MUST stay matched here: the catch-all
   # `secrets/.*\.yaml$` rule at the bottom would otherwise claim them and hand the watch-tower a
   # credential it has no business with.
-  - path_regex: secrets/hosts/msa2-nixcache(-(nixci|wallpi))?\.yaml$
+  - path_regex: secrets/hosts/msa2-nixcache(-nixci)?\.yaml$
     key_groups:
       - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # The two admin stations' credential-store recovery keys ([[nixmain-touch-store]],

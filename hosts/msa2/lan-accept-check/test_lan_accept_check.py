@@ -351,7 +351,7 @@ class ThePush(Base):
 class TheArguments(unittest.TestCase):
     """The reporter as the module renders it (LAN_ACCEPT_ARGS, from the flake check)."""
 
-    def test_the_module_reads_every_estate_box_and_only_the_wall_is_dark(self):
+    def test_the_module_reads_every_estate_box_and_none_is_dark(self):
         argv = shlex.split(os.environ["LAN_ACCEPT_ARGS"])
         boxes, dark, i = {}, [], 0
         while i < len(argv):
@@ -364,9 +364,8 @@ class TheArguments(unittest.TestCase):
             i += 2 if argv[i].startswith("--") else 1
         self.assertEqual(boxes, {"msa2": "local", "nas": "file", "kopia": "url", "nixci": "url",
                                  "forgebee": "url", "wallbee": "url",
-                                 "wallpi": "pihealth",
                                  "buildpi": "pihealth", "probepi": "pihealth"})
-        self.assertEqual(dark, ["wallpi"])
+        self.assertEqual(dark, [])
 
     def test_a_box_that_is_not_read_cannot_be_dark(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):

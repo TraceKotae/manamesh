@@ -130,8 +130,9 @@ let
     # than in `nix.settings`: builds run as root (trusted, so `--option` binds), and this
     # repo declares no substituters anywhere at all.
     #
-    # One Pi 5 target is left, wallpi's, on the forge; forgepi's — on msa2's own GitLab, with a
-    # credential of its own — left with the box ([[forgepi-retired]]).
+    # No Pi target is left: forgepi's left with its box ([[forgepi-retired]]) and wallpi's, the
+    # last, with its own ([[pi-consolidation]] #3). What served them — the `dispatch` flag below,
+    # the dispatch lane to buildpi and `vendorCache` — stays, unused, until buildpi retires (#8).
     # `dispatch = true` (2026-08-21, ADR-0077): the target builds ON buildpi, natively,
     # over the ssh-ng lane below — the binfmt bench above is DEMOTED to backstop for
     # it, not retired. The flag is the lane record: with it the build runs
@@ -139,15 +140,6 @@ let
     # target loudly (fail marker -> summon verdict), never silently falls back to
     # emulation. Extended builder downtime = delete the flag (one-line MR) and the
     # invocation is byte-identical to the binfmt era.
-    wallpi = {
-      repo = "https://forge.manamesh.org/architecture/wallpi.git";
-      branch = "main";
-      attr = "nixosConfigurations.wallpi.config.boot.kernelPackages.kernel.configfile";
-      tokenUserFile = config.sops.secrets.nixcache_token_wallpi_user.path;
-      tokenFile = config.sops.secrets.nixcache_token_wallpi.path;
-      dispatch = true;
-      inherit (vendorCache) substituters trustedPublicKeys;
-    };
   };
 
   # The native aarch64 dispatch lane (ADR-0077): builds run on buildpi as `nixremote`
@@ -345,12 +337,10 @@ in
     sops.secrets.nixcache_key_nixsurfer.sopsFile = ../../secrets/hosts/msa2-nixcache.yaml;
     sops.secrets.nixcache_token_nixci_user.sopsFile = ../../secrets/hosts/msa2-nixcache-nixci.yaml;
     sops.secrets.nixcache_token_nixci.sopsFile = ../../secrets/hosts/msa2-nixcache-nixci.yaml;
-    # The aarch64 target (ADR-0074), a file of its own for the same reason as -nixci: a NEW
-    # sops file is a pure encrypt (public keys suffice), so adding a target never needs an
-    # attended YubiKey session to re-key an existing one. wallpi's is on the forge; forgepi's,
-    # on msa2's instance, was deleted with the box ([[forgepi-retired]]).
-    sops.secrets.nixcache_token_wallpi_user.sopsFile = ../../secrets/hosts/msa2-nixcache-wallpi.yaml;
-    sops.secrets.nixcache_token_wallpi.sopsFile = ../../secrets/hosts/msa2-nixcache-wallpi.yaml;
+    # The aarch64 targets' credentials (ADR-0074) had a file each, for the same reason as -nixci: a
+    # NEW sops file is a pure encrypt (public keys suffice), so adding a target never needed an
+    # attended YubiKey session to re-key an existing one. Both were deleted with their boxes —
+    # forgepi's ([[forgepi-retired]]) and wallpi's ([[pi-consolidation]] #3).
     # The buildpi dispatch key (ADR-0077): root's ssh-ng identity for the builder lane
     # above. Own file so the builder's credential rotates without touching the cache
     # tokens.

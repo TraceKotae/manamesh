@@ -222,25 +222,6 @@ endpoints:
         description: >-
           forge gate (manamesh) red on main — compare the same SHA on GitHub; log it in
           forge-manamesh-gate. ADR-0070 §7.
-  - name: forge-gate-wallpi
-    group: deploy
-    url: "https://forge.manamesh.org/api/v4/projects/3/pipelines?ref=main&scope=finished&source=push&per_page=1"  # id 3 = architecture/wallpi — push-only today, so the false-page risk is latent here rather than live; same shape, same fix
-    interval: 5m
-    headers:
-      PRIVATE-TOKEN: "${FORGE_PIPELINES_TOKEN}"
-    conditions:
-      - "[STATUS] == 200"
-      - "[BODY][0].status == success"
-    alerts:
-      - type: email
-        description: >-
-          wallpi's gate on the forge finished red on main (ADR-0062/0070). The box keeps serving
-          its last generation and self-updates again once a later run is green — a convergence
-          pause, not an outage.
-      - type: ntfy
-        description: >-
-          forge gate (wallpi) red — convergence paused, box itself fine. ADR-0062/0070.
-
   - name: matrix
     group: services
     url: "https://matrix.manamesh.org/_matrix/client/versions"
@@ -790,8 +771,9 @@ endpoints:
   # policy is tcp). LIVENESS only: it proves the peer answers, not that the Mullvad tunnel behind it
   # is up — that half is the lane-1 container's handshake watchdog (an inner unit that fails, so
   # hosts_msa2 reds `exit-inner-1-failed`), landing with the migration. IP by value (S2S, no DNS
-  # record) — re-pin only after a re-enrolment. Gatus pings privileged: watchpi's gatus unit runs
-  # as root (architecture/watchpi, modules/gatus.nix). Reds during a press like every pod row.
+  # record) — re-pin only after a re-enrolment. Gatus pings privileged: its container in the pod on
+  # wallbee runs as root with docker's default capabilities, NET_RAW among them (architecture/wallbee,
+  # app/gatus/compose.yaml). Reds during a press like every pod row.
   - name: exit
     group: services
     url: "icmp://100.94.252.105"
@@ -813,8 +795,8 @@ endpoints:
 #   /api/v1/endpoints/statuses until it has its FIRST RESULT. An absent row therefore means
 #   "nothing has pushed yet", NOT "the config failed to load" — measured 2026-08-25 landing
 #   hosts_wallpi, where it looked exactly like a failed reload. The authoritative check that
-#   a new row is live is Gatus's own reload log on watchpi:
-#       sudo journalctl -u gatus | grep "Validated .* external endpoints"
+#   a new row is live is Gatus's own reload log, in its pod on wallbee:
+#       sudo docker logs gatus 2>&1 | grep "Validated .* external endpoints"
 #   (the count must include your row; it also prints "Total endpoint keys to preserve").
 #   And per the three-clocks rule, a push landing before that reload 404s and is SWALLOWED by
 #   the fail-open pushers — measured the same day, an 11 s gap (push 09:57:42, reload 09:57:53).
@@ -901,13 +883,13 @@ external-endpoints:
   # estate), token expiry in advance, and a runner that is alive and authenticated but wedged
   # mid-poll.
   #
-  # ⭐ 5-MINUTELY SINCE 2026-08-19 (was hourly; re-sized by a measured incident). Read the
-  # wallpi retirement note directly below this: a red anywhere in this file is an estate-green
-  # veto — the retired update train's §1 walked every endpoint's `results` (never `alerts`)
-  # and parked on the first red, and the one-press update job's "estate green" read is exactly
-  # that (ADR-0073, docs/tasks/update-one-press.md). Unlike wallpi's, this tile's veto is
-  # LEGITIMATE — if the runner is down nothing can be validated — and it can LIFT: nixci is
-  # always-on, so it self-clears on recovery.
+  # ⭐ 5-MINUTELY SINCE 2026-08-19 (was hourly; re-sized by a measured incident). A red anywhere
+  # in this file is an estate-green veto — the retired update train's §1 walked every endpoint's
+  # `results` (never `alerts`) and parked on the first red, and the one-press update job's
+  # "estate green" read is exactly that (ADR-0073, docs/tasks/update-one-press.md). Unlike the
+  # tile of a box switched off at night, which froze on its last red with no way to lift (wallpi's,
+  # until the box retired), this tile's veto is LEGITIMATE — if the runner is down nothing can be
+  # validated — and it can LIFT: nixci is always-on, so it self-clears on recovery.
   # The hourly cadence's deliberate cost ("detection takes up to ~1h") was priced when this
   # box was merely a runner host. It is the FORGE GATE runner now — while it is dead, estate
   # deploys are paused — and the incident that re-sized this row (2026-08-19: a wedged switch
@@ -967,7 +949,7 @@ external-endpoints:
   # before this row existed (the push API 404s until it does), so the row armed on a live feed.
   # The box HOSTS THE ORIGIN: a sick one means nothing can be merged or deployed anyway, so a red
   # here may park an estate update, which is the nixci test met for the same reason. And the
-  # 5-minute push with first-red-pages is msa2's, nas's and watchpi's shape, not nixci's hourly
+  # 5-minute push with first-red-pages is msa2's and nas's shape, not nixci's hourly
   # one: everything this publisher asserts is a cheap local read that cannot flap. forgepi's row,
   # which carried this reasoning from 2026-08-10, left with the box ([[forgepi-retired]]).
   - name: forgebee
@@ -988,8 +970,8 @@ external-endpoints:
   # records — and, since the wall's kiosk runs on it, the wall: a page that stopped asking the
   # box for its screen, or a kiosk session that does not answer, [[wall-on-watchtower-box]];
   # fired once on purpose, 2026-11-11). The same 5-min push against an 11m heartbeat: this box runs through the night, so its
-  # silence is a fault — where wallpi's row, below, has no heartbeat because that box is switched
-  # off at night (Daniel, 2026-11-11: "yes as recommended"). Landed WITH its pusher: the box
+  # silence is a fault — where wallpi's row had no heartbeat, that box being switched off at night
+  # (Daniel, 2026-11-11: "yes as recommended"). Landed WITH its pusher: the box
   # pushed before this row existed, so the row armed on a live feed.
   - name: wallbee
     group: hosts
@@ -1015,7 +997,7 @@ external-endpoints:
   # so a row that lands before its box boots fires one spurious page pair at
   # ~leash+cadence. Land the row WITH the pusher, or expect that page.
   # Reboots ([[pi-reboot-collateral]], 2026-08-27 — self-reboot after every landing from
-  # [[pi-reboot-round]] session 5 on): same arithmetic as watchpi's row (worst gap ≈ 9 min < 11).
+  # [[pi-reboot-round]] session 5 on): the arithmetic the retired watchpi row used (worst gap ≈ 9 min < 11).
   # Measured on the hand `reboot-tryboot` of 2026-08-27 21:14:35Z: healthy at boot+18 s,
   # committed 21:15:12Z, last push before 21:13:31Z, first push after 21:18:24Z, no miss;
   # the manifest this box serves survived the boot (see services/pibuilder).
@@ -1050,65 +1032,9 @@ external-endpoints:
         failure-threshold: 1
         success-threshold: 1
 
-  # wallpi — RETIRED 2026-08-02, RESTORED 2026-08-25 in a different shape
-  # ([[wallpi-health-publisher]]). Read the history before touching this row, because the
-  # obvious "fix" to it is the incident.
-  #
-  # WHY IT WAS RETIRED (both reasons still true):
-  #   1) It answered a question the wall answers better. The panel is three metres away; whether
-  #      it is up, dark or showing a stale page is a GLANCE, not a dashboard row.
-  #   2) "Never pages" was implemented; "never gates" was not. The update train's estate-health
-  #      gate (retired 2026-08-18 — but the PRESS inherits the read: update-press.py's
-  #      `gatus_red_endpoints()` walks EVERY endpoint here and point 6 waits for all of them)
-  #      reads `results`, never `alerts`, so an alert-free tile still held a full veto over
-  #      estate updates. And that veto had no way to lift: the box is off for long stretches,
-  #      a tile with no heartbeat FREEZES at its last pushed state, and a powered-off box
-  #      cannot push the green that would clear it. One red before a power-off parked the
-  #      train until morning.
-  #
-  # WHAT CHANGED: nothing about the veto — every row here still gates the press. What changed
-  # is that wallpi had no pager AT ALL: it is the one Pi-lane consumer whose self-update
-  # failures reached only its own journal, while the panel went on showing a stale page.
-  #
-  # ⭐⭐ THE SHAPE, AND WHY IT IS NOT A HEARTBEAT ROW. DO NOT ADD A `heartbeat:` BLOCK HERE.
-  # MEASURED 2026-08-25 from wallpi's own boot journal — 10 boot sessions in 10 days: dark
-  # ~22:30–06:30 most nights, ALL of 08-20 daytime (~23 h), and until 17:31 on 08-24. A
-  # heartbeat leash on that box would red every night, page every night, and veto any press
-  # started while the wall was switched off — which is exactly what killed the first tile.
-  # So this is push-only with NO leash:
-  #   - box dark      -> nothing pushes -> the row holds its last state. Never red, no veto.
-  #   - update failed -> success=false  -> email + ntfy within ~5 min. Loud.
-  # Daniel's rule, 2026-08-25: "'wallpi is offline' should never become a red. 'wallpi failed
-  # an update' should be loud."
-  #
-  # THE COST, NAMED SO IT IS NOT DISCOVERED: there is NO dead-man on this row. A box that dies
-  # (rather than being switched off) is silent here, and the row can read green while wallpi
-  # has been dark for hours — a stale green, by design. That is retirement reason 1 answered
-  # the same way it was in August: the panel is three metres away. If that ever stops being
-  # good enough, the answer is NOT a heartbeat — it is an active probe from this box, or a
-  # non-gating row class in update-press.py. Both are bigger changes than they look.
-  #
-  # PUSHER: architecture/wallpi, modules/health-publisher.nix (q5min; failed-units + root
-  # disk, with `wallpi-self-update` named explicitly in the error string). The token is the
-  # shared ${GATUS_PUSH_TOKEN}, restored to that repo's sops file in the same MR set. Reach
-  # needs no policy change: wallpi's setup key auto-joins `hosts`, and srv_acc_gatus_tcp
-  # already sources `hosts` -> watchpi:8080.
-  # No gc row for wallpi — see the gc section below; a 200h leash is the freeze shape again.
-  - name: wallpi
-    group: hosts
-    token: "${GATUS_PUSH_TOKEN}"
-    # No `heartbeat:` — deliberate, load-bearing, explained above.
-    alerts:
-      - type: email
-        failure-threshold: 1
-        success-threshold: 1
-      - type: ntfy
-        failure-threshold: 1
-        success-threshold: 1
-
   # Weekly estate-GC verdicts, the standalone boxes (ADR-0079 / [[pi-gc-rollout]]).
   # Each box's estate-gc unit pushes success|failure right after its Mon 02:30 run
-  # (pusher: modules/estate-gc.nix in each box's OWN repo — nixci, watchpi,
+  # (pusher: modules/estate-gc.nix in each box's OWN repo — nixci and
   # buildpi; the row and its pusher move together, per the rule at the top of this
   # section). The fast failure half needs no row here: a red estate-gc unit already
   # reds hosts_<box> via failed-units within ~5 min. What THESE rows add is the
@@ -1119,12 +1045,9 @@ external-endpoints:
   # gitlab-canary reasoning): detection lands within ~2 leashes of a dead timer.
   # threshold 1/1 per the heartbeat rule. `name: <box>-gc` (not bare `<box>`) so a
   # red names itself unambiguously beside a red hosts_<box> in the wall's verdict
-  # line. wallpi deliberately has NO gc row: off for long irregular stretches, it is
-  # the box that proved a low-cadence tile can freeze red with no way to lift itself.
-  # That is unchanged by hosts_wallpi's 2026-08-25 restoration above — that row works
-  # BECAUSE it has no leash, and a 200h gc leash is the freeze shape all over again.
-  # wallpi runs the same GC module, off-Gatus, receipt-only; a FAILED gc run is caught
-  # by its publisher's failed-units count (the fast half), the silent-timer half is not.
+  # line. A box switched off for long irregular stretches gets NO gc row: wallpi, until it
+  # retired, was the box that proved a low-cadence tile can freeze red with no way to lift
+  # itself, and a 200h gc leash is that freeze shape all over again.
   # forgebee's weekly GC (forgebee repo modules/estate-gc.nix, Mon 02:30) — the shape of the rows above.
   # The 200h leash runs from the row's landing (a heartbeat row arms when the config lands), and the
   # box's first run — the Monday after — falls inside it.
@@ -1260,9 +1183,9 @@ external-endpoints:
   # the LAN, replies alone (#10 — a port a container publishes is red). Red = a door on a box,
   # named by box and rule, at once and until a newer table shows it gone; or a box with no table
   # younger than 11 minutes for 9 minutes more (`unread-<N>m-<box>-<why>`, N its last table's
-  # age — 25 when it was drilled); a shorter unread pushes nothing. wallpi is dark by design
-  # (off most nights) and is never red for being unread — only for a door it was last seen
-  # with (Daniel, 2026-10-14; his 2026-08-25 rule at the wallpi row above).
+  # age — 25 when it was drilled); a shorter unread pushes nothing. A box dark by design is
+  # never red for being unread — only for a door it was last seen with (Daniel, 2026-10-14, for
+  # wallpi, which was off most nights); none is listed since wallpi retired.
   # Like every row it holds the press's 6-gatus drain while red — a door seen open is worth
   # holding updates for, and the row clears itself when the door closes (Daniel, 2026-10-14:
   # "normal row is ok"). Threshold 1/1: each look is a whole verdict, and the checker holds
@@ -1780,7 +1703,7 @@ external-endpoints:
   # last verdict instead. Note what that means for an estate-green gate over this file (the
   # retired train's §1; the one-press job's precondition): a red on this tile persists until the
   # next switch, so it parks updates until someone acts.
-  # That is CORRECT for this endpoint and was not for the retired wallpi tile above — an unpatched
+  # That is CORRECT for this endpoint and was not for wallpi's tile, a box off at night — an unpatched
   # Nextcloud is an estate defect that should park updates, and it pages, so someone is on it.
   # ⭐ failure-threshold 1: one push is all this ever gets, so the estate default of 4 would mean
   # the alarm never fires at all.

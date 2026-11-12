@@ -23,10 +23,10 @@ never fine):
   a door        the newest table read has an accept beyond the chosen list — red at once, and
                 red until a newer table walks clean, however long the box is dark after it
   unread        no table younger than STALE_S: nothing pushed while that has lasted under
-                DEFER_S, red by name after — except a box dark BY DESIGN (`--dark`: wallpi, off
-                most nights; Daniel 2026-08-25, "'wallpi is offline' should never become a
-                red", and 2026-10-14 for this row), whose unread is never red: its last read
-                stands
+                DEFER_S, red by name after — except a box dark BY DESIGN (`--dark`; wallpi was
+                the one, off most nights, until it retired — Daniel 2026-08-25, "'wallpi is
+                offline' should never become a red", and 2026-10-14 for this row), whose unread
+                is never red: its last read stands
 THE ROW is red when any box is, held (nothing pushed) when any box is held, green otherwise.
 The row's heartbeat (control/watchpi/gatus/config.yaml) is the bound on a look that never
 runs; DEFER_S is sized so a held box reds by name before that heartbeat would.
