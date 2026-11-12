@@ -35,6 +35,11 @@ let
   forgebeeMeshIp = "100.94.200.1";
   forgebeeKeyPath = config.sops.secrets.forgepi_backup_ssh_key.path;
 
+  # wallbee, which carries the watch-tower's mesh identity in Gatus's pod ([[watchtower-identity-backup]]):
+  # its host peer's wt0 (enrolled 2026-11-09, read on the box 2026-11-12); re-pin if it re-enrolls.
+  # The same trigger key as the forge's — each box's forced command bounds what it can start.
+  wallbeeMeshIp = "100.94.218.218";
+
   # Which systemd unit(s) hold <svc> RUNNING on this box, in BOTH service dialects
   # (ADR-0080 rule 4): a lane-1 service is one `container@<svc>`, a lane-2 service is
   # its `manamesh-pod-<svc>`, and foundryvtt maps over its ENABLED instances (a disabled
@@ -94,16 +99,19 @@ let
           -o ConnectTimeout=20 -o ServerAliveInterval=60 -o ServerAliveCountMax=240 \
           kopiatrigger@${nasMeshIp} "${svc}" || rc=1
       '';
-      # The forge's snapshots ride the exact nas idiom: forced command, --wait, keepalive.
-      # The pod stop/start half lives forgebee-SIDE (the pod is local there; ADR-0070 §10)
-      # — msa2 only triggers and waits. For a forgebee-only service this unit's pod loop
-      # no-ops by the existing absent-unit tolerance.
-      forgebeeTrigger = lib.optionalString (job.forgebeePaths or [ ] != [ ]) ''
-        echo "==> triggering forgebee-resident snapshot for ${svc}"
-        ssh -i ${forgebeeKeyPath} -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+      # A box-resident snapshot rides the exact nas idiom: forced command, --wait, keepalive.
+      # Any stop/start half lives on the box (the forge's pod is local to forgebee, ADR-0070 §10;
+      # wallbee takes the watch-tower's identity with its pod running) — msa2 only triggers and
+      # waits. For a service resident elsewhere this unit's pod loop no-ops by the existing
+      # absent-unit tolerance.
+      residentTrigger = box: ip: keyPath: paths: lib.optionalString (paths != [ ]) ''
+        echo "==> triggering ${box}-resident snapshot for ${svc}"
+        ssh -i ${keyPath} -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
           -o ConnectTimeout=20 -o ServerAliveInterval=60 -o ServerAliveCountMax=240 \
-          kopiatrigger@${forgebeeMeshIp} "${svc}" || rc=1
+          kopiatrigger@${ip} "${svc}" || rc=1
       '';
+      forgebeeTrigger = residentTrigger "forgebee" forgebeeMeshIp forgebeeKeyPath (job.forgebeePaths or [ ]);
+      wallbeeTrigger = residentTrigger "wallbee" wallbeeMeshIp forgebeeKeyPath (job.wallbeePaths or [ ]);
     in
     lib.nameValuePair "kopia-backup-${svc}" {
       description = "Kopia backup: ${svc} (stop -> snapshot -> start, ADR-0011)";
@@ -180,7 +188,7 @@ let
           kopia-mesh snapshot create "$p" || rc=1
         done
         ${nasTrigger}
-        ${forgebeeTrigger}
+        ${forgebeeTrigger}${wallbeeTrigger}
         if [ "$rc" -ne 0 ]; then echo "ERROR: one or more ${svc} snapshots FAILED" >&2; fi
         # Success stamp: the WHOLE job (every msa2 path, and the nas half if any) in one
         # clean window. Failure paths leave the old mtime standing — staleness is the signal.
@@ -245,7 +253,9 @@ in
   };
 
   # Private key for the msa2 -> forge-box snapshot trigger (forced command on forgebee, as on
-  # forgepi before it — ADR-0070 §10, the nas idiom verbatim). host_msa2 decrypts unattended.
+  # forgepi before it — ADR-0070 §10, the nas idiom verbatim), and for wallbee's, which trusts the
+  # same key behind its own forced command ([[watchtower-identity-backup]]). host_msa2 decrypts
+  # unattended.
   sops.secrets.forgepi_backup_ssh_key = {
     sopsFile = ../../secrets/hosts/msa2-forgepi-backup.yaml;
     key = "ssh_key";
@@ -258,6 +268,13 @@ in
   programs.ssh.knownHosts.forgebee-mesh = {
     hostNames = [ forgebeeMeshIp ];
     publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHji4JBAjEN0en70IGb7dRjWXWqWlRW1xCmiHGrD9d7h";
+  };
+
+  # wallbee's host key — its sops age identity too (wallbee repo .sops.yaml `host_wallbee`, which this
+  # key converts to by ssh-to-age, read on the box 2026-11-12). Pinned for the trigger SSH.
+  programs.ssh.knownHosts.wallbee-mesh = {
+    hostNames = [ wallbeeMeshIp ];
+    publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIMUPezb/5mPypQJbN4FhuwB2G7D9dJStYBvILNoJe20";
   };
 
   systemd.services = lib.mapAttrs' mkService jobs;

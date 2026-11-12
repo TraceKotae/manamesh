@@ -46,6 +46,11 @@
             default = [ ];
             description = "forgebee source path(s) for ${name} (each a distinct root@forgebee: source; snapshotted forgebee-side over the mesh, no msa2 hop — ADR-0070 §10).";
           };
+          wallbeePaths = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
+            default = [ ];
+            description = "wallbee source path(s) for ${name} (each a distinct root@wallbee: source; snapshotted wallbee-side over the mesh, no msa2 hop — the forgebee shape).";
+          };
           at = lib.mkOption {
             type = lib.types.str;
             description = "OnCalendar time (UTC, HH:MM) for ${name}'s nightly window slot.";
@@ -75,6 +80,15 @@
             "/var/lib/docker/volumes/manamesh-forge_nb-state/_data"
           ];
           at = "03:08";
+        };
+        # wallbee-resident, the forge's shape: the watch-tower's mesh identity — the sidecar's nb-state
+        # in Gatus's pod, on watchpi's identity since the cutover of 2026-11-12, the address every box
+        # pushes to — taken while the pod runs (Daniel: "identity only"; [[watchtower-identity-backup]]).
+        # wallbee's modules/kopia-backup.nix resolves the volume and snapshots it; msa2 reads this list
+        # only for being non-empty. 03:10 UTC, beside the forge's 03:08.
+        gatus = {
+          wallbeePaths = [ "/var/lib/docker/volumes/manamesh-gatus_nb-state/_data" ];
+          at = "03:10";
         };
         # msa2-only:
         craig = { msa2Paths = [ "/var/lib/craig" ]; at = "03:50"; };

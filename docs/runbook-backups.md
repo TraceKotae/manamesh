@@ -27,6 +27,17 @@ lock before the pod stops), then, with the pod stopped, `/var/lib/gitlab` and th
 identity (`/var/lib/docker/volumes/manamesh-forge_nb-state/_data`). The order a restore follows,
 and the states' own restore, are forgebee's README («The forge», «The mesh's Terraform»).
 
+**gatus** is wallbee-resident, the forge's shape: one job, one `root@wallbee:` source — the
+watch-tower's mesh identity, the sidecar's volume in Gatus's pod
+(`/var/lib/docker/volumes/manamesh-gatus_nb-state/_data`), the peer `watchpi` at the address every
+box pushes to. It is taken **while the pod runs** (Daniel: *"identity only"*): the identity is
+`default.json`, which the sidecar writes when it enrolls and not after, and Gatus's history is not
+backed up. wallbee's client is estate-lib's `kopia-client.nix`; its unit refuses, by name, a volume
+docker does not know or one without a non-empty `default.json`, so kopia keeps its last good copy.
+The restore is wallbee's `app/gatus/README.md`, «If the disk is lost». Proven 2026-11-12: the first
+snapshot (`k89d3ef0…`, 5.8 KB) restored into `/run` on wallbee, all four files equal to the live
+ones by sha256 ([[watchtower-identity-backup]]).
+
 **Exempt** (no source, recorded in `app/<svc>/README.md`): claude, dndlog, dnd-worker,
 gitlab-runner, hello, livekit, obsidianai, vault, whisper.
 
@@ -67,7 +78,9 @@ gitlab-runner, hello, livekit, obsidianai, vault, whisper.
 - **Client connect:** the `kopia-mesh` wrapper (`modules/kopia-client.nix`) connects
   on demand (idempotent) to `https://100.94.4.51:51515`, pinned by the server cert
   fingerprint. Repo identity = OS `root@<host>` → `root@msa2` / `root@nas`. **IP-pinned, no
-  DNS in the backup path** (re-pin if kopia re-enrolls — like `hosts/nas/nfs.nix`).
+  DNS in the backup path** (re-pin if kopia re-enrolls — like `hosts/nas/nfs.nix`). forgebee runs
+  an adapted copy of this module, and wallbee estate-lib's `kopia-client.nix`, which takes the
+  address and the fingerprint from the box and hands kopia the password through its environment.
 
 ## Retention (declarative, global on the server — `hosts/kopia/kopia.nix`)
 
@@ -197,8 +210,9 @@ reporter only if a single timer is ever seen to silently miss.
   is by design; use the server for the full view.
 - **kopia box is always-on for now.** The RTC-wake / idle-shutdown (ADR-0011 amendment) is
   **Phase 10, not yet built** — so backups land whenever they run; no wake coordination yet.
-- **Re-pin on re-enroll:** the kopia mesh IP (`modules/kopia-client.nix`), the nas mesh IP +
-  host key (`hosts/msa2/backups.nix`) — same idiom as `nfs.nix` / deploy-pull host keys.
+- **Re-pin on re-enroll:** the kopia mesh IP (`modules/kopia-client.nix`, and the copies in
+  forgebee's and wallbee's repos), the nas, forgebee and wallbee mesh IPs + host keys
+  (`hosts/msa2/backups.nix`) — same idiom as `nfs.nix` / deploy-pull host keys.
 - **Deploy during the window:** timers have no `Persistent` and the window is short; a deploy
   that changes a pod mid-snapshot is rare but possible — for long/manual runs, pause
   deploy-pull (above).
@@ -232,7 +246,8 @@ named volume (the failure mode of "snapshot ran, but it was an empty dir"):
 
 ### NOT backed up — verified reconstructible (deliberate, not silent loss)
 `nb-state` (every sidecar = mesh identity → re-enroll from the sops setup key — but the forge's,
-which nas, kopia and nixci pin by address, is in the forge's job: a re-enrolled forge would move) · `claude-state`,
+which nas, kopia and nixci pin by address, is in the forge's job, and the watch-tower's, which every
+box pushes to, is the `gatus` job: either re-enrolled would move) · `claude-state`,
 matrix `rendered`, livekit `lk-config` (Claude runtime / config-render, derived from sops+git) ·
 craig-redis + gitlab-runner cache (ephemeral) · `/var/lib/obsidianai` (vault working copies —
 the real state is the git repos, which ARE backed up) · whisper model-cache (re-pullable).

@@ -16,6 +16,8 @@
 - Amended: 2026-11-12 ([[watchtower-on-beelink]], Daniel) — **Gatus becomes a docker pod on wallbee**,
   run beside watchpi's as a trial, and the watch-tower since that evening's cutover, on watchpi's
   identity and on NetBird's relays; the second Amendment at the end.
+- Amended: 2026-11-12 ([[watchtower-identity-backup]], Daniel) — **the watch-tower's mesh identity
+  goes into kopia** every night, taken while the pod runs; the third Amendment at the end.
 - Anchors: [0074](0074-aarch64-builder-and-cache.md) (the builder this deliberately does
   NOT depend on, and the "measure eval before adding a 1 GB host" instruction this
   followed), [0070](0070-self-hosted-forge-for-architecture-repos.md) (repo home),
@@ -219,3 +221,24 @@ back to the relay about every 50 s, and the box's pushes to Gatus timed out in t
 return for the host's WireGuard ahead of the reject ended it (wallbee !17; Daniel: *"as
 recommended"*). Every other link of the pod stays relayed.
 
+## Amendment 2026-11-12 — the watch-tower's identity goes into kopia
+
+Since the cutover the watch-tower's mesh identity — the peer `watchpi`, at the address every box
+pushes to and some seventy files pin — lives in a docker volume on wallbee, with its only other copy
+on watchpi's drive until that drive is wiped. Decided in [[pi-consolidation]] #25
+([[watchtower-identity-backup]]) on Daniel's calls: it is backed up — *"yes lets back it up."* — the
+identity alone, taken while the pod runs — *"identity only"* — through a kopia client shared in
+estate-lib — *"estate-lib"*.
+
+- **What is taken.** msa2's `gatus` job, at 03:10 UTC, logs into wallbee as `kopiatrigger`, whose key
+  runs one dispatch, and waits while `kopia-backup-wallbee-gatus` snapshots the sidecar's volume as
+  `root@wallbee`, Gatus left running: the identity is `default.json`, which the sidecar writes when it
+  enrolls and not after. A volume docker does not know, or one without a non-empty `default.json`,
+  fails the job and kopia keeps its last good copy. Gatus's history is not taken.
+- **Who can read it.** As with the forge's identity (0022's amendment of 2026-11-11): root on kopia,
+  msa2 and nas as well as on wallbee — every kopia client shares one password, which wallbee now holds
+  in its own sops file. Root on wallbee already held the mesh's apply token, which Gatus's NetBird rows
+  read.
+- **What a lost disk costs.** A restore, and Gatus's history: the peer comes back at its address
+  (wallbee's `app/gatus/README.md`, «If the disk is lost»). Drilled on 2026-11-12: the first snapshot,
+  restored into memory on wallbee, equalled the live volume file for file.
