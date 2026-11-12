@@ -724,9 +724,21 @@ resource "netbird_group" "acc_status" {
 # (no posture). peers-MANAGED (auto_groups can't retag an enrolled peer — the acc_gitlab
 # pattern), so the data source is declared here and the watch-tower is the lone member.
 data "netbird_peer" "watchpi" { name = "watchpi" }
+# TEMPORARY — the second Gatus, a docker pod on wallbee that runs beside watchpi's until the cutover
+# ([[watchtower-on-beelink]], [[pi-consolidation]] #23; ADR-0076 decision 7). Its sidecar enrolled
+# 2026-11-12 as `gatus-trial` (scar_gatus_trial, at the end of this file) and joins the five groups
+# that carry the watch-tower's reach for its rows — this one, and srv_acc_gamesctl, srv_acc_agendactl,
+# srv_acc_updatectl and srv_acc_pibuilder below — so its probes go where watchpi's go, and its
+# names resolve: this group is in the mesh zone's distribution. Not srv_acc_forge and not
+# srv_acc_nixcache, which are watchpi's own pulls, not Gatus's rows. It pages nobody and is
+# nobody's destination. At the cutover this lookup and its five seats go, with the peer.
+data "netbird_peer" "gatus_trial" { name = "gatus-trial" }
 resource "netbird_group" "srv_acc_monitor" {
-  name  = "srv_acc_monitor"
-  peers = sort([data.netbird_peer.watchpi.id])
+  name = "srv_acc_monitor"
+  peers = sort([
+    data.netbird_peer.watchpi.id,
+    data.netbird_peer.gatus_trial.id, # TEMPORARY: the trial beside watchpi (above)
+  ])
   lifecycle { create_before_destroy = true }
 }
 
@@ -963,9 +975,10 @@ resource "netbird_group" "acc_games" {
 resource "netbird_group" "srv_acc_gamesctl" {
   name = "srv_acc_gamesctl"
   peers = sort([
-    data.netbird_peer.watchpi.id, # the watch-tower (ADR-0076): Gatus pulls the tokenless /healthz
-    data.netbird_peer.games.id,   # the dashboard sidecar (enrolled at the cycle-1 pod deploy; data source in dns.tf)
-    data.netbird_peer.kestra.id,  # the reaper (ADR-0045 cycle 3): games-reaper.yaml POSTs /v1/reap
+    data.netbird_peer.watchpi.id,     # the watch-tower (ADR-0076): Gatus pulls the tokenless /healthz
+    data.netbird_peer.gatus_trial.id, # TEMPORARY: the trial beside watchpi (srv_acc_monitor's note)
+    data.netbird_peer.games.id,       # the dashboard sidecar (enrolled at the cycle-1 pod deploy; data source in dns.tf)
+    data.netbird_peer.kestra.id,      # the reaper (ADR-0045 cycle 3): games-reaper.yaml POSTs /v1/reap
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -979,8 +992,9 @@ resource "netbird_group" "srv_acc_gamesctl" {
 resource "netbird_group" "srv_acc_agendactl" {
   name = "srv_acc_agendactl"
   peers = sort([
-    data.netbird_peer.watchpi.id, # the watch-tower (ADR-0076): Gatus pulls the tokenless /healthz
-    data.netbird_peer.hub.id,     # the hub pod's sidecar (data source in groups.tf/dns.tf)
+    data.netbird_peer.watchpi.id,     # the watch-tower (ADR-0076): Gatus pulls the tokenless /healthz
+    data.netbird_peer.gatus_trial.id, # TEMPORARY: the trial beside watchpi (srv_acc_monitor's note)
+    data.netbird_peer.hub.id,         # the hub pod's sidecar (data source in groups.tf/dns.tf)
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -993,7 +1007,8 @@ resource "netbird_group" "srv_acc_agendactl" {
 resource "netbird_group" "srv_acc_updatectl" {
   name = "srv_acc_updatectl"
   peers = sort([
-    data.netbird_peer.watchpi.id, # the watch-tower (ADR-0076): Gatus pulls the tokenless /healthz
+    data.netbird_peer.watchpi.id,     # the watch-tower (ADR-0076): Gatus pulls the tokenless /healthz
+    data.netbird_peer.gatus_trial.id, # TEMPORARY: the trial beside watchpi (srv_acc_monitor's note)
     data.netbird_peer.hub.id,
   ])
   lifecycle { create_before_destroy = true }
@@ -1095,10 +1110,11 @@ resource "netbird_group" "srv_acc_nixcache" {
 resource "netbird_group" "srv_acc_pibuilder" {
   name = "srv_acc_pibuilder"
   peers = sort([
-    data.netbird_peer.msa2.id,    # pibuilder-fetch + hoststats relay (hosts/msa2/pibuilder-fetch.nix)
-    data.netbird_peer.wallpi.id,  # prebuilt-lane consumer (first cutover, ADR-0078)
-    data.netbird_peer.watchpi.id, # Gatus body assertions now; prebuilt-lane consumer at its cutover
-    data.netbird_peer.probepi.id, # prebuilt-lane consumer (ADR-0093)
+    data.netbird_peer.msa2.id,        # pibuilder-fetch + hoststats relay (hosts/msa2/pibuilder-fetch.nix)
+    data.netbird_peer.wallpi.id,      # prebuilt-lane consumer (first cutover, ADR-0078)
+    data.netbird_peer.watchpi.id,     # Gatus body assertions now; prebuilt-lane consumer at its cutover
+    data.netbird_peer.gatus_trial.id, # TEMPORARY: the trial beside watchpi (srv_acc_monitor's note)
+    data.netbird_peer.probepi.id,     # prebuilt-lane consumer (ADR-0093)
   ])
   lifecycle { create_before_destroy = true }
 }
