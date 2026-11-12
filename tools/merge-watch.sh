@@ -66,7 +66,7 @@
 #     `deploy`, no force-push, no rebase.
 #
 # CANNOT SEE: whether the change WORKS — `applied` is the box's word that it switched and passed
-# its health check, nothing more; forgebee's reconcile, watchpi's checkout and msa2's GitLab (the
+# its health check, nothing more; forgebee's reconcile, wallbee's fetch and msa2's GitLab (the
 # verdict names them when the change touches what they read); the box repos.
 #
 # Test seams (the fixture sets them; a normal run sets none): MW_ORIGIN_URL, HUB_API, MW_GATUS,
@@ -602,9 +602,10 @@ unwatched() { # consumers of this commit that no box's `applied` speaks for
     # (ADR-0022, since 2026-11-11; watchpi until then)
     ! grep -qE '^(netbird/|dns/|secrets/(netbird-token|cloudflare-tofu)\.yaml$)' <<<"$files" \
         || out+=("forgebee's reconcile, every 30 min")
-    # watchpi still pulls `deploy` every 30 minutes, and Gatus reads these from that checkout (ADR-0076)
+    # wallbee fetches `deploy` every 30 minutes and Gatus's pod reads these out of that clone (ADR-0076,
+    # since 2026-11-12; watchpi's checkout until then)
     ! grep -qE '^(control/watchpi/|secrets/(netbird-token|monitoring|gatus-push)\.yaml$)' <<<"$files" \
-        || out+=("watchpi's checkout, which Gatus reads, every 30 min")
+        || out+=("wallbee's fetch, which Gatus reads, every 30 min")
     # msa2's GitLab mirrors main at the merge and runs these from there (.gitlab-ci.yml, ADR-0025)
     ! grep -qE '^(\.gitlab-ci\.yml$|ci/(recording-[a-z]+|diagnostics)\.yml$|sites/landing/)' <<<"$files" \
         || out+=("msa2's GitLab, which took its CI files at the merge")

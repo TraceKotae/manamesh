@@ -978,22 +978,3 @@ resource "netbird_setup_key" "silverbullet_sync" {
     netbird_group.scar_silverbullet_sync.id,
   ]
 }
-
-# gatus-trial — TEMPORARY: the sidecar of the second Gatus on wallbee, which runs beside watchpi's until
-# the cutover ([[watchtower-on-beelink]], [[pi-consolidation]] #23). A persistent peer, because its
-# identity lives in the pod's nb-state volume and must not be removed while the pod is down. One-off,
-# spent at the first enrollment. It seeds scar_gatus_trial alone: the groups that carry the watch-tower's
-# prober reach are peers-managed, and the reconcile strips a seed into any of them within minutes (the
-# srv_acc_whisper lesson) — the peer joins them by a declared append once it exists. Deleted at the
-# cutover, with its group and its peer.
-# Source-of-truth for NB_SETUP_KEY -> wallbee's repo (secrets/gatus-trial.yaml, sops), not a manamesh sops file.
-resource "netbird_setup_key" "gatus_trial" {
-  name           = "scar-gatus-trial"
-  type           = "one-off"
-  ephemeral      = false # persistent peer (must not auto-remove when offline)
-  expiry_seconds = local.key_expiry
-  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
-  auto_groups = [
-    netbird_group.scar_gatus_trial.id,
-  ]
-}

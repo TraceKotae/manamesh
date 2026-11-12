@@ -1,12 +1,15 @@
 # control/watchpi/gatus/config.yaml — the estate's healthcheck engine (ADR-0033).
 #
-# Read by native Gatus (services.gatus) on the watchpi watch-tower (peer `watchpi`, in
-# srv_acc_monitor; ADR-0076 — the config stays in THIS repo because the endpoint list churns
-# with estate MRs, while watchpi's own repo owns the OS). The Pi is the OUTSIDE observer:
+# Read by Gatus in its pod on wallbee (architecture/wallbee, app/gatus/), whose sidecar is the
+# watch-tower's peer `watchpi`, in srv_acc_monitor (ADR-0076 and its amendment of 2026-11-12 — the
+# config stays in THIS repo because the endpoint list churns with estate MRs, while wallbee's repo
+# owns the box and the pod; watchpi, a Pi, ran it until then). The watch-tower is the OUTSIDE observer:
 # always-on, NO hosts:22 — it can only READ
 # the estate over the mesh (ADR-0013/0020), so it survives msa2/nas being down and still emails.
-# This file rides `deploy` (the Pi pulls it), so a change is a normal GitOps PR. Secrets arrive
-# as ${VARS} via `sops exec-env` in gatus.service (never written to disk).
+# This file rides `deploy` (wallbee fetches it every 30 minutes and renders it for the pod), so a
+# change is a normal GitOps PR. Secrets arrive as ${VARS} from the env file wallbee renders, on its
+# tmpfs, out of this repo's three sops files right before the pod starts (wallbee
+# modules/gatus-pod/secrets.nix).
 #
 # Two probe directions:
 #   - PULL (here): black-box GET each H2S service over the mesh — [STATUS] (+ wildcard cert expiry

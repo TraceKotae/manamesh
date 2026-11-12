@@ -14,7 +14,8 @@
   ([0022](0022-mesh-auto-reconcile.md)'s amendment of that date). Of decision 1's jobs the box keeps
   Gatus and the Pi self-watch; the Amendment at the end.
 - Amended: 2026-11-12 ([[watchtower-on-beelink]], Daniel) — **Gatus becomes a docker pod on wallbee**,
-  run beside watchpi's as a trial until the cutover; the second Amendment at the end.
+  run beside watchpi's as a trial, and the watch-tower since that evening's cutover, on watchpi's
+  identity and on NetBird's relays; the second Amendment at the end.
 - Anchors: [0074](0074-aarch64-builder-and-cache.md) (the builder this deliberately does
   NOT depend on, and the "measure eval before adding a 1 GB host" instruction this
   followed), [0070](0070-self-hosted-forge-for-architecture-repos.md) (repo home),
@@ -195,8 +196,18 @@ session 23 ([[watchtower-on-beelink]]); the cutover is its session 5 and adds it
   And the box itself opened Gatus's port on the docker bridge as any user, the wall's browser user
   included; wallbee now lets root alone talk to a pod's bridge address.
 
-Asked of Daniel and open, for the cutover: whether the watch-tower is to stand on relays alone. A
-relay outage, or the house off the internet, then reds the hosts' rows and stops their pushes as
-well as the pods' rows, which are relayed already. In a relay outage mail still leaves and ntfy
-does not, as today.
+**The cutover** (2026-11-12, [[pi-consolidation]] #5). The question this amendment left open is
+Daniel's call: the watch-tower stands on NetBird's relays alone — *"yes we keep it on the relay for
+now"*. A relay outage, or the house off the internet, reds the hosts' rows and stops their pushes
+as well as the pods' rows, which were relayed already; in a relay outage mail still leaves and
+ntfy does not, as before. wallbee became a recipient of the three files Gatus starts with,
+watchpi's identity and its history were carried into the pod's volumes with their hashes equal on
+both ends, and the pod started on them at 18:28:22Z: the sidecar came up as `watchpi` at
+`100.94.182.150`, the Terraform's lookup by that name planned no change, and every row that reported
+from the pod's side in its first twelve minutes was green; a drill's mail and ntfy reached Daniel. Two things the carry showed. The identity file held a host's setting —
+NetBird's own SSH server allowed — which a sidecar keeps, because `netbird up` applies no flag to a
+daemon already connected; the file was written with it off, the trial's value, and the address's
+port 22 refuses. And Gatus left its write-ahead log beside the database when it stopped, so the
+two travelled as a pair. watchpi is off and unplugged; its retirement is that arc's #3. Gatus was
+dark for 47 minutes, longer than planned, and nas's watchdog paged once and recovered.
 

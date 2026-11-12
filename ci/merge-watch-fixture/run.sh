@@ -333,12 +333,12 @@ check "what the boxes do not speak for is named" 0 "LANDED" "not watched: forgeb
 world
 change feature control/watchpi/gatus/config.yaml
 run land feature --title 'gatus: a row'
-check "Gatus's config is watchpi's checkout to read, not the applier's" 0 "LANDED" "not watched: watchpi's checkout, which Gatus reads, every 30 min"
+check "Gatus's config is wallbee's fetch to read, not the applier's" 0 "LANDED" "not watched: wallbee's fetch, which Gatus reads, every 30 min"
 
 world
 change feature secrets/netbird-token.yaml
 run land feature --title 'mesh: the token'
-check "a file both boxes read names both" 0 "LANDED" "not watched: forgebee's reconcile, every 30 min, watchpi's checkout, which Gatus reads, every 30 min"
+check "a file both boxes read names both" 0 "LANDED" "not watched: forgebee's reconcile, every 30 min, wallbee's fetch, which Gatus reads, every 30 min"
 
 world
 change feature docs/a.md

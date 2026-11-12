@@ -356,11 +356,3 @@ output "setup_key_silverbullet_sync" {
   value     = netbird_setup_key.silverbullet_sync.key
   sensitive = true
 }
-
-# gatus-trial — TEMPORARY, the second Gatus on wallbee ([[watchtower-on-beelink]]). Read on the applier
-# (`sudo manamesh-tofu output -raw setup_key_gatus_trial`, redirected into a file) after the identity
-# applies, then into wallbee's repo (secrets/gatus-trial.yaml, sops) — never a manamesh sops file.
-output "setup_key_gatus_trial" {
-  value     = netbird_setup_key.gatus_trial.key
-  sensitive = true
-}

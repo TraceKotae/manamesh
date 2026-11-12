@@ -1,5 +1,9 @@
 # hosts/nas/pi-watchdog.nix — who watches the watcher (ADR-0033 follow-up, 2026-07-22).
 #
+# Since 2026-11-12 the watcher is Gatus's pod on wallbee, on the watch-tower's mesh identity and
+# address (ADR-0076's amendment of that date); the reasoning below was written for watchpi, the Pi
+# that ran Gatus until then, and holds for the pod: its box going dark, or the pod, is what this hears.
+#
 # Every alert path lives on the Pi (Gatus + the mailgun email hook + the ntfy hook):
 # if the Pi dies — SD card, PSU, mesh drop — monitoring dies SILENTLY. No alert
 # fires, and every dead-man's-switch dies with its receiver. This is the reverse
@@ -41,7 +45,7 @@ let
   stateDir = "/run/manamesh-pi-watch";
 in {
   systemd.services.manamesh-pi-watch = {
-    description = "manamesh reverse dead-man: probe the Pi's Gatus, ntfy-alert if dark";
+    description = "manamesh reverse dead-man: probe the watch-tower's Gatus, ntfy-alert if dark";
     serviceConfig = { Type = "oneshot"; };
     path = with pkgs; [ curl coreutils ];
     script = ''
@@ -51,8 +55,8 @@ in {
       if curl -fsS -m 10 ${gatusHealth} >/dev/null 2>&1; then
         if [ -e "$alerted_f" ]; then
           curl -fsS -m 10 ${ntfyPin} -X POST \
-            -H "X-Title: Pi monitoring RECOVERED" -H "X-Tags: white_check_mark" \
-            -d "Gatus on the Pi answers again after $(cat "$fails_f" 2>/dev/null || echo '?') missed probes — estate alerting is live." \
+            -H "X-Title: Gatus monitoring RECOVERED" -H "X-Tags: white_check_mark" \
+            -d "Gatus (its pod on wallbee) answers again after $(cat "$fails_f" 2>/dev/null || echo '?') missed probes — estate alerting is live." \
             ${ntfy} >/dev/null 2>&1 || true
           rm -f "$alerted_f"
         fi
@@ -63,8 +67,8 @@ in {
       echo "probe failed ($n consecutive)"
       if [ "$n" -ge 3 ] && [ ! -e "$alerted_f" ]; then
         curl -fsS -m 10 ${ntfyPin} -X POST \
-          -H "X-Title: Pi monitoring DOWN" -H "X-Priority: 5" -H "X-Tags: rotating_light" \
-          -d "Gatus on the Pi has missed $n probes (~15 min): the estate is UNMONITORED — no service alerts, no dead-man's-switches will fire. Check the Pi (power/SD/mesh): ssh daniel@100.94.182.150" \
+          -H "X-Title: Gatus monitoring DOWN" -H "X-Priority: 5" -H "X-Tags: rotating_light" \
+          -d "Gatus (its pod on wallbee) has missed $n probes (~15 min): the estate is UNMONITORED — no service alerts, no dead-man's-switches will fire. Check wallbee and the pod: ssh daniel@wallbee, then systemctl status manamesh-pod-gatus" \
           ${ntfy} >/dev/null 2>&1 && touch "$alerted_f" \
           || echo "ntfy publish failed (alert retries next tick)"
       fi
