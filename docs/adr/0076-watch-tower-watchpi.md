@@ -211,3 +211,11 @@ port 22 refuses. And Gatus left its write-ahead log beside the database when it 
 two travelled as a pair. watchpi is off and unplugged; its retirement is that arc's #3. Gatus was
 dark for 47 minutes, longer than planned, and nas's watchdog paged once and recovered.
 
+**wallbee's own host** (2026-11-12, [[pi-consolidation]] #26). One pair runs direct: wallbee's host
+and its own pod, over the docker bridge inside the box. wallbee's rule that leaves a pod's bridge
+address to root rejected the kernel's WireGuard there — a socket no user owns, which the owner match
+reads as not root — so the host's link to its own watch-tower went direct, carried nothing, and fell
+back to the relay about every 50 s, and the box's pushes to Gatus timed out in the dead windows. A
+return for the host's WireGuard ahead of the reject ended it (wallbee !17; Daniel: *"as
+recommended"*). Every other link of the pod stays relayed.
+
