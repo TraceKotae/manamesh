@@ -60,6 +60,25 @@ resource "netbird_policy" "srv_acc_forgebee_ssh_tcp" {
   }
 }
 
+# msa2 -> wallbee:22 — the same trigger for the snapshot of the watch-tower's mesh identity, which
+# Gatus's pod on wallbee carries since the cutover of 2026-11-12 ([[watchtower-identity-backup]]):
+# wallbee's `kopiatrigger` forced command runs exactly one snapshot unit (wallbee repo
+# modules/kopia-backup.nix), and its sshd refuses root and every password. Machine-to-machine, no
+# posture check.
+resource "netbird_policy" "srv_acc_wallbee_ssh_tcp" {
+  name    = "srv_acc_wallbee_ssh_tcp"
+  enabled = true
+  rule {
+    name          = "wallbee-backup-trigger-ssh"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["22"]
+    bidirectional = false
+    sources       = [netbird_group.host_msa2.id]
+    destinations  = [netbird_group.host_wallbee.id]
+  }
+}
+
 # msa2 -> buildpi:22 — msa2's nix-daemon dispatches aarch64 builds to the native builder
 # over ssh-ng (ADR-0077; releases ADR-0074's decision-5 alignment hold). Unlike the two
 # backup triggers above this is a real nix remote-build login, not a forced command —

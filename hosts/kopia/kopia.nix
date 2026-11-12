@@ -117,11 +117,12 @@ in {
       # Client accounts are username@hostname; clients connect with this password.
       # add-or-set keeps it idempotent across restarts. nas is pre-provisioned for the
       # Phase-9 NAS-resident Nextcloud client; msa2 is the orchestrator/client; forgebee is the
-      # forge's box from 2026-11 ([[forge-on-beelink]]). forgepi's account (ADR-0070 §10, joined
-      # 2026-08-07) left with the box and was deleted by hand — this loop only ever adds — while
-      # its snapshots stay as the forge's history ([[forgepi-retired]]).
+      # forge's box from 2026-11 ([[forge-on-beelink]]); wallbee snapshots the watch-tower's mesh
+      # identity, which Gatus's pod there carries ([[watchtower-identity-backup]]). forgepi's
+      # account (ADR-0070 §10, joined 2026-08-07) left with the box and was deleted by hand — this
+      # loop only ever adds — while its snapshots stay as the forge's history ([[forgepi-retired]]).
       client_pw="$(cat ${config.sops.secrets."kopia/server_password".path})"
-      for u in root@msa2 root@nas root@forgebee; do
+      for u in root@msa2 root@nas root@forgebee root@wallbee; do
         ${kopia} server user add "$u" --user-password="$client_pw" 2>/dev/null \
           || ${kopia} server user set "$u" --user-password="$client_pw"
       done

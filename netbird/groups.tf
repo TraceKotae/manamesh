@@ -188,7 +188,9 @@ resource "netbird_group" "srv_acc_nas_nfs" { # -> host_nas:2049
 # setup keys until forgebee, the forge's box from 2026-11, enrolled without it (auto_groups are not
 # retroactive): DECLARED membership since then, the srv_acc_gitlab lesson — the three members the
 # applier's state recorded at its 19:14Z write of 2026-11-09, and forgebee ([[forge-on-beelink]]).
-# forgepi left with its retirement ([[forgepi-retired]]).
+# forgepi left with its retirement ([[forgepi-retired]]). wallbee joined on 2026-11-12 for the
+# watch-tower's mesh identity, the one source it snapshots ([[watchtower-identity-backup]]) — its
+# host peer only: Gatus's pod, under the `watchpi` peer, reaches no kopia.
 data "netbird_peer" "forgebee" { name = "forgebee" } # host peer; enrolled 2026-11-09 ([[beelinks-on-mesh]])
 resource "netbird_group" "srv_acc_kopia" {
   name = "srv_acc_kopia"
@@ -196,6 +198,7 @@ resource "netbird_group" "srv_acc_kopia" {
     data.netbird_peer.msa2.id,     # the orchestrator's own snapshots (data source in dns.tf)
     data.netbird_peer.nas.id,      # the NAS-resident client (data source in dns.tf)
     data.netbird_peer.forgebee.id, # the forge's snapshots, root@forgebee:/var/lib/gitlab
+    data.netbird_peer.wallbee.id,  # the watch-tower's identity, root@wallbee (data source below, at srv_acc_forge)
   ])
   lifecycle { create_before_destroy = true }
 }
