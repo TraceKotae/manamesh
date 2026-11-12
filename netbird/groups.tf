@@ -1428,3 +1428,15 @@ resource "netbird_group" "acc_plugs" {
   ])
   lifecycle { create_before_destroy = true }
 }
+
+# scar_gatus_trial — TEMPORARY: the sidecar of the second Gatus, which runs in a docker pod on wallbee
+# beside watchpi's until the cutover ([[watchtower-on-beelink]], [[pi-consolidation]] #23; ADR-0076
+# decision 7: double, prove on the new box, only then retire). It is nobody's destination: no policy
+# names this group, so nothing on the mesh may reach the trial. Its prober reach comes from the
+# peers-managed groups watchpi sits in, by a declared append once the peer exists. Seeded solely by
+# the scar-gatus-trial key. At the cutover watchpi's own identity moves into that sidecar, and this
+# group, its key and its peer are deleted.
+resource "netbird_group" "scar_gatus_trial" {
+  name = "scar_gatus_trial"
+  lifecycle { create_before_destroy = true }
+}
