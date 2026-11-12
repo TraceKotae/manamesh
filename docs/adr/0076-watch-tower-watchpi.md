@@ -13,6 +13,8 @@
 - Amended: 2026-11-11 ([[applier-on-forge]], Daniel) — **the applier left watchpi for forgebee**
   ([0022](0022-mesh-auto-reconcile.md)'s amendment of that date). Of decision 1's jobs the box keeps
   Gatus and the Pi self-watch; the Amendment at the end.
+- Amended: 2026-11-12 ([[watchtower-on-beelink]], Daniel) — **Gatus becomes a docker pod on wallbee**,
+  run beside watchpi's as a trial until the cutover; the second Amendment at the end.
 - Anchors: [0074](0074-aarch64-builder-and-cache.md) (the builder this deliberately does
   NOT depend on, and the "measure eval before adding a 1 GB host" instruction this
   followed), [0070](0070-self-hosted-forge-for-architecture-repos.md) (repo home),
@@ -155,3 +157,46 @@ its role."* Carried out in that arc's session 2 ([[applier-on-forge]]).
   off, the two states moved once, and forgebee's applier went on. watchpi stays a recipient of the two
   token files until it retires, because Gatus reads NetBird's token for its mesh rows (Daniel,
   2026-11-11); its `manamesh-tofu` refuses everything that would read a state.
+
+## Amendment 2026-11-12 — Gatus becomes a docker pod on wallbee: the trial before the cutover
+
+Daniel, in [[pi-consolidation]]: *"lets keep gatus inhouse."* and *"no outside deadman."* (2026-11-07);
+the second Beelink, which also drives the wall — *"the watchtower loses the cable but gains the wifi
+adapter and the better power of a box thats not a pi3."*; how it lands there — *"keep identity if
+possible; docker container + scar"* (2026-11-11); and before the cutover a second Gatus beside
+watchpi's — *"yes lets split and run in parallel, no harm done."* (2026-11-12). Built in that arc's
+session 23 ([[watchtower-on-beelink]]); the cutover is its session 5 and adds its own outcome here.
+
+- **Decision 5, changed in its shape and kept in its substance.** Gatus is a docker pod again, in
+  wallbee's repo (`app/gatus/`, lane 2 of ADR-0080): nixpkgs' gatus built into an image, so it still
+  moves with the package set and nothing bumps a digest by hand, and a NetBird sidecar at the pin
+  this repo's pods run, as a store recipe (ADR-0075). The config **stays in this repo** and is still
+  read out of `deploy`: the box fetches the branch into a bare clone every half hour and renders the
+  one file into a folder the pod mounts — a folder, not the file, so the rename that replaces it is
+  seen, and Gatus reloaded 4 s after the file changed (measured). The secrets stay here too: live, the
+  box opens the three files out of that clone with its own key, right before the pod starts, and
+  refuses by name anything short of all four variables — the plumbing the last move lost its
+  evening in ([[gatus-tofu-to-pi3]]).
+- **Decisions 6 and 7, followed a third time.** A carried identity cannot run in two places, so the
+  doubled Gatus enrols under a peer of its own, `gatus-trial`, which joins the peers-managed groups
+  that carry the watch-tower's reach for its rows and is nobody's destination: zero policy edits.
+  It reads the same config with the alerting taken out, and without the six rows that need a secret
+  wallbee cannot open before Daniel's touches. At the cutover watchpi's own identity moves into the
+  sidecar's volume — the address every box pushes to stays where it is — and the trial's peer, group
+  and key are deleted.
+- **The pod's code is shared.** The unit that runs a pod and the fence that keeps a container off
+  the LAN live in estate-lib, for every box in a repo of its own that runs a pod (ADR-0096; Daniel,
+  2026-11-12: *"we share it - thats what its for."*). forgebee still runs the copy they came from.
+- **What the trial showed** (2026-11-12, 14:35–14:55Z, [[watchtower-on-beelink]]'s Log): each of
+  the 33 rows both probe gave the same verdict on both, across a pod restart and two losses of
+  wallbee's radio, of 4 s and of 10 s, neither of which cost a probe. The pod reaches all 27 of its
+  peers through NetBird's relays, where watchpi reaches the estate's seven hosts directly: the fence
+  that denies a container the LAN (ADR-0068, no exception) denies its sidecar the direct paths too.
+  And the box itself opened Gatus's port on the docker bridge as any user, the wall's browser user
+  included; wallbee now lets root alone talk to a pod's bridge address.
+
+Asked of Daniel and open, for the cutover: whether the watch-tower is to stand on relays alone. A
+relay outage, or the house off the internet, then reds the hosts' rows and stops their pushes as
+well as the pods' rows, which are relayed already. In a relay outage mail still leaves and ntfy
+does not, as today.
+
