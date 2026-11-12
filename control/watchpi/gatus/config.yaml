@@ -872,33 +872,6 @@ external-endpoints:
       - type: ntfy
         failure-threshold: 1
         success-threshold: 1
-  # watchpi — the watch-tower's SELF-watch (2026-07-25 on githubpi; row renamed at the rpi5
-  # retire): its health-publisher (watchpi repo, modules/health-publisher.nix) POSTs
-  # failed-units + root-disk to 127.0.0.1 every ~5m.
-  # The #595 reconcile wedge looped red 42h with NO alert because nothing watched the Pi's UNITS —
-  # the nas reverse dead-man covers a DARK Gatus, not a sick host. Heartbeat = publisher wedged;
-  # a fully-dark Pi still pages via the nas watchdog.
-  # Sized against the box's own self-reboots ([[pi-reboot-collateral]], 2026-08-27 — every
-  # landing reboots it, [[pi-reboot-round]]): the publisher pushes every 5 min and 3 min after
-  # boot (`OnActiveSec`), so the worst gap around a ~1-min reboot is 5 + 1 + 3 ≈ 9 min < 11 —
-  # measured 2026-08-27: three self-reboots (~30 s box-side, ~70 s dark from outside), zero
-  # missed pushes. What DOES red here is an unhealthy trial: the failed `tryboot-health` is a
-  # failed unit, pushed as success=false until the 10-min revert (measured 19:08 → 19:16Z the
-  # same day) — the honest shape of a bad generation, not a leash problem. A trial that never
-  # gets a network pushes nothing for 5 + 10 + 1 + 3 ≈ 19 min → "host down", also honest.
-  - name: watchpi
-    group: hosts
-    token: "${GATUS_PUSH_TOKEN}"
-    heartbeat:
-      interval: 11m
-    alerts:
-      - type: email
-        failure-threshold: 1
-        success-threshold: 1
-      - type: ntfy
-        failure-threshold: 1
-        success-threshold: 1
-
   # nixci (2026-08-04) — the estate's ONLY CI runner (ADR-0057; msa2's gate runner is drained)
   # and, until now, the one host nothing watched. A dead nixci does not announce itself: it looks
   # like quiet PR checks, which is indistinguishable from a day nobody opened a PR, while the
@@ -1173,15 +1146,6 @@ external-endpoints:
         failure-threshold: 1
         success-threshold: 1
   - name: nixci-gc
-    group: gc
-    token: "${GATUS_PUSH_TOKEN}"
-    heartbeat:
-      interval: 200h
-    alerts:
-      - type: ntfy
-        failure-threshold: 1
-        success-threshold: 1
-  - name: watchpi-gc
     group: gc
     token: "${GATUS_PUSH_TOKEN}"
     heartbeat:

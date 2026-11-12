@@ -364,7 +364,7 @@ class TheArguments(unittest.TestCase):
             i += 2 if argv[i].startswith("--") else 1
         self.assertEqual(boxes, {"msa2": "local", "nas": "file", "kopia": "url", "nixci": "url",
                                  "forgebee": "url", "wallbee": "url",
-                                 "wallpi": "pihealth", "watchpi": "pihealth",
+                                 "wallpi": "pihealth",
                                  "buildpi": "pihealth", "probepi": "pihealth"})
         self.assertEqual(dark, ["wallpi"])
 

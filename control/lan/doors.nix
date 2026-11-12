@@ -20,7 +20,8 @@
   # looking from another network is read as not looking from this one.
   lookouts = {
     "25" = "nas";
-    "26" = "watchpi"; # its wire; its standby Wi-Fi is on 36
+    # 26 has no lookout since watchpi, whose wire it was, gave Gatus to wallbee and went off
+    # ([[watchtower-on-beelink]]; Daniel, 2026-11-07: "the 26 just becomes unused then").
     "27" = "kopia";
     "28" = "msa2";
     "31" = "probepi";
@@ -29,8 +30,9 @@
 
   # Where the switch has an address of its own (.2), left from its configuration before the
   # controller (control/lan/README.md, "Rules", 7). Its doors are looked at there and nowhere else:
-  # on 31 and 36 the .2 is somebody else's (the Hue's, buildpi's).
-  switchLegs = [ "25" "26" "27" "28" ];
+  # on 31 and 36 the .2 is somebody else's (the Hue's, buildpi's). The switch has a .2 on 26 as
+  # well, and no box looks from there any more (above), so that leg's doors are not looked at.
+  switchLegs = [ "25" "27" "28" ];
 
   # The doors that answer on purpose or by an accepted gap, each with why. "*" holds wherever a
   # box looks at that door; a network's own entries add to it. `router ping`, `router-ll ping` and

@@ -126,10 +126,11 @@ PIBUILDER_CACHE = "/var/lib/hoststats/pibuilder-cache.json"
 # What only the BOX can know: which system it booted versus which one it has since
 # switched to. Mesh IPs pinned, not names: estate hosts have no mesh DNS (CLAUDE.md).
 # Re-pin here if a Pi ever re-enrolls — buildpi's is the same address pibuilder-fetch
-# already pins, and watchpi's the one every health publisher pushes to.
+# already pins. watchpi left this list when Gatus moved to wallbee and took its address along:
+# the address every health publisher pushes to is a pod now, which serves no facts
+# ([[watchtower-on-beelink]]).
 PIHEALTH_URLS = {
     "wallpi": "http://100.94.250.63:8733/latest.json",
-    "watchpi": "http://100.94.182.150:8733/latest.json",
     "buildpi": "http://100.94.82.208:8733/latest.json",
     "probepi": "http://100.94.130.54:8733/latest.json",
 }

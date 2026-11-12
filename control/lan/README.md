@@ -410,7 +410,8 @@ loses its default route there — watchpi's Wi-Fi leg did not take over on 2026-
   other; never a Gatus row (ADR-0004 #6). A visit between two checks is still paged; what it
   cannot see is the runbook's "The stranger check".
 - msa2's doors watch (`lan-gear-doors`, hourly) holds every lookout's look at the gear's own
-  doors — a box on each of 25, 26, 27, 28, 31 and 36 looks every 30 min — and msa2's own look
+  doors — a box on each of 25, 27, 28, 31 and 36 looks every 30 min; 26 has had no lookout since
+  watchpi, whose wire it was, gave Gatus to wallbee ([[watchtower-on-beelink]]) — and msa2's own look
   at the router's WAN-side addresses to [`doors.nix`](doors.nix), and pages Daniel on ntfy where a
   door differs; never a Gatus row (ADR-0004 #7). Which doors answer on purpose, and why, is
   that file; how the watch reads and what it cannot see, the runbook's "The doors watch".

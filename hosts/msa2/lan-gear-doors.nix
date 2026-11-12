@@ -22,7 +22,6 @@ let
     msa2 = "local:${own}";
     nas = "file:/tank/.hubstats/nas-gear-doors.json";
     kopia = "url:http://${kopia}:8731/gear-doors.json";
-    watchpi = "pihealth:${piCache}";
     probepi = "pihealth:${piCache}";
     buildpi = "pihealth:${piCache}";
   };

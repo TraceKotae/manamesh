@@ -424,7 +424,7 @@ class TestStateAndArgs(unittest.TestCase):
         self.assertEqual(kinds["msa2"], "local")
         self.assertEqual(kinds["nas"], "file")
         self.assertEqual(kinds["kopia"], "url")
-        for pi in ("watchpi", "probepi", "buildpi"):
+        for pi in ("probepi", "buildpi"):
             self.assertEqual(kinds[pi], "pihealth")
         self.assertIn("--env-file", argv)
         self.assertNotIn("--no-wan", argv)
