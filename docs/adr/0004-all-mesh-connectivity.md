@@ -240,5 +240,12 @@ estate for it; and the router of the plugs must stand on 36 behind neither plug,
 taken, the agent's weighing: route36pi as planned — a single-purpose router, more isolated, for one more
 box to keep updated; forgebee — the forge and the mesh's applier, whose loss blocks every fix; nixci —
 on no plug too, but the estate's CI box. While wallbee is dark the pages are too; the way in is a tunnel
-through another box on 36 (`control/lan`, "The power plugs"). The network: `netbird/networks.tf`; the
-plugs: `control/lan/README.md`; the box: wallbee's README. Task: [[plugs-on-wallbee]].)*
+through another box on 36 (`control/lan`, "The power plugs"). Verified 2026-11-12: wallbee's forwarding
+landed first (wallbee !16), and before the route NetBird's forward filter there already dropped whatever
+came from wt0 ungranted; the apply wrote the router's peer and the network's description and nothing
+else, read by a whole-object diff; from NixMain both pages answered through wallbee, whose filter accepts
+tcp/80 from the two desks alone, and port 81 was dropped there; msa2 holds no route to the plugs, the
+Gatus pod's packets to them died at the fence, and one echo nixci sent from 36 through wallbee toward the
+mesh was dropped by FORWARD's policy; msa2's doors watch reads 36 from wallbee. The network:
+`netbird/networks.tf`; the plugs: `control/lan/README.md`; the box: wallbee's README. Task:
+[[plugs-on-wallbee]].)*
