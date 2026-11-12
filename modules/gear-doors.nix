@@ -5,8 +5,8 @@
 # holds it to control/lan/doors.nix (hosts/msa2/lan-gear-doors.nix).
 #
 # A box here looks only if doors.nix names it as a lookout, and whether it asks the switch's own
-# address (.2) is that file's word for its network — resolved once, at eval. The Pis that look carry
-# the probe in their own repos, byte for byte.
+# address (.2) is that file's word for its network — resolved once, at eval. The boxes in repos of
+# their own that look — probepi, buildpi until 2026-11-12, wallbee since — carry the probe byte for byte.
 { config, lib, pkgs, ... }:
 let
   cfg = config.manamesh.gearDoors;

@@ -148,7 +148,7 @@ UPnP is off (read 2026-10-17), so no device can ask it to open a port to the int
 
 Two Shelly Plug M Gen3 (`S3PL-30110EU`, firmware 2.1.0 since 2026-10-16) sit between the wall
 and the house's machines. **`plug-estate`** (`00-00-5E-00-53-02`, `192.168.36.21`, ~120 W) powers msa2 with its
-GPU dock, nas and kopia — the Pis and nixci are on no smart plug (Daniel, 2026-10-16 and 2026-11-07); **`plug-gear`** (`00-00-5E-00-53-03`, `192.168.36.20`, ~20 W)
+GPU dock, nas and kopia — the Pis, nixci and wallbee are on no smart plug (Daniel, 2026-10-16, 2026-11-07 and 2026-11-12; forgebee's feed is unrecorded); **`plug-gear`** (`00-00-5E-00-53-03`, `192.168.36.20`, ~20 W)
 powers the router, the controller, the switch and the access point — switched off, the
 network goes with it, and only its button or its own timer (below) brings it back. Each joins
 HouseWiFi on a key of its own and answers its web API behind a password (user `admin`);
@@ -159,15 +159,17 @@ back on: the fallback is disabled, and the key it held cannot be erased through 
 Matter is on, with no fabric and not commissionable.
 
 They are the first members of 36 that run no estate firewall: a box on 36 reaches them, and
-from outside 36 only Daniel's two desks do — NixMain and nixsurfer, through buildpi, on
-tcp/80 alone (`netbird/networks.tf`, `acc_plugs_tcp`; ADR-0004 #8). Each opens
+from outside 36 only Daniel's two desks do — NixMain and nixsurfer, through wallbee, on
+tcp/80 alone (`netbird/networks.tf`, `acc_plugs_tcp`; ADR-0004 #8 and #9). wallbee routes them
+since 2026-11-12, buildpi before it: a box on 36 on no smart plug, so switching either plug off
+never takes the way back down with it ([[plugs-on-wallbee]]). Each desk opens
 `http://192.168.36.20/` (plug-gear) or `http://192.168.36.21/` (plug-estate) from wherever it
-is and signs in; a plug sees buildpi's address, never the desk's. **plug-gear's page can switch
+is and signs in; a plug sees wallbee's address, never the desk's. **plug-gear's page can switch
 off the network that carries it**, and from then on only its button or its own timer (below)
-brings it back. While buildpi is dark the pages are too, and nothing says so (no alert, at
+brings it back. While wallbee is dark the pages are too, and nothing says so (no alert, at
 Daniel's call): the way in is then a tunnel through another box on 36, such as
-`ssh -N -L 8080:192.168.36.21:80 daniel@wallpi` and `http://localhost:8080/` — through
-wallpi on 2026-10-29 the page answered and a call without the password got 401.
+`ssh -N -L 8080:192.168.36.21:80 daniel@nixci` and `http://localhost:8080/` — through nixci
+and through forgebee on 2026-11-12 the page answered and a call without the password got 401.
 
 **After a power cut both stay off, and the network with them**, and that is intended (Daniel,
 2026-10-16): their power-on state is `off` — the update to 2.1.0 rewrote the old default

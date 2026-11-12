@@ -225,3 +225,20 @@ sent from 36 through buildpi toward the mesh was dropped by FORWARD's policy, wh
 left wallpi — neighbour discovery between two Wi-Fi clients on 36 failed — so that branch is unfired;
 Daniel opened both pages and signed in from both desks. The network: `netbird/networks.tf`; the plugs:
 `control/lan/README.md`. Task: [[lan-power-plugs]].)*
+
+*(Amended 2026-11-12 #9 — **wallbee routes the power plugs and looks at the gear from 36, in buildpi's
+place.** Session #7 of [[pi-consolidation]]. #8's route and #7's look from 36 were buildpi's, and
+buildpi retires once no Pi needs it. Both move to wallbee, the Beelink that drives the wall and carries
+the watch-tower, which stands on 36: the `plugs` network keeps one router — wallbee, on the same router
+object — and its two resources, its masquerade and `acc_plugs_tcp` as they were; 36's lookout in
+`control/lan/doors.nix` is wallbee, whose look msa2 reads from its facts server beside its filter table.
+wallbee forwards in both families with FORWARD's policy DROP, as buildpi did (ADR-0068 #11). **Daniel,
+2026-11-12:** wallbee, not route36pi, the reaper's old board planned for the job (*"1. B - wallbee is not
+on a plug"*, *"2. not on a plug"*), on the agent's proposal: the board had been chosen so the plugs could
+move before the Beelinks arrived, and they have; a box already on 36 does the job, so no Pi joins the
+estate for it; and the router of the plugs must stand on 36 behind neither plug, which wallbee does. Not
+taken, the agent's weighing: route36pi as planned — a single-purpose router, more isolated, for one more
+box to keep updated; forgebee — the forge and the mesh's applier, whose loss blocks every fix; nixci —
+on no plug too, but the estate's CI box. While wallbee is dark the pages are too; the way in is a tunnel
+through another box on 36 (`control/lan`, "The power plugs"). The network: `netbird/networks.tf`; the
+plugs: `control/lan/README.md`; the box: wallbee's README. Task: [[plugs-on-wallbee]].)*

@@ -7,8 +7,9 @@
 #
 # THE ROADS, one per lookout doors.nix names — each the road msa2 already reads that box by: its own
 # file here, nas's on the tank msa2 mounts (beside nas-filter.json), kopia's from its hubstats server,
-# and the Pis' inside their pihealth facts as hoststats last fetched them (no second fetch, no second
-# address list — lan-accept-reporter.nix's roads, for a second document).
+# wallbee's from its lan-facts server beside its filter.json, and the Pis' inside their pihealth facts
+# as hoststats last fetched them (no second fetch, no second address list — lan-accept-reporter.nix's
+# roads and addresses, for a second document).
 { config, lib, pkgs, ... }:
 let
   doors = import ../../control/lan/doors.nix;
@@ -17,13 +18,16 @@ let
   kopia = builtins.head (builtins.match "[a-z]+://([^:/]+).*" config.manamesh.kopiaClient.serverAddress);
   piCache = "/var/lib/hoststats/pihealth-cache.json";
   own = "/var/lib/gear-doors/latest.json";
+  # wallbee's mesh address as lan-accept-reporter.nix already reads the box at, never typed a second time
+  wallbee = config.manamesh.lanAcceptReporter.meshAddress.wallbee;
 
   roads = {
     msa2 = "local:${own}";
     nas = "file:/tank/.hubstats/nas-gear-doors.json";
     kopia = "url:http://${kopia}:8731/gear-doors.json";
     probepi = "pihealth:${piCache}";
-    buildpi = "pihealth:${piCache}";
+    # 36's lookout since 2026-11-12, with the plugs' route — buildpi's until then ([[plugs-on-wallbee]])
+    wallbee = "url:http://${wallbee}:8733/gear-doors.json";
   };
   lookouts = lib.unique (lib.attrValues doors.lookouts);
 

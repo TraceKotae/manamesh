@@ -52,7 +52,7 @@ resource "netbird_group" "host_probepi" { # Pi-3 printers' peer on the smart-hom
   name = "host_probepi"
   lifecycle { create_before_destroy = true }
 }
-resource "netbird_group" "host_route36pi" { # Pi-3 on the house Wi-Fi, VLAN 36 — the reaper's old board, the plugs' router to be (standalone repo architecture/route36pi on the forge; [[pi-consolidation]])
+resource "netbird_group" "host_route36pi" { # Pi-3 on the house Wi-Fi, VLAN 36 — the reaper's old board, parked since 2026-11-12: the plugs went to wallbee (standalone repo architecture/route36pi on the forge; [[pi-consolidation]], [[pi3-without-buildpi]])
   name = "host_route36pi"
   lifecycle { create_before_destroy = true }
 }
@@ -1403,7 +1403,7 @@ resource "netbird_group" "acc_printers" {
   lifecycle { create_before_destroy = true }
 }
 
-# ---- the plugs ([[lan-power-plugs]]): routed from Daniel's two desks through buildpi (networks.tf) ----
+# ---- the plugs ([[lan-power-plugs]], [[plugs-on-wallbee]]): routed from Daniel's two desks through wallbee (networks.tf) ----
 
 # res_plug_<plug> -> one plug's host resource in the `plugs` network: the res_* class above, one per plug,
 # holding that plug alone and no peer — created once and never edited (networks.tf).
@@ -1417,7 +1417,7 @@ resource "netbird_group" "res_plug_estate" {
   lifecycle { create_before_destroy = true }
 }
 
-# acc_plugs -> the plugs' resources: the seats that open the plugs' pages through buildpi. Daniel,
+# acc_plugs -> the plugs' resources: the seats that open the plugs' pages through wallbee. Daniel,
 # 2026-10-29: *"nixmain and nixsurfer - no phone (pixel6)"*. A member receives both plugs' routes, on the
 # policy's port. Declarative membership via the data sources declared above for acc_nextcloud.
 resource "netbird_group" "acc_plugs" {

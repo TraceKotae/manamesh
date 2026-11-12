@@ -192,12 +192,12 @@ either drifts. NetBird's updater reaches Windows and macOS PKG installs only; it
 every 30 minutes and restarts the client to install. Phones update from their stores, the
 estate's boxes by the press.
 
-## The routed networks ([[probepi-printing]], [[lan-power-plugs]])
+## The routed networks ([[probepi-printing]], [[lan-power-plugs]], [[plugs-on-wallbee]])
 
 `networks.tf` holds the estate's two NetBird *Networks*: probepi routes each printer's address
-on 31 and buildpi each power plug's on 36 (a *resource*), and a policy whose destination is
-that resource's `res_*` group opens its ports (ADR-0013's and ADR-0093's amendments of
-2026-10-17; ADR-0004 #8). A seat receives a resource's route only through such a policy, and
+on 31 and wallbee each power plug's on 36 (a *resource*) — buildpi until 2026-11-12 — and a
+policy whose destination is that resource's `res_*` group opens its ports (ADR-0013's and
+ADR-0093's amendments of 2026-10-17; ADR-0004 #8 and #9). A seat receives a resource's route only through such a policy, and
 each network has one router: a dark router takes its network's pages with it.
 
 - **A `res_*` group is never edited in place.** NetBird puts a resource into its group when
@@ -209,4 +209,4 @@ each network has one router: a dark router takes its network's pages with it.
 - **Membership is not reach here either.** On a member seat the routes stand on `wt0`
   (`ip route show table all | grep -E '192\.168\.3[16]\.'`); on the router, `netbird-rt-fwd`
   in NetBird's own nftables table holds the accepts (probepi's runbook, "The printers'
-  routes"; buildpi's README, "The plugs' routes").
+  routes"; wallbee's README, "The plugs' route and the look at the gear").

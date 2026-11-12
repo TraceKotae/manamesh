@@ -137,9 +137,11 @@ resource "netbird_setup_key" "probepi" {
   ]
 }
 
-# route36pi — the Pi 3 on the house Wi-Fi (VLAN 36), the reaper's old board, which takes over
-# the route to the power plugs from buildpi ([[pi-consolidation]], [[plugs-on-pi3]]; standalone
-# repo architecture/route36pi on the forge). Host-class like probepi: host_route36pi + hosts
+# route36pi — the Pi 3 on the house Wi-Fi (VLAN 36), the reaper's old board, meant to take the
+# route to the power plugs over from buildpi; parked since 2026-11-12, when the plugs went to
+# wallbee instead and the board's use waits on probepi's way off buildpi ([[pi-consolidation]],
+# [[pi3-without-buildpi]]; standalone repo architecture/route36pi on the forge). Never enrolled, so
+# this key is unspent. Host-class like probepi: host_route36pi + hosts
 # brings admin -> hosts:22, the mesh DNS zone and hosts -> watchpi:8080 with zero policy
 # changes. srv_acc_forge and srv_acc_nixcache are peers-MANAGED, so those memberships land in
 # the follow-up MR once the peer exists. The key value's home is the ROUTE36PI repo's

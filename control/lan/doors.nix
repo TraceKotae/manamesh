@@ -2,7 +2,7 @@
 # network an estate box looks from (LAN #21, ADR-0004 #7).
 #
 # Every box named below runs the gear-doors probe every 30 min (modules/gear-doors/probe.sh, copied
-# byte for byte into watchpi's, probepi's and buildpi's repos) and writes what it reached of the
+# byte for byte into probepi's, buildpi's and wallbee's repos) and writes what it reached of the
 # router, the switch, the controller and the access point from its own network. msa2's
 # `lan-gear-doors` reads those looks hourly, looks at the router's WAN-side addresses itself, and pages
 # Daniel on ntfy where a look differs from this file — never through a Gatus row
@@ -25,7 +25,8 @@
     "27" = "kopia";
     "28" = "msa2";
     "31" = "probepi";
-    "36" = "buildpi";
+    # wallbee since 2026-11-12, with the plugs' route — buildpi's until then ([[plugs-on-wallbee]]).
+    "36" = "wallbee";
   };
 
   # Where the switch has an address of its own (.2), left from its configuration before the

@@ -335,13 +335,15 @@ look at those doors to [`control/lan/doors.nix`](../control/lan/doors.nix) and p
 row: the network gear must not gain a say over updates.
 
 **The looks** — every 30 min a box on each network the estate has a box on runs `gear-doors`
-(`modules/gear-doors.nix` on the flake hosts; watchpi, probepi and buildpi carry
-`modules/gear-doors/probe.sh` byte for byte in their own repos). From the network its default route
+(`modules/gear-doors.nix` on the flake hosts; probepi, buildpi and wallbee carry
+`modules/gear-doors/probe.sh` byte for byte in their own repos — wallbee looks from 36 since
+2026-11-12, buildpi before it, [[plugs-on-wallbee]]). From the network its default route
 is on it asks the management LAN's four addresses, the router's own address there and the switch's
 where it has one, both their IPv6 link-locals and the router's SNMP, and writes what answered — no
 verdict — where msa2 already reads that box: msa2 `/var/lib/gear-doors/latest.json`, nas
-`/tank/.hubstats/nas-gear-doors.json`, kopia `wt0:8731/gear-doors.json`, a Pi inside its pihealth
-facts as `gear_doors`, read from hoststats' cache. msa2 also looks at every address the router holds
+`/tank/.hubstats/nas-gear-doors.json`, kopia `wt0:8731/gear-doors.json`, wallbee
+`wt0:8733/gear-doors.json` beside its firewall's facts, a Pi inside its pihealth facts as
+`gear_doors`, read from hoststats' cache. msa2 also looks at every address the router holds
 on its internet side — today the PPPoE address on `pe-wan1_poe` and the DSL VLAN's own on `inf.7`,
 both global (2026-10-23) — learning them at each check from the router's `IP-MIB` over omada-stats'
 SNMP credential and naming each by its interface; an address is written nowhere.

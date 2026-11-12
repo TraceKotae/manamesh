@@ -53,27 +53,37 @@ resource "netbird_network_resource" "printer_h2d" {
   enabled     = true
 }
 
-# The plugs' network (ADR-0004's amendment #8, [[lan-power-plugs]]): the two power plugs on
-# HouseWiFi (VLAN 36), reached from Daniel's two desks through buildpi, a box on 36 behind neither
-# plug (control/lan, "The power plugs"). The printers' mold: each plug one host resource at its DHCP
-# reservation, buildpi its one router, and who reaches them is acc_plugs_tcp (policies.tf) — tcp/80,
+# The plugs' network (ADR-0004's amendments #8 and #9, [[lan-power-plugs]], [[plugs-on-wallbee]]): the
+# two power plugs on HouseWiFi (VLAN 36), reached from Daniel's two desks through wallbee, a box on 36
+# on no smart plug (Daniel, 2026-11-12: *"B - wallbee is not on a plug"*) — buildpi until then
+# (control/lan, "The power plugs"). The printers' mold: each plug one host resource at its DHCP
+# reservation, wallbee its one router, and who reaches them is acc_plugs_tcp (policies.tf) — tcp/80,
 # the page and the calls it makes. Nothing else on 36 is routed. The ⚠ above holds for res_plug_* too.
 #
-#   * masquerade = true — 36 knows no way back to the mesh, so a plug sees buildpi's own address.
-#   * peer, not peer_groups — one router (Daniel, 2026-10-29: *"buildpi, no second router"*); while
-#     buildpi is dark the pages are too, and the way in is a tunnel through another box on 36 (control/lan).
+#   * masquerade = true — 36 knows no way back to the mesh, so a plug sees wallbee's own address.
+#   * peer, not peer_groups — one router (Daniel, 2026-10-29: *"buildpi, no second router"*; the one
+#     router became wallbee on 2026-11-12); while wallbee is dark the pages are too, and the way in is a
+#     tunnel through another box on 36 (control/lan).
 
 resource "netbird_network" "plugs" {
   name        = "plugs"
-  description = "The two power plugs on HouseWiFi (VLAN 36), routed through buildpi — ADR-0004 #8"
+  description = "The two power plugs on HouseWiFi (VLAN 36), routed through wallbee — ADR-0004 #8, #9"
 }
 
-resource "netbird_network_router" "plugs_buildpi" {
+# One router object since the plugs' network was made: on 2026-11-12 its peer went from buildpi to
+# wallbee, updated in place — the `moved` block below carries the old name's state (the plan read 0 to
+# add, 2 to change, 0 to destroy).
+resource "netbird_network_router" "plugs_wallbee" {
   network_id = netbird_network.plugs.id
-  peer       = data.netbird_peer.buildpi.id # groups.tf
+  peer       = data.netbird_peer.wallbee.id # groups.tf
   masquerade = true
   metric     = 9999
   enabled    = true
+}
+
+moved {
+  from = netbird_network_router.plugs_buildpi
+  to   = netbird_network_router.plugs_wallbee
 }
 
 resource "netbird_network_resource" "plug_gear" {
