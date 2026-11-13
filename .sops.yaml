@@ -20,10 +20,8 @@ keys:
   - &host_msa2  age17fwfagzutm5tkr3pwsq4amqkwc083m8rfnsjzfr7lryaedwsa9fs3ryzyc
   - &host_nas   age1r6s3zgcuwswu70ykhh6qkrqh64a3zulqmg95m0gjjr29g7lthfhscl65yu
   - &host_kopia age1rtnee4tq7yefqutv4jcxgwkgfwxpmtjelhqhjwkpluhzvua9u5tqrl557r
-  # watchpi — the watch-tower (ADR-0076, [[gatus-tofu-to-pi3]]): Gatus host, and the
-  # terraform runner until 2026-11-11, when forgebee took that over; host-key-derived age
-  # identity (ADR-0009). Sole Pi recipient since the rpi5 retire (2026-08-20).
-  - &watchpi    age1kgmwtv5l52gqjv6w96zv6v377rwmpmtu72g6rl5aju67gnp87ems88ajyn
+  # watchpi, the watch-tower Pi until 2026-11-12, left every file it was in when it retired
+  # ([[pi-consolidation]] #3): `tools/sops-rekey.sh --rm`, a new data key for each.
   # forgebee — the Beelink that hosts the forge and takes the mesh's Terraform over from
   # watchpi ([[applier-on-forge]], ADR-0022): its host-key-derived age identity opens the two
   # token files the applier reads — the two rules that name it below — and nothing else in
@@ -146,7 +144,7 @@ creation_rules:
       - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # The seventh sibling (ADR-0093): the `update-press` project token on
   # architecture/probepi (id 40), minted + proven 2026-10-17. Its own file = a pure
-  # encrypt; above the catch-all, which would hand it to watchpi.
+  # encrypt; above the catch-all, which handed a file to watchpi until it retired.
   - path_regex: secrets/hosts/msa2-forge-probepi-update\.yaml$
     key_groups:
       - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
@@ -192,8 +190,8 @@ creation_rules:
   # above: `fetch.py` needs it for a GATED repo (Lightricks/LTX-2.5), it is read as root by
   # fetch.sh and handed to the downloader on stdin, and no container of the imagegen pod
   # mounts it ([[imagegen-ltx25-lane]]). ⚠ This rule must exist BEFORE the file is first
-  # written: without it the catch-all at the bottom matches and hands the token to watchpi
-  # too, which still activates cleanly on msa2 — so nothing would ever fail.
+  # written: without it the catch-all at the bottom matches — which handed the token to watchpi
+  # too until it retired, and still activated cleanly on msa2, so nothing would ever have failed.
   - path_regex: secrets/hosts/msa2-hf\.yaml$
     key_groups:
       - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
@@ -215,7 +213,7 @@ creation_rules:
   # root's console password hash, one per host (modules/base.nix, ADR-0068 #8,
   # [[flake-host-console]]): each host reads its own and no other. Own files for the
   # pure-encrypt reason above. ⚠ Must stay matched above the catch-all below, which would
-  # hand them to watchpi and msa2.
+  # hand them to msa2.
   - path_regex: secrets/hosts/msa2-console\.yaml$
     key_groups:
       - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
@@ -231,18 +229,17 @@ creation_rules:
     key_groups:
       - age: [*host_kopia, *host_msa2, *host_nas, *yubikey1, *yubikey2, *breakglass]
   # Cloudflare DNS-01 API token (ADR-0006): consumed ONLY by msa2's security.acme.
-  # Scoped to msa2 + the admin set — NOT the Pi (it has no business with the CF token).
+  # Scoped to msa2 + the admin set — NOT the watch-tower (it has no business with the CF token).
   - path_regex: secrets/cloudflare\.yaml$
     key_groups:
       - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # Cloudflare token for the dns/ tofu (ADR-0023: public mg.manamesh.org email records): the
-  # applier's box + admin set — NOT msa2 (its acme uses cloudflare.yaml above). The applier moves
-  # from watchpi to forgebee ([[applier-on-forge]]), so both are listed: forgebee joined before it
-  # read anything, and watchpi leaves every file it is in at once, when it retires
-  # ([[watchtower-on-beelink]]; Daniel, 2026-11-11).
+  # applier's box + admin set — NOT msa2 (its acme uses cloudflare.yaml above). The applier moved
+  # from watchpi to forgebee on 2026-11-11 ([[applier-on-forge]]); watchpi left the file when it
+  # retired ([[pi-consolidation]] #3).
   - path_regex: secrets/cloudflare-tofu\.yaml$
     key_groups:
-      - age: [*watchpi, *host_forgebee, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_forgebee, *yubikey1, *yubikey2, *breakglass]
   # vaultwarden's container-side secret: decrypted INSIDE the lane-1 container by its own
   # age identity, so the CONTAINER key is the unattended decryptor here and msa2's is not a
   # recipient at all — the point of the shape is that the plaintext never exists on the host.
@@ -352,7 +349,7 @@ creation_rules:
       - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # Per-service pod secrets co-located in app/<svc>/secrets.yaml (ADR-0009-amended /
   # onboarding §4). Every service pod runs on msa2, so msa2 is the unattended decryptor;
-  # the admin set recovers. NOT the watch-tower — the Pi has no business with app secrets.
+  # the admin set recovers. NOT the watch-tower — it has no business with app secrets.
   - path_regex: app/.*/secrets\.yaml$
     key_groups:
       - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
@@ -362,25 +359,25 @@ creation_rules:
   # attended session is at hand; fold at the next attended sops session. The rules that
   # established it, app/hub/secrets-train.yaml and app/kestra/secrets-pair.yaml, left
   # 2026-08-18 with the update train.)
-  # Pi-side observability secrets (ADR-0033): the Mailgun alerts@ password + the forge
+  # The watch-tower's observability secrets (ADR-0033): the Mailgun alerts@ password + the forge
   # gate-verdict read token (ADR-0070 §7: group access token `gatus-pipelines-ro` on
-  # `architecture`, read_api/Reporter, expires 2027-08-01) for Gatus on watchpi.
-  # watchpi (Gatus host) + admin set — NOT msa2 (Gatus runs on the watch-tower, the
-  # cloudflare-tofu precedent above).
+  # `architecture`, read_api/Reporter, expires 2027-08-01) for Gatus, in its pod on wallbee.
+  # wallbee + admin set — NOT msa2 (Gatus runs on the watch-tower, the cloudflare-tofu precedent
+  # above); watchpi, Gatus's host until 2026-11-12, left the file when it retired.
   - path_regex: secrets/monitoring\.yaml$
     key_groups:
-      - age: [*watchpi, *host_wallbee, *yubikey1, *yubikey2, *breakglass]
-  # Gatus external-endpoint push token (ADR-0033, Increment 3): the SHARED secret between the Pi
-  # (Gatus config token field) and the host-health publishers on msa2 + nas. Pi + every pushing
-  # host + admin set. kopia added 2026-07-22 for its deploy-loop verdict (deploy_kopia) — it
+      - age: [*host_wallbee, *yubikey1, *yubikey2, *breakglass]
+  # Gatus external-endpoint push token (ADR-0033, Increment 3): the SHARED secret between Gatus
+  # (its config's token field, in its pod on wallbee) and the host-health publishers on msa2 +
+  # nas. The watch-tower's box + every pushing host + admin set (watchpi left it when it retired). kopia added 2026-07-22 for its deploy-loop verdict (deploy_kopia) — it
   # still pushes no host-health (backups_nightly covers its actual job).
   - path_regex: secrets/gatus-push\.yaml$
     key_groups:
-      - age: [*watchpi, *host_wallbee, *host_msa2, *host_nas, *host_kopia, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_wallbee, *host_msa2, *host_nas, *host_kopia, *yubikey1, *yubikey2, *breakglass]
   # Estate nix build + binary cache (ADR-0060): the harmonia narinfo SIGNING key + the
   # per-repo read-only GitHub deploy keys the builder pulls fleet repos with. msa2 decrypts
   # unattended at activation; the admin set recovers. NOT the watch-tower — the signing key mints the
-  # fleet's binary trust and the Pi has no business holding it (the cloudflare precedent).
+  # fleet's binary trust and the watch-tower has no business holding it (the cloudflare precedent).
   # The -nixci sibling holds that target's GitLab deploy-token pair (ADR-0070 §4: nixci's
   # repo moved to msa2's GitLab, forge-nixci-repo 2026-08-08) — its own file so the flip
   # was a pure encrypt (the separate-file precedent above); fold into
@@ -397,19 +394,20 @@ creation_rules:
   # through the break-glass paper. The YubiKeys and break-glass ONLY — no host decrypts
   # either, and neither station's own host key may ever be a recipient: it sits on the
   # unencrypted disk the store exists to protect. ⚠ Must stay matched above the catch-all
-  # below, which would hand them to watchpi and msa2.
+  # below, which would hand them to msa2.
   - path_regex: secrets/(nixmain|nixsurfer)-store\.yaml$
     key_groups:
       - age: [*yubikey1, *yubikey2, *breakglass]
   # NetBird's API token (netbird/README.md, "The API token"): the applier's reconcile and drift
-  # plan read it on forgebee, and Gatus reads it on watchpi for its four mesh rows until Gatus
-  # moves ([[applier-on-forge]], [[watchtower-on-beelink]]). msa2 stays listed as it was under the
-  # catch-all below — it reads nothing here, and taking a key off is a re-key, not this change.
+  # plan read it on forgebee, and Gatus's pod on wallbee reads it for its four mesh rows
+  # ([[applier-on-forge]], [[watchtower-on-beelink]]); watchpi left the file when it retired. msa2
+  # stays listed as it was under the catch-all below — it reads nothing here, and the re-key that
+  # took watchpi off could not take msa2 off one file alone.
   # ⚠ Must stay matched above the catch-all, which does not name forgebee.
   - path_regex: secrets/netbird-token\.yaml$
     key_groups:
-      - age: [*watchpi, *host_wallbee, *host_forgebee, *host_msa2, *yubikey1, *yubikey2, *breakglass]
-  # Shared infra that names no rule of its own -> watchpi + msa2 + admin set.
+      - age: [*host_wallbee, *host_forgebee, *host_msa2, *yubikey1, *yubikey2, *breakglass]
+  # Shared infra that names no rule of its own -> msa2 + admin set (watchpi too, until it retired).
   - path_regex: secrets/.*\.yaml$
     key_groups:
-      - age: [*watchpi, *host_msa2, *yubikey1, *yubikey2, *breakglass]
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]

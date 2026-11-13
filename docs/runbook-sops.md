@@ -142,8 +142,9 @@ five re-keyed systems listed a dbus reload and nothing else.
 
 On a branch nothing is at risk: git still holds every file as it was. The risk is the
 landing — a host that cannot open its files rolls back and quarantines, the applier on
-forgebee fails its next tick, and watchpi's Gatus would not notice until its next restart,
-because it decrypts only when it starts. So every reader opens the new files before the merge:
+forgebee fails its next tick, and wallbee's next fetch of Gatus's config fails on the secrets it
+re-reads, while the running pod keeps the values it started with. So every reader opens the new
+files before the merge:
 
 1. **The files.** The recipient check (step 6 above) is green, and
    `tools/sops-rekey.sh --list …` finds nothing left.
@@ -185,16 +186,21 @@ because it decrypts only when it starts. So every reader opens the new files bef
    inside the container, and msa2's health sweep counts it as a fault. Any other look
    inside a container is the same — give the probe its own `PATH` and end it on `true`.
 
-5. **watchpi** opens each file it reads with the `sops` its Gatus wrapper uses and its own
-   key (`/var/lib/manamesh/age.key`), output discarded. After the landing, restart Gatus
-   once, so the long-running reader has opened them too. **forgebee**, the applier since
+5. **wallbee** opens the three files Gatus reads through the pod's own program: as root, a
+   scratch bare clone in `/run` takes the branch as its `deploy` (the fetch's own lazy
+   credential helper and deploy token), and `gatus-secrets-env CLONE OUT` writes an env file
+   whose hash must equal the live `/run/gatus-pod/gatus.env` — the files open with the box's key
+   and no value changed. Fired both ways on 2026-11-13 against `main`: the box's key EQUAL, a
+   throwaway key refused by name. After the landing its next fetch re-reads them and restarts
+   the pod only when a value changed (`modules/gatus-pod.nix` in wallbee's repo); watchpi did
+   this step until it retired. **forgebee**, the applier since
    2026-11-11, opens the two it reads — `secrets/netbird-token.yaml` and
    `secrets/cloudflare-tofu.yaml` — the same way, with its own key at the same path and the
    `sops` on `manamesh-tofu`'s PATH (`netbird/README.md`, «How the provider moves», step 2). Its
    reconcile opens both on every tick, so after the landing one kicked tick that ends
    `reconcile: complete` is the proof (2026-11-11: both boxes opened the re-keyed files before
    the merge, and the files as they were on main refused forgebee).
-6. **Each box with its own repo** — buildpi, wallpi, watchpi and nixci, when
+6. **Each box with its own repo** — buildpi and nixci (wallpi and watchpi until they retired), when
    their repo is re-keyed — proves itself the way a flake host does, except that msa2
    builds its system and the box only downloads it. The branch's tree goes to msa2
    (`git archive <branch> | ssh root@msa2 'tar -x -C <dir>'`, so the station evaluates
