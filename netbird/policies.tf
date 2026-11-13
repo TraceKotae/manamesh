@@ -1115,12 +1115,14 @@ resource "netbird_policy" "srv_acc_monitor_nixcache_tcp" {
   }
 }
 
-# srv_acc_pibuilder -> host_buildpi:8732 — the Pi lane's build manifest (ADR-0078):
-# read-only JSON on buildpi's wt0 (the kopia hubstats mold — stdlib server, wt0-only
-# firewall on the box, this policy as the reachability boundary). Carries rev ->
-# system-path per aarch64 host, phases, and the all_ok/stale rollups Gatus asserts on.
-# Machine-to-machine, no posture; one-way. Membership rationale lives on the group
-# (groups.tf).
+# srv_acc_pibuilder -> host_buildpi:8732 and host_msa2:8732 — the Pi lane's build manifests
+# (ADR-0078): read-only JSON on each builder's wt0 (the kopia hubstats mold — stdlib server,
+# wt0-only firewall on the box, this policy as the reachability boundary). Carries rev ->
+# system-path per aarch64 host, phases, and the all_ok/stale rollups Gatus asserts on. buildpi's
+# names the boxes buildpi builds; msa2's — the cache builder's, since 2026-11-13 — names probepi
+# (ADR-0078's amendment of that date; Daniel, on the new door: "ok"). msa2's own membership
+# reaches itself here, which grants nothing a host does not already have. Machine-to-machine, no
+# posture; one-way. Membership rationale lives on the group (groups.tf).
 resource "netbird_policy" "srv_acc_pibuilder_tcp" {
   name    = "srv_acc_pibuilder_tcp"
   enabled = true
@@ -1131,7 +1133,7 @@ resource "netbird_policy" "srv_acc_pibuilder_tcp" {
     ports         = ["8732"]
     bidirectional = false
     sources       = [netbird_group.srv_acc_pibuilder.id]
-    destinations  = [netbird_group.host_buildpi.id]
+    destinations  = [netbird_group.host_buildpi.id, netbird_group.host_msa2.id]
   }
 }
 
@@ -1152,7 +1154,9 @@ resource "netbird_policy" "srv_acc_pibuilder_tcp" {
 # 2026-10-22, [[probepi-wall]]): job names and progress, never an access code — and, since
 # 2026-10-23, a grayscale still from a printer's camera while it prints, a picture from inside the
 # house, beside the report ([[printer-camera-on-wall]], ADR-0093's amendment #4). msa2 fetching
-# them is the whole of the printers' way to the wall — probepi gets no way to msa2 (Daniel).
+# them is the whole of the printers' way to the wall — probepi gets no way to msa2 for them (Daniel);
+# what it does reach on msa2 is read-only and carries no printer data: harmonia's :5000 and, since
+# 2026-11-13, the cache builder's manifest on :8732 (srv_acc_pibuilder_tcp).
 resource "netbird_policy" "srv_acc_pihealth_tcp" {
   name    = "srv_acc_pihealth_tcp"
   enabled = true

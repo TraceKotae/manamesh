@@ -1077,8 +1077,9 @@ resource "netbird_group" "srv_acc_nixcache" {
   lifecycle { create_before_destroy = true }
 }
 
-# srv_acc_pibuilder -> host_buildpi:8732 — readers of the Pi lane's build manifest
-# (ADR-0078): buildpi's pibuilder serves rev -> system-path state as read-only JSON
+# srv_acc_pibuilder -> host_buildpi:8732 and host_msa2:8732 — readers of the Pi lane's build
+# manifests (ADR-0078): buildpi's pibuilder, and since 2026-11-13 msa2's cache builder for probepi
+# (ADR-0078's amendment), serve rev -> system-path state as read-only JSON
 # (the kopia hubstats mold). Consumers: msa2 (pibuilder-fetch pulls what "built" names,
 # hoststats relays the file to the wall's builder card), the prebuilt-lane Pis (their
 # self-update looks up its own host+rev entry before fetching from harmonia), and
