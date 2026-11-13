@@ -42,7 +42,7 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.acc_foundryvtt.id,     # players resolve foundryvtt.manamesh.org (ADR-0052 single vhost)
     netbird_group.srv_acc_matrix.id,     # server consumers (obsidianai bot) resolve matrix.manamesh.org (ADR-0030; per-zone, so they resolve the whole zone)
     netbird_group.acc_ntfy.id,           # Daniel resolves ntfy.manamesh.org (Phase 9, ADR-0033; alert push server)
-    netbird_group.srv_acc_monitor.id,    # the Pi (Gatus) resolves EVERY name it probes + ntfy to publish (Phase 9, ADR-0033)
+    netbird_group.srv_acc_monitor.id,    # the watch-tower (Gatus) resolves EVERY name it probes + ntfy to publish (Phase 9, ADR-0033)
     netbird_group.acc_status.id,         # Daniel resolves status.manamesh.org (Phase 9, ADR-0033, Increment 4; the dashboard)
     netbird_group.acc_vaultwarden.id,    # Daniel resolves vaultwarden.manamesh.org (the password manager; Daniel-only)
     netbird_group.acc_jellyfin.id,       # Daniel resolves jellyfin.manamesh.org (the media server; Daniel-only)
@@ -297,7 +297,7 @@ resource "netbird_dns_record" "matrix" {
 
 # ntfy — Phase 9 (ADR-0033). Its sidecar enrolls at the pod deploy (peer `ntfy`), so this
 # lookup resolves once it is up. Reachable on :443 via acc_ntfy -> scar_ntfy (policies.tf);
-# resolution distributed to acc_ntfy (zone above). Gatus on the Pi publishes to this name.
+# resolution distributed to acc_ntfy (zone above). Gatus, the watch-tower, publishes to this name.
 data "netbird_peer" "ntfy" { name = "ntfy" }
 
 resource "netbird_dns_record" "ntfy" {
@@ -387,7 +387,7 @@ resource "netbird_dns_record" "nixcache" {
 
 # hub — the wall/desk dashboard (ADR-0062 context). Its sidecar enrolled at the PR-2b pod
 # deploy (peer `hub`), so this lookup resolves. Reachable on :443 via acc_hub -> scar_hub
-# (policies.tf); wallpi + nixmain already receive the zone via hosts/admin.
+# (policies.tf); wallbee + nixmain already receive the zone via hosts/admin.
 data "netbird_peer" "hub" { name = "hub" }
 
 resource "netbird_dns_record" "hub" {
@@ -476,7 +476,7 @@ resource "netbird_dns_record" "silverbullet" {
 # silverbullet)"). A second name on the SAME peer and the same door: acc_silverbullet -> scar_silverbullet:443
 # reaches it, the pod's nginx answers it on its one block, and SilverBullet decides by the name which space
 # answers — the space is bound to this name in hosts/msa2/silverbullet-users.nix, which was landed FIRST:
-# a name no space is bound to is answered by the space at /, Notes. The Pi's Gatus asks this name which
+# a name no space is bound to is answered by the space at /, Notes. Gatus asks this name which
 # space answers (control/watchpi/gatus/config.yaml, `silverbullet-research`).
 resource "netbird_dns_record" "sb_research" {
   zone_id = netbird_dns_zone.manamesh.id

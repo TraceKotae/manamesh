@@ -40,10 +40,6 @@ resource "netbird_group" "host_nixci" { # dedicated CI host (standalone repo man
   name = "host_nixci"
   lifecycle { create_before_destroy = true }
 }
-resource "netbird_group" "host_wallpi" { # Pi-5 wall-display host (standalone repo TraceKotae/wallpi; ADR-0062)
-  name = "host_wallpi"
-  lifecycle { create_before_destroy = true }
-}
 resource "netbird_group" "host_buildpi" { # Pi-5 native aarch64 builder, ex-githubpi hardware (standalone repo architecture/buildpi on the forge; ADR-0077)
   name = "host_buildpi"
   lifecycle { create_before_destroy = true }
@@ -701,7 +697,7 @@ resource "netbird_group" "acc_ntfy" {
 }
 
 # acc_status -> scar_status:443 (Phase 9, ADR-0033, Increment 4) — the status DASHBOARD
-# (status.manamesh.org, a thin nginx reverse-proxy to Gatus on the Pi — a lane-1 container since
+# (status.manamesh.org, a thin nginx reverse-proxy to Gatus on the watch-tower — a lane-1 container since
 # 2026-08-30). Daniel's devices ONLY (the ops audience, like acc_ntfy): the page exposes estate
 # health, never friend-facing. The wall panel joined 2026-08-30 (Daniel's call): the hub's
 # status.html frames this page for the kiosk (the app/games pairing, ADR-0062), and without this
@@ -714,9 +710,8 @@ resource "netbird_group" "acc_status" {
   peers = sort([
     data.netbird_peer.nixmain.id,
     data.netbird_peer.daniel_pixel6.id,
-    data.netbird_peer.wallpi.id,       # the wall panel (ADR-0062) — renders status.manamesh.org in the hub's iframe
     data.netbird_peer.me_nixsurfer.id, # the second admin station (ADR-0089) — Gatus from the Surface
-    data.netbird_peer.wallbee.id,      # the wall's next box (ADR-0062's amendment of 2026-11-11, [[wall-on-watchtower-box]]) — the same frame, beside wallpi until the wall moves
+    data.netbird_peer.wallbee.id,      # the wall's box (ADR-0062's amendment of 2026-11-11, [[wall-on-watchtower-box]]) — renders status.manamesh.org in the hub's iframe
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -949,8 +944,7 @@ resource "netbird_group" "acc_games" {
     data.netbird_peer.robin_mainpc.id,   # Robin — first friend at the MC table (2026-07-03, cycle-2 gate)
     data.netbird_peer.kira_mainpc.id, # Kira — second friend at the MC table (2026-07-03, cycle-2 gate)
     data.netbird_peer.sven_mainpc.id, # Sven — third friend at the MC table (2026-07-03, PR-2 = the ADR-0002 approval)
-    data.netbird_peer.wallpi.id,        # the wall panel (ADR-0062) — renders games.manamesh.org in the hub's iframe
-    data.netbird_peer.wallbee.id,       # the wall's next box (ADR-0062's amendment of 2026-11-11, [[wall-on-watchtower-box]]) — the same frame, beside wallpi until the wall moves
+    data.netbird_peer.wallbee.id,       # the wall's box (ADR-0062's amendment of 2026-11-11, [[wall-on-watchtower-box]]) — renders games.manamesh.org in the hub's iframe
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -961,7 +955,7 @@ resource "netbird_group" "acc_games" {
 # EITHER peers-managed OR auto_groups-fed, NEVER both — the initial cycle-1 shape put the games
 # sidecar here via its setup key's auto_groups while tofu managed `peers`, and the 5-min reconcile
 # promptly stripped the enrolled peer back out (dashboard deaf to the daemon until this fix).
-# Members: the games dashboard sidecar + the Pi (Gatus pulls the tokenless /healthz probe) +
+# Members: the games dashboard sidecar + the watch-tower (Gatus pulls the tokenless /healthz probe) +
 # kestra (the cycle-3 idle reaper's /v1/reap tick, every 10 min).
 resource "netbird_group" "srv_acc_gamesctl" {
   name = "srv_acc_gamesctl"
@@ -1006,8 +1000,8 @@ resource "netbird_group" "srv_acc_updatectl" {
 # analogue, kept separate so a machine grant never rides the human acc_ntfy group). Members:
 # kestra — the games reaper announces every autonomous stop (ADR-0045 cycle 3; game pods are
 # deliberately unprobed, so this line IS their visibility); nas — the pi-watchdog reverse
-# dead-man (2026-07-22, hosts/nas/pi-watchdog.nix: if the Pi's Gatus goes dark, nas is the one
-# path left that can still page the phone — ntfy lives on msa2, sharing nothing with the Pi).
+# dead-man (2026-07-22, hosts/nas/pi-watchdog.nix: if Gatus goes dark, nas is the one path left
+# that can still page the phone — ntfy lives on msa2, sharing nothing with the watch-tower).
 # ntfy has no app-level auth: this mesh grant is the entire gate (app/ntfy/config/server.yml).
 #
 # ⭐ THE GROUP NOW CARRIES SUBSCRIBERS TOO (2026-08-09, [[deploy-event-poke]]). ntfy
@@ -1035,9 +1029,8 @@ resource "netbird_group" "srv_acc_ntfy" {
     data.netbird_peer.nas.id,        # pi-watchdog publisher (peer declared in dns.tf) + poke subscriber
     data.netbird_peer.msa2.id,       # poke subscriber (deploy-event-poke)
     data.netbird_peer.kopia.id,      # poke subscriber — sleeps through pokes, converges on wake
-    data.netbird_peer.forge.id,      # the POKE PUBLISHER: the forge webhook on `deploy` pushes + ci-poke pipeline/job events + wallpi-deploy and wallbee-deploy pushes ([[pi-deploy-poke]], [[wallbee-updates-itself]])
+    data.netbird_peer.forge.id,      # the POKE PUBLISHER: the forge webhook on `deploy` pushes + ci-poke pipeline/job events + wallbee-deploy pushes ([[wallbee-updates-itself]])
     data.netbird_peer.gitlab.id,     # CI-poke publisher: pipeline/job webhooks on the mirror + edgewalk ([[hub-ci-poke]]) + forgebee-deploy pushes ([[pi-deploy-poke]], [[forgebee-updates-itself]])
-    data.netbird_peer.wallpi.id,     # poke subscriber (2026-08-18, [[pi-deploy-poke]]): its update-poke unit listens on wallpi-deploy
     data.netbird_peer.forgebee.id,   # poke subscriber (2026-11-10, [[forgebee-updates-itself]]): its self-update's poke listens on forgebee-deploy
     data.netbird_peer.wallbee.id,    # poke subscriber, the same ([[wallbee-updates-itself]]): its self-update's poke listens on wallbee-deploy, which the forge's hook on architecture/wallbee publishes; landed alone and first, so the subscription finds its door open (the peer is declared at srv_acc_forge, below)
     data.netbird_peer.obsidianai.id, # poke SUBSCRIBER (2026-08-27, [[recording-pipeline-pokes]]): its recording scanner listens on obsidianai-scan; the content repos' push-to-main hooks on msa2's GitLab (gitlab-users.nix) publish it
@@ -1078,9 +1071,7 @@ resource "netbird_group" "srv_acc_nixcache" {
     data.netbird_peer.me_nixsurfer.id, # the original motivation: Surface-kernel weeks become downloads (nixsurfer ADR-0020)
     data.netbird_peer.nixmain.id,      # admin verification path (never hairpin-probe from msa2 itself)
     data.netbird_peer.nixci.id,        # 2nd proving lane (2026-07-31): the UNATTENDED machinery — self-update substitutes its own closure, CI flake-checks hit msa2's warm store (closes the ADR-0057 lament)
-    data.netbird_peer.wallpi.id,       # aarch64 consumer, same — ⚠ this membership CREATES msa2↔wallpi reachability: no other policy pairs them (measured 2026-08-17, wallpi absent from msa2's peer list)
     data.netbird_peer.buildpi.id,      # the native builder (ADR-0077): substitutes its own converge glue from harmonia; its build PRODUCTS flow the other way, over the msa2->buildpi:22 dispatch lane, never through this grant
-    data.netbird_peer.watchpi.id,      # prebuilt-lane consumer (ADR-0078, joining at its cutover): downloads its complete system from harmonia — the box its runbook says must never eval finally doesn't have to. Fleet-owned, so the ACL warning above holds.
     data.netbird_peer.probepi.id,      # prebuilt-lane consumer from its first landing (ADR-0093): the Pi 3 on VLAN 31 downloads its system here, over the relay
   ])
   lifecycle { create_before_destroy = true }
@@ -1091,16 +1082,15 @@ resource "netbird_group" "srv_acc_nixcache" {
 # (the kopia hubstats mold). Consumers: msa2 (pibuilder-fetch pulls what "built" names,
 # hoststats relays the file to the wall's builder card), the prebuilt-lane Pis (their
 # self-update looks up its own host+rev entry before fetching from harmonia), and
-# watchpi (Gatus asserts all_ok/stale on the body — the lane's bounded-defer
-# escalation). Machine-to-machine, no posture; peers-managed (the srv_acc_nixcache
+# the watch-tower — Gatus's pod on wallbee, on watchpi's identity — asserting all_ok/stale on
+# the body (the lane's bounded-defer escalation). Machine-to-machine, no posture; peers-managed (the srv_acc_nixcache
 # pattern — every member enrolled long ago). The manifest carries store paths and revs,
 # nothing secret — but keep it fleet-only anyway: it names the estate's private repos.
 resource "netbird_group" "srv_acc_pibuilder" {
   name = "srv_acc_pibuilder"
   peers = sort([
     data.netbird_peer.msa2.id,    # pibuilder-fetch + hoststats relay (hosts/msa2/pibuilder-fetch.nix)
-    data.netbird_peer.wallpi.id,  # prebuilt-lane consumer (first cutover, ADR-0078)
-    data.netbird_peer.watchpi.id, # Gatus body assertions now; prebuilt-lane consumer at its cutover
+    data.netbird_peer.watchpi.id, # the watch-tower: Gatus's body assertions (the `pibuilder` row)
     data.netbird_peer.probepi.id, # prebuilt-lane consumer (ADR-0093)
   ])
   lifecycle { create_before_destroy = true }
@@ -1116,23 +1106,17 @@ resource "netbird_group" "scar_hub" {
   lifecycle { create_before_destroy = true }
 }
 
-# The wall panel itself (host_wallpi identity is auto_groups-fed by its setup key; this
-# data source lets capability groups reference the ENROLLED peer declaratively).
-data "netbird_peer" "wallpi" { name = "wallpi" }
-
-# acc_hub -> who may open hub.manamesh.org: Daniel's seats + the wall panel. Deliberately
+# acc_hub -> who may open hub.manamesh.org: Daniel's seats + the wall's box. Deliberately
 # Daniel-only (estate vitals + job board are an operator surface); friends' surface is
 # games.manamesh.org. Peers-append to widen (phone/laptop) — declarative, no re-key.
 resource "netbird_group" "acc_hub" {
   name = "acc_hub"
   peers = sort([
     data.netbird_peer.nixmain.id,
-    data.netbird_peer.wallpi.id,       # the wall panel (ADR-0062) — kiosk points at hub.manamesh.org
     data.netbird_peer.me_nixsurfer.id, # the second admin station (ADR-0089) — tools/estate-sync.sh reads /api/host before every merge
-    # wallbee, the wall's next box (ADR-0062's amendment of 2026-11-11): its kiosk is built and
-    # proven on the box before the wall moves, so its host holds the wall's three doors — this
-    # one, acc_status and acc_games — beside wallpi until wallpi retires
-    # ([[wall-on-watchtower-box]]). Landed alone and first, so the kiosk finds its doors open.
+    # wallbee, the wall's box since 2026-11-11 (ADR-0062's amendment of that date): its host holds
+    # the wall's three doors — this one, acc_status and acc_games — alone since wallpi retired
+    # ([[wall-on-watchtower-box]]).
     data.netbird_peer.wallbee.id,
   ])
   lifecycle { create_before_destroy = true }
@@ -1193,9 +1177,7 @@ resource "netbird_group" "srv_acc_forge" {
     data.netbird_peer.msa2.id,    # pre-staged: deploy-pull joins the forge at cutover
     data.netbird_peer.nas.id,     # pre-staged: deploy-pull (forge-manamesh-cutover)
     data.netbird_peer.kopia.id,   # pre-staged: deploy-pull, the first host to flip
-    data.netbird_peer.watchpi.id, # the watch-tower: self-update + manamesh deploy pull (ADR-0076)
     data.netbird_peer.nixci.id,   # the architecture gate runner (ADR-0070 §5 revised)
-    data.netbird_peer.wallpi.id,  # self-update pulls architecture/wallpi (forge-fleet-repos, 2026-08-08)
     data.netbird_peer.buildpi.id, # self-update pulls architecture/buildpi (ADR-0077; per-project deploy token buildpi-pull)
     data.netbird_peer.probepi.id, # self-update reads architecture/probepi's tip (ADR-0093; per-project deploy token probepi-self-update)
     # forgebee, the box that hosts the forge: its applier pulls architecture/manamesh's `deploy`

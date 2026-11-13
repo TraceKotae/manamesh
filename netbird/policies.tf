@@ -192,7 +192,7 @@ resource "netbird_policy" "srv_acc_kestra_stats_tcp" {
 
 # admin -> :22 SSH. Source is the admin group (nixmain, plus nixsurfer since 2026-09-20 — ADR-0089).
 # Destinations: the infra hosts
-# (msa2/nas/kopia) and the control Pi (watchpi) for commissioning/maintenance,
+# (msa2/nas/kopia) — the control Pi (watchpi) too, for commissioning/maintenance, until it retired —
 # frd_me_nixsurfer so nixmain can SSH Daniel's other personal NixOS workstation (the laptop),
 # plus frd_mum_megbook so nixmain can SSH mum's NixOS laptop, megbook, for remote troubleshooting
 # (2026-10-21, [[megbook-install]]; friend device, but the same nixmain-SSH-a-NixOS-box capability —
@@ -212,7 +212,6 @@ resource "netbird_policy" "admin_tcp" {
     sources       = [netbird_group.admin.id]
     destinations = [
       netbird_group.hosts.id,            # msa2/nas/kopia infra
-      netbird_group.frd_me_watchpi.id,   # watch-tower Pi: commissioning/maintenance
       netbird_group.frd_me_nixsurfer.id, # Daniel's NixOS laptop (personal workstation)
       netbird_group.frd_mum_megbook.id,  # mum's NixOS laptop (megbook) — remote troubleshooting
     ]
@@ -876,7 +875,7 @@ resource "netbird_policy" "srv_acc_jellyfin_tcp" {
 # dead-man's-switch receiver). Source is the `hosts` aggregate (msa2 + nas; kopia too — harmless,
 # and forward-covers a future backups_nightly push). Machine-to-machine, NO posture; one-way. Auth
 # above L4 is the GATUS_PUSH_TOKEN bearer (sops). This is the only inbound grant the watch-tower
-# has besides admin -> watchpi:22.
+# has; admin -> watchpi:22 left when the Pi retired ([[pi-consolidation]] #3).
 # 2026-07-02 (ADR-0044): + scar_kestra — the taskmesh flow's final task POSTs success/failure to
 # the same push API (the services_taskmesh heartbeat DMS), from the kestra worker/sidecar netns.
 # 2026-08-12 (ADR-0072): + scar_meshcanary — the brokering canary's probe TARGET is Gatus's
@@ -1136,7 +1135,7 @@ resource "netbird_policy" "srv_acc_pibuilder_tcp" {
   }
 }
 
-# msa2 -> the four Pis:8733 — each Pi's own booted-vs-current facts, read-only JSON on
+# msa2 -> buildpi and probepi:8733 — each Pi's own booted-vs-current facts, read-only JSON on
 # its wt0 ([[pi-kernel-lag-visibility]], ADR-0078). The kopia hubstats mold for the third
 # time (8731 kopia, 8732 buildpi's manifest, 8733 here): the box writes what only IT can
 # know — which system it BOOTED versus which one it has switched to — and msa2's hoststats
@@ -1145,8 +1144,8 @@ resource "netbird_policy" "srv_acc_pibuilder_tcp" {
 #
 # host_msa2 as the sole source reuses the group msa2 already joins — the
 # srv_acc_kopia_stats precedent: no new group, no re-enrollment. Destinations are the
-# per-host groups; watchpi has no host_* group (it is control-class, ADR-0076), so
-# frd_me_watchpi stands in, as admin_tcp already uses it.
+# per-host groups; wallpi's and watchpi's left when the two boxes retired — the watch-tower's
+# identity, which Gatus's pod carries, serves no facts ([[watchtower-on-beelink]]).
 # Machine-to-machine, no posture, one-way. The payload is store paths, revs and two
 # booleans: nothing secret, but fleet-only anyway — it names the estate's private repos.
 # probepi's port also serves what the 3D printers report to it (/bambu/latest.json, since
@@ -1165,10 +1164,8 @@ resource "netbird_policy" "srv_acc_pihealth_tcp" {
     bidirectional = false
     sources       = [netbird_group.host_msa2.id]
     destinations = [
-      netbird_group.host_wallpi.id,
       netbird_group.host_buildpi.id,
       netbird_group.host_probepi.id, # the printers' Pi 3 (ADR-0093) — over the relay
-      netbird_group.frd_me_watchpi.id,
     ]
   }
 }

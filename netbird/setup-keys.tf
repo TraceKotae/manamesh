@@ -78,25 +78,6 @@ resource "netbird_setup_key" "nixci" {
   ]
 }
 
-# wallpi — the Pi-5 wall-display host (standalone repo TraceKotae/wallpi; the nixci
-# pattern on aarch64, ADR-0062). Host-class peer: host_wallpi + hosts — inherits
-# admin -> hosts:22, the mesh DNS zone and the hosts -> watchpi:8080 Gatus-push route
-# with zero policy changes; deliberately NO srv_acc_* (the dashboard reads vhosts
-# over their own acc_* policies, granted in the kiosk phase). Source-of-truth for
-# the key value -> the WALLPI repo's secrets/wallpi.yaml (sops key
-# `netbird-setup-key`), not a manamesh sops file.
-resource "netbird_setup_key" "wallpi" {
-  name           = "host-wallpi"
-  type           = "one-off"
-  ephemeral      = false # persistent peer (must not auto-remove when offline)
-  expiry_seconds = local.key_expiry
-  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
-  auto_groups = [
-    netbird_group.host_wallpi.id,
-    netbird_group.hosts.id,
-  ]
-}
-
 # buildpi — the Pi-5 native aarch64 builder on the ex-githubpi hardware (standalone repo
 # architecture/buildpi on the forge; ADR-0077). Host-class peer: host_buildpi + hosts —
 # inherits admin -> hosts:22, the mesh DNS zone and the hosts -> watchpi:8080 Gatus-push
@@ -199,21 +180,6 @@ resource "netbird_setup_key" "admin_nixmain" {
   auto_groups = [
     netbird_group.frd_me_nixmain.id,
     netbird_group.admin.id,
-  ]
-}
-
-# watchpi — the watch-tower Pi 3 (ADR-0076): mainline NixOS, took Gatus + the tofu
-# reconciles off githubpi ([[gatus-tofu-to-pi3]]). Enrolled 2026-08-20 into the control
-# group (then frd_me_rpi5, renamed frd_me_watchpi in place at the retire step — policies
-# bind the id, not the name). NOT admin, never hosts:22.
-resource "netbird_setup_key" "watchpi" {
-  name           = "control-watchpi"
-  type           = "one-off"
-  ephemeral      = false
-  expiry_seconds = local.key_expiry
-  usage_limit    = 1
-  auto_groups = [
-    netbird_group.frd_me_watchpi.id,
   ]
 }
 

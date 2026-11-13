@@ -25,13 +25,6 @@ output "setup_key_nixci" {
   value     = netbird_setup_key.nixci.key
   sensitive = true
 }
-# wallpi — the Pi-5 wall-display host (ADR-0062). Read on the applier (`sudo manamesh-tofu
-# output -raw setup_key_wallpi`) after the identity applies, then into the wallpi
-# repo's secrets/wallpi.yaml (sops) — the box self-updates it onto disk.
-output "setup_key_wallpi" {
-  value     = netbird_setup_key.wallpi.key
-  sensitive = true
-}
 # buildpi — the native aarch64 builder Pi (ADR-0077). Read on the applier
 # (`ssh daniel@forgebee sudo manamesh-tofu output -raw setup_key_buildpi`) after the key
 # applies, then into the buildpi repo's secrets/buildpi.yaml (sops) — consumed once at
@@ -73,12 +66,6 @@ output "setup_key_wallbee" {
 
 output "setup_key_admin_nixmain" {
   value     = netbird_setup_key.admin_nixmain.key
-  sensitive = true
-}
-# watchpi (ADR-0076) — read on the applier (`sudo manamesh-tofu output -raw
-# setup_key_watchpi`) after the key applies; consumed once at the Pi 3's enrollment.
-output "setup_key_watchpi" {
-  value     = netbird_setup_key.watchpi.key
   sensitive = true
 }
 
