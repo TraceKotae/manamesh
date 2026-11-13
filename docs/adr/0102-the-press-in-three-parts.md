@@ -177,8 +177,11 @@ cadence is the aim. Read and measured for it, 2026-11-10 and 2026-11-11:
     to activate;
   - whether nixci keeps the trust in msa2's signature it has had since 2026-07-31, and its pre-built
     system with it;
-  - the Pi 3 routers, whose footing is open ([[pi3-without-buildpi]]), and the laptops' lane, which
-    stays as it is;
+  - the Pi 3 routers, whose footing is open ([[pi3-without-buildpi]]) — answered 2026-11-13 by
+    ADR-0078's amendment: NixOS, msa2's cache builder building probepi's systems under emulation,
+    the box trusting msa2's key as before and landing itself, outside this press's order (Daniel:
+    *"Lets go with A."*); who moves its inputs once round 2 is gone is [[pi-round-retired]]'s
+    question — and the laptops' lane, which stays as it is;
   - how the press is built inside, which is the build's. The agent proposed jobs that read where the
     estate stands each time they run, in place of the unit that resumes after msa2's reboot.
 

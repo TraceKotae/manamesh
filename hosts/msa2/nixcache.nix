@@ -1,5 +1,6 @@
-# hosts/msa2/nixcache.nix — the estate nix build + binary cache (ADR-0060), and since
-# 2026-08-17 the estate's aarch64 build bench too (ADR-0074).
+# hosts/msa2/nixcache.nix — the estate nix build + binary cache (ADR-0060), since
+# 2026-08-17 the estate's aarch64 build bench too (ADR-0074), and since 2026-11-13 the builder of
+# probepi's systems, published in a manifest probepi reads (ADR-0078's amendment of that date).
 #
 # Two halves (a third file, nixcache-reporter.nix, is what makes their FAILURE visible —
 # this unit exits 0 whatever happens, on purpose, so it can never be its own alarm):
@@ -24,15 +25,16 @@
 #      has built or substituted IS the cache — no push step, no second copy.
 #
 # Invariants (ADR-0060 — keep these true):
-#   * NEVER a dependency: every consumer keeps a complete standalone build path; cache
-#     unreachable ⇒ it builds locally exactly as before (5 s connect-timeout fall-through).
+#   * NEVER a dependency — for every target but probepi: every consumer keeps a complete
+#     standalone build path; cache unreachable ⇒ it builds locally exactly as before (5 s
+#     connect-timeout fall-through). probepi is the stated exception since 2026-11-13 (ADR-0078's
+#     amendment): a Pi 3 cannot evaluate its own config (watchpi docs/runbook.md, "the one
+#     rule"), so this builder is the only producer of its systems, as buildpi was before it — a
+#     dead builder holds probepi on the system it runs, and its `.failed` marker pages
+#     (nixcache-reporter.nix). ADR-0074 §Consequences said it: "the builder is an accelerator
+#     until it is used".
 #   * NEVER a gate: nixsurfer's Renovate automerge, estate deploys and the laptops' login consent
 #     neither wait for nor know about this builder. Best-effort accelerator, full stop.
-#     ⚠ The aarch64 targets are on a path to breaking this one, with eyes open: once the
-#     Pis take the estate's nixpkgs ([[pi-nixpkgs-decouple]]) their closures need a
-#     derivation NO public cache has, and this becomes the only producer of it. ADR-0074
-#     §Consequences: "the builder is an accelerator until it is used". Nothing relies on it
-#     yet — when something does, that stops being an invariant and starts being a lie.
 #   * Fleet-machines-only ACL (srv_acc_nixcache): flake eval copies SOURCE TREES into the
 #     store, so harmonia can serve the private repos' contents to anyone who reaches
 #     :5000 — never grant friend devices.
@@ -130,7 +132,7 @@ let
     # than in `nix.settings`: builds run as root (trusted, so `--option` binds), and this
     # repo declares no substituters anywhere at all.
     #
-    # No Pi target is left: forgepi's left with its box ([[forgepi-retired]]) and wallpi's, the
+    # No Pi 5 target is left: forgepi's left with its box ([[forgepi-retired]]) and wallpi's, the
     # last, with its own ([[pi-consolidation]] #3). What served them — the `dispatch` flag below,
     # the dispatch lane to buildpi and `vendorCache` — stays, unused, until buildpi retires (#8).
     # `dispatch = true` (2026-08-21, ADR-0077): the target builds ON buildpi, natively,
@@ -140,7 +142,82 @@ let
     # target loudly (fail marker -> summon verdict), never silently falls back to
     # emulation. Extended builder downtime = delete the flag (one-line MR) and the
     # invocation is byte-identical to the binfmt era.
+    #
+    # probepi — the Pi 3 that routes to the printers — and the one aarch64 TOPLEVEL this builder
+    # makes (ADR-0078's amendment of 2026-11-13, Daniel: "Lets go with A."). The ⚠ above is the
+    # Pi 5s' and stays theirs: their vendor kernel and 16K-page overlay re-derived whole
+    # toolchains, test suites and all. probepi is mainline, no vendor cache in its set
+    # (probepi `modules/self-update.nix`), so everything with a test suite comes from
+    # cache.nixos.org and msa2 builds only glue plus two compiles, neither of which runs a test
+    # suite — U-Boot's tryboot fallback and sops-nix's `sops-install-secrets` (a dry run against
+    # cache.nixos.org alone at probepi 78b276b, 2026-11-13: 350 derivations, those two the only
+    # compiles). Measured 2026-11-08 on the same nixpkgs: a Pi 3 system of probepi's shape built
+    # here from an empty store in 6 min 46 s, all 752 paths bit-identical to buildpi's native
+    # build ([[pi3-without-buildpi]]). LOCAL lane — no `dispatch`, no `vendorCache`. Its
+    # `manifest` flag publishes what it built for probepi's self-update to read (manifestWrite,
+    # below). A build that dies under emulation fails here by name; probepi stays on the system
+    # it runs.
+    probepi = {
+      repo = "https://forge.manamesh.org/architecture/probepi.git";
+      branch = "main";
+      attr = "nixosConfigurations.probepi.config.system.build.toplevel";
+      # `msa2-nixcache-pull`, a read_repository deploy token on architecture/probepi (forge
+      # project 6), no expiry — minted 2026-11-13 for this target.
+      tokenUserFile = config.sops.secrets.nixcache_token_probepi_user.path;
+      tokenFile = config.sops.secrets.nixcache_token_probepi.path;
+      manifest = true;
+    };
   };
+
+  # The manifest (ADR-0078's amendment of 2026-11-13): for each target with `manifest`, the rev
+  # this builder last built and the system it built, in buildpi's own `pibuilder/v1` shape — the
+  # shape probepi's self-update reads (`.targets.<name>.built_rev`, `.served`, `.toplevel`) — so
+  # moving probepi off buildpi changed one URL in its repo. Written from the state files at the
+  # end of every run, renamed into place so a reader never sees half of it, and served read-only
+  # on wt0:8732 (nixcache-manifest, below). `served` is true once the system is in msa2's store,
+  # which harmonia serves whole. Fields buildpi's lane filled and this one has no source for —
+  # build progress, a vendor pin's age, a probe of the source — are null, `building` and `stale`
+  # false: a run is summoned, never polled (the header), so nothing here watches the tip between
+  # runs, and a commit no summon reached waits for the next one (docs/runbook-nixcache.md).
+  manifestTargets = lib.attrNames (lib.filterAttrs (_: t: t.manifest or false) targets);
+  manifestWrite = pkgs.writeShellApplication {
+    name = "nixcache-manifest-write";
+    runtimeInputs = [ pkgs.jq pkgs.coreutils ];
+    text = ''
+      # nixcache-manifest-write <root> <target>... — one object per target, from
+      # <root>/state/<target>.{wanted,rev,failed} and <root>/roots/<target>.
+      root=$1
+      shift
+      mkdir -p "$root/manifest"
+      for n in "$@"; do
+        wanted=$(cat "$root/state/$n.wanted" 2>/dev/null || true)
+        built=$(cat "$root/state/$n.rev" 2>/dev/null || true)
+        top=$(readlink -f "$root/roots/$n" 2>/dev/null || true)
+        served=false
+        if [ -n "$built" ] && [ -n "$top" ] && [ -e "$top" ]; then served=true; else top=""; fi
+        err=""
+        if [ -e "$root/state/$n.failed" ]; then
+          # The marker is "<rev> <first-failure-epoch> <reason>" (nixcache-build's fail()).
+          err=$(cut -d' ' -f3- "$root/state/$n.failed")
+          [ -n "$err" ] || err="failed (no reason recorded)"
+        fi
+        jq -n --arg n "$n" --arg wanted "$wanted" --arg built "$built" --arg top "$top" \
+          --argjson served "$served" --arg err "$err" '
+          def orNull: if . == "" then null else . end;
+          {($n): {wanted_rev: ($wanted | orNull), built_rev: ($built | orNull),
+                  toplevel: ($top | orNull), served: $served, building: false, stale: false,
+                  vendor_locked: null, progress: null, build_cpu_s: null, probe_error: null,
+                  unreachable_since: null, last_error: ($err | orNull),
+                  updated_at: (now | todate)}}'
+      done | jq -s '
+        (add // {}) as $t
+        | {schema: "pibuilder/v1", collected_at: (now | todate),
+           all_ok: ([$t[] | .last_error] | all(. == null)),
+           stale: false, probe_ok: true, targets: $t}' > "$root/manifest/.latest.json.tmp"
+      mv "$root/manifest/.latest.json.tmp" "$root/manifest/latest.json"
+    '';
+  };
+  manifestPort = 8732; # buildpi's port for the same document (ADR-0078)
 
   # The native aarch64 dispatch lane (ADR-0077): builds run on buildpi as `nixremote`
   # (a non-wheel user whose whole capability is feeding buildpi's nix daemon; the
@@ -253,6 +330,8 @@ let
       # Past it the target still fails by name, as before.
       remote_sha=$(forge_retry "$name ls-remote" git "''${auth[@]}" -C "$src" ls-remote origin "refs/heads/$branch" | cut -f1)
       [ -n "$remote_sha" ] || { fail "$name" - "ls-remote failed (offline? credential revoked?)"; exit 0; }
+      # The tip this run saw, for the manifest's `wanted_rev` (manifestWrite).
+      echo "$remote_sha" > "$ROOT/state/$name.wanted"
 
       built=$(cat "$ROOT/state/$name.rev" 2>/dev/null || echo "")
       if [ "$remote_sha" = "$built" ]; then
@@ -272,7 +351,9 @@ let
         rm -f "$ROOT/state/$name.failed"
         log "$name: built + rooted $(readlink -f "$ROOT/roots/$name") [lane: ${if t.dispatch or false then "buildpi-native" else "local"}]"
       else
-        fail "$name" "$remote_sha" "BUILD FAILED — consumers fall back to local builds; fix and re-summon"
+        fail "$name" "$remote_sha" ${lib.escapeShellArg (if t.manifest or false
+          then "BUILD FAILED — the box stays on the system it runs; fix and re-summon"
+          else "BUILD FAILED — consumers fall back to local builds; fix and re-summon")}
       fi
     )
   '';
@@ -337,6 +418,8 @@ in
     sops.secrets.nixcache_key_nixsurfer.sopsFile = ../../secrets/hosts/msa2-nixcache.yaml;
     sops.secrets.nixcache_token_nixci_user.sopsFile = ../../secrets/hosts/msa2-nixcache-nixci.yaml;
     sops.secrets.nixcache_token_nixci.sopsFile = ../../secrets/hosts/msa2-nixcache-nixci.yaml;
+    sops.secrets.nixcache_token_probepi_user.sopsFile = ../../secrets/hosts/msa2-nixcache-probepi.yaml;
+    sops.secrets.nixcache_token_probepi.sopsFile = ../../secrets/hosts/msa2-nixcache-probepi.yaml;
     # The aarch64 targets' credentials (ADR-0074) had a file each, for the same reason as -nixci: a
     # NEW sops file is a pure encrypt (public keys suffice), so adding a target never needed an
     # attended YubiKey session to re-key an existing one. Both were deleted with their boxes —
@@ -357,9 +440,48 @@ in
       signKeyPaths = [ config.sops.secrets.nixcache_signing_key.path ];
       settings.priority = 30;
     };
-    networking.firewall.interfaces.wt0.allowedTCPPorts = [ 5000 ];
+    networking.firewall.interfaces.wt0.allowedTCPPorts = [ 5000 manifestPort ];
 
-    systemd.tmpfiles.rules = [ "d ${root} 0755 root root - -" ];
+    # The manifest's door (ADR-0078's amendment of 2026-11-13): buildpi's server for the same
+    # document (architecture/buildpi modules/pibuilder.nix), copied — read-only, no state, a
+    # dynamic user. All interfaces for harmonia's reason above, so it never races netbird-mesh
+    # at boot; the wt0-only firewall line above is the boundary, and the mesh policy
+    # (srv_acc_pibuilder_tcp) names who may connect.
+    systemd.services.nixcache-manifest = {
+      description = "Serve the Pi manifest read-only on wt0:${toString manifestPort} (ADR-0078's amendment)";
+      after = [ "network.target" ];
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        ExecStart = "${pkgs.python3}/bin/python3 ${pkgs.writeText "nixcache-manifest.py" ''
+          import functools
+          from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+
+          class Handler(SimpleHTTPRequestHandler):
+              def log_message(self, *args):
+                  pass
+
+
+          Handler.extensions_map[".json"] = "application/json"
+          ThreadingHTTPServer(
+              ("0.0.0.0", ${toString manifestPort}),
+              functools.partial(Handler, directory="${root}/manifest")
+          ).serve_forever()
+        ''}";
+        Restart = "always";
+        RestartSec = 5;
+        DynamicUser = true;
+        NoNewPrivileges = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        PrivateTmp = true;
+      };
+    };
+
+    systemd.tmpfiles.rules = [
+      "d ${root} 0755 root root - -"
+      "d ${root}/manifest 0755 root root - -" # nixcache-manifest serves it before the first run
+    ];
 
     systemd.services.nixcache-build = {
       description = "nixcache — pre-build fleet closures for the binary cache (ADR-0060)";
@@ -419,6 +541,15 @@ in
         }
 
         ${lib.concatStrings (lib.mapAttrsToList buildTarget targets)}
+
+        # The manifest, from the state files the targets above just wrote (manifestWrite). A
+        # write that fails leaves the one before it in place and a marker of its own, which
+        # nixcache-reporter.nix pushes red by name like any target's.
+        if ${manifestWrite}/bin/nixcache-manifest-write "$ROOT" ${lib.escapeShellArgs manifestTargets}; then
+          rm -f "$ROOT/state/manifest.failed"
+        else
+          fail manifest - "manifest write failed — probepi reads the one before it (nixcache-manifest-write)"
+        fi
 
         # The run's completion stamp, written LAST and only here. INFORMATIONAL since the
         # 2026-08-18 revision: nothing alarms on its age, because an on-demand unit has no

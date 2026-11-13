@@ -383,10 +383,12 @@ creation_rules:
   # was a pure encrypt (the separate-file precedent above); fold into
   # msa2-nixcache.yaml at any attended sops session if preferred. The aarch64 targets' deploy
   # tokens had files of their own, added the same way; -forgepi and -wallpi left with their
-  # boxes. ⚠ These names MUST stay matched here: the catch-all
+  # boxes, and -probepi (2026-11-13, ADR-0078's amendment) holds architecture/probepi's
+  # `msa2-nixcache-pull` pair, read_repository, for the target msa2 builds probepi's systems
+  # from. ⚠ These names MUST stay matched here: the catch-all
   # `secrets/.*\.yaml$` rule at the bottom would otherwise claim them and hand the watch-tower a
   # credential it has no business with.
-  - path_regex: secrets/hosts/msa2-nixcache(-nixci)?\.yaml$
+  - path_regex: secrets/hosts/msa2-nixcache(-nixci|-probepi)?\.yaml$
     key_groups:
       - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # The two admin stations' credential-store recovery keys ([[nixmain-touch-store]],

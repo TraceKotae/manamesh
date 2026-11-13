@@ -435,3 +435,74 @@ Two holes in the same trigger closed with it:
   box's topic in the pass that first says it, after the manifest is written; msa2's fetch only
   re-pokes the builder. Nothing polls (Daniel). probepi and watchpi cannot reach ntfy and buildpi
   keeps its tick, so those three land on their own quarter-hour ticks (Daniel: *"ok"*).
+
+## Amendment (2026-11-13): the Pi 3's systems are built on msa2 ([[pi-consolidation]] #6, [[probepi-without-buildpi]], [[pi3-without-buildpi]])
+
+buildpi retires with the Pi consolidation ([[buildpi-retired]]), and probepi — the Pi 3 that routes
+to the printers — is the one box of this lane left beside buildpi itself. The lane's rule stands:
+an aarch64 box never builds its own update, it downloads a finished system. What changes is who
+finishes it.
+
+Asked to choose, Daniel first asked for research — *"i find it hard to believe that there is no way
+to make a pi "glue" itself together, provided all packages can be downloaded"* — then chose, on
+2026-11-13: *"Lets go with A. The pi should have a minimal set of packages anyways (ssh, netbird
+etc.)"*. A is the decision below; the others, measured or read that day:
+
+- **The Pi evaluates and builds itself** — not for a router. Evaluating probepi's config takes at
+  least about 600 MB of resident memory (632 MB measured on NixMain; with the evaluator's heap
+  capped at 350 MB it ran out), on a board with 905 MiB and its own services running, and
+  watchpi's on-box install thrashed swap for seven hours before it panicked (watchpi
+  `docs/runbook.md`, "the one rule").
+- **msa2 evaluates, the Pi builds its own glue natively** — feasible: a store trusting
+  cache.nixos.org's key alone took a derivation's whole `.drv` closure from harmonia, accepted by
+  content address (884 paths, `ca` on each). It would need no emulation and no trust in msa2's key;
+  unmeasured is what about 350 native builds and two compiles cost a Pi 3 at every nixpkgs move.
+  The way out if emulation stops being enough, beside Raspberry Pi OS — not decided (below).
+- **Raspberry Pi OS** — probepi's jobs rewritten outside the repo's NixOS. Daniel's lean if NixOS
+  becomes a hassle: *"Should nixos be too much of a hassle on the pi (harmonia, builds failing
+  etc.). The simplest possible setup may really just be raspios"*.
+
+### Decision
+
+1. **msa2 builds probepi's systems, in the existing cache builder** (Daniel: *"in the existing cache
+   builder"*): a `probepi` target in `hosts/msa2/nixcache.nix`, built locally under binfmt — no
+   dispatch, no vendor cache — summoned by architecture/probepi's push-to-main hook on
+   `manamesh-builders`, which already summoned that builder. Its read credential is a deploy token
+   of its own on the repo.
+2. **The builder publishes what it built in this lane's manifest**, buildpi's `pibuilder/v1` shape,
+   served read-only on msa2's wt0:8732 (`nixcache-manifest`), so probepi's self-update changed one
+   URL. probepi and Gatus's identity may read it through `srv_acc_pibuilder_tcp` (Daniel, on the new
+   door: *"ok"*); the firewall opens the port on wt0 alone.
+3. **Emulation holds for this box where this ADR rejected it for the Pi 5s.** The rejection above
+   ("Two-stage build") and `nixcache.nix`'s ⚠ on aarch64 toplevels are the Pi 5s': their vendor
+   kernel and 16K-page overlay re-derived whole toolchains, test suites and all — on 2026-08-18
+   wallpi's emulated build reached `nix-functional-tests` before zram-generator's Rust tests died
+   under qemu. probepi is mainline: everything with a test suite comes from cache.nixos.org, and msa2
+   builds glue plus two compiles that run none — U-Boot's tryboot fallback and sops-nix's
+   `sops-install-secrets` (a dry run against cache.nixos.org alone at probepi `78b276b`: 350
+   derivations, those two the only compiles). Measured 2026-11-08 on the same nixpkgs: a Pi 3
+   system of probepi's shape built from an empty store in 6 min 46 s, all 752 paths bit-identical
+   to buildpi's native build ([[pi3-without-buildpi]]).
+4. **No new trust.** probepi keeps trusting `nixcache.manamesh.org-1`, msa2's key, as it has since
+   this ADR. ADR-0102 declined *"msa2 building each box's whole system, and the boxes trusting its
+   signature"* for the x86 boxes, which build their own glue, and left the routers' footing open:
+   a Pi 3 cannot build its own glue from its own evaluation, so this is the routers' answer.
+   Decision 6's narrowing of ADR-0060 — updates depend on msa2 + buildpi — becomes msa2 alone for
+   probepi; the cache builder's header names it as the one target that is a dependency.
+
+### Consequences
+
+- **A build that fails under emulation fails by name**: `state/probepi.failed`, which
+  `services_nixcache-build` pushes red, with the reason in the manifest's `last_error`; probepi
+  keeps the system it runs. A failed write of the manifest leaves the one before it and a marker of
+  its own, red the same way.
+- **What has no signal: a commit no summon reached.** The builder is summoned, never polled
+  (ADR-0060's revision of 2026-08-18), and a poke that lands while a summoned run is in flight joins
+  it ([[poke-listeners-join-running]], the hole the 2026-10-23 amendment closed for buildpi's lane
+  and not for this one). Such a commit waits for the next summon — a press, a merge to another repo
+  on the same topic, a poke by hand, Friday's clock — and probepi defers meanwhile, in its journal.
+- **buildpi builds only itself** from this change until it retires; its token on probepi's repo is
+  revoked once it has stopped building probepi. The press's round 2 is untouched here and goes with
+  [[pi-round-retired]]; who moves probepi's inputs once it is gone is that session's question.
+- **The fall-back on probepi's own card**, the one branch of its path no record shows fired on its
+  layout, is fired once in a session of its own (Daniel: *"yes ok"*).

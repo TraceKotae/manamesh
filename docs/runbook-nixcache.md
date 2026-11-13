@@ -35,8 +35,10 @@ Four ways a build starts, and no others:
   push-to-main webhooks (forgebee `modules/forge-users.nix`). harmonia's Pi-class root — wallpi's
   kernel `configfile` — tracked its repo's tip that way until wallpi retired
   ([[pi-consolidation]] #3), and `manamesh/forgepi` (msa2's GitLab) did the same until forgepi
-  retired ([[forgepi-retired]]); no Pi target is left. (wallpi's landing also poked the box's own
-  self-update, through its `wallpi-deploy` topic.)
+  retired ([[forgepi-retired]]). Since 2026-11-13 the `probepi` target rides it: architecture/probepi's
+  push-to-main hook (forge project 6) summons the build of each new tip, and the manifest below
+  tells probepi when it is served. (wallpi's landing also poked the box's own self-update,
+  through its `wallpi-deploy` topic.)
 - **A hand on msa2**: `systemctl start nixcache-summon` (queues behind any in-flight
   build, runs fresh, prints per-target verdicts, exits nonzero on failure).
 - **One aimed clock** (`nixcache-renovate-summon`, Fri **08:37 UTC**): a summon 20 min
@@ -53,6 +55,32 @@ locally (never worse than pre-ADR-0060). A Renovate merge landing outside its us
 misses the aimed clock and falls back the same way (poke from phone/nixmain, or a ~3 h
 local Surface-kernel build at login consent). The old :07/15-vs-:14/15 phase choreography
 is gone with the tick; consumers no longer race anything.
+
+## The Pi manifest (msa2:8732, since 2026-11-13)
+
+A target with `manifest = true` — `probepi` alone — is also published: at the end of every run
+`nixcache-manifest-write` turns its state files into `/var/lib/nixcache/manifest/latest.json`,
+and `nixcache-manifest` serves that directory read-only on wt0:8732 (ADR-0078's amendment of
+2026-11-13). The document is buildpi's own `pibuilder/v1` shape, so probepi's self-update reads
+it unchanged: `.targets.probepi.built_rev` (the last rev built), `.toplevel` (its system) and
+`.served` (true once that system is in msa2's store, which harmonia serves whole). probepi
+switches only when `built_rev` is its repo's tip and `served` is true, and otherwise waits for
+its next quarter-hour tick.
+
+- **Who reads it:** probepi, and Gatus's identity, through `srv_acc_pibuilder_tcp` (`netbird/`).
+  Nobody else reaches the port: the firewall opens it on wt0 alone.
+- **A failed build** keeps the last good rev and system in the document, names the failure in
+  `last_error` (`all_ok` false), and leaves `state/probepi.failed`, which
+  `services_nixcache-build` pushes red by name; probepi stays on the system it runs. **A failed
+  write** of the document leaves the one before it and `state/manifest.failed`, red the same way.
+- **Nothing watches the tip between runs** — the builder is summoned, never polled (above). So
+  `building` and `stale` are always false, the fields buildpi's lane filled from its own polls
+  (`progress`, `vendor_locked`, `probe_error`) are null, and a probepi commit that no summon
+  reached waits for the next one: a press, a merge to another repo on the same topic, a poke by
+  hand or Friday's clock. The document's `wanted_rev` is the tip the last run saw.
+- **Read it:** `curl -s http://100.94.12.253:8732/latest.json | jq .` from a member peer —
+  msa2's host address, pinned by IP like every estate host's (probepi `modules/self-update.nix`)
+  — or `jq . /var/lib/nixcache/manifest/latest.json` on msa2.
 
 ## Status / triage
 
@@ -91,11 +119,17 @@ ssh root@msa2.manamesh.org 'ls -l /var/lib/nixcache/roots/ /var/lib/nixcache/sta
   2026-09-20 (32G→44G→60G) and each ceiling was simply re-pinned. Lower `localBuildCores`
   instead. CPU is never the constrained resource; `cpu.pressure` reads 0.00 through the whole
   stall, and capping CPU would make it worse by keeping the same compilers resident longer.
-- **A target that outgrows emulation has a pre-decided answer** (2026-08-18,
+- **A target that outgrows emulation had a pre-decided answer** (2026-08-18,
   `docs/tasks/done/investigate-native-aarch64-builder.md`): a test suite dying under
-  qemu-user (the zram-generator class) or a build msa2's caps can't politely absorb means
+  qemu-user (the zram-generator class) or a build msa2's caps can't politely absorb meant
   buying a **Pi 5 16 GB + NVMe** as a native builder — never forgepi as the builder, never
-  rented capacity (ADR-0060 invariants 3+4). Don't re-derive; the close carries the reasoning.
+  rented capacity (ADR-0060 invariants 3+4). That bought buildpi, which retires with
+  [[pi-consolidation]] #8. For `probepi`, the one aarch64 target left, nothing is decided:
+  Daniel's lean of 2026-11-13 — *"Should nixos be too much of a hassle on the pi (harmonia,
+  builds failing etc.). The simplest possible setup may really just be raspios"* — and the way
+  measured that day, where msa2 only evaluates and the Pi builds its own glue natively from the
+  `.drv` closure harmonia serves (taken on cache.nixos.org's key alone: derivations are
+  content-addressed), are the inputs, ADR-0078's amendment of that date the record.
 - Gatus watches both halves since 2026-08-17: `services_nixcache` = **serving**
   (`/nix-cache-info` pull probe), `services_nixcache-build` = **building** (msa2's
   `nixcache-reporter` pushes every 30 min, round the clock; red = the last summoned run
@@ -215,10 +249,13 @@ nixci). A machine can be a consumer without being a target.
    router-blocked, ADR-0004) + `keyFile`; either GitLab: plain https over the mesh +
    `tokenUserFile`/`tokenFile` (branch; `attr` if not
    `nixosConfigurations.<name>.…toplevel`) — plus the matching `sops.secrets.…` line next
-   to the existing ones. An **aarch64** target also takes
+   to the existing ones. A **vendor-kernel aarch64** target (the Pi 5s, none left) also took
    `inherit (vendorCache) substituters trustedPublicKeys;`: without the Pi vendor cache msa2
    builds the vendor kernel and the whole 16K-page Rust chain under qemu, which is the one
-   thing ADR-0074 says not to do. Emulation is only cheap because of what it never runs.
+   thing ADR-0074 says not to do. Emulation is only cheap because of what it never runs. A
+   **mainline** aarch64 target (`probepi`) takes no vendor cache — everything with a test suite
+   comes from cache.nixos.org — and `manifest = true` when the box reads what msa2 built for it
+   (below, «The Pi manifest»).
 4. **Verify after deploy**: summon (`systemctl start nixcache-summon`, or the
    manamesh-builders poke) → journal shows `built + rooted`, `roots/<name>` exists, and
    from a member peer:
