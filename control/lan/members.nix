@@ -8,17 +8,11 @@
 # the MACs the PPSK entries bind (control/lan/README.md, "Wi-Fi"), each name the entry's.
 {
   "36" = {
-    "00-00-5E-00-53-04" = "buildpi";
-    "00-00-5E-00-53-05" = "forgepi";
     "00-00-5E-00-53-0C" = "nixci";
-    "00-00-5E-00-53-0F" = "watchpi"; # its standby Wi-Fi; the wire is on 26
-    "00-00-5E-00-53-01" = "wallpi"; # its USB adapter, the one radio it uses since 2026-10-24
-    "00-00-5E-00-53-0E" = "wallpi"; # its onboard radio, off since; no entry binds it, the controller still knows it on 36
     "00-00-5E-00-53-03" = "plug-gear";
     "00-00-5E-00-53-02" = "plug-estate";
-    "00-00-5E-00-53-10" = "route36pi"; # the reaper's old board, a Pi 3 B+ (manamesh [[pi-consolidation]])
-    "00-00-5E-00-53-14" = "forgebee"; # the Beelink taking the forge over, its CNVi radio's own MAC (manamesh [[beelinks-on-mesh]])
-    "00-00-5E-00-53-13" = "wallbee"; # the Beelink taking the wall and Gatus over, its CNVi radio's own MAC (manamesh [[beelinks-on-mesh]])
+    "00-00-5E-00-53-14" = "forgebee"; # the forge's Beelink, its CNVi radio's own MAC (manamesh [[beelinks-on-mesh]])
+    "00-00-5E-00-53-13" = "wallbee"; # the wall's and Gatus's Beelink, its CNVi radio's own MAC (manamesh [[beelinks-on-mesh]])
   };
   "31" = {
     "00-00-5E-00-53-06" = "bambu-a1";
