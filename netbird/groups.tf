@@ -310,6 +310,13 @@ data "netbird_peer" "milo_laptop" { name = "MiloLaptop" }
 # peers API. His one-off key read used_times 1 in the same second as the peer's last_login — spent by
 # this enrollment and nobody else's.
 data "netbird_peer" "jonas_mainpc" { name = "JonasPC" }
+# Seventh friend Yuki — enrolled 2026-11-13 (PR-2 of the onboarding), a player's seat at the D&D table.
+# Peer name is the device-reported hostname, exact case (the GitHubPi lesson): the Windows PC came up
+# as "DESKTOP-EXAMPLE", unique on the mesh by name, case and dns_label, inert at enrollment (All +
+# frd_yuki_mainpc only) and passing acc_baseline (Win11 10.0.26200.9974 / NB 0.83.1), verified via the
+# peers API. The one-off key read used_times 1, last used 11 ms after the peer's last_login — spent by
+# this enrollment and nobody else's.
+data "netbird_peer" "yuki_mainpc" { name = "DESKTOP-EXAMPLE" }
 
 resource "netbird_group" "acc_nextcloud" {
   name = "acc_nextcloud"
@@ -413,6 +420,7 @@ resource "netbird_group" "acc_dndlog" {
     data.netbird_peer.sven_mainpc.id, # Sven reads both campaign sites (2026-09-12, after his table seat)
     data.netbird_peer.milo_laptop.id, # Milo reads both campaign sites (2026-09-12, after his table seat)
     data.netbird_peer.jonas_mainpc.id,    # Jonas reads both campaign sites (2026-10-25, with his table seat)
+    data.netbird_peer.yuki_mainpc.id,    # Yuki reads both campaign sites (2026-11-13, with the table seat)
     data.netbird_peer.robin_mainpc.id,   # Robin reads both campaign sites (2026-09-12): all three of her
     data.netbird_peer.robin_ipad.id,     #   devices, Daniel's choice — per person, like her nextcloud/livekit
     data.netbird_peer.robin_pixel6.id,   #   grants, not per seat like acc_foundryvtt
@@ -528,6 +536,7 @@ resource "netbird_group" "acc_livekit" {
     data.netbird_peer.sven_mainpc.id, # in-Foundry A/V for the third player (2026-09-12)
     data.netbird_peer.milo_laptop.id, # in-Foundry A/V for the fourth player (2026-09-12)
     data.netbird_peer.jonas_mainpc.id,    # in-Foundry A/V for the fifth player (2026-10-25)
+    data.netbird_peer.yuki_mainpc.id,    # in-Foundry A/V for the sixth player (2026-11-13)
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -677,6 +686,7 @@ resource "netbird_group" "acc_foundryvtt" {
     data.netbird_peer.sven_mainpc.id, # third player at the table (2026-09-12; he was minecraft-only until then)
     data.netbird_peer.milo_laptop.id, # fourth player at the table (2026-09-12, his only device)
     data.netbird_peer.jonas_mainpc.id,    # fifth player at the table (2026-10-25, his only device)
+    data.netbird_peer.yuki_mainpc.id,    # sixth player at the table (2026-11-13, the only device)
   ])
   lifecycle { create_before_destroy = true }
 }
