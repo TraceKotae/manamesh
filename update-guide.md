@@ -546,10 +546,10 @@ wait, no alignment hold.
   state predicted "most of an hour" for a run that took ~3 min. And 3.4 MB/s is the
   *relay's* ceiling, not a box's: watchpi on WiFi managed **0.08 MB/s with 28k
   out-of-order packets** the same morning. A slow consumer is its own link, not the lane.
-- **Watch it on the wall**: the ledger card's *pi builder* section — one row per
-  target (building pulses, failed/stale red with the reason, served is the quiet
-  state). Paging: `hosts_buildpi`, the `nixcache` row, and the `pibuilder` Gatus row
-  asserting the manifest's `all_ok`/`stale` rollups.
+- **Watched by Gatus, not the wall**: the wall's *pi builder* card and buildpi's rows left
+  with buildpi ([[pi-consolidation]] #8). Paging: `nixcache-build` (a failed build of
+  probepi's system), `nixcache-manifest` (msa2's door no longer naming it as served) and
+  `nixcache` (harmonia serving).
 - **An unserved rev is a visible defer, never a red on the Pi** — the box logs the
   awaited rev and retries on its tick; the red belongs to the builder.
 - **A merge is built on its poke, and a poked box lands on its poke** (2026-10-23). Every

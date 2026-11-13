@@ -115,22 +115,16 @@ NAS_STATS = "/tank/.hubstats/nas.json"
 # both if kopia ever re-enrolls.
 KOPIA_STATS_URL = "http://100.94.4.51:8731/latest.json"
 KOPIA_CACHE = "/var/lib/hoststats/kopia-cache.json"
-# The Pi lane's build manifest on buildpi (ADR-0078; srv_acc_pibuilder_tcp) — the
-# wall's builder card. Same live-or-cached shape as the kopia stats: a rebooting
-# builder shows its last-known state with age, not a hole.
-PIBUILDER_URL = "http://100.94.82.208:8732/latest.json"
-PIBUILDER_CACHE = "/var/lib/hoststats/pibuilder-cache.json"
 # Each Pi's OWN booted-vs-current facts, served read-only on its wt0:8733
 # ([[pi-kernel-lag-visibility]], ADR-0078; srv_acc_pihealth_tcp). The kopia hubstats
-# mold for the third time — 8731 kopia, 8732 buildpi's build manifest, 8733 here.
+# mold for the third time — 8731 kopia, 8732 the Pi lane's build manifest, 8733 here.
 # What only the BOX can know: which system it booted versus which one it has since
 # switched to. Mesh IPs pinned, not names: estate hosts have no mesh DNS (CLAUDE.md).
-# Re-pin here if a Pi ever re-enrolls — buildpi's is the same address pibuilder-fetch
-# already pins. watchpi left this list when Gatus moved to wallbee and took its address along:
-# the address every health publisher pushes to is a pod now, which serves no facts
-# ([[watchtower-on-beelink]]); wallpi left it when it retired ([[pi-consolidation]] #3).
+# Re-pin here if a Pi ever re-enrolls. watchpi left this list when Gatus moved to wallbee and
+# took its address along: the address every health publisher pushes to is a pod now, which
+# serves no facts ([[watchtower-on-beelink]]); wallpi and buildpi left it when they retired
+# ([[pi-consolidation]] #3, #8).
 PIHEALTH_URLS = {
-    "buildpi": "http://100.94.82.208:8733/latest.json",
     "probepi": "http://100.94.130.54:8733/latest.json",
 }
 PIHEALTH_CACHE = "/var/lib/hoststats/pihealth-cache.json"
@@ -2289,34 +2283,6 @@ def kopia_box(degraded: list[str]) -> dict | None:
         return None
 
 
-def pibuilder(degraded: list[str]) -> dict | None:
-    """The Pi lane's build manifest (ADR-0078), relayed for the builder card.
-
-    Live when buildpi answers, cached with its age while the builder reboots or
-    builds under load — the kopia_box shape. Only unreachable-with-no-cache lands
-    in `degraded`; a red LANE (failed build, stale target) is the manifest's own
-    all_ok/stale content, alarmed by Gatus, and rendered red by the card — this
-    relay never re-judges it."""
-    now = _now()
-    try:
-        with urllib.request.urlopen(PIBUILDER_URL, timeout=2) as r:
-            data = json.loads(r.read().decode())
-        try:
-            emit({"fetched_at": now, "data": data}, PIBUILDER_CACHE)
-        except OSError:
-            pass
-        return {"live": True, "fetched_at": now, **data}
-    except (OSError, ValueError):
-        pass
-    try:
-        with open(PIBUILDER_CACHE) as fh:
-            env = json.load(fh)
-        return {"live": False, "fetched_at": env.get("fetched_at"), **env.get("data", {})}
-    except (OSError, ValueError):
-        degraded.append("pibuilder manifest unreachable, no cached state")
-        return None
-
-
 def version_date(version: object) -> datetime | None:
     """The build date baked into a nixos version string (`26.05.20260820.5880666`).
 
@@ -2619,11 +2585,9 @@ def snapshot(output: str | None = None) -> dict:
     claim_by_recordings(whisper, recordings)
     claim_last(whisper, recordings)
 
-    # Both are read ONCE and shared: `jobs` is derived from the same press state and
-    # manifest the wall gets raw, so a lane can never disagree with the card beside
-    # it — and `pibuilder` polls buildpi over the mesh, which must not happen twice.
+    # Read ONCE and shared: `jobs` is derived from the same press state the wall gets raw,
+    # so a lane can never disagree with the card beside it.
     press = update_press_state()
-    pib = pibuilder(degraded)
 
     # A `speak` station fills from its render ([[hub-oai-speak-stage]],
     # [[hub-briefing-speak-stage]]): obsidianai_jobs hands out each walk waiting on a render,
@@ -2661,13 +2625,14 @@ def snapshot(output: str | None = None) -> dict:
         "netlat": netlat(degraded),
         "deploy": deploy_state(),
         "update_press": press,
-        "pibuilder": pib,
         # ADR-0081's generic lane path. The Pi round and the speech portal produce here
         # ([[gpu-work-on-the-wall]]); a vendor's status page ([[netbird-status-on-wall]]),
         # Kestra's runs ([[timers-kestra-finished-work]]) and the 3D printers' prints
         # ([[probepi-wall]]) are relayed in; the queued collectors (kopia, nix builds) append
         # the same way and need no hub change at all.
-        "jobs": (pi_round_jobs(press, heavy.get("pis"), pib) + tts
+        # The Pi round reads no build manifest since buildpi retired ([[pi-consolidation]] #8):
+        # its relay went with the wall's builder card, and round 2 itself goes in #11.
+        "jobs": (pi_round_jobs(press, heavy.get("pis"), None) + tts
                  + statuspage_jobs(degraded) + kestra_jobs(degraded) + bambu_jobs(degraded)),
         "units": units,
         # No `kopia_active` since v7: a backup is a timer's unit like any other, and the

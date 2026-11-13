@@ -3212,7 +3212,7 @@ async function onReleaseTap() {
 // accumulated rather than rebuilt: a poller must never blank another's chip just
 // by running. Fixed order, so a chip that loses its data greys in place instead
 // of the row reflowing around a hole.
-const SHELF_ORDER = ["estate", "forge", "update", "backups", "cleanup", "builder", "network"];
+const SHELF_ORDER = ["estate", "forge", "update", "backups", "cleanup", "network"];
 const SHELF = new Map();
 
 function shelfSet(key, chip) {
@@ -3947,26 +3947,6 @@ function renderHostShelf(d, m) {
     val: held.length ? `held · ${held.join(", ")}` : `${gib(freed)} GB`,
     note: `${Object.keys(gc).length} hosts reporting`,
     cls: held.length ? "bad" : "" });
-
-  // The Pi lane at rest. While a press runs it is the band's second track instead —
-  // one fact, one home.
-  const pb = d.pibuilder;
-  const tgts = Object.values(pb?.targets ?? {});
-  const sick = tgts.filter((t) => t.last_error || t.stale).length;
-  // A source buildpi could not REACH is not a target that failed — it is a target
-  // nobody checked. It renders warn, never "stuck", and never outranks a real red
-  // standing beside it. Unbounded it would be silence, so buildpi promotes it into
-  // last_error after an hour and it arrives here as `sick` like anything else.
-  const blind = tgts.filter((t) => t.probe_error).length;
-  shelfSet("builder", pb == null
-    ? { name: "pi builder", val: "no state", note: "unreachable, no cache", cls: "warn" }
-    : { name: "pi builder", age: agoStr(pb.collected_at ?? pb.fetched_at),
-        val: sick ? `${sick} stuck`
-          : tgts.some((t) => t.building) ? "building"
-          : blind ? `${tgts.length - blind}/${tgts.length} checked` : `all ${tgts.length}`,
-        note: !pb.live ? `builder dark — cached ${agoStr(pb.fetched_at)}`
-          : blind ? `can't reach ${blind === 1 ? "1 source" : `${blind} sources`}` : "served",
-        cls: sick ? "bad" : (blind || !pb.live) ? "warn" : "" });
 }
 
 // A hot box with an EMPTY board is the wall lying by omission: if a human joins

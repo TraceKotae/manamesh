@@ -32,7 +32,7 @@ Below them the page is a COLUMN read top-down, ordered by what the first look wa
 | 1 | **attention** | wrong, and nobody is on it. The row that earns the section is `feeds` — hoststats' own `degraded` notes: without it a dead collector empties the zone below and the board goes blind while looking calm. Storage faults land here too. |
 | 2 | **in flight** | the press band (below), then one lane per running thing — pipelines as stations, everything else as a bar or a bare row — and each finished one, green or red, for three minutes after it ended. The header counts the two apart (`2 running · 1 done`). Absent when nothing runs or has just finished. |
 | 3 | **gpu vram** | the R9700's memory as one bar, segmented by HOLDER, with a dim remainder for the used VRAM no process accounts for; the names sit under the bar. Beside the bar, the card's **temperature and load** while something holds it (Daniel, 2026-09-13), graded against the card's own critical limit — load never is; under the names, the **jobs waiting** for the card, oldest first ([[gpu-work-on-the-wall]]). Its own area directly under `in flight` and above the shelf (Daniel, 2026-09-06). **ABSENT MEANS ASLEEP** — the card sleeps ~97 % of the time and that is the wanted state, so an empty area is the green signal. `unread` is NOT absent: it draws a line, because a dead collector must not look like a quiet card. The reading can never wake the card (ADR-0083 §5, and the `gpu` block above). While imagegen holds or waits for the card, the area's one control sits under the names — **end imagegen**, two taps to end its session outright ([[imagegen-wall-release]]); `check.py --scenario imagegen` fires both taps. |
-| 4 | **what stands** | the shelf: one chip per subsystem — estate · forge · **update everything** · backups · cleanup · pi builder · network. Healthy is ONE LINE; a subsystem in trouble grows in place and brings its detail with it. Directly under the zone at Daniel's ask, not at the foot: it is the resting-state twin of what is running. The update chip is also the estate's ONE standing CONTROL — see below. |
+| 4 | **what stands** | the shelf: one chip per subsystem — estate · forge · **update everything** · backups · cleanup · network. Healthy is ONE LINE; a subsystem in trouble grows in place and brings its detail with it. Directly under the zone at Daniel's ask, not at the foot: it is the resting-state twin of what is running. The update chip is also the estate's ONE standing CONTROL — see below. |
 | 5 | **waiting on you** | in-flight where the ESTATE is not the bottleneck — Daniel is: open MRs. It held the press button and a red-press row until 2026-08-23; both moved to the shelf's update chip, because this pane HIDES when it is empty and an action that disappears is an action you cannot find. |
 | 6 | **expected load** | not "upcoming timers" — upcoming COST: what will land on a box in the next hour and take something from it. What counts is measured, not listed (below). |
 
@@ -1504,11 +1504,6 @@ past a landing `booted_at_seen`, `reboot_promised` and `window_closed` (the roun
 (`hoststats.pi_round_jobs`, §the job contract). The band's old second track, a tail of the Pi
 targets read from `pibuilder`, is gone: it drew last week's builds as `served` over a round 1
 in which no Pi moves ([[hub-press-optics]], Daniel, 2026-10-31).
-
-The shelf's **pi builder** chip reads the same manifest at rest: `n/4 checked` · *can't reach
-N sources*, warn rather than bad. It only goes red once buildpi promotes the unknown into a
-real `last_error` — an hour of continuous unreachability — because a defer nobody bounds is
-just silence ([[pibuilder-rollup-verdicts]]).
 
 **The verdict scales with the count, and can never wedge the teeth.** Naming every down
 check was right for the two or three this estate usually loses and catastrophic at scale:

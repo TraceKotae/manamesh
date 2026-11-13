@@ -47,7 +47,6 @@ let
     "nixci=url:http://${nixci}:8733/filter.json"
     "forgebee=url:http://${forgebee}:8733/filter.json"
     "wallbee=url:http://${wallbee}:8733/filter.json"
-    "buildpi=pihealth:${piCache}"
     "probepi=pihealth:${piCache}"
   ];
   dark = [ ];
