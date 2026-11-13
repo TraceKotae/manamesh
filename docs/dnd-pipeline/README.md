@@ -125,8 +125,9 @@ gate, a long queue — the wall names it while it is watched), a pipeline that n
   DM's analysis turn a username into a character from the player rosters in obsidianai's own
   prompts, `recording_notes.md` and `recording_analysis.md`
   (`app/obsidianai/src/worker/claude/prompts/`), read at every job. A new player, or a new
-  character, goes into both, under its campaign — a landing of this repo. The campaign repos'
-  `prompts/` folders are the old pipeline's, and nothing in this repo has read them since ADR-0038.
+  character, goes into both, under its campaign — a landing of this repo. The campaign repos' own
+  `prompts/` folders, the old pipeline's and read by nothing since ADR-0038, were deleted on
+  2026-11-13.
 - Campaign-repo bootstrap (groups, tokens, runners — one-shot GitLab-side state):
   [`../runbook-phase8-campaigns.md`](../runbook-phase8-campaigns.md).
 - Decisions: ADR-0027 (the pipeline), ADR-0038 (agentic notes, the current

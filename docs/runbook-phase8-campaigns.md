@@ -81,7 +81,7 @@ stub):
 | `.gitattributes` | append `recordings/** filter=lfs diff=lfs merge=lfs -text` (audio lands OUTSIDE `vault/`; transcripts are plain git text). |
 | `.gitlab-ci.yml` | replace the dead S3/Garage one with the include-stub (header of `ci/recording-pipeline.yml` shows the exact shape) + the per-repo variables below. |
 | quartz | drop the submodule (`.gitmodules` + gitlink) — the publish stage fresh-clones Quartz v4.5.2; KEEP `quartz.config.ts` and `quartz-plugins/` as plain files. |
-| `prompts/` | ensure present (avernus/pirates carry their own with the player→character mapping; minutes uses the tool image's default meeting prompt). Read by nothing since the agentic notes (ADR-0038): the live rosters are obsidianai's — `docs/dnd-pipeline/README.md`, «Operating notes». |
+| `prompts/` | ensure present (avernus/pirates carry their own with the player→character mapping; minutes uses the tool image's default meeting prompt). Read by nothing since the agentic notes (ADR-0038), and deleted from avernus and pirates on 2026-11-13 (their MRs !11 and !15): the live rosters are obsidianai's — `docs/dnd-pipeline/README.md`, «Operating notes». |
 
 **Per-repo variables** (set once in each stub; campaign repos never need
 touching again):
@@ -94,9 +94,12 @@ touching again):
 | avernus-dm-vault | — (publish-only) | none | avernus-dm | vault |
 
 Push: `git push https://oauth2:<token>@gitlab.manamesh.org/campaigns/<repo>.git <picked>:main`
-Then protect: `curl -XPOST -H "PRIVATE-TOKEN: $PAT" "$API/projects/campaigns%2F<repo>/protected_branches" --data "name=main&push_access_level=0&merge_access_level=40"`
-(push: no one — the bot MERGES via MR, never direct-pushes main; session/*
-stays unprotected.)
+Then protect: `curl -XPOST -H "PRIVATE-TOKEN: $PAT" "$API/projects/campaigns%2F<repo>/protected_branches" --data "name=main&push_access_level=40&merge_access_level=40"`
+(Maintainers push and merge `main`, no force-push — what all six campaign repos hold, read
+2026-11-13, and the runbook follows it (Daniel). In the recordings repos `campaigns-bot` merges
+each `session/*` branch by MR; in the content repos the pipeline's enqueue commits,
+obsidianai's notes and Daniel's own edits are pushed to `main` directly. `session/*` stays
+unprotected.)
 
 Verify per repo: fresh `GIT_LFS_SKIP_SMUDGE=1` clone → old notes under
 `vault/`, full history beneath the migration commit, stub CI present.
