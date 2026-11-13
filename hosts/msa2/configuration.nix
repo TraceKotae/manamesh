@@ -51,7 +51,6 @@
     ./silverbullet-sync-reporter.nix # push what silverbullet-sync's passes found (a file turned away, a failing pass, an unheard push) to Gatus (ADR-0092)
     ./games-control.nix # games platform: master switch + the start/stop/status daemon (ADR-0045)
     ./nixcache.nix # estate nix build + binary cache: msa2 builds fleet closures on summon, harmonia serves them (ADR-0060)
-    ./pibuilder-fetch.nix # Pi lane, publish half: pull buildpi's finished Pi systems, root, serve via harmonia (ADR-0078)
     ./nixcache-reporter.nix # push the BUILDER's per-target verdict to Gatus — serving was probed, building was not (ADR-0074)
     ./omada-reporter.nix # push the omada snapshot's degraded verdict to Gatus — the WAN dials sat blank 12 h with the reason unread (2026-08-31)
     ./nixcache-poke.nix # mesh-triggered builder summon: ntfy manamesh-builders topic → nixcache-summon (ADR-0060 rev 2026-08-18)
@@ -243,16 +242,16 @@
   # (both have moved lane once already) and fails the build if one no longer resolves.
   manamesh.stopPods.keepUp = [ "hub" "ntfy" ];
 
-  # aarch64 build bench (ADR-0074): the estate's two Pis could only ever use derivations
-  # SOMEONE ELSE had already built — no override, no wrapper, no patch, however cheap.
-  # This is the one option that removes that ceiling; the module sets
-  # `nix.settings.extra-platforms` itself (`addEmulatedSystemsToNixSandbox` defaults true),
-  # so nothing else here has to know.
+  # aarch64 build bench (ADR-0074): the one option that lets this box build aarch64
+  # derivations at all; the module sets `nix.settings.extra-platforms` itself
+  # (`addEmulatedSystemsToNixSandbox` defaults true), so nothing else here has to know. Since
+  # 2026-11-13 it builds probepi's systems (nixcache.nix, ADR-0078's amendment of that date).
   #
-  # What it costs is bounded by what the Pis DON'T ask for: the vendor kernel, its modules
-  # and the whole Rust/jemalloc-16k chain keep coming from nixos-raspberrypi.cachix.org
-  # (a per-target substituter in nixcache.nix), so qemu only ever runs the estate's own
-  # glue and whatever the estate chooses to customise. Nothing toolchain-class is emulated.
+  # What it costs is bounded by what probepi asks for: it is mainline, so everything with a test
+  # suite comes from cache.nixos.org and qemu runs only the estate's glue and two small compiles
+  # (U-Boot's fallback, sops-install-secrets). Nothing toolchain-class is emulated — the Pi 5s'
+  # vendor kernel and toolchains were, which is what buildpi was for until it retired
+  # ([[pi-consolidation]] #8).
   #
   # ⚠ `preferStaticEmulators` stays at its default `false`, so `/run/binfmt/<sys>` resolves
   # only in the caller's mount namespace — this reaches HOST units (nixcache-build is one)

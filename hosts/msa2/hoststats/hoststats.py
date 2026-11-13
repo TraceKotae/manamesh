@@ -251,7 +251,6 @@ WATCHED_UNITS = {
     "update_press": "manamesh-update.service",
     "update_press_resume": "manamesh-update-resume.service",
     "update_press_pi_round": "manamesh-update-pi-round.service",
-    "pibuilder_fetch": "pibuilder-fetch.service",
 }
 
 

@@ -24,7 +24,7 @@
 #   claude-code pattern, ADR-0019) gains ntfy-sh: the container lands at the pod's exact
 #   2.27.0 and the pager then tracks upstream at lockfile cadence — matching the estate's
 #   everything-autoupdates goal instead of freezing until 26.11. The subscribe CLI on
-#   msa2/nas/kopia (deploy-poke, pibuilder-fetch, ci-stats) moves in lockstep — matched
+#   msa2/nas/kopia (deploy-poke, ci-stats) moves in lockstep — matched
 #   client and server. checks.ntfy-invariants FLOORS the version at 2.27.0, so silently
 #   losing the overlay line (falling back to stable's 2.26.0) reds the gate.
 #

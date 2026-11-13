@@ -94,69 +94,21 @@ let
       tokenUserFile = config.sops.secrets.nixcache_token_nixci_user.path;
       tokenFile = config.sops.secrets.nixcache_token_nixci.path;
     };
-    # The two aarch64 targets (ADR-0074). msa2 builds these under binfmt
-    # (`boot.binfmt.emulatedSystems` in configuration.nix) — not for speed and not for
-    # trust, both of which the design round killed, but for the one thing missing: an
-    # aarch64 host could previously use ONLY derivations someone else had already built.
-    #
-    # ⚠ THE ATTR IS THE KERNEL CONFIGFILE, NOT THE TOPLEVEL, AND THAT IS THE WHOLE DESIGN.
-    # A toplevel was tried first and failed the same night (2026-08-18): binfmt builds
-    # aarch64 derivations NATIVELY, so `doCheck` stays on and every package's test suite
-    # runs under qemu — where `zram-generator`'s Rust tests die with "panic in a function
-    # that cannot unwind". Both Pis failed on it identically. Disabling those tests per
-    # package was tried and withdrawn: the class is unbounded, and each fix makes the Pi's
-    # binaries LESS tested than they are today, since the Pi builds and tests them fine
-    # natively (Daniel, 2026-08-18).
-    #
-    # So the Pis keep building their own toplevels — which is what they already do, at a
-    # measured 13-16 glue derivations per converge over 30 days of forgepi's journal — and
-    # msa2 supplies ONLY what no cache on earth has. Today that is exactly one derivation
-    # per Pi: the vendor kernel's `configfile`, which is the estate's stdenv against the
-    # vendor's kernel, a combination the vendor's CI never builds (wrong nixpkgs) and Hydra
-    # never builds (does not know the vendor kernel exists). Verified 2026-08-18: built
-    # emulated on msa2 in one pass, served by harmonia signed, 404 on BOTH public caches.
-    #
-    # Why this one path is worth a builder at all: [[pi-nixpkgs-decouple]] needs it, and a
-    # Pi building it itself must first fetch a whole gcc/rustc/bindgen toolchain (+0.9 GiB,
-    # every stdenv move) purely to generate a text file. Fetching the OUTPUT costs a few KB,
-    # and the two other uncached paths in that closure — the ASLR sysctl conf (a grep over
-    # this file) and raspberrypi-utils (a small C build) — are then cheap for the Pi itself.
-    # Nothing here has a test suite, which is why emulation is adequate for it and was not
-    # adequate for a toplevel.
-    #
-    # `substituters` is what keeps emulation cheap, and it is not optional. The Pis run
-    # `trustCaches = true`, so their closures are largely nixos-raspberrypi.cachix.org's
-    # work — the vendor kernel, its modules, and the jemalloc-16k/Rust chain that the
-    # 16K-page overlay re-derives. Without this cache msa2 would build all of that under
-    # qemu, which is precisely what ADR-0074 decision 2 does not want. Per-target rather
-    # than in `nix.settings`: builds run as root (trusted, so `--option` binds), and this
-    # repo declares no substituters anywhere at all.
-    #
-    # No Pi 5 target is left: forgepi's left with its box ([[forgepi-retired]]) and wallpi's, the
-    # last, with its own ([[pi-consolidation]] #3). What served them — the `dispatch` flag below,
-    # the dispatch lane to buildpi and `vendorCache` — stays, unused, until buildpi retires (#8).
-    # `dispatch = true` (2026-08-21, ADR-0077): the target builds ON buildpi, natively,
-    # over the ssh-ng lane below — the binfmt bench above is DEMOTED to backstop for
-    # it, not retired. The flag is the lane record: with it the build runs
-    # `--max-jobs 0`, which makes local building impossible — a dead builder FAILS the
-    # target loudly (fail marker -> summon verdict), never silently falls back to
-    # emulation. Extended builder downtime = delete the flag (one-line MR) and the
-    # invocation is byte-identical to the binfmt era.
-    #
-    # probepi — the Pi 3 that routes to the printers — and the one aarch64 TOPLEVEL this builder
-    # makes (ADR-0078's amendment of 2026-11-13, Daniel: "Lets go with A."). The ⚠ above is the
-    # Pi 5s' and stays theirs: their vendor kernel and 16K-page overlay re-derived whole
-    # toolchains, test suites and all. probepi is mainline, no vendor cache in its set
-    # (probepi `modules/self-update.nix`), so everything with a test suite comes from
-    # cache.nixos.org and msa2 builds only glue plus two compiles, neither of which runs a test
-    # suite — U-Boot's tryboot fallback and sops-nix's `sops-install-secrets` (a dry run against
-    # cache.nixos.org alone at probepi 78b276b, 2026-11-13: 350 derivations, those two the only
-    # compiles). Measured 2026-11-08 on the same nixpkgs: a Pi 3 system of probepi's shape built
-    # here from an empty store in 6 min 46 s, all 752 paths bit-identical to buildpi's native
-    # build ([[pi3-without-buildpi]]). LOCAL lane — no `dispatch`, no `vendorCache`. Its
-    # `manifest` flag publishes what it built for probepi's self-update to read (manifestWrite,
-    # below). A build that dies under emulation fails here by name; probepi stays on the system
-    # it runs.
+    # probepi — the Pi 3 that routes to the printers — and the one aarch64 target this builder
+    # makes, its whole TOPLEVEL, under binfmt (`boot.binfmt.emulatedSystems` in configuration.nix;
+    # ADR-0078's amendment of 2026-11-13, Daniel: "Lets go with A."). The Pi 5s' toplevels could
+    # not be built here: their vendor kernel and 16K-page overlay re-derived whole toolchains, and
+    # every test suite ran under qemu, where zram-generator's Rust tests died (2026-08-18,
+    # ADR-0074) — so buildpi built theirs natively, until the last Pi 5 retired ([[pi-consolidation]]
+    # #8). probepi is mainline, no vendor cache in its set (probepi `modules/self-update.nix`), so
+    # everything with a test suite comes from cache.nixos.org and msa2 builds only glue plus two
+    # compiles, neither of which runs a test suite — U-Boot's tryboot fallback and sops-nix's
+    # `sops-install-secrets` (a dry run against cache.nixos.org alone at probepi 78b276b,
+    # 2026-11-13: 350 derivations, those two the only compiles). Measured 2026-11-08 on the same
+    # nixpkgs: a Pi 3 system of probepi's shape built here from an empty store in 6 min 46 s, all
+    # 752 paths bit-identical to buildpi's native build ([[pi3-without-buildpi]]). Its `manifest`
+    # flag publishes what it built for probepi's self-update to read (manifestWrite, below). A
+    # build that dies under emulation fails here by name; probepi stays on the system it runs.
     probepi = {
       repo = "https://forge.manamesh.org/architecture/probepi.git";
       branch = "main";
@@ -217,24 +169,7 @@ let
       mv "$root/manifest/.latest.json.tmp" "$root/manifest/latest.json"
     '';
   };
-  manifestPort = 8732; # buildpi's port for the same document (ADR-0078)
-
-  # The native aarch64 dispatch lane (ADR-0077): builds run on buildpi as `nixremote`
-  # (a non-wheel user whose whole capability is feeding buildpi's nix daemon; the
-  # matching pubkey is committed in architecture/buildpi keys/). ssh-ng because the
-  # daemon-to-daemon protocol needs no shell on the far side. The trailing fields:
-  # 2 parallel jobs (buildpi modules/builder.nix max-jobs), speed factor 1,
-  # big-parallel so rustc-class drvs schedule there. By IP — estate hosts have no mesh
-  # DNS (the whisper-IP precedent); the host key is pinned in knownHosts below, so a
-  # swapped box fails closed. `builders-use-substitutes` rides each dispatch
-  # invocation: buildpi pulls dependencies from ITS OWN substituters (vendor cachix +
-  # harmonia + Hydra) instead of msa2 streaming NARs over the relay.
-  builderSpec = "ssh-ng://nixremote@100.94.82.208 aarch64-linux ${config.sops.secrets.builder_dispatch_key.path} 2 1 big-parallel,benchmark";
-  dispatchArgs = t:
-    lib.optionalString (t.dispatch or false) (
-      " --max-jobs 0 --builders ${lib.escapeShellArg builderSpec}"
-      + " --option builders-use-substitutes true"
-    );
+  manifestPort = 8732; # the port buildpi served the same document on (ADR-0078)
 
   # Per-derivation parallelism, capped (2026-09-20, [[nixcache-build-memory-throttle]]).
   # msa2's nix runs `cores = 0`, i.e. NIX_BUILD_CORES = nproc = 32, so ONE heavy package
@@ -258,24 +193,7 @@ let
   # ⚠ `--max-jobs` is NOT this knob and never was: it bounds concurrent DERIVATIONS, and
   # the stall was a single derivation building alone (all 32 `cc1plus` shared one cwd,
   # one `.drv` builder). Reaching for it first cost a detour; don't repeat it.
-  #
-  # ⚠ LOCAL LANE ONLY. The dispatch targets build on buildpi under ITS daemon's settings;
-  # what `--cores` means across the ssh-ng lane is UNMEASURED, and a knob whose effect on
-  # the far side is unread does not belong on that invocation.
   localBuildCores = 16;
-  coresArgs = t:
-    lib.optionalString (!(t.dispatch or false)) " --cores ${toString localBuildCores}";
-
-  # The Pi vendor cache, declared once and shared by both aarch64 targets. Same URL and
-  # key the Pi flakes carry in their own `nixConfig` — msa2 passes them explicitly rather
-  # than relying on `--accept-flake-config`, so what this builder trusts is stated here
-  # and not inherited from whatever a checked-out flake happens to ask for.
-  vendorCache = {
-    substituters = [ "https://nixos-raspberrypi.cachix.org" ];
-    trustedPublicKeys = [
-      "nixos-raspberrypi.cachix.org-1:4iMO9LXa8BqhU+Rpg6LQKiGa2lsNh/j2oiYLNOQ5sPI="
-    ];
-  };
 
   # Per-target build block: cheap ls-remote gate -> clean detach checkout at the exact
   # tip (clean tree ⇒ self.rev is set ⇒ configurationRevision and every drv hash match
@@ -345,11 +263,11 @@ let
       forge_retry "$name fetch" git "''${auth[@]}" -C "$src" fetch --force origin "$branch" || { fail "$name" "$remote_sha" "fetch failed"; exit 0; }
       git -C "$src" checkout --force --detach "$remote_sha" || { fail "$name" "$remote_sha" "checkout failed"; exit 0; }
 
-      log "$name: building $remote_sha ($attr) [lane: ${if t.dispatch or false then "buildpi-native" else "local"}${lib.optionalString (!(t.dispatch or false)) ", cores: ${toString localBuildCores}"}]"
-      if ${pkgs.nix}/bin/nix build "$src#$attr" --out-link "$ROOT/roots/$name" ${subArgs t}${dispatchArgs t}${coresArgs t}; then
+      log "$name: building $remote_sha ($attr) [cores: ${toString localBuildCores}]"
+      if ${pkgs.nix}/bin/nix build "$src#$attr" --out-link "$ROOT/roots/$name" --cores ${toString localBuildCores}; then
         echo "$remote_sha" > "$ROOT/state/$name.rev"
         rm -f "$ROOT/state/$name.failed"
-        log "$name: built + rooted $(readlink -f "$ROOT/roots/$name") [lane: ${if t.dispatch or false then "buildpi-native" else "local"}]"
+        log "$name: built + rooted $(readlink -f "$ROOT/roots/$name")"
       else
         fail "$name" "$remote_sha" ${lib.escapeShellArg (if t.manifest or false
           then "BUILD FAILED — the box stays on the system it runs; fix and re-summon"
@@ -357,14 +275,6 @@ let
       fi
     )
   '';
-
-  # Per-target substituters, passed explicitly to the build. Empty for the x86 targets, so
-  # their invocation is byte-identical to before this change.
-  subArgs = t:
-    lib.optionalString (t ? substituters) (
-      " --option extra-substituters ${lib.escapeShellArg (lib.concatStringsSep " " t.substituters)}"
-      + " --option extra-trusted-public-keys ${lib.escapeShellArg (lib.concatStringsSep " " t.trustedPublicKeys)}"
-    );
 in
 {
   options.manamesh.nixcache.enable = lib.mkEnableOption ''
@@ -388,15 +298,6 @@ in
     # GitHub-SSH consumer on the estate — when `nixsurfer` stops being pre-built, this
     # block goes with it and nothing else has to be checked.
     programs.ssh.knownHosts = {
-      # buildpi — the native aarch64 builder this unit dispatches to (ADR-0077).
-      # The PLANTED host key (generated on nixmain 2026-08-20, staged into the NVMe
-      # root pre-first-boot), pinned here because THIS module dials the box — the
-      # github lesson below. A reprovisioned buildpi gets a new pin in the same MR
-      # that reprovisions it, or dispatch fails closed.
-      buildpi-ed25519 = {
-        hostNames = [ "100.94.82.208" ];
-        publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBtgbMkkNwZpNbsFTD0fztuswJEO17vtKCyB+VMMRY43";
-      };
       github-ed25519 = {
         hostNames = [ "github.com" "ssh.github.com" "[ssh.github.com]:443" ];
         publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
@@ -424,10 +325,6 @@ in
     # NEW sops file is a pure encrypt (public keys suffice), so adding a target never needed an
     # attended YubiKey session to re-key an existing one. Both were deleted with their boxes —
     # forgepi's ([[forgepi-retired]]) and wallpi's ([[pi-consolidation]] #3).
-    # The buildpi dispatch key (ADR-0077): root's ssh-ng identity for the builder lane
-    # above. Own file so the builder's credential rotates without touching the cache
-    # tokens.
-    sops.secrets.builder_dispatch_key.sopsFile = ../../secrets/hosts/msa2-builder.yaml;
 
     # The cache server. Binds [::]:5000 (module default) on ALL interfaces — deliberately
     # NOT the wt0 IP, so the unit never races netbird-mesh at boot; the interface-scoped

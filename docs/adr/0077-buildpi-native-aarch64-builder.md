@@ -2,6 +2,8 @@
 
 - Status: Accepted — decided by Daniel 2026-08-20 ([[githubpi-aarch64-builder]] Log:
   "Shape 2 in one go", full NixOS, own repo, rejected Raspberry-Pi-OS-permanent).
+  **Retired 2026-11-13:** buildpi powered off once no Pi 5 was left, and its dispatch lane left
+  msa2 ([[pi-consolidation]] #8; [0078](0078-pi-lane-prebuilt-systems.md)'s amendment of that date).
 - Amended by: [0078](0078-pi-lane-prebuilt-systems.md) (2026-08-21) — buildpi's role
   widens from passive ssh-ng build target to the **Pi lane's orchestrator**: it clones,
   evals and builds every aarch64 host's system itself; msa2 pulls, roots and serves the

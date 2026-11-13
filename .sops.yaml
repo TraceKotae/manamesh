@@ -96,14 +96,6 @@ creation_rules:
   - path_regex: secrets/hosts/msa2-forgepi-backup\.yaml$
     key_groups:
       - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
-  # msa2 -> buildpi remote-build dispatch key (ADR-0077): root's ssh-ng identity for
-  # the native aarch64 builder lane in hosts/msa2/nixcache.nix. msa2 decrypts
-  # unattended; the admin set recovers. buildpi never reads this — it holds only the
-  # matching PUBLIC key (architecture/buildpi keys/msa2-builder.pub, nixremote's
-  # authorized key).
-  - path_regex: secrets/hosts/msa2-builder\.yaml$
-    key_groups:
-      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # Omada network stats (hub dashboard card): the OC200 Open API client_credentials pair
   # + the SNMPv3 auth passphrase msa2 reads the gateway's WAN counters with. msa2 decrypts
   # unattended at activation; the admin set recovers. NOT the watch-tower — msa2 is the collector.

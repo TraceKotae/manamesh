@@ -125,8 +125,8 @@ ssh root@msa2.manamesh.org 'ls -l /var/lib/nixcache/roots/ /var/lib/nixcache/sta
   `docs/tasks/done/investigate-native-aarch64-builder.md`): a test suite dying under
   qemu-user (the zram-generator class) or a build msa2's caps can't politely absorb meant
   buying a **Pi 5 16 GB + NVMe** as a native builder — never forgepi as the builder, never
-  rented capacity (ADR-0060 invariants 3+4). That bought buildpi, which retires with
-  [[pi-consolidation]] #8. For `probepi`, the one aarch64 target left, nothing is decided:
+  rented capacity (ADR-0060 invariants 3+4). That bought buildpi, which retired with
+  [[pi-consolidation]] #8 on 2026-11-13. For `probepi`, the one aarch64 target left, nothing is decided:
   Daniel's lean of 2026-11-13 — *"Should nixos be too much of a hassle on the pi (harmonia,
   builds failing etc.). The simplest possible setup may really just be raspios"* — and the way
   measured that day, where msa2 only evaluates and the Pi builds its own glue natively from the
@@ -251,10 +251,10 @@ nixci). A machine can be a consumer without being a target.
    router-blocked, ADR-0004) + `keyFile`; either GitLab: plain https over the mesh +
    `tokenUserFile`/`tokenFile` (branch; `attr` if not
    `nixosConfigurations.<name>.…toplevel`) — plus the matching `sops.secrets.…` line next
-   to the existing ones. A **vendor-kernel aarch64** target (the Pi 5s, none left) also took
-   `inherit (vendorCache) substituters trustedPublicKeys;`: without the Pi vendor cache msa2
-   builds the vendor kernel and the whole 16K-page Rust chain under qemu, which is the one
-   thing ADR-0074 says not to do. Emulation is only cheap because of what it never runs. A
+   to the existing ones. A **vendor-kernel aarch64** target — a Pi 5 — has no lane here since
+   buildpi retired ([[pi-consolidation]] #8): msa2 would build the vendor kernel and the whole
+   16K-page Rust chain under qemu, which is the one thing ADR-0074 says not to do, and the
+   vendor cache that kept emulation cheap for the Pi 5s left with the last of them. A
    **mainline** aarch64 target (`probepi`) takes no vendor cache — everything with a test suite
    comes from cache.nixos.org — and `manifest = true` when the box reads what msa2 built for it
    (below, «The Pi manifest»).

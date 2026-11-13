@@ -78,15 +78,14 @@ let
   # under it, and the Pi round asks it for its floor.
   follow = import ../../modules/follow { inherit pkgs; };
 
-  # The Pi round's movement readings besides the lane's stages: the two byte counters that
-  # move while a box is `built` (msa2 copying its system from buildpi) and `downloading`
-  # (the box pulling it from harmonia). harmonia's traffic is accounted to its SOCKET unit,
+  # The Pi round's movement readings besides the lane's stages: the byte counter that moves
+  # while a box is `downloading` (the box pulling its system from harmonia) — the one that moved
+  # while msa2 copied a system from buildpi left with pibuilder-fetch ([[pi-consolidation]] #8;
+  # the round itself goes in #11). harmonia's traffic is accounted to its SOCKET unit,
   # not the service (measured 2026-09-14: harmonia.service IPEgressBytes=0, harmonia.socket
   # 2.35 GiB) — socket activation hands the listening socket's cgroup to every connection.
   # Names spelled here, once, and asserted below.
   piLaneCounters = [
-    { label = "msa2 fetching from buildpi"; unit = "pibuilder-fetch.service";
-      property = "IPIngressBytes"; }
     { label = "harmonia serving the boxes"; unit = "harmonia.socket";
       property = "IPEgressBytes"; }
   ];

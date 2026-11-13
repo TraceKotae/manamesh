@@ -506,3 +506,28 @@ etc.)"*. A is the decision below; the others, measured or read that day:
   [[pi-round-retired]]; who moves probepi's inputs once it is gone is that session's question.
 - **The fall-back on probepi's own card**, the one branch of its path no record shows fired on its
   layout, is fired once in a session of its own (Daniel: *"yes ok"*).
+
+## Amendment (2026-11-13): buildpi retires — the lane is msa2's cache builder alone ([[pi-consolidation]] #8, [[buildpi-retired]])
+
+No Pi 5 is left — forgepi and wallpi retired with their vendor kernels ([[pi-consolidation]] #20,
+#3) — and probepi, the one box of this lane, takes its systems from msa2 since the amendment above.
+buildpi built only itself, so it retires, its way back closed (Daniel: *"ok"*), and what existed
+only for it and the Pi 5s leaves msa2:
+
+- **ADR-0077's dispatch lane** — `nixremote` over ssh-ng, its key (`secrets/hosts/msa2-builder.yaml`),
+  buildpi's host-key pin, the `dispatch` flag — and the Pi vendor cache msa2 passed the Pi 5 targets.
+- **`pibuilder-fetch`**, which pulled buildpi's finished systems onto msa2, with the press's counter
+  of it, since msa2's build asserts that each counter's unit exists (Daniel: *"as recommended"*).
+  Every other press line that names buildpi or round 2 stays until [[pi-round-retired]].
+- **buildpi's Gatus rows and the wall's pi builder card** (Daniel: *"yes delete it"*). A failed build
+  of probepi pages through `services_nixcache-build`, a manifest that no longer names its system as
+  served through `services_nixcache-manifest`.
+
+**The names stay** (the agent's call): the manifest keeps the `pibuilder/v1` schema on port 8732,
+read through `srv_acc_pibuilder_tcp`. probepi's self-update and Gatus's row read them, and renaming
+them would write NetBird objects on probepi's only update path for no change in behaviour.
+
+**Consequence: the estate has no native aarch64 builder.** An aarch64 system is built under msa2's
+emulation or not at all: a vendor-kernel board such as a Pi 5 has no lane, and a probepi build that
+outgrows emulation takes one of the ways the amendment above names — the Pi building its own glue
+from msa2's evaluation, or Raspberry Pi OS, Daniel's lean — chosen when it happens.
