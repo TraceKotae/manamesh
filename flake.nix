@@ -1067,6 +1067,10 @@
         # are COMPARED, modulo the one thing that legitimately differs (which page
         # marks itself current). Both branches were forced red once before this
         # shipped — a one-character label change, and a deleted destination.
+        # The same static pass holds the wall's part of every page since 2026-11-13: each
+        # page loads site/wall.js before its own script, and every reload list names it —
+        # home alone asking the wall's box had paged Daniel whenever the wall showed another
+        # page ([[wall-page-silent-off-home]]); each of its branches was forced red once too.
         hub-rail-in-step =
           let pkgs = nixpkgs.legacyPackages.x86_64-linux;
           in pkgs.runCommand "hub-rail-in-step"

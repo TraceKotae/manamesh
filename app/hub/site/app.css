@@ -15,8 +15,8 @@
    legends at ~1 m, the tables when you walk up and touch the thing.
    Dark only, on purpose — `color-scheme: dark`, no light variant to keep honest. */
 
-/* IBM Plex, self-hosted: the wall Pi has no font beyond DejaVu, and this panel is
-   the product. Subset to latin + the few symbols used (~85 KB total, cached on the
+/* IBM Plex, self-hosted: the wall's box has no font beyond DejaVu and Noto
+   (architecture/wallbee modules/kiosk.nix), and this panel is the product. Subset to latin + the few symbols used (~85 KB total, cached on the
    kiosk forever). OFL 1.1 — fonts/LICENSE.txt. CSP carries `font-src 'self'`. */
 @font-face { font-family: "Plex"; font-weight: 200; font-style: normal; font-display: swap;
              src: url("fonts/plex-sans-200.woff2") format("woff2"); }
@@ -1645,7 +1645,7 @@ body { overscroll-behavior-y: contain; }
 .rbody i { color: var(--ink-2); }
 .rbody code { font-family: var(--mono); font-size: 12.5px; color: var(--ink);
               background: var(--well); border-radius: 4px; padding: 1px 5px; }
-/* ⭐ --mono, whose fallback chain ends at DejaVu Sans Mono (which the wall Pi
+/* ⭐ --mono, whose fallback chain ends at DejaVu Sans Mono (which the wall's box
    has). That is the only reason the ASCII diagrams in these files stay ALIGNED:
    in a proportional face their box-drawing characters fall back per-glyph into a
    diagram-shaped mess that still looks deliberate. */
@@ -1672,7 +1672,7 @@ body { overscroll-behavior-y: contain; }
 
 /* ⭐ The pictographic marks are inline SVG, never font glyphs — IBM Plex has no
    emoji, so ⭐ (34 uses in the live queue) and ⚠ (32) would draw tofu or fall
-   back to whatever the wall Pi happens to have. Same rule the rail's icons
+   back to whatever the wall's box happens to have. Same rule the rail's icons
    follow. `hue = severity` still holds: only the warning mark is coloured. */
 .mk { width: 1em; height: 1em; vertical-align: -.13em; margin-right: .15em;
       fill: var(--dim); stroke: none; }

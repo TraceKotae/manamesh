@@ -43,7 +43,7 @@ function ago(sec) {
 
 // ---------------------------------------------------------------- clock
 // Identical to agenda.js: all time reasoning lives on the page because only the page
-// knows Europe/Berlin — every estate host, the wall Pi included, runs UTC.
+// knows Europe/Berlin — every estate host, the wall's box included, runs UTC.
 
 let lastMinutePct = 0;
 function tickClock() {
@@ -338,7 +338,7 @@ function renderBoard() {
 // renderer with holes is one nobody trusts, so all of it renders.
 
 // The marks no text font can supply. IBM Plex has no emoji, so these would drop to
-// tofu or to whatever the wall Pi's fallback chain finds — and "icons are inline SVG,
+// tofu or to whatever the wall's fallback chain finds — and "icons are inline SVG,
 // never font glyphs" is already the panel's rule. They are frequent enough to matter:
 // ⭐ appears 34 times in the live queue and ⚠ 32.
 const MARKS = {
@@ -408,8 +408,8 @@ function renderMarkdown(md) {
       i += 1;
       while (i < lines.length && !lines[i].startsWith("```")) body.push(lines[i++]);
       i += 1;
-      // ⭐ --mono, whose fallback chain ends at DejaVu Sans Mono (which the wall Pi
-      // has). That is the only reason the ASCII diagrams in these files stay ALIGNED:
+      // ⭐ --mono, whose fallback chain ends at DejaVu Sans Mono (which the wall's box
+      // has — architecture/wallbee modules/kiosk.nix). That is the only reason the ASCII diagrams in these files stay ALIGNED:
       // in the proportional face their 231 box-drawing characters fall back per-glyph
       // into a diagram-shaped mess that still looks deliberate.
       out.push(`<pre><code>${esc(body.join("\n"))}</code></pre>`);
@@ -658,7 +658,7 @@ function paintReader(slug, meta, body, isClosed) {
 
   // Desk only. The kiosk has no back button and no keyboard, so a cross-site link on
   // the wall is a one-way door out of the panel.
-  if (!isWall) {
+  if (!hubWall.isWall()) {
     const a = document.createElement("a");
     a.className = "rforge";
     a.href = `https://forge.manamesh.org/architecture/manamesh/-/blob/deploy/docs/tasks/`
@@ -713,8 +713,9 @@ async function pollBoard() {
 }
 
 // Same rule as app.js and agenda.js: watch every file this page is made of. Polling
-// only the HTML meant a change to board.js alone never reached the wall.
-const WATCHED = [location.pathname, "/board.js", "/app.css"];
+// only the HTML meant a change to board.js alone never reached the wall. wall.js is one
+// of them on every page (check.py's static pass reds a list without it).
+const WATCHED = [location.pathname, "/board.js", "/app.css", "/wall.js"];
 const pageTags = new Map();
 async function pollVersion() {
   for (const url of WATCHED) {
@@ -728,41 +729,17 @@ async function pollVersion() {
   }
 }
 
-// ---------------------------------------------------------------- the wall comes home
-const IDLE_HOME_MS = 60 * 60 * 1000;
-if (new URLSearchParams(location.search).get("wall") === "1") {
-  try { sessionStorage.setItem("wall", "1"); } catch { /* private mode: just skip */ }
-}
-let isWall = false;
-try { isWall = sessionStorage.getItem("wall") === "1"; } catch { isWall = false; }
-
-if (isWall) {
-  let idleTimer = null;
-  const goHome = () => { location.href = "/?wall=1"; };
-  const resetIdle = () => {
-    clearTimeout(idleTimer);
-    idleTimer = setTimeout(goHome, IDLE_HOME_MS);
-  };
-  for (const ev of ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"]) {
-    addEventListener(ev, resetIdle, { passive: true });
-  }
-  resetIdle();
-}
-
-// ---------------------------------------------------------------- the parked cursor
-document.documentElement.classList.add("nocursor");
-addEventListener("pointermove", (e) => {
-  if (e.pointerType === "mouse") document.documentElement.classList.remove("nocursor");
-}, { passive: true });
-
 // ---------------------------------------------------------------- cadences
 //
 // ⭐⭐ This poll is the DEMAND SIGNAL for the board feed — /api/board is fetched by this
 // page and nothing else, so a closed page stops the collector dead. DO NOT poll while
-// hidden: a backgrounded tab would keep re-reading 89 task files for nobody.
+// nobody can see it: a backgrounded tab, or the wall with its screen switched off, would
+// keep re-reading every task file for nobody — `hubWall.mayAsk()` (wall.js) answers both.
+const pollIfAsked = () => { if (hubWall.mayAsk()) pollBoard(); };
 tickClock();
 setInterval(tickClock, 1000);
-pollBoard(); pollVersion();
-setInterval(() => { if (!document.hidden) pollBoard(); }, 60_000);
-addEventListener("visibilitychange", () => { if (!document.hidden) pollBoard(); });
+pollIfAsked(); pollVersion();
+setInterval(pollIfAsked, 60_000);
+addEventListener("visibilitychange", pollIfAsked);
+hubWall.onChange(pollIfAsked);
 setInterval(pollVersion, 300_000);

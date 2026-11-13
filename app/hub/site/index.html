@@ -27,7 +27,7 @@
      of five work lanes to fit, which is the failure this ordering replaces.
 
      ⭐ The always-on wall reloads itself when any file it is made of changes — app.js
-     polls the ETags of `/`, `/app.js` and `/app.css`. It watched only `/` until
+     polls `/`, `/app.js`, `/app.css` and `/wall.js`. It watched only `/` until
      2026-08-03, so a PR touching the script and not the markup silently never reached
      the panel. (Editing this comment is also what breaks that deadlock once.)
      MEASURED 2026-08-22: nginx serves these files with nix-store mtimes
@@ -82,18 +82,6 @@
       <span>status</span>
     </a>
   </nav>
-
-  <!-- ═══ the wall's screen — the wall alone, this page alone ═══
-       A button at the rail's foot that switches the wall's screen off, and the cover that
-       is drawn while it is off and takes the touch that wakes it (app.js, "the wall's
-       screen"). Not IN the rail: the rail is the same on every page — check.py compares
-       the copies — and this is home's, where the wall rests. Both start hidden and stay
-       hidden in every browser but the wall's, whose own box answers for its screen. -->
-  <button type="button" class="wallscreen hidden" id="screen-off">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg>
-    <span>screen off</span>
-  </button>
-  <div class="dark hidden" id="dark"></div>
 
   <div class="panel">
 
@@ -319,13 +307,17 @@
          thing). The foot of the column is where it belongs anyway.
 
          Quiet, read once, and a DETECTOR rather than a caption: `estate` is the rev
-         msa2 has applied, `page` is a hash of the three files this page is made of.
+         msa2 has applied, `page` is a hash of the four files this page is made of.
          Measured cost of not having it: answering "did the wall pick up the deploy?"
          took an SSH into the pod's access log. -->
     <p class="build" id="build"></p>
 
   </div>
 
+  <!-- wall.js first, on every page: the wall's part — its screen, its button, its return
+       home — and the one gate every page's polls ask (check.py's static pass reds a page
+       that does not load it before its own script). -->
+  <script src="wall.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

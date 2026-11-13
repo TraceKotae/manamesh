@@ -2,8 +2,8 @@
 <!-- app/hub/site/games.html — the games dashboard under hub chrome. The wall kiosk has
      no back button, so cross-site navigation would strand it; instead games.manamesh.org
      renders in an iframe beside the hub rail (both CSPs admit exactly this pairing).
-     Requires the viewer to be in acc_games as well as acc_hub — wallpi and Daniel's
-     seats are in both.
+     Requires the viewer to be in acc_games as well as acc_hub — wallbee's host and
+     Daniel's seats are in both.
      The framed dashboard now speaks the same instrument language as this panel (its own
      site/, its own copy of the tokens and the dial — no build step, no shared assets), so
      the iframe reads as one more page rather than a window into another product. -->
@@ -54,5 +54,8 @@
     </nav>
     <iframe class="frame" src="https://games.manamesh.org/" title="games dashboard"></iframe>
   </div>
+  <!-- The wall's part, on this page as on every other: without it the wall shown here
+       asks its box for nothing, and wallbee pages a page that stopped (wall.js). -->
+  <script src="wall.js"></script>
 </body>
 </html>

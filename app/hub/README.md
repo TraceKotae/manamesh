@@ -251,7 +251,7 @@ Data leaves the host through a bind mount; demand arrives through one.
 | the mount | `container.nix` — `/var/lib/hub-demand` at `/srv/demand` (the only RW bind) |
 | the ownership | `hosts/msa2/hub-demand.nix` — dir + logs owned by the inner nginx uid (60), logs pre-created |
 | the gate | `hosts/msa2/hub-demand.nix` + each collector's `ExecCondition` |
-| the page half | `site/app.js`, `agenda.js`, `board.js` — each pauses on `document.hidden`; `app.js` also while the wall's screen is switched off («the wall's screen», below) |
+| the page half | `site/wall.js`'s `hubWall.mayAsk()`, the one question every page's polls and the cams page's streams ask — not while `document.hidden`, and not while the wall's screen is switched off («the wall's screen», below) |
 
 Notes that are easy to get wrong, all of them silent when wrong:
 
@@ -319,9 +319,9 @@ journalctl -u omada-stats -n 5         # "skipping: omada last wanted 900s ago (
 ### the wall's screen — dark by a button, awake at a touch
 
 The wall's box runs through the night, so the wall is switched off at the wall: a button at
-the foot of the home page's rail, *screen off*, and any touch to wake it (ADR-0062's
+the foot of the rail, *screen off*, on every page, and any touch to wake it (ADR-0062's
 amendment of 2026-11-11). The button is the wall's alone — no other viewer sees it or can
-switch the wall.
+switch the wall. All of it is `site/wall.js`, which every page loads before its own script.
 
 - **The switch is on the wall's own box.** The page asks `http://127.0.0.1:8734/v1/screen`
   — `kiosk-screen`, a small program on the loopback of the machine the browser runs on
@@ -329,12 +329,21 @@ switch the wall.
   is msa2 or the mesh: a light switch that needs the estate up would be a worse one. Every
   other write on this page goes through the pod to a daemon on msa2; this is the one that
   acts on the box the page is drawn on.
-- **Only the wall asks.** Every line of it in `app.js` is gated on the `?wall=1` marker, so
+- **Every page asks, because the asking is the page's heartbeat.** `kiosk-screen` keeps when
+  a page last asked, and wallbee reds `hosts_wallbee` when a lit screen goes 90 s unasked —
+  that is how a dead browser on the wall is heard. Until 2026-11-13 only the home page asked,
+  so the wall left on the board or the agenda paged Daniel as a page that had stopped, and
+  had no button there ([[wall-page-silent-off-home]]). `wall.js` carries it now — the marker,
+  the asking, the button and the cover, the hour's return home — and `check.py --static`
+  (the gate's `hub-rail-in-step`) reds a page that does not load it before its own script,
+  and a page script whose reload list (`WATCHED`) does not name it.
+- **Only the wall asks.** Every line of it in `wall.js` is gated on the `?wall=1` marker, so
   no other browser is ever sent to its own loopback. The pod's `connect-src` admits that one
   port (`container.nix`); without the word the browser refuses the request before it leaves.
 - **The box says what the screen is, and the page only repeats it.** Every three seconds the
   page reads the screen's power: `on` offers the button; `off` draws a black cover over the
-  whole page and stops the estate's polls (`shouldPoll`), which is what rests msa2's
+  whole page and stops the estate's polls (`hubWall.mayAsk()`) — home's, the agenda's and
+  the board's, and the cams page lets its cameras go — which is what rests msa2's
   collectors; no answer, or one the box could not read, is the wall as it was before it had
   a button — lit as far as the page knows, asking, no button.
 - **Waking has two hands.** The box lights its screen by itself at any input, with no help
@@ -343,11 +352,15 @@ switch the wall.
 - **A page that loads while the wall is dark stays quiet.** The estate's polls wait for the
   box's first answer, so a new build reaching a dark wall — `pollVersion` goes on while it
   is dark — reloads it into the cover without one request to `/api/*`.
-- **`check.py` does not drive it.** The page's part was fired branch by branch on
-  2026-11-11 against a windowed Chromium under labwc with no display, the preview server and
-  wallbee's built `kiosk-screen`: the button, twenty dark seconds with no `/api/*` request,
-  a key and a touch on the cover waking it, a reload while dark, the program gone and back,
-  and a tab without the marker asking nothing ([[wall-on-watchtower-box]]'s Log has the rig).
+- **`check.py` checks that every page loads it, and does not drive it.** The page's part
+  was fired branch by branch on 2026-11-11 against a windowed Chromium under labwc with no
+  display, the preview server and wallbee's built `kiosk-screen`: the button, twenty dark
+  seconds with no `/api/*` request, a key and a touch on the cover waking it, a reload while
+  dark, the program gone and back, and a tab without the marker asking nothing
+  ([[wall-on-watchtower-box]]'s Log has the rig). When it moved into `wall.js` it was fired
+  again on every page, headless, with wallbee's `kiosk-screen` itself under the preview's
+  origin — the cams page letting its camera go in the dark and the hour's return home on a
+  shortened clock among it ([[wall-page-silent-off-home]]'s Log).
 
 ## §design — the panel reads as a load dashboard
 
@@ -1770,9 +1783,12 @@ takes and one it refuses, the feed moving on poll by poll — and needs no captu
 fixture, because it builds its feed from today's date.
 
 The kiosk's resting page is the home screen, so any other page **returns home after 60
-minutes idle**. Gated on the wall alone — a desktop tab that yanks itself home would be
-obnoxious — via `?wall=1` in the wall's kiosk URL (wallbee's; wallpi's until it retired), stashed in `sessionStorage` so it
-survives navigation between hub pages. The other half of that gate lives in
+minutes idle** — the agenda, the board, the cams, and since 2026-11-13 games and status
+too (`site/wall.js`; inside a framed page a touch is the frame's, so there the hour counts
+from the last touch on the hub's own chrome). Gated on the wall alone — a desktop tab that
+yanks itself home would be obnoxious — via `?wall=1` in the wall's kiosk URL (wallbee's;
+wallpi's until it retired), stashed in `sessionStorage` so it survives navigation between
+hub pages. The other half of that gate lives in
 `architecture/wallbee` (`modules/kiosk.nix`; `TraceKotae/wallpi` #8 before it): the **browser** opens
 `https://hub.manamesh.org/?wall=1` while the readiness gate keeps probing the bare URL,
 so the marker never gates whether the kiosk starts. A desktop viewer never sets it and
@@ -1797,7 +1813,7 @@ The wagon-and-locomotive rendering of the pipe retired 2026-08-11
 both stay in git.
 
 The wall has no mouse, so labwc parks a pointer over the clock at every session start
-and nothing moves it away again. `html.nocursor` hides it until a **real** mouse moves
+and nothing moves it away again. `html.nocursor` (`site/wall.js`, every page) hides it until a **real** mouse moves
 (`pointerType === "mouse"` — touch must not count, or the first tap restores it for
 good). That covers the browser surface, which on the kiosk is the whole screen; the
 compositor-side counterpart, for the surfaces this page does not own, is a blank cursor theme on

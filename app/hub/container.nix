@@ -280,9 +280,9 @@ in
             # site/fonts/*.woff2 only — without the word the browser never even requests
             # them and the wall silently drops to DejaVu. `connect-src` admits one address
             # beside this origin: the loopback port of the browser's OWN machine, where the
-            # wall's box answers for its screen (site/app.js, "the wall's screen";
-            # architecture/wallbee's kiosk-screen). The page's script is the only code that
-            # runs here (`script-src 'self'`) and it asks that port on the wall alone, so for
+            # wall's box answers for its screen (site/wall.js, which every page loads;
+            # architecture/wallbee's kiosk-screen). The pages' scripts are the only code that
+            # runs here (`script-src 'self'`) and they ask that port on the wall alone, so for
             # every other viewer the word admits a request nothing sends. Measured
             # 2026-11-11: with `connect-src 'self'` alone the browser refuses the request
             # before it leaves.

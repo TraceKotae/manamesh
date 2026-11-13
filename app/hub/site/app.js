@@ -13,9 +13,9 @@
 
 const $ = (id) => document.getElementById(id);
 
-// All human-facing times render in Berlin, explicitly: estate hosts (wallpi
-// included) run Etc/UTC by convention, so the browser's own zone is UTC on the
-// wall — new Date() alone would show a clock two hours wrong to the human in
+// All human-facing times render in Berlin, explicitly: estate hosts (wallbee, the
+// wall's box, included) run Etc/UTC by convention, so the browser's own zone is UTC on
+// the wall — new Date() alone would show a clock two hours wrong to the human in
 // front of it.
 const TZ = "Europe/Berlin";
 
@@ -1224,8 +1224,9 @@ const SCHED_WINDOW_S = 3600;
 // landing strip.
 function jobRows(d) {
   const now = Date.now() / 1000;
-  // A run's age and a lap are read on the PAYLOAD's clock, like every lap: the wall Pi
-  // has no RTC, and the 1 Hz re-render of one payload must not move the answer.
+  // A run's age and a lap are read on the PAYLOAD's clock, like every lap: the wall's
+  // clock was a Pi's with no RTC until 2026-11-11, and the 1 Hz re-render of one payload
+  // must not move the answer.
   const at = payloadClock(d, now);
   const timers = (d.timers ?? []).filter((t) => t.unit);
   const running = [];
@@ -4046,10 +4047,12 @@ function refreshBanner() {
 // would never have reached the wall, and — exactly like the 2026-08-03 miss — nothing
 // anywhere would have said so. Hashing what we fetched has no such blind spot.
 //
-// The cost is three GETs instead of three HEADs every five minutes (~137 KB) on a
-// 1 Gbit LAN, against a whole class of silent staleness. None of them are /api/*
-// routes, so this still costs no demand and keeps no collector awake.
-const WATCHED = ["/", "/app.js", "/app.css"];
+// The cost is four GETs instead of four HEADs every five minutes — the four files whole
+// (`wc -c` them) — on a 1 Gbit LAN, against a whole class of silent staleness. None of them are /api/*
+// routes, so this still costs no demand and keeps no collector awake. wall.js is one of
+// the parts: every page loads it, and a change to it must reach the wall like any other
+// (check.py's static pass reds a page script whose list does not name it).
+const WATCHED = ["/", "/app.js", "/app.css", "/wall.js"];
 const pageParts = new Map();
 async function pollVersion() {
   let changed = false;
@@ -4061,7 +4064,7 @@ async function pollVersion() {
       pageParts.set(url, h);
     } catch { /* offline banner already covers this */ }
   }
-  // One hash over all three parts IS the page's identity, and it is what the build
+  // One hash over all four parts IS the page's identity, and it is what the build
   // marker prints — so "which version am I looking at" and "has it moved" are the
   // same number, answered from the same bytes, rather than two claims that can drift.
   pageHash = WATCHED.every((u) => pageParts.has(u))
@@ -4069,98 +4072,6 @@ async function pollVersion() {
   if (changed) location.reload();
   else if (lastHost) renderBuild(lastHost);
 }
-
-// ---------------------------------------------------------------- the wall marker
-//
-// The wall's kiosk URL carries `?wall=1`. Home has no idle timer — it IS the resting page
-// the others return to — but it is where the kiosk starts, so this is where the marker
-// gets stashed. sessionStorage, so it survives navigation to /agenda.html within that
-// tab and dies with the session; a desktop viewer never sets it and is never affected.
-//
-// Two readers: agenda.js's 60-minute return-home, on a page the wall navigates to from
-// here, and the wall's screen below — the one thing in this file that only the wall does.
-if (new URLSearchParams(location.search).get("wall") === "1") {
-  try { sessionStorage.setItem("wall", "1"); } catch { /* private mode: just skip */ }
-}
-function isWall() {
-  try { return sessionStorage.getItem("wall") === "1"; } catch { return false; }
-}
-
-// ---------------------------------------------------------------- the wall's screen
-//
-// The wall's box runs through the night, so the wall goes dark by the button at the rail's
-// foot and wakes at a touch (ADR-0062's amendment of 2026-11-11). The switch is a small
-// program on the wall's own box — kiosk-screen, on its loopback, which the page's
-// Content-Security-Policy admits by its port (container.nix) and which answers this page's
-// origin alone (architecture/wallbee, README «The wall»). Only the wall asks it: `isWall`
-// gates every line here, so no other viewer's browser is ever sent to its own loopback.
-//
-// ⭐ THE SCREEN'S POWER IS THE BOX'S TO SAY, never this page's to remember — the box wakes
-// its screen by itself at any input, whatever this page believes. `wallScreen` is its last
-// answer and nothing more:
-//   "on"   the button is offered.
-//   "off"  DARK: the cover is drawn, and the page stops asking the estate (shouldPoll) —
-//          a powered-down output does not set `document.hidden`, so nothing else would
-//          tell it. It goes on asking the box, which costs the estate nothing.
-//   null   no answer, an error, or a power the box could not read: the wall as it was
-//          before it had a button — lit as far as the page knows, asking, no button.
-//
-// `wallAsked` holds the estate's polls back until the box has answered once, or failed to:
-// a page that loads while the wall is dark — a new build, a browser that started again —
-// learns that before its first poll, not after it. Off the wall it is true from the start.
-const WALL_SCREEN = "http://127.0.0.1:8734/v1/screen";
-const WALL_SCREEN_EVERY_MS = 3_000;
-let wallScreen = null;
-let wallAsked = !isWall();
-
-function setWallScreen(power) {
-  const was = wallScreen;
-  wallScreen = power === "on" || power === "off" ? power : null;
-  $("screen-off")?.classList.toggle("hidden", wallScreen !== "on");
-  $("dark")?.classList.toggle("hidden", wallScreen !== "off");
-  // Waking must not show a minute of stale panel while an interval runs down.
-  if (was === "off" && wallScreen !== "off") resumePolls();
-}
-
-// One question or one switch, and the box's answer applied — its power as it read it back,
-// after a switch that failed too. No answer within the bound is no answer.
-async function askWallScreen(path = "", method = "GET") {
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 2_500);
-  try {
-    const r = await fetch(WALL_SCREEN + path, { method, cache: "no-store", signal: ctl.signal });
-    setWallScreen((await r.json()).power);
-  } catch {
-    setWallScreen(null);
-  } finally {
-    clearTimeout(timer);
-    if (!wallAsked) { wallAsked = true; resumePolls(); }
-  }
-}
-
-function wireWallScreen() {
-  if (!isWall()) return;
-  $("screen-off")?.addEventListener("click", () => askWallScreen("/off", "POST"));
-  // The cover takes the touch that wakes the wall, so that touch presses nothing under it,
-  // and asks for the screen in the same moment — the box's own wake (kiosk-screen-wake)
-  // needs a quiet second before it, this does not.
-  $("dark")?.addEventListener("pointerdown", () => askWallScreen("/on", "POST"));
-  askWallScreen();
-  setInterval(() => askWallScreen(), WALL_SCREEN_EVERY_MS);
-}
-
-// ---------------------------------------------------------------- the parked cursor
-//
-// The wall has no mouse: labwc draws a pointer at session start and, with nothing to
-// move it, it sits on the clock until someone touches the panel — and it is back after
-// every reboot. Hide it until a real mouse moves. `pointerType` is the whole trick:
-// touch events must NOT reveal it, or the first tap would restore it permanently.
-// (Compositor-side this wants labwc's HideCursor at startup; this covers the browser
-// surface, which on the kiosk is the entire screen.)
-document.documentElement.classList.add("nocursor");
-addEventListener("pointermove", (e) => {
-  if (e.pointerType === "mouse") document.documentElement.classList.remove("nocursor");
-}, { passive: true });
 
 // ---------------------------------------------------------------- asking, and not
 //
@@ -4171,10 +4082,11 @@ addEventListener("pointermove", (e) => {
 // GitHub read, nothing. Pausing here is the whole saving.
 //
 // TWO reasons to stop asking. `document.hidden` — a phone in a pocket, a backgrounded
-// desktop tab: instant, exact, and it needs no clock. And the wall's screen switched off
-// (the section above): powering an output down does NOT set `document.hidden` — the
-// compositor does it and the page has no idea — so the wall asks its own box, and a wall
-// that is dark asks the estate for nothing.
+// desktop tab: instant, exact, and it needs no clock. And the wall's screen switched off:
+// powering an output down does NOT set `document.hidden` — the compositor does it and the
+// page has no idea — so the wall asks its own box, and a wall that is dark asks the estate
+// for nothing. Both live in wall.js, which every page loads: `hubWall.mayAsk()` is the one
+// question every page's polls ask.
 //
 // ⭐ THE SECOND REASON IS THE SCREEN'S REAL STATE, NEVER A CLOCK. Until 2026-08-22 it was
 // a quiet window, 00:30–06:25 Berlin, the same two numbers hand-copied into wallpi's night
@@ -4186,11 +4098,12 @@ addEventListener("pointermove", (e) => {
 // /api/* routes, and it is how a merged PR reaches the wall unattended — a dark one too.
 
 function shouldPoll() {
-  return !document.hidden && wallAsked && wallScreen !== "off";
+  return hubWall.mayAsk();
 }
 
 // Back from not asking — a phone unlocked, the wall woken, the box's first answer in:
-// ask at once, instead of waiting out an interval that never started.
+// ask at once, instead of waiting out an interval that never started. (wall.js calls it
+// on the screen going dark too, when it asks nothing.)
 function resumePolls() {
   if (shouldPoll()) { pollHost(); pollOmada(); pollEstate(); }
 }
@@ -4234,7 +4147,7 @@ setInterval(() => {
 }, 1000);
 
 wireUpdatePress();
-wireWallScreen();
+hubWall.onChange(resumePolls);
 $("gpu-release")?.addEventListener("click", onReleaseTap);   // a <button>: Enter and Space are native
 drive(pollHost, 5_000);
 drive(pollOmada, 30_000);

@@ -5,7 +5,7 @@
 //
 // ALL time reasoning lives here, on purpose. The collector ships epochs and Todoist's
 // `due` string verbatim and does no timezone work at all, because only the page knows
-// Europe/Berlin — estate hosts (the wall Pi included) run UTC, so the browser's own zone
+// Europe/Berlin — estate hosts (the wall's box included) run UTC, so the browser's own zone
 // on the kiosk is UTC and every naive Date would render two hours wrong to the human
 // standing in front of it. That is the same rule app.js follows.
 "use strict";
@@ -433,7 +433,8 @@ async function closeTask(id, row) {
 // truth again: the task is gone — or it is a recurring one, back with its next date, or
 // something reopened it, and a row struck for good would hide both. In the due list a
 // closed task simply leaves; in a project's list a recurring one never does.
-// Counted in snapshots rather than seconds because the wall's clock is a Pi's.
+// Counted in snapshots rather than seconds: the wall's clock was a Pi's until 2026-11-11, and a
+// snapshot needs no clock at all.
 function settleClosed() {
   for (const [id, c] of closing) {
     if (!c || c.seen === snap.collected_at) continue;
@@ -494,8 +495,9 @@ function refreshBanner() {
 }
 
 // Same rule as app.js: watch every file this page is made of. Polling only the HTML
-// meant a change to agenda.js alone never reached the wall.
-const WATCHED = [location.pathname, "/agenda.js", "/app.css"];
+// meant a change to agenda.js alone never reached the wall. wall.js is one of them on
+// every page (check.py's static pass reds a list without it).
+const WATCHED = [location.pathname, "/agenda.js", "/app.css", "/wall.js"];
 const pageTags = new Map();
 async function pollVersion() {
   for (const url of WATCHED) {
@@ -509,44 +511,6 @@ async function pollVersion() {
   }
 }
 
-// ---------------------------------------------------------------- the wall comes home
-//
-// The kiosk's resting page is the home screen (Daniel: the estate dashboard is what the
-// wall is FOR). Any other page is something you walked up and opened, so after a long
-// idle the panel returns by itself rather than sitting on a stale agenda all evening.
-//
-// Gated on the wall, NOT on every viewer: a desktop tab that yanks itself back to home
-// after an hour is obnoxious. wallpi's kiosk URL carries `?wall=1`, stashed in
-// sessionStorage so it survives navigation between hub pages within that tab.
-const IDLE_HOME_MS = 60 * 60 * 1000;
-if (new URLSearchParams(location.search).get("wall") === "1") {
-  try { sessionStorage.setItem("wall", "1"); } catch { /* private mode: just skip */ }
-}
-let isWall = false;
-try { isWall = sessionStorage.getItem("wall") === "1"; } catch { isWall = false; }
-
-if (isWall) {
-  let idleTimer = null;
-  const goHome = () => { location.href = "/?wall=1"; };
-  const resetIdle = () => {
-    clearTimeout(idleTimer);
-    idleTimer = setTimeout(goHome, IDLE_HOME_MS);
-  };
-  for (const ev of ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"]) {
-    addEventListener(ev, resetIdle, { passive: true });
-  }
-  resetIdle();
-}
-
-// ---------------------------------------------------------------- the parked cursor
-// Same trick as app.js: labwc parks a pointer at session start and nothing moves it.
-// `pointerType` is the whole thing — touch must NOT reveal it, or the first tap on this
-// page would restore the cursor permanently.
-document.documentElement.classList.add("nocursor");
-addEventListener("pointermove", (e) => {
-  if (e.pointerType === "mouse") document.documentElement.classList.remove("nocursor");
-}, { passive: true });
-
 // ---------------------------------------------------------------- cadences
 //
 // ⭐⭐ This poll is the DEMAND SIGNAL for the whole agenda feed — the clearest case in
@@ -555,14 +519,19 @@ addEventListener("pointermove", (e) => {
 // it, so opening this page fetches the day in about a second, and closing it stops
 // every Google and Todoist call dead (hosts/msa2/{hub-demand,agenda-stats}.nix).
 //
-// Which means: DO NOT poll while hidden. A backgrounded tab would keep a calendar
-// collector running against two external APIs for a page nobody is looking at.
+// Which means: DO NOT poll while nobody can see it. A backgrounded tab, or the wall with
+// its screen switched off, would keep a calendar collector running against two external
+// APIs for a page nobody is looking at — `hubWall.mayAsk()` (wall.js) answers both, and
+// on the wall it waits for the box's first answer, so a page that loads dark asks nothing.
+const pollIfAsked = () => { if (hubWall.mayAsk()) pollAgenda(); };
 tickClock();
 setInterval(tickClock, 1000);
-pollAgenda(); pollVersion();
-setInterval(() => { if (!document.hidden) pollAgenda(); }, 60_000);
-// Coming back to the page refreshes it at once rather than up to a minute later.
-addEventListener("visibilitychange", () => { if (!document.hidden) pollAgenda(); });
+pollIfAsked(); pollVersion();
+setInterval(pollIfAsked, 60_000);
+// Coming back to the page, or the wall waking, refreshes it at once rather than up to a
+// minute later.
+addEventListener("visibilitychange", pollIfAsked);
+hubWall.onChange(pollIfAsked);
 // The window is rolling, so the layout ages even when the payload does not.
 setInterval(renderAll, 30_000);
 setInterval(pollVersion, 300_000);

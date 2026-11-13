@@ -2850,6 +2850,49 @@ def assert_rail(r):
     r.check("every rail destination exists", not missing, f"missing: {missing}")
 
 
+# ── the wall's part of every page, and this one needs no browser either ─────────
+#
+# ⭐ wall.js is the wall's whole part of a page — the marker, asking the wall's box for its
+# screen, the button and the cover, the hour's return home — and the one gate every page's
+# polls ask (`hubWall.mayAsk`). It works only where it is loaded: until 2026-11-13 the home
+# page alone asked the box, and the wall on any other page paged Daniel as a page that had
+# stopped ([[wall-page-silent-off-home]]). So, whatever pages exist in site/: each loads it
+# exactly once and before any other script — the page's own reads `hubWall` at load — and a
+# page script that reloads itself on a new build names it in its `WATCHED` list, or a change
+# to wall.js never reaches a wall parked on that page. A script with no list does not reload
+# itself; the hour's return home takes it to one that does.
+SCRIPT_RE = re.compile(r'<script\s+src="([^"]+)"\s*>\s*</script>')
+WATCHED_RE = re.compile(r'\bWATCHED\s*=\s*\[([^\]]*)\]')
+
+
+def assert_wall(r):
+    site = os.path.abspath(preview.SITE)
+    r.check("wall.js exists", os.path.exists(os.path.join(site, "wall.js")))
+    pages = sorted(n for n in os.listdir(site) if n.endswith(".html"))
+    unloaded, late, unwatched = [], [], []
+    for name in pages:
+        with open(os.path.join(site, name)) as fh:
+            srcs = SCRIPT_RE.findall(fh.read())
+        if srcs.count("wall.js") != 1:
+            unloaded.append(name)
+            continue
+        if srcs[0] != "wall.js":
+            late.append(name)
+        for src in srcs[1:]:
+            try:
+                with open(os.path.join(site, src)) as fh:
+                    m = WATCHED_RE.search(fh.read())
+            except OSError as err:
+                unwatched.append(f"{src} unread: {err.strerror}")
+                continue
+            if m and '"/wall.js"' not in m.group(1):
+                unwatched.append(src)
+    r.check("every page loads wall.js once", not unloaded,
+            f"missing or twice: {', '.join(unloaded)}" if unloaded else f"{len(pages)} pages")
+    r.check("wall.js loads before the page's own script", not late, f"after: {', '.join(late)}")
+    r.check("every page's reload list names wall.js", not unwatched, f"not named: {', '.join(unwatched)}")
+
+
 def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -3380,11 +3423,13 @@ def run_static() -> int:
     Whether chromium belongs in the forge gate is [[hub-render-gate]]'s call to make
     (it costs nixci's serial slots). The rail comparison has no such cost and catches a
     class that has already drifted twice, so it runs in the gate today
-    (checks.hub-rail-in-step) and here as part of the suite.
+    (checks.hub-rail-in-step) and here as part of the suite — and so does the wall's part
+    of every page, whose miss paged Daniel.
     """
     print("  static   (no browser)")
     r = Result()
     assert_rail(r)
+    assert_wall(r)
     return r.failed
 
 

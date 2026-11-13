@@ -349,8 +349,8 @@ class Cam {
 // streams only while its button is on and the page is shown. This browser remembers which were left
 // on, and every camera is off when it remembers none; a print's still on the home page opens the page
 // with its camera on (`?cam=<name>`, several allowed) and the others as remembered (Daniel, 2026-10-24:
-// "2. ok"). The wall's browser keeps its profile in RAM (architecture/wallpi modules/kiosk.nix), so the
-// wall forgets at every boot.
+// "2. ok"). The wall's browser keeps its profile in RAM, under `$XDG_RUNTIME_DIR` (architecture/wallbee
+// modules/kiosk/scripts.nix, kiosk-browser), so the wall forgets at every boot.
 //
 // ⭐ THE MOVING PICTURE ON TOP (Daniel, after session #9's page: "reverse the sorting with the h2 on top
 // (because its better quality)", and "1. agree" to the rule): video above pictures, otherwise by name —
@@ -411,15 +411,16 @@ async function boot() {
     bar.append(cam.button);
     return cam;
   });
-  // What the bar says is what plays: a camera that is off is never asked for, and a hidden page lets
-  // every camera go — the hub's rule (README §demand).
+  // What the bar says is what plays: a camera that is off is never asked for, and a page nobody can
+  // see lets every camera go — a hidden tab, or the wall with its screen switched off (wall.js,
+  // `hubWall.mayAsk()`) — the hub's rule (README §demand).
   const follow = () => {
     for (const cam of cams) {
       const lit = on.has(cam.cam.name);
       cam.button.classList.toggle("current", lit);
       cam.button.setAttribute("aria-pressed", String(lit));
       cam.fig.hidden = !lit;
-      if (lit && !document.hidden) cam.start();
+      if (lit && hubWall.mayAsk()) cam.start();
       else cam.stop();
     }
     note.textContent = !cams.length ? "no cameras" : on.size ? "" : "every camera is off — turn one on above";
@@ -434,42 +435,8 @@ async function boot() {
     follow();
   });
   document.addEventListener("visibilitychange", follow);
+  hubWall.onChange(follow);
   follow();
 }
-
-// ---------------------------------------------------------------- the wall comes home
-//
-// The kiosk's resting page is the home screen, as for the agenda and the board, and here an idle page
-// costs more than a stale view: a camera left on would stream all evening — the H2D decoded on the
-// wall's Pi, its print's still waiting, a seat watching it nudged at every hand-over. So an hour without
-// a touch takes the wall home, which lets the cameras go. Gated on the wall alone: wallpi's kiosk URL
-// carries `?wall=1`, stashed in sessionStorage so it survives navigation between hub pages.
-const IDLE_HOME_MS = 60 * 60 * 1000;
-if (params.get("wall") === "1") {
-  try { sessionStorage.setItem("wall", "1"); } catch { /* private mode: just skip */ }
-}
-let isWall = false;
-try { isWall = sessionStorage.getItem("wall") === "1"; } catch { isWall = false; }
-
-if (isWall) {
-  let idleTimer = null;
-  const goHome = () => { location.href = "/?wall=1"; };
-  const resetIdle = () => {
-    clearTimeout(idleTimer);
-    idleTimer = setTimeout(goHome, IDLE_HOME_MS);
-  };
-  for (const ev of ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"]) {
-    addEventListener(ev, resetIdle, { passive: true });
-  }
-  resetIdle();
-}
-
-// ---------------------------------------------------------------- the parked cursor
-// Same trick as app.js: labwc parks a pointer at session start and nothing moves it. `pointerType`
-// is the whole thing — touch must NOT reveal it, or the first tap would bring it back for good.
-document.documentElement.classList.add("nocursor");
-addEventListener("pointermove", e => {
-  if (e.pointerType === "mouse") document.documentElement.classList.remove("nocursor");
-}, { passive: true });
 
 boot();
