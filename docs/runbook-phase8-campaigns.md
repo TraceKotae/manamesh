@@ -81,7 +81,7 @@ stub):
 | `.gitattributes` | append `recordings/** filter=lfs diff=lfs merge=lfs -text` (audio lands OUTSIDE `vault/`; transcripts are plain git text). |
 | `.gitlab-ci.yml` | replace the dead S3/Garage one with the include-stub (header of `ci/recording-pipeline.yml` shows the exact shape) + the per-repo variables below. |
 | quartz | drop the submodule (`.gitmodules` + gitlink) — the publish stage fresh-clones Quartz v4.5.2; KEEP `quartz.config.ts` and `quartz-plugins/` as plain files. |
-| `prompts/` | ensure present (avernus/pirates carry their own with the player→character mapping; minutes uses the tool image's default meeting prompt). |
+| `prompts/` | ensure present (avernus/pirates carry their own with the player→character mapping; minutes uses the tool image's default meeting prompt). Read by nothing since the agentic notes (ADR-0038): the live rosters are obsidianai's — `docs/dnd-pipeline/README.md`, «Operating notes». |
 
 **Per-repo variables** (set once in each stub; campaign repos never need
 touching again):

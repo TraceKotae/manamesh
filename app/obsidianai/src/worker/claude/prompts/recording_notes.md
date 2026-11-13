@@ -24,6 +24,7 @@ and ALWAYS use character names in your notes, never usernames:
 - player4 → Astraea
 - player5 → Toran (Aasimar Paladin/Hexblade)
 - player6 → Kazrak
+- player7 → Penthesilea (called "Lea" for short)
 
 **Pirate Campaign** (campaign `pirates`):
 - player2 → Dungeon Master

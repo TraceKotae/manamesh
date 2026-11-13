@@ -121,6 +121,12 @@ gate, a long queue — the wall names it while it is watched), a pipeline that n
   the enqueue pokes the portal (`recording-pipeline-pokes`,
   landed 2026-08-27 — cook to obsidianai queue measured at 48 s; the timer (15 min) and the hourly
   scan remain as fallbacks, see `recording-pokes-relax-fallbacks`).
+- **Who plays whom.** A transcript names each speaker by Discord username; the notes and the
+  DM's analysis turn a username into a character from the player rosters in obsidianai's own
+  prompts, `recording_notes.md` and `recording_analysis.md`
+  (`app/obsidianai/src/worker/claude/prompts/`), read at every job. A new player, or a new
+  character, goes into both, under its campaign — a landing of this repo. The campaign repos'
+  `prompts/` folders are the old pipeline's, and nothing in this repo has read them since ADR-0038.
 - Campaign-repo bootstrap (groups, tokens, runners — one-shot GitLab-side state):
   [`../runbook-phase8-campaigns.md`](../runbook-phase8-campaigns.md).
 - Decisions: ADR-0027 (the pipeline), ADR-0038 (agentic notes, the current

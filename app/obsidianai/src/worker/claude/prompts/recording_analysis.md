@@ -63,6 +63,7 @@ State at the top of Document 1 which format this transcript uses:
 - player1 = Dungeon Master · player2 = Holly (Firbolg Wild Magic Sorcerer/Warlock)
 - player3 = Krakkan Tukktun (Kenku Ranger) · player4 = Astraea
 - player5 = Toran (Aasimar Paladin/Hexblade) · player6 = Kazrak
+- player7 = Penthesilea (called "Lea" for short)
 
 **Pirate Campaign** (DM: player2; player1 plays **Snap**):
 - player2 = Dungeon Master · player1 = Snap · player4 = Hokulani
