@@ -49,16 +49,35 @@ reads exactly like a broken setup but is not. Just run it again and touch the ke
   writing. In this repo the gate checks it too; in the box repos nothing does, and a
   wrong-recipient encryption only fails when that box activates.
 
-**The forge and GitLab.** Each station holds its own tokens (`glab-workstation-<host>`, scopes
-`api` + `write_repository`), and git routes by remote host through
-`!glab auth git-credential`. `glab` itself defaults to one host, so inside a clone of another
-one, set it once per clone:
+**The forge and GitLab.** Each station holds its own login on each GitLab, and git routes by
+remote host through `!glab auth git-credential`. nixmain logs in to the forge with a token,
+`glab-workstation-nixmain` (`api` + `write_repository`), kept in the keyring, and to msa2's
+GitLab with glab's web login (OAuth, through the `manamesh glab CLI` app that
+`hosts/msa2/gitlab-users.nix` declares): a two-hour access token that glab renews with a
+refresh token kept in `~/.config/glab-cli/config.yml`. The keyring and that folder both live in
+the store. It stays OAuth (Daniel, 2026-11-13). nixsurfer holds a token on each GitLab. `glab`
+itself defaults to one host, so inside a clone of another one, set it once per clone:
 
 ```sh
 glab config set host forge.manamesh.org     # writes THIS clone's .git/glab-cli/config.yml
 ```
 
 It is per-clone and lives inside `.git`, so a fresh clone needs it again.
+
+**Checking how git logs in** is reading its helpers, `git config --get-regexp '^credential'`,
+and `glab auth status`, which masks the token. Never `git credential fill`: what it prints is
+the credential itself, and since git 2.41 an OAuth login answers with an
+`oauth_refresh_token=` line beside `password=`, so a filter on `password=` lets the refresh
+token through — how one reached a session's transcript on 2026-11-13
+(glab-refresh-token-leak).
+
+**A login that reaches a transcript is rotated.** A token is revoked and a new one minted.
+nixmain's web login to msa2's GitLab rotates with one renewal: that GitLab revokes a refresh
+token in the same second it issues the next, and glab renews at its first call after the
+`oauth2_expiry_date` in its config. The proof is a replay of the old value — kept in the
+session's RAM scratch folder, never printed — answered `400 invalid_grant`. To end every glab
+web login of the account at once instead, revoke `manamesh glab CLI` under Applications →
+Authorized applications; glab then needs its web login again.
 
 **SSH.** `root@msa2|nas|kopia`; `daniel@nixci|forgebee|wallbee|buildpi|probepi` — all answer
 from either station.
@@ -230,7 +249,9 @@ host key was one until 2026-10-01; it left with ADR-0009's amendment of that day
    (this repo's ADR-0022, the mesh auto-reconcile — not nixsurfer's ADR-0022 above; the two
    repos number independently).
 2. Delete its key line from `modules/base.nix` and from each standalone box's repo.
-3. Revoke its two forge tokens on each GitLab.
+3. Revoke its logins on both GitLabs: a token under Access tokens, a glab web login (nixmain's
+   on msa2's GitLab) by revoking `manamesh glab CLI` under Applications → Authorized
+   applications.
 4. If it held a GitHub CLI token — nixsurfer does, and nixmain has one too — revoke the GitHub
    CLI grant at github.com → Settings → Applications → Authorized OAuth Apps. The grant covers
    every machine at once, so log the surviving station's `gh` back in afterwards (on nixsurfer
