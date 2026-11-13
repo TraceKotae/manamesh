@@ -1412,63 +1412,6 @@ def assert_nodes(m, r, scenario):
     r.check("motion: reduced motion is actually still", not running, str(running))
 
 
-def assert_piround(m, r):
-    """The Pi round draws as four contract lanes ([[pi-lane-progress-visibility]]).
-
-    `assert_jobs` proves the contract stayed generic; this proves the estate's first
-    real producer maps onto it correctly — a different question, and the one that
-    catches a stage/act table that drifts from `hoststats.pi_round_jobs`.
-
-    Every check is deterministic: states and hosts are read out of the DOM, and the
-    two motion-dependent reads (`indet`, arc offsets) are the same existence-shaped
-    questions `assert_jobs` uses under forced reduced motion.
-    """
-    rows = {row["host"]: row for row in (m.get("nodes") or {}).get("rows") or []}
-    want = ["buildpi", "forgepi", "wallpi", "watchpi"]
-    missing = [h for h in want if h not in rows]
-    r.check("piround: every box drew a lane", not missing, f"missing {missing}")
-    if missing:
-        return
-
-    # ⭐ The assertion that pays for the scenario. These are the ONLY lanes on the
-    # wall naming a box that is not msa2, and filing them under the relay is exactly
-    # the bug ADR-0081 exists to prevent — invisible once it happens.
-    r.check("piround: each lane names its own Pi, not msa2",
-            all(rows[h]["host"] == h for h in want),
-            str({h: rows[h]["host"] for h in want}))
-
-    # Six stations, always — the walk's shape does not vary with how far it got.
-    widths = {h: len(rows[h]["arcs"]) for h in want}
-    r.check("piround: every box walks the same six stations",
-            set(widths.values()) == {6}, str(widths))
-
-    # ⭐ `downloading` ORBITS. There is no per-box byte source (harmonia publishes
-    # request counts with no bytes, no store path, no client — measured 2026-08-25)
-    # and no median to norm against, so an invented fraction would be the wall
-    # guessing. Honest ignorance is rule 5 of the bar law.
-    r.check("piround: a downloading box orbits rather than inventing a fraction",
-            rows["buildpi"]["indet"][3] is True, "it filled instead")
-
-    # The true terminal green: booted the new system AND the trial stuck. Every
-    # station done means no arc is left open anywhere on the row.
-    r.check("piround: a committed box has walked every station",
-            rows["forgepi"]["walked"] and not any(rows["forgepi"]["indet"]),
-            str(rows["forgepi"]["indet"]))
-
-    # ⭐ wallpi is switched off BY DESIGN. A dark box is deferred, never a fault —
-    # if this ever reds, the wall has started paging for a box behaving correctly.
-    dark = rows["wallpi"]
-    r.check("piround: a dark box does not redden its lane",
-            "bad" not in dark["cls"], dark["cls"])
-    r.check("piround: a dark box parks rather than orbiting",
-            dark["indet"][3] is False, "it is animating")
-
-    # …and the red that did not exist before the reboot round landed: tryboot's own
-    # revert of a trial that never came up healthy.
-    r.check("piround: a reverted box reds its lane",
-            "bad" in rows["watchpi"]["cls"], rows["watchpi"]["cls"])
-
-
 def assert_jobs(m, r):
     """The job contract stayed GENERIC (ADR-0081).
 
@@ -1766,8 +1709,8 @@ def assert_ends(m, r):
     """How the producers behind hoststats end ([[hoststats-finished-work]]): the fixture is
     the COLLECTOR's own output for queues the harness builds (preview.scenario_ends), so each
     check here reads producer and page together — obsidianai's messages through the builder
-    this page still carries for them, the speech portal and the Pi round through the contract
-    with no code of their own.
+    this page still carries for them, the speech portal through the contract with no code of
+    its own.
 
     Settled DOM only, like `laps`: what must be gone ended 200 s before the fixture was built.
     """
@@ -1775,21 +1718,19 @@ def assert_ends(m, r):
     order = [row["job"] for row in n.get("rows") or []]
     rows = {}
     for row in n.get("rows") or []:
-        rows.setdefault(f'{row["host"]} · {row["job"]}' if row["job"].startswith("pi round")
-                        else row["job"], row)
+        rows.setdefault(row["job"], row)
     green = ["oai · Guitar practice plan", "tts · ephemeral · higgs"]
     red = ["oai · Weekend trip", "oai · Tax return", "oai · briefing", "tts · audiobook · kokoro"]
-    pis = [f"{box} · pi round · 8826dec2" for box in ("buildpi", "forgepi", "wallpi", "watchpi")]
-    missing = [j for j in green + red + pis if j not in rows]
+    missing = [j for j in green + red if j not in rows]
     r.check("ends: every lane inside its three minutes drew", not missing, f"missing {missing}")
     gone = [j for j in ("oai · Old chat", "tts · briefing · higgs") if j in rows]
     r.check("ends: work that ended more than three minutes ago draws nothing, though it is "
             "still on the wire", not gone, f"still drawn: {gone}")
     if missing:
         return
-    cls = {j: rows[j]["cls"].split() for j in green + red + pis}
+    cls = {j: rows[j]["cls"].split() for j in green + red}
     r.check("ends: what passed holds green and what failed holds red",
-            all("done" in cls[j] for j in green + pis) and all("bad" in cls[j] for j in red),
+            all("done" in cls[j] for j in green) and all("bad" in cls[j] for j in red),
             str({j: " ".join(c) for j, c in cls.items()}))
 
     # -- obsidianai: the message's own walk, completed where it stood
@@ -1833,11 +1774,6 @@ def assert_ends(m, r):
             and broke["names"] == ["queue", "render"] and broke["st"] == ["ok", "bad"]
             and broke["note"].startswith("render failed · "),
             f"{done['names']} {done['st']} / {broke['names']} {broke['st']} {broke['note']!r}")
-    r.check("ends: the Pi round holds as one set after its verdict, each lane on its own box",
-            all(rows[j]["host"] == j.split(" · ")[0] and rows[j]["st"] == ["ok"] * 6
-                and rows[j]["note"].startswith("✓ committed · ") for j in pis)
-            and len({rows[j]["note"] for j in pis}) == 1,
-            str({j: (rows[j]["host"], rows[j]["note"]) for j in pis}))
     # -- recordings ([[recording-finished-work]]): recording-stats' own snapshot of a GitLab
     #    the harness answers, relayed by hoststats — through the two builders this page
     #    still carries for a session and its track strip.
@@ -1896,7 +1832,7 @@ def assert_ends(m, r):
     r.check("ends: a session's finished track draws no whisper lane of its own", not twice,
             f"drawn twice: {twice}")
     r.check("ends: the header counts running and done apart",
-            n.get("count") == "2 running · 15 done", repr(n.get("count")))
+            n.get("count") == "2 running · 11 done", repr(n.get("count")))
 
 
 def assert_whisperlast(m, r, drawn):
@@ -2222,12 +2158,13 @@ def assert_valley(m, r):
         deep = [c["name"] for c in lad if c["y"] == levels[-1]]
         r.check("valley: the wall's own blind window is the deepest step alone",
                 deep == ["REBOOT"], str(deep))
+        # One node on the floor for each station that takes the services down, read from the
+        # press's own ladder: a count typed here went stale when round 2's stations left it.
+        down = sum(1 for a in preview.press_module().LADDER
+                   if a.get("down") and not a.get("blind"))
         floor = [c for c in lad if c["y"] == levels[1]]
-        r.check("valley: the floor is flat and nine wide", len(floor) == 8,
-                f"{len(floor)} on the floor + REBOOT = {len(floor) + 1}")
-    r.check("valley: a legitimately skipped station is neither done nor running",
-            sorted(c["name"] for c in lad if c["st"] == "skip") == ["forge", "wallpi"],
-            str([c["name"] for c in lad if c["st"] == "skip"]))
+        r.check("valley: the floor is flat, one node per station that takes the services down",
+                len(floor) == down, f"{len(floor)} on the floor, {down} such stations")
 
 
 def _band(m):
@@ -2309,8 +2246,14 @@ def assert_press_held(m, r):
             repr(b.get("station")))
     r.check("held: nothing is lit", _lit(m) == [], str(_lit(m)))
     r.check("held: the receipt is cut to its sentence",
-            b.get("now") == "round 1 green — x86 landed, estate green", repr(b.get("now")))
-    r.check("held: next is the Pi round's lanes", "Pi round" in b.get("next", ""), repr(b.get("next")))
+            b.get("now") == "landed, estate green", repr(b.get("now")))
+    r.check("held: nothing is said to come next", "the run is over" in b.get("next", ""),
+            repr(b.get("next")))
+    # 6-bar is passed without working when no moved service declares a landing bar — the
+    # one station a green run legitimately skips, and the third state is neither done nor lit.
+    skipped = [c["name"] for c in (n.get("ladder") or []) if c["st"] == "skip"]
+    r.check("held: a legitimately skipped station is neither done nor running",
+            skipped == ["bar"], str(skipped))
 
 
 def assert_press_held_red(m, r):
@@ -2665,7 +2608,6 @@ PLAN = {
     "gpuidle": (assert_gpuidle, False),
     "gpuhot": (assert_gpuhot, False),
     "imagegen": (assert_imagegen, "release"),
-    "piround": (assert_piround, False),
     "stormgroup": (assert_stormgroup, False),
     "updatestale": (lambda m, r: assert_stale(m, r, "warn"), True),
     "updateoverdue": (lambda m, r: assert_stale(m, r, "bad"), False),

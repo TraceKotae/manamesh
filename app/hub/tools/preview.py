@@ -734,57 +734,6 @@ def scenario_pressclose(fx):
     return fx
 
 
-def scenario_piround(fx):
-    """The Pi round mid-walk ([[pi-lane-progress-visibility]]) — the job contract's
-    first producer, and the only lanes on the wall that name a box other than msa2.
-
-    These are ordinary contract records: hoststats maps round 2's ONE stage per box
-    onto the six-station spine (`hoststats.pi_round_jobs`, unit-tested there), and
-    nothing in app.js knows what a Pi round is. What this scenario is for is the
-    WALL — four boxes at once, covering every act state the mapping can produce:
-
-      buildpi  downloading — `on` with no numerator, so it ORBITS. There is no
-               per-box byte source to fill it: harmonia publishes request counts
-               with no bytes, no store path and no client (measured 2026-08-25),
-               and a norm would need a median the press does not keep.
-      forgepi  committed — the walk complete. The true terminal green: booted the
-               new system AND the tryboot trial stuck.
-      wallpi   dark — off by design, so the station PARKS rather than reddening.
-               The one state that must never take colour.
-      watchpi  reverted — tryboot's own revert of a failed trial, the red that did
-               not exist before the reboot round landed.
-
-    Absent here on purpose: a healed round. Once every box is on the tip the
-    producer emits nothing at all, so the board is empty — which is `idle`.
-    """
-    host = fx["host"]
-    now = _now()
-
-    def walk(lit, st, since=None):
-        acts = []
-        for i, name in enumerate(("merged", "built", "served", "downloaded",
-                                  "booted", "committed")):
-            a = {"name": name,
-                 "st": "done" if i < lit else "wait" if i > lit else st}
-            if i == lit and since is not None:
-                a["since"] = since
-            acts.append(a)
-        return acts
-
-    host["jobs"] = [
-        {"id": "pi-round/buildpi/x", "host": "buildpi", "label": "pi round · 8826dec2",
-         "acts": walk(3, "on", now - 74)},
-        {"id": "pi-round/forgepi/x", "host": "forgepi", "label": "pi round · 8826dec2",
-         "acts": walk(6, "done")},
-        {"id": "pi-round/wallpi/x", "host": "wallpi", "label": "pi round · 8826dec2",
-         "acts": walk(3, "wait"), "note": "dark since 16:41Z — off by design"},
-        {"id": "pi-round/watchpi/x", "host": "watchpi", "label": "pi round · 8826dec2",
-         "acts": walk(4, "bad", now - 320),
-         "note": "rebooted onto the old system — tryboot reverted the trial"}]
-    _pull_timer(host)
-    return fx
-
-
 def scenario_bots(fx):
     """obsidianai's bots ([[obsidianai-wall-card]]): differing stage walks —
     a voice message mid-transcription (reply waiting), a voice reply being
@@ -1395,8 +1344,6 @@ def scenario_ends(fx):
       tts · ephemeral · higgs          a render done 60 s ago: its lane, stations ticked
       tts · audiobook · kokoro         a render that failed 45 s ago: red at `render`
       tts · briefing · higgs           done 200 s ago: nothing
-      pi round · 8826dec2 (×4)         a round whose verdict came 60 s ago: the committed
-                                       set, each on its own box, "✓ committed"
 
     ...and how a RECORDING ends ([[recording-finished-work]]), from recording-stats' own
     `snapshot()` over a GitLab this harness answers (`_ends_recordings`):
@@ -1525,13 +1472,7 @@ def scenario_ends(fx):
     assert over == {"c-old:m5"}, f"the over-age message is not on the wire: {over}"
     assert [j["id"] for j in tts if j.get("ended") == now - 200] == ["tts/cccc3333"], tts
 
-    # -- the Pi round, concluded green a minute ago: the committed set holds together.
-    press = {"pi_round": {"started": _iso(now - 2400), "updated": _iso(now - 60),
-                          "verdict": "green",
-                          "boxes": {box: {"stage": "committed", "tip": "8826dec2" + "0" * 32,
-                                          "note": "booted into its new system"}
-                                    for box in ("buildpi", "forgepi", "wallpi", "watchpi")}}}
-    host["jobs"] = hs.pi_round_jobs(press, {}, {}, now=now) + tts
+    host["jobs"] = tts
 
     host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
                       "quarantined": None}
@@ -1856,14 +1797,12 @@ REEL_DETAIL = {
     "3-gate": "manamesh running",
     "4-merge": "landed 29c95495, deploy advanced",
     "4-staged": "waiting for kopia on 29c95495",
-    "4-siblings": "nixci merged; the Pi repos held for round 2",
-    "4-note": "the press's note went to forgepi, nixci at 22:14:02Z — the ladder waits until 22:30:02Z",
+    "4-siblings": "nixci merged",
+    "4-note": "the press's note went to nixci at 22:14:02Z — the ladder waits until 22:30:02Z",
     "4-mesh": "NetBird's management answered (HTTP 401) — the ladder starts",
-    "5.1-wallpi": "no wave — wallpi's MR waits for the Pi round",
     "5.2-stop-pods": "stopping 26 service units",
     "5.3-ntfy-backup": "ntfy backed up",
     "5.4-backup-all": "starting kopia-backup-nextcloud (6/10, 20-s stagger)",
-    "5.5-forgepi": "no wave — forgepi's MR waits for the Pi round",
     "5.6-nas": "nas rebooting",
     "5.7-kopia": "kopia rebooting",
     "5.8-reboot": "msa2 rebooting",
@@ -1896,14 +1835,14 @@ def press_ladder():
 
 def press_record(point, verdict=None, started_ago=26 * 60, ended=None, k=None, n=None):
     """A press's record as its run writes it, standing at `point`: the walk through the press's
-    own walk_acts, so a fixture cannot draw a state the run could not. The no-wave stations are
-    passed as the run passes them, and 6-bar too unless the run stands at it."""
+    own walk_acts, so a fixture cannot draw a state the run could not. 6-bar is passed as the run
+    passes it when no moved service declares a landing bar, unless the run stands at it."""
     press = press_module()
     stamp = _iso(_now())
     walk = [dict(a, st="wait") for a in press.LADDER]
     points = {}
     for sid, detail in press_ladder():
-        skip = sid in ("5.1-wallpi", "5.5-forgepi") or (sid == "6-bar" and point != "6-bar")
+        skip = sid == "6-bar" and point != "6-bar"
         walk = press.walk_acts(walk, sid, stamp, skip=skip)
         points[sid] = detail
         if sid == point:
@@ -1914,7 +1853,7 @@ def press_record(point, verdict=None, started_ago=26 * 60, ended=None, k=None, n
         walk = press.walk_acts(walk, point, stamp, verdict=verdict)
     return {"started": _iso(_now() - started_ago), "updated": stamp, "point": point,
             "points": points, "verdict": verdict, "detail": points[point], "mr": PRESS_MR,
-            "pi_round": None, "acts": walk, "ended": ended}
+            "acts": walk, "ended": ended}
 
 
 REEL_IDLE = 6                # beats with NO press: the band folds away and back
@@ -2040,15 +1979,15 @@ def _reel_omada(omada, beat):
 
 
 def scenario_press(fx):
-    """The press mid-wave — the VALLEY at its floor, with both skips behind it.
+    """The press mid-wave — the VALLEY at its floor.
 
     The ladder is the panel's headline shape and until this existed no static
     scenario could show it: `reel` walks past it on a wall clock, which is exactly
     the wrong thing to hang an assertion on (18 beats of 24 have a band, so a gate
     keyed on `reel` would pass three runs in four). This pins the run at 5.6-nas —
-    services down, so the rail sits on the flat floor; 5.1-wallpi and 5.5-forgepi
-    legitimately skipped behind it; and 5.8-reboot still ahead at the valley's
-    deepest step. All three levels and every station state on one screen.
+    services down, so the rail sits on the flat floor, and 5.8-reboot still ahead at
+    the valley's deepest step. All three levels on one screen; the skipped state is
+    `presshold`'s, where a green run passes 6-bar.
     """
     host = fx.get("host") or {}
     host.setdefault("units", {})["update_press"] = "active"
@@ -2089,14 +2028,11 @@ def _press_scene(fx, rec, degraded=None):
 
 def scenario_presshold(fx):
     """The band's three minutes after a green verdict: 6-done with its whole receipt as the run
-    writes it, one minute old, round 2 already in its own lanes."""
+    writes it, one minute old, nothing after it."""
     rec = press_record("6-done", verdict="green", ended=_now() - 60)
-    rec["detail"] = ("round 1 green — x86 landed, estate green. gitlab: msa2 19.4.3 → 19.5.1. "
+    rec["detail"] = ("landed, estate green. gitlab: msa2 19.4.3 → 19.5.1. "
                      "recipes: sidecar current (0.81.2); nginx current (1.31.8-alpine). "
-                     "siblings: nixci merged 7e96c1f9; wallpi gated")
-    rec["pi_round"] = {"started": _iso(_now() - 50), "updated": _iso(_now() - 5),
-                       "point": "7-pi-merge", "points": {}, "verdict": None, "detail": "",
-                       "boxes": {}}
+                     "siblings: nixci merged 7e96c1f9")
     return _press_scene(fx, rec)
 
 
@@ -2431,7 +2367,7 @@ SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "lapshot": scenario_lapshot, "ends": scenario_ends,
              "load": scenario_load, "loadrun": scenario_loadrun,
              "kestra": scenario_kestra,
-             "jobs": scenario_jobs, "piround": scenario_piround,
+             "jobs": scenario_jobs,
              "ttslanes": scenario_ttslanes, "speak": scenario_speak,
              "twoanswers": scenario_twoanswers,
              "netbird": scenario_netbird, "print": scenario_print, "cams": scenario_cams,

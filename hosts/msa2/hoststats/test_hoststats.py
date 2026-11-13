@@ -559,11 +559,11 @@ class TestPiHealth(unittest.TestCase):
             for k in ("committed_system", "commit_pending", "booted_via_tryboot"):
                 self.assertIn(k, got["wallpi"]); self.assertIsNone(got["wallpi"][k])
 
-    def test_self_reboot_facts_are_relayed_by_name_for_round_two(self):
-        # [[press-pi-round-reboot-stages]]: the press's round 2 reads `self_reboot`
-        # (the box's promise) and `tried_systems` (its one-try marker) from THIS relay
-        # — a box without the module (every Pi until sessions 3/5) relays null, never
-        # a ghost, and null reads as "not promised" there.
+    def test_self_reboot_facts_are_relayed_by_name(self):
+        # [[press-pi-round-reboot-stages]]: `self_reboot` (the box's promise) and
+        # `tried_systems` (its one-try marker) ride THIS relay — the press's round 2 read
+        # them until it retired ([[pi-consolidation]] #11) — and a box without the module
+        # relays null, never a ghost.
         facts = dict(self.FACTS, self_reboot=True,
                      tried_systems=["/nix/store/bbb-nixos-system-wallpi-26.05.20260820.5880666"])
         with tempfile.TemporaryDirectory() as d:
@@ -592,9 +592,8 @@ class TestPiHealth(unittest.TestCase):
 
 class TestUpdatePressState(unittest.TestCase):
     """The press-state relay is a WHITELIST: a field the run writes reaches the wall
-    only if it is named here — so the round-2 object ([[press-arch-round-split]])
-    must be, and the run's top-level shape must stay exactly what pressBusy() reads
-    (a point with no verdict = a press in flight)."""
+    only if it is named here, and the run's top-level shape must stay exactly what
+    pressBusy() reads (a point with no verdict = a press in flight)."""
 
     def _relay(self, payload):
         with tempfile.TemporaryDirectory() as d:
@@ -603,14 +602,17 @@ class TestUpdatePressState(unittest.TestCase):
             with mock.patch.object(hs, "UPDATE_PRESS_STATE", path):
                 return hs.update_press_state()
 
-    def test_round_two_rides_the_relay_and_round_one_verdict_stands(self):
+    def test_a_retired_round_two_object_stays_off_the_relay(self):
+        # A record from before round 2 retired ([[pi-consolidation]] #11) still carries
+        # `pi_round`; nothing on the wall reads it any more, so the whitelist leaves it out
+        # and the run's own verdict stands.
         got = self._relay({"point": "6-done", "verdict": "green", "points": {"6-done": "ok"},
                            "pi_round": {"point": "7-pi-lane", "verdict": None,
                                         "boxes": {"wallpi": {"stage": "downloading"}}},
-                           "siblings": {"wallpi": {"gate": {"token_file": "/run/secrets/x"}}},
+                           "siblings": {"nixci": {"gate": {"token_file": "/run/secrets/x"}}},
                            "landed": "abc"})
         self.assertEqual((got["point"], got["verdict"]), ("6-done", "green"))
-        self.assertEqual(got["pi_round"]["boxes"]["wallpi"]["stage"], "downloading")
+        self.assertNotIn("pi_round", got)
         self.assertNotIn("siblings", got)
         self.assertNotIn("landed", got)
 
@@ -625,11 +627,6 @@ class TestUpdatePressState(unittest.TestCase):
         got = self._relay({"point": "6-done", "verdict": "green"})
         self.assertIsNone(got["acts"])
         self.assertIsNone(got["ended"])
-
-    def test_a_run_without_a_round_relays_null_not_absence(self):
-        got = self._relay({"point": "2-resolve", "verdict": None})
-        self.assertIn("pi_round", got)
-        self.assertIsNone(got["pi_round"])
 
     def test_absent_or_broken_file_is_none(self):
         with mock.patch.object(hs, "UPDATE_PRESS_STATE", "/nonexistent/state.json"):

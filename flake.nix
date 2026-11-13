@@ -1213,14 +1213,8 @@
           let pkgs = nixpkgs.legacyPackages.x86_64-linux;
           in pkgs.runCommand "hub-collector-tests"
             { env.PYTHONDONTWRITEBYTECODE = "1";
-              # hoststats' Pi-round table must cover every stage the PRESS can emit,
-              # and the guard scans the producer rather than a hand-kept list — so it
-              # needs the producer in the sandbox, the same way omada-stats gets its
-              # module below. Absent, the guard FAILS rather than skipping: a check
-              # that cannot look has not passed.
-              env.UPDATE_PRESS_SRC = "${./hosts/msa2/update-press/update-press.py}";
               # hoststats reads the card queue's tickets, which the consumers' gpuqueue.py
-              # writes — the same producer-in-the-sandbox rule: its suite takes a real ticket
+              # writes — the producer-in-the-sandbox rule: its suite takes a real ticket
               # with the real module and FAILS without it ([[gpu-work-on-the-wall]]).
               env.GPUQUEUE_PY = "${./app/whisper/app/gpuqueue.py}";
               # ...and it reads the speech portal's queue DB, so the tts lanes are tested

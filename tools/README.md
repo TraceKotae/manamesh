@@ -100,7 +100,7 @@ its `OK` line.
 
 - **Answers:** one `OK: estate in sync — …` line; or `WARN:` lines — `main` ≠ `deploy`
   (the gate is pending or red), a host still converging, staged (a reboot owed) or
-  quarantined (a landing rolled back), a press or a Pi round running; or `UNKNOWN:`
+  quarantined (a landing rolled back), a press running; or `UNKNOWN:`
   lines — the forge or the hub could not be read, the hub answered with something that
   is not the feed, `jq` is missing, or a host has no live deploy state, no applied
   commit, or no row at all. **UNKNOWN is not OK.** It always exits 0: the verdict is the

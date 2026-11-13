@@ -114,32 +114,12 @@ creation_rules:
   - path_regex: secrets/hosts/msa2-forge-update\.yaml$
     key_groups:
       - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
-  # The four-repo resolve's sibling credentials ([[update-one-press]] MR 4): the
-  # `update-press` project token on architecture/wallpi (forge), and the
-  # `update-press` project tokens on manamesh/forgepi + manamesh/nixci (msa2's
-  # GitLab, both keys in the one -gitlab-update file; a single GROUP token needs
-  # group Owner — 403 measured 2026-08-19). Same rationale and recipient set as
-  # msa2-forge-update above; their OWN files so minting is a pure encrypt (the
-  # separate-file precedent).
-  - path_regex: secrets/hosts/msa2-forge-wallpi-update\.yaml$
-    key_groups:
-      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
-  # The fifth + sixth resolve siblings' credentials (ADR-0078 wrap; consumer task
-  # wires the SIBLINGS entries): `update-press` project tokens on
-  # architecture/watchpi (id 35) + architecture/buildpi (id 36), minted+proven
-  # 2026-08-21 via a 12h admin PAT. Own files = pure encrypt (the precedent above).
-  - path_regex: secrets/hosts/msa2-forge-watchpi-update\.yaml$
-    key_groups:
-      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
-  - path_regex: secrets/hosts/msa2-forge-buildpi-update\.yaml$
-    key_groups:
-      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
-  # The seventh sibling (ADR-0093): the `update-press` project token on
-  # architecture/probepi (id 40), minted + proven 2026-10-17. Its own file = a pure
-  # encrypt; above the catch-all, which handed a file to watchpi until it retired.
-  - path_regex: secrets/hosts/msa2-forge-probepi-update\.yaml$
-    key_groups:
-      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
+  # The sibling resolve's credential ([[update-one-press]] MR 4): the `update-press`
+  # project token on manamesh/nixci (msa2's GitLab; a single GROUP token needs group
+  # Owner — 403 measured 2026-08-19). Same rationale and recipient set as
+  # msa2-forge-update above. The Pi siblings' token files left with round 2 on
+  # 2026-11-13 ([[pi-round-retired]]); forgepi's key still sits in this file, a revoked
+  # value, until it is next edited.
   - path_regex: secrets/hosts/msa2-gitlab-update\.yaml$
     key_groups:
       - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]

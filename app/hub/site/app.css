@@ -316,8 +316,8 @@ body {
    there is no rule for it: the base state above IS engraved. */
 /* queued — dashed, and still nothing moves. Waiting is a fact, not activity. */
 .node[data-st="wait"] .n-well { stroke-dasharray: 3 4; opacity: .75; }
-/* skipped — a THIRD state, and it is not "done". 5.1-wallpi and 5.5-forgepi both
-   legitimately no-opped on 2026-08-22 and neither of them ran. */
+/* skipped — a THIRD state, and it is not "done": 6-bar passes without working when no
+   moved service declares a landing bar, and nothing ran there. */
 .node[data-st="skip"] .n-well  { stroke: var(--dim); stroke-dasharray: 2 4;
                                  opacity: .45; }
 .node[data-st="skip"] .n-slash { stroke: var(--dim); opacity: .7; }

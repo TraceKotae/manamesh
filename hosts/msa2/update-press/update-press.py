@@ -4,23 +4,21 @@
 MR 1 built points 0-4 (press -> one commit -> gated -> merged -> deploy advanced);
 MR 2 adds the orchestration ladder (stage-only landings, points 5-6) and the
 post-reboot resume tail (`--resume`, run by manamesh-update-resume.service at boot).
-[[press-arch-round-split]] (2026-08-25) splits the run by ARCHITECTURE: points 0-6 are
-round 1 (x86: msa2/nas/kopia/nixci) and end where they always did; the four aarch64
-repos merge only afterwards, in round 2 (`--pi-round`, manamesh-update-pi-round.service,
-point 7), which reaches its own verdict from the Pis' own facts and never asks Gatus.
+The Pis' round 2 (`--pi-round`, point 7, [[press-arch-round-split]] 2026-08-25) was
+deleted on 2026-11-13 with the Pis' own retirement ([[pi-round-retired]], ADR-0078's
+amendment): this press lands no Pi, and probepi's inputs wait for the rebuilt press
+(ADR-0102's amendment). The ladder's ids keep their numbers — 5.1 and 5.5 were wallpi's
+and forgepi's no-wave stations.
 
 The sequence this implements, in the task file's easy words:
 
     0    preflight   kopia reachable? every GitLab+token good? -> else cancel + reason
     1    press       systemctl start (the hub button is MR 3; until then, by hand)
-    2    resolve     nix flake update in ALL FOUR repos (manamesh + nixci/wallpi/forgepi
-                     — MR 4) -> one MR per repo that moved. Pi repos move ONLY the
-                     estate nixpkgs input and pass the ALIGNMENT PROBE first
-                     (ADR-0074 decision 5) — a miss HOLDS that Pi, named, no MR.
-                     The manamesh MR also carries the four pin resolvers' work
-                     (`prefetch_pins`): the gitlab picker, the sidecar's pairing, the
-                     recipe walker and the image-line walk over the CI, runner and
-                     Kestra homes ([[press-recipe-versions]] parts 1–3).
+    2    resolve     nix flake update in manamesh and its sibling (nixci) -> one MR per
+                     repo that moved. The manamesh MR also carries the four pin
+                     resolvers' work (`prefetch_pins`): the gitlab picker, the sidecar's
+                     pairing, the recipe walker and the image-line walk over the CI,
+                     runner and Kestra homes ([[press-recipe-versions]] parts 1–3).
     3    gate        poll every MR's pipeline             -> any red: cancel, MRs left open
     4    merge       manamesh first: sha-pinned squash merge (the squash message carries
                      the stage-only marker). A sha that landed on main while the gate ran
@@ -28,45 +26,22 @@ The sequence this implements, in the task file's easy words:
                      server-side and re-gates the new head, twice at most, then merges
                      ([[press-merge-rebase]]) -> deploy advances -> every wave host STAGES
                      via `boot`, nothing activates (modules/deploy-pull.nix reads the
-                     marker). The x86 SIBLING (nixci) merges only after the hosts hold
-                     the manamesh landing (its landing needs no marker: the box converges
-                     through its own lane, :14/15). The aarch64 siblings' MRs are gated
-                     here but NOT merged: they wait, `gated`, for round 2 — so nothing
-                     aarch64 is in flight while round 1 certifies, and the forge (forgepi)
-                     stays up through the whole ladder.
-    5.1  wallpi      no wave — its MR waits for round 2 (which watches the box's own
-                     tryboot-guarded reboot, [[pi-reboot-round]]).
+                     marker). The SIBLING (nixci) merges only after the hosts hold the
+                     manamesh landing, with the marker: it stages, and 6-boxes reboots it
+                     (ADR-0101).
     5.2  stop pods   everything but the hub and ntfy (the wall + the pager stay up) —
                      a CALLER of manamesh-stop-pods.service since 2026-09-06, reading
                      its receipt while it runs ([[press-stop-pods-batch]])
     5.3  ntfy        kopia-backup-ntfy: stop -> snapshot -> its own trap restarts it
     5.4  backup all  every other kopia job, 20-s stagger, WAIT for all
-    5.5  forgepi     no wave — same as 5.1: its MR waits for round 2, so the forge is NOT
-                     restarted mid-ladder any more (it used to be, ~15 min, priced in).
     5.6  nas         reboot -> back on the staged generation, pool ONLINE
     5.7  kopia       reboot -> back on the staged generation, pool ONLINE
     5.8  msa2        reboots itself through manamesh-safe-reboot.service (the stop unit,
                      then the wall and the pager, then sync, then the verb); the resume
                      tail picks up at boot and reads that unit's receipt
-    6    resume      poke deploy-pull estate-wide -> finalize -> pods autostart ->
-                     Gatus drains green -> receipt (incl. every sibling's outcome) ->
-                     hands the gated aarch64 MRs to round 2 (a separate unit, so this
-                     verdict stands on its own and the wall's band folds here)
-    7    pi round    manamesh-update-pi-round.service: re-verify each Pi gate at the head
-                     it was green on, merge wallpi -> watchpi -> buildpi -> forgepi (the
-                     forge-restarter last), then WATCH the lane — buildpi's manifest
-                     (built + served at the merged tip) and each box's own pihealth
-                     (current_system == that toplevel) — to a verdict of its own,
-                     bounded. A dark box (wallpi is off by design) is DEFERRED, never a
-                     red; a builder error or a live box not landing inside the bound is.
-                     Reads the wall's own relay (hoststats' latest.json) so the verdict
-                     IS what the wall shows. After a landing the round EXPECTS a reboot
-                     (ADR-0078 amendment 2026-08-27: every landing reboots, tryboot-
-                     guarded) and reads it from pihealth — rebooting -> booted ->
-                     committed, or `reverted` (red) — inside a per-box window
-                     (PI_BOX_WINDOW_S); a landed box that never reboots is named, green
-                     until the box itself promises a reboot (`self_reboot`, sessions
-                     3/5 of [[pi-reboot-round]]).
+    6    resume      msa2 finalizes -> pods autostart -> the moved services' bars ->
+                     Gatus drains green -> the boxes after msa2 (6-boxes: nixci) ->
+                     receipt (incl. every sibling's outcome)
 
 Every exit path writes WHICH point it exited at and why into the state file (the
 CLAUDE.md which-exit rule) — hoststats relays that file to the hub, and the unit's own
@@ -82,7 +57,7 @@ commit identity staying the job's own. Its label machinery retired with the trai
 
 Environment contract (set by hosts/msa2/update-press.nix): FORGE_URL, FORGE_PROJECT,
 FORGE_REPO_URL, TOKEN_FILE, STATE_FILE, WORK_DIR, NTFY_TOPIC, KOPIA_SERVER,
-HOSTSTATS_FILE, STOP_UNIT / STOP_PROGRESS_FILE / STOP_BUDGET and SAFE_REBOOT_UNIT /
+STOP_UNIT / STOP_PROGRESS_FILE / STOP_BUDGET and SAFE_REBOOT_UNIT /
 SAFE_REBOOT_BOUND (5.2 and 5.8's callers, [[press-stop-pods-batch]]) — plus the
 GIT_CONFIG_* lazy credential helper (the deploy-pull idiom: the token never enters argv).
 
@@ -91,7 +66,6 @@ Local dry run (no credentials, no push; DOES rewrite the workspace's flake.lock)
 """
 
 import base64
-import copy
 import glob
 import http.client
 import io
@@ -182,12 +156,12 @@ GATUS_API = os.environ.get("GATUS_API", "http://100.94.182.150:8080/api/v1")
 # --- point 0's reads of the estate ([[press-preflight-reads]], ADR-0073's amendment of 2026-11-06) ---
 # What a person read before the button, the press now reads itself (Daniel, 2026-11-06): the status
 # page, msa2's root disk and NetBird's management. A press started against a red row ends red at
-# 6-gatus with the estate rebooted and no Pi round (on 2026-10-09 hosts_msa2 had read
+# 6-gatus with the estate rebooted (on 2026-10-09 hosts_msa2 had read
 # root-disk-90pct for twenty hours at the button); one started inside a NetBird outage leaves every
 # peer it restarts off the mesh (ntfy for 14½ min on 2026-10-12). A red row and a NetBird that does
 # not answer are WAITED on — read again every ESTATE_POLL_S, refused by name past ESTATE_WAIT_S; a
-# full disk refuses at once, since waiting frees nothing. ESTATE_WAIT_S is env-overridable like
-# PI_STALL_S, for a drill's runtime drop-in; the module never sets it.
+# full disk refuses at once, since waiting frees nothing. ESTATE_WAIT_S is env-overridable, for
+# a drill's runtime drop-in; the module never sets it.
 ESTATE_WAIT_S = int(os.environ.get("ESTATE_WAIT_S", str(30 * 60)))
 ESTATE_POLL_S = 30
 # msa2's root, read as hosts_msa2's publisher reads it (`df --output=pcent /`, rounded up), and
@@ -227,21 +201,14 @@ NOTE_DELIVERY_S = int(os.environ.get("PRESS_NOTE_DELIVERY") or 0)
 NOTE_MIN_LEFT_S = int(os.environ.get("PRESS_NOTE_MIN_LEFT") or 0)
 NOTE_GIT_TIMEOUT_S = 60  # a push to a GitLab that has gone dark must end, never hang the run
 
-# --- the sibling resolve (MR 4; six repos since [[press-six-repo-resolve]]) ---
+# --- the sibling resolve (MR 4) -----------------------------------------------------
 # Each sibling entry (baked by hosts/msa2/update-press.nix): name, api (WHICH GitLab —
 # two exist, and the host is set per repo, never trusted from a default), project,
-# repo_url, token_file, workdir, update_inputs ([] = all; Pi repos name ["nixpkgs"]
-# only — vendor + sops-nix moves stay deliberate manual MRs: a vendor bump changes the
-# kernel, and the vendor input joins the press only in [[pi-vendor-input-on-press]],
-# once the boxes reboot themselves), lane ("prebuilt" = ADR-0078:
-# buildpi evals + builds this box's complete system and harmonia serves it, so the
-# press just resolves, gates and merges — the box downloads when served; absent =
-# the plain lane: the repo's own gate + self-update land it, and the optional
-# mr_note field carries that repo's honest MR-body sentence). The ADR-0074
-# decision-5 alignment probe
-# retired 2026-08-22 with the last Pi cutover: no siblings build on-box anymore,
-# so there is nothing left to probe (release-proven: wallpi landed 5880666 — the
-# rev the probe HELD on 2026-08-21 — via the lane, without compiling a thing).
+# repo_url, token_file, workdir, update_inputs ([] = all), and, for a box in the press's
+# one order after msa2, `stage` and its reboot lane's `addr` (ADR-0101); the optional
+# mr_note field carries that repo's honest MR-body sentence. One sibling since the Pis
+# left the press on 2026-11-13 ([[pi-round-retired]]): nixci. The Pi repos had a lane of
+# their own ("prebuilt", ADR-0078) and a round of their own (round 2) until then.
 SIBLINGS = json.loads(os.environ["SIBLINGS"]) if os.environ.get("SIBLINGS") else []
 # The gate's wait follows its jobs ([[press-one-run]] session 2). It used to end at 45 min
 # while the gate's own flake-check was allowed 120 (ci/forge-gate.yml, since 2026-09-09) —
@@ -266,9 +233,8 @@ GATE_POLL_S, GATE_STALL_S, GATE_MAX_S = 20, 30 * 60, 3 * 60 * 60
 # push that did not happen; four polls (a minute) outlast the push's own race with a read.
 DEPLOY_POLL_S, DEPLOY_GREEN_POLLS = 15, 4
 # --- point 4's foreign-landing wall ([[press-merge-rebase]]) ----------------------
-# THREE of the six repos a press merges into are fast-forward-only — architecture/manamesh
-# (point 4), manamesh/nixci (4-siblings) and architecture/wallpi (round 2), each with
-# `only_allow_merge_if_pipeline_succeeds` (read from every project's API 2026-09-03) — so
+# BOTH repos a press merges into are fast-forward-only — architecture/manamesh (point 4)
+# and manamesh/nixci (4-siblings), each with `only_allow_merge_if_pipeline_succeeds` (read from every project's API 2026-09-03) — so
 # ANY sha landing on that repo's main while the gate runs leaves the press's branch behind
 # and the merge unmergeable. GitLab answers with 405 and says WHY only in
 # `detailed_merge_status`; the press rebases server-side and re-gates on the new head.
@@ -312,106 +278,31 @@ RESUME_PODS_MAX_S = 20 * 60
 # needs more is a real red, not a budget.
 RESUME_GATUS_MAX_S = 30 * 60
 
-# --- round 2, the Pi round ([[press-arch-round-split]]) ----------------------------
-# The wall's own relay of the Pi lane's facts (hosts/msa2/hoststats.nix): buildpi's
-# manifest under `pibuilder.targets` and each box's pihealth under `pis` — read HERE
-# rather than from the Pis directly so the round's verdict is drawn from the same
-# facts the wall renders, with hoststats' live/cached distinction for free and no
-# third copy of the Pi mesh-IP pins. Cost: ≤ ~3 min of staleness (the heavy lane's
-# 60 s TTL + the 120 s stale floor), irrelevant against a minutes-long wait.
-HOSTSTATS_FILE = os.environ.get("HOSTSTATS_FILE", "/var/lib/hoststats/latest.json")
-# A snapshot older than this is a CHECK failure, named as such — the round must never
-# read "hoststats stopped" as "nothing landed" (the rollup rule: what a probe could
-# not look at is not a state it learned).
-HOSTSTATS_STALE_S = 10 * 60
-PI_ROUND_POLL_S = 30
-# The Pi round follows the lane ([[press-one-run]] session 2). Its old bound — 2 h from the
-# round's start, sized from a 2026-08-25 normal of ≈ 50 min — went red on press 4
-# (2026-09-14 08:51Z) while msa2 was still fetching the systems from buildpi over the
-# relayed path, and every box landed by itself by 09:49Z ([[pi-round-bound-vs-link]]).
-# Now the round ends on its verdict, on a STALL, or on a ceiling:
-#   - STALLED = for PI_STALL_S nothing in the lane moved: no open box changed stage, the
-#     builder's progress text did not change, no build on buildpi used a core-minute of CPU
-#     (PI_BUILD_CPU_FLOOR_S, below), and neither msa2's fetch from buildpi nor harmonia
-#     serving the boxes took in / sent a floor's worth of bytes (the counters are named in
-#     PI_LANE_COUNTERS, from eval; the floor is manamesh-follow's). 45 min: the lane's
-#     slowest tick is pibuilder-fetch's 30-min fallback timer (a missed poke); the builder's
-#     is ~16 min and a box's switch ~15. A snapshot the round cannot read is no movement — a
-#     round that cannot see the lane for 45 min says so, by name.
-#   - PI_ROUND_MAX_S is the hang backstop, still counted from the round's start: 12 h from
-#     eval (hosts/msa2/update-press.nix `piRoundMaxS`, which also sizes the unit's own
-#     timeout; Daniel 2026-09-24) — twice the 2026-09-23 lane, whose Pi 5 toolchain compile
-#     put the last box's boot 5 h 11 min after the round began ([[pi-round-stall-long-build]]).
-#     The default here serves only runs without the unit's environment (the self-test).
-# Both env-overridable so their red paths can be DRILLED (a runtime drop-in on
-# manamesh-update-pi-round); an unparsable value crashes, never silently unbounds.
-PI_ROUND_MAX_S = int(os.environ.get("PI_ROUND_MAX_S", str(12 * 60 * 60)))
-PI_STALL_S = int(os.environ.get("PI_STALL_S", str(45 * 60)))
-PI_LANE_COUNTERS = json.loads(os.environ.get("PI_LANE_COUNTERS") or "[]")
-# The builder's sign of life inside one long derivation ([[pi-round-stall-long-build]]).
-# buildpi's progress text names each derivation as it STARTS, so on 2026-09-23 it sat on one
-# line for 45 min while rustc compiled on all four cores, and this round red STALLED at
-# 21:32Z on a lane that landed every box by itself overnight. Every build runs in the
-# pibuilder unit's own cgroup (that tick: 9 h 26 min of CPU over 2 h 50 min), and buildpi's
-# manifest carries each building target's `build_cpu_s` from it. Growth of one core-minute
-# is movement: a hung build adds ~nothing, the builder's own once-a-minute sidecar a few ms.
-PI_BUILD_CPU_FLOOR_S = 60
-# The per-box window after round 2 lands a box (ADR-0078 amendment 2026-08-27: every
-# landing reboots, tryboot-guarded, so the round EXPECTS a reboot after each one).
-# Measured 2026-08-25/26: a Pi 5 is back in ~45 s (watchpi 30 s, a failed trial 59 s),
-# tryboot-health passes by boot+7 min at the latest, tryboot-revert fires at boot+10
-# min and one more ~1 min plain boot follows — a box's fate is knowable ≤ ~15 min
-# after its reboot starts; 20 min is honest. Past it the round stops WAITING for the
-# box and says why: landed and never dark = "no reboot seen" (green until the box
-# itself promises a reboot — `self_reboot` in its pihealth, sessions 3/5 — then red);
-# dark that long = deferred ("off, or a boot its own tryboot is handling"); booted
-# and never committed = red. Env-overridable like PI_ROUND_MAX_S (drillable), and an
-# unparsable value crashes rather than unbounding.
-PI_BOX_WINDOW_S = int(os.environ.get("PI_BOX_WINDOW_S", str(20 * 60)))
-# Merge order inside the round: the forge-restarter LAST. forgepi's switch restarts
-# the forge that wallpi/watchpi/buildpi ls-remote (their self-updates and buildpi's
-# pibuilder both), so its poke fires after theirs. One pass, not a serialized
-# sub-phase: today's batch shape is measured-good (2026-08-22, 2026-08-25); the
-# per-box stamps this round records will show whether the restart ever costs the
-# others a tick, which is the evidence a sub-phase would need.
-PI_MERGE_ORDER = ("wallpi", "watchpi", "buildpi", "probepi", "forgepi")
-PI_ROUND_UNIT = "manamesh-update-pi-round.service"
 RESUME_UNIT = "manamesh-update-resume.service"
-# Which state object write_state/red address: the press + resume tail write the run
-# (points 0-6, `verdict`); the Pi round writes `pi_round` (point 7) so round 1's
-# verdict stands on its own and the wall's band — gated on `verdict == null` —
-# folds at 6-done exactly as [[pi-lane-progress-visibility]] was told it would.
-MODE = "press"
 
 # --- the drill seam (the done-means proofs — a failure branch that has never
 # executed is unshipped code) ------------------------------------------------------
-# Armed per-drill via a RUNTIME drop-in on the unit that takes it:
+# Armed per-drill via a RUNTIME drop-in on the press's unit:
 #   systemctl edit --runtime manamesh-update            -> [Service] Environment=PRESS_DRILL=…
-#   systemctl edit --runtime manamesh-update-pi-round   -> the round's own drills
 # A runtime drop-in survives until removed or reboot — tearing it down is part of the
 # drill. The backup-red drill needs no seam here: a runtime drop-in failing one
 # kopia-backup unit executes 5.4's real path.
 #
 # ⚠ The table lives HERE, in the config, and not beside the ladder where it was born,
-# because a drill is no longer a ladder-only thing: `vendor-hold` acts at point 2, and
-# point 0 is where an armed drill is announced and an unknown one refused. Each entry
+# because a drill is no longer a ladder-only thing: point 0 is where an armed drill is
+# announced and an unknown one refused, and point 0's own drills act there. Each entry
 # names the point that takes the drilled exit and says WHAT THE RUN DOES there, because
-# the three are not one kind — wave-reject and pi-merge-reject stop with a deliberate
-# red, vendor-hold takes an exit the press is built to WALK PAST (the sibling holds,
-# the ladder runs green). Until 2026-09-05 one blanket line promised every drill "will
-# stop, by name, at the drilled point"; for vendor-hold that would be a false promise,
-# and a drill whose own announcement is wrong proves nothing.
+# they are not one kind — wave-reject stops with a deliberate red, the preflight drills
+# refuse, and ladder-netbird takes an exit the press is built to WALK PAST. Until
+# 2026-09-05 one blanket line promised every drill "will stop, by name, at the drilled
+# point"; for a walk-past that would be a false promise, and a drill whose own
+# announcement is wrong proves nothing. (pi-merge-reject and vendor-hold left with the
+# Pis on 2026-11-13, [[pi-round-retired]].)
 PRESS_DRILL = os.environ.get("PRESS_DRILL", "")
 KNOWN_DRILLS = {
     "wave-reject": ("5.6-nas", "nas takes a deliberately-unknown reboot request and the "
                     "lane's real allowlist rejects it — the LADDER STOPS RED there, "
                     "nothing reboots"),
-    "pi-merge-reject": ("7-pi-merge", "round 2 refuses wallpi's merge by name — the "
-                        "ROUND ENDS RED, wallpi's MR stays open for the next press"),
-    "vendor-hold": ("2-resolve", "the release guard holds wallpi and opens no MR for it "
-                    "— the other siblings resolve normally and the LADDER RUNS GREEN; "
-                    "the proof is the hold's own reason in the state file, the ntfy line "
-                    "and the receipt, not a red"),
     "preflight-red": ("0-preflight", "point 0's read of the status page meets one red row more, "
                       "drill_preflight-red, on every read — the press WAITS out ESTATE_WAIT_S and "
                       "REFUSES naming it; nothing is touched"),
@@ -424,22 +315,13 @@ KNOWN_DRILLS = {
                        "first two reads and at NetBird itself after them — the ladder WAITS about "
                        "a minute, then RUNS as in any press" % DRILL_DEAD_URL),
 }
-# Which unit each drill's point belongs to — so the round can say "armed, but not mine"
-# instead of announcing a red it will never produce.
-DRILL_MODE = {"wave-reject": "press", "pi-merge-reject": "pi-round",
-              "vendor-hold": "press", "preflight-red": "press", "preflight-disk": "press",
-              "preflight-netbird": "press", "ladder-netbird": "press"}
-# vendor-hold's one named sibling. wallpi by choice: it carries the vendor input the
-# guard is about, and a press that does not refresh the wall's lock costs the estate
-# nothing (the next press takes it). Never derived from SIBLINGS — a drill names its
-# subject so it cannot wander onto forgepi, which carries the forge.
-VENDOR_DRILL_SIBLING = "wallpi"
-
 # The walk, published with the run ([[hub-press-optics]]; ADR-0081: the press owes the contract its
 # per-station `since` and an explicit skip). This is the one home of the stations' order and of what
 # the wall says about each: `acts` below reaches the wall through hoststats, app.js keeps no copy,
 # preview.py reads this one, and the self-test holds every station this file writes to it. The ids
-# do NOT sort — the run order is 4-merge -> 4-staged -> 4-siblings — so order is declared here.
+# do NOT sort — the run order is 4-merge -> 4-staged -> 4-siblings — so order is declared here,
+# and they keep their numbers: 5.1 and 5.5 were wallpi's and forgepi's no-wave stations until
+# the Pis left the press (2026-11-13).
 #   name   the wall's word under the node, say  what its "next" line calls the station
 #   down   the services are off: 5.2 stops them, the hub and ntfy excepted, and 6-pods sees them back
 #   blind  the wall goes too. The hub runs on msa2, so this is msa2's reboot and nothing else
@@ -452,14 +334,12 @@ LADDER = (
     {"id": "4-siblings", "name": "siblings", "ph": "land", "say": "the sibling merges"},
     {"id": "4-note", "name": "note", "ph": "land", "say": "the boxes reading the press's note"},
     {"id": "4-mesh", "name": "mesh", "ph": "land", "say": "NetBird's management, before the ladder"},
-    {"id": "5.1-wallpi", "name": "wallpi", "ph": "the wave", "say": "wallpi"},
     {"id": "5.2-stop-pods", "name": "stop", "ph": "the wave", "say": "stopping the pods",
      "down": True},
     {"id": "5.3-ntfy-backup", "name": "ntfy", "ph": "the wave", "say": "the ntfy backup",
      "down": True},
     {"id": "5.4-backup-all", "name": "backup", "ph": "the wave",
      "say": "backing up every service", "down": True},
-    {"id": "5.5-forgepi", "name": "forge", "ph": "the wave", "say": "forgepi", "down": True},
     {"id": "5.6-nas", "name": "nas", "ph": "the wave", "say": "the nas reboot", "down": True},
     {"id": "5.7-kopia", "name": "kopia", "ph": "the wave", "say": "the kopia reboot", "down": True},
     {"id": "5.8-reboot", "name": "REBOOT", "ph": "the wave", "say": "the msa2 reboot", "down": True,
@@ -472,12 +352,12 @@ LADDER = (
     {"id": "6-done", "name": "done", "ph": "finish", "say": "done"},
 )
 # Points this file writes that are not stations: a config red before the ladder starts, and the
-# unhandled crash. Round 2's are its own (`7-*`, write_round). The self-test holds the rest to LADDER.
+# unhandled crash. The self-test holds the rest to LADDER.
 NOT_STATIONS = ("5-config", "CRASH")
 
 _state = {"schema": "update-press/v3", "started": None, "updated": None,
           "point": None, "points": {}, "verdict": None, "detail": "", "mr": None,
-          "landed": None, "siblings": {}, "pi_round": None,
+          "landed": None, "siblings": {},
           # The walk as the wall draws it (walk_acts), and the second the run's verdict was
           # written, which is what the band's three minutes after it are timed from.
           "acts": [dict(a, st="wait") for a in LADDER], "ended": None,
@@ -579,11 +459,7 @@ def walk_acts(acts: list, point: str, at: str, verdict=None, skip: bool = False,
 
 def write_state(point: str, detail: str = "", verdict=None, skip: bool = False,
                 k: int = None, n: int = None):
-    """Atomic state write — every point transition lands here; hoststats relays it.
-    In pi-round MODE the same call addresses `pi_round` (round 2's own object), so
-    a Pi-round point can never move round 1's `point`/`verdict`."""
-    if MODE == "pi-round":
-        return write_round(point, detail, verdict)
+    """Atomic state write — every point transition lands here; hoststats relays it."""
     _state["started"] = _state["started"] or _now()
     _state["updated"] = _now()
     _state["point"] = point
@@ -604,26 +480,6 @@ def write_state(point: str, detail: str = "", verdict=None, skip: bool = False,
     # all. One marker covers every resolver's fixtures, not just the source-pin ones.
     print("[update-press]%s %s%s" % (" [self-test]" if SELF_TEST else "", point,
                                      ": " + detail if detail else ""))
-
-
-def write_round(point: str, detail: str = "", verdict=None):
-    """Round 2's state write: the same shape as the run's (point, points, verdict,
-    detail, started, updated) plus `boxes`, kept under `_state["pi_round"]`."""
-    r = _state.get("pi_round")
-    if not isinstance(r, dict):
-        r = _state["pi_round"] = {"started": None, "updated": None, "point": None,
-                                  "points": {}, "verdict": None, "detail": "",
-                                  "boxes": {}}
-    r["started"] = r.get("started") or _now()
-    r["updated"] = _now()
-    r["point"] = point
-    r.setdefault("points", {})[point] = detail or "ok"
-    r["detail"] = detail
-    if verdict is not None:
-        r["verdict"] = verdict
-    _flush()
-    print("[update-press]%s pi-round %s%s" % (" [self-test]" if SELF_TEST else "", point,
-                                              ": " + detail if detail else ""))
 
 
 def ntfy(msg: str):
@@ -784,19 +640,13 @@ def _git(*args, cwd=None):
 
 def red(point: str, reason: str, cancelled: bool = False) -> "NoReturn":
     verdict = "cancelled" if cancelled else "red"
-    write_state(point, reason, verdict=verdict)  # MODE-aware: round 2 reds `pi_round`
-    what = "Pi round" if MODE == "pi-round" else "update run"
-    # A round-1 red leaves the gated aarch64 MRs open and unmerged — say so, by name:
-    # the next press refreshes them; nothing lands them meanwhile.
-    left = gated_pis() if MODE != "pi-round" else []
-    ntfy("%s %s at point %s: %s%s" % (what, verdict.upper(), point, reason,
-                                      " — Pi MRs left open, unmerged: %s" % ", ".join(left)
-                                      if left else ""))
+    write_state(point, reason, verdict=verdict)
+    ntfy("update run %s at point %s: %s" % (verdict.upper(), point, reason))
     # A run that ends here deletes the press's note on the way out, after the page: where
     # GitLab is up — before the ladder, or after it — the boxes stop reading it at once; where it
     # is dark, the note lapses at its expiry, which is the guarantee this only shortens. Only the
     # run that holds the record has a note to clear (a refused press reads the last run's).
-    if MODE != "pi-round" and _HOLDS_RECORD:
+    if _HOLDS_RECORD:
         try:
             clear_note(timeout=15)
         except Exception as e:  # noqa: BLE001 — the red stands whatever the cleanup does
@@ -807,20 +657,16 @@ def red(point: str, reason: str, cancelled: bool = False) -> "NoReturn":
 
 # --- point 0 ---------------------------------------------------------------------
 
-def drill_note(drill: str, mode: str) -> str:
-    """Pure (self-tested): what an armed drill's announcement says on THIS unit — the
-    drilled point, what the run does there, and, when the drill's exit belongs to the
-    OTHER unit, that this one proceeds normally. `''` means nothing is armed. Never
-    raises on an unknown name: the refusal is the caller's job and stops the run; a
-    receipt line must not be the thing that crashes it."""
+def drill_note(drill: str) -> str:
+    """Pure (self-tested): what an armed drill's announcement says — the drilled point and
+    what the run does there. `''` means nothing is armed. Never raises on an unknown name:
+    the refusal is the caller's job and stops the run; a receipt line must not be the
+    thing that crashes it."""
     if not drill:
         return ""
     if drill not in KNOWN_DRILLS:
         return "%s is not a known drill" % drill
     point, what = KNOWN_DRILLS[drill]
-    if DRILL_MODE[drill] != mode:
-        return ("%s is armed, but its exit is %s on the %s unit — THIS run takes it "
-                "nowhere and proceeds normally" % (drill, point, DRILL_MODE[drill]))
     return "%s at %s — %s" % (drill, point, what)
 
 
@@ -828,20 +674,17 @@ def announce_drill():
     """The press's drill gate, at the point where nothing has been touched yet: refuse
     an unknown name, announce a known one.
 
-    It lived at `5-config` until 2026-09-05, and that was wrong twice. The sibling
-    resolve is point 2, so `vendor-hold` would have acted a full point BEFORE the run
-    said it was drilling; and a TYPO'd name reddened only after the resolve, the gate
-    and the merge had all happened — the opposite of the estate's own rule, which is to
-    refuse by name where the refusal is free (the red table's `0-3 | zero — nothing
-    touched`, and `REQUIRED_TOOLS` right below). The round keeps its own copy: it is a
-    separate unit with a separate drop-in, and `preflight()` never runs there."""
+    It lived at `5-config` until 2026-09-05, and that was wrong: a TYPO'd name reddened
+    only after the resolve, the gate and the merge had all happened — the opposite of the
+    estate's own rule, which is to refuse by name where the refusal is free (the red
+    table's `0-3 | zero — nothing touched`, and `REQUIRED_TOOLS` right below)."""
     if not PRESS_DRILL:
         return
     if PRESS_DRILL not in KNOWN_DRILLS:
         red("0-preflight", "unknown PRESS_DRILL %r (known: %s) — refusing the press; "
             "remove the runtime drop-in" % (PRESS_DRILL, ", ".join(sorted(KNOWN_DRILLS))),
             cancelled=True)
-    note = drill_note(PRESS_DRILL, MODE)
+    note = drill_note(PRESS_DRILL)
     write_state("0-preflight", "DRILL ARMED: %s" % note)
     ntfy("update run: DRILL ARMED — %s. On purpose (the done-means proof)." % note)
 
@@ -890,9 +733,9 @@ def kept_down(active: list, keep_units=None) -> list:
 def landing_in_progress(active: list) -> str:
     """Pure (self-tested): the previous run's units that must be idle before a new
     press may write the shared state file. One change in flight — a press started
-    while the resume tail or the Pi round is still landing would overwrite the
-    narrative of a run that is still going."""
-    return " ".join(u for u in (RESUME_UNIT, PI_ROUND_UNIT) if u in active)
+    while the resume tail is still landing would overwrite the narrative of a run
+    that is still going."""
+    return " ".join(u for u in (RESUME_UNIT,) if u in active)
 
 
 # Every binary the press shells out to, and — the half that bit — every binary ITS
@@ -915,8 +758,7 @@ REQUIRED_TOOLS = {
     "nix-hash": "prefetch-yarn-deps' hashing step — NOT in its own wrapper",
     "journalctl": "point 6's read of 5.8's receipt — the safe-reboot unit's own lines "
                   "from the boot the run recorded",
-    "manamesh-follow": "every download's wait — result, stall or ceiling — and the Pi "
-                       "round's floor (modules/follow)",
+    "manamesh-follow": "every download's wait — result, stall or ceiling (modules/follow)",
     "gpgv": "nixci's runner: GitLab's signature on the release's release.sha256",
     "nix-prefetch-url": "nixci's runner: the release binary's bytes against that checksum",
 }
@@ -930,7 +772,7 @@ def missing_tools(which=shutil.which) -> list:
 def landing_units() -> str:
     """The previous run's units still landing, read now (landing_in_progress's verdict)."""
     return landing_in_progress(
-        [u for u in (RESUME_UNIT, PI_ROUND_UNIT)
+        [u for u in (RESUME_UNIT,)
          if _sctl("is-active", "--quiet", u).returncode == 0])
 
 
@@ -1522,19 +1364,18 @@ def _pin_tag(vendor_tag: str, digest: str) -> str:
 
 
 def gitlab_title_suffix() -> str:
+    """A title names what its MR carries: msa2's GitLab move. No MR carries a forge half
+    since forgepi retired ([[forgebee-in-the-press]]), so that adds nothing here."""
     g = _state.get("gitlab") or {}
-    if g.get("outcome") != "hop":
+    if g.get("outcome") != "hop" or not (g.get("moves") or {}).get("msa2"):
         return ""
-    if (g.get("moves") or {}).get("msa2"):
-        return "; gitlab %s → %s" % (g["current"], g["target"])
-    return "; gitlab (forge) %s → %s" % (g.get("forge_current", "?"), g["target"])
+    return "; gitlab %s → %s" % (g["current"], g["target"])
 
 
 def gitlab_summary() -> str:
-    """Instance-honest: says which instance actually moves THIS run — a forge hop that
-    waits, gated, for round 2 named as that, and one parked behind a held sibling MR as
-    parked (the recipe was staged into the workspace but no MR carries it; the
-    two-instance read heals it next press) — and closes on nixci's runner clause."""
+    """Instance-honest: says which instance actually moves THIS run — a forge half named
+    as parked, since no repo in the press carries the forge's recipe until forgebee joins
+    it ([[forgebee-in-the-press]]) — and closes on nixci's runner clause."""
     g = _state.get("gitlab") or {}
     o = g.get("outcome")
     if o == "hop":
@@ -1543,16 +1384,9 @@ def gitlab_summary() -> str:
             parts.append("msa2 %s → %s (runner %s)"
                          % (g["current"], g["target"], g["runner"]))
         if mv.get("forge"):
-            sib = (_state.get("siblings") or {}).get("forgepi", {}).get("outcome")
-            if sib in ("ready", "merged"):
-                parts.append("forge %s → %s" % (g["forge_current"], g["target"]))
-            elif sib == "gated":
-                # forgepi waits, gated green, for round 2 of the SAME press (the round split,
-                # 2026-08-25) — this clause read PARKED there for two months.
-                parts.append("forge %s → %s in round 2" % (g["forge_current"], g["target"]))
-            else:
-                parts.append("forge hop PARKED (sibling %s) — heals on the next "
-                             "unheld press" % (sib or "unresolved"))
+            parts.append("forge %s → %s PARKED — no repo in the press carries the forge's "
+                         "recipe ([[forgebee-in-the-press]])"
+                         % (g["forge_current"], g["target"]))
         if g.get("waits"):
             parts.append(g["waits"])
         out = "gitlab: " + "; ".join(parts)
@@ -1746,21 +1580,15 @@ def prefetch_image(image: str, digest: str, arch: str,
 
 
 def forge_current_version() -> str:
-    """The forge instance's CURRENT pin, read from `manamesh/forgepi`'s main via its
-    GitLab's file API — the press's own workspace view is not enough: once msa2's
-    recipe reaches the target, a checkout-only read would report 'current' forever
-    and a held forge hop would never heal (found designing the first press's skew,
-    2026-08-21). Any failure raises → the picker holds, named."""
-    repo = next((r for r in SIBLINGS if r["name"] == "forgepi"), None)
-    if not repo:
-        raise ValueError("no forgepi sibling configured — cannot read the forge pin")
-    tok = open(repo["token_file"]).read().strip()
-    url = "%s/api/v4/projects/%s/repository/files/%s/raw?ref=main" % (
-        repo["api"], urllib.parse.quote(repo["project"], safe=""),
-        urllib.parse.quote("app/forge/image.nix", safe=""))
-    req = urllib.request.Request(url, headers={"PRIVATE-TOKEN": tok})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return recipe_version(parse_recipe(r.read().decode())["finalImageTag"])
+    """The forge instance's CURRENT pin — which this press no longer reads. It read it from
+    `manamesh/forgepi`'s main (`app/forge/image.nix`) until forgepi retired on 2026-11-11;
+    the forge runs on forgebee since 2026-11-09, whose repo the press does not move yet.
+    Raising holds the whole GitLab hop by name (resolve_gitlab: every unreadable input is
+    the same hold), so msa2's half never moves without the forge's and the pair stays one
+    version, until the rebuilt press reads the forge's pin where forgebee keeps it
+    ([[forgebee-in-the-press]]; Daniel, 2026-11-13)."""
+    raise ValueError("the forge's GitLab pin is not read — it lives in forgebee's repo, "
+                     "which the press does not move yet ([[forgebee-in-the-press]])")
 
 
 def instance_moves(msa2_cur: str, forge_cur: str, target: str) -> dict:
@@ -1782,8 +1610,8 @@ def _write_recipe(full_path: str, tag: str, digest: str, hash_: str):
 
 def resolve_gitlab(token: str, dry: bool = False):
     """The run's ONE gitlab decision: read BOTH instances' current versions (msa2
-    from the workspace recipe, the forge from its repo's main — the skew-healing
-    read), pick the target from the lower one among the versions nixci's runner
+    from the workspace recipe, the forge from the repo that carries it — none since
+    forgepi retired, so `forge_current_version` holds the whole hop by name), pick the target from the lower one among the versions nixci's runner
     pairs with and whose own runner GitLab has published (`floor_cap`), plan nixci's
     runner for the same press (`runner_plan`; resolve_siblings writes it into nixci's
     checkout), prefetch everything — and only then write (all-or-nothing: a failed
@@ -1875,6 +1703,8 @@ def resolve_gitlab(token: str, dry: bool = False):
                                "gitlab-runner", run_pin))
         forge_recipe = None
         if moves["forge"]:
+            # forgepi's arch and path; the forge runs on forgebee (x86_64) since 2026-11-09,
+            # and [[forgebee-in-the-press]] re-points both when the press reads it again.
             write_state("2-resolve", "gitlab: prefetching %s (arm64)…" % pin)
             forge_recipe = {
                 "path": "app/forge/image.nix", "tag": pin,
@@ -3576,23 +3406,14 @@ def ensure_sibling_workspace(repo: dict):
 
 
 def sibling_recipe_writes(repo: dict) -> list:
-    """Apply the press's path-ruled decision to this sibling's checkout: forgepi's half of
-    a gitlab hop ([[gitlab-update-path]]; same version + digest as msa2's instance, the
-    same-version rule), and nixci's runner pin, the pair's other half
-    ([[gitlab-runner-floor]]). Returns the written paths; they commit beside flake.lock
-    and ride the sibling's normal MR."""
+    """Apply the press's path-ruled decision to this sibling's checkout: nixci's runner pin,
+    the GitLab pair's other half ([[gitlab-runner-floor]]). Returns the written paths; they
+    commit beside flake.lock and ride the sibling's normal MR. The forge's half of a gitlab
+    hop went into forgepi's checkout until forgepi retired; no repo carries it now
+    ([[forgebee-in-the-press]])."""
     if repo["name"] == NIXCI_RUNNER_PIN["repo"]:
         return nixci_runner_write(repo)
-    if repo["name"] != "forgepi":
-        return []
-    g = _state.get("gitlab") or {}
-    if g.get("outcome") != "hop" or not g.get("forge_recipe"):
-        return []
-    fr = g["forge_recipe"]
-    _write_recipe(os.path.join(repo["workdir"], fr["path"]),
-                  fr["tag"], fr["digest"], fr["hash"])
-    write_state("2-resolve", "forgepi: gitlab recipe → %s" % fr["tag"])
-    return [fr["path"]]
+    return []
 
 
 def verify_runner_release(version: str) -> str:
@@ -3679,113 +3500,6 @@ def nixci_runner_write(repo: dict) -> list:
     r.update(outcome="moved", to=want, hash=sri)
     write_state("2-resolve", "nixci: runner %s → %s (%s)" % (pin["version"], want, r["why"]))
     return [NIXCI_RUNNER_PIN["path"]]
-
-
-def sibling_lane(repo: dict) -> str:
-    """Pure (self-tested): which point-2 treatment a sibling gets. 'prebuilt' —
-    ADR-0078, the Pi lane lands it after the merge; 'plain' — x86, Hydra-cached,
-    nothing to check. (The 'probe' lane died with the last Pi cutover, 2026-08-22.)"""
-    return "prebuilt" if repo.get("lane") == "prebuilt" else "plain"
-
-
-def sibling_round(repo: dict) -> str:
-    """Pure (self-tested): which ROUND merges a sibling ([[press-arch-round-split]]).
-    The split key is ARCHITECTURE, stated per repo (`arch` in update-press.nix) —
-    never the lane: buildpi is aarch64 on the on-box lane (the builder must not need
-    the builder, ADR-0078 §5), so a lane-keyed split would leave it switching while
-    round 1 certifies, silently. 'x86' — round 1, merged at 4-siblings; 'pi' —
-    round 2, gated at 3 and merged only after 6-done."""
-    return "pi" if repo.get("arch") == "aarch64" else "x86"
-
-
-def gate_record(repo: dict, iid: int, head: str, title: str) -> dict:
-    """Pure (self-tested): what round 2 needs to merge a gated MR after msa2's reboot
-    — persisted in the state file at MR-open time, because the resume tail reads
-    only that file. The token's PATH, never the token: hoststats relays this file to
-    the hub."""
-    return {"iid": iid, "head": head, "title": title, "api": repo["api"],
-            "project": repo["project"], "token_file": repo["token_file"]}
-
-
-def vendor_release_mismatch(lock: dict) -> str | None:
-    """Pure (self-tested): the release-branch guard for a sibling that carries the
-    vendor kernel input (`nixos-raspberrypi`; [[pi-vendor-input-on-press]] part 2,
-    2026-08-28 — the cheapest form of [[pi-vendor-trust]]'s alignment hold). ADR-0074's
-    rule: a vendor rev move is hash-identical only while the vendor's own nixpkgs and
-    the estate's sit on the SAME release branch; at a release change (26.05 → 26.11)
-    every vendor path rehashes and buildpi would build the Rust chain and the kernel
-    itself — hours-class, and nothing would say why. Compares the two `original.ref`s
-    in the sibling's (freshly updated) lock. None = safe to open the MR; else the reason
-    to HOLD by name. A lock or ref the guard cannot read is a hold, never a pass (what a
-    probe could not look at is not a state it learned)."""
-    try:
-        nodes = lock["nodes"]
-        root = nodes[lock["root"]]["inputs"]
-    except (KeyError, TypeError):
-        return "flake.lock unreadable — held: not comparing is not knowing"
-    vendor = root.get("nixos-raspberrypi")
-    if not isinstance(vendor, str):
-        return None  # no vendor input (watchpi, nixci): nothing to align
-    estate = root.get("nixpkgs")
-    v_np = (nodes.get(vendor) or {}).get("inputs", {}).get("nixpkgs")
-    if not isinstance(v_np, str) or v_np == estate:
-        return None  # the vendor's nixpkgs IS (or follows) the estate's: aligned by construction
-
-    def ref(name):
-        n = nodes.get(name) if isinstance(name, str) else None
-        return ((n or {}).get("original") or {}).get("ref")
-    e_ref, v_ref = ref(estate), ref(v_np)
-    if not e_ref or not v_ref:
-        return ("vendor/estate nixpkgs ref unreadable (vendor %r, estate %r) — held: "
-                "not comparing is not knowing" % (v_ref, e_ref))
-    if e_ref != v_ref:
-        return ("release-branch mismatch: the vendor's nixpkgs is %s, the estate's %s — "
-                "held (ADR-0074: every vendor path rehashes; buildpi would build the Rust "
-                "chain and the kernel itself). Move the estate's release first, or wait "
-                "for nvmd." % (v_ref, e_ref))
-    return None
-
-
-def vendor_drill_lock(drill: str, name: str, lock: dict) -> tuple:
-    """Pure (self-tested): the sibling resolve's drill seam ([[press-vendor-hold-drill]]).
-
-    Under `vendor-hold` it hands ONE named sibling's lock to `vendor_release_mismatch`
-    with exactly one variable changed — the VENDOR's own nixpkgs `original.ref`, moved
-    off the estate's release — so the REAL guard produces the hold and writes its own
-    reason. Synthesizing a reason here would have been three lines shorter and would
-    have proven nothing: a negative probe that removes the mechanism under test is not
-    a probe of it. The drill changes the INPUT; the verdict stays the guard's.
-
-    The doctored ref is the real one plus `-drill`, never a literal release. A literal
-    would silently equal the estate's the day the estate moves to it, and the drill
-    would come back green while claiming to hold; `-drill` can never collide, and it
-    puts the word into the hold's own text, so the state file, the ntfy line and the
-    receipt all say on their face that this hold was armed.
-
-    Returns `(lock_to_judge, state)`, three verdicts because the third is the one that
-    matters: `'off'` — no drill here, the lock untouched (also every OTHER sibling, and
-    every other drill: a seam that leaked would turn a proof into an outage);
-    `'applied'` — the doctored copy, the original left alone; `'unavailable'` — armed,
-    but this lock does not carry the shape the seam needs (no vendor input, or a vendor
-    that `follows` the estate's nixpkgs, which the guard answers before it ever compares
-    refs). The caller REDS on that third one rather than run a drill that no-ops and
-    reads as a pass — what a probe could not look at is not a state it learned."""
-    if drill != "vendor-hold" or name != VENDOR_DRILL_SIBLING:
-        return lock, "off"
-    try:
-        nodes = lock["nodes"]
-        root = nodes[lock["root"]]["inputs"]
-        v_np = nodes[root["nixos-raspberrypi"]]["inputs"]["nixpkgs"]
-        ref = nodes[v_np]["original"]["ref"]
-    except (KeyError, TypeError):
-        return lock, "unavailable"
-    # `v_np == root["nixpkgs"]` is the guard's own "aligned by construction" exit, taken
-    # before any ref is read — doctoring the ref could not reach the comparison.
-    if not isinstance(ref, str) or v_np == root.get("nixpkgs"):
-        return lock, "unavailable"
-    doctored = copy.deepcopy(lock)
-    doctored["nodes"][v_np]["original"]["ref"] = ref + "-drill"
-    return doctored, "applied"
 
 
 def read_sibling_lock(workdir: str) -> dict:
@@ -3949,10 +3663,8 @@ def estate_lib_agreement(siblings: list):
 def resolve_siblings() -> list:
     """Point 2 for the standalone boxes: update each sibling's lock in its own
     workspace and record one outcome per repo — every exit named (the which-exit
-    rule): 'ready' | 'noop' | 'held'. ('held' died with the alignment probe on
-    2026-08-22 and came back 2026-08-28 as the release-branch guard: a sibling whose
-    vendor kernel input sits on another NixOS release than the estate's nixpkgs opens
-    no MR — `vendor_release_mismatch`.)"""
+    rule): 'ready' | 'noop'. ('held' was the Pis' vendor release-branch guard, which
+    left with them on 2026-11-13.)"""
     for repo in SIBLINGS:
         name = repo["name"]
         write_state("2-resolve", "%s: nix flake update %s"
@@ -3966,41 +3678,23 @@ def resolve_siblings() -> list:
         repo["summary"] = (p.stderr.strip() or p.stdout.strip())
         align_estate_lib(repo)  # before the outcome: an input updated again moves the lock
         repo["extra_paths"] = sibling_recipe_writes(repo)
-        judged, drill = vendor_drill_lock(PRESS_DRILL, name,
-                                          read_sibling_lock(repo["workdir"]))
-        if drill == "unavailable":
-            red("2-resolve", "drill vendor-hold: %s's lock does not carry the shape the "
-                "seam needs (a vendor input with its own nixpkgs node) — refusing, "
-                "because a drill that silently no-ops reads as a pass and would retire "
-                "the very proof it was armed for" % name)
-        hold = vendor_release_mismatch(judged)
-        if hold and drill == "applied":
-            hold = "DRILL (PRESS_DRILL=vendor-hold) — " + hold
-        if hold:
-            repo["outcome"], repo["detail"] = "held", hold
-        elif not lock_moved(repo["workdir"]) and not repo["extra_paths"]:
+        if not lock_moved(repo["workdir"]) and not repo["extra_paths"]:
             repo["outcome"], repo["detail"] = "noop", "lock already current"
-        elif sibling_lane(repo) == "prebuilt":
-            repo["outcome"], repo["detail"] = "ready", (
-                "prebuilt lane (ADR-0078): buildpi builds this rev, the box "
-                "downloads when harmonia serves it — no probe, no hold")
         else:
-            # Generic on purpose: plain siblings differ (nixci x86/Hydra, buildpi
-            # aarch64/on-box) — the per-repo truth lives in mr_note (the MR body);
-            # a hardcoded arch claim here was measured wrong on buildpi's first
-            # press (2026-08-22 receipt).
+            # Generic on purpose: the per-repo truth lives in mr_note (the MR body); a
+            # hardcoded arch claim here was measured wrong on buildpi's first press
+            # (2026-08-22 receipt).
             repo["outcome"], repo["detail"] = "ready", (
                 "plain lane — this repo's own gate and self-update land it")
         _state["siblings"][name] = {"outcome": repo["outcome"],
-                                    "detail": repo["detail"],
-                                    "round": sibling_round(repo)}
+                                    "detail": repo["detail"]}
         write_state("2-resolve", "%s: %s — %s" % (name, repo["outcome"], repo["detail"]))
     return SIBLINGS
 
 
 def sibling_title_suffix(name: str) -> str:
     """Pure over the state: a sibling MR title's suffix for what the picker wrote in it —
-    forgepi's GitLab hop, or nixci's runner move."""
+    nixci's runner move (the forge's GitLab hop rode forgepi's MR until forgepi retired)."""
     if name == NIXCI_RUNNER_PIN["repo"]:
         r = _state.get("nixci_runner") or {}
         return ("; gitlab-runner %s → %s" % (r.get("from"), r.get("to"))
@@ -4032,16 +3726,8 @@ def open_sibling_mrs(ready: list) -> list:
                  + (sibling_title_suffix(repo["name"]) if extra else ""))
         body = "\n".join([
             "One-press update — the sibling resolve ([[update-one-press]] MR 4, "
-            "point 2; six repos since [[press-six-repo-resolve]]). Opened by "
-            "`manamesh-update.service` on msa2.",
+            "point 2). Opened by `manamesh-update.service` on msa2.",
             "", "```", repo["summary"], "```", "",
-            ("Prebuilt lane (ADR-0078): buildpi evals + builds this rev's complete "
-             "system natively; harmonia serves it msa2-signed; the box's self-update "
-             "downloads and switches when it is served — no on-box eval or build. "
-             "The vendor kernel input (`nixos-raspberrypi`, the vendor's `main`) moves "
-             "by press since 2026-08-28, release-guarded ([[pi-vendor-input-on-press]]); "
-             "sops-nix moves stay deliberate manual MRs.")
-            if sibling_lane(repo) == "prebuilt" else
             (repo.get("mr_note")
              or "Lock refresh; this repo's own gate and self-update lane land it."),
         ] + (["", sibling_extra_note(repo["name"], extra)] if extra else []))
@@ -4054,8 +3740,6 @@ def open_sibling_mrs(ready: list) -> list:
         iid, url, verb = open_or_refresh_mr(token, title, body,
                                             base=repo["api"], project=repo["project"])
         _state["siblings"][repo["name"]]["mr"] = url
-        # Round 2 rebuilds its merge from this record after msa2's reboot.
-        _state["siblings"][repo["name"]]["gate"] = gate_record(repo, iid, head, title)
         write_state("2-resolve", "%s: %s %s" % (repo["name"], verb, url))
         gates.append({"name": repo["name"], "token": token, "iid": iid, "head": head,
                       "base": repo["api"], "project": repo["project"],
@@ -4064,27 +3748,16 @@ def open_sibling_mrs(ready: list) -> list:
 
 
 def merge_siblings(gates: list, shas: dict):
-    """Point 4's sibling half, ROUND 1 ONLY — the x86 siblings (nixci) merge here,
-    after the wave hosts hold the manamesh landing. The aarch64 siblings are
-    recorded `gated` and left open for round 2 ([[press-arch-round-split]]): nothing
-    aarch64 is in flight while 6-gatus certifies, and the forge stays up through the
-    ladder (its restart used to ride forgepi's mid-ladder switch). A box in the press's
-    one order after msa2 (`stage`, ADR-0101) merges with the stage marker: its box stages
-    and waits, point 4 reads that it did (stage_siblings) and 6-boxes reboots it. The
-    others merge without it and converge through their own lanes; the merge itself
-    fires that repo's webhooks (poke + builder summon) — nothing to start."""
+    """Point 4's sibling half — the siblings (nixci) merge here, after the wave hosts hold
+    the manamesh landing. A box in the press's one order after msa2 (`stage`, ADR-0101)
+    merges with the stage marker: its box stages and waits, point 4 reads that it did
+    (stage_siblings) and 6-boxes reboots it. Any other merges without it and converges
+    through its own lane; the merge itself fires that repo's webhooks — nothing to start."""
     staging = {r["name"] for r in staged_siblings()}
     for g in gates:
         if g["name"] == "manamesh":
             continue
         sib = _state["siblings"][g["name"]]
-        if sib.get("round") == "pi":
-            sib["outcome"] = "gated"
-            sib["detail"] = ("gate green at %s — merges in the Pi round, after 6-done"
-                             % shas[g["name"]][:8])
-            write_state("4-siblings", "%s gated %s — held for the Pi round (round 2, "
-                        "after 6-done)" % (g["name"], shas[g["name"]][:8]))
-            continue
         try:
             landed = merge(g["token"], g["iid"], shas[g["name"]], g["title"],
                            base=g["base"], project=g["project"],
@@ -4198,17 +3871,6 @@ def boxes_note() -> str:
     """The boxes 6-boxes rebooted, for the receipt and the pager."""
     done = [n for n, s in sorted((_state.get("siblings") or {}).items()) if s.get("rebooted")]
     return " %s rebooted after msa2." % ", ".join(done) if done else ""
-
-
-def sib_note(name: str) -> str:
-    s = (_state.get("siblings") or {}).get(name) or {}
-    if s.get("outcome") == "gated":
-        return ("its MR is gated green and waits for the Pi round (round 2, after "
-                "6-done); nothing aarch64 moves during the ladder")
-    if s.get("outcome") == "merged":
-        return ("its MR is merged + webhook-poked; it converges through its own "
-                "substitute-only gate")
-    return "no %s landing this run (%s)" % (name, s.get("outcome", "none"))
 
 
 def sibling_summary() -> str:
@@ -4571,7 +4233,7 @@ def await_forge(read, why: str, since: float, point: str, who: str) -> dict:
 def forge_wait_note(st: dict, prefix: str) -> str:
     """Pure (self-tested): the receipt's clause for merges that waited out a GitLab that was
     not answering — EMPTY when none did, so an ordinary receipt reads as it did. `prefix`
-    picks the round by point: '4' for round 1's merges, '7' for the Pi round's."""
+    picks the merges by point: '4' for the press's."""
     ws = [w for w in (st or {}).get("forge_waits") or []
           if isinstance(w, dict) and str(w.get("point", "")).startswith(prefix)]
     if not ws:
@@ -5470,10 +5132,10 @@ def note_wait():
 
 
 def orchestrate(landed: str, expect_stage: bool = True, after_staged=None):
-    """Points 5.1-5.8. Serial, every step named in state (hoststats relays it),
+    """Points 5.2-5.8. Serial, every step named in state (hoststats relays it),
     ntfy at the moments the wall cannot show. after_staged: the sibling merges
     (point 4's second half) — deliberately AFTER the wave hosts hold the manamesh
-    landing, so forgepi's forge-restarting convergence cannot race their pull."""
+    landing, so no sibling's convergence can race their pull."""
     if not KEEP_UP_UNITS:
         red("5-config", "KEEP_UP_UNITS is empty — the eval-side bake broke; refusing "
             "to run the ladder")
@@ -5499,14 +5161,9 @@ def orchestrate(landed: str, expect_stage: bool = True, after_staged=None):
          "ladder: pods stop, backups, reboot waves. Gatus red storm expected and "
          "accepted (no mute — Daniel 2026-08-18). %s"
          % (landed[:8], sibling_summary()))
-    write_state("5.1-wallpi", "no wave — %s; its reboot is the box's own, watched by "
-                "round 2 ([[pi-reboot-round]])" % sib_note("wallpi"), skip=True)
     stop_pods()
     ntfy_backup()
     backup_all()
-    write_state("5.5-forgepi", "no wave — %s; the forge stays up through the ladder "
-                "(its restart rides forgepi's switch, in round 2)" % sib_note("forgepi"),
-                skip=True)
     wave("5.6-nas", "nas", NAS_ADDR, staged_top["nas"])
     wave("5.7-kopia", "kopia", KOPIA_ADDR, staged_top["kopia"])
     mode, _ = staged_verdict(local_deploy_state(), landed)
@@ -5777,47 +5434,6 @@ def gatus_red_endpoints() -> list:
     return red_keys(gatus_statuses())
 
 
-def pi_round_pending(st) -> bool:
-    """Pure (self-tested): round 2 has started and not concluded — a `pi_round` with a
-    point and no verdict. The resume unit (every boot AND every activation) then
-    `start`s the round's unit: a no-op if it is still running, a continuation if
-    msa2 took it down mid-round — so this can never mis-call a live round dead
-    (the [[press-resume-boot-premise]] class), and a round is idempotent by
-    construction (merges already recorded are skipped; the watch just resumes)."""
-    r = st.get("pi_round") if isinstance(st, dict) else None
-    return bool(isinstance(r, dict) and r.get("point") and r.get("verdict") is None)
-
-
-def gated_pis() -> list:
-    sib = _state.get("siblings") or {}
-    return pi_order([n for n, s in sib.items()
-                     if s.get("round") == "pi" and s.get("outcome") == "gated"
-                     and s.get("gate")])
-
-
-def hand_off_pi_round():
-    """Round 1's last act: start round 2 in its OWN unit (manamesh-update-pi-round).
-    Round 1's verdict is already written and stands whatever happens next; a round
-    that cannot even start is a red in `pi_round` and a failed unit here — the
-    gated MRs stay open, named, for the next press to refresh."""
-    names = gated_pis()
-    if not names:
-        _state["points"]["6-pi-round"] = "no aarch64 MR gated this run — no Pi round"
-        _flush()
-        return
-    p = _sctl("start", "--no-block", PI_ROUND_UNIT)
-    if p.returncode != 0:
-        write_round("7-start", "could not start %s (rc=%d: %s) — the gated MRs stay "
-                    "open: %s" % (PI_ROUND_UNIT, p.returncode, (p.stderr or "").strip(),
-                                  ", ".join(names)), verdict="red")
-        ntfy("Pi round could NOT start (%s rc=%d) — %s left gated, unmerged"
-             % (PI_ROUND_UNIT, p.returncode, ", ".join(names)))
-        sys.exit(1)
-    _state["points"]["6-pi-round"] = "handed to %s: %s" % (PI_ROUND_UNIT, ", ".join(names))
-    _flush()
-    print("[update-press] 6-pi-round: %s" % _state["points"]["6-pi-round"])
-
-
 def finalize_verdict(st: dict, landed: str) -> tuple:
     """Pure (self-tested): one read of msa2's own deploy state after 5.8's reboot ->
     ('applied', '') | ('quarantined', why) | ('pending', what it shows). The state files are
@@ -5877,11 +5493,6 @@ def resume():
               "this tail's to judge" % st.get("point"))
         return
     if act == "noop":
-        if pi_round_pending(st):
-            p = _sctl("start", "--no-block", PI_ROUND_UNIT)
-            print("[update-press] resume: the Pi round is in flight — (re)started %s "
-                  "(rc=%d; a no-op if it was still running)" % (PI_ROUND_UNIT, p.returncode))
-            return
         print("[update-press] resume: no press run parked at reboot — nothing to do")
         return
     _state.update(st)  # continue the SAME run's state file, points history intact
@@ -5973,48 +5584,19 @@ def resume():
     clear_note(timeout=30)
     # ADR-0101's order: nas, kopia, msa2 — the estate green — then the boxes after msa2.
     boxes_after_msa2()
-    write_state("6-done", "round 1 green — x86 landed, estate green.%s %s. %s. %s. %s. %s%s%s"
+    write_state("6-done", "landed, estate green.%s %s. %s. %s. %s. %s%s%s"
                 % (boxes_note(), gitlab_summary(), recipes_summary(), images_summary(),
                    sources_summary(), sibling_summary(),
                    rebase_note(_state) + forge_wait_note(_state, "4") + estate_wait_note(_state),
                    reboot_note(_state) + downloads_note(_state) + note_receipt(_state)),
                 verdict="green")
-    ntfy("update round 1 COMPLETE: %s activated on msa2/nas/kopia — backups taken, "
-         "nas/kopia/msa2 rebooted, pods up, Gatus green.%s %s. %s. %s. %s. %s.%s%s %s%s"
+    ntfy("update run COMPLETE: %s activated on msa2/nas/kopia — backups taken, "
+         "nas/kopia/msa2 rebooted, pods up, Gatus green.%s %s. %s. %s. %s. %s.%s%s %s"
          % (landed[:8], boxes_note(), gitlab_summary(), recipes_summary(), images_summary(),
             sources_summary(), sibling_summary(),
             rebase_note(_state) + forge_wait_note(_state, "4") + estate_wait_note(_state),
             reboot_note(_state) + downloads_note(_state) + note_receipt(_state),
-            st.get("mr") or "",
-            " Round 2 (the Pi round) starts now: %s." % ", ".join(gated_pis())
-            if gated_pis() else ""))
-    hand_off_pi_round()
-
-
-# --- round 2: the Pi round (manamesh-update-pi-round.service, --pi-round) --------
-
-def pi_order(names) -> list:
-    """Pure (self-tested): PI_MERGE_ORDER first, anything unlisted after, sorted."""
-    known = [n for n in PI_MERGE_ORDER if n in names]
-    return known + sorted(set(names) - set(known))
-
-
-def pi_drill_refuses(drill: str, name: str) -> bool:
-    """Pure (self-tested): the Pi round's drill seam. 'pi-merge-reject' refuses
-    wallpi's merge ONLY, with a named reason — the other three merge and land, the
-    round ends red naming wallpi, and its MR stays open for the next press to
-    refresh. The cheapest honest round-2 red: nothing aarch64 is touched that would
-    not have been anyway. Arm it on the ROUND's unit (systemctl edit --runtime
-    manamesh-update-pi-round), not the press's."""
-    return drill == "pi-merge-reject" and name == "wallpi"
-
-
-def branch_tip(token: str, base: str, project: str) -> str:
-    """main's tip AFTER the merge — the rev buildpi's ls-remote and the box's own
-    self-update will see. Never `squash_commit_sha`: msa2's GitLab wraps the squash
-    in a merge commit, so the squash sha never tips main (the CLAUDE.md lesson)."""
-    return _api("/repository/branches/main", token, base=base,
-                project=project)["commit"]["id"]
+            st.get("mr") or ""))
 
 
 def _parse_ts(s):
@@ -6023,482 +5605,6 @@ def _parse_ts(s):
     except (ValueError, TypeError):
         return None
 
-
-def snapshot_problem(snap, now_s: float):
-    """Pure (self-tested): why this hoststats snapshot cannot be read as the lane's
-    state — or None. Absence and age are CHECK failures, reported as such; they are
-    never allowed to read as 'nothing landed'."""
-    if not isinstance(snap, dict):
-        return "hoststats snapshot unreadable"
-    at = _parse_ts(snap.get("collected_at"))
-    if at is None:
-        return "hoststats snapshot carries no collected_at"
-    age = now_s - at
-    if age > HOSTSTATS_STALE_S:
-        return ("hoststats snapshot is %d min old (bound %d min) — cannot see the lane"
-                % (age // 60, HOSTSTATS_STALE_S // 60))
-    return None
-
-
-def read_snapshot():
-    try:
-        with open(HOSTSTATS_FILE) as f:
-            snap = json.load(f)
-    except (OSError, ValueError) as e:
-        return None, "hoststats snapshot unreadable: %s" % e
-    return snap, snapshot_problem(snap, time.time())
-
-
-def box_stage(target, pi, tip, box=None, now_s=None) -> tuple:
-    """Pure (self-tested): one box's place in the lane — (stage, note) — from the
-    manifest's target entry (buildpi, via hoststats `pibuilder.targets`), the box's
-    own pihealth (`pis`) and the round's own record of the box (`box`: merged_at,
-    stamps, booted_at_seen — the evidence `rebooting` and `reverted` need), anchored
-    on the TIP round 2 merged. The ORDER of the checks is the whole point: a box
-    whose current_system equals the manifest's toplevel is LANDED only if that
-    toplevel was built at the tip — until the builder moves, the manifest still
-    names the OLD system, which the box is of course already running (the
-    false-landing trap, tested below). Past `served` the stage is derived from the
-    FACTS on every read, never from the stage seen before: session 3 of
-    [[pi-reboot-round]] reboots a box seconds after its switch and hoststats polls
-    the Pis once a minute, so `landed` may never be observed on the way to `booted`.
-      waiting-builder  the builder has not seen the tip / cannot reach its source
-      building         wanted == tip, not built yet (progress text while it runs)
-      built            built at the tip, msa2 has not fetched + served it yet
-      downloading      served; the box is live and still on its old system
-      dark             served; the box is unreachable and was NOT alive in this
-                       round (its last answer predates the merge, or is more than
-                       PI_BOX_WINDOW_S ago) — wallpi is off by design; deferred
-      rebooting        served; the box is unreachable but answered AFTER the merge,
-                       inside the window — it was here and went dark, which after a
-                       landing is the reboot the round expects (ADR-0078: every
-                       landing reboots); open until the window closes
-      landed           served, current_system == toplevel, booted on the old one —
-                       switched, not (yet) rebooted; open until the window closes
-      booted           booted_system == toplevel, commit pending — tryboot-health
-                       is running; the box commits or reverts by itself
-      committed        booted_system == toplevel and commit_pending false — done
-      reverted         the box rebooted after the merge and runs a booted system
-                       that is not the toplevel, HAVING TAKEN IT: its pihealth says
-                       the toplevel was tried (`tried_systems`, session 3+), or this
-                       round saw it landed/booted and its booted_at has moved since
-                       — tryboot's own revert of a failed trial (red)
-      failed           the builder reports an error for this box
-    Not caught, said plainly: a trial that dies before userspace inside the one
-    relay gap after a landing the relay never saw reads as `landed` with no reboot
-    seen — `tried_systems` from the box closes that hole once a Pi publishes it."""
-    t = target if isinstance(target, dict) else {}
-    p = pi if isinstance(pi, dict) else {}
-    b = box if isinstance(box, dict) else {}
-    now_s = time.time() if now_s is None else now_s
-    short = str(tip or "")[:8]
-    if not tip:
-        return ("unmerged", "not merged")
-    if not t:
-        return ("waiting-builder", "no manifest entry for this box yet")
-    if t.get("wanted_rev") != tip:
-        if t.get("last_error"):
-            return ("failed", "builder red before it saw %s: %s"
-                    % (short, str(t["last_error"])[:120]))
-        return ("waiting-builder", "builder has not seen %s yet (wants %s)"
-                % (short, str(t.get("wanted_rev") or "?")[:8]))
-    if t.get("built_rev") != tip:
-        if t.get("last_error"):
-            return ("failed", "builder: %s" % str(t["last_error"])[:120])
-        if t.get("building"):
-            return ("building", str(t.get("progress") or "building")[:120])
-        if t.get("probe_error"):
-            return ("waiting-builder", "builder can't reach the source: %s"
-                    % str(t["probe_error"])[:100])
-        return ("building", "queued at the builder")
-    if not t.get("served"):
-        return ("built", "built %s — awaiting msa2's fetch + serve" % short)
-    top = t.get("toplevel") or ""
-    name = top.rsplit("/", 1)[-1]
-    mins = PI_BOX_WINDOW_S // 60
-    merged = _parse_ts(b.get("merged_at"))
-    if not p.get("live"):
-        last = _parse_ts(p.get("fetched_at"))
-        if last is not None and merged is not None and last >= merged:
-            if now_s - last < PI_BOX_WINDOW_S:
-                return ("rebooting", "dark since %s — answered after the merge, so this "
-                        "is the reboot the round expects (bound %d min)"
-                        % (p.get("fetched_at"), mins))
-            return ("dark", "dark since %s — did not come back in %d min: off, or a "
-                    "boot its own tryboot is handling" % (p.get("fetched_at"), mins))
-        return ("dark", "served — box unreachable (last seen %s)"
-                % (p.get("fetched_at") or "never"))
-    booted = p.get("booted_system")
-    if top and booted == top:
-        via = " via tryboot" if p.get("booted_via_tryboot") else ""
-        if p.get("commit_pending") is False:
-            return ("committed", "booted %s%s and committed" % (name, via))
-        return ("booted", "booted %s%s — commit pending%s"
-                % (name, via, "" if p.get("commit_pending") else " (commit state unread)"))
-    booted_at = _parse_ts(p.get("booted_at"))
-    if top and booted_at is not None and merged is not None and booted_at > merged:
-        tried = top in (p.get("tried_systems") or [])
-        seen = b.get("booted_at_seen")
-        if tried or (seen and p.get("booted_at") != seen):
-            return ("reverted", "rebooted %s onto %s, not %s — %s"
-                    % (p.get("booted_at"), str(booted or "?").rsplit("/", 1)[-1], name,
-                       "the box says it tried it" if tried
-                       else "this round saw it take it"))
-    if top and p.get("current_system") == top:
-        return ("landed", "switched to %s" % name)
-    return ("downloading", "served — box still on %s" % str(p.get("rev") or "?")[:8])
-
-
-# Stages the watch never re-reads: the box's fate is known.
-PI_TERMINAL = ("committed", "failed", "reverted")
-
-
-_FOLLOW_NUMBERS: dict = {}
-
-
-def fmt_mib(n) -> str:
-    """Pure: bytes as MiB, for a floor in a sentence."""
-    return "%g MiB" % (n / (1 << 20))
-
-
-def follow_numbers() -> dict:
-    """manamesh-follow's own stall numbers ({stall_s, floor_bytes}), asked once — never a
-    second spelling. {} when the tool cannot answer: the caller then has no floor, and says
-    so."""
-    if not _FOLLOW_NUMBERS:
-        try:
-            p = subprocess.run([FOLLOW_BIN, "--numbers"], capture_output=True, text=True,
-                               timeout=30)
-            got = json.loads(p.stdout)
-            if isinstance(got.get("floor_bytes"), int):
-                _FOLLOW_NUMBERS.update(got)
-        except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
-            pass
-    return _FOLLOW_NUMBERS
-
-
-def read_lane_counters() -> dict:
-    """{label: (invocation id, bytes) | None} for each of PI_LANE_COUNTERS — a unit that
-    cannot be read is None, which is no movement, never a reading of zero."""
-    out = {}
-    for c in PI_LANE_COUNTERS:
-        try:
-            p = _sctl("show", "-p", "InvocationID", "-p", c["property"], c["unit"])
-            kv = dict(ln.split("=", 1) for ln in p.stdout.splitlines() if "=" in ln)
-            out[c["label"]] = (kv.get("InvocationID", ""), int(kv[c["property"]]))
-        except (KeyError, ValueError, OSError, subprocess.SubprocessError):
-            out[c["label"]] = None
-    return out
-
-
-def builder_cpu(snap, boxes: dict, names) -> dict:
-    """Pure (self-tested): the builder's CPU readings as lane counters — {label: (rev,
-    build_cpu_s, PI_BUILD_CPU_FLOOR_S) | None} for every open box the builder is building,
-    by the round's stage AND the manifest's own `building` (a box can read `building` while
-    only queued at the builder), from its target's `build_cpu_s`. None = the manifest
-    carries no number for it (a builder from before the field, a build's first minute, a
-    counter buildpi could not read): no reading, never movement."""
-    targets = ((snap or {}).get("pibuilder") or {}).get("targets") or {}
-    out = {}
-    for n in names:
-        t = targets.get(n) if isinstance(targets.get(n), dict) else {}
-        if (boxes.get(n) or {}).get("stage") != "building" or t.get("building") is not True:
-            continue
-        v = t.get("build_cpu_s")
-        out["buildpi compiling %s" % n] = (
-            (t.get("wanted_rev") or "", v, PI_BUILD_CPU_FLOOR_S)
-            if isinstance(v, int) and not isinstance(v, bool) else None)
-    return out
-
-
-def cpu_clause(cpu: dict) -> str:
-    """Pure (self-tested): the stall red's words for the builder's CPU — what a building box's
-    build did, or that it could not be read. Empty when nothing is building."""
-    if not cpu:
-        return ""
-    read = sorted(k for k, v in cpu.items() if v is not None)
-    unread = sorted(k for k, v in cpu.items() if v is None)
-    return "".join([
-        ", no build CPU past %d s (%s)" % (PI_BUILD_CPU_FLOOR_S, ", ".join(read)) if read else "",
-        ", the build's CPU unread (%s: no build_cpu_s in buildpi's manifest)"
-        % ", ".join(unread) if unread else ""])
-
-
-def lane_step(fol: dict, sig, counters: dict, problem, floor, now_s: float) -> list:
-    """Pure (self-tested): one tick of the round's progress reading; returns what moved
-    (empty when nothing did) and stamps `fol["moved_at"]`. `sig` is the open boxes' stages
-    with the builder's progress text; `counters` is read_lane_counters()'s plus
-    builder_cpu()'s, whose readings carry their own floor as a third element (every other
-    counter's is `floor`). What the round cannot see never moves it: a snapshot `problem`
-    freezes the stage reading, an unread counter is no reading, and a counter without a
-    floor never counts. A counter that restarted (a new invocation of the fetch, a build
-    begun again) counts from zero."""
-    moved = []
-    fol.setdefault("moved_at", now_s)
-    if problem is None:
-        if "sig" in fol and sig != fol["sig"]:
-            moved.append("stage")
-        fol["sig"] = sig
-    base = fol.setdefault("base", {})
-    for label, cur in sorted((counters or {}).items()):
-        own = cur[2] if cur is not None and len(cur) > 2 else floor
-        if cur is None or not own:
-            continue
-        inv, val = cur[0], cur[1]
-        if label not in base:
-            base[label] = (inv, val)
-            continue
-        same = base[label][0] == inv and val >= base[label][1]
-        ref = base[label][1] if same else 0
-        if val - ref >= own:
-            moved.append(label)
-            base[label] = (inv, val)
-        elif not same:
-            base[label] = (inv, 0)
-    if moved:
-        fol["moved_at"] = now_s
-    return moved
-
-
-def round_step(boxes: dict, names, snap, problem, now_s: float) -> list:
-    """Pure (self-tested): one tick of the lane watch. Re-derives every non-terminal
-    box's stage from this snapshot, stamps transitions, records the evidence later
-    stages need (`landed_at`, `booted_at_seen`, `reboot_promised` — the box's own
-    `self_reboot` fact, read at its landing) and closes the per-box window: a box
-    `landed` or `booted` for PI_BOX_WINDOW_S gets `window_closed` and is no longer
-    waited for (the verdict names why). Returns the names still WAITABLE — worth
-    another tick. A `problem` (stale or unreadable snapshot) freezes everything:
-    nothing was learned, so no stage moves and no window closes on a box nobody
-    could see; every non-terminal box stays waitable so the loop keeps looking.
-    `dark` is never waitable (deferred: the lane lands it when it wakes)."""
-    pb = (snap or {}).get("pibuilder") or {}
-    targets, pis = pb.get("targets") or {}, (snap or {}).get("pis") or {}
-    stamp = (datetime.fromtimestamp(now_s, timezone.utc)
-             .isoformat(timespec="seconds").replace("+00:00", "Z"))
-    waitable = []
-    for n in names:
-        b = boxes[n]
-        if b["stage"] in PI_TERMINAL:
-            continue
-        if problem:
-            b["note"] = problem  # the stage is what it was: nothing was learned
-            waitable.append(n)
-            continue
-        p = pis.get(n) if isinstance(pis.get(n), dict) else {}
-        stage, note = box_stage(targets.get(n), p, b.get("tip"), b, now_s)
-        if stage != b["stage"]:
-            b.setdefault("stamps", {})[stage] = stamp
-            b.pop("window_closed", None)
-        b["stage"], b["note"] = stage, note
-        if stage == "landed":
-            b.setdefault("landed_at", stamp)
-            b["reboot_promised"] = bool(p.get("self_reboot"))
-        if stage in ("landed", "booted") and not b.get("booted_at_seen"):
-            b["booted_at_seen"] = p.get("booted_at")
-        if stage in PI_TERMINAL or stage == "dark":
-            continue
-        if stage in ("landed", "booted"):
-            opened = _parse_ts((b.get("stamps") or {}).get(stage))
-            if opened is not None and now_s - opened >= PI_BOX_WINDOW_S:
-                b.setdefault("window_closed", stamp)
-                continue
-        waitable.append(n)
-    return waitable
-
-
-def round_verdict(boxes: dict) -> tuple:
-    """Pure (self-tested): ('green'|'red', summary). green = every box COMMITTED,
-    LANDED with no reboot seen (green by name until the box itself promises a
-    reboot — `self_reboot` in its pihealth, then it is a fault) or DARK (deferred:
-    the lane lands a dark box when it wakes — wallpi is switched off by design, and
-    a round that reds msa2 for that would be the standing false alarm hoststats'
-    relay already refuses). red = any box failed, reverted, booted but never
-    committed, still mid-lane at the bound, or unobservable — each named with its
-    stage and reason."""
-    parts, bad = [], False
-    for n in pi_order(list(boxes)):
-        b = boxes[n] or {}
-        st = b.get("stage")
-        if st == "committed":
-            parts.append("%s committed %s" % (n, (b.get("stamps") or {}).get("committed") or ""))
-        elif st == "landed" and not b.get("reboot_promised"):
-            parts.append("%s landed %s (no reboot seen)" % (n, b.get("landed_at") or ""))
-        elif st == "landed":
-            bad = True
-            parts.append("%s landed %s but never rebooted — its self-reboot is built"
-                         % (n, b.get("landed_at") or ""))
-        elif st == "dark":
-            parts.append("%s deferred (%s)" % (n, b.get("note") or "dark"))
-        elif st == "booted":
-            bad = True
-            parts.append("%s booted, never committed — %s" % (n, b.get("note") or ""))
-        else:
-            bad = True
-            parts.append("%s %s — %s" % (n, st or "?", b.get("note") or ""))
-    return ("red" if bad else "green", "; ".join(parts))
-
-
-def pi_round():
-    """Round 2 (point 7): merge the gated aarch64 MRs — forge-restarter last — and
-    watch the lane to a verdict of its own. Every exit is named in `pi_round`
-    (the which-exit rule), per box."""
-    global MODE
-    MODE = "pi-round"
-    st = load_state()
-    if not st:
-        sys.exit("update-press --pi-round: no state file — nothing was handed off")
-    _state.update(st)
-    hold_record()
-    sib = _state.get("siblings") or {}
-    names = pi_order([n for n, s in sib.items()
-                      if s.get("round") == "pi" and s.get("gate")
-                      and s.get("outcome") in ("gated", "merged")])
-    r = _state.get("pi_round")
-    resumed = isinstance(r, dict) and bool(r.get("point"))
-    if resumed and r.get("verdict") is not None:
-        print("[update-press] pi-round: already concluded (%s) — nothing to do"
-              % r["verdict"])
-        return
-    if not names:
-        write_round("7-pi-done", "no aarch64 MR gated this run — nothing to land",
-                    verdict="green")
-        return
-    if PRESS_DRILL and PRESS_DRILL not in KNOWN_DRILLS:
-        red("7-config", "unknown PRESS_DRILL %r (known: %s) — refusing the round; "
-            "remove the runtime drop-in" % (PRESS_DRILL, ", ".join(sorted(KNOWN_DRILLS))))
-    if resumed:
-        r.setdefault("points", {})["resumed"] = (
-            "unit (re)started %s — continuing the same round" % _now())
-        _flush()
-    boxes = _state["pi_round"]["boxes"] if resumed else {}
-    for n in names:
-        boxes.setdefault(n, {"stage": "gated", "note": sib[n].get("mr") or "",
-                             "tip": sib[n].get("landed")})
-    if not resumed:
-        write_round("7-pi-merge", "merging %s — the forge-restarter last"
-                    % ", ".join(names))
-        _state["pi_round"]["boxes"] = boxes
-    if PRESS_DRILL:
-        # Per-drill wording: only `pi-merge-reject`'s exit is in this unit, and a round
-        # that announces "a deliberate red proof" for a drill it will never take is a
-        # receipt lying about its own run (fixed 2026-09-05 with the vendor-hold seam).
-        note = drill_note(PRESS_DRILL, MODE)
-        write_round("7-pi-merge", "DRILL ARMED: %s" % note)
-        ntfy("Pi round: DRILL ARMED — %s." % note)
-
-    for name in names:
-        s, b = sib[name], boxes[name]
-        if s.get("outcome") == "merged" and s.get("landed"):
-            b["tip"] = s["landed"]
-            if b.get("stage") == "gated":
-                b["stage"] = "merged"
-            continue  # merged before a restart — the watch resumes below
-        g = s["gate"]
-        fail, token, tip = None, "", ""
-        try:
-            token = open(g["token_file"]).read().strip()
-        except OSError as e:
-            fail = "token unreadable: %s" % e
-        if not fail and pi_drill_refuses(PRESS_DRILL, name):
-            fail = "DRILL pi-merge-reject: refusing this merge on purpose (the MR stays open)"
-        if not fail:
-            try:
-                mr = _api("/merge_requests/%d" % g["iid"], token, base=g["api"],
-                          project=g["project"])
-                if mr.get("state") != "opened":
-                    fail = ("MR is %s, expected opened — not merging (%s)"
-                            % (mr.get("state"), mr.get("web_url")))
-                else:
-                    verdict, info = gate_verdict(mr, g["head"])
-                    if verdict != "green":
-                        fail = ("gate no longer green at %s (%s) — not merging"
-                                % (g["head"][:8], info))
-            except Exception as e:  # noqa: BLE001 — the box fails by name, the round goes on
-                fail = "gate re-check failed: %s" % e
-        if not fail:
-            try:
-                merge(token, g["iid"], g["head"], g["title"], base=g["api"],
-                      project=g["project"], marker=False, point="7-pi-merge", name=name,
-                      regate=lambda nh, _g={"iid": g["iid"], "token": token,
-                                            "base": g["api"], "project": g["project"],
-                                            "name": name}: regate_one(_g, nh,
-                                                                      "7-pi-merge"))
-                tip = branch_tip(token, g["api"], g["project"])
-            except Exception as e:  # noqa: BLE001 — same: named per box
-                fail = "merge failed: %s" % e
-        if fail:
-            b.update(stage="failed", note=fail, failed_at=_now())
-            s["detail"] = fail
-            write_round("7-pi-merge", "%s FAILED — %s" % (name, fail))
-            continue
-        s["outcome"], s["landed"] = "merged", tip
-        b.update(stage="merged", tip=tip, merged_at=_now(),
-                 note="merged; tip %s" % tip[:8])
-        write_round("7-pi-merge", "%s merged — tip %s; the lane takes it from here"
-                    % (name, tip[:8]))
-
-    merged = [n for n in names if boxes[n]["stage"] != "failed"]
-    if merged and not resumed:
-        ntfy("Pi round: merged %s — following the lane to a verdict (stalled after %d min "
-             "with nothing moving, ceiling %d min)"
-             % (", ".join(merged), PI_STALL_S // 60, PI_ROUND_MAX_S // 60))
-    ceiling = (_parse_ts(_state["pi_round"].get("started")) or time.time()) + PI_ROUND_MAX_S
-    floor = follow_numbers().get("floor_bytes")
-    fol: dict = {}
-    ended = None
-    while merged:
-        snap, problem = read_snapshot()
-        now_s = time.time()
-        waitable = round_step(boxes, merged, snap, problem, now_s)
-        open_ = [n for n in merged if boxes[n]["stage"] not in PI_TERMINAL]
-        if not open_ or (not waitable and not problem):
-            break  # everything observable concluded: dark boxes deferred, windows closed by name
-        sig = tuple((n, boxes[n]["stage"],
-                     boxes[n].get("note") if boxes[n]["stage"] == "building" else "")
-                    for n in open_)
-        cpu = builder_cpu(snap, boxes, open_)
-        lane_step(fol, sig, {**read_lane_counters(), **cpu}, problem, floor, now_s)
-        if now_s - fol["moved_at"] >= PI_STALL_S:
-            lanes = ", ".join(c["label"] for c in PI_LANE_COUNTERS) or "no counter declared"
-            ended = ("STALLED: nothing in the lane moved for %d min — no stage change, no "
-                     "builder progress%s, and %s%s"
-                     % (PI_STALL_S // 60, cpu_clause(cpu),
-                        "no counter past %s (%s)" % (fmt_mib(floor), lanes) if floor
-                        else "no counter read (manamesh-follow gave no floor)",
-                        "; the round could not see the lane: %s" % problem if problem else ""))
-            break
-        if now_s >= ceiling:
-            ended = ("the %d-min ceiling reached, the lane last moved %d min ago"
-                     % (PI_ROUND_MAX_S // 60, (now_s - fol["moved_at"]) // 60))
-            break
-        line = " · ".join("%s %s" % (n, boxes[n]["stage"]) for n in names)
-        pb = (snap or {}).get("pibuilder") or {}
-        if problem:
-            line += " — " + problem
-        elif pb.get("live") is False:
-            line += " — manifest cached (buildpi unreachable since %s)" % pb.get("fetched_at")
-        compiling = ["%s %d CPU-min" % (k.rsplit(" ", 1)[-1], v[1] // 60)
-                     for k, v in sorted(cpu.items()) if v is not None]
-        if compiling:
-            line += " — buildpi compiling %s" % ", ".join(compiling)
-        if now_s - fol["moved_at"] >= 5 * 60:
-            line += " — nothing moved for %d min (stalled at %d)" % (
-                (now_s - fol["moved_at"]) // 60, PI_STALL_S // 60)
-        write_round("7-pi-lane", line)
-        time.sleep(PI_ROUND_POLL_S)
-
-    verdict, summary = round_verdict(boxes)
-    if ended:
-        summary += " (%s)" % ended
-    summary += forge_wait_note(_state, "7")
-    if verdict == "green":
-        write_round("7-pi-done", "Pi round green — %s" % summary, verdict="green")
-        ntfy("Pi round COMPLETE: %s" % summary)
-        return
-    red("7-pi-done", summary)
-
-
-# --- self-test -------------------------------------------------------------------
 
 def _self_test():
     """Prove the teeth on every run — a press job's dangerous state is a silent no-op
@@ -6571,62 +5677,6 @@ def _self_test():
         check("read_kernel_moves: a directory that is no repo is unread, and does not raise",
               set(read_kernel_moves(_d) or {}), {"unread"})
 
-    def vlock(v_ref, e_ref, follows=False, vendor=True):
-        inputs = {"nixpkgs": "nixpkgs_2"}
-        if vendor:
-            inputs["nixos-raspberrypi"] = "nixos-raspberrypi"
-        return {"root": "root", "nodes": {
-            "root": {"inputs": inputs},
-            "nixpkgs_2": {"original": {"ref": e_ref}},
-            "nixos-raspberrypi": {"inputs": {"nixpkgs": ["nixpkgs"] if follows else "nixpkgs"}},
-            "nixpkgs": {"original": {"ref": v_ref} if v_ref else {}}}}
-    check("vendor guard: same release → open the MR",
-          vendor_release_mismatch(vlock("nixos-26.05", "nixos-26.05")), None)
-    check("vendor guard: release mismatch → held by name",
-          "release-branch mismatch" in (vendor_release_mismatch(vlock("nixos-26.11", "nixos-26.05")) or ""), True)
-    check("vendor guard: unreadable ref → held, never a pass",
-          "unreadable" in (vendor_release_mismatch(vlock(None, "nixos-26.05")) or ""), True)
-    check("vendor guard: vendor follows the estate → aligned by construction",
-          vendor_release_mismatch(vlock("x", "nixos-26.05", follows=True)), None)
-    check("vendor guard: no vendor input (watchpi, nixci) → nothing to align",
-          vendor_release_mismatch(vlock("x", "y", vendor=False)), None)
-    check("vendor guard: unreadable lock → held",
-          "unreadable" in (vendor_release_mismatch({}) or ""), True)
-
-    # The vendor-hold drill seam ([[press-vendor-hold-drill]]): the seam changes the
-    # guard's INPUT and the guard writes the verdict, so these checks assert the pair.
-    # `aligned` is wallpi's real shape, read off the live lock 2026-09-05: the vendor's
-    # own nixpkgs is a distinct node from the estate's and both sit on nixos-26.05.
-    aligned = vlock("nixos-26.05", "nixos-26.05")
-    check("drill: no drill leaves the lock alone",
-          vendor_drill_lock("", "wallpi", aligned), (aligned, "off"))
-    check("drill: vendor-hold does not touch another sibling",
-          vendor_drill_lock("vendor-hold", "forgepi", aligned), (aligned, "off"))
-    check("drill: the ladder's drill does not leak into the resolve",
-          vendor_drill_lock("wave-reject", "wallpi", aligned), (aligned, "off"))
-    _drilled, _st = vendor_drill_lock("vendor-hold", "wallpi", aligned)
-    check("drill: vendor-hold applies to its one named sibling", _st, "applied")
-    check("drill: the REAL guard produces the hold, not the seam",
-          "release-branch mismatch" in (vendor_release_mismatch(_drilled) or ""), True)
-    check("drill: the hold says on its face that it was armed",
-          "-drill" in (vendor_release_mismatch(_drilled) or ""), True)
-    # The pair that makes the drill a proof: the same lock, undrilled, is a PASS. If
-    # this ever failed, the drill would be riding a hold that was already there.
-    check("drill: the same lock without the drill opens the MR",
-          vendor_release_mismatch(aligned), None)
-    check("drill: the caller's lock is never mutated",
-          aligned["nodes"]["nixpkgs"]["original"]["ref"], "nixos-26.05")
-    # The third verdict, and the reason it exists: a drill that cannot apply must be
-    # visible, never a quiet no-op that reads as a pass.
-    check("drill: no vendor input → unavailable, never a silent pass",
-          vendor_drill_lock("vendor-hold", "wallpi", vlock("x", "y", vendor=False))[1],
-          "unavailable")
-    check("drill: a vendor that follows the estate → unavailable (the guard exits first)",
-          vendor_drill_lock("vendor-hold", "wallpi",
-                            vlock("x", "nixos-26.05", follows=True))[1], "unavailable")
-    check("drill: an unreadable lock → unavailable",
-          vendor_drill_lock("vendor-hold", "wallpi", {})[1], "unavailable")
-
     # estate-lib in step ([[press-runs-itself]] #35): the lock's shape is manamesh's own,
     # read off its flake.lock 2026-10-28 — a files-only git input, `original` naming the URL.
     forge_el = "https://forge.manamesh.org/architecture/estate-lib"
@@ -6662,13 +5712,13 @@ def _self_test():
           estate_lib_step(estate_lib_pin(ellock(nar="sha256-other", url=copy_el))[1], _pf), "differs")
     check("estate-lib verdict: every repo on one commit → proceed",
           estate_lib_verdict({"manamesh": ("pinned", _pf), "nixci": ("pinned", _pc),
-                              "wallpi": ("pinned", _pf)}), None)
+                              "wallbee": ("pinned", _pf)}), None)
     check("estate-lib verdict: a repo without the input is no disagreement",
-          estate_lib_verdict({"manamesh": ("pinned", _pf), "probepi": ("absent", None)}), None)
+          estate_lib_verdict({"manamesh": ("pinned", _pf), "wallbee": ("absent", None)}), None)
     _el_diff = estate_lib_verdict({"manamesh": ("pinned", _pf),
-                                   "forgepi": estate_lib_pin(ellock(rev="aaaa1111", url=copy_el))})
+                                   "forgebee": estate_lib_pin(ellock(rev="aaaa1111", url=copy_el))})
     check("estate-lib verdict: two commits → refused, each repo's pin named",
-          bool(_el_diff and "different commits" in _el_diff and "forgepi aaaa1111" in _el_diff
+          bool(_el_diff and "different commits" in _el_diff and "forgebee aaaa1111" in _el_diff
                and "manamesh d2eb58cc" in _el_diff), True)
     check("estate-lib verdict: one commit with two contents → refused",
           "different commits" in (estate_lib_verdict({
@@ -6678,24 +5728,16 @@ def _self_test():
           "could not be read" in (estate_lib_verdict({"manamesh": ("pinned", _pf),
                                                       "nixci": ("unread", None)}) or ""), True)
 
-    # The point-0 gate's wording — per drill, and honest about which unit takes it.
-    check("drill_note: nothing armed says nothing", drill_note("", "press"), "")
-    check("drill_note: the press names its own point",
-          drill_note("vendor-hold", "press").startswith("vendor-hold at 2-resolve —"), True)
-    check("drill: vendor-hold's line never promises a red",
-          "RED" in drill_note("vendor-hold", "press"), False)
-    check("drill: wave-reject's line does promise one",
-          "STOPS RED" in drill_note("wave-reject", "press"), True)
-    check("drill_note: a round announcing the press's drill says it takes it nowhere",
-          "proceeds normally" in drill_note("wave-reject", "pi-round"), True)
-    check("drill_note: the round names pi-merge-reject as its own",
-          "proceeds normally" in drill_note("pi-merge-reject", "pi-round"), False)
+    # The point-0 gate's wording, per drill.
+    check("drill_note: nothing armed says nothing", drill_note(""), "")
+    check("drill_note: the press names the drill's point",
+          drill_note("wave-reject").startswith("wave-reject at 5.6-nas —"), True)
+    check("drill: wave-reject's line does promise a red",
+          "STOPS RED" in drill_note("wave-reject"), True)
+    check("drill: a walk-past's line never promises a red",
+          "RED" in drill_note("ladder-netbird"), False)
     check("drill_note: an unknown name is a line, never a crash",
-          drill_note("typo", "press"), "typo is not a known drill")
-    # Every drill in the table is announceable and routed — a fourth drill added to one
-    # dict and not the other would announce a KeyError at point 0.
-    check("drill: every known drill names the unit that takes it",
-          sorted(DRILL_MODE), sorted(KNOWN_DRILLS))
+          drill_note("typo"), "typo is not a known drill")
 
     class _FakeErr(urllib.error.HTTPError):
         def __init__(self, code=400, body=b"Branch not found"):
@@ -6921,11 +5963,6 @@ def _self_test():
                            "manamesh%2Fnixci/") for u in urls) and len(urls) == 2,
           True)
 
-    # The sibling lane router (ADR-0078; the probe lane and its classifier died
-    # with the last Pi cutover 2026-08-22 — nothing builds on-box anymore).
-    check("lane: prebuilt", sibling_lane({"lane": "prebuilt"}), "prebuilt")
-    check("lane: default is plain", sibling_lane({}), "plain")
-
     # The crash floor (which-exit rule): an unhandled exception must still name
     # its exit in the state file — never a frozen in-progress line.
     check("crash: last traceback line survives",
@@ -6935,8 +5972,6 @@ def _self_test():
           crash_detail(""), "unhandled: unknown")
     check("crash: a crashed run does not re-scream through resume",
           resume_action({"point": "CRASH", "verdict": "red"}), "noop")
-    check("lane: a stale probe-era field changes nothing",
-          sibling_lane({"probe_attr": "forgepi"}), "plain")
 
     # The drill seam (the done-means wave-red proof): the drill reaches NAS only,
     # and no drill means the real command — a drill that could leak into a normal
@@ -7281,24 +6316,19 @@ def _self_test():
                         "forge_current": "19.2.2", "target": "19.3.0",
                         "runner": "19.3.2",
                         "moves": {"msa2": True, "forge": True}}
-    _state["siblings"] = {"forgepi": {"outcome": "held"}}
-    check("gitlab summary is instance-honest under a held sibling",
+    # No repo in the press carries the forge's recipe since forgepi retired
+    # ([[forgebee-in-the-press]]): a forge half is named parked and rides no title.
+    _state["siblings"] = {}
+    check("gitlab summary is instance-honest: msa2's half moves, the forge's is parked",
           (gitlab_title_suffix(), gitlab_summary()),
           ("; gitlab 19.2.2 → 19.3.0",
-           "gitlab: msa2 19.2.2 → 19.3.0 (runner 19.3.2); forge hop PARKED "
-           "(sibling held) — heals on the next unheld press"))
-    # Since the round split (2026-08-25) forgepi waits, gated green, for round 2 of the same
-    # press; the receipt read PARKED there until [[gitlab-runner-floor]] part 2.
-    _state["siblings"] = {"forgepi": {"outcome": "gated"}}
-    check("gitlab summary: a forge hop gated for round 2 reads as that, never PARKED",
-          gitlab_summary(),
-          "gitlab: msa2 19.2.2 → 19.3.0 (runner 19.3.2); forge 19.2.2 → 19.3.0 in round 2")
-    _state["siblings"] = {"forgepi": {"outcome": "ready"}}
+           "gitlab: msa2 19.2.2 → 19.3.0 (runner 19.3.2); forge 19.2.2 → 19.3.0 "
+           "PARKED — no repo in the press carries the forge's recipe ([[forgebee-in-the-press]])"))
     _state["gitlab"]["moves"] = {"msa2": False, "forge": True}
-    check("forge-only catch-up hop",
+    check("forge-only catch-up hop: parked, and no title claims it",
           (gitlab_title_suffix(), gitlab_summary()),
-          ("; gitlab (forge) 19.2.2 → 19.3.0",
-           "gitlab: forge 19.2.2 → 19.3.0"))
+          ("", "gitlab: forge 19.2.2 → 19.3.0 PARKED — no repo in the press carries the "
+               "forge's recipe ([[forgebee-in-the-press]])"))
     _state["gitlab"], _state["siblings"] = saved_g, saved_s
     if saved_r is not None:
         _state["nixci_runner"] = saved_r
@@ -7340,18 +6370,32 @@ def _self_test():
         nixci_runner_version=_runner_stub,
         prefetch_image=lambda *a, **k: "sha256-new=")
     try:
-        _state["siblings"] = {"forgepi": {"outcome": "ready"}}
+        # The real read first: no repo carries the forge's pin, so the whole hop holds by
+        # name and nothing is written — msa2's half never moves without the forge's.
+        globals()["forge_current_version"] = real_g[4]
+        before_real = open(os.path.join(gws, "app/gitlab/image.nix")).read()
+        resolve_gitlab("t")
+        check("gitlab e2e: the forge's pin unread holds the whole hop by name, nothing written",
+              (_state["gitlab"]["outcome"],
+               "forgebee-in-the-press" in _state["gitlab"]["reason"],
+               open(os.path.join(gws, "app/gitlab/image.nix")).read() == before_real,
+               _state["nixci_runner"]["target"]),
+              ("held", True, True, None))
+        globals()["forge_current_version"] = lambda: seen["forge"]
+        _state["siblings"] = {}
         resolve_gitlab("t")
         g = _state["gitlab"]
-        check("gitlab e2e: the 2026-10-22 shape takes 19.4.3 on both and names the wait",
+        check("gitlab e2e: the 2026-10-22 shape takes 19.4.3, names the forge's half parked "
+              "and the wait",
               (g.get("outcome"), g.get("target"), g.get("moves"), g.get("runner"),
                parse_recipe(open(os.path.join(gws, "app/gitlab/image.nix")).read())
                ["finalImageTag"], (g.get("forge_recipe") or {}).get("tag"),
                gitlab_summary()),
               ("hop", "19.4.3", {"msa2": True, "forge": True}, "19.4.1",
                "19.4.3-ee.0-333333333333", "19.4.3-ee.0-333333333333",
-               "gitlab: msa2 19.4.2 → 19.4.3 (runner 19.4.1); forge 19.4.2 → 19.4.3; "
-               + wait_195))
+               "gitlab: msa2 19.4.2 → 19.4.3 (runner 19.4.1); forge 19.4.2 → 19.4.3 "
+               "PARKED — no repo in the press carries the forge's recipe "
+               "([[forgebee-in-the-press]]); " + wait_195))
         pair_1943 = {"target": "19.4.1", "why": "pairs with GitLab 19.4.3"}
         check("gitlab e2e: nixci's runner planned to pair with that 19.4.3",
               _state["nixci_runner"], pair_1943)
@@ -7385,7 +6429,7 @@ def _self_test():
         # The press this change exists for ([[gitlab-runner-floor]] part 2): nixci's runner on
         # 19.4.1, both GitLabs on 19.4.3, 19.5.1 and its runner published — GitLab and nixci's
         # runner move to 19.5.1 as a pair in one press, and the receipt says the forge's half
-        # waits for round 2.
+        # is parked.
         pub["gitlab/gitlab-ee"] = {v: {"tag": v + "-ee.0", "digest": d} for v, d in D.items()}
         seen["runner"] = "19.4.1"
         resolve_gitlab("t")
@@ -7398,15 +6442,16 @@ def _self_test():
         globals().update(verify_runner_release=lambda v: "sha256-good=",
                          prefetch_runner_binary=lambda v: "sha256-good=")
         wrote = sibling_recipe_writes(nixci)
-        _state["siblings"] = {"forgepi": {"outcome": "gated"}}
         check("gitlab e2e: the pair — both GitLabs and nixci's runner to 19.5.1 in one press",
               (_state["gitlab"]["outcome"], _state["gitlab"]["target"], wrote,
                parse_runner_pin(open(npath).read()), gitlab_summary(),
                sibling_title_suffix("nixci")),
               ("hop", "19.5.1", [NIXCI_RUNNER_PIN["path"]],
                {"version": "19.5.1", "hash": "sha256-good="},
-               "gitlab: msa2 19.4.3 → 19.5.1 (runner 19.5.1); forge 19.4.3 → 19.5.1 in "
-               "round 2; nixci's runner 19.4.1 → 19.5.1 (pairs with GitLab 19.5.1)",
+               "gitlab: msa2 19.4.3 → 19.5.1 (runner 19.5.1); forge 19.4.3 → 19.5.1 "
+               "PARKED — no repo in the press carries the forge's recipe "
+               "([[forgebee-in-the-press]]); nixci's runner 19.4.1 → 19.5.1 (pairs with "
+               "GitLab 19.5.1)",
                "; gitlab-runner 19.4.1 → 19.5.1"))
         check("runner write: the pin already there — current, nothing written",
               (sibling_recipe_writes(nixci), _state["nixci_runner"]["outcome"]),
@@ -8987,9 +8032,9 @@ def _self_test():
     w2 = walk_of(("2-resolve", "t9"), acts=w)
     check("walk: a second line at one station keeps its since",
           next(a for a in w2 if a["id"] == "2-resolve")["since"], "t1")
-    w3 = walk_of(("5.1-wallpi", "t2", {"skip": True}), ("5.2-stop-pods", "t3", {"k": 3, "n": 29}), acts=w)
+    w3 = walk_of(("4-mesh", "t2", {"skip": True}), ("5.2-stop-pods", "t3", {"k": 3, "n": 29}), acts=w)
     check("walk: a skipped station stays skipped behind the run",
-          sts(w3, "4-merge", "5.1-wallpi", "5.2-stop-pods"), ["done", "skip", "on"])
+          sts(w3, "4-merge", "4-mesh", "5.2-stop-pods"), ["done", "skip", "on"])
     stop = next(a for a in w3 if a["id"] == "5.2-stop-pods")
     check("walk: a count rides its station", (stop["k"], stop["n"]), (3, 29))
     w4 = walk_of(("5.2-stop-pods", "t4", {"k": 0, "n": None}), acts=w3)
@@ -9000,7 +8045,7 @@ def _self_test():
           sts(w5, "5.2-stop-pods", "5.4-backup-all", "5.6-nas"), ["done", "bad", "wait"])
     w6 = walk_of(("5-config", "t5", {"verdict": "red"}), acts=w3)
     check("walk: a red off the ladder marks the station the run stands at",
-          sts(w6, "5.1-wallpi", "5.2-stop-pods", "5.3-ntfy-backup"), ["skip", "bad", "wait"])
+          sts(w6, "4-mesh", "5.2-stop-pods", "5.3-ntfy-backup"), ["skip", "bad", "wait"])
     w7 = walk_of(("0-preflight", "t0"), ("2-resolve", "t1", {"verdict": "green"}))
     check("walk: a green before the end leaves the rest never reached",
           sts(w7, "0-preflight", "2-resolve", "3-gate", "6-done"), ["done", "done", "skip", "skip"])
@@ -9031,13 +8076,12 @@ def _self_test():
             end = own.find("\ndef ", start + 1)
             return own[start:end if end > 0 else len(own)]
         holders = [fn_body("resume").count("hold_record()"),
-                   fn_body("pi_round").count("hold_record()"),
                    fn_body("_press").count("claim_run()"),
                    fn_body("_press").count("hold_record()")]
     except ValueError as e:
         holders = ["<own source unreadable: %s>" % e]
-    check("the record's holders: resume, pi_round, a press's claim and a dry run's scratch",
-          holders, [1, 1, 1, 1])
+    check("the record's holders: resume, a press's claim and a dry run's scratch",
+          holders, [1, 1, 1])
 
     # --- 5.2 and 5.8 as callers ([[press-stop-pods-batch]]) -----------------------
     # The receipt reader is a CONSUMER of the stop unit's `stop-pods/v1` contract, so
@@ -9162,320 +8206,12 @@ def _self_test():
            "own bound?)"])
     check("5.8: a run with no record gets no clause", reboot_note({}), "")
 
-    # --- round 2, the Pi round ([[press-arch-round-split]]) ---------------------
-    # The split key is ARCHITECTURE, stated per repo — never the lane: buildpi is
-    # aarch64 on the on-box lane and a lane-keyed split would leave it in round 1.
-    check("round: aarch64 is round 2", sibling_round({"arch": "aarch64"}), "pi")
-    check("round: buildpi-shaped entry (aarch64, NO lane) is still round 2",
-          sibling_round({"arch": "aarch64", "mr_note": "on-box lane"}), "pi")
-    check("round: x86_64 is round 1", sibling_round({"arch": "x86_64"}), "x86")
-    check("round: unstated arch defaults to round 1 (nixci's shape)",
-          sibling_round({"lane": "prebuilt"}), "x86")
-    check("pi order: forge-restarter last, unknowns appended sorted",
-          pi_order(["forgepi", "zpi", "probepi", "buildpi", "wallpi", "apix", "watchpi"]),
-          ["wallpi", "watchpi", "buildpi", "probepi", "forgepi", "apix", "zpi"])
-    # The gate record persists everything round 2 needs across msa2's reboot — and
-    # never the token itself (hoststats relays this file to the hub).
-    rec = gate_record({"api": "https://forge.manamesh.org", "project": "architecture/wallpi",
-                       "token_file": "/run/secrets/t", "name": "wallpi"},
-                      12, "h" * 40, "press: flake.lock — nixpkgs")
-    check("gate record: the merge's inputs survive the reboot",
-          (rec["iid"], rec["head"], rec["title"], rec["api"], rec["project"],
-           rec["token_file"]),
-          (12, "h" * 40, "press: flake.lock — nixpkgs", "https://forge.manamesh.org",
-           "architecture/wallpi", "/run/secrets/t"))
-    check("gate record: NO token in the state file", "token" in rec, False)
-    # The one-change-in-flight refusal at point 0.
-    check("preflight: a landing round refuses a new press",
-          landing_in_progress([PI_ROUND_UNIT, "foo.service"]), PI_ROUND_UNIT)
+    # The one-change-in-flight refusal at point 0: a resume tail still landing refuses a
+    # new press.
+    check("preflight: a landing resume tail refuses a new press",
+          landing_in_progress([RESUME_UNIT, "foo.service"]), RESUME_UNIT)
     check("preflight: idle units let the press through",
           landing_in_progress(["foo.service"]), "")
-    # The box stage machine — the FALSE-LANDING TRAP first: before the builder
-    # moves, the manifest still names the old system and the box is on it.
-    old_top, new_top = "/nix/store/aaa-nixos-system-wallpi-old", "/nix/store/bbb-nixos-system-wallpi-new"
-    old_t = {"wanted_rev": "O" * 40, "built_rev": "O" * 40, "served": True,
-             "toplevel": old_top, "building": False}
-    on_old = {"live": True, "current_system": old_top, "rev": "O" * 40}
-    check("stage: old toplevel still matching is NOT a landing",
-          box_stage(old_t, on_old, "N" * 40)[0], "waiting-builder")
-    check("stage: building with progress",
-          box_stage({"wanted_rev": "N" * 40, "built_rev": "O" * 40, "building": True,
-                     "progress": "3 drvs built"}, on_old, "N" * 40),
-          ("building", "3 drvs built"))
-    check("stage: wanted moved, not started = building (queued)",
-          box_stage({"wanted_rev": "N" * 40, "built_rev": "O" * 40, "building": False},
-                    on_old, "N" * 40)[0], "building")
-    check("stage: unreachable source is a wait, not a red",
-          box_stage({"wanted_rev": "N" * 40, "built_rev": "O" * 40, "building": False,
-                     "probe_error": "ls-remote failed"}, on_old, "N" * 40)[0],
-          "waiting-builder")
-    check("stage: built, not served",
-          box_stage({"wanted_rev": "N" * 40, "built_rev": "N" * 40, "served": False,
-                     "toplevel": new_top}, on_old, "N" * 40)[0], "built")
-    new_t = {"wanted_rev": "N" * 40, "built_rev": "N" * 40, "served": True,
-             "toplevel": new_top}
-    check("stage: served, box live on the old system = downloading",
-          box_stage(new_t, on_old, "N" * 40)[0], "downloading")
-    check("stage: served, box dark = dark (deferred, never a red)",
-          box_stage(new_t, {"live": False, "current_system": new_top,
-                            "fetched_at": "2026-08-25T10:00:00Z"}, "N" * 40)[0], "dark")
-    check("stage: a CACHED current_system on a dark box is not a landing",
-          box_stage(new_t, {"live": False, "current_system": new_top}, "N" * 40)[0],
-          "dark")
-    check("stage: served + live + current_system == toplevel = landed",
-          box_stage(new_t, {"live": True, "current_system": new_top}, "N" * 40),
-          ("landed", "switched to bbb-nixos-system-wallpi-new"))
-    check("stage: builder error at the tip = failed",
-          box_stage({"wanted_rev": "N" * 40, "built_rev": "O" * 40,
-                     "last_error": "boom"}, on_old, "N" * 40)[0], "failed")
-    check("stage: builder red before it saw the tip = failed (it cannot land)",
-          box_stage({"wanted_rev": "O" * 40, "built_rev": "O" * 40,
-                     "last_error": "unreachable 120 min"}, on_old, "N" * 40)[0],
-          "failed")
-    check("stage: a stale last_error behind a successful build does not red",
-          box_stage({**new_t, "last_error": "old"},
-                    {"live": True, "current_system": new_top}, "N" * 40)[0], "landed")
-    check("stage: no manifest entry yet is a wait",
-          box_stage(None, on_old, "N" * 40)[0], "waiting-builder")
-    check("stage: no tip = unmerged", box_stage(new_t, on_old, "")[0], "unmerged")
-    # The round's verdict: dark boxes DEFER, everything else unfinished is red.
-    check("verdict: all landed = green",
-          round_verdict({"wallpi": {"stage": "landed", "landed_at": "T1"},
-                         "forgepi": {"stage": "landed", "landed_at": "T2"}}),
-          ("green", "wallpi landed T1 (no reboot seen); forgepi landed T2 (no reboot seen)"))
-    check("verdict: landed + dark = green, the dark box named as deferred",
-          round_verdict({"wallpi": {"stage": "dark", "note": "served — box unreachable"},
-                         "watchpi": {"stage": "landed", "landed_at": "T"}}),
-          ("green", "wallpi deferred (served — box unreachable); watchpi landed T (no reboot seen)"))
-    check("verdict: a box still mid-lane is red, by stage",
-          round_verdict({"watchpi": {"stage": "landed", "landed_at": "T"},
-                         "buildpi": {"stage": "building", "note": "2 drvs"}}),
-          ("red", "watchpi landed T (no reboot seen); buildpi building — 2 drvs"))
-    check("verdict: a failed merge is red",
-          round_verdict({"wallpi": {"stage": "failed", "note": "gate no longer green"}})[0],
-          "red")
-    # --- the reboot stages ([[press-pi-round-reboot-stages]]; ADR-0078 amendment
-    # 2026-08-27: every landing reboots, so the round expects one after each) ------
-    M = "2026-08-27T12:00:00Z"                       # the merge
-    t_m = _parse_ts(M)
-    rb = {"stage": "merged", "tip": "N" * 40, "merged_at": M}   # the round's record
-    up_old = "2026-08-27T09:00:00Z"                  # booted before the merge
-    up_new = "2026-08-27T12:30:00Z"                  # booted after it
-    on_new = {"live": True, "current_system": new_top, "booted_system": old_top,
-              "booted_at": up_old}
-    check("stage: switched, booted on the old system = landed (open — a reboot is expected)",
-          box_stage(new_t, on_new, "N" * 40, rb, t_m + 300)[0], "landed")
-    check("stage: dark, last answer AFTER the merge, inside the window = rebooting",
-          box_stage(new_t, {"live": False, "current_system": new_top,
-                            "fetched_at": "2026-08-27T12:10:00Z"},
-                    "N" * 40, rb, t_m + 720)[0], "rebooting")
-    check("stage: dark, last answer after the merge but past the window = dark, by name",
-          box_stage(new_t, {"live": False, "current_system": new_top,
-                            "fetched_at": "2026-08-27T12:10:00Z"},
-                    "N" * 40, rb, t_m + 600 + PI_BOX_WINDOW_S),
-          ("dark", "dark since 2026-08-27T12:10:00Z — did not come back in %d min: off, "
-                   "or a boot its own tryboot is handling" % (PI_BOX_WINDOW_S // 60)))
-    check("stage: dark, last answer BEFORE the merge = dark (wallpi off by design, deferred at once)",
-          box_stage(new_t, {"live": False, "current_system": new_top,
-                            "fetched_at": "2026-08-27T11:00:00Z"},
-                    "N" * 40, rb, t_m + 720)[0], "dark")
-    check("stage: dark with no round record (no merged_at) is dark, never rebooting",
-          box_stage(new_t, {"live": False, "fetched_at": "2026-08-27T12:10:00Z"},
-                    "N" * 40, None, t_m + 720)[0], "dark")
-    check("stage: booted on the toplevel, commit pending = booted",
-          box_stage(new_t, {"live": True, "current_system": new_top,
-                            "booted_system": new_top, "booted_at": up_new,
-                            "booted_via_tryboot": True, "commit_pending": True},
-                    "N" * 40, rb, t_m + 1800),
-          ("booted", "booted bbb-nixos-system-wallpi-new via tryboot — commit pending"))
-    check("stage: commit state unread is booted (open), never committed",
-          box_stage(new_t, {"live": True, "current_system": new_top,
-                            "booted_system": new_top, "commit_pending": None},
-                    "N" * 40, rb, t_m + 1800)[0], "booted")
-    check("stage: booted on the toplevel and committed = committed",
-          box_stage(new_t, {"live": True, "current_system": new_top,
-                            "booted_system": new_top, "booted_at": up_new,
-                            "booted_via_tryboot": True, "commit_pending": False},
-                    "N" * 40, rb, t_m + 1800),
-          ("committed", "booted bbb-nixos-system-wallpi-new via tryboot and committed"))
-    check("stage: booted == toplevel is booted whatever path led there (landed never seen)",
-          box_stage(new_t, {"live": True, "current_system": new_top,
-                            "booted_system": new_top, "commit_pending": False},
-                    "N" * 40, {"stage": "downloading", "merged_at": M}, t_m + 900)[0],
-          "committed")
-    # reverted: rebooted after the merge, not on the toplevel, having TAKEN it.
-    back_old = {"live": True, "current_system": new_top, "booted_system": old_top,
-                "booted_at": up_new, "booted_via_tryboot": False}
-    check("stage: the box says it tried the toplevel and is booted elsewhere = reverted",
-          box_stage(new_t, {**back_old, "tried_systems": [new_top]}, "N" * 40, rb,
-                    t_m + 2400),
-          ("reverted", "rebooted 2026-08-27T12:30:00Z onto aaa-nixos-system-wallpi-old, not "
-                       "bbb-nixos-system-wallpi-new — the box says it tried it"))
-    check("stage: this round saw it land and booted_at moved since = reverted",
-          box_stage(new_t, back_old, "N" * 40,
-                    {**rb, "stamps": {"landed": "2026-08-27T12:05:00Z"},
-                     "booted_at_seen": up_old}, t_m + 2400)[0], "reverted")
-    check("stage: reverted even before the old generation re-switches (current still old)",
-          box_stage(new_t, {**back_old, "current_system": old_top}, "N" * 40,
-                    {**rb, "booted_at_seen": up_old}, t_m + 2400)[0], "reverted")
-    check("stage: NOT reverted — rebooted after the merge with no evidence it took the "
-          "toplevel (wallpi switched on mid-round) = landed",
-          box_stage(new_t, back_old, "N" * 40, rb, t_m + 2400)[0], "landed")
-    check("stage: NOT reverted — seen landing, booted_at unchanged = landed",
-          box_stage(new_t, {**on_new}, "N" * 40, {**rb, "booted_at_seen": up_old},
-                    t_m + 600)[0], "landed")
-    check("stage: NOT reverted — power-cycled before it downloaded = downloading",
-          box_stage(new_t, {**back_old, "current_system": old_top, "rev": "O" * 40},
-                    "N" * 40, rb, t_m + 600)[0], "downloading")
-    check("stage: tried the toplevel but booted BEFORE the merge is not a revert",
-          box_stage(new_t, {**on_new, "tried_systems": [new_top]}, "N" * 40, rb,
-                    t_m + 600)[0], "landed")
-
-    # The watch, one tick at a time, on fixture snapshots — the loop seam.
-    def snap(pi, target=new_t):
-        return {"collected_at": M, "pibuilder": {"targets": {"wallpi": target}},
-                "pis": {"wallpi": pi}}
-
-    def fresh():
-        return {"wallpi": {"stage": "merged", "tip": "N" * 40, "merged_at": M}}
-
-    W = PI_BOX_WINDOW_S
-    # landed -> rebooting -> booted -> committed
-    bx = fresh()
-    check("step: landed opens the box (waitable), stamps it, records the evidence",
-          (round_step(bx, ["wallpi"], snap({**on_new, "self_reboot": True}), None, t_m + 60),
-           bx["wallpi"]["stage"], bx["wallpi"]["landed_at"], bx["wallpi"]["booted_at_seen"],
-           bx["wallpi"]["reboot_promised"]),
-          (["wallpi"], "landed", "2026-08-27T12:01:00Z", up_old, True))
-    check("step: landed -> dark after the merge = rebooting, still waitable",
-          (round_step(bx, ["wallpi"], snap({"live": False, "current_system": new_top,
-                                            "fetched_at": "2026-08-27T12:01:00Z"}),
-                      None, t_m + 180), bx["wallpi"]["stage"]),
-          (["wallpi"], "rebooting"))
-    check("step: rebooting -> booted (commit pending), still waitable",
-          (round_step(bx, ["wallpi"], snap({"live": True, "current_system": new_top,
-                                            "booted_system": new_top, "booted_at": up_new,
-                                            "commit_pending": True}), None, t_m + 240),
-           bx["wallpi"]["stage"]), (["wallpi"], "booted"))
-    check("step: booted -> committed is terminal (nothing left to wait for)",
-          (round_step(bx, ["wallpi"], snap({"live": True, "current_system": new_top,
-                                            "booted_system": new_top, "booted_at": up_new,
-                                            "commit_pending": False}), None, t_m + 300),
-           bx["wallpi"]["stage"], sorted(bx["wallpi"]["stamps"])),
-          ([], "committed", ["booted", "committed", "landed", "rebooting"]))
-    check("step: a terminal box is never re-read (a later snapshot cannot move it)",
-          (round_step(bx, ["wallpi"], snap(on_new), None, t_m + 360), bx["wallpi"]["stage"]),
-          ([], "committed"))
-    check("verdict: committed is green, stamped",
-          round_verdict(bx), ("green", "wallpi committed 2026-08-27T12:05:00Z"))
-    # landed -> rebooting -> reverted
-    bx = fresh()
-    round_step(bx, ["wallpi"], snap(on_new), None, t_m + 60)
-    round_step(bx, ["wallpi"], snap({"live": False, "fetched_at": "2026-08-27T12:01:00Z"}),
-               None, t_m + 180)
-    check("step: rebooting -> back on the old generation with booted_at moved = reverted, terminal",
-          (round_step(bx, ["wallpi"], snap(back_old), None, t_m + 900), bx["wallpi"]["stage"]),
-          ([], "reverted"))
-    check("verdict: reverted is red, by name",
-          round_verdict(bx),
-          ("red", "wallpi reverted — rebooted 2026-08-27T12:30:00Z onto aaa-nixos-system-wallpi-old, "
-                  "not bbb-nixos-system-wallpi-new — this round saw it take it"))
-    # dark by design: deferred at once, not waitable, never terminal
-    bx = fresh()
-    check("step: dark since before the merge = dark, not waitable (deferred), the round may end",
-          (round_step(bx, ["wallpi"], snap({"live": False, "current_system": new_top,
-                                            "fetched_at": "2026-08-27T11:00:00Z"}),
-                      None, t_m + 600), bx["wallpi"]["stage"]),
-          ([], "dark"))
-    check("step: a dark box that wakes is re-read (lands while others still run)",
-          (round_step(bx, ["wallpi"], snap(on_new), None, t_m + 660), bx["wallpi"]["stage"]),
-          (["wallpi"], "landed"))
-    # landed, no reboot ever: the window closes by name; green until promised
-    bx = fresh()
-    round_step(bx, ["wallpi"], snap(on_new), None, t_m + 60)
-    check("step: landed inside the window stays waitable",
-          (round_step(bx, ["wallpi"], snap(on_new), None, t_m + 60 + W - 30),
-           "window_closed" in bx["wallpi"]), (["wallpi"], False))
-    check("step: landed for the whole window = window closed, no longer waited for",
-          (round_step(bx, ["wallpi"], snap(on_new), None, t_m + 60 + W),
-           bx["wallpi"]["stage"], bx["wallpi"]["window_closed"]),
-          ([], "landed", "2026-08-27T12:21:00Z"))
-    check("verdict: landed with no reboot seen is GREEN by name (the reboot is not built)",
-          round_verdict(bx), ("green", "wallpi landed 2026-08-27T12:01:00Z (no reboot seen)"))
-    bx["wallpi"]["reboot_promised"] = True
-    check("verdict: the same, when the box PROMISED a reboot (self_reboot), is red",
-          round_verdict(bx),
-          ("red", "wallpi landed 2026-08-27T12:01:00Z but never rebooted — its self-reboot is built"))
-    check("step: a late reboot after the window is still seen (window_closed cleared on a move)",
-          (round_step(bx, ["wallpi"], snap({"live": True, "current_system": new_top,
-                                            "booted_system": new_top, "commit_pending": False}),
-                      None, t_m + 60 + W + 600),
-           bx["wallpi"]["stage"], "window_closed" in bx["wallpi"]),
-          ([], "committed", False))
-    # booted, never committed
-    bx = fresh()
-    booted_pi = {"live": True, "current_system": new_top, "booted_system": new_top,
-                 "booted_at": up_new, "commit_pending": True}
-    round_step(bx, ["wallpi"], snap(booted_pi), None, t_m + 60)
-    check("step: booted for the whole window = window closed",
-          (round_step(bx, ["wallpi"], snap(booted_pi), None, t_m + 60 + W),
-           bx["wallpi"]["stage"]), ([], "booted"))
-    check("verdict: booted but never committed is red",
-          round_verdict(bx),
-          ("red", "wallpi booted, never committed — booted bbb-nixos-system-wallpi-new — commit pending"))
-    # a problem freezes the box: no stage move, no window closes on the unseen
-    bx = fresh()
-    round_step(bx, ["wallpi"], snap(on_new), None, t_m + 60)
-    check("step: a stale snapshot moves nothing, closes nothing, keeps waiting",
-          (round_step(bx, ["wallpi"], None, "hoststats snapshot is 12 min old", t_m + 60 + 2 * W),
-           bx["wallpi"]["stage"], bx["wallpi"]["note"], "window_closed" in bx["wallpi"]),
-          (["wallpi"], "landed", "hoststats snapshot is 12 min old", False))
-    check("step: a problem does not resurrect a terminal box",
-          round_step({"wallpi": {"stage": "failed", "note": "gate"}}, ["wallpi"], None,
-                     "stale", t_m), [])
-    # two boxes: the round waits for the slower, names each
-    bx = {"wallpi": {"stage": "merged", "tip": "N" * 40, "merged_at": M},
-          "forgepi": {"stage": "merged", "tip": "N" * 40, "merged_at": M}}
-    two = {"collected_at": M, "pibuilder": {"targets": {"wallpi": new_t, "forgepi": new_t}},
-           "pis": {"wallpi": {"live": False, "fetched_at": "2026-08-27T11:00:00Z"},
-                   "forgepi": {"live": True, "current_system": new_top,
-                               "booted_system": new_top, "commit_pending": False}}}
-    check("step: names are per box — dark wallpi deferred, forgepi committed, nothing waitable",
-          (round_step(bx, ["wallpi", "forgepi"], two, None, t_m + 60),
-           bx["wallpi"]["stage"], bx["forgepi"]["stage"]), ([], "dark", "committed"))
-    check("verdict: the pair, in merge order",
-          round_verdict(bx),
-          ("green", "wallpi deferred (served — box unreachable (last seen 2026-08-27T11:00:00Z)); "
-                    "forgepi committed 2026-08-27T12:01:00Z"))
-    # What the round says when it could not look.
-    now_s = _parse_ts("2026-08-25T12:00:00Z")
-    check("snapshot: fresh is fine",
-          snapshot_problem({"collected_at": "2026-08-25T11:58:00Z"}, now_s), None)
-    check("snapshot: stale is a named CHECK failure",
-          "cannot see the lane" in (snapshot_problem(
-              {"collected_at": "2026-08-25T11:30:00Z"}, now_s) or ""), True)
-    check("snapshot: unreadable is a named CHECK failure",
-          snapshot_problem(None, now_s), "hoststats snapshot unreadable")
-    # Routing across the reboot boundary.
-    check("pi-round pending: in flight",
-          pi_round_pending({"verdict": "green", "pi_round": {"point": "7-pi-lane",
-                                                                 "verdict": None}}), True)
-    check("pi-round pending: concluded",
-          pi_round_pending({"verdict": "green", "pi_round": {"point": "7-pi-done",
-                                                                 "verdict": "green"}}), False)
-    check("pi-round pending: never started", pi_round_pending({"verdict": "green"}), False)
-    check("pi-round pending: no state", pi_round_pending(None), False)
-    check("resume: round 1 concluded with the Pi round in flight is NOT a death",
-          resume_action({"point": "6-done", "verdict": "green",
-                         "pi_round": {"point": "7-pi-lane", "verdict": None}}), "noop")
-    # The round's drill seam: wallpi only, and no drill = the real merge.
-    check("drill: pi-merge-reject refuses wallpi",
-          pi_drill_refuses("pi-merge-reject", "wallpi"), True)
-    check("drill: pi-merge-reject leaves forgepi alone",
-          pi_drill_refuses("pi-merge-reject", "forgepi"), False)
-    check("drill: no drill merges", pi_drill_refuses("", "wallpi"), False)
-    check("drill: the ladder's drill does not leak into the round",
-          pi_drill_refuses("wave-reject", "wallpi"), False)
 
     # --- point 4's foreign-landing wall ([[press-merge-rebase]]) ----------------------
     # The refusal is a real one on this estate: three of the six repos a press merges are
@@ -9572,66 +8308,6 @@ def _self_test():
               {"what": "fdk", "outcome": "done", "longest_quiet_s": None, "stall_s": 600}]}),
           " Downloads: 3, STOPPED: craig stalled, the longest quiet stretch 600 s (craig) "
           "against a 600-s stall window, 1 with the stall unread.")
-    fol: dict = {}
-    c = lambda inv, v: {"fetch": (inv, v)}
-    steps = [lane_step(fol, ("wallpi", "built"), c("i1", 0), None, 100, 0),
-             lane_step(fol, ("wallpi", "built"), c("i1", 99), None, 100, 10),
-             lane_step(fol, ("wallpi", "built"), c("i1", 150), None, 100, 20),
-             lane_step(fol, ("wallpi", "downloading"), c("i1", 150), None, 100, 30),
-             lane_step(fol, ("wallpi", "landed"), c("i2", 50), "hoststats stale", 100, 40),
-             lane_step(fol, ("wallpi", "landed"), c("i2", 120), None, 100, 50),
-             lane_step(fol, ("wallpi", "landed"), {"fetch": None}, None, 100, 60),
-             lane_step(fol, ("wallpi", "landed"), c("i2", 9999), None, None, 70)]
-    check("lane_step: first tick / under the floor / over it / a stage / a blind stage "
-          "change and a restarted counter under the floor / its growth from zero / unread / "
-          "no floor",
-          steps, [[], [], ["fetch"], ["stage"], [], ["stage", "fetch"], [], []])
-    check("lane_step: the last movement is stamped", fol["moved_at"], 50)
-
-    # The builder's CPU inside one long derivation ([[pi-round-stall-long-build]]).
-    snap_b = lambda v, b=True: {"pibuilder": {"targets": {"wallpi": {
-        "wanted_rev": "r1", "building": b, "build_cpu_s": v}}}}
-    bx = {"wallpi": {"stage": "building"}, "watchpi": {"stage": "waiting-builder"}}
-    check("builder_cpu: a building box's reading carries its own floor; one not building "
-          "is not read", builder_cpu(snap_b(3600), bx, ["wallpi", "watchpi"]),
-          {"buildpi compiling wallpi": ("r1", 3600, PI_BUILD_CPU_FLOOR_S)})
-    check("builder_cpu: a box only queued at the builder is not read as compiling",
-          builder_cpu(snap_b(None, b=False), bx, ["wallpi"]), {})
-    check("builder_cpu: no number is no reading — absent, null, a bool, a string",
-          [builder_cpu(s_, bx, ["wallpi"]) for s_ in (
-              {"pibuilder": {"targets": {"wallpi": {"wanted_rev": "r1", "building": True}}}},
-              snap_b(None), snap_b(True), snap_b("60"))],
-          [{"buildpi compiling wallpi": None}] * 4)
-    check("builder_cpu: no snapshot, nothing read (the round names that blindness itself)",
-          builder_cpu(None, bx, ["wallpi"]), {})
-    frozen = (("wallpi", "building", "342 drvs built, 1159 paths copied, now: "
-               "unit-wpa_supplicant.service"),)
-    cc = lambda v: {"buildpi compiling wallpi": ("r1", v, PI_BUILD_CPU_FLOOR_S)}
-    fol = {}
-    steps = [lane_step(fol, frozen, cc(v), None, None, t) for t, v in (
-        (0, 0), (30, 59), (60, 120), (90, 30), (120, 59), (150, 60))]
-    steps.append(lane_step(fol, frozen, {"buildpi compiling wallpi": None}, None, None, 180))
-    check("lane_step: build CPU under its floor / over it (its own floor, no byte floor at "
-          "all) / a build begun again / under the floor from zero / over it / unread",
-          steps, [[], [], ["buildpi compiling wallpi"], [], [], ["buildpi compiling wallpi"],
-                  []])
-
-    def night(rate):
-        """2026-09-23 replayed: the progress line frozen on one derivation, no bytes moving,
-        buildpi's build using `rate` CPU-seconds per tick — stalled at the window's end?"""
-        f: dict = {}
-        for t in range(0, PI_STALL_S + 60, PI_ROUND_POLL_S):
-            lane_step(f, frozen, cc(int(t / PI_ROUND_POLL_S * rate)), None, 1 << 20, t)
-        return t - f["moved_at"] >= PI_STALL_S
-    check("the 2026-09-23 night: four cores under a frozen line never stall; the sidecar's "
-          "own trickle (~0.3 s a minute) and a flat CPU still do",
-          (night(4 * PI_ROUND_POLL_S), night(0.15), night(0)), (False, True, True))
-    check("cpu_clause: nothing building, nothing said", cpu_clause({}), "")
-    check("cpu_clause: a read build CPU and an unread one, each named",
-          (cpu_clause(cc(5)), cpu_clause({"buildpi compiling wallpi": None})),
-          (", no build CPU past 60 s (buildpi compiling wallpi)",
-           ", the build's CPU unread (buildpi compiling wallpi: no build_cpu_s in buildpi's "
-           "manifest)"))
 
     # run_fetch: the real tool once (it must be on PATH wherever the press runs), then its
     # stopped ends through a stub that writes the report the tool would.
@@ -9640,8 +8316,6 @@ def _self_test():
     _state["downloads"] = []
     stub = os.path.join(tempfile.mkdtemp(prefix="press-follow-selftest-"), "stub")
     try:
-        check("follow: its floor is readable", isinstance(follow_numbers().get("floor_bytes"),
-                                                          int), True)
         # The interpreter already running, never `sh`: the unit's PATH has no shell, and the
         # build runs this on the unit's PATH (update-press.nix's `unitPath`).
         p = run_fetch([sys.executable, "-c", "import sys; print('out'); "
@@ -9838,7 +8512,8 @@ def _self_test():
               "flake.lock" in refusal and "left open" in refusal, True)
 
         # 8. regate_one: a red pipeline on the rebased head refuses (it never reds the run
-        #    itself — round 2 must be able to fail ONE box), and a pipeline still carrying
+        #    itself — a sibling's re-gate must be able to fail that repo alone), and a
+        #    pipeline still carrying
         #    the PRE-rebase sha is a wait, never that box's verdict.
         gate = {"iid": 7, "token": "tok", "name": "manamesh"}
         urllib.request.urlopen = lambda req, *a, **k: _Body(
@@ -9985,8 +8660,8 @@ def _self_test():
                       [(w["repo"], w["point"], w["waited_s"], w["why"])
                        for w in _state["forge_waits"]],
                       [("nixci", "4-siblings", 900, "[Errno 111] Connection refused")])
-                check("silent GitLab: and the round-1 receipt names it, the Pi round's does not",
-                      (forge_wait_note(_state, "4"), forge_wait_note(_state, "7")),
+                check("silent GitLab: and the receipt names it, only for its own points",
+                      (forge_wait_note(_state, "4"), forge_wait_note(_state, "6")),
                       (" Waited for a GitLab to answer: nixci 900 s for "
                        "https://gitlab.manamesh.org ([Errno 111] Connection refused).", ""))
 
@@ -10289,26 +8964,26 @@ def _self_test():
                     out = exit_detail(boxes_after_msa2)
                     check("boxes_after_msa2: a box its lane cannot read is never rebooted blind",
                           ("nixci could not be read before its reboot" in out, waves), (True, []))
-                    globals()["SIBLINGS"] = [{"name": "wallpi"}]
+                    globals()["SIBLINGS"] = [{"name": "plainbox"}]
                     boxes_after_msa2()
                     check("boxes_after_msa2: no box in the order, nothing rebooted, the station skipped",
                           (waves, _state["acts"][[a["id"] for a in _state["acts"]].index("6-boxes")]["st"]),
                           ([], "skip"))
 
                     globals()["SIBLINGS"] = [{"name": "nixci", "stage": True, "addr": NX},
-                                             {"name": "forgepi"}]
+                                             {"name": "plainbox"}]
                     marks = {}
                     globals()["merge"] = lambda tok, iid, sha, title, marker=True, name="", **k: (
                         marks.__setitem__(name, marker) or sha)
-                    _state["siblings"] = {"nixci": {"round": "x86"}, "forgepi": {"round": "x86"}}
+                    _state["siblings"] = {"nixci": {}, "plainbox": {}}
                     merge_siblings([{"name": "manamesh"},
                                     {"name": "nixci", "token": "t", "iid": 1, "title": "x",
                                      "base": None, "project": None},
-                                    {"name": "forgepi", "token": "t", "iid": 2, "title": "y",
+                                    {"name": "plainbox", "token": "t", "iid": 2, "title": "y",
                                      "base": None, "project": None}],
-                                   {"nixci": NL, "forgepi": "e" * 40})
+                                   {"nixci": NL, "plainbox": "e" * 40})
                     check("merge_siblings: the box in the order merges with the stage marker, the others without",
-                          marks, {"nixci": True, "forgepi": False})
+                          marks, {"nixci": True, "plainbox": False})
                 finally:
                     (globals()["SIBLINGS"], _state["siblings"], globals()["wave"],
                      globals()["merge"]) = real_box
@@ -10363,18 +9038,18 @@ def _self_test():
 
                 # A crash marks the record it belongs to, and no other
                 # ([[press-crash-overwrites-record]]) — each shape against a real file.
-                check("run_mode: the four shapes",
-                      [run_mode(a) for a in (["x"], ["x", "--resume"], ["x", "--pi-round"],
+                check("run_mode: the three shapes",
+                      [run_mode(a) for a in (["x"], ["x", "--resume"],
                                              ["x", "--self-test", "--resume"])],
-                      ["press", "resume", "pi-round", "self-test"])
+                      ["press", "resume", "self-test"])
+                check("args: a stale --pi-round is refused, never a press; the known shapes pass",
+                      (unknown_args(["update-press", "--pi-round"]),
+                       unknown_args(["update-press", "--self-test", "--resume", "--dry-run"])),
+                      (["--pi-round"], []))
                 parked = {"schema": "update-press/v2", "started": "2026-09-14T12:00:32Z",
                           "point": "5.8-reboot", "points": {"5.8-reboot": "rebooting"},
-                          "verdict": None, "landed": L, "boot_id": "b-earlier", "pi_round": None}
-                finished = dict(parked, point="6-done", verdict="green",
-                                pi_round={"point": "7-pi-done", "verdict": "red", "points": {},
-                                          "boxes": {}})
-                rounding = dict(finished, pi_round={"point": "7-pi-lane", "verdict": None,
-                                                    "points": {}, "boxes": {}})
+                          "verdict": None, "landed": L, "boot_id": "b-earlier"}
+                finished = dict(parked, point="6-done", verdict="green")
                 check("crash_claim: a run of THIS boot is live — not the tail's",
                       crash_claim("resume", False, dict(parked, boot_id="b1"), "b1", ""), "none")
                 check("crash_claim: a run that died in a reboot is the tail's",
@@ -10384,7 +9059,7 @@ def _self_test():
                       crash_claim("press", True, None, "", "busy"), "held")
                 crash_file = os.path.join(os.environ.get("TMPDIR", "/tmp"),
                                           "update-press-selftest-crash.json")
-                real_argv, real_mode, real_sf3 = sys.argv, MODE, STATE_FILE
+                real_argv, real_sf3 = sys.argv, STATE_FILE
                 globals()["STATE_FILE"] = crash_file
 
                 def crash_as(argv, record, busy=""):
@@ -10401,7 +9076,7 @@ def _self_test():
                     try:
                         write_crash("unhandled: FileNotFoundError: 'sh'")
                     finally:
-                        globals()["_HOLDS_RECORD"], globals()["MODE"] = False, real_mode
+                        globals()["_HOLDS_RECORD"] = False
                         sys.argv = real_argv
                         globals()["_sctl"] = real_reads[1]
                     with open(crash_file) as f:
@@ -10415,12 +9090,6 @@ def _self_test():
                           (same, rec["point"], rec["verdict"], rec["landed"],
                            sorted(rec["points"])), (False, "CRASH", "red", L,
                                                     ["5.8-reboot", "CRASH"]))
-                    same, rec = crash_as(["--pi-round"], rounding)
-                    check("write_crash: a round in flight is marked in pi_round; round 1 stands",
-                          (rec["pi_round"]["point"], rec["pi_round"]["verdict"], rec["verdict"],
-                           rec["point"]), ("CRASH", "red", "green", "6-done"))
-                    check("write_crash: a round that concluded is left alone",
-                          crash_as(["--pi-round"], finished)[0], True)
                     same, rec = crash_as([], finished)
                     check("write_crash: a new press's crash is its own fresh record — no fixture",
                           (rec["point"], rec["verdict"], sorted(rec["points"]), rec["landed"]),
@@ -10583,8 +9252,7 @@ def _self_test():
     # its own, and point 0 and the door end to end on stand-ins for Gatus, NetBird and the disk.
     ids = [a["id"] for a in LADDER]
     check("ladder: the door on NetBird comes after the note and before the first stop",
-          ids.index("4-note") < ids.index("4-mesh") < ids.index("5.1-wallpi")
-          < ids.index("5.2-stop-pods"), True)
+          ids.index("4-note") < ids.index("4-mesh") < ids.index("5.2-stop-pods"), True)
     check("ladder: at the door the services are still up",
           [bool(a.get("down") or a.get("blind")) for a in LADDER if a["id"] == "4-mesh"], [False])
 
@@ -10640,16 +9308,16 @@ def _self_test():
           + [drill_netbird("ladder-netbird", "0-preflight", 1, nb)],
           [DRILL_DEAD_URL, DRILL_DEAD_URL, nb, nb])
     check("drill_netbird: no drill asks NetBird itself", drill_netbird("", "4-mesh", 1, nb), nb)
-    check("drills: the four are the press's, each at the point that takes it",
-          [(DRILL_MODE[d], KNOWN_DRILLS[d][0])
+    check("drills: the four, each at the point that takes it",
+          [KNOWN_DRILLS[d][0]
            for d in ("preflight-red", "preflight-disk", "preflight-netbird", "ladder-netbird")],
-          [("press", "0-preflight")] * 3 + [("press", "4-mesh")])
+          ["0-preflight"] * 3 + ["4-mesh"])
     check("drill_note: a wait drill says it waits and refuses, the disk's that it refuses at "
           "once, the door's that the ladder runs",
-          ("WAITS" in drill_note("preflight-netbird", "press")
-           and "REFUSES" in drill_note("preflight-netbird", "press"),
-           "REFUSES at once" in drill_note("preflight-disk", "press"),
-           "RUNS as in any press" in drill_note("ladder-netbird", "press")), (True, True, True))
+          ("WAITS" in drill_note("preflight-netbird")
+           and "REFUSES" in drill_note("preflight-netbird"),
+           "REFUSES at once" in drill_note("preflight-disk"),
+           "RUNS as in any press" in drill_note("ladder-netbird")), (True, True, True))
 
     check("estate_wait_note: nothing waited → nothing", estate_wait_note({"estate_waits": []}), "")
     check("estate_wait_note: each wait by station, seconds and cause",
@@ -10826,10 +9494,11 @@ def _self_test():
           "limit (the 305-character press counted down, the door's backstop), "
           "error-body surfacing, no-retry-on-401, a refused MR create or refresh red "
           "by name, sha-pinned squash merge + stage-only marker, sibling "
-          "merge (marker-less, own GitLab), sibling lane router (ADR-0078), "
+          "merge (marker-less, own GitLab), "
           "status parsing, staged verdicts, resume routing, drill seams (wave-reject "
-          "reaches nas only; every drill announceable and routed to the unit that "
-          "takes it, per-drill wording so a hold is never announced as a red), "
+          "reaches nas only; every drill announceable, per-drill wording so a "
+          "walk-past is never announced as a red; an argument the press does not know "
+          "refused, never a press), "
           "path-ruled picker "
           "(recipes, stops, one-legal-hop rule incl. the illegal-jump refusal, "
           "the runner floor bounding the pick with the wait named, the pair — a minor "
@@ -10839,7 +9508,8 @@ def _self_test():
           "fixture — good, one changed byte, another key — and the shipped keyring's "
           "fingerprint; and resolve_gitlab end to end: the hop under the floor, the hold "
           "at it, an unreadable runner, the runner unasked when nothing is newer, the "
-          "pair moved in one press with the forge's half named for round 2, and the "
+          "pair moved in one press with the forge's half named as parked, the forge's "
+          "unread pin holding the whole hop by name, and the "
           "runner's write current, never down, held by name on a refused signature, a "
           "byte mismatch, an unreadable pin or no plan), 5.2's two-dialect stop list + "
           "the eval-resolved keep-up "
@@ -10850,12 +9520,7 @@ def _self_test():
           "+ 5.8's receipt parse (clean with its two numbers, NOT clean with every "
           "problem line verbatim, UNREAD, a body killed at its bound), the resume "
           "tail's boot-id gate + the quarantine verdict + the estate-wide debt check, "
-          "the Pi "
-          "round (arch split, gate persistence without the token, the box stage "
-          "machine incl. the false-landing trap and the reboot stages — rebooting/"
-          "booted/committed/reverted, the per-box window, the loop seam — the "
-          "defer-vs-red verdict, the "
-          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass) and its vendor-hold DRILL (the seam doctors one variable of one named sibling's lock and the REAL guard writes the hold, the same lock undrilled still passes, the caller's lock unmutated, no leak to another sibling or another drill, and a shape the seam cannot use is 'unavailable' rather than a silent pass), estate-lib in step (a lock's pin read, an input absent told from a lock unread, a copy that trails told from a source that moved and from a copy with other content, every repo on one commit passing, two commits, two contents or an unread lock refused with each repo's pin named — [[press-runs-itself]] #35), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), a merge that waits out a GitLab that is not answering (a refused connection and a booting front's 502 waited through, a lost reply read before anything is sent again, a merge at a head the press did not pin refused, the bound by name, an answer never waited on, the receipt clause per round; the gate and a re-gate reading it as unread to their green or their ceiling), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: counted from msa2's boot into the landing, a fresh green met, a fresh red failing it at the first read in the row's own words, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the release-line rider (lines read from the list and the smallest above taken, never N+2; the patch first, the wait named; a tag lagging a newer patch waits; a pre-release, a backwards tag and an unreadable list held by name; the trackedTag line moved with the pins, and the next press taking the next step — [[press-release-lines]]), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched), the press's own PATH (every required tool carries its why, a missing one is named in declaration order, and the two INHERITED from prefetch-yarn-deps' branches are declared rather than assumed), that tool's MASKING (node noise and stack frames dropped, the Error line and object dump kept, the worker-race named with the way to see the cause, a different rm failure not mistaken for it, the excerpt bounded), the self-test's own journal marker, and the waits that follow progress (a download under the real follow tool keeps its code, stdout and stderr; a stall and a ceiling hold by a verdict-first reason and land in the receipt; a missing report is an error; the gate reds a failed job at the first poll, never an old head's, a blip the gate retries or an unreadable job list, stalls only when nothing runs anywhere, follows a runner busy elsewhere and a 2-h job, and keeps its ceiling; the Pi round's lane reading — stages, a blind snapshot, counters over the floor, a restarted fetch, an unread counter, and the builder's CPU inside one long derivation: its own floor, a build begun again, unread, the 2026-09-23 night replayed), the waits that read their failure (main's gate followed to `deploy`: a failed job reds at the first poll, a newer pipeline buries the one it superseded, a green gate whose push never shows reds, a stall and the ceiling; an unreadable wave host named with its reason and how long; 6-finalize reds a quarantine at the read that sees it, starts an idle pull once a minute at most and holds its bound over a running one), the press's note (its text; the ladder's plan — wait, go, written again; its clause; 4-note's three endings; a real write and delete in a scratch repo, the note alone in an orphan commit, a second delete finding it gone, a remote that is not there recorded and the run going on — [[forgepi-self-update-round-retry]]), point 0's reads of the estate (the newest result decides, the three hosts' reboot debt passing and nixci's not, df's Use%% rounded up and a disk not read refused, NetBird's 401 as up and a 503, a refused connection or a timeout as not, the wait's go, clear and bound on a clock of its own, each refusal paged by name, the four drills' seams both ways) and the ladder's door (NetBird answering, two dead reads waited out with a used-up note sent back to 4-note, and the red with nothing stopped — [[press-preflight-reads]]), and the run record's one writer (a crash marks the run it belongs to or leaves the record alone, a refused press writes nothing, the self-test leaves the state as it found it and holds no record)"
+          "estate-lib in step (a lock's pin read, an input absent told from a lock unread, a copy that trails told from a source that moved and from a copy with other content, every repo on one commit passing, two commits, two contents or an unread lock refused with each repo's pin named — [[press-runs-itself]] #35), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), a merge that waits out a GitLab that is not answering (a refused connection and a booting front's 502 waited through, a lost reply read before anything is sent again, a merge at a head the press did not pin refused, the bound by name, an answer never waited on, the receipt clause; the gate and a re-gate reading it as unread to their green or their ceiling), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: counted from msa2's boot into the landing, a fresh green met, a fresh red failing it at the first read in the row's own words, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the release-line rider (lines read from the list and the smallest above taken, never N+2; the patch first, the wait named; a tag lagging a newer patch waits; a pre-release, a backwards tag and an unreadable list held by name; the trackedTag line moved with the pins, and the next press taking the next step — [[press-release-lines]]), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched), the press's own PATH (every required tool carries its why, a missing one is named in declaration order, and the two INHERITED from prefetch-yarn-deps' branches are declared rather than assumed), that tool's MASKING (node noise and stack frames dropped, the Error line and object dump kept, the worker-race named with the way to see the cause, a different rm failure not mistaken for it, the excerpt bounded), the self-test's own journal marker, and the waits that follow progress (a download under the real follow tool keeps its code, stdout and stderr; a stall and a ceiling hold by a verdict-first reason and land in the receipt; a missing report is an error; the gate reds a failed job at the first poll, never an old head's, a blip the gate retries or an unreadable job list, stalls only when nothing runs anywhere, follows a runner busy elsewhere and a 2-h job, and keeps its ceiling), the waits that read their failure (main's gate followed to `deploy`: a failed job reds at the first poll, a newer pipeline buries the one it superseded, a green gate whose push never shows reds, a stall and the ceiling; an unreadable wave host named with its reason and how long; 6-finalize reds a quarantine at the read that sees it, starts an idle pull once a minute at most and holds its bound over a running one), the press's note (its text; the ladder's plan — wait, go, written again; its clause; 4-note's three endings; a real write and delete in a scratch repo, the note alone in an orphan commit, a second delete finding it gone, a remote that is not there recorded and the run going on — [[forgepi-self-update-round-retry]]), point 0's reads of the estate (the newest result decides, the three hosts' reboot debt passing and nixci's not, df's Use%% rounded up and a disk not read refused, NetBird's 401 as up and a 503, a refused connection or a timeout as not, the wait's go, clear and bound on a clock of its own, each refusal paged by name, the four drills' seams both ways) and the ladder's door (NetBird answering, two dead reads waited out with a used-up note sent back to 4-note, and the red with nothing stopped — [[press-preflight-reads]]), and the run record's one writer (a crash marks the run it belongs to or leaves the record alone, a refused press writes nothing, the self-test leaves the state as it found it and holds no record)"
           % (ran["n"], ran["n"]))
 
 
@@ -10871,9 +9536,8 @@ def crash_detail(tb: str) -> str:
 
 
 def run_mode(argv) -> str:
-    """Pure (self-tested): which of the script's four shapes this process is."""
-    for flag, mode in (("--self-test", "self-test"), ("--resume", "resume"),
-                       ("--pi-round", "pi-round")):
+    """Pure (self-tested): which of the script's three shapes this process is."""
+    for flag, mode in (("--self-test", "self-test"), ("--resume", "resume")):
         if flag in argv:
             return mode
     return "press"
@@ -10883,8 +9547,8 @@ def crash_claim(mode: str, holds: bool, disk, boot_id: str, busy: str) -> str:
     """Pure (self-tested): whose record an unhandled crash is written onto.
       'held'   this process already holds the record — mark the crash on it.
       'parked' it crashed before reading a record that is waiting on it: the resume tail's
-               run parked at 5.8 or dead in a reboot, or a Pi round with a point and no
-               verdict — load that record and mark the crash there, its history intact.
+               run parked at 5.8 or dead in a reboot — load that record and mark the crash
+               there, its history intact.
       'fresh'  a new press that crashed before its claim while nothing is landing — the
                crash is its own new record, as a new run's first line always is.
       'none'   the record belongs to a run still going or to a finished one this process
@@ -10896,8 +9560,6 @@ def crash_claim(mode: str, holds: bool, disk, boot_id: str, busy: str) -> str:
         return "held"
     if mode == "resume":
         return "parked" if resume_action(disk, boot_id) in ("resume", "died") else "none"
-    if mode == "pi-round":
-        return "parked" if pi_round_pending(disk) else "none"
     if mode == "press":
         return "none" if busy else "fresh"
     return "none"
@@ -10905,7 +9567,6 @@ def crash_claim(mode: str, holds: bool, disk, boot_id: str, busy: str) -> str:
 
 def write_crash(detail: str):
     """main()'s CRASH line, onto the record crash_claim names."""
-    global MODE
     mode = run_mode(sys.argv)
     disk = None if _HOLDS_RECORD else load_state()
     busy = landing_units() if mode == "press" and not _HOLDS_RECORD else ""
@@ -10919,8 +9580,6 @@ def write_crash(detail: str):
     if claim in ("parked", "fresh"):
         _state.clear()
         _state.update(disk if claim == "parked" else json.loads(_STATE_BLANK))
-        if mode == "pi-round":
-            MODE = "pi-round"
         hold_record()
     # verdict="red" is load-bearing, not decoration: the press unit's own
     # failure is this crash's voice. A verdict-less CRASH state would make
@@ -10945,7 +9604,22 @@ def main():
         sys.exit(1)
 
 
+# The arguments this script knows. An argument it does not understand is a refusal, never
+# something to drop: since round 2 left (2026-11-13), a stale `--pi-round` would otherwise
+# have started a whole press.
+KNOWN_ARGS = ("--self-test", "--resume", "--dry-run")
+
+
+def unknown_args(argv) -> list:
+    """Pure (self-tested): the arguments in `argv` this script does not know."""
+    return [a for a in argv[1:] if a not in KNOWN_ARGS]
+
+
 def _press():
+    unknown = unknown_args(sys.argv)
+    if unknown:
+        sys.exit("update-press: refusing unknown argument(s) %s — known: %s; nothing touched"
+                 % (" ".join(unknown), " ".join(KNOWN_ARGS)))
     try:
         _self_test()  # always-on: prove the teeth before trusting them
     finally:
@@ -10957,8 +9631,6 @@ def _press():
         return
     if "--resume" in sys.argv:
         return resume()  # point 6, run by manamesh-update-resume.service at boot
-    if "--pi-round" in sys.argv:
-        return pi_round()  # point 7, manamesh-update-pi-round.service (round 2)
 
     global WORK_DIR, STATE_FILE
     dry = "--dry-run" in sys.argv
@@ -11121,12 +9793,9 @@ def _press():
                                 else boxes_note().strip() + " ",
                                 sibling_summary(), forge_wait_note(_state, "4"),
                                 estate_wait_note(_state)), verdict="green")
-        ntfy("update press: sibling-only round 1 complete — %s.%s%s" % (
+        ntfy("update press: sibling-only run complete — %s.%s" % (
             sibling_summary(),
-            boxes_note() or " Nothing staged on the boxes after msa2.",
-            " The Pi round starts now: %s." % ", ".join(gated_pis()) if gated_pis() else ""))
-        # Nothing x86 is in flight, so round 2 needs no green to wait for.
-        hand_off_pi_round()
+            boxes_note() or " Nothing staged on the boxes after msa2."))
         return
 
     write_state("4-merge", "gate green — merging %s" % shas["manamesh"][:8])
@@ -11137,14 +9806,14 @@ def _press():
     except MergeRefused as e:
         # The which-exit rule at the one point that used to have no exit line: before
         # [[press-merge-rebase]] a refused merge was an unhandled 405 and the state file
-        # said `CRASH`, with the MR and every gated Pi MR open and nothing naming why.
+        # said `CRASH`, with the MR open and nothing naming why.
         red("4-merge", str(e))
     _state["landed"] = landed
     watch_deploy(token, landed)
 
     write_state("4-merge", "landed %s, deploy advanced — hosts STAGE it (stage-only "
                 "marker; nothing activates before the backups)" % landed[:8])
-    # Points 5.1-5.8; the sibling merges ride after_staged (point 4's second half —
+    # Points 5.2-5.8; the sibling merges ride after_staged (point 4's second half —
     # see merge_siblings). Ends in msa2's own reboot; the resume tail (--resume, at
     # boot) finishes point 6 and the receipt.
     orchestrate(landed, after_staged=lambda: merge_siblings(gates, shas))

@@ -9,16 +9,10 @@
 # msa2's own reboot. The hub button (point 1's front half) is MR 3 — until then the press
 # is `systemctl start manamesh-update` by hand.
 #
-# [[press-arch-round-split]] (2026-08-25): ONE press, TWO rounds, split by architecture.
-# Points 0-6 are round 1 — x86 (msa2/nas/kopia/nixci) — and end where they always did,
-# at 6-done, with nothing aarch64 in flight while Gatus certifies. The four Pi repos'
-# MRs are gated at point 3 but merged only by round 2, manamesh-update-pi-round.service
-# (point 7, the third unit below), which the resume tail starts at 6-done: it merges
-# wallpi -> watchpi -> buildpi -> forgepi (the forge-restarter last), then watches the
-# lane — buildpi's manifest and each Pi's own pihealth, via hoststats' relay — to a
-# verdict of its own, bounded. Its own unit so round 1's verdict stands whatever the Pi
-# round does, its failure is a real failed unit (-> hosts_msa2), and the wall's band —
-# gated on `verdict == null` — folds at 6-done while the Pi round draws its own area.
+# The Pis' round 2 — manamesh-update-pi-round.service, point 7, which merged the Pi repos
+# after round 1's verdict ([[press-arch-round-split]], 2026-08-25) — was deleted on
+# 2026-11-13 with the Pis' retirement ([[pi-round-retired]], ADR-0078's amendment): the
+# press lands no Pi. probepi's inputs wait for the rebuilt press (ADR-0102's amendment).
 #
 # Failure visibility (Daniel, 2026-08-18 — no dedicated dead-man row): every phase is a
 # real unit whose failure is fatal — the press unit for points 0-5.8, the resume unit for
@@ -33,20 +27,17 @@
 # ssh key is secrets/hosts/msa2-reboot.yaml (public halves on nas/kopia,
 # modules/reboot-trigger.nix).
 #
-# MR 4 (the sibling resolve — four repos then, six since [[press-six-repo-resolve]]
-# 2026-08-22: watchpi + buildpi joined): the press also moves the standalone boxes — each
-# sibling gets its own MR on its own GitLab, gated by that repo's pipeline, merged
-# sha-pinned WITHOUT the stage-only marker (each box converges through its own lane:
-# webhook poke -> substitute-only gate -> switch; nixci's :14/15 timer). Three more
-# credentials, each the manamesh token's shape (`update-press`, Maintainer, `api`,
-# expires 2999-12-31 — minted 2026-08-19, proven with a live authenticated call each):
-#   - project token on architecture/wallpi (forge) —
-#     secrets/hosts/msa2-forge-wallpi-update.yaml, key `forge_wallpi_update_token`
-#   - project tokens on manamesh/forgepi + manamesh/nixci (msa2's GitLab) —
-#     both keys in secrets/hosts/msa2-gitlab-update.yaml. A single GROUP token on
-#     manamesh/ was the intended shape and is NOT possible with the current account:
-#     group-token creation needs group OWNER, and the admin identity there is
-#     project-level Maintainer (measured 403, 2026-08-19).
+# MR 4 (the sibling resolve): the press also moves the standalone boxes' repos — each
+# sibling gets its own MR on its own GitLab, gated by that repo's pipeline and merged
+# sha-pinned; nixci, the one sibling left, merges with the stage marker since ADR-0101.
+# Its credential is the manamesh token's shape (`update-press`, Maintainer, `api`, expires
+# 2999-12-31): a project token on manamesh/nixci (msa2's GitLab), key
+# `gitlab_nixci_update_token` in secrets/hosts/msa2-gitlab-update.yaml. A single GROUP token
+# on manamesh/ was the intended shape and is NOT possible with the current account:
+# group-token creation needs group OWNER, and the admin identity there is project-level
+# Maintainer (measured 403, 2026-08-19). The Pi siblings' five tokens left with round 2 and
+# were revoked ([[pi-round-retired]]); forgepi's key still sits beside nixci's in that file,
+# a revoked value, until the file is next edited under a YubiKey.
 #
 # Session 4 of [[estate-safe-shutdown]] (2026-09-06, [[press-stop-pods-batch]]): 5.2 and
 # 5.8 stopped carrying mechanisms of their own. 5.2 is `systemctl start --wait` on the
@@ -75,32 +66,13 @@ let
   src = ./update-press;
 
   # The downloads' wait (modules/follow, [[press-one-run]] session 2): every prefetch runs
-  # under it, and the Pi round asks it for its floor.
+  # under it.
   follow = import ../../modules/follow { inherit pkgs; };
-
-  # The Pi round's movement readings besides the lane's stages: the byte counter that moves
-  # while a box is `downloading` (the box pulling its system from harmonia) — the one that moved
-  # while msa2 copied a system from buildpi left with pibuilder-fetch ([[pi-consolidation]] #8;
-  # the round itself goes in #11). harmonia's traffic is accounted to its SOCKET unit,
-  # not the service (measured 2026-09-14: harmonia.service IPEgressBytes=0, harmonia.socket
-  # 2.35 GiB) — socket activation hands the listening socket's cgroup to every connection.
-  # Names spelled here, once, and asserted below.
-  piLaneCounters = [
-    { label = "harmonia serving the boxes"; unit = "harmonia.socket";
-      property = "IPEgressBytes"; }
-  ];
-
-  # The Pi round's ceiling — its hang backstop, counted from the round's start — spelled
-  # once: the script reads it as PI_ROUND_MAX_S and the round's unit is timed from it, so
-  # the unit can never end the round before its own ceiling does. 12 h (Daniel,
-  # 2026-09-24): twice the 2026-09-23 lane, whose Pi 5 toolchain compile put the last
-  # box's boot 5 h 11 min after the round began ([[pi-round-stall-long-build]]).
-  piRoundMaxS = 12 * 60 * 60;
 
   # The press's own tools. The wrapper prefixes them onto the unit's PATH, and the build's
   # self-test runs on exactly that PATH — see `unitPath`.
   pressTools = [ pkgs.python3 pkgs.git pkgs.nix pkgs.coreutils pkgs.openssh
-    # every download's wait and the Pi round's floor ([[press-one-run]] session 2)
+    # every download's wait ([[press-one-run]] session 2)
     follow
     # the path-ruled picker's prefetch ([[gitlab-update-path]] MR 4)
     pkgs.nix-prefetch-docker
@@ -216,8 +188,6 @@ let
     TOKEN_FILE = config.sops.secrets.forge_update_token.path;
     STATE_FILE = "/var/lib/manamesh-update/state.json";
     RUNNER_KEYRING = "${runnerKeyring}";
-    PI_LANE_COUNTERS = builtins.toJSON piLaneCounters;
-    PI_ROUND_MAX_S = toString piRoundMaxS;
     WORK_DIR = "/var/lib/manamesh-update/repo";
     NTFY_TOPIC = "https://ntfy.manamesh.org/manamesh-update";
     # Point 0's kopia probe: TCP reach of the repo server (ADR-0073 rule 12's v1
@@ -251,11 +221,6 @@ let
     # (modules/netbird-host.nix), NetBird's hosted default while that is unset.
     NETBIRD_MANAGEMENT = if config.manamesh.netbirdHost.managementUrl != null
       then config.manamesh.netbirdHost.managementUrl else "https://api.netbird.io";
-    # Point 7's lane read (round 2): the wall's own relay of buildpi's manifest
-    # (`pibuilder.targets`) and each Pi's pihealth (`pis`) — hosts/msa2/hoststats.nix
-    # writes it, the hub serves it as /api/host. One relay, one set of Pi pins, and a
-    # verdict that IS what the wall shows.
-    HOSTSTATS_FILE = "/var/lib/hoststats/latest.json";
     # The press's note (pressNote above): its names from estate-lib, its timings from here.
     PRESS_NOTE_BRANCH = pressNote.branch;
     PRESS_NOTE_FILE = pressNote.file;
@@ -280,26 +245,10 @@ let
     GIT_CONFIG_VALUE_1 =
       "!f() { echo \"username=update-press\"; echo \"password=$(cat ${config.sops.secrets.forge_update_token.path})\"; }; f";
 
-    # The sibling resolve's contract (six repos with manamesh). Every sibling takes a
-    # FULL lock refresh — `[]` means all inputs — since 2026-09-02
-    # ([[pi-repos-resolve-all-inputs]]): the Pi repos used to name nixpkgs (and, from
-    # 2026-08-28, the vendor kernel input) and nothing else, which left sops-nix frozen
-    # where each repo was created. The vendor input `nixos-raspberrypi` (the vendor's
-    # `main`; [[pi-vendor-input-on-press]]) is guarded by NAME, never by this list: a
-    # vendor move changes the kernel, round 2 sees the reboot
-    # ([[press-pi-round-reboot-stages]]) and the boxes boot their trial themselves
-    # ([[pi-self-reboot-on-kernel]]); the press HOLDS a vendor move when the vendor's own
-    # nixpkgs sits on another NixOS release than the estate's (`vendor_release_mismatch`
-    # in update-press.py — ADR-0074's rule; it reads the input out of the lock, so the
-    # list cannot un-guard it). Pi repos ride lane = "prebuilt" (ADR-0078: buildpi
-    # builds, the box downloads — the ADR-0074 alignment probe retired 2026-08-22 with
-    # the last Pi cutover); nixci is x86_64/Hydra-cached.
-    #
-    # `arch` is the ROUND key ([[press-arch-round-split]]): aarch64 = round 2 (gated
-    # at point 3, merged after 6-done by manamesh-update-pi-round); anything else =
-    # round 1 (merged at 4-siblings). Stated per repo, never derived from `lane`:
-    # buildpi is aarch64 WITHOUT the prebuilt lane, and a lane-keyed split would
-    # leave it switching while round 1 certifies — silently.
+    # The sibling resolve's contract. A sibling takes a FULL lock refresh — `[]` means all
+    # inputs ([[pi-repos-resolve-all-inputs]]). nixci is the one sibling since the Pis left
+    # the press on 2026-11-13 ([[pi-round-retired]]); the Pi repos rode a lane ("prebuilt",
+    # ADR-0078) and a round (round 2) of their own until then.
     SIBLINGS = builtins.toJSON [
       {
         name = "nixci";
@@ -309,7 +258,6 @@ let
         token_file = config.sops.secrets.gitlab_nixci_update_token.path;
         workdir = "/var/lib/manamesh-update/repos/nixci";
         update_inputs = [ ];
-        arch = "x86_64";
         # Its box pulls this repo from msa2's GitLab, which the ladder stops: the press leaves its
         # note here, and nixci's self-update reads it (estate-lib's press-note.nix).
         press_note = true;
@@ -321,79 +269,6 @@ let
         addr = "100.94.167.39";
         mr_note = "Full lock refresh (x86_64, Hydra-cached; nixci's own gate evals the toplevel). The merge carries the stage marker: nixci stages, and the press reboots it right after msa2 (ADR-0101).";
       }
-      {
-        name = "wallpi";
-        api = "https://forge.manamesh.org";
-        project = "architecture/wallpi";
-        repo_url = "https://forge.manamesh.org/architecture/wallpi.git";
-        token_file = config.sops.secrets.forge_wallpi_update_token.path;
-        workdir = "/var/lib/manamesh-update/repos/wallpi";
-        update_inputs = [ ];
-        arch = "aarch64";
-        # Cut over 2026-08-21 (ADR-0078, the lane's first consumer). Release-proven
-        # 2026-08-22 03:04Z: landed nixpkgs 5880666 — the rev the probe HELD on —
-        # without compiling a thing.
-        lane = "prebuilt";
-      }
-      {
-        name = "forgepi";
-        api = "https://gitlab.manamesh.org";
-        project = "manamesh/forgepi";
-        repo_url = "https://gitlab.manamesh.org/manamesh/forgepi.git";
-        token_file = config.sops.secrets.gitlab_forgepi_update_token.path;
-        workdir = "/var/lib/manamesh-update/repos/forgepi";
-        update_inputs = [ ];
-        arch = "aarch64";
-        # Its box pulls this repo from msa2's GitLab, which the ladder stops: the press leaves its
-        # note here, and forgepi's self-update reads it (estate-lib's press-note.nix).
-        press_note = true;
-        # Cut over 2026-08-22 (ADR-0078, the last on-box Pi — the alignment probe
-        # and its PI_SUBSTITUTERS/PI_TRUSTED_KEYS machinery retired with this flip).
-        lane = "prebuilt";
-      }
-      # The fifth + sixth siblings ([[press-six-repo-resolve]], 2026-08-22 — the
-      # credentials were minted + live-proven 2026-08-21, sops'd in !333).
-      {
-        name = "watchpi";
-        api = "https://forge.manamesh.org";
-        project = "architecture/watchpi";
-        repo_url = "https://forge.manamesh.org/architecture/watchpi.git";
-        token_file = config.sops.secrets.forge_watchpi_update_token.path;
-        workdir = "/var/lib/manamesh-update/repos/watchpi";
-        update_inputs = [ ];
-        arch = "aarch64";
-        lane = "prebuilt";
-      }
-      {
-        name = "buildpi";
-        api = "https://forge.manamesh.org";
-        project = "architecture/buildpi";
-        repo_url = "https://forge.manamesh.org/architecture/buildpi.git";
-        token_file = config.sops.secrets.forge_buildpi_update_token.path;
-        workdir = "/var/lib/manamesh-update/repos/buildpi";
-        update_inputs = [ ];
-        # Round 2 by ARCHITECTURE, on-box by LANE: the two are different questions.
-        arch = "aarch64";
-        # Deliberately NO lane="prebuilt": the builder must not need the builder
-        # (ADR-0078 decision 5) — buildpi keeps its on-box lane, and its
-        # self-update's manifest defer-gate keeps the wait visible and un-paged
-        # (its own pibuilder warms harmonia with exactly the chain its gate needs).
-        mr_note = "On-box lane (ADR-0078 decision 5 — the builder must not need the builder): buildpi's own substitute-only gate lands this after its pibuilder has built and msa2 serves the rev; until then its self-update DEFERS visibly. Every input moves by press — the vendor kernel input release-guarded, sops-nix since 2026-09-02.";
-      }
-      # The seventh sibling (ADR-0093): the printers' Pi 3 on VLAN 31, watchpi's shape —
-      # mainline, prebuilt lane, every input. Its facts reach round 2 through hoststats'
-      # PIHEALTH_URLS, and PI_MERGE_ORDER merges it before forgepi's forge restart.
-      {
-        name = "probepi";
-        api = "https://forge.manamesh.org";
-        project = "architecture/probepi";
-        repo_url = "https://forge.manamesh.org/architecture/probepi.git";
-        token_file = config.sops.secrets.forge_probepi_update_token.path;
-        workdir = "/var/lib/manamesh-update/repos/probepi";
-        update_inputs = [ ];
-        arch = "aarch64";
-        lane = "prebuilt";
-      }
     ];
   };
 in
@@ -404,22 +279,9 @@ in
 
   config = lib.mkIf cfg.enable {
     sops.secrets.forge_update_token.sopsFile = ../../secrets/hosts/msa2-forge-update.yaml;
-    # MR 4's sibling credentials (see the header).
-    sops.secrets.forge_wallpi_update_token.sopsFile =
-      ../../secrets/hosts/msa2-forge-wallpi-update.yaml;
-    sops.secrets.gitlab_forgepi_update_token.sopsFile =
-      ../../secrets/hosts/msa2-gitlab-update.yaml;
+    # MR 4's sibling credential (see the header).
     sops.secrets.gitlab_nixci_update_token.sopsFile =
       ../../secrets/hosts/msa2-gitlab-update.yaml;
-    # The fifth + sixth siblings' tokens (minted + live-proven 2026-08-21,
-    # recipient sets verified == the msa2-forge-update rule; !333).
-    sops.secrets.forge_watchpi_update_token.sopsFile =
-      ../../secrets/hosts/msa2-forge-watchpi-update.yaml;
-    sops.secrets.forge_buildpi_update_token.sopsFile =
-      ../../secrets/hosts/msa2-forge-buildpi-update.yaml;
-    # The seventh sibling's (ADR-0093; minted + proven 2026-10-17, id 40).
-    sops.secrets.forge_probepi_update_token.sopsFile =
-      ../../secrets/hosts/msa2-forge-probepi-update.yaml;
     sops.secrets.reboot_trigger_key = {
       sopsFile = ../../secrets/hosts/msa2-reboot.yaml;
       key = "ssh_key";
@@ -427,7 +289,7 @@ in
     };
 
     # kopia's host key, read live 2026-08-18 (root@kopia:/etc/ssh/ssh_host_ed25519_key.pub)
-    # — pinned for the reboot lane's StrictHostKeyChecking=yes; nas + forgepi are already
+    # — pinned for the reboot lane's StrictHostKeyChecking=yes; nas + forgebee are already
     # pinned in hosts/msa2/backups.nix. Re-read + re-pin if kopia is ever reinstalled.
     programs.ssh.knownHosts.kopia-mesh = {
       hostNames = [ "100.94.4.51" ];
@@ -468,14 +330,7 @@ in
       message = "update-press: the ladder calls ${u}, which this host does not declare — "
         + "import modules/stop-pods.nix and modules/safe-stop.nix (5.2 and 5.8 are callers "
         + "of the estate's one stop and one shutdown, [[press-stop-pods-batch]]).";
-    }) [ stopUnit safeRebootUnit ] ++ map (c: {
-      assertion = if lib.hasSuffix ".socket" c.unit
-        then config.systemd.sockets ? ${lib.removeSuffix ".socket" c.unit}
-        else config.systemd.services ? ${lib.removeSuffix ".service" c.unit};
-      message = "update-press: the Pi round follows ${c.unit}'s ${c.property}, which this "
-        + "host does not declare — a counter it cannot read would leave the round with "
-        + "stages alone ([[press-one-run]] session 2).";
-    }) piLaneCounters;
+    }) [ stopUnit safeRebootUnit ];
 
     systemd.services.manamesh-update = {
       description = "manamesh one-press update: resolve, gate, merge, ladder (points 0-5.8)";
@@ -504,7 +359,7 @@ in
       # No wantedBy, no timer: started by the press alone. The timer arrives only
       # behind [[boot-counting]] (ADR-0073 — it gates the timer, not the button).
       # Drill seams (update-guide.md, "Drilling the press"): `systemctl edit --runtime
-      # manamesh-update` -> Environment=PRESS_DRILL=<name> — wave-reject, vendor-hold, and point
+      # manamesh-update` -> Environment=PRESS_DRILL=<name> — wave-reject, and point
       # 0's preflight-red, preflight-disk and preflight-netbird (refused, nothing touched) and the
       # ladder's door's ladder-netbird — with Environment=ESTATE_WAIT_S=120 to shorten point 0's
       # and the door's wait. Tear the drop-in down afterwards.
@@ -525,35 +380,10 @@ in
         Type = "oneshot";
         # The tail's own bounds (update-press.py): finalize 25 + pods 20 + the moved services'
         # bars 25 + the Gatus drain 30 min, then one wave of up to 20 min per box the press reboots
-        # after msa2 (`6-boxes`, the siblings marked `stage`), and 30 min to spare for the round-2
-        # handoff and the reads between — so a box joining the order cannot outgrow it.
+        # after msa2 (`6-boxes`, the siblings marked `stage`), and 30 min to spare for the reads
+        # between — so a box joining the order cannot outgrow it.
         TimeoutStartSec = "${toString (25 + 20 + 25 + 30 + 20 * stagedBoxes + 30)}min";
         ExecStart = "${update-press}/bin/update-press --resume";
-      };
-    };
-
-    # Round 2, the Pi round (point 7; [[press-arch-round-split]]): started by the resume
-    # tail at 6-done — and re-`start`ed by every later resume run while `pi_round` has
-    # a point and no verdict, which is a no-op on a running unit and a continuation on
-    # one msa2 took down with it. No wantedBy, no timer: a round exists only when a
-    # press gated aarch64 MRs. Its failure IS the decided channel for "the Pis did not
-    # land": a real failing unit -> failed-units -> hosts_msa2, with `pi_round` naming
-    # which box, at which stage, why. Drill seam: `systemctl edit --runtime
-    # manamesh-update-pi-round` -> Environment=PRESS_DRILL=pi-merge-reject (refuses
-    # wallpi's merge, the round reds naming it), Environment=PI_ROUND_MAX_S=60 (the
-    # ceiling's red, boxes named by stage) or Environment=PI_STALL_S=60 (the stall's red,
-    # on a lane quiet for a minute). Tear the drop-in down afterwards.
-    systemd.services.manamesh-update-pi-round = {
-      description = "manamesh one-press update: round 2, the Pi round (point 7)";
-      restartIfChanged = false;
-      after = [ "network-online.target" ];
-      wants = [ "network-online.target" ];
-      environment = pressEnv;
-      serviceConfig = {
-        Type = "oneshot";
-        # four merges (seconds) + the lane watch's ceiling (piRoundMaxS) + an hour's margin.
-        TimeoutStartSec = toString (piRoundMaxS + 60 * 60);
-        ExecStart = "${update-press}/bin/update-press --pi-round";
       };
     };
   };

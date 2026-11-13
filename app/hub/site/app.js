@@ -3668,13 +3668,12 @@ function pressModel(d, now) {
   // the dict (`ntfy-miss`). Insertion order is preserved, so the station written just
   // before one is where it happened — it becomes a MARK on that cell, never a cell of
   // its own, and its words go on the band's note line: a bare dot said nothing of what
-  // happened (Daniel, 2026-08-30: "no individual status"). The handover to round 2 is
-  // in `points` too and is no incident.
+  // happened (Daniel, 2026-08-30: "no individual status").
   const marks = new Map();
   let prev = null;
   for (const [k, v] of Object.entries(p.points ?? {})) {
     if (ids.has(k)) prev = k;
-    else if (prev && k !== p.point && k !== "6-pi-round") {
+    else if (prev && k !== p.point) {
       marks.set(prev, [...(marks.get(prev) ?? []), `${k}: ${v}`]);
     }
   }
@@ -3715,9 +3714,7 @@ function pressModel(d, now) {
   } else if (p.verdict !== "green") {
     next = "nothing — the run stopped here";
   } else {
-    const round = p.pi_round;
-    next = round?.point && round.verdict == null
-      ? "the Pi round, in its own lanes" : "nothing — the run is over";
+    next = "nothing — the run is over";
   }
 
   const epoch = (iso) => {

@@ -531,3 +531,28 @@ them would write NetBird objects on probepi's only update path for no change in 
 emulation or not at all: a vendor-kernel board such as a Pi 5 has no lane, and a probepi build that
 outgrows emulation takes one of the ways the amendment above names — the Pi building its own glue
 from msa2's evaluation, or Raspberry Pi OS, Daniel's lean — chosen when it happens.
+
+## Amendment (2026-11-13): the press stops landing Pis — round 2 is deleted ([[pi-consolidation]] #11, [[pi-round-retired]])
+
+The round split of 2026-08-25 (the amendment above) held the Pi repos' merges back so that the forge
+and Gatus, both on Pis then, were never updated while they certified. Neither is on a Pi now — the
+forge runs on forgebee, Gatus in a pod on wallbee — and four of the five Pi repos the press moved
+belong to retired boxes. The round has nothing left to hold, so it leaves the press with everything
+that existed only for it (Daniel's order for the arc, step 2: *"Remove the pis from the press"*):
+
+- `manamesh-update-pi-round.service` and the press's `--pi-round` mode, which the script now refuses
+  by name, since an argument it did not know would otherwise start a whole press; the `pi_round`
+  record, the hub's Pi-round lanes and hoststats' relay of it; `estate-sync`'s "Pi round running".
+- The five Pi siblings — wallpi, forgepi, watchpi, buildpi and probepi — with their `update-press`
+  tokens, revoked (Daniel: *"ok as recommended"*); the vendor release-branch guard, whose only
+  subjects were the Pi 5s' vendor input; the drills `pi-merge-reject` and `vendor-hold`.
+- The ladder's two Pi stations, `5.1-wallpi` and `5.5-forgepi`. The other stations keep their ids.
+- forgepi's last line, the read of the forge's GitLab version from forgepi's repo (Daniel: *"ok"*).
+  The press reads no forge pin now, so the GitLab hop holds by name, msa2's half with the forge's,
+  until the rebuilt press reads it where forgebee keeps it ([[forgebee-in-the-press]]).
+
+**What it leaves:** the press lands manamesh and nixci in ADR-0101's order, and no press runs until
+it is rebuilt (ADR-0102). probepi, this lane's one box, takes no input moves meanwhile; its landing
+path — msa2's cache builder, the manifest on msa2:8732, its self-update and its tryboot — is
+untouched. Who moves its inputs was this session's question, which ADR-0102 left here; Daniel's
+answer is ADR-0102's amendment of the same day.

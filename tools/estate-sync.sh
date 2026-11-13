@@ -76,10 +76,7 @@ else
     done
     point=$(jq -r '.update_press.point // ""' <<<"$body" 2>/dev/null)
     verdict=$(jq -r '.update_press.verdict // ""' <<<"$body" 2>/dev/null)
-    pipoint=$(jq -r '.update_press.pi_round.point // ""' <<<"$body" 2>/dev/null)
-    piverdict=$(jq -r '.update_press.pi_round.verdict // ""' <<<"$body" 2>/dev/null)
     if [[ -n $point && -z $verdict ]]; then warn "press running at $point — one change in flight is the press"; fi
-    if [[ -n $pipoint && -z $piverdict ]]; then warn "Pi round running at $pipoint"; fi
 fi
 
 if ((warns == 0 && unknown == 0)); then

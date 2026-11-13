@@ -210,3 +210,23 @@ cadence is the aim. Read and measured for it, 2026-11-10 and 2026-11-11:
   ([[update-one-press]]), and the forge is last now. Weighed by the agent and not proposed: msa2
   holds the store, the services, the backups and the lanes, and the forge's box would hold a way into
   every other.
+
+## Amendment (2026-11-13): probepi goes into the rebuilt press, in a session of its own ([[pi-consolidation]] #11)
+
+The routers' footing, left open above, was answered by ADR-0078's amendment of 2026-11-13, which
+left one question to [[pi-round-retired]]: who moves probepi's inputs once round 2 is gone. Asked
+with three options — the rebuilt press merging probepi's repo while probepi lands itself outside the
+order (the agent's recommendation), moves by hand, or a small round 2 kept for probepi alone —
+Daniel answered: *"we can integrate it into the new press design perhaps? It should fit the design
+quite neatly without needing much adapting, or rounds since we download, build, then roll out and
+reboot. This fits what needs to be done for the pi."* — and on where: *"the actual integration of
+the pi should go in the build sessions for the new press - perhaps as its own session."*
+
+- **probepi goes into this press's three parts** (his direction): msa2 builds its system in part 1 —
+  the whole system, under emulation, as its cache builder does since ADR-0078's amendment, because a
+  Pi 3 cannot evaluate its own — part 2 rolls it out and part 3 reboots it. Whether it fits without
+  a round as he expects, how it stages and where it stands in the order (decision 5 left the routers
+  out) are the session's to design and his to settle.
+- **The integration is a build session of its own** among the press's build sessions in
+  [[pi-consolidation]] ([[probepi-in-the-press]]). Until it lands nothing moves probepi's inputs,
+  as nothing moves any box's until the press is built.

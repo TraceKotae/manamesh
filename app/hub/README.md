@@ -723,7 +723,7 @@ a disc blooms under it, a tick or a cross strokes itself in.
 | `run` | with an honest fraction the arc walks to it; with none, a quarter arc **orbits**. |
 | `ok` | arc closes → disc blooms → tick. |
 | `bad` | the same shape in the alarm register, plus **one** shock ring, then dead quiet. |
-| `skip` | dashed and slashed. A THIRD state, and it is NOT done — 5.1-wallpi and 5.5-forgepi both legitimately no-opped on 2026-08-22. |
+| `skip` | dashed and slashed. A THIRD state, and it is NOT done — `6-bar` passes without working when no moved service declares a landing bar. |
 
 ⭐ **Why a circle is allowed here at all,** on a panel whose first law is *a full ring is
 always bad*: a completion node never RESTS full. Its closed ring exists for about a fifth
@@ -966,7 +966,7 @@ contract's `ended` (below). The header counts the laps apart from running work
 lap: a failure that needs a hand — the red gate, a quarantine — stays until it is fixed.
 `check.py --scenario laps` and `lapshot` gate the rule. The producers behind hoststats hand
 their finished work over since [[hoststats-finished-work]] — obsidianai's messages, the speech
-portal's renders, the Pi round and the status page — and a recording session, its track
+portal's renders and the status page — and a recording session, its track
 strip and a whisper job that was nobody's since [[recording-finished-work]]; each is described
 below, and `check.py --scenario ends` gates them from the collectors' own output. What has
 ended is bounded by time, never by a count: every row that ended inside five minutes is on
@@ -1308,33 +1308,11 @@ profile, not a lane — and it publishes its stations with their stamps and an e
 six producers this file has no code for and asserts one rule of the bar law each, plus
 the host read-back. The day someone special-cases a producer, one of those stops holding.
 
-⭐ **The Pi round is the contract's first real producer, and it cost this file nothing**
-([[pi-lane-progress-visibility]], 2026-08-28). Round 2 publishes one stage per box out of
-twelve; `hoststats.pi_round_jobs` maps that onto a six-station spine —
-`merged · built · served · downloaded · booted · committed` — and appends four records to
-`jobs`. No render code was added: `.wrow.parked` picks up a dark box and `laneCls` reds a
-reverted one, both already there. They are also the **only lanes on the wall naming a box
-other than msa2**, so they are what proves `host` is real rather than decorative.
-
-Two of its properties are worth knowing before touching either side:
-
-- **`downloading` orbits, and that is the honest answer, not a gap.** There is no per-box
-  byte source: harmonia 3.1.0 publishes request counts with no bytes, no store path and no
-  client identity (65 series, measured 2026-08-25), and `typical_s` would need a median the
-  press does not keep — it overwrites one state file per run, and round 2 is two rounds
-  old. Rule 5 of the bar law, on purpose. The field is already in the contract, so the day
-  something stores per-round durations the bar appears with no change here.
-- **A record exists while the box is off the tip — never because the round's verdict is
-  red.** A verdict is the record of a RUN and outlives the fault: measured 2026-08-28, a
-  drill healed at 15:09Z still read `pi_round.verdict: red` at 16:58Z. Keyed on the facts,
-  a healed box drops out by itself and a real revert persists. `check.py --scenario
-  piround` gates the render half; `test_pi_round_jobs.py` gates the mapping.
-- **At its verdict the round holds as one set** ([[hoststats-finished-work]]; Daniel,
-  2026-09-29). The boxes that committed keep their records five minutes with `ended` — the
-  verdict's own stamp, the press's last write to the round — and the word `committed`, so
-  the four lanes read `✓ committed · 20:50` and leave together three minutes after it. A
-  reverted or failed box is not a lap: it stays, red, until it is healed, and a box healed
-  after a red verdict still just leaves, because nothing stamps when it did.
+⭐ **The Pi round was the contract's first real producer, and it cost this file nothing**
+([[pi-lane-progress-visibility]], 2026-08-28): round 2's one stage per box, mapped onto a
+six-station spine, drew a lane per Pi on its own box — the first lanes naming a box other than
+msa2, which proved `host` real rather than decorative. It left with round 2
+([[pi-consolidation]] #11), its mapping, its scenario and its unit tests with it.
 
 ⭐ **The speech portal is the second real producer, and it cost this file nothing either**
 ([[gpu-work-on-the-wall]], 2026-09-13). hoststats' `tts_jobs` reads the portal's queue DB and the
@@ -1504,19 +1482,10 @@ and is an annotation on the walk, so it draws as a dot above the station it happ
 its words go on the band's `note` line. A station that counts fills, and every other lit one
 orbits.
 
-**Round 2 is not on the band.** Since [[press-arch-round-split]] the Pi repos merge only
-AFTER `6-done`, in `manamesh-update-pi-round.service`, so `6-done` is exactly what it says —
-round 1, the x86 estate, landed and green — and the Pi round narrates itself in
-`update_press.pi_round`: its own `point` (`7-pi-merge` → `7-pi-lane` → `7-pi-done`),
-`verdict`, `started`/`updated`, and `boxes.<pi>` with a stage (`gated` → `merged` →
-`waiting-builder` → `building` → `built` → `downloading` → `landed` → `rebooting` →
-`booted` → `committed`, or `dark` = deferred, `failed`, `reverted` — the reboot stages since
-[[press-pi-round-reboot-stages]]), a `note`, a `tip`, per-stage `stamps`, `landed_at`, and
-past a landing `booted_at_seen`, `reboot_promised` and `window_closed` (the round's evidence;
-`update-guide.md` §Two rounds). The wall draws it as the round's own lanes
-(`hoststats.pi_round_jobs`, §the job contract). The band's old second track, a tail of the Pi
-targets read from `pibuilder`, is gone: it drew last week's builds as `served` over a round 1
-in which no Pi moves ([[hub-press-optics]], Daniel, 2026-10-31).
+**Nothing follows `6-done`.** Round 2 — the Pi round, which merged the Pi repos after it in a
+unit of its own — retired with the Pis ([[pi-consolidation]] #11), so `6-done` is the run's end
+and the band's `next` says the run is over. A record written before then still carries
+`update_press.pi_round`; hoststats leaves it off the relay.
 
 **The verdict scales with the count, and can never wedge the teeth.** Naming every down
 check was right for the two or three this estate usually loses and catastrophic at scale:
@@ -2177,15 +2146,6 @@ straight to the style and takes no transition branch, so the arc offsets are rea
 as numbers. Every assertion in it was forced red once against a deliberate break before
 it was trusted.
 
-⭐ **`piround` is its sibling and asks a different question.** `jobs` proves the contract
-stayed generic; `piround` proves the estate's first real producer maps onto it — the four
-boxes mid-round, covering every act state the mapping can emit: a download that must
-ORBIT, a committed walk, a `dark` box that must PARK rather than redden (wallpi is off by
-design — this is the one that must never page), and a `reverted` box that must red. It
-catches a stage table drifted from `hoststats.pi_round_jobs`, which the mapping's own unit
-tests cannot see. Its assertions were forced red the same way: breaking the dark box to
-`bad` and giving the download a `k/n` fails exactly the two that name them.
-
 ⭐ **`print` is the first face's gate** ([[printer-lane-room]]). bambu-stats' own `run()` reads one
 probepi report — the H2D printing, the A1 just finished, a third printer paused by an error, a fourth
 preparing on a step of its own — and the page draws what it emits, beside a record that names a face
@@ -2214,7 +2174,7 @@ each went red at the check named for it.
 ⭐ **`ends` is built by the collectors themselves** ([[hoststats-finished-work]]). It asks how
 every producer behind hoststats ends — a message answered and read aloud, a reply that failed,
 a voice note that got no answer, a briefing without its reading, a render done and one
-failed, a Pi round at its verdict — and none of its records is written by
+failed — and none of its records is written by
 hand: `preview.py` builds obsidianai's and the speech portal's queues from their own
 migrations and runs hoststats' own producers over them, so each assertion reads producer and
 page together. A producer that changes what it ships, or a page that reads it differently,

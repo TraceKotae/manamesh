@@ -3,23 +3,19 @@
 **Posture (since 2026-08-18, live since the first full press that evening):** the
 estate updates by **the press** — `manamesh-update.service` on msa2, fired by the hub
 wall button (a timer waits on [[boot-counting]]). One press resolves `nix flake
-update` across all seven repos (manamesh + nixci/wallpi/forgepi/watchpi/buildpi/probepi — every
-input in every repo since 2026-09-02, probepi's since it joined on 2026-10-17; the seven-repo section below), plus the **path-ruled picker** (below) over the
+update` across manamesh and nixci — every input in both, since 2026-09-02; the Pi repos left the
+press on 2026-11-13 (the two-repo section below) — plus the **path-ruled picker** (below) over the
 declared `pullImage` recipes, into one MR per repo that moved; gates them, sha-merges
 manamesh under the **stage-only marker** (hosts `boot`, nothing activates) — rebasing and
 re-gating first if a foreign sha landed while the gate ran ([[press-merge-rebase]], the
 rebase paragraph below) — backs up everything, then activates by reboot waves nas → kopia
 → msa2, drains Gatus green, and then reboots the boxes after msa2 in ADR-0101's one order —
 nixci first (`6-boxes`, below).
-**That is round 1 — x86.** Since 2026-08-25 the press is **one button, two rounds, split
-by architecture** ([[press-arch-round-split]], ADR-0078 amendment): the five Pi repos'
-MRs are gated alongside everyone's but merge only in **round 2**, after round 1 has
-certified green — `manamesh-update-pi-round.service` merges wallpi → watchpi → buildpi →
-probepi → forgepi and watches each box to a verdict of its own from buildpi's manifest and the
-box's own `pihealth` (never Gatus): landed and rebooted (`committed`), or deferred
-(dark), or red by name (`reverted`, a box booted but never committed). So the
-forge and Gatus are never being updated while they certify, and `6-done` means what it
-says. The mechanism is [[update-one-press]] (its Log holds every press's receipt); the arc
+From 2026-08-25 to 2026-11-13 the press had a **second round** for the Pi repos, merged only
+after this one had certified green ([[press-arch-round-split]]); it was deleted with the Pis'
+retirement ([[pi-round-retired]], ADR-0078's amendment), so `6-done` ends the run. probepi, the Pi
+that stays, takes no input moves until the rebuilt press takes it in, in a build session of its
+own (Daniel, 2026-11-13; ADR-0102's amendment). The mechanism is [[update-one-press]] (its Log holds every press's receipt); the arc
 is [[estate-nix-native]]; the machinery it replaced (Renovate, the train, the
 pin-bot) retired 2026-08-18 per ADR-0073. Being days behind between presses is a
 **tradeoff the estate is paying down, not the state it wants**: the goal is that
@@ -28,8 +24,8 @@ gitlab-class path-ruled services needing more care rather than less. Read every 
 behind" number below as a gap, not as a settled choice.
 
 **No press runs until the press is built again (Daniel, 2026-11-10).** The forge moved to forgebee on
-2026-11-09, and the press does not land that box: it reads the forge's GitLab from forgepi's repo and
-never stages forgebee. Daniel's order is to move the Pis' jobs to the Beelinks, take the Pis out of the
+2026-11-09, and the press does not land that box: it reads no forge pin — since 2026-11-13 that read
+holds the whole GitLab hop by name ([[forgebee-in-the-press]]) — and never stages forgebee. Daniel's order is to move the Pis' jobs to the Beelinks, take the Pis out of the
 press, then design and build it again for the boxes that remain ([[press-after-the-pis]], ADR-0101's
 2026-11-10 amendment); updates wait meanwhile — *"even if its 14d for example"*. The rule is prose,
 not machinery: *"Im the only one pressing."* forgebee and wallbee take merges to their own repos by
@@ -59,14 +55,16 @@ Everything below describes the press as it stands today.
 
 Two GitLab EE omnibus pods: `gitlab.manamesh.org` on msa2 and the forge
 (`forge.manamesh.org`) on forgebee — on forgepi until 2026-11-09 ([[forge-on-beelink]]). ⚠ Until
-[[forgebee-in-the-press]] lands, the press still reads and writes the forge's pin in
-`manamesh/forgepi`, which no longer runs it, so no press runs before then (Daniel, 2026-11-09).
-forgepi itself retired on 2026-11-11 ([[forgepi-retired]]): the press's lists, its `5.5-forgepi`
-station and its `update-press` token stay as they are until the press is rebuilt (Daniel,
-2026-11-11), which is why that repo is kept and never deleted.
+[[forgebee-in-the-press]] lands, the press reads no forge pin: it read and wrote it in
+`manamesh/forgepi`, archived since forgepi retired on 2026-11-11 ([[forgepi-retired]]), and since
+2026-11-13 that read raises a named hold instead, holding the **whole** GitLab hop so msa2's half
+never moves without the forge's; forgepi's sibling entry, its `5.5-forgepi` station and its
+`update-press` token left the press that day ([[pi-round-retired]]; Daniel). No press runs before
+then (Daniel, 2026-11-09).
 Since 2026-08-21 their pins live as **pullImage
 recipes** — `app/gitlab/image.nix` + `app/gitlab-runner/image.nix` here,
-`app/forge/image.nix` in `manamesh/forgepi` — not in compose; the pod loads the
+`app/forge/image.nix` in `manamesh/forgepi` until it retired (the forge's own pin is
+forgebee's since 2026-11-09) — not in compose; the pod loads the
 image from the nix store (`modules/service-pod.nix` `images`). The recipe's
 `finalImageTag` is *vendor tag + digest's first 12 hex* — the tag IS the pin.
 
@@ -82,7 +80,8 @@ image from the nix store (`modules/service-pod.nix` `images`). The recipe's
   published yet"* — beside the hop, or as the hold when nothing inside is newer.
   Anything unreadable **holds gitlab by name** — the rest of the press proceeds.
   Instances behind the target move independently, so a held side heals on the next
-  unheld press; a forge hop waiting for round 2 reads *"forge … in round 2"*.
+  unheld press; a forge half reads *"forge … PARKED"* — no repo in the press carries the
+  forge's recipe until [[forgebee-in-the-press]].
 - **nixci's runner is GitLab's own release binary**, pinned in nixci's
   `modules/gitlab-runner-release.nix` (`version` + GitLab's `hash`) and written by the
   press into nixci's press MR, beside its lock. nixpkgs' source build, its home until
@@ -383,15 +382,14 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   refuses by name** if any of it is off the PATH — a config error is a refuse, never a wait.
   Teach `hosts/msa2/update-press.nix`'s wrapper and the table together.
 
-## The press moves seven repos ([[press-six-repo-resolve]], closed 2026-08-22; probepi the seventh since 2026-10-17)
+## The press moves two repos — manamesh and nixci (since 2026-11-13)
 
-One press resolves manamesh + six siblings — nixci, wallpi, forgepi, watchpi and
-probepi (prebuilt lane; probepi since 2026-10-17, ADR-0093), buildpi (on-box lane: the builder must not need the builder; its
-self-update DEFERS visibly until its own pibuilder-built system is served, then
-switches by pure substitution — proven on the first round: "0 glue derivations
-build locally"). Each sibling gets its own gated, sha-pinned MR on its own GitLab;
-the receipt names every repo's outcome. First full round ran 2026-08-22
-(07:49–09:27Z; receipts in the done/ chronicle).
+One press resolves manamesh and its one sibling, nixci; each sibling gets its own gated,
+sha-pinned MR on its own GitLab, and the receipt names every repo's outcome. From 2026-08-22
+([[press-six-repo-resolve]]) until 2026-11-13 it resolved six siblings — nixci and the five Pi
+repos (wallpi, forgepi, watchpi and probepi on the prebuilt lane, buildpi on its own); the Pis'
+four left with their boxes and probepi's with round 2 ([[pi-round-retired]]). probepi joins the
+rebuilt press in a build session of its own (Daniel, 2026-11-13; ADR-0102's amendment).
 
 **One estate-lib in every repo** ([[press-runs-itself]] #35, ADR-0096's amendment): every repo
 the press moves imports estate-lib, the code the repos share — the forge's repos from the forge,
@@ -418,37 +416,13 @@ unit does the reboot: one try for a moved kernel, a plain reboot otherwise (its 
 reboot*). A sibling-only press stages and reboots such a box with no ladder. The resume unit's
 start limit grows by one wave per box.
 
-**Two rounds since 2026-08-25** ([[press-arch-round-split]]): nixci (x86) merges in
-round 1 at `4-siblings`, with the stage marker since 2026-11-08 (above); the five aarch64 repos
-are held `gated` and merge in round 2, after `6-done`. The state file carries the round under `pi_round` — `point`
-(`7-pi-merge` → `7-pi-lane` → `7-pi-done`), `verdict`, and one `boxes.<pi>` entry with
-its stage (`gated` → `merged` → `waiting-builder` → `building` → `built` →
-`downloading` → `landed` → `rebooting` → `booted` → `committed`, or `dark` = deferred,
-`failed`, `reverted`) and per-stage stamps — relayed to the hub as
-`/api/host.update_press.pi_round`. **Since [[press-pi-round-reboot-stages]] the round
-expects a reboot after every landing** (ADR-0078 amendment 2026-08-27) and reads it from
-`pihealth`: a box dark after answering inside the round is `rebooting`, `booted_system ==
-toplevel` is `booted`, `commit_pending: false` makes it `committed` (the only green past
-`landed`); a box booted elsewhere after taking the toplevel is `reverted` (red). Each box
-gets a window of `PI_BOX_WINDOW_S` (20 min: boot + 7-min health + the 10-min revert) —
-past it the round stops waiting and says why: `landed` with no reboot seen stays green
-*by name* until the box itself publishes `self_reboot: true` (then it is a fault),
-`rebooting` becomes deferred ("off, or a boot its own tryboot is handling"), `booted`
-never committed is red. Since [[pi-self-reboot-on-kernel]] (watchpi 2026-08-27, the three
-Pi 5s 2026-08-28) every Pi reboots itself seconds after its switch, so a round-2 landing
-reads `downloading → rebooting → committed` on all four boxes; `landed` with no reboot
-seen is now the fault it was designed to be. The round
-follows the lane (§The long waits follow progress): it reds as stalled when nothing moved
-for `PI_STALL_S` (45 min), and `PI_ROUND_MAX_S` (12 h, set once at eval as `piRoundMaxS` in
-`hosts/msa2/update-press.nix`, which also times the round's unit) is its ceiling; the drill seams
-(§Drilling the press, at the end of this guide) are `PRESS_DRILL=pi-merge-reject`, a
-short `PI_STALL_S`, a short `PI_ROUND_MAX_S` and a short `PI_BOX_WINDOW_S`, armed as a
-runtime drop-in on `manamesh-update-pi-round` — **after msa2 is back from its 5.8 reboot
-and before `6-done`** (a runtime drop-in lives in `/run` and dies with that reboot;
-`/etc/systemd/system` on a NixOS box is a store symlink, so there is no persistent
-variant), i.e. during `6-pods`/`6-gatus`, never `6-finalize` (a switch runs there, and a
-login then is the status-4 race). A press refuses to start while the resume tail or the
-Pi round is still active (one change in flight).
+**Round 2 is gone** ([[pi-round-retired]], 2026-11-13). From 2026-08-25 the five aarch64 repos
+were held `gated` and merged after `6-done` by `manamesh-update-pi-round.service`, which followed
+each Pi to a verdict of its own under `pi_round` in the state file ([[press-arch-round-split]],
+[[press-pi-round-reboot-stages]]). The unit, the `--pi-round` mode — an argument the press now
+refuses by name — the `pi_round` record, its two drills and the two Pi stations (`5.1-wallpi`,
+`5.5-forgepi`) are deleted; the ladder's ids keep their numbers. A press refuses to start while the
+resume tail is still active (one change in flight).
 
 ## Kernels — nobody bumps them by hand (Daniel, 2026-08-22)
 
@@ -462,7 +436,8 @@ first self-update tick after its landing that finds no container running, and `r
 it could not (ADR-0097's amendment; `modules/kernel-reboot.nix` and the README in nixci's repo).
 
 The standing posture: **manual kernel bumps do not happen.** probepi (mainline)
-gets kernel moves with every nixpkgs press but runs the old kernel until a reboot;
+got kernel moves with every nixpkgs press until round 2 left on 2026-11-13 — it takes none until
+the rebuilt press takes it in — and runs the old kernel until a reboot;
 the vendor Pis' kernels sit at the pinned vendor input until the automation lands.
 Both lags are EXPECTED and must become visible, not silent — the queued tree:
 [[pi-kernel-lag-visibility]] (booted≠current on the hub, display-only) →
@@ -510,7 +485,9 @@ since 2026-10-17 (ADR-0093). All five Pis: a plain reboot boots the committed ge
 — built under emulation, published in the same manifest shape on msa2:8732
 (`docs/runbook-nixcache.md`, «The Pi manifest»; ADR-0078's amendment of that date) — and buildpi,
 which built only itself after that, retired the same day ([[pi-consolidation]] #8). What follows is
-the lane as buildpi ran it; the round-2 merge is unchanged until [[pi-round-retired]].
+the lane as buildpi ran it; the press's round 2, which merged the Pi repos, was deleted on
+2026-11-13 ([[pi-round-retired]]), so nothing moves probepi's inputs until the rebuilt press takes
+it in (ADR-0102's amendment).
 
 Since 2026-08-21/22 every aarch64 host rides the **prebuilt
 lane**: `buildpi` clones, **evals and builds** each Pi repo's complete system natively
@@ -1254,10 +1231,8 @@ answered a workstation in under a second. **A red storm concentrated on rows wat
 cross the mesh to reach, during or after a press, is the watch-tower and not the estate** —
 verify from a second vantage before believing it. The remaining fix is a Pi that is not
 also the observer, or a faster path for the observer's own updates.
-**Since the round split (2026-08-25) that storm can no longer land inside `6-gatus`:**
-watchpi downloads its system in round 2, after the press has certified green — so a red
-storm *during* round 1 is the estate, and one during round 2 is the watch-tower updating
-itself, which round 2's own verdict (pihealth, not Gatus) is immune to.
+**From the round split (2026-08-25) that storm could no longer land inside `6-gatus`:**
+watchpi downloaded its system in round 2, after the press had certified green.
 **Since 2026-11-12 the watch-tower is Gatus's pod on wallbee, which no press updates** — the box
 takes merges to its own repo by itself ([[watchtower-on-beelink]]) — so neither storm comes from
 the observer now; the caution returns with wallbee's place in the rebuilt press (ADR-0102).
@@ -1271,8 +1246,6 @@ only a backstop for hangs — never on a time sized for an internet line.
 |---|---|---|---|
 | a download at `2-resolve` (image, source tree, yarn cache) | the press unit's own received bytes, through `manamesh-follow` (`modules/follow/`) | under 1 MiB arrived in the last 10 min | 2 h per download |
 | the gate at `3-gate`, and a rebased head's re-gate | the pipeline's jobs | for 30 min nothing ran or changed state in any watched pipeline, and no job runs anywhere in the watched projects | 3 h |
-| the Pi round at `7-pi-lane` | box stages, the builder's progress, the CPU a building box's build has used (`build_cpu_s` in buildpi's manifest — one core-minute is movement), msa2's copy from buildpi (`pibuilder-fetch.service` bytes in), harmonia serving the boxes (`harmonia.socket` bytes out) | none of those moved for 45 min | 12 h from the round's start |
-| msa2's Pi fetch (each box's copy in `pibuilder-fetch`) | its unit's received bytes, through `manamesh-follow` | under 1 MiB in the last 10 min | the unit's own, 6 h |
 
 - **A stopped download holds its update; the press goes on.** The fetch's whole process
   group is stopped, ntfy says so, and the hold's reason leads with the verdict:
@@ -1286,21 +1259,10 @@ only a backstop for hangs — never on a time sized for an internet line.
   `runner_system_failure` waits for the retry the gate gives that class. A running job is
   bounded by the forge's own `timeout:` in `ci/forge-gate.yml`; the press keeps no copy of
   that number.
-- **A long build is alive while it uses CPU** ([[pi-round-stall-long-build]]). buildpi's
-  progress line names each derivation as it starts, so on 2026-09-23 it sat on one line for
-  45 min while rustc compiled on all four cores, and the round red on a lane that landed
-  every box by itself overnight. Every build runs in the pibuilder unit's own cgroup, and
-  the manifest carries each building target's `build_cpu_s`; the round's line shows it
-  (`buildpi compiling wallpi 252 CPU-min`) and counts a core-minute of growth as movement. A
-  hung build uses none, so it still stalls, and the red names the build CPU it read — or
-  that it could not read one.
 - **What cannot be read is never a stall and never progress**: the gate's line says
   `(jobs unread)`, or `MR unread` while its GitLab is not answering, a download's says
-  `stall unread`, and only the ceiling applies. A Pi
-  round that cannot read the hoststats snapshot for 45 min reds, saying so.
-- `7-pi-lane`'s line gains `nothing moved for N min (stalled at 45)` once the lane has been
-  quiet for 5 min. The units' own `TimeoutStartSec` — the press 12 h, the Pi round 7 h — are
-  backstops for a call no wait follows.
+  `stall unread`, and only the ceiling applies.
+- The press unit's own `TimeoutStartSec`, 12 h, is the backstop for a call no wait follows.
 
 ### Every wait reads the failure it waits on ([[press-one-run]] session 3, 2026-09-14)
 
@@ -1319,13 +1281,12 @@ and a boot inside the quiet hours waits for the 06:00 tick. The press waits on m
 `6-finalize`, and until 2026-10-31 it poked the estate there, a POST that failed DNS on every press
 read ([[deploy-staged-reconcile-at-boot]], [[press-deploy-poke-dns]]).
 
-**One record, three writers.** `/var/lib/manamesh-update/state.json` is written by the press, the
-resume tail (every boot and every activation) and the Pi round, and each writes it only once
-the run in it is its own: a new press after its one-change-in-flight check, the tail on a run
-parked at 5.8, the round on the record it loaded. Before that its lines reach the journal
+**One record, two writers.** `/var/lib/manamesh-update/state.json` is written by the press and the
+resume tail (every boot and every activation), and each writes it only once the run in it is its
+own: a new press after its one-change-in-flight check, the tail on a run parked at 5.8 (the Pi
+round, its third writer, left on 2026-11-13). Before that its lines reach the journal
 only (`state not written: this process does not hold the run record`). A crash is marked on
-the record it belongs to — the parked run, the round in flight, or a new press's own fresh
-record — and otherwise leaves the record as it was: the unit's failure and its journal
+the record it belongs to — the parked run or a new press's own fresh record — and otherwise leaves the record as it was: the unit's failure and its journal
 (`CRASH onto the record: none — left as it is`) are the crash's voice. A press refused because
 the previous run is still landing pages and writes nothing. Until 2026-09-14 a resume-tail
 crash at an activation replaced the last run's receipt with a blank CRASH record
@@ -1442,7 +1403,7 @@ When an update moves GitLab, msa2's upgrade door stops msa2's GitLab for a fresh
 starts it again while msa2 stages (`hosts/msa2/gitlab-upgrade-preflight.sh`), and the press
 merges nixci on that same GitLab moments later, at `4-siblings`. The door's GitLab took 76 s
 to answer again on 2026-09-23; the merge met `Connection refused` 12 s in and the run
-crashed. Every press merge — `4-merge`, `4-siblings` and the Pi round's — now **waits** for a
+crashed. Every press merge — `4-merge` and `4-siblings` — now **waits** for a
 GitLab that is not answering (no connection, a dropped or timed-out one, or its front's
 502/503/504 while the app boots; any other status is an answer): it reads the MR every 15 s,
 up to **30 min** for the whole merge (Daniel, 2026-09-24), and names the wait on the wall
@@ -1456,7 +1417,7 @@ silence as `unread` (`MR unread — its GitLab is not answering (…)`): no stal
 only its ceiling — its MR read used to crash the run instead. `deploy`'s wait already read an
 unreadable forge as `unread`.
 
-### Drilling the press — its seams ([[press-vendor-hold-drill]], [[press-preflight-reads]])
+### Drilling the press — its seams ([[press-preflight-reads]])
 
 A failure branch that has never executed is unshipped code, so the press carries seams that
 make it take a named exit on purpose. `PRESS_DRILL` is read from the environment and armed as
@@ -1468,8 +1429,6 @@ box `/etc/systemd/system` is a store symlink, so there is no persistent form.
 | drill | arm on | exit at | what the run does |
 |---|---|---|---|
 | `wave-reject` | `manamesh-update` | `5.6-nas` | nas gets a deliberately-unknown reboot request, the lane's real allowlist rejects it — **the ladder stops red**, nothing reboots |
-| `vendor-hold` | `manamesh-update` | `2-resolve` | the release guard holds **wallpi**, opens no MR for it — the other siblings resolve normally and **the ladder runs green** *(fired 2026-09-05 08:22Z)* |
-| `pi-merge-reject` | `manamesh-update-pi-round` | `7-pi-merge` | round 2 refuses wallpi's merge by name — **the round ends red**, its MR stays open for the next press |
 | `preflight-red` | `manamesh-update` | `0-preflight` | the status page meets one red row more, `drill_preflight-red`, on every read — **point 0 waits, then refuses** naming it; nothing is touched |
 | `preflight-disk` | `manamesh-update` | `0-preflight` | msa2's real root disk is held to a limit of 1 % — **point 0 refuses at once** on the real reading |
 | `preflight-netbird` | `manamesh-update` | `0-preflight` | NetBird's management is asked at `127.0.0.1:9`, where nothing listens — **point 0 waits, then refuses** in the socket's words |
@@ -1477,41 +1436,25 @@ box `/etc/systemd/system` is a store symlink, so there is no persistent form.
 
 **The gate is at point 0** (`announce_drill`, moved there 2026-09-05): an unknown name refuses
 the press at `0-preflight` where nothing has been touched, and an armed known one is announced
-in the state file and on ntfy *before* the resolve — which matters because `vendor-hold`'s seam
-acts at point 2, three points before the old `5-config` gate would have said a word — and on a
-**sibling-only press it would have said none at all**: with manamesh's own lock current the run
-returns at `4-siblings` and never calls `orchestrate()`, which is precisely the shape the
-2026-09-05 drill press took (green in 81 s, no reboot). A late gate is not merely late; on some
-paths it is never. The round
-keeps its own copy of the gate (`7-config`); it is a separate unit with a separate drop-in.
-Each drill's announcement is its own line, so a hold is never announced as a red.
-**When to arm which**: the press's drills go on before the button; the round's goes on
-*mid-press*, inside the window §The Pi lane above defines — which also holds the round's
-three bound drills (`PI_STALL_S`, `PI_ROUND_MAX_S`, `PI_BOX_WINDOW_S`). Point 0's two wait drills
+in the state file and on ntfy *before* the resolve. Each drill's announcement is its own line,
+so a walk-past is never announced as a red. (`vendor-hold` and the round's `pi-merge-reject`, with
+its three bound drills, left with the Pis on 2026-11-13, [[pi-round-retired]].) The drills go on
+before the button. Point 0's two wait drills
 take `Environment=ESTATE_WAIT_S=120` in the same drop-in, or each holds the unit for the full 30
 minutes before its refusal; the refusals touch nothing and do not reboot msa2, so their drop-in is
 taken down by hand like a sibling-only press's (below).
 
-⚠ **`vendor-hold` is not a red drill, and that is the point.** A held sibling is an exit the
-press is *built to walk past* — the proof is the hold's own reason in `state.json`, the ntfy
-line and the receipt's `siblings:` clause, not a failed unit. The seam changes one variable of
-wallpi's lock (the vendor's own nixpkgs `original.ref`, plus `-drill`) and the **real guard**
-writes the verdict, so what lands in the receipt is the ADR-0074 text a genuine release change
-would produce, prefixed `DRILL (PRESS_DRILL=vendor-hold)` and carrying `-drill` in the ref it
-names. A lock the seam cannot doctor is `unavailable` and **reds** at `2-resolve` — a drill that
-silently no-ops reads as a pass and would retire the proof it was armed for.
-
 **Teardown is part of the drill, and it is not optional.** A `/run` drop-in on
 `manamesh-update` dies with msa2's 5.8 reboot, so a full press cleans up after itself — but a
 **sibling-only press does not reboot msa2**, and the drop-in survives it armed for whoever
-presses next. Measured 2026-09-05: the vendor-hold drill's own press was sibling-only, and the
-override was still in place when it went green. Remove it by hand there — `rm` the override,
+presses next. Measured 2026-09-05: a drill's own press was sibling-only, and the override was
+still in place when it went green. Remove it by hand there — `rm` the override,
 `daemon-reload`, and confirm `PRESS_DRILL` is gone from `systemctl show -p Environment` (read
 the UNIT, never the file). A drill that reddened its unit also needs `systemctl reset-failed`,
 or `hosts_*`'s failed-unit row stays red past the heal.
 
 **Where a held sibling is READABLE** — not on the wall.
-`hoststats.update_press_state()` relays `point/points/verdict/detail/mr/pi_round` and
+`hoststats.update_press_state()` relays `point/points/verdict/detail/mr` and
 deliberately drops `siblings` (it carries token FILE paths), and `points` is keyed by point, so
 later `2-resolve` writes overwrite the per-sibling lines. What survives is the `siblings:`
 clause inside the `4-siblings` (or `6-done`) state line and the matching ntfy message — plus
