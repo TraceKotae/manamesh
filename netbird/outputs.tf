@@ -211,6 +211,13 @@ output "setup_key_jonas_mainpc" {
   sensitive = true
 }
 
+# yuki — the seventh friend (2026-11-13, a player's seat at the D&D table). Read on the applier
+# (`sudo manamesh-tofu output -raw setup_key_yuki_mainpc`), handed over out-of-band.
+output "setup_key_yuki_mainpc" {
+  value     = netbird_setup_key.yuki_mainpc.key
+  sensitive = true
+}
+
 # ntfy — Phase 9 (ADR-0033). Read on the applier (`sudo manamesh-tofu output -raw setup_key_ntfy`)
 # after the identity applies, then placed into app/ntfy/secrets.yaml (sops) for the pod deploy.
 output "setup_key_ntfy" {

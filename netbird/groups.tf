@@ -167,6 +167,15 @@ resource "netbird_group" "frd_jonas_mainpc" { # Jonas's PC
   lifecycle { create_before_destroy = true }
 }
 
+# yuki-* — the SEVENTH FRIEND (2026-11-13; new-user-onboarding.md): one Windows PC, a player's seat
+# at the D&D table (acc_dndlog + acc_foundryvtt + acc_livekit, ADR-0028). Identity only, like every
+# frd_* group — capability lands declaratively in PR-2 (the three acc_* .peers) once the PC has
+# enrolled and its peer name is known; until then the device is INERT.
+resource "netbird_group" "frd_yuki_mainpc" { # Yuki's Windows PC
+  name = "frd_yuki_mainpc"
+  lifecycle { create_before_destroy = true }
+}
+
 # --- Capability groups: what a peer MAY REACH (policy sources; suffix = target) ---
 resource "netbird_group" "srv_acc_nas_nfs" { # -> host_nas:2049
   name = "srv_acc_nas_nfs"
