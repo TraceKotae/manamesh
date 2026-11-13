@@ -175,10 +175,10 @@ key and the new recipient list, one decrypt — one YubiKey touch — per file.
 ### `tools/netbird-token.sh` — NetBird's API token gets a new value
 
 The token tofu and Gatus use runs out after 365 days at most, and a new value should never pass
-through a station, a clipboard or a transcript. This does the work on watchpi, over ssh, with
-watchpi's own age key, which is a recipient of the file. ⚠ watchpi is off since 2026-11-12, when
-Gatus moved to wallbee: the tool cannot run until it moves to forgebee and is fired with the
-token's next value, in watchpi's retirement ([[pi-consolidation]] #3).
+through a station, a clipboard or a transcript. This does the work on forgebee, over ssh, with
+forgebee's own age key, which is a recipient of the file — on watchpi until it retired
+([[pi-consolidation]] #3). On forgebee `list` has run and `--self-test` passes; `mint` and `retire`
+have not, and fire there first at the token's next renewal.
 
 - **Run** from the root of a manamesh checkout: `list`, `mint` or `retire TOKEN_ID REV`. The
   order, and what to do once a token has expired, is "The API token" in
@@ -194,8 +194,8 @@ token's next value, in watchpi's retirement ([[pi-consolidation]] #3).
   with throwaway keys, and no value in any output or in the arguments of `curl`, `jq` or `sops`.
 - **Cannot see:** whether every reader has moved, which is `list`'s last-use column read twice by
   hand; and tokens on human users, which NetBird does not show the service user.
-- Needs `ssh` to `daniel@watchpi` with passwordless sudo there, and `sops`, `jq`, `curl` and `git`
-  on the box.
+- Needs `ssh` to `daniel@forgebee` with passwordless sudo there, and `sops`, `jq`, `curl` and `git`
+  on the box (forgebee's `manamesh-tofu` wrapper carries them).
 
 ### `tools/breakglass-ceremony.sh` — the break-glass key, made and used offline
 

@@ -1,6 +1,6 @@
 # app/hub — hub.manamesh.org: the wall/desk dashboard (ADR-0062 context)
 
-The estate's home screen, built for the wall-mounted touchscreen (`wallpi`) and equally
+The estate's home screen, built for the wall-mounted touchscreen (`wallbee`'s since 2026-11-11, `wallpi`'s before) and equally
 usable from any `acc_hub` browser.
 
 **Shape: a lane-1 nspawn NixOS container** (`container.nix` — ADR-0080,
@@ -165,8 +165,8 @@ advance.
   `kopia_box` polled from wt0:8731 with a cached fallback, and `pis` — each Pi's own
   booted-vs-current facts polled from its wt0:8733, same live-or-cached shape
   ([[pi-kernel-lag-visibility]], ADR-0078). ⭐ Unlike `kopia_box`, a Pi that does not
-  answer is **never** written into `degraded`: wallpi is switched off by design, and a
-  dark box is not a fault — it holds its last facts with their age, and one that has
+  answer is **never** written into `degraded`: a Pi may be switched off by design (wallpi was,
+  until it retired), and a dark box is not a fault — it holds its last facts with their age, and one that has
   never spoken is simply absent. A box on the tryboot module ([[pi-tryboot-fallback]])
   adds `committed_system` (what the firmware default boots), `commit_pending` and
   `booted_via_tryboot`; boxes without it relay those as null. Plus the kestra and CI
@@ -209,7 +209,7 @@ advance.
   the list and one camera live, `/api/cams` and `/api/cams/<name>`, through bambu-cams'
   socket bound read-only (the cams page below) — the
   Gatus proxy, and the three POST-only writes above; auth is the mesh ACL
-  (`acc_hub` = Daniel's seats + wallpi, posture-checked). Friends' surface stays
+  (`acc_hub` = Daniel's seats + the wall's box, wallbee, posture-checked). Friends' surface stays
   games.manamesh.org — this one shows operator vitals.
 - **Built for an always-on kiosk**: cards grey themselves when their source goes stale
   (each payload carries `collected_at`), an offline banner covers a dead pod/mesh hop,
@@ -1776,9 +1776,9 @@ fixture, because it builds its feed from today's date.
 
 The kiosk's resting page is the home screen, so any other page **returns home after 60
 minutes idle**. Gated on the wall alone — a desktop tab that yanks itself home would be
-obnoxious — via `?wall=1` in the wall's kiosk URL (wallpi's, and wallbee's), stashed in `sessionStorage` so it
+obnoxious — via `?wall=1` in the wall's kiosk URL (wallbee's; wallpi's until it retired), stashed in `sessionStorage` so it
 survives navigation between hub pages. The other half of that gate lives in
-`TraceKotae/wallpi` (`modules/kiosk.nix`) and landed in its #8: the **browser** opens
+`architecture/wallbee` (`modules/kiosk.nix`; `TraceKotae/wallpi` #8 before it): the **browser** opens
 `https://hub.manamesh.org/?wall=1` while the readiness gate keeps probing the bare URL,
 so the marker never gates whether the kiosk starts. A desktop viewer never sets it and
 is never affected.
@@ -1805,8 +1805,9 @@ The wall has no mouse, so labwc parks a pointer over the clock at every session 
 and nothing moves it away again. `html.nocursor` hides it until a **real** mouse moves
 (`pointerType === "mouse"` — touch must not count, or the first tap restores it for
 good). That covers the browser surface, which on the kiosk is the whole screen; the
-compositor-side counterpart — labwc `HideCursor` at session start, for the surfaces
-this page does not own — landed in `TraceKotae/wallpi` #6 and is live.
+compositor-side counterpart, for the surfaces this page does not own, is a blank cursor theme on
+wallbee (`architecture/wallbee` `modules/kiosk/scripts.nix`, `blankCursors`); wallpi had labwc's
+`HideCursor` (`TraceKotae/wallpi` #6).
 
 Type scale follows three reading distances: the band at 3 m, the column legends at ~1 m,
 the tables when you walk up and touch it. `site/fonts/` carries five IBM Plex subsets
@@ -1948,7 +1949,7 @@ with a caption — whose camera, why it shows no picture, its rate.
 - **Only on demand** (Daniel: *"only on demand (e.g when clicking the screenshot"*): a camera streams
   only while its button is on and the page is shown. Each browser remembers which were left on, and a
   browser that remembers none starts with every camera off — the wall's forgets at every boot, its
-  profile being RAM (architecture/wallpi `modules/kiosk.nix`). A print's still on the home page opens
+  profile being RAM (architecture/wallbee `modules/kiosk/scripts.nix`, `$XDG_RUNTIME_DIR`). A print's still on the home page opens
   the page with its camera on, `?cam=<name>` (several may be named), leaving the others as remembered;
   the page then drops the link from its address, so a reload shows what the bar says.
 - **The moving picture on top** (Daniel, after session #9's page: *"reverse the sorting with the h2 on

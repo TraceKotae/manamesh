@@ -1,4 +1,4 @@
-# hosts/msa2/health-publisher.nix — push msa2 host health to Gatus on the Pi (ADR-0033, Increment 3).
+# hosts/msa2/health-publisher.nix — push msa2 host health to Gatus (ADR-0033, Increment 3).
 #
 # The host computes what only IT can see (root-NVMe usage, failed systemd units and units systemd
 # keeps restarting, the /tank NFS automount the pods depend on, docker's verdict on each
@@ -40,7 +40,7 @@
 # 19:34:51Z → **email and ntfy both TRIGGERED at 19:34:52Z**, one second later, read from
 # watchpi's own gatus journal → `reset-failed` 19:36:16Z → RESOLVED 19:36:17Z. A drill on this
 # endpoint costs Daniel a page and a resolve, every time. Tell him before you run one, keep the
-# red as short as this, and read the ALERT DISPATCH from watchpi's journal rather than inferring
+# red as short as this, and read the ALERT DISPATCH from Gatus's log on wallbee rather than inferring
 # it from the tile — a threshold that changes elsewhere is invisible from here.
 #
 # FIRING THE JOURNAL CHECKS WITHOUT A PAGE ([[force-kill-check-reads-quotes]]). A line that only
@@ -52,7 +52,7 @@
 # next switch, so read a retained one instead, with the check's own pipeline over `-b -1`.
 { config, lib, pkgs, estate-lib, ... }:
 let
-  # The rpi5 control node's stable mesh IP — it has no DNS record (control node), so target the IP
+  # The watch-tower's stable mesh IP — it has no DNS record (control node), so target the IP
   # directly (the whisper-IP precedent). Gatus listens here on :8080 (--network=host).
   pi = "100.94.182.150";
 
@@ -67,7 +67,7 @@ in
   sops.secrets."GATUS_PUSH_TOKEN".sopsFile = ../../secrets/gatus-push.yaml;
 
   systemd.services.health-publisher = {
-    description = "Push msa2 host health to Gatus on the Pi (ADR-0033, Increment 3)";
+    description = "Push msa2 host health to Gatus (ADR-0033, Increment 3)";
     after = [ "network-online.target" ];
     wants = [ "network-online.target" ];
     path = [ pkgs.curl pkgs.coreutils pkgs.util-linux pkgs.systemd

@@ -111,7 +111,7 @@
   # The page's own poll IS the signal; nothing new is asked of the browser.
   manamesh.hubDemand.enable = true;
 
-  # Omada stats export for the wallpi hub's network card: refreshes
+  # Omada stats export for the hub's network card: refreshes
   # /var/lib/omada-stats/latest.json every 2 min. Inventory/health from the OC200's
   # Open API, WAN throughput from the gateway's SNMP counters (the Open API has no
   # throughput endpoint on ANY controller version). See docs/runbook-omada-stats.md.

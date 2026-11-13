@@ -39,20 +39,21 @@ Admin role (`variables.tf` says why). NetBird gives a token 365 days at most, an
 before it runs out: that day the applier's reconcile fails and the Gatus rows `netbird-msa2`, `-nas`,
 `-kopia` and `-client-updates` go red. `tools/netbird-token.sh list` says when. Peers never read it. Its readers
 are on two boxes: on forgebee, the reconcile and the daily drift plan open the file on each run; on
-watchpi, Gatus opens it only when it starts (`modules/gatus.nix` in watchpi's repo), until Gatus
-moves ([[watchtower-on-beelink]]). The tool still does its work on watchpi, which stays a recipient
-of the file that long.
+wallbee, Gatus's pod opens it only when it starts (`modules/gatus-pod/secrets.nix` in wallbee's
+repo), and its config fetch restarts the pod when the value it opens has changed. The tool does its
+work on forgebee since watchpi retired ([[pi-consolidation]] #3).
 
 To renew it, while the old one still works:
 
-1. `tools/netbird-token.sh mint`, from a checkout on a branch. On watchpi the old token makes the
-   new one, which is tried and written into the file with watchpi's own key, so the value is only
+1. `tools/netbird-token.sh mint`, from a checkout on a branch. On forgebee the old token makes the
+   new one, which is tried and written into the file with forgebee's own key, so the value is only
    ever in that box's memory and in the file.
-2. The recipient check (`docs/runbook-sops.md`), commit, land. `merge-watch` says it did not watch
-   watchpi.
+2. The recipient check (`docs/runbook-sops.md`), commit, land. `merge-watch` does not watch forgebee
+   or wallbee.
 3. On forgebee, `sudo systemctl start manamesh-reconcile`, and read `reconcile: complete at <sha>`
-   in its journal. Then on watchpi the same command — there it only pulls the new file — and
-   `sudo systemctl restart gatus`; the four rows answer at their next round, five minutes at most.
+   in its journal. Then on wallbee `sudo systemctl start gatus-config`: it fetches `deploy`, opens
+   the new value and restarts the pod (`gatus-config: a secret changed`); the four rows answer at
+   their next round, five minutes at most.
 4. `tools/netbird-token.sh list`, twice, more than five minutes apart: the old token's last use
    stands still while the new one's moves. A token still moving means a reader nobody listed, so
    find it before going on.

@@ -3,9 +3,9 @@
 The estate health **dashboard**'s doorman. A **lane-1 nspawn container** on msa2 since
 2026-08-30 (ADR-0080, [[service-shape-migrate-status]]; a docker pod — sidecar + nginx — before
 that): nginx terminates the `*.manamesh.org` wildcard and passes everything through to
-[Gatus](../../control/watchpi/) on the watch-tower Pi, so the page is browser-trusted and
-mesh-gated like every other service — even though the engine lives off-msa2 (the Pi is the
-outside observer, ADR-0033).
+[Gatus](../../control/watchpi/) on the watch-tower — its pod on wallbee, on the retired watchpi's
+mesh identity — so the page is browser-trusted and mesh-gated like every other service, even
+though the engine lives off-msa2 (the watch-tower is the outside observer, ADR-0033).
 
 ## Shape
 
@@ -13,7 +13,7 @@ One container, one netns, three units — `container.nix` is the whole definitio
 
 - **`nginx`** — `:443` terminates the wildcard (bind-mounted read-only from msa2's ACME store,
   read by a non-root inner nginx via the acme `group = "nginx"` pattern) and proxies `/` to
-  `http://100.94.182.150:8080` (the Pi's stable mesh IP; no DNS record — a control node), with
+  `http://100.94.182.150:8080` (the watch-tower's stable mesh IP; no DNS record — a control node), with
   the websocket upgrade Gatus's auto-refreshing page rides, a 120 s read timeout, the five
   headers of the pod era and the **frame-ancestors** CSP that lets the hub's `status.html`
   frame this page for the wall (without it the wall's status tile is a one-way door — the kiosk
@@ -27,23 +27,23 @@ One container, one netns, three units — `container.nix` is the whole definitio
 key, the Pi upstream, the frame-ancestors CSP, the websocket upgrade, the wildcard read-only,
 the door on `wt0` only, the NAT member, the cert reload reaching the container.
 
-## Why a proxy (not the Pi serving it directly)
+## Why a proxy (not the watch-tower serving it directly)
 
-Gatus on the Pi serves its dashboard on `:8080` plain-HTTP over the mesh. The Pi can't easily
-hold the `*.manamesh.org` wildcard cert, so this container terminates TLS on msa2 and proxies to
-the Pi (`scar_status → frd_me_watchpi:8080` via `srv_acc_gatus_tcp`). The page is **down during
+Gatus serves its dashboard on `:8080` plain-HTTP over the mesh. The watch-tower does not hold the
+`*.manamesh.org` wildcard cert, so this container terminates TLS on msa2 and proxies to it
+(`scar_status → frd_me_watchpi:8080` via `srv_acc_gatus_tcp`). The page is **down during
 an msa2 outage** — acceptable, because that is exactly when the email/ntfy alert is doing its
 job; you don't need a dashboard to learn msa2 is down when your inbox already told you.
 
 ## Access
 
 `acc_status` (Daniel's devices only — the ops audience, posture-floored) → `scar_status:443`:
-nixmain, the phone, and since 2026-08-30 **the wall panel** (`wallpi`) — the hub's `status.html`
+nixmain, the phone, and since 2026-08-30 **the wall** (`wallbee` since 2026-11-11, `wallpi` before) — the hub's `status.html`
 frames this page for the kiosk (the app/games pairing), and the frame could only load once the
 wall was a member; the `frame-ancestors` header was the other half. Browser:
 **`https://status.manamesh.org`**. Every workstation watcher that reads Gatus does so
-through this front door (`https://status.manamesh.org/api/v1/…` — CLAUDE.md's rule; the Pi's
-own `:8080` is policy-blocked from workstations).
+through this front door (`https://status.manamesh.org/api/v1/…` — CLAUDE.md's rule; the
+watch-tower's own `:8080` is policy-blocked from workstations).
 
 ## Signal
 
@@ -59,7 +59,7 @@ one restarting forever.
 ## Data & backup
 
 Stateless (a pure reverse-proxy) — **backup-EXEMPT** (onboarding §10; the whisper/livekit
-precedent). Gatus's own history lives in its `gatus-data` volume on the Pi.
+precedent). Gatus's own history lives in its `gatus-data` volume on wallbee.
 
 ## Versions
 

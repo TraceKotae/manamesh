@@ -1,6 +1,6 @@
 # runbook — omada-stats (router & network stats export)
 
-Exports the Omada network's stats as JSON for the wallpi hub dashboard's network card.
+Exports the Omada network's stats as JSON for the hub dashboard's network card.
 Runs on **msa2** as `omada-stats.timer` → `/var/lib/omada-stats/latest.json` (schema
 `omada-stats/v1`), refreshed every 2 min.
 

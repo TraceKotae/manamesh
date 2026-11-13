@@ -233,9 +233,10 @@ cancelled — inactive, not failed, so `systemctl --failed` misses them — and 
   when msa2 started at the same time. It is the round's red above, with no note to defer on, and the
   next tick clears it; do not nudge it. nas's `kopia-connect` fails its first run while kopia is
   still off and retries every two minutes by itself; that one never shows red.
-- **Misleads:** Gatus's history. watchpi has no battery clock (the Pi trap above), so until the
-  internet is back Gatus stamps its results as far in the past as the power was gone, and the first
-  failures after the boot read as if they came at the moment of the cut. Harmless after any unclean
+- **Misleads, until 2026-11-12:** Gatus's history. watchpi had no battery clock (the Pi trap above),
+  so until the internet was back Gatus stamped its results as far in the past as the power was gone,
+  and the first failures after the boot read as if they came at the moment of the cut. Gatus runs on
+  wallbee since, a box with a clock of its own. Harmless after any unclean
   stop: every Postgres logs `automatic recovery in progress`, NetBird logs `failed to restore
   residual state`, and its sidecars log `Try 'iptables -h'`.
 - **Verify:** every Gatus row green, the `deploy` rows included; `systemctl --failed` empty on msa2,

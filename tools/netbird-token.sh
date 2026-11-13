@@ -3,11 +3,11 @@
 #
 # The token is the one in secrets/netbird-token.yaml: service user `terraform`, Admin role, at
 # most 365 days (NetBird's limit). Two boxes read it — forgebee, the applier since 2026-11-11, and
-# watchpi, for Gatus's mesh rows until Gatus moves — and the work happens on watchpi, over ssh, with
-# watchpi's own age key, which is a recipient of the file. So a new value is only ever in that
+# wallbee, whose Gatus pod opens it for the mesh rows — and the work happens on forgebee, over ssh,
+# with forgebee's own age key, which is a recipient of the file. So a new value is only ever in that
 # box's memory and in the file: never on a station, in a clipboard (what is copied on NixMain lands
-# on its plain disk, cliphist) or in an agent's transcript. When watchpi retires, BOX below becomes
-# forgebee, which holds the same checkout, key path and tools ([[watchtower-on-beelink]]).
+# on its plain disk, cliphist) or in an agent's transcript. watchpi did the work until it retired
+# ([[pi-consolidation]] #3); forgebee holds the same checkout and key path.
 #
 #   list                 the service user's tokens: id, name, dates. No values.
 #   mint                 the current token makes its successor, which is tried and then written
@@ -25,7 +25,7 @@
 set -euo pipefail
 
 self=netbird-token.sh
-BOX=daniel@watchpi
+BOX=daniel@forgebee
 FILE=secrets/netbird-token.yaml
 NAME='["TF_VAR_netbird_token"]'
 SHAPE='^nbp_[A-Za-z0-9]{36}$'

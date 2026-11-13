@@ -81,9 +81,9 @@ ADR. Investigation is sized to the task at hand — and it is never the thing to
   forgebee, wallbee, the Pis) refuse root — `daniel@<host>`, either
   station's key, each box's repo is truth. Bare peer names resolve from an admin workstation
   via NetBird peer DNS (`getent hosts <peer>`). The always-on watch-tower is peer `watchpi`
-  (own repo `architecture/watchpi`; its Gatus config lives HERE in `control/watchpi/gatus/`).
+  (Gatus's pod on wallbee, the Pi retired; its config lives HERE in `control/watchpi/gatus/`).
   **Gatus from a workstation is `https://status.manamesh.org/api/v1/…`** — served through
-  msa2, so down while msa2 is; the Pi's mesh `IP:8080` is policy-blocked from workstations
+  msa2, so down while msa2 is; the pod's mesh `IP:8080` is policy-blocked from workstations
   and just times out, which a watcher reads as "keep waiting" forever.
 
 ## Estate invariants
@@ -256,7 +256,7 @@ everything else lands where the placement law puts it (the last rule under "Sess
   verdict as its last line, the exit code its class. Run it bare and in the background,
   and again when it says `UNFINISHED`; never write a landing watcher by hand. A box repo
   still lands by hand: the merge pinned to the MR's head (`sha=`), the title your own,
-  main's tip read back — watchpi, buildpi and forgebee add a merge commit on the squash.
+  main's tip read back — buildpi and forgebee add a merge commit on the squash.
 - **Any other watcher** — a reboot, a press, a Pi landing — watches for FAILURE with the
   same priority as success and exits on it at once; its timeout is the backstop for
   hangs, never the failure detector. It keys on an observation NEWER than its trigger and

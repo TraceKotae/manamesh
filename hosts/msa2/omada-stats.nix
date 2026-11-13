@@ -1,4 +1,4 @@
-# hosts/msa2/omada-stats.nix — export the Omada network's stats as JSON (wallpi hub card).
+# hosts/msa2/omada-stats.nix — export the Omada network's stats as JSON (the hub's network card).
 # The same tool also runs the hourly stranger check on 36 and 31 (`lan-stranger`, below).
 #
 # The hub dashboard's Omada card needs two things the controller will NOT give you from

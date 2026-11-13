@@ -3,5 +3,4 @@
 # repo paths. A waiver whose token leaves CLAUDE.md goes red until removed —
 # the list tracks the file, it never accumulates residue.
 architecture/manamesh
-architecture/watchpi
 origin/main

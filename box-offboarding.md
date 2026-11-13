@@ -34,8 +34,9 @@ turns red on a box it cannot read.
   archived.
 - `hosts/kopia/kopia.nix`: its name in the account loop.
 
-**Read back:** Gatus takes its config by watchpi's own 30-minute pull, which no landing tool
-watches. The proof is Gatus's reload line there — `journalctl -u gatus | grep "Validated .* external
+**Read back:** Gatus takes its config by wallbee's `gatus-config`, a 30-minute fetch of `deploy`
+that no landing tool watches; `sudo systemctl start gatus-config` there takes it at once. The proof
+is Gatus's reload line in its pod — `sudo docker logs gatus 2>&1 | grep "Validated .* external
 endpoints"` — with the count the config now has, the rows answering 404 on the API, and no row red.
 
 **By hand, once it has landed:** `kopia server user delete root@<box>` on kopia — the loop only ever

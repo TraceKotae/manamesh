@@ -454,14 +454,14 @@ Pi round is still active (one change in flight).
 
 **Which kernel each box runs is [ADR-0097](docs/adr/0097-which-kernel-each-box-runs.md).** msa2 runs
 nixpkgs' newest line (`linuxPackages_latest`), and a press can carry a new line to it a day or two after
-its release. nas, kopia, nixci, watchpi and probepi run nixpkgs' default. wallpi and buildpi run
-their vendor's `main`, which is an older snapshot of its `develop` that nvmd promotes by hand. A press
+its release. nas, kopia, nixci and probepi run nixpkgs' default. buildpi runs
+its vendor's `main`, which is an older snapshot of its `develop` that nvmd promotes by hand. A press
 moves all of these with no hand, and the vendor's kernel only moves when nvmd cuts a release. nixci is
 not a wave of the press's ladder: it boots an installed kernel by itself, with one try at it, at the
 first self-update tick after its landing that finds no container running, and `reboot_nixci` says when
 it could not (ADR-0097's amendment; `modules/kernel-reboot.nix` and the README in nixci's repo).
 
-The standing posture: **manual kernel bumps do not happen.** watchpi (mainline)
+The standing posture: **manual kernel bumps do not happen.** probepi (mainline)
 gets kernel moves with every nixpkgs press but runs the old kernel until a reboot;
 the vendor Pis' kernels sit at the pinned vendor input until the automation lands.
 Both lags are EXPECTED and must become visible, not silent — the queued tree:
@@ -481,10 +481,10 @@ the press of 2026-08-28 12:53Z moved it on forgepi and buildpi: round 2 green wi
 `committed`, the three Pi 5s booted on the vendor `main` kernel through tryboot).
 The resolve HOLDS a vendor move by name when the vendor's own nixpkgs sits on another
 NixOS release than the estate's (ADR-0078 §Amendment 2026-08-28 — ADR-0074's rule with a
-tooth); the kernel *version* moves when nvmd bumps it on `main`. watchpi's mainline kernel
+tooth); the kernel *version* moves when nvmd bumps it on `main`. probepi's mainline kernel
 takes effect on the press that moves it.
 
-**Tryboot is live on the Pi 5s — wallpi and buildpi, and forgepi until it retired (2026-08-25, ADR-0078
+**Tryboot is live on the Pi 5 — buildpi, and wallpi and forgepi until they retired (2026-08-25, ADR-0078
 §Amendment "tryboot").** On a box with it, `FIRMWARE:/nixos/default/` is the *committed* generation — the last one that
 booted and passed `boot-complete.target` — and a switch writes `tryboot.txt` for the
 new one instead of making it the default. So: a plain `reboot` or a power cycle boots
@@ -494,9 +494,9 @@ by itself when not (revert unit, `panic=10`, hardware watchdog). That is the spe
 the reboot round will use; a hand reboot after a kernel-moving press uses it too.
 Drilled on wallpi (D1 commit, D2 panic → reset → committed, D3 unhealthy → 10-min
 revert → committed); buildpi/forgepi carry a byte-identical copy of the module, no
-drill. **watchpi has the same net since 2026-08-26 ([[watchpi-bootcount]])**, rebuilt
-in U-Boot because the mainline kernel cannot set the firmware flag: the loader on
-FIRMWARE is the watchpi repo's own U-Boot build (`sysboot` + a one-shot bootcmd, kept
+drill. **The Pi 3s have the same net — watchpi from 2026-08-26 until it retired ([[watchpi-bootcount]]),
+probepi since its commissioning** — rebuilt in U-Boot because the mainline kernel cannot set the
+firmware flag: the loader on FIRMWARE is the box repo's own U-Boot build (`sysboot` + a one-shot bootcmd, kept
 in sync by `uboot-sync`), `extlinux.conf`'s DEFAULT is the committed generation, a
 switch writes `trial.conf`, and `reboot-tryboot` plants a flag *file* U-Boot deletes
 before booting the trial once. Same spelling, same `pihealth` fields, same health
@@ -554,16 +554,16 @@ wait, no alignment hold.
   mid-run, gets a pass of its own right after — each listener drops a flag that a systemd
   path unit (`PathExists=`) acts on — where it used to join the run already going and wait
   for the next tick: every press's Pi round lost forgepi's poke that way
-  ([[pi-lane-poke-absorbed]]). And the box's own poke (`wallpi-deploy`)
-  comes from buildpi, in the pass that first says its system is served; msa2's fetch used to
-  send it seconds earlier, and the box deferred a whole tick ([[pi-lane-poke-before-served]]).
-  probepi, watchpi and buildpi have no topic and land on their own quarter-hour ticks.
+  ([[pi-lane-poke-absorbed]]). wallpi's own poke (`wallpi-deploy`) came from buildpi, in the
+  pass that first said its system was served, until wallpi retired; msa2's fetch used to send it
+  seconds earlier, and the box deferred a whole tick ([[pi-lane-poke-before-served]]).
+  probepi and buildpi have no topic and land on their own quarter-hour ticks.
 - **Break-glass (the narrowed ADR-0060 invariant)**: a dead msa2/buildpi pauses Pi
   *updates* only. Any Pi can still take an update by hand the old way — clone its
-  repo on the box, `nixos-rebuild switch --flake` — or via the watchpi runbook's
-  msa2-side `nix copy` lane (drilled post-cutover 2026-08-22). All five aarch64
-  hosts are consumers — the first four since 2026-08-22 ([[buildpi-prebuilt-systems]],
-  closed), probepi from its first landing on 2026-10-17.
+  repo on the box, `nixos-rebuild switch --flake` — or via the msa2-side `nix copy` lane
+  (watchpi's runbook, which probepi's follows; drilled post-cutover 2026-08-22). The aarch64
+  hosts were all consumers — four since 2026-08-22 ([[buildpi-prebuilt-systems]], closed),
+  probepi from its first landing on 2026-10-17; forgepi, wallpi and watchpi have retired since.
 
 ## Still manual until their own migrations land
 
@@ -1116,7 +1116,7 @@ sops-nix moved on all four repos, nothing else did.
 ### 9 · Infrastructure-as-code providers — ⊘ never covered — 2 boxes
 
 Renovate's `terraform` manager was not enabled. OpenTofu itself is a nixpkgs package on
-watchpi and moves with the press.
+forgebee, the applier since 2026-11-11, which the press does not move yet ([[forgebee-in-the-press]]).
 
 - [ ] **`netbirdio/netbird`** — locked **0.0.9** exactly (`netbird/provider.tf` +
       `.terraform.lock.hcl`, 2026-08-09) → **v0.0.10**. The mesh's entire declarative surface
@@ -1251,6 +1251,9 @@ also the observer, or a faster path for the observer's own updates.
 watchpi downloads its system in round 2, after the press has certified green — so a red
 storm *during* round 1 is the estate, and one during round 2 is the watch-tower updating
 itself, which round 2's own verdict (pihealth, not Gatus) is immune to.
+**Since 2026-11-12 the watch-tower is Gatus's pod on wallbee, which no press updates** — the box
+takes merges to its own repo by itself ([[watchtower-on-beelink]]) — so neither storm comes from
+the observer now; the caution returns with wallbee's place in the rebuilt press (ADR-0102).
 
 ### The long waits follow progress, not a clock ([[press-one-run]] session 2, 2026-09-14)
 

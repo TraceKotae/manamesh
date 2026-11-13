@@ -1,9 +1,9 @@
 # app/ntfy — self-hosted push notifications, the estate's pager (ADR-0033, Phase 9)
 
-The estate's **push channel** for alerts. [Gatus](../../control/watchpi/) on the Pi POSTs
+The estate's **push channel** for alerts. [Gatus](../../control/watchpi/), in its pod on wallbee, POSTs
 alerts to a topic here; Daniel's devices subscribe with the ntfy app; a dozen estate
 machines publish pokes and subscribe to them (deploy-poke, the press, CI). Email (Mailgun,
-sent by the Pi) is the independent companion channel that survives msa2 being down — ntfy
+sent by Gatus) is the independent companion channel that survives msa2 being down — ntfy
 is the nicer push for the common case (ADR-0033).
 
 Since 2026-08-31 a **lane-1 nspawn container** (`container.nix`, ADR-0080,
@@ -49,7 +49,7 @@ static-site precedent, ADR-0004/0013; the invariants check pins it). Three grant
   and `daniel-pixel6`): his ops channel, never friend-facing. With no login, each of
   them can publish any topic. The empty `user.db` keeps per-topic auth a purely additive
   tightening if that ever changes.
-- `srv_acc_monitor` — the Pi: Gatus's `/v1/health` probe and its alert publishes.
+- `srv_acc_monitor` — the watch-tower: Gatus's `/v1/health` probe and its alert publishes.
 - `srv_acc_ntfy` — machine publishers *and* subscribers (one rule covers both — subscribe
   is an outbound GET to the same `:443`): kestra's games reaper, nas's pi-watchdog
   reverse dead-man, the forge's deploy webhook, and msa2/nas/kopia's deploy-poke
@@ -62,7 +62,7 @@ not the IP — the wildcard cert is for the name) → subscribe to **`manamesh-a
 (Gatus down/resolved + the games reaper's stop announcements) and, since 2026-09-01,
 **`manamesh-update`** (the press's run verdicts). **No login** (mesh-gated). Every other
 topic (`manamesh-deploy`, `manamesh-builders`, `manamesh-ci-poke`, `manamesh-pibuilder`,
-`obsidianai-scan`, `silverbullet-sync`, `<box>-deploy` for wallpi, forgebee and wallbee) is machine-to-machine — not for the phone. **A poke's
+`obsidianai-scan`, `silverbullet-sync`, `<box>-deploy` for forgebee and wallbee) is machine-to-machine — not for the phone. **A poke's
 message says nothing of what fired it**: every webhook that publishes one is declared with a fixed body,
 `{"poke":"push"}` or `{"poke":"ci"}` (`hosts/msa2/gitlab-users.nix` for msa2's GitLab, forgebee's
 `modules/forge-users.nix` for the forge; [[poke-hooks-publish-payload]], 2026-10-12), and a hand poke is

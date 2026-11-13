@@ -25,10 +25,10 @@ router's own ports, **2x** on a switch port, **3x** on Wi-Fi. Each network is it
 | 1 | management | router, switch port 3 | router `.1`, controller `.2`, switch `.3`, AP `.4` — each address held by a DHCP reservation, through a cold start of all four too (2026-10-16) | answers 22 and TempM alone since 2026-10-16 — and msa2 on the router's SNMP and the controller's HTTPS |
 | 22 | admin | switch port 2 | nixsurfer, Daniel's seat | internet; estate networks on the mesh's port; the management LAN |
 | 25, 27, 28 | nas, kopia, msa2 | switch ports 5, 7, 8 | one box each | internet; estate networks on the mesh's port; 28 also `192.168.0.1` udp/161 and `192.168.0.2` tcp/443 (`omada-stats`) |
-| 26 | watchpi | switch port 6 | watchpi's wire `.3` since 2026-10-16 (DHCP) | as 25 |
+| 26 | watchpi | switch port 6 | no device since watchpi retired (2026-11-13; its wire `.3` from 2026-10-16) — kept, unused (Daniel, 2026-11-07: *"the 26 just becomes unused then"*) | as 25 |
 | 36 | HouseWiFi | Wi-Fi | buildpi `.2`, forgepi `.3`, nixci `.4` since 2026-10-15; watchpi's standby Wi-Fi `.5` since 2026-10-16; wallpi `.7` — its only carrier, through its USB adapter — since 2026-10-24 (DHCP; its onboard radio, `.6` from 2026-10-16, is off and no key binds it); the power plugs `plug-gear` `.20` and `plug-estate` `.21` since 2026-10-16 (reserved — [The power plugs](#the-power-plugs)); forgebee `.8` and wallbee `.9` since 2026-11-09 (DHCP) | as 25; never the management LAN |
 | 31 | SmartWiFi | Wi-Fi, switch port 4 | the Hue bridge (port 4, since 2026-10-15); the Bambu A1, the Bambu H2D and the HP since 2026-10-16 — the A1 `.3`, the H2D `.5` and the HP `.7` reserved since 2026-10-17 ([The printers](#the-printers)); probepi, the printers' Pi and the only estate box here, since 2026-10-17 (DHCP; ADR-0093) | internet only — no other network, never the management LAN |
-| 30 | GuestWiFi | Wi-Fi | guests — Daniel's and Robin's phones and PCs, Robin's iPad — the Ecovacs vacuum and the GL.iNet travel router, whose cable is wallpi's fallback when its Wi-Fi is broken (out since 2026-10-24) | internet only (a guest network) |
+| 30 | GuestWiFi | Wi-Fi | guests — Daniel's and Robin's phones and PCs, Robin's iPad — the Ecovacs vacuum and the GL.iNet travel router, whose cable was wallpi's fallback when its Wi-Fi broke (out since 2026-10-24) | internet only (a guest network) |
 | 35 | SpareWiFi | none | nothing — its SSID was deleted on 2026-10-16, the network kept unused (Daniel) | internet only (a guest network) |
 | 10, 12–17, 19 | the 1x family | router ports | nothing of the estate since 2026-10-16 — 14 was watchpi's wire, 13 the Hue's; kept, unused | internet; no other 1x, 2x, 30 or 35 network |
 | 23, 24 | spare | none | nothing | as 25 |
@@ -58,8 +58,8 @@ hands out `1.1.1.1` and `9.9.9.9` — it was made in 35's shape, and stays so at
 (both read on watchpi, 2026-10-16). Since 2026-10-17 26's lookups reach the router over UDP
 alone. From 36 the router's own addresses on other networks are filtered, its DNS included,
 so a box with legs on two networks asks servers either leg reaches: watchpi's wire and Wi-Fi
-both ask `1.1.1.1` and `9.9.9.9` whatever their networks hand out, since 2026-11-06 (its
-`modules/wifi.nix`). NetBird keeps the servers it read at its start for its own lookups, and
+both asked `1.1.1.1` and `9.9.9.9` whatever their networks handed out, from 2026-11-06 until it
+retired (its `modules/wifi.nix`). NetBird keeps the servers it read at its start for its own lookups, and
 the router 26 hands out had left the mesh's relays unreachable on watchpi's standby
 ([[watchpi-standby-netbird-dns]]; wallpi's fallback cable, [[wallpi-fallback-cable-dns]]).
 
@@ -133,7 +133,7 @@ UPnP is off (read 2026-10-17), so no device can ask it to open a port to the int
 | 3 | All | trunk to the access point — the link negotiates 100 Mbit/s (the port is on auto; ports 1, 2, 5, 7 and 8 negotiate 1000), and traffic between Wi-Fi and the wired boxes ran at ~85 Mbit/s both ways (NixMain ↔ msa2, 2026-10-16). A power cycle of the access point brought the link back at 100 again, on both sides (2026-10-16), and it stays so for now (Daniel: *"Its still 6 times as fast as relayed."*) |
 | 4 | 31 | Hue (since 2026-10-15) — the port's own VLAN override set to 31 |
 | 5, 7, 8 | 25, 27, 28 | nas, kopia, msa2 |
-| 6 | 26 | watchpi's wire (since 2026-10-16) |
+| 6 | 26 | empty since watchpi retired (2026-11-13; its wire from 2026-10-16) |
 
 ## Wi-Fi
 
