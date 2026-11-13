@@ -2,7 +2,7 @@
 # network an estate box looks from (LAN #21, ADR-0004 #7).
 #
 # Every box named below runs the gear-doors probe every 30 min (modules/gear-doors/probe.sh, copied
-# byte for byte into probepi's, buildpi's and wallbee's repos) and writes what it reached of the
+# byte for byte into probepi's and wallbee's repos) and writes what it reached of the
 # router, the switch, the controller and the access point from its own network. msa2's
 # `lan-gear-doors` reads those looks hourly, looks at the router's WAN-side addresses itself, and pages
 # Daniel on ntfy where a look differs from this file — never through a Gatus row
@@ -31,7 +31,7 @@
 
   # Where the switch has an address of its own (.2), left from its configuration before the
   # controller (control/lan/README.md, "Rules", 7). Its doors are looked at there and nowhere else:
-  # on 31 and 36 the .2 is somebody else's (the Hue's, buildpi's). The switch has a .2 on 26 as
+  # on 31 and 36 the .2 is somebody else's (the Hue's, buildpi's until it retired). The switch has a .2 on 26 as
   # well, and no box looks from there any more (above), so that leg's doors are not looked at.
   switchLegs = [ "25" "27" "28" ];
 

@@ -2,7 +2,8 @@
 
 The reaper was a Raspberry Pi 3, normally off, that shut the whole estate down in order when it was
 switched on. It retired on 2026-11-08 ([[reaper-retired]]): its card was read and wiped, its mesh
-identity removed, and its board became `route36pi` ([[pi-consolidation]]). A button on the wall will
+identity removed, and its board was to become `route36pi`, which retired before it ever ran
+([[pi-consolidation]] #8). A button on the wall will
 take its place ([[fleet-off-button]]); until then the estate is shut down by hand — "Taking the whole
 estate down by hand" in [`docs/runbook-reboot-round.md`](../../docs/runbook-reboot-round.md).
 

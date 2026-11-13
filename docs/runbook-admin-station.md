@@ -79,7 +79,7 @@ session's RAM scratch folder, never printed — answered `400 invalid_grant`. To
 web login of the account at once instead, revoke `manamesh glab CLI` under Applications →
 Authorized applications; glab then needs its web login again.
 
-**SSH.** `root@msa2|nas|kopia`; `daniel@nixci|forgebee|wallbee|buildpi|probepi` — all answer
+**SSH.** `root@msa2|nas|kopia`; `daniel@nixci|forgebee|wallbee|probepi` — all answer
 from either station.
 Bare peer names resolve over NetBird DNS — `getent hosts msa2`.
 SSH is for verification, not mutation: let the reconcile loops converge, and close root

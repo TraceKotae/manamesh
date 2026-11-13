@@ -454,9 +454,9 @@ Pi round is still active (one change in flight).
 
 **Which kernel each box runs is [ADR-0097](docs/adr/0097-which-kernel-each-box-runs.md).** msa2 runs
 nixpkgs' newest line (`linuxPackages_latest`), and a press can carry a new line to it a day or two after
-its release. nas, kopia, nixci and probepi run nixpkgs' default. buildpi runs
-its vendor's `main`, which is an older snapshot of its `develop` that nvmd promotes by hand. A press
-moves all of these with no hand, and the vendor's kernel only moves when nvmd cuts a release. nixci is
+its release. nas, kopia, nixci and probepi run nixpkgs' default; the Pi 5s ran their vendor's `main`
+until the last of them, buildpi, retired on 2026-11-13 ([[pi-consolidation]] #8). A press
+moves all of these with no hand. nixci is
 not a wave of the press's ladder: it boots an installed kernel by itself, with one try at it, at the
 first self-update tick after its landing that finds no container running, and `reboot_nixci` says when
 it could not (ADR-0097's amendment; `modules/kernel-reboot.nix` and the README in nixci's repo).
@@ -484,8 +484,9 @@ NixOS release than the estate's (ADR-0078 §Amendment 2026-08-28 — ADR-0074's 
 tooth); the kernel *version* moves when nvmd bumps it on `main`. probepi's mainline kernel
 takes effect on the press that moves it.
 
-**Tryboot is live on the Pi 5 — buildpi, and wallpi and forgepi until they retired (2026-08-25, ADR-0078
-§Amendment "tryboot").** On a box with it, `FIRMWARE:/nixos/default/` is the *committed* generation — the last one that
+**Tryboot was live on the Pi 5s from 2026-08-25 until the last of them, buildpi, retired on 2026-11-13
+(ADR-0078 §Amendment "tryboot"); probepi's fallback is its own, on U-Boot ([[probepi-fallback-fired]]).**
+What follows is the Pi 5s' firmware scheme. On a box with it, `FIRMWARE:/nixos/default/` is the *committed* generation — the last one that
 booted and passed `boot-complete.target` — and a switch writes `tryboot.txt` for the
 new one instead of making it the default. So: a plain `reboot` or a power cycle boots
 the committed generation, never an untried kernel/initrd; **`reboot-tryboot`** (on the
@@ -503,13 +504,13 @@ before booting the trial once. Same spelling, same `pihealth` fields, same healt
 vocabulary (sshd, netbird, gatus, pihealth-server). probepi carries watchpi's U-Boot shape
 since 2026-10-17 (ADR-0093). All five Pis: a plain reboot boots the committed generation.
 
-## The Pi lane — buildpi builds, the boxes download (ADR-0078, live estate-wide since 2026-08-22)
+## The Pi lane — a builder builds, the box downloads (ADR-0078, live estate-wide since 2026-08-22)
 
 **Since 2026-11-13 the lane's one consumer, probepi, takes its system from msa2's cache builder**
 — built under emulation, published in the same manifest shape on msa2:8732
-(`docs/runbook-nixcache.md`, «The Pi manifest»; ADR-0078's amendment of that date) — and buildpi
-builds only itself until it retires ([[pi-consolidation]] #8). What follows is the lane as buildpi
-ran it; the round-2 merge is unchanged until [[pi-round-retired]].
+(`docs/runbook-nixcache.md`, «The Pi manifest»; ADR-0078's amendment of that date) — and buildpi,
+which built only itself after that, retired the same day ([[pi-consolidation]] #8). What follows is
+the lane as buildpi ran it; the round-2 merge is unchanged until [[pi-round-retired]].
 
 Since 2026-08-21/22 every aarch64 host rides the **prebuilt
 lane**: `buildpi` clones, **evals and builds** each Pi repo's complete system natively
@@ -564,7 +565,7 @@ wait, no alignment hold.
   pass that first said its system was served, until wallpi retired; msa2's fetch used to send it
   seconds earlier, and the box deferred a whole tick ([[pi-lane-poke-before-served]]).
   probepi and buildpi have no topic and land on their own quarter-hour ticks.
-- **Break-glass (the narrowed ADR-0060 invariant)**: a dead msa2/buildpi pauses Pi
+- **Break-glass (the narrowed ADR-0060 invariant)**: a dead msa2 pauses probepi's
   *updates* only. Any Pi can still take an update by hand the old way — clone its
   repo on the box, `nixos-rebuild switch --flake` — or via the msa2-side `nix copy` lane
   (watchpi's runbook, which probepi's follows; drilled post-cutover 2026-08-22). The aarch64

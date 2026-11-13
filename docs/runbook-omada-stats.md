@@ -335,7 +335,7 @@ look at those doors to [`control/lan/doors.nix`](../control/lan/doors.nix) and p
 row: the network gear must not gain a say over updates.
 
 **The looks** — every 30 min a box on each network the estate has a box on runs `gear-doors`
-(`modules/gear-doors.nix` on the flake hosts; probepi, buildpi and wallbee carry
+(`modules/gear-doors.nix` on the flake hosts; probepi and wallbee carry
 `modules/gear-doors/probe.sh` byte for byte in their own repos — wallbee looks from 36 since
 2026-11-12, buildpi before it, [[plugs-on-wallbee]]). From the network its default route
 is on it asks the management LAN's four addresses, the router's own address there and the switch's

@@ -43,15 +43,11 @@ endpoints"` — with the count the config now has, the rows answering 404 on the
 adds; whether its snapshots stay is an explicit choice, recorded — and the cache's leftovers on msa2,
 `/var/lib/nixcache/{state,roots,src}/<box>*`: a `.failed` marker left behind pages forever.
 
-## 2. Out of the Pi lane — buildpi's repo
+## 2. Out of the Pi lane — none left
 
-Its target in `modules/pibuilder.nix` and its token pair in `secrets/pibuilder.yaml` (one YubiKey
-touch, `docs/runbook-sops.md`). The manifest is assembled from the declared targets, so the entry
-goes with the declaration — at buildpi's first pass after it has booted the new system, a quarter
-of an hour at most. This lands **before** its deploy token is revoked and before any seat buildpi
-holds for it leaves the mesh, or buildpi's clone fails and `services_pibuilder` pages. Afterwards
-`/var/lib/pibuilder-fetch/roots/<box>` on msa2 is a leftover like the cache's: the fetch never
-prunes a root, and that one holds the box's whole last system.
+buildpi's lane retired with buildpi on 2026-11-13 ([[pi-consolidation]] #8), the last box it had
+to be left first. probepi, the one Pi left, is a target of msa2's cache builder, which step 1
+covers; its manifest entry goes with the target.
 
 ## 3. Power off
 
@@ -82,7 +78,7 @@ changes.
 
 ## 6. Its repo
 
-Each deploy token is revoked once its reader is gone — the box's own pull, the cache's, buildpi's —
+Each deploy token is revoked once its reader is gone — the box's own pull and the cache's —
 and its hooks are deleted. Then the project is **archived, never deleted** while anything still
 reads it: an archived project still answers `ls-remote` and the files API. On msa2's GitLab the
 archive is an owner's act, done as `root` in `gitlab-rails runner` with `Projects::ArchiveService`

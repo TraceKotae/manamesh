@@ -27,9 +27,8 @@ LOG="$BOOTFS/reaper-log.txt"
 # needs: 7m22s at eight targets (2026-08-21). The wave, and why each is safe to take at
 # any moment: nas (msa2 is already dark), kopia (a mission mid-backup-window is safe by
 # Phase-9 design), nixci (CI, ADR-0057; runner is ephemeral, an interrupted job
-# re-queues), buildpi (native aarch64 builder, ADR-0077 — stateless; an interrupted nix build
-# is atomic and simply re-runs). wallpi and watchpi left with their retirement (2026-11-13,
-# [[pi-consolidation]] #3); the watch-tower is Gatus's pod on wallbee since 2026-11-12, and
+# re-queues). wallpi and watchpi left with their retirement (2026-11-13, [[pi-consolidation]]
+# #3), buildpi with its own the same day (#8); the watch-tower is Gatus's pod on wallbee since 2026-11-12, and
 # neither Beelink has a place here yet ([[ups-clean-shutdown]]).
 # Format: name:mesh-ip:dark-deadline-seconds — and modules/safe-stop.nix reads each
 # NixOS host's deadline out of this line at eval, matching that shape exactly once in
@@ -39,7 +38,7 @@ LOG="$BOOTFS/reaper-log.txt"
 # the address it enrolled with (2026-10-17).
 # A new host: add it anywhere after msa2 (the hosts aggregate already grants the policy
 # path).
-TARGETS="msa2:100.94.12.253:720 nas:100.94.1.94:480 kopia:100.94.4.51:300 nixci:100.94.167.39:300 buildpi:100.94.82.208:300 probepi:100.94.130.54:300"
+TARGETS="msa2:100.94.12.253:720 nas:100.94.1.94:480 kopia:100.94.4.51:300 nixci:100.94.167.39:300 probepi:100.94.130.54:300"
 
 log() {
   local line

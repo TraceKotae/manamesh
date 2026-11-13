@@ -256,7 +256,7 @@ everything else lands where the placement law puts it (the last rule under "Sess
   verdict as its last line, the exit code its class. Run it bare and in the background,
   and again when it says `UNFINISHED`; never write a landing watcher by hand. A box repo
   still lands by hand: the merge pinned to the MR's head (`sha=`), the title your own,
-  main's tip read back — buildpi and forgebee add a merge commit on the squash.
+  main's tip read back — forgebee adds a merge commit on the squash.
 - **Any other watcher** — a reboot, a press, a Pi landing — watches for FAILURE with the
   same priority as success and exits on it at once; its timeout is the backstop for
   hangs, never the failure detector. It keys on an observation NEWER than its trigger and

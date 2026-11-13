@@ -200,13 +200,12 @@ files before the merge:
    reconcile opens both on every tick, so after the landing one kicked tick that ends
    `reconcile: complete` is the proof (2026-11-11: both boxes opened the re-keyed files before
    the merge, and the files as they were on main refused forgebee).
-6. **Each box with its own repo** — buildpi and nixci (wallpi and watchpi until they retired), when
+6. **Each box with its own repo** — nixci and probepi (wallpi, watchpi and buildpi until they retired), when
    their repo is re-keyed — proves itself the way a flake host does, except that msa2
    builds its system and the box only downloads it. The branch's tree goes to msa2
    (`git archive <branch> | ssh root@msa2 'tar -x -C <dir>'`, so the station evaluates
-   nothing), msa2 builds `path:<dir>#nixosConfigurations.<box>.config.system.build.toplevel`
-   (for a Pi 5 with the vendor cache flags buildpi's `modules/pibuilder.nix` passes), and
-   the box fetches that system from the estate cache, which serves whatever is in msa2's
+   nothing), msa2 builds `path:<dir>#nixosConfigurations.<box>.config.system.build.toplevel`,
+   and the box fetches that system from the estate cache, which serves whatever is in msa2's
    store: `sudo nix-store --realise <toplevel> --max-jobs 0` with
    `http://nixcache.manamesh.org:5000` and its key as extra substituter — the Pi
    self-update's own command; nixci has both in its settings. Then the dry activation and
