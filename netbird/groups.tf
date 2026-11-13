@@ -95,11 +95,14 @@ resource "netbird_group" "frd_me_pixel6" {
   name = "frd_me_pixel6"
   lifecycle { create_before_destroy = true }
 }
-# Second friend: Kira, one device (2026-06-13), FoundryVTT + dndlog audience. Identity
-# only like every frd_* group — capability lands declaratively in PR-2 (acc_foundryvtt /
-# acc_dndlog .peers) once "MainPC" is enrolled (new-user-onboarding.md).
-resource "netbird_group" "frd_kira_mainpc" { # Kira's Windows PC ("MainPC")
-  name = "frd_kira_mainpc"
+# kira-* — the SECOND FRIEND (2026-06-13). Her first PC, DESKTOP-EXAMPLE2 (frd_kira_mainpc),
+# left the mesh on 2026-11-13 when it passed to someone else ([[kira-new-pc]]): its grants,
+# lookup, group, key and output in one change, the peer deleted after it applied. Her new PC:
+# identity only, like every frd_* group — a regular player's seat at the D&D table (acc_dndlog +
+# acc_foundryvtt + acc_livekit, ADR-0028) lands declaratively in PR-2 once the PC has enrolled and
+# its peer name is known; until then the device is INERT.
+resource "netbird_group" "frd_kira_newmainpc" { # Kira's new PC
+  name = "frd_kira_newmainpc"
   lifecycle { create_before_destroy = true }
 }
 
@@ -260,12 +263,9 @@ data "netbird_peer" "robin_mainpc" { name = "RobinsPC" }
 # acc_*.peers AND stripped the old peer, because those lists are declarative. Procedure
 # (and the applier-stop that keeps Robin's "oriole" safe meanwhile): new-user-onboarding.md §7.
 data "netbird_peer" "daniel_pixel6" { name = "daniel-pixel6" }
-# Second friend Kira — enrolled 2026-06-13 as the Windows DEFAULT hostname (never
-# renamed; unique on the mesh, so no rename was needed). FoundryVTT + dndlog + livekit
-# audience (PR-2 of her onboarding). NOTE: her client needed --management-url
-# https://api.netbird.io:443 — a current netbird build defaults to app.netbird.io, which
-# does not negotiate the gRPC h2 ALPN (new-user-onboarding.md §3).
-data "netbird_peer" "kira_mainpc" { name = "DESKTOP-EXAMPLE2" }
+# Kira's first PC ("DESKTOP-EXAMPLE2", enrolled 2026-06-13) left the mesh on 2026-11-13 when it
+# passed to someone else ([[kira-new-pc]]): lookup, group, key and grants in one change, the peer
+# deleted after it applied (new-user-onboarding.md §7). Her new PC's lookup lands with its grant.
 
 # Sven's Windows PC — enrolled live 2026-07-03 (new-user-onboarding.md §3; the frd-sven-mainpc
 # key). Peer name = the machine hostname, exact case (the GitHubPi lesson).
@@ -414,7 +414,6 @@ resource "netbird_group" "acc_dndlog" {
   name = "acc_dndlog"
   peers = sort([
     data.netbird_peer.nixmain.id,
-    data.netbird_peer.kira_mainpc.id, # first player onboarded to the campaign sites (2026-06-13)
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (DM reads the player campaign sites)
     data.netbird_peer.me_nixsurfer.id,  # the second admin station (ADR-0089, amended 2026-10-02) — reads the campaign sites the publish jobs write
     data.netbird_peer.sven_mainpc.id, # Sven reads both campaign sites (2026-09-12, after his table seat)
@@ -530,7 +529,6 @@ resource "netbird_group" "acc_livekit" {
     data.netbird_peer.robin_mainpc.id,
     data.netbird_peer.robin_ipad.id,
     data.netbird_peer.robin_pixel6.id,
-    data.netbird_peer.kira_mainpc.id, # in-Foundry A/V (acc_foundryvtt alone has no media path)
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (at-the-table A/V)
     data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (at-the-table A/V from NixOS)
     data.netbird_peer.sven_mainpc.id, # in-Foundry A/V for the third player (2026-09-12)
@@ -681,7 +679,6 @@ resource "netbird_group" "acc_foundryvtt" {
     data.netbird_peer.me_nixsurfer.id, # the second admin station — the in-group probe of the door, as nixmain was for Milo's seat
     data.netbird_peer.daniel_pixel6.id,
     data.netbird_peer.robin_mainpc.id,
-    data.netbird_peer.kira_mainpc.id, # second player at the table (per-seat: her PC)
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (DM's game client, per-seat)
     data.netbird_peer.sven_mainpc.id, # third player at the table (2026-09-12; he was minecraft-only until then)
     data.netbird_peer.milo_laptop.id, # fourth player at the table (2026-09-12, his only device)
@@ -953,7 +950,6 @@ resource "netbird_group" "acc_games" {
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain — the actual gaming boot
     data.netbird_peer.me_nixsurfer.id,  # Daniel's laptop (dashboard + light play)
     data.netbird_peer.robin_mainpc.id,   # Robin — first friend at the MC table (2026-07-03, cycle-2 gate)
-    data.netbird_peer.kira_mainpc.id, # Kira — second friend at the MC table (2026-07-03, cycle-2 gate)
     data.netbird_peer.sven_mainpc.id, # Sven — third friend at the MC table (2026-07-03, PR-2 = the ADR-0002 approval)
     data.netbird_peer.wallbee.id,       # the wall's box (ADR-0062's amendment of 2026-11-11, [[wall-on-watchtower-box]]) — renders games.manamesh.org in the hub's iframe
   ])

@@ -164,8 +164,10 @@ output "setup_key_daniel_pixel6" {
   sensitive = true
 }
 
-output "setup_key_kira_mainpc" {
-  value     = netbird_setup_key.kira_mainpc.key
+# kira — the second friend's new PC (2026-11-13, [[kira-new-pc]]); her first PC's output left
+# with it. Read on the applier (`sudo manamesh-tofu output -raw setup_key_kira_newmainpc`).
+output "setup_key_kira_newmainpc" {
+  value     = netbird_setup_key.kira_newmainpc.key
   sensitive = true
 }
 
