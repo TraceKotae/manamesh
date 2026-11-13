@@ -79,27 +79,6 @@ resource "netbird_policy" "srv_acc_wallbee_ssh_tcp" {
   }
 }
 
-# msa2 -> buildpi:22 — msa2's nix-daemon dispatches aarch64 builds to the native builder
-# over ssh-ng (ADR-0077; releases ADR-0074's decision-5 alignment hold). Unlike the two
-# backup triggers above this is a real nix remote-build login, not a forced command —
-# privilege is bounded ON buildpi by a dedicated non-wheel `nixbuild` user whose
-# authorized key (held only by msa2's root, sops) can do nothing but feed the local nix
-# daemon. Machine-to-machine, no posture check. admin -> hosts:22 does NOT cover this:
-# msa2 is not in `admin`.
-resource "netbird_policy" "srv_acc_buildpi_ssh_tcp" {
-  name    = "srv_acc_buildpi_ssh_tcp"
-  enabled = true
-  rule {
-    name          = "buildpi-remote-build-ssh"
-    action        = "accept"
-    protocol      = "tcp"
-    ports         = ["22"]
-    bidirectional = false
-    sources       = [netbird_group.host_msa2.id]
-    destinations  = [netbird_group.host_buildpi.id]
-  }
-}
-
 resource "netbird_policy" "srv_acc_kopia_tcp" {
   name    = "srv_acc_kopia_tcp"
   enabled = true
@@ -1115,14 +1094,13 @@ resource "netbird_policy" "srv_acc_monitor_nixcache_tcp" {
   }
 }
 
-# srv_acc_pibuilder -> host_buildpi:8732 and host_msa2:8732 — the Pi lane's build manifests
-# (ADR-0078): read-only JSON on each builder's wt0 (the kopia hubstats mold — stdlib server,
-# wt0-only firewall on the box, this policy as the reachability boundary). Carries rev ->
-# system-path per aarch64 host, phases, and the all_ok/stale rollups Gatus asserts on. buildpi's
-# names the boxes buildpi builds; msa2's — the cache builder's, since 2026-11-13 — names probepi
-# (ADR-0078's amendment of that date; Daniel, on the new door: "ok"). msa2's own membership
-# reaches itself here, which grants nothing a host does not already have. Machine-to-machine, no
-# posture; one-way. Membership rationale lives on the group (groups.tf).
+# srv_acc_pibuilder -> host_msa2:8732 — the Pi lane's build manifest (ADR-0078): read-only JSON on
+# msa2's wt0, the cache builder's since 2026-11-13 (ADR-0078's amendment of that date; Daniel, on
+# the new door: "ok") — the kopia hubstats mold: stdlib server, wt0-only firewall on the box, this
+# policy as the reachability boundary. Carries rev -> system-path for probepi and the all_ok/stale
+# rollups Gatus asserts on. buildpi's own manifest, the lane's other door, left with it
+# ([[pi-consolidation]] #8). Machine-to-machine, no posture; one-way. Membership rationale lives
+# on the group (groups.tf).
 resource "netbird_policy" "srv_acc_pibuilder_tcp" {
   name    = "srv_acc_pibuilder_tcp"
   enabled = true
@@ -1133,20 +1111,20 @@ resource "netbird_policy" "srv_acc_pibuilder_tcp" {
     ports         = ["8732"]
     bidirectional = false
     sources       = [netbird_group.srv_acc_pibuilder.id]
-    destinations  = [netbird_group.host_buildpi.id, netbird_group.host_msa2.id]
+    destinations  = [netbird_group.host_msa2.id]
   }
 }
 
-# msa2 -> buildpi and probepi:8733 — each Pi's own booted-vs-current facts, read-only JSON on
+# msa2 -> probepi:8733 — each Pi's own booted-vs-current facts, read-only JSON on
 # its wt0 ([[pi-kernel-lag-visibility]], ADR-0078). The kopia hubstats mold for the third
-# time (8731 kopia, 8732 buildpi's manifest, 8733 here): the box writes what only IT can
+# time (8731 kopia, 8732 the Pi lane's manifest, 8733 here): the box writes what only IT can
 # know — which system it BOOTED versus which one it has switched to — and msa2's hoststats
 # polls it live-or-cached onto /api/host for the wall. Gatus cannot carry this: its push
 # API is `?success=&error=`, a verdict channel, and a rev is not a verdict.
 #
 # host_msa2 as the sole source reuses the group msa2 already joins — the
 # srv_acc_kopia_stats precedent: no new group, no re-enrollment. Destinations are the
-# per-host groups; wallpi's and watchpi's left when the two boxes retired — the watch-tower's
+# per-host groups; wallpi's, watchpi's and buildpi's left when those boxes retired — the watch-tower's
 # identity, which Gatus's pod carries, serves no facts ([[watchtower-on-beelink]]).
 # Machine-to-machine, no posture, one-way. The payload is store paths, revs and two
 # booleans: nothing secret, but fleet-only anyway — it names the estate's private repos.
@@ -1168,7 +1146,6 @@ resource "netbird_policy" "srv_acc_pihealth_tcp" {
     bidirectional = false
     sources       = [netbird_group.host_msa2.id]
     destinations = [
-      netbird_group.host_buildpi.id,
       netbird_group.host_probepi.id, # the printers' Pi 3 (ADR-0093) — over the relay
     ]
   }

@@ -25,29 +25,12 @@ output "setup_key_nixci" {
   value     = netbird_setup_key.nixci.key
   sensitive = true
 }
-# buildpi — the native aarch64 builder Pi (ADR-0077). Read on the applier
-# (`ssh daniel@forgebee sudo manamesh-tofu output -raw setup_key_buildpi`) after the key
-# applies, then into the buildpi repo's secrets/buildpi.yaml (sops) — consumed once at
-# the ex-githubpi hardware's fresh enrollment as peer `buildpi`.
-output "setup_key_buildpi" {
-  value     = netbird_setup_key.buildpi.key
-  sensitive = true
-}
 # probepi — the printers' Pi 3 on VLAN 31 (ADR-0093). Read on the applier
 # (`ssh daniel@forgebee sudo manamesh-tofu output -raw setup_key_probepi`, redirected into a
 # scratchpad file, never printed) after the key applies, then into the probepi repo's
 # secrets/probepi.yaml (sops) — consumed once at its first boot as peer `probepi`.
 output "setup_key_probepi" {
   value     = netbird_setup_key.probepi.key
-  sensitive = true
-}
-
-# route36pi — the Pi 3 on VLAN 36 ([[pi-consolidation]]). Read on the applier
-# (`ssh daniel@forgebee sudo manamesh-tofu output -raw setup_key_route36pi`, redirected into a
-# scratchpad file, never printed) after the key applies, then into the route36pi repo's
-# secrets/route36pi.yaml (sops) — consumed once at its first boot as peer `route36pi`.
-output "setup_key_route36pi" {
-  value     = netbird_setup_key.route36pi.key
   sensitive = true
 }
 

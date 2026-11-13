@@ -40,16 +40,8 @@ resource "netbird_group" "host_nixci" { # dedicated CI host (standalone repo man
   name = "host_nixci"
   lifecycle { create_before_destroy = true }
 }
-resource "netbird_group" "host_buildpi" { # Pi-5 native aarch64 builder, ex-githubpi hardware (standalone repo architecture/buildpi on the forge; ADR-0077)
-  name = "host_buildpi"
-  lifecycle { create_before_destroy = true }
-}
 resource "netbird_group" "host_probepi" { # Pi-3 printers' peer on the smart-home Wi-Fi, VLAN 31 (standalone repo architecture/probepi on the forge; ADR-0093)
   name = "host_probepi"
-  lifecycle { create_before_destroy = true }
-}
-resource "netbird_group" "host_route36pi" { # Pi-3 on the house Wi-Fi, VLAN 36 — the reaper's old board, parked since 2026-11-12: the plugs went to wallbee (standalone repo architecture/route36pi on the forge; [[pi-consolidation]], [[pi3-without-buildpi]])
-  name = "host_route36pi"
   lifecycle { create_before_destroy = true }
 }
 resource "netbird_group" "host_forgebee" { # Beelink MINI-S13 that takes over the forge from forgepi (standalone repo manamesh/forgebee on msa2's GitLab, ADR-0070 §4; [[forge-beelink]])
@@ -1034,7 +1026,6 @@ resource "netbird_group" "srv_acc_ntfy" {
     data.netbird_peer.forgebee.id,   # poke subscriber (2026-11-10, [[forgebee-updates-itself]]): its self-update's poke listens on forgebee-deploy
     data.netbird_peer.wallbee.id,    # poke subscriber, the same ([[wallbee-updates-itself]]): its self-update's poke listens on wallbee-deploy, which the forge's hook on architecture/wallbee publishes; landed alone and first, so the subscription finds its door open (the peer is declared at srv_acc_forge, below)
     data.netbird_peer.obsidianai.id, # poke SUBSCRIBER (2026-08-27, [[recording-pipeline-pokes]]): its recording scanner listens on obsidianai-scan; the content repos' push-to-main hooks on msa2's GitLab (gitlab-users.nix) publish it
-    data.netbird_peer.buildpi.id,    # Pi-lane orchestrator (2026-08-21, ADR-0078): SUBSCRIBES manamesh-builders (build trigger) and PUBLISHES manamesh-pibuilder (msa2's fetch poke) — reverses the 2026-08-21-morning "no ntfy membership" call, deliberately: the orchestrator is the summoned-not-polled shape that call preserved
     # poke SUBSCRIBER ([[silverbullet-sync]], ADR-0092): its worker holds the silverbullet-sync
     # topic's stream open; the push hooks of a vault repo and its twin on msa2's GitLab publish it
     data.netbird_peer.silverbullet_sync.id,
@@ -1055,11 +1046,6 @@ resource "netbird_group" "srv_acc_ntfy" {
 # nixci has no DNS A-record of its own (nothing serves from it), this is purely the
 # srv_acc_nixcache membership below.
 data "netbird_peer" "nixci" { name = "nixci" }
-# buildpi — the native aarch64 builder (ADR-0077; enrolled at commissioning 2026-08-21).
-# Lives here like nixci's: the lookup exists for the two peers-managed memberships below
-# (srv_acc_nixcache) and in srv_acc_forge — buildpi's host-class identity is auto_groups
-# on its setup key (setup-keys.tf).
-data "netbird_peer" "buildpi" { name = "buildpi" }
 # probepi — the printers' Pi 3 on VLAN 31 (ADR-0093; enrolled at its first boot). The lookup
 # exists for its three peers-managed memberships: srv_acc_nixcache, srv_acc_pibuilder and
 # srv_acc_forge; its host-class identity is auto_groups on its setup key (setup-keys.tf).
@@ -1071,27 +1057,24 @@ resource "netbird_group" "srv_acc_nixcache" {
     data.netbird_peer.me_nixsurfer.id, # the original motivation: Surface-kernel weeks become downloads (nixsurfer ADR-0020)
     data.netbird_peer.nixmain.id,      # admin verification path (never hairpin-probe from msa2 itself)
     data.netbird_peer.nixci.id,        # 2nd proving lane (2026-07-31): the UNATTENDED machinery — self-update substitutes its own closure, CI flake-checks hit msa2's warm store (closes the ADR-0057 lament)
-    data.netbird_peer.buildpi.id,      # the native builder (ADR-0077): substitutes its own converge glue from harmonia; its build PRODUCTS flow the other way, over the msa2->buildpi:22 dispatch lane, never through this grant
     data.netbird_peer.probepi.id,      # prebuilt-lane consumer from its first landing (ADR-0093): the Pi 3 on VLAN 31 downloads its system here, over the relay
   ])
   lifecycle { create_before_destroy = true }
 }
 
-# srv_acc_pibuilder -> host_buildpi:8732 and host_msa2:8732 — readers of the Pi lane's build
-# manifests (ADR-0078): buildpi's pibuilder, and since 2026-11-13 msa2's cache builder for probepi
-# (ADR-0078's amendment), serve rev -> system-path state as read-only JSON
-# (the kopia hubstats mold). Consumers: msa2 (pibuilder-fetch pulls what "built" names,
-# hoststats relays the file to the wall's builder card), the prebuilt-lane Pis (their
-# self-update looks up its own host+rev entry before fetching from harmonia), and
-# the watch-tower — Gatus's pod on wallbee, on watchpi's identity — asserting all_ok/stale on
-# the body (the lane's bounded-defer escalation). Machine-to-machine, no posture; peers-managed (the srv_acc_nixcache
-# pattern — every member enrolled long ago). The manifest carries store paths and revs,
+# srv_acc_pibuilder -> host_msa2:8732 — readers of the Pi lane's build manifest (ADR-0078), which
+# msa2's cache builder serves for probepi since 2026-11-13 (ADR-0078's amendment): rev ->
+# system-path state as read-only JSON (the kopia hubstats mold). Readers: probepi (its
+# self-update looks up its own host+rev entry before fetching from harmonia) and the watch-tower —
+# Gatus's pod on wallbee, on watchpi's identity — asserting the body (`nixcache-manifest`). msa2
+# read buildpi's manifest here until buildpi retired, its seat with it ([[pi-consolidation]] #8).
+# Machine-to-machine, no posture; peers-managed (the srv_acc_nixcache pattern — every member
+# enrolled long ago). The manifest carries store paths and revs,
 # nothing secret — but keep it fleet-only anyway: it names the estate's private repos.
 resource "netbird_group" "srv_acc_pibuilder" {
   name = "srv_acc_pibuilder"
   peers = sort([
-    data.netbird_peer.msa2.id,    # pibuilder-fetch + hoststats relay (hosts/msa2/pibuilder-fetch.nix)
-    data.netbird_peer.watchpi.id, # the watch-tower: Gatus's body assertions (the `pibuilder` row)
+    data.netbird_peer.watchpi.id, # the watch-tower: Gatus's body assertions (the `nixcache-manifest` row)
     data.netbird_peer.probepi.id, # prebuilt-lane consumer (ADR-0093)
   ])
   lifecycle { create_before_destroy = true }
@@ -1179,7 +1162,6 @@ resource "netbird_group" "srv_acc_forge" {
     data.netbird_peer.nas.id,     # pre-staged: deploy-pull (forge-manamesh-cutover)
     data.netbird_peer.kopia.id,   # pre-staged: deploy-pull, the first host to flip
     data.netbird_peer.nixci.id,   # the architecture gate runner (ADR-0070 §5 revised)
-    data.netbird_peer.buildpi.id, # self-update pulls architecture/buildpi (ADR-0077; per-project deploy token buildpi-pull)
     data.netbird_peer.probepi.id, # self-update reads architecture/probepi's tip (ADR-0093; per-project deploy token probepi-self-update)
     # forgebee, the box that hosts the forge: its applier pulls architecture/manamesh's `deploy`
     # through this door like every other puller, over a read-only deploy token of its own

@@ -78,29 +78,8 @@ resource "netbird_setup_key" "nixci" {
   ]
 }
 
-# buildpi — the Pi-5 native aarch64 builder on the ex-githubpi hardware (standalone repo
-# architecture/buildpi on the forge; ADR-0077). Host-class peer: host_buildpi + hosts —
-# inherits admin -> hosts:22, the mesh DNS zone and the hosts -> watchpi:8080 Gatus-push
-# route with zero policy changes. srv_acc_nixcache and srv_acc_forge are BOTH
-# peers-MANAGED (the srv_acc_whisper lesson: auto_groups can't retag enrolled peers, and
-# those two accrete members post-enrollment by data-source lookup) — the memberships land
-# in the follow-up MR once the peer exists. Source-of-truth for the key value -> the
-# BUILDPI repo's secrets/buildpi.yaml (sops key `netbird-setup-key`), not a manamesh
-# sops file.
-resource "netbird_setup_key" "buildpi" {
-  name           = "host-buildpi"
-  type           = "one-off"
-  ephemeral      = false # persistent peer (must not auto-remove when offline)
-  expiry_seconds = local.key_expiry
-  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
-  auto_groups = [
-    netbird_group.host_buildpi.id,
-    netbird_group.hosts.id,
-  ]
-}
-
 # probepi — the Pi 3 on the smart-home Wi-Fi (VLAN 31), the printers' peer (standalone repo
-# architecture/probepi on the forge; ADR-0093). Host-class like buildpi: host_probepi + hosts
+# architecture/probepi on the forge; ADR-0093). Host-class: host_probepi + hosts
 # brings admin -> hosts:22, the mesh DNS zone and hosts -> watchpi:8080
 # with zero policy changes — and as a SOURCE `hosts` reaches nothing else. srv_acc_forge,
 # srv_acc_nixcache and srv_acc_pibuilder are peers-MANAGED, so those memberships land in the
@@ -114,27 +93,6 @@ resource "netbird_setup_key" "probepi" {
   usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
   auto_groups = [
     netbird_group.host_probepi.id,
-    netbird_group.hosts.id,
-  ]
-}
-
-# route36pi — the Pi 3 on the house Wi-Fi (VLAN 36), the reaper's old board, meant to take the
-# route to the power plugs over from buildpi; parked since 2026-11-12, when the plugs went to
-# wallbee instead and the board's use waits on probepi's way off buildpi ([[pi-consolidation]],
-# [[pi3-without-buildpi]]; standalone repo architecture/route36pi on the forge). Never enrolled, so
-# this key is unspent. Host-class like probepi: host_route36pi + hosts
-# brings admin -> hosts:22, the mesh DNS zone and hosts -> watchpi:8080 with zero policy
-# changes. srv_acc_forge and srv_acc_nixcache are peers-MANAGED, so those memberships land in
-# the follow-up MR once the peer exists. The key value's home is the ROUTE36PI repo's
-# secrets/route36pi.yaml (sops key `netbird-setup-key`), not a manamesh sops file.
-resource "netbird_setup_key" "route36pi" {
-  name           = "host-route36pi"
-  type           = "one-off"
-  ephemeral      = false # persistent peer (must not auto-remove when offline)
-  expiry_seconds = local.key_expiry
-  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
-  auto_groups = [
-    netbird_group.host_route36pi.id,
     netbird_group.hosts.id,
   ]
 }
