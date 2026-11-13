@@ -505,6 +505,12 @@ since 2026-10-17 (ADR-0093). All five Pis: a plain reboot boots the committed ge
 
 ## The Pi lane — buildpi builds, the boxes download (ADR-0078, live estate-wide since 2026-08-22)
 
+**Since 2026-11-13 the lane's one consumer, probepi, takes its system from msa2's cache builder**
+— built under emulation, published in the same manifest shape on msa2:8732
+(`docs/runbook-nixcache.md`, «The Pi manifest»; ADR-0078's amendment of that date) — and buildpi
+builds only itself until it retires ([[pi-consolidation]] #8). What follows is the lane as buildpi
+ran it; the round-2 merge is unchanged until [[pi-round-retired]].
+
 Since 2026-08-21/22 every aarch64 host rides the **prebuilt
 lane**: `buildpi` clones, **evals and builds** each Pi repo's complete system natively
 (its `pibuilder` module; triggered by the `manamesh-builders` poke every Pi repo's
