@@ -70,7 +70,7 @@ For an already-enrolled friend, another service is just the PR-2 half (a peer ap
 | **Destroy** (deliberate, manual) | delete the account (`occ user:delete` / synapse deactivate / `User#destroy`) | delete the peer + drop its `frd_*` group/key |
 
 ## Deploy + verify
-Everything here ships through the GitOps loop (ADR-0018/0020): merge → the gate advances `deploy` → msa2 pulls + `nixos-rebuild switch` (the `<svc>-users` unit converges), and the Pi applies `netbird/` terraform — both ≤ ~5 min. **Always verify after a switch** (the deploy-loop rule): the unit is green, the account exists/blocks as declared, and the estate is healthy — the loop rolls back *activation* failures but cannot see *post-start* breakage.
+Everything here ships through the GitOps loop (ADR-0018/0020): merge → the gate advances `deploy` → msa2 pulls + `nixos-rebuild switch` within minutes (the `<svc>-users` unit converges), and forgebee, the mesh's applier, applies `netbird/` on its 30-minute tick — `sudo systemctl start manamesh-reconcile` there applies it at once (ADR-0022; `netbird/README.md`, «The applier»). **Always verify after a switch** (the deploy-loop rule): the unit is green, the account exists/blocks as declared, and the estate is healthy — the loop rolls back *activation* failures but cannot see *post-start* breakage.
 
 ## Map
 - Accounts: `hosts/msa2/{nextcloud,matrix,gitlab}-users.nix`
