@@ -66,6 +66,7 @@ Check: the peer appears in the peers API with its `frd_*` group attached (and no
   6. Release the hold and kick one reconcile (`sudo manamesh-applier release`, then `sudo systemctl start manamesh-reconcile`): it adds the new id to every `acc_*.peers` **and** strips the old peer in the same apply.
   7. Reconnect the client once (the Android DNS rule in §3), prove a mesh name loads, and only **then** delete the parked peer — guarded on name + `connected=false` + no `acc_*` groups.
 - **Lost or retired device (access ends):** revoke as above, then delete the peer and drop its `frd_*` group + key + output in a cleanup PR. If the same *person* is getting a replacement machine instead, that is a fresh device: new `frd_*` group, new key, new PR-2.
+  - **The revoke and the cleanup can be one change** — the lookup, every grant, the group, the key and its output — because tofu destroys the `frd_*` group with its peer still in it, leaving the peer in `All` alone; then delete the peer by id, refusing unless it still carries its name, reads offline and is in `All` alone (measured twice: meglaptop 2026-10-24, Kira's first PC 2026-11-13). A replacement's new identity can ride in that same change, so a machine that has passed to someone else loses its reach before the new one enrolls ([[kira-new-pc]]).
 - **Friend leaves:** all their machines, same steps.
 
 ## Hard rules
