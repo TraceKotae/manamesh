@@ -68,7 +68,9 @@ switches only when `built_rev` is its repo's tip and `served` is true, and other
 its next quarter-hour tick.
 
 - **Who reads it:** probepi, and Gatus's identity, through `srv_acc_pibuilder_tcp` (`netbird/`).
-  Nobody else reaches the port: the firewall opens it on wt0 alone.
+  Nobody else reaches the port: the firewall opens it on wt0 alone. Gatus's `nixcache-manifest`
+  row turns red when the door is down or no longer names probepi's system as served — beside
+  `nixcache` (serving) and `nixcache-build` (building).
 - **A failed build** keeps the last good rev and system in the document, names the failure in
   `last_error` (`all_ok` false), and leaves `state/probepi.failed`, which
   `services_nixcache-build` pushes red by name; probepi stays on the system it runs. **A failed

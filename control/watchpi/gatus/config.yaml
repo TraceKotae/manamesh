@@ -655,6 +655,35 @@ endpoints:
           nixcache down — x86 fleet builds locally; prebuilt-lane Pi UPDATES pause
           until it returns (ADR-0078). docs/runbook-nixcache.md.
 
+  # nixcache-manifest — the Pi manifest msa2's cache builder serves on its wt0:8732 since
+  # 2026-11-13 (ADR-0078's amendment of that date): probepi's self-update reads it to learn which
+  # system to download (built_rev, served, toplevel), so a dead or empty door pauses probepi's
+  # updates (each tick defers, visibly, in its journal) while the running system is unaffected.
+  # The third of the cache's rows: `nixcache` above watches SERVING, `nixcache-build` below
+  # BUILDING — a failed build of probepi is that row's (its `.failed` marker, named), and the
+  # document then still names the last good system as served, so this row stays green and one
+  # fault pages once. Reached through srv_acc_pibuilder_tcp (watchpi's identity is a member).
+  - name: nixcache-manifest
+    group: services
+    url: "http://100.94.12.253:8732/latest.json"
+    interval: 5m
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY].schema == pibuilder/v1"
+      - "[BODY].targets.probepi.served == true"
+    alerts:
+      - type: email
+        description: >-
+          The Pi manifest on msa2:8732 is unreachable, or no longer names probepi's system as
+          served. probepi's updates pause — each tick defers, visibly, in `journalctl -u
+          probepi-self-update` — and the running system is unaffected. On msa2:
+          `systemctl status nixcache-manifest`, `jq . /var/lib/nixcache/manifest/latest.json`,
+          `ls -l /var/lib/nixcache/roots/probepi`; docs/runbook-nixcache.md, «The Pi manifest».
+      - type: ntfy
+        description: >-
+          nixcache-manifest red — probepi's updates pause until msa2's manifest names its
+          system again; running systems unaffected. docs/runbook-nixcache.md.
+
   # pibuilder — the Pi lane's build manifest on buildpi:8732 (ADR-0078). The lane's
   # bounded-defer escalation lives HERE: the manifest's own rollups are the verdict —
   # `all_ok` false = a target's build FAILED (named in its last_error, shown on the
