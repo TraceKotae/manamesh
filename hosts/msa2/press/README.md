@@ -176,8 +176,11 @@ the store.
   | wallbee | 24 | 116 | 61 s | 5.3 GiB |
   | forgebee | 1 | 96 | 10 s | 7.7 GiB |
 
-- **Each of its six system paths is the path that box was running**, read on the six
-  boxes right after: every box sat on its repo's `main` that evening. msa2 builds from a
+- **A second run** fourteen minutes after the first, with nothing moved but msa2's own
+  system, ended `prepared` in 11 s. Both runs are kept side by side, and msa2's copy of
+  a repo keeps the first run's commit although `main` has moved on.
+- **Each of the six system paths is the path that box was running**, in both runs, read
+  on the six boxes right after: every box sat on its repo's `main` that evening. msa2 builds from a
   bare copy of the repo at the commit's hash, a box from its own checkout, and they
   arrive at the same system.
 - **The sad paths, in one drill**: wallbee's repo handed a wrong token was `unread` after
