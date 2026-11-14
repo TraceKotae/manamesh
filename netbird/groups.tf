@@ -1067,6 +1067,11 @@ resource "netbird_group" "srv_acc_ntfy" {
 # SOURCE TREES into the store, and harmonia serves the whole store — this grant is read
 # access to the estate's private repos (ADR-0060). New consumers join via
 # docs/runbook-nixcache.md.
+# Since ADR-0102 (decision 2, [[harmonia-store]]) every x86 box of the estate is a member: msa2's
+# store feeds nas, kopia, forgebee and wallbee as it feeds nixci, each on cache.nixos.org's key
+# alone. The two gate lanes on nixci take through nixci's own membership — their job containers
+# leave that box as its host — and msa2's CI runner pod is a member for the lane nixci's own gate
+# gets there.
 # The nixci peer lookup (enrolled 2026-07-28, ADR-0057; hostname = peer name). Lives here —
 # nixci has no DNS A-record of its own (nothing serves from it), this is purely the
 # srv_acc_nixcache membership below.
@@ -1083,6 +1088,15 @@ resource "netbird_group" "srv_acc_nixcache" {
     data.netbird_peer.nixmain.id,      # admin verification path (never hairpin-probe from msa2 itself)
     data.netbird_peer.nixci.id,        # 2nd proving lane (2026-07-31): the UNATTENDED machinery — self-update substitutes its own closure, CI flake-checks hit msa2's warm store (closes the ADR-0057 lament)
     data.netbird_peer.probepi.id,      # prebuilt-lane consumer from its first landing (ADR-0093): the Pi 3 on VLAN 31 downloads its system here, over the relay
+    data.netbird_peer.nas.id,          # ADR-0102: takes what msa2's store holds on cache.nixos.org's key alone, by address — its agent resolves no mesh name ([[harmonia-store]])
+    data.netbird_peer.kopia.id,        # the same
+    data.netbird_peer.forgebee.id,     # the same, from Wi-Fi 36
+    data.netbird_peer.wallbee.id,      # the same
+    # msa2's CI runner pod, for the lane nixci's own gate gets there (ADR-0102, decision 2): the pod's
+    # forwarder carries that lane's jobs to the cache, as it carries every lane's to claude. Granted
+    # with the boxes, so the path — a pod on msa2 to msa2's own host — is measured before the lane is
+    # built on it; until that lane lands, nothing in the pod listens for it and no job reaches it.
+    data.netbird_peer.gitlab_runner.id,
   ])
   lifecycle { create_before_destroy = true }
 }
