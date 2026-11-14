@@ -330,3 +330,80 @@ there a way to compress local harmonia packages the way cache.nixos.org does?"*;
   where it had taken 62 s, 178 MB on the wire in place of 659 MB; the wired boxes, which wait for
   their own disks, gained a second or two. The Consequences' "steadiness, not speed" is replaced
   for the Wi-Fi boxes: they gain both.
+
+## Amendment (2026-11-14): part 1 leaves a prepared update, and each part has a product ([[pi-consolidation]] #15)
+
+The build of part 1 opened with a design sitting: how the agent would build it and where it would
+change this ADR, put to Daniel as eight calls with a recommendation each. His answers are below.
+What the agent wrote out from his direction and he has not settled is marked so.
+
+- **Part 1 leaves a prepared update, and part 2 lands exactly that.** Decision 1's table had part 1
+  leave "a fuller store on msa2", and the build's open proposal was a part that keeps no position
+  of its own. A part 2 that decided again would merge trees nobody had built, and download again
+  in the evening, when msa2 got 0.26 to 0.35 MB/s from cache.nixos.org on 2026-11-10. So a run of
+  part 1 records, per repo, the commit it built from and, per box, the system it built. Each run
+  still starts from the repos' `main` and nothing else. Daniel: *"1. yes. Perhaps we can go further
+  and define each stages product."*
+- **Each part has a product, which the next part takes** — his direction, in his words: *"1. Its
+  clear what the boxes will build. 2. Its clear that builds work and everything is built. We
+  explicitly use what part 1 delivered and not more 3. We get live what Part 2 built. 4. This would
+  allow us to run stage 1 on monday, stage 2 on tuesday and stage 3 on wednesday -> all based on
+  mondays revisions. (it would turn each stage into a deliverable that gets used by the later
+  stages)"*. Decision 3 stands beside it: a run does what is missing up to its part, and what is
+  not missing is the earlier part's product.
+  - Measured for it on 2026-11-14: the same commit gives the same system path wherever it was
+    asked. msa2's build of nixci's system at one commit is the path nixci built for itself; the
+    paths NixMain evaluated for nas, wallbee and nixci at their repos' `main` are the paths those
+    boxes had built and run — the two that stamp their commit into the system included. A box
+    already keeps both names of what it staged: `staged`, the commit, and `staged_top`, the system
+    (`modules/deploy-pull.nix`, estate-lib's `self-update.nix`).
+  - The three products as the agent wrote them out, **not settled by Daniel**:
+
+    | Part | Its product | Read from |
+    |---|---|---|
+    | 1 | a prepared update, kept under its day: per repo one commit on top of that repo's `main`; per box the system msa2 built from it, and what the box would build and fetch | msa2's own record |
+    | 2 | the staged update: each repo's `main` is that commit and is closed; each box has built that system and set it for its next boot | each box's `staged` and `staged_top`, against part 1's commit and system |
+    | 3 | the live update: the snapshots taken, each box booted on that system, `main` open | each box's booted system, against `staged_top` |
+
+  - What that asks, each **open and his to settle**: part 2 merges part 1's own commit —
+    fast-forward, not squashed, the stage marker in its message — which forgebee's project, merging
+    with a merge commit, cannot do as it stands; which prepared update a later part takes once the
+    timer has made a newer one, and how long msa2 keeps them; what happens when a repo's `main` has
+    moved between the preparation and part 2; and decision 4's closed `main` over a gap of a day
+    between parts 2 and 3.
+- **Each box's own view is part of part 1's product** — *"2. yes"*. That msa2 built a box's system
+  does not show that msa2 holds what the box needs: a box passes over whatever msa2 built itself.
+  A dry run from an empty store that trusts cache.nixos.org's key alone says what a box would
+  build, take from msa2 and take from the internet. On 2026-11-14, each repo at its `main`: wallbee
+  would build 390 derivations and fetch 893 paths, 4.9 GiB, 31 of which msa2's store did not hold;
+  nas 381 and 490, 1.8 GiB, six missing. Every run ends with that read, fetches what msa2 lacked
+  and keeps it from the weekly cleanup; the numbers get no bound until a week of runs gives a
+  baseline.
+- **Decision 11, sharpened: one revision per input, per release line** — *"3. yes"*. 26.11 moves
+  repo by repo behind this press (his call of the same day, [[package-tracks]]), so the repos sit
+  on two release lines for a while and "one nixpkgs revision" cannot hold as worded. Repos that
+  name the same input at the same ref lock the same revision, decided once and written into each
+  lock. estate-lib keeps its own rule: one commit, read from two places.
+- **Part 1 has a record and a row of its own** — *"4. yes"*, against his call of 2026-08-18 that
+  the press gets no row of its own, which this leaves as it is for parts 2 and 3. `tools/estate-sync.sh` reads a
+  press record without a verdict as a press in flight, so a daily run that wrote that record would
+  hold every landing; and a run nobody is watching cannot leave its failure to a failed unit that
+  pages through `hosts_msa2`. A run that did not end prepared says why, ends its unit clean and
+  reds the row, which alerts as `services_nixcache-build` does — nothing is broken that day. A
+  crash still fails the unit.
+- **The old press's units go when part 1 takes the wall's button** — *"5. ok"*. It cannot land
+  forgebee or wallbee, and the rule that no press runs until this one is built was prose. Its file
+  stays for now: part 1 is a new program that imports the rules from it unchanged, as the pin lint
+  does, and the rules move into a file of their own before the first run — the agent's route,
+  taken over moving them first or growing the old file by a mode.
+- **Decision 9: part 1's timer is daily at 06:45 UTC** — *"7. agree 6:45 it is"*: after the hosts'
+  quiet hours and the backups, before the day.
+- **Part 1 reads with tokens that cannot write** — *"8. yes"*: msa2 holds read-only tokens for
+  manamesh and nixci already, and gets two more, for forgebee's repo on its own GitLab and
+  wallbee's on the forge. "Reads the other repos and writes to none" is then what the credentials
+  allow.
+- **The part is built in four sessions, and the rules' move is a fifth** — *"6. split as you
+  want - i prefer more sessions over crammed sessions."*: msa2 builds every box's system
+  ([[press-builds-every-box]]); each box's view ([[press-box-view]]); the timer, the wall and the
+  row, with the old press off ([[press-on-its-timer]]); what moves ([[press-download-and-build]]);
+  and the rules in a file of their own ([[press-rules-own-file]]).
