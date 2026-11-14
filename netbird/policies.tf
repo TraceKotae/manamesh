@@ -79,6 +79,44 @@ resource "netbird_policy" "srv_acc_wallbee_ssh_tcp" {
   }
 }
 
+# forgebee -> hosts:22 — the estate's ordered shutdown (ADR-0026's amendment of 2026-11-14,
+# [[fleet-off-button]]): forgebee's run logs into each box in control/estate-off/order.json as
+# `estate-off`, whose one forced command is that box's poweroff, and probes port 22 to see it go
+# dark. It replaces the retired reaper's srv_acc_hosts_ssh (removed 2026-11-08). The door alone
+# does nothing: a box takes the run's key only once it carries estate-lib's estate-off module.
+# Machine-to-machine, no posture check.
+resource "netbird_policy" "srv_acc_estate_off_ssh_tcp" {
+  name    = "srv_acc_estate_off_ssh_tcp"
+  enabled = true
+  rule {
+    name          = "estate-off-shutdown-ssh"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["22"]
+    bidirectional = false
+    sources       = [netbird_group.host_forgebee.id]
+    destinations  = [netbird_group.hosts.id]
+  }
+}
+
+# wallbee -> forgebee:22 — the wall's button starts the estate's shutdown on forgebee (ADR-0026's
+# amendment of 2026-11-14): wallbee logs in as forgebee's `estate-off-start`, whose one forced
+# command starts the run's unit (forgebee repo modules/estate-off.nix). Machine-to-machine, no
+# posture check.
+resource "netbird_policy" "srv_acc_estate_off_start_tcp" {
+  name    = "srv_acc_estate_off_start_tcp"
+  enabled = true
+  rule {
+    name          = "estate-off-start-ssh"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["22"]
+    bidirectional = false
+    sources       = [netbird_group.host_wallbee.id]
+    destinations  = [netbird_group.host_forgebee.id]
+  }
+}
+
 resource "netbird_policy" "srv_acc_kopia_tcp" {
   name    = "srv_acc_kopia_tcp"
   enabled = true
