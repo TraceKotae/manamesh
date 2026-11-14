@@ -1015,10 +1015,10 @@ timer units and its backups hold theirs since [[timers-kestra-finished-work]], f
 systemd's own record of the run (*a timer's run ends*, below; `check.py --scenario load`),
 and kestra's flows from Kestra's own record of each run (*a kestra flow ends*, below;
 `check.py --scenario kestra`).
-Still to adopt it, and leaving the moment it ends: a publish that belongs to no recording
-— a note written by hand or by a chat,
-whose pipeline draws as a bare `rec · <repo>` strip on the meetings repo if a tick catches
-its few seconds ([[publish-refusal-unseen]] is where a publish gets a lane of its own).
+One kind does not hold, and leaves the moment it ends: a publish that belongs to no recording
+— a note written by hand or by a chat, whose pipeline draws as a bare `rec · <repo>` strip
+on the meetings repo if a tick catches it. How it ends is [[publish-refusal-unseen]]'s to
+design (Daniel, 2026-11-14, closing [[wall-finished-work]]).
 
 ⭐ **A lane's key is the WORK, not the record that reports it** ([[hub-oai-pipeline-split]],
 2026-08-24). `syncList` reconciles by key, so changing one tears the lane down and builds
@@ -1285,8 +1285,8 @@ and a run somebody kills ([[wall-holds-first-live]]).
 `check.py --scenario kestra` gates the shapes from kestra-stats' own `snapshot()`, relayed
 by hoststats' own relay; the rules above are the collector's unit tests. What Kestra's
 search does that is easy to get wrong — it answers for eight days unless told otherwise,
-bounds every time filter by a run's START, and sorts durations as text — is written at the
-top of `kestra_stats.py`.
+bounds every time filter by a run's START, and sorts durations with their whole minutes
+dropped — is written at the top of `kestra_stats.py`.
 
 #### the job contract — what a producer emits (ADR-0081)
 

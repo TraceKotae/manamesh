@@ -13,7 +13,10 @@ bare rows that vanished when the flow stopped.
 WHAT A RECORD IS (Daniel's calls of 2026-10-06, each on the agent's proposal):
 
   * One lane per RUN: `id` is the execution's, so a run restarted in place walks on under
-    its own key. One station, `run` — which task a run is on is [[kestra-progress-lane]].
+    its own key. One station, `run`. Which task a run is on, and how long its flow usually
+    takes, are not drawn: too few runs pass the bar for either to show, and a flow's median
+    is set by the short runs that never do (Daniel, 2026-11-14; [[kestra-progress-lane]],
+    dropped — its Log has the measurement).
   * THE BAR. A run counts as load once it has lasted LOAD_MIN_S, the page's own number for
     a timer nobody declared (app.js `LOAD_MIN_S`; the gate holds the two equal). A run in
     flight is written once it is that old AT THIS READ; one that ended is written when it
@@ -43,8 +46,13 @@ WHAT A RECORD IS (Daniel's calls of 2026-10-06, each on the agent's proposal):
     syntaxes. Nothing asks "what ended in the last five minutes", and nothing filters on
     how long a run took. So the ended read asks for the newest ENDS first and stops at the
     window itself.
-  * `sort=state.endDate:desc` does order by end. `sort=state.duration` orders the TEXT:
-    `PT1M11S` sorts below `PT2S`, so "longest first" is false past a minute.
+  * `sort=state.endDate:desc` does order by end. `sort=state.duration` orders by a column
+    that drops whole MINUTES: Kestra's Postgres schema generates `state_duration` with
+    `EXTRACT(milliseconds …)`, which is the seconds field alone, so a sync of 12 min 16 s
+    sorts as 15.9 s — 612th of 852 in that flow's "longest first" (measured 2026-11-14).
+    A record's own `state.duration` and its two stamps are right: a length is computed
+    from those, never asked of the search. [corrected 2026-11-14: read until then as a
+    sort of the text, which 56 runs of 6–10 s, absent from the top, rule out.]
   * The `filters[field][OP]=` syntax and the older `state=`/`flowId=` parameters do not
     mix: the older half is dropped without a word. This file speaks the first only.
   * A record is heavy — about 35 kB a run on average, task outputs and all — so a page is
