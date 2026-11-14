@@ -109,6 +109,16 @@ not be written at all (it made `HoHokulani`), and `Thora` → `Toran` produced
 `Torann` if it happened to sit above `Thoran` → `Toran` in the file. Measured on
 the golden record, the new matching lifted end-to-end name accuracy from 55 % to
 88 % (99 name occurrences, whisper on the card) and changed no correct text.
+Each block is its own pass, whole words first, so a split name (`Pente Silea`) is
+taken whole before an ending sees its tail. "Longest first" holds for the
+whole-word block only: in the endings block the shortest ending that fits wins,
+because the matcher's leading `\w*` is greedy — it matters only if one ending is
+the tail of another, which `test_no_ending_is_the_tail_of_another` refuses.
+
+**A rule acts on the next transcription.** A committed transcript keeps the forms
+of the day it was merged: the 2026-03-29 transcripts still hold Kasrak, Khazrak
+and Kassrak, which the map has fixed since 2026-09-12. A re-merge from the
+session's checkpoints (`transcripts/<s>/tracks/*.json`) would apply today's map.
 
 **Adding a rule.** Never add a form that is an ordinary word in either language
 or another real name — the map cannot tell *the player said the name* from *the

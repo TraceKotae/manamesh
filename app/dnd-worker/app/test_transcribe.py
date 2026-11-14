@@ -277,6 +277,15 @@ class TestShippedCorrectionsMap(unittest.TestCase):
         self.assertEqual(self.fix("Pentasileas Pferd scheut."), "Penthesileas Pferd scheut.")
         self.assertEqual(self.fix("Kosrak hebt den Hammer."), "Kazrak hebt den Hammer.")
 
+    def test_no_ending_is_the_tail_of_another(self):
+        # The endings' matcher lets the SHORTEST fitting ending win (its leading \w* is
+        # greedy), so an ending that is the tail of another would quietly shadow it.
+        endings = [k.casefold() for k in self.endings]
+        for a in endings:
+            for b in endings:
+                self.assertFalse(a != b and b.endswith(a),
+                                 f"ending {a!r} is the tail of {b!r} and would win over it")
+
     def test_the_forms_left_out_survive(self):
         # Seen on 2026-11-13 and kept out (2026-11-14): names, places and words the map
         # cannot tell from the campaign's names — every form of Holly among them.
