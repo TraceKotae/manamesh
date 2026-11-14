@@ -1,5 +1,5 @@
 # Poweroff-only SSH identity for the reaper Pi (ADR-0026). The break-glass kill
-# switch (control/rpi3-reaper/) authenticates as `reaper`; the forced command makes
+# switch (the retired reaper Pi, ADR-0026) authenticated as `reaper`; the forced command makes
 # ANY successful auth exactly ONE command — no shell, no pty, no forwarding, nothing
 # else. The matching sudo rule is scoped to that single command.
 #

@@ -88,8 +88,8 @@ in
   name = "safe-stop";
 
   # Node names are hostnames, and both are real reaper targets — which this module
-  # REQUIRES: it reads each host's deadline out of control/rpi3-reaper/reaper-mission.sh
-  # and throws for a host that TARGETS does not name.
+  # REQUIRES: it reads each host's deadline out of control/estate-off/order.json
+  # and throws for a host the order does not name.
   nodes = {
     msa2 = { config, ... }: {
       imports = [ common ];

@@ -40,7 +40,7 @@ Every load-bearing choice — with its reasoning, alternatives, and consequences
 ### Eyes, and a kill switch
 
 - **Observability** is an *outside* observer: **Gatus** on the Pi black-box-probes every service over the mesh and watches cert expiry, while hosts push white-box health to it behind a **dead-man's switch**; alerts fan out to email (Mailgun) and self-hosted **ntfy** ([ADR-0033](docs/adr/0033-observability-gatus-ntfy.md), supersedes ADR-0015).
-- **Break-glass shutdown** is by hand since the reaper Pi, which powered the whole fleet down in order when switched on, retired on 2026-11-08: msa2 first until it is dark, then every other box, in the order `control/rpi3-reaper/reaper-mission.sh` keeps (`docs/runbook-reboot-round.md`); a button on the wall will take its place ([ADR-0026](docs/adr/0026-break-glass-fleet-shutdown-reaper.md), [[fleet-off-button]]).
+- **Break-glass shutdown** is by hand since the reaper Pi, which powered the whole fleet down in order when switched on, retired on 2026-11-08: msa2 first until it is dark, then every other box, in the order `control/estate-off/order.json` keeps (`docs/runbook-reboot-round.md`); a button on the wall will take its place ([ADR-0026](docs/adr/0026-break-glass-fleet-shutdown-reaper.md), [[fleet-off-button]]).
 
 ## Services
 
@@ -67,7 +67,7 @@ app/<svc>/             one self-contained pod per service — runnable compose.y
 netbird/               Terraform for the mesh: groups, setup keys, policies, split-horizon DNS, posture     (ADR-0002, 0013)
 dns/                   Terraform for the one public footprint: transactional-email DNS                      (ADR-0023)
 ci/                    GitLab CI: the forge gate + the recording pipeline                                   (ADR-0027, 0070)
-control/<device>/      off-estate devices: watchpi (Gatus's config, which its pod on wallbee reads; the retired box's OS = architecture/watchpi), rpi3-reaper (the estate's shutdown order), lan (the home network's intended shape) (ADR-0022, 0033, 0026, 0076, 0004)
+control/<device>/      off-estate devices: watchpi (Gatus's config, which its pod on wallbee reads; the retired box's OS = architecture/watchpi), estate-off (the estate's shutdown order), lan (the home network's intended shape) (ADR-0022, 0033, 0026, 0076, 0004)
 secrets/               sops-encrypted shared/infra secrets (per-service secrets live in app/<svc>/)         (ADR-0009)
 sites/                 static site sources published by the recording pipeline
 docs/adr/              the decisions — start here

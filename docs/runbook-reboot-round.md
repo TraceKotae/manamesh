@@ -196,8 +196,8 @@ reboots 21:53–21:58 UTC, finalize complete 22:03, ~10 min end to end).
 
 **Taking the whole estate down by hand** — the reaper Pi did this until it retired on
 2026-11-08 ([[reaper-retired]]); a button on the wall will take its place
-([[fleet-off-button]]). The order is the reaper's (`control/rpi3-reaper/reaper-mission.sh`):
-msa2 first and alone, then every other box at once. From an admin station:
+([[fleet-off-button]]). The order is `control/estate-off/order.json`:
+msa2 first and alone, then every other box at once, nas only once msa2 is dark. From an admin station:
 
 1. `ssh root@msa2 manamesh-safe-stop poweroff`, then wait until msa2 is dark — its port 22 on
    the mesh silent for a minute.

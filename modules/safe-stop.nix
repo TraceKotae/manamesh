@@ -83,32 +83,33 @@ let
 
   startTimeoutSec = stopBoundSec + pairBoundSec + syncBudgetSec;
 
-  # ── the reaper's budget, checked rather than remembered ──────────────────────────────
+  # ── the shutdown order's budget, checked rather than remembered ──────────────────────
   #
-  # The break-glass kill gives each host a deadline and then PROCEEDS ANYWAY
-  # (`reaper-mission.sh`, "DEADLINE ${deadline}s exceeded, still answering — proceeding
-  # anyway"). msa2 goes alone, and what proceeds after it is the whole wave — nas
-  # included, whose shutdown hangs while msa2 holds the hard mount — so msa2 overrunning
-  # its deadline is not a slow shutdown, it is ADR-0021 violated. Today the 720 s covers an UNPREPARED shutdown (~8.5 min measured); after
-  # this module it covers this unit's bound plus a prepared shutdown, which is far less.
+  # The estate's shutdown gives each box a deadline (control/estate-off/order.json): msa2
+  # goes alone, the rest go once msa2 is dark or its deadline has passed, and a box still
+  # answering its deadline after its shutdown was sent is sent it again. nas waits for
+  # msa2 to be dark however long that takes ([[fleet-off-button]], Daniel 2026-11-14), so
+  # an overrun no longer takes nas down under the hard mount the way the reaper's
+  # "proceeding anyway" did (ADR-0021) — but a deadline this unit cannot meet is still a
+  # number that lies about the box, and the run reads it. The 720 s covered an UNPREPARED
+  # shutdown (~8.5 min measured); with this module it covers this unit's bound plus a
+  # prepared shutdown, which is far less.
   #
-  # The deadline is read out of the mission script rather than copied, because a copy is
-  # the drift this whole file exists to avoid — and because that list has gone stale
-  # before (forgepi was an untracked omission from TARGETS for weeks, its own README
-  # says so). The reaper that ran it retired on 2026-11-08; the file stays as the estate's
-  # shutdown order and its deadlines (control/rpi3-reaper/README.md).
-  missionText = builtins.readFile ../control/rpi3-reaper/reaper-mission.sh;
-  reaperDeadlineSec =
-    let hits = builtins.filter (x: builtins.isList x)
-      (builtins.split "[ \"]${host}:[0-9.]+:([0-9]+)" missionText);
+  # The deadline is read out of the order rather than copied, because a copy is the drift
+  # this whole file exists to avoid — and because the list has gone stale before (forgepi
+  # was an untracked omission from the reaper's TARGETS for weeks). The order lived in
+  # the retired reaper's mission script until 2026-11-14 (control/estate-off/README.md).
+  order = builtins.fromJSON (builtins.readFile ../control/estate-off/order.json);
+  orderDeadlineSec =
+    let hits = builtins.filter (b: (b.name or null) == host) (order.boxes or [ ]);
     in
-    if builtins.length hits == 1
-    then lib.toInt (builtins.head (builtins.head hits))
-    else throw ("safe-stop: control/rpi3-reaper/reaper-mission.sh's TARGETS names "
-      + "${host} ${toString (builtins.length hits)} times, not once. Every host this "
-      + "module ships on is a reaper target, and its deadline is what bounds this "
-      + "unit — add ${host} to TARGETS in dependency order, or take this module off "
-      + "the host.");
+    if builtins.length hits == 1 && builtins.isInt ((builtins.head hits).deadline_s or null)
+    then (builtins.head hits).deadline_s
+    else throw ("safe-stop: control/estate-off/order.json names ${host} "
+      + "${toString (builtins.length hits)} times with a whole-second deadline_s, not "
+      + "once. Every host this module ships on is in the estate's shutdown order, and "
+      + "its deadline is what bounds this unit — add ${host} to the order, or take this "
+      + "module off the host.");
 
   # What is left of the deadline for the shutdown itself once this unit has had its bound.
   # 150 s against a prepared msa2 reboot measured at 76-92 s, and 36 s on the best run
@@ -221,16 +222,15 @@ in
 
     assertions = [
       {
-        assertion = startTimeoutSec + shutdownBudgetSec <= reaperDeadlineSec;
+        assertion = startTimeoutSec + shutdownBudgetSec <= orderDeadlineSec;
         message = "safe-stop: on ${host} this unit's own bound (${toString startTimeoutSec}s "
           + "= ${toString stopBoundSec}s stop + ${toString pairBoundSec}s pair + "
           + "${toString syncBudgetSec}s flush) plus ${toString shutdownBudgetSec}s for the "
-          + "shutdown itself exceeds the reaper's ${toString reaperDeadlineSec}s deadline "
-          + "for this host (control/rpi3-reaper/reaper-mission.sh TARGETS). The order does "
-          + "not wait past a deadline — the reaper logged `proceeding anyway` and killed the NEXT "
-          + "host, which for msa2 is nas, under a hard NFS mount msa2 still holds "
-          + "(ADR-0021). Either lower a stop leash (modules/service-pod.nix) or raise this "
-          + "host's deadline in TARGETS.";
+          + "shutdown itself exceeds the ${toString orderDeadlineSec}s deadline the estate's "
+          + "shutdown order gives this host (control/estate-off/order.json). Past its "
+          + "deadline the run sends the box its shutdown again and, for msa2, sends every "
+          + "box but nas — so the number must be one the box can keep. Either lower a stop "
+          + "leash (modules/service-pod.nix) or raise this host's deadline in the order.";
       }
     ];
   };

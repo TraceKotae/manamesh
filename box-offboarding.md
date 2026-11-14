@@ -87,8 +87,8 @@ table.
 
 ## 7. The records — one merge request
 
-The estate map's row (`README.md`), the shutdown order (`control/rpi3-reaper/reaper-mission.sh` —
-only flake hosts are read from it at eval), the runbooks that list boxes, and the update guide.
+The estate map's row (`README.md`), the shutdown order (`control/estate-off/order.json` —
+flake hosts' deadlines are read from it at eval), the runbooks that list boxes, and the update guide.
 `control/lan/members.nix` and the box's Wi-Fi key on the controller leave in **one** controller
 write: a write to HouseWiFi's keys drops its devices for some seconds, so boxes are batched.
 
