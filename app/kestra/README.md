@@ -79,8 +79,8 @@ The defence in depth:
 
 - **Dedicated unprivileged identity.** The daemon runs as **uid 1100 (`kestra-exec`)** — a host user that
   owns *nothing else* on msa2 (`hosts/msa2/services.nix`). A task container's root (uid 0) maps to **host
-  uid 1100**, never to root or the `reaper` break-glass identity (which owns other services' `0700`
-  creds). The daemon itself is unprivileged too — so a breakout of *either* the task or the daemon is not
+  uid 1100**, never to root or to uid 1000, which owns other services' `0700` creds (the number the
+  `reaper` login had until 2026-11-14). The daemon itself is unprivileged too — so a breakout of *either* the task or the daemon is not
   msa2 root (stronger than ADR-0017's socket-holding CI runner). The image only ships its own `podman`
   user, so `kestra-exec`'s passwd/group/subuid/subgid are injected (`config/exec/*`).
 - **Non-privileged, but nested.** No `--privileged`, no `SYS_ADMIN`. `seccomp=unconfined` +

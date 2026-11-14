@@ -7,7 +7,7 @@
 #
 # msa2 orchestrates: it stops the pod, then triggers the right unit here over SSH and
 # WAITS for it (same pod-stopped window = the restore pair), then restarts the pod. The
-# trigger is least-privilege, mirroring modules/reaper-target.nix: a `kopiatrigger` user
+# trigger is least-privilege, in the shape the retired reaper's user set (ADR-0026): a `kopiatrigger` user
 # whose key forces a single dispatch script — ANY auth can do nothing but run exactly one
 # of these snapshot units (validated allowlist + scoped sudo). No shell, no other reach.
 let

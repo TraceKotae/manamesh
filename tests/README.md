@@ -8,6 +8,7 @@ not `checks`**, and that is deliberate:
     nix build .#vmTests.x86_64-linux.obsidianai-unit-tie
     nix build .#vmTests.x86_64-linux.exit-egress            # three VMs, ~3 min
     nix build .#vmTests.x86_64-linux.safe-stop             # two VMs, ~4 min (four shutdowns)
+    nix build .#vmTests.x86_64-linux.estate-off            # three VMs, ~1 min (two shutdowns)
     nix build .#vmTests.x86_64-linux.pod-image-load
 
 ## Why they are not in `nix flake check`
@@ -72,8 +73,8 @@ network and without one, and waits for every helper it starts before it asks any
 
 - **`safe-stop.nix`** — `manamesh-safe-stop`'s one promise ([[msa2-safe-reboot]]): **the verb
   is always reached.** That cannot be drilled on the estate, because the failure it guards
-  against is the break-glass kill silently not killing — the reaper's dark-probe waits out
-  msa2's 720 s deadline, logs `proceeding anyway`, and takes nas down with msa2 still holding
+  against is the estate's shutdown silently not shutting a box down — the reaper it was written
+  under waited out msa2's 720 s deadline, logged `proceeding anyway`, and took nas down with msa2 still holding
   the hard NFS mount (ADR-0021). So the sad paths are forced here, where a box that will not
   come back costs a failed check. Pins: both units exist with no `wantedBy` and each carries
   its own verb in `ExecStopPost`; the happy `reboot` stops the stand-in services, drops the
@@ -83,10 +84,24 @@ network and without one, and waits for every helper it starts before it asks any
   mid-flight still powers the box off; and the empty nas/kopia shape reaches its verb with
   nothing to stop. ⚠ The stop and keep-up lists are FORCED here, so this says nothing about
   the eval-side derivation — that half is `checks.safe-stop-invariants`, which also pins that
-  the reaper's forced command and its sudo rule agree byte for byte on all three hosts.
+  the shutdown's user takes the runner's key and that `off` and its sudo rule are one command, on all three hosts.
   It earned its keep on its first run: `manamesh-safe-stop reboot --dry-run` read `$1`,
   ignored the rest and **rebooted the machine** — a flag a reasonable person would assume
   exists, on a command that deliberately has no dry run.
+
+- **`estate-off.nix`** — the estate's shutdown onto a box ([[fleet-off-button]], ADR-0026), under
+  real sshd, sudo and systemd, since what it does cannot be tried on the estate: one word powers a
+  box off. Pins: a box with the reaper's lingering user is switched to one without it and with
+  `estate-off`, and the switch itself exits clean — a switch that met a user manager on its way
+  down has rolled back before — with nothing failed, the reaper's linger gone and its uid neither
+  forgotten nor handed to the new user, there and back and there again; `ready` over ssh answers
+  `ready <host>` and changes nothing, and sudo allows that user the box's own poweroff and refuses
+  it any other; any other word, or none, is refused with exit 2 and the box stays up; `off` takes a
+  box down through its unit where it has one — the unit leaves a mark the next boot reads — and
+  by a plain poweroff where it has none. The key pair is nixpkgs' own test pair. ⚠ Its logins carry
+  `-n -T`: without them a login with no word takes the test driver's console for its terminal and
+  the run never ends. The eval half is in `checks.safe-stop-invariants`: on msa2, nas and kopia the
+  user takes the runner's key from the order, and `off` and its sudo rule are one command.
 
 - **`pod-image-load.nix`** — pods that share an image take turns loading it
   ([[pod-image-load-race]]). Every pod unit checks for and loads its own images, and on

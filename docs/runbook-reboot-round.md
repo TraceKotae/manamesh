@@ -61,7 +61,7 @@ contains the 03:05–03:55 backup window, so avoiding it covers both.
 > ~40 s. `hosts_msa2` reds `container-force-killed` if docker ever has to force one again.
 
 1. **Stop all services on msa2** — frees nas's NFS hard mount (nas's shutdown otherwise
-   hangs while msa2 holds it — the reaper-mission ordering lesson):
+   hangs while msa2 holds it — the lesson the estate's shutdown order is built on):
 
    ```
    ssh root@msa2 'systemctl start --wait manamesh-stop-pods.service'
@@ -101,8 +101,8 @@ contains the 03:05–03:55 backup window, so avoiding it covers both.
      the unit has already run and logged `clean`. Measured on the live reboot 2026-09-06.
      Read the receipt, never the exit code: `journalctl -b -1 -u manamesh-safe-<verb>`
      after the box is back. **A programmatic caller** — the press at 5.8 since 2026-09-06
-     ([[press-stop-pods-batch]]) — starts the unit with `--no-block`, exactly as the
-     reaper's forced command detaches, and its resume tail reads the receipt back by BOOT
+     ([[press-stop-pods-batch]]) — starts the unit with `--no-block`, as the estate's
+     shutdown does (`off`), and its resume tail reads the receipt back by BOOT
      ID once the box returns: `journalctl -b <id>` with the id's hyphens stripped — the
      form `/proc/sys/kernel/random/boot_id` prints is refused with `Invalid argument`
      (measured 2026-09-06).
@@ -110,7 +110,7 @@ contains the 03:05–03:55 backup window, so avoiding it covers both.
      unit's `ExecStopPost`, which fires on a non-zero exit and on a `TimeoutStartSec`
      SIGKILL alike (measured 2026-09-05; forced again in `tests/safe-stop.nix`). It names
      survivors, it never refuses. There is deliberately **no dry run** — an off switch on
-     this would be an off switch on the reaper's kill; the drillable half is step 1, which
+     this would be an off switch on the estate's shutdown; the drillable half is step 1, which
      takes nothing down.
    - **Measured end to end on 2026-09-06**, the first live run of the command: the stop
      pass 41.2 s (23/23, verdict green, 0 forced — and 41.0 s of it was gitlab alone), then

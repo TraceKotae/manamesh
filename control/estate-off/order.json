@@ -1,5 +1,9 @@
 {
-  "runner": { "name": "forgebee", "ip": "100.94.200.1" },
+  "runner": {
+    "name": "forgebee",
+    "ip": "100.94.200.1",
+    "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINYOFHxMx6qz+CPXVwg+2qtTSD6v72KR3oW4sb447jA9 estate-off@forgebee"
+  },
   "boxes": [
     { "name": "msa2", "ip": "100.94.12.253", "deadline_s": 720 },
     { "name": "nas", "ip": "100.94.1.94", "deadline_s": 480, "after": "msa2" },

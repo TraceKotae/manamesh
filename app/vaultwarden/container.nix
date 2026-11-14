@@ -19,7 +19,7 @@
 #   (msa2's uid 997) and group systemd-coredump (gid 995). The 0700 parent still gates it,
 #   but the vault's db and JWT key would sit inside another service's uid, invisibly, and
 #   a later rebuild could shift the allocation and silently mismatch the tree.
-#   So the uid is PINNED — 1300, on the estate's 100-step convention (reaper 1000,
+#   So the uid is PINNED — 1300, on the estate's 100-step convention (1000,
 #   kestra-exec 1100, jellyfin 1200), verified free on msa2. Keep it in lockstep with the
 #   tmpfiles lines in hosts/msa2/services.nix, exactly as jellyfin and kestra are.
 #   Also measured, and why no data ever moves: the module's DATA_FOLDER is

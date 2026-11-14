@@ -178,8 +178,9 @@
     # the restore pre-chowned the trees to match — the GitLab 0750-EACCES lesson, applied
     # in advance). Parent 0751 root; per-instance /data roots owned by the container uid.
     # BOTH dirs exist regardless of which instance is enabled (world state survives
-    # flips). NOTE: uid 1000 on msa2 incidentally = the `reaper` login (forced-command-
-    # only, runs nothing) — numeric coincidence, accepted + documented (app/foundryvtt/).
+    # flips). NOTE: uid 1000 on msa2 was the `reaper` login's until that user left on
+    # 2026-11-14 (ADR-0026), and is no login's since: it stays recorded in
+    # /var/lib/nixos/uid-map, so NixOS never hands it to a new user (app/foundryvtt/).
     "d /var/lib/foundry 0751 root root -"
     "d /var/lib/foundry/avernus 0750 1000 1000 -"
     "d /var/lib/foundry/pirates 0750 1000 1000 -"
@@ -200,7 +201,7 @@
     # claude-usage (the usage meter): the user:profile OAuth login lives here
     # (CLAUDE_CONFIG_DIR=/data/usage-claude), seeded once + rotated in place by the CLI. uid 1000 =
     # the container's `claude` user, bind-mounted rw as /data — app/claude-usage/container.nix
-    # (== the reaper login on msa2 — the documented numeric coincidence).
+    # (the number the retired reaper login had on msa2 — no login's since 2026-11-14).
     # 0700 (an OAuth credential, like obsidianai). Backup-exempt (re-seedable via `claude auth
     # login`). NVMe (ADR-0014).
     "d /var/lib/claude-usage 0700 1000 1000 -"
@@ -212,7 +213,7 @@
     #
     # ⭐ uid 1400 is PINNED, and these two lines are half of that pin — keep them in lockstep
     # with `users.users.ntfy-sh.uid` in the container (the jellyfin/kestra rule; 1400 continues
-    # reaper 1000, kestra-exec 1100, jellyfin 1200, vaultwarden 1300 — verified free on msa2
+    # 1000 (the retired reaper login's), kestra-exec 1100, jellyfin 1200, vaultwarden 1300 — verified free on msa2
     # 2026-08-31). The pod ran ntfy as ROOT; the module's user is uid-less under a
     # DynamicUser=true unit, where the pinned static number wins (systemd.exec(5)); and unlike
     # vaultwarden its StateDirectory points elsewhere, so the Z line below is the ONE mechanism
@@ -233,7 +234,7 @@
     # DYNAMIC allocation, and a bind mount carries raw NUMBERS across the boundary — measured
     # 2026-08-29, the container grabbed 997/995, which on msa2 is **sshd** and systemd-coredump.
     # The vault's db and JWT key would have sat inside another service's uid, invisibly. 1300
-    # continues the estate's 100-step convention (reaper 1000, kestra-exec 1100, jellyfin 1200) and
+    # continues the estate's 100-step convention (1000, kestra-exec 1100, jellyfin 1200) and
     # was verified free here.
     #
     # The Z line is the one-time root -> 1300 re-own of the LIVE tree (d only fixes the top dir) —
@@ -322,8 +323,8 @@
     # authentik (the sign-in service, ADR-0090): PostgreSQL's cluster (uid 70, strict — pg18 lands it in the
     # 18/docker subdir) and Authentik's /data (uploaded icons and files). Parent 0751 so each owner reaches
     # its own subdir (the matrix pattern). ⭐ uid 1600 is PINNED — the server and worker run as 1600:1600
-    # (app/authentik/compose.yaml), NOT the image's 1000, which on msa2 is `reaper`, the break-glass identity
-    # that owns other services' 0700 credentials; 1600 continues the 100-step convention (reaper 1000,
+    # (app/authentik/compose.yaml), NOT the image's 1000, the number that owns other services' 0700
+    # credentials on msa2 (the `reaper` login's until 2026-11-14); 1600 continues the 100-step convention (1000,
     # kestra-exec 1100, jellyfin 1200, vaultwarden 1300, ntfy 1400, whisper 1500) and appears nowhere else.
     "d /var/lib/authentik 0751 root root -"
     "d /var/lib/authentik/db 0700 70 70 -"
@@ -1544,12 +1545,13 @@
   };
 
   # The exec sandbox's dedicated identity (cycle 2b): a system user that owns NOTHING else on msa2, so a
-  # Kestra script-task container breakout maps to uid 1100 — never to root or the `reaper` break-glass
-  # identity (which owns other services' 0700 creds). The uid/gid is PINNED (baked into the tmpfiles
+  # Kestra script-task container breakout maps to uid 1100 — never to root or to uid 1000, which owns
+  # other services' 0700 creds (the retired `reaper` login's number). The uid/gid is PINNED (baked into the tmpfiles
   # above, app/kestra/compose.yaml `user:`, and the injected app/kestra/config/exec/{passwd,group,
   # subuid,subgid}) and RESERVED here so nothing else claims 1100. The subordinate range is where the
-  # in-container rootless podman maps task uids (host 300000-365535 — own nothing; clear of reaper's
-  # 100000-165535). isSystemUser => no home, nologin (this identity never logs in; it only owns + runs).
+  # in-container rootless podman maps task uids (host 300000-365535 — own nothing; clear of the ranges
+  # NixOS hands this box's normal users from 100000 up, the retired reaper's 100000-165535 first).
+  # isSystemUser => no home, nologin (this identity never logs in; it only owns + runs).
   users.groups.kestra-exec.gid = 1100;
   users.users.kestra-exec = {
     isSystemUser = true;

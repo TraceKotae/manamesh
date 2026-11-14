@@ -90,7 +90,7 @@ let
   # default had, one scale up. The floor is what a pod gets WITHOUT asking, so it is sized
   # to the worst measured need with room for the tail nobody has seen yet, not to the
   # median. Note what it costs elsewhere: TimeoutStopSec becomes 180 s per pod, and
-  # ADR-0021's reaper allows msa2 720 s to go dark — a whole-estate stop is parallel, so
+  # the estate's shutdown allows msa2 720 s to go dark (control/estate-off/order.json) — a whole-estate stop is parallel, so
   # the worst case is one leash, not 25.
   stopLeashFloor = 120;  # seconds — 3.3x gitlab's worst measured stop (36.1 s, 2026-09-05)
   stopLeashMargin = 60;  # seconds — compose's own network/volume teardown after the last

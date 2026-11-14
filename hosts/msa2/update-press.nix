@@ -152,10 +152,10 @@ let
 
   # 5.2 and 5.8 are CALLERS since 2026-09-06 ([[press-stop-pods-batch]], session 4 of
   # [[estate-safe-shutdown]]): the stop is modules/stop-pods.nix's unit and the reboot is
-  # modules/safe-stop.nix's — the same two units the reaper's poweroff and a hand
+  # modules/safe-stop.nix's — the same two units the estate's shutdown and a hand
   # `manamesh-safe-stop` go through — and the press reads each one's receipt. The unit
-  # names are spelled HERE, once, guarded the way modules/reaper-target.nix guards its
-  # forced command (the assertion below: a name this generation does not declare fails
+  # names are spelled HERE, once, guarded the way estate-lib's estate-off.nix guards the
+  # unit its `off` starts (the assertion below: a name this generation does not declare fails
   # the BUILD, never a 5.x red after the merge with the estate half-stopped). Every wait
   # bound is the unit's OWN TimeoutStartSec, read rather than copied — the number that
   # would drift is exactly the one the wait rests on (the safe-stop.nix idiom).
@@ -308,7 +308,7 @@ in
 
     # The ladder's two callers name units. A name this generation does not declare would
     # only be found at 5.2 or 5.8 — after the merge, with the estate half-stopped — so it
-    # refuses here, at eval (the reaper-target mold). Point 0 re-checks the running
+    # refuses here, at eval (as estate-lib's estate-off.nix refuses its own). Point 0 re-checks the running
     # generation with `systemctl cat` for the same reason at the runtime end.
     # The note's numbers hold together: a reader refuses one further ahead than estate-lib's cap,
     # and a freshly written note must outlast the delivery wait with the ladder's share left —

@@ -7,8 +7,9 @@ anything off: THE VERB IS THE UNIT'S, deliberately, because `ExecStopPost` fires
 this process is SIGKILLed by its own `TimeoutStartSec` — measured on msa2 2026-09-05, that
 path and the non-zero-exit path both. "Always reaches its verb" is therefore a property of
 the unit rather than of a trap somebody has to keep correct, and it has to be: a stop that
-could block a poweroff would make the reaper's kill silently not kill, and the reaper would
-then take nas down with msa2 still holding its hard NFS mount (ADR-0021, ADR-0026).
+could block a poweroff would make the estate's shutdown silently not shut the box down —
+and under the reaper this was written for, nas then went down with msa2 still holding its
+hard NFS mount (ADR-0021, ADR-0026).
 
 Four steps, in this order and for these reasons:
 
@@ -26,8 +27,8 @@ Four steps, in this order and for these reasons:
      already dead — ~8.5 min dark against a prepared 36-92 s.
 
 ⚠ THERE IS DELIBERATELY NO DRY-RUN FLAG. A file that suppresses the verb would be an off
-switch on the break-glass kill, and one left behind on a live box makes the reaper's kill
-silently not kill — the exact failure this unit exists to prevent. The drillable half is
+switch on the estate's shutdown, and one left behind on a live box makes it silently not
+shut the box down — the exact failure this unit exists to prevent. The drillable half is
 the stop unit, which takes nothing down and can be run on a live box any afternoon;
 everything below it is proven in tests/safe-stop.nix, where a machine may be destroyed.
 

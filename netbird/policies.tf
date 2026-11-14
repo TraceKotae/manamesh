@@ -26,7 +26,7 @@ resource "netbird_policy" "srv_acc_nas_nfs_tcp" {
 # nas-resident Kopia snapshot over SSH. host_msa2 is the ONLY source (reuses the per-host
 # group msa2 already joins — no new group, no re-enrollment). Real privilege is bounded ON
 # the NAS by a forced command (run exactly one snapshot unit; hosts/nas/backups.nix), the
-# shape modules/reaper-target.nix set (ADR-0011/0026). Machine-to-machine.
+# shape the retired reaper's user set (ADR-0011/0026). Machine-to-machine.
 resource "netbird_policy" "srv_acc_nas_ssh_tcp" {
   name        = "srv_acc_nas_ssh_tcp"
   description = "msa2 -> nas:22 under a forced command: the nas-resident kopia snapshot trigger (hosts/nas/backups.nix) and the press's reboot lane (modules/reboot-trigger.nix)"

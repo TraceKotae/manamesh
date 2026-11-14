@@ -67,7 +67,7 @@
 #   * "ntfy" is 4 chars — container name = peer name, no claude-usage split.
 #   * uid 1400 is PINNED on both sides — this file and the tmpfiles d/Z pair in
 #     hosts/msa2/services.nix move in lockstep (the jellyfin/kestra rule). 1400 continues
-#     the 100-step convention (reaper 1000, kestra-exec 1100, jellyfin 1200,
+#     the 100-step convention (1000, kestra-exec 1100, jellyfin 1200,
 #     vaultwarden 1300); verified free on live msa2 2026-08-31 (getent empty for both).
 #   * No secret inside AT ALL: the only sops value the pod held was the NB setup key,
 #     retired by identity seeding — no age identity, no envelope, no sops import.

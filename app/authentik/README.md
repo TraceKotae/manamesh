@@ -147,7 +147,8 @@ database. The press stages its version moves for a reboot, where nothing rolls b
 One pod on the Manyfold mold: the NetBird sidecar (peer `authentik`), PostgreSQL 18 on loopback,
 Authentik's `server` and `worker` from one image, and nginx on the two doors, each pinning its own host
 so the door — not a client — decides which sign-in page a visitor gets. Server and worker run as uid
-**1600**, not the image's 1000 (on msa2 that is `reaper`); every Authentik listener is on loopback;
+**1600**, not the image's 1000 (on msa2 that number owns other services' data — it was the `reaper`
+login's until 2026-11-14); every Authentik listener is on loopback;
 forwarded headers are trusted from loopback alone; the worker has no docker socket. Nothing phones
 home: the update check, the startup analytics and error reporting are off, avatars never ask Gravatar,
 and the password rule never asks a breach database. The pod reaches nothing on the mesh — no outbound

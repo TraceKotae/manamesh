@@ -14,14 +14,14 @@
 # scratch units: `ExecStopPost` fires when `ExecStart` is SIGKILLed by its own
 # `TimeoutStartSec` (`Result=timeout`) and when it exits non-zero (`Result=exit-code`).
 # So "always reaches its verb" is a property of the UNIT, not of a trap somebody has to
-# keep correct — the same shape as `reaper-mission.service`'s own always-ends-powered-off
-# invariant. It has to be structural: a stop that could block a poweroff would make the
-# reaper's kill silently not kill, its dark-probe would wait out msa2's whole deadline and
-# log `proceeding anyway`, and nas would go down with msa2 still holding its hard NFS
-# mount — the exact ADR-0021 ordering the reaper exists to protect.
+# keep correct. It has to be structural: a stop that could block a poweroff would make the
+# estate's shutdown silently not shut the box down. forgebee's run holds nas for as long as
+# msa2 answers (control/estate-off/README.md); the reaper this was written under waited
+# out msa2's deadline, logged `proceeding anyway`, and took nas down with msa2 still
+# holding its hard NFS mount — the ADR-0021 ordering all of this protects.
 #
 # ⚠ NO DRY-RUN FLAG, DELIBERATELY. A file that suppresses the verb is an off switch on the
-# break-glass kill, and one left behind makes the reaper's kill silently not kill. The
+# estate's shutdown, and one left behind makes it silently not shut the box down. The
 # drillable piece is script 1; the sad paths below it are proven in tests/safe-stop.nix,
 # where a machine may be destroyed.
 #
@@ -135,7 +135,7 @@ let
 
   mkSafeUnit = verb: lib.nameValuePair "manamesh-safe-${verb}" {
     description = "Stop every service, flush, then ${verb} (manamesh-safe-stop)";
-    # NOT wantedBy anything: started by a caller — a human, the reaper's forced command,
+    # NOT wantedBy anything: started by a caller — a human, the estate's shutdown (`off`),
     # the press at 5.8 — never by a target. Hooking a 26-service stop into the shutdown
     # transaction is how you get an ordering cycle, and systemd breaks those by DELETING
     # an arbitrary job (CLAUDE.md).
@@ -206,7 +206,7 @@ let
       # red exit printed on EVERY successful shutdown, which is precisely how a reader
       # gets trained to ignore reds (CLAUDE.md's FAILED-lie lesson). The rc is not faked:
       # the verdict lives in the journal, and a programmatic caller should start the unit
-      # with `--no-block` and read the receipt, exactly as the reaper's forced command does.
+      # with `--no-block` and read the receipt, as the estate's shutdown starts it (`off`).
       echo "manamesh-safe-stop: the wait ended rc=$rc — if that was 'Job ... canceled', it is" >&2
       echo "  EXPECTED: the $verb this unit enqueued cancelled the job the client was on." >&2
       echo "  The verdict is the receipt: journalctl -b -u manamesh-safe-$verb" >&2

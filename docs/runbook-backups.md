@@ -73,7 +73,7 @@ gitlab-runner, hello, livekit, obsidianai, vault, whisper.
 - **nas side** (`hosts/nas/backups.nix`): msa2 stops the pod, then triggers
   `kopia-backup-nas-<svc>.service` over SSH. The trigger is least-privilege: a
   `kopiatrigger` user whose key forces one dispatch script (allowlist + scoped sudo —
-  mirrors `modules/reaper-target.nix`). The NAS snapshots `/tank/<svc>` **directly**
+  the shape of the estate's shutdown user, estate-lib's `estate-off.nix`). The NAS snapshots `/tank/<svc>` **directly**
   nas → kopia (no msa2 hop — the data is too large).
 - **Client connect:** the `kopia-mesh` wrapper (`modules/kopia-client.nix`) connects
   on demand (idempotent) to `https://100.94.4.51:51515`, pinned by the server cert

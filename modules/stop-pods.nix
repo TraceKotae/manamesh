@@ -3,7 +3,7 @@
 # every service off ([[msa2-stop-pods-unit]], session 2 of [[estate-safe-shutdown]]).
 #
 # Three callers want exactly this and no more: the press's 5.2 (the box stays up), the
-# reaper and a hand shutdown via `manamesh-safe-stop`, and eventually a backup window.
+# estate's shutdown and a hand shutdown via `manamesh-safe-stop`, and eventually a backup window.
 # Each did it its own way before this, and all three were slow, silent and force-killing.
 #
 #   systemctl start --wait manamesh-stop-pods.service

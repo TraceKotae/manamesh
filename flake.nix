@@ -104,7 +104,7 @@
           ./modules/netbird-host.nix
           ./modules/deploy-pull.nix
           ./modules/deploy-poke.nix
-          ./modules/reaper-target.nix
+          ./modules/estate-off.nix
           ./modules/kopia-client.nix
           ./modules/backup-jobs.nix
           ./modules/estate-gc.nix
@@ -152,6 +152,12 @@
           # The declaration half is checks.safe-stop-invariants.
           safe-stop =
             pkgs.testers.runNixOSTest (import ./tests/safe-stop.nix);
+          # The estate's shutdown onto a box (estate-lib's estate-off.nix) under real sshd, sudo and
+          # systemd: the reaper's lingering user taken off a box in one switch, `ready` changing
+          # nothing, any other word refused, and `off` taking a box down — through its unit where
+          # it has one. The declaration half is checks.estate-off-invariants.
+          estate-off =
+            pkgs.testers.runNixOSTest (import ./tests/estate-off.nix { inherit estate-lib; });
           # Pods sharing an image take turns loading it (modules/service-pod.nix `loadImages`):
           # a load in flight is waited for, pods started together load each image once, and a
           # failed load releases its lock — forced against docker's containerd image store.
@@ -829,7 +835,7 @@
         };
 
         # manamesh-stop-pods (session 2 of [[estate-safe-shutdown]]): the unit that
-        # switches every service off, for the press, the reaper and a hand shutdown. Its
+        # switches every service off, for the press, the estate's shutdown and a hand shutdown. Its
         # failure modes are all silent and all land while the estate is going down — a
         # keep-up unit swept into the stop list, an absent unit taking the whole
         # one-transaction stop with it, a unit that never stopped reported as stopped. The
@@ -863,12 +869,13 @@
         # behaviour on a VM the gate cannot run (no KVM, 3 GiB cap; tests/README.md), and
         # this pins the shape on all three real hosts by pure evaluation.
         #
-        # The one that matters most is the LAST pair: the reaper's forced command and its
-        # sudo rule are two strings that must be byte-identical, and if they ever drift,
-        # sudo refuses, ANY auth with the reaper key does nothing, and the break-glass
-        # mission logs `poweroff sent` over a host that stays up — then kills the next one
-        # in the order, which for msa2 is nas, under the hard NFS mount msa2 still holds
-        # (ADR-0021, ADR-0026). Nothing else in the estate would notice.
+        # The LAST lines are the estate's shutdown onto these hosts (modules/estate-off.nix,
+        # ADR-0026): the user takes exactly the runner's key from the order, through the one
+        # forced command; `off` is the prepared poweroff, started without waiting, and the one
+        # command sudo allows; and the reaper's user is gone. estate-lib's own test holds the
+        # user's two words; these hold what this repo hands it. If the sudo rule and what
+        # `off` runs ever drift, sudo refuses and a box that was sent its shutdown stays up —
+        # forgebee's check asks every box `ready` for the same reason, on the live estate.
         safe-stop-invariants =
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
@@ -876,6 +883,7 @@
             hosts = {
               inherit (self.nixosConfigurations) msa2 nas kopia;
             };
+            shutdownOrder = builtins.fromJSON (builtins.readFile ./control/estate-off/order.json);
             forcedCommand = key:
               let m = builtins.match ''restrict,command="([^"]*)".*'' key;
               in if m == null then null else builtins.head m;
@@ -884,10 +892,11 @@
                 cfg = sys.config;
                 stopSvc = cfg.systemd.services.manamesh-stop-pods;
                 pair = lib.concatStringsSep " " cfg.manamesh.stopPods.keepUpUnits;
-                keys = cfg.users.users.reaper.openssh.authorizedKeys.keys;
+                off = cfg.manamesh.estateOff;
+                keys = cfg.users.users.estate-off.openssh.authorizedKeys.keys;
                 forced = lib.filter (x: x != null) (map forcedCommand keys);
                 sudoCmds = lib.concatMap (r: map (c: c.command) r.commands)
-                  (lib.filter (r: (r.users or [ ]) == [ "reaper" ])
+                  (lib.filter (r: (r.users or [ ]) == [ "estate-off" ])
                     cfg.security.sudo.extraRules);
                 perVerb = verb:
                   let
@@ -910,16 +919,20 @@
                     "${name}: manamesh-safe-${verb} names no stop unit, so its body would refuse and nothing would be stopped";
               in
               lib.concatMap perVerb [ "reboot" "poweroff" ]
-              ++ lib.optional (lib.length forced != 1)
-                "${name}: the reaper key does not carry exactly one forced command"
-              ++ lib.optional (forced != [ ] && !(lib.hasInfix "manamesh-safe-poweroff.service" (lib.head forced)))
-                "${name}: the reaper's forced command is not the safe poweroff unit: ${toString forced}"
-              ++ lib.optional (forced != [ ] && !(lib.hasInfix "--no-block" (lib.head forced)))
-                "${name}: the reaper's forced command does not detach — a dropped ssh session would kill the stop mid-way"
-              ++ lib.optional (forced != [ ] && lib.hasInfix "systemctl poweroff" (lib.head forced))
-                "${name}: the reaper's forced command is still a bare `systemctl poweroff`"
-              ++ lib.optional (forced != [ ] && map (c: "sudo ${c}") sudoCmds != forced)
-                "${name}: the reaper's sudo rule ${toString sudoCmds} does not match its forced command ${toString forced} EXACTLY — sudo would refuse, any auth would do nothing, and the mission would move on to the next host with this one still up";
+              ++ lib.optional (cfg.users.users ? reaper)
+                "${name}: the reaper's user is still declared — the reaper is retired, and no box is to take its key (ADR-0026)"
+              ++ lib.optional (keys != [ ''restrict,command="/run/current-system/sw/bin/estate-off-dispatch" ${shutdownOrder.runner.key}'' ])
+                "${name}: the shutdown's user does not take exactly the runner's key from control/estate-off/order.json, through the one forced command: ${toString keys}"
+              ++ lib.optional (forced != [ "/run/current-system/sw/bin/estate-off-dispatch" ])
+                "${name}: the shutdown's key does not carry exactly one forced command, the dispatch: ${toString forced}"
+              ++ lib.optional (!(lib.elem off.scripts.dispatch cfg.environment.systemPackages))
+                "${name}: the dispatch the shutdown's key names is not in the system's profile, so its login would run nothing"
+              ++ lib.optional (off.offUnit != "manamesh-safe-poweroff.service")
+                "${name}: `off` is not the prepared poweroff (manamesh-safe-poweroff.service) but ${toString off.offUnit} — a bare poweroff hits the shutdown's 30 s sync timeout on a host that runs services"
+              ++ lib.optional (!(lib.hasInfix "start --no-block manamesh-safe-poweroff.service" off.offCommand))
+                "${name}: `off` does not start the prepared poweroff without waiting — a dropped ssh session would kill the stop mid-way: ${off.offCommand}"
+              ++ lib.optional (sudoCmds != [ off.offCommand ])
+                "${name}: sudo allows the shutdown's user ${toString sudoCmds}, and `off` runs ${off.offCommand} — they must be the same one command, or sudo refuses and the box stays up while the run counts its shutdown as sent";
             problems = lib.concatLists (lib.mapAttrsToList check hosts);
           in
           pkgs.runCommand "safe-stop-invariants"
@@ -929,7 +942,7 @@
               echo "  - $PROBLEMS" >&2
               exit 1
             fi
-            echo "ok: both verbs carry their own ExecStopPost, bounds derive past the stop unit, the keep-up pair comes from eval, and the reaper's forced command and sudo rule agree byte for byte on all three hosts"
+            echo "ok: both verbs carry their own ExecStopPost, bounds derive past the stop unit, the keep-up pair comes from eval, and on all three hosts the shutdown's user takes the runner's key from the order, off is the prepared poweroff and the one command sudo allows it, and the reaper's user is gone"
             touch $out
           '';
 

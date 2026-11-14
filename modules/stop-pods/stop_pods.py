@@ -2,7 +2,7 @@
 """manamesh-stop-pods — the estate's ONE way to switch every service off.
 
 Behind `systemctl start --wait manamesh-stop-pods.service`. Three callers want exactly
-this and no more: the press's 5.2 (the box stays up), the reaper and a hand shutdown via
+this and no more: the press's 5.2 (the box stays up), the estate's shutdown and a hand shutdown via
 `manamesh-safe-stop`, and eventually a backup window. This is deliberately the half that
 never shuts anything DOWN and never starts anything back — so it can be run on a live box
 any afternoon, which makes it the drillable piece.
@@ -31,7 +31,7 @@ is worth having; and a caller shutting the box down must always reach its verb.
 
 Exit code is advisory: 0 when every target stopped clean and the keep-up pair is still
 up, non-zero otherwise. `manamesh-safe-stop` reads the receipt and powers off anyway — a
-stop that could block a poweroff would make the reaper's kill silently not kill.
+stop that could block a poweroff would make the estate's shutdown silently not shut the box down.
 """
 
 import json
