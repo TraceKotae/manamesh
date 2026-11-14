@@ -26,8 +26,9 @@
 #
 # Invariants (ADR-0060 — keep these true):
 #   * NEVER a dependency — for every target but probepi: every consumer keeps a complete
-#     standalone build path; cache unreachable ⇒ it builds locally exactly as before (5 s
-#     connect-timeout fall-through). probepi is the stated exception since 2026-11-13 (ADR-0078's
+#     standalone build path; cache unreachable ⇒ it builds locally exactly as before (a Nix run
+#     tries five times, 5 s each, then passes the cache over — 29.8 s, measured 2026-11-14).
+#     probepi is the stated exception since 2026-11-13 (ADR-0078's
 #     amendment): a Pi 3 cannot evaluate its own config (watchpi docs/runbook.md, "the one
 #     rule"), so this builder is the only producer of its systems, as buildpi was before it — a
 #     dead builder holds probepi on the system it runs, and its `.failed` marker pages
@@ -37,7 +38,10 @@
 #     neither wait for nor know about this builder. Best-effort accelerator, full stop.
 #   * Fleet-machines-only ACL (srv_acc_nixcache): flake eval copies SOURCE TREES into the
 #     store, so harmonia can serve the private repos' contents to anyone who reaches
-#     :5000 — never grant friend devices.
+#     :5000 — never grant friend devices. Since ADR-0102 (decision 2) the estate's x86 boxes and
+#     gates are among its members, and those trust cache.nixos.org's key alone: they take what
+#     this store holds from upstream and pass over what this box built (docs/runbook-nixcache.md,
+#     «The estate's boxes»).
 #   * One writer/signer: msa2. A second producer is the moment to reconsider attic.
 #
 # Backup: EXEMPT, deliberately (onboarding §10) — /var/lib/nixcache holds only git

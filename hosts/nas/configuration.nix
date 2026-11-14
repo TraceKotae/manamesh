@@ -11,6 +11,7 @@
     ./health-publisher.nix        # push host health (ZFS) to Gatus on the Pi (ADR-0033 Phase 9, Increment 3)
     ./hubstats.nix                # tank pool truth → /tank/.hubstats/nas.json (hub storage card)
     ./pi-watchdog.nix             # reverse dead-man: ntfy-alert if the Pi's Gatus goes dark (ADR-0033 follow-up)
+    ../../modules/nixcache-consumer.nix # this box's Nix asks msa2's cache first, on cache.nixos.org's key alone (ADR-0102)
   ];
 
   networking.hostName = "nas";

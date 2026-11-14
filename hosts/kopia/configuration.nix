@@ -9,6 +9,7 @@
     ../../modules/reboot-trigger.nix # press reboot/status lane, wave 5.7 ([[update-one-press]] MR 2)
     ./hubstats.nix                # tank usage on wt0:8731 for msa2's hoststats (hub storage card)
     ./health-publisher.nix        # failed-units + tank + root -> hosts_kopia (ADR-0033 Increment 3)
+    ../../modules/nixcache-consumer.nix # this box's Nix asks msa2's cache first, on cache.nixos.org's key alone (ADR-0102)
   ];
 
   networking.hostName = "kopia";

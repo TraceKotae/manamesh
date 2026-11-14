@@ -7,9 +7,22 @@ msa2 pre-builds fleet machines' flake closures **on summon** (`nixcache-build` v
 A consumer whose repo tip msa2 has already built substitutes everything — nixsurfer's
 ~3 h Surface-kernel week becomes a ~minutes download.
 
+**Two kinds of consumer** since ADR-0102 (decision 2, [[harmonia-store]]):
+
+- **The estate's x86 boxes and its gates take what msa2's store holds, on cache.nixos.org's key
+  alone.** They ask harmonia before cache.nixos.org and trust no key for it but cache.nixos.org's,
+  so they take the packages, sources and images msa2 already holds — at the wire's speed instead
+  of the internet's — and still build their own system. One module carries it, estate-lib's
+  `nix-cache.nix`, which refuses a build that would trust another key («The estate's boxes», below).
+- **The laptops and probepi also trust msa2's own key** and take systems msa2 built for them: the
+  kernel a Surface would compile for three hours, the whole system a Pi 3 cannot evaluate. That is
+  the lane the rest of this runbook grew up around («Onboard a consumer»).
+
 **The two invariants** (ADR-0060): the cache is **never a dependency** (unreachable ⇒ the
 machine builds locally exactly as before) and **never a gate** (nothing waits for the
-builder). Every recipe below must preserve both.
+builder). Every recipe below must preserve both. What "unreachable" costs is measured: a Nix run
+tries a cache that does not answer five times, 5 s each — 29.8 s on wallbee on 2026-11-14,
+against a port nothing serves — then passes it over for that run and fetches from cache.nixos.org.
 
 **The one hard rule**: `srv_acc_nixcache` is **fleet-owned machines only** — flake eval
 copies private repo *source trees* into the store, and harmonia serves the whole store.
@@ -20,6 +33,48 @@ Signing key (public half — safe, commit it anywhere):
 ```
 nixcache.manamesh.org-1:vLemMlmb/7Bq7oP6Tzwih/gS1xc2yPQwPWNheh8Qfp4=
 ```
+
+## The estate's boxes (ADR-0102, decision 2)
+
+Which boxes: `nas` and `kopia` (this repo, `modules/nixcache-consumer.nix`) and `wallbee` (its own
+repo), since 2026-11-14. Each imports estate-lib's `nix-cache.nix` and hands it the cache's
+address — msa2's host on the mesh, `http://100.94.12.253:5000`, by value: nas and kopia resolve no
+mesh name, and one spelling serves every box. The mesh lets a box in as a member of
+`srv_acc_nixcache` (`netbird/groups.tf`).
+
+- **What the module sets** (estate-lib's `nix-cache-settings.nix` says why): the cache as one more
+  substituter, `connect-timeout = 5`, `fallback = true`, `narinfo-cache-negative-ttl = 60`. No key.
+  harmonia's priority, 30, puts it ahead of cache.nixos.org's 40.
+- **What it refuses, at the build:** a second trusted key, `require-sigs = false`, an address that
+  carries `trusted=`. A box that should take msa2's own builds does not import the module.
+- **What a box takes and what it does not.** A package that came from cache.nixos.org carries
+  cache.nixos.org's signature in msa2's store, and a source tree or an image is named by its own
+  content: both are taken. What msa2 built itself carries only msa2's signature, and the box's Nix
+  says so and passes it over: `warning: ignoring substitute for '…' from
+  'http://100.94.12.253:5000', as it's not signed by any of the keys in 'trusted-public-keys'`.
+- **What msa2's store holds** is what msa2 built or fetched for itself and for its build targets
+  — nothing fetches on a box's demand. Until the press's part 1 builds every box's system there
+  once ([[press-download-and-build]]), a box finds in the cache what it shares with msa2 and
+  fetches the rest from cache.nixos.org.
+- **Reading it on a box:**
+
+  ```sh
+  nix config show substituters                             # as root: both caches
+  grep -E '^(extra-substituters|trusted-public-keys)' /etc/nix/nix.conf
+  curl -s http://100.94.12.253:5000/nix-cache-info         # does the cache answer this box
+  journalctl -u manamesh-deploy-apply | grep -c "from 'http://100.94.12.253:5000'"  # nas, kopia
+  journalctl -u wallbee-self-update | grep -c "from 'http://100.94.12.253:5000'"    # wallbee
+  ```
+
+  A landing that only changes the box's own units fetches nothing — its lines are all
+  `building '…drv'`. To see the cache used, realise a path msa2 holds and the box does not
+  (`nix-store --realise /nix/store/<hash>-<name>`, as root; unrooted, the weekly collection takes
+  it again): every line reads `copying path '…' from 'http://100.94.12.253:5000'`.
+- **Measured 2026-11-14**, one 206.8 MB file from harmonia, which sends uncompressed: kopia
+  107 MB/s, nas 51 MB/s (the first to read it), wallbee 11 MB/s and forgebee 9.6 MB/s over Wi-Fi.
+- **Adding a box:** its peer into `srv_acc_nixcache` first, read back from the box with the
+  `curl` above; then the import and the address in its own repo. The gate lanes are their boxes'
+  READMEs (nixci's «The estate's cache»).
 
 ## The build trigger (since 2026-08-18 — ADR-0060 §Revision: summoned, never polled)
 
@@ -175,9 +230,10 @@ Variants:
   off-mesh it NXDOMAINs instantly, the fastest "cache absent" signal.
 - **nixci**: DNS name works (netbird rewrites its resolv.conf; verified 2026-07-31) —
   onboarded as the 2nd proving lane (unattended machinery).
-- **manamesh hosts nas/kopia**: their hardened agents have **no host mesh DNS** — pin
-  `http://100.94.12.253:5000` instead. (msa2 itself is never a consumer — self-
-  substitution is a pointless loop.)
+- **manamesh hosts nas/kopia**: consumers of the other kind since 2026-11-14 — «The estate's
+  boxes», above, with no key of msa2's. Their hardened agents have **no host mesh DNS**, hence the
+  address. (msa2 itself is never a consumer — self-substitution is a pointless loop, and
+  `modules/nixcache-consumer.nix` refuses it.)
 - **nixmain**: already in the group (admin verification path); the zaneyos config owns
   its client seat — same block there if/when wanted. As a build TARGET it stays out by
   decision (2026-07-31): `zcli rebuild` builds local working-tree states, not a pushed
@@ -291,6 +347,10 @@ switches to `-2` at the msa2 deploy.
 - **priority 30 < 40** — harmonia must stay below cache.nixos.org's 40 or consumers
   prefer WAN; set explicitly in the module (upstream default is 50).
 - **Don't probe from msa2** — the estate's no-hairpin rule; verify from nixmain.
+- **A nix inside a build cannot say its connect timeout.** It finds no network there, warns
+  ("you don't have Internet access"), and answers `connect-timeout = 1` and `download-attempts = 0`
+  whatever its `nix.conf` holds (measured 2026-11-14). A check that runs in a build reads that
+  line in the file (estate-lib's `gate-image-test.nix`).
 - **The store is the cache** — harmonia can only serve what msa2 has built/substituted;
   GC (Mon 02:30, 30d) bounds the tail. If a consumer needs an old rev's paths after GC,
   that's a local build, by design.
