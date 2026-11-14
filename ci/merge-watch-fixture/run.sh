@@ -14,9 +14,16 @@
 # admin station ([[merge-watch-no-eval]]), so a call is written down and this run ends on the
 # count — after it has tripped the wire once itself, to see that a call does get counted.
 #
+# The fourth is `tasks`, which is never on PATH: the tool draws the board with the tasks tool a
+# commit pins, fetched by rev from the repo its flake.lock names, so each world pins a repo that
+# holds this stand-in — and one world, in the gate, pins the tool the estate itself pins.
+#
 #   bash run.sh <repo root>          MW_SELFTEST_VERBOSE=1 prints each case as it passes
 #   MW_QUIET_EVALUATED="<from> <until>" — what msa2, nas and kopia evaluate their quiet hours to.
 #   The gate sets it (flake.nix), and the tool's reading of the module is then held to it.
+#   MW_TASKS_TOOL=<path> — the tasks tool the estate's flake.lock pins (estate-lib's
+#   tasks/tasks.sh). The gate sets it too, and the board it draws is then held to what the tool
+#   pushes.
 set -u
 SRC=${1:?usage: run.sh <repo root>}
 FIX=$SRC/ci/merge-watch-fixture
@@ -34,6 +41,21 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 pass=0 fail=0 N=0 W="" RC=0 P="" C0=""
 ENVV=()
 NOWHERE=0000000000000000000000000000000000000001 # a full sha no repo here holds
+
+# The tasks tool the worlds pin (flake.lock's estate-lib node): a repo of its own, which the tool
+# fetches by rev as it fetches the estate's. It holds the stand-in beside this file; the last
+# block but one pins the copy the estate itself pins, where the gate hands that over.
+lib_make() { # lib_make <bare repo to make> <the file that becomes its tasks/tasks.sh> — prints the rev
+    git init -q --bare -b main "$1" && git init -q -b main "$1.work" && (
+        cd "$1.work" && mkdir tasks && cp "$2" tasks/tasks.sh && git add -A && git commit -qm 'the tasks tool' && git push -q "$1" main
+    ) >/dev/null 2>&1 || return 1
+    git -C "$1.work" rev-parse HEAD
+}
+lock() { # lock <repo> <rev> — a flake.lock, in the working directory, that pins the tasks tool there
+    jq -n --arg u "$1" --arg r "$2" '{nodes: {"estate-lib": {locked: {type: "git", url: $u, rev: $r}}}, version: 7}' >flake.lock
+}
+LIB=$T/lib.git
+LIB_REV=$(lib_make "$LIB" "$FIX/tasks") || { echo "merge-watch self-test: could not build the tasks tool's repo" && exit 2; }
 
 world() { # a fresh forge, a clone of it, and every box in sync on main's tip
     local s h
@@ -56,6 +78,14 @@ world() { # a fresh forge, a clone of it, and every box in sync on main's tip
         echo 'stages: [gate]' >ci/forge-gate.yml
         echo a >docs/a.md
         echo a >netbird/a.tf
+        # the task queue: one task, the page that holds the board, and the pin of the tool that draws it
+        mkdir -p docs/tasks
+        echo 'One.' >docs/tasks/one.md
+        printf '%s\n' '# The task queue' '' 'Prose that is this repo and nobody else.' '' '## Board' \
+            '<!-- BOARD:BEGIN — generated: tools/tasks.sh board — edit task files, not this block -->' \
+            '<!-- BOARD:END -->' >docs/tasks/README.md
+        lock "$LIB" "$LIB_REV"
+        bash "$FIX/tasks" board >/dev/null
         # The module the tool reads the quiet hours off. Its hours are on purpose not the
         # estate's: a tool that carried the numbers itself would hold at the wrong ones here.
         cat >modules/deploy-poke.nix <<'EOF'
@@ -115,6 +145,40 @@ foreign() { # foreign <file> — someone else's commit reaches the forge's main
     (cd "$W/other" && git pull -q origin main && echo "$RANDOM" >>"$1" && git add -A && git commit -qm "someone else: $1" && git push -q origin main:main) \
         || { echo "merge-watch self-test: could not land a foreign commit" && exit 2; }
 }
+on() { # on <branch> <commands> — a commit on <branch> (cut from main when new) made by <commands>, run in the clone; main stays checked out
+    local b=$1
+    shift
+    (
+        cd "$W/repo" || exit 1
+        git switch -q "$b" 2>/dev/null || git switch -qc "$b"
+        eval "$*" && git add -A && git commit -qm "$*" && git switch -q main
+    ) || { echo "merge-watch self-test: could not commit on $b: $*" && exit 2; }
+    P=$(git -C "$W/repo" rev-parse "refs/heads/$b")
+}
+foreign_do() { # foreign_do <commands> — someone else's commit, made by <commands>, reaches the forge's main
+    [ -d "$W/other" ] || git clone -q "$W/origin.git" "$W/other"
+    (cd "$W/other" && git pull -q origin main && eval "$*" && git add -A && git commit -qm "someone else: $*" && git push -q origin main:main) \
+        || { echo "merge-watch self-test: could not land a foreign commit: $*" && exit 2; }
+}
+settle() { # what the forge's main holds now has landed: deploy and every box are on its tip, and the gate keeps its record
+    local t h id=100
+    t=$(forge rev-parse refs/heads/main)
+    forge update-ref refs/heads/deploy "$t"
+    # the forge stand-in numbers its pipelines from 100 and keeps the next number in a knob,
+    # which a fresh world has not got: absent is 100, and a knob that cannot be read is no number
+    if [ -e "$W/knobs/next-pipe" ]; then
+        id=$(cat "$W/knobs/next-pipe") || { echo "merge-watch self-test: could not read the forge stand-in's next pipeline number" && exit 2; }
+    fi
+    echo $((id + 1)) >"$W/knobs/next-pipe"
+    mkdir -p "$W/pipes/$id"
+    echo "$t" >"$W/pipes/$id/sha"
+    echo main >"$W/pipes/$id/ref"
+    echo success >"$W/pipes/$id/seq"
+    : >"$W/pipes/$id/kind"
+    date +%s >"$W/pipes/$id/created"
+    for h in msa2 nas kopia; do echo "$t" >"$W/hosts/$h/applied"; done
+}
+pushed() { forge rev-parse --verify --quiet "refs/heads/$1" || echo absent; } # the forge's tip of a branch
 knob() { echo "$2" >"$W/knobs/$1"; }
 forge() { git -C "$W/origin.git" "$@"; }
 calls() { grep -c -- "$1" "$W/calls" 2>/dev/null || true; }
@@ -350,14 +414,6 @@ if grep -qF "not watched" "$W/out"; then
 fi
 
 # ---- before the push -------------------------------------------------------------------------
-world
-change feature docs/a.md
-foreign docs/a.md
-run land feature --title t
-check "main moved: refused before anything is pushed" 2 "REFUSED: main moved — feature is 1 commit(s) behind main" "both sides touch: docs/a.md"
-is "  …nothing pushed" "$(forge rev-parse --verify --quiet refs/heads/feature || echo absent)" absent
-is "  …no merge request opened" "$(calls 'POST .*/merge_requests$')" 0
-
 world
 change feature ci/forge-gate.yml
 knob lint invalid
@@ -737,6 +793,232 @@ for poke in 200 429 none; do
     check "a box that never applies: what became of its poke ($poke)" 4 "STALLED: 0 min after deploy moved, still waiting on msa2 (applied ${C0:0:8}); $text"
 done
 
+# ---- what gets pushed: a branch behind main ---------------------------------------------------
+# The forge merges only what sits on main's tip. A branch cut before another change landed is
+# moved there by the tool when the two share no file: one commit, main's tree with the branch's
+# files laid over it. The session's own branch, checkout and files are never touched.
+world
+change feature docs/a.md
+foreign netbird/a.tf
+settle
+M=$(forge rev-parse main)
+run land feature --title t
+S=$(forge rev-parse main)
+check "behind main, no shared file: moved onto main and landed" 0 "LANDED: !7 as $S" "the pushed commit was made from ${P:0:8}, moved onto main ${M:0:8} (1 commit(s) on)"
+is "  …one commit on main's tip, and not the branch's own" "$(forge rev-parse "$S^") $([ "$S" != "$P" ] && echo made)" "$M made"
+is "  …the branch's file laid over main's, and main's kept" "$(forge rev-parse "$S:docs/a.md") $(forge rev-parse "$S:netbird/a.tf")" "$(git -C "$W/repo" rev-parse "$P:docs/a.md") $(forge rev-parse "$M:netbird/a.tf")"
+is "  …its message and its author are the branch's" "$(forge log -1 --format='%s|%an' "$S")" "change docs/a.md|fixture"
+is "  …the session's branch, checkout and files are as they were" "$(git -C "$W/repo" rev-parse refs/heads/feature) $(git -C "$W/repo" symbolic-ref --short HEAD) $(git -C "$W/repo" status --porcelain | wc -l)" "$P main 0"
+run land feature
+check "  …run again after it landed: found by what it holds, nothing sent twice" 0 "LANDED: !7 as $S" "made from ${P:0:8} by an earlier run"
+is "  …one merge call" "$(calls 'PUT .*/merge$')" 1
+is "  …the branch was not pushed back" "$(pushed feature)" absent
+
+world
+change feature docs/a.md
+foreign netbird/a.tf
+settle
+M=$(forge rev-parse main)
+run mr feature --title t
+L=$(pushed feature)
+check "mr on a branch behind main: the gate runs on the commit made from it" 0 "GREEN: !7's gate passed for $L" "the pushed commit is made from ${P:0:8}, moved onto main ${M:0:8}"
+is "  …which sits on main's tip" "$(forge rev-parse "$L^")" "$M"
+run mr feature
+check "  …again: the forge's commit is known by what it holds, and nothing is pushed" 0 "GREEN: !7's gate passed for $L" "the pushed commit is made from ${P:0:8} by an earlier run"
+is "  …the forge's branch did not move" "$(pushed feature)" "$L"
+foreign docs/b.md
+run land feature
+check "  …main moves once the forge holds it: that rebase is the agent's" 2 "REFUSED: main moved — feature is 1 commit(s) behind main" "the two share no file"
+is "  …and the forge's branch is still where it was" "$(pushed feature)" "$L"
+
+world
+change feature docs/a.md
+run mr feature --title t
+foreign netbird/a.tf
+run land feature
+check "main moved under the branch's own commit, which the forge holds: the agent's, never moved here" 2 "REFUSED: main moved — feature is 1 commit(s) behind main" "the two share no file"
+is "  …the forge's branch is where it was" "$(pushed feature)" "$P"
+
+# What this costs, by Daniel's call that a session's files stay untouched: the forge holds a
+# commit the session's branch does not have, so a fix on the branch cannot fast-forward it.
+world
+change feature docs/a.md
+foreign netbird/a.tf
+settle
+knob mr-pipe failed
+run mr feature --title t
+check "a moved change whose gate goes red (for the next case)" 1 "RED: the merge request's gate"
+L=$(pushed feature)
+change feature docs/a.md
+run mr feature
+check "  …a fix on the session's branch cannot fast-forward the forge's commit: the agent's" 2 "REFUSED: the forge holds feature at ${L:0:8}, and that is not ${P:0:8} on main's tip" "rebase the branch onto origin/main, force-push it"
+is "  …nothing pushed over it" "$(pushed feature)" "$L"
+
+world
+change feature docs/a.md
+change feature hosts/msa2/system
+foreign netbird/a.tf
+settle
+printf 'hub: both, as one\n\nIts body.\n' >"$W/msg"
+run land feature --title t --message "$W/msg"
+S=$(forge rev-parse main)
+check "several commits behind main: moved as one commit, under --message" 0 "LANDED: !7 as $S"
+is "  …the message, and both files" "$(forge log -1 --format=%s "$S") $(forge diff-tree -r --name-only "$S^" "$S" | paste -sd' ' -)" "hub: both, as one docs/a.md hosts/msa2/system"
+
+world
+change feature docs/a.md
+change feature docs/b.md
+foreign netbird/a.tf
+settle
+run mr feature --title t
+check "  …and mr, which takes no --message, moves them under the last commit's" 0 "GREEN"
+is "  …one commit, with that message" "$(forge rev-list --count "main..refs/heads/feature") $(forge log -1 --format=%s refs/heads/feature)" "1 change docs/b.md"
+
+world
+change feature docs/a.md
+foreign docs/a.md
+run land feature --title t
+check "behind main, and both changed a file: refused before anything is pushed, the file named" 2 "REFUSED: main moved — feature is 1 commit(s) behind main" "docs/a.md — main's side came in with commit $(forge rev-parse main | cut -c1-8)"
+is "  …nothing pushed" "$(pushed feature)" absent
+is "  …no merge request opened" "$(calls 'POST .*/merge_requests$')" 0
+knob commit-mr 5
+run land feature --title t
+check "  …with the merge request that brought main's side in, where the forge knows it" 2 "both changed 1 file(s), so the rebase is the agent's to look at" "docs/a.md — main's side came in with !5"
+
+world
+on feature 'git mv docs/a.md docs/c.md'
+foreign docs/a.md
+run land feature --title t
+check "a rename is both its paths: main changed the old one" 2 "REFUSED: main moved" "docs/a.md — main's side came in with"
+is "  …nothing pushed" "$(pushed feature)" absent
+
+# Laid over main, the branch's directory would silently take the place of main's file.
+world
+on feature 'mkdir docs/x && echo y >docs/x/y.md'
+foreign_do 'echo f >docs/x'
+run land feature --title t
+check "a file on one side where the other has a directory is a shared path" 2 "REFUSED: main moved" "docs/x — main's side came in with"
+is "  …nothing pushed" "$(pushed feature)" absent
+
+world
+on feature 'echo f >docs/x'
+foreign_do 'mkdir docs/x && echo z >docs/x/z.md'
+run land feature --title t
+check "  …and the other way round" 2 "REFUSED: main moved" "docs/x — main's side came in with"
+
+world
+change feature docs/a.md
+forge update-ref refs/heads/feature "$(forge commit-tree "$C0^{tree}" -p "$C0" -m 'someone else, under this name')"
+run land feature --title t
+check "the forge holds something else under the branch's name: never moved, never built on" 2 "REFUSED: the forge holds feature at" "is not ${P:0:8} on main's tip"
+
+# ---- what gets pushed: the board ----------------------------------------------------------------
+# The board on the queue's page is generated from the task files, so nearly every change redraws
+# it. A session may draw it to look at it; what is pushed carries the board the tasks tool it
+# pins draws for it — and the page is compared without its board, so the board is never a shared file.
+world
+on feature "echo Two. >docs/tasks/two.md && bash '$FIX/tasks' board >/dev/null"
+run land feature --title t
+check "a board the session drew itself, and drew right: pushed as it is" 0 "LANDED: !7 as $P"
+
+world
+on feature "echo Two. >docs/tasks/two.md && bash '$FIX/tasks' board >/dev/null"
+foreign_do "echo Three. >docs/tasks/three.md && bash '$FIX/tasks' board >/dev/null"
+settle
+run land feature --title t
+S=$(forge rev-parse main)
+check "two changes that both drew the board: no shared file, moved, the board drawn again" 0 "LANDED: !7 as $S" "moved onto main"
+is "  …the board that landed lists what both brought" "$(forge show "$S:docs/tasks/README.md" | grep -c -E '^- (one|two|three): ')" 3
+
+world
+on feature 'sed -i "s/^Prose.*/Prose the branch rewrote./" docs/tasks/README.md'
+foreign_do "echo Three. >docs/tasks/three.md && bash '$FIX/tasks' board >/dev/null"
+settle
+run land feature --title t
+S=$(forge rev-parse main)
+check "the page's prose changed by the branch, its board by main: moved" 0 "LANDED: !7 as $S" "moved onto main"
+is "  …the branch's prose, and a board with main's task" "$(forge show "$S:docs/tasks/README.md" | grep -c -E '^Prose the branch rewrote\.$|^- three: ')" 2
+
+world
+on feature "echo Two. >docs/tasks/two.md && bash '$FIX/tasks' board >/dev/null"
+foreign_do 'sed -i "s/^Prose.*/Prose someone else rewrote./" docs/tasks/README.md'
+settle
+run land feature --title t
+S=$(forge rev-parse main)
+check "…and the other way: its prose changed by main, its board by the branch" 0 "LANDED: !7 as $S" "moved onto main"
+is "  …main's prose is kept, and the board has the branch's task" "$(forge show "$S:docs/tasks/README.md" | grep -c -E '^Prose someone else rewrote\.$|^- two: ')" 2
+
+world
+on feature 'sed -i "s/^Prose.*/Prose the branch rewrote./" docs/tasks/README.md'
+foreign_do 'sed -i "s/^Prose.*/Prose someone else rewrote./" docs/tasks/README.md'
+run land feature --title t
+check "the page changed outside its board on both sides: a shared file like any other" 2 "REFUSED: main moved" "docs/tasks/README.md — main's side came in with"
+
+world
+on feature 'echo "Two." >docs/tasks/two.md'
+run mr feature --title t
+B=$(pushed feature)
+check "on main's tip with a board nobody drew: the board goes on top, a commit of its own" 0 "GREEN: !7's gate passed for $B" "the pushed commit is ${P:0:8} with its board drawn on top"
+is "  …on the branch's own commit, changing the page alone" "$(forge rev-parse "$B^") $(forge diff-tree -r --name-only "$P" "$B")" "$P docs/tasks/README.md"
+is "  …and the page lists the new task" "$(forge show "$B:docs/tasks/README.md" | grep -c '^- two: ')" 1
+is "  …the session's files are as they were: its page still has no such line" "$(git -C "$W/repo" show "feature:docs/tasks/README.md" | grep -c '^- two: ') $(git -C "$W/repo" status --porcelain | wc -l)" "0 0"
+run land feature
+S=$(forge rev-parse main)
+check "  …landed: squashed into the change, under the branch's own message" 0 "LANDED: !7 as $S" "made from ${P:0:8} by an earlier run"
+is "  …one commit on main, its subject the branch's" "$(forge rev-parse "$S^") $(forge log -1 --format=%s "$S")" "$C0 echo \"Two.\" >docs/tasks/two.md"
+run land feature
+check "  …and found again after it landed" 0 "LANDED: !7 as $S"
+is "  …one merge call" "$(calls 'PUT .*/merge$')" 1
+
+world
+on feature 'echo "Two." >docs/tasks/two.md'
+git -C "$W/repo" push -q origin feature
+run mr feature --title t
+B=$(pushed feature)
+check "…the same where the forge already holds the branch's commit: a fast-forward" 0 "GREEN: !7's gate passed for $B" "with its board drawn on top"
+is "  …on top of the commit the forge held" "$(forge rev-parse "$B^")" "$P"
+
+# A board this tool did not draw is never pushed: a tool it cannot have, or one that does not
+# do what a tasks tool does, is a refusal, and a forge that does not answer is unread.
+world
+on feature "lock '$LIB' '$NOWHERE'"
+run land feature --title t
+check "the pin names a rev of the tasks tool its forge does not have" 2 "REFUSED: the board cannot be drawn — estate-lib ${NOWHERE:0:8} cannot be had from" "nothing pushed"
+is "  …nothing pushed" "$(pushed feature)" absent
+
+world
+on feature "lock '$W/no-such-forge.git' '$LIB_REV'"
+ENVV=(MW_CEILING_S=1)
+run land feature --title t
+check "a forge that does not answer for the tasks tool is unread, never a board left as it was" 6 "UNFINISHED: the forge is not answering (the tasks tool this change pins, estate-lib ${LIB_REV:0:8})" "nothing merged"
+is "  …nothing pushed" "$(pushed feature)" absent
+
+world
+on feature 'git rm -q flake.lock'
+run land feature --title t
+check "no flake.lock in what would be pushed" 2 "REFUSED: the board cannot be drawn — flake.lock, which pins the tasks tool, is not in what would be pushed"
+
+world
+on feature 'echo "{}" >flake.lock'
+run land feature --title t
+check "a flake.lock that pins no estate-lib" 2 "REFUSED: the board cannot be drawn — flake.lock names no git rev for estate-lib"
+
+world
+on feature 'echo "Poison." >docs/tasks/poison.md'
+run land feature --title t
+check "a tasks tool that fails" 2 "REFUSED: the board cannot be drawn — the tasks tool (estate-lib ${LIB_REV:0:8}) did not draw the board: tasks stand-in: docs/tasks/poison.md cannot be drawn"
+is "  …nothing pushed" "$(pushed feature)" absent
+
+world
+on feature 'echo "Vandal." >docs/tasks/vandal.md'
+run land feature --title t
+check "a tasks tool that writes outside its block" 2 "REFUSED: the board cannot be drawn — the tasks tool (estate-lib ${LIB_REV:0:8}) changed docs/tasks/README.md outside its board block"
+
+world
+on feature 'git rm -q docs/tasks/README.md'
+run land feature --title t
+check "no page to hold the board" 2 "REFUSED: the board cannot be drawn — docs/tasks/README.md, which holds the board, is not in what would be pushed"
+
 # ---- tools/estate-sync.sh: what it could not read is UNKNOWN, never OK ------------------------
 world
 is "estate-sync: an estate in sync" "$(sync | cut -c1-18)" "OK: estate in sync"
@@ -791,6 +1073,46 @@ else
     compared="its quiet hours, $window, were not compared with the boxes': nothing evaluates here, the gate does"
 fi
 
+# ---- the board, drawn by the tasks tool the estate pins ---------------------------------------
+# The worlds above pin a stand-in. This one pins the tool the estate's own flake.lock pins,
+# which the gate hands over (flake.nix, MW_TASKS_TOOL): the tool has to run on the copy
+# merge-watch makes for it, draw inside the block merge-watch takes for the board, and what is
+# pushed has to be what the same tool draws in a plain checkout. A workstation is handed
+# nothing, and says so on the last line.
+if [ -n "${MW_TASKS_TOOL-}" ]; then
+    [ -r "$MW_TASKS_TOOL" ] || { echo "merge-watch self-test: MW_TASKS_TOOL names no readable file: $MW_TASKS_TOOL" && exit 2; }
+    REAL=$T/lib-pinned.git
+    REAL_REV=$(lib_make "$REAL" "$MW_TASKS_TOOL") || { echo "merge-watch self-test: could not build a repo for the pinned tasks tool" && exit 2; }
+    world
+    (
+        cd "$W/repo" && git switch -qc feature && git rm -q docs/tasks/one.md && lock "$REAL" "$REAL_REV" && cat >docs/tasks/a-task.md <<'TASK' && git add -A && git commit -qm 'a task in the form the pinned tool reads' && git switch -q main
+---
+title: A task the pinned tool draws
+description: "One line for the board"
+status: queued
+area: repo
+type: change
+opened: 2026-11-14
+---
+
+## What
+A task in the form the tasks tool reads, so that its board has a line to draw.
+TASK
+    ) || exit 2
+    P=$(git -C "$W/repo" rev-parse refs/heads/feature)
+    run mr feature --title t
+    B=$(pushed feature)
+    check "the tasks tool the estate pins draws the board that is pushed" 0 "GREEN: !7's gate passed for $B" "the pushed commit is ${P:0:8} with its board drawn on top"
+    if ! git clone -q "$W/origin.git" "$W/checkout" || ! (cd "$W/checkout" && git checkout -q "$P" && bash "$MW_TASKS_TOOL" board >/dev/null); then
+        echo "merge-watch self-test: the pinned tasks tool did not run in a checkout" && exit 2
+    fi
+    is "  …and it is what that tool draws in a checkout of the same commit" "$(forge rev-parse "$B:docs/tasks/README.md")" "$(git -C "$W/checkout" hash-object docs/tasks/README.md)"
+    is "  …with the task on it" "$(forge show "$B:docs/tasks/README.md" | grep -c -F '[[a-task]]')" 1
+    drew="the board was drawn by the tasks tool the estate pins"
+else
+    drew="the board was drawn by a stand-in: the gate hands over the tasks tool the estate pins"
+fi
+
 # ---- and none of it started nix -----------------------------------------------------------------
 is "no run above started nix" "$(wc -l <"$MW_NIX_CALLS") $(tr '\n' ';' <"$MW_NIX_CALLS")" "0 "
 
@@ -798,4 +1120,4 @@ if [ "$fail" != 0 ]; then
     echo "merge-watch self-test: FAILED — $fail wrong, $pass right"
     exit 1
 fi
-echo "merge-watch self-test: OK — $pass checks; every ending fired once against a stand-in forge and hub, and none started nix; $compared"
+echo "merge-watch self-test: OK — $pass checks; every ending fired once against a stand-in forge and hub, and none started nix; $compared; $drew"

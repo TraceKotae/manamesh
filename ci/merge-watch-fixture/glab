@@ -12,6 +12,9 @@
 # is served in the forge's own shape (flake_check_log below). Here a box's "system" is the tree
 # of hosts/<box>/ at the pipeline's commit: a commit changes a box exactly when it touches that
 # folder. knobs/gate-log makes one commit's log unreadable for the tool, in two ways.
+#
+# The tasks tool a commit pins is no part of this forge: the tool fetches it with git, from the
+# repo the world's flake.lock names (run.sh, lib_make).
 set -u
 W=${MW_WORLD:?the fixture runner sets it}
 G=(git -C "$W/origin.git")
@@ -356,6 +359,12 @@ case "$method $r" in
         res() { case $1 in main | deploy) echo "refs/heads/$1" ;; *) echo "$1" ;; esac }
         mb=$("${G[@]}" merge-base "$(res "${refs[0]}")" "$(res "${refs[1]}")" 2>/dev/null) || fail 404 "404 Not found"
         jq -cn --arg id "$mb" '{id: $id}'
+        ;;
+    "GET /repository/commits/"*"/merge_requests")
+        # the merge request a commit on main came in with: knobs/commit-mr is its number, and
+        # without the knob the forge knows of none
+        n=$(knob commit-mr)
+        if [ -n "$n" ]; then jq -cn --argjson iid "$n" '[{iid: $iid, state: "merged"}]'; else echo '[]'; fi
         ;;
     "GET /repository/commits/"*)
         sha=${r##*/}

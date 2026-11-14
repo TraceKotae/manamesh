@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# ci/merge-watch-fixture/tasks — a stand-in tasks tool for tools/merge-watch.sh's self-test.
+#
+# merge-watch draws the board with the tasks tool a commit pins: it fetches estate-lib at the rev
+# in that commit's flake.lock and runs `tasks/tasks.sh board` on a copy of the commit's
+# docs/tasks. The worlds pin THIS file, in a repo of its own (run.sh, lib_make). `board` rewrites
+# what stands between the page's two markers with one line per task file — its name and its
+# first line — so a board here is drawn from the task files and from nothing else, as the real
+# one is. Two task files make it misbehave on purpose: poison.md (it fails) and vandal.md (it
+# writes outside its block).
+set -u
+export LC_ALL=C
+[ "$#" = 1 ] && [ "$1" = board ] || { echo "tasks stand-in: only 'board' exists here, not: $*" >&2 && exit 2; }
+d=$PWD
+until [ -f "$d/docs/tasks/README.md" ]; do
+    [ "$d" != / ] || { echo "tasks stand-in: no docs/tasks/README.md at or above $PWD" >&2 && exit 2; }
+    d=$(dirname "$d")
+done
+cd "$d" || exit 2
+page=docs/tasks/README.md
+[ ! -e docs/tasks/poison.md ] || { echo "tasks stand-in: docs/tasks/poison.md cannot be drawn" >&2 && exit 1; }
+{
+    awk '{ print } /^<!-- BOARD:BEGIN/ { exit }' "$page"
+    for f in docs/tasks/*.md; do
+        [ "$f" != "$page" ] || continue
+        printf -- '- %s: %s\n' "$(basename "$f" .md)" "$(head -n 1 "$f")"
+    done
+    awk 'on { print } /^<!-- BOARD:END -->$/ && !on { on = 1; print }' "$page"
+    [ ! -e docs/tasks/vandal.md ] || echo "a line the tool has no business writing"
+} >"$page.new" && mv "$page.new" "$page"
+echo "board: regenerated in $page"

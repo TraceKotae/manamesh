@@ -7,8 +7,8 @@
 # is the one copy. A run takes a committed branch as far as it can and prints ONE verdict.
 #
 #   merge-watch.sh mr    <branch> --title T [--description FILE]
-#       push the branch, open its merge request (or find it), follow the gate for the pushed
-#       commit. Merges nothing.
+#       push the branch — as it is, or as the one commit made from it (WHAT IT PUSHES) — open
+#       its merge request (or find it), follow the gate for the pushed commit. Merges nothing.
 #   merge-watch.sh land  <branch> [--title T] [--description FILE] [--message FILE] [--all] [--anyway]
 #       the above where still needed; then wait until the estate is in sync, merge (squashed,
 #       pinned to the pushed commit), follow main's gate and the `deploy` fast-forward, and
@@ -27,7 +27,8 @@
 #   0 LANDED / GREEN   the awaited boxes applied it / the merge request's gate passed
 #   1 RED              a real failure: a gate, a box that rolled it back, a feed that froze
 #   2 REFUSED          a precondition is not met and the line names it. A branch behind main
-#                      is one: the rebase is the agent's to look at, and is never done here
+#                      that shares a file with what main gained is one, and so is a branch the
+#                      forge already holds: those rebases are the agent's to look at
 #   3 HELD             not now: the estate is not in sync, or the boxes are in quiet hours
 #   4 STALLED          a wait ran out and nothing can be said either way
 #   5 STAGED           a box staged it: a reboot is owed (docs/runbook-reboot-round.md)
@@ -42,16 +43,39 @@
 # sync whatever the scope (tools/estate-sync.sh): one change lands at a time, and a box that is
 # still applying the previous one ignores the next poke (modules/deploy-poke.nix, deploy-pull.nix).
 #
+# WHAT IT PUSHES. The forge merges only what sits on main's tip, and nearly every change redraws
+# the generated board on the task queue's page — so sessions that land side by side cost each
+# other a rebase by hand and a second gate ([[parallel-landings]]). Before a branch's first push
+# the tool therefore works out the commit to push:
+#   * On main's tip, with the board the tasks tool draws for it: the branch's own commit.
+#   * Behind main, sharing no path with what main gained: ONE commit on main's tip — main's tree
+#     with the branch's changed paths laid over it, no merge logic — under the landing's
+#     message, the branch's author kept. A rename is both its paths, a file where the other
+#     side has a directory is a shared path, and the result is measured against both sides
+#     before it is used.
+#   * Behind main and sharing a path: REFUSED at once, each path named with the merge request
+#     that brought main's side in.
+#   * The board is drawn into whatever is pushed, by the tasks tool the pushed tree pins:
+#     flake.lock's estate-lib rev, fetched with git and run with bash on a copy of docs/tasks.
+#     The page is compared without its board block, so the board is never a shared path. Where
+#     the board alone is off, it goes on top of the branch's commit as a commit of its own.
+# The session's branch, index and worktree are never written (Daniel): what is made lives in
+# git's object store and on the forge. So a later run knows the forge's commit by what it
+# holds — main's tip plus the branch's change, the board aside — and a branch the forge already
+# holds is never moved: when main moves under it, or the branch changes after a made commit
+# was pushed, the way on is a force-push, and that is the agent's.
+#
 # NO NIX. This runs on the admin stations, and an evaluation freezes nixsurfer
 # ([[merge-watch-no-eval]]): the tool starts no nix at all, and its self-test fails if it does.
 # What it used to evaluate, the gate has evaluated already — the boxes' systems above, and the
 # boxes' quiet hours, which are read as text where they are declared (modules/deploy-poke.nix)
-# and held to what msa2, nas and kopia evaluate to by the self-test's flake check.
+# and held to what msa2, nas and kopia evaluate to by the self-test's flake check. The board is
+# drawn the same way round: tools/tasks.sh finds the pinned tasks tool with nix, this fetches it.
 #
 # WHAT IT HOLDS TO. Each was paid for at least once; the stories are in the task's Log.
-#   * The commit that counts is the one PUSHED: the full sha of the local branch, never the
-#     checkout's HEAD and never a typed one. A verdict is taken only from a pipeline of that
-#     commit, while the merge request's head still is that commit.
+#   * The commit that counts is the one PUSHED, full length: the local branch's own or the one
+#     made from it (above), never the checkout's HEAD and never a typed one. A verdict is taken
+#     only from a pipeline of that commit, while the merge request's head still is that commit.
 #   * A source that could not be read is unread, and unread is never a verdict. The forge is a
 #     Pi and goes quiet for minutes; the hub restarts inside most landings.
 #   * A pipeline is judged by its jobs: a job that really failed is red at once, a job that may
@@ -63,7 +87,8 @@
 #   * No state of its own: every step asks the forge where things stand, so the same command
 #     run again continues the landing and never merges twice.
 #   * There is no way around the gate in here: no merge past a red pipeline, no push to
-#     `deploy`, no force-push, no rebase.
+#     `deploy`, no force-push — and no merge logic: a change is moved onto main only where the
+#     two share no path, and a board this tool did not draw is never pushed.
 #
 # CANNOT SEE: whether the change WORKS — `applied` is the box's word that it switched and passed
 # its health check, nothing more; forgebee's reconcile, wallbee's fetch and msa2's GitLab (the
@@ -99,8 +124,11 @@ HOST_BOUND=${MW_HOST_BOUND_S:-2400}     # … and late enough that its half-hour
 CREATE_PAUSE=${MW_CREATE_PAUSE_S:-2}    # between tries at opening a merge request
 EXCERPT=8                               # lines of a failed job's own output in the verdict
 
+PAGE=docs/tasks/README.md               # the task queue's page: its board block is generated, the rest is prose
+
 PROGRESS=0 ALL=0 ANYWAY=0 TITLE="" DESC_FILE="" MSG_FILE="" opts=""
 BRANCH="" P="" IID="" S="" MERGED_AT="" MERGE_SENT=0 note="" LOG=/dev/null
+OWN="" BASE="" BEHIND=0 PAGE_FROM=mine WANT="" C="" PUSH_NOTE="" TOOL_REV="" TOOL_WHY=""
 MAIN_TIP="" DEPLOY_TIP="" HTTP=000 PIPE="" PIPE_DONE="" FOLLOWED="" GATE_FROM=0
 SCOPE_TAKEN=0 SKIP_NOTE="" QUIET_FROM="" QUIET_UNTIL="" QUIET_NOTE="" POKE="" DRV="" PIPE_OF=""
 AWAIT=(msa2)
@@ -612,19 +640,268 @@ unwatched() { # consumers of this commit that no box's `applied` speaks for
     list "${out[@]}"
 }
 
+# ------------------------------------------------------------------ what gets pushed
+#
+# Everything here works in git's object store and on a scratch index under $RUN. The session's
+# worktree, its index and its branch are read and never written (Daniel, [[parallel-landings]]).
+
+ig() { GIT_INDEX_FILE=$RUN/push/index git "$@"; } # git, on the scratch index
+
+# page_sans_board <tree-ish> — the queue's page there with the lines of its board block left out,
+# as a blob id; `none` when it holds no such page. 1 = unread.
+page_sans_board() {
+    local line
+    line=$(git ls-tree "$1" -- "$PAGE" 2>>"$LOG") || return 1
+    if [ -z "$line" ]; then
+        echo none
+        return 0
+    fi
+    git cat-file blob "$1:$PAGE" 2>>"$LOG" \
+        | awk '/^<!-- BOARD:BEGIN/ { print; skip = 1; next } /^<!-- BOARD:END -->$/ { skip = 0 } !skip' \
+        | git hash-object --stdin 2>>"$LOG"
+}
+same_but_board() { # same_but_board <tree-ish> <tree-ish> — the same files in both, the page's board block aside?
+    local differ a b
+    differ=$(git -c core.quotePath=false diff-tree -r --no-renames --name-only "$1" "$2" 2>>"$LOG") || return 1
+    case $differ in
+        "") return 0 ;;
+        "$PAGE") a=$(page_sans_board "$1") && b=$(page_sans_board "$2") && [ "$a" = "$b" ] ;;
+        *) return 1 ;;
+    esac
+}
+
+# shared <base> <mine> <theirs> — the paths both sides changed since <base>, one a line, in
+# $RUN/push/shared; what each side changed is left beside it (mine, theirs). A rename is both its
+# paths, and a file on one side where the other has a directory is that file's path. The queue's
+# page is no shared path when one side changed nothing of it but the board block, which is drawn
+# and never merged: $PAGE_FROM then says whose page stands (mine | theirs). 1 = unread.
+shared() {
+    local base=$1 mine=$2 theirs=$3 d=$RUN/push b o m
+    PAGE_FROM=mine
+    git -c core.quotePath=false diff-tree -r --no-renames --name-only "$base" "$mine" 2>>"$LOG" | sort >"$d/mine" || return 1
+    git -c core.quotePath=false diff-tree -r --no-renames --name-only "$base" "$theirs" 2>>"$LOG" | sort >"$d/theirs" || return 1
+    {
+        comm -12 "$d/mine" "$d/theirs"
+        awk 'FNR == NR { a[$0] = 1; next } { b[$0] = 1 }
+             function above(p, other,    n, s, i, pre) {
+                 n = split(p, s, "/")
+                 pre = ""
+                 for (i = 1; i < n; i++) {
+                     pre = pre (i > 1 ? "/" : "") s[i]
+                     if (pre in other) print pre
+                 }
+             }
+             END { for (p in a) above(p, b); for (p in b) above(p, a) }' "$d/mine" "$d/theirs"
+    } | sort -u >"$d/shared" || return 1
+    if grep -qxF -- "$PAGE" "$d/shared"; then
+        b=$(page_sans_board "$base") && o=$(page_sans_board "$mine") && m=$(page_sans_board "$theirs") || return 1
+        if [ "$o" = "$b" ]; then
+            PAGE_FROM=theirs
+        elif [ "$m" != "$b" ]; then
+            return 0 # both changed it outside the board: it stays a shared path
+        fi
+        grep -vxF -- "$PAGE" "$d/shared" >"$d/shared.rest"
+        mv "$d/shared.rest" "$d/shared"
+    fi
+    return 0
+}
+
+# lay <onto> <base> <mine> — the scratch index becomes <onto>'s tree with the paths <mine> changed
+# since <base> laid over it: no merge logic, a path is one side's or the other's, whole. That is
+# only right for two sides that share no path, so the result is measured from both of them: it
+# must differ from <onto> in exactly the paths <mine> changed, and from <mine> in exactly the
+# paths <onto> gained — the queue's page aside, which has its own rule and is drawn again.
+# 1 = it did not come out so, or git could not do it.
+lay() {
+    local onto=$1 base=$2 mine=$3 d=$RUN/push meta path mode blob tree side
+    rm -f "$d/index"
+    ig read-tree "$onto" 2>>"$LOG" || return 1
+    git diff-tree -r --no-renames --raw -z "$base" "$mine" 2>>"$LOG" \
+        | while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
+            read -r _ mode _ blob _ <<<"$meta"
+            if [ "$path" = "$PAGE" ] && [ "$PAGE_FROM" = theirs ]; then continue; fi
+            printf '%s %s\t%s\0' "$mode" "$blob" "$path"
+        done | ig update-index -z --index-info 2>>"$LOG" || return 1
+    tree=$(ig write-tree 2>>"$LOG") || return 1
+    for side in "$mine $onto" "$onto $mine"; do
+        # what <side's first> changed since <base> is what the result must differ in from <side's second>
+        git -c core.quotePath=false diff-tree -r --no-renames --name-only "$base" "${side% *}" 2>>"$LOG" | grep -vxF -- "$PAGE" | sort >"$d/laid.want"
+        git -c core.quotePath=false diff-tree -r --no-renames --name-only "${side#* }" "$tree" 2>>"$LOG" | grep -vxF -- "$PAGE" | sort >"$d/laid.got"
+        if [ "$(<"$d/laid.want")" != "$(<"$d/laid.got")" ]; then
+            log "lay: ${mine:0:8} over ${onto:0:8} differs from ${side#* } in other paths than ${side% *} changed since ${base:0:8}: $(comm -3 "$d/laid.want" "$d/laid.got" | head -n 8 | tr '\n\t' '  ')"
+            return 1
+        fi
+    done
+}
+
+# tool_read — $RUN/push/tasks.sh becomes the tasks tool that the scratch index pins: the rev of
+# flake.lock's estate-lib node, fetched with git from where the lock says it lives and run with
+# bash, so nothing starts nix ([[merge-watch-no-eval]]). 0 read. 1 unread: its forge is not
+# answering. 2 it cannot be had, and $TOOL_WHY says why.
+tool_read() {
+    local d=$RUN/push lock pin type url rev
+    TOOL_WHY=""
+    if ! lock=$(ig cat-file blob :flake.lock 2>>"$LOG"); then
+        TOOL_WHY="flake.lock, which pins the tasks tool, is not in what would be pushed"
+        return 2
+    fi
+    mapfile -t pin < <(jq -r '(.nodes["estate-lib"].locked? // {}) | (.type // ""), (.url // ""), (.rev // "")' <<<"$lock" 2>>"$LOG")
+    type=${pin[0]-} url=${pin[1]-} rev=${pin[2]-}
+    if [ "$type" != git ] || ! [[ $rev =~ ^[0-9a-f]{40}$ ]]; then
+        TOOL_WHY="flake.lock names no git rev for estate-lib, where the tasks tool lives"
+        return 2
+    fi
+    if [ -z "$url" ]; then
+        TOOL_WHY="flake.lock does not say where estate-lib lives"
+        return 2
+    fi
+    TOOL_REV=$rev
+    rm -rf "$d/lib.git"
+    if ! git init -q --bare "$d/lib.git" >>"$LOG" 2>&1; then
+        TOOL_WHY="git could not make a scratch repository under $d"
+        return 2
+    fi
+    if ! GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$d/lib.git" fetch -q --depth=1 --no-tags "$url" "$rev" 2>"$d/fetch.err"; then
+        cat "$d/fetch.err" >>"$LOG"
+        rm -rf "$d/lib.git"
+        # the forge said no, in so many words; anything else is a forge that did not answer
+        if grep -qiE 'not our ref|not found|could not read Username|Authentication failed' "$d/fetch.err"; then
+            TOOL_WHY="estate-lib ${rev:0:8} cannot be had from $url ($(grep -iE 'not our ref|not found|could not read Username|Authentication failed' "$d/fetch.err" | head -n 1 | cut -c1-120))"
+            return 2
+        fi
+        return 1
+    fi
+    if ! git -C "$d/lib.git" cat-file blob "$rev:tasks/tasks.sh" >"$d/tasks.sh" 2>>"$LOG"; then
+        rm -rf "$d/lib.git"
+        TOOL_WHY="estate-lib ${rev:0:8} holds no tasks/tasks.sh"
+        return 2
+    fi
+    rm -rf "$d/lib.git"
+}
+
+# draw — the board of the scratch index, drawn by that tool on a copy of the index's docs/tasks
+# and put back into the index; $WANT is then the tree to push. The tool may change the board
+# block and nothing else. 2 = not drawn, and $TOOL_WHY says why.
+draw() {
+    local d=$RUN/push mode blob before after
+    rm -rf "$d/tree"
+    TOOL_WHY="git could not copy docs/tasks out for the tasks tool, or take the page back (the log has its words)"
+    mode=$(ig ls-files -s -- "$PAGE" 2>>"$LOG") || return 2
+    mode=${mode%% *}
+    if [ -z "$mode" ]; then
+        TOOL_WHY="$PAGE, which holds the board, is not in what would be pushed"
+        return 2
+    fi
+    before=$(ig write-tree 2>>"$LOG") && before=$(page_sans_board "$before") || return 2
+    ig ls-files -z -- docs/tasks 2>>"$LOG" | ig checkout-index -z --stdin --prefix="$d/tree/" 2>>"$LOG" || return 2
+    if ! (cd "$d/tree" && timeout 300 bash "$d/tasks.sh" board) >"$d/board.out" 2>&1; then
+        cat "$d/board.out" >>"$LOG"
+        TOOL_WHY="the tasks tool (estate-lib ${TOOL_REV:0:8}) did not draw the board: $(tail -n 1 "$d/board.out" | cut -c1-160)"
+        return 2
+    fi
+    blob=$(git hash-object -w --path="$PAGE" "$d/tree/$PAGE" 2>>"$LOG") || return 2
+    printf '%s %s\t%s\0' "$mode" "$blob" "$PAGE" | ig update-index -z --index-info 2>>"$LOG" || return 2
+    WANT=$(ig write-tree 2>>"$LOG") && after=$(page_sans_board "$WANT") || return 2
+    rm -rf "$d/tree"
+    if [ "$before" != "$after" ]; then
+        TOOL_WHY="the tasks tool (estate-lib ${TOOL_REV:0:8}) changed $PAGE outside its board block"
+        return 2
+    fi
+    TOOL_WHY=""
+}
+
+# what_to_push — $WANT: main's tip with the branch's change laid over it (the branch's own tree
+# when it is not behind), its board drawn. Refuses where it cannot be made; waits where the forge
+# does not answer.
+what_to_push() {
+    local rc
+    lay "$MAIN_TIP" "$BASE" "$OWN" \
+        || verdict 2 "REFUSED: $BRANCH's change could not be laid over main (${MAIN_TIP:0:8}) file by file — rebase it onto origin/main and run this again; nothing pushed, $(merged_note)"
+    while :; do
+        tool_read
+        rc=$?
+        [ "$rc" != 0 ] || break
+        [ "$rc" != 2 ] || verdict 2 "REFUSED: the board cannot be drawn — $TOOL_WHY; nothing pushed, $(merged_note)"
+        waiting "the forge is not answering (the tasks tool this change pins, estate-lib ${TOOL_REV:0:8})"
+        nap
+    done
+    draw || verdict 2 "REFUSED: the board cannot be drawn — $TOOL_WHY; nothing pushed, $(merged_note)"
+    say "the board is drawn (estate-lib ${TOOL_REV:0:8})"
+}
+made() { # made <parent> <message file> — $C: one commit of $WANT on <parent>, the branch's author kept
+    local a
+    mapfile -t a < <(git log -1 --format='%an%n%ae%n%ad' --date=raw "$OWN" 2>>"$LOG")
+    [ "${#a[@]}" = 3 ] || verdict 2 "REFUSED: the author of ${OWN:0:8} could not be read — nothing pushed, $(merged_note)"
+    C=$(GIT_AUTHOR_NAME=${a[0]} GIT_AUTHOR_EMAIL=${a[1]} GIT_AUTHOR_DATE=${a[2]} git commit-tree "$WANT" -p "$1" -F "$2" 2>>"$LOG") && [ -n "$C" ] \
+        || verdict 2 "REFUSED: git could not make the commit to push (the log has its words) — nothing pushed, $(merged_note)"
+}
+
 # ------------------------------------------------------------------ the steps
 
-main_moved() { # the branch is behind main: say what the agent needs to look at the rebase, and stop
-    local base behind="" both="" hint=""
+# Main moved under a branch the forge already holds. Moving that is a force-push, which is the
+# agent's and never done here (Daniel): say what the rebase needs, and stop.
+main_moved() {
+    local base behind="" why=""
     git fetch --quiet origin main >>"$LOG" 2>&1
     tips || true
     if [ -n "$MAIN_TIP" ] && base=$(git merge-base "$MAIN_TIP" "$P" 2>/dev/null); then
         behind=$(git rev-list --count "$base..$MAIN_TIP")
-        both=$(comm -12 <(git diff --name-only "$base" "$MAIN_TIP" | sort) <(git diff --name-only "$base" "$P" | sort) | head -n 8 | paste -sd' ' -)
-        case " $both " in *" docs/tasks/README.md "*) hint=" (docs/tasks/README.md holds the generated board: tools/tasks.sh board rewrites it)" ;; esac
+        if shared "$base" "$P" "$MAIN_TIP"; then
+            if [ -s "$RUN/push/shared" ]; then
+                why="both sides touch: $(head -n 8 "$RUN/push/shared" | paste -sd' ' -)"
+            else
+                why="the two share no file: a conflict can only be inside $PAGE's board block — take either side there, the board is drawn again here"
+            fi
+        fi
     fi
-    verdict 2 "REFUSED: main moved — $BRANCH is ${behind:-some} commit(s) behind main (${MAIN_TIP:0:8}); rebase it onto origin/main, push it and run this again — $(merged_note)" \
-        "${both:+both sides touch: $both$hint}"
+    verdict 2 "REFUSED: main moved — $BRANCH is ${behind:-some} commit(s) behind main (${MAIN_TIP:0:8}) and the forge already holds it; rebase it onto origin/main, force-push it and run this again — $(merged_note)" "$why"
+}
+declare -A CAME_WITH=()
+shared_refused() { # the branch is behind main and both changed a path: each is named with what brought main's side in
+    local ev=() path sha by n=0 total
+    total=$(wc -l <"$RUN/push/shared")
+    while IFS= read -r path; do
+        n=$((n + 1))
+        [ "$n" -le 8 ] || break
+        sha=$(git --literal-pathspecs log -1 --format=%H "$BASE..$MAIN_TIP" -- "$path" 2>>"$LOG")
+        by="a commit that could not be found"
+        if [ -n "$sha" ]; then
+            if [ -z "${CAME_WITH[$sha]-}" ]; then
+                CAME_WITH[$sha]="commit ${sha:0:8}"
+                if api "$RUN/push/by.json" "projects/$ENC/repository/commits/$sha/merge_requests"; then
+                    by=$(jq -r '[.[] | select(.state == "merged")][0].iid // empty' "$RUN/push/by.json")
+                    [ -z "$by" ] || CAME_WITH[$sha]="!$by"
+                fi
+            fi
+            by=${CAME_WITH[$sha]}
+        fi
+        ev+=("$path — main's side came in with $by")
+    done <"$RUN/push/shared"
+    [ "$total" -le 8 ] || ev+=("… and $((total - 8)) more")
+    verdict 2 "REFUSED: main moved — $BRANCH is $BEHIND commit(s) behind main (${MAIN_TIP:0:8}) and both changed $total file(s), so the rebase is the agent's to look at: rebase it onto origin/main and run this again — nothing pushed, $(merged_note)" "${ev[@]}"
+}
+
+# mine_merged — a rerun after the merge of a change this tool moved or drew a board for: the
+# merged request's head is then not the branch's own commit. It is this branch's all the same
+# when the commit that landed holds exactly what the branch gives on the main it landed on, the
+# board block aside. $IID when one does.
+mine_merged() {
+    local iid s onto base tree
+    while IFS=$'\t' read -r iid s; do
+        [ -n "$s" ] || continue
+        git merge-base --is-ancestor "$s" "$MAIN_TIP" 2>/dev/null || continue
+        onto=$(git rev-parse --verify --quiet "$s^") || continue
+        base=$(git merge-base "$onto" "$OWN" 2>/dev/null) || continue
+        shared "$base" "$OWN" "$onto" || continue
+        [ -s "$RUN/push/mine" ] && [ ! -s "$RUN/push/shared" ] || continue
+        lay "$onto" "$base" "$OWN" || continue
+        tree=$(ig write-tree 2>>"$LOG") || continue
+        same_but_board "$tree" "$s" || continue
+        IID=$iid
+        PUSH_NOTE="made from ${OWN:0:8} by an earlier run"
+        break
+    done < <(jq -r '.[] | [.iid, (.squash_commit_sha // .merge_commit_sha // .sha)] | @tsv' "$RUN/merged.json")
+    rm -f "$RUN/push/index"
 }
 
 find_mr() { # the open merge request of $BRANCH into main: $IID, empty when there is none
@@ -779,6 +1056,7 @@ landed() {
     for h in "${AWAIT[@]}"; do parts+=("$h applied (seen ${SEEN[$h]})"); done
     [ -z "$SKIP_NOTE" ] || parts+=("$SKIP_NOTE")
     [ -z "$QUIET_NOTE" ] || parts+=("$QUIET_NOTE")
+    [ -z "$PUSH_NOTE" ] || parts+=("the pushed commit was $PUSH_NOTE")
     notes=$(unwatched)
     [ -z "$notes" ] || parts+=("not watched: $notes")
     local out="" x
@@ -908,32 +1186,39 @@ if [ "$verb" = watch ]; then
     landing
 fi
 
-P=$(git rev-parse --verify --quiet "refs/heads/$BRANCH^{commit}") \
+OWN=$(git rev-parse --verify --quiet "refs/heads/$BRANCH^{commit}") \
     || verdict 2 "REFUSED: there is no local branch '$BRANCH' — nothing was done"
+mkdir -p "$RUN/push" 2>/dev/null || bad_args "cannot write under $RUN"
 
 # A rerun after the merge: the forge has deleted the branch, and pushing it again would bring it
-# back. So the first question is whether this very commit is already merged.
+# back. So the first question is whether this very change is already merged — as the branch's own
+# commit, or as the commit an earlier run made from it (mine_merged).
 must_read "merged merge requests" "$RUN/merged.json" \
     "projects/$ENC/merge_requests?source_branch=$(uri "$BRANCH")&target_branch=main&state=merged&order_by=updated_at&sort=desc&per_page=20"
-IID=$(jq -r --arg p "$P" '[.[] | select(.sha == $p)][0].iid // empty' "$RUN/merged.json")
-if [ -n "$IID" ]; then
-    must_read "the merge request" "$RUN/mr.json" "projects/$ENC/merge_requests/$IID"
-    S=$(mr '.squash_commit_sha // .merge_commit_sha // .sha')
-    [ "$verb" = land ] || verdict 2 "REFUSED: !$IID is already merged, as $S — 'watch $S' follows its landing"
-    MERGED_AT=$(mr '.merged_at // empty')
-    say "!$IID is already merged as ${S:0:8}: following its landing"
-    git fetch --quiet origin main >>"$LOG" 2>&1
-    landing
-fi
-
 need_tips
 git fetch --quiet origin main >>"$LOG" 2>&1
 git cat-file -e "$MAIN_TIP^{commit}" 2>/dev/null \
     || verdict 4 "STALLED: main's tip ${MAIN_TIP:0:8} could not be fetched from the forge — nothing was done"
-if git merge-base --is-ancestor "$P" "$MAIN_TIP"; then
-    verdict 2 "REFUSED: $BRANCH's commit ${P:0:8} is already on main, with no merge request of this branch to show for it — 'watch $P' follows it"
+IID=$(jq -r --arg p "$OWN" '[.[] | select(.sha == $p)][0].iid // empty' "$RUN/merged.json")
+[ -n "$IID" ] || mine_merged
+if [ -n "$IID" ]; then
+    must_read "the merge request" "$RUN/mr.json" "projects/$ENC/merge_requests/$IID"
+    P=$(mr '.sha')
+    S=$(mr '.squash_commit_sha // .merge_commit_sha // .sha')
+    [ "$verb" = land ] || verdict 2 "REFUSED: !$IID is already merged, as $S — 'watch $S' follows its landing"
+    MERGED_AT=$(mr '.merged_at // empty')
+    say "!$IID is already merged as ${S:0:8}: following its landing"
+    landing
 fi
-git merge-base --is-ancestor "$MAIN_TIP" "$P" || main_moved
+
+if git merge-base --is-ancestor "$OWN" "$MAIN_TIP"; then
+    verdict 2 "REFUSED: $BRANCH's commit ${OWN:0:8} is already on main, with no merge request of this branch to show for it — 'watch $OWN' follows it"
+fi
+BASE=$(git merge-base "$MAIN_TIP" "$OWN" 2>>"$LOG") \
+    || verdict 2 "REFUSED: $BRANCH and main (${MAIN_TIP:0:8}) share no history — nothing was done"
+[ "$BASE" = "$MAIN_TIP" ] || BEHIND=$(git rev-list --count "$BASE..$MAIN_TIP")
+shared "$BASE" "$OWN" "$MAIN_TIP" \
+    || verdict 2 "REFUSED: git could not compare $BRANCH with main here (the log has its words) — nothing was done"
 
 # The squash commit's message is the agent's to give. Left to the forge it is the merge
 # request's title and nothing else: the commits' bodies and trailers are gone for good, which is
@@ -943,10 +1228,10 @@ git merge-base --is-ancestor "$MAIN_TIP" "$P" || main_moved
 if [ "$verb" = land ]; then
     if [ -n "$MSG_FILE" ]; then
         cp "$MSG_FILE" "$RUN/squash.msg"
-    elif [ "$(git rev-list --count "$MAIN_TIP..$P")" = 1 ]; then
-        git cat-file commit "$P" | sed '1,/^$/d' >"$RUN/squash.msg"
+    elif [ "$(git rev-list --count "$MAIN_TIP..$OWN")" = 1 ]; then
+        git cat-file commit "$OWN" | sed '1,/^$/d' >"$RUN/squash.msg"
     else
-        verdict 2 "REFUSED: $BRANCH has $(git rev-list --count "$MAIN_TIP..$P") commits and no --message: squashed, they would land under the merge request's title alone, their bodies and trailers gone — give --message FILE; nothing pushed, nothing merged"
+        verdict 2 "REFUSED: $BRANCH has $(git rev-list --count "$MAIN_TIP..$OWN") commits and no --message: squashed, they would land under the merge request's title alone, their bodies and trailers gone — give --message FILE; nothing pushed, nothing merged"
     fi
 fi
 
@@ -955,7 +1240,7 @@ fi
 must_read "the project" "$RUN/project.json" "projects/$ENC"
 cfg=$(jq -r '.ci_config_path // empty' "$RUN/project.json")
 : "${cfg:=.gitlab-ci.yml}"
-if git diff --name-only "$MAIN_TIP" "$P" | grep -qxF -- "$cfg" && git show "$P:$cfg" >"$RUN/ci.yml" 2>>"$LOG"; then
+if grep -qxF -- "$cfg" "$RUN/push/mine" && git show "$OWN:$cfg" >"$RUN/ci.yml" 2>>"$LOG"; then
     jq -n --rawfile c "$RUN/ci.yml" '{content: $c}' >"$RUN/lint.req"
     must_read "the CI lint" "$RUN/lint.json" -X POST "projects/$ENC/ci/lint" -H 'Content-Type: application/json' --input "$RUN/lint.req"
     [ "$(jq -r '.valid' "$RUN/lint.json")" = true ] \
@@ -963,15 +1248,62 @@ if git diff --name-only "$MAIN_TIP" "$P" | grep -qxF -- "$cfg" && git show "$P:$
     say "$cfg passes the forge's CI lint"
 fi
 
+# WHAT IS PUSHED ($P). The branch's own commit when it sits on main's tip and carries the board
+# the tasks tool draws for it. Otherwise one commit made here: the branch's change laid over
+# main's tip when the branch is behind and shares no path with what main gained, or the board on
+# top of the branch's commit when only the board is off. Made before the first push only: a
+# commit the forge already holds is moved by a force-push, and that is the agent's.
 until remote=$(branch_tip); do waiting "the forge is not answering (the branch's tip)" && nap; done
+if [ -z "$remote" ] || { git cat-file -e "$remote^{commit}" 2>/dev/null && git merge-base --is-ancestor "$remote" "$OWN"; }; then
+    # the forge holds nothing of this branch, or a commit the branch has in its own history
+    if [ "$BEHIND" != 0 ]; then
+        P=$OWN
+        [ -z "$remote" ] || main_moved
+        [ ! -s "$RUN/push/shared" ] || shared_refused
+    fi
+    what_to_push
+    if [ "$BEHIND" != 0 ]; then
+        if [ -s "$RUN/squash.msg" ]; then
+            cp "$RUN/squash.msg" "$RUN/push/msg"
+        else
+            git cat-file commit "$OWN" | sed '1,/^$/d' >"$RUN/push/msg"
+        fi
+        made "$MAIN_TIP" "$RUN/push/msg"
+        P=$C PUSH_NOTE="made from ${OWN:0:8}, moved onto main ${MAIN_TIP:0:8} ($BEHIND commit(s) on)"
+        say "$BRANCH is $BEHIND commit(s) behind main (${MAIN_TIP:0:8}) and shares no file with them: ${OWN:0:8} is moved onto main as ${P:0:8}"
+    elif [ "$WANT" = "$(git rev-parse --verify --quiet "$OWN^{tree}")" ]; then
+        P=$OWN
+    else
+        printf 'tasks: the board, as the tasks tool draws it\n\nMade by tools/merge-watch.sh on top of %s, whose board was not what the tasks tool it\npins (estate-lib %s) draws. The merge squashes this into the change.\n' \
+            "${OWN:0:8}" "${TOOL_REV:0:8}" >"$RUN/push/board.msg"
+        made "$OWN" "$RUN/push/board.msg"
+        P=$C PUSH_NOTE="${OWN:0:8} with its board drawn on top"
+    fi
+else
+    # The forge holds a commit the branch does not have. It is this change all the same when it
+    # sits on main's tip and holds what the branch gives there, the board aside: an earlier run
+    # made it. Anything else is not this tool's to move.
+    git fetch --quiet origin "refs/heads/$BRANCH" >>"$LOG" 2>&1
+    git cat-file -e "$remote^{commit}" 2>/dev/null \
+        || verdict 4 "STALLED: the forge's tip of $BRANCH, ${remote:0:8}, could not be fetched — nothing was done"
+    P=$remote
+    git merge-base --is-ancestor "$MAIN_TIP" "$remote" || main_moved
+    if [ -s "$RUN/push/shared" ] || ! lay "$MAIN_TIP" "$BASE" "$OWN" || ! same_but_board "$(ig write-tree 2>>"$LOG")" "$remote"; then
+        verdict 2 "REFUSED: the forge holds $BRANCH at ${remote:0:8}, and that is not ${OWN:0:8} on main's tip — the branch changed after it was pushed, or someone else pushed it; rebase the branch onto origin/main, force-push it and run this again — $(merged_note)"
+    fi
+    PUSH_NOTE="made from ${OWN:0:8} by an earlier run"
+    say "the forge holds $BRANCH at ${P:0:8}: ${OWN:0:8} as an earlier run pushed it"
+fi
+rm -f "$RUN/push/index"
+
 if [ "$remote" != "$P" ]; then
-    if ! git push --quiet origin "refs/heads/$BRANCH:refs/heads/$BRANCH" >"$RUN/push.out" 2>&1; then
+    if ! git push --quiet origin "$P:refs/heads/$BRANCH" >"$RUN/push.out" 2>&1; then
         cat "$RUN/push.out" >>"$LOG"
         verdict 2 "REFUSED: the forge did not take the push of $BRANCH ($(grep -E 'rejected|error|fatal' "$RUN/push.out" | head -n 1 | cut -c1-140)) — nothing merged"
     fi
     until remote=$(branch_tip); do waiting "the forge is not answering (the branch's tip)" && nap; done
     [ "$remote" = "$P" ] || verdict 1 "RED: $BRANCH was pushed at ${P:0:8} and the forge's tip of it reads ${remote:0:8} — nothing merged"
-    say "pushed $BRANCH at ${P:0:8}"
+    say "pushed $BRANCH at ${P:0:8}${PUSH_NOTE:+ — $PUSH_NOTE}"
 fi
 
 find_mr
@@ -996,7 +1328,7 @@ until gate mr "$P"; do
     still_ours
 done
 say "!$IID's gate passed for ${P:0:8} (pipeline $PIPE)"
-[ "$verb" != mr ] || verdict 0 "GREEN: !$IID's gate passed for $P (pipeline $PIPE) — nothing merged"
+[ "$verb" != mr ] || verdict 0 "GREEN: !$IID's gate passed for $P (pipeline $PIPE) — nothing merged${PUSH_NOTE:+; the pushed commit is $PUSH_NOTE}"
 
 PIPE_DONE=""
 premerge

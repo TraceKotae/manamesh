@@ -1199,10 +1199,18 @@
         # evaluate them to, and the self-test is red unless the two agree — on one window
         # for all three, so a box that overrides its hours is red as well.
         #
-        # ⚠ The inputs are the four paths below and those hours, and nothing else, on
-        # purpose: the check is rebuilt only when the tool, the hint, the fixture or the
-        # module changes, so a prose-only landing does not pay its minutes
-        # (board-stats-agreement above copies the whole tree, and reruns on every commit).
+        # The board is the second thing held here. The tool draws the task board into what it
+        # pushes ([[merge-watch-owns-board]]), with the tasks tool the pushed commit pins — which
+        # it fetches from estate-lib with git, because tools/tasks.sh finds it with nix. So the
+        # self-test is handed that tool (MW_TASKS_TOOL, the estate-lib this flake pins) and one
+        # of its worlds pins it: the tool has to run on the copy merge-watch makes for it, draw
+        # inside the block merge-watch takes for the board, and what is pushed has to be what the
+        # same tool draws in a plain checkout. A pin that moves the tool's markers is red here.
+        #
+        # ⚠ The inputs are the four paths below, those hours and that one file, and nothing
+        # else, on purpose: the check is rebuilt only when the tool, the hint, the fixture, the
+        # module or the pinned tasks tool changes, so a prose-only landing does not pay its
+        # minutes (board-stats-agreement above copies the whole tree, and reruns on every commit).
         # The sandbox has no network, which is the second half of the proof: nothing in
         # the self-test can be reading the estate.
         merge-watch-selftest =
@@ -1218,7 +1226,9 @@
                                     pkgs.gnugrep pkgs.gawk pkgs.findutils
                                     pkgs.shellcheck ];
               # read by ci/merge-watch-fixture/run.sh: "3 6", or "3 6;4 7" when boxes differ
-              MW_QUIET_EVALUATED = pkgs.lib.concatStringsSep ";" quietHours; } ''
+              MW_QUIET_EVALUATED = pkgs.lib.concatStringsSep ";" quietHours;
+              # read by ci/merge-watch-fixture/run.sh: the tasks tool the estate pins
+              MW_TASKS_TOOL = "${estate-lib}/tasks/tasks.sh"; } ''
             mkdir -p tree/tools tree/ci tree/modules
             cp ${./tools/merge-watch.sh} tree/tools/merge-watch.sh
             cp ${./tools/estate-sync.sh} tree/tools/estate-sync.sh
@@ -1227,11 +1237,16 @@
             chmod -R u+w tree
             shellcheck tree/tools/merge-watch.sh tree/tools/estate-sync.sh \
               tree/ci/merge-watch-fixture/run.sh tree/ci/merge-watch-fixture/glab \
-              tree/ci/merge-watch-fixture/curl tree/ci/merge-watch-fixture/nix
+              tree/ci/merge-watch-fixture/curl tree/ci/merge-watch-fixture/nix \
+              tree/ci/merge-watch-fixture/tasks
             # without the evaluated hours the self-test passes and says "not compared": here
             # that is a comparison that could not look, so it is refused before it runs
             test -n "$MW_QUIET_EVALUATED" \
               || { echo "merge-watch-selftest: the boxes' evaluated quiet hours did not reach this build"; exit 1; }
+            # the same for the board: without the pinned tasks tool the self-test draws with
+            # its stand-in and says so, which here would be an agreement nobody checked
+            test -r "$MW_TASKS_TOOL" \
+              || { echo "merge-watch-selftest: the pinned tasks tool did not reach this build ($MW_TASKS_TOOL)"; exit 1; }
             HOME=$TMPDIR bash tree/tools/merge-watch.sh --self-test
             touch $out
           '';

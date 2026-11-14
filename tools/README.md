@@ -27,6 +27,10 @@ manual`; what is manamesh's own is in `docs/tasks/README.md`.
   the pinned copy's manual, so what it says is what this repo's tool enforces.
 - **Cannot see:** whether anything is landing — task state is file state. `list --live`,
   and `lint` outside CI, append the `estate-sync.sh` hint for that.
+- **The board that lands is `merge-watch.sh`'s.** `board` rewrites the block in your checkout,
+  so you can look at it and keep `lint` clean while you work; whatever `merge-watch.sh` pushes
+  carries the board drawn again from its own task files, so a board you left stale, or drew
+  before another change landed, does no harm.
 - **Runs in the gate:** `tasks-lint`, on every pipeline, whose log names the copy it ran. A
   flake check also compares the wall's board page with the pinned copy's `list`, so the two
   cannot quietly disagree.
@@ -37,11 +41,12 @@ manual`; what is manamesh's own is in `docs/tasks/README.md`.
 
 ### `tools/merge-watch.sh` — land a change and say how it ended
 
-One command takes a committed branch to "the boxes say they applied it": it pushes the
-branch, opens the merge request, follows its gate, waits for the estate to be in sync,
-merges, follows main's gate and the `deploy` fast-forward, and waits for the boxes. It
-replaces the watcher every session used to write by hand. It prints one verdict and
-nothing else, so run it in the background and read the line it ends on.
+One command takes a committed branch to "the boxes say they applied it": it moves the
+change on top of main where that needs no looking at, draws the task board, pushes, opens
+the merge request, follows its gate, waits for the estate to be in sync, merges, follows
+main's gate and the `deploy` fast-forward, and waits for the boxes. It replaces the watcher
+every session used to write by hand. It prints one verdict and nothing else, so run it in
+the background and read the line it ends on.
 
 - **Run:** `tools/merge-watch.sh land <branch> --title "…" [--description FILE]
   [--message FILE]`. `--message` is the squash commit's message: a branch of one commit
@@ -56,9 +61,21 @@ nothing else, so run it in the background and read the line it ends on.
   that is what `UNFINISHED` asks for.
 - **Answers:** the last line on stdout is the verdict and the exit code is its class —
   `LANDED` or `GREEN` 0, `RED` 1, `REFUSED` 2, `HELD` 3, `STALLED` 4, `STAGED` 5,
-  `UNFINISHED` 6 — and every line says whether the merge happened. Evidence, when there
-  is any, is printed above the verdict; the rest of what it read is in the log the line
-  names, under `~/.local/state/merge-watch/`. `--progress` shows each step on stderr.
+  `UNFINISHED` 6 — and every line says whether the merge happened, and which of your
+  commits the pushed one was made from when it is not your branch's own. Evidence, when
+  there is any, is printed above the verdict; the rest of what it read is in the log the
+  line names, under `~/.local/state/merge-watch/`. `--progress` shows each step on stderr.
+- **What it pushes:** the forge merges only what sits on top of the latest main, so before
+  a branch's first push the tool works out the commit to push. A branch on main's tip is
+  pushed as it is. A branch behind main is moved there when the two changed no file in
+  common: the tool makes one commit on main's tip — main's files with the branch's changed
+  files laid over them, no merging inside a file — under the landing's message, with the
+  branch's author, and pushes that. Either way the task board in what is pushed is drawn
+  again, by the tasks tool that commit pins, fetched from estate-lib with git and run on a
+  copy of `docs/tasks/`; where the board alone was off, it goes on top as a commit of its
+  own, which the merge squashes into the change. **Your branch, its index and your files
+  are never touched** (Daniel): the commit it makes lives in git's object store and on the
+  forge. A first push costs one draw of the board, 17–18 s on nixmain on 2026-11-14.
 - **Which boxes:** msa2 always; nas and kopia only when the change gives them a different
   system than the one they run. It reads that off the gate: `flake-check`'s log names each
   box's system on every pipeline, and the tool compares the change's pipeline with the
@@ -72,15 +89,25 @@ nothing else, so run it in the background and read the line it ends on.
   quiet hours it reads as text, the two defaults in
   [`modules/deploy-poke.nix`](../modules/deploy-poke.nix), and it answers `HELD` instead
   of merging inside them.
-- **Refuses, and never does itself:** a branch that is behind main — the line says how
-  far, and which files both sides touch; the rebase is the agent's to look at — a gate
-  config that fails the forge's lint, a merge past a red pipeline, a push to `deploy`, a
-  force-push.
+- **Refuses, and never does itself:** a rebase that needs looking at, and any force-push.
+  A branch behind main that changed a file main also changed is refused before anything is
+  pushed, each file named with the merge request that brought main's side in. A rename
+  counts as both its names, a file where the other side has a directory counts, and the
+  queue's page counts only outside its board block. A branch the forge already holds is
+  never moved: when main moves under it after the push, or when you change your branch
+  after a commit made from it was pushed, the line says so and the way on is yours —
+  rebase onto `origin/main`, force-push, run it again. In that rebase a conflict inside the
+  board block can be taken from either side, since the board is drawn again. Also refused:
+  a board it could not draw (the pinned tasks tool cannot be had, or fails), a gate config
+  that fails the forge's lint, a merge past a red pipeline, a push to `deploy`.
 - **Reads:** the forge through `glab api` and `git ls-remote origin` — `flake-check`'s
-  log of two pipelines among it — the hub's `/api/host`, the `deploy_<box>` rows through
+  log of two pipelines among it — estate-lib at the rev `flake.lock` pins, with `git fetch`,
+  for the tasks tool; the hub's `/api/host`, the `deploy_<box>` rows through
   `status.manamesh.org`, and the forge's poke delivery log when a box is late.
 - **Cannot see:** whether the change works — `applied` is the box's word that it switched
-  and passed its health check, nothing more. forgebee's reconcile (the mesh's Terraform),
+  and passed its health check, nothing more. Whether two changes that share no file still
+  fit together: that is the gate's to say, and it runs on the commit that was pushed.
+  forgebee's reconcile (the mesh's Terraform),
   wallbee's fetch (Gatus's config and secrets) and msa2's GitLab: the verdict says "not watched" when
   the change touches what they read. Any CI file but the
   forge gate's own, which is the only one it lints. The box repos, which it refuses.
@@ -89,7 +116,10 @@ nothing else, so run it in the background and read the line it ends on.
   ([`ci/merge-watch-fixture/`](../ci/merge-watch-fixture/run.sh)), beside a `nix` that
   fails the run if anything calls it — and shellcheck over it and `estate-sync.sh`. The
   same check holds the quiet hours the tool reads to the ones msa2, nas and kopia
-  evaluate to. It is rebuilt only when one of those changes.
+  evaluate to, and the board the tool pushes to the one the pinned tasks tool draws in a
+  plain checkout. It is rebuilt only when one of those changes. At a workstation,
+  `--self-test` draws its boards with a stand-in and says so on its last line;
+  `MW_TASKS_TOOL=/path/to/estate-lib/tasks/tasks.sh` hands it the real one.
 - Plain bash with `git`, `glab`, `jq` and `curl`.
 
 ### `tools/estate-sync.sh` — has the estate caught up with the repo?
