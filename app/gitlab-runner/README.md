@@ -63,9 +63,11 @@ serialization note; the edgewalk lane since 2026-07-15, the nixci-gate lane sinc
     cache.nixos.org and GitHub it reaches over WAN NAT, as every lane does.
   - **No `/nix` volume**: a job starts on an empty store and fills it from the cache on this box —
     25 s for nixci's gate, its first job here, 68 paths from the cache and none from cache.nixos.org
-    (2026-11-14). Whether the lane keeps one is Daniel's call on that number (ADR-0102's amendment).
+    (2026-11-14), and on that number the lane keeps none (Daniel; ADR-0102's amendment).
   - **When the cache is away** the job's nix is cut off at the forwarder, tries again and then
-    fetches from cache.nixos.org: the gate is slower, never red for it.
+    fetches from cache.nixos.org: the gate is slower, never red for it. Not fired yet on this lane —
+    firing it means stopping harmonia for a minute; the boxes' own fall-through is fired
+    (`docs/runbook-nixcache.md`).
   - **Reading it:** a job's log says where each path came from — `copying path '…' from
     'http://nixcache:5000'`. From the lane's seat, by hand on msa2:
     `docker run --rm --network manamesh-gate forge-gate:nixci-gate nix --extra-experimental-features nix-command store info --store http://nixcache:5000`;

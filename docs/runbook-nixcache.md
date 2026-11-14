@@ -53,7 +53,8 @@ Which gates, the same day — every lane a gate of the estate runs on:
   pod's forwarder carries it to harmonia over the mesh and admits that network alone. The cache's
   door does not stand on the CI street, where every job of msa2's GitLab runs
   (`app/gitlab-runner/README.md`, «nixci-gate»; ADR-0102's amendment of 2026-11-14). It keeps no
-  `/nix` volume: its first job filled an empty store from the cache in 25 s (2026-11-14).
+  `/nix` volume, by Daniel's call on that number: its first job filled an empty store from the
+  cache in 25 s (2026-11-14).
 
 A gate's verdict never rests on a build of msa2's: a job trusts cache.nixos.org's key alone, the
 only key the gate image is written with.

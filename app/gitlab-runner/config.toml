@@ -190,7 +190,8 @@ check_interval = 3
     # Only the lane's own image: a job that names another is refused by name at preparation.
     allowed_images = ["forge-gate:nixci-gate"]
     allowed_pull_policies = ["never"]
-    # No /nix volume: a job starts on an empty store and fills it from the cache on this box.
-    # Whether the lane keeps one is Daniel's call on the first cold run's time (ADR-0102's amendment).
+    # No /nix volume, by Daniel's call of 2026-11-14 on the first cold run's time (ADR-0102's
+    # amendment): a job starts on an empty store and fills it from the cache on this box — 25 s for
+    # nixci's gate, 68 paths from the cache and none from cache.nixos.org.
     cpus = "8"
     memory = "8g"

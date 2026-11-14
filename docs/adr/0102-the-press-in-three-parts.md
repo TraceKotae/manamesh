@@ -261,12 +261,13 @@ left unproven.
 - **forgebee's gate lane shares the forge lane's volume.** "Every gate lane keeps a `/nix` volume"
   asked one of nixci's `forgepi-gate` lane, which had none. It mounts `forge-gate-nix` with the
   forge lane — one volume and one collector, not a second of each. Daniel: *"3. agree."*
-- **Whether msa2's lane keeps a volume is not decided.** harmonia is on the same box as that lane,
-  so an empty store fills at local speed. The lane is built without a volume, and Daniel decides on
-  the first cold run's time (*"4. ok"*): until then this is a stated departure from "every gate
-  lane keeps a `/nix` volume". The first cold run, nixci's own gate on 2026-11-14: 25.0 s, 68 paths
-  from the cache and none from cache.nixos.org — against 47.7 s the same evening on the untagged
-  lane, and two 30-minute timeouts on 2026-11-10.
+- **msa2's lane keeps no volume.** Decision 2 said "every gate lane keeps a `/nix` volume beside
+  harmonia"; for the lane on harmonia's own box Daniel decided on its first cold run's time
+  (*"4. ok"*, then, on the number: *"ok, no nix volume."*). That run, nixci's own gate on 2026-11-14: 25.0 s
+  on an empty store, 68 paths from the cache and none from cache.nixos.org — against 47.7 s the same
+  evening on the untagged lane, and two 30-minute timeouts on 2026-11-10. nixci's two lanes keep
+  their one volume; a lane that fills from the cache on its own box needs none, and has no collector
+  to run and no store a job could leave something in for the next.
 - **"No new trust" is held by the build.** estate-lib's `nix-cache.nix` is what a box imports; it
   refuses a system that trusts a second key, stops checking signatures or names the cache with
   `trusted=`, and the gate image is written with cache.nixos.org's key alone. A box that means to
