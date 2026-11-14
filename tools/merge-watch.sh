@@ -7,22 +7,29 @@
 # is the one copy. A run takes a committed branch as far as it can and prints ONE verdict.
 #
 #   merge-watch.sh mr    <branch> --title T [--description FILE]
-#       push the branch — as it is, or as the one commit made from it (WHAT IT PUSHES) — open
-#       its merge request (or find it), follow the gate for the pushed commit. Merges nothing.
+#       wait for the turn (THE TURN), push the branch — as it is, or as the one commit made from
+#       it (WHAT IT PUSHES) — open its merge request (or find it), follow the gate for the pushed
+#       commit. Merges nothing.
 #   merge-watch.sh land  <branch> [--title T] [--description FILE] [--message FILE] [--all] [--anyway]
 #       the above where still needed; then wait until the estate is in sync, merge (squashed,
 #       pinned to the pushed commit), follow main's gate and the `deploy` fast-forward, and
 #       wait for the boxes to say they applied it. --message is the squash commit's message: a
 #       branch of one commit keeps its own without it, a branch of several is refused without it.
 #   merge-watch.sh watch <full sha> [--all]
-#       the part after the merge, for a commit that is already on main.
+#       the part after the merge, for a commit that is already on main. It takes no turn.
 #   merge-watch.sh --self-test
 #       every ending below, fired once against a stand-in forge (ci/merge-watch-fixture/).
-#   common: --ceiling SECONDS (default 1500), --progress (each step on stderr as it happens)
+#   common: --ceiling SECONDS (default 3000, counted outside the turn), --progress (each step on
+#       stderr as it happens)
 #
 # OUTPUT. stdout is the verdict and nothing else, the verdict line LAST: one line when it lands,
 # a few lines of evidence above it when it does not. No heartbeat and no per-poll line, so a
 # background run wakes its caller once. What it read on the way is in the log the line names.
+# It reads every 10 s and says far less ([[parallel-landings]], Daniel's six points): a line in
+# the log, and on --progress's stderr, when what it waits on changes in kind — a phase, or whom
+# it waits for — never because a count moved or time passed; one quiet line after five minutes
+# with nothing new; the same log line twice in a row is written once and counted; and a wait for
+# the turn is said once, in the verdict ("waited 14 min for the turn, behind !1597").
 # The exit code is the verdict's class, and every line says whether the merge happened:
 #   0 LANDED / GREEN   the awaited boxes applied it / the merge request's gate passed
 #   1 RED              a real failure: a gate, a box that rolled it back, a feed that froze
@@ -33,6 +40,26 @@
 #   4 STALLED          a wait ran out and nothing can be said either way
 #   5 STAGED           a box staged it: a reboot is owed (docs/runbook-reboot-round.md)
 #   6 UNFINISHED       the run's own ceiling: nothing is wrong, run the same command again
+#
+# THE TURN. The forge merges only what sits on main's tip, so of two gates that run together the
+# first to merge makes the other worthless. So landings take turns, one gate at a time (Daniel,
+# [[merge-watch-takes-turns]]): a run opens no merge request — it pushes nothing, even — while
+# another change is in flight, and holds the turn from then until main's gate for its own merge
+# has finished; the boxes are awaited after it. In flight, as the forge shows it, which covers the
+# other admin station, a hand merge and the press: another open merge request into main whose
+# gate runs or is about to start; another green one that can merge, until CALM seconds have
+# passed with no pipeline running and the estate in sync — a merge waits for the estate, so the
+# 30 s count from there; and main's tip without a finished pipeline. A run's own merge request
+# never counts against it, and a red main frees the turn, so the fix for it can have its gate.
+# On this station the turn is also the kernel's: `flock` on merge-watch.turn.lock in
+# $XDG_RUNTIME_DIR (/tmp/merge-watch-<uid>.turn.lock without it), freed when the run ends however
+# it ends, so runs side by side cannot both see the forge free. A waiting run never holds it while it waits on the
+# forge: a run cut off in its turn and run again is never locked out by one queued behind it.
+# merge-watch.turn beside it is one line, the holder and its phase — a glance at who has the turn.
+# The ceiling counts the wait for the turn and the boxes after it, and stops while the run holds
+# the turn — save a forge that does not answer, so a run cannot hang inside its turn (Daniel).
+# What is pushed is worked out before the wait, so a branch that cannot be moved is refused at
+# once, and again after it when main moved meanwhile.
 #
 # WHICH BOXES. msa2 is always awaited. nas and kopia are awaited only when this commit gives
 # them a different system than the one they run — and that is read off the gate, never worked
@@ -76,8 +103,8 @@
 #   * The commit that counts is the one PUSHED, full length: the local branch's own or the one
 #     made from it (above), never the checkout's HEAD and never a typed one. A verdict is taken
 #     only from a pipeline of that commit, while the merge request's head still is that commit.
-#   * A source that could not be read is unread, and unread is never a verdict. The forge is a
-#     Pi and goes quiet for minutes; the hub restarts inside most landings.
+#   * A source that could not be read is unread, and unread is never a verdict. The forge can go
+#     quiet for minutes; the hub restarts inside most landings.
 #   * A pipeline is judged by its jobs: a job that really failed is red at once, a job that may
 #     fail or that the runner lost is not, and a pipeline main has moved past is followed into
 #     the one that buried it (the press's rules, hosts/msa2/update-press/update-press.py).
@@ -85,17 +112,21 @@
 #     it: both move on.
 #   * A box's red counts when it is newer than the merge and names this commit.
 #   * No state of its own: every step asks the forge where things stand, so the same command
-#     run again continues the landing and never merges twice.
+#     run again continues the landing and never merges twice. The turn's lock is the kernel's
+#     and goes with the run; its label is read only for a waiting run's line, never as a fact.
 #   * There is no way around the gate in here: no merge past a red pipeline, no push to
 #     `deploy`, no force-push — and no merge logic: a change is moved onto main only where the
 #     two share no path, and a board this tool did not draw is never pushed.
 #
 # CANNOT SEE: whether the change WORKS — `applied` is the box's word that it switched and passed
 # its health check, nothing more; forgebee's reconcile, wallbee's fetch and msa2's GitLab (the
-# verdict names them when the change touches what they read); the box repos.
+# verdict names them when the change touches what they read); the box repos. For the turn: a run
+# on another station, or under another $XDG_RUNTIME_DIR, in the seconds between its read of the
+# forge and its merge request's gate showing there; estate-lib's merge requests; and the press
+# and a hand merge take no turn — this waits for them, never they for it.
 #
 # Test seams (the fixture sets them; a normal run sets none): MW_ORIGIN_URL, HUB_API, MW_GATUS,
-# MW_STATE_DIR, MW_HOUR_UTC, and the MW_*_S bounds below.
+# MW_STATE_DIR, MW_HOUR_UTC, and the MW_*_S bounds below; XDG_RUNTIME_DIR places the turn's lock.
 set -uo pipefail
 export LC_ALL=C
 
@@ -111,7 +142,12 @@ ENC=${PROJECT//\//%2F}
 
 # Bounds, in seconds. A bound ends a WAIT; it is never how a failure is found.
 POLL=${MW_POLL_S:-10}
-CEILING=${MW_CEILING_S:-1500}           # the run itself — under the 30 min a harness watcher gets
+# The run itself, counted outside its turn (THE TURN): 50 min, Daniel's call of 2026-11-14. It
+# was 25, to stay under a harness watcher's 30 — but a background command there lived 31 min on
+# nixmain the same day (21:14:26Z to 21:45:26Z), and the first run past that is the next reading.
+CEILING=${MW_CEILING_S:-3000}
+CALM=${MW_CALM_S:-30}                   # a green merge request keeps the turn: no pipeline running and the estate in sync this long
+QUIET_LINE=${MW_QUIET_LINE_S:-300}      # one line after this long with nothing new
 HEAD_BOUND=${MW_HEAD_BOUND_S:-120}      # the merge request shows the pushed commit as its head
 NOPIPE_BOUND=${MW_NOPIPE_BOUND_S:-300}  # the forge has made a pipeline for the commit
 RUNNER_BOUND=${MW_RUNNER_BOUND_S:-1800} # a job of that pipeline has started (the press's stall)
@@ -131,6 +167,9 @@ BRANCH="" P="" IID="" S="" MERGED_AT="" MERGE_SENT=0 note="" LOG=/dev/null
 OWN="" BASE="" BEHIND=0 PAGE_FROM=mine WANT="" C="" PUSH_NOTE="" TOOL_REV="" TOOL_WHY=""
 MAIN_TIP="" DEPLOY_TIP="" HTTP=000 PIPE="" PIPE_DONE="" FOLLOWED="" GATE_FROM=0
 SCOPE_TAKEN=0 SKIP_NOTE="" QUIET_FROM="" QUIET_UNTIL="" QUIET_NOTE="" POKE="" DRV="" PIPE_OF=""
+DETAIL="" DARK=0 SPENT=0 MARK=0 NOTE_SINCE=0 LAST_LINE=0 LAST_LOGGED="" REPEATS=0 REPEAT_AT=""
+TURN_FD="" TURN_LOCK="" TURN_LABEL="" TURN_HELD=0 TURN_T0=0 TURN_WAITED="" WAIT_T0=0 WAITED_FOR=()
+INFLIGHT="" CALM_SINCE=0 TIP_SEEN="" TIP_SEEN_AT=0 PLANNED_ON="" remote=""
 AWAIT=(msa2)
 
 usage() {
@@ -200,7 +239,7 @@ else
     case $BRANCH in main | deploy) bad_args "'$BRANCH' is not a branch to land" ;; esac
     git -C "$ROOT" check-ref-format --branch "$BRANCH" >/dev/null 2>&1 || bad_args "'$BRANCH' is not a branch name"
 fi
-for t in git glab jq curl timeout; do
+for t in git glab jq curl timeout flock; do
     command -v "$t" >/dev/null 2>&1 || bad_args "$t is not on PATH"
 done
 if [ -n "$DESC_FILE" ]; then
@@ -222,19 +261,43 @@ mkdir -p "$RUN" 2>/dev/null || bad_args "cannot write under $STATE"
 LOG=$RUN/log
 find "$STATE" -mindepth 1 -maxdepth 1 -type d -mtime +14 -exec rm -rf {} + 2>/dev/null
 START=$(date +%s)
+MARK=$START
 
 # ------------------------------------------------------------------ saying things
 
-log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >>"$LOG"; }
+log() { # a line in the run's log; the same line again is counted, and said once when another comes
+    local now
+    now=$(date -u +%FT%TZ)
+    if [ "$*" = "$LAST_LOGGED" ]; then
+        REPEATS=$((REPEATS + 1)) REPEAT_AT=$now
+        return 0
+    fi
+    if [ "$REPEATS" != 0 ]; then
+        printf '%s … the line above, %s more time(s)\n' "$REPEAT_AT" "$REPEATS" >>"$LOG"
+        REPEATS=0
+    fi
+    LAST_LOGGED=$*
+    printf '%s %s\n' "$now" "$*" >>"$LOG"
+}
 say() { # a step: always in the log, on stderr only when asked
     log "$*"
+    LAST_LINE=$(date +%s)
     if [ "$PROGRESS" = 1 ]; then printf '%s %s\n' "$(date -u +%H:%M:%SZ)" "$*" >&2; fi
 }
-waiting() { # what the run is waiting on: said when it changes, and kept for the ceiling's line
+waiting() { # waiting <what> [<detail>] — said when what the run waits on changes in kind, never
+    # because a count moved or time passed; the detail is kept for the ceiling's line and the quiet one
+    DARK=0 DETAIL=${2-}
     if [ "$1" != "$note" ]; then
-        note=$1
+        note=$1 NOTE_SINCE=$(date +%s)
         say "… $1"
     fi
+}
+unanswered() { # unanswered <what> — the forge did not answer: the one wait the ceiling counts inside the turn
+    waiting "the forge is not answering ($1)"
+    DARK=1
+}
+dur() { # a span of seconds, as one says it
+    if [ "$1" -lt 120 ]; then echo "$1 s"; else echo "$(($1 / 60)) min"; fi
 }
 list() { # its arguments, comma-separated
     local out="" x
@@ -250,9 +313,18 @@ merged_note() {
         echo "nothing merged"
     fi
 }
+waited_note() { # what the run waited for its turn, once it waited behind someone
+    local s
+    [ "${#WAITED_FOR[@]}" -gt 0 ] || return 0
+    s=${TURN_WAITED:-$(($(date +%s) - WAIT_T0))}
+    echo "waited $(dur "$s") for the turn, behind $(list "${WAITED_FOR[@]}")"
+}
 verdict() { # verdict <exit code> <the line> [evidence…] — evidence first, the verdict LAST
-    local rc=$1 line=$2 e l
+    local rc=$1 line=$2 e l w
     shift 2
+    # the wait for the turn is said once, in the verdict (Daniel's fourth point)
+    w=$(waited_note)
+    if [ -n "$w" ] && [[ $line != *"for the turn"* ]]; then line="$line; $w"; fi
     for e in "$@"; do
         [ -n "$e" ] || continue
         while IFS= read -r l; do
@@ -260,14 +332,24 @@ verdict() { # verdict <exit code> <the line> [evidence…] — evidence first, t
             log "  $l"
         done <<<"$e"
     done
+    turn_release "the run ended, exit $rc"
     [ "$rc" = 0 ] || line="$line (log: $LOG)"
     log "exit $rc: $line"
     printf '%s\n' "$line"
     exit "$rc"
 }
-nap() { # between two reads; the run's ceiling is checked here and nowhere else
-    if [ $(($(date +%s) - START)) -ge "$CEILING" ]; then
-        verdict 6 "UNFINISHED: ${note:-still working} — $(merged_note); the run's ${CEILING}s are up, run the same command again"
+nap() { # between two reads: the run's ceiling is counted here and nowhere else, and the quiet line said
+    local now dt
+    now=$(date +%s)
+    dt=$((now - MARK)) MARK=$now
+    # The ceiling counts the wait for the turn and the boxes after it, and stops while the run
+    # holds the turn — save a forge that does not answer, so a run cannot hang inside its turn.
+    if [ "$TURN_HELD" != 1 ] || [ "$DARK" = 1 ]; then SPENT=$((SPENT + dt)); fi
+    if [ "$SPENT" -ge "$CEILING" ]; then
+        verdict 6 "UNFINISHED: ${note:-still working}${DETAIL:+ ($DETAIL)} — $(merged_note); the run's ${CEILING}s are up, run the same command again"
+    fi
+    if [ -n "$note" ] && [ $((now - LAST_LINE)) -ge "$QUIET_LINE" ]; then
+        say "… still: ${note}${DETAIL:+ ($DETAIL)}, for $(dur $((now - NOTE_SINCE)))"
     fi
     sleep "$POLL"
 }
@@ -309,7 +391,7 @@ read_forge() { # read_forge <what, for the waiting line> <out> <api arguments…
         api "$@"
         rc=$?
         [ "$rc" = 1 ] || return "$rc"
-        waiting "the forge is not answering ($what)"
+        unanswered "$what"
         nap
     done
 }
@@ -326,7 +408,7 @@ tips() { # the forge's main and deploy tips, full length; 1 = unread
     DEPLOY_TIP=$(awk '$2 == "refs/heads/deploy" { print $1 }' <<<"$refs")
     [ -n "$MAIN_TIP" ] && [ -n "$DEPLOY_TIP" ]
 }
-need_tips() { until tips; do waiting "the forge is not answering (main's and deploy's tips)" && nap; done; }
+need_tips() { until tips; do unanswered "main's and deploy's tips" && nap; done; }
 branch_tip() { # the forge's tip of $BRANCH, nothing when it has no such branch; 1 = unread
     local refs
     refs=$(timeout 30 git ls-remote origin "refs/heads/$BRANCH" 2>>"$LOG") || return 1
@@ -398,12 +480,12 @@ gate() {
     FOLLOWED=""
     if [ "$kind" = mr ]; then
         api "$RUN/pipes.json" "projects/$ENC/merge_requests/$IID/pipelines?per_page=50" \
-            || { waiting "the forge is not answering (the merge request's pipelines)" && return 1; }
+            || { unanswered "the merge request's pipelines" && return 1; }
         id=$(jq -r --arg s "$sha" '[.[] | select(.sha == $s)][0].id // empty' "$RUN/pipes.json")
     else
         # push pipelines only: main also carries pipelines that someone started by hand
         api "$RUN/pipes.json" "projects/$ENC/pipelines?ref=main&sha=$sha&source=push&per_page=5" \
-            || { waiting "the forge is not answering (main's pipelines)" && return 1; }
+            || { unanswered "main's pipelines" && return 1; }
         id=$(jq -r '.[0].id // empty' "$RUN/pipes.json")
         status=$(jq -r '.[0].status // empty' "$RUN/pipes.json")
         # Main moved on top: the newer pipeline carries this commit too, and the one it buried
@@ -425,9 +507,9 @@ gate() {
         return 1
     fi
     api "$RUN/pipe.json" "projects/$ENC/pipelines/$id" \
-        || { waiting "the forge is not answering (pipeline $id)" && return 1; }
+        || { unanswered "pipeline $id" && return 1; }
     api "$RUN/jobs.json" "projects/$ENC/pipelines/$id/jobs?per_page=100" \
-        || { waiting "the forge is not answering (pipeline $id's jobs)" && return 1; }
+        || { unanswered "pipeline $id's jobs" && return 1; }
     status=$(jq -r '.status // "unread"' "$RUN/pipe.json")
     PIPE=$id
     # a job the runner lost is retried once by the gate itself (ci/forge-gate.yml), so it is no verdict
@@ -447,7 +529,8 @@ gate() {
             if [ "$started" = 0 ] && [ -n "$created" ] && [ $(($(date +%s) - created)) -ge "$RUNNER_BOUND" ]; then
                 verdict 4 "STALLED: no job of pipeline $id has started in $((($(date +%s) - created) / 60)) min — is the gate's runner (nixci) up? $(merged_note)"
             fi
-            waiting "pipeline $id for ${sha:0:8}: $(jq -r '
+            # the pipeline is the line; its job counts are only the ceiling's and the quiet line's
+            waiting "$(if [ "$kind" = mr ]; then echo "!$IID's gate"; else echo "main's gate"; fi): pipeline $id for ${sha:0:8}" "$(jq -r '
                 "\([.[] | select(.status == "running")] | length) running, \([.[] | select(.status == "success")] | length) passed, \(length) jobs"' "$RUN/jobs.json")"
             return 1
             ;;
@@ -822,7 +905,7 @@ what_to_push() {
         rc=$?
         [ "$rc" != 0 ] || break
         [ "$rc" != 2 ] || verdict 2 "REFUSED: the board cannot be drawn — $TOOL_WHY; nothing pushed, $(merged_note)"
-        waiting "the forge is not answering (the tasks tool this change pins, estate-lib ${TOOL_REV:0:8})"
+        unanswered "the tasks tool this change pins, estate-lib ${TOOL_REV:0:8}"
         nap
     done
     draw || verdict 2 "REFUSED: the board cannot be drawn — $TOOL_WHY; nothing pushed, $(merged_note)"
@@ -834,6 +917,181 @@ made() { # made <parent> <message file> — $C: one commit of $WANT on <parent>,
     [ "${#a[@]}" = 3 ] || verdict 2 "REFUSED: the author of ${OWN:0:8} could not be read — nothing pushed, $(merged_note)"
     C=$(GIT_AUTHOR_NAME=${a[0]} GIT_AUTHOR_EMAIL=${a[1]} GIT_AUTHOR_DATE=${a[2]} git commit-tree "$WANT" -p "$1" -F "$2" 2>>"$LOG") && [ -n "$C" ] \
         || verdict 2 "REFUSED: git could not make the commit to push (the log has its words) — nothing pushed, $(merged_note)"
+}
+
+# ------------------------------------------------------------------ the turn
+#
+# One gate at a time (THE TURN, above). A run reads the forge every 10 s until no other change
+# is in flight, takes this station's lock — never while it waits — and holds both from its push
+# until main's gate for its merge has finished.
+
+turn_open() { # this station's lock and the label beside it; a refusal when the lock cannot be had
+    local base=/tmp/merge-watch-$UID.turn
+    [ -z "${XDG_RUNTIME_DIR-}" ] || base=$XDG_RUNTIME_DIR/merge-watch.turn
+    TURN_LOCK=$base.lock TURN_LABEL=$base
+    # no stderr redirection here: on `exec` it would stay for the rest of the run
+    if ! exec {TURN_FD}>>"$TURN_LOCK"; then
+        verdict 2 "REFUSED: the turn's lock $TURN_LOCK cannot be opened — nothing pushed, $(merged_note)"
+    fi
+}
+turn_label() { # turn_label <line> — the one line a glance at the label reads, written whole
+    if ! { printf '%s\n' "$1" >"$TURN_LABEL.$$" && mv -f "$TURN_LABEL.$$" "$TURN_LABEL"; } 2>>"$LOG"; then
+        log "the turn's label could not be written ($TURN_LABEL)"
+    fi
+}
+turn_phase() { # turn_phase <phase> — where the holder of the turn is, on its label (Daniel's fifth point)
+    [ "$TURN_HELD" = 1 ] || return 0
+    turn_label "$BRANCH${IID:+ !$IID} — $1 since $(date -u +%H:%M:%SZ) · its turn since $(date -u -d "@$TURN_T0" +%H:%M:%SZ) · $ROOT · pid $$"
+}
+turn_release() { # turn_release <why> — the turn ends: the lock is let go, and the label says so
+    [ "$TURN_HELD" = 1 ] || return 0
+    TURN_HELD=0
+    turn_label "free since $(date -u +%H:%M:%SZ) — last: $BRANCH${IID:+ !$IID}, $1"
+    flock -u "$TURN_FD"
+    say "the turn ends: $1"
+}
+behind() { # behind <who>… — whom the run waited for, each once, in the order it met them
+    local w b
+    for w in "$@"; do
+        for b in "${WAITED_FOR[@]}"; do [ "$b" != "$w" ] || continue 2; done
+        WAITED_FOR+=("$w")
+    done
+}
+
+UNDONE='"created", "waiting_for_resource", "preparing", "pending", "running", "scheduled", "canceling"'
+# inflight — is another change in flight, as the forge shows it? 0: yes, $INFLIGHT says what (one
+# line) and $WHO whose; 1: no; 2: unread, which is never no. This run's own merge request never
+# counts. Main's tip without a finished pipeline counts, a red one does not: the fix for a red
+# main gets its gate. A green merge request counts until CALM seconds with no pipeline running
+# and the estate in sync — one that cannot merge as it stands (a draft, behind main) does not.
+inflight() {
+    local d=$RUN/turn now id ref sha st iid hsha dms upd quiet out mine
+    local holders=() green=()
+    INFLIGHT="" WHO=()
+    mkdir -p "$d"
+    now=$(date +%s)
+    tips || return 2
+    api "$d/pipes.json" "projects/$ENC/pipelines?per_page=20" || return 2
+    api "$d/mrs.json" "projects/$ENC/merge_requests?state=opened&target_branch=main&per_page=100" || return 2
+    mine=" $(jq -r --arg b "$BRANCH" '[.[] | select(.source_branch == $b) | .iid] | join(" ")' "$d/mrs.json") "
+    # every pipeline that has not finished: a merge request's gate, or main's
+    while IFS=$'\t' read -r id ref sha; do
+        [ -n "$id" ] || continue
+        case $ref in
+            main)
+                came_with "$sha"
+                holders+=("main's gate for $CAME (pipeline $id)") WHO+=("$CAME")
+                ;;
+            refs/merge-requests/*)
+                iid=${ref#refs/merge-requests/} iid=${iid%%/*}
+                [[ $mine == *" $iid "* ]] && continue
+                holders+=("!$iid in its gate (pipeline $id)") WHO+=("!$iid")
+                ;;
+        esac
+    done < <(jq -r "sort_by(.id) | .[] | select(.status | IN($UNDONE)) | [.id, .ref, .sha] | @tsv" "$d/pipes.json")
+    # main's tip, whose pipeline may not show yet: a merge whose gate is about to start
+    st=$(jq -r --arg t "$MAIN_TIP" '[.[] | select(.ref == "main" and .sha == $t)][0].status // empty' "$d/pipes.json")
+    if [ -z "$st" ]; then
+        api "$d/tip.json" "projects/$ENC/pipelines?ref=main&sha=$MAIN_TIP&source=push&per_page=1" || return 2
+        st=$(jq -r '.[0].status // empty' "$d/tip.json")
+        if [ -n "$st" ] && jq -e ".[0] | select(.status | IN($UNDONE))" "$d/tip.json" >/dev/null; then
+            came_with "$MAIN_TIP"
+            holders+=("main's gate for $CAME (pipeline $(jq -r '.[0].id' "$d/tip.json"))") WHO+=("$CAME")
+        fi
+    fi
+    if [ -z "$st" ]; then
+        [ "$TIP_SEEN" = "$MAIN_TIP" ] || TIP_SEEN=$MAIN_TIP TIP_SEEN_AT=$now
+        if [ $((now - TIP_SEEN_AT)) -lt "$NOPIPE_BOUND" ]; then
+            came_with "$MAIN_TIP"
+            holders+=("main's gate for $CAME, about to start") WHO+=("$CAME")
+        else
+            log "the turn: main's tip ${MAIN_TIP:0:8} has had no pipeline for $(dur $((now - TIP_SEEN_AT))) — not waited for"
+        fi
+    fi
+    # the other open merge requests into main: in its gate, about to merge, or neither
+    while IFS=$'\t' read -r iid hsha dms upd; do
+        [ -n "$iid" ] || continue
+        [[ $mine == *" $iid "* ]] && continue
+        st=$(jq -r --arg r "refs/merge-requests/$iid/head" --arg s "$hsha" \
+            '[.[] | select(.ref == $r and .sha == $s)][0].status // empty' "$d/pipes.json")
+        if [ -z "$st" ] || [ "$dms" = unread ]; then # one the list does not say enough of is read alone
+            api "$d/mr-$iid.json" "projects/$ENC/merge_requests/$iid" || return 2
+            st=$(jq -r --arg s "$hsha" '.head_pipeline | select(. != null and .sha == $s) | .status' "$d/mr-$iid.json")
+            dms=$(jq -r '.detailed_merge_status // "unread"' "$d/mr-$iid.json")
+        fi
+        case $st in
+            created | waiting_for_resource | preparing | pending | running | scheduled | canceling)
+                [[ " ${WHO[*]} " == *" !$iid "* ]] || holders+=("!$iid in its gate") WHO+=("!$iid")
+                ;;
+            success)
+                case $dms in
+                    mergeable | checking | unchecked | preparing | approvals_syncing | ci_still_running) green+=("!$iid") ;;
+                esac
+                ;;
+            "")
+                upd=$(epoch "$upd") || upd=""
+                if [ -n "$upd" ] && [ $((now - upd)) -lt "$NOPIPE_BOUND" ]; then
+                    holders+=("!$iid, its gate about to start") WHO+=("!$iid")
+                fi
+                ;;
+        esac
+    done < <(jq -r '.[] | [.iid, .sha, (.detailed_merge_status // "unread"), .updated_at] | @tsv' "$d/mrs.json")
+    if [ "${#holders[@]}" -gt 0 ]; then
+        CALM_SINCE=0
+    elif [ "${#green[@]}" -gt 0 ]; then
+        # A green merge request is about to merge while its run waits for the estate, so it keeps
+        # the turn until CALM seconds have passed with no pipeline running and the estate in sync
+        # (Daniel): a run that merges does so within one read of that.
+        quiet=0
+        if [ "$(jq "[.[] | select(.status | IN($UNDONE))] | length" "$d/pipes.json")" = 0 ]; then
+            out=$(bash "$ROOT/tools/estate-sync.sh" 2>&1)
+            if grep -q '^OK: estate in sync' <<<"$out"; then quiet=1; fi
+        fi
+        if [ "$quiet" = 0 ]; then
+            CALM_SINCE=0
+        elif [ "$CALM_SINCE" = 0 ]; then
+            CALM_SINCE=$now
+        fi
+        if [ "$CALM_SINCE" != 0 ] && [ $((now - CALM_SINCE)) -ge "$CALM" ]; then
+            log "the turn: $(list "${green[@]}") green and not merged, with no pipeline running and the estate in sync for $(dur $((now - CALM_SINCE))) — no longer waited for"
+        else
+            holders+=("$(list "${green[@]}") green, about to merge") WHO+=("${green[@]}")
+        fi
+    fi
+    [ "${#holders[@]}" -gt 0 ] || return 1
+    INFLIGHT=$(list "${holders[@]}")
+    return 0
+}
+
+take_turn() { # wait until no other change is in flight, then hold the turn
+    local rc label w
+    WAIT_T0=$(date +%s)
+    while :; do
+        inflight
+        rc=$?
+        if [ "$rc" = 1 ]; then
+            # the forge shows nothing in flight: the lock decides between the runs on this station
+            if flock -n "$TURN_FD"; then break; fi
+            label=$(head -n 1 "$TURN_LABEL" 2>/dev/null) || label=""
+            case $label in
+                "" | free*) ;;
+                *" !"[0-9]*) w=${label#* !} && behind "!${w%% *}" ;;
+                *) behind "${label%% *}" ;;
+            esac
+            waiting "the turn: held on this station — ${label:-by a run whose label is unread}"
+        elif [ "$rc" = 0 ]; then
+            behind "${WHO[@]}"
+            waiting "the turn: behind $INFLIGHT"
+        else
+            unanswered "whether another change is in flight"
+        fi
+        nap
+    done
+    TURN_HELD=1 TURN_T0=$(date +%s)
+    TURN_WAITED=$((TURN_T0 - WAIT_T0))
+    turn_phase "the turn taken"
+    w=$(waited_note)
+    say "the turn is this run's${w:+ — $w}"
 }
 
 # ------------------------------------------------------------------ the steps
@@ -857,6 +1115,17 @@ main_moved() {
     verdict 2 "REFUSED: main moved — $BRANCH is ${behind:-some} commit(s) behind main (${MAIN_TIP:0:8}) and the forge already holds it; rebase it onto origin/main, force-push it and run this again — $(merged_note)" "$why"
 }
 declare -A CAME_WITH=()
+came_with() { # came_with <sha> — $CAME: the merge request a commit on main came in with ("!N"), else "commit <sha>"
+    local sha=$1 by
+    if [ -z "${CAME_WITH[$sha]-}" ]; then
+        CAME_WITH[$sha]="commit ${sha:0:8}"
+        if api "$RUN/by.json" "projects/$ENC/repository/commits/$sha/merge_requests"; then
+            by=$(jq -r '[.[] | select(.state == "merged")][0].iid // empty' "$RUN/by.json")
+            [ -z "$by" ] || CAME_WITH[$sha]="!$by"
+        fi
+    fi
+    CAME=${CAME_WITH[$sha]}
+}
 shared_refused() { # the branch is behind main and both changed a path: each is named with what brought main's side in
     local ev=() path sha by n=0 total
     total=$(wc -l <"$RUN/push/shared")
@@ -866,14 +1135,8 @@ shared_refused() { # the branch is behind main and both changed a path: each is 
         sha=$(git --literal-pathspecs log -1 --format=%H "$BASE..$MAIN_TIP" -- "$path" 2>>"$LOG")
         by="a commit that could not be found"
         if [ -n "$sha" ]; then
-            if [ -z "${CAME_WITH[$sha]-}" ]; then
-                CAME_WITH[$sha]="commit ${sha:0:8}"
-                if api "$RUN/push/by.json" "projects/$ENC/repository/commits/$sha/merge_requests"; then
-                    by=$(jq -r '[.[] | select(.state == "merged")][0].iid // empty' "$RUN/push/by.json")
-                    [ -z "$by" ] || CAME_WITH[$sha]="!$by"
-                fi
-            fi
-            by=${CAME_WITH[$sha]}
+            came_with "$sha"
+            by=$CAME
         fi
         ev+=("$path — main's side came in with $by")
     done <"$RUN/push/shared"
@@ -928,7 +1191,7 @@ open_mr() {
             if [ "$HTTP" != 400 ] || [ "$try" -ge 4 ]; then break; fi
             sleep $((try * CREATE_PAUSE))
         else
-            waiting "the forge is not answering (opening the merge request)"
+            unanswered "opening the merge request"
             nap
         fi
     done
@@ -948,6 +1211,7 @@ still_ours() { # while a gate runs: the merge request must stay open, with the p
 
 premerge() { # everything that must hold before the merge is sent
     local t0 dms out hour based=$MAIN_TIP
+    turn_phase "before its merge"
     t0=$(date +%s)
     while :; do # what the forge itself says about merging it; `merge_status` lies, this field does not
         if mr_read; then
@@ -963,7 +1227,7 @@ premerge() { # everything that must hold before the merge is sent
                 *) verdict 2 "REFUSED: the forge will not merge !$IID: $dms — $(merged_note)" ;;
             esac
         else
-            waiting "the forge is not answering (the merge request)"
+            unanswered "the merge request"
         fi
         nap
     done
@@ -1001,6 +1265,7 @@ premerge() { # everything that must hold before the merge is sent
 
 do_merge() { # the merge, pinned to the pushed commit; main's tip read back
     local rc sends=0 t0 m0 dms answer
+    turn_phase "merging"
     need_tips
     m0=$MAIN_TIP
     jq -n --arg sha "$P" --rawfile m "$RUN/squash.msg" \
@@ -1012,7 +1277,7 @@ do_merge() { # the merge, pinned to the pushed commit; main's tip read back
         log "merge call $sends for !$IID at ${P:0:8}: rc $rc, HTTP $answer"
         # Whatever came back, or did not: a merge whose reply was lost may have landed, so the
         # merge request itself is read before anything is sent again.
-        until mr_read; do waiting "the forge is not answering (did !$IID merge?)" && nap; done
+        until mr_read; do unanswered "did !$IID merge?" && nap; done
         [ "$(mr '.state')" != merged ] || break
         MERGE_SENT=0
         if [ "$rc" = 4 ]; then
@@ -1057,6 +1322,8 @@ landed() {
     [ -z "$SKIP_NOTE" ] || parts+=("$SKIP_NOTE")
     [ -z "$QUIET_NOTE" ] || parts+=("$QUIET_NOTE")
     [ -z "$PUSH_NOTE" ] || parts+=("the pushed commit was $PUSH_NOTE")
+    notes=$(waited_note)
+    [ -z "$notes" ] || parts+=("$notes")
     notes=$(unwatched)
     [ -z "$notes" ] || parts+=("not watched: $notes")
     local out="" x
@@ -1072,21 +1339,24 @@ landing() { # main's gate, the `deploy` fast-forward, the boxes — for $S, whic
     fi
     [ -n "$T_MERGE" ] || T_MERGE=$(epoch "$(jq -r '.committed_date // empty' "$RUN/commit.json" 2>/dev/null)") || T_MERGE=$START
     GATE_FROM=$T_MERGE
+    turn_phase "main's gate for ${S:0:8}"
     while :; do # until `deploy` carries the commit: nothing advances it past a red gate
         if tips; then
             carries "$DEPLOY_TIP"
             c=$?
             [ "$c" != 0 ] || break
             if [ "$c" = 2 ]; then
-                waiting "the forge is not answering (does deploy carry ${S:0:8}?)"
+                unanswered "does deploy carry ${S:0:8}?"
             elif gate main "$S"; then
+                # the turn ends with main's gate for the merge (Daniel); the boxes are awaited after it
+                turn_release "main's gate for ${S:0:8} has finished (pipeline $PIPE)"
                 t_ff=$(epoch "$PIPE_DONE") || t_ff=$(date +%s)
                 [ $(($(date +%s) - t_ff)) -lt "$DEPLOY_BOUND" ] \
                     || verdict 1 "RED: main's gate is green (pipeline $PIPE) and deploy is still ${DEPLOY_TIP:0:8} ${DEPLOY_BOUND}s on — advance-deploy did not move it; $(merged_note)"
                 waiting "main's gate is green; deploy does not carry ${S:0:8} yet"
             fi
         else
-            waiting "the forge is not answering (main's and deploy's tips)"
+            unanswered "main's and deploy's tips"
         fi
         nap
     done
@@ -1094,6 +1364,7 @@ landing() { # main's gate, the `deploy` fast-forward, the boxes — for $S, whic
         PIPE_DONE=$(jq -r '.[0] | select(.status == "success") | .updated_at // empty' "$RUN/own.json")
     fi
     t_ff=$(epoch "$PIPE_DONE") || t_ff=$T_MERGE
+    turn_release "main's gate for ${S:0:8} has finished, and deploy carries it"
     say "deploy carries ${S:0:8}"
     scope_take "$S" # for a run that did not take it before a merge: 'watch', and 'land' on a merged request
     git fetch --quiet origin main >>"$LOG" 2>&1
@@ -1179,7 +1450,7 @@ if [ "$verb" = watch ]; then
             0) break ;;
             1) verdict 2 "REFUSED: $S is not on main — watch follows a commit that is already merged" ;;
         esac
-        waiting "the forge is not answering (is ${S:0:8} on main?)"
+        unanswered "is ${S:0:8} on main?"
         nap
     done
     git fetch --quiet origin main >>"$LOG" 2>&1
@@ -1211,14 +1482,19 @@ if [ -n "$IID" ]; then
     landing
 fi
 
+turn_open
 if git merge-base --is-ancestor "$OWN" "$MAIN_TIP"; then
     verdict 2 "REFUSED: $BRANCH's commit ${OWN:0:8} is already on main, with no merge request of this branch to show for it — 'watch $OWN' follows it"
 fi
-BASE=$(git merge-base "$MAIN_TIP" "$OWN" 2>>"$LOG") \
-    || verdict 2 "REFUSED: $BRANCH and main (${MAIN_TIP:0:8}) share no history — nothing was done"
-[ "$BASE" = "$MAIN_TIP" ] || BEHIND=$(git rev-list --count "$BASE..$MAIN_TIP")
-shared "$BASE" "$OWN" "$MAIN_TIP" \
-    || verdict 2 "REFUSED: git could not compare $BRANCH with main here (the log has its words) — nothing was done"
+against_main() { # BASE, BEHIND and the paths both sides changed, against main's tip as last read
+    BASE=$(git merge-base "$MAIN_TIP" "$OWN" 2>>"$LOG") \
+        || verdict 2 "REFUSED: $BRANCH and main (${MAIN_TIP:0:8}) share no history — nothing was done"
+    BEHIND=0
+    [ "$BASE" = "$MAIN_TIP" ] || BEHIND=$(git rev-list --count "$BASE..$MAIN_TIP")
+    shared "$BASE" "$OWN" "$MAIN_TIP" \
+        || verdict 2 "REFUSED: git could not compare $BRANCH with main here (the log has its words) — nothing was done"
+}
+against_main
 
 # The squash commit's message is the agent's to give. Left to the forge it is the merge
 # request's title and nothing else: the commits' bodies and trailers are gone for good, which is
@@ -1252,62 +1528,83 @@ fi
 # the tasks tool draws for it. Otherwise one commit made here: the branch's change laid over
 # main's tip when the branch is behind and shares no path with what main gained, or the board on
 # top of the branch's commit when only the board is off. Made before the first push only: a
-# commit the forge already holds is moved by a force-push, and that is the agent's.
-until remote=$(branch_tip); do waiting "the forge is not answering (the branch's tip)" && nap; done
-if [ -z "$remote" ] || { git cat-file -e "$remote^{commit}" 2>/dev/null && git merge-base --is-ancestor "$remote" "$OWN"; }; then
-    # the forge holds nothing of this branch, or a commit the branch has in its own history
-    if [ "$BEHIND" != 0 ]; then
-        P=$OWN
-        [ -z "$remote" ] || main_moved
-        [ ! -s "$RUN/push/shared" ] || shared_refused
-    fi
-    what_to_push
-    if [ "$BEHIND" != 0 ]; then
-        if [ -s "$RUN/squash.msg" ]; then
-            cp "$RUN/squash.msg" "$RUN/push/msg"
-        else
-            git cat-file commit "$OWN" | sed '1,/^$/d' >"$RUN/push/msg"
+# commit the forge already holds is moved by a force-push, and that is the agent's. Worked out
+# before the wait for the turn, so a branch that cannot be moved is refused at once — and again
+# once the turn is taken, when main moved while the run waited.
+plan_push() {
+    PLANNED_ON=$MAIN_TIP
+    until remote=$(branch_tip); do unanswered "the branch's tip" && nap; done
+    if [ -z "$remote" ] || { git cat-file -e "$remote^{commit}" 2>/dev/null && git merge-base --is-ancestor "$remote" "$OWN"; }; then
+        # the forge holds nothing of this branch, or a commit the branch has in its own history
+        if [ "$BEHIND" != 0 ]; then
+            P=$OWN
+            [ -z "$remote" ] || main_moved
+            [ ! -s "$RUN/push/shared" ] || shared_refused
         fi
-        made "$MAIN_TIP" "$RUN/push/msg"
-        P=$C PUSH_NOTE="made from ${OWN:0:8}, moved onto main ${MAIN_TIP:0:8} ($BEHIND commit(s) on)"
-        say "$BRANCH is $BEHIND commit(s) behind main (${MAIN_TIP:0:8}) and shares no file with them: ${OWN:0:8} is moved onto main as ${P:0:8}"
-    elif [ "$WANT" = "$(git rev-parse --verify --quiet "$OWN^{tree}")" ]; then
-        P=$OWN
+        what_to_push
+        if [ "$BEHIND" != 0 ]; then
+            if [ -s "$RUN/squash.msg" ]; then
+                cp "$RUN/squash.msg" "$RUN/push/msg"
+            else
+                git cat-file commit "$OWN" | sed '1,/^$/d' >"$RUN/push/msg"
+            fi
+            made "$MAIN_TIP" "$RUN/push/msg"
+            P=$C PUSH_NOTE="made from ${OWN:0:8}, moved onto main ${MAIN_TIP:0:8} ($BEHIND commit(s) on)"
+            say "$BRANCH is $BEHIND commit(s) behind main (${MAIN_TIP:0:8}) and shares no file with them: ${OWN:0:8} is moved onto main as ${P:0:8}"
+        elif [ "$WANT" = "$(git rev-parse --verify --quiet "$OWN^{tree}")" ]; then
+            P=$OWN
+        else
+            printf 'tasks: the board, as the tasks tool draws it\n\nMade by tools/merge-watch.sh on top of %s, whose board was not what the tasks tool it\npins (estate-lib %s) draws. The merge squashes this into the change.\n' \
+                "${OWN:0:8}" "${TOOL_REV:0:8}" >"$RUN/push/board.msg"
+            made "$OWN" "$RUN/push/board.msg"
+            P=$C PUSH_NOTE="${OWN:0:8} with its board drawn on top"
+        fi
     else
-        printf 'tasks: the board, as the tasks tool draws it\n\nMade by tools/merge-watch.sh on top of %s, whose board was not what the tasks tool it\npins (estate-lib %s) draws. The merge squashes this into the change.\n' \
-            "${OWN:0:8}" "${TOOL_REV:0:8}" >"$RUN/push/board.msg"
-        made "$OWN" "$RUN/push/board.msg"
-        P=$C PUSH_NOTE="${OWN:0:8} with its board drawn on top"
+        # The forge holds a commit the branch does not have. It is this change all the same when it
+        # sits on main's tip and holds what the branch gives there, the board aside: an earlier run
+        # made it. Anything else is not this tool's to move.
+        git fetch --quiet origin "refs/heads/$BRANCH" >>"$LOG" 2>&1
+        git cat-file -e "$remote^{commit}" 2>/dev/null \
+            || verdict 4 "STALLED: the forge's tip of $BRANCH, ${remote:0:8}, could not be fetched — nothing was done"
+        P=$remote
+        git merge-base --is-ancestor "$MAIN_TIP" "$remote" || main_moved
+        if [ -s "$RUN/push/shared" ] || ! lay "$MAIN_TIP" "$BASE" "$OWN" || ! same_but_board "$(ig write-tree 2>>"$LOG")" "$remote"; then
+            verdict 2 "REFUSED: the forge holds $BRANCH at ${remote:0:8}, and that is not ${OWN:0:8} on main's tip — the branch changed after it was pushed, or someone else pushed it; rebase the branch onto origin/main, force-push it and run this again — $(merged_note)"
+        fi
+        PUSH_NOTE="made from ${OWN:0:8} by an earlier run"
+        say "the forge holds $BRANCH at ${P:0:8}: ${OWN:0:8} as an earlier run pushed it"
     fi
-else
-    # The forge holds a commit the branch does not have. It is this change all the same when it
-    # sits on main's tip and holds what the branch gives there, the board aside: an earlier run
-    # made it. Anything else is not this tool's to move.
-    git fetch --quiet origin "refs/heads/$BRANCH" >>"$LOG" 2>&1
-    git cat-file -e "$remote^{commit}" 2>/dev/null \
-        || verdict 4 "STALLED: the forge's tip of $BRANCH, ${remote:0:8}, could not be fetched — nothing was done"
-    P=$remote
-    git merge-base --is-ancestor "$MAIN_TIP" "$remote" || main_moved
-    if [ -s "$RUN/push/shared" ] || ! lay "$MAIN_TIP" "$BASE" "$OWN" || ! same_but_board "$(ig write-tree 2>>"$LOG")" "$remote"; then
-        verdict 2 "REFUSED: the forge holds $BRANCH at ${remote:0:8}, and that is not ${OWN:0:8} on main's tip — the branch changed after it was pushed, or someone else pushed it; rebase the branch onto origin/main, force-push it and run this again — $(merged_note)"
-    fi
-    PUSH_NOTE="made from ${OWN:0:8} by an earlier run"
-    say "the forge holds $BRANCH at ${P:0:8}: ${OWN:0:8} as an earlier run pushed it"
+    rm -f "$RUN/push/index"
+}
+plan_push
+
+# One gate at a time (THE TURN): nothing is pushed while another change is in flight.
+take_turn
+need_tips
+if [ "$MAIN_TIP" != "$PLANNED_ON" ]; then
+    git fetch --quiet origin main >>"$LOG" 2>&1
+    git cat-file -e "$MAIN_TIP^{commit}" 2>/dev/null \
+        || verdict 4 "STALLED: main's tip ${MAIN_TIP:0:8} could not be fetched from the forge — nothing pushed, nothing merged"
+    say "main moved to ${MAIN_TIP:0:8} while this run waited: what is pushed is worked out again"
+    PUSH_NOTE=""
+    against_main
+    plan_push
 fi
-rm -f "$RUN/push/index"
+turn_phase "pushing"
 
 if [ "$remote" != "$P" ]; then
     if ! git push --quiet origin "$P:refs/heads/$BRANCH" >"$RUN/push.out" 2>&1; then
         cat "$RUN/push.out" >>"$LOG"
         verdict 2 "REFUSED: the forge did not take the push of $BRANCH ($(grep -E 'rejected|error|fatal' "$RUN/push.out" | head -n 1 | cut -c1-140)) — nothing merged"
     fi
-    until remote=$(branch_tip); do waiting "the forge is not answering (the branch's tip)" && nap; done
+    until remote=$(branch_tip); do unanswered "the branch's tip" && nap; done
     [ "$remote" = "$P" ] || verdict 1 "RED: $BRANCH was pushed at ${P:0:8} and the forge's tip of it reads ${remote:0:8} — nothing merged"
     say "pushed $BRANCH at ${P:0:8}${PUSH_NOTE:+ — $PUSH_NOTE}"
 fi
 
 find_mr
 [ -n "$IID" ] || open_mr
+turn_phase "its merge request's gate"
 t0=$(date +%s)
 while :; do # right after a push the forge still shows the old head for a few seconds
     if mr_read; then
@@ -1317,7 +1614,7 @@ while :; do # right after a push the forge still shows the old head for a few se
             || verdict 4 "STALLED: !$IID's head is ${head:0:8}, not the pushed ${P:0:8}, ${HEAD_BOUND}s after the push — nothing merged"
         waiting "!$IID still shows ${head:0:8} as its head, not the pushed ${P:0:8}"
     else
-        waiting "the forge is not answering (the merge request)"
+        unanswered "the merge request"
     fi
     nap
 done

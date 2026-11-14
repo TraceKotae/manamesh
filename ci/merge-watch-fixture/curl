@@ -8,7 +8,7 @@
 # stuck. So a landing unfolds read by read, with no clock in it. Knobs: feed (garbage | empty |
 # frozen), feed-down and feed-garbage (a count of reads that fail, or that answer with something
 # that is not the feed), busy (msa2's apply unit reads as running); hosts/<box>/dark is a count
-# of reads for which that box's row is not live.
+# of reads for which that box's row is not live. Each read holds the world's hub lock.
 set -u
 W=${MW_WORLD:?the fixture runner sets it}
 
@@ -28,6 +28,9 @@ down() {
     echo "curl: (22) The requested URL returned error: 502" >&2
     exit 22
 }
+# two runs of the tool may read the feed at once (the turn), and a read moves the boxes along
+exec 9>>"$W/hub.lock" || { echo "curl stand-in: the world's lock cannot be opened" >&2 && exit 2; }
+flock 9 || { echo "curl stand-in: the world's lock cannot be taken" >&2 && exit 2; }
 tip=$(git -C "$W/origin.git" rev-parse refs/heads/deploy)
 
 feed() {

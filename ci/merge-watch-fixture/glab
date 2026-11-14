@@ -2,11 +2,19 @@
 # ci/merge-watch-fixture/glab — a stand-in forge for tools/merge-watch.sh's self-test.
 #
 # It answers the `glab api` calls the tool makes, out of a world on disk ($MW_WORLD): a bare git
-# repo that IS the forge (origin.git), one merge request (mr/), pipelines whose status is read
-# off a sequence (pipes/<id>/seq — one status a line, the last one repeats), and knobs
+# repo that IS the forge (origin.git), its merge requests (mrs/<iid>/), pipelines whose status is
+# read off a sequence (pipes/<id>/seq — one status a line, the last one repeats), and knobs
 # (knobs/<name>) that make it misbehave on purpose. Every call is appended to $MW_WORLD/calls, so
-# the runner can count what the tool sent. Errors keep glab's own shape — the body on stdout,
-# `glab: … (HTTP nnn)` on stderr, exit 1 — and carry no HTTP code at all when the forge is dark.
+# the runner can count what the tool sent, and what the forge did is appended to events, in the
+# order it did it. Errors keep glab's own shape — the body on stdout, `glab: … (HTTP nnn)` on
+# stderr, exit 1 — and carry no HTTP code at all when the forge is dark.
+#
+# Two runs of the tool may ask at once (the turn), so each call holds the world's lock. A merge
+# request the tool opens gets the first free number from 7. One the runner made for someone else
+# (mrs/<iid>/other) is never touched by the knobs and moves by itself: its pipeline (pipes/<id>/tick)
+# steps once at each read of the project's pipelines — the turn's read — and with
+# mrs/<iid>/merge-when-green it merges itself once green and mergeable, main's pipeline for it
+# then stepping through the statuses that file holds, a step at each such read too.
 #
 # A green pipeline's flake-check log is where the tool reads which boxes a commit changes, so it
 # is served in the forge's own shape (flake_check_log below). Here a box's "system" is the tree
@@ -18,6 +26,7 @@
 set -u
 W=${MW_WORLD:?the fixture runner sets it}
 G=(git -C "$W/origin.git")
+M=$W/mrs
 
 rd() { cat "$1" 2>/dev/null || true; }
 knob() { rd "$W/knobs/$1"; }
@@ -42,6 +51,7 @@ dark() { # the forge did not answer
 iso() { date -u -d "@$1" +%FT%T.000Z; }
 now() { date +%s; }
 tip() { "${G[@]}" rev-parse --verify --quiet "refs/heads/$1"; }
+event() { echo "$*" >>"$W/events"; } # what the forge did, in the order it did it
 
 [ "${1-}" = api ] || { echo "glab stand-in: only 'api' exists here, not: $*" >&2 && exit 2; }
 shift
@@ -55,6 +65,8 @@ while [ $# -gt 0 ]; do
         *) path=$1 && shift ;;
     esac
 done
+exec 9>>"$W/forge.lock" || { echo "glab stand-in: the world's lock cannot be opened" >&2 && exit 2; }
+flock 9 || { echo "glab stand-in: the world's lock cannot be taken" >&2 && exit 2; }
 echo "$method $path" >>"$W/calls"
 if take forge-down; then dark; fi
 [ -z "$(knob forge-auth)" ] || fail 401 "401 Unauthorized"
@@ -62,7 +74,7 @@ rest=${path#projects/}
 case $rest in */*) r=/${rest#*/} ;; *) r="" ;; esac
 
 # ---- pipelines ----------------------------------------------------------------------------
-pipe_new() { # pipe_new <sha> <mr|main> <statuses> <jobs kind> — prints its id
+pipe_new() { # pipe_new <sha> <mr|main> <statuses> <jobs kind> [<merge request>] — prints its id
     local id
     id=$(knob next-pipe)
     : "${id:=100}"
@@ -70,10 +82,12 @@ pipe_new() { # pipe_new <sha> <mr|main> <statuses> <jobs kind> — prints its id
     mkdir -p "$W/pipes/$id"
     echo "$1" >"$W/pipes/$id/sha"
     echo "$2" >"$W/pipes/$id/ref"
+    [ -z "${5-}" ] || echo "$5" >"$W/pipes/$id/iid"
     # shellcheck disable=SC2086 # the word-splitting is the point: one status a line
     printf '%s\n' ${3:-success} >"$W/pipes/$id/seq"
     echo "$4" >"$W/pipes/$id/kind"
     echo $(($(now) - $(knob pipe-age) - 0)) >"$W/pipes/$id/created"
+    event "pipe $id created $2${5:+ !$5} ${1:0:8}"
     echo "$id"
 }
 pipe_of() { # pipe_of <sha> <mr|main> — its pipeline's id, nothing when it has none
@@ -102,7 +116,10 @@ pipe_json() {
     ref=$(cat "$W/pipes/$id/ref")
     case $st in
         success | failed | canceled | skipped)
-            [ -f "$W/pipes/$id/finished" ] || now >"$W/pipes/$id/finished"
+            if [ ! -f "$W/pipes/$id/finished" ]; then
+                now >"$W/pipes/$id/finished"
+                event "pipe $id finished $st"
+            fi
             fin="\"$(iso "$(cat "$W/pipes/$id/finished")")\""
             ;;
     esac
@@ -112,6 +129,8 @@ pipe_json() {
         if [ "$st" = success ] && [ "$(knob advance)" != no ] && "${G[@]}" merge-base --is-ancestor refs/heads/deploy "$sha" 2>/dev/null; then
             "${G[@]}" update-ref refs/heads/deploy "$sha"
         fi
+    else
+        ref="refs/merge-requests/$(rd "$W/pipes/$id/iid" | grep . || echo 7)/head"
     fi
     jq -cn --argjson id "$id" --arg st "$st" --arg sha "$sha" --arg ref "$ref" --arg src "$src" \
         --arg c "$(iso "$(cat "$W/pipes/$id/created")")" --argjson fin "$fin" --arg yaml "$(knob yaml-errors)" \
@@ -124,7 +143,7 @@ job() { # job <id> <name> <status> <allow_failure> <failure reason> <started: ye
           started_at: (if $started == "yes" then $t else null end)}'
 }
 jobs_json() {
-    local id=$1 st a=$(($1 * 10 + 1)) b=$(($1 * 10 + 2))
+    local id=$1 st a=$(($1 * 10 + 1)) b=$(($1 * 10 + 2)) n i out=""
     st=$(head -n 1 "$W/pipes/$id/seq")
     case "$(cat "$W/pipes/$id/kind"):$st" in
         no-jobs:*) echo '[]' ;;
@@ -133,6 +152,19 @@ jobs_json() {
         runner-blip:success) printf '[%s]\n' "$(job "$b" flake-check success false '' yes)" ;;
         runner-blip:*) printf '[%s,%s]\n' "$(job "$a" flake-check failed false runner_system_failure yes)" "$(job "$b" tasks-lint running false '' yes)" ;;
         no-runner:*) printf '[%s]\n' "$(job "$a" flake-check pending false '' no)" ;;
+        walk:*)
+            # five jobs that pass one more at each read: the counts move at every read of the gate
+            n=$(($(rd "$W/pipes/$id/reads" | grep . || echo 0) + 1))
+            echo "$n" >"$W/pipes/$id/reads"
+            for i in 1 2 3 4 5; do
+                if [ "$st" = success ] || [ "$i" -lt "$n" ]; then
+                    out+="${out:+,}$(job "$a$i" "job-$i" success false '' yes)"
+                else
+                    out+="${out:+,}$(job "$a$i" "job-$i" running false '' yes)"
+                fi
+            done
+            printf '[%s]\n' "$out"
+            ;;
         *:success) printf '[%s]\n' "$(job "$a" flake-check success false '' yes)" ;;
         *:failed) printf '[%s]\n' "$(job "$a" ref-lint failed false script_failure yes)" ;;
         *:canceled) printf '[%s]\n' "$(job "$a" flake-check canceled false '' yes)" ;;
@@ -181,38 +213,84 @@ main_pipe() { # the forge makes a push pipeline for main's tip
     fi
 }
 
-# ---- the merge request --------------------------------------------------------------------
-mr_state() { cat "$W/mr/state"; }
+# ---- the merge requests -------------------------------------------------------------------
+mrs_where() { # mrs_where <state> [<branch>] — the merge requests in that state (of that branch), lowest first
+    local d
+    for d in "$M"/*/; do
+        [ -f "$d/state" ] && [ "$(cat "$d/state")" = "$1" ] || continue
+        [ -z "${2-}" ] || [ "$(cat "$d/branch")" = "$2" ] || continue
+        basename "$d"
+    done | sort -n
+}
+mine() { [ ! -e "$M/$1/other" ]; } # the tool's own: the knobs speak for it, never for someone else's
+mr_state() { cat "$M/$1/state"; }
 mr_head() { # its head as the forge shows it: stale for a few reads after a push when told to be
-    if [ "$(mr_state)" = merged ]; then
-        cat "$W/mr/head"
-    elif take head-lag; then
-        cat "$W/mr/prevhead"
+    if [ "$(mr_state "$1")" = merged ]; then
+        cat "$M/$1/head"
+    elif mine "$1" && take head-lag; then
+        cat "$M/$1/prevhead"
     else
-        tip "$(cat "$W/mr/branch")"
+        tip "$(cat "$M/$1/branch")"
     fi
 }
 dms() {
     local k
     k=$(knob dms)
-    if [ -n "$k" ]; then
+    if [ -n "$k" ] && mine "$1"; then
         echo "$k"
-    elif [ "$(mr_state)" = merged ]; then
+    elif [ "$(mr_state "$1")" = merged ]; then
         echo not_open
-    elif "${G[@]}" merge-base --is-ancestor refs/heads/main "$(tip "$(cat "$W/mr/branch")")"; then
+    elif [ -e "$M/$1/draft" ]; then
+        echo draft_status
+    elif "${G[@]}" merge-base --is-ancestor refs/heads/main "$(tip "$(cat "$M/$1/branch")")"; then
         echo mergeable
     else
         echo need_rebase
     fi
 }
-mr_json() { # `merge_status` says can_be_merged whatever happens: the field that lies, and is never read
-    jq -cn --argjson iid "$(cat "$W/mr/iid")" --arg state "$(mr_state)" --arg sha "$(mr_head)" \
-        --arg title "$(rd "$W/mr/title")" --arg branch "$(cat "$W/mr/branch")" --arg dms "$(dms)" \
-        --arg squash "$(rd "$W/mr/squash")" --arg merged "$(rd "$W/mr/merged_at")" \
+mr_json() { # mr_json <iid> — `merge_status` says can_be_merged whatever happens: the field that lies, and is never read
+    local d=$M/$1 head id hp=null upd
+    head=$(mr_head "$1")
+    id=$(pipe_of "$head" mr)
+    [ -z "$id" ] || hp=$(pipe_json "$id" | jq -c '{id, status, sha, ref}')
+    upd=$(rd "$d/updated")
+    jq -cn --argjson iid "$1" --arg state "$(mr_state "$1")" --arg sha "$head" \
+        --arg title "$(rd "$d/title")" --arg branch "$(cat "$d/branch")" --arg dms "$(dms "$1")" \
+        --arg squash "$(rd "$d/squash")" --arg merged "$(rd "$d/merged_at")" \
+        --arg upd "$(if [ -n "$upd" ]; then iso "$upd"; fi)" --argjson hp "$hp" \
         '{iid: $iid, state: $state, sha: $sha, title: $title, source_branch: $branch, target_branch: "main",
           draft: false, merge_status: "can_be_merged", detailed_merge_status: $dms,
           squash_commit_sha: (if $squash == "" then null else $squash end), merge_commit_sha: null,
-          merged_at: (if $merged == "" then null else $merged end), web_url: "https://forge.test/mr/\($iid)"}'
+          merged_at: (if $merged == "" then null else $merged end), updated_at: $upd,
+          head_pipeline: $hp, web_url: "https://forge.test/mr/\($iid)"}'
+}
+merged_as() { # merged_as <iid> <its squash commit> — the forge's own bookkeeping of a merge
+    echo merged >"$M/$1/state"
+    tip "$(cat "$M/$1/branch")" >"$M/$1/head"
+    echo "$2" >"$M/$1/squash"
+    iso $(($(now) - 5)) >"$M/$1/merged_at"
+    event "mr $1 merged as ${2:0:8}"
+}
+others_move() { # someone else's merge requests go their own way, a step at each read of the project's pipelines
+    local d iid head id s
+    for d in "$W"/pipes/*/; do
+        [ -f "$d/tick" ] || continue
+        if [ "$(wc -l <"$d/seq")" -gt 1 ]; then sed -i 1d "$d/seq"; fi
+    done
+    for d in "$M"/*/; do
+        [ -f "$d/merge-when-green" ] && [ "$(cat "$d/state")" = opened ] || continue
+        iid=$(basename "$d")
+        head=$(tip "$(cat "$d/branch")")
+        id=$(pipe_of "$head" mr)
+        [ -n "$id" ] && [ "$(head -n 1 "$W/pipes/$id/seq")" = success ] || continue
+        [ "$(dms "$iid")" = mergeable ] || continue
+        pipe_json "$id" >/dev/null # its green, as the forge would have recorded it
+        "${G[@]}" update-ref refs/heads/main "$head"
+        merged_as "$iid" "$head"
+        "${G[@]}" update-ref -d "refs/heads/$(cat "$d/branch")"
+        s=$(pipe_new "$head" main "$(cat "$d/merge-when-green")" "")
+        : >"$W/pipes/$s/tick"
+    done
 }
 
 case "$method $r" in
@@ -227,47 +305,59 @@ case "$method $r" in
         fi
         ;;
     "GET /merge_requests?"*)
+        # the real list has no head_pipeline: the tool must not lean on one it would not get
         want=$(sed -n 's/.*[?&]state=\([a-z]*\).*/\1/p' <<<"$r")
-        if [ "$(mr_state)" != "$want" ]; then
-            echo '[]'
-        elif [ "$want" = opened ] && [ -n "$(knob dup-mr)" ]; then
-            printf '[%s,%s]\n' "$(mr_json)" "$(mr_json | jq -c '.iid = 8')"
-        else
-            printf '[%s]\n' "$(mr_json)"
+        src=$(sed -n 's/.*[?&]source_branch=\([^&]*\).*/\1/p' <<<"$r")
+        src=$(printf '%b' "${src//%/\\x}")
+        out=""
+        for i in $(mrs_where "$want" "$src"); do out+="${out:+,}$(mr_json "$i" | jq -c 'del(.head_pipeline)')"; done
+        if [ "$want" = opened ] && [ -n "$(knob dup-mr)" ] && [ -n "$out" ]; then
+            out+=",$(mr_json "$(mrs_where opened "$src" | head -n 1)" | jq -c 'del(.head_pipeline) | .iid = 8')"
         fi
+        printf '[%s]\n' "$out"
         ;;
     "POST /merge_requests")
         if take create-400; then fail 400 "Source branch does not exist"; fi
         [ -z "$(knob create-fail)" ] || fail "$(knob create-fail)" "Validation failed"
         branch=$(jq -r '.source_branch' "$input")
         tip "$branch" >/dev/null || fail 400 "Source branch does not exist"
-        [ "$(mr_state)" = none ] || fail 409 "Another open merge request already exists for this source branch"
-        echo opened >"$W/mr/state"
-        echo 7 >"$W/mr/iid"
-        echo "$branch" >"$W/mr/branch"
-        jq -r '.title' "$input" >"$W/mr/title"
-        [ -f "$W/mr/prevhead" ] || tip main >"$W/mr/prevhead"
-        mr_json
+        [ -z "$(mrs_where opened "$branch")" ] || fail 409 "Another open merge request already exists for this source branch"
+        i=7
+        while [ -e "$M/$i" ]; do i=$((i + 1)); done
+        mkdir -p "$M/$i"
+        echo opened >"$M/$i/state"
+        echo "$branch" >"$M/$i/branch"
+        jq -r '.title' "$input" >"$M/$i/title"
+        tip main >"$M/$i/prevhead"
+        now >"$M/$i/updated"
+        event "mr $i opened $branch"
+        mr_json "$i"
         ;;
     "GET /merge_requests/"*"/pipelines"*)
-        if [ "$(mr_state)" = opened ] && [ -z "$(knob no-mr-pipe)" ]; then
-            head=$(tip "$(cat "$W/mr/branch")")
-            [ -n "$(pipe_of "$head" mr)" ] || pipe_new "$head" mr "$(knob mr-pipe)" "$(knob mr-jobs)" >/dev/null
+        iid=${r#/merge_requests/}
+        iid=${iid%%/*}
+        [ -d "$M/$iid" ] || fail 404 "404 Not found"
+        if [ "$(mr_state "$iid")" = opened ] && [ -z "$(knob no-mr-pipe)" ]; then
+            head=$(tip "$(cat "$M/$iid/branch")")
+            [ -n "$(pipe_of "$head" mr)" ] || pipe_new "$head" mr "$(knob mr-pipe)" "$(knob mr-jobs)" "$iid" >/dev/null
         fi
         out=""
         for d in "$W"/pipes/*/; do
-            [ -f "$d/ref" ] && [ "$(cat "$d/ref")" = mr ] || continue
+            [ -f "$d/ref" ] && [ "$(cat "$d/ref")" = mr ] && [ "$(rd "$d/iid" | grep . || echo 7)" = "$iid" ] || continue
             out="$(pipe_json "$(basename "$d")")${out:+,$out}"
         done
         printf '[%s]\n' "$out"
         ;;
     "PUT /merge_requests/"*"/merge")
+        iid=${r#/merge_requests/}
+        iid=${iid%%/*}
+        [ -d "$M/$iid" ] || fail 404 "404 Not found"
         how=$(knob merge)
         if [ "$how" = dark-once ]; then # the merge call never reached the forge
             : >"$W/knobs/merge"
             dark
         fi
-        branch=$(cat "$W/mr/branch")
+        branch=$(cat "$M/$iid/branch")
         head=$(tip "$branch")
         [ "$(jq -r '.sha' "$input")" = "$head" ] || fail 409 "SHA does not match HEAD of source branch: $head"
         main=$(tip main)
@@ -285,46 +375,59 @@ case "$method $r" in
         # The forge's own rule, measured on !1034: with no squash message the squash commit gets
         # the merge request's TITLE and nothing else, and one commit is left as it was pushed
         # only when the message asked for is that commit's own.
-        msg=$(jq -r --arg t "$(cat "$W/mr/title")" '.squash_commit_message // $t' "$input")
+        msg=$(jq -r --arg t "$(cat "$M/$iid/title")" '.squash_commit_message // $t' "$input")
         if [ "$("${G[@]}" rev-list --count "$main..$head")" = 1 ] && [ "$msg" = "$("${G[@]}" cat-file commit "$head" | sed '1,/^$/d')" ]; then
             s=$head
         else
             s=$("${G[@]}" commit-tree "$head^{tree}" -p "$main" -m "$msg")
         fi
         [ "$how" = no-move ] || "${G[@]}" update-ref refs/heads/main "$s"
+        merged_as "$iid" "$s"
         "${G[@]}" update-ref -d "refs/heads/$branch"
-        echo merged >"$W/mr/state"
-        echo "$head" >"$W/mr/head"
-        echo "$s" >"$W/mr/squash"
-        iso $(($(now) - 5)) >"$W/mr/merged_at"
         if [ "$how" = on-top ]; then # another change lands right behind it, and its pipeline buries ours
             t=$("${G[@]}" commit-tree "$s^{tree}" -p "$s" -m "someone else, right behind")
             "${G[@]}" update-ref refs/heads/main "$t"
             pipe_new "$s" main canceled "" >/dev/null
         fi
         if [ "$how" = lost-reply ]; then dark; fi # merged, and the answer never arrived
-        mr_json
+        mr_json "$iid"
         ;;
     "GET /merge_requests/"*)
-        [ "$(mr_state)" != none ] || fail 404 "404 Not found"
+        iid=${r#/merge_requests/}
+        iid=${iid%%[/?]*}
+        [ -d "$M/$iid" ] || fail 404 "404 Not found"
         n=$(knob move-head-after)
-        if [ -n "$n" ] && [ "$(mr_state)" = opened ]; then
+        if [ -n "$n" ] && [ "$(mr_state "$iid")" = opened ] && mine "$iid"; then
             if [ "$n" -gt 0 ]; then
                 echo $((n - 1)) >"$W/knobs/move-head-after"
             else # someone pushed to the branch while its gate ran
                 rm -f "$W/knobs/move-head-after"
-                branch=$(cat "$W/mr/branch")
+                branch=$(cat "$M/$iid/branch")
                 cur=$(tip "$branch")
                 "${G[@]}" update-ref "refs/heads/$branch" "$("${G[@]}" commit-tree "$cur^{tree}" -p "$cur" -m "someone else pushed")"
             fi
         fi
-        mr_json
+        mr_json "$iid"
         ;;
     "GET /pipelines?"*)
-        main_pipe
         sha=$(sed -n 's/.*[?&]sha=\([0-9a-f]*\).*/\1/p' <<<"$r")
-        if [ -n "$sha" ]; then id=$(pipe_of "$sha" main); else id=$(newest_main); fi
-        if [ -n "$id" ]; then printf '[%s]\n' "$(pipe_json "$id")"; else echo '[]'; fi
+        case $r in
+            *ref=main*)
+                main_pipe
+                if [ -n "$sha" ]; then id=$(pipe_of "$sha" main); else id=$(newest_main); fi
+                if [ -n "$id" ]; then printf '[%s]\n' "$(pipe_json "$id")"; else echo '[]'; fi
+                ;;
+            *)
+                # the project's pipelines, newest first — the turn's read, at which others move
+                others_move
+                main_pipe
+                out=""
+                for id in $(for d in "$W"/pipes/*/; do basename "$d"; done | sort -rn | head -n 20); do
+                    out+="${out:+,}$(pipe_json "$id")"
+                done
+                printf '[%s]\n' "$out"
+                ;;
+        esac
         ;;
     "GET /pipelines/"*"/jobs"*)
         id=${r#/pipelines/}
@@ -361,8 +464,13 @@ case "$method $r" in
         jq -cn --arg id "$mb" '{id: $id}'
         ;;
     "GET /repository/commits/"*"/merge_requests")
-        # the merge request a commit on main came in with: knobs/commit-mr is its number, and
-        # without the knob the forge knows of none
+        # the merge request a commit on main came in with: the one merged as it, else knobs/commit-mr,
+        # and without either the forge knows of none
+        sha=${r#/repository/commits/}
+        sha=${sha%%/*}
+        for d in "$M"/*/; do
+            if [ "$(rd "$d/squash")" = "$sha" ]; then jq -cn --argjson iid "$(basename "$d")" '[{iid: $iid, state: "merged"}]' && exit 0; fi
+        done
         n=$(knob commit-mr)
         if [ -n "$n" ]; then jq -cn --argjson iid "$n" '[{iid: $iid, state: "merged"}]'; else echo '[]'; fi
         ;;

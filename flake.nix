@@ -1222,8 +1222,9 @@
                 in "${toString poke.quietFromHourUtc} ${toString poke.quietUntilHourUtc}")
               [ "msa2" "nas" "kopia" ]);
           in pkgs.runCommand "merge-watch-selftest"
-            { nativeBuildInputs = [ pkgs.bash pkgs.git pkgs.jq pkgs.coreutils pkgs.gnused
-                                    pkgs.gnugrep pkgs.gawk pkgs.findutils
+            { # util-linux: the turn's lock is flock's, and two runs at once are killed by process group (setsid)
+              nativeBuildInputs = [ pkgs.bash pkgs.git pkgs.jq pkgs.coreutils pkgs.gnused
+                                    pkgs.gnugrep pkgs.gawk pkgs.findutils pkgs.util-linux
                                     pkgs.shellcheck ];
               # read by ci/merge-watch-fixture/run.sh: "3 6", or "3 6;4 7" when boxes differ
               MW_QUIET_EVALUATED = pkgs.lib.concatStringsSep ";" quietHours;

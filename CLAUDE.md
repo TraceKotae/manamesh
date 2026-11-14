@@ -58,8 +58,9 @@ ADR. Investigation is sized to the task at hand — and it is never the thing to
   nix-built keep full verification.
 - **One change in flight, estate-wide** — merge, watch it land, verify, only then the
   next. That is a live fact, never a file's (worktrees cannot see each other):
-  `tools/merge-watch.sh` waits for `tools/estate-sync.sh`'s OK on all three boxes before
-  it merges; its `UNKNOWN` is not OK (`tools/README.md`).
+  `tools/merge-watch.sh` pushes only in its turn — one gate at a time, held until main's
+  gate for its merge has finished — and merges only on `tools/estate-sync.sh`'s OK on all
+  three boxes; its `UNKNOWN` is not OK (`tools/README.md`).
 - **Docs ship with the change.** An MR that alters behavior updates the front-door README
   of what it touched in the same MR (placement law: `docs/README.md`) — merged without
   docs is unfinished the same way merged without verification is.

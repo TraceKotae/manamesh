@@ -27,7 +27,7 @@
 set -u
 SRC=${1:?usage: run.sh <repo root>}
 FIX=$SRC/ci/merge-watch-fixture
-for t in git jq timeout sed awk comm paste realpath; do
+for t in git jq timeout sed awk comm paste realpath flock setsid; do
     command -v "$t" >/dev/null 2>&1 || { echo "merge-watch self-test: $t is not on PATH" && exit 2; }
 done
 [ -r "$SRC/modules/deploy-poke.nix" ] || { echo "merge-watch self-test: $SRC/modules/deploy-poke.nix is missing: the quiet hours are read off it" && exit 2; }
@@ -60,7 +60,7 @@ LIB_REV=$(lib_make "$LIB" "$FIX/tasks") || { echo "merge-watch self-test: could 
 world() { # a fresh forge, a clone of it, and every box in sync on main's tip
     local s h
     N=$((N + 1)) W=$T/w$N ENVV=()
-    mkdir -p "$W"/{bin,knobs,mr,pipes,gatus,state,home} "$W"/hosts/{msa2,nas,kopia}
+    mkdir -p "$W"/{bin,knobs,mrs,pipes,gatus,state,home,run} "$W"/hosts/{msa2,nas,kopia}
     for s in glab curl nix; do
         {
             printf '#!%s\n' "$BASH"
@@ -124,7 +124,6 @@ EOF
         echo true >"$W/hosts/$h/live"
         echo ok >"$W/gatus/$h"
     done
-    echo none >"$W/mr/state"
 }
 change() { # change <branch> <file>… — a commit on <branch> (cut from main when new); main stays checked out
     local b=$1 f
@@ -160,35 +159,127 @@ foreign_do() { # foreign_do <commands> — someone else's commit, made by <comma
     (cd "$W/other" && git pull -q origin main && eval "$*" && git add -A && git commit -qm "someone else: $*" && git push -q origin main:main) \
         || { echo "merge-watch self-test: could not land a foreign commit: $*" && exit 2; }
 }
+next_pipe() { # $NP: the forge stand-in's next pipeline number, taken
+    # it numbers its pipelines from 100 and keeps the next number in a knob, which a fresh world
+    # has not got: absent is 100, and a knob that cannot be read is no number
+    NP=100
+    if [ -e "$W/knobs/next-pipe" ]; then
+        NP=$(cat "$W/knobs/next-pipe") || { echo "merge-watch self-test: could not read the forge stand-in's next pipeline number" && exit 2; }
+    fi
+    echo $((NP + 1)) >"$W/knobs/next-pipe"
+}
 settle() { # what the forge's main holds now has landed: deploy and every box are on its tip, and the gate keeps its record
-    local t h id=100
+    local t h
     t=$(forge rev-parse refs/heads/main)
     forge update-ref refs/heads/deploy "$t"
-    # the forge stand-in numbers its pipelines from 100 and keeps the next number in a knob,
-    # which a fresh world has not got: absent is 100, and a knob that cannot be read is no number
-    if [ -e "$W/knobs/next-pipe" ]; then
-        id=$(cat "$W/knobs/next-pipe") || { echo "merge-watch self-test: could not read the forge stand-in's next pipeline number" && exit 2; }
-    fi
-    echo $((id + 1)) >"$W/knobs/next-pipe"
-    mkdir -p "$W/pipes/$id"
-    echo "$t" >"$W/pipes/$id/sha"
-    echo main >"$W/pipes/$id/ref"
-    echo success >"$W/pipes/$id/seq"
-    : >"$W/pipes/$id/kind"
-    date +%s >"$W/pipes/$id/created"
+    next_pipe
+    mkdir -p "$W/pipes/$NP"
+    echo "$t" >"$W/pipes/$NP/sha"
+    echo main >"$W/pipes/$NP/ref"
+    echo success >"$W/pipes/$NP/seq"
+    : >"$W/pipes/$NP/kind"
+    date +%s >"$W/pipes/$NP/created"
     for h in msa2 nas kopia; do echo "$t" >"$W/hosts/$h/applied"; done
 }
+# other <iid> <file> <its gate's statuses> [<main's statuses, once it merges itself>] — someone
+# else's open merge request into main, cut from main's tip: its gate steps at each read of the
+# project's pipelines (the turn's read), and with the fourth it merges itself once green.
+other() {
+    local iid=$1 b=other$1 sha
+    [ -d "$W/someone" ] || git clone -q "$W/origin.git" "$W/someone"
+    (cd "$W/someone" && git fetch -q origin && git checkout -q -B "$b" origin/main && echo "$RANDOM" >>"$2" \
+        && git add -A && git commit -qm "someone else's: $2" && git push -q origin "$b") \
+        || { echo "merge-watch self-test: could not open someone else's merge request" && exit 2; }
+    sha=$(forge rev-parse "refs/heads/$b")
+    mkdir -p "$W/mrs/$iid"
+    echo opened >"$W/mrs/$iid/state"
+    echo "$b" >"$W/mrs/$iid/branch"
+    echo "someone else's" >"$W/mrs/$iid/title"
+    : >"$W/mrs/$iid/other"
+    date +%s >"$W/mrs/$iid/updated"
+    [ -z "${4-}" ] || echo "$4" >"$W/mrs/$iid/merge-when-green"
+    next_pipe
+    mkdir -p "$W/pipes/$NP"
+    echo "$sha" >"$W/pipes/$NP/sha"
+    echo mr >"$W/pipes/$NP/ref"
+    echo "$iid" >"$W/pipes/$NP/iid"
+    # shellcheck disable=SC2086 # the word-splitting is the point: one status a line
+    printf '%s\n' $3 >"$W/pipes/$NP/seq"
+    : >"$W/pipes/$NP/kind"
+    date +%s >"$W/pipes/$NP/created"
+    : >"$W/pipes/$NP/tick"
+}
+pipe_for() { # pipe_for <mr|main> <iid or sha> — the stand-in's newest pipeline of that merge request, or on main for that commit
+    local d id=""
+    for d in "$W"/pipes/*/; do
+        case $1 in
+            mr) [ "$(cat "$d/ref")" = mr ] && [ "$(cat "$d/iid" 2>/dev/null)" = "$2" ] || continue ;;
+            main) [ "$(cat "$d/ref")" = main ] && [ "$(cat "$d/sha")" = "$2" ] || continue ;;
+        esac
+        id=$(basename "$d")
+    done
+    printf '%s' "$id"
+}
+order() { # order <event> <event> — "before" when the forge stand-in did the first before the second
+    local a b
+    a=$(grep -n -m 1 -F -- "$1" "$W/events" | cut -d: -f1)
+    b=$(grep -n -m 1 -F -- "$2" "$W/events" | cut -d: -f1)
+    if [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]; then echo before; else echo "not before: '$1' at ${a:-never}, '$2' at ${b:-never}"; fi
+}
+clone2() { # a second clone of the forge, where a second session works
+    git clone -q "$W/origin.git" "$W/repo2" || { echo "merge-watch self-test: could not make a second clone" && exit 2; }
+}
+change2() { # change2 <branch> <file> — a commit on <branch> in the second clone, cut from its main
+    (cd "$W/repo2" && git switch -qc "$1" && echo "$RANDOM$RANDOM" >>"$2" && git add -A \
+        && git commit -qm "change $2 (the second clone)" && git switch -q main) \
+        || { echo "merge-watch self-test: could not commit in the second clone" && exit 2; }
+}
+declare -A BG=()
+run_bg() { # run_bg <tag> <clone> <arguments…> — the tool in the background in that clone, as run() runs it
+    # in a process group of its own, so a kill on purpose takes its children with it: a stand-in
+    # call it left running would go on writing the world
+    local tag=$1 dir=$2
+    shift 2
+    (
+        cd "$dir" || exit 1
+        setsid -w env PATH="$W/bin:$PATH" HOME="$W/home" MW_WORLD="$W" MW_STATE_DIR="$W/state" MW_ORIGIN_URL="$W/origin.git" \
+            HUB_API=http://hub.test/api/host MW_GATUS=http://gatus.test/endpoints \
+            MW_POLL_S=0 MW_CREATE_PAUSE_S=0 MW_CEILING_S=60 MW_HOUR_UTC=12 XDG_RUNTIME_DIR="$W/run" "${ENVV[@]}" \
+            timeout 300 bash tools/merge-watch.sh "$@" >"$W/out-$tag" 2>"$W/err-$tag"
+        echo $? >"$W/rc-$tag"
+    ) 2>"$W/bg-$tag" & # the shell's own word when a run is killed on purpose stays out of the report
+    BG[$tag]=$!
+}
+collect() { # collect <tag> — wait for that run: its exit code in RC, its stdout in $W/out, as run() leaves them
+    wait "${BG[$1]}"
+    RC=$(cat "$W/rc-$1") || RC=unread
+    cp "$W/out-$1" "$W/out"
+    cp "$W/err-$1" "$W/err"
+}
+seen() { # seen <text> <glob> — wait, up to 60 s, until a run has got that far; 1 if it never does
+    # the glob is expanded at every look: a run's log may not exist yet when the wait starts
+    local text=$1 glob=$2 n=0
+    # shellcheck disable=SC2086 # the expansion is the point: a glob, read afresh each time
+    until cat $glob 2>/dev/null | grep -qF -- "$text"; do
+        n=$((n + 1))
+        [ "$n" -lt 600 ] || return 1
+        sleep 0.1
+    done
+}
+logs() { cat "$W"/state/*/log 2>/dev/null; } # every run's log in this world
+never() { fail=$((fail + 1)) && printf 'WRONG %s\n' "$1"; } # a wait that never ended counts as wrong, never as a pass
 pushed() { forge rev-parse --verify --quiet "refs/heads/$1" || echo absent; } # the forge's tip of a branch
 knob() { echo "$2" >"$W/knobs/$1"; }
 forge() { git -C "$W/origin.git" "$@"; }
 calls() { grep -c -- "$1" "$W/calls" 2>/dev/null || true; }
-run() { # run <arguments…> — the tool, in the world's clone, against the stand-ins
+run() { # run <arguments…> — the tool, in the world's clone, against the stand-ins; 300 s at most, since
+    # inside its turn its own ceiling stops and a world that never lets go would hold the build for ever
     (
         cd "$W/repo" || exit 1
         env PATH="$W/bin:$PATH" HOME="$W/home" MW_WORLD="$W" MW_STATE_DIR="$W/state" MW_ORIGIN_URL="$W/origin.git" \
             HUB_API=http://hub.test/api/host MW_GATUS=http://gatus.test/endpoints \
-            MW_POLL_S=0 MW_CREATE_PAUSE_S=0 MW_CEILING_S=30 MW_HOUR_UTC=12 "${ENVV[@]}" \
-            bash tools/merge-watch.sh "$@"
+            MW_POLL_S=0 MW_CREATE_PAUSE_S=0 MW_CEILING_S=30 MW_HOUR_UTC=12 XDG_RUNTIME_DIR="$W/run" "${ENVV[@]}" \
+            timeout 300 bash tools/merge-watch.sh "$@"
     ) >"$W/out" 2>"$W/err"
     RC=$?
 }
@@ -455,7 +546,7 @@ change feature docs/a.md
 run mr feature --title t
 old=$P
 change feature docs/a.md
-echo "$old" >"$W/mr/prevhead"
+echo "$old" >"$W/mrs/7/prevhead"
 knob head-lag 3
 knob mr-pipe 'running failed'
 run mr feature
@@ -468,7 +559,7 @@ run mr feature --title t
 check "a red gate (for the next case)" 1 "RED: the merge request's gate"
 old=$P
 change feature docs/a.md
-echo "$old" >"$W/mr/prevhead"
+echo "$old" >"$W/mrs/7/prevhead"
 knob head-lag 3
 knob mr-pipe success
 run mr feature
@@ -569,7 +660,9 @@ world
 change feature docs/a.md
 knob forge-down 7
 run land feature --title t
-check "a forge that comes back" 0 "LANDED"
+is "a forge that comes back: its seven dark reads are two lines in the log, the waiting line between, and a count" \
+    "$(logs | grep -c 'forge unread') $(logs | grep -c 'the line above, 5 more time(s)')" "2 1"
+check "  …and the landing goes on" 0 "LANDED"
 
 world
 change feature docs/a.md
@@ -1018,6 +1111,239 @@ world
 on feature 'git rm -q docs/tasks/README.md'
 run land feature --title t
 check "no page to hold the board" 2 "REFUSED: the board cannot be drawn — docs/tasks/README.md, which holds the board, is not in what would be pushed"
+
+# ---- the turn: one gate at a time ---------------------------------------------------------------
+# Of two gates that run together, the first to merge makes the other worthless, so a run opens no
+# merge request while another change is in flight, and holds the turn until main's gate for its
+# own merge has finished (Daniel, [[merge-watch-takes-turns]]). Someone else's merge request
+# (other, above) moves at each of the waiting run's reads, so the waits below need no clock.
+world
+change feature docs/a.md
+other 21 netbird/a.tf 'running running running success' 'running running success'
+run land feature --title t
+S=$(forge rev-parse main)
+is "the turn: behind someone else's gate" "$(logs | grep -c 'the turn: behind !21 in its gate')" 1
+is "  …then behind main's gate for its merge" "$(logs | grep -c "the turn: behind main's gate for !21")" 1
+is "  …and the merge request opened only once that gate had finished" \
+    "$(order "pipe $(pipe_for main "$(cat "$W/mrs/21/squash")") finished" "mr 7 opened")" before
+check "  …landed, moved onto main once the turn was its own" 0 "LANDED: !7 as $S" "moved onto main"
+is "  …the wait said once, in the verdict" "$(grep -o 'for the turn, behind !21' "$W/out" | wc -l)" 1
+
+# Daniel's done means for the turn: two landings started together from two clones run one gate
+# after the other, and the second lands with no hand rebase.
+world
+clone2
+change feature docs/a.md
+change2 second netbird/a.tf
+knob mr-pipe 'running running running success'
+knob main-pipe 'running running success'
+ENVV=(MW_POLL_S=0.1)
+run_bg one "$W/repo" land feature --title one
+run_bg two "$W/repo2" land second --title two
+collect one
+rc1=$RC v1=$(tail -n 1 "$W/out")
+collect two
+rc2=$RC v2=$(tail -n 1 "$W/out")
+is "two landings started together from two clones: both land" "$rc1 $rc2 ${v1:0:7} ${v2:0:7}" "0 0 LANDED: LANDED:"
+is "  …one gate after the other: the second's merge request opened once the first's main gate had finished" \
+    "$(order "pipe $(pipe_for main "$(cat "$W/mrs/7/squash")") finished" "mr 8 opened")" before
+if [ "$(cat "$W/mrs/8/branch")" = second ]; then v=$v2; else v=$v1; fi
+is "  …the second moved onto main by the tool, its wait said" \
+    "$(grep -c 'moved onto main' <<<"$v") $(grep -c 'for the turn, behind .*!7' <<<"$v")" "1 1"
+is "  …and the turn is free again" "$(cut -c1-10 "$W/run/merge-watch.turn")" "free since"
+rm -rf "$W"/state/*
+
+# Two stations, or two runs with different lock directories, share no lock: the forge's word alone
+# holds the second back.
+world
+clone2
+change feature docs/a.md
+change2 second netbird/a.tf
+knob mr-pipe 'running running running running success'
+ENVV=(MW_POLL_S=0.1)
+run_bg one "$W/repo" land feature --title one
+seen "mr 7 opened" "$W/events" || never "the first run never opened its merge request"
+mkdir -p "$W/run2"
+ENVV=(MW_POLL_S=0.1 XDG_RUNTIME_DIR="$W/run2")
+run_bg two "$W/repo2" land second --title two
+collect one
+rc1=$RC
+collect two
+is "two stations: both land" "$rc1 $RC $(tail -n 1 "$W/out" | cut -c1-8)" "0 0 LANDED: "
+is "  …the second held back by the forge alone: the first's gate, in flight" "$(grep -c 'the turn: behind !7 in its gate' "$W"/state/*-second/log)" 1
+is "  …its merge request opened once the first's main gate had finished" \
+    "$(order "pipe $(pipe_for main "$(cat "$W/mrs/7/squash")") finished" "mr 8 opened")" before
+is "  …and moved onto main" "$(tail -n 1 "$W/out" | grep -c 'moved onto main')" 1
+rm -rf "$W"/state/*
+
+# A run cut off inside its turn and run again takes the turn back: the run queued behind it holds
+# no lock while it waits, and a run's own merge request never counts against it.
+world
+clone2
+change feature docs/a.md
+change2 second netbird/a.tf
+knob mr-pipe running
+ENVV=(MW_POLL_S=0.1)
+run_bg one "$W/repo" land feature --title one
+seen "created mr !7" "$W/events" || never "the first run's gate never started"
+pid=$(sed -n 's/.* pid \([0-9]*\)$/\1/p' "$W/run/merge-watch.turn")
+kill -9 -- "-$(cut -d' ' -f5 "/proc/$pid/stat")" # its process group: the tool, the timeout over it, their children
+wait "${BG[one]}"
+is "a run killed in its turn: the kernel lets its lock go" "$(flock -n "$W/run/merge-watch.turn.lock" true && echo free)" free
+knob mr-pipe ''
+run_bg two "$W/repo2" land second --title two
+seen "the turn: behind !7 in its gate" "$W/state/*-second/log" || never "the second run never waited for the first"
+printf '%s\n' running running success >"$W/pipes/$(pipe_for mr 7)/seq" # still running when the rerun reads it
+run land feature --title one
+is "  …run again, it takes the turn back: the one queued behind holds no lock while it waits" "$RC $(tail -n 1 "$W/out" | cut -c1-10)" "0 LANDED: !7"
+collect two
+is "  …and the one queued behind it lands after it, moved onto main" \
+    "$RC $(tail -n 1 "$W/out" | grep -c 'moved onto main') $(tail -n 1 "$W/out" | grep -c 'for the turn, behind !7')" "0 1 1"
+rm -rf "$W"/state/*
+
+# The label: one line, the holder and its phase. The ceiling stops while the run holds the turn,
+# save a forge that does not answer.
+world
+change feature docs/a.md
+knob mr-pipe running
+knob main-pipe running
+ENVV=(MW_POLL_S=0.2 MW_CEILING_S=5)
+run_bg one "$W/repo" land feature --title t
+seen "its merge request's gate" "$W/run/merge-watch.turn" || never "the label never showed the gate"
+label=$(cat "$W/run/merge-watch.turn")
+is "the turn's label: the holder, its phase, where and who" \
+    "$(grep -c "^feature !7 — its merge request's gate since .* · $W/repo · pid [0-9]*$" <<<"$label")" 1
+sleep 7
+is "  …the ceiling's 5 s are long past inside the turn, and the run goes on" "$([ -e "$W/rc-one" ] && echo ended || echo running)" running
+echo success >"$W/pipes/$(pipe_for mr 7)/seq"
+seen "main's gate for" "$W/run/merge-watch.turn" || never "the label never showed main's gate"
+is "  …the turn held through main's gate for its merge, not let go at the merge" \
+    "$(grep -c "^feature !7 — main's gate for [0-9a-f]* since " "$W/run/merge-watch.turn")" 1
+S=$(forge rev-parse main)
+seen "created main ${S:0:8}" "$W/events" || never "main's gate for the merge never started"
+echo success >"$W/pipes/$(pipe_for main "$S")/seq"
+collect one
+is "  …and lands" "$RC $(tail -n 1 "$W/out" | cut -c1-8)" "0 LANDED: "
+is "  …the label then says the turn is free, and who had it last" "$(grep -c '^free since .* — last: feature !7, ' "$W/run/merge-watch.turn")" 1
+rm -rf "$W"/state/*
+
+world
+change feature docs/a.md
+knob mr-pipe running
+ENVV=(MW_POLL_S=0.2 MW_CEILING_S=5)
+run_bg one "$W/repo" land feature --title t
+seen "its merge request's gate" "$W/run/merge-watch.turn" || never "the label never showed the gate"
+knob forge-down all
+collect one
+is "a forge that stops answering inside the turn: the ceiling counts that" \
+    "$RC $(tail -n 1 "$W/out" | grep -c '^UNFINISHED: the forge is not answering')" "6 1"
+rm -rf "$W"/state/*
+
+# A green merge request is about to merge while its run waits for the estate: it keeps the turn
+# until CALM seconds have passed with no pipeline running and the estate in sync (Daniel).
+world
+change feature docs/a.md
+other 21 netbird/a.tf success
+ENVV=(MW_CALM_S=1)
+run land feature --title t
+is "a green merge request keeps the turn" "$(logs | grep -c 'the turn: behind !21 green, about to merge')" 1
+is "  …until the estate has been calm long enough" "$(logs | grep -c 'with no pipeline running and the estate in sync for .* no longer waited for')" 1
+check "  …then the run goes" 0 "LANDED: !7" "for the turn, behind !21"
+
+world
+change feature docs/a.md
+other 21 netbird/a.tf success
+echo "$NOWHERE" >"$W/hosts/nas/applied"
+echo stuck >"$W/hosts/nas/mode"
+ENVV=(MW_CALM_S=0 MW_CEILING_S=2)
+run land feature --title t
+is "  …and keeps it for as long as the estate is not in sync: nothing pushed" "$(pushed feature)" absent
+check "  …the run ends at its ceiling, and says whom it waited for" 6 "UNFINISHED: the turn: behind !21 green, about to merge" "for the turn, behind !21"
+
+world
+change feature docs/a.md
+other 21 netbird/a.tf success
+: >"$W/mrs/21/draft"
+run land feature --title t
+is "a green merge request that cannot merge as it stands (a draft) holds no turn" "$(logs | grep -c 'the turn: behind')" 0
+check "  …and the run lands at once" 0 "LANDED: !7"
+
+# Main's tip without a pipeline is a merge whose gate is about to start — for as long as the
+# forge takes to make a pipeline at all. A red main frees the turn: the fix for it gets its gate.
+world
+change feature docs/a.md
+foreign netbird/a.tf
+knob no-main-pipe yes
+ENVV=(MW_NOPIPE_BOUND_S=1 MW_POLL_S=0.2)
+run_bg one "$W/repo" land feature --title t --anyway
+seen "has had no pipeline for" "$W/state/*/log" || never "the run never gave up on main's tip"
+knob no-main-pipe ''
+collect one
+is "main's tip without a pipeline: waited for, then not, after the forge's bound" \
+    "$RC $(logs | grep -c "the turn: behind main's gate for commit .*, about to start")" "0 1"
+rm -rf "$W"/state/*
+
+world
+change feature docs/a.md
+other 21 netbird/a.tf 'running success' 'running failed'
+ENVV=(MW_HOLD_S=1)
+run land feature --title t
+is "a red main frees the turn" "$(logs | grep -c "the turn: behind main's gate for !21") $(logs | grep -c 'the turn is this run')" "1 1"
+check "  …the change gets its gate, and its merge still waits for the estate" 3 "HELD: the estate is not in sync" "for the turn, behind !21"
+
+# What cannot be pushed is said at once, never after a wait — and again after it when main
+# gained a file the branch changed while it waited.
+world
+change feature docs/a.md
+foreign docs/a.md
+other 21 netbird/a.tf running
+run land feature --title t
+is "a shared file is refused at once, though the turn is someone else's" "$(logs | grep -c 'the turn')" 0
+check "  …the file named" 2 "REFUSED: main moved" "docs/a.md — main's side came in with"
+
+world
+change feature docs/a.md
+other 21 docs/a.md 'running running success' 'running success'
+run land feature --title t
+is "  …and once the turn is taken, when main gained a shared file in the wait: nothing pushed" "$(pushed feature)" absent
+check "  …the file named with the merge request that brought it" 2 "both changed 1 file(s)" "docs/a.md — main's side came in with !21"
+
+world
+change feature docs/a.md
+other 21 netbird/a.tf 'running running success' 'running success'
+run mr feature --title t
+check "mr takes the turn as land does: it starts a gate" 0 "GREEN: !7's gate passed for" "for the turn, behind !21"
+
+world
+other 21 netbird/a.tf running
+run watch "$C0"
+is "watch takes no turn" "$(logs | grep -c 'the turn')" 0
+check "  …and follows its commit" 0 "LANDED: $C0"
+
+# Daniel's six points on output, the budget among them: a landing walked through every job of
+# a gate, behind two others, prints its phases and no count — a counter that slips back into a
+# progress line, or a line a minute, reds this.
+world
+change feature docs/a.md
+other 21 netbird/a.tf 'running running success' 'running running success'
+other 22 docs/b.md 'running running running running running running running success'
+knob mr-pipe 'running running running running running success'
+knob mr-jobs walk
+run land feature --title t --progress
+is "the budget: no count in a progress line" "$(grep -cE '[0-9]+ (running|passed)' "$W/err")" 0
+is "  …the gate one line, though its counts moved at every read" "$(grep -c "… !7's gate: pipeline" "$W/err")" 1
+is "  …the turn a line for each change of whom it waited for" "$(grep -c '… the turn: behind' "$W/err")" 3
+lines=$(wc -l <"$W/err")
+is "  …and the whole landing within its budget of lines" "$([ "$lines" -le 24 ] && echo within || echo "$lines lines")" within
+check "  …and it lands" 0 "LANDED: !7" "for the turn, behind !21, !22"
+
+world
+change feature docs/a.md
+other 21 netbird/a.tf 'running running running running running running running running running running running running success' success
+ENVV=(MW_QUIET_LINE_S=1)
+run land feature --title t
+is "a wait with nothing new says so once in a while, and how long" "$(logs | grep -c '… still: the turn: behind !21 in its gate.*, for [0-9]* s$' | grep -c '^[1-9]')" 1
+check "  …and lands" 0 "LANDED: !7"
 
 # ---- tools/estate-sync.sh: what it could not read is UNKNOWN, never OK ------------------------
 world

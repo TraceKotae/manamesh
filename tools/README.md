@@ -42,11 +42,11 @@ manual`; what is manamesh's own is in `docs/tasks/README.md`.
 ### `tools/merge-watch.sh` — land a change and say how it ended
 
 One command takes a committed branch to "the boxes say they applied it": it moves the
-change on top of main where that needs no looking at, draws the task board, pushes, opens
-the merge request, follows its gate, waits for the estate to be in sync, merges, follows
-main's gate and the `deploy` fast-forward, and waits for the boxes. It replaces the watcher
-every session used to write by hand. It prints one verdict and nothing else, so run it in
-the background and read the line it ends on.
+change on top of main where that needs no looking at, draws the task board, waits for its
+turn, pushes, opens the merge request, follows its gate, waits for the estate to be in sync,
+merges, follows main's gate and the `deploy` fast-forward, and waits for the boxes. It
+replaces the watcher every session used to write by hand. It prints one verdict and nothing
+else, so run it in the background and read the line it ends on.
 
 - **Run:** `tools/merge-watch.sh land <branch> --title "…" [--description FILE]
   [--message FILE]`. `--message` is the squash commit's message: a branch of one commit
@@ -58,13 +58,31 @@ the background and read the line it ends on.
   or the boxes are in their quiet hours. Run it bare and in the background, never through
   a pipe, which hides its exit code. It keeps no state of its own and asks the forge where
   the landing stands, so the same command run again continues it and never merges twice:
-  that is what `UNFINISHED` asks for.
+  that is what `UNFINISHED` asks for. Its ceiling is 50 minutes (`--ceiling` to change it),
+  counted while it waits for its turn and for the boxes after it, never while it holds the
+  turn — save a forge that does not answer.
+- **Takes turns:** the forge merges only what sits on main's tip, so of two gates that run
+  together the first to merge makes the other worthless. A run therefore pushes nothing and
+  opens no merge request while another change is in flight, and holds the turn until main's
+  gate for its own merge has finished (Daniel). In flight, as the forge shows it — so the
+  other station, a hand merge and the press count too: another open merge request into main
+  whose gate runs or is about to start; another green one that can merge, until 30 s have
+  passed with no pipeline running and the estate in sync; and main's tip without a finished
+  pipeline. A red main frees the turn, so the fix for it can have its gate. On one station
+  the runs also take a kernel lock, `$XDG_RUNTIME_DIR/merge-watch.turn.lock`
+  (`/tmp/merge-watch-<uid>.turn.lock` without it), freed when a run ends however it ends;
+  beside it, `merge-watch.turn` is one line — who holds the turn here and where it is: `cat`
+  it for a glance. `mr` takes a turn, since it starts a gate; `watch` takes none. A gate
+  rehearsal (`update-guide.md`) holds every landing behind it for the whole of its gate.
 - **Answers:** the last line on stdout is the verdict and the exit code is its class —
   `LANDED` or `GREEN` 0, `RED` 1, `REFUSED` 2, `HELD` 3, `STALLED` 4, `STAGED` 5,
-  `UNFINISHED` 6 — and every line says whether the merge happened, and which of your
-  commits the pushed one was made from when it is not your branch's own. Evidence, when
+  `UNFINISHED` 6 — and every line says whether the merge happened, which of your commits the
+  pushed one was made from when it is not your branch's own, and, once, how long it waited
+  for its turn and behind whom ("waited 14 min for the turn, behind !1597"). Evidence, when
   there is any, is printed above the verdict; the rest of what it read is in the log the
-  line names, under `~/.local/state/merge-watch/`. `--progress` shows each step on stderr.
+  line names, under `~/.local/state/merge-watch/`. `--progress` shows each step on stderr:
+  it reads every 10 s and writes a line only when what it waits on changes in kind, plus one
+  after five minutes with nothing new; the log writes a line repeated in a row once, counted.
 - **What it pushes:** the forge merges only what sits on top of the latest main, so before
   a branch's first push the tool works out the commit to push. A branch on main's tip is
   pushed as it is. A branch behind main is moved there when the two changed no file in
@@ -110,17 +128,23 @@ the background and read the line it ends on.
   forgebee's reconcile (the mesh's Terraform),
   wallbee's fetch (Gatus's config and secrets) and msa2's GitLab: the verdict says "not watched" when
   the change touches what they read. Any CI file but the
-  forge gate's own, which is the only one it lints. The box repos, which it refuses.
+  forge gate's own, which is the only one it lints. The box repos, which it refuses. For the
+  turn: a run on the other station, or under another `$XDG_RUNTIME_DIR`, in the seconds
+  between its read of the forge and its gate showing there — two such runs can both start; a
+  session whose branch predates the turn, which runs the tool its own checkout holds; and
+  estate-lib's merge requests. The press and a hand merge take no turn: it waits for them,
+  never they for it.
 - **Runs in the gate:** the flake check `merge-watch-selftest` runs its `--self-test` —
   every ending fired once against a stand-in forge and hub
-  ([`ci/merge-watch-fixture/`](../ci/merge-watch-fixture/run.sh)), beside a `nix` that
+  ([`ci/merge-watch-fixture/`](../ci/merge-watch-fixture/run.sh)), two runs started together
+  from two clones among them, sharing a lock and not, beside a `nix` that
   fails the run if anything calls it — and shellcheck over it and `estate-sync.sh`. The
   same check holds the quiet hours the tool reads to the ones msa2, nas and kopia
   evaluate to, and the board the tool pushes to the one the pinned tasks tool draws in a
   plain checkout. It is rebuilt only when one of those changes. At a workstation,
   `--self-test` draws its boards with a stand-in and says so on its last line;
   `MW_TASKS_TOOL=/path/to/estate-lib/tasks/tasks.sh` hands it the real one.
-- Plain bash with `git`, `glab`, `jq` and `curl`.
+- Plain bash with `git`, `glab`, `jq`, `curl` and `flock`.
 
 ### `tools/estate-sync.sh` — has the estate caught up with the repo?
 

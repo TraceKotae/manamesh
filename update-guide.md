@@ -1344,13 +1344,16 @@ a draft merge request that merges nothing:
 ```sh
 git fetch origin && git switch -c rehearsal/<name> origin/main
 git cherry-pick -x origin/press/update      # the lock, the moved recipes and image lines
-tools/merge-watch.sh mr rehearsal/<name> --title "Draft: rehearsal, not to be merged — …" --ceiling 7200
+tools/merge-watch.sh mr rehearsal/<name> --title "Draft: rehearsal, not to be merged — …"
 ```
 
 Its verdict is the gate the press met, on top of the fix, and nixci's cache then holds that lock's
-closure. `--ceiling` because the tool's own 25 minutes are shorter than a press's gate. Close the
-merge request and delete the branch afterwards. It is not a press: nothing is staged, and the next
-press resolves anew. Measured 2026-10-07: the press's gate ran 40 min 48 s before it failed at
+closure. The rehearsal takes its turn like any landing ([[merge-watch-takes-turns]]): it waits for
+the gates in flight, every landing started after it waits for the whole of its gate, and the tool's
+ceiling does not count a gate it runs in its turn, however long. A draft cannot merge, so once
+green it holds no turn. Close the merge request and delete the branch afterwards. It is not a
+press: nothing is staged, and the next press resolves anew. Measured 2026-10-07: the press's gate
+ran 40 min 48 s before it failed at
 whisper's binding, the rehearsal 37 min 16 s to green ([[gate-heavy-derivations]]).
 
 ### A landing quarantined mid-press — clearing it by hand, when the cause is known to be gone
