@@ -238,9 +238,10 @@
 # main + vault/** push fires the repo's OWN publish CI -> vault.manamesh.org/
 # avernus-dm, so quartz_render is false. It mounts BOTH campaigns' -recordings
 # repos (the analysis reads whichever campaign's transcript) at
-# _recordings_<campaign>; NO _player mount and NO entity index — analysis reads
-# only the transcript + prior analyses. Separate from the interactive `dnd`
-# assistant profile (its own clone of the same repo).
+# _recordings_<campaign>; NO _player mount and NO entity index — the analysis
+# reads the transcript, prior analyses and, in the DM's mode, the session's plan
+# and the vault's running notes, all in its own copy of this vault. Separate from
+# the interactive `dnd` assistant profile (its own clone of the same repo).
 - id: dm_analysis
   display_name: DM Analysis
   git_url: "https://gitlab.manamesh.org/campaigns/avernus-dm-vault.git"

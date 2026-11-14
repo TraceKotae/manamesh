@@ -9,6 +9,7 @@ file path, the same trick test_git_ops uses for git_ops.
 """
 import importlib.util
 import json
+import re
 import sys
 import types
 from pathlib import Path
@@ -109,7 +110,7 @@ def _box(monkeypatch, ran=None, text="wrote the note"):
     was handed goes into `ran`, and it hands back nothing to take."""
     def run(job, profile, prompt_text, **k):
         if ran is not None:
-            ran.update(prompt=prompt_text, label=k.get("label"))
+            ran.update(prompt=prompt_text, label=k.get("label"), shown=k.get("shown"))
         return recording._BoxRun(Taken(), "base", Sent(), text)
     monkeypatch.setattr(recording, "_job_in_box", run)
 
@@ -236,6 +237,97 @@ def test_analysis_happy_path_skips_index_and_commits_analysis_message(tmp_path, 
     assert "mode: dm" in ran["prompt"]                         # the analysis task block was assembled
     assert landed["deletes"] == [payload["job_file"]]          # archived pending -> done
     assert list(landed["writes"]) == ["recording-jobs/done/2026-03-29_lChSYKIUxyBz__analysis.json"]
+    # no plan in the vault: the task says so, and the box is held to the transcript alone
+    assert "- plan: none — the vault holds no `vault/plans/session-2026-03-29.md`" in ran["prompt"]
+    assert ran["shown"] == (payload["transcript_path"],)
+
+
+# --- the analysis reads the prep (dnd-pipeline-improvements #1) -----------------
+
+
+def _analysis_profile(tmp_path):
+    return _profile(
+        tmp_path, id="dm_analysis", system_prompt_file="recording_analysis.md",
+        git_url="https://gitlab.manamesh.org/campaigns/avernus-dm-vault.git",
+        box_paths=["vault/session-analysis"],
+    )
+
+
+def test_analysis_run_names_the_plan_and_the_box_must_be_shown_it(tmp_path, monkeypatch):
+    prof = _analysis_profile(tmp_path)
+    work = tmp_path / "work"
+    (work / "vault" / "plans").mkdir(parents=True)
+    (work / "vault" / "plans" / "session-2026-03-29.md").write_text("# Session prep\n")
+    payload = _analysis_payload()
+    _seed_job_file(work, payload)
+    monkeypatch.setattr(recording, "check_remote", lambda *a, **k: True)
+    monkeypatch.setattr(recording, "_sync_recording_vault", lambda *a, **k: None)
+    ran = {}
+    _box(monkeypatch, ran, "wrote analysis")
+    _landing(monkeypatch)
+
+    out = recording.handle_recording_analysis(
+        {"id": "jp", "type": "recording_analysis", "payload": payload}, object(), _config(), prof)
+
+    assert out["status"] == "ok"
+    assert "- plan: `vault/plans/session-2026-03-29.md` — this session's prep" in ran["prompt"]
+    assert ran["shown"] == (payload["transcript_path"], "vault/plans/session-2026-03-29.md")
+
+
+def test_session_plan_is_found_by_the_session_date_alone(tmp_path):
+    plans = tmp_path / "vault" / "plans"
+    plans.mkdir(parents=True)
+    (plans / "session-2026-03-28.md").write_text("# the day before")
+    assert recording._session_plan(str(tmp_path), _analysis_payload()) is None
+    (plans / "session-2026-03-29.md").write_text("# the day itself")
+    assert recording._session_plan(str(tmp_path), _analysis_payload()) == "vault/plans/session-2026-03-29.md"
+
+
+def test_player_mode_reads_no_plan(tmp_path):
+    (tmp_path / "vault" / "plans").mkdir(parents=True)
+    (tmp_path / "vault" / "plans" / "session-2026-03-29.md").write_text("# not his prep")
+    payload = _analysis_payload(analysis_mode="player", campaign="pirates", analysis_dir="pirate-campaign")
+    assert recording._session_plan(str(tmp_path), payload) is None
+    block = recording._build_analysis_task_block(payload, None)
+    assert "- plan:" not in block and "the prep" not in block
+
+
+def test_session_plan_refuses_a_date_that_is_not_one(tmp_path):
+    with pytest.raises(RuntimeError, match="not YYYY-MM-DD"):
+        recording._session_plan(str(tmp_path), _analysis_payload(date="../../world-state"))
+
+
+# --- one roster for both recording prompts (dnd-pipeline-improvements #1) -------
+
+
+def _rosters_text():
+    return (recording.PROMPTS_DIR / recording.ROSTERS_FILE).read_text(encoding="utf-8").rstrip()
+
+
+@pytest.mark.parametrize("prompt_file", ["recording_notes.md", "recording_analysis.md"])
+def test_both_recording_prompts_take_in_the_one_roster(tmp_path, prompt_file):
+    prof = _profile(tmp_path, system_prompt_file=prompt_file)
+    text = recording._assemble_recording_prompt(
+        _payload(), prof, prompt_file=prompt_file, index_mounts=False,
+        build_index=False, task_block="the task")
+    assert _rosters_text() in text
+    assert recording.ROSTERS_PLACEHOLDER not in text
+
+
+def test_the_roster_lives_in_one_file():
+    """A second copy is how a new player drifts: no recording prompt names a player but through the
+    roster — player1 aside, whom the analysis' two modes address as the DM and as Snap."""
+    roster = _rosters_text()
+    users = re.findall(r"^- (\S+) → ", roster, flags=re.M)
+    assert {"player2", "player7", "player3"} <= set(users)
+    for prompt_file in ("recording_notes.md", "recording_analysis.md"):
+        raw = (recording.PROMPTS_DIR / prompt_file).read_text(encoding="utf-8")
+        assert recording.ROSTERS_PLACEHOLDER in raw
+        strays = sorted({u for u in users if u != "player1" and u in raw})
+        assert not strays, f"{prompt_file} names {strays} outside the roster"
+    # Daniel, 2026-11-13: "we should mark penthesilea as a guest player"
+    player7 = next(line for line in roster.splitlines() if line.startswith("- player7 → "))
+    assert "Penthesilea" in player7 and "guest" in player7
 
 
 # --- handler: recording_meeting (Stage 3 — app/claude's last consumer) ---------

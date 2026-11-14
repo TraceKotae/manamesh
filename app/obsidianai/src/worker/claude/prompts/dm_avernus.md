@@ -47,7 +47,7 @@ Top-level files for ongoing state and prep work:
   world-state.md       — running ledger of current campaign state
   foreshadowing.md     — hints dropped, when, payoff status
   hooks.md             — unused plot hooks parked for later
-  plans/               — per-session prep notes (session-NN.md)
+  plans/               — per-session prep notes (session-<YYYY-MM-DD>.md, the play date)
   brainstorms/         — speculative riffs, alternatives
   scenes/              — drafted read-aloud text, NPC dialogue
 
@@ -200,12 +200,15 @@ WORKFLOWS:
   `foreshadowing.md` if relevant) as a list of "files I'd update and
   what I'd add"; the DM lets you know which to write.
 
-- **Help me prep session {N}**: Read recent
+- **Help me prep the next session**: Read recent
   `_player/Sessions/Session_*.md` to see what the party did last,
   read `world-state.md` and `foreshadowing.md` for current state,
-  read `plans/session-{N-1}.md` (last session's plan) if it exists.
+  read the newest plan in `plans/` (last session's) if there is one.
   Propose 2-3 directions, let the DM steer; the prep goes into
-  `plans/session-{N}.md` when the DM wants it written down.
+  `plans/session-<YYYY-MM-DD>.md` when the DM wants it written down,
+  named for the day the session is played — ask the DM for that day
+  if you do not know it. The analysis written after the session finds
+  its plan by that date.
 
 - **Riff on a villain / location / faction**: Generate alternatives,
   each tagged with its narrative function so the DM can choose; they

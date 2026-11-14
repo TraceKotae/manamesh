@@ -7,8 +7,12 @@ task-block / entity-index toggle):
   - **recording_notes** — in a player content vault: write the session note +
     MERGE-update the entity files the session touches (read-before-write).
   - **recording_analysis** (Stage 2b) — in the DM's private avernus-dm-vault:
-    write the DM/player session analysis + table dynamics (reads prior analyses
+    write the DM/player session analysis + table dynamics (reads, in the DM's
+    mode, the session's plan and the vault's running notes, and prior analyses
     for deltas; touches nothing but vault/session-analysis/).
+
+Both prompts take the one player roster, `prompts/_rosters.md`, in at assembly
+(`{player_rosters}`), so a new player is one edit.
 
 For notes the agent reads the transcript, writes the session note, and
 MERGE-updates the entity files the session touches — reading each file before it
@@ -44,6 +48,7 @@ run was shown, whole or not at all, with the job-file's archive in the same comm
 import json
 import logging
 import os
+import re
 import uuid
 from typing import NamedTuple
 
@@ -84,6 +89,17 @@ ANALYSIS_WRITE_ROOTS = ("vault/session-analysis", "recording-jobs")
 # (+ the queue archive). No entities, no wikilinks — same vault/ root as notes.
 MEETING_WRITE_ROOTS = ("vault", "recording-jobs")
 
+# Who plays whom, written once for both recording prompts (Daniel, 2026-11-13): each takes it in
+# where it says `{player_rosters}` — a new player or character is one edit, which cannot drift.
+ROSTERS_FILE = "_rosters.md"
+ROSTERS_PLACEHOLDER = "{player_rosters}"
+
+# The DM prepares each session in the vault the analysis runs in, one plan a session named for the
+# day it is played (dm_avernus.md). A `dm`-mode analysis judges what was prepared against it, and
+# the task names the plan or says there is none — the code's finding, never the agent's guess.
+PLANS_DIR = "vault/plans"
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
 # The queue dir is portal infra that must commit regardless of the content
 # repo's ignore-all .gitignore — force-staged in commit_and_push so a forgotten
 # `!recording-jobs/**` whitelist can't silently drop the pending->done archive
@@ -117,14 +133,15 @@ def handle_recording_analysis(
 ) -> dict:
     """Process a recording_analysis job (ADR-0038 Stage 2b): write the DM-side
     (or player-side) session analysis + table dynamics into the DM's PRIVATE
-    avernus-dm-vault. The agent reads the transcript + recent prior analyses (for
-    deltas) and writes the two date-stable docs under vault/session-analysis/."""
+    avernus-dm-vault. The agent reads the transcript, in `dm` mode the session's
+    plan and the vault's running notes, and recent prior analyses (for deltas),
+    and writes the two date-stable docs under vault/session-analysis/."""
     return _run_recording_job(
         job, api_client, config, profile,
         prompt_file="recording_analysis.md",
         write_roots=ANALYSIS_WRITE_ROOTS,
         index_mounts=False,
-        build_index=False,             # analysis reads transcript + prior analyses,
+        build_index=False,             # the agent reads the prep it needs itself,
                                        # never the DM entity index
         commit_kind="analysis",
     )
@@ -217,8 +234,10 @@ def _run_recording_job(
         return {"status": "already_done", "session": session, "vault_id": profile.id}
 
     # 3. Assemble the prompt: own system prompt + (notes only) entity index + task.
+    plan = None
     if commit_kind == "analysis":
-        task_block = _build_analysis_task_block(payload)
+        plan = _session_plan(vault_path, payload)
+        task_block = _build_analysis_task_block(payload, plan)
     elif commit_kind == "meeting":
         task_block = _build_meeting_task_block(payload)
     else:
@@ -234,9 +253,12 @@ def _run_recording_job(
     extra = _transcript_for_box(profile, transcript)
     logger.info("Running recording_%s agent in a box for session %s (vault=%s)",
                 commit_kind, session, profile.id)
+    # The box must be shown what the task names: the transcript (from its mirror, or the vault's own
+    # copy) and the plan it was told to read — a copy without them is refused before a box is spent.
+    shown = (() if extra else (transcript,)) + ((plan,) if plan else ())
     run = _job_in_box(job, profile, prompt_text, extra=extra,
                       label=f"recording agent for session {session}",
-                      shown=() if extra else (transcript,))
+                      shown=shown)
     push = _land_job(profile, run.base, run.taken, job_file,
                      f"{commit_kind}: session {session} (agentic, ADR-0038)",
                      force_paths=FORCE_STAGE_ROOTS)
@@ -306,10 +328,16 @@ def _assemble_recording_prompt(
 ) -> str:
     """Build the single -p prompt: the recording system prompt (loaded STANDALONE
     — no _base.md, whose WEB/QUARTZ/GIT sections don't apply to a closed
-    transcript->vault job; validated in the Stage-1 spike), the entity index (notes
-    only — analysis passes build_index=False), and the task block. Mirrors
+    transcript->vault job; validated in the Stage-1 spike) with the player roster
+    taken in where it says `{player_rosters}`, the entity index (notes only —
+    analysis passes build_index=False), and the task block. Mirrors
     assemble_prompt's tag structure exactly."""
     system_prompt = (PROMPTS_DIR / prompt_file).read_text(encoding="utf-8")
+    if ROSTERS_PLACEHOLDER in system_prompt:
+        system_prompt = system_prompt.replace(
+            ROSTERS_PLACEHOLDER,
+            (PROMPTS_DIR / ROSTERS_FILE).read_text(encoding="utf-8").rstrip(),
+        )
 
     entity_index_text = ""
     if build_index:
@@ -352,14 +380,35 @@ def _build_task_block(payload: dict) -> str:
     )
 
 
-def _build_analysis_task_block(payload: dict) -> str:
-    """The per-session analysis task (Stage 2b). Carries the mode (dm|player) and
-    the analysis dir; the agent reads the transcript at the mount path + prior
-    analyses, then writes the two date-stable docs under vault/session-analysis/."""
+def _session_plan(vault_path: str, payload: dict) -> str | None:
+    """The plan a `dm`-mode analysis judges the session against: `vault/plans/session-<date>.md`
+    when the clone holds it, else None, which the task block says out loud. `player` mode has no
+    prep to read. The date becomes a path, so a date that is not one refuses the job."""
+    if payload.get("analysis_mode") != "dm":
+        return None
+    date = str(payload.get("date", ""))
+    if not _ISO_DATE.fullmatch(date):
+        raise RuntimeError(f"the job's date {date!r} is not YYYY-MM-DD — refusing to look up its plan")
+    rel = f"{PLANS_DIR}/session-{date}.md"
+    return rel if os.path.isfile(os.path.join(vault_path, rel)) else None
+
+
+def _build_analysis_task_block(payload: dict, plan: str | None = None) -> str:
+    """The per-session analysis task (Stage 2b). Carries the mode (dm|player), the
+    analysis dir and, in `dm` mode, the session's plan or that there is none; the
+    agent reads the transcript at the mount path, the prep, and prior analyses, then
+    writes the two date-stable docs under vault/session-analysis/."""
     adir = payload["analysis_dir"]
     date = payload["date"]
     rid = payload["recording_id"]
     mode = payload["analysis_mode"]
+    if mode != "dm":
+        plan_line = ""
+    elif plan:
+        plan_line = f"- plan: `{plan}` — this session's prep\n"
+    else:
+        plan_line = (f"- plan: none — the vault holds no `{PLANS_DIR}/session-{date}.md`; "
+                     "say so where you judge what was prepared\n")
     # Filenames carry the recording_id so multiple recordings on ONE date don't
     # overwrite each other's analysis (the prior date-only scheme collided).
     return (
@@ -369,9 +418,12 @@ def _build_analysis_task_block(payload: dict) -> str:
         f"- date: {date}\n"
         f"- recording_id: {rid}\n"
         f"- mode: {mode}\n"
-        f"- analysis dir: vault/session-analysis/{adir}/\n\n"
+        f"- analysis dir: vault/session-analysis/{adir}/\n"
+        f"{plan_line}\n"
         f"The transcript is at `{payload['transcript_path']}` — read it in full "
-        "first. Then read the recent prior analyses in that dir for deltas, and "
+        "first. Then read what your instructions send you to — "
+        + ("the prep, and " if mode == "dm" else "")
+        + "the recent prior analyses in that dir for deltas — and "
         "write the two documents per your instructions:\n"
         f"- vault/session-analysis/{adir}/{date}_{rid}_{mode}-analysis.md\n"
         f"- vault/session-analysis/{adir}/{date}_{rid}_table-dynamics.md"

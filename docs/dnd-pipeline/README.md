@@ -36,10 +36,16 @@ composite-system case, `docs/README.md` "The estate graph").
    no registry in the path (`app/dnd-worker/image.nix`, [[ci-tool-images-nix]]).
 4. **Land + enqueue** *(git)* — the transcript lands on main and a job-file drops
    into the content repo's `recording-jobs/pending/` — git as the queue.
-5. **Agentic notes** *(git + egress)* — the obsidianai portal's scanner polls the
-   content repos over the mesh, runs a Claude-Code agent in a vault clone
-   (Anthropic API is plain egress through its sidecar), and pushes notes to
-   `vault/` in one commit (ADR-0038; `app/obsidianai/README.md`).
+5. **Agentic notes and the DM's analysis** *(git + egress)* — obsidianai's scanner
+   polls the queue repos over the mesh and runs each job's Claude Code agent in a box
+   of its own, handed a copy of the vault and the transcript, the model's gateway its
+   only door (ADR-0095). The **notes** job writes the session note and merges the
+   entities it touches into the content repo's `vault/`. The **analysis** job —
+   Avernus in the DM's mode, the pirates in the player's — writes two private
+   documents into `avernus-dm-vault`'s `vault/session-analysis/`; in the DM's mode it
+   first reads the session's plan and the vault's running notes, and says so when
+   there is no plan. Each lands in one commit with its job-file archived (ADR-0038;
+   `app/obsidianai/README.md`).
 6. **Publish** *(files)* — the `vault/**` push fires `ci/recording-publish.yml`:
    the job runs on the store-built `quartz-builder:ci` image (`app/quartz-builder`,
    Quartz v4 + its `node_modules` baked in, docker-loaded onto msa2 by
@@ -122,12 +128,17 @@ gate, a long queue — the wall names it while it is watched), a pipeline that n
   landed 2026-08-27 — cook to obsidianai queue measured at 48 s; the timer (15 min) and the hourly
   scan remain as fallbacks, see `recording-pokes-relax-fallbacks`).
 - **Who plays whom.** A transcript names each speaker by Discord username; the notes and the
-  DM's analysis turn a username into a character from the player rosters in obsidianai's own
-  prompts, `recording_notes.md` and `recording_analysis.md`
-  (`app/obsidianai/src/worker/claude/prompts/`), read at every job. A new player, or a new
-  character, goes into both, under its campaign — a landing of this repo. The campaign repos' own
+  DM's analysis turn a username into a character from one roster, `_rosters.md` in obsidianai's
+  prompts (`app/obsidianai/src/worker/claude/prompts/`), which both recording prompts take in at
+  every job. A new player, or a new character, is one line there, under its campaign — a landing
+  of this repo. A player who joins only now and then is marked a guest there, and the analysis
+  does not read a guest's coming and going as a change at the table. The campaign repos' own
   `prompts/` folders, the old pipeline's and read by nothing since ADR-0038, were deleted on
   2026-11-13.
+- **The prep the analysis reads.** One plan per session in `avernus-dm-vault`'s `vault/plans/`,
+  named for the day the session is played, `session-<YYYY-MM-DD>.md` — the DM assistant writes
+  it so. The analysis finds the plan by its recording's date alone: a plan named otherwise is not
+  found, and the analysis says it had none.
 - Campaign-repo bootstrap (groups, tokens, runners — one-shot GitLab-side state):
   [`../runbook-phase8-campaigns.md`](../runbook-phase8-campaigns.md).
 - Decisions: ADR-0027 (the pipeline), ADR-0038 (agentic notes, the current

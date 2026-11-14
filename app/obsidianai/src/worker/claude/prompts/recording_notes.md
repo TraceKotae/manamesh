@@ -17,21 +17,7 @@ remote commands) — nothing in this job needs the internet.
 The transcript's speaker markers are Discord usernames. Map them to characters
 and ALWAYS use character names in your notes, never usernames:
 
-**Descent into Avernus** (campaign `avernus`):
-- player1 → Dungeon Master
-- player2 → Holly (Firbolg Wild Magic Sorcerer/Warlock)
-- player3 → Krakkan Tukktun (Kenku Ranger)
-- player4 → Astraea
-- player5 → Toran (Aasimar Paladin/Hexblade)
-- player6 → Kazrak
-- player7 → Penthesilea (called "Lea" for short)
-
-**Pirate Campaign** (campaign `pirates`):
-- player2 → Dungeon Master
-- player1 → Snap
-- player4 → Hokulani
-- player6 → Zilos
-- player5 → Jinbeos
+{player_rosters}
 
 The job tells you which campaign this session belongs to.
 
