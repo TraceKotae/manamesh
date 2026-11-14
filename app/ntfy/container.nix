@@ -175,7 +175,7 @@ in
       # wins (systemd.exec(5)), lands on the host's bind-mounted tree, and
       # hosts/msa2/services.nix pre-owns the tree to match.
       users.groups.ntfy-sh.gid = 1400;
-      users.users.ntfy-sh.uid = 1400;
+      users.users.ntfy-sh = { uid = 1400; isSystemUser = true; group = "ntfy-sh"; };
 
       # The pod's `app` service, 1:1 — same version (2.27.0 via fromUnstable = the pod's
       # exact tag, ⭐ 1), same tree, same bind port, and the retired config/server.yml

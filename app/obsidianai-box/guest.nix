@@ -52,7 +52,6 @@
 
   # ── boot: the monitor loads the kernel and the initrd itself, so there is no loader ──
   boot.loader.grub.enable = false;
-  boot.initrd.systemd.enable = true;
   boot.initrd.includeDefaultModules = false;
   # virtiofs is both shares' filesystem: the systemd initrd loads it from this list when it mounts
   # them. Without it the initrd's mount of /work fails and stage 2 mounts it instead, silently —

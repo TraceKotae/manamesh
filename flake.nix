@@ -73,7 +73,7 @@
       # a recipe the release set cannot evaluate or compile reds the gate the same way.
       fromUnstable = _final: prev:
         let
-          unstable = import nixpkgs-unstable { inherit (prev) system config; };
+          unstable = import nixpkgs-unstable { system = prev.stdenv.hostPlatform.system; inherit (prev) config; };
         in
         {
           inherit (unstable) netbird claude-code ntfy-sh;
