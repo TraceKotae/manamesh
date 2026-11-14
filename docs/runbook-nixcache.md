@@ -87,15 +87,58 @@ only key the gate image is written with.
   `building '…drv'`. To see the cache used, realise a path msa2 holds and the box does not
   (`nix-store --realise /nix/store/<hash>-<name>`, as root; unrooted, the weekly collection takes
   it again): every line reads `copying path '…' from 'http://100.94.12.253:5000'`.
-- **Measured 2026-11-14**, one 206.8 MB file from harmonia, which sends uncompressed: kopia
+- **The wire's speed, measured 2026-11-14** on one 206.8 MB file sent at full length: kopia
   107 MB/s, nas 51 MB/s (the first to read it), wallbee 11 MB/s and forgebee 9.6 MB/s over Wi-Fi.
-- **On Wi-Fi a large package from the cache is slower than from cache.nixos.org on a good evening**,
-  because of that: on forgebee two libraries msa2 held were a 1.4 GiB download and took over two
-  minutes, where cache.nixos.org holds them as 253 MiB. harmonia can send zstd and is not set to
-  ([[harmonia-compression]]).
+  What a box waits for is the bytes, and harmonia sends them as zstd since that evening («What
+  the cache sends», below).
 - **Adding a box:** its peer into `srv_acc_nixcache` first, read back from the box with the
   `curl` above; then the import and the address in its own repo. The gate lanes are their boxes'
   READMEs (nixci's «The estate's cache»).
+
+## What the cache sends (zstd, since 2026-11-14)
+
+harmonia compresses on the fly (`enable_compression` in `hosts/msa2/nixcache.nix`; Daniel's call,
+ADR-0102's amendment of 2026-11-14): a client that sends `Accept-Encoding: zstd` gets the file as
+zstd, and every Nix on the estate sends it. One server stands behind every consumer, so it is on
+for all of them — the boxes, the gate lanes, the laptops and probepi.
+
+- **Nothing a consumer checks changes.** The compression is the transfer's, not the file's: a
+  narinfo still says `Compression: none` and names the same hash, size and signatures, and Nix
+  checks them on what it has unpacked. A client that does not ask — a plain `curl` — gets the
+  full length, and so does a request for a byte range.
+- **The settings are harmonia's own defaults** (3.1.0, read in its source): level 1 with
+  long-distance matching and a 32 MiB window. A worker compresses up to 16 large files that way
+  at once, about 35 MiB each — 2.2 GiB across the 4 workers at the most — and a file beyond that
+  without the long window, lighter in memory and a little larger on the wire.
+- **⚠ A broken download is not resumed.** Nix 2.34 picks a download up at its offset only when
+  it came uncompressed (`filetransfer.cc`: a retry wants a server that takes ranges and a
+  response with no content encoding). Fired on 2026-11-14 on a rig, before the switch went on —
+  this harmonia and this Nix on loopback, a proxy cutting the connection midway:
+  - **uncompressed**, as it was until that day: `retrying from offset … (attempt 1/5)`, and the
+    path arrived;
+  - **compressed**: `error: unable to download … (curl error: Transferred a partial file)`, and
+    no second try. A box with another cache behind this one — the five boxes and every gate,
+    which have cache.nixos.org — copied the path from the next cache and its run completed. For
+    a source or an image cache.nixos.org does not hold, the boxes' `fallback = true` is what is
+    left, the fetch from its origin as before the cache: read, not fired.
+  - **A client with no second source** for what msa2 built failed that run — `path … is
+    required, but there is no substituter that can build it` — and took the file from zero when
+    it asked again. That is probepi, for the part of its system msa2 builds (295 of its 774
+    paths, 100 MiB, the largest file 50 MB, read in msa2's store that day): its self-update
+    fails once, `hosts_probepi` turns red by that failed unit, and the next quarter-hour's run
+    fetches the file again. And it is a laptop, for the system msa2 built for it.
+  - **How often a download breaks:** nixci's journal, the one long history of this cache over
+    Wi-Fi, held 3,432 paths copied from it between 2026-08-16 and 2026-11-14 and one broken
+    download, resumed (2026-10-12); nas's, kopia's, wallbee's and forgebee's held none. On a
+    box: `journalctl --grep 'unable to download|retrying from offset'`.
+- **Nothing pages when the cache stops compressing**: it is slower then, not broken, and
+  `services_nixcache` still says whether it serves. Read it from any member's seat — the number
+  is the bytes that crossed the wire, to hold against the narinfo's `NarSize`:
+
+  ```sh
+  curl -s http://100.94.12.253:5000/<the hash of a store path, 32 characters>.narinfo | grep -E '^(URL|NarSize)'
+  curl -s -o /dev/null -H 'Accept-Encoding: zstd' -w '%{size_download}\n' 'http://100.94.12.253:5000/<that URL>'
+  ```
 
 ## The build trigger (since 2026-08-18 — ADR-0060 §Revision: summoned, never polled)
 

@@ -6,7 +6,8 @@
   *"Download while staging is the better model in my mind"*; *"All boxes, every time"*; *"closing
   main would be preferrable"*. The press's three parts are a design, not yet built: no press runs
   until they are ([[press-after-the-pis]]; ADR-0101's amendment of 2026-11-10). Decision 2, the
-  store, is built since 2026-11-14 ([[harmonia-store]]; the amendment of that date, below).
+  store, is built since 2026-11-14 ([[harmonia-store]]; the amendment of that date, below), and
+  harmonia compresses what it sends since the same day (the second amendment of that date).
 - Date: 2026-11-11
 - Deciders: Daniel
 - Amends: [0073](0073-service-shapes-nix-native.md) (the press's routine),
@@ -292,3 +293,34 @@ minute, not seconds.** Fired on wallbee against a port nothing serves, Nix tried
 each, said `disabling binary cache … for 60 seconds`, and then fetched from cache.nixos.org: 29.8 s.
 ADR-0060's first two invariants hold — nothing fails for want of msa2 — and a box that stages or
 deploys while msa2 is away is that much slower, once per run.
+
+## Amendment (2026-11-14): harmonia compresses what it sends ([[pi-consolidation]] #29)
+
+The Consequences said the Wi-Fi boxes "gain steadiness, not speed", because harmonia sent every
+file at full length. The store's build measured what that cost — on forgebee two libraries msa2
+held were a 1.4 GiB download, where cache.nixos.org holds them as 253 MiB — and Daniel asked: *"is
+there a way to compress local harmonia packages the way cache.nixos.org does?"*; shown the switch,
+*"yes I want the compression."*
+
+- **harmonia sends zstd to a client that asks for it** (`enable_compression`,
+  `hosts/msa2/nixcache.nix`), on its own defaults. One server stands behind every consumer, so it
+  is on for all of them: the x86 boxes, the gate lanes, the laptops and probepi. Nothing a
+  consumer trusts or checks changes — the compression is the transfer's, and a narinfo, a hash
+  and a signature are what they were.
+- **Its price is the resume, and Daniel took it.** Nix 2.34 picks a broken download up at its
+  offset only when it came uncompressed. Fired before the switch went on, on a rig — the same
+  harmonia and the same Nix on loopback, a proxy cutting the connection midway: uncompressed, Nix
+  went on from the offset; compressed, it did not try again. A box with cache.nixos.org behind
+  the cache took the path from the next cache and its run completed. A client with no second
+  source for what msa2 built failed that run and fetched the file from zero when it asked again:
+  probepi, for the 100 MiB of its system msa2 builds, and a laptop. How often a download breaks:
+  nixci's journal, the one long history of this cache over Wi-Fi, held one in 3,432 paths between
+  2026-08-16 and that day, and the other boxes' none. Asked with those numbers and three ways on
+  — on for every consumer, off, or on with a task for an uncompressed door for the clients with
+  no second source — Daniel chose the first: *"On, accept it"*.
+- **ADR-0060's invariants stand as they stood.** A box that loses a download still has
+  cache.nixos.org; probepi was the stated exception before, and a lost download costs it one
+  failed run, named on `hosts_probepi`, and a second try a quarter of an hour later.
+- **No new signal.** A cache that stops compressing is slower, not broken, and nothing pages for
+  it; how to read it from a seat, and what each seat measured before and after, is
+  `docs/runbook-nixcache.md`, «What the cache sends».

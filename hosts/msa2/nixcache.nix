@@ -340,10 +340,21 @@ in
     # policy (srv_acc_nixcache_tcp) names exactly who may connect. priority 30 beats
     # cache.nixos.org's 40 (lower wins), so consumers try the mesh first and generic
     # upstream paths msa2 already holds also arrive at mesh speed instead of WAN.
+    #
+    # `enable_compression` (Daniel, 2026-11-14, ADR-0102's amendment of that day): harmonia sends
+    # zstd to a client that asks for it, and every Nix does — on Wi-Fi a package's bytes were the
+    # whole wait. harmonia's own defaults stay: level 1 with long-distance matching, a 32 MiB
+    # window. ⚠ Its price is the resume: Nix 2.34 picks a broken download up at its offset only
+    # when it came uncompressed, so a compressed one that breaks midway is not tried again. A box
+    # with cache.nixos.org behind this cache fetches that path there; a client with no second
+    # source for what msa2 built — probepi, a laptop — fails that run and starts the file again
+    # on its next one. Measured, with how rarely a download breaks: docs/runbook-nixcache.md,
+    # «What the cache sends».
     services.harmonia.cache = {
       enable = true;
       signKeyPaths = [ config.sops.secrets.nixcache_signing_key.path ];
       settings.priority = 30;
+      settings.enable_compression = true;
     };
     networking.firewall.interfaces.wt0.allowedTCPPorts = [ 5000 manifestPort ];
 
