@@ -473,3 +473,13 @@ plan, each with a recommendation. Daniel: *"this sounds good. 1-5 as recommended
   press runs a plain `nix flake update` in each repo — and the pins, which today's rules decide
   and part 1 takes through their one entry. The locks come first, since a pin is read out of
   the lock that just moved ([[press-one-revision-per-input]], then [[press-download-and-build]]).
+
+Built and read back the same evening ([[press-builds-every-box]]). Started by hand on msa2, the
+run read the four repos' `main` with tokens that cannot write — two were minted for it, and each
+was refused a push — built the six systems in 1 min 51 s, and each of the six system paths was
+the path that box was running: msa2 builds out of a bare copy of the repo at the commit's hash, a
+box out of its own checkout, and they arrive at the same system — for all six boxes now, three
+of them read for the first time. A repo handed a wrong token was `unread` by name and a box
+that does not exist was named as one that will not build, with the other repo and box done
+beside them and the unit clean. What a run leaves, how it is read and how its sad paths are
+fired is the folder's README, `hosts/msa2/press/README.md`.

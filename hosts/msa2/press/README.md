@@ -43,6 +43,10 @@ other repos and boxes are still done, and the unit still ends clean: nothing is 
 msa2 that day, and a failed unit would page through `hosts_msa2`. **A hand starts the
 run, so the hand reads the record** — there is no row for it until part 1 has its timer.
 
+How long a run takes is what moved since the last one. The first, on 2026-11-14, built
+what the boxes already ran and took 1 min 51 s («Proven on msa2», below); a run after an
+update's inputs have moved downloads and builds everything that moved.
+
 ## Where a run is kept, and how to read it
 
     /var/lib/manamesh-press/
@@ -126,6 +130,63 @@ it is a plain encrypt ([`.sops.yaml`](../../../.sops.yaml)).
   fetches and that only trickles has no signal of its own.
 - **A run nobody started.** There is no timer, so there is nothing to be late against.
 
+## Firing its sad paths
+
 The program's suite ([`test_prepare.py`](test_prepare.py)) fires every ending above once,
 with real git and a stand-in for `nix`. It runs where msa2's system is built, so a broken
 ending fails the forge's gate.
+
+On msa2 a drill is the program itself, handed a doctored copy of its roster with a state
+folder of its own, so nothing it does lands among the real runs. The roster the unit
+reads is the file its `ExecStart` names (`systemctl show manamesh-press-prepare -p
+ExecStart --value`). In a copy of it, with `jq`:
+
+- `state_dir` becomes a scratch folder, `/var/lib/manamesh-press-drill`;
+- `fetch_retries` becomes 1 and `fetch_wait_s` 5, so a read that is refused is over in
+  seconds and has signed in wrongly twice, not seventeen times;
+- for **a repo it cannot read**, one repo's `token_file` names a file that holds a wrong
+  token;
+- for **a box that will not build**, one more box names an attribute its flake does not
+  have, `nixosConfigurations.nobox.config.system.build.toplevel`.
+
+Then, as root, with the copy under `/run/press-drill/`:
+
+    systemd-run --wait --collect --pipe --unit=press-drill \
+      -p CPUWeight=20 -p IOSchedulingClass=idle -p MemoryHigh=32G -p MemoryMax=48G \
+      --setenv=HOME=/root press-prepare --roster /run/press-drill/roster.json
+    jq '{outcome, why}' /var/lib/manamesh-press-drill/runs/*/record.json
+
+`--collect` matters: without it a transient unit that fails stays failed, and
+`hosts_msa2` counts it. A second such start while the first runs is the refusal. Delete
+the scratch folder and `/run/press-drill` afterwards: the folder's links hold systems in
+the store.
+
+## Proven on msa2 (2026-11-14)
+
+- **The first run** read the four repos in under ten seconds and ended `prepared` after
+  1 min 51 s: 34 paths fetched, all from cache.nixos.org, 350 MB on the wire, 452 small
+  derivations built, 2.9 GiB of memory at its peak.
+
+  | Box | Fetched | Built | Took | The system's closure |
+  |---|---|---|---|---|
+  | nas | 5 | 157 | 14 s | 1.7 GiB |
+  | kopia | 4 | 55 | 7 s | 1.7 GiB |
+  | msa2 | 0 | 0 | 0 s | 122.2 GiB |
+  | nixci | 0 | 28 | 7 s | 3.4 GiB |
+  | wallbee | 24 | 116 | 61 s | 5.3 GiB |
+  | forgebee | 1 | 96 | 10 s | 7.7 GiB |
+
+- **Each of its six system paths is the path that box was running**, read on the six
+  boxes right after: every box sat on its repo's `main` that evening. msa2 builds from a
+  bare copy of the repo at the commit's hash, a box from its own checkout, and they
+  arrive at the same system.
+- **The sad paths, in one drill**: wallbee's repo handed a wrong token was `unread` after
+  two tries, with the forge's own words (`HTTP Basic: Access denied`), and its box
+  `skipped`; a box named `nobox` was `failed`, with Nix's (`does not provide attribute`);
+  forgebee beside them was read and built, at the path of the real run; the run ended
+  `not prepared` and its unit clean. A second start during it was refused by the first
+  run's name and wrote nothing.
+- **Not fired on the box**, only in the suite: a stop — under systemd the build is
+  signalled together with the program, where the suite signals the program alone — a
+  crash, a run that died, and the deleting of runs older than seven days, which has
+  nothing to delete until a week of runs exists.

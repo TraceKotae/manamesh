@@ -340,6 +340,10 @@ def build_box(run_dir, box, mirror, commit, cores, child):
                                 stderr=subprocess.STDOUT)
         child["proc"] = proc
         for raw in proc.stdout:
+            # nix fetches the commit out of the mirror with git, and git redraws its progress
+            # on one line with carriage returns: the first run's log for one box held 404 of
+            # them, in lines of up to 5 KB (2026-11-14). The last state of a line is the line.
+            raw = raw.rstrip(b"\r\n").rsplit(b"\r", 1)[-1] + b"\n"
             log.write(raw)
             log.flush()
             line = raw.decode("utf-8", "replace").rstrip()

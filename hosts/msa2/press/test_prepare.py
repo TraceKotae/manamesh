@@ -38,6 +38,10 @@ link = args[args.index("--out-link") + 1]
 box = ref.split("#", 1)[1].split(".")[1]
 rev = ref.split("rev=", 1)[1].split("#", 1)[0]
 print("evaluating derivation '%%s'" %% ref, flush=True)
+# git's progress as nix passes it through: one line, redrawn with carriage returns.
+sys.stderr.write("Receiving objects:   1%% (1/100)\rReceiving objects:  50%% (50/100)\r"
+                 "Receiving objects: 100%% (100/100), done.\n")
+sys.stderr.flush()
 time.sleep(plan.get("sleep", {}).get(box, 0))
 if box in plan.get("fail", []):
     # nix 2.34.9's own words for a failed build, as read on 2026-11-14.
@@ -286,6 +290,17 @@ class Suite(unittest.TestCase):
                              os.path.join(rig.state, "runs", rec["id"], "systems", box))
             self.assertEqual(call[call.index("--cores") + 1], "16")
             self.assertIn("--no-update-lock-file", call)
+
+    def test_a_progress_line_redrawn_with_carriage_returns_is_kept_as_its_last_state(self):
+        rig = self.rig
+        p = rig.start()
+        with open(os.path.join(rig.state, "runs", rig.runs()[-1], "logs", "a.log"), "rb") as f:
+            log = f.read()
+        self.assertIn(b"Receiving objects: 100% (100/100), done.\n", log)
+        self.assertNotIn(b"\r", log)
+        self.assertNotIn(b"50% (50/100)", log)
+        self.assertIn("[a] Receiving objects: 100% (100/100), done.\n", p.stdout)
+        self.assertNotIn("\r", p.stdout)
 
     def test_the_locks_inputs_are_in_the_record(self):
         rec = (self.rig.start(), self.rig.record())[1]
