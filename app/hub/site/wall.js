@@ -15,6 +15,8 @@
 //                     asking is how the box hears that the page is alive (below)
 //   the button        «screen off» at the rail's foot, and the black cover that takes the waking
 //                     touch — built here, on the wall alone, on every page
+//   the estate's off  «estate off» above it: a second tap and thirty seconds any touch cancels,
+//                     then the wall's own box is asked to start the estate's shutdown
 //   the gate          `hubWall.mayAsk()`: whether the page may ask the estate right now
 //   the return home   on any page but home, an hour without a touch takes the wall home
 //   the cursor        hidden until a real mouse moves
@@ -70,6 +72,12 @@ const hubWall = (() => {
   let button = null;
   let cover = null;
   const watchers = [];
+  // The estate's off button (its section, below) hides and closes with the screen.
+  let offButton = null;
+  let offSheet = null;
+  let offThere = false;
+  let offState = "closed";        // closed | ask | count | sending | said
+  let offTimer = null;
 
   // A page's own reaction to the wall, run when `mayAsk` may have turned: the box's first answer,
   // the screen going dark, the screen waking. One that throws does not stop the others.
@@ -84,6 +92,9 @@ const hubWall = (() => {
     power = p === "on" || p === "off" ? p : null;
     button?.classList.toggle("hidden", power !== "on");
     cover?.classList.toggle("hidden", power !== "off");
+    // A dark wall's touches land on the cover, so a count under it could not be cancelled.
+    if (power === "off" && (offState === "ask" || offState === "count")) closeOff();
+    showOffButton();
     // Waking must not show a minute of stale panel while an interval runs down, and going dark
     // must let a camera go at once.
     if (wasDark !== (power === "off")) tell();
@@ -130,6 +141,161 @@ const hubWall = (() => {
     cover.addEventListener("pointerdown", () => askScreen("/on", "POST"));
     askScreen();
     setInterval(() => askScreen(), SCREEN_EVERY_MS);
+  }
+
+  // ---------------------------------------------------------------- the estate's off button
+  //
+  // The whole estate is shut down from the wall (ADR-0026's amendments of 2026-11-14,
+  // [[fleet-off-button]]): forgebee runs the ordered shutdown, and the wall's own box starts it
+  // — estate-off-button, a small program on its loopback beside kiosk-screen, which the page's
+  // Content-Security-Policy admits by its port (app/hub/container.nix; architecture/wallbee,
+  // README «The estate's off button»). This is its button, on the wall alone: off the wall
+  // nothing below is built and nothing sends a request.
+  //
+  // ⭐ THREE THINGS STAND BETWEEN A TOUCH AND THE ESTATE GOING DARK (Daniel, 2026-11-14): the
+  // button, a second tap on the question it opens, and thirty seconds that ANY touch cancels.
+  // Only when the count runs out does the page ask the box, once. Every other way out starts
+  // nothing: a question nobody answers closes by itself, a touch during the count closes it,
+  // and a page that reloads has forgotten it.
+  //
+  // The box says whether it can be asked: the button is offered while estate-off-button
+  // answers and the wall is not dark, and is gone while a question is open. What the box
+  // answers to the start is shown in its own words, set as text, never as markup.
+  const OFF = "http://127.0.0.1:8735/v1/off";
+  const OFF_EVERY_MS = 60_000;    // is the program there
+  const OFF_ASK_MS = 30_000;      // an unanswered question closes
+  const OFF_COUNT_S = 30;         // the count any touch cancels
+  const OFF_ANSWER_MS = 120_000;  // the start: one login to forgebee, then Gatus's stop
+
+  function showOffButton() {
+    offButton?.classList.toggle("hidden", !(offThere && power !== "off" && offState === "closed"));
+  }
+
+  // Is the program there? Its answer is its last attempt; that it answered is what is read.
+  async function askOff() {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 2_500);
+    try {
+      const r = await fetch(OFF, { cache: "no-store", signal: ctl.signal });
+      offThere = r.ok && typeof (await r.json()).state === "string";
+    } catch {
+      offThere = false;
+    } finally {
+      clearTimeout(timer);
+      showOffButton();
+    }
+  }
+
+  // The sheet in one of its states. `words` is {title, text, count, go, cancel}: what is not
+  // given is hidden. Timers never outlive the state that set them.
+  function setOff(state, words = {}) {
+    clearTimeout(offTimer);
+    clearInterval(offTimer);
+    offTimer = null;
+    offState = state;
+    if (!offSheet) return;
+    offSheet.classList.toggle("hidden", state === "closed");
+    offSheet.dataset.state = state;
+    for (const [key, id] of [["title", "off-title"], ["text", "off-text"], ["count", "off-count"],
+                             ["go", "off-go"], ["cancel", "off-cancel"]]) {
+      const el = offSheet.querySelector("#" + id);
+      el.textContent = words[key] ?? "";
+      el.classList.toggle("hidden", words[key] == null);
+    }
+    showOffButton();
+  }
+
+  function closeOff() { setOff("closed"); }
+
+  function questionOff() {
+    setOff("ask", {
+      title: "Shut the whole estate down?",
+      text: "Every box is powered off in order: msa2 first, this wall with the rest, forgebee "
+        + "last. Nothing starts again by itself — each box is switched on by hand.",
+      go: "shut everything down",
+      cancel: "cancel",
+    });
+    offTimer = setTimeout(closeOff, OFF_ASK_MS);
+  }
+
+  function countOff() {
+    let left = OFF_COUNT_S;
+    const words = () => ({
+      title: "The estate shuts down in",
+      count: String(left),
+      text: "Touch anywhere to cancel.",
+    });
+    setOff("count", words());
+    offTimer = setInterval(() => {
+      left -= 1;
+      if (left > 0) {
+        offSheet.querySelector("#off-count").textContent = String(left);
+      } else {
+        sendOff();
+      }
+    }, 1_000);
+  }
+
+  // The one request that starts the shutdown. No answer within the bound is said as that: the
+  // start may or may not have reached forgebee, and the page does not guess which.
+  async function sendOff() {
+    setOff("sending", { title: "Asking forgebee…", text: "The wall's box is starting the estate's shutdown." });
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), OFF_ANSWER_MS);
+    const byHand = "sudo systemctl start estate-off, on forgebee.";
+    let words = { title: "The wall's box did not answer", cancel: "close",
+                  text: `Whether the shutdown started is not known here. If the estate stays up: ${byHand}` };
+    try {
+      const r = await fetch(OFF, { method: "POST", cache: "no-store", signal: ctl.signal });
+      const j = await r.json();
+      const said = typeof j.said === "string" && j.said ? j.said
+        : r.status === 409 ? "An earlier press is still being answered"
+        : `The wall's box refused the request (${r.status})`;
+      words = r.ok && j.state === "started"
+        ? { title: "The estate is shutting down", cancel: "close",
+            text: `${said}. This wall goes dark with the rest.` }
+        : { title: "Nothing was started", cancel: "close", text: `${said}. By hand: ${byHand}` };
+    } catch {
+      /* no answer, or one that was not the box's: the words above stand */
+    } finally {
+      clearTimeout(timer);
+    }
+    setOff("said", words);
+  }
+
+  if (wall) {
+    offButton = document.createElement("button");
+    offButton.type = "button";
+    offButton.className = "wallscreen walloff hidden";
+    offButton.id = "estate-off";
+    offButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">'
+      + '<path d="M12 3v9"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg><span>estate off</span>';
+    offSheet = document.createElement("div");
+    offSheet.className = "offsheet hidden";
+    offSheet.id = "off-sheet";
+    offSheet.setAttribute("role", "dialog");
+    offSheet.setAttribute("aria-modal", "true");
+    offSheet.setAttribute("aria-labelledby", "off-title");
+    offSheet.innerHTML = '<div class="offcard"><h2 id="off-title"></h2>'
+      + '<div class="offcount hidden" id="off-count"></div><p id="off-text"></p>'
+      + '<div class="offrow"><button type="button" class="hidden" id="off-cancel"></button>'
+      + '<button type="button" class="hidden" id="off-go"></button></div></div>';
+    button.after(offButton, offSheet);
+    offButton.addEventListener("click", questionOff);
+    offSheet.querySelector("#off-go").addEventListener("click", () => {
+      if (offState === "ask") countOff();
+    });
+    offSheet.querySelector("#off-cancel").addEventListener("click", () => {
+      if (offState === "ask" || offState === "said") closeOff();
+    });
+    // ANY touch cancels the count. The tap that started it has already gone down by then — the
+    // count begins at its click — so this hears only a later one.
+    offSheet.addEventListener("pointerdown", (e) => {
+      if (offState === "count") closeOff();
+      else if (offState === "ask" && e.target === offSheet) closeOff();  // beside the question
+    });
+    askOff();
+    setInterval(askOff, OFF_EVERY_MS);
   }
 
   // ---------------------------------------------------------------- the return home

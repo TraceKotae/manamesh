@@ -446,6 +446,34 @@ td.num.bad  { color: var(--alarm); }
 .wallscreen:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .dark { position: fixed; inset: 0; z-index: 30; background: #000; touch-action: none; }
 
+/* ── the estate's off button ([[fleet-off-button]], ADR-0026) ──────────────────
+   The second switch at the rail's foot, above the screen's and in its register.
+   What it opens is the one place on the wall where a hue says something: the
+   second tap and the count are the alarm's, because what follows cannot be taken
+   back from the wall. The sheet covers the page and takes every touch — any of
+   them cancels the count — and lies under the dark cover, which closes it. */
+.walloff { bottom: 124px; }
+.offsheet { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center;
+            justify-content: center; background: rgba(8, 7, 7, .9); touch-action: none; }
+.offcard { width: min(780px, 86vw); padding: 46px 48px 42px; border-radius: 16px;
+           background: var(--panel); box-shadow: inset 0 0 0 1px var(--rule);
+           text-align: center; }
+.offcard h2 { margin: 0 0 16px; font-family: var(--display); font-weight: 600;
+              font-size: 34px; line-height: 1.2; color: var(--ink); }
+.offcard p { margin: 0 auto; max-width: 34em; font-family: var(--display); font-size: 20px;
+             line-height: 1.5; color: var(--dim); overflow-wrap: anywhere; }
+.offcount { margin: 4px 0 16px; font-family: var(--mono); font-weight: 600;
+            font-size: 168px; line-height: 1; color: var(--alarm);
+            font-variant-numeric: tabular-nums; }
+.offrow { display: flex; gap: 18px; justify-content: center; margin-top: 36px; }
+.offrow:not(:has(> button:not(.hidden))) { display: none; }
+.offrow button { min-width: 260px; padding: 24px 26px; border: 0; border-radius: 12px;
+                 background: var(--well); box-shadow: inset 0 0 0 1px var(--rule);
+                 color: var(--ink); font-family: var(--legend); font-weight: 600;
+                 font-size: 17px; letter-spacing: .12em; text-transform: uppercase;
+                 cursor: pointer; -webkit-tap-highlight-color: transparent; }
+#off-go { color: var(--alarm); box-shadow: inset 0 0 0 2px var(--alarm); }
+
 /* Still used by the framebar's "open full" escape hatch. */
 .navlink { padding: 15px 22px; border-radius: 9px; text-align: center;
            background: var(--well); color: var(--ink-2); text-decoration: none;

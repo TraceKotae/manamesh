@@ -278,15 +278,17 @@ in
             # chrome — the kiosk-has-no-back-button answer); each page's own CSP
             # reciprocally frame-ancestors-allows this origin. `font-src 'self'` admits
             # site/fonts/*.woff2 only — without the word the browser never even requests
-            # them and the wall silently drops to DejaVu. `connect-src` admits one address
-            # beside this origin: the loopback port of the browser's OWN machine, where the
-            # wall's box answers for its screen (site/wall.js, which every page loads;
-            # architecture/wallbee's kiosk-screen). The pages' scripts are the only code that
-            # runs here (`script-src 'self'`) and they ask that port on the wall alone, so for
-            # every other viewer the word admits a request nothing sends. Measured
-            # 2026-11-11: with `connect-src 'self'` alone the browser refuses the request
-            # before it leaves.
-            add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' http://127.0.0.1:8734; frame-src https://games.manamesh.org https://status.manamesh.org; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" always;
+            # them and the wall silently drops to DejaVu. `connect-src` admits two addresses
+            # beside this origin, both loopback ports of the browser's OWN machine: 8734,
+            # where the wall's box answers for its screen (architecture/wallbee's
+            # kiosk-screen), and 8735, where it starts the estate's shutdown (its
+            # estate-off-button; ADR-0026). site/wall.js, which every page loads, names both,
+            # and tools/check.py --static holds the two lists to each other. The pages'
+            # scripts are the only code that runs here (`script-src 'self'`) and they ask
+            # those ports on the wall alone, so for every other viewer the words admit
+            # requests nothing sends. Measured 2026-11-11: with `connect-src 'self'` alone
+            # the browser refuses the request before it leaves.
+            add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' http://127.0.0.1:8734 http://127.0.0.1:8735; frame-src https://games.manamesh.org https://status.manamesh.org; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" always;
             index index.html;
           '';
 

@@ -2805,6 +2805,11 @@ def assert_rail(r):
 # itself; the hour's return home takes it to one that does.
 SCRIPT_RE = re.compile(r'<script\s+src="([^"]+)"\s*>\s*</script>')
 WATCHED_RE = re.compile(r'\bWATCHED\s*=\s*\[([^\]]*)\]')
+# The wall's box answers the page on its own loopback — the screen's switch, and the start of the
+# estate's shutdown ([[fleet-off-button]]) — and each address lives in two files: wall.js, which
+# asks it, and the pod's connect-src (container.nix), without which the browser refuses the
+# request before it leaves and the button is simply not there. Both are read, never spelled here.
+LOOPBACK_RE = re.compile(r'"(http://127\.0\.0\.1:\d+)[/"]')
 
 
 def assert_wall(r):
@@ -2833,6 +2838,24 @@ def assert_wall(r):
             f"missing or twice: {', '.join(unloaded)}" if unloaded else f"{len(pages)} pages")
     r.check("wall.js loads before the page's own script", not late, f"after: {', '.join(late)}")
     r.check("every page's reload list names wall.js", not unwatched, f"not named: {', '.join(unwatched)}")
+
+    try:
+        with open(os.path.join(site, "wall.js")) as fh:
+            asked = set(LOOPBACK_RE.findall(fh.read()))
+    except OSError as err:
+        asked = set()
+        r.check("wall.js is read for the loopback addresses it asks", False, err.strerror)
+    connect = [d.split()[1:] for d in preview.production_csp().split(";")
+               if d.split()[:1] == ["connect-src"]]
+    admitted = {t for t in (connect[0] if connect else []) if t.startswith("http://127.0.0.1:")}
+    r.check("wall.js asks the wall's box on loopback, and the pod's policy has a connect-src",
+            bool(asked) and len(connect) == 1,
+            f"asked: {sorted(asked)}, connect-src directives: {len(connect)}")
+    r.check("the pod's connect-src admits every loopback address wall.js asks", asked <= admitted,
+            f"asked and not admitted: {', '.join(sorted(asked - admitted))}"
+            if asked - admitted else f"{', '.join(sorted(asked))}")
+    r.check("the pod's connect-src admits no loopback address wall.js does not ask",
+            admitted <= asked, f"admitted and never asked: {', '.join(sorted(admitted - asked))}")
 
 
 def free_port() -> int:

@@ -338,8 +338,9 @@ switch the wall. All of it is `site/wall.js`, which every page loads before its 
   (the gate's `hub-rail-in-step`) reds a page that does not load it before its own script,
   and a page script whose reload list (`WATCHED`) does not name it.
 - **Only the wall asks.** Every line of it in `wall.js` is gated on the `?wall=1` marker, so
-  no other browser is ever sent to its own loopback. The pod's `connect-src` admits that one
-  port (`container.nix`); without the word the browser refuses the request before it leaves.
+  no other browser is ever sent to its own loopback. The pod's `connect-src` admits that
+  port, and the off button's beside it (`container.nix`); without the word the browser refuses
+  the request before it leaves.
 - **The box says what the screen is, and the page only repeats it.** Every three seconds the
   page reads the screen's power: `on` offers the button; `off` draws a black cover over the
   whole page and stops the estate's polls (`hubWall.mayAsk()`) — home's, the agenda's and
@@ -361,6 +362,45 @@ switch the wall. All of it is `site/wall.js`, which every page loads before its 
   again on every page, headless, with wallbee's `kiosk-screen` itself under the preview's
   origin — the cams page letting its camera go in the dark and the hour's return home on a
   shortened clock among it ([[wall-page-silent-off-home]]'s Log).
+
+### the estate's off button — two taps and thirty seconds
+
+The whole estate is shut down from the wall: a second button at the foot of the rail, *estate
+off*, above the screen's, on every page and on the wall alone (ADR-0026's amendments of
+2026-11-14, [[fleet-off-button]]). The page only asks: the wall's box starts the shutdown and
+forgebee runs it. All of it is `site/wall.js`.
+
+- **Three things stand between a touch and the estate going dark.** The button opens a
+  question that says what will happen. A second tap, on *shut everything down*, starts a
+  count of thirty seconds. Any touch during the count cancels it. Only when the count runs
+  out does the page ask the box, once.
+- **Every other way out starts nothing:** *cancel*, a touch beside the question, a question
+  nobody answers for thirty seconds, a reload, and the wall going dark — a dark wall's
+  touches land on the cover, so a count under it could not be cancelled, and it is closed.
+- **The start is the wall's own box's.** The page asks `POST http://127.0.0.1:8735/v1/off` —
+  `estate-off-button`, a small program on the loopback of the machine the browser runs on,
+  beside `kiosk-screen` (`architecture/wallbee`, README «The estate's off button»). It logs
+  into forgebee, whose run powers every box off in the order of
+  [`control/estate-off/order.json`](../../control/estate-off/README.md), and it stops Gatus
+  once forgebee has accepted. msa2 goes first, so this page is among the first things gone:
+  the wall shows the hub unreachable until its own box goes down with the rest.
+- **The page shows the box's answer in the box's words,** set as text and never as markup:
+  *The estate is shutting down*, or *Nothing was started* with the reason and the way by
+  hand, `sudo systemctl start estate-off` on forgebee. A box that does not answer within two
+  minutes is said as that, and not as nothing started: whether the shutdown started is then
+  not known at the wall.
+- **The button is offered while the program answers.** The page reads it once a minute; with
+  no answer, or while the wall is dark, there is no button. A desk never builds it and
+  sends its own loopback nothing.
+- **Two ports, two files.** `wall.js` names the two loopback ports and the pod's
+  `connect-src` admits them (`container.nix`); `check.py --static` holds the two lists to
+  each other, both ways.
+- **`check.py` does not drive it; `tools/off-button-rig.py` does,** by hand: the wall's own
+  Chromium, headless, with touch events, against the preview server under the pod's policy and
+  wallbee's `estate-off-button` itself, whose login to forgebee is a stand-in that writes a
+  line each time it runs — the witness that a start went out. Run it after a change to the
+  button, to wallbee's program or to the pod's `connect-src` («checking a change», below;
+  [[fleet-off-button]]'s Log has its first run).
 
 ## §design — the panel reads as a load dashboard
 
@@ -2081,6 +2121,18 @@ the head's inner shape — run both.**
 
 Running it in CI is queued and deliberately not done: [[hub-render-gate]] weighs a
 headless chromium on nixci's serial slots against the class it would close.
+
+**`off-button-rig.py` drives the estate's off button**, the third tool over CDP and the one
+that touches. The page and the wall's program are the real ones: `preview.py` serves the site
+under the pod's policy, and wallbee's `estate-off-button` runs as it does on the wall, told
+that the preview is the hub. What stands in is what must not happen on a desk — the
+program's login to forgebee and its stop of Gatus are scripts that write a line each time
+they run — and `kiosk-screen`, so the wall can go dark. It fires every way out of the
+question and of the count and reads, half a minute later, that no start went out; then the
+count run out, one plain `POST`; a start forgebee refuses; a box that does not answer; and
+markup in the box's words, shown as text. Its waits are the page's real ones, so a run takes
+about seven minutes. It gives Chromium an environment of its own, for the reason below. The
+line to run it is in its docstring; it needs wallbee's repo beside this one.
 
 ⚠ **A browser that never started looks like a page that threw**, so the check now says
 which: `the browser exited 1 before it drew anything — its last words: …`. Met 2026-10-06 on
