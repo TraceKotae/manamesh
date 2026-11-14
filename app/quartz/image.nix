@@ -10,7 +10,10 @@
 # share v4's.
 #
 # What it holds: Quartz v5's tree at ONE pinned commit with node_modules installed inside it, at
-# /opt/quartz; slim node 22; the files Quartz's plugins would load from a CDN (site-libs.nix); and the
+# /opt/quartz, and the estate's own Quartz plugin in it, plugins/bpmn/ — BPMN diagrams, with the viewer
+# the sites serve (plugins/bpmn/index.js, bpmn-js/default.nix; a local plugin must sit inside the tree
+# to import Quartz's packages, and a site turns it on in its settings); slim node 22; the files
+# Quartz's plugins would load from a CDN (site-libs.nix); and the
 # publish — `quartz-publish` (publish.sh), its settings step (settings.mjs, also installed as
 # `quartz-no-analytics`), and three guards: `lfs-pointer-guard` and `analytics-guard`, shared with
 # v4's image (they live in its recipe until v4 leaves), and `outside-guard` (outside-guard.sh). A
@@ -99,6 +102,35 @@ let
 
   siteLibs = import ./site-libs.nix { inherit pkgs; };
 
+  # The BPMN plugin ([[bpmn-on-the-sites]]; README, "BPMN diagrams"): its four files and, in viewer/,
+  # what Quartz copies into a site that turns it on (static/plugins/bpmn/). bpmn-js is a source pin of
+  # its own, moved by the press (bpmn-js/default.nix).
+  bpmnViewer = import ./bpmn-js { inherit pkgs; };
+  bpmnPlugin = pkgs.runCommand "quartz-plugin-bpmn" { } ''
+    mkdir -p $out/viewer
+    cp ${./plugins/bpmn/package.json} $out/package.json
+    cp ${./plugins/bpmn/index.js} $out/index.js
+    cp ${./plugins/bpmn/loader.js} $out/loader.js
+    cp ${./plugins/bpmn/bpmn.css} $out/bpmn.css
+    cp ${bpmnViewer}/* $out/viewer/
+  '';
+
+  # Quartz's tree with the estate's plugins in it, as links into the two store paths: the publish
+  # copies it dereferenced and writable before every build (publish.sh), and a change to a plugin
+  # leaves the installed tree as it was. A settings entry names a plugin by its path from the tree,
+  # `source: ./plugins/bpmn`.
+  tree = pkgs.runCommand "quartz-tree-${quartzVersion}" { } ''
+    if [ -e ${quartz}/opt/quartz/plugins ]; then
+      echo "app/quartz: Quartz's own tree now has a plugins/ folder — the estate's plugins need a place of their own" >&2
+      exit 1
+    fi
+    mkdir -p $out/opt/quartz/plugins
+    for e in ${quartz}/opt/quartz/* ${quartz}/opt/quartz/.[!.]*; do
+      if [ -e "$e" ]; then ln -s "$e" $out/opt/quartz/; fi
+    done
+    ln -s ${bpmnPlugin} $out/opt/quartz/plugins/bpmn
+  '';
+
   # Shared with v4's image, so the two publish paths refuse the same things by the same code: the
   # LFS pointer guard, the analytics guard and its markers, and /etc (root, and the LFS filter for the
   # job's `git lfs pull`). They move here when v4 leaves ([[quartz-v4-leaves]]).
@@ -160,7 +192,7 @@ let
     ];
     text = builtins.replaceStrings
       [ "@quartzTree@" "@siteLibs@" "@siteFonts@" ]
-      [ "${quartz}/opt/quartz" "${siteLibs}" (pkgs.lib.escapeShellArg (builtins.concatStringsSep "," siteLibs.families)) ]
+      [ "${tree}/opt/quartz" "${siteLibs}" (pkgs.lib.escapeShellArg (builtins.concatStringsSep "," siteLibs.families)) ]
       (builtins.readFile ./publish.sh);
   };
 
@@ -180,7 +212,7 @@ let
     quartzSettings
     noAnalytics
     publish
-    quartz
+    tree
     etc
   ];
 
@@ -209,8 +241,8 @@ in pkgs.dockerTools.streamLayeredImage {
   '';
 
   passthru = {
-    inherit quartz nodejs etc siteLibs publish quartzSettings noAnalytics outsideGuard
-      lfsPointerGuard analyticsGuard cdnHosts;
+    inherit quartz tree bpmnViewer bpmnPlugin nodejs etc siteLibs publish quartzSettings noAnalytics
+      outsideGuard lfsPointerGuard analyticsGuard cdnHosts;
     probe = ./site-probe.mjs;
     caDeclared = builtins.elem pkgs.cacert contents
       && builtins.elem "SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt" config.Env;

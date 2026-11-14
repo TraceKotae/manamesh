@@ -344,7 +344,9 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   a pinned rev: craig (its upstream tree, plus its fdkaac helper), quartz-builder (Quartz v4) and
   quartz (Quartz v5, `app/quartz/`, since 2026-10-02) — and so, since 2026-10-26, are the agent
   box's two BPMN tools, bpmn.io's linter and layout command (`app/obsidianai-box/bpmn/`,
-  [[obsidianai-bpmn-layout]]). Each
+  [[obsidianai-bpmn-layout]]), and since 2026-11-14 the BPMN viewer the published sites serve,
+  bpmn.io's bpmn-js, its browser module joined by esbuild from the release's `lib/`
+  (`app/quartz/bpmn-js/`, [[bpmn-on-the-sites]]). Each
   declares a contract in its own `let` attrset — `trackedSource = "github:<owner>/<repo>"`,
   `trackedRef`, the names of the attrs the press rewrites (`revAttr`, `hashAttr`,
   `versionAttr`, `yarnHashAttr`), optional `coupledFiles`, `successorRef` and `submodules` —
@@ -354,11 +356,12 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   "latest" means three different things here**: craig publishes no release, no tag and no
   version at all (branch), quartz's own upgrade path is a branch pull and its newest GitHub
   *release* is from 2023 (branch), fdkaac publishes tags and no releases (tags, using the
-  walker's own shape picker), and the two bpmn.io tools tag every release and keep their
-  `package-lock.json` at the tag (tags: bpmnlint on its major's line `v12.*.*`, bpmn-auto-layout
-  on the 2.0.0 pre-releases that alone carry its command, `v2.0.0-alpha.*`). What rides along in
-  the same write: `yarnHashAttr` recomputed from the `yarn.lock` INSIDE the fetched tree, and
-  `coupledFiles` copied out of it (quartz's and the BPMN tools' vendored
+  walker's own shape picker), and the three bpmn.io packages tag every release and keep their
+  `package-lock.json` at the tag (tags: bpmnlint on its major's line `v12.*.*`, bpmn-js on its
+  `v18.*.*`, bpmn-auto-layout on the 2.0.0 pre-releases that alone carry its command,
+  `v2.0.0-alpha.*`). What rides along in the same write: `yarnHashAttr` recomputed from the
+  `yarn.lock` INSIDE the fetched tree, and `coupledFiles` copied out of it (quartz's, the BPMN
+  tools' and the BPMN viewer's vendored
   `package.json`/`package-lock.json`, whose builds refuse to differ from the rev's) — npm's lock
   moves this way when its upstream keeps one in git, and a file from npm alone has no route yet
   ([[press-npm-pins]]). A `successorRef` is reported in every receipt and NEVER taken — craig's

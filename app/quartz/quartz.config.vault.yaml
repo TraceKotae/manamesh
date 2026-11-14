@@ -4,7 +4,8 @@
 # A vault repo carries a copy of this file at its root as `quartz.config.yaml`, with its own title,
 # colours and footer link; a repo that carries one is built by Quartz v5. It is upstream's
 # `quartz.config.default.yaml` with the differences that make a v5 site look as the vault sites did
-# under v4 — each marked `# vault:` below. The gate's test publishes a site with THIS file and reads
+# under v4, and the estate's BPMN plugin ([[bpmn-on-the-sites]]) — each marked `# vault:` below.
+# The gate's test publishes a site with THIS file and reads
 # the marked lines back from the pages (checks.quartz-fixture), so a Quartz move that changes what one
 # of them rests on stops at the press's gate, not at a publish.
 #
@@ -89,6 +90,9 @@ plugins:
       enableCheckbox: false       # vault: a task's box is drawn, not clickable, as under v4
       parseTags: false            # vault: no `#word` in a note's text is a tag — a `#2` that ends bold text became one and took the bold
     order: 40
+  - source: ./plugins/bpmn        # vault: BPMN diagrams draw, the Obsidian plugin's `bpmn` block — the estate's own plugin, in the quartz:ci image
+    enabled: true
+    order: 45
   - source: "@quartz-community/table-of-contents"
     enabled: true
     order: 50

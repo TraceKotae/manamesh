@@ -1,0 +1,44 @@
+/* app/quartz/plugins/bpmn/bpmn.css — the container a `bpmn` block becomes (index.js). The viewer's own
+   two stylesheets load only on a page with a diagram (loader.js). */
+.bpmn-diagram {
+  margin: 1em 0;
+}
+.bpmn-diagram .bpmn-canvas {
+  border: 1px solid var(--lightgray);
+  border-radius: 5px;
+  overflow: hidden;
+  /* White in dark mode too: bpmn-js's licence keeps the bpmn.io mark in the corner visible. */
+  background: #fff;
+}
+.bpmn-diagram .bpmn-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4em;
+  margin-top: 0.3em;
+  font-size: 0.9em;
+}
+.bpmn-diagram .bpmn-bar button {
+  font: inherit;
+  color: var(--darkgray);
+  background: var(--light);
+  border: 1px solid var(--lightgray);
+  border-radius: 4px;
+  padding: 0.1em 0.6em;
+  cursor: pointer;
+}
+.bpmn-diagram .bpmn-bar button:hover {
+  border-color: var(--secondary);
+}
+.bpmn-diagram .bpmn-open {
+  margin-left: auto;
+}
+/* Its own colours, so it reads the same in light and dark mode. */
+.bpmn-diagram .bpmn-problem {
+  margin: 0;
+  padding: 0.5em 0.8em;
+  border: 1px solid #c62828;
+  border-radius: 5px;
+  background: #fdecea;
+  color: #7f1d1d;
+}

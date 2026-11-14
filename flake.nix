@@ -1543,11 +1543,16 @@
         #      address the image does not carry, a directory with nothing to read;
         #   6. the vault sites' look (app/quartz/quartz.config.vault.yaml, [[quartz-v5-vault-sites]]):
         #      a site published with that file, and each difference it makes read back from the
-        #      pages against the same vault on upstream's defaults; a note marked a draft stays off it;
+        #      pages against the same vault on upstream's defaults — a BPMN diagram drawn among them;
+        #      a note marked a draft stays off it;
         #   7. obsidianai's links (app/obsidianai/src/note_links.py): the address it computes for a
         #      note, against the pages Quartz made of a vault of awkward names, and the note it finds
         #      for a [[wikilink]] — Obsidian's rule — against Quartz's own link, each by the relation
-        #      it is declared to have (app/quartz/links-check.py).
+        #      it is declared to have (app/quartz/links-check.py);
+        #   8. the BPMN plugin (app/quartz/plugins/bpmn, [[bpmn-on-the-sites]]): every key of the
+        #      block read back from the page, each fault in a block shown on the page while the site
+        #      publishes, a file the viewer cannot draw and a viewer the site does not serve shown in
+        #      the browser, and a plugin without its viewer refused.
         quartz-fixture =
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
@@ -1561,13 +1566,16 @@
             misses=0
             fail() { echo "quartz-fixture: $*" >&2; misses=$((misses + 1)); }   # counted; the run fails at its end
             passed() { local m=$1; shift; if [ "$misses" = "$m" ]; then echo "$*"; fi; }   # a step's line, only when it missed nothing
-            tree=${p.quartz}/opt/quartz
+            tree=${p.tree}/opt/quartz
             chromium=${pkgs.chromium}/bin/chromium
             mkdir -p repos sites
 
             # The fixture vault: a link to a note whose name has a capital and a space, math, a
-            # diagram, a note in a folder with a capital, and a file.
-            mkdir -p repos/site/vault/Folder repos/site/vault/Maps
+            # diagram, a note in a folder with a capital, a file, and a BPMN diagram shown with the
+            # Obsidian plugin's block, its file in a folder.
+            mkdir -p repos/site/vault/Folder repos/site/vault/Maps repos/site/vault/Diagrams
+            printf -- '# Process\n\n```bpmn\nurl: [[Order Flow.bpmn]]\n```\n' > repos/site/vault/Process.md
+            cp --no-preserve=mode ${./app/quartz/plugins/bpmn/fixture/flow.bpmn} "repos/site/vault/Diagrams/Order Flow.bpmn"
             printf -- '---\ntitle: Fixture\ntags: [Alpha]\n---\n\nLinks: [[Second Note]], [[Diagram]], [[Folder/Deep Note]].\n\n![[Maps/Map One.png]]\n' > repos/site/vault/index.md
             printf -- '# Second Note\n\nBack to [[index]]. Math: $a^2+b^2=c^2$ and\n\n$$\n\\int_0^1 x^2\\,dx = \\tfrac{1}{3}\n$$\n' > "repos/site/vault/Second Note.md"
             printf -- '# Diagram\n\n```mermaid\ngraph TD\n  A[Start] --> B{Choice}\n  B -->|yes| C[Done]\n```\n\nSee [[Second Note]].\n' > repos/site/vault/Diagram.md
@@ -1746,6 +1754,12 @@
             differs index.html breadcrumb-container no "breadcrumbs on the index page too"
             differs index.html 'class="tags' no "a note's tags under its title"
             differs second-note.html desktop-only no "the explorer and the table of contents on a desktop only"
+            # BPMN diagrams draw (the estate's plugin): the block becomes a diagram's container, which
+            # upstream's defaults leave a code block; the file link under it opens the served file.
+            differs process.html 'class="bpmn-diagram"' no "BPMN diagrams draw"
+            differs process.html 'data-language="bpmn"' yes "the bpmn block is a diagram, not code"
+            grep -q 'href="./diagrams/order-flow.bpmn"' "$v/process.html" || fail "the diagram's file link on the vault settings' site is not ./diagrams/order-flow.bpmn"
+            test -s "$v/diagrams/order-flow.bpmn" || fail "the vault settings' site does not serve the diagram's file at diagrams/order-flow.bpmn"
             grep -q 'class="explorer' "$v/second-note.html" || fail "the vault settings lost the explorer on a note's page"
             grep -q 'href="https://vault.manamesh.org/"' "$v/index.html" || fail "the vault settings' footer link is not on the page"
             for f in CNAME favicon.ico; do
@@ -1775,8 +1789,9 @@
             [ "$(routers "$s")" -ge 1 ] || fail "the control lost its mark: no script of a default site listens for popstate"
             [ "$(routers "$v")" = 0 ] || fail "the vault settings switch the single-page router off, and a script still listens for popstate"
             node ${p.probe} --chromium "$chromium" --serve "$v" --prefix /vaultlook \
-              --page "" --page second-note --page diagram --page folder/ \
+              --page "" --page second-note --page diagram --page folder/ --page process \
               --expect "":graph --expect "":search --expect "":explorer --expect second-note:katex --expect diagram:mermaid \
+              --expect process:bpmn \
               || fail "site-probe refused the site published with the vault settings (above)"
             passed "$m" "the vault settings: every marked difference read back from the site, and the draft left off it"
 
@@ -1859,6 +1874,67 @@
             mkdir no-notes
             rc=0; linkscheck ${./app/obsidianai/src/note_links.py} no-notes "$TMPDIR/sites/vault/links" 2> /dev/null || rc=$?
             [ "$rc" = 2 ] || fail "links-check answered $rc on a vault with nothing in it, want 2"
+
+            # 8. The BPMN plugin. A vault published with the vault settings, whose notes show diagrams
+            # with every key of the Obsidian plugin's block and with every fault a block can carry: the
+            # keys are read back from the pages, each fault is shown on its page in the plugin's words
+            # while the site still publishes (Daniel, 2026-11-14: "3. a"), and the publish's log names
+            # each on a "bpmn:" line. Then the browser: diagrams drawn, and a file the viewer cannot
+            # read and a viewer the site does not serve each shown where the diagram would be. Last, a
+            # plugin without its viewer, refused.
+            m=$misses
+            b=repos/bpmn/vault
+            mkdir -p $b/Diagrams $b/A $b/B
+            cp --no-preserve=mode ${./app/quartz/plugins/bpmn/fixture/flow.bpmn} "$b/Diagrams/Order Flow.bpmn"
+            cp --no-preserve=mode ${./app/quartz/plugins/bpmn/fixture/swimlanes.bpmn} $b/Diagrams/Swimlanes.bpmn
+            cp --no-preserve=mode ${./app/quartz/plugins/bpmn/fixture/flow.bpmn} $b/A/Twin.bpmn
+            cp --no-preserve=mode ${./app/quartz/plugins/bpmn/fixture/flow.bpmn} $b/B/Twin.bpmn
+            printf 'this is not BPMN\n' > $b/Broken.bpmn
+            printf -- '# Diagrams\n\n[[Fixed]], [[Problems]], [[Unreadable]]\n' > $b/index.md
+            printf -- '# Fixed\n\n```bpmn\nurl: ./Order Flow.bpmn\nenablepanzoom: false\nopendiagram: false\nheight: 250\n```\n\n```bpmn\nurl: Diagrams/Swimlanes.bpmn\nzoom: 1.5\nx: 10\ny: 5\nshowzoom: false\nforcewhitebackground: false\n```\n' > $b/Diagrams/Fixed.md
+            printf -- '# Problems\n\n```bpmn\nurl: [[No Such.bpmn]]\n```\n\n```bpmn\nurl: [[Order Flow.bpmn]]\ncolour: red\n```\n\n```bpmn\nurl: [[Order Flow.bpmn]]\nheight: tall\n```\n\n```bpmn\nurl: [[Twin.bpmn]]\n```\n\n```bpmn\nurl: [[index]]\n```\n\n```bpmn\nheight: 300\n```\n' > $b/Problems.md
+            printf -- '# Unreadable\n\n```bpmn\nurl: [[Broken.bpmn]]\n```\n' > $b/Unreadable.md
+            cp --no-preserve=mode ${./app/quartz/quartz.config.vault.yaml} repos/bpmn/quartz.config.yaml
+            (cd repos/bpmn && SITE=vault SLUG=bpmn quartz-publish --work "$TMPDIR/work" --root "$TMPDIR/sites") > bpmn.log 2>&1 \
+              || { cat bpmn.log; fail "the publish of a vault whose blocks carry faults failed — a fault in a block is shown, never refused"; }
+            d=$TMPDIR/sites/vault/bpmn
+            for f in bpmn-viewer.js bpmn-js.css diagram-js.css LICENSE; do
+              test -s "$d/static/plugins/bpmn/$f" || fail "the site does not serve the viewer's $f at static/plugins/bpmn/"
+            done
+            # Every key, read back: ./ from the note's folder, a path from the root, the canvas's height,
+            # fixed instead of panning, no file link, a fixed zoom with x and y times 10 (the Obsidian
+            # plugin's own reading), no zoom buttons.
+            fixed=$d/diagrams/fixed.html
+            grep -q 'data-bpmn-name="Order Flow.bpmn"' "$fixed" || fail "./Order Flow.bpmn from Diagrams/Fixed.md did not find the file beside it"
+            grep -q 'data-bpmn-panzoom="false"' "$fixed" || fail "enablepanzoom: false is not on the page"
+            grep -q 'height:250px' "$fixed" || fail "height: 250 is not the canvas's height"
+            grep -q 'data-bpmn-name="Swimlanes.bpmn"' "$fixed" || fail "Diagrams/Swimlanes.bpmn, a path from the root, did not find its file"
+            grep -q 'data-bpmn-zoom="1.5" data-bpmn-x="100" data-bpmn-y="50" data-bpmn-showzoom="false"' "$fixed" || fail "zoom 1.5 with x 10 and y 5, and showzoom: false, are not on the page as the plugin reads them"
+            [ "$(grep -o 'class="bpmn-open' "$fixed" | wc -l)" = 1 ] || fail "opendiagram: false left a file link, or the other diagram lost its own"
+            # Every fault a block can carry, on the page in the plugin's words and on a line of the log.
+            for want in 'no file in the vault is called No Such.bpmn' 'a setting the site does not know: colour' \
+                        'height is a number, not' 'Twin.bpmn fits more than one file (A/Twin.bpmn, B/Twin.bpmn)' \
+                        '[[index]] names index.md, which is not a .bpmn file' 'it names no file (url:)'; do
+              grep -qF -- "BPMN diagram: $want" "$d/problems.html" || fail "the page does not show the fault: $want"
+              grep -qF -- "bpmn: Problems.md: $want" bpmn.log || fail "the publish's log does not name the fault: $want"
+            done
+            if grep -q 'data-language="bpmn"' "$d/problems.html"; then fail "a block with a fault was left as code — it is shown in the diagram's place"; fi
+            # The browser: the diagrams drawn, and a file the viewer cannot read shown in the diagram's place.
+            node ${p.probe} --chromium "$chromium" --serve "$d" --prefix /bpmn \
+              --page diagrams/fixed --page unreadable --expect diagrams/fixed:bpmn --expect unreadable:bpmn-failed \
+              || fail "site-probe refused the BPMN site (above)"
+            # ... and a site that does not serve the viewer: the page says so where the diagram would be.
+            cp -r "$d" noviewer && rm noviewer/static/plugins/bpmn/bpmn-viewer.js
+            node ${p.probe} --chromium "$chromium" --serve noviewer --prefix /bpmn --page diagrams/fixed --expect diagrams/fixed:bpmn-failed \
+              > probe-noviewer.log 2>&1 || { cat probe-noviewer.log; fail "a page whose viewer is not served does not say so in the diagram's place"; }
+            passed "$m" "the BPMN plugin: every key read back, $(grep -c '^bpmn: ' bpmn.log) faults shown on the page with the site published, diagrams drawn and failing in the browser"
+            # A plugin without its viewer cannot draw: it fails to load, which Quartz reports with its ✗,
+            # and the publish refuses — naming the file that is missing.
+            cp -aL "$tree" noviewertree && chmod -R u+w noviewertree && rm noviewertree/plugins/bpmn/viewer/bpmn-viewer.js
+            plain bpmnviewer
+            cp --no-preserve=mode ${./app/quartz/quartz.config.vault.yaml} repos/bpmnviewer/quartz.config.yaml
+            refused bpmnviewer 1 "$fault" 'bpmn-viewer.js' --tree "$TMPDIR/noviewertree"
+            rm -rf noviewertree
             if [ "$misses" != 0 ]; then echo "quartz-fixture: $misses check(s) missed — each is named above" >&2; exit 1; fi
             touch $out
           '';

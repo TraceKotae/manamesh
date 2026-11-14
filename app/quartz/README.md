@@ -2,9 +2,10 @@
 
 The estate's notes and campaign wikis are published as websites by **Quartz**, which turns a vault of
 Markdown notes into pages. This folder is the image a site's publish job runs in when it is built
-with Quartz v5: Quartz itself, the site's fonts and the libraries its pages use, and one script,
-`quartz-publish`, that builds a content repo's `vault/` and writes it where the site is served. A
-reader's browser asks the site for everything — nothing on a page comes from a third party.
+with Quartz v5: Quartz itself, the site's fonts and the libraries its pages use, the estate's own
+Quartz plugin — BPMN process diagrams ("BPMN diagrams", below) — and one script, `quartz-publish`,
+that builds a content repo's `vault/` and writes it where the site is served. A reader's browser
+asks the site for everything — nothing on a page comes from a third party.
 
 Quartz v4 still builds the sites that have not moved yet, from [`app/quartz-builder/`](../quartz-builder/README.md);
 the move is [[quartz-v5]], one group of sites at a time.
@@ -44,9 +45,10 @@ repo with no settings) set by the content repo's `.gitlab-ci.yml`. `quartz-publi
 
 1. refuses a repo that still carries v4's settings (`quartz.config.ts`, `quartz.layout.ts`,
    `quartz-plugins/`) — a repo moves to `quartz.config.yaml` in its own change;
-2. copies the image's Quartz tree, and lays the repo's `quartz.config.yaml` over it — or, for a repo
-   with none, upstream's own defaults with the repo's title. Never no file at all: Quartz v5 answers
-   that by building its defaults silently, with upstream's address and analytics on;
+2. copies the image's Quartz tree — the estate's plugins in it, under `plugins/` — and lays the
+   repo's `quartz.config.yaml` over it — or, for a repo with none, upstream's own defaults with the
+   repo's title. Never no file at all: Quartz v5 answers that by building its defaults silently,
+   with upstream's address and analytics on;
 3. runs the settings step (below), builds, and refuses a build in which Quartz reported a fault but
    exited 0 (below);
 4. adds the site's own fonts and libraries and points the pages at them (below);
@@ -86,7 +88,8 @@ page load; breadcrumbs are on every page, the index too; the search and the dark
 have a line of their own; the explorer and the table of contents show on a desktop only, and no
 explorer on a folder or a tag page; a note's tags sit under its title; a note is dated by its
 frontmatter or its file, never by git; no `#word` in a note's text is a tag, and quotes, dashes
-and dots stay as typed (both below); and what
+and dots stay as typed (both below); a note's `bpmn` block draws its diagram ("BPMN diagrams",
+below); and what
 Quartz's defaults switch on that these sites never
 showed is off or hidden — the reader-mode button, the properties panel, the favicon, the
 link-preview images and the CNAME file. Only the properties panel is new in v5: stock v4 had the
@@ -217,6 +220,51 @@ web address, a video embed — which is the note's content and is published as w
 which the probe does not see in a sandbox with no network (the guard's host list does); and a host
 that is not on the guard's list, which only the browser run finds, on the pages it opens.
 
+## BPMN diagrams
+
+Daniel maps processes as BPMN 2.0 diagrams: one `.bpmn` file per diagram in the vault, shown by a
+note with the block that Obsidian's BPMN plugin (joleaf's `bpmn-plugin`) draws:
+
+````markdown
+```bpmn
+url: [[example-process.bpmn]]
+```
+````
+
+A site whose settings name the estate's plugin — `source: ./plugins/bpmn`, in the vault sites'
+settings since 2026-11-14 ([[bpmn-on-the-sites]]) — draws the same block. The reader's browser draws
+the diagram with bpmn.io's viewer, which the site serves itself (`static/plugins/bpmn/`) and loads
+only on a page that has a diagram. The canvas fits the diagram in, pans and zooms, has Fit, − and +
+buttons and the file's link under it, and stays white in dark mode: bpmn-js's licence keeps the
+bpmn.io mark in its corner visible. On a phone the buttons zoom; dragging with a finger is not built
+(bpmn-js dropped its touch support in 17.0.0).
+
+The block takes the Obsidian plugin's own keys, and each means what it means there (the list is at
+the top of [`plugins/bpmn/index.js`](plugins/bpmn/index.js)): `url` — a `[[link]]` found as Obsidian
+finds one from the vault's root, a `./path` from the note's folder, or a path from the root;
+`height` (400); `opendiagram`; `showzoom`; `enablepanzoom`; `zoom`, `x` and `y`; and
+`forcewhitebackground`, which the site allows either way because its canvas is always white.
+
+**A fault in a block is shown on the page, and the site still publishes** (Daniel, 2026-11-14:
+*"3. a"*). A key the plugin does not know, a value of the wrong kind, a link that finds no file, or
+finds two on paths of one length (only a running Obsidian tells those apart), or a file that is not
+a `.bpmn`: each shows "BPMN diagram: …" where the diagram would be, as Obsidian shows its own, and
+the publish job's log names it on a line beginning `bpmn:`. A file the viewer cannot read, or a
+viewer the page cannot load, says so in the same place in the browser. **A broken plugin refuses the
+publish**: one that cannot load — its viewer missing, say — is one of Quartz's ✗ faults (below). A
+lone `![[x.bpmn]]` is not drawn (*"4. a"*): the block is the one form.
+
+How it is made: [`plugins/bpmn/`](plugins/bpmn/) is a Quartz plugin in plain JavaScript —
+`index.js` turns each block into a container that carries the file's XML and a link to the file,
+`loader.js` draws it in the browser, `bpmn.css` lays it out. It sits in the image's Quartz tree
+because a local plugin must, to import Quartz's own packages; the content repos carry no code. Its
+viewer is bpmn-js, built from its release tag ([`bpmn-js/default.nix`](bpmn-js/default.nix)), which
+the press moves ("Versions", below).
+
+**What it cannot see:** whether a diagram says the right thing — the site draws what the file says;
+and a diagram the viewer draws wrongly: the gate draws two diagrams with each new viewer, not every
+diagram on the sites.
+
 ## Versions — what moves, what does not
 
 - **Quartz** is `quartzRev` + `quartzHash` in `image.nix`, `trackedRef = "branch:v5"`: the press moves
@@ -234,6 +282,12 @@ that is not on the guard's list, which only the browser run finds, on the pages 
   packages. The press has no route for an npm file, so these move by hand (Daniel, 2026-10-03) until
   it learns one ([[press-npm-pins]]); the gate's test turns red when a Quartz move makes a plugin ask
   for an address they do not answer.
+- **The BPMN viewer** is bpmn-js, a source pin of its own ([`bpmn-js/default.nix`](bpmn-js/default.nix),
+  `tags:v18.*.*`): the press moves it to the newest v18 release and refreshes its vendored
+  `package.json` and `package-lock.json` from that tag in the same write — nothing by hand (Daniel,
+  2026-11-14: *"2. a"*). The tag carries no built bundle, so the image joins one with esbuild from
+  the release's `lib/` — upstream's own distro is the same join made by rollup — and the gate draws
+  diagrams with it. A newer major shows in the press's receipt and is a change of its own.
 - **Node** is the package set's `nodejs-slim_22` and moves with every press.
 
 ## Re-publishing a site
@@ -265,6 +319,12 @@ mark upstream renames fails on that control, never passes for want of looking �
 `draft: true` must stay off that site. A miss is named and counted and the run goes on, so one gate
 run lists every miss; it fails at its end.
 
+For the BPMN plugin it publishes, with the vault settings, a vault whose notes use every key of the
+block and every fault a block can carry: each key is read back from the page, each fault must show on
+its page and in the log while the site publishes, the diagrams must be drawn in the browser, a file
+the viewer cannot read and a site that does not serve the viewer must each say so where the diagram
+would be, and a plugin whose viewer is missing must be refused, naming the file.
+
 Its last step is for obsidianai, which computes a note's address in Python
 (`app/obsidianai/src/note_links.py`) — Quartz's own rule, written a second time — and finds the note a
 `[[wikilink]]` names by Obsidian's rule, with Quartz's reading where Obsidian finds nothing
@@ -281,8 +341,8 @@ named), 2 it could not look. The same step runs it on a copy of the Python file 
 lowercase, on a copy whose lookup is the site's alone, with no relation declared, with a declared
 link the index lacks, and on a vault with nothing in it, and wants 1, 1, 1, 2 and 2.
 
-The test is rebuilt when the image, the vault settings file, obsidianai's `note_links.py` or the
-test itself changes.
+The test is rebuilt when the image (its plugins and the BPMN viewer among it), the vault settings
+file, obsidianai's `note_links.py` or the test itself changes.
 
 ## Backup — EXEMPT
 

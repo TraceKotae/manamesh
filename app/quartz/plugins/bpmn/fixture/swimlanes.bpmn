@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="Definitions_swimlanes" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:collaboration id="Collaboration_1">
+    <bpmn:participant id="P_Stelle" name="Anfragende Stelle" processRef="Proc_Stelle" />
+    <bpmn:participant id="P_Buero" name="Büro" processRef="Proc_Buero" />
+    <bpmn:messageFlow id="MF_Anfrage" name="Anfrage" sourceRef="T_Senden" targetRef="S_Eingang" />
+    <bpmn:messageFlow id="MF_Antwort" name="Antwort" sourceRef="T_Uebergeben" targetRef="I_Antwort" />
+  </bpmn:collaboration>
+  <bpmn:process id="Proc_Stelle" isExecutable="false">
+    <bpmn:startEvent id="S_Bedarf" name="Bedarf entsteht">
+      <bpmn:outgoing>F_1</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:sendTask id="T_Senden" name="Anfrage senden">
+      <bpmn:incoming>F_1</bpmn:incoming>
+      <bpmn:outgoing>F_2</bpmn:outgoing>
+    </bpmn:sendTask>
+    <bpmn:intermediateCatchEvent id="I_Antwort" name="Antwort erhalten">
+      <bpmn:incoming>F_2</bpmn:incoming>
+      <bpmn:outgoing>F_3</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="MED_Antwort" />
+    </bpmn:intermediateCatchEvent>
+    <bpmn:endEvent id="E_Erledigt" name="Erledigt">
+      <bpmn:incoming>F_3</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="F_1" sourceRef="S_Bedarf" targetRef="T_Senden" />
+    <bpmn:sequenceFlow id="F_2" sourceRef="T_Senden" targetRef="I_Antwort" />
+    <bpmn:sequenceFlow id="F_3" sourceRef="I_Antwort" targetRef="E_Erledigt" />
+  </bpmn:process>
+  <bpmn:process id="Proc_Buero" isExecutable="false">
+    <bpmn:laneSet id="LaneSet_Buero">
+      <bpmn:lane id="L_Pruefung" name="Prüfung">
+        <bpmn:flowNodeRef>S_Eingang</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>T_Pruefen</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>G_Vollstaendig</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>T_Rueckfrage</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="L_Uebergabe" name="Übergabe">
+        <bpmn:flowNodeRef>T_Uebersicht</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>T_Uebergeben</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>E_Abgeschlossen</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:startEvent id="S_Eingang" name="Anfrage eingegangen">
+      <bpmn:outgoing>F_4</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="MED_Eingang" />
+    </bpmn:startEvent>
+    <bpmn:userTask id="T_Pruefen" name="Größe &amp; Umfang prüfen">
+      <bpmn:incoming>F_4</bpmn:incoming>
+      <bpmn:incoming>F_7</bpmn:incoming>
+      <bpmn:outgoing>F_5</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:exclusiveGateway id="G_Vollstaendig" name="Vollständig?">
+      <bpmn:incoming>F_5</bpmn:incoming>
+      <bpmn:outgoing>F_6</bpmn:outgoing>
+      <bpmn:outgoing>F_8</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:task id="T_Rueckfrage" name="Rückfrage stellen">
+      <bpmn:incoming>F_6</bpmn:incoming>
+      <bpmn:outgoing>F_7</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:serviceTask id="T_Uebersicht" name="Übersicht erzeugen">
+      <bpmn:incoming>F_8</bpmn:incoming>
+      <bpmn:outgoing>F_9</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:sendTask id="T_Uebergeben" name="Antwort übergeben">
+      <bpmn:incoming>F_9</bpmn:incoming>
+      <bpmn:outgoing>F_10</bpmn:outgoing>
+    </bpmn:sendTask>
+    <bpmn:endEvent id="E_Abgeschlossen" name="Abgeschlossen">
+      <bpmn:incoming>F_10</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="F_4" sourceRef="S_Eingang" targetRef="T_Pruefen" />
+    <bpmn:sequenceFlow id="F_5" sourceRef="T_Pruefen" targetRef="G_Vollstaendig" />
+    <bpmn:sequenceFlow id="F_6" name="nein" sourceRef="G_Vollstaendig" targetRef="T_Rueckfrage" />
+    <bpmn:sequenceFlow id="F_7" sourceRef="T_Rueckfrage" targetRef="T_Pruefen" />
+    <bpmn:sequenceFlow id="F_8" name="ja" sourceRef="G_Vollstaendig" targetRef="T_Uebersicht" />
+    <bpmn:sequenceFlow id="F_9" sourceRef="T_Uebersicht" targetRef="T_Uebergeben" />
+    <bpmn:sequenceFlow id="F_10" sourceRef="T_Uebergeben" targetRef="E_Abgeschlossen" />
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="Collaboration_1">
+      <bpmndi:BPMNShape id="P_Stelle_di" bpmnElement="P_Stelle" isHorizontal="true">
+        <dc:Bounds x="160" y="80" width="1000" height="170" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="S_Bedarf_di" bpmnElement="S_Bedarf">
+        <dc:Bounds x="232" y="147" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Senden_di" bpmnElement="T_Senden">
+        <dc:Bounds x="320" y="125" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="I_Antwort_di" bpmnElement="I_Antwort">
+        <dc:Bounds x="902" y="147" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="E_Erledigt_di" bpmnElement="E_Erledigt">
+        <dc:Bounds x="1022" y="147" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="F_1_di" bpmnElement="F_1">
+        <di:waypoint x="268" y="165" />
+        <di:waypoint x="320" y="165" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_2_di" bpmnElement="F_2">
+        <di:waypoint x="420" y="165" />
+        <di:waypoint x="902" y="165" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_3_di" bpmnElement="F_3">
+        <di:waypoint x="938" y="165" />
+        <di:waypoint x="1022" y="165" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="P_Buero_di" bpmnElement="P_Buero" isHorizontal="true">
+        <dc:Bounds x="160" y="330" width="1000" height="360" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="L_Pruefung_di" bpmnElement="L_Pruefung" isHorizontal="true">
+        <dc:Bounds x="190" y="330" width="970" height="180" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="L_Uebergabe_di" bpmnElement="L_Uebergabe" isHorizontal="true">
+        <dc:Bounds x="190" y="510" width="970" height="180" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="S_Eingang_di" bpmnElement="S_Eingang">
+        <dc:Bounds x="352" y="402" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="262" y="407" width="62" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Pruefen_di" bpmnElement="T_Pruefen">
+        <dc:Bounds x="450" y="380" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="G_Vollstaendig_di" bpmnElement="G_Vollstaendig" isMarkerVisible="true">
+        <dc:Bounds x="615" y="395" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="610" y="371" width="60" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Rueckfrage_di" bpmnElement="T_Rueckfrage">
+        <dc:Bounds x="730" y="380" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Uebersicht_di" bpmnElement="T_Uebersicht">
+        <dc:Bounds x="590" y="560" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_Uebergeben_di" bpmnElement="T_Uebergeben">
+        <dc:Bounds x="870" y="560" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="E_Abgeschlossen_di" bpmnElement="E_Abgeschlossen">
+        <dc:Bounds x="1022" y="582" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="F_4_di" bpmnElement="F_4">
+        <di:waypoint x="388" y="420" />
+        <di:waypoint x="450" y="420" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_5_di" bpmnElement="F_5">
+        <di:waypoint x="550" y="420" />
+        <di:waypoint x="615" y="420" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_6_di" bpmnElement="F_6">
+        <di:waypoint x="665" y="420" />
+        <di:waypoint x="730" y="420" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="686" y="402" width="23" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_7_di" bpmnElement="F_7">
+        <di:waypoint x="780" y="380" />
+        <di:waypoint x="780" y="352" />
+        <di:waypoint x="500" y="352" />
+        <di:waypoint x="500" y="380" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_8_di" bpmnElement="F_8">
+        <di:waypoint x="640" y="445" />
+        <di:waypoint x="640" y="560" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="649" y="468" width="10" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_9_di" bpmnElement="F_9">
+        <di:waypoint x="690" y="600" />
+        <di:waypoint x="870" y="600" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F_10_di" bpmnElement="F_10">
+        <di:waypoint x="970" y="600" />
+        <di:waypoint x="1022" y="600" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MF_Anfrage_di" bpmnElement="MF_Anfrage">
+        <di:waypoint x="370" y="205" />
+        <di:waypoint x="370" y="402" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="380" y="283" width="39" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MF_Antwort_di" bpmnElement="MF_Antwort">
+        <di:waypoint x="920" y="560" />
+        <di:waypoint x="920" y="183" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="930" y="283" width="39" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

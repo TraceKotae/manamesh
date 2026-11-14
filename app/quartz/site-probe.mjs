@@ -14,6 +14,8 @@
 // Features (--expect page:feature), read from the page's DOM after it settled:
 //   katex    the math was rendered (class="katex")       mermaid  a diagram was drawn (<svg id="mermaid…")
 //   graph    the graph view drew its canvas (<canvas)    explorer / search  the sidebar pieces are there
+//   bpmn     a BPMN diagram was drawn: the plugin marked its block drawn and the viewer drew shapes in it
+//   bpmn-failed   a BPMN block shows why it could not be drawn, as the plugin does in its place
 //
 // Exit 0 = no page asked anybody but the site, and every expected feature is there; 1 = some page did,
 // or a feature is missing (each named); 2 = could not look — a page did not answer 200, Chromium did not
@@ -64,6 +66,8 @@ const FEATURES = {
   graph: /<canvas/,
   explorer: /class="explorer/,
   search: /class="search/,
+  bpmn: /data-bpmn-state="drawn"[\s\S]*?class="djs-element djs-shape/,
+  "bpmn-failed": /data-bpmn-state="failed"[\s\S]*?class="bpmn-problem"/,
 }
 const expect = {}
 for (const e of a.expect) {

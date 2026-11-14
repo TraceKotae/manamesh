@@ -1,0 +1,18 @@
+{
+  "name": "manamesh-quartz-bpmn",
+  "version": "1.0.0",
+  "private": true,
+  "description": "BPMN diagrams on the estate's Quartz v5 sites: the bpmn block of Obsidian's BPMN plugin, drawn with the viewer the site serves (app/quartz/README.md, \"BPMN diagrams\")",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "quartz": {
+    "name": "bpmn",
+    "displayName": "BPMN diagrams",
+    "category": "transformer",
+    "quartzVersion": ">=5.0.0"
+  }
+}

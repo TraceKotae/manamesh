@@ -1,5 +1,7 @@
 # The build the layout command's two npm tools share (./bpmnlint, ./bpmn-auto-layout): a release's own
-# source tree, with the runtime packages of the lock its tag carries installed beside it.
+# source tree, with the runtime packages of the lock its tag carries installed beside it. The published
+# sites' BPMN viewer is built from it too (app/quartz/bpmn-js/), a library with no command — a package
+# that names no `bin` gets no wrapper.
 #
 # The vendored package.json and package-lock.json are the tag's, byte for byte — the press refreshes
 # them from the tag's tree in the same write that moves the tag (its source walk's `coupledFiles`), and
@@ -50,7 +52,7 @@ pkgs.stdenv.mkDerivation {
     ${lib.concatStrings (lib.mapAttrsToList (cmd: script: ''
       printf '#!%s\nexec %s %s "$@"\n' ${pkgs.runtimeShell} ${nodejs}/bin/node $dest/${script} > $out/bin/${cmd}
       chmod 555 $out/bin/${cmd}
-    '') package.bin)}
+    '') (package.bin or { }))}
     runHook postInstall
   '';
 
