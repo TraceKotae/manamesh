@@ -7,7 +7,9 @@
   main would be preferrable"*. The press's three parts are a design, not yet built: no press runs
   until they are ([[press-after-the-pis]]; ADR-0101's amendment of 2026-11-10). Decision 2, the
   store, is built since 2026-11-14 ([[harmonia-store]]; the amendment of that date, below), and
-  harmonia compresses what it sends since the same day (the second amendment of that date).
+  harmonia compresses what it sends since the same day (the second amendment of that date). Part
+  1's first piece — msa2 builds every box's system, started by hand — is built since that day
+  too ([[press-builds-every-box]]; the fourth amendment of that date).
 - Date: 2026-11-11
 - Deciders: Daniel
 - Amends: [0073](0073-service-shapes-nix-native.md) (the press's routine),
@@ -434,3 +436,40 @@ the first, six more. His answers are below.
   ([[press-builds-every-box]]); each box's view ([[press-box-view]]); the timer, the wall and the
   row, with the old press off ([[press-on-its-timer]]); what moves ([[press-download-and-build]]);
   and the rules in a file of their own ([[press-rules-own-file]]).
+
+## Amendment (2026-11-14): part 1's first piece is built — the press's home, and what its build settled ([[pi-consolidation]] #15)
+
+The build of part 1 opened by laying out its route and five places where it would change the
+plan, each with a recommendation. Daniel: *"this sounds good. 1-5 as recommended. go."*
+
+- **The press has a home of its own**: `hosts/msa2/press/`, with a README as its front door.
+  Part 1's unit is `manamesh-press-prepare` and its runs are kept under
+  `/var/lib/manamesh-press/`; parts 2 and 3 land beside it, and the old press's folder is
+  untouched until its file is deleted ([[press-rules-own-file]]). One roster in that folder
+  names the press's repos and its boxes, in decision 5's order: the program is handed it and
+  names none of them, where the old press named three boxes in its code and two nowhere.
+- **A prepared update is known by its run and by what it moves, never by a commit.** The
+  amendment above has part 2 merge part 1's own commit. Counted on 2026-11-14, manamesh's `main`
+  moved 4 to 36 times a day over eight days, so that amendment's rule for a `main` that moved is
+  the usual case and not the exception: the same moves go onto the new tip, which is another
+  commit and, for every box, another system path. A run's record therefore carries, per repo,
+  `base` — the tip of `main` it was built on — beside the commit, and a commit and its system
+  paths hold for that `base` alone. What the wall's menu shows, and what part 2 takes, is a run
+  and its moves. The stricter way was put beside it and not taken: part 2 refusing a prepared
+  update whose `main` has moved, which needs a quiet `main` between the parts.
+- **A repo where nothing moved still gets a commit**: empty, with the stage marker in its
+  message. Every press, and decision 10's empty landing, then takes one way through parts 2 and
+  3 — a merge in each of the four repos, every box staged on the marker and read back as
+  staged. On nixci, forgebee and wallbee, which stamp their commit into the system, an empty
+  commit is still another system path.
+- **The build runs without the estate's download watchdog.** `manamesh-follow` ends a download
+  whose unit received under 1 MiB in ten minutes, and that is every compile: it would stop a
+  healthy build. So `nix build` runs bare. Nix itself ends a download from a cache that has died
+  (300 s, five tries, read on msa2), and the unit's six hours end a build that hangs.
+  `manamesh-follow` stays on the prefetches, where it fits. An image that a build fetches and
+  that only trickles has no signal of its own; the six hours bound it.
+- **Part 1 is built in five sessions, not four.** What moves is two things, each with its own
+  proof: the locks — one revision per input per release line, which is new code, since today's
+  press runs a plain `nix flake update` in each repo — and the pins, which today's rules decide
+  and part 1 takes through their one entry. The locks come first, since a pin is read out of
+  the lock that just moved ([[press-one-revision-per-input]], then [[press-download-and-build]]).

@@ -363,6 +363,16 @@ creation_rules:
   - path_regex: secrets/hosts/msa2-nixcache(-nixci|-probepi)?\.yaml$
     key_groups:
       - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
+  # The press's part 1 (ADR-0102, hosts/msa2/press.nix): the read-only deploy-token pairs msa2
+  # reads the other boxes' repos with, to build their systems — `msa2-press-read`,
+  # read_repository, on manamesh/forgebee (msa2's GitLab) and on architecture/wallbee (the
+  # forge), minted 2026-11-14. A file per repo, the nixcache precedent above: a new file is a
+  # plain encrypt, so the next repo's token needs no YubiKey either. msa2 decrypts unattended;
+  # the admin set recovers. ⚠ These names MUST stay matched here, above the catch-all, which
+  # would hand them to the watch-tower's box.
+  - path_regex: secrets/hosts/msa2-press-(forgebee|wallbee)\.yaml$
+    key_groups:
+      - age: [*host_msa2, *yubikey1, *yubikey2, *breakglass]
   # The two admin stations' credential-store recovery keys ([[nixmain-touch-store]],
   # [[nixsurfer-credential-store]]): each opens its LUKS store when both YubiKeys are gone,
   # through the break-glass paper. The YubiKeys and break-glass ONLY — no host decrypts

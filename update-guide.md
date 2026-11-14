@@ -32,6 +32,10 @@ not machinery: *"Im the only one pressing."* forgebee and wallbee take merges to
 themselves meanwhile ([[forgebee-updates-itself]], [[wallbee-updates-itself]]). The press to be built is designed since 2026-11-11, in
 [ADR-0102](docs/adr/0102-the-press-in-three-parts.md): three parts — msa2 downloads and builds, every
 box stages, then each is backed up and rebooted — with msa2's store feeding every box and gate.
+Its first piece is built since 2026-11-14: a run, started by hand on msa2, that builds all six
+boxes' systems from their repos' `main` and keeps each run as a record — what the rebuilt press is,
+what of it is built and how to run and read it is
+[`hosts/msa2/press/README.md`](hosts/msa2/press/README.md). It moves nothing yet.
 Everything below describes the press as it stands today.
 
 **Moved by hand, each by decision** — the list CLAUDE.md points at:

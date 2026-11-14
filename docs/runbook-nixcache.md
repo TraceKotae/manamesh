@@ -70,9 +70,12 @@ only key the gate image is written with.
   says so and passes it over: `warning: ignoring substitute for '…' from
   'http://100.94.12.253:5000', as it's not signed by any of the keys in 'trusted-public-keys'`.
 - **What msa2's store holds** is what msa2 built or fetched for itself and for its build targets
-  — nothing fetches on a box's demand. Until the press's part 1 builds every box's system there
-  once ([[press-download-and-build]]), a box finds in the cache what it shares with msa2 and
-  fetches the rest from cache.nixos.org.
+  — nothing fetches on a box's demand. Since 2026-11-14 the press's part 1 builds every box's
+  system there, each time a hand starts it, and keeps a run's six systems for seven days
+  ([`hosts/msa2/press/README.md`](../hosts/msa2/press/README.md)): what a box's system is made
+  of is then in the cache. What a box needs only to build that system is not kept past the
+  weekly collection yet ([[press-box-view]]), and between runs a box finds what the last run
+  left and fetches the rest from cache.nixos.org.
 - **Reading it on a box:**
 
   ```sh

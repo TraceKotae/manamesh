@@ -93,8 +93,10 @@ let
     # manamesh/nixci (app/gitlab/README.md's DB-side table).
     # Since 2026-11-14 nixci trusts cache.nixos.org's key alone (ADR-0102's amendment of that day),
     # so it no longer takes the system built here: it builds its own, and takes from this store the
-    # packages that build fetched. The target stays for those until the press's part 1 builds every
-    # box's system here once ([[press-download-and-build]]).
+    # packages that build fetched. The press's part 1 builds every box's system here since
+    # 2026-11-14 (hosts/msa2/press.nix), nixci's among them, but only when a hand starts it: the
+    # target stays for those packages until part 1 has its timer ([[press-on-its-timer]]). Its
+    # token pair is the one part 1 reads nixci's repo with (press/roster.nix).
     nixci = {
       repo = "https://gitlab.manamesh.org/manamesh/nixci.git";
       branch = "main";
@@ -289,6 +291,16 @@ in
     the estate nix build + binary cache (ADR-0060): msa2 pre-builds the fleet closures
     in `targets` and harmonia serves the store, signed, on :5000 (wt0-only)
   '';
+
+  # `localBuildCores`, for the other unit that builds on this box under this unit's memory caps
+  # (hosts/msa2/press.nix): the caps and the cores are sized together, so they are read from
+  # one place.
+  options.manamesh.nixcache.localBuildCores = lib.mkOption {
+    type = lib.types.ints.positive;
+    default = localBuildCores;
+    readOnly = true;
+    description = "The cores one build on msa2 may use; the `let` binding of the same name says why.";
+  };
 
   config = lib.mkIf cfg.enable {
     # GitHub's SSH host keys, pinned instead of TOFU so StrictHostKeyChecking=yes has an

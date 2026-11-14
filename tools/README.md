@@ -327,6 +327,11 @@ lists ("Consumed by", "Components", "Related") in each referenced front door. Th
   nothing down, so it can be drilled on a live box
   ([`modules/stop-pods.nix`](../modules/stop-pods.nix)). Start the unit, not the binary:
   the binary gets its list of services from the unit and refuses to run without it.
+- **`systemctl start manamesh-press-prepare`** — on msa2: the rebuilt press's part 1, which
+  builds all six boxes' systems from their repos' `main` and keeps the run under
+  `/var/lib/manamesh-press/runs/`. It ends clean whether or not the run ended prepared, so
+  read the record, not the unit
+  ([`hosts/msa2/press/README.md`](../hosts/msa2/press/README.md)).
 - **`kopia-mesh`** — the backup repository by hand, on msa2 and nas
   ([`modules/kopia-client.nix`](../modules/kopia-client.nix),
   [`docs/runbook-backups.md`](../docs/runbook-backups.md)).

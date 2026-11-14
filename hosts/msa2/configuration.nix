@@ -71,6 +71,7 @@
     ./container-egress.nix # pods may not reach private address space (the MASQUERADE gave them the host's LAN reach for free) — ADR-0068
     ./update-press.nix # manamesh-update.service: the one-press update job ([[update-one-press]])
     ./update-control.nix # the hub's update button -> systemctl start manamesh-update (MR 3)
+    ./press.nix # the rebuilt press, as far as it is built: part 1 builds every box's system here and keeps the run (ADR-0102)
     ./imagegen-control.nix # the wall's end-imagegen button: one verb on a unix socket only the hub container sees — [[imagegen-wall-release]]
     ./edgewalk-nix-cache.nix # the edgewalk lane's /nix volume: a cache the box creates and collects (estate-lib's nix-cache-volume.nix)
     ./ci-images.nix # the CI tool images' loader: store-built dnd-worker:ci onto this daemon at every converge, named by CI with pull_policy never — [[ci-tool-images-nix]]
@@ -226,6 +227,12 @@
   # waits on boot-counting.
   manamesh.updatePress.enable = true;
   manamesh.updateControl.enable = true;
+
+  # The rebuilt press (ADR-0102), as far as it is built: part 1's run, started by hand —
+  # `systemctl start manamesh-press-prepare` — which builds all six boxes' systems from their
+  # repos' main and keeps the run. No press runs until all three parts are built; the unit
+  # above is the old one and is not to be pressed (Daniel, 2026-11-10).
+  manamesh.press.enable = true;
 
   # The wall's end-imagegen button ([[imagegen-wall-release]], ADR-0067's 2026-09-27 amendment):
   # the fourth wall verb and the first off the mesh — a socket systemd owns, mounted into the hub
