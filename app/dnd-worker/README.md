@@ -44,7 +44,7 @@ one track or LLM call that was in flight.
 
 | Stage | does | skip-when | commit subject |
 |---|---|---|---|
-| `transcribe` | targeted LFS pull (audio, never raw.dat; a track still a pointer afterwards fails the stage) → one whisper POST per track (a track that holds audio and comes back as 0.0 s with no speech fails the stage, before its checkpoint; an empty container of at most 4096 bytes is a recording nobody spoke in, and passes) → per-track JSON checkpoint → merge+corrections+collapse | `transcripts/<s>/transcript.txt` committed; per track: its `tracks/<track>.json` | `transcribe(<s>): …` |
+| `transcribe` | targeted LFS pull (audio, never raw.dat; a track still a pointer afterwards fails the stage) → one whisper POST per track (a track that holds audio and comes back as 0.0 s with no speech fails the stage, before its checkpoint; an empty container of at most 4096 bytes is a recording nobody spoke in, and passes) → per-track JSON checkpoint → merge+corrections+collapse, one speaker turn per line | `transcripts/<s>/transcript.txt` committed; per track: its `tracks/<track>.json` | `transcribe(<s>): …` |
 | `land-enqueue` | merge `session/*` → main (lands the transcript; "already merged" is decided by the branch tip being ON main, never by an MR's state — a re-created branch has its first run's merged MR under the same name), then drop the agentic job-file(s) into the portal's git-as-queue: `recording_notes` (or `recording_meeting` for meetings) into the content repo, and — per `config.ANALYSIS_MODES` — `recording_analysis` into the DM vault | job-file already present (unchanged ⇒ no push) | `enqueue(<s>): <kind> job` |
 
 The LLM work then happens on the obsidianai portal: its scanner polls each
@@ -67,16 +67,23 @@ routing), `CAMPAIGNS_BOT_TOKEN` (group CI var, masked), `WHISPER_URL`
 - `app/whisperclient.py` — **generic** estate-service client (zero D&D imports):
   long-poll POST, retry semantics.
 - `app/transcribe.py` — the D&D layer: whisper parameter contract,
-  corrections, 5-pass repetition collapse, chronological per-speaker merge.
+  corrections, 5-pass repetition collapse, chronological per-speaker merge
+  with one speaker turn per line.
   Pure functions ported **verbatim** from the old worker; `test_transcribe.py`
   is the old suite, acting as the compatibility oracle. The parameter contract
   departs from the old worker in one field: `language` is **not sent** since
   2026-09-09 ([[whisper-language-auto]]) — the token is whisper's OUTPUT language
   and made English speech come back translated; whisper now detects the language
   once per file from the first 30 s of speech. The prompt, VAD and the
-  `verbose_json` stamps the merge interleaves by are unchanged. **One pure
-  function departs too — `apply_corrections`** since 2026-09-12
-  ([[dnd-corrections-boundaries]]): see below.
+  `verbose_json` stamps the merge interleaves by are unchanged. **Two pure
+  functions depart too — `apply_corrections`** since 2026-09-12
+  ([[dnd-corrections-boundaries]]): see below; and **`merge_transcripts`** since
+  2026-11-14 ([[transcript-one-turn-per-line]]), which starts every speaker turn on
+  a line of its own. Three of the five passes join their pieces with spaces, so
+  every transcript before it is one line; the line break goes in after the last
+  pass, which leaves each pass its old input — the words are the old worker's,
+  measured on the 2026-11-13 and 2026-10-25 checkpoints, whose re-merge equals the
+  committed transcript with each line break read as a space.
 
 ### The corrections map
 

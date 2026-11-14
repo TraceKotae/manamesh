@@ -568,6 +568,20 @@ def transcribe_track(audio_path: Path, speaker_name: str) -> TranscriptionResult
     )
 
 
+# A speaker marker as the merge writes it, `**<username>:**` — the shape the collapse passes split
+# speaker blocks on. Three of those passes join their pieces back with spaces, so a transcript came
+# out as one line until 2026-11-14; the line breaks go in after every pass instead of inside them,
+# which leaves each pass the input it always had: the words cannot change, only where lines end
+# ([[transcript-one-turn-per-line]]).
+_SPEAKER_MARKER = re.compile(r'\s*(\*\*[^*\n]+\*\*:?)')
+
+
+def one_turn_per_line(text: str) -> str:
+    """Start every speaker turn on a line of its own: the whitespace before each speaker
+    marker becomes one line break, and nothing else changes."""
+    return _SPEAKER_MARKER.sub(r'\n\1', text).strip()
+
+
 def merge_transcripts(results: list[TranscriptionResult]) -> str:
     """
     Merge multiple speaker transcripts chronologically.
@@ -577,7 +591,7 @@ def merge_transcripts(results: list[TranscriptionResult]) -> str:
 
     Returns:
         Merged transcript with speaker labels, corrections applied,
-        and repetitions collapsed
+        repetitions collapsed, and one speaker turn per line
     """
     # Load corrections
     corrections = load_corrections()
@@ -617,8 +631,9 @@ def merge_transcripts(results: list[TranscriptionResult]) -> str:
 
     merged = " ".join(lines).strip()
 
-    # Apply all repetition collapsing (sentences, phrases, words)
-    return collapse_all_repetitions(merged)
+    # Apply all repetition collapsing (sentences, phrases, words), then give every
+    # speaker turn its own line — last, so the passes see what they always saw.
+    return one_turn_per_line(collapse_all_repetitions(merged))
 
 
 def parse_speaker_from_filename(filename: str) -> str:

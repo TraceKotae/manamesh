@@ -294,6 +294,59 @@ class TestMergeAppliesBothCorrectionBlocks(unittest.TestCase):
         self.assertIn("Baelfeuer", self.merged("Baelfeuer brannte die ganze Nacht."))
 
 
+class TestMergeKeepsOneTurnPerLine(unittest.TestCase):
+    """Every speaker turn starts a line of its own, and breaking the lines changes no
+    character but the space before each marker ([[transcript-one-turn-per-line]]):
+    three of the collapse passes join with spaces, so the break comes after them —
+    until 2026-11-14 every transcript landed as one line."""
+
+    REPEAT = "Und sie ist auch ein bisschen der Ausguck und Spion der Crew."
+
+    def results(self):
+        # Three speakers, interleaved; a hallucinated sentence three times in one
+        # block and once more later (the sentence passes drop copies), a stutter
+        # (the word pass), a misheard name (the corrections), and a turn without
+        # closing punctuation, which the sentence pass reads into the next turn.
+        tracks = {
+            "player1": [(0, "Willkommen zurück am Tisch."), (3, self.REPEAT), (4, self.REPEAT),
+                        (5, self.REPEAT), (12, "Ihr steht am Rand der Schlucht."), (20, self.REPEAT)],
+            "player2": [(1, "Ich schaue mich um."), (10, "Ich ziehe mein Schwert")],
+            "player3": [(2, "Krakan fliegt voraus."), (11, "Ja. Ja. Ja. Ja. Gut.")],
+        }
+        return [
+            TranscriptionResult(
+                speaker=who, text="", language="de", duration=30.0,
+                segments=[Segment(start=float(t), end=float(t) + 1.0, text=text, speaker=who)
+                          for t, text in segs],
+            )
+            for who, segs in tracks.items()
+        ]
+
+    def test_every_turn_starts_its_own_line(self):
+        lines = merge_transcripts(self.results()).split("\n")
+        self.assertEqual(len(lines), 7)
+        for line in lines:
+            self.assertRegex(line, r"^\*\*[^*]+:\*\* \S")
+            self.assertEqual(line.count("**"), 2, line)
+
+    def test_breaking_the_lines_changes_nothing_else(self):
+        from unittest import mock
+        with mock.patch("app.transcribe.one_turn_per_line", lambda text: text):
+            before = merge_transcripts(self.results())
+        after = merge_transcripts(self.results())
+        self.assertNotIn("\n", before)
+        self.assertEqual(after.replace("\n", " "), before)
+        self.assertIn("Krakkan", after)                    # the passes still ran
+        self.assertEqual(after.count(self.REPEAT), 2)
+
+    def test_the_line_break_touches_only_whitespace(self):
+        from app.transcribe import one_turn_per_line
+        text = "**a:** eins zwei. **b:** drei  **a:**vier **c:**\tfünf"
+        self.assertEqual(one_turn_per_line(text).split(), text.split())
+        self.assertEqual(one_turn_per_line(text),
+                         "**a:** eins zwei.\n**b:** drei\n**a:**vier\n**c:**\tfünf")
+
+
 class TestParseSpeakerFromFilename(unittest.TestCase):
     """Speaker extraction from Craig's `{track}-{username}_{segment}.flac` filenames."""
 
