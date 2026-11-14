@@ -40,7 +40,7 @@ Every load-bearing choice — with its reasoning, alternatives, and consequences
 ### Eyes, and a kill switch
 
 - **Observability** is an *outside* observer: **Gatus** on the Pi black-box-probes every service over the mesh and watches cert expiry, while hosts push white-box health to it behind a **dead-man's switch**; alerts fan out to email (Mailgun) and self-hosted **ntfy** ([ADR-0033](docs/adr/0033-observability-gatus-ntfy.md), supersedes ADR-0015).
-- **Break-glass shutdown** is by hand since the reaper Pi, which powered the whole fleet down in order when switched on, retired on 2026-11-08: msa2 first until it is dark, then every other box, in the order `control/estate-off/order.json` keeps (`docs/runbook-reboot-round.md`); a button on the wall will take its place ([ADR-0026](docs/adr/0026-break-glass-fleet-shutdown-reaper.md), [[fleet-off-button]]).
+- **Break-glass shutdown** is one run on forgebee that powers every box off in the order `control/estate-off/order.json` keeps — msa2 first until it is dark, nas only after it, forgebee last. A button on the wall's hub pages starts it, behind a second tap and thirty seconds any touch cancels, and so does a hand on forgebee; forgebee asks every box every half hour whether it would take its shutdown, and `hosts_forgebee` is red when one would not (`docs/runbook-reboot-round.md`; [ADR-0026](docs/adr/0026-break-glass-fleet-shutdown-reaper.md), [[fleet-off-button]]). The reaper Pi, which did this when switched on, retired on 2026-11-08.
 
 ## Services
 

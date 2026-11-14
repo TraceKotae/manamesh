@@ -16,8 +16,8 @@ still answering its deadline after its shutdown was sent is sent it again.
   for the shutdown itself, and a flake host the file does not name exactly once does not build.
 - `modules/estate-off.nix`, at eval: the `runner`'s `key`, below.
 - forgebee's run — the wall's button starts it — from the copy of `deploy` forgebee's applier keeps.
-  Until that run is live ([[fleet-off-button]]), the estate is shut down by hand in this order:
-  "Taking the whole estate down by hand" in [`docs/runbook-reboot-round.md`](../../docs/runbook-reboot-round.md).
+  How it is started, read and stopped, and the same order by hand for the day forgebee is down:
+  "Taking the whole estate down" in [`docs/runbook-reboot-round.md`](../../docs/runbook-reboot-round.md).
 
 **The runner's key.** forgebee's run logs into every box as the user `estate-off`, with a key born on
 forgebee whose private half exists nowhere else (forgebee's README, «The estate's shutdown»).

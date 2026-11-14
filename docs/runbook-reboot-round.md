@@ -194,21 +194,38 @@ reboots 21:53–21:58 UTC, finalize complete 22:03, ~10 min end to end).
   name with no entry behind it does nothing: read what a box starts next from `bootctl list`'s
   `(default)`.
 
-**Taking the whole estate down by hand** — the reaper Pi did this until it retired on
-2026-11-08 ([[reaper-retired]]); a button on the wall will take its place
-([[fleet-off-button]]). The order is `control/estate-off/order.json`:
-msa2 first and alone, then every other box at once, nas only once msa2 is dark. From an admin station:
+**Taking the whole estate down** — one run on forgebee powers every box off in the order of
+[`control/estate-off/order.json`](../control/estate-off/README.md) and then forgebee itself
+(ADR-0026): msa2 first and alone; every other box once msa2 is dark or its deadline has passed;
+nas only once msa2 is dark, however long that takes; forgebee once every box has been dark for 15
+more minutes. A box is dark after a minute of silence on its mesh port 22.
 
-1. `ssh root@msa2 manamesh-safe-stop poweroff`, then wait until msa2 is dark — its port 22 on
-   the mesh silent for a minute.
-2. Then the rest at once: `manamesh-safe-stop poweroff` on nas and kopia as root, and
-   `sudo systemctl poweroff` as `daniel@<box>` on nixci, forgebee, wallbee and the Pis, which
-   have no safe stop.
+- **From the wall:** *estate off* at the foot of the rail, then *shut everything down*, then
+  thirty seconds that any touch cancels (`app/hub/README.md`, «the estate's off button»). The
+  page shows what the wall's box answered. Once forgebee has accepted, the wall's box stops Gatus,
+  so the estate going dark pages nobody.
+- **By hand,** when the wall or the hub is not there: `ssh daniel@forgebee sudo systemctl start
+  estate-off`. That start silences nothing — stop Gatus first, `ssh daniel@wallbee sudo systemctl
+  stop manamesh-pod-gatus`, or its pages come.
+- **Reading a run:** on forgebee, `journalctl -u estate-off -f` — every box: its shutdown sent,
+  what its login said, dark after how many seconds. `sudo systemctl stop estate-off` there stops a
+  run; a box already sent its shutdown still goes down.
+- **Whether it would work today** is asked every 30 minutes: forgebee logs into every box and
+  sends a word that changes nothing, and `hosts_forgebee` is red when a box would not take its
+  shutdown — forgebee's `journalctl -u estate-off-check` names the box and what it said.
+- **When forgebee itself is down,** the same order by hand, from an admin station:
+  `ssh root@msa2 manamesh-safe-stop poweroff`, wait until msa2 is dark; then
+  `manamesh-safe-stop poweroff` on nas and kopia as root, and `sudo systemctl poweroff` as
+  `daniel@<box>` on nixci, wallbee and probepi, which have no safe stop. Done this way on
+  2026-10-12, when the reaper — the Pi that did this until it retired on 2026-11-08 — did not
+  reach the mesh ([[reaper-not-on-mesh]]).
 
-Power the hosts back on **storage-first (kopia/nas, then msa2)**; the staged generations
-activate at boot. Each flake host's receipt is in `journalctl -b -1 -u
-manamesh-safe-poweroff` once it is back. Done this way on 2026-10-12, when the reaper did not
-reach the mesh ([[reaper-not-on-mesh]]).
+Power the hosts back on **storage-first — nas and kopia, then msa2** — then the rest in any
+order, wallbee last: Gatus starts with that box, and it then finds the estate up instead of
+watching it arrive. A Pi that was powered off starts only when its power is cut and returned.
+The staged generations activate at boot. Each flake host's receipt is in `journalctl -b -1 -u
+manamesh-safe-poweroff` once it is back, and the run's own is forgebee's `journalctl -b -1 -u
+estate-off`.
 
 ## After a power cut
 
