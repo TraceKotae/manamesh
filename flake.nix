@@ -375,6 +375,29 @@
           content = ./app/silverbullet-sync/src/sbsync/content.py;
         };
 
+        # Its sibling for what makes that client fetch an address or take a command out of a note — a
+        # `share` header, a library, repository or template-command tag, a `uri:` link
+        # ([[silverbullet-sync-fetch-mark-fence]], ADR-0092 decision 5 as amended 2026-11-14): the same rig
+        # and browser run a member's actions over one note per spelling, and a note that fetched or gave a
+        # command and that the worker would have carried into a twin fails the check.
+        silverbullet-fetch = import ./app/silverbullet/fetch-check.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          image = import ./app/silverbullet/image.nix { pkgs = nixpkgs.legacyPackages.x86_64-linux; };
+          podImage =
+            self.nixosConfigurations.msa2.config.systemd.services.manamesh-pod-silverbullet.environment.SILVERBULLET_IMAGE
+              or (throw "checks.silverbullet-fetch: msa2's manamesh-pod-silverbullet unit sets no SILVERBULLET_IMAGE (hosts/msa2/services.nix)");
+          gitLfs =
+            self.nixosConfigurations.msa2.config.systemd.services.manamesh-pod-silverbullet.environment.SILVERBULLET_GIT_LFS
+              or (throw "checks.silverbullet-fetch: msa2's manamesh-pod-silverbullet unit sets no SILVERBULLET_GIT_LFS (hosts/msa2/services.nix)");
+          compose = ./app/silverbullet/compose.yaml;
+          conf = ./app/silverbullet/config/nginx.conf;
+          rig = ./app/silverbullet/tools/image-rig.sh;
+          test = ./app/silverbullet/tools/fetch-check.sh;
+          probe = ./app/silverbullet/tools/fetch-check.py;
+          cdp = ./app/obsidianai/tools/obsidian-probe/cdp.py;
+          content = ./app/silverbullet-sync/src/sbsync/content.py;
+        };
+
         # silverbullet-sync ([[silverbullet-sync]], ADR-0092) — the worker that keeps a vault repo
         # and its SilverBullet twin equal: its suite on throwaway repositories with real git and
         # git-lfs, run against the package its image ships; what the check adds to "the tests

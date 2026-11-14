@@ -79,7 +79,8 @@ record names it and why:
 - a file on one side where the other has a folder of that name;
 - anything that is not a plain file: a link, a repository inside the repository;
 - a vault file under a name the twin keeps for itself;
-- a file bound for the twin that carries code the twin does not hold ("Code from the vault").
+- a file bound for the twin that carries code the twin does not hold, or a mark that makes SilverBullet
+  fetch an address ("Code from the vault").
 
 When a PDF changed on both sides and the copy that would keep the vault repo's version cannot
 cross, the PDF itself is turned away with it: the twin's version never replaces one that has
@@ -141,11 +142,49 @@ file that cannot cross, when it carries code the twin's own files do not already
   four and a half minutes after the pass. With both undone the worker's own word was empty five
   seconds later and the row green at the tick after ([[silverbullet-sync-space-lua-fence]]'s Log).
 
+**Fetch marks.** A note can arm a member's client without carrying code: something in it names an
+address, and on a member's action SilverBullet fetches it through the pod and writes or runs what comes
+back. The worker asks these as it asks code (ADR-0092 decision 5, amended 2026-11-14;
+[[silverbullet-sync-fetch-mark-fence]]): a page bound for the twin crosses only when every such mark in it
+is one the twin's own pages already hold, byte for byte. Measured on 2.12.1 in the gate's rig:
+
+| in the note | what the client does with it, on which act of a member's |
+|---|---|
+| a `share` header — `share.uri`, dotted or nested, in the header, in a comment that opens with one, or as a `[share: {…}]` attribute | *Share: Page* (Ctrl-P) pulls the address over the page when it says `mode: pull`; a GitHub address (`github:…`) is fetched from GitHub |
+| a `meta/library` tag — in the header, or on a line of tags in the body — with a `share.uri` and `mode: pull` | *Library: Update All* fetches the address, and installs what it names |
+| a `meta/repository` tag with a `share.uri` and `mode: pull` | *Library: Update All Repositories* fetches it: its offers fill the Library Manager |
+| a `meta/template/page` tag with a `command` — in the header or as a `[command: …]` attribute in the body | the client takes the command on, and a `key` with it; run, the template writes a page |
+| a `uri:` reference — a wiki link, a Markdown link with no scheme (`/uri:…`, percent-encoded too), a link in a header or an attribute, an element's `data-ref` | a click opens the page it names, fetched through the server: `github:` and `ghr:` from GitHub; a single-slash `https:/` is asked for too, and the pod's front turns it away, its host being no plain name |
+
+- **What a mark is.** Three stretches the client reads as YAML — the header, an HTML comment whose body
+  opens with a `---` line (the client parses it as a header of its own and merges it into the page's
+  attributes), a fenced data block — are each one mark, whole, when any word in them could be one of
+  those keys or tags once YAML has read it; a backslash counts, since YAML spells words with escapes. Any
+  other line that names one of the tags, or opens a `[share…` attribute, is a mark; so is, on a page with
+  a template tag, every line that names a command or a key. And every line in which `uri:` stands — in
+  any word, read as written, percent-decoded and with its character references decoded — is a mark,
+  whole. So on a page armed in the space — *Share: Page* writes a header — the vault's side may edit the
+  body and not the header.
+- **What a refusal looks like.** As for code, `<vault>:turned-away-N` on the row, and its own words: *it
+  carries a `share` header the twin does not hold, and a mark that makes SilverBullet fetch reaches the
+  twin only from SilverBullet*.
+- **It errs to one side,** as the code reader does: `share` in a header's title, a `uri:` key in another
+  language's block, a template tag beside a `keywords:` line, `uri:https://…` — which 2.12.1 does not
+  fetch — are turned away too. Read on 2026-11-14 across the six vaults' 528 notes, it would turn away
+  one, none of them Research's: an example of a Kestra flow in manamesh-vault, whose YAML has a `uri:` key.
+- **What it is held to.** `checks.silverbullet-fetch` fills a space with one note per spelling and does
+  what a member would in the client the image ships — the two Library commands, *Share: Page*'s own
+  function on each shared note, the page each link names opened, a look at the commands; a note that
+  fetched or gave a command and
+  that this worker would have carried fails the gate (`app/silverbullet/tools/fetch-check.py`). The
+  suite's `test_fetch.py` holds the passes themselves.
+
 **What it does not close:**
 
-- a way of running code that neither the read nor the check knows — a syntax a later release adds;
-- a push made straight to the twin, which never passes this worker: the `campaigns` group's access
-  tokens can make one, obsidianai's among them ([[silverbullet-twins-own-group]]);
+- a way of running code, or a mark that makes the client fetch, that neither the read nor the checks
+  know — a syntax, a header or a command a later release adds;
+- a push made straight to the twin, which never passes this worker: since the twins moved to a group of
+  their own, only the two SilverBullet accounts and Daniel can make one ([[silverbullet-twins-own-group]]);
 - text a member wrote where SilverBullet does not run it — an expression in a code span, a block in
   a comment — is the twin's own too, and a change beside it from the vault's side, the backticks
   taken away, would make it run;
@@ -153,8 +192,6 @@ file that cannot cross, when it carries code the twin's own files do not already
   address is opened — the pod's front door's to hold, not this worker's: since 2026-10-12 it sends such
   a file with a policy that shows the page and runs nothing (`app/silverbullet/README.md`, "What a
   member of a synced space reaches"; [[silverbullet-html-file-runs-as-page]]);
-- a note whose header calls it a library with an address of its own, which the Library Manager's
-  update would fetch ([[silverbullet-library-note-from-vault]]);
 - what a library a member installed does with a note's text: Mermaid draws the vault's diagrams.
 
 ## Shape

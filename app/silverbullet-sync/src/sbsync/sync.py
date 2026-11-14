@@ -22,7 +22,9 @@ The rules, each of them Daniel's call (ADR-0092):
     `space-lua` or `space-style` block, an inline `${…}`, a plug — in the browser of whoever
     opens the space, so a file bound for the twin that carries code the twin's own files do not
     already hold is refused like any file that cannot cross (decision 5, as amended 2026-10-11).
-    What goes to the source is never asked;
+    A mark that makes SilverBullet fetch an address — a `share` header, a library, repository or
+    template-command tag, a `uri:` link — is asked the same way (amended 2026-11-14). What goes to
+    the source is never asked;
   * a vault that names a TREE PAGE has it drawn in the same pass (decision 12): from the notes as
     the source will hold them when the pass is done, the same page for both sides, in the one
     commit each side gets. The page is the worker's own — never merged, never held, and whatever
@@ -601,13 +603,13 @@ class _Pass:
         return again
 
     def _code(self, path: str, entry: Entry, current: dict[str, Entry]) -> str:
-        """Why a file bound for the twin may not land there for the code it carries; empty when
-        it may. SilverBullet runs what content.py calls code in the browser of whoever opens the
-        space, so code reaches a twin from SilverBullet alone: a file this pass would write there
-        crosses only when every mark in it is one the twin's own files already hold, byte for
-        byte. Asked here, of everything bound for the twin — a file one side changed, a merge, a
-        conflicted copy, the tree page drawn from the source's notes — and never of what goes the
-        other way."""
+        """Why a file bound for the twin may not land there for the code or the fetch marks it
+        carries; empty when it may. SilverBullet runs what content.py calls code in the browser of
+        whoever opens the space, and fetches the address a fetch mark names on a member's action, so
+        both reach a twin from SilverBullet alone: a file this pass would write there crosses only
+        when every mark in it is one the twin's own files already hold, byte for byte. Asked here,
+        of everything bound for the twin — a file one side changed, a merge, a conflicted copy, the
+        tree page drawn from the source's notes — and never of what goes the other way."""
         only = "and code reaches the twin only from SilverBullet"
         if content.is_plug(path):
             if any(entry.oid == held.oid for held in current.values()):
@@ -620,14 +622,21 @@ class _Pass:
             return ("it is a page the worker cannot read for code — a Git LFS pointer, or more "
                     f"than {content.TEXT_MAX} bytes — so it does not reach the twin")
         if entry.oid not in self._marks:
-            self._marks[entry.oid] = content.code_marks(self.repo.blob(entry.oid))
+            data = self.repo.blob(entry.oid)
+            self._marks[entry.oid] = {**content.code_marks(data), **content.fetch_marks(data)}
         marks = self._marks[entry.oid]
         if not marks:
             return ""
         new = sorted({kind for mark, kind in marks.items() if mark not in self._held(current)})
         if not new:
             return ""
-        return f"it carries {' and '.join(new)} the twin does not hold, {only}"
+        code = [k for k in new if k not in content.FETCH_KINDS]
+        fetch = [k for k in new if k in content.FETCH_KINDS]
+        if fetch and not code:
+            only = "and a mark that makes SilverBullet fetch reaches the twin only from SilverBullet"
+        elif fetch:
+            only = "and code and fetch marks reach the twin only from SilverBullet"
+        return f"it carries {' and '.join(code + fetch)} the twin does not hold, {only}"
 
     def _held(self, current: dict[str, Entry]) -> set[bytes]:
         """Every mark in the twin's pages as this pass found them — the ones that cross, without
@@ -640,6 +649,7 @@ class _Pass:
             for data in self.repo.blobs(pages).values():      # one command for all of them
                 if not content.parse_pointer(data):
                     self._held_marks.update(content.code_marks(data))
+                    self._held_marks.update(content.fetch_marks(data))
         return self._held_marks
 
     def _objects(self, new, current, on_side) -> list[tuple[content.Pointer, str]]:

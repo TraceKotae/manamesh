@@ -164,6 +164,31 @@
   and its new one, and GitLab's own policy gives none of the three `campaigns` tokens a read. A note
   and a PDF crossed each way at the new address ([[silverbullet-twins-own-group]]'s Log has every
   time).
+- Amended: 2026-11-14 — **a note from the vault that makes SilverBullet fetch an address is turned away
+  like code** (decision 5, Consequences; session 28 of [[research-silverbullet]],
+  [[silverbullet-sync-fetch-mark-fence]]). A note can arm a member's client without carrying code:
+  [[silverbullet-library-note-from-vault]] measured on 2.12.1 that a `share` header (*Share: Page*,
+  Ctrl-P, pulls the address over the page; the Library commands fetch it for a library), a
+  `meta/library` or `meta/repository` tag (the Library commands), a `meta/template/…` tag with a
+  `command` or a `key` (a command the client takes on) and a `uri:` link (the page it names) each make
+  the client fetch through the pod, on a member's action, and write or run what comes back. Daniel's
+  call, to stopping all of them at this worker: *"Lets go with A."* What is built: the pass's last
+  look at what it would write to the twin asks one thing more — every fetch mark in a page, like every
+  stretch of code, must be one the twin's own pages already hold, byte for byte — and
+  `checks.silverbullet-fetch` runs a member's actions over one note per spelling in the client the
+  recipe ships and fails when one fetched or gave a command that the worker would have carried.
+  **The agent's choices inside that call, put to him before the build and answered *"3. ok"*:** a
+  page's whole frontmatter is one mark when it carries any such key, so on a page armed in the space
+  the vault's side may edit the body and not the header; every `uri:` link is turned away,
+  `uri:https://…` too, which 2.12.1 does not fetch and a later release might; and the gate check is a
+  sibling of `checks.silverbullet-code` on the same rig. **The agent's own, his to overrule:** the
+  reader errs to refusing as the code reader does, and reads where 2.12.1 reads, from its source and
+  fired in the rig — a header, an HTML comment that opens with one and a fenced data block count whole
+  when any word in them could be such a key or tag once YAML has read it, a backslash included; a
+  `[share…` attribute and a line of tags count; and every line in which `uri:` stands counts, in any
+  word (2.12.1 writes its page pattern `uri:.+` unanchored), percent-decoded and with character
+  references decoded (a Markdown link's target and a `data-ref` are) — a YAML key in another language's
+  block among them (one note in manamesh-vault, which no twin has yet).
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, the default),
   [0075](0075-store-built-images.md) (the image is a nix recipe),
   [0091](0091-silverbullet-pages-written-together.md) (the SilverBullet it serves),
@@ -263,6 +288,13 @@ must not reach the twin's token; and obsidianai is six job types already.
    source's side may edit around it and may not add to it or change it. What counts is read
    from a file's name and bytes, and errs to refusing
    (`app/silverbullet-sync/README.md`, "Code from the vault").
+   *Amended 2026-11-14 — and a file bound for the twin that carries a fetch mark the twin's own
+   pages do not already hold, byte for byte:* a `share` header, a `meta/library` or
+   `meta/repository` tag, a `meta/template/…` tag with a `command` or a `key`, a `uri:` link —
+   each makes SilverBullet fetch an address on a member's action and write or run what comes
+   back. It is asked the same way, of the same files; a page's whole frontmatter is one mark when
+   it holds such a key, so the source's side may edit a page's body under a header the twin holds
+   and may not change the header.
 6. **An LFS object crosses before the commit that names it.** The worker fetches the object from
    the side that has it and uploads it to the other before it pushes; each side's own
    `.gitattributes` decides what must be a pointer there, and neither file crosses.
@@ -448,4 +480,7 @@ must not reach the twin's token; and obsidianai is six job types already.
   2026-10-11: built — decision 5 as amended, for four kinds of code and not the two this entry
   names. What it leaves open is in `app/silverbullet-sync/README.md`, "Code from the vault":
   a push straight to the twin, an `.html` file, a note that calls itself a library, and a way of
-  running code that a later release adds.)*
+  running code that a later release adds.)* *(Amended 2026-11-14: the note that calls itself a
+  library is closed with its three kin — decision 5 as amended that day; what stays open is a mark
+  or a way of running code that a later release adds, and the push straight to the twin, which the
+  twins' own group answers.)*

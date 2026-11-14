@@ -1,5 +1,5 @@
 """What a blob is: an LFS pointer, a page with conflict markers in it, text or not — and what in
-it SilverBullet would run as code.
+it SilverBullet would run as code, or fetch an address for.
 
 The worker never checks a file out, so it never runs a filter and never sees a file "as LFS": it
 sees the blob git stores. For a file routed through Git LFS that blob is a pointer — three short
@@ -7,7 +7,9 @@ lines — and a pointer is merged as what it stands for, a binary file, never as
 """
 from __future__ import annotations
 
+import html
 import re
+import urllib.parse
 from typing import NamedTuple
 
 # the spec caps a pointer at 1024 bytes; anything longer is a file
@@ -127,12 +129,162 @@ def _inline(text: bytes) -> dict[bytes, str]:
         at = end
 
 
+def _readings(data: bytes) -> set[bytes]:
+    """The page as the client's index reads it (every carriage return deleted) and as its editor does
+    (each one a line break)."""
+    return {data.replace(b"\r", b""), data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")}
+
+
 def code_marks(data: bytes) -> dict[bytes, str]:
     """The code a page carries: each mark's bytes, and what kind it is in plain words."""
     found: dict[bytes, str] = {}
-    for text in {data.replace(b"\r", b""), data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")}:
+    for text in _readings(data):
         found.update(_fenced(text))
         found.update(_inline(text))
+    return found
+
+
+# ---- marks that make SilverBullet fetch an address -------------------------------------------------
+#
+# A page can arm a member's client without carrying any code: something in it names an address, and on a
+# member's action SilverBullet fetches that address through the pod and writes or runs what comes back
+# (ADR-0092 decision 5, amended 2026-11-14; README "Code from the vault"). Read at 2.12.1's source and
+# fired in the gate's rig ([[silverbullet-library-note-from-vault]]), four kinds:
+#
+#   * a `share` header — `share.uri` and its kin: *Share: Page* (Ctrl-P) pulls the address over the
+#     page, and the Library commands fetch it for a library;
+#   * a page tag `meta/library` (or `meta/library/remote`) or `meta/repository`: what the Library
+#     commands fetch, and whose offers the Library Manager installs;
+#   * a page tag `meta/template/…` with a `command` or a `key`: a command, and a key, the client takes
+#     on as its own;
+#   * a `uri:` reference: the client fetches the page it names through the server.
+#
+# These marks live where code does not — in a page's YAML, in a line of tags, in a link — so they have
+# their own reader. It errs to one side as the code reader does, and for the same reason: the worker
+# reads bytes and parses neither Markdown nor YAML. Read at 2.12.1's source and fired in the gate's rig:
+#
+#   * a stretch the client reads as YAML is one mark, whole, when any word in it could be such a key or
+#     tag once YAML has read it — and since YAML spells words with escapes, a backslash in it counts.
+#     Three such stretches: the header (whose first line after the opener the client always takes as
+#     YAML, a `---` included), an HTML comment whose body opens with a `---` line (the client parses it
+#     as a document of its own and merges it into the page's attributes), a fenced data block;
+#   * any other line that names one of the tags, or starts an attribute `[share…` (the client takes a
+#     `[name: value]` in the body as the page's own attribute), is a mark;
+#   * on a page that names a template tag and a command or a key anywhere, every line that names
+#     either is a mark (the client reads `[command: …]` from the body as it reads the header's);
+#   * every line in which `uri:` stands — anywhere in a word: 2.12.1 writes its page pattern `uri:.+`
+#     unanchored, though a name with `uri:` inside a word fired in the rig did not fetch, and the reader
+#     does not lean on that — read as written, percent-decoded (a Markdown link's target is) and with
+#     its character references decoded (a `data-ref`'s is), is a mark.
+#
+# The twin "holds" a mark as it holds code: the same bytes in any page of its own that crosses.
+
+_OPENER = re.compile(rb"(?:\xef\xbb\xbf)?[ \t]*---[ \t]*\n")
+_CLOSER = re.compile(rb"^[ \t]*(?:---|\.\.\.)[ \t]*$", re.M)
+_COMMENT = re.compile(rb"<!--")
+_COMMENT_END = re.compile(rb"-->")
+_DATA_FENCE = re.compile(rb"^[ \t>]*(`{3,}|~{3,})[ \t]*(?:#|data\b)", re.M | re.I)
+_SHARE = re.compile(rb"share", re.I)
+_SHARE_ATTRIBUTE = re.compile(rb"\[[ \t]*share", re.I)
+_LIBRARY = re.compile(rb"meta/library", re.I)
+_REPOSITORY = re.compile(rb"meta/repository", re.I)
+_TEMPLATE = re.compile(rb"meta/template", re.I)
+_KEYS = re.compile(rb"command|key", re.I)
+_URI = re.compile(rb"uri:", re.I)
+
+SHARE, LIBRARY, REPOSITORY, TEMPLATE, URI, ESCAPE = (
+    "a `share` header", "a `meta/library` tag", "a `meta/repository` tag",
+    "a template with a `command` or a `key`", "a `uri:` link",
+    "a header with a backslash, which YAML may read as any of these")
+FETCH_KINDS = frozenset({SHARE, LIBRARY, REPOSITORY, TEMPLATE, URI, ESCAPE})
+
+
+def _header_end(text: bytes, at: int) -> int:
+    """Where a YAML header that opens with a `---` line at `at` ends, or -1 when none opens there. The
+    client reads the line after the opener as YAML whatever it says — a `---` included — so the closing
+    line is looked for after it; a header never closed is read to the end."""
+    opened = _OPENER.match(text, at)
+    if not opened:
+        return -1
+    first = text.find(b"\n", opened.end())
+    if first < 0:
+        return len(text)
+    closed = _CLOSER.search(text, first + 1)
+    return closed.end() if closed else len(text)
+
+
+def _fence_end(text: bytes, opened) -> int:
+    """Where a fenced block ends: the next line that is a fence of the same character, at least as long,
+    whatever stands before it on the line; one never closed runs to the end."""
+    fence = opened.group(1)
+    closing = re.compile(rb"^[ \t>]*" + re.escape(fence[:1]) + b"{%d,}[ \t]*$" % len(fence), re.M)
+    line_end = text.find(b"\n", opened.end())
+    closed = closing.search(text, line_end + 1) if line_end >= 0 else None
+    return closed.end() if closed else len(text)
+
+
+def _yaml_blocks(text: bytes) -> list[tuple[int, int]]:
+    """Every stretch the client reads as YAML for a page or an object: the header; an HTML comment whose
+    body opens with a `---` line, which the client parses as a document of its own and merges into the
+    page's attributes; a fenced data block (```#tag, ```data)."""
+    blocks = []
+    end = _header_end(text, 0)
+    if end >= 0:
+        blocks.append((0, end))
+    for opened in _COMMENT.finditer(text):
+        if _header_end(text, opened.end()) >= 0:
+            closed = _COMMENT_END.search(text, opened.end())
+            blocks.append((opened.start(), closed.end() if closed else len(text)))
+    for opened in _DATA_FENCE.finditer(text):
+        start = text.rfind(b"\n", 0, opened.start()) + 1
+        blocks.append((start, _fence_end(text, opened)))
+    return blocks
+
+
+def _decodings(line: bytes) -> list[bytes]:
+    """A line as written, and as the client may read a link in it: a Markdown link's target is
+    percent-decoded before it is followed, and an HTML element's `data-ref` is read by the browser with
+    its character references decoded."""
+    unescaped = html.unescape(line.decode("utf-8", "replace")).encode("utf-8")
+    unquoted = urllib.parse.unquote_to_bytes(line)
+    return [line, unquoted, unescaped, urllib.parse.unquote_to_bytes(unescaped),
+            html.unescape(unquoted.decode("utf-8", "replace")).encode("utf-8")]
+
+
+def fetch_marks(data: bytes) -> dict[bytes, str]:
+    """The fetch marks a page carries: each mark's bytes, and what kind it is in plain words."""
+    found: dict[bytes, str] = {}
+    for text in _readings(data):
+        # a template tag and a command or a key anywhere in the page: every block and line that names
+        # either is a mark, wherever the client may read the attribute from
+        keyed = bool(_TEMPLATE.search(text)) and bool(_KEYS.search(text))
+        armed: list[tuple[int, int]] = []
+        for start, end in _yaml_blocks(text):
+            block = text[start:end]
+            kind = (SHARE if _SHARE.search(block) else
+                    LIBRARY if _LIBRARY.search(block) else
+                    REPOSITORY if _REPOSITORY.search(block) else
+                    TEMPLATE if keyed and (_TEMPLATE.search(block) or _KEYS.search(block)) else
+                    ESCAPE if b"\\" in block else "")
+            if kind:
+                found[block] = kind
+                armed.append((start, end))
+        at = 0
+        for line in text.splitlines(keepends=True):
+            start, at = at, at + len(line)
+            if any(a <= start < b for a, b in armed):
+                continue                       # a line of a block that is a mark already is part of it
+            line = line.rstrip(b"\n")
+            if _LIBRARY.search(line):
+                found[line] = LIBRARY
+            elif _REPOSITORY.search(line):
+                found[line] = REPOSITORY
+            elif _SHARE_ATTRIBUTE.search(line):
+                found[line] = SHARE
+            elif keyed and (_TEMPLATE.search(line) or _KEYS.search(line)):
+                found[line] = TEMPLATE
+            elif any(_URI.search(reading) for reading in _decodings(line)):
+                found[line] = URI
     return found
 
 

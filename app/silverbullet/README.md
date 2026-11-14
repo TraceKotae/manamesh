@@ -641,6 +641,14 @@ unit to the same image by name at evaluation:
   the worker would have carried into a twin fails it. It also opens an `.html` and an `.htm` file at
   their own addresses, twice each, and fails if a script of theirs ran at the pod's front door (§What a
   member of a synced space reaches).
+- `checks.silverbullet-fetch` (`fetch-check.nix`, `tools/fetch-check.py`): its sibling for what makes the
+  client fetch an address or take a command out of a note, held against the same worker. The same rig
+  and browser fill a space with one note per spelling — a `share` header, a `meta/library` or
+  `meta/repository` tag, a `meta/template/…` tag with a `command`, a `uri:` link — and do what a member
+  would: *Library: Update All* and *Update All Repositories*, *Share: Page* on each shared note, a click
+  on each link, a look at the client's commands. A fetch is a request for `/.proxy/<host>/…` in the
+  front's access log, and the build has no network, so nothing a note names leaves it. A note that
+  fetched or gave a command and that the worker would have carried fails the check.
 - `checks.silverbullet-page-policy` (`page-policy-check.nix`, `tools/page-policy-test.sh`): which of the
   pod's answers leave with the policy that shows a page and runs nothing — a space's `.html` file, and
   never the app's own pages. It needs no image: a fixture answers each shape, on both nginx lines.
@@ -650,7 +658,7 @@ nothing touched (`update-guide.md` §Vendor recipes). **After a release has land
 the look's row**: the recipe's `landingBar` is `services_silverbullet-spaces`, pushed every five minutes
 from the boot that brings the move up, so the move is not green until the new release has signed the
 look in, read a space's status, answered GitLab from the seat and synced — and a fresh red fails the
-press at once in the row's own words. What none of the three sees: a sign-in through Authentik, the mesh,
+press at once in the row's own words. What none of the four that run the image sees: a sign-in through Authentik, the mesh,
 docker, and how the release treats a data folder that already has history (§Trying the image without
 docker, the run on a copy of msa2's folder).
 

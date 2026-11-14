@@ -139,8 +139,9 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   each exactly once: `lockstep = "<file>"` (a literal `image:label@digest` copy moved in the
   same commit, or the recipe holds — the gate jobs that run a recipe's own image: authentik's
   walk, and kestra's validation until its hold; a flake check that takes the recipe's own
-  derivation as its input needs no lockstep — silverbullet's three, `checks.silverbullet-image`,
-  `checks.silverbullet-addresses` and `checks.silverbullet-code`, rerun in the press's MR
+  derivation as its input needs no lockstep — silverbullet's four, `checks.silverbullet-image`,
+  `checks.silverbullet-addresses`, `checks.silverbullet-code` and `checks.silverbullet-fetch`,
+  rerun in the press's MR
   because the input moved, with nothing copied), `landingBar = "<gatus key>"` (a row
   whose newest result since msa2 booted into the landing must be green before 6-done, a fresh
   red failing the press at once in the row's own words — ADR-0065's 2026-09-28 amendment;
@@ -222,11 +223,11 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   and has no pin — one static file built from the package set, so it moves with nixpkgs,
   `app/silverbullet/git-lfs.nix`; since 2026-10-11 its `landingBar` is `services_silverbullet-spaces`,
   msa2's look at the synced spaces on the new release, and before the merge the gate runs the new
-  image itself — `checks.silverbullet-image`, `checks.silverbullet-addresses` and
-  `checks.silverbullet-code` take the recipe's
+  image itself — `checks.silverbullet-image`, `checks.silverbullet-addresses`,
+  `checks.silverbullet-code` and `checks.silverbullet-fetch` take the recipe's
   derivation as their input, so the press's own MR reruns them, no lockstep line — and a release the
   accounts check, the look or obsidianai's addresses cannot work with, or one whose client runs a
-  file silverbullet-sync would carry into a twin, reds the press at `3-gate`
+  file, or fetches for a note, that silverbullet-sync would carry into a twin, reds the press at `3-gate`
   with nothing touched, [[silverbullet-image-in-gate]], [[silverbullet-sync-space-lua-fence]]). kestra was one (`v*.*.*`, adding `lockstep` — the gate
   job's copy — and `landingBar` — `services_exec-heartbeat`) until its 2026-09-13 hold; the
   riders stay in the walker for the migration to restore; the ytqueue pair moves both-newest, and its
