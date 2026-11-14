@@ -334,8 +334,8 @@ there a way to compress local harmonia packages the way cache.nixos.org does?"*;
 ## Amendment (2026-11-14): part 1 leaves a prepared update, and each part has a product ([[pi-consolidation]] #15)
 
 The build of part 1 opened with a design sitting: how the agent would build it and where it would
-change this ADR, put to Daniel as eight calls with a recommendation each. His answers are below.
-What the agent wrote out from his direction and he has not settled is marked so.
+change this ADR, put to Daniel as eight calls with a recommendation each and, from his answer to
+the first, six more. His answers are below.
 
 - **Part 1 leaves a prepared update, and part 2 lands exactly that.** Decision 1's table had part 1
   leave "a fuller store on msa2", and the build's open proposal was a part that keeps no position
@@ -349,15 +349,14 @@ What the agent wrote out from his direction and he has not settled is marked so.
   explicitly use what part 1 delivered and not more 3. We get live what Part 2 built. 4. This would
   allow us to run stage 1 on monday, stage 2 on tuesday and stage 3 on wednesday -> all based on
   mondays revisions. (it would turn each stage into a deliverable that gets used by the later
-  stages)"*. Decision 3 stands beside it: a run does what is missing up to its part, and what is
-  not missing is the earlier part's product.
+  stages)"*. The agent wrote that out as five calls, and he took them: *"1-5 as recommended."*
   - Measured for it on 2026-11-14: the same commit gives the same system path wherever it was
     asked. msa2's build of nixci's system at one commit is the path nixci built for itself; the
     paths NixMain evaluated for nas, wallbee and nixci at their repos' `main` are the paths those
     boxes had built and run — the two that stamp their commit into the system included. A box
     already keeps both names of what it staged: `staged`, the commit, and `staged_top`, the system
     (`modules/deploy-pull.nix`, estate-lib's `self-update.nix`).
-  - The three products as the agent wrote them out, **not settled by Daniel**:
+  - **The three products:**
 
     | Part | Its product | Read from |
     |---|---|---|
@@ -365,12 +364,40 @@ What the agent wrote out from his direction and he has not settled is marked so.
     | 2 | the staged update: each repo's `main` is that commit and is closed; each box has built that system and set it for its next boot | each box's `staged` and `staged_top`, against part 1's commit and system |
     | 3 | the live update: the snapshots taken, each box booted on that system, `main` open | each box's booted system, against `staged_top` |
 
-  - What that asks, each **open and his to settle**: part 2 merges part 1's own commit —
-    fast-forward, not squashed, the stage marker in its message — which forgebee's project, merging
-    with a merge commit, cannot do as it stands; which prepared update a later part takes once the
-    timer has made a newer one, and how long msa2 keeps them; what happens when a repo's `main` has
-    moved between the preparation and part 2; and decision 4's closed `main` over a gap of a day
-    between parts 2 and 3.
+  - **Part 2 merges part 1's own commit**: fast-forward, not squashed, the stage marker already
+    in its message, so that `main`'s tip is the commit msa2 built from. A squash makes a new
+    commit, and on nixci, forgebee and wallbee, which stamp their commit, a new commit is another
+    system path. forgebee's project, which makes a merge commit, switches to fast-forward like the
+    other three.
+  - **msa2 keeps each morning's prepared update for seven days.** A later part takes the newest
+    that is ready unless Daniel picks an older one, and the one that is staged is the press. A
+    morning that does not end prepared therefore blocks no press.
+  - **A `main` that moved since the preparation takes the same moves on its new tip**, and the six
+    systems are built again on msa2 before anything merges: the same revisions, no new decision.
+    Where a landing changed the very lines the update moves, that prepared update is refused, the
+    file named, and a new one is prepared.
+  - Decision 4 holds over any gap. `main` is closed from part 2's merge until part 3 ends, so a
+    day between them is a day with no landings, and a power cut in it boots the update on the
+    night's backups, not on part 3's own snapshots. Daniel was told that price; no call was asked
+    of him.
+- **The wall has a menu with a button per part, and a button runs its one part** — his note: *"I
+  think this design will also call for 3 buttons, or some kind of "popup" menu, similar to how the
+  "shutdown" buttons popup displays. There I could then choose which stage I want to run 1 or 2 or
+  3. 3 should of course be blocked until 2 has run, and 2 should go disabled once the press
+  completed."* Decision 3's "a run does what is missing up to that part" is replaced: no button
+  runs an earlier part for him, so the part that takes the services down is always a press of its
+  own.
+  - A button is live when its input exists and its product does not: the first when nothing runs
+    and nothing is staged, the second when a prepared update is ready and not yet landed, the
+    third when every box has staged. A button that is not live says why, and a row shows what its
+    button would act on. A box that fell back blocks all three until the hold is lifted (decision
+    7).
+  - The refusal is the part's own, at its start, and the button shows it. A timer or a hand on
+    msa2 is refused the same way, and a refusal ends its unit clean. The timers of decision 9
+    start the same three parts.
+  - The guard: *"lets keep it simple - single tap opens the menu, then I select the stage with a
+    doubletap."* Which seats show the menu he did not say; it stays where the update chip is, on
+    every hub seat.
 - **Each box's own view is part of part 1's product** — *"2. yes"*. That msa2 built a box's system
   does not show that msa2 holds what the box needs: a box passes over whatever msa2 built itself.
   A dry run from an empty store that trusts cache.nixos.org's key alone says what a box would
