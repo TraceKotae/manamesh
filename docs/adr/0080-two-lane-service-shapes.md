@@ -158,6 +158,33 @@ reserved, `sidecar = false` (`app/obsidianai-squid`, `app/obsidianai-gateway`): 
 neither loaded nor a restart trigger for such a pod, and an assertion refuses it a setup key or a
 sidecar seat. A pod that anyone else has to reach is a service and keeps its sidecar.
 
+**Amended 2026-11-14 (Daniel) — the services already in lane 1 move to docker too, on images apart
+from the hosts' release.** Read that day against NixOS 26.11's parent ([[release-2611-upgrade]]): a
+release bump changes every lane-1 container whole, because each takes the host's module set and
+package set, and seven of the fifteen items the read found came from services sharing the hosts'
+release — ntfy's module and its door test, two of obsidianai's tests, the hub's fonts, Jellyfin 12 and
+vaultwarden's move, all lane 1, and Craig's image, built from the host's package set; the twelve
+vendor images pinned by digest did not move at all. Daniel had asked for a release bump that *"just"
+changes the underlying system and not the individual containers*, with docker and compose as the
+easiest way there. To the agent's proposal — third-party apps on their official images, the estate's
+own code on nix-built images whose package set is not the hosts' release, lane 1 kept where NixOS
+integration is the service's value — his words: *"yes lets adopt this direction."* That reverses the
+line both amendments above drew around what already runs (*"This does not mean I want to migrate
+existing lane 1 containers."*).
+- **A third-party app** runs its upstream's official image: a `pullImage` recipe pinned by digest,
+  which the press moves by its tracked tag (ADR-0075).
+- **The estate's own code** runs a nix-built image on a package set that is not the hosts' release.
+  Daniel set its bounds — not unstable for everything (*"I dont think switching over to unstable for
+  everything is a good idea either?"*), and no hand deciding when it moves (*"I wouldnt want to make the
+  decision "update or not" by myself"*); how the press keeps it current is designed with the rebuilt
+  press ([[images-own-pin]], ADR-0102). Until then a new image takes the host's set, as today.
+- **Lane 1 stays** where NixOS integration is the service's value: exit, whose WireGuard tunnel, policy
+  routing and kill switch are NixOS's own networking.
+- **One service at a time**, each a task of its own under [[docker-lane-migration]]: Jellyfin first
+  (*"Jellyfin can be first, yes."*), on its official image at the version it runs, ahead of msa2's move
+  to 26.11, so that 12 comes later as a move of its tag; the others after 26.11 — the agent's proposed
+  order, landed at Daniel's go.
+
 **Amended 2026-10-23 ([ADR-0095](0095-obsidianai-agent-box.md) §1) — a small VM for a job, beside the
 two lanes.** obsidianai's agent runs each run in a VM of its own under cloud-hypervisor (Daniel:
 *"VM"*), for a kernel of its own and a launcher with no privilege. It is a job's sandbox, not a service,

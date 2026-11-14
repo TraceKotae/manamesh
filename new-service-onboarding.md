@@ -11,7 +11,7 @@ Until 2026-09-29 an app that needed no mesh identity of its own skipped the lane
 
 ### 0b. Which lane? — weigh both; lane 2 unless lane 1 has a big advantage
 
-*"Nix pulls, docker runs"* is the preferred shape, even where a NixOS module exists (Daniel, ADR-0080's 2026-09-27 amendment). Look at both lanes for every new app. Lane 1 wins only on a big advantage over lane 2, named in the service's task and ADR; a module existing is not one by itself.
+*"Nix pulls, docker runs"* is the preferred shape, even where a NixOS module exists (Daniel, ADR-0080's 2026-09-27 amendment). Look at both lanes for every new app. Lane 1 wins only on a big advantage over lane 2, named in the service's task and ADR; a module existing is not one by itself. Since 2026-11-14 the advantage that keeps a service in lane 1 is NixOS integration as the service's value — exit's networking — and the services already in lane 1 move to docker one at a time, so a NixOS release bump changes the hosts and not the services (ADR-0080's amendment of that date): a third-party app on its official image, the estate's own code on a nix-built image.
 
 | lane | test | what it is |
 |---|---|---|

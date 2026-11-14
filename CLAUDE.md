@@ -213,8 +213,8 @@ everything else lands where the placement law puts it (the last rule under "Sess
 - Service shapes: ADR-0080 — docker by default, which means *nix pulls, docker runs*: the
   image is a nix recipe (`app/<svc>/image.nix`, ADR-0075) that the pod loads from the
   store. The press moves a pod image only through its recipe, so an image docker pulls
-  itself never updates. A NixOS container (lane 1) only on a big advantage; what already
-  runs is not re-decided.
+  itself never updates. A NixOS container (lane 1) only where NixOS integration is the
+  service's value; the ones that run move to docker, one at a time.
 - `README.md` — the estate map: architecture, services, hosts, repo layout, ADR pointers;
   the ADRs it cites are the truth.
 - `docs/README.md` — the documentation map: where a doc lives (scope decides — service
