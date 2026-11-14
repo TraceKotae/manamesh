@@ -121,6 +121,38 @@
     wants = [ "docker-network-manamesh-ci.service" ];
   };
 
+  # manamesh-gate — the network of the runner's `nixci-gate` lane and of nothing else (ADR-0102
+  # decision 2 and its amendment of 2026-11-14; app/gitlab-runner/README.md, «nixci-gate»): that
+  # lane's job containers and the runner pod's sidecar, which answers there for the estate's cache
+  # and for GitLab. Host-owned like the CI street above, for the same reason — a pod joins it, so
+  # compose must never own it. Its subnet is PINNED, inside docker's pool (ADR-0063) and beside the
+  # two obsidianai doors' (172.30.0.0/24, 172.30.1.0/24): the forwarder admits the cache's port by
+  # this subnet and by nothing else (app/gitlab-runner/config/ci-forward.conf — change both
+  # together). A network of this name with another subnet is refused by name, never adopted: the
+  # forwarder's fence would then admit the wrong addresses, or none.
+  systemd.services.docker-network-manamesh-gate = {
+    description = "Ensure the manamesh-gate docker network exists (the nixci-gate lane's jobs <-> the runner's forwarder)";
+    after = [ "docker.service" ];
+    requires = [ "docker.service" ];
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    path = [ pkgs.docker ];
+    script = ''
+      want=172.30.2.0/24
+      if have=$(docker network inspect manamesh-gate --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}' 2>/dev/null); then
+        if [ "$have" != "$want" ]; then
+          echo "manamesh-gate exists on '$have', not $want — remove it by hand (docker network rm manamesh-gate, the runner pod stopped) and start this unit again" >&2
+          exit 1
+        fi
+      else
+        docker network create --subnet "$want" manamesh-gate
+      fi
+    '';
+  };
+
   # NVMe homes for the omnibus config/data/logs bind-mounts (Postgres + Gitaly live here), plus the
   # gitlab-runner's writable config dir (persists .runner_system_id across restarts — no UI churn).
   #
@@ -463,24 +495,27 @@
   sops.secrets."gitlab_runner_token".sopsFile = ../../app/gitlab-runner/secrets.yaml;
   sops.secrets."gitlab_pipeline_runner_token".sopsFile = ../../app/gitlab-runner/secrets.yaml;
   sops.secrets."gitlab_edgewalk_runner_token".sopsFile = ../../app/gitlab-runner/secrets.yaml;
+  sops.secrets."gitlab_nixci_gate_runner_token".sopsFile = ../../app/gitlab-runner/secrets.yaml;
 
   # Sidecar NB_SETUP_KEY (the pod's EnvironmentFile via netbird.keyFile).
   sops.templates."gitlab-runner-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."gitlab_runner_nb_setup_key"}";
 
-  # The runner config.toml with all THREE lanes' glrt- auth tokens injected (replacing
+  # The runner config.toml with all FOUR lanes' glrt- auth tokens injected (replacing
   # the placeholders in the git-tracked app/gitlab-runner/config.toml — build lane +
-  # pipeline lane since Phase 8 item 2 / P1 + the edgewalk lane since 2026-07-15).
+  # pipeline lane since Phase 8 item 2 / P1 + the edgewalk lane since 2026-07-15 + the
+  # nixci-gate lane since 2026-11-14).
   # Rendered to a FIXED path that the pod bind-mounts READ-ONLY over
   # /etc/gitlab-runner/config.toml — the tokens never touch git or the Nix store.
   sops.templates."gitlab-runner-config.toml" = {
     path = "/run/secrets/rendered/gitlab-runner-config.toml";
     content = builtins.replaceStrings
-      [ "__RUNNER_TOKEN__" "__PIPELINE_RUNNER_TOKEN__" "__EDGEWALK_RUNNER_TOKEN__" ]
+      [ "__RUNNER_TOKEN__" "__PIPELINE_RUNNER_TOKEN__" "__EDGEWALK_RUNNER_TOKEN__" "__NIXCI_GATE_RUNNER_TOKEN__" ]
       [
         config.sops.placeholder."gitlab_runner_token"
         config.sops.placeholder."gitlab_pipeline_runner_token"
         config.sops.placeholder."gitlab_edgewalk_runner_token"
+        config.sops.placeholder."gitlab_nixci_gate_runner_token"
       ]
       (builtins.readFile ../../app/gitlab-runner/config.toml);
   };
@@ -499,10 +534,14 @@
     ];
   };
   # Join-ordering on the host-owned CI street (P0.2: every joiner orders after the oneshot) —
-  # the sidecar carries the `claude` alias there since 2026-08-30.
+  # the sidecar carries the `claude` alias there since 2026-08-30 — and on the nixci-gate lane's
+  # own network, where it carries the cache's and GitLab's since 2026-11-14. `wants` for both: a
+  # network on the wrong subnet fails its unit by name, which reds this host's row, and the pod
+  # still starts — the forwarder then admits nobody to the lane's two doors, so that lane's jobs
+  # fail at their clone and the other three lanes keep running.
   systemd.services.manamesh-pod-gitlab-runner = {
-    after = [ "docker-network-manamesh-ci.service" ];
-    wants = [ "docker-network-manamesh-ci.service" ];
+    after = [ "docker-network-manamesh-ci.service" "docker-network-manamesh-gate.service" ];
+    wants = [ "docker-network-manamesh-ci.service" "docker-network-manamesh-gate.service" ];
   };
 
   # nextcloud — Phase 6: the FIRST service deployed entirely through the loop, and the first
@@ -656,6 +695,10 @@
     # `forge-gate:nix` for edgewalk's jobs. It keeps nothing under /nix, so it can move under the
     # lane's volume.
     (import "${estate-lib}/gate-image.nix" { inherit pkgs; })
+    # forge-gate:nixci-gate — the same recipe for the runner's nixci-gate lane, handed the estate
+    # cache's address as that lane's jobs reach it, under its own tag so that edgewalk's image above
+    # keeps naming no cache (app/gitlab-runner/gate-image.nix, ADR-0102 decision 2).
+    (import ../../app/gitlab-runner/gate-image.nix { inherit pkgs estate-lib; })
   ];
 
   # craig — Phase 8: Craig-the-Discord-recorder, bog-standard upstream in a baked

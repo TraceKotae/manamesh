@@ -2,11 +2,11 @@
 consumes: [gitlab, claude]
 ---
 
-# app/gitlab-runner/ — GitLab CI runner (three lanes: untagged jobs + the recording pipeline + edgewalk)
+# app/gitlab-runner/ — GitLab CI runner (four lanes: untagged jobs, the recording pipeline, edgewalk, nixci's gate)
 
-The GitLab Runner pod carrying THREE registered runners (`concurrent = 3`, `limit = 1` each — one
+The GitLab Runner pod carrying FOUR registered runners (`concurrent = 4`, `limit = 1` each — one
 job per lane, lanes never starve each other; Phase 8 item 2 / ADR-0027, amending the #67
-serialization note; the edgewalk lane since 2026-07-15):
+serialization note; the edgewalk lane since 2026-07-15, the nixci-gate lane since 2026-11-14):
 
 - **untagged lane** (`manamesh-ci`, instance-wide): plain jobs that set their own image —
   edgewalk's `tasks-lint` and `golden-smoke`, taskmesh's `test`, ci-smoke, the manual
@@ -43,6 +43,35 @@ serialization note; the edgewalk lane since 2026-07-15):
   cold run follows (measured 2026-10-30: 561 s against 205 s warm, 2.8 GiB downloaded). Edgewalk's `docs/ci.md`
   "The runner" mirrors this contract.
 
+- **`nixci-gate` lane** (`tags: [nixci-gate]`, PROJECT-scoped to manamesh/nixci + locked,
+  `run_untagged = false`; since 2026-11-14, ADR-0102 decision 2 and its amendment of that day):
+  the gate of nixci's own repo and nothing else. nixci gates every other architecture repo, so its
+  own config is gated here, never on itself (ADR-0070 §4). **This is the one lane whose jobs may
+  ask the estate's cache**, and it is built around that: its jobs run on a docker network of their
+  own, `manamesh-gate` (172.30.2.0/24, made by `docker-network-manamesh-gate` in
+  `hosts/msa2/services.nix`), where the only other resident is this pod's sidecar. The cache's door
+  does not stand on the CI street because every job on this GitLab runs there — a campaign repo's
+  among them, where a friend is Developer — and harmonia serves msa2's whole store to whoever
+  reaches it (ADR-0060: fleet-owned machines only; Daniel, 2026-11-14).
+  - **Its image** is `forge-gate:nixci-gate` (`gate-image.nix` here): estate-lib's gate image,
+    loaded from the store at every converge and never pulled, its `nix.conf` asking
+    `http://nixcache:5000` beside cache.nixos.org on cache.nixos.org's key alone. A job names no
+    image; the lane admits no other. Edgewalk's `forge-gate:nix` is a second build of the same
+    recipe that names no cache, so the two lanes stay apart.
+  - **Its two doors** are the forwarder's (below): `nixcache:5000` to harmonia on msa2's host, and
+    `gitlab.manamesh.org:443` to GitLab, so the job clones its repo and fetches estate-lib's copy.
+    cache.nixos.org and GitHub it reaches over WAN NAT, as every lane does.
+  - **No `/nix` volume**: a job starts on an empty store and fills it from the cache on this box.
+    Whether the lane keeps one is Daniel's call on the first cold run's time (ADR-0102's amendment).
+  - **When the cache is away** the job's nix is cut off at the forwarder, tries again and then
+    fetches from cache.nixos.org: the gate is slower, never red for it.
+  - **Reading it:** a job's log says where each path came from — `copying path '…' from
+    'http://nixcache:5000'`. From the lane's seat, by hand on msa2:
+    `docker run --rm --network manamesh-gate forge-gate:nixci-gate nix --extra-experimental-features nix-command store info --store http://nixcache:5000`;
+    and that the door is shut to the CI street:
+    `docker run --rm --network manamesh-ci forge-gate:nix /bin/sh -c 'wget -T 5 -qO- http://claude:5000/nix-cache-info'`
+    must fail — `claude` is this pod's sidecar on that street.
+
 A pure GitOps *consumer* — never in the deploy path; its output into the estate is the published
 site trees (the registry push ended with the build role).
 
@@ -65,13 +94,24 @@ registry/gitlab `:443` aliases are expected to move onto the same forwarder late
 this pod is the street's only resident. ⚠ claude's mesh IP sits by value in that config — re-pin if
 the peer re-enrols.
 
+**The forwarder's two doors for the gate network** (since 2026-11-14). On `manamesh-gate` the
+sidecar holds two more aliases, `nixcache` and `gitlab.manamesh.org`, and the same nginx answers
+`:5000` and `:443` there: to harmonia on msa2's host under `srv_acc_nixcache → host_msa2:5000`,
+which this pod's peer joined for it, and to GitLab under `scar_gitlab_runner → scar_gitlab:443`,
+the grant the runner itself rides. Each of the two servers admits the gate network's subnet and
+denies every other source (`allow 172.30.2.0/24; deny all;`), and that line is the whole fence:
+the nginx listens in a netns the CI street reaches too. The subnet is pinned where the network is
+made — change `config/ci-forward.conf` and `hosts/msa2/services.nix` together. ⚠ msa2's host
+address and GitLab's mesh address sit by value in that config as well.
+
 ## Secrets (`secrets.yaml`, sops)
 - `gitlab_runner_nb_setup_key` — the sidecar's NetBird one-off setup key.
-- `gitlab_runner_token` / `gitlab_pipeline_runner_token` / `gitlab_edgewalk_runner_token` — the three
-  runners' **authentication** tokens (`glrt-…`, which CONTAIN DOTS — capture with jq, never
-  `grep -o "[A-Za-z0-9_-]*"`), injected into `config.toml` at activation (replacing
-  `__RUNNER_TOKEN__` / `__PIPELINE_RUNNER_TOKEN__` / `__EDGEWALK_RUNNER_TOKEN__`); the git
-  `config.toml` carries only the placeholders.
+- `gitlab_runner_token` / `gitlab_pipeline_runner_token` / `gitlab_edgewalk_runner_token` /
+  `gitlab_nixci_gate_runner_token` — the four runners' **authentication** tokens (`glrt-…`, which
+  CONTAIN DOTS — capture with jq, never `grep -o "[A-Za-z0-9_-]*"`), injected into `config.toml` at
+  activation (replacing `__RUNNER_TOKEN__` / `__PIPELINE_RUNNER_TOKEN__` /
+  `__EDGEWALK_RUNNER_TOKEN__` / `__NIXCI_GATE_RUNNER_TOKEN__`); the git `config.toml` carries only
+  the placeholders.
 
 ## Backup — EXEMPT (onboarding §10), deliberately, never silent
 The runner holds **no durable state worth backing up**:

@@ -11,7 +11,7 @@
 # silently queues forever.
 #
 # Credential-light by construction: `POST /api/v4/runners/verify` takes the runner's OWN
-# auth token — the three `glrt-` tokens already sops-rendered onto this box for the pod —
+# auth token — the `glrt-` tokens already sops-rendered onto this box for the pod —
 # so this mints no new reach at all. `/projects/:id/runners` would be the richer read and
 # is **403 to the Reporter cistats token** (measured 2026-08-13); Maintainer is the only
 # way in, and this box already declines that trade next door (see gitlab-mirror-watch's
@@ -38,13 +38,14 @@ let
   # hosts/msa2/ci-stats.nix says the same and reads this instance the same way), so no
   # --resolve pin is needed for the in-house GitLab.
   gitlabUrl = "https://gitlab.manamesh.org";
-  # The three lanes the pod registers (build / pipeline / edgewalk — app/gitlab-runner's
-  # README is the lane map). All three are separate runner records, so all three are
-  # separately losable; verifying only the build lane would leave two blind.
+  # The lanes the pod registers (build / pipeline / edgewalk, and nixci-gate since 2026-11-14 —
+  # app/gitlab-runner's README is the lane map). Each is a separate runner record, so each is
+  # separately losable; verifying only the build lane would leave the others blind.
   lanes = {
     build = "gitlab_runner_token";
     pipeline = "gitlab_pipeline_runner_token";
     edgewalk = "gitlab_edgewalk_runner_token";
+    nixci-gate = "gitlab_nixci_gate_runner_token";
   };
   # The system_id `glrt-` tokens are verified against, written by the runner itself into
   # its writable config dir (bind-mounted to /etc/gitlab-runner; app/gitlab-runner/compose.yaml).
@@ -75,9 +76,10 @@ in
   sops.secrets."gitlab_runner_token".sopsFile = ../../app/gitlab-runner/secrets.yaml;
   sops.secrets."gitlab_pipeline_runner_token".sopsFile = ../../app/gitlab-runner/secrets.yaml;
   sops.secrets."gitlab_edgewalk_runner_token".sopsFile = ../../app/gitlab-runner/secrets.yaml;
+  sops.secrets."gitlab_nixci_gate_runner_token".sopsFile = ../../app/gitlab-runner/secrets.yaml;
 
   systemd.services.gitlab-runner-verify = {
-    description = "Verify msa2's three gitlab-runner lanes are registered and reachable ([[gitlab-pod-lane]])";
+    description = "Verify msa2's gitlab-runner lanes are registered and reachable ([[gitlab-pod-lane]])";
     after = [ "network-online.target" "netbird-mesh.service" ];
     wants = [ "network-online.target" ];
     path = [ pkgs.curl pkgs.coreutils ];
@@ -134,7 +136,7 @@ in
       # OnActiveSec, NOT OnBootSec — the mold's #42 lesson: the first run must never land
       # inside the very switch that starts the timer.
       OnActiveSec = "5min";
-      # Three HTTP requests; 15 min is cheap and pages within ~30 (two ticks) of a real
+      # One HTTP request a lane; 15 min is cheap and pages within ~30 (two ticks) of a real
       # deregistration, which is the right resolution for a rot detector beside an
       # on-demand canary.
       OnUnitActiveSec = "15min";

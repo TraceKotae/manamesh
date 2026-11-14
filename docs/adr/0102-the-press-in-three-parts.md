@@ -4,8 +4,9 @@
   session (#12): *"1. Download and build 2. Stage on all devices for reboot 3. Stop the services;
   backup and reboot each box"*; *"Part 1 does not touch any other repos, everything stays on msa2"*;
   *"Download while staging is the better model in my mind"*; *"All boxes, every time"*; *"closing
-  main would be preferrable"*. A design, not yet built: no press runs until it is
-  ([[press-after-the-pis]], [[harmonia-store]]; ADR-0101's amendment of 2026-11-10).
+  main would be preferrable"*. The press's three parts are a design, not yet built: no press runs
+  until they are ([[press-after-the-pis]]; ADR-0101's amendment of 2026-11-10). Decision 2, the
+  store, is built since 2026-11-14 ([[harmonia-store]]; the amendment of that date, below).
 - Date: 2026-11-11
 - Deciders: Daniel
 - Amends: [0073](0073-service-shapes-nix-native.md) (the press's routine),
@@ -230,3 +231,61 @@ the pi should go in the build sessions for the new press - perhaps as its own se
 - **The integration is a build session of its own** among the press's build sessions in
   [[pi-consolidation]] ([[probepi-in-the-press]]). Until it lands nothing moves probepi's inputs,
   as nothing moves any box's until the press is built.
+
+## Amendment (2026-11-14): decision 2 is built — what its build settled, and what it measured ([[pi-consolidation]] #14)
+
+msa2's store feeds the five other x86 boxes and the three gate lanes ([[harmonia-store]]). The build
+brought four questions to Daniel, each with a recommendation, and fired the lines the Consequences
+left unproven.
+
+- **nixci trusts cache.nixos.org's key alone** — left under "Not decided here". Since 2026-07-31 it
+  had trusted msa2's own signature, so that a system msa2 pre-built arrived whole. Measured: built
+  into an empty store on cache.nixos.org's key alone, nixci's system is 374 derivations and 702
+  fetched paths (1.7 GiB), and one of the 374 is a compile — sops-nix's `sops-install-secrets`,
+  which every box with secrets builds for itself; and nixci ticks before msa2 has built a commit,
+  so its landing of that day had built all 26 changed derivations itself in 33 s. Daniel: *"1.
+  agree."* msa2's pre-build of nixci's system stays until part 1's rehearsal replaces it
+  ([[press-download-and-build]]).
+- **msa2's lane is a lane of its own, and the cache's door stands on its network alone.** Decision 2
+  said that lane "takes through its runner's forwarder and one policy, as it reaches claude". As it
+  reaches claude, the door would stand on the CI street, where every job of msa2's GitLab runs — a
+  campaign repo's among them, where a friend is Developer — and harmonia serves msa2's whole store
+  to whoever reaches it (ADR-0060: fleet-owned machines only). So nixci's gate gets `nixci-gate`:
+  a lane scoped to its project and locked, on a docker network no other lane's jobs are on, its
+  only image the loaded gate image handed the cache. The forwarder answers the cache's port for
+  that network's subnet and refuses every other source; it carries GitLab for that network too,
+  since the lane's jobs have no other way to it. The policy is the one decision 2 named: the
+  runner pod's peer joined `srv_acc_nixcache`. Daniel: *"2. as recommended"*. The hand-pinned
+  `nixos/nix` image leaves nixci's gate with it ([[nixci-own-gate-loaded-image]]), and ADR-0096's
+  sentence that msa2's forwarder carries claude alone is replaced, as the Consequences said.
+- **forgebee's gate lane shares the forge lane's volume.** "Every gate lane keeps a `/nix` volume"
+  asked one of nixci's `forgepi-gate` lane, which had none. It mounts `forge-gate-nix` with the
+  forge lane — one volume and one collector, not a second of each. Daniel: *"3. agree."*
+- **Whether msa2's lane keeps a volume is not decided.** harmonia is on the same box as that lane,
+  so an empty store fills at local speed. The lane is built without a volume, and Daniel decides on
+  the first cold run's time (*"4. ok"*): until then this is a stated departure from "every gate
+  lane keeps a `/nix` volume".
+- **"No new trust" is held by the build.** estate-lib's `nix-cache.nix` is what a box imports; it
+  refuses a system that trusts a second key, stops checking signatures or names the cache with
+  `trusted=`, and the gate image is written with cache.nixos.org's key alone. A box that means to
+  trust msa2 — a laptop, probepi — does not import it.
+- **Each box names the cache by msa2's host address**, held by value in its own repo: nas and kopia
+  resolve no mesh name, a job container on nixci rides public resolvers, and one spelling serves
+  all. msa2's own lane names it `nixcache`, the alias its forwarder holds.
+
+What the Consequences left unproven, as measured on 2026-11-14:
+
+- **A gate job on nixci reaching harmonia:** a job-shaped container there — the default bridge, the
+  gate image — read the cache's info at msa2:5000, and a port nothing serves timed out.
+- **harmonia's speed on the wire**, one 206.8 MB file sent uncompressed: kopia 107 MB/s, nas
+  51 MB/s — the first to read it — and the Wi-Fi boxes 11 MB/s (wallbee) and 9.6 MB/s (forgebee).
+- **Whether any box needs a package only msa2 builds:** none. nas, kopia, forgebee and wallbee had
+  built their own systems on cache.nixos.org's key before, and nixci's dry run is above.
+- **Still unproven**, and [[press-stage]]'s: whether the forge, on GitLab's free tier, lets a token
+  change who may merge to `main`.
+
+One thing the build found that the design had not: **an absent cache costs a Nix run about half a
+minute, not seconds.** Fired on wallbee against a port nothing serves, Nix tried five times, 5 s
+each, said `disabling binary cache … for 60 seconds`, and then fetched from cache.nixos.org: 29.8 s.
+ADR-0060's first two invariants hold — nothing fails for want of msa2 — and a box that stages or
+deploys while msa2 is away is that much slower, once per run.

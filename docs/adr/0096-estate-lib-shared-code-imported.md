@@ -115,7 +115,8 @@ the two gates.
 
 - **nixci's own gate cannot reach the forge.** It runs on msa2's untagged lane (ADR-0070 §4: no
   box gates itself), whose jobs reach the mesh only through the runner pod's forwarder, which
-  carries claude alone; msa2's fourth fence chain drops every other packet a container sends to
+  carries claude alone (until 2026-11-14: for the nixci-gate lane's own network it also carries the
+  estate's cache and GitLab since then — ADR-0102's amendment of that day); msa2's fourth fence chain drops every other packet a container sends to
   the mesh (ADR-0068 #4, the row `mesh_container-fence`), and the runner's peer is not in
   `srv_acc_forge`. The Context's "gate jobs on nixci" are the forge's repos', not nixci's own.
 - **forgepi's gate needs its source on every run.** `forgepi-gate` on nixci starts each job on an

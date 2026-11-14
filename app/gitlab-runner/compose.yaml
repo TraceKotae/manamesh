@@ -21,6 +21,14 @@
 # and the registry/gitlab :443 aliases follow the same road later, after which this pod is the
 # street's only resident.
 #
+# A SECOND NETWORK since 2026-11-14 (ADR-0102 decision 2, [[harmonia-store]]): `manamesh-gate`, for
+# the nixci-gate lane's jobs alone. The sidecar is its only other resident and holds two aliases
+# there — `nixcache`, the estate's cache, and `gitlab.manamesh.org` — and ci-forward answers :5000
+# and :443 for that network's subnet and nothing else, carrying them to harmonia on msa2's host
+# (srv_acc_nixcache -> host_msa2:5000) and to GitLab (scar_gitlab_runner -> scar_gitlab:443), the
+# grant the runner itself rides. The cache's door is NOT on the CI street: every job on this GitLab
+# runs there, and the cache serves the estate's whole store (ADR-0060).
+#
 # Secrets: NB_SETUP_KEY (sidecar) + the runner config.toml (carrying the glrt- auth token) arrive at
 # runtime from sops via the systemd unit (hosts/msa2/services.nix) — never in git or the Nix store.
 
@@ -51,6 +59,10 @@ services:
       ci:                                # the CI street: jobs resolve `claude` HERE now, and the
         aliases:                         #   ci-forward member below answers :8200 in this netns
           - claude
+      gate:                              # the nixci-gate lane's own network (config.toml): its jobs
+        aliases:                         #   resolve the estate's cache and GitLab HERE, and ci-forward
+          - nixcache                     #   answers :5000 and :443 in this netns for that network alone
+          - gitlab.manamesh.org
 
   runner:
     # Store-loaded (ADR-0075, [[gitlab-update-path]]): the pin lives in ./image.nix;
@@ -98,3 +110,8 @@ networks:
   ci:
     external: true
     name: manamesh-ci
+  # The nixci-gate lane's network, host-owned the same way (`docker-network-manamesh-gate`): its
+  # subnet is pinned there, because the forwarder admits the cache's port by that subnet.
+  gate:
+    external: true
+    name: manamesh-gate

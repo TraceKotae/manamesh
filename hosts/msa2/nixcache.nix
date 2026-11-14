@@ -91,6 +91,10 @@ let
     # OTHER architecture repo, so msa2 hosts AND gates its config — and this prebuild
     # target follows the origin. Token pair: read_repository, no expiry, minted on
     # manamesh/nixci (app/gitlab/README.md's DB-side table).
+    # Since 2026-11-14 nixci trusts cache.nixos.org's key alone (ADR-0102's amendment of that day),
+    # so it no longer takes the system built here: it builds its own, and takes from this store the
+    # packages that build fetched. The target stays for those until the press's part 1 builds every
+    # box's system here once ([[press-download-and-build]]).
     nixci = {
       repo = "https://gitlab.manamesh.org/manamesh/nixci.git";
       branch = "main";

@@ -1092,10 +1092,10 @@ resource "netbird_group" "srv_acc_nixcache" {
     data.netbird_peer.kopia.id,        # the same
     data.netbird_peer.forgebee.id,     # the same, from Wi-Fi 36
     data.netbird_peer.wallbee.id,      # the same
-    # msa2's CI runner pod, for the lane nixci's own gate gets there (ADR-0102, decision 2): the pod's
-    # forwarder carries that lane's jobs to the cache, as it carries every lane's to claude. Granted
-    # with the boxes, so the path — a pod on msa2 to msa2's own host — is measured before the lane is
-    # built on it; until that lane lands, nothing in the pod listens for it and no job reaches it.
+    # msa2's CI runner pod, for its nixci-gate lane (ADR-0102 decision 2 and its amendment of
+    # 2026-11-14): the pod's forwarder carries that lane's jobs to the cache, and admits them by
+    # their own network's subnet alone — never the CI street's, where every job of msa2's GitLab
+    # runs (app/gitlab-runner/README.md, «nixci-gate»).
     data.netbird_peer.gitlab_runner.id,
   ])
   lifecycle { create_before_destroy = true }

@@ -20,7 +20,9 @@
 # among itself. The pipeline + edgewalk runners were created run_untagged=false
 # (GitLab-side), so they can NEVER steal an untagged job (which would run it with
 # the rw sites mount / the warm nix store).
-concurrent = 3
+# A FOURTH since 2026-11-14: the nixci-gate lane, at the foot of this file — nixci's own gate, on
+# a network of its own. concurrent=4 keeps the rule: one of each at a time.
+concurrent = 4
 check_interval = 3
 
 [[runners]]
@@ -147,5 +149,48 @@ check_interval = 3
     # nothing under /nix, and a missing load fails the job by name.
     allowed_pull_policies = ["always", "never"]
     # Same caps as the build lane — the edgewalk baselines were measured under these.
+    cpus = "8"
+    memory = "8g"
+
+# The NIXCI-GATE lane (2026-11-14, ADR-0102 decision 2 and its amendment of that day,
+# [[harmonia-store]]): the gate of nixci's own repo and nothing else — tagged `nixci-gate`,
+# registered PROJECT-scoped to manamesh/nixci + locked + run_untagged=false. nixci gates every
+# other architecture repo, so its own config is gated here, never on itself (ADR-0070 §4); until
+# this lane that gate ran on the untagged lane, in a hand-pinned nixos/nix image on an empty store.
+#
+# It exists for ONE reason: this is the lane whose jobs may ask the estate's cache. harmonia serves
+# msa2's whole store to whoever reaches it, and the CI street is open to every job on this GitLab —
+# a campaign repo's among them, where a friend is Developer — so the cache's door must not stand
+# there (ADR-0060: fleet-owned machines only; Daniel, 2026-11-14: "2. as recommended"). This lane's
+# jobs run on `manamesh-gate`, a network no other lane's jobs are on, and the pod's forwarder
+# answers the cache's port, and GitLab's, for that network alone (config/ci-forward.conf).
+[[runners]]
+  name = "nixci-gate"
+  url = "https://gitlab.manamesh.org"
+  token = "__NIXCI_GATE_RUNNER_TOKEN__"
+  executor = "docker"
+  limit = 1                # one gate at a time
+
+  [runners.docker]
+    # The lane's own image, loaded from the store at every converge and never pulled: estate-lib's
+    # gate image, its nix.conf asking `http://nixcache:5000` on cache.nixos.org's key alone. A job
+    # names no image and gets this one, as the repos gated on nixci's lanes do.
+    image = "forge-gate:nixci-gate"  # loaded: app/gitlab-runner/gate-image.nix
+    pull_policy = "never"
+    privileged = false
+    # No security_opt: the image's nix runs with `sandbox = false`, and nixci's own lanes run the
+    # same image under docker's defaults. The three lanes above carry theirs for rootless BuildKit.
+    #
+    # ⭐ the lane's own network (hosts/msa2/services.nix creates it, 172.30.2.0/24). Its only other
+    # resident is this pod's sidecar, which holds two aliases there: `nixcache`, the estate's cache,
+    # and `gitlab.manamesh.org`, so a job clones its repo and fetches estate-lib's copy — both
+    # carried by the forwarder over the mesh under this pod's own grants. cache.nixos.org and GitHub
+    # are reached over WAN NAT as on every lane. Do NOT enable FF_NETWORK_PER_BUILD.
+    network_mode = "manamesh-gate"
+    # Only the lane's own image: a job that names another is refused by name at preparation.
+    allowed_images = ["forge-gate:nixci-gate"]
+    allowed_pull_policies = ["never"]
+    # No /nix volume: a job starts on an empty store and fills it from the cache on this box.
+    # Whether the lane keeps one is Daniel's call on the first cold run's time (ADR-0102's amendment).
     cpus = "8"
     memory = "8g"

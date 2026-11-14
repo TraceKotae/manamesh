@@ -36,11 +36,26 @@ nixcache.manamesh.org-1:vLemMlmb/7Bq7oP6Tzwih/gS1xc2yPQwPWNheh8Qfp4=
 
 ## The estate's boxes (ADR-0102, decision 2)
 
-Which boxes: `nas` and `kopia` (this repo, `modules/nixcache-consumer.nix`) and `wallbee` (its own
-repo), since 2026-11-14. Each imports estate-lib's `nix-cache.nix` and hands it the cache's
-address — msa2's host on the mesh, `http://100.94.12.253:5000`, by value: nas and kopia resolve no
-mesh name, and one spelling serves every box. The mesh lets a box in as a member of
-`srv_acc_nixcache` (`netbird/groups.tf`).
+Which boxes: `nas` and `kopia` (this repo, `modules/nixcache-consumer.nix`) and `nixci`, `forgebee`
+and `wallbee` (each its own repo), since 2026-11-14. Each imports estate-lib's `nix-cache.nix` and
+hands it the cache's address — msa2's host on the mesh, `http://100.94.12.253:5000`, by value: nas
+and kopia resolve no mesh name, a job container on nixci rides public resolvers, and one spelling
+serves every box. The mesh lets a box in as a member of `srv_acc_nixcache` (`netbird/groups.tf`).
+
+Which gates, the same day — every lane a gate of the estate runs on:
+
+- **nixci's two lanes** (`forge-gate`, every repo on the forge; `forgepi-gate`, forgebee's): the
+  gate image is built with the address nixci's host holds, so a job's `nix.conf` asks the cache as
+  the box does. A job container leaves nixci as its host, so nixci's membership covers both lanes.
+  Both mount one `/nix` volume (nixci's README, «The estate's cache»).
+- **msa2's `nixci-gate` lane**, the gate of nixci's own repo: its jobs run on a docker network of
+  their own and ask `http://nixcache:5000`, an alias the runner pod's sidecar holds there; the
+  pod's forwarder carries it to harmonia over the mesh and admits that network alone. The cache's
+  door does not stand on the CI street, where every job of msa2's GitLab runs
+  (`app/gitlab-runner/README.md`, «nixci-gate»; ADR-0102's amendment of 2026-11-14).
+
+A gate's verdict never rests on a build of msa2's: a job trusts cache.nixos.org's key alone, the
+only key the gate image is written with.
 
 - **What the module sets** (estate-lib's `nix-cache-settings.nix` says why): the cache as one more
   substituter, `connect-timeout = 5`, `fallback = true`, `narinfo-cache-negative-ttl = 60`. No key.
@@ -63,7 +78,7 @@ mesh name, and one spelling serves every box. The mesh lets a box in as a member
   grep -E '^(extra-substituters|trusted-public-keys)' /etc/nix/nix.conf
   curl -s http://100.94.12.253:5000/nix-cache-info         # does the cache answer this box
   journalctl -u manamesh-deploy-apply | grep -c "from 'http://100.94.12.253:5000'"  # nas, kopia
-  journalctl -u wallbee-self-update | grep -c "from 'http://100.94.12.253:5000'"    # wallbee
+  journalctl -u wallbee-self-update | grep -c "from 'http://100.94.12.253:5000'"    # wallbee; nixci's and forgebee's units are named the same way
   ```
 
   A landing that only changes the box's own units fetches nothing — its lines are all
@@ -228,8 +243,9 @@ nix.settings = {
 Variants:
 - **Roaming laptops** (mesh DNS via the netbird agent): use the DNS name as above —
   off-mesh it NXDOMAINs instantly, the fastest "cache absent" signal.
-- **nixci**: DNS name works (netbird rewrites its resolv.conf; verified 2026-07-31) —
-  onboarded as the 2nd proving lane (unattended machinery).
+- **nixci**: onboarded 2026-07-31 as the 2nd proving lane (unattended machinery), by the cache's
+  name and with msa2's key; since 2026-11-14 a consumer of the other kind — «The estate's boxes»,
+  above, by address and with no key of msa2's (Daniel: *"1. agree."*).
 - **manamesh hosts nas/kopia**: consumers of the other kind since 2026-11-14 — «The estate's
   boxes», above, with no key of msa2's. Their hardened agents have **no host mesh DNS**, hence the
   address. (msa2 itself is never a consumer — self-substitution is a pointless loop, and
@@ -246,11 +262,12 @@ harmonia logs no per-request lines at its default level — the evidence lives o
 CONSUMERS, and it's definitive either way:
 
 - **nixci (unattended lane):** each self-update's journal shows every substitution as
-  `copying path '…' from 'http://nixcache.manamesh.org:5000'` and every local compile as
-  `building '/nix/store/….drv'`:
-  `ssh daniel@100.94.167.39 sudo journalctl -u nixci-self-update --since -2d | grep -cE "from 'http://nixcache"` —
+  `copying path '…' from 'http://100.94.12.253:5000'` (`from 'http://nixcache.manamesh.org:5000'`
+  until 2026-11-14) and every local compile as `building '/nix/store/….drv'`:
+  `ssh daniel@100.94.167.39 sudo journalctl -u nixci-self-update --since -2d | grep -cE "from 'http://(100\.94\.12\.253|nixcache)"` —
   nonzero = the cache served that update. Zero copies AND zero `building` lines = a
-  no-op tick (rev unchanged).
+  no-op tick (rev unchanged). The box builds its own units and system since it trusts
+  cache.nixos.org's key alone, so `building` lines are every landing's, and the copies are packages.
 - **nixsurfer (consent lane):** the fleet-logs ledger archives the same lines
   permanently — each `updated_*`/`reboot-pending` entry contains the nom-rendered build
   log; grep it for `nixcache.manamesh.org` (first proof: the 2026-07-31 11:37
