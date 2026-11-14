@@ -1,6 +1,6 @@
 # 26. Break-glass fleet shutdown: the reaper Pi
 
-- Status: Accepted — the reaper retired 2026-11-08; the wall's button and a run on forgebee replace it (amendments of 2026-11-14), live since that day on every box in the order ([[fleet-off-button]])
+- Status: Accepted — the reaper retired 2026-11-08; the wall's button and a run on forgebee replace it (amendments of 2026-11-14), live since that day on every box in the order and drilled that day, pressed at the wall ([[fleet-off-button]])
 - Date: 2026-06-11
 - Deciders: Daniel
 - Amended: 2026-06-12 — armed missions end with a **1-hour online patch window** after the self-update (mesh-reachable, `admin → reaper:22`) before the final poweroff, so the reaper itself can be fixed/disarmed while the estate is down; skippable via `reaper-no-linger` on the boot partition. The ends-powered-off invariant stands, shifted by the window (unit ceiling raised accordingly).
