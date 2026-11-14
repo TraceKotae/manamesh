@@ -20,6 +20,8 @@
   with the job. Of the copy only the lane's write roots come back (`box_paths`), anything else the
   run left fails the job as the diff-scope guard did, and the work lands whole or not at all, the
   job-file's archive in the same commit. "No internet" stops being a line in the prompts.
+- Amended: 2026-11-14 — the agent links an entity once and the worker links every other mention
+  of the names the note's links use (below, "code links every mention").
 
 ## Context
 
@@ -274,3 +276,18 @@ Same day, one more rule: the backend's escalation cap counts a job-file's failur
 since the file's current landing (`landed_at`, the scanner's read of the file's last
 commit). A re-ingested session starts a fresh budget — the failures a wedged clone
 charged to two sessions would otherwise have refused their re-runs forever.
+
+## Amendment 2026-11-14 — code links every mention (session-notes-link-every-mention)
+
+Stage 2 folded the old `wikilink` stage into the agent: it links as it writes. Since the notes moved
+to the current model it links an entity once, where the note first names it — 18 of 177 mentions in
+the note of 2026-11-13, where the notes before linked 91–94%. Daniel: *"Im thinking linking names
+doesnt have to be an ai job. Note: linking once does the most important thing already - build the
+node graph."* The notes handler now links every other mention after the run and before the landing,
+in the note's own commit (`app/obsidianai/src/mention_links.py`). The warden still decides no entity:
+the deleted `wikilinker.py` chose what to link from an index, this pass links only names the note's
+own links already use — a link's file name and its text, which the prompt asks the agent to write
+with the name the prose uses (`[[PlayerCharacter/Krakkan Tukktun|Krakkan]]`) — to the file that link
+opens. Every link it writes, and every folder link the note had, carries its text, so a page reads
+the same under Quartz v4 and v5. The older session notes of both campaigns are linked once by the
+same code (Daniel, 2026-11-14: *"lets backfill"*).

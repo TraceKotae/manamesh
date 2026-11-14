@@ -29,7 +29,8 @@ Lifecycle (the git-as-queue, authoritative in docs/plan-agentic-recording-notes)
   pull content main -> idempotency guard (job-file still in recording-jobs/
   pending/?) -> assemble prompt (recording_notes.md + entity index + task) ->
   run the agent in its box (Read/Write/Edit/Glob/Grep, opus, the box's 4-hour ceiling) ->
-  take back only the lane's paths, any other write failing the job -> land it with
+  take back only the lane's paths, any other write failing the job -> (notes) link every
+  mention of a name the session note links (mention_links.py) -> land it with
   the job-file's archive pending->done in one commit -> the content repo's publish CI fires.
 
 The job-file leaving pending/ on success is what stops the scanner re-enqueuing
@@ -59,6 +60,8 @@ from claude.handback import Sent, Taken, export_tree, take
 from claude.prompt import PROMPTS_DIR, assemble_prompt
 from claude.runner import run_claude_in_box
 from config import Settings
+from mention_links import link_mentions
+from note_links import Notes
 from vault.entities import build_entity_index_from_vault, format_entity_index
 from vault.git_ops import (
     TOKEN_ENV,
@@ -99,6 +102,11 @@ ROSTERS_PLACEHOLDER = "{player_rosters}"
 # the task names the plan or says there is none — the code's finding, never the agent's guess.
 PLANS_DIR = "vault/plans"
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+# The notes agent links an entity once, where the note first names it; the worker links the rest of
+# the session note's mentions before it lands (mention_links.py, [[session-notes-link-every-mention]]).
+SESSIONS_DIR = "vault/Sessions"
+_RECORDING_ID = re.compile(r"""^recording_id:[ \t]*["']?([^"'\s]+)""", re.M)
 
 # The queue dir is portal infra that must commit regardless of the content
 # repo's ignore-all .gitignore — force-staged in commit_and_push so a forgotten
@@ -259,9 +267,10 @@ def _run_recording_job(
     run = _job_in_box(job, profile, prompt_text, extra=extra,
                       label=f"recording agent for session {session}",
                       shown=shown)
+    linked = _link_session_note(run, payload["recording_id"]) if commit_kind == "notes" else {}
     push = _land_job(profile, run.base, run.taken, job_file,
                      f"{commit_kind}: session {session} (agentic, ADR-0038)",
-                     force_paths=FORCE_STAGE_ROOTS)
+                     force_paths=FORCE_STAGE_ROOTS, writes=linked)
     if not push.success:
         raise RuntimeError(push.message)
     logger.info("Recording_%s for session %s committed from its box (%d file(s) changed)",
@@ -378,6 +387,41 @@ def _build_task_block(payload: dict) -> str:
         "entities it touches, following your instructions. Put the date and "
         "recording_id above in the session note's frontmatter."
     )
+
+
+def _link_session_note(run: "_BoxRun", recording_id: str) -> dict[str, tuple[bytes, bool]]:
+    """The session note this run wrote — the one under vault/Sessions/ whose frontmatter carries the
+    job's recording_id — with every mention of a name its links use linked (mention_links.py), as
+    {path: (bytes, executable)} for the landing; {} when the run wrote no such note, which the journal
+    says. Links resolve in the vault as the run left it: the copy it was shown, less what it deleted,
+    with what it wrote. A pass that fails lands the note as the agent wrote it and says so — the
+    links are not worth a four-hour run's retry."""
+    files = [p for p in run.sent.digests if p not in run.taken.deletes] + list(run.taken.writes)
+    notes = Notes(p.removeprefix("vault/") for p in files if p.startswith("vault/"))
+    linked: dict[str, tuple[bytes, bool]] = {}
+    found = False
+    for path, (data, executable) in run.taken.writes.items():
+        if not (path.startswith(SESSIONS_DIR + "/") and path.endswith(".md")):
+            continue
+        try:
+            text = data.decode("utf-8")
+            head = text.split("\n---", 1)[0] if text.startswith("---") else ""
+            rid = _RECORDING_ID.search(head)
+            if not rid or rid.group(1) != recording_id:
+                continue
+            found = True
+            result = link_mentions(text, notes, path.removeprefix("vault/"))
+        except Exception:
+            logger.exception("Could not link the mentions of %s; it lands as the agent wrote it", path)
+            continue
+        logger.info("Linked %s: %d mention(s) linked, %d folder link(s) given their text",
+                    path, result.mentions, result.shown)
+        if result.text != text:
+            linked[path] = (result.text.encode("utf-8"), executable)
+    if not found:
+        logger.warning("The run wrote no session note carrying recording_id %s; nothing linked",
+                       recording_id)
+    return linked
 
 
 def _session_plan(vault_path: str, payload: dict) -> str | None:

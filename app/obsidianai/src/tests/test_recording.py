@@ -168,6 +168,60 @@ def test_happy_path_lands_with_the_archive(tmp_path, monkeypatch):
     assert landed["force_paths"] == recording.FORCE_STAGE_ROOTS and landed["whole"] is True
 
 
+_NOTE = "vault/Sessions/Session_2026-03-29_The_Stealthy_Hand.md"
+_NOTE_TEXT = ("---\nrecording_id: lChSYKIUxyBz\ndate: 2026-03-29\n---\n\n"
+              "[[PlayerCharacter/Holly]] hides. Holly waits.\n")
+
+
+def _box_writing_notes(monkeypatch, others=None):
+    """A run that wrote the session's note, the entity it links (new in this run) and `others`."""
+    def run(job, profile, prompt_text, **k):
+        writes = {_NOTE: (_NOTE_TEXT.encode(), False), "vault/PlayerCharacter/Holly.md": (b"# Holly\n", False)}
+        writes.update(others or {})
+        return recording._BoxRun(Taken(writes=writes), "base", Sent(digests={"vault/Location/Amn.md": "d"}),
+                                 "wrote the note")
+    monkeypatch.setattr(recording, "_job_in_box", run)
+
+
+def _notes_job(tmp_path, monkeypatch):
+    prof = _profile(tmp_path)
+    work = tmp_path / "work"
+    work.mkdir()
+    payload = _payload()
+    _seed_job_file(work, payload)
+    monkeypatch.setattr(recording, "check_remote", lambda *a, **k: True)
+    monkeypatch.setattr(recording, "_sync_recording_vault", lambda *a, **k: None)
+    return prof, {"id": "j7", "type": "recording_notes", "payload": payload}
+
+
+def test_notes_land_with_every_mention_of_the_session_note_linked(tmp_path, monkeypatch):
+    prof, job = _notes_job(tmp_path, monkeypatch)
+    other = "vault/Sessions/Session_2026-03-28_Another.md"
+    other_text = b"---\nrecording_id: someoneelse\n---\n\n[[PlayerCharacter/Holly]] and Holly.\n"
+    _box_writing_notes(monkeypatch, others={other: (other_text, False)})
+    landed = _landing(monkeypatch)
+    recording.handle_recording_notes(job, object(), _config(), prof)
+    assert landed["writes"][_NOTE] == (
+        _NOTE_TEXT.replace("[[PlayerCharacter/Holly]] hides. Holly waits.",
+                           "[[PlayerCharacter/Holly|Holly]] hides. [[PlayerCharacter/Holly|Holly]] waits.")
+        .encode(), False)
+    assert landed["writes"][other] == (other_text, False)      # another session's note: as written
+    assert landed["writes"]["vault/PlayerCharacter/Holly.md"] == (b"# Holly\n", False)
+
+
+def test_a_linking_pass_that_fails_lands_the_note_as_the_agent_wrote_it(tmp_path, monkeypatch):
+    prof, job = _notes_job(tmp_path, monkeypatch)
+    _box_writing_notes(monkeypatch)
+    landed = _landing(monkeypatch)
+
+    def broken(*a, **k):
+        raise ValueError("a pass that breaks")
+    monkeypatch.setattr(recording, "link_mentions", broken)
+    out = recording.handle_recording_notes(job, object(), _config(), prof)
+    assert out["status"] == "ok"
+    assert landed["writes"][_NOTE] == (_NOTE_TEXT.encode(), False)
+
+
 def test_task_block_carries_transcript_and_campaign():
     block = recording._build_task_block(_payload())
     assert "_recordings/transcripts/2026-03-29_lChSYKIUxyBz/transcript.txt" in block

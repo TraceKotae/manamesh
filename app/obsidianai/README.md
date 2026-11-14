@@ -212,6 +212,16 @@ repository's ignore-all `.gitignore` as before; a job that fails stays pending, 
 it and escalates after three. The briefing's spoken script is a one-turn call in the worker
 (ADR-0095 §1).
 
+**A session note links every mention of what it links** (since 2026-11-14,
+[[session-notes-link-every-mention]], ADR-0038's amendment of that day): the notes agent links an
+entity once, where the note first names it, and before the landing the worker links every other
+mention of the names those links use, in the same commit (`src/mention_links.py`, called from
+`handlers/recording.py`). It links nothing the agent did not: a link's names are its file's name and
+its text, only a name with a capital letter spreads, and a name two files share links neither. Every
+link it writes — and every link with a folder the note had — carries its text, so a page reads the
+same under Quartz v4 and v5. A pass that fails lands the note as the agent wrote it, and the journal
+says so (`Could not link the mentions of …`); a good one logs `Linked <note>: N mention(s) linked`.
+
 **A chat room's read-only mounts go into its box** (since 2026-10-25, [[obsidianai-box-readonly-mounts]]):
 daily's `_infra`, infra's `_config` and dnd's `_player` — the second repository a room reads beside its
 notes — reach every box of that room read-only, at the path its prompt names, so moving those rooms

@@ -58,8 +58,13 @@ issues, and off-topic jokes.
      Serpent's Feather", "Krakkan's First Hunt").
    - Either way the note carries: frontmatter with `recording_id` and `date` from
      the job; a well-structured narrative of what happened, in your own words,
-     capturing the meaningful events, decisions, and character moments; entities
-     referenced as `[[Category/Name]]` wikilinks inline as you write.
+     capturing the meaningful events, decisions, and character moments; and a
+     `[[Category/Name]]` wikilink where the note first names each entity.
+   - **Link each entity once.** When your prose calls an entity by a shorter name
+     than its file's — "Krakkan" for `Krakkan Tukktun`, "the Hand" for `Die Hand` —
+     write that first link with the name you use: `[[PlayerCharacter/Krakkan Tukktun|Krakkan]]`.
+     After you finish, the system links every other mention of the names your
+     links use, so do not link a name twice yourself.
 
 3. **Update the entities the session touches.** For each NPC, location, item,
    quest, organisation, or player character the session reveals or develops:
