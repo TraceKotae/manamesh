@@ -52,7 +52,8 @@ Which gates, the same day — every lane a gate of the estate runs on:
   their own and ask `http://nixcache:5000`, an alias the runner pod's sidecar holds there; the
   pod's forwarder carries it to harmonia over the mesh and admits that network alone. The cache's
   door does not stand on the CI street, where every job of msa2's GitLab runs
-  (`app/gitlab-runner/README.md`, «nixci-gate»; ADR-0102's amendment of 2026-11-14).
+  (`app/gitlab-runner/README.md`, «nixci-gate»; ADR-0102's amendment of 2026-11-14). It keeps no
+  `/nix` volume: its first job filled an empty store from the cache in 25 s (2026-11-14).
 
 A gate's verdict never rests on a build of msa2's: a job trusts cache.nixos.org's key alone, the
 only key the gate image is written with.
@@ -87,6 +88,10 @@ only key the gate image is written with.
   it again): every line reads `copying path '…' from 'http://100.94.12.253:5000'`.
 - **Measured 2026-11-14**, one 206.8 MB file from harmonia, which sends uncompressed: kopia
   107 MB/s, nas 51 MB/s (the first to read it), wallbee 11 MB/s and forgebee 9.6 MB/s over Wi-Fi.
+- **On Wi-Fi a large package from the cache is slower than from cache.nixos.org on a good evening**,
+  because of that: on forgebee two libraries msa2 held were a 1.4 GiB download and took over two
+  minutes, where cache.nixos.org holds them as 253 MiB. harmonia can send zstd and is not set to
+  ([[harmonia-compression]]).
 - **Adding a box:** its peer into `srv_acc_nixcache` first, read back from the box with the
   `curl` above; then the import and the address in its own repo. The gate lanes are their boxes'
   READMEs (nixci's «The estate's cache»).

@@ -264,7 +264,9 @@ left unproven.
 - **Whether msa2's lane keeps a volume is not decided.** harmonia is on the same box as that lane,
   so an empty store fills at local speed. The lane is built without a volume, and Daniel decides on
   the first cold run's time (*"4. ok"*): until then this is a stated departure from "every gate
-  lane keeps a `/nix` volume".
+  lane keeps a `/nix` volume". The first cold run, nixci's own gate on 2026-11-14: 25.0 s, 68 paths
+  from the cache and none from cache.nixos.org — against 47.7 s the same evening on the untagged
+  lane, and two 30-minute timeouts on 2026-11-10.
 - **"No new trust" is held by the build.** estate-lib's `nix-cache.nix` is what a box imports; it
   refuses a system that trusts a second key, stops checking signatures or names the cache with
   `trusted=`, and the gate image is written with cache.nixos.org's key alone. A box that means to
