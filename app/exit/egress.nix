@@ -33,7 +33,8 @@
 #      `exit-inner-1-failed`. Signal only: the pod did not self-heal a dead tunnel either;
 #      WireGuard re-handshakes on its own (persistent keepalive).
 #   5. Forwarding + reverse-path filtering, owned HERE. Both are required and the second is the
-#      trap the docker pod never had: NixOS's firewall defaults to STRICT rpfilter, and a strict
+#      trap the docker pod never had: the estate holds every firewall to STRICT rpfilter
+#      (estate-lib's reverse-path.nix, ADR-0068 #13 — 26.05's default too), and a strict
 #      reverse lookup for a mesh packet ("would I route its source out the interface it came
 #      in on?") walks the same `iif wt0` rule into table 100 → mlv0 ≠ wt0 → DROP; Mullvad's
 #      return traffic on mlv0 fails the same way against the main table's uplink default.
@@ -119,7 +120,8 @@ in
       "net.ipv4.conf.all.forwarding" = lib.mkOverride 90 true;
       "net.ipv6.conf.all.forwarding" = lib.mkOverride 90 cfg.ipv6Forwarding;
     };
-    networking.firewall.checkReversePath = "loose";
+    # Forced: estate-lib's reverse-path.nix holds every host and container to "strict" (ADR-0068 #13).
+    networking.firewall.checkReversePath = lib.mkForce "loose";
 
     # 1. the tunnel — nixpkgs' module, key from a file, routes into the dedicated table only.
     networking.wireguard.interfaces.${tun} = {

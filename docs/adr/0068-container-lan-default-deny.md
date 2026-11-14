@@ -512,3 +512,22 @@ chain changes; what holds them to those two addresses is the run's own unit — 
 `IPAddressDeny=any` with the two doors allowed, on the run's cgroup, every process of the box inside it.
 Nothing else reaches either door (ADR-0095 §4; [[obsidianai-way-out-declared]]). Task:
 [[obsidianai-box-declared]].)*
+
+*(Amended 2026-11-14 #13 — **reverse-path filtering stays strict, on every box and in every
+container.** A box's firewall drops a packet whose source it would not route back out of the
+interface the packet came in on — a forged source, from the LAN, the mesh or a container's own cable.
+NixOS 26.05 filters that way by default; 26.11 makes `networking.firewall.checkReversePath = "loose"`
+the default (its release notes), which takes any source the box can route at all. Measured against
+26.11's parent, the flake's `nixpkgs-unstable` pin: msa2, nas, kopia and eleven of the twelve lane-1
+containers would have gone from strict to loose — the twelfth, the exit container, already is — with
+nothing in the repos changed. Daniel: *"keep strict. yes it should go into estate lib"*. **The rule:** estate-lib's
+`reverse-path.nix` holds the box's firewall and the firewall of every NixOS container it declares to
+`"strict"`, a plain value, so a box or a container that needs loose says `lib.mkForce "loose"` where a
+review sees it — the exit container does (`app/exit/egress.nix` §5; its gate check still asserts
+loose). NixOS's netbird module sets loose itself when its routing features are on; a box that turns
+them on fails its evaluation on the conflict until it says which it wants. **On 26.05 it changes no
+system:** both releases write the same rule for "strict" as for 26.05's `true`, and msa2's, nas's and
+kopia's toplevels evaluate to the same derivations with and without it. Its test reads the value and
+the rule the firewall's start script writes on a fixture box and its container, both releases, and was
+watched failing with the module set to loose. The box repos take it with their pin of estate-lib.
+Task: [[release-2611-upgrade]].)*

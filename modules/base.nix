@@ -115,7 +115,9 @@
   # The settings every estate Nix runs with, one copy in estate-lib (ADR-0096's amendment of
   # 2026-11-10, [[nix-http2-off]]): HTTP/2 off, so each download from cache.nixos.org gets a
   # connection of its own instead of all of them waiting behind one that can crawl.
-  imports = [ "${estate-lib}/nix-settings.nix" ];
+  # And strict reverse-path filtering on the host and in every lane-1 container it declares, which
+  # NixOS 26.11 would otherwise make loose (ADR-0068's amendment #13, Daniel: "keep strict").
+  imports = [ "${estate-lib}/nix-settings.nix" "${estate-lib}/reverse-path.nix" ];
   environment.systemPackages = with pkgs; [ git vim ];
   time.timeZone = "Europe/Berlin";
   system.stateVersion = "25.11";
