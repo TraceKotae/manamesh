@@ -112,21 +112,25 @@ for all of them — the boxes, the gate lanes, the laptops and probepi.
   without the long window, lighter in memory and a little larger on the wire.
 - **⚠ A broken download is not resumed.** Nix 2.34 picks a download up at its offset only when
   it came uncompressed (`filetransfer.cc`: a retry wants a server that takes ranges and a
-  response with no content encoding). Fired on 2026-11-14 on a rig, before the switch went on —
-  this harmonia and this Nix on loopback, a proxy cutting the connection midway:
+  response with no content encoding). Fired on 2026-11-14 with a proxy cutting the connection
+  midway: on a rig before the switch went on — this harmonia and this Nix on loopback — and on
+  the live cache from forgebee and from NixMain, before the switch and after it:
   - **uncompressed**, as it was until that day: `retrying from offset … (attempt 1/5)`, and the
-    path arrived;
+    path arrived — on the rig and from both seats;
   - **compressed**: `error: unable to download … (curl error: Transferred a partial file)`, and
-    no second try. A box with another cache behind this one — the five boxes and every gate,
-    which have cache.nixos.org — copied the path from the next cache and its run completed. For
-    a source or an image cache.nixos.org does not hold, the boxes' `fallback = true` is what is
-    left, the fetch from its origin as before the cache: read, not fired.
-  - **A client with no second source** for what msa2 built failed that run — `path … is
-    required, but there is no substituter that can build it` — and took the file from zero when
-    it asked again. That is probepi, for the part of its system msa2 builds (295 of its 774
-    paths, 100 MiB, the largest file 50 MB, read in msa2's store that day): its self-update
-    fails once, `hosts_probepi` turns red by that failed unit, and the next quarter-hour's run
-    fetches the file again. And it is a laptop, for the system msa2 built for it.
+    no second try. **A box with cache.nixos.org behind this cache** — the five boxes and every
+    gate — copies the path from cache.nixos.org and its run completes. forgebee did; its Nix,
+    which runs `fallback = true` like every box, first said `disabling binary cache … for 60
+    seconds`, so what that run asks for in that minute comes from cache.nixos.org too. For a
+    source or an image cache.nixos.org does not hold, `fallback = true` is what is left, the
+    fetch from its origin as before the cache: read, not fired.
+  - **A client with no second source** for what msa2 built fails that run — `path … is
+    required, but there is no substituter that can build it` — and takes the file from zero when
+    it asks again, as NixMain did for a file msa2 built. That is probepi, for the part of its
+    system msa2 builds (295 of its 774 paths, 100 MiB, the largest file 50 MB, read in msa2's
+    store that day): its self-update fails once, `hosts_probepi` turns red by that failed unit,
+    and the next quarter-hour's run fetches the file again — read in probepi's repo, not fired
+    on the box. And it is a laptop, for the system msa2 built for it.
   - **How often a download breaks:** nixci's journal, the one long history of this cache over
     Wi-Fi, held 3,432 paths copied from it between 2026-08-16 and 2026-11-14 and one broken
     download, resumed (2026-10-12); nas's, kopia's, wallbee's and forgebee's held none. On a
@@ -139,6 +143,28 @@ for all of them — the boxes, the gate lanes, the laptops and probepi.
   curl -s http://100.94.12.253:5000/<the hash of a store path, 32 characters>.narinfo | grep -E '^(URL|NarSize)'
   curl -s -o /dev/null -H 'Accept-Encoding: zstd' -w '%{size_download}\n' 'http://100.94.12.253:5000/<that URL>'
   ```
+- **Measured 2026-11-14**, the same fetch from every seat in the twenty minutes before the
+  switch and the six after it: Nix taking the nixpkgs source msa2 holds, 206.8 MB, into a
+  throwaway store, with what came in on the seat's interface meanwhile. On the wire the file is
+  49.2 MB, 24% of its length.
+
+  | seat | before | after |
+  |---|---|---|
+  | kopia, wired | 6.3 s, 221 MB | 6.0 s, 53 MB |
+  | nas, wired | 3.8 s, 221 MB | 2.8 s, 53 MB |
+  | forgebee, Wi-Fi | 21.9 s, 221 MB | 7.6 s, 53 MB |
+  | wallbee, Wi-Fi | 22.0 s, 222 MB | 7.9 s, 53 MB |
+  | nixci, Wi-Fi | 22.3 s, 221 MB | 7.7 s, 53 MB |
+  | a job-shaped container on nixci, the gate image | 24.1 s, 210 MB | 10.6 s, 50 MB |
+  | a job-shaped container on msa2's `nixci-gate` network, through the forwarder | 4.3 s, 207 MB | 4.2 s, 50 MB |
+  | NixMain, relayed | 56.6 s, 221 MB | 18.6 s, 53 MB |
+  | probepi, relayed — the NixOS manual, 29.1 MB | 9.4 s, 31 MB | 1.4 s, 3.1 MB |
+
+  A large package, llvm's library — 566.5 MB, 150.9 MB on the wire — with its closure, ten
+  paths: kopia 5.8 s and 659 MB before, 1.7 s and 178 MB after; forgebee 62.5 s and 659 MB
+  before, 15.7 s and 178 MB after. Where the wire is not the wait the time hardly moves: kopia
+  takes the source's bytes in 1.0 s by `curl`, and the rest of its 6.0 s is unpacking a tree of
+  small files. Serving all of the above cost harmonia 28 s of CPU, and 132 MB at its peak.
 
 ## The build trigger (since 2026-08-18 — ADR-0060 §Revision: summoned, never polled)
 
@@ -211,6 +237,11 @@ ssh root@msa2.manamesh.org journalctl -u nixcache-build -n 50   # builder verdic
 ssh root@msa2.manamesh.org 'ls -l /var/lib/nixcache/roots/ /var/lib/nixcache/state/'
 ```
 
+- **harmonia `inactive` is not harmonia down.** Its socket holds the port and starts the server on
+  a connection, so after a landing that changes it the unit is stopped and stays `inactive
+  (dead)` until somebody asks — 55 s on 2026-11-14, ended by the first request, which waited
+  0.17 s for the start. Whether it serves is the `curl` above, or `services_nixcache`; whether
+  it could not start is `systemctl list-units --state=failed`.
 - `state/<name>.rev` = last successfully built rev; `roots/<name>` = its GC root.
 - `state/<name>.failed` = **the verdict**: `<rev> <first-failure-epoch> <reason>`, kept from
   the FIRST failure so its age is the outage's age. Cleared by a successful build, or by the

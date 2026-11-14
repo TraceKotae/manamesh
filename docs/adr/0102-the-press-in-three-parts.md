@@ -313,7 +313,9 @@ there a way to compress local harmonia packages the way cache.nixos.org does?"*;
   went on from the offset; compressed, it did not try again. A box with cache.nixos.org behind
   the cache took the path from the next cache and its run completed. A client with no second
   source for what msa2 built failed that run and fetched the file from zero when it asked again:
-  probepi, for the 100 MiB of its system msa2 builds, and a laptop. How often a download breaks:
+  probepi, for the 100 MiB of its system msa2 builds, and a laptop. Both were fired again on the
+  live cache once the switch was on, from forgebee and from NixMain, and ended the same way.
+  How often a download breaks:
   nixci's journal, the one long history of this cache over Wi-Fi, held one in 3,432 paths between
   2026-08-16 and that day, and the other boxes' none. Asked with those numbers and three ways on
   — on for every consumer, off, or on with a task for an uncompressed door for the clients with
@@ -324,3 +326,7 @@ there a way to compress local harmonia packages the way cache.nixos.org does?"*;
 - **No new signal.** A cache that stops compressing is slower, not broken, and nothing pages for
   it; how to read it from a seat, and what each seat measured before and after, is
   `docs/runbook-nixcache.md`, «What the cache sends».
+- **What it bought, the same evening.** A Wi-Fi box took llvm's library with its closure in 16 s
+  where it had taken 62 s, 178 MB on the wire in place of 659 MB; the wired boxes, which wait for
+  their own disks, gained a second or two. The Consequences' "steadiness, not speed" is replaced
+  for the Wi-Fi boxes: they gain both.
