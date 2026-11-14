@@ -178,6 +178,14 @@ is one the twin's own pages already hold, byte for byte. Measured on 2.12.1 in t
   fetched or gave a command and
   that this worker would have carried fails the gate (`app/silverbullet/tools/fetch-check.py`). The
   suite's `test_fetch.py` holds the passes themselves.
+- **Fired on msa2 on 2026-11-14**, in the Research space, with scratch notes that are gone again. Five notes
+  pushed to the vault's repo, one per mark, were turned away four seconds later and a plain one beside
+  them crossed; the row said `research-de:turned-away-5` at the reporter's next tick. A page with a share
+  header written in the space reached the vault's repo with SilverBullet's commit; the vault's edit of its
+  body was back in the twin three seconds later, and its change to the header was turned away. With the
+  notes deleted on the vault's side the worker's word was empty three seconds later, the row green at the
+  next tick, and both repositories held what they held before ([[silverbullet-sync-fetch-mark-fence]]'s
+  Log).
 
 **What it does not close:**
 

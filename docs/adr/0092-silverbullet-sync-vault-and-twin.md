@@ -189,6 +189,11 @@
   word (2.12.1 writes its page pattern `uri:.+` unanchored), percent-decoded and with character
   references decoded (a Markdown link's target and a `data-ref` are) — a YAML key in another language's
   block among them (one note in manamesh-vault, which no twin has yet).
+  **Landed 2026-11-14** as !1599, the fetch check GREEN in the gate's sandbox and RED there with the `uri:`
+  rule taken out. Fired the same hour in the Research space: five vault notes, one per mark, turned away and a
+  plain one carried, the row red once; a header written in the space crossed to the vault, the vault's edit of
+  its body came back and its change to the header was turned away; all undone, the row green and both
+  repositories as before ([[silverbullet-sync-fetch-mark-fence]]'s Log has the run).
 - Anchors: [0080](0080-two-lane-service-shapes.md) (lane 2, the default),
   [0075](0075-store-built-images.md) (the image is a nix recipe),
   [0091](0091-silverbullet-pages-written-together.md) (the SilverBullet it serves),
