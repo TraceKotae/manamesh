@@ -257,13 +257,32 @@ class TestShippedCorrectionsMap(unittest.TestCase):
         ordinary = "Die Silos waren leer und Polly lachte über den Kraken im Tempo der Bale."
         self.assertEqual(self.fix(ordinary), ordinary)
 
-    def test_the_one_real_name_exception(self):
-        # Becker is a real surname, so the rule above would keep it out — Daniel's call
-        # (2026-09-12) keeps it in: every Becker in the transcripts was the pirates'
-        # Becca. The README's "Adding a rule" holds the counts and how to recount.
+    def test_the_real_name_exceptions(self):
+        # Becker and Sariel are real names, so the rule above would keep them out —
+        # Daniel's calls keep them in: every Becker in the transcripts was the pirates'
+        # Becca (2026-09-12), every Sariel Avernus' Zariel (2026-11-14). The README's
+        # "Adding a rule" holds the counts and how to recount.
         self.assertEqual(self.fix("Captain Becker hat nach euch verlangt."),
                          "Captain Becca hat nach euch verlangt.")
         self.assertEqual(self.fix("Beckers Crew spielt auf."), "Beccas Crew spielt auf.")
+        self.assertEqual(self.fix("Sariel stürzte aus dem Himmel."),
+                         "Zariel stürzte aus dem Himmel.")
+
+    def test_a_split_name_is_caught_before_its_ending(self):
+        # The whole-word block runs first: whisper's split "Pente Silea" becomes the name
+        # whole, where the `silea` ending alone would leave "Pente Penthesilea".
+        self.assertEqual(self.fix("Pente Silea zieht ihr Schwert."), "Penthesilea zieht ihr Schwert.")
+        self.assertEqual(self.fix("Pen für Silea lacht."), "Penthesilea lacht.")
+        # A shape nobody has heard yet is the endings' to catch, the genitive kept.
+        self.assertEqual(self.fix("Pentasileas Pferd scheut."), "Penthesileas Pferd scheut.")
+        self.assertEqual(self.fix("Kosrak hebt den Hammer."), "Kazrak hebt den Hammer.")
+
+    def test_the_forms_left_out_survive(self):
+        # Seen on 2026-11-13 and kept out (2026-11-14): names, places and words the map
+        # cannot tell from the campaign's names — every form of Holly among them.
+        text = ("Olli und Astrid fuhren mit dem Kahn von Kassel nach Krakau, "
+                "die Pantys im Gepäck, zum Amt.")
+        self.assertEqual(self.fix(text), text)
 
 
 class TestMergeAppliesBothCorrectionBlocks(unittest.TestCase):

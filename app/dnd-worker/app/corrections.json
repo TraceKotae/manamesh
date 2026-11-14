@@ -1,6 +1,8 @@
 {
-  "_readme": "Misheard form -> canonical campaign name. transcription_corrections match a WHOLE word (a trailing -s or 's is kept); word_ending_corrections match the END of a word, for a name the engine mangles only at the front. Order carries no meaning — all keys are tried in one pass, longest first. Never add a form that is an ordinary word in either language, or another real name: the map cannot tell 'the player said the name' from 'the player said the word', and a wrong rule damages correct text everywhere it appears. One deliberate exception, Becker -> Becca: app/dnd-worker/README.md, 'Adding a rule'.",
+  "_readme": "Misheard form -> canonical campaign name. transcription_corrections match a WHOLE word (a trailing -s or 's is kept); word_ending_corrections match the END of a word, for a name the engine mangles only at the front. Order carries no meaning — all keys are tried in one pass, longest first. Never add a form that is an ordinary word in either language, or another real name: the map cannot tell 'the player said the name' from 'the player said the word', and a wrong rule damages correct text everywhere it appears. Two deliberate exceptions, Becker -> Becca and Sariel -> Zariel: app/dnd-worker/README.md, 'Adding a rule'.",
   "transcription_corrections": {
+    "Amm": "Amn",
+
     "Azim": "Asim",
 
     "Astrea": "Astraea",
@@ -35,20 +37,54 @@
     "Kasrack": "Kazrak",
     "Kassrak": "Kazrak",
     "Khazrak": "Kazrak",
+    "Kassak": "Kazrak",
+    "Kassack": "Kazrak",
+    "Kasrax": "Kazrak",
+    "Kazrax": "Kazrak",
+    "Kaprak": "Kazrak",
+    "Havrak": "Kazrak",
+    "Hasrak": "Kazrak",
+    "Kasarag": "Kazrak",
+    "Kasraki": "Kazrak",
+    "Khazrag": "Kazrak",
+    "Kasraik": "Kazrak",
+    "Kasra": "Kazrak",
+    "Kassra": "Kazrak",
+    "Kazak": "Kazrak",
 
     "Krakan": "Krakkan",
     "Khakan": "Krakkan",
     "Karkin": "Krakkan",
+    "Krackern": "Krakkan",
+    "Krakat": "Krakkan",
+    "Kakan": "Krakkan",
+    "Chakran": "Krakkan",
+    "Krakern": "Krakkan",
 
     "LaRocan": "Larroakan",
     "Laroacan": "Larroakan",
 
     "Obsidian Void": "Obsidian Vault",
 
+    "Penicillia": "Penthesilea",
+    "Penzelea": "Penthesilea",
+    "Pantys Lair": "Penthesilea",
+    "Pentecidia": "Penthesilea",
+    "Pentheslea": "Penthesilea",
+    "Pentelea": "Penthesilea",
+    "Phantasilea": "Penthesilea",
+    "Pantysilea": "Penthesilea",
+    "Pantieselina": "Penthesilea",
+    "Pente Silea": "Penthesilea",
+    "Pen für Silea": "Penthesilea",
+    "Pantheon Sinéas": "Penthesilea",
+
     "Thoran": "Toran",
     "Zoran": "Toran",
     "Thora": "Toran",
     "Toron": "Toran",
+    "Thordan": "Toran",
+    "Torant": "Toran",
 
     "Tukton": "Tukktun",
     "Tugtun": "Tukktun",
@@ -69,10 +105,22 @@
 
     "Wandering empfohlen": "Wandering Emporium",
 
+    "Wirmageddon": "Wyrmageddon",
+    "Wimmergeddon": "Wyrmageddon",
+    "Würmergedon": "Wyrmageddon",
+    "Pirmageddon": "Wyrmageddon",
+    "Wurmergeld": "Wyrmageddon",
+
+    "Sariel": "Zariel",
+
     "Zillows": "Zilos",
     "Zelos": "Zilos"
   },
   "word_ending_corrections": {
-    "kulani": "Hokulani"
+    "kulani": "Hokulani",
+
+    "srak": "Kazrak",
+
+    "silea": "Penthesilea"
   }
 }
