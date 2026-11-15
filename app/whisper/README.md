@@ -79,7 +79,11 @@ segment back — so the wall's progress lane reads the same file on either devic
 
 - **On the card:** `WHISPER_CARD_COMPUTE_TYPE=float16` + the cub allocator — measured the
   CPU's text (identical on 14 of 18 golden runs, one word apart on the rest, the real DM
-  track twice byte-identical) at 26–193× realtime on real tracks.
+  track twice byte-identical) at 26–193× realtime on real tracks. A whole session is close
+  but not byte-reproducible: the 2026-11-13 recording, transcribed again on 2026-11-15 from
+  the same audio, came back byte-identical on six of its seven tracks, and the DM's
+  2 h 49 min track matched for its first 50 minutes, then differed on 1.8% of its words —
+  so a re-run's proof compares words, never bytes ([[dnd-pipeline-dress-rehearsal]]).
 - **On the CPU:** `WHISPER_CPU_COMPUTE_TYPE=float32`, `WHISPER_MODEL=large-v3` — the
   quality-maximal, deterministic reference. int8/turbo remain env switches, never defaults.
 - `cpuset 0-7` = 8 **physical** cores (msa2 SMT siblings are N/N+16), matched by

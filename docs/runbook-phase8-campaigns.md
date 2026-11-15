@@ -194,7 +194,11 @@ trigger; branches pushed before the template went live need a manual kick:
   120 s sweep, ingest pokes at once, and `transcripts/<s>/` is back on main in ~4 min for
   a two-minute take. A re-run overwrites that day's note for the channel (the meeting
   handler writes one note per day and channel); check what it holds before re-running
-  anything but a test take.
+  anything but a test take. A D&D session re-run this way replaces its session note
+  (matched by `recording_id`) and its analysis pair, so check both for hand edits first;
+  the 2026-11-13 Avernus session (2 h 49 min, seven tracks) took 55 min from the unmark to
+  its analysis on the DM site on 2026-11-15 — whisper 15½, the notes 8, the analysis 26,
+  which waits for them ([[dnd-pipeline-dress-rehearsal]]).
 - **In-job pushes embed the bot token in the URL** — gitlab-runner 19 writes
   a `url.<job-token>.insteadOf=https://<host>` rewrite into every checkout,
   so credential helpers are never consulted and clean-URL pushes authenticate
