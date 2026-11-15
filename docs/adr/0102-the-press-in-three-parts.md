@@ -554,8 +554,15 @@ each; his answers are below, and what is the agent's own is marked.
     which the weekly collection follows. Nix writes it while it evaluates, with no build, and
     refuses a list that names a path the store does not hold.
 - **The task closes on the collector's dry answer** — *"3. yes we can close it."* The first real
-  weekly cleanup after the build is 2026-11-16 01:30 UTC, and reading it against the kept lists
-  is the first act of [[press-on-its-timer]]'s session.
+  weekly cleanup after the build was to be 2026-11-16 01:30 UTC, read at the start of
+  [[press-on-its-timer]]'s session. Daniel did not wait for it: *"in order to not wait for monday
+  we could run the cleanup manually"*, then *"go"*. Started by hand on msa2 on 2026-11-15 at
+  10:29:41Z, the cleanup's own unit deleted 5,606 store paths — every one of the 2,335 the
+  collector had named just before — and none of the 1,102 the links kept; the run of part 1
+  after it found every box's list on msa2.
+- **A view starts at Nix's plan, so what a box evaluates from is on no list** — found by that
+  cleanup, the agent's reading, nothing decided: it deleted a 207 MiB nixpkgs tree, an input
+  of manamesh's flake, and the next run's first build fetched it again from cache.nixos.org.
 
 Built and read back the same night ([[press-box-view]]; !1646, `c4a5945d`). The first run with
 the views was prepared in 43 s: nas lacked the three paths, msa2 fetched them, and the four

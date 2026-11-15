@@ -135,8 +135,9 @@ makes msa2 hold it.
 **msa2's cache is not named in that first question, on purpose.** Nix plans a dry run
 without checking a signature. msa2's cache offers every box's glue, signed by msa2 alone;
 a box refuses it, and the dry run counts it as something the box would fetch. Asked that
-way on 2026-11-15, wallbee would build 307 derivations; in truth it builds 408, and its
-one real compile, `sops-install-secrets`, was among the 101 the dry run had hidden.
+way on 2026-11-15, wallbee would build 307 derivations; in truth Nix lists 408 for it —
+406 builds and two fetches at an origin, which is what its record says — and its one real
+compile, `sops-install-secrets`, was among the 101 the dry run had hidden.
 
 **msa2 has no view.** It is the store: it takes nothing from itself, and what its own
 system needed it fetched when it built that system here. Its entry says `own store`.
@@ -195,8 +196,8 @@ later part may still take a run older than seven days is that part's rule.
 
 What a box would fetch — its packages and the tools it needs only to build its own
 glue — is kept by the run's `needs/<box>` links, one per box, and goes with the run's
-folder like the systems. msa2's own build tools are not kept: msa2 fetches them again when
-a build of its own needs them.
+folder like the systems. msa2's own build tools are not kept, nor the sources its flakes
+are evaluated from: msa2 fetches them again when a build of its own needs them.
 
 ## The roster
 
@@ -223,6 +224,12 @@ it is a plain encrypt ([`.sops.yaml`](../../../.sops.yaml)).
   the wire.
 - **Whether a box takes it.** The view asks msa2's own store what a box would accept; it
   does not ask the box. A box was asked once, kopia («Proven on msa2 (2026-11-15)»).
+- **What a box needs to evaluate its system.** A flake's inputs — the nixpkgs tree among
+  them — are fetched before Nix plans anything, and a view starts at the plan. No list
+  holds them and nothing keeps them on msa2: the cleanup of 2026-11-15 deleted the 207 MiB
+  tree manamesh's flake reads `nixpkgs-unstable` from, and the next run fetched it again
+  from cache.nixos.org. A box that evaluates after its own cleanup fetches its inputs the
+  same way, from msa2 when msa2 holds them.
 - **A fetch at an origin whose derivation says so in a way this program does not read.**
   It tells a fetch by `outputHash`, as a binding or inside structured attributes. A fetch
   it does not recognise is counted as a build, and msa2 does not fetch it.
@@ -353,9 +360,23 @@ the store.
 - **Not fired on the box**, only in the suite: a list that cannot be kept, a path msa2
   holds only as its own build, a stop while a view is read, and a fetch whose hash sits in
   structured attributes.
-- **Not yet read: a real weekly cleanup.** The first one after this is 2026-11-16
-  01:30 UTC; reading it against the kept lists is the first act of
-  [[press-on-its-timer]]'s session (Daniel, 2026-11-15):
+- **A real cleanup, started by hand** — Daniel did not wait for Monday's: `systemctl
+  start estate-gc.service` on msa2, 2026-11-15 10:29:41Z, the unit the timer starts. In
+  104 s it deleted 101 system generations and 5,606 store paths, 24.3 GiB, and ended
+  clean.
+  - Asked just before, the collector named 2,335 paths, none of them among the 1,102 the
+    ten links kept. After it all 2,335 were gone and all 1,102 were held, every link whole.
+  - A gcc wrapper, a gnumake, a stdenv and a binutils wrapper that no list kept were
+    deleted; a gcc wrapper, a gnumake, a stdenv and a binutils wrapper that a list kept
+    were not. go, systemd-boot and the Go modules stayed, kept by the links and by nothing
+    else.
+  - A run of part 1 right after it, `20261115T103212Z`, was `prepared` in 32 s with every
+    view all from msa2 and nothing to fetch.
+  - That run's first build did fetch one path from cache.nixos.org, 207 MiB: a nixpkgs
+    tree manamesh's flake is evaluated from, which the cleanup had deleted. It is msa2's
+    own need and on no box's list («What it cannot see»).
+
+  To read any later cleanup the same way:
 
       cd /var/lib/manamesh-press/runs
       for link in */needs/*; do
@@ -363,5 +384,4 @@ the store.
       done
       jq '{finished_at, nix: (.nix | {status, store_paths_deleted, freed_mib})}' /var/lib/estate-gc/receipt.json
 
-  The loop names nothing while every list is whole (tried 2026-11-15, ten links). The
-  cleanup before this one, 2026-11-09, deleted 10,680 paths, 14.5 GiB.
+  The loop names nothing while every list is whole.
