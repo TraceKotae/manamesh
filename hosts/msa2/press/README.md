@@ -630,3 +630,54 @@ which asks the real `systemd-analyze` and pushes to a real server on the build's
   two hours of silence; and a red pushed inside Gatus's nightly mute, which by Gatus's
   rule and the backups' precedent pages at the first push after 07:00 UTC. That one is
   read from Gatus's config and ADR-0033, never yet seen on this row.
+
+## Proven on msa2 (2026-11-15): the entry, the menu and the old press's units
+
+- **The entry, before any writer had run.** After the landing the feed said `press` was null,
+  with `press entry not read (No such file or directory)` in its `degraded`. The reporter,
+  started by hand at 18:31:02Z, wrote the entry, and the hub's feed carried it six seconds
+  later with nothing in `degraded`.
+- **The entry across a run.** A run started by hand at 18:31:24Z was on the hub's feed as
+  `running`, row 1 `part 1 is running`, at the feed's 18:31:29Z collection; at 18:31:59Z it
+  was `prepared`, part 1 would start again, and the prepared update was that run. Read from
+  NixMain off the hub, with no login on msa2.
+- **A second start while a run is in flight.** During a run begun at 18:32:55Z, `press-feed
+  --answer 1` said `part 1 is running`, and the unit's own command line, run by hand with
+  the unit's roster, said `refused: part 1 is running (run 20261115T183255Z, pid 641518) —
+  this start did nothing` and exited 0: twelve runs kept before it and twelve after. The run
+  ended prepared at 18:33:13Z, and in that second the reporter pushed green and wrote the
+  entry anew.
+- **The daemon, after its landing.** `update-control` came back three seconds after it was
+  stopped, with its self-test's 10 of 10. `/healthz` 200; the retired `/v1/press` 404; the
+  verb with no bearer 401. Through the hub from NixMain: the old route 404, a GET on the new
+  one 405, a POST with no `Origin` 403, a part 4 that does not exist 404.
+- **At the wall.** The wall had reloaded onto the new page by itself. One tap on the chip
+  opened the menu with this folder's real entry in it. Two taps on row 1, at 19:01:47.7Z and
+  19:01:49.3Z: the row said `started ✓`, the daemon's journal said `part 1 —
+  manamesh-press-prepare.service started` at 19:01:49Z, and run `20261115T190149Z` began in
+  that second. Ten seconds on the row read `part 1 is running`, `not now`. The taps were the
+  agent's, through wallbee's kiosk session (`wlrctl`), read back with `grim`.
+- **Each answer of the live daemon, once,** asked on msa2 with the bearer the hub adds:
+  part 1 with nothing running, 202, and run `20261115T190226Z`, prepared at 19:02:43Z; part 1
+  again two seconds on, 409 `part 1 is running`, and no second run — fourteen kept where
+  thirteen had been; parts 2 and 3, 409 `not built yet`.
+- **The old press, after its landing.** On msa2 at 19:17:29Z systemd knew neither
+  `manamesh-update.service` nor `manamesh-update-resume.service` — `LoadState=not-found`,
+  and `systemctl cat` found no file — and `update-press` was on no PATH. Its three
+  credentials were still rendered, root's alone, and kopia's and nixci's host keys still
+  pinned; `/var/lib/manamesh-update/` was as its last run had left it. No unit had failed
+  and `hosts_msa2` was green. The hub's feed named four watched units where it had named
+  six, with the old press's last record beside them still.
+
+      systemctl show manamesh-update.service -p LoadState --value    # on msa2: not-found
+
+- **The menu's times, on the wall's clock.** Read on the wall after the menu had landed:
+  it said `the update prepared today 18:33` under a clock at 20:00 — the browser's zone,
+  on a box that runs in UTC. After the fix and the wall's own reload, at 19:22:59Z, it said
+  `the update prepared today 20:02` and `last ran today 20:02 · prepared` for the run that
+  ended 19:02:43Z, under a clock at 20:22.
+- **Not fired on the box:** a run that is killed, whose row would have paged — the suites
+  kill a real run and a real pass of the reporter writes `died`; an entry the reporter
+  cannot write; a power cut under a run, after which the entry is behind until the
+  reporter's first pass; and the menu's faults — a daemon that cannot have its check — which
+  `check.py` and the daemon's suite fire. The timer's own first run is still to come.

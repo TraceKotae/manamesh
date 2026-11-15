@@ -784,3 +784,83 @@ press's record alone — 22 stations — with what msa2, nas and kopia had appli
 and nothing of nixci, forgebee, wallbee or part 1; and the old walk's stations carried the
 moment they began as text, where the contract's fill reads a number, so none of them could
 fill by its usual length. The key's stations carry it as the contract does.
+
+## Amendment (2026-11-15): the menu takes the button and the old press's units go — what the build settled ([[pi-consolidation]] #35)
+
+The amendments of 2026-11-14 and of this day's design sitting gave the wall a menu with a
+row per part, had the parts write one key on the hub's feed, and had the old press's units
+go when part 1 takes the button. The session that built it put its route to Daniel as three
+landings and seven calls with a recommendation each: *"1. all in this, i will let you know
+if context draws close. 2. lets build now. 3. - 7. all as recommended."* What follows from
+his calls and what is the agent's own is marked.
+
+- **The key is a file the press writes, and it has no stations yet.**
+  `/var/lib/manamesh-press/feed.json`, which msa2's hoststats relays whole as `press`. It
+  holds where the press stands, the part in flight or the last that ended, and each part's
+  answer. A part's walk comes with the band that draws it — his call 3,
+  [[press-on-the-wall]]. Two more things the design's table names are not in it, the
+  agent's: what a prepared update moves, which part 1 does not decide yet, and when the
+  estate last went live, which no part writes and nothing reads before the chip is built.
+- **A part's answer is the check its start runs, and for part 1 that is the press's one
+  lock** — the agent's. The kernel holds it for a run as long as its process lives, so a
+  run that died holds nothing, and no record has to be believed. A question about it keeps
+  a shared hold for an instant, and a start tries for a second before it says a part is
+  running: a question asked in the instant of a start must never turn the timer's run away.
+- **Three writers, and every write is made from what is true once the writer holds the
+  entry's own lock** — the agent's. A run writes the entry when it starts and when it ends;
+  the row's reporter writes it at every pass, which the run's unit starts however it ends,
+  so a run that was killed is told to the wall as died within seconds. Without the entry's
+  own lock a pass that read just before a run started and wrote just after would paint
+  the run over until its end.
+- **An entry that is missing is never "no press"** — the agent's, and it has a price. The
+  reporter reds part 1's row when it could not write the entry. hoststats relays an entry it
+  could not read as null and says why. `tools/estate-sync.sh` answers `UNKNOWN` for it, and
+  `tools/merge-watch.sh` merges on its `OK` alone: **while the entry is missing, every
+  landing waits and is then held,** and the landing that repairs it goes out with
+  `--anyway`. Said to Daniel at the session's close.
+- **The button asks the part.** `update-control`'s one verb starts a part by number: it
+  runs the part's own check and starts the part's unit, or hands back the part's reason,
+  and it keeps no rule of its own. A check that failed, hung or said something that is no
+  answer is never a start. The hub's route names the part, one digit of three. The page
+  draws the entry and shows what a start answers; it judges nothing, as the design has it.
+- **The menu's clocks.** A row is armed five seconds — his. An answer stays on its row
+  six, an untouched menu closes after thirty, and a dark wall closes it — the agent's, in
+  the off sheet's mold. A part's own no has no hue; a start that could not be asked is
+  yellow: the agent's reading of the page's rule that hue is severity.
+- **Its times are on the wall's clock.** Read on the wall after the menu had landed: it
+  said an update prepared at 18:33 under a clock at 20:00. The wall's box runs in UTC and
+  the menu's first cut asked the browser for its local time, which is right on a desk in
+  Berlin, where the page's check is run. The page's own zone is used now, and the check
+  runs the menu in a browser set fourteen hours away.
+- **The old press cannot be started by anything** — his calls of 2026-11-14 and this day's
+  4. Its two units and its command are gone from msa2. Its file stays as the home of the
+  rules, with its self-test a check of msa2's build; the three credentials stay for parts 2
+  and 3, with the reboot lane's two pinned host keys, the agent's addition. Its last record
+  stays on msa2 and on the feed until the chip reads the rebuilt press's own.
+- **The press's pages keep their door** — his call 5. ntfy's `/manamesh-update` lost its
+  only publisher; the address is declared in the press's roster, where the door check reads
+  it and parts 2 and 3 will.
+- **`tools/estate-sync.sh` reads the entry, and the old record no more.** A `main` the
+  press closed, a hold, and part 2 or 3 in flight hold a landing. A run of part 1 holds
+  none: it builds on msa2 and touches no box and no repo.
+- **The update guide's opening says where the press stands** — his call 6: its rules are
+  the rules still, and its sections on the old run are marked as describing units that are
+  gone and are rewritten with parts 2 and 3.
+
+Built and read back the same day, in three landings, each read back before the next
+([[press-on-its-timer]]; !1682, `a3efd2be`; !1684, `bef07916`; !1686, `797cee2f`). The
+entry was on the hub's feed six seconds after its first write, and until then the feed had
+said it was not read. A run started by hand was on the feed as running within five seconds
+and as prepared two seconds after its end, and a second start during a run was refused in
+the words the menu shows, writing nothing. At the wall, tapped by the agent through
+wallbee's kiosk session, one tap opened the menu and two on its first row started a run of
+part 1 in that second; the row then read `part 1 is running`. The live daemon gave each of
+its answers once: a start, `part 1 is running` to a second one with nothing started, `not
+built yet` for parts 2 and 3, and a refusal for a caller with no bearer. After the third
+landing systemd on msa2 knew neither of the old press's units, its command was on no PATH,
+its credentials were still rendered, and no unit had failed. Not fired on msa2: a run that
+is killed, whose row would have paged — the suites kill one — and a power cut under a run.
+Not seen yet: the timer's own first run. Not built: the band and the chip, which still
+draw the old press's last record. How the entry is read, how a tap travels and what was
+proven is the folder's README, `hosts/msa2/press/README.md`; the page's side is
+`app/hub/README.md`.

@@ -356,3 +356,21 @@ nobody to. Daniel chose, 2026-11-06 ([[press-preflight-reads]]):
 
 With it, of the two prerequisites above only [[boot-counting]] still gates the timer.
 
+
+## Amendment (2026-11-15): the one-press job can no longer run
+
+The press this ADR introduced was one unit on msa2, `manamesh-update`, with a tail that
+finished the run after msa2's own reboot. Both units and the `update-press` command left
+msa2 on 2026-11-15 ([[pi-consolidation]] #35), the day the wall's button became the menu of
+the press that replaces it part by part
+([ADR-0102](0102-the-press-in-three-parts.md), its amendments of 2026-11-14 and 2026-11-15).
+It could not land forgebee or wallbee, and from 2026-11-10 only a rule in prose had kept it
+from being pressed.
+
+The posture stands: everything autoupdates, through the press. So do the rules of what an
+update moves and what it holds back, which live on in the old program's file and which the
+rebuilt press takes over unchanged. Until its parts 2 and 3 exist, nothing moves the
+estate's inputs (Daniel, 2026-11-10: *"even if its 14d for example"*). The timer this ADR
+kept off behind [[boot-counting]] was the old unit's and never came; part 1 of the rebuilt
+press runs on a schedule of its own, and what its later parts need before they run by
+themselves is ADR-0102's to say.
