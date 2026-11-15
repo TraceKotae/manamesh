@@ -129,7 +129,9 @@
   a red that could not clear would hide every other fault on the row. Every run logs each disk's
   numbers, data written among them, in the publisher's journal. msa2's NVMe is the first
   (`hosts/msa2/health-publisher.nix`); nas's and kopia's disks and the boxes in repos of their own
-  follow, a landing each.
+  follow, a landing each. Fired on purpose the day it landed: a planted critical warning through the
+  check's seam reds the row at 17:43:42Z, Gatus's log on wallbee sends email and ntfy within a
+  second, and a plain run turns it green 19 s later with both resolves.
 
 
 ## Context
