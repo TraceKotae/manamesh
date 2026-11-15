@@ -149,6 +149,10 @@
   a second reds), a pool never scrubbed, one whose last scan says nothing of when a scrub last
   finished — a scrub stopped by hand, a resilver since — and a pool it could not read
   (`tank-integrity-unread`). The pool's state and how full it is stay the publishers' own lines.
+  Fired on purpose the hour it landed, on kopia: a pending sector planted on one IronWolf and a
+  checksum error on the other's counter, through the two seams, red the row at 22:35:42Z with both
+  words; Gatus's log on wallbee sends email and ntfy that second, and a plain run turns it green 9 s
+  later with both resolves.
 
 
 ## Context
