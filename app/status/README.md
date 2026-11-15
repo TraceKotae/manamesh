@@ -59,7 +59,12 @@ one restarting forever.
 ## Data & backup
 
 Stateless (a pure reverse-proxy) — **backup-EXEMPT** (onboarding §10; the whisper/livekit
-precedent). Gatus's own history lives in its `gatus-data` volume on wallbee.
+precedent). Gatus's own history lives in its `gatus-data` volume on wallbee
+(`/data/gatus.sqlite`, the config's `storage`), and this door shows part of it, at Gatus's
+defaults: `/api/v1/endpoints/statuses` carries each row's last 100 results and none of its
+state changes — about 3⅓ hours of a two-minute probe — while a row's own
+`/api/v1/endpoints/<key>/statuses` adds its last 50 state changes (`events`), days to weeks on
+a quiet row: what a look back at red episodes reads.
 
 ## Versions
 
