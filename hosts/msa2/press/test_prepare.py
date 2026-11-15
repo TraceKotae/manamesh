@@ -13,10 +13,12 @@ Nix 2.34.9's own words, as read on msa2 on 2026-11-15. What no stand-in can show
 read through the credential helper, a real build's path, what a real box takes from the
 store — is proven on msa2 and recorded in the folder's README.
 """
+import contextlib
 import datetime
 import fcntl
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -24,8 +26,10 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PREPARE = os.path.join(HERE, "prepare.py")
@@ -931,9 +935,123 @@ class Suite(unittest.TestCase):
         os.write(fd, b"run 20261114T064500Z, pid 4242\n")
         p = rig.start()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertIn("refused: a run is in flight (run 20261114T064500Z, pid 4242)", p.stdout)
+        # In the words the wall's menu shows before a tap (feed.py): one check, two readers.
+        self.assertIn("refused: part 1 is running (run 20261114T064500Z, pid 4242)", p.stdout)
         self.assertEqual(rig.runs(), [])
         self.assertEqual(rig.nix_calls(), [])
+        # Nothing at all: no status, and no entry on the hub's feed either.
+        self.assertEqual(sorted(os.listdir(rig.state)), ["lock", "repos", "runs"])
+
+    def test_a_question_asked_at_the_instant_of_a_start_does_not_turn_the_run_away(self):
+        # The wall's menu and the row's reporter ask the lock with a shared hold of an instant
+        # (feed.py, `held`). One kept for a third of a second here: the start waits it out.
+        rig = self.rig
+        os.makedirs(rig.state)
+        fd = os.open(os.path.join(rig.state, "lock"), os.O_RDWR | os.O_CREAT, 0o644)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_SH)
+        threading.Timer(0.3, lambda: fcntl.flock(fd, fcntl.LOCK_UN)).start()
+        p = rig.start()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertNotIn("refused", p.stdout)
+        self.assertEqual(rig.record()["outcome"], "prepared")
+
+    # -- the entry on the hub's feed -----------------------------------------------------
+
+    def feed_entry(self):
+        with open(os.path.join(self.rig.state, "feed.json")) as f:
+            return json.load(f)
+
+    def test_a_run_writes_the_feeds_entry_when_it_starts_and_when_it_ends(self):
+        rig = self.rig
+        rig.plan(sleep={"a": 3})
+        proc = rig.spawn()
+        rig.wait_for(lambda: rig.record()["boxes"]["a"]["state"] == "building")
+        flying = self.feed_entry()
+        run_id = rig.runs()[-1]
+        self.assertEqual((flying["run"]["part"], flying["run"]["id"], flying["run"]["outcome"]),
+                         (1, run_id, "running"))
+        self.assertEqual((flying["parts"][0]["live"], flying["parts"][0]["why"]),
+                         (False, "part 1 is running"))
+        self.assertIsNone(flying["stands"]["prepared"])
+        self.assertIsNone(flying["unread"])
+        out, _ = proc.communicate(timeout=60)
+        self.assertEqual(proc.returncode, 0, out)
+        ended = self.feed_entry()
+        rec = rig.record()
+        self.assertEqual((ended["run"]["id"], ended["run"]["outcome"], ended["run"]["ended"]),
+                         (run_id, "prepared", rec["ended"]))
+        # Written while this process still held the lock, and part 1 would start all the same.
+        self.assertEqual((ended["parts"][0]["live"], ended["parts"][0]["why"]), (True, None))
+        self.assertEqual(ended["parts"][0]["last"], {"at": rec["ended"], "outcome": "prepared"})
+        self.assertEqual(ended["stands"]["prepared"], {"run": run_id, "at": rec["ended"]})
+        self.assertNotIn("was not written", out)
+
+    def test_a_run_that_is_not_prepared_says_so_in_the_entry_and_part_1_would_start_again(self):
+        rig = self.rig
+        rig.plan(fail=["b"])
+        p = rig.start()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        entry = self.feed_entry()
+        self.assertEqual(entry["run"]["outcome"], "not prepared")
+        self.assertEqual(entry["run"]["why"], rig.record()["why"])
+        self.assertEqual(entry["parts"][0]["last"]["outcome"], "not prepared")
+        self.assertTrue(entry["parts"][0]["live"])
+        self.assertIsNone(entry["stands"]["prepared"])
+
+    def test_a_run_that_was_stopped_still_writes_its_ending_to_the_entry(self):
+        rig = self.rig
+        rig.plan(sleep={"a": 30})
+        proc = rig.spawn()
+        rig.wait_for(lambda: rig.record()["boxes"]["a"]["state"] == "building")
+        rig.wait_for(lambda: len(rig.nix_calls()) == 1)
+        proc.send_signal(signal.SIGTERM)
+        proc.communicate(timeout=30)
+        self.assertEqual(proc.returncode, 1)
+        entry = self.feed_entry()
+        self.assertEqual((entry["run"]["outcome"], entry["run"]["why"]),
+                         ("stopped", ["stopped by SIGTERM"]))
+        self.assertTrue(entry["parts"][0]["live"])
+
+    def test_a_run_that_was_killed_leaves_its_entry_until_a_writer_comes_round(self):
+        rig = self.rig
+        rig.plan(sleep={"a": 30})
+        proc = rig.spawn()
+        rig.wait_for(lambda: rig.record()["boxes"]["a"]["state"] == "building")
+        proc.kill()
+        proc.communicate(timeout=30)
+        # A killed run writes no ending: its entry still says running. That is the gap the
+        # unit's ExecStopPost closes — it starts the reporter, which writes the entry anew.
+        self.assertEqual(self.feed_entry()["run"]["outcome"], "running")
+        feed = load_program().feed
+        feed.write(rig.state)
+        entry = self.feed_entry()
+        self.assertEqual((entry["run"]["outcome"], entry["run"]["why"]), ("died", [feed.DIED]))
+        self.assertTrue(entry["parts"][0]["live"])
+        self.assertEqual(entry["parts"][0]["last"]["outcome"], "died")
+
+    def test_a_stop_that_arrives_while_the_entry_is_written_is_still_a_stop(self):
+        # The write says whatever it met and goes on — but not a stop: one swallowed there
+        # would leave a run building after it was told to end.
+        mod = load_program()
+        with mock.patch.object(mod.feed, "write", side_effect=mod.Stopped("SIGTERM")):
+            with self.assertRaises(mod.Stopped):
+                mod.tell_feed(self.rig.state, "running")
+        with mock.patch.object(mod.feed, "write", side_effect=OSError(28, "No space left on device")):
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                mod.tell_feed(self.rig.state, "running")
+        self.assertIn("was not written: OSError: [Errno 28] No space left on device", said.getvalue())
+
+    def test_an_entry_that_cannot_be_written_is_said_and_fails_no_run(self):
+        rig = self.rig
+        os.makedirs(os.path.join(rig.state, "feed.json", "in-the-way"))
+        p = rig.start()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(rig.record()["outcome"], "prepared")
+        self.assertEqual(rig.status()["newest"]["outcome"], "prepared")
+        # Said twice: at the start and at the end.
+        self.assertEqual(p.stdout.count("the press's entry on the hub's feed was not written"), 2)
 
     def test_what_it_does_not_understand_is_refused_before_anything_is_written(self):
         rig = self.rig

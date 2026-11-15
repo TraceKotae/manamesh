@@ -633,6 +633,88 @@ class TestUpdatePressState(unittest.TestCase):
             self.assertIsNone(hs.update_press_state())
 
 
+class TestPressFeed(unittest.TestCase):
+    """The relay of the rebuilt press's own entry ([[press-on-its-timer]]; ADR-0102's amendment
+    of 2026-11-15): whole, as its parts wrote it. An entry that could not be read is None and a
+    line in `degraded` — the wall's menu and tools/estate-sync.sh read a missing entry as
+    "not read", and a relay that returned None in silence would make that look like a press
+    this host does not have."""
+
+    ENTRY = {"schema": "press-feed/v1", "written": "2026-11-15T13:14:00Z", "unread": None,
+             "stands": {"prepared": {"run": "20261115T131327Z", "at": "2026-11-15T13:13:53Z"},
+                        "staged": None, "live": None, "main": "open", "hold": None},
+             "run": {"part": 1, "id": "20261115T131327Z", "started": "2026-11-15T13:13:27Z",
+                     "ended": "2026-11-15T13:13:53Z", "outcome": "prepared", "why": []},
+             "parts": [{"part": 1, "live": True, "why": None, "does": "builds", "acts_on": "main",
+                        "last": {"at": "2026-11-15T13:13:53Z", "outcome": "prepared"}},
+                       {"part": 2, "live": False, "why": "not built yet", "does": "stages",
+                        "acts_on": None, "last": None}],
+             "a_key_a_later_part_adds": {"walk": []}}
+
+    def _relay(self, payload, age_s=0):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "feed.json")
+            if payload is not None:
+                with open(path, "w") as fh:
+                    fh.write(payload if isinstance(payload, str) else json.dumps(payload))
+                if age_s:
+                    os.utime(path, (time.time() - age_s,) * 2)
+            degraded = []
+            with mock.patch.object(hs, "PRESS_FEED", path):
+                return hs.press_feed(degraded), degraded
+
+    def test_the_entry_rides_the_relay_whole(self):
+        # Every key, the ones this relay has never heard of included: the parts write what
+        # the wall shows, and a whitelist here would be a copy of their list.
+        self.assertEqual(self._relay(self.ENTRY), (self.ENTRY, []))
+
+    def test_an_entry_that_is_not_there_is_none_and_said(self):
+        got, degraded = self._relay(None)
+        self.assertIsNone(got)
+        self.assertEqual(degraded, ["press entry not read (No such file or directory)"])
+
+    def test_half_an_entry_is_none_and_said(self):
+        self.assertEqual(self._relay('{"schema": "press-fe'), (None, ["press entry unparseable"]))
+
+    def test_a_file_that_is_no_entry_is_none_and_said(self):
+        for payload in ({"schema": "press-status/v1", "newest": None}, ["press-feed/v1"], "7"):
+            with self.subTest(payload=payload):
+                self.assertEqual(self._relay(payload),
+                                 (None, ["press entry is not a press-feed/v1"]))
+
+    def test_a_stale_entry_is_still_relayed_and_said(self):
+        # Just inside the reporter's thirty minutes and a half: nothing to say.
+        self.assertEqual(self._relay(self.ENTRY, age_s=hs.PRESS_FEED_STALE_S - 60), (self.ENTRY, []))
+        got, degraded = self._relay(self.ENTRY, age_s=hs.PRESS_FEED_STALE_S + 60)
+        self.assertEqual(got, self.ENTRY)
+        self.assertEqual(degraded, ["press entry stale (its reporter dead?)"])
+
+    def test_a_host_with_no_press_has_no_entry_and_nothing_to_say(self):
+        degraded = []
+        with mock.patch.object(hs, "PRESS_FEED", ""):
+            self.assertIsNone(hs.press_feed(degraded))
+        self.assertEqual(degraded, [])
+
+    def test_the_entry_is_on_the_snapshot_as_press(self):
+        """Drives the REAL snapshot(): the key the hub's page and estate-sync read."""
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "feed.json")
+            with open(path, "w") as fh:
+                json.dump(self.ENTRY, fh)
+            with mock.patch.object(hs, "PRESS_FEED", path), \
+                 mock.patch.object(hs, "OBSIDIANAI_DB", os.path.join(d, "none.db")):
+                snap = hs.snapshot(os.path.join(d, "hoststats.json"))
+            self.assertEqual(snap["press"], self.ENTRY)
+            self.assertNotIn("press entry", " ".join(snap["degraded"]))
+            # And one that could not be read is null on the feed with its reason beside it.
+            os.remove(path)
+            with mock.patch.object(hs, "PRESS_FEED", path), \
+                 mock.patch.object(hs, "OBSIDIANAI_DB", os.path.join(d, "none.db")):
+                snap = hs.snapshot(os.path.join(d, "hoststats.json"))
+            self.assertIsNone(snap["press"])
+            self.assertIn("press entry not read (No such file or directory)", snap["degraded"])
+
+
 class TestKestraJobs(unittest.TestCase):
     """The relay of kestra-stats' lanes ([[timers-kestra-finished-work]]): records into
     `jobs`, the status page's mold — and no section of their own since hoststats/v8."""
@@ -710,7 +792,7 @@ class TestKestraJobs(unittest.TestCase):
         self.assertIn(self.LIVE, snap["jobs"])
         self.assertIn(self.ENDED, snap["jobs"])
         self.assertNotIn("kestra_jobs", snap)
-        self.assertEqual(snap["schema"], "hoststats/v8")
+        self.assertEqual(snap["schema"], "hoststats/v9")
 
 
 class TestNasPool(unittest.TestCase):

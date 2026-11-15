@@ -1,7 +1,7 @@
 # hosts/msa2/hoststats.nix — msa2 vitals + job board as JSON (hub dashboard card).
 #
 # The omada-stats sibling: a ~5 s timer refreshes /var/lib/hoststats/latest.json
-# (schema hoststats/v6), and the hub pod bind-mounts the directory read-only —
+# (schema hoststats/v9), and the hub pod bind-mounts the directory read-only —
 # the file IS the contract (no mesh hop, no bearer, nothing listening). Carries
 # NO secrets by construction: host vitals, unit states, the collector relays.
 # The fast beat is safe because the file is TWO LANES (hoststats.py): each tick
@@ -28,6 +28,11 @@ let
   # twice. Empty on a host with no card, which the collector reports as no queue at all.
   gpuQueueDir = lib.optionalString (config.manamesh.gpu.dgpu != null) config.manamesh.gpu.dgpu.queueDir;
 
+  # The rebuilt press's entry on the feed, from the press's one declaration (press.nix
+  # `feedFile`) on the same terms: resolved here, spelled nowhere in the collector. Empty
+  # on a host with no press, which the collector reports as no entry at all.
+  pressFeed = lib.optionalString config.manamesh.press.enable config.manamesh.press.feedFile;
+
   # No checkPhase here on purpose: this suite is gated by `checks.hub-collector-tests`
   # in flake.nix, with five other collectors', and running it a second time on every
   # msa2 build buys nothing. (Claimed ungated on 2026-08-28 after grepping only `ci/`
@@ -39,6 +44,7 @@ let
       wrapProgram $out/bin/hoststats \
         --set MANAMESH_BACKUP_JOBS "${backupJobs}" \
         --set MANAMESH_GPU_QUEUE_DIR "${gpuQueueDir}" \
+        --set MANAMESH_PRESS_FEED "${pressFeed}" \
         --prefix PATH : ${lib.makeBinPath [ pkgs.python3 pkgs.docker pkgs.systemd pkgs.coreutils ]}
     '';
 in

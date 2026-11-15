@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
 """press-report — the reporter of part 1's Gatus row (ADR-0102): it reads where part 1 stands
-and pushes one verdict.
+and pushes one verdict — and at every pass it writes the press's entry on the hub's feed anew.
 
     press-report --config FILE
 
-FILE is rendered by the NixOS module (hosts/msa2/press.nix): the status file part 1 writes,
-the schedule part 1's timer runs on, the grace, Gatus's address for the row and the token it
-takes a push with.
+FILE is rendered by the NixOS module (hosts/msa2/press.nix): the press's state folder, where
+part 1 writes its status, the schedule part 1's timer runs on, the grace, Gatus's address for
+the row and the token it takes a push with.
 
 A REPORTER, NOT A PROBE (hosts/msa2/nixcache-reporter.nix's mold): it reads one file, asks
 systemd one question about a calendar and costs nothing. It is a unit of its own, so that it
 can speak while a run is in flight, and it runs after every run and every thirty minutes.
+
+THE ENTRY ON THE HUB'S FEED (feed.py, beside this file) is written by a run when it starts
+and when it ends. A run that was killed writes no ending, and its entry would go on saying
+"part 1 is running" until the next start. This program runs after every ending of the run's
+unit, however it ended, so it writes the entry again from what is true then; and since it is
+the one writer that always comes round, an entry it could not write is a fault of the row.
 
 WHAT IT SAYS. The row is green when the newest run that has ended is `prepared` and no run is
 overdue. It is red, and the error says which, when
@@ -21,7 +27,9 @@ overdue. It is red, and the error says which, when
   * a run is overdue: the schedule's first time after the newest run has passed by more than
     the grace, and no run has started since;
   * the status or the schedule could not be read. A reporter that could not look says so; it
-    never says fine.
+    never says fine;
+  * the press's entry on the hub's feed could not be written: the wall's menu would go on
+    showing an older picture, and nothing else would say so.
 While a run is in flight the row keeps what the newest ended run left, and is not overdue.
 Before any run has ended it pushes nothing.
 
@@ -59,12 +67,13 @@ import urllib.parse
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import prepare  # noqa: E402 — part 1's own program: its status's schema, and `alive`
+import feed  # noqa: E402 — the press's entry on the hub's feed, and the status's one reader
+import prepare  # noqa: E402 — part 1's own program: `alive`, and the sentence's clip
 
-SCHEMA = "press-report/v1"
+SCHEMA = "press-report/v2"
 TAG = "[press-report]"
 USAGE = "usage: press-report --config FILE"
-CONFIG_KEYS = {"schema", "status_file", "schedule", "grace_s", "push_url", "token_file"}
+CONFIG_KEYS = {"schema", "state_dir", "schedule", "grace_s", "push_url", "token_file"}
 UTC = datetime.timezone.utc
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 # What systemd-analyze prints for a calendar, asked in UTC: one "Next elapse" line.
@@ -116,7 +125,7 @@ def load_config(argv):
     if set(config) != CONFIG_KEYS:
         raise Refusal("the config's keys are not the ones this program reads: %s"
                       % ", ".join(sorted(set(config) ^ CONFIG_KEYS)))
-    for key in ("status_file", "token_file"):
+    for key in ("state_dir", "token_file"):
         if not (isinstance(config[key], str) and os.path.isabs(config[key])):
             raise Refusal("%s is not an absolute path" % key)
     if not (isinstance(config["schedule"], str) and config["schedule"].strip()):
@@ -133,26 +142,13 @@ def load_config(argv):
     return config
 
 
-def read_status(path):
-    """The status as part 1 wrote it, or Unread. Its shape is checked as far as this program
-    reads it: a file that is not a status must never be judged as one."""
+def read_status(state):
+    """The status as part 1 wrote it, or Unread — through the one reader the feed's entry
+    reads it with (feed.py), so the row and the wall cannot come to read it differently."""
     try:
-        with open(path) as f:
-            status = json.load(f)
-    except (OSError, ValueError) as e:
-        raise Unread("the press's status was not read: %s" % prepare.clip(e, 160))
-    if not isinstance(status, dict) or status.get("schema") != prepare.STATUS_SCHEMA:
-        raise Unread("the press's status is not a %s: %s" % (prepare.STATUS_SCHEMA, path))
-    for key in ("newest", "finished"):
-        entry = status.get(key)
-        if entry is None:
-            continue
-        if not (isinstance(entry, dict) and isinstance(entry.get("id"), str)
-                and isinstance(entry.get("outcome"), str) and isinstance(entry.get("why"), list)):
-            raise Unread("the press's status names no run under `%s` that this reporter can read" % key)
-    if status.get("newest") is None:
-        raise Unread("the press's status names no run: none has started on this box")
-    return status
+        return feed.read_status(feed.status_path(state))
+    except feed.Unread as e:
+        raise Unread(str(e))
 
 
 # ---------------------------------------------------------------- the schedule
@@ -199,9 +195,11 @@ def sentence(faults):
                                    for text, elastic in faults), ERROR_MAX)
 
 
-def judge(status, when, schedule, grace_s, is_alive=prepare.alive, due_of=next_due):
+def judge(status, when, schedule, grace_s, is_alive=prepare.alive, due_of=next_due, also=()):
     """(success, error) for the row, or None when there is nothing to say yet. `is_alive` and
-    `due_of` are the two questions it asks of the box; the suite hands it stand-ins."""
+    `due_of` are the two questions it asks of the box; the suite hands it stand-ins. `also`
+    is what this pass met beside the status — an entry it could not write — said with the
+    rest and never in its place."""
     newest = status["newest"]
     flying = newest["outcome"] == "running" and is_alive(status.get("process"))
     faults = []
@@ -212,7 +210,7 @@ def judge(status, when, schedule, grace_s, is_alive=prepare.alive, due_of=next_d
     elif flying:
         judged = status.get("finished")
         if judged is None:
-            return None
+            return (False, sentence(list(also))) if also else None
     else:
         judged = newest
     if judged is not None and judged["outcome"] != "prepared":
@@ -233,6 +231,7 @@ def judge(status, when, schedule, grace_s, is_alive=prepare.alive, due_of=next_d
                 faults.append(("no run started at its time — one was due %s by the schedule %r, "
                                "and the newest, %s, is of %s"
                                % (stamp(due), schedule, newest["id"], stamp(after)), False))
+    faults.extend(also)
     return (not faults, sentence(faults) if faults else "")
 
 
@@ -261,17 +260,30 @@ def push(config, success, error):
     return None
 
 
+def write_entry(state):
+    """The press's entry on the hub's feed, written anew from what is true now. Returns the
+    faults it left for the row: none, or the one sentence that says it was not written."""
+    try:
+        feed.write(state)
+    except Exception as e:  # noqa: BLE001 — whatever it was, the row says the wall is behind
+        return [("the press's entry on the hub's feed was not written, so the wall's menu shows "
+                 "an older picture — %s: %s" % (type(e).__name__, e), True)]
+    return []
+
+
 def report(config, when=None):
     when = when or datetime.datetime.now(UTC).replace(microsecond=0)
+    # First, so that what it leaves is in this pass's verdict.
+    also = write_entry(config["state_dir"])
     try:
-        verdict = judge(read_status(config["status_file"]), when, config["schedule"],
-                        config["grace_s"])
+        verdict = judge(read_status(config["state_dir"]), when, config["schedule"],
+                        config["grace_s"], also=also)
     except Unread as e:
-        verdict = (False, prepare.clip(e, ERROR_MAX))
+        verdict = (False, sentence([(str(e), True)] + also))
     except Exception as e:  # noqa: BLE001 — a reporter that broke says so on its own row
         traceback.print_exc()
-        verdict = (False, prepare.clip("the reporter met something it has no name for — %s: %s"
-                                       % (type(e).__name__, e), ERROR_MAX))
+        verdict = (False, sentence([("the reporter met something it has no name for — %s: %s"
+                                     % (type(e).__name__, e), True)] + also))
     if verdict is None:
         say("nothing pushed: the first run is in flight and none has ended yet")
         return

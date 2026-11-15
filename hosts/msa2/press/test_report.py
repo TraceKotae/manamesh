@@ -90,7 +90,7 @@ class Suite(unittest.TestCase):
             f.write("the-push-token\n")
 
     def config(self, **change):
-        config = {"schema": "press-report/v1", "status_file": self.status_file, "schedule": DAILY,
+        config = {"schema": "press-report/v2", "state_dir": self.tmp, "schedule": DAILY,
                   "grace_s": 3600, "token_file": self.token_file,
                   "push_url": "http://127.0.0.1:%d/api/v1/endpoints/services_press-prepare/external"
                               % self.server.server_address[1]}
@@ -199,6 +199,71 @@ class Suite(unittest.TestCase):
         # A status that names no process at all is not a run in flight either.
         nameless = status_of(run_of("20261115T064500Z", "running"), finished=MORNING)
         self.assertIn("ended without a word", self.judged(nameless)[1])
+
+    # -- the entry on the hub's feed -----------------------------------------------------
+
+    def entry(self):
+        with open(os.path.join(self.tmp, "feed.json")) as f:
+            return json.load(f)
+
+    def block_the_entry(self):
+        """A folder that will not take the entry: something else sits where it goes."""
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(os.path.join(self.tmp, "feed.json"))
+        os.makedirs(os.path.join(self.tmp, "feed.json", "in-the-way"))
+
+    def test_every_pass_writes_the_entry_anew_from_what_is_true_then(self):
+        self.leave(status_of(MORNING, prepared=MORNING))
+        said, pushes = self.run_report()
+        self.assertEqual(pushes[0][2], {"success": "true", "error": ""})
+        entry = self.entry()
+        self.assertEqual((entry["schema"], entry["run"]["id"], entry["run"]["outcome"]),
+                         ("press-feed/v1", "20261115T064500Z", "prepared"))
+        self.assertTrue(entry["parts"][0]["live"])
+        # A run that was killed wrote no ending. The pass its unit's ExecStopPost starts finds
+        # the status still saying running and nothing holding the lock, and tells the wall.
+        self.leave(status_of(run_of("20261115T130213Z", "running"), finished=MORNING,
+                             prepared=MORNING))
+        said, pushes = self.run_report()
+        self.assertIn("run 20261115T130213Z ended without a word", pushes[0][2]["error"])
+        entry = self.entry()
+        self.assertEqual((entry["run"]["id"], entry["run"]["outcome"]), ("20261115T130213Z", "died"))
+        self.assertTrue(entry["parts"][0]["live"])
+
+    def test_an_entry_that_could_not_be_written_reds_the_row_by_name(self):
+        self.leave(status_of(MORNING))
+        self.block_the_entry()
+        said, pushes = self.run_report()
+        self.assertEqual(len(pushes), 1, said)
+        self.assertEqual(pushes[0][2]["success"], "false")
+        self.assertIn("the press's entry on the hub's feed was not written", pushes[0][2]["error"])
+        self.assertIn("IsADirectoryError", pushes[0][2]["error"])
+        self.assertIn("RED", said)
+
+    def test_an_unwritten_entry_is_said_beside_what_the_run_left_never_in_its_place(self):
+        self.leave(status_of(run_of("20261115T064500Z", "not prepared", ended="2026-11-15T06:45:32Z",
+                                    why=["nas: will not build"])))
+        self.block_the_entry()
+        said, pushes = self.run_report()
+        error = pushes[0][2]["error"]
+        self.assertIn("run 20261115T064500Z not prepared: nas: will not build", error)
+        self.assertIn(" — and the press's entry on the hub's feed was not written", error)
+        self.assertLessEqual(len(error), report.ERROR_MAX)
+        # Beside a status that could not be read, too.
+        os.remove(self.status_file)
+        said, pushes = self.run_report()
+        error = pushes[0][2]["error"]
+        self.assertIn("the press's status was not read", error)
+        self.assertIn(" — and the press's entry on the hub's feed was not written", error)
+
+    def test_before_any_run_has_ended_an_unwritten_entry_is_still_pushed(self):
+        me = prepare.process_of(os.getpid())
+        self.leave(status_of(run_of("20261115T064500Z", "running"), process=me))
+        self.block_the_entry()
+        said, pushes = self.run_report()
+        self.assertEqual(len(pushes), 1, said)
+        self.assertEqual(pushes[0][2]["success"], "false")
+        self.assertIn("the press's entry on the hub's feed was not written", pushes[0][2]["error"])
 
     # -- overdue: the schedule's own line, read by systemd ---------------------------------
 
@@ -383,7 +448,9 @@ class Suite(unittest.TestCase):
             ("a schedule in no zone", ["--config", self.config_file(schedule="*-*-* 06:45:00")]),
             ("a schedule in another zone",
              ["--config", self.config_file(schedule="*-*-* 07:45:00 Europe/Berlin")]),
-            ("a status that is no path", ["--config", self.config_file(status_file="status.json")]),
+            ("a state folder that is no path", ["--config", self.config_file(state_dir="state")]),
+            ("the config of before the entry", ["--config", self.config_file(
+                schema="press-report/v1", state_dir=None, status_file=self.status_file)]),
             ("an address with a query on it",
              ["--config", self.config_file(push_url="http://127.0.0.1/external?success=true")]),
         ]

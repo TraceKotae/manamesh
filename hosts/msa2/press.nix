@@ -5,10 +5,13 @@
 # run under /var/lib/manamesh-press — per repo the commit, per box the system and its view.
 # Its timer starts it on the roster's one schedule line, and a hand may at any time;
 # `manamesh-press-report.service` pushes where part 1 stands to its Gatus row,
-# `services_press-prepare`, after every run and every thirty minutes. The wall's menu comes
-# with [[press-on-its-timer]]'s second session, what an update moves with
-# [[press-one-revision-per-input]] and [[press-download-and-build]]. How to start a run, read
-# its record, change its schedule and fire its sad paths: press/README.md.
+# `services_press-prepare`, after every run and every thirty minutes. A run and the reporter
+# also write the press's entry on the hub's feed (press/feed.py), which hoststats relays as
+# `press`: where the press stands, the part in flight, and each part's answer to "would you
+# start now". The wall's menu, which draws it, comes with [[press-on-its-timer]]'s second
+# session, what an update moves with [[press-one-revision-per-input]] and
+# [[press-download-and-build]]. How to start a run, read its record, change its schedule and
+# fire its sad paths: press/README.md.
 #
 # The old press (update-press.nix) is untouched and shares nothing with this file.
 #
@@ -46,6 +49,12 @@ let
 
   secretPath = name: config.sops.secrets.${name}.path;
 
+  # The press's state folder: the unit's StateDirectory, and the one spelling every reader of
+  # it is handed — the roster, the reporter, the feed's program, and hoststats through
+  # `feedFile` below.
+  stateName = "manamesh-press";
+  stateDir = "/var/lib/${stateName}";
+
   # The one cache whose key every box of the estate trusts: Nix's own default substituter,
   # and the key estate-lib hands every box (nix-cache-settings.nix).
   upstream = {
@@ -62,8 +71,8 @@ let
   rowKey = "services_press-prepare";
 
   reportConfig = pkgs.writeText "press-report.json" (builtins.toJSON {
-    schema = "press-report/v1";
-    status_file = "/var/lib/manamesh-press/status.json";
+    schema = "press-report/v2";
+    state_dir = stateDir;
     inherit schedule;
     # A run started by the timer begins within seconds of its time, and one caught up after a
     # boot within seconds of the timers; an hour is what a slow boot may take, not a cadence.
@@ -75,7 +84,7 @@ let
 
   rosterFile = pkgs.writeText "press-roster.json" (builtins.toJSON {
     schema = "press-roster/v2";
-    state_dir = "/var/lib/manamesh-press";
+    state_dir = stateDir;
     # A prepared update is kept seven days (Daniel, 2026-11-14; ADR-0102's amendment).
     keep_days = 7;
     cores = config.manamesh.nixcache.localBuildCores;
@@ -116,18 +125,24 @@ let
 
   # The interpreter is named, not found (modules/follow's rule). The files are copied one by
   # one, so an edit to the folder's README builds nothing — and into ONE folder, because the
-  # reporter imports part 1's program for the status's schema and for `alive`: the two cannot
-  # come to read the status differently. Each suite runs on its own program's PATH, as its
-  # unit has it; the schedule is parsed by systemd here, so a line systemd would refuse fails
+  # three programs import each other: part 1's and the reporter's both import the feed's, for
+  # the press's lock, the status's one reader and the entry, and the reporter imports part 1's
+  # for `alive` — so no two of them can come to read the status differently. Each suite runs
+  # on its own program's PATH, as its unit has it (the feed's program starts nothing, and runs
+  # on part 1's); the schedule is parsed by systemd here, so a line systemd would refuse fails
   # the build and not the timer.
   press-prepare = pkgs.runCommand "press-prepare"
     { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
       mkdir -p $out/lib/press suite
+      cp ${./press/feed.py} $out/lib/press/feed.py
       cp ${./press/prepare.py} $out/lib/press/prepare.py
       cp ${./press/report.py} $out/lib/press/report.py
-      cp $out/lib/press/prepare.py $out/lib/press/report.py suite/
+      cp $out/lib/press/feed.py $out/lib/press/prepare.py $out/lib/press/report.py suite/
+      cp ${./press/test_feed.py} suite/test_feed.py
       cp ${./press/test_prepare.py} suite/test_prepare.py
       cp ${./press/test_report.py} suite/test_report.py
+      env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${unitPath} PYTHONDONTWRITEBYTECODE=1 \
+        ${pkgs.python3}/bin/python3 suite/test_feed.py
       env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${unitPath} PYTHONDONTWRITEBYTECODE=1 \
         ${pkgs.python3}/bin/python3 suite/test_prepare.py
       env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${reportPath} PYTHONDONTWRITEBYTECODE=1 \
@@ -139,15 +154,26 @@ let
       makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-report \
         --add-flags $out/lib/press/report.py \
         --prefix PATH : ${lib.makeBinPath reportTools}
+      makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-feed \
+        --add-flags $out/lib/press/feed.py
     '';
 in
 {
   options.manamesh.press.enable = lib.mkEnableOption ''
     the rebuilt press (ADR-0102), as far as it is built: part 1's run, on its schedule and by
     hand, which builds every box's system on msa2, reads and fetches what each other box would
-    fetch itself and keeps each run under /var/lib/manamesh-press — and the reporter of its
-    Gatus row
+    fetch itself and keeps each run under /var/lib/manamesh-press — the reporter of its
+    Gatus row, and the press's entry on the hub's feed
   '';
+
+  # The press's entry on the hub's feed (press/feed.py), by its path: hoststats, which relays
+  # it, is handed this and spells the path nowhere.
+  options.manamesh.press.feedFile = lib.mkOption {
+    type = lib.types.str;
+    readOnly = true;
+    default = "${stateDir}/feed.json";
+    description = "Where the press writes its entry on the hub's feed; read by the collector that relays it.";
+  };
 
   config = lib.mkIf cfg.enable {
     assertions = [
@@ -221,7 +247,7 @@ in
       serviceConfig = {
         Type = "oneshot";
         ExecStart = "${press-prepare}/bin/press-prepare --roster ${rosterFile}";
-        StateDirectory = "manamesh-press";
+        StateDirectory = stateName;
         # The backstop for a build that hangs, and the one bound on an image that a build
         # fetches and that trickles (prepare.py's header says why no watchdog sits on the
         # build). Six hours: msa2's own stage of an eleven-day move took 21 minutes
@@ -229,7 +255,9 @@ in
         TimeoutStartSec = "6h";
         inherit (config.systemd.services.nixcache-build.serviceConfig)
           CPUWeight IOSchedulingClass MemoryHigh MemoryMax;
-        # The row hears of every ending at once, a run that was killed included: this runs
+        # The row hears of every ending at once, a run that was killed included — and so does
+        # the wall, since the reporter writes the feed's entry anew at every pass, which a
+        # killed run left saying "part 1 is running": this runs
         # however the unit ends, where a line at the program's end would not. `restart`, not
         # `start`: a report in flight read the status before this run wrote its ending, and a
         # start would join it. The `-`: a poke that systemd turns down — the box is going
@@ -254,10 +282,11 @@ in
     };
 
     # The row's reporter (press/report.py's header says what it pushes and why it never
-    # fails). A unit of its own, so that it speaks while a run is in flight; its thirty
-    # minutes round the clock are what the row's two-hour heartbeat watches.
+    # fails), which also writes the press's entry on the hub's feed anew at every pass. A
+    # unit of its own, so that it speaks while a run is in flight; its thirty minutes round
+    # the clock are what the row's two-hour heartbeat watches.
     systemd.services.manamesh-press-report = {
-      description = "Push where the press's part 1 stands to its Gatus row (ADR-0102)";
+      description = "Push where the press's part 1 stands to its Gatus row, and write its entry on the hub's feed (ADR-0102)";
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
       serviceConfig = {

@@ -20,7 +20,9 @@ WHAT A RUN LEAVES. One folder per run under <state>/runs, named by the run's sta
     logs/<box>.view.log  what nix said while the box's view was read and fetched
 and under <state>/repos one bare mirror per repo, where refs/prepared/<run> keeps the commit a
 run built from for as long as the run is kept. Beside the two folders, <state>/status.json says
-where part 1 stands without a reader listing the runs (THE STATUS, below).
+where part 1 stands without a reader listing the runs (THE STATUS, below), and
+<state>/feed.json is the press's entry on the hub's feed, which a run writes anew when it
+starts and when it ends (feed.py, beside this file, is its home and says what it holds).
 
 A record that says `prepared` is a prepared update (ADR-0102's amendments of 2026-11-14): per
 repo a commit, per box the system built from it. `base` is the tip of `main` as it was read
@@ -73,8 +75,10 @@ HOW A RUN ENDS — each ending is the record's `outcome`:
     stopped       it was told to stop (SIGTERM, SIGINT)                           exit 1
     died          it ended without a word: written by the NEXT start, which finds
                   the record still `running`
-A start while a run is in flight is refused by name, writes nothing and exits 0. An argument or
-a roster this program does not understand is refused before anything is read or written, exit 2.
+A start while a part is running is refused by name, writes nothing and exits 0: the check is
+the press's one lock (feed.py), and its words are the ones the wall's menu shows before a tap.
+An argument or a roster this program does not understand is refused before anything is read or
+written, exit 2.
 
 Exit 0 for a run that is not prepared is on purpose: nothing is broken on msa2 that day, and a
 failed unit pages through hosts_msa2. What says that a run left no prepared update is part 1's
@@ -83,8 +87,8 @@ a view counts — how much a box would build, how much it would fetch — fails 
 have no bound until a week of runs gives a baseline (Daniel, 2026-11-14).
 
 THE STATUS. <state>/status.json is written when a run starts and when it ends, renamed into
-place, for the readers that must not list the runs themselves — the row's reporter, the hub's
-relay:
+place, for the readers that must not list the runs themselves — the row's reporter and the
+press's entry on the hub's feed:
     newest    the run that started last: its id, start, end, outcome and why
     finished  the newest run that has ended, however it ended — what is still true while a
               run is in flight
@@ -105,7 +109,6 @@ TimeoutStartSec. What has no signal of its own is an image that a build fetches 
 trickles: only that ceiling bounds it.
 """
 import datetime
-import fcntl
 import json
 import os
 import re
@@ -118,8 +121,11 @@ import time
 import traceback
 import urllib.parse
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import feed  # noqa: E402 — what every part shares: the press's lock, and its entry on the hub's feed
+
 SCHEMA = "press-prepared/v2"
-STATUS_SCHEMA = "press-status/v1"
+STATUS_SCHEMA = feed.STATUS_SCHEMA
 ROSTER_SCHEMA = "press-roster/v2"
 TAG = "[press-prepare]"
 USAGE = "usage: press-prepare --roster FILE"
@@ -369,11 +375,25 @@ def write_status(state, process=None):
     status = {"schema": STATUS_SCHEMA, "written": iso(now()), "newest": newest,
               "finished": finished, "prepared": prepared,
               "process": process if in_flight else None}
-    tmp = os.path.join(state, "status.json.tmp")
+    tmp = feed.status_path(state) + ".tmp"
     with open(tmp, "w") as f:
         json.dump(status, f, indent=1)
         f.write("\n")
-    os.replace(tmp, os.path.join(state, "status.json"))
+    os.replace(tmp, feed.status_path(state))
+
+
+def tell_feed(state, mine):
+    """The press's entry on the hub's feed, written anew (feed.py). `mine` is this run's own
+    word about the lock it holds. An entry that could not be written is said and fails no run:
+    the row's reporter writes it again after every ending, and reds the row when it cannot.
+    A stop that arrives while it is written is still a stop."""
+    try:
+        feed.write(state, mine)
+    except Stopped:
+        raise
+    except Exception as e:  # noqa: BLE001 — the wall's picture is not what a run stands on
+        say("the press's entry on the hub's feed was not written: %s"
+            % clip("%s: %s" % (type(e).__name__, e)))
 
 
 # ---------------------------------------------------------------- git
@@ -1091,6 +1111,7 @@ def run(roster, state, lock_fd):
         # After the sweep above, so a run that died is in the status as that from here on, and
         # with this process's own name, which is how a reader tells this run from a dead one.
         write_status(state, process_of(os.getpid()))
+        tell_feed(state, "running")
         say("run %s: started, kept in %s" % (run_id, run_dir))
         rec["why"] = prepare(roster, state, run_id, run_dir, rec, child)
         rec["outcome"] = "not prepared" if rec["why"] else "prepared"
@@ -1133,17 +1154,21 @@ def main(argv):
     state = roster["state_dir"]
     os.makedirs(os.path.join(state, "runs"), exist_ok=True)
     os.makedirs(os.path.join(state, "repos"), exist_ok=True)
-    # The lock is the kernel's: it goes when this process does, however it ends, and no child
-    # inherits it — so a run that died never holds the next one off.
-    lock_fd = os.open(os.path.join(state, "lock"), os.O_RDWR | os.O_CREAT, 0o644)
-    try:
-        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        holder = os.pread(lock_fd, 200, 0).decode("utf-8", "replace").strip()
-        say("refused: a run is in flight (%s) — this start did nothing"
-            % (holder or "it has not said which"))
+    # The lock is the press's, and the kernel's (feed.py): it goes when this process does,
+    # however it ends, and no child inherits it — so a run that died never holds the next one
+    # off. The refusal is in the words the wall's menu shows before a tap: one check, two readers.
+    lock_fd, holder = feed.claim(state)
+    if lock_fd is None:
+        say("refused: %s (%s) — this start did nothing"
+            % (feed.RUNNING, holder or "it has not said which"))
         return 0
-    return run(roster, state, lock_fd)
+    try:
+        return run(roster, state, lock_fd)
+    finally:
+        # Last, and however the run ended: from here on the first row of the wall's menu says
+        # again that part 1 would start. A run that was killed never gets here; its unit's
+        # ExecStopPost starts the reporter, which writes the entry in its place.
+        tell_feed(state, "ended")
 
 
 def _stop(signum, _frame):

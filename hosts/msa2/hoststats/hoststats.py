@@ -2,9 +2,15 @@
 """hoststats — msa2's own vitals + job board as a stable JSON snapshot (hub dashboard).
 
 Stdlib only (the omada-stats / games-control house style). The output file IS the
-contract (schema `hoststats/v8`): /var/lib/hoststats/latest.json, refreshed by a
+contract (schema `hoststats/v9`): /var/lib/hoststats/latest.json, refreshed by a
 ~5 s timer and bind-mounted read-only into the hub pod — the same file-contract
 pattern as /var/lib/omada-stats/latest.json (no mesh hop, no bearer plumbing).
+
+v9 (2026-11-15) adds `press`: the rebuilt press's own entry — where it stands, the part in
+flight, and each part's answer to "would you start now" — relayed whole from the file its
+parts write ([[press-on-its-timer]], hosts/msa2/press/feed.py). A page that draws the
+press's menu reads a capture from before it as an entry that was not read, which is what
+the missing key is; the version says why.
 
 v8 (2026-10-06) drops `kestra_jobs`: kestra-stats writes contract lanes now, a run past
 the page's bar for load and one that has just ended, and they join `jobs`
@@ -94,7 +100,7 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 
-SCHEMA = "hoststats/v8"
+SCHEMA = "hoststats/v9"
 # How long the heavy lane's answer stays good. Disk and pool numbers move on the
 # scale of backups and downloads, not seconds — and the expensive probes (the kopia
 # box's 2 s timeout when it sleeps, a frozen tank's 2 s child) must not ride a 5 s
@@ -233,6 +239,16 @@ NETLAT = "/var/lib/netlat/latest.json"
 # NVMe — none of the frozen-NFS discipline the /tank reads need.
 DEPLOY_STATE = "/var/lib/manamesh/state"
 UPDATE_PRESS_STATE = "/var/lib/manamesh-update/state.json"
+# The rebuilt press's entry on this feed (hosts/msa2/press/feed.py, schema press-feed/v1),
+# by the path the press's own module declares (hosts/msa2/press.nix `feedFile`), baked into
+# the wrapper: a name that lives in the nix and in the collector is resolved there, once.
+# Empty on a host with no press, which this collector reports as no entry at all.
+PRESS_FEED = os.environ.get("MANAMESH_PRESS_FEED", "")
+PRESS_FEED_SCHEMA = "press-feed/v1"
+# The press's reporter writes the entry anew every thirty minutes, whatever happened
+# (hosts/msa2/press.nix, `manamesh-press-report.timer`); an entry older than that and a
+# half is one its writers have left behind.
+PRESS_FEED_STALE_S = 45 * 60
 # Per-job last-success stamps, touched by the kopia-backup-<svc> units on a clean
 # window (hosts/msa2/backups.nix; mtime IS the record, and survives reboots the way
 # ExecMainExitTimestamp does not). The job list arrives baked into the wrapper from
@@ -2082,6 +2098,38 @@ def update_press_state() -> dict | None:
              "acts", "ended")}
 
 
+def press_feed(degraded: list[str]) -> dict | None:
+    """The rebuilt press's own entry: where it stands, the part in flight or the last that
+    ended, and each part's answer ([[press-on-its-timer]]; ADR-0102's amendment of
+    2026-11-15). Relayed WHOLE and never re-judged: the parts write what the wall's menu
+    shows, and neither this relay nor the page keeps a copy of their rules.
+
+    An entry that could not be read is None AND a line in `degraded` — the menu and
+    tools/estate-sync.sh both read a missing entry as "not read", never as "no press
+    running", and the line says why. A stale one is still relayed, with a line: its
+    `written` says how old it is, and the press's row on Gatus is what pages for a writer
+    that stopped.
+    """
+    if not PRESS_FEED:
+        return None
+    try:
+        age = time.time() - os.stat(PRESS_FEED).st_mtime
+        with open(PRESS_FEED) as fh:
+            data = json.load(fh)
+    except OSError as exc:
+        degraded.append(f"press entry not read ({exc.strerror or exc})")
+        return None
+    except ValueError:
+        degraded.append("press entry unparseable")
+        return None
+    if not isinstance(data, dict) or data.get("schema") != PRESS_FEED_SCHEMA:
+        degraded.append(f"press entry is not a {PRESS_FEED_SCHEMA}")
+        return None
+    if age > PRESS_FEED_STALE_S:
+        degraded.append("press entry stale (its reporter dead?)")
+    return data
+
+
 def backup_stamps(degraded: list[str]) -> dict | None:
     """Last-success epoch per backup job from the stamp files; null = no stamp yet.
 
@@ -2470,6 +2518,7 @@ def snapshot(output: str | None = None) -> dict:
         "netlat": netlat(degraded),
         "deploy": deploy_state(),
         "update_press": update_press_state(),
+        "press": press_feed(degraded),
         # ADR-0081's generic lane path. The speech portal produces here
         # ([[gpu-work-on-the-wall]]); a vendor's status page ([[netbird-status-on-wall]]),
         # Kestra's runs ([[timers-kestra-finished-work]]) and the 3D printers' prints

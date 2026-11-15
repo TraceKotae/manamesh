@@ -7,7 +7,9 @@ boxes the estate has now ([ADR-0102](../../../docs/adr/0102-the-press-in-three-p
 and this folder is its home. So far it holds part 1 without what an update moves: a run,
 on its schedule or started by hand, that builds all six boxes' systems on msa2, reads what
 each of the other five would build and fetch itself, fetches what msa2 lacked of that, and
-keeps a record of it all — and a Gatus row that says when a run left no prepared update.
+keeps a record of it all — a Gatus row that says when a run left no prepared update, and
+the press's entry on the hub's feed, which says where the press stands and whether each
+part would start.
 
 **No press runs until all three parts are built** (Daniel, 2026-11-10). The old press is
 [`../update-press/`](../update-press/) with its unit `manamesh-update`; it cannot land
@@ -17,7 +19,7 @@ forgebee or wallbee and is not to be pressed. It shares nothing with what is her
 
 | Part | What it does | State |
 |---|---|---|
-| 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | builds every box's system from its repo's `main` and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule and by hand, with a Gatus row of its own ([[press-on-its-timer]]). Still to come: the wall's menu (that task's second session) and its band and chip ([[press-on-the-wall]]; designed in ADR-0102's amendment of 2026-11-15), and what moves ([[press-one-revision-per-input]], [[press-download-and-build]]) |
+| 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | builds every box's system from its repo's `main` and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule and by hand, with a Gatus row of its own and the press's entry on the hub's feed ([[press-on-its-timer]]). Still to come: the wall's menu, which draws that entry and starts a run (that task's second session), and its band and chip ([[press-on-the-wall]]; designed in ADR-0102's amendment of 2026-11-15), and what moves ([[press-one-revision-per-input]], [[press-download-and-build]]) |
 | 2 · Stage | the prepared update is merged and every box stages it | not built ([[press-stage]]) |
 | 3 · Back up and reboot | every box is backed up and rebooted onto it, in order | not built ([[press-backup-and-reboot]]) |
 
@@ -27,7 +29,8 @@ forgebee or wallbee and is not to be pressed. It shares nothing with what is her
     journalctl -u manamesh-press-prepare -f       # what it is doing
 
 Its timer starts it on its schedule («The schedule», below), and a hand may at any time.
-The wall does not know it yet. A run:
+The hub's feed carries where it stands («The entry on the hub's feed», below); the wall's
+menu, which draws that entry and starts a run, is not built yet. A run:
 
 1. **reads each repo's `main`** into a bare copy of its own on msa2, with a token that
    cannot write. A forge that does not answer is waited for, 16 tries 30 seconds apart —
@@ -39,7 +42,8 @@ The wall does not know it yet. A run:
    what msa2's store lacked of it and keeps the list from the weekly cleanup
    («Each box's own view», below);
 4. **writes its record** after every step, and at the end deletes the runs older than
-   seven days.
+   seven days;
+5. **writes the press's entry on the hub's feed** when it starts and when it ends.
 
 It touches no other box and writes to no repo: its four tokens are `read_repository`
 deploy tokens, and each of the two minted for it was proven to be refused a push.
@@ -66,6 +70,9 @@ seconds: a run with nothing to build and nothing to fetch took 12 s on 2026-11-1
       runs/<run>/logs/<box>.view.log  what nix said while the box's view was read
       repos/<repo>.git                msa2's bare copy of that repo
       status.json                     where part 1 stands, in one file («Where part 1 stands»)
+      feed.json                       the press's entry on the hub's feed («The entry on the hub's feed»)
+      lock                            the press's one lock: held by the part that runs
+      feed.lock                       held for the instant the entry is written
 
 A run is named by its start in UTC, `20261115T064500Z`, since a day can hold several.
 
@@ -105,7 +112,8 @@ How a run ends is the record's `outcome`:
 | `died` | it ended without a word: killed, or msa2 went down under it. The **next** start writes this, when it finds the record still `running` | — |
 | `running` | it is running now — or it died and no run has started since | — |
 
-A start while a run is in flight is refused by name, writes nothing and ends clean.
+A start while a part is running is refused by name, writes nothing and ends clean. Its
+words are the ones the entry on the hub's feed shows beforehand: `part 1 is running`.
 
 ## Where part 1 stands
 
@@ -131,6 +139,51 @@ answers it, `alive()` in [`prepare.py`](prepare.py), and a reader uses that answ
 A record that cannot be read is in the file as `unread`, with the reason, and counts as the
 newest run and as one that ended: a run nobody could look at is never passed over for the
 one before it.
+
+## The entry on the hub's feed
+
+`/var/lib/manamesh-press/feed.json` is what the hub is told of the press: msa2's hoststats
+relays it whole as `press` on the hub's feed, the wall's menu will draw it, and nothing
+that reads it judges it — what a row of the menu says is written here, by the press
+([`feed.py`](feed.py); ADR-0102's amendment of 2026-11-15 on what the wall shows).
+
+    curl -s https://hub.manamesh.org/api/host | jq .press      # from a station: what the hub has
+    jq . /var/lib/manamesh-press/feed.json                     # on msa2: what the press wrote
+    press-feed --state /var/lib/manamesh-press --answer 1      # on msa2: would part 1 start now?
+    press-feed --state /var/lib/manamesh-press --write         # on msa2: write the entry anew
+
+| In the entry | What it holds |
+|---|---|
+| `stands` | where the press stands between the parts. `prepared` is the newest prepared update: its run, and when it was made. `staged`, `live` and `hold` are `null` and `main` is `open` until the parts that write them are built |
+| `run` | the part in flight, or the last that ended: which part, its run, its start, its end, how it ended and why. A run whose record still says `running` while nothing holds the press's lock is told as `died`, at once |
+| `parts` | one answer per part, in order: `live`, whether it would start now; `why`, the reason when it would not; `does`, what the part does; `acts_on`, what a start would act on; `last`, when it last ran and how that ended |
+| `unread` | `null`, or why part 1's status could not be read: `stands` and `run` are then empty because nothing was read, never because nothing is prepared |
+| `written` | when the entry was written |
+
+- **Each part's answer is the check its start runs.** Part 1 starts whenever no part is
+  running (Daniel, 2026-11-15), so its answer is the press's lock, `lock` in the state
+  folder: the kernel's, held by a run for as long as its process lives and gone with it
+  however it ends. A run that died therefore holds nothing, and the lock, not a record,
+  says whether a part is running. Parts 2 and 3 answer `not built yet`.
+- **Asking keeps nothing.** `press-feed --answer` and every writer of the entry ask the
+  lock with a shared hold of an instant, and a start tries for a second before it says a
+  part is running, so a question asked in the instant of a start never turns it away.
+- **Three writers, and every write is made from what is true then.** A run writes the
+  entry when it starts and when it ends. The row's reporter writes it at every pass:
+  after every ending of the run's unit, however it ended, and every thirty minutes. Each
+  takes `feed.lock` first and reads the status and the press's lock only then, so a run
+  that starts between another writer's read and its write is never painted over.
+- **A run that was killed writes no ending.** Its entry says `part 1 is running` until the
+  reporter's pass, which the unit starts as it ends: seconds. After a power cut the unit
+  ends nothing, and the entry is put right at the reporter's first pass once msa2 is back,
+  at most thirty minutes later. A start is not held up meanwhile: it asks the lock.
+- **An entry that could not be written** is said in the journal by the run that could not
+  write it, which goes on, and turns part 1's row red at the reporter's next pass («The
+  row»). hoststats says an entry it could not read, and one older than 45 minutes, in the
+  feed's `degraded`, and relays `press` as `null` for the first.
+- **What is not in it yet:** the walk of a part's stations, which the wall's band draws
+  ([[press-on-the-wall]]); and what a prepared update moves — part 1 builds each repo's
+  `main` as it stands until it decides what moves ([[press-one-revision-per-input]]).
 
 ## The schedule
 
@@ -173,7 +226,7 @@ every run and every thirty minutes ([`report.py`](report.py)).
     journalctl -u manamesh-press-report -n 5      # on msa2: what it pushed, and why
     systemctl start manamesh-press-report         # on msa2: push now
 
-It is red for one of four things, and its error says which:
+It is red for one of five things, and its error says which:
 
 | The error begins | What happened | What turns it green |
 |---|---|---|
@@ -181,6 +234,7 @@ It is red for one of four things, and its error says which:
 | `run <id> ended without a word` | the status says `running` and that run's process is gone: it was killed, or msa2 went down under it | the next run, which records the dead one as `died` |
 | `no run started at its time` | the schedule's first time after the newest run ended has passed by more than an hour, and no run has started since | a run: the timer's next, or one by hand |
 | `the press's status …` or `the schedule … was not read` | the reporter could not read the file or the schedule; it never pushes that as fine | whatever the words name |
+| `the press's entry on the hub's feed was not written` | the reporter could not write `feed.json`, so the wall's menu shows an older picture; the error it met follows, and stands beside any of the faults above | the next pass that writes it |
 
 - **Nothing on the estate is broken by a red here.** No box takes part 1's work until a
   later part is started, and that part takes the newest run that is prepared. The row
@@ -344,7 +398,10 @@ it is a plain encrypt ([`.sops.yaml`](../../../.sops.yaml)).
 
 The program's suite ([`test_prepare.py`](test_prepare.py)) fires every ending above once,
 with real git and a stand-in for `nix`. It runs where msa2's system is built, so a broken
-ending fails the forge's gate.
+ending fails the forge's gate. The entry's suite ([`test_feed.py`](test_feed.py)) runs
+there too: the press's lock held and free, a question asked in the instant of a start,
+each part's answer, and every picture the entry can hold — at rest, in flight, a run that
+died, a status and a lock that could not be read, a writer that had to wait.
 
 On msa2 a drill is the program itself, handed a doctored copy of its roster with a state
 folder of its own, so nothing it does lands among the real runs. The roster the unit
