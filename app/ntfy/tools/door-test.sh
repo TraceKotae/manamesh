@@ -177,7 +177,7 @@ door_of() { # <address> <whose> -> its path, which must be one of the config's p
   case " $doors " in *" $path "*) ;; *) fail "$2 publishes pages to $path, which is no page door ($doors): its pages would be answered 413 — add the address to pageDoors in app/ntfy/container.nix" ;; esac
   printf '%s' "$path"
 }
-press=$(door_of "$pressTopic" "the press (hosts/msa2/update-press.nix, NTFY_TOPIC)")
+press=$(door_of "$pressTopic" "the press (hosts/msa2/press/roster.nix, pages)")
 expect 200 2000 "${press#/}" "the press: plain text to $press" --data-binary @"$d/b2000" "$FRONT$press"
 
 watch_url=$(printf '%s' "$piWatchScript" | grep -o -E 'https://ntfy\.manamesh\.org[A-Za-z0-9/_-]*' | sort -u)

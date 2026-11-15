@@ -732,7 +732,7 @@ setTimeout(() => {
   // or its plain 501. Then the menu is closed. Each step is logged as the page drew it.
   const chip = document.querySelector('.chip[data-key="update"]');
   const row = (n) => document.querySelector(`#press-sheet .pmrow[data-part="${n}"]`);
-  const log = (when) => out.menuTaps.push({ when, chip: chipState(), menu: menuState() });
+  const log = (when) => out.menuTaps.push({ when, nowMs: Date.now(), chip: chipState(), menu: menuState() });
   out.menuTaps = [];
   log("resting");
   chip.click();
@@ -1415,6 +1415,18 @@ def assert_menu_opens(steps, r, want):
     r.check("menu: row 1 says when it last ran and how that ended",
             (want["last"] in one.get("last", "")) if want["last"] else one.get("last") == "",
             repr(one.get("last")))
+    # The times, on the wall's clock, in a browser set fourteen hours away from it (MENU_TZ).
+    entry, now_ms = want.get("_entry") or {}, opened.get("nowMs")
+    prepared = (entry.get("stands") or {}).get("prepared")
+    if prepared and not entry.get("unread"):
+        said = f"the update prepared {wall_when(prepared['at'], now_ms)}"
+        r.check("menu: the prepared update's time is the wall's, not the browser's",
+                opened["menu"].get("sub") == said, f"{opened['menu'].get('sub')!r}, want {said!r}")
+    last = ((entry.get("parts") or [{}])[0] or {}).get("last")
+    if last:
+        said = f"last ran {wall_when(last['at'], now_ms)} · {last['outcome']}"
+        r.check("menu: ...and so is the time row 1 last ran", one.get("last") == said,
+                f"{one.get('last')!r}, want {said!r}")
     if "pressmenuabsent" != want.get("_name"):
         for part in (2, 3):
             row = _row(opened, part)
@@ -1430,7 +1442,7 @@ def assert_menu_opens(steps, r, want):
 
 
 def assert_menu(m, r, name):
-    want = dict(MENU[name], _name=name)
+    want = dict(MENU[name], _name=name, _entry=m.get("_press"))
     steps = _menu_steps(m, r, "menu")
     if steps is None:
         return
@@ -1487,6 +1499,32 @@ def assert_menu_idle(m, r, name):
 
 
 MENU_ASSERT = {"menu": assert_menu, "menulapse": assert_menu_lapse, "menuidle": assert_menu_idle}
+# ⭐ The menu's passes run in a browser whose own zone is NOT the wall's. The page shows every
+# time on the wall's clock (`TZ` in app.js) because the wall's box runs in UTC; a time that
+# asked the browser instead reads right on a workstation in Berlin, where this tool is run,
+# and wrong on the wall — which is how the menu's first cut showed its times an hour early
+# there (2026-11-15). Kiritimati is fourteen hours ahead of UTC: the hour is always another,
+# and for half of every day so is the date.
+MENU_TZ = "Pacific/Kiritimati"
+WALL_TZ = "Europe/Berlin"
+
+
+def wall_when(iso, now_ms):
+    """A moment as the page's `pressWhen` must say it: on the wall's clock, whatever the
+    browser's own zone is."""
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo(WALL_TZ)
+    then = datetime.strptime(iso, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone(tz)
+    days = (datetime.fromtimestamp(now_ms / 1000, tz).date() - then.date()).days
+    hm = then.strftime("%H:%M")
+    if days == 0:
+        return f"today {hm}"
+    if days == 1:
+        return f"yesterday {hm}"
+    if 1 < days < 7:
+        return f"{then.strftime('%a').lower()} {hm}"
+    return f"{then.day} {then.strftime('%b').lower()} {hm}"
 # How long the page must run for a menu pass that waits on the menu's own clocks.
 MENU_BUDGET_MS = {"menulapse": 16000, "menuidle": 42000}
 
@@ -3071,7 +3109,7 @@ def find_chromium(explicit: str | None) -> str:
 
 
 def render(chromium: str, url: str, motion: bool = False, profile: str | None = None,
-           budget_ms: int = 12000) -> dict:
+           budget_ms: int = 12000, tz: str | None = None) -> dict:
     """Load the page and read the probe's answer back out of the serialized DOM.
 
     ⭐ REDUCED MOTION IS FORCED, and it is not a convenience — it is what makes a
@@ -3103,7 +3141,9 @@ def render(chromium: str, url: str, motion: bool = False, profile: str | None = 
     if profile:
         argv.append(f"--user-data-dir={profile}")
     argv += ["--window-size=1920,1080", f"--virtual-time-budget={budget_ms}", "--dump-dom", url]
-    run = subprocess.run(argv, capture_output=True, text=True, timeout=180)
+    # `tz` is the BROWSER'S own zone for this pass (MENU_TZ says why a pass sets one).
+    run = subprocess.run(argv, capture_output=True, text=True, timeout=180,
+                         env=dict(os.environ, TZ=tz) if tz else None)
     m = re.search(r"CHECK (\{.*\})", run.stdout, re.S)
     if not m:
         # A browser that never STARTED reports the same silence as a page that threw, and
@@ -3146,10 +3186,13 @@ def measure_scenario(name, fixtures_dir, chromium, want_tap=False, motion=False)
             query.append(f"wait={wait}")
         url = f"http://127.0.0.1:{port}/_check.html" + ("?" + "&".join(query) if query else "")
         budget = wait + 4000 if wait else MENU_BUDGET_MS.get(want_tap)
-        m = render(chromium, url, motion=motion, **({"budget_ms": budget} if budget else {}))
+        m = render(chromium, url, motion=motion, tz=MENU_TZ if want_tap in MENU_ASSERT else None,
+                   **({"budget_ms": budget} if budget else {}))
         # What the page asked the hub to start, as the harness logged it: the page's own word
         # that it "asked" is not the evidence.
         m["_starts"] = list(srv.RequestHandlerClass.starts)
+        # The entry the page was fed, for the passes that hold what it shows against it.
+        m["_press"] = (fixtures.get("host") or {}).get("press")
         return m
     finally:
         srv.shutdown()

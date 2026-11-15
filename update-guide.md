@@ -1,8 +1,29 @@
 # Applying Updates
 
-**Posture (since 2026-08-18, live since the first full press that evening):** the
-estate updates by **the press** — `manamesh-update.service` on msa2, fired by the hub
-wall button (a timer waits on [[boot-counting]]). One press resolves `nix flake
+**Where the press stands (2026-11-15).** The estate updates by **the press**, and the press
+is being built again in three parts
+([ADR-0102](docs/adr/0102-the-press-in-three-parts.md);
+[`hosts/msa2/press/README.md`](hosts/msa2/press/README.md) says what is built and how to
+run and read it). **The old press can no longer run:** its two units,
+`manamesh-update` and `manamesh-update-resume`, and its command left msa2 on 2026-11-15
+([[pi-consolidation]] #35), and the wall's update chip opens the rebuilt press's menu
+instead of starting it. So nothing moves the estate's inputs until parts 2 and 3 of the
+rebuilt press exist — Daniel's rule for the meantime is two paragraphs down. What runs
+today is part 1: daily at 06:45 UTC, by hand, and from the first row of that menu, it
+builds every box's system on msa2 and moves nothing.
+
+**This guide still describes the old press throughout,** and it is two things. Its
+**rules** — what an update moves, and what it holds back and why — are live: they are the
+file the pin lint reads and part 1 will import unchanged
+(`hosts/msa2/update-press/update-press.py`, until [[press-rules-own-file]]), so the
+sections on GitLab, the recipes, the kernels and the coverage checklist say what the next
+press will move. Its **run** — «During a press», at the end, with everything under it —
+describes units that no longer exist: it is kept as the record parts 2 and 3 are built
+from, says so at its head, and is rewritten with them.
+
+**The old press, as it ran from 2026-08-18 to its last run on 2026-11-09:**
+`manamesh-update.service` on msa2, fired by the hub's wall button (its timer waited on
+[[boot-counting]] and never came). One press resolves `nix flake
 update` across manamesh and nixci — every input in both, since 2026-09-02; the Pi repos left the
 press on 2026-11-13 (the two-repo section below) — plus the **path-ruled picker** (below) over the
 declared `pullImage` recipes, into one MR per repo that moved; gates them, sha-merges
@@ -40,7 +61,9 @@ daily at 06:45 UTC — one schedule line, changed in a merge — and a Gatus row
 `services_press-prepare`, says when a run left no prepared update. What the rebuilt press is,
 what of it is built and how to run and read it is
 [`hosts/msa2/press/README.md`](hosts/msa2/press/README.md). It moves nothing yet.
-Everything below describes the press as it stands today.
+Since the same day its first row on the wall's menu starts a run, and the old press's units
+are gone. Everything below describes the old press: its rules, which are still the rules,
+and its run, which no longer exists.
 
 **Moved by hand, each by decision** — the list CLAUDE.md points at:
 
@@ -1174,6 +1197,13 @@ working tree: `ci/declared-pin-lint.py` and `tools/estate-graph.py` walk every d
 and a local `.claude/worktrees/` checkout trips both.
 
 ## During a press — reading the board (measured 2026-08-20/21, Daniel's option-4 call)
+
+> **The old press's run — no unit runs it since 2026-11-15.** Everything from here to the
+> end of this guide is how a run of `manamesh-update` was read, recovered and drilled. Its
+> units and its command are gone ([[pi-consolidation]] #35), so none of it can be done
+> today. It is kept as what parts 2 and 3 of the rebuilt press are built from
+> ([[press-stage]], [[press-backup-and-reboot]]) — the waits and what each one read, the
+> quarantine cleared by hand, the drills — and is rewritten with them.
 
 **Point 0 reads what a person used to read before the button** (Daniel, 2026-11-06,
 [[press-preflight-reads]]). `6-gatus` waits 30 minutes for *every* row to be green, whatever made

@@ -1510,6 +1510,44 @@ is "estate-sync: a forge that does not answer" "$(sync | grep -c '^OK')$(sync | 
 git -C "$W/repo" remote set-url origin "$W/origin.git"
 is "estate-sync: and in sync again once everything answers" "$(sync | cut -c1-18)" "OK: estate in sync"
 
+# ---- …and the press, by its own entry on the feed: what changes the estate holds a landing, -----
+# ---- part 1 does not, and an entry that was not read is never "no press" ------------------------
+knob press part1
+is "estate-sync: part 1 of the press in flight is no change in flight" "$(sync | cut -c1-18)" "OK: estate in sync"
+knob press part2
+is "estate-sync: part 2 in flight is the change in flight" "$(sync | grep -c '^OK')$(sync | grep -c "^WARN: the press's part 2 is running")" 01
+knob press part3
+is "estate-sync: part 3 in flight is the change in flight" "$(sync | grep -c '^OK')$(sync | grep -c "^WARN: the press's part 3 is running")" 01
+knob press closed
+is "estate-sync: a main the press has closed" "$(sync | grep -c '^OK')$(sync | grep -c '^WARN: main is closed by the press')" 01
+knob press held
+is "estate-sync: a press that is held says where and why" "$(sync | grep -c '^OK')$(sync | grep -c '^WARN: the press is held at kopia: kopia fell back')" 01
+knob press absent
+is "estate-sync: a feed with no entry of the press is unread, never no press" "$(sync | grep -c '^OK')$(sync | grep -c "^UNKNOWN: the hub's feed carries no entry of the press")" 01
+knob press other
+is "estate-sync: an entry that is not the press's is unread" "$(sync | grep -c '^OK')$(sync | grep -c "^UNKNOWN: the press's entry on the feed is not a press-feed/v1")" 01
+knob press unread
+is "estate-sync: an entry that could not read its status says so" "$(sync | grep -c '^OK')$(sync | grep -c '^UNKNOWN: the press could not read its own status — the status was not read')" 01
+knob press ajar
+is "estate-sync: a word for main this tool does not know is unread" "$(sync | grep -c '^OK')$(sync | grep -c "^UNKNOWN: the press's entry says main is 'ajar'")" 01
+knob press part9
+is "estate-sync: a part the press does not have is unread" "$(sync | grep -c '^OK')$(sync | grep -c "^UNKNOWN: the press's entry names a part '9' in flight")" 01
+knob press ''
+is "estate-sync: and the press at rest holds nothing" "$(sync)" "OK: estate in sync — main = deploy = applied on msa2/nas/kopia ($(git -C "$W/origin.git" rev-parse --short=7 refs/heads/main)); main is open and no part of the press is changing the estate"
+
+# ---- …and merge-watch holds a landing behind a main the press has closed -------------------------
+world
+change feature docs/a.md
+knob press closed
+ENVV=(MW_HOLD_S=1)
+run land feature --title t
+check "main closed by the press: held, nothing merged" 3 "HELD: the estate is not in sync" "WARN: main is closed by the press"
+is "  …no merge call" "$(calls 'PUT .*/merge$')" 0
+knob press part1
+ENVV=()
+run land feature --title t
+check "  …and a run of part 1 holds nothing: the same landing goes through" 0 "LANDED: !"
+
 # ---- the quiet hours of the estate's own module, held to what the boxes evaluate to -----------
 # The worlds above prove the tool reads the hours off a module. This one carries the module the
 # estate runs, so a change to it that the tool can no longer read is red here, and in the gate —

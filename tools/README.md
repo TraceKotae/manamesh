@@ -171,15 +171,24 @@ its `OK` line.
 
 - **Answers:** one `OK: estate in sync — …` line; or `WARN:` lines — `main` ≠ `deploy`
   (the gate is pending or red), a host still converging, staged (a reboot owed) or
-  quarantined (a landing rolled back), a press running; or `UNKNOWN:`
+  quarantined (a landing rolled back), and of the press: its part 2 or 3 running, a
+  `main` it has closed, a box it is held at; or `UNKNOWN:`
   lines — the forge or the hub could not be read, the hub answered with something that
-  is not the feed, `jq` is missing, or a host has no live deploy state, no applied
-  commit, or no row at all. **UNKNOWN is not OK.** It always exits 0: the verdict is the
-  printed line.
+  is not the feed, `jq` is missing, a host has no live deploy state, no applied
+  commit, or no row at all, or the press's entry is missing from the feed, says it could
+  not read its own status, or says something this tool does not know. **UNKNOWN is not
+  OK.** It always exits 0: the verdict is the printed line.
+- **The press is read from its own entry** on the feed, `press`
+  ([`hosts/msa2/press/`](../hosts/msa2/press/README.md), «The entry on the hub's feed»). A
+  run of part 1 is no change in flight — it builds on msa2 and touches no box and no
+  repo — so it holds no landing. An entry that is missing is never "no press": while it
+  is, `merge-watch.sh` waits and then answers `HELD`, and the landing that repairs the
+  entry goes out with `--anyway`.
 - **Reads:** the forge's `main` and `deploy` tips (`git ls-remote origin`) and the hub's
   `https://hub.manamesh.org/api/host`.
 - **Runs in the gate:** `merge-watch-selftest` reads it on doctored feeds and with the
-  forge and the hub unreachable — each `UNKNOWN` above but a missing `jq` is fired once.
+  forge and the hub unreachable — each `WARN` of the press and each `UNKNOWN` above but
+  a missing `jq` is fired once, and a landing is held behind a `main` the press closed.
 - **Cannot see:** the Pis. They land from their own repos through the Pi lane
   (ADR-0078); their facts are at the hub's `/api/host.pis`.
 

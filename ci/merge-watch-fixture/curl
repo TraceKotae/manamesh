@@ -92,9 +92,35 @@ feed() {
         fi
     done
     [ -z "$(knob busy)" ] || apply=activating
+    # The press's own entry (hosts/msa2/press/feed.py, press-feed/v1), at rest unless a knob
+    # says otherwise: `press` = absent | other | unread | closed | ajar | held | part<N>.
+    local press kind
+    kind=$(knob press)
+    press=$(jq -cn --arg stamp "$stamp" '{schema: "press-feed/v1", written: $stamp, unread: null,
+        stands: {prepared: {run: "20260101T064500Z", at: "2026-01-01T06:45:32Z"},
+                 staged: null, live: null, main: "open", hold: null},
+        run: {part: 1, id: "20260101T064500Z", started: "2026-01-01T06:45:00Z",
+              ended: "2026-01-01T06:45:32Z", outcome: "prepared", why: []},
+        parts: [{part: 1, live: true, why: null}, {part: 2, live: false, why: "not built yet"},
+                {part: 3, live: false, why: "not built yet"}]}')
+    case $kind in
+        '') ;;
+        absent) press=null ;;
+        other) press='{"schema":"press-status/v1","newest":null}' ;;
+        unread) press=$(jq -c '.unread = "the status was not read: no such file" | .run = null | .stands.prepared = null' <<<"$press") ;;
+        closed) press=$(jq -c '.stands.main = "closed" | .stands.staged = {run: "20260101T064500Z", at: "2026-01-01T19:31:00Z"}' <<<"$press") ;;
+        ajar) press=$(jq -c '.stands.main = "ajar"' <<<"$press") ;;
+        held) press=$(jq -c '.stands.hold = {box: "kopia", why: "kopia fell back to the system it ran before"}' <<<"$press") ;;
+        part[0-9])
+            press=$(jq -c --argjson n "${kind#part}" '.run = {part: $n, id: "20260101T120000Z",
+                started: "2026-01-01T12:00:00Z", ended: null, outcome: "running", why: []}' <<<"$press")
+            ;;
+        *) echo "curl stand-in: no press of the kind '$kind'" >&2 && exit 2 ;;
+    esac
     jq -cn --arg stamp "$stamp" --argjson deploy "$deploy" --argjson fleet "$fleet" --arg apply "$apply" \
-        '{schema: "hoststats/v6", collected_at: $stamp, host: "msa2", deploy: $deploy, fleet: $fleet,
-          units: {deploy_pull: "inactive", deploy_apply: $apply}, update_press: null}' | emit
+        --argjson press "$press" \
+        '{schema: "hoststats/v9", collected_at: $stamp, host: "msa2", deploy: $deploy, fleet: $fleet,
+          units: {deploy_pull: "inactive", deploy_apply: $apply}, press: $press}' | emit
 }
 
 gatus() { # gatus/<box>: ok | red:<error text> | red-old:<error text> | down — {tip} is deploy's tip, shortened

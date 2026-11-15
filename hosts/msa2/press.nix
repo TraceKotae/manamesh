@@ -13,7 +13,8 @@
 # with [[press-one-revision-per-input]] and [[press-download-and-build]]. How to start a run,
 # read its record, change its schedule and fire its sad paths: press/README.md.
 #
-# The old press (update-press.nix) is untouched and shares nothing with this file.
+# The old press's units are gone since 2026-11-15; update-press.nix keeps its rules' self-test and
+# the credentials parts 2 and 3 will use, and shares nothing with this file.
 #
 # Why this shape:
 #   * The roster (press/roster.nix) is the one list of the press's repos and boxes. The program
@@ -173,6 +174,15 @@ in
     readOnly = true;
     default = "${stateDir}/feed.json";
     description = "Where the press writes its entry on the hub's feed; read by the collector that relays it.";
+  };
+
+  # The ntfy address the press's parts write their pages to (press/roster.nix, `pages`), for
+  # checks.ntfy-door, which holds it to a door that takes a page. No part publishes there yet.
+  options.manamesh.press.pagesTopic = lib.mkOption {
+    type = lib.types.str;
+    readOnly = true;
+    default = roster.pages;
+    description = "The ntfy address the press's parts write their pages to.";
   };
 
   # What the wall's button is handed (update-control.nix): the command that asks a part for its

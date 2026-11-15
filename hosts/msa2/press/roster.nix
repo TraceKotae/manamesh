@@ -26,6 +26,14 @@
   # at the reporter's first push after 07:00.
   schedule.prepare = "*-*-* 06:45:00 UTC";
 
+  # WHERE THE PRESS'S PAGES GO — the ntfy address a part writes a verdict to that a person is to
+  # read on a phone. No part writes one yet: the old press did, to this address, until its units
+  # went on 2026-11-15, and parts 2 and 3 will (Daniel, 2026-11-15: the door stays). It is
+  # declared here so that checks.ntfy-door goes on holding the address to a door that takes a
+  # page (app/ntfy/container.nix, `pageDoors`): an address that takes only a poke would answer a
+  # part's first page with 413 and nothing would be red.
+  pages = "https://ntfy.manamesh.org/manamesh-update";
+
   # The repos part 1 reads, each at `main`: the branch a merge lands on, and the one part 2 will
   # put its own commit on. (msa2, nas and kopia deploy from `deploy`, which the forge's gate
   # moves to `main` after every green pipeline.)

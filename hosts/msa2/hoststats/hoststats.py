@@ -44,7 +44,7 @@ What the hub's "msa2 job board" card renders from this:
   * vitals: cpu%, load, ram, swap, temperature, uptime, root + tank usage
   * the /tank NFS canary — a frozen NAS mount is ITS OWN signal here, not mystery
     load (a nas reboot freezes NC/Matrix/GitLab/Craig; stat-with-timeout catches it)
-  * "running now": the deploy loop, the update press and the other watched units
+  * "running now": the deploy loop and the other watched units
     (`units`), omada-stats age
   * the FULL systemd timer inventory, each row with its unit's last run — mid-run, or
     ended and how, and how long it took (the page curates what counts as load, so
@@ -263,8 +263,6 @@ WATCHED_UNITS = {
     "deploy_apply": "manamesh-deploy-apply.service",
     "nixcache_build": "nixcache-build.service",
     "omada_stats": "omada-stats.service",
-    "update_press": "manamesh-update.service",
-    "update_press_resume": "manamesh-update-resume.service",
 }
 
 
@@ -2078,11 +2076,13 @@ def deploy_state() -> dict:
 
 
 def update_press_state() -> dict | None:
-    """The one-press update run's own narration ([[update-one-press]] — visibility is
-    part of the delivery): which point the run is at / died at, its verdict, the MR.
-    The unit writes /var/lib/manamesh-update/state.json atomically; None = no run has
-    ever happened on this generation, which the wall shows as exactly that. The unit's
-    LIVENESS is the `update_press` row in WATCHED_UNITS; this is the sequence position.
+    """The OLD press's last record ([[update-one-press]]): which point its last run ended at,
+    its verdict, and when. Its units went on 2026-11-15 ([[pi-consolidation]] #35), so
+    nothing writes /var/lib/manamesh-update/state.json any more and no unit of it is watched:
+    this relays a record that no longer moves, for the wall's update chip — the days since
+    the estate last updated — until the rebuilt press writes that itself
+    ([[press-on-the-wall]]). None = the file is not there. The rebuilt press's own entry is
+    `press`, below.
     """
     try:
         with open(UPDATE_PRESS_STATE) as fh:

@@ -21,8 +21,10 @@
 # THE ENUMERATION LIVES HERE NOW. It was hosts/msa2/update-press.nix's, built for 5.2 —
 # but the press is one caller of three, not the owner. Moved rather than copied: two
 # independent enumerators that must agree is the shape of a bug the estate has already
-# had twice (backups.nix's serviceUnitsFor header tells that story). update-press.nix
-# reads `config.manamesh.stopPods.units` and bakes the same string it always did.
+# had twice (backups.nix's serviceUnitsFor header tells that story). The old press read
+# `config.manamesh.stopPods.units` until its units went on 2026-11-15 ([[pi-consolidation]]
+# #35); the callers left are the estate's shutdown and a hand, and part 3 of the rebuilt
+# press will be the next ([[press-backup-and-reboot]]).
 #
 # ⚠ NOT A SECOND COPY OF THE LEASH. `systemctl stop` already waits out each unit's own
 # `TimeoutStopSec`, which modules/service-pod.nix derives from the same expression as the

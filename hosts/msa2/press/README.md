@@ -11,9 +11,12 @@ keeps a record of it all — a Gatus row that says when a run left no prepared u
 press's entry on the hub's feed, which says where the press stands and whether each part
 would start, and the wall's menu, which draws that entry and starts a run.
 
-**No press runs until all three parts are built** (Daniel, 2026-11-10). The old press is
-[`../update-press/`](../update-press/) with its unit `manamesh-update`; it cannot land
-forgebee or wallbee and is not to be pressed. It shares nothing with what is here.
+**No press runs until all three parts are built** (Daniel, 2026-11-10). The old press could
+not land forgebee or wallbee, and since 2026-11-15 it cannot run at all: its units and its
+command are gone from msa2 ([`../update-press.nix`](../update-press.nix) says what is
+left and why). Its file, [`../update-press/`](../update-press/), stays as the home of the
+rules that decide what an update moves, until part 1 takes them into a file of their own
+([[press-rules-own-file]]). It shares nothing else with what is here.
 
 ## What is built
 

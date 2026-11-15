@@ -1,10 +1,11 @@
 # Runbook: the reboot round (activating ADR-0021-staged generations)
 
-> Since 2026-08-18 ([[update-one-press]] MR 2), a **press landing** runs this round
-> itself: stage-only marker → backups → reboot waves nas → kopia → msa2 (`update-press.py`
-> points 5.x, watched from the state file / ntfy). This runbook remains the manual
-> procedure for NON-press staged changes and for attended recovery when a run reds
-> mid-ladder.
+> From 2026-08-18 to its last run on 2026-11-09 ([[update-one-press]] MR 2) a **press
+> landing** ran this round itself: stage-only marker → backups → reboot waves nas → kopia →
+> msa2 (`update-press.py` points 5.x). The old press's units are gone since 2026-11-15, and
+> part 3 of the rebuilt press, which will run the round again for all six boxes, is not
+> built ([[press-backup-and-reboot]], ADR-0102). Until it is, this runbook is the one way
+> a staged generation is activated.
 
 A **t2 kernel-triad bump** (flake.lock: kernel / initrd / kernel-modules) does not live-switch:
 the deploy loop stages it with `nixos-rebuild boot` and waits for an **orchestrated reboot**

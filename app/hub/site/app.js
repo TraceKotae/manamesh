@@ -2651,17 +2651,23 @@ let pressSaid = null;             // a tap's answer, on its row: { part, state, 
 let pressTouched = 0;
 
 // A moment as the wall says it: `today 07:45`, `yesterday 20:31`, `mon 07:45`, `9 nov 00:27`.
+// ⭐ ON THE WALL'S CLOCK (`TZ`), like every other time on this page, and never the browser's.
+// The wall's own box runs in UTC: the first cut of this asked the browser for its local time,
+// which read right on every desk and an hour early on the wall — and a day early there for
+// the hour after midnight (read on the wall itself, 2026-11-15, [[pi-consolidation]] #35).
+// `check.py` runs the menu in a browser set to a zone far from the wall's for that reason.
 function pressWhen(iso, nowMs) {
   const t = Date.parse(iso);
   if (!Number.isFinite(t)) return "?";
-  const d = new Date(t), n = new Date(nowMs);
-  const hm = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  const day0 = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const days = Math.round((day0(n) - day0(d)) / 86400000);
+  const hm = fmtT(t / 1000);
+  // Which calendar day a moment falls on, on the wall's clock, as a count of days.
+  const day = (ms) => Date.parse(`${wallDay(ms / 1000)}T00:00:00Z`) / 86400000;
+  const days = Math.round(day(nowMs) - day(t));
   if (days === 0) return `today ${hm}`;
   if (days === 1) return `yesterday ${hm}`;
-  if (days > 1 && days < 7) return `${d.toLocaleDateString("en-GB", { weekday: "short" }).toLowerCase()} ${hm}`;
-  return `${d.getDate()} ${d.toLocaleDateString("en-GB", { month: "short" }).toLowerCase()} ${hm}`;
+  const word = (opts) => new Date(t).toLocaleDateString("en-GB", { ...opts, timeZone: TZ }).toLowerCase();
+  if (days > 1 && days < 7) return `${word({ weekday: "short" })} ${hm}`;
+  return `${word({ day: "numeric" })} ${word({ month: "short" })} ${hm}`;
 }
 
 function pressMenuOpen() {

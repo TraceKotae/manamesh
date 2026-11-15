@@ -3273,9 +3273,12 @@
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
             nginxStart = ctr.systemd.services.nginx.serviceConfig.ExecStart;
             ntfyStart = ctr.systemd.services.ntfy-sh.serviceConfig.ExecStart;
+            # The press's pages: the address its roster declares for the parts that will write
+            # one. The old press's unit carried it until 2026-11-15; no part publishes there yet,
+            # and the door is held open for the ones that will.
             pressTopic =
-              msa2.systemd.services.manamesh-update.environment.NTFY_TOPIC
-                or (throw "checks.ntfy-door: msa2's manamesh-update unit sets no NTFY_TOPIC, where the press's pages go (hosts/msa2/update-press.nix)");
+              msa2.manamesh.press.pagesTopic
+                or (throw "checks.ntfy-door: msa2's press names no address for its pages (hosts/msa2/press/roster.nix, `pages`)");
             piWatchScript =
               self.nixosConfigurations.nas.config.systemd.services.manamesh-pi-watch.script
                 or (throw "checks.ntfy-door: nas declares no manamesh-pi-watch unit, whose pages go to ntfy (hosts/nas/pi-watchdog.nix)");

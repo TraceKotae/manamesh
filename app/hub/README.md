@@ -1541,6 +1541,13 @@ The update press takes the TOP of the in-flight zone while it runs, rather than 
 lane: it stops every service, backs everything up and reboots the machines one at a time,
 and on the old panel it appeared as a short list of text lines in a corner.
 
+> **No run can open it today.** This band draws the OLD press's record, and the old
+> press's units are gone since 2026-11-15 ([[pi-consolidation]] #35): the record no longer
+> moves, so the band stays shut and the chip counts the days since 2026-11-09. Everything
+> below describes the band as it stood. It is built again for the rebuilt press — one
+> part's walk, no valley — with the chip, in [[press-on-the-wall]] (ADR-0102's amendment
+> of 2026-11-15); the menu that starts a part is «the press's menu», above.
+
 **The stations are the run's** (ADR-0081's amendment of 2026-10-31). `LADDER` in
 `hosts/msa2/update-press/update-press.py` is the one home of the stations, their order and
 what the wall says about each; the run publishes the walk as `update_press.acts`, each
@@ -2132,6 +2139,14 @@ answers as the scene says — a start, the part's own no, a daemon's fault, its 
 off the page. Two more passes read the menu's clocks: an armed row left alone lets go
 after five seconds with nothing asked, and an untouched menu closes after thirty. Fourteen
 ways the menu could go wrong were each made once in `app.js`, and each failed a pass.
+
+⭐ **The menu's passes run in a browser set to another zone** (`MENU_TZ`, Kiritimati,
+fourteen hours ahead of UTC), and hold every time the menu shows to the wall's clock. The
+page shows its times in `TZ` because the wall's own box runs in UTC; a time that asks the
+browser instead reads right on a workstation in Berlin — where this tool is run — and wrong
+on the wall. The menu's first cut did exactly that, and it was read on the wall, not here
+(2026-11-15). A new time on the page wants the same treatment: its pass in a zone that is
+not the wall's.
 
 It also asserts the **status node and its rail**: every link runs centre to centre (the
 check that catches a link box the viewBox silently sized to 1700 px), a link's ends sit

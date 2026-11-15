@@ -7,7 +7,7 @@
 # Nothing is copied and nothing is spelled twice: `nginxStart` and `ntfyStart` are the two units' own
 # start lines, read at evaluation — the binary each runs and the file it is handed, the rendered nginx
 # config and ntfy's settings — so a change to either changes this check's input and reruns it. The six
-# publishers of pages are read from where each declares its address: the press's unit, nas's Pi watchdog's
+# publishers of pages are read from where each declares its address: the press's roster, nas's Pi watchdog's
 # script, Gatus's config, the games reaper's flow and the start lines of msa2's stranger check and its
 # doors watch on the network gear; a publisher
 # of pages whose address is no page door fails here, where its pages would have been answered 413 on msa2
