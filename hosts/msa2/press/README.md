@@ -63,6 +63,7 @@ seconds: a run with nothing to build and nothing to fetch took 12 s on 2026-11-1
       runs/<run>/logs/<box>.log       what nix said while it built
       runs/<run>/logs/<box>.view.log  what nix said while the box's view was read
       repos/<repo>.git                msa2's bare copy of that repo
+      status.json                     where part 1 stands, in one file («Where part 1 stands»)
 
 A run is named by its start in UTC, `20261115T064500Z`, since a day can hold several.
 
@@ -103,6 +104,31 @@ How a run ends is the record's `outcome`:
 | `running` | it is running now — or it died and no run has started since | — |
 
 A start while a run is in flight is refused by name, writes nothing and ends clean.
+
+## Where part 1 stands
+
+`/var/lib/manamesh-press/status.json` says it in one file, so that a reader does not list
+the runs. A run writes it when it starts and when it ends:
+
+    jq . /var/lib/manamesh-press/status.json
+
+| Field | What it is |
+|---|---|
+| `newest` | the run that started last: its `id`, `started`, `ended`, `outcome` and `why` |
+| `finished` | the newest run that has ended, however it ended: what is still true while a run is in flight |
+| `prepared` | the newest run that is prepared: the update a later part would take |
+| `process` | while `newest` is `running`, the name of its process: the boot it runs in, its pid and the tick the kernel started it at; `null` once the run has ended |
+| `written` | when the file was written |
+
+A run that was killed, or whose box went down under it, leaves `newest` as `running`, as it
+leaves its record, until the next start writes `died`. The file cannot say that its writer
+is gone, so a reader asks whether `process` is still that process: the same boot, the same
+pid, started at the same tick, which is a name no later process can take. The program
+answers it, `alive()` in [`prepare.py`](prepare.py), and a reader uses that answer.
+
+A record that cannot be read is in the file as `unread`, with the reason, and counts as the
+newest run and as one that ended: a run nobody could look at is never passed over for the
+one before it.
 
 ## Each box's own view
 

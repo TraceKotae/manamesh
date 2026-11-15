@@ -411,6 +411,10 @@ class Rig:
         with open(os.path.join(self.state, "runs", run_id or self.runs()[-1], "record.json")) as f:
             return json.load(f)
 
+    def status(self):
+        with open(os.path.join(self.state, "status.json")) as f:
+            return json.load(f)
+
     def calls_of(self):
         """Every call of the stand-in: [tool, argument, …]."""
         if not os.path.exists(self.calls):
@@ -510,6 +514,16 @@ class Suite(unittest.TestCase):
         self.assertEqual(os.listdir(os.path.join(run_dir, "needs")), [])
         self.assertEqual(rig.asked("nix-store"), [])
         self.assertIn("run %s: prepared" % rec["id"], p.stdout)
+        # The status names this run three times — the newest, the newest that ended, the newest
+        # prepared — in the record's own words, and no process: nothing is running.
+        status = rig.status()
+        this = {"id": rec["id"], "started": rec["started"], "ended": rec["ended"],
+                "outcome": "prepared", "why": []}
+        self.assertEqual(status["schema"], "press-status/v1")
+        self.assertEqual((status["newest"], status["finished"], status["prepared"]), (this, this, this))
+        self.assertIsNone(status["process"])
+        self.assertRegex(status["written"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertEqual([e for e in os.listdir(rig.state) if e.endswith(".tmp")], [])
 
     def test_each_box_is_one_nix_build_at_the_exact_commit_in_the_rosters_order(self):
         rig = self.rig
@@ -979,6 +993,11 @@ class Suite(unittest.TestCase):
         self.assertEqual(rec["why"], ["RuntimeError: the store is gone"])
         self.assertIsNotNone(rec["ended"])
         self.assertEqual(rec["boxes"]["a"]["state"], "building")
+        status = rig.status()
+        self.assertEqual((status["newest"]["outcome"], status["finished"]["why"]),
+                         ("crashed", ["RuntimeError: the store is gone"]))
+        self.assertIsNone(status["prepared"])
+        self.assertIsNone(status["process"])
 
     def test_a_stop_is_in_the_record_ends_the_build_and_fails_the_start(self):
         rig = self.rig
@@ -986,6 +1005,16 @@ class Suite(unittest.TestCase):
         proc = rig.spawn()
         rig.wait_for(lambda: rig.record()["boxes"]["b"]["state"] == "building")
         rig.wait_for(lambda: len(rig.nix_calls()) == 2)
+        # In flight, the status says so and names the run's own process: a reader that asks
+        # whether that process is alive is answered yes.
+        mod = load_program()
+        flying = rig.status()
+        self.assertEqual((flying["newest"]["id"], flying["newest"]["outcome"], flying["newest"]["ended"]),
+                         (rig.runs()[-1], "running", None))
+        self.assertIsNone(flying["finished"])
+        self.assertIsNone(flying["prepared"])
+        self.assertEqual(flying["process"]["pid"], proc.pid)
+        self.assertTrue(mod.alive(flying["process"]))
         began = time.monotonic()
         proc.send_signal(signal.SIGTERM)
         out, _ = proc.communicate(timeout=30)
@@ -996,6 +1025,14 @@ class Suite(unittest.TestCase):
         self.assertEqual(rec["outcome"], "stopped")
         self.assertEqual(rec["why"], ["stopped by SIGTERM"])
         self.assertEqual([rec["boxes"][box]["state"] for box in "abc"], ["built", "building", "pending"])
+        # A run that was stopped wrote its own ending into the status, and its process is gone
+        # from it.
+        status = rig.status()
+        self.assertEqual((status["newest"]["outcome"], status["newest"]["why"], status["newest"]["ended"]),
+                         ("stopped", ["stopped by SIGTERM"], rec["ended"]))
+        self.assertEqual(status["finished"], status["newest"])
+        self.assertIsNone(status["process"])
+        self.assertFalse(mod.alive(flying["process"]))
 
     def test_a_run_that_was_killed_is_recorded_as_died_by_the_next_start_which_runs(self):
         rig = self.rig
@@ -1007,6 +1044,13 @@ class Suite(unittest.TestCase):
         proc.communicate(timeout=30)
         killed = rig.runs()[-1]
         self.assertEqual(rig.record(killed)["outcome"], "running")
+        # The status still says `running`, as the record does — and a reader is not taken in:
+        # the process it names is gone.
+        mod = load_program()
+        left = rig.status()
+        self.assertEqual((left["newest"]["id"], left["newest"]["outcome"]), (killed, "running"))
+        self.assertEqual(left["process"]["pid"], proc.pid)
+        self.assertFalse(mod.alive(left["process"]))
         rig.plan()
         time.sleep(1.1)  # a run is named by its second
         # The killed run's nix is still alive here, and holds no lock: this start is not refused.
@@ -1017,6 +1061,11 @@ class Suite(unittest.TestCase):
         self.assertIn("ended without writing its outcome", rig.record(killed)["why"][0])
         self.assertEqual(rig.record()["outcome"], "prepared")
         self.assertIn("run %s: found still `running`" % killed, p.stdout)
+        status = rig.status()
+        self.assertEqual((status["newest"]["id"], status["newest"]["outcome"]),
+                         (rig.runs()[-1], "prepared"))
+        self.assertEqual(status["prepared"], status["newest"])
+        self.assertIsNone(status["process"])
 
     def test_a_record_that_cannot_be_read_is_left_and_said(self):
         rig = self.rig
@@ -1028,6 +1077,70 @@ class Suite(unittest.TestCase):
         self.assertIn("run 20200101T000000Z: its record was not read", p.stdout)
         with open(os.path.join(rig.state, "runs", "20200101T000000Z", "record.json")) as f:
             self.assertEqual(f.read(), "{half a rec")
+
+    # -- the status ----------------------------------------------------------------------
+
+    def test_a_process_is_named_so_that_no_later_one_is_taken_for_it(self):
+        mod = load_program()
+        me = mod.process_of(os.getpid())
+        # This box says all three, here as on msa2: without them a reader could tell nothing.
+        self.assertEqual(sorted(me), ["boot", "pid", "ticks"])
+        self.assertEqual(me["pid"], os.getpid())
+        self.assertTrue(me["boot"])
+        self.assertTrue(mod.alive(me))
+        # The same pid started at another tick, or in another boot, is another process.
+        self.assertFalse(mod.alive(dict(me, ticks=me["ticks"] + 1)))
+        self.assertFalse(mod.alive(dict(me, boot="another-boot")))
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        self.assertIsNone(mod.process_of(gone.pid))
+        for no_name in (None, {}, "4242", {"pid": True}, {"pid": 0}, {"pid": gone.pid},
+                        {"boot": me["boot"], "pid": str(me["pid"]), "ticks": me["ticks"]}):
+            self.assertFalse(mod.alive(no_name), repr(no_name))
+
+    def test_a_record_that_cannot_be_read_is_in_the_status_and_never_passed_over(self):
+        rig = self.rig
+        mod = load_program()
+        runs = os.path.join(rig.state, "runs")
+
+        def leave(run_id, text):
+            os.makedirs(os.path.join(runs, run_id))
+            if text is not None:
+                with open(os.path.join(runs, run_id, "record.json"), "w") as f:
+                    f.write(text)
+
+        leave("20200101T000000Z", json.dumps({"outcome": "prepared", "ended": "2020-01-01T00:01:00Z"}))
+        leave("20200102T000000Z", "{half a rec")
+        leave("20200103T000000Z", None)                                # a start that wrote no record
+        leave("20209940T000000Z", json.dumps({"outcome": "prepared"}))  # a name that is no moment
+        leave("notes", json.dumps({"outcome": "prepared"}))
+        me = mod.process_of(os.getpid())
+        mod.write_status(rig.state, me)
+        status = rig.status()
+        self.assertEqual((status["newest"]["id"], status["newest"]["outcome"]),
+                         ("20200102T000000Z", "unread"))
+        self.assertIn("its record was not read", status["newest"]["why"][0])
+        self.assertEqual(status["finished"], status["newest"])
+        self.assertEqual(status["prepared"],
+                         {"id": "20200101T000000Z", "started": "2020-01-01T00:00:00Z",
+                          "ended": "2020-01-01T00:01:00Z", "outcome": "prepared", "why": []})
+        # No run is in flight, so no process is named, whatever the caller handed over.
+        self.assertIsNone(status["process"])
+        # A record that names no outcome is as unread as one that is no record.
+        leave("20200104T000000Z", json.dumps({"schema": "press-prepared/v2"}))
+        mod.write_status(rig.state)
+        self.assertEqual((rig.status()["newest"]["id"], rig.status()["newest"]["outcome"]),
+                         ("20200104T000000Z", "unread"))
+        # A run in flight is the newest, and what had ended before it is still said beside it.
+        leave("20200105T000000Z", json.dumps({"outcome": "running", "why": []}))
+        mod.write_status(rig.state, me)
+        status = rig.status()
+        self.assertEqual((status["newest"]["id"], status["newest"]["outcome"]),
+                         ("20200105T000000Z", "running"))
+        self.assertEqual((status["finished"]["id"], status["finished"]["outcome"]),
+                         ("20200104T000000Z", "unread"))
+        self.assertEqual(status["prepared"]["id"], "20200101T000000Z")
+        self.assertEqual(status["process"], me)
 
     # -- what is kept --------------------------------------------------------------------
 
@@ -1065,6 +1178,19 @@ class Suite(unittest.TestCase):
         self.assertEqual(rig.record()["outcome"], "not prepared")
         self.assertEqual(rig.runs(), sorted([newest, rig.record()["id"]]))
         self.assertNotIn(older, rig.runs())
+        # The status keeps the two apart: the run that just ended is not prepared and says why,
+        # and the update a later part would take is the older one — whose start is read off its
+        # name, since its record is from before records carried the time.
+        status = rig.status()
+        self.assertEqual((status["finished"]["id"], status["finished"]["outcome"]),
+                         (rig.record()["id"], "not prepared"))
+        self.assertEqual(status["finished"]["why"], rig.record()["why"])
+        self.assertEqual(status["newest"], status["finished"])
+        self.assertEqual((status["prepared"]["id"], status["prepared"]["outcome"], status["prepared"]["ended"]),
+                         (newest, "prepared", None))
+        self.assertEqual(status["prepared"]["started"],
+                         "%s-%s-%sT%s:%s:%sZ" % (newest[0:4], newest[4:6], newest[6:8],
+                                                 newest[9:11], newest[11:13], newest[13:15]))
         # The first run's folder was deleted by hand above; its ref went with this run's sweep.
         self.assertEqual(sorted(ref.split()[0] for ref in rig.refs("one")),
                          sorted("refs/prepared/" + run for run in (newest, rig.record()["id"])))

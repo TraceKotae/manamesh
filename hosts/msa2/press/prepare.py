@@ -19,7 +19,8 @@ WHAT A RUN LEAVES. One folder per run under <state>/runs, named by the run's sta
     logs/<box>.log       what nix said while it built
     logs/<box>.view.log  what nix said while the box's view was read and fetched
 and under <state>/repos one bare mirror per repo, where refs/prepared/<run> keeps the commit a
-run built from for as long as the run is kept.
+run built from for as long as the run is kept. Beside the two folders, <state>/status.json says
+where part 1 stands without a reader listing the runs (THE STATUS, below).
 
 A record that says `prepared` is a prepared update (ADR-0102's amendments of 2026-11-14): per
 repo a commit, per box the system built from it. `base` is the tip of `main` as it was read
@@ -81,6 +82,21 @@ failed unit pages through hosts_msa2. Until part 1 has a timer and a Gatus row o
 counts — how much a box would build, how much it would fetch — fails no run: the numbers have
 no bound until a week of runs gives a baseline (Daniel, 2026-11-14).
 
+THE STATUS. <state>/status.json is written when a run starts and when it ends, renamed into
+place, for the readers that must not list the runs themselves — the row's reporter, the hub's
+relay:
+    newest    the run that started last: its id, start, end, outcome and why
+    finished  the newest run that has ended, however it ended — what is still true while a
+              run is in flight
+    prepared  the newest run that is prepared: the update a later part would take
+    process   while `newest` is running, the one name of its process — the boot it runs in,
+              its pid and the tick the kernel started it at; null once the run has ended
+A run that ended without a word leaves `newest` as `running`, as it leaves its record, until
+the next start. A reader tells the two apart with `alive()`, on `process`: that boot, that
+pid, started at that tick — a name no later process can take. A record that cannot be read
+is in the status as `unread`, with the reason: a run a reader could not look at is never
+passed over for the one before it.
+
 WHY THE BUILD HAS NO WATCHDOG OF ITS OWN. `manamesh-follow` (modules/follow) ends a download
 that brings its unit under 1 MiB in ten minutes, which is every compile: it would stop a
 healthy build. So `nix build` runs bare. A dead download from a cache is Nix's own to end
@@ -103,6 +119,7 @@ import traceback
 import urllib.parse
 
 SCHEMA = "press-prepared/v2"
+STATUS_SCHEMA = "press-status/v1"
 ROSTER_SCHEMA = "press-roster/v2"
 TAG = "[press-prepare]"
 USAGE = "usage: press-prepare --roster FILE"
@@ -280,6 +297,83 @@ def sweep_dead(runs_dir):
                           "down under it; found by the next start"]
             write_record(run_dir, rec)
             say("run %s: found still `running` with nothing running — recorded as died" % run_id)
+
+
+# ---------------------------------------------------------------- the status
+
+def process_of(pid):
+    """The one name of a process that no later one can take: the boot it runs in, its pid and
+    the tick the kernel started it at (/proc/<pid>/stat, field 22). None when there is no such
+    process, or when this box does not say."""
+    try:
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            boot = f.read().strip()
+        with open("/proc/%d/stat" % pid) as f:
+            # The second field is the command, in brackets, and may hold anything: the fields
+            # are counted from its end, where the third begins.
+            ticks = int(f.read().rsplit(")", 1)[1].split()[19])
+    except (OSError, ValueError, IndexError):
+        return None
+    return {"boot": boot, "pid": pid, "ticks": ticks} if boot else None
+
+
+def alive(process):
+    """Is the process a status names still running? A reader's question, answered here so that
+    the writer and its readers cannot come to differ: the same boot, the same pid, started at
+    the same tick. Anything that is not such a name is not alive."""
+    if not isinstance(process, dict):
+        return False
+    pid = process.get("pid")
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid < 1:
+        return False
+    return process == process_of(pid)
+
+
+def started_of(run_id):
+    """A run is named by its start, so its name says when it started — also for a record that
+    was written before records carried the time, or one that cannot be read."""
+    return iso(datetime.datetime.strptime(run_id, ID_FMT).replace(tzinfo=UTC))
+
+
+def write_status(state, process=None):
+    """Where part 1 stands, in one file, renamed into place: the run that started last, the
+    newest that has ended and the newest that is prepared. `process` is the caller's own name
+    while its run is in flight, and is written only then. A record that cannot be read is
+    `unread` by name and counts as the newest and as ended — never passed over."""
+    runs_dir = os.path.join(state, "runs")
+    newest = finished = prepared = None
+    for run_id in sorted(os.listdir(runs_dir)):
+        path = os.path.join(runs_dir, run_id, "record.json")
+        if not ID_RE.match(run_id) or not os.path.exists(path):
+            continue  # not a run of this program's, or a start that never wrote a record
+        try:
+            started = started_of(run_id)
+        except ValueError:
+            continue  # shaped like a run's name and no moment in time: not a run either
+        entry = {"id": run_id, "started": started, "ended": None, "outcome": "unread", "why": []}
+        try:
+            with open(path) as f:
+                rec = json.load(f)
+            outcome, why = rec.get("outcome"), rec.get("why") or []
+            if not isinstance(outcome, str) or not isinstance(why, list):
+                raise ValueError("it names no outcome this program wrote")
+            entry.update(outcome=outcome, why=[clip(line) for line in why], ended=rec.get("ended"))
+        except (OSError, ValueError, AttributeError) as e:
+            entry["why"] = ["its record was not read: %s" % clip(e, 200)]
+        newest = entry
+        if entry["outcome"] != "running":
+            finished = entry
+        if entry["outcome"] == "prepared":
+            prepared = entry
+    in_flight = newest is not None and newest["outcome"] == "running"
+    status = {"schema": STATUS_SCHEMA, "written": iso(now()), "newest": newest,
+              "finished": finished, "prepared": prepared,
+              "process": process if in_flight else None}
+    tmp = os.path.join(state, "status.json.tmp")
+    with open(tmp, "w") as f:
+        json.dump(status, f, indent=1)
+        f.write("\n")
+    os.replace(tmp, os.path.join(state, "status.json"))
 
 
 # ---------------------------------------------------------------- git
@@ -994,6 +1088,9 @@ def run(roster, state, lock_fd):
     code = 0
     try:
         write_record(run_dir, rec)
+        # After the sweep above, so a run that died is in the status as that from here on, and
+        # with this process's own name, which is how a reader tells this run from a dead one.
+        write_status(state, process_of(os.getpid()))
         say("run %s: started, kept in %s" % (run_id, run_dir))
         rec["why"] = prepare(roster, state, run_id, run_dir, rec, child)
         rec["outcome"] = "not prepared" if rec["why"] else "prepared"
@@ -1008,6 +1105,15 @@ def run(roster, state, lock_fd):
     write_record(run_dir, rec)
     say("run %s: %s%s" % (run_id, rec["outcome"],
                           " — " + "; ".join(rec["why"]) if rec["why"] else ""))
+    # Before the old runs go: none of the three the status names is among them — the run that
+    # just ended and the newest prepared one stay whatever their age.
+    try:
+        write_status(state)
+    except Exception as e:  # noqa: BLE001 — the run's record stands; the unit says the rest
+        traceback.print_exc()
+        say("the status was not written, and still names this run as running: %s"
+            % clip("%s: %s" % (type(e).__name__, e)))
+        return 1
     if code == 0:
         try:
             prune(state, roster["keep_days"], run_id, started)
