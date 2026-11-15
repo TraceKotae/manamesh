@@ -113,11 +113,33 @@ const box = (sel) => {
 };
 const chipState = () => {
   const c = document.querySelector('.chip[data-key="update"]');
-  return c ? { exists: true, cls: c.className, tap: c.classList.contains("tap"),
-               role: c.getAttribute("role"),
-               val: c.querySelector(".chipval")?.textContent ?? "",
-               note: c.querySelector(".chipnote")?.textContent ?? "" }
-           : { exists: false };
+  if (!c) return { exists: false };
+  // A word that does not fit is cut with an ellipsis, and the tile's last words are what
+  // say it is a control: measured, never estimated from a character count.
+  const cut = (el) => !!el && el.scrollWidth > el.clientWidth + 1;
+  const tall = (el) => !!el && el.scrollHeight > el.clientHeight + 1;
+  const val = c.querySelector(".chipval"), note = c.querySelector(".chipnote");
+  const rest = document.querySelector('.chip[data-key="estate"]');
+  // How much of the note's own box its first sixteen characters — `tap for the menu` — take:
+  // what an ellipsis eats is the end, so these are whole exactly when they fit.
+  let hintW = null;
+  const words = note?.querySelector("[data-txt]") ?? note;
+  const text = [...(words?.childNodes ?? [])].find((n) => n.nodeType === 3 && n.length >= 16);
+  if (text) {
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, 16);
+    hintW = Math.ceil(range.getBoundingClientRect().width);
+  }
+  return { exists: true, cls: c.className, tap: c.classList.contains("tap"),
+           role: c.getAttribute("role"),
+           age: c.querySelector(".chipage")?.textContent ?? "",
+           val: val?.textContent ?? "", note: note?.textContent ?? "",
+           valCut: cut(val), noteCut: cut(note) || tall(note),
+           hintW, noteW: note ? note.clientWidth : null,
+           w: Math.round(c.getBoundingClientRect().width),
+           restW: rest ? Math.round(rest.getBoundingClientRect().width) : null,
+           nowMs: Date.now() };
 };
 // The press's menu, as the page drew it: every word a row holds. The page builds the sheet
 // at the first tap on the tile, so before that there is none.
@@ -1301,18 +1323,108 @@ def assert_storm(m, r):
     r.check("storm: it names the biggest corner first", " · services " in f" {t} ", t[:70])
 
 
+def _group_scene(m, r):
+    """The group a one-group scene took down, as its scenario chose it from the capture — or
+    a failure that says the capture had none to take: a scene that could not be set never
+    counts as one that passed."""
+    scene = m.get("_scene") or {}
+    if not scene.get("group"):
+        r.check("one group down: the capture has such a group", False,
+                scene.get("why", "the scenario left no word of what it took down"))
+        return None
+    return scene
+
+
 def assert_stormgroup(m, r):
-    r.check("one group down: the verdict says so once",
-            "all in " in m["verdictText"], m["verdictText"])
+    scene = _group_scene(m, r)
+    if scene:
+        want = f"{len(scene['names'])} down · all in {scene['group']}"
+        r.check("one group down: the verdict says so once", m["verdictText"] == want,
+                f"{m['verdictText']!r}, want {want!r}")
+
+
+def assert_stormnamed(m, r):
+    """The other side of the same number: a whole group that is few enough is named row by
+    row. The scene `stormgroup` asked for `all in deploy` of a group that had shrunk to four
+    rows, and failed for two days on a page that was right ([[hub-check-two-reds]])."""
+    scene = _group_scene(m, r)
+    if scene:
+        head, _, tail = m["verdictText"].partition(" down · ")
+        r.check("a small group down: its rows are named, each once",
+                head == str(len(scene["names"])) and sorted(tail.split(", ")) == scene["names"],
+                f"{m['verdictText']!r}, want {len(scene['names'])} down · {', '.join(scene['names'])}")
 
 
 def assert_stale(m, r, want_cls):
     c = m["chip"]
-    r.check(f"update tile ages to {want_cls}", want_cls in c["cls"], c["cls"])
-    r.check("update tile reads its age, not its old verdict",
+    hues = {"warn", "bad"} & set(c["cls"].split())
+    r.check(f"update tile ages to {want_cls}, and to no other hue", hues == {want_cls}, c["cls"])
+    r.check("update tile reads its age, not what is prepared",
             re.match(r"^\d+d$", c["val"] or ""), f"val={c['val']!r}")
     r.check("update tile keeps its affordance visible",
-            "tap for the menu" in (c["note"] or ""), f"note={c['note']!r}")
+            "tap for the menu" in (c["note"] or "") and not c.get("noteCut"),
+            f"note={c['note']!r} cut={c.get('noteCut')}")
+
+
+# ── the chip: where the press stands ([[pi-consolidation]] #37) ─────────────────────────────
+# What the tile must say in each scene: its hue (None for none), its big reading, its note —
+# a string it must equal, or a function of the entry and the page's clock — and its age chip,
+# as a pattern. Every word is the entry's, which the press's own feed.py composed.
+HINT = "tap for the menu"
+
+
+CHIP = {
+    "chiprest": dict(hue=None, val="prepared", note=HINT, age=r"^2d ago$"),
+    "chipuptodate": dict(hue=None, val="up to date", note=HINT, age=r"^2h ago$"),
+    "chipnone": dict(hue=None, val="none prepared", note=HINT, age=r"^2d ago$"),
+    "chipnever": dict(hue="warn", val="never", note=f"{HINT} · prepared", age=r"^$"),
+    "updatestale": dict(hue="warn", val="8d", note=f"{HINT} · prepared", age=r"^$"),
+    "updateseed": dict(hue="warn", val="15d", note=f"{HINT} · prepared", age=r"^$"),
+    "updateoverdue": dict(hue="bad", val="15d", note=f"{HINT} · prepared", age=r"^$"),
+    "chipstaged": dict(hue="warn", val="staged", note=f"{HINT} · main closed", age=r"^14h ago$"),
+    # The same tile beside a neighbour that has turned red and grown: squeezed, its note may
+    # lose its end — never the words that say it is a control.
+    "chipsqueezed": dict(hue="warn", val="staged", note=f"{HINT} · main closed", age=r"^14h ago$",
+                         squeezed=True),
+    "chipheld": dict(hue="bad", val="held · kopia", age=r"^42m ago$",
+                     note="kopia fell back to the system it ran before · "
+                          "to lift, on msa2: manamesh-press lift"),
+    "chiprun": dict(hue=None, val="part 1 · kopia", note=HINT, age=r"^\d+s ago$"),
+    "chipunread": dict(hue="warn", val="not read", note=HINT, age=r"^$"),
+    "chipabsent": dict(hue="warn", val="not read", note=HINT, age=r"^$"),
+}
+
+
+def assert_chip(m, r, name):
+    want, c = CHIP[name], m["chip"]
+    entry = m.get("_press")
+    hues = {"warn", "bad"} & set(c["cls"].split())
+    r.check(f"chip: its hue is {want['hue'] or 'none'}, and no other",
+            hues == ({want["hue"]} if want["hue"] else set()), c["cls"])
+    r.check("chip: its reading is the entry's", c["val"] == want["val"], f"val={c['val']!r}")
+    note = want["note"](entry, c["nowMs"]) if callable(want["note"]) else want["note"]
+    r.check("chip: its note is the entry's", c["note"] == note, f"note={c['note']!r}, want {note!r}")
+    r.check("chip: its age chip", re.match(want["age"], c["age"]) is not None, f"age={c['age']!r}")
+    if want.get("squeezed"):
+        r.check("chip: squeezed by a red neighbour, it is narrower than a tile at rest",
+                c["w"] < 250, f"{c['w']} px")
+        r.check("chip: ...and its reading is whole", not c["valCut"], f"valCut={c['valCut']}")
+    else:
+        r.check("chip: neither line is cut", not c["valCut"] and not c["noteCut"],
+                f"valCut={c['valCut']} noteCut={c['noteCut']} at {c['w']} px")
+    # The words that say it is a control are whole, however narrow the tile is.
+    if c["note"].startswith(HINT):
+        r.check("chip: `tap for the menu` is whole", c["hintW"] is not None and c["hintW"] <= c["noteW"],
+                f"the hint takes {c['hintW']} px of the note's {c['noteW']}")
+    # It is the shelf's one control in every state, the held one and the unread ones included.
+    r.check("chip: it takes a tap and says so to a screen reader",
+            c["tap"] is True and c["role"] == "button", repr((c["tap"], c["role"])))
+    if want["hue"] == "bad":
+        r.check("chip: red, it grows in place", c["restW"] and c["w"] > 2 * c["restW"],
+                f"{c['w']} px beside a resting {c['restW']} px")
+    else:
+        r.check("chip: not red, it keeps a resting tile's width",
+                c["restW"] and abs(c["w"] - c["restW"]) <= 2, f"{c['w']} px beside {c['restW']} px")
 
 
 def assert_no_phantom_press(m, r):
@@ -2830,8 +2942,14 @@ PLAN = {
     "gpuhot": (assert_gpuhot, False),
     "imagegen": (assert_imagegen, "release"),
     "stormgroup": (assert_stormgroup, False),
-    "updatestale": (lambda m, r: assert_stale(m, r, "warn"), False),
-    "updateoverdue": (lambda m, r: assert_stale(m, r, "bad"), False),
+    "stormnamed": (assert_stormnamed, False),
+    "updatestale": (lambda m, r: (assert_stale(m, r, "warn"), assert_chip(m, r, "updatestale")), False),
+    "updateoverdue": (lambda m, r: (assert_stale(m, r, "bad"), assert_chip(m, r, "updateoverdue")), False),
+    # Fifteen days and no update of the rebuilt press live yet: yellow, never red.
+    "updateseed": (lambda m, r: (assert_stale(m, r, "warn"), assert_chip(m, r, "updateseed")), False),
+    **{name: ((lambda m, r, name=name: assert_chip(m, r, name)), False)
+       for name in ("chiprest", "chipuptodate", "chipnone", "chipnever", "chipstaged", "chipheld",
+                    "chiprun", "chipunread", "chipabsent", "chipsqueezed")},
     "pressmenu": (None, "menu"),
     "pressmenustale": (lambda m, r: assert_stale(m, r, "warn"), "menu"),
     "pressmenurefused": (None, "menu"),
@@ -3193,6 +3311,8 @@ def measure_scenario(name, fixtures_dir, chromium, want_tap=False, motion=False)
         m["_starts"] = list(srv.RequestHandlerClass.starts)
         # The entry the page was fed, for the passes that hold what it shows against it.
         m["_press"] = (fixtures.get("host") or {}).get("press")
+        # What a scenario chose from the capture and its assertion must know (`_scene`).
+        m["_scene"] = fixtures.get("_scene") or {}
         return m
     finally:
         srv.shutdown()
@@ -3327,14 +3447,35 @@ def run_press_close(fixtures_dir, chromium) -> int:
 # The board page's own passes. Two scenarios, because the second is the one that
 # cannot be reached by looking at a healthy estate: a collector that could not read the
 # checkout. `live` additionally opens the reader on a real file.
-# ⚠ The reader target is chosen for what it CONTAINS, not for what it is about:
-# hub-press-optics carries eight fenced blocks (the mono assertion needs one to look
-# at) and fourteen [[wiki-links]]. A closed task follows, because that is a different
-# route — the 2.4 MB chronicle, fetched lazily — and 76 of the 109 link targets in the
-# live queue are closed, so it is the reader's COMMON path.
-BOARD_SCENARIOS = (("live", "hub-press-optics", "live"),
+# ⚠ The reader's live target is chosen for what it CONTAINS, not for what it is about — and
+# it is chosen FROM THE CAPTURE (`board_live_target`), never named here. It was named once:
+# hub-press-optics, for its eight fenced blocks and fourteen [[wiki-links]]. That task's file
+# was rewritten without the blocks on 2026-10-07 and closed on 2026-10-31; the "live" pass
+# went on reading it — a closed task, off the chronicle — and its mono assertion failed on
+# untouched main from the first of those days
+# ([[hub-check-two-reds]]). A closed task follows, because that is a different route — the
+# 2.4 MB chronicle, fetched lazily — and 76 of the 109 link targets in the live queue are
+# closed, so it is the reader's COMMON path.
+LIVE_TARGET = object()
+BOARD_SCENARIOS = (("live", LIVE_TARGET, "live"),
                    ("live", "nextcloud-upgrade-rollback-door", "closed"),
                    ("boardunread", None, "unread"))
+
+
+def board_live_target(fixtures):
+    """The task the live reader is opened on: one that is ON the captured board, with what the
+    reader's assertions need to look at — a fenced block (the mono rule), three headings, a
+    list, a [[wiki-link]] — preferring one with a ⭐, which the reader draws as a mark. The
+    one with the most fenced blocks, by name where two have as many. None when the capture
+    has no such task: the caller fails on that by name, because an assertion that could not
+    look must never pass."""
+    bodies = (fixtures.get("board") or {}).get("bodies") or {}
+    fit = [slug for slug, text in bodies.items()
+           if isinstance(text, str) and text.count("\n```") >= 2 and "[[" in text
+           and len(re.findall(r"^#{2,4} ", text, re.M)) >= 3 and re.search(r"^\s*[-*] ", text, re.M)]
+    if not fit:
+        return None
+    return sorted(fit, key=lambda s: ("⭐" not in bodies[s], -bodies[s].count("\n```"), s))[0]
 
 
 def run_board(fixtures_dir, chromium) -> int:
@@ -3344,6 +3485,15 @@ def run_board(fixtures_dir, chromium) -> int:
         if "board" not in fixtures:
             print(f"  board    {scenario}  SKIPPED — no board.json fixture")
             continue
+        if open_slug is LIVE_TARGET:
+            open_slug = board_live_target(fixtures)
+            if open_slug is None:
+                print(f"  board    {scenario}  (+{kind} reader: none to open)")
+                r = Result()
+                r.check("the capture's board has a live task the reader's assertions can look at",
+                        False, "none with a fenced block, three headings, a list and a [[wiki-link]]")
+                failed += r.failed
+                continue
         port = free_port()
         srv = ThreadingHTTPServer(("127.0.0.1", port),
                                   build_handler(fixtures, preview.production_csp()))
@@ -3644,7 +3794,7 @@ def main(argv=None) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--fixtures", metavar="DIR")
     ap.add_argument("--scenario", default="all",
-                    help=f"one of: all, agenda and cams (those pages' own passes), {', '.join(PLAN)}")
+                    help=f"one of: all, agenda, cams and board (those pages' own passes), {', '.join(PLAN)}")
     ap.add_argument("--chromium", help="path to a chromium binary")
     ap.add_argument("--static", action="store_true",
                     help="only the passes that need no browser (and no fixtures)")
@@ -3660,11 +3810,11 @@ def main(argv=None) -> int:
 
     # The agenda and cams pages' passes run alone under their own names: each builds its feed
     # itself, so it needs no captured fixture — an empty --fixtures directory will do.
-    names = [] if args.scenario in ("agenda", "cams") else \
+    names = [] if args.scenario in ("agenda", "cams", "board") else \
         list(PLAN) if args.scenario == "all" else [args.scenario]
     for n in names:
         if n not in PLAN:
-            sys.exit(f"no assertions for scenario {n!r} (have: {', '.join(PLAN)}, agenda, cams)")
+            sys.exit(f"no assertions for scenario {n!r} (have: {', '.join(PLAN)}, agenda, cams, board)")
 
     chromium = find_chromium(args.chromium)
     failed = 0
@@ -3674,6 +3824,8 @@ def main(argv=None) -> int:
         failed += run_agenda(args.fixtures, chromium)
     if args.scenario == "cams":
         failed += run_cams(args.fixtures, chromium)
+    if args.scenario == "board":
+        failed += run_board(args.fixtures, chromium)
     if args.scenario == "all":
         failed += run_motion(args.fixtures, chromium)
         failed += run_press_close(args.fixtures, chromium)

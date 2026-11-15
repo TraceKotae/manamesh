@@ -76,17 +76,44 @@ On that day's records the bar keeps exactly what the map already called major �
 ⭐ **update everything** is the shelf's one interactive chip, and the only control the page
 always offers (the gpu area's *end imagegen* appears only while imagegen holds the card). One
 tap opens the press's menu, where two taps on a row start a part of the press («the press's
-menu», below); until 2026-11-15 two taps on the chip itself started the old press. The chip
-still reads the old press's record until the rebuilt press writes its own
-([[press-on-the-wall]]): `tap:false` while an old run is live because the
-press band above is that run's narration, and it ages out loud: **yellow at 7 days, red at
-14** since the last run, read from `/var/lib/manamesh-update/state.json`, which survives
-deploys and reboots. Nothing pages on that ageing — not because being behind is
-wanted (the goal is that everything autoupdates, ADR-0075's 2026-08-29 amendment) but
-because it is a slow maintenance signal, not an incident: the wall says how many. A red verdict shows here too, with the run's
-own reason, and `.chip.bad` grows the tile in place the way any hurting subsystem does.
-There is no colour affordance for tappability, because hue is severity on this panel: the
-chip says `tap for the menu` in its note line instead.
+menu», below); until 2026-11-15 two taps on the chip itself started the old press.
+
+**Between the parts the chip says where the press stands** (Daniel, 2026-11-15,
+[[pi-consolidation]] #36; ADR-0102's amendment of that day). Every word of it is the press's
+entry on the host feed, `press`, which the press's parts write
+([`hosts/msa2/press/`](../../hosts/msa2/press/README.md), «The entry on the hub's feed»,
+«Where the press stands») — the page judges none of it, as with the menu:
+
+| The entry says | The chip reads | Its note | Hue |
+|---|---|---|---|
+| an update is prepared | `prepared`, and how long ago the estate last went live | `tap for the menu` | none |
+| what is prepared is what is live | `up to date` | `tap for the menu` | none |
+| nothing is prepared | `none prepared` | `tap for the menu` | none |
+| a part is in flight | `part 1 · kopia` — the part, and its headline or the station it stands at | `tap for the menu` | none |
+| an update is staged | `staged`, and since when | `tap for the menu · main closed` | warn |
+| the press is held | `held · kopia`, and since when | the reason, and the command that lifts the hold on msa2 — two lines | bad: the tile grows in place |
+| the entry is missing, or says it could not read what it is made from | `not read` | `tap for the menu` | warn |
+
+- **It ages out loud** (Daniel, 2026-08-23): once the estate has not gone live on an update
+  for **7 days the age becomes the reading, in yellow** — `8d`, with what is prepared stepped
+  down into the note — and after **14 it is red**. The red waits until the rebuilt press has
+  taken an update live once, which the entry says by naming the run that went live
+  (`stands.live.run`): until then no press can run, by his own rule, and a red tile would
+  alarm at a decision (2026-11-15). The seven and the fourteen are the one rule here that is
+  the page's own. Nothing pages on the ageing — not because being behind is wanted (the goal
+  is that everything autoupdates, ADR-0075's 2026-08-29 amendment) but because it is a slow
+  maintenance signal, not an incident: the wall says how many.
+- **Not read is never "fine".** A feed with no entry, or an entry that says it could not
+  read a status or where the press stands, reads `not read` in the warn hue; one tap still
+  opens the menu, which says why.
+- **It is a control in every state**, a part in flight included: the menu is where a part is
+  started, and it also says what is prepared and when. There is no colour affordance for
+  tappability, because hue is severity on this panel; the chip says `tap for the menu` in
+  its note line instead — **first** in that line, ahead of whatever else it says. A
+  neighbour that turns red grows to three tiles' width and squeezes this one from 289 px to
+  219 (measured 2026-11-15), and what an ellipsis eats is a line's end.
+- Until 2026-11-15 it read the old press's record, `update_press`: a run's verdict and its
+  age. That press's units went that day, and its record stopped moving at 2026-11-09.
 
 The wall is a TOUCHSCREEN, so anything past the 1080 fold is one swipe away. **Nothing
 folds, nothing sheds, nothing is counted-and-dropped.** That replaces a height budget
@@ -1543,7 +1570,8 @@ and on the old panel it appeared as a short list of text lines in a corner.
 
 > **No run can open it today.** This band draws the OLD press's record, and the old
 > press's units are gone since 2026-11-15 ([[pi-consolidation]] #35): the record no longer
-> moves, so the band stays shut and the chip counts the days since 2026-11-09. Everything
+> moves, so the band stays shut. The chip has read the rebuilt press's entry since that day
+> («update everything», above). Everything
 > below describes the band as it stood. It is built again for the rebuilt press — one
 > part's walk, no valley — with the chip, in [[press-on-the-wall]] (ADR-0102's amendment
 > of 2026-11-15); the menu that starts a part is «the press's menu», above.
@@ -2140,6 +2168,30 @@ off the page. Two more passes read the menu's clocks: an armed row left alone le
 after five seconds with nothing asked, and an untouched menu closes after thirty. Fourteen
 ways the menu could go wrong were each made once in `app.js`, and each failed a pass.
 
+It reads **the chip** in thirteen scenes (`chip…`, `update…`), one per thing the tile can
+say, each fed an entry the press's own `feed.py` composed from a state folder the scenario
+made — a status, a walk moved by the press's own `walk.py`, and `stands.json` in the shape
+that file reads: its hue and no other, its reading, its note and its age chip against the
+entry; that neither line is cut; that `tap for the menu` is whole even in `chipsqueezed`,
+where a red neighbour has taken the room; that a red tile grows and any other keeps a
+resting tile's width; and that it takes a tap in every state. Twenty ways the chip could
+go wrong were each made once in `app.js` or `app.css`, and each failed a scene — but for one,
+a clause no entry the press can write would ever switch off, which was taken out instead.
+
+⭐ **A check picks its subject from the capture, never by name.** Two checks named theirs
+and went stale on a page that was right. `stormgroup` reddened the `deploy` group and asked
+for `all in deploy`; the board's reader pass opened `hub-press-optics` for its eight fenced
+blocks. The Pis' retirement left `deploy` with four rows, which the verdict names one by
+one, as it should; and that task's file was rewritten without its blocks, and then closed.
+Both then failed on untouched `main`, and nothing said so until a session ran the whole
+pass by hand on 2026-11-15, because this tool runs in no gate ([[hub-check-two-reds]],
+[[hub-render-gate]]). Now `stormgroup`
+takes down the smallest group with MORE rows than the verdict names and `stormnamed` the
+largest with that many or fewer, so the two pin the page's number from both sides; and the
+reader's live target is the task on the captured board with the most fenced blocks. A
+capture that holds no such subject FAILS the check, by name: a scene that could not be set
+is not a scene that passed. The board's passes also run alone, `--scenario board`.
+
 ⭐ **The menu's passes run in a browser set to another zone** (`MENU_TZ`, Kiritimati,
 fourteen hours ahead of UTC), and hold every time the menu shows to the wall's clock. The
 page shows its times in `TZ` because the wall's own box runs in UTC; a time that asks the
@@ -2237,8 +2289,11 @@ result/bin/chromium --headless --disable-gpu --no-sandbox --hide-scrollbars \
 Four scenarios exist to produce STATES THAT BREAK LAYOUT rather than states that look
 interesting: `storm` (61/61 red — the shape a reboot round puts on the wall, and the one
 that broke the spine on 2026-08-23; note `stress` reddens three probes and never came
-near it), `stormgroup` (one group entirely down), `updatestale` / `updateoverdue` (the
-update tile eight and fifteen days old, its yellow and red ageing). They are what
+near it), `stormgroup` and `stormnamed` (one group entirely down: one of more rows than the
+verdict names one by one, and one small enough to be named), `updatestale` / `updateoverdue` (the
+estate eight and fifteen days from its last update, the update tile's yellow and red
+ageing; `updateseed` is the fifteen days before the rebuilt press has gone live once, which
+stay yellow). They are what
 `check.py` below asserts against.
 
 ⭐ **`reel` is the only scenario that MOVES, and it was the precondition for the whole

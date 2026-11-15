@@ -2629,6 +2629,85 @@ function paintUpdateChip() {
   if (updateBase != null) shelfSet("update", updateBase);
 }
 
+// ── the chip: where the press stands ────────────────────────────────────────
+// ⭐ BETWEEN THE PARTS THE CHIP SAYS WHERE THE PRESS STANDS (Daniel, 2026-11-15, [[pi-consolidation]]
+// #36; ADR-0102's amendment of that day), and every word of it is the entry's — `d.press`,
+// which the press's parts write (hosts/msa2/press/feed.py): what is prepared, what is staged,
+// a hold, the part in flight, when the estate last went live on an update. One line while
+// the state costs nothing. Yellow while an update is staged, which keeps `main` closed. Red,
+// grown in place, while the press is held: the box, the reason and the way to lift it.
+//
+// ⭐ The AGE is still the reading once it is old (Daniel, 2026-08-23: yellow after 7 days
+// without an update, red after 14). That hue is the one rule here that is the page's own —
+// and the red waits until the rebuilt press has taken an update live once, which the entry
+// says by naming the run that went live (`stands.live.run`): until then no press can run, by
+// his own rule, and a red tile would be the wall alarming at a decision (2026-11-15, *"7.
+// sure. not important."*). Nothing pages on this; Gatus and ntfy own paging.
+//
+// ⭐ An entry that is missing, or that says it could not read what it is made from, is NOT
+// "nothing to say": the tile says it was not read, in the warn hue, and still opens the menu,
+// which says why.
+//
+// The note says `tap for the menu` in every state but the held one, whose two lines are the
+// reason and the command: hue is severity on this panel, so the words are the tile's only
+// way to say that it is a control. They come FIRST in the note, ahead of whatever else it
+// says: a neighbour that turns red grows to three tiles' width and squeezes this one from
+// 289 px to 219, and what is cut then is the note's end (measured 2026-11-15; `check.py`'s
+// `chipsqueezed`).
+const PRESS_HINT = "tap for the menu";
+
+// Where a run in flight is, in the tile's few words: the part's own headline where it gives
+// one — boxes that work side by side are counted there — or the name of the station it
+// stands at.
+function pressAt(run) {
+  if (run.headline) return String(run.headline);
+  const acts = Array.isArray(run.acts) ? run.acts : [];
+  const at = acts.find((a) => a.id === run.point) ?? acts.find((a) => a.st === "on");
+  return at?.name ?? run.point ?? "starting";
+}
+
+function pressChip(P) {
+  const tile = { name: "update everything", tap: true };
+  if (P == null || P.unread) {
+    return { ...tile, val: "not read", note: PRESS_HINT, cls: "warn" };
+  }
+  const s = P.stands ?? {};
+  const run = P.run;
+  if (s.hold) {
+    return { ...tile, age: agoStr(s.hold.at), val: `held · ${s.hold.box ?? "?"}`,
+             note: [s.hold.why, s.hold.lift ? `to lift, on msa2: ${s.hold.lift}` : null]
+               .filter(Boolean).join(" · "),
+             cls: "bad" };
+  }
+  if (run?.outcome === "running") {
+    return { ...tile, age: agoStr(run.started), val: `part ${run.part} · ${pressAt(run)}`,
+             note: PRESS_HINT, cls: "" };
+  }
+  if (s.staged) {
+    return { ...tile, age: agoStr(s.staged.at), val: "staged",
+             note: `${PRESS_HINT} · main closed`, cls: "warn" };
+  }
+  const liveAge = s.live?.at ? ageSeconds(s.live.at) : null;
+  const cls = liveAge == null ? "warn"
+    : liveAge >= UPDATE_BAD_S && s.live.run ? "bad"
+    : liveAge >= UPDATE_WARN_S ? "warn" : "";
+  const prepared = s.prepared;
+  const what = !prepared ? "none prepared"
+    : s.live?.run && prepared.run === s.live.run ? "up to date" : "prepared";
+  // ⭐ THE BIG READING EXPLAINS THE HUE. Once the tile has aged, the age becomes the reading
+  // and what is prepared steps down into the note; the age chip stands down rather than say
+  // the same thing twice. A tile that said "prepared" in yellow would be hue and text
+  // disagreeing on a panel where hue IS severity.
+  if (cls) {
+    return { ...tile, age: "",
+             val: liveAge == null ? "never" : agoStr(s.live.at).replace(" ago", ""),
+             note: `${PRESS_HINT} · ${what}`, cls };
+  }
+  // When the update was prepared is the menu's to say, one tap away: at rest the tile says
+  // that one is, and how long ago the estate last took one.
+  return { ...tile, age: agoStr(s.live.at), val: what, note: PRESS_HINT, cls: "" };
+}
+
 // ── the menu: one row per part ──────────────────────────────────────────────
 // ⭐ THE PAGE JUDGES NOTHING HERE. Every word on a row is the press's own: `d.press` is the
 // entry its parts write (hosts/msa2/press/feed.py), relayed whole by hoststats — whether a
@@ -3955,7 +4034,6 @@ function renderPressBand(d) {
 // where the cleanup rows fell below the 1080 fold the moment CI ran.
 function renderHostShelf(d, m) {
   const dep = d.deploy ?? {};
-  const up = d.update_press;
   const gc = d.gc ?? {};
   // The OLDEST receipt, kept as its ISO stamp: `agoStr` takes an ISO, and handing it
   // seconds converted it twice (`Date.parse(<number>)`), which is where the NaN came in.
@@ -3986,48 +4064,11 @@ function renderHostShelf(d, m) {
     cls: mrs ? "" : "warn",
   });
 
-  // ── update everything: the shelf's one CONTROL, and its own state ────────────
-  // A red run used to leave here for `waiting on you` — "a decision Daniel owes
-  // rather than a standing fact". It comes back (2026-08-23) because that pane is
-  // now purely dynamic and an action cannot live somewhere that vanishes. Red is a
-  // standing fact here too; the tile just says it louder than it used to (bad, not
-  // warn) and `.chip.bad` grows the tile in place, which is the shelf's whole idiom.
-  //
-  // ⭐ The AGE is the reading, not the verdict. Daniel, 2026-08-23: yellow after 7
-  // days without an update, red after 14. `updated` comes from
-  // /var/lib/manamesh-update/state.json, which is NOT generation-scoped — it
-  // survives deploys and reboots, so the clock is the estate's real one. Nothing
-  // pages on this; Gatus and ntfy own paging, this only says it out loud.
-  const busy = pressBusy(d);
-  const pressAge = up?.updated ? ageSeconds(up.updated) : null;
-  const stale = pressAge == null ? "warn"
-    : pressAge >= UPDATE_BAD_S ? "bad" : pressAge >= UPDATE_WARN_S ? "warn" : "";
-  updateBase = up == null
-    // No state file at all: the wall cannot prove the estate was EVER updated, and
-    // "unknown" greys rather than reads as fine — absence has to mean absence.
-    ? { name: "update everything", val: "no run", note: "tap for the menu",
-        cls: "warn", tap: true }
-    : busy
-      // A live run owns the press band above; the tile is a readout, not a button.
-      ? { name: "update everything", age: agoStr(up.updated), val: "running",
-          note: String(up.detail ?? up.point ?? "").slice(0, 80), cls: "", tap: false }
-      : up.verdict === "red"
-        ? { name: "update everything", age: agoStr(up.updated), val: "red",
-            note: String(up.detail ?? "").slice(0, 80), cls: "bad", tap: true }
-        // ⭐ THE BIG READING EXPLAINS THE HUE. A stale-but-green tile said "green" in
-        // yellow, which is hue and text disagreeing on a panel where hue IS severity —
-        // the reader has to work out that the colour is about the age, not the run. So
-        // once it ages the age becomes the reading and the verdict steps down into the
-        // note; the age chip stands down rather than saying the same thing twice.
-        : stale
-          // The note is ~30 monospace characters wide at a resting tile's width, and
-          // only `.chip.bad` grows — so a yellow tile that spelled out "since the last
-          // run" ellipsed away the affordance, which is the half a reader needs.
-          ? { name: "update everything", age: "", val: agoStr(up.updated).replace(" ago", ""),
-              note: `${up.verdict ?? "idle"} · tap for the menu`,
-              cls: stale, tap: true }
-          : { name: "update everything", age: agoStr(up.updated),
-              val: up.verdict ?? "idle", note: "tap for the menu", cls: "", tap: true };
+  // ── update everything: the shelf's one CONTROL, and where the press stands ───
+  // The tile is the press's entry, drawn (`pressChip`, above). It read the OLD press's
+  // record — `update_press`, a run's verdict and its age — until 2026-11-15, when that
+  // press's units went and the record stopped moving.
+  updateBase = pressChip(d.press ?? null);
   paintUpdateChip();
 
   if (stamped.length) {

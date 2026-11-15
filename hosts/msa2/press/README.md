@@ -753,3 +753,33 @@ which asks the real `systemd-analyze` and pushes to a real server on the build's
   cannot write; a power cut under a run, after which the entry is behind until the
   reporter's first pass; and the menu's faults — a daemon that cannot have its check — which
   `check.py` and the daemon's suite fire. The timer's own first run is still to come.
+
+## Proven on msa2 (2026-11-15): the walk
+
+After the landing that had a run write its walk (!1692, `e0efa2dd`; msa2 applied by
+22:07:09Z):
+
+- **Where the press stands was seeded once.** `/var/lib/manamesh-press/stands.json` was
+  there after the switch with when the estate last went live — 2026-11-09T00:27:50Z, no
+  run. The reporter's next pass, at 22:07:12Z, put it on the entry as `stands.live`, and
+  the hub's feed carried it eight seconds later.
+- **A real run walked its eight stations,** started by hand at 22:07:34Z and read in the
+  entry on msa2 five times a second: `repos`, then `build-nas`, `build-kopia`,
+  `build-msa2`, `build-nixci`, `build-wallbee`, `build-forgebee`, each running and then
+  done, then `views`, and `prepared` at 22:08:00.7 — twenty-six seconds. Its record
+  carries the walk: `repos` took 2 s and read `4 of 4`, the boxes 4, 2 and 1 s and three
+  under a second, `views` 16 s and `5 of 5`. No station has a usual length yet: it was the
+  first run that walked, and three are needed.
+- **The hub was told as it went.** Asked once a second from a station, `/api/host` showed
+  the run at `repos`, at `build-kopia`, at `views` and prepared with all eight done — four
+  of the run's eleven writes, since hoststats collects every five or six seconds.
+- **A run from before runs walked has no stations,** and none of another run's: the
+  entry's `run.acts` was `null` for it until the new run started.
+- `services_press-prepare` was green at 22:08:00Z through the unit's own poke of the
+  reporter; `update-control` restarted with the landing, two seconds between its stop and
+  its start; no unit failed.
+
+Not seen on msa2, and fired in the suites alone: a run that goes on past a repo it could
+not read or a box that will not build, one that is stopped, one that crashes and one that
+dies, and a write for the wall that fails at a station. Not seen yet: the timer's own
+first run, which will be the first to walk unattended.

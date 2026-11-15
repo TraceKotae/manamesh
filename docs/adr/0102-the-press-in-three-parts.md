@@ -927,3 +927,36 @@ forty-three of the rules above were each broken once on purpose and seen red. No
 the wall draws the walk yet: the chip and the band are the next landings of the same
 session, and what was read back on msa2 is in the folder's README,
 `hosts/msa2/press/README.md`.
+
+## Amendment (2026-11-15): the chip says where the press stands — what its build settled ([[pi-consolidation]] #37)
+
+The design of this day put the state between the parts on the shelf's chip: one line while it
+costs nothing, yellow while an update is staged, red and grown in place while the press is
+held. The chip is built, the second landing of the session that builds the wall's side. It
+draws the press's entry and judges none of it; what each state reads is in the hub's README,
+`app/hub/README.md`, «update everything». What the build settled beyond the design, each the
+agent's unless marked:
+
+- **The chip no longer reads the old press's record.** It read `update_press` — a run's
+  verdict and its age — until this landing; that record stopped moving on 2026-11-09.
+- **Its days are counted from `stands.live`,** and the red after fourteen waits on the run
+  that went live being named there — his call of this day's design (*"7. sure. not
+  important."*), built on the seed of the amendment above, which names none.
+- **When an update was prepared is the menu's to say, not the chip's.** The design gives
+  the chip what is prepared and how many moves it holds; the hour it was prepared is one tap
+  away, and the chip's note has room for one thing beside the words that say it is a
+  control. No count of moves is shown until part 1 decides them.
+- **`tap for the menu` comes first in the note, in every state but the held one.** A
+  neighbouring tile that turns red grows to three tiles' width and squeezes this one from
+  289 px to 219 (measured), and an ellipsis eats a line's end. The held tile's two lines are
+  the reason and the command that lifts the hold, as the design has it.
+- **An entry that is missing, or that says it could not read what it is made from, reads
+  `not read` in the warn hue** and still opens the menu, which says why: an entry that
+  could not look is never "nothing prepared".
+- **It is a control while a part runs too.** The old tile took no tap during a run; the
+  menu is where a part's own answer is read, and it opens in every state.
+
+Built against thirteen scenes of the hub's own check, each fed an entry the press's own
+programs composed, where twenty rules of the chip were each broken once on purpose and seen
+red. The band still draws the old press's record, and so never opens: it is the session's
+next landing.

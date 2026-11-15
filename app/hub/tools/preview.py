@@ -960,18 +960,56 @@ def scenario_storm(fx):
     return _redden(fx, len(fx.get("estate", [])))
 
 
-def scenario_stormgroup(fx):
-    """One group down entirely — a single host dying, and the verdict's `all in
-    <group>` branch, which exists so the count is not printed twice.
+# How many down checks the spine's verdict still names one by one (app.js, `NAME_DOWN_UPTO`).
+# Spelled once more here because the two scenes below stand on either side of it: a whole
+# group of MORE rows than this reads `all in <group>`, and a whole group of this many or fewer
+# is named row by row. A page that moves the number fails one of the two.
+NAME_DOWN_UPTO = 4
+
+
+def _one_group_down(fx, least, most=None):
+    """One whole group red and every other probe green: the group of the capture with at
+    least `least` rows and at most `most` — the one nearest the number the two scenes stand
+    on either side of: the smallest where there is no `most`, the largest where there is (by
+    name, where two are as near). The group is CHOSEN from the capture, never named here: the scene named `deploy`
+    until the Pis' retirement left it with four rows, when the page — rightly — began to
+    name them and the scene's assertion failed on untouched main
+    ([[hub-check-two-reds]]). What was chosen is left in `_scene` for the assertion; a
+    capture with no such group leaves a reason there instead, and the assertion fails on it:
+    a scene that could not be set is not a scene that passed.
 
     Every OTHER probe is made green first, because "one group down" is the state and a
     capture is whatever the estate was doing: taken while another row was red (`hosts_msa2`
     on 2026-09-15 and again on 2026-10-01) it became one group and a bit, the verdict read
     `6 down · deploy 5 · hosts 1`, and the scenario's own assertion failed on untouched main."""
+    sizes = {}
     for e in fx.get("estate", []):
         for r in e.get("results") or []:
             r["success"] = True
-    return _redden(fx, 10_000, group="deploy")
+        sizes.setdefault(e.get("group") or "", []).append(e.get("name") or "")
+    fit = sorted((len(names), group) for group, names in sizes.items()
+                 if group and len(names) >= least and (most is None or len(names) <= most))
+    if not fit:
+        fx["_scene"] = {"group": None, "why": "the capture has no group of %d%s rows: %s" % (
+            least, " or more" if most is None else " to %d" % most,
+            ", ".join("%s %d" % (g, len(n)) for g, n in sorted(sizes.items())))}
+        return fx
+    group = fit[0][1] if most is None else sorted(fit, key=lambda f: (-f[0], f[1]))[0][1]
+    fx["_scene"] = {"group": group, "names": sorted(sizes[group])}
+    return _redden(fx, 10_000, group=group)
+
+
+def scenario_stormgroup(fx):
+    """One group down entirely — a single host dying, and the verdict's `all in <group>`
+    branch, which exists so the count is not printed twice. A group of more rows than the
+    verdict names one by one."""
+    return _one_group_down(fx, NAME_DOWN_UPTO + 1)
+
+
+def scenario_stormnamed(fx):
+    """One group down entirely, and small enough to name: at three metres a red tooth is not
+    identifiable, so few enough rows are named — a whole group of them included."""
+    return _one_group_down(fx, 2, NAME_DOWN_UPTO)
 
 
 def _age_press(fx, days):
@@ -989,15 +1027,27 @@ def _age_press(fx, days):
 
 
 def scenario_updatestale(fx):
-    """The update press eight days old: the shelf tile's YELLOW ageing branch."""
-    return _age_press(fx, 8)
+    """The estate last went live on an update eight days ago: the shelf tile's YELLOW
+    ageing branch."""
+    morning = _press_run(3 * 3600, "prepared")
+    return _press_tile(fx, press_entry(morning, prepared=morning, live_days=8))
 
 
 def scenario_updateoverdue(fx):
-    """The update press fifteen days old: the RED one. Nothing pages on this — not
-    because being behind is wanted (everything autoupdates is the goal, ADR-0075
+    """Fifteen days ago, by an update of the rebuilt press: the RED one. Nothing pages on
+    this — not because being behind is wanted (everything autoupdates is the goal, ADR-0075
     2026-08-29) but because it is a slow maintenance signal: the wall says how many."""
-    return _age_press(fx, 15)
+    morning = _press_run(3 * 3600, "prepared")
+    return _press_tile(fx, press_entry(morning, prepared=morning, live_days=15,
+                                       live_run="20261031T064500Z"))
+
+
+def scenario_updateseed(fx):
+    """Fifteen days ago, and the rebuilt press has taken no update live yet — the old press's
+    last run is all the tile has. YELLOW, never red: until the press is built no press can run
+    (Daniel, 2026-11-10), and a red tile would alarm at that decision (2026-11-15)."""
+    morning = _press_run(3 * 3600, "prepared")
+    return _press_tile(fx, press_entry(morning, prepared=morning, live_days=15))
 
 
 def scenario_idle(fx):
@@ -2352,17 +2402,42 @@ def scenario_agendav1(fx):
 # `check.py --static` runs in a sandbox that holds app/hub alone). A menu fixture therefore
 # cannot drift from what the press writes: a field the press renames breaks the page's checks.
 PRESS_FEED_PY = os.path.join(HERE, "..", "..", "..", "hosts", "msa2", "press", "feed.py")
+# The press's stations, and the one way a walk moves (hosts/msa2/press/walk.py): every walk a
+# scenario draws is made and moved by it, so a fixture cannot draw a station no part has, or
+# a state no run could reach.
+PRESS_WALK_PY = os.path.join(HERE, "..", "..", "..", "hosts", "msa2", "press", "walk.py")
 _press_feed = None
+_press_walk = None
+
+# The boxes a scenario's walk is made for: six, in the press's order, as the roster has them
+# (hosts/msa2/press/roster.nix), the third the press's own. A SAMPLE — the page keeps no list
+# of boxes and draws whichever a walk names. What a reboot takes away is in the stills' words
+# (2026-11-15), and part 3's to give once it is built ([[press-backup-and-reboot]]).
+PRESS_BOXES = [{"name": "nas"}, {"name": "kopia"}, {"name": "msa2", "own_store": True},
+               {"name": "nixci", "away": "ci away"}, {"name": "wallbee", "away": "this wall, gatus"},
+               {"name": "forgebee", "away": "the forge"}]
+
+
+def _press_module(path, name):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.dont_write_bytecode = True
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def press_feed_module():
     global _press_feed
     if _press_feed is None:
-        spec = importlib.util.spec_from_file_location("press_feed", PRESS_FEED_PY)
-        _press_feed = importlib.util.module_from_spec(spec)
-        sys.dont_write_bytecode = True
-        spec.loader.exec_module(_press_feed)
+        _press_feed = _press_module(PRESS_FEED_PY, "press_feed")
     return _press_feed
+
+
+def press_walk_module():
+    global _press_walk
+    if _press_walk is None:
+        _press_walk = _press_module(PRESS_WALK_PY, "press_walk")
+    return _press_walk
 
 
 def _press_run(ago_s, outcome, took_s=26, why=()):
@@ -2373,18 +2448,34 @@ def _press_run(ago_s, outcome, took_s=26, why=()):
             "outcome": outcome, "why": list(why)}
 
 
-def press_entry(newest, finished=None, prepared=None, running=False):
-    """The press's entry for a status like this one — composed by the press's own feed.py, with
-    the press's lock held here when a part is to be running. `newest` None is a state folder
-    with no status in it, which the entry says as unread."""
+def press_entry(newest, finished=None, prepared=None, running=False, walk=None,
+                live_days=2, live_run=None, stands=None):
+    """The press's entry for a state folder like this one — composed by the press's own feed.py,
+    with the press's lock held here when a part is to be running. `newest` None is a state
+    folder with no status in it, which the entry says as unread.
+
+    `walk` is the newest run's stations, as walk.py made and moved them. Where the press stands
+    is `stands`, the body of stands.json: left out, it is what msa2 has today — the estate last
+    went live `live_days` ago, by the update `live_run`, which is None for the one time the old
+    press's last run gave it; False is a state folder with no such file at all."""
     feed = press_feed_module()
     if finished is None and newest is not None and newest["outcome"] != "running":
         finished = newest
+    if stands is None:
+        stands = {"live": {"at": _iso(_now() - int(live_days * 86400)), "run": live_run,
+                           "by": None if live_run else "the old press"}}
     with tempfile.TemporaryDirectory() as state:
         if newest is not None:
+            status = {"schema": feed.STATUS_SCHEMA, "written": _iso(_now()), "newest": newest,
+                      "finished": finished, "prepared": prepared, "process": None}
+            if walk is not None:
+                status["walk"] = {"run": newest["id"], "point": press_walk_module().point(walk),
+                                  "acts": walk}
             with open(feed.status_path(state), "w") as fh:
-                json.dump({"schema": feed.STATUS_SCHEMA, "written": _iso(_now()), "newest": newest,
-                           "finished": finished, "prepared": prepared, "process": None}, fh)
+                json.dump(status, fh)
+        if stands is not False:
+            with open(feed.stands_path(state), "w") as fh:
+                json.dump(dict(stands, schema=feed.STANDS_SCHEMA), fh)
         held = None
         if running:
             held = os.open(feed.lock_path(state), os.O_RDWR | os.O_CREAT, 0o644)
@@ -2396,16 +2487,23 @@ def press_entry(newest, finished=None, prepared=None, running=False):
                 os.close(held)
 
 
-def _press_menu(fx, entry, post=None, days=2):
-    """The menu's own scene: the entry on the host feed, the old press quiet and `days` old so
-    the tile is what the scenario says it is, and — `post`, [status, body] — what the hub
-    answers a start with. Without `post` the harness answers as it answers every write it has
-    no route for, a 501."""
-    fx = _age_press(fx, days)
+def _press_tile(fx, entry):
+    """A scene of the rebuilt press: its entry on the host feed, or none at all, and the old
+    press's record quiet beside it, so the old band — which still reads that record until it
+    is built again — draws nothing."""
+    fx = _age_press(fx, 2)
     if entry is None:
         fx["host"].pop("press", None)
     else:
         fx["host"]["press"] = entry
+    return fx
+
+
+def _press_menu(fx, entry, post=None):
+    """The menu's own scene: the entry on the host feed, and — `post`, [status, body] — what
+    the hub answers a start with. Without `post` the harness answers as it answers every write
+    it has no route for, a 501."""
+    fx = _press_tile(fx, entry)
     if post is not None:
         fx["_press_post"] = post
     return fx
@@ -2423,8 +2521,8 @@ def scenario_pressmenustale(fx):
     """The same menu under a tile that has aged yellow: one tap opens the menu and leaves the
     tile's severity as it was (the two-tap's old regression, kept)."""
     morning = _press_run(3 * 3600, "prepared")
-    return _press_menu(fx, press_entry(morning, prepared=morning),
-                       post=[202, {"ok": True, "detail": "part 1 started"}], days=8)
+    return _press_menu(fx, press_entry(morning, prepared=morning, live_days=8),
+                       post=[202, {"ok": True, "detail": "part 1 started"}])
 
 
 def scenario_pressmenurun(fx):
@@ -2465,7 +2563,105 @@ def scenario_pressmenuabsent(fx):
     return _press_menu(fx, None)
 
 
-SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
+# ── the chip: where the press stands ([[pi-consolidation]] #37) ────────────────────────────────
+# One scene per thing the tile can say. Each entry is composed by the press's own feed.py from a
+# state folder the scenario makes, as the menu's are — and what parts 2 and 3 will write there
+# (stands.json) is written here in the shape feed.py reads, since no part writes it yet.
+PRESS_LIFT = "manamesh-press lift"     # the stills' word for it; part 3 names the real one
+
+
+def scenario_chiprest(fx):
+    """At rest: an update prepared this morning, the estate live on one two days ago."""
+    morning = _press_run(3 * 3600, "prepared")
+    return _press_tile(fx, press_entry(morning, prepared=morning))
+
+
+def scenario_chipuptodate(fx):
+    """What is prepared is what the estate is live on: there is nothing newer to take."""
+    morning = _press_run(3 * 3600, "prepared")
+    return _press_tile(fx, press_entry(morning, prepared=morning, live_days=0.1,
+                                       live_run=morning["id"]))
+
+
+def scenario_chipnone(fx):
+    """Nothing is prepared: the one run there has been did not end so."""
+    failed = _press_run(1800, "not prepared", why=["wallbee: its repo was not read — HTTP 401"])
+    return _press_tile(fx, press_entry(failed))
+
+
+def scenario_chipnever(fx):
+    """A state folder that says nothing of where the press stands: no update is known to have
+    gone live. The tile says never, in the warn hue — not a day count it made up."""
+    morning = _press_run(3 * 3600, "prepared")
+    return _press_tile(fx, press_entry(morning, prepared=morning, stands=False))
+
+
+def scenario_chipstaged(fx):
+    """Between parts 2 and 3: an update is staged on every box since yesterday evening, and
+    `main` is closed until part 3 has ended."""
+    yesterday = _press_run(26 * 3600, "prepared")
+    stands = {"live": {"at": _iso(_now() - 3 * 86400), "run": "20261112T064500Z"},
+              "staged": {"run": yesterday["id"], "at": _iso(_now() - 14 * 3600)}, "main": "closed"}
+    return _press_tile(fx, press_entry(yesterday, prepared=yesterday, stands=stands))
+
+
+def scenario_chipsqueezed(fx):
+    """The staged tile beside a neighbour that has turned red: msa2's cleanup is held, its
+    tile grows to three tiles' width and every other tile gives way."""
+    fx = scenario_chipstaged(fx)
+    fx["host"]["gc"] = dict(fx["host"].get("gc") or {})
+    fx["host"]["gc"]["msa2"] = {"at": _iso(_now() - 3600), "status": "held", "dry_run": False,
+                                "freed_b": 0, "gens_deleted": 0, "images_deleted": 0,
+                                "reason": "the collector refused: a generation is still booted"}
+    return fx
+
+
+def scenario_chipheld(fx):
+    """The press is held: kopia fell back in part 3, forty-two minutes ago. The tile is red,
+    grows in place and says which box, why, and how the hold is lifted."""
+    yesterday = _press_run(26 * 3600, "prepared")
+    stands = {"live": {"at": _iso(_now() - 3 * 86400), "run": "20261112T064500Z"},
+              "staged": {"run": yesterday["id"], "at": _iso(_now() - 14 * 3600)}, "main": "closed",
+              "hold": {"box": "kopia", "at": _iso(_now() - 42 * 60), "lift": PRESS_LIFT,
+                       "why": "kopia fell back to the system it ran before"}}
+    return _press_tile(fx, press_entry(yesterday, prepared=yesterday, stands=stands))
+
+
+def scenario_chiprun(fx):
+    """Part 1 in flight, forty seconds in and building kopia: the tile says which part and
+    where it is. (Under a minute, so the band stays shut: part 1 joins it later.)"""
+    walk = press_walk_module()
+    now = _now()
+    acts = walk.stations(1, PRESS_BOXES)
+    acts = walk.end(walk.count(walk.begin(acts, "repos", now - 40, doing="reading", n=4), "repos", 4),
+                    "repos", now - 31, did="4 of 4")
+    acts = walk.end(walk.begin(acts, "build-nas", now - 31, doing="building"), "build-nas", now - 12)
+    acts = walk.begin(acts, "build-kopia", now - 12, doing="building")
+    yesterday = _press_run(86400, "prepared")
+    return _press_tile(fx, press_entry(_press_run(40, "running"), finished=yesterday,
+                                       prepared=yesterday, running=True, walk=acts))
+
+
+def scenario_chipunread(fx):
+    """The entry says it could not read what it is made from: the tile says not read, and
+    never that nothing is prepared."""
+    return _press_tile(fx, press_entry(None))
+
+
+def scenario_chipabsent(fx):
+    """The feed carries no entry of the press at all: not read either, and still a control."""
+    return _press_tile(fx, None)
+
+
+CHIP = {"chiprest": scenario_chiprest, "chipuptodate": scenario_chipuptodate,
+        "chipnone": scenario_chipnone, "chipnever": scenario_chipnever,
+        "chipstaged": scenario_chipstaged, "chipheld": scenario_chipheld,
+        "chiprun": scenario_chiprun, "chipunread": scenario_chipunread,
+        "chipabsent": scenario_chipabsent, "chipsqueezed": scenario_chipsqueezed,
+        "updateseed": scenario_updateseed}
+
+
+SCENARIOS = {**CHIP, "live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "whisperjob": scenario_whisperjob, "whisperlast": scenario_whisperlast,
              "whisperlastunread": scenario_whisperlastunread,
              "whisperlastbare": scenario_whisperlastbare,
@@ -2503,6 +2699,7 @@ SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "netbird": scenario_netbird, "print": scenario_print, "cams": scenario_cams,
              "pressclose": scenario_pressclose,
              "storm": scenario_storm, "stormgroup": scenario_stormgroup,
+             "stormnamed": scenario_stormnamed,
              "updatestale": scenario_updatestale,
              "updateoverdue": scenario_updateoverdue,
              "boardunread": scenario_boardunread,
