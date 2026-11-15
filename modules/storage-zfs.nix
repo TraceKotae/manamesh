@@ -48,7 +48,9 @@ in {
   systemd.services.zfs-import-tank.restartIfChanged = false;
 
   # Integrity hygiene (scrub/self-heal the mirror), NOT off-host durability — that
-  # is Kopia (ADR-0011). Monthly is ample for a 2-disk mirror.
+  # is Kopia (ADR-0011). Monthly is ample for a 2-disk mirror. The pool check reds a pool whose
+  # last scrub finished more than 65 days ago (modules/pool-health-check.nix, Daniel's 65): one
+  # missed month stays green and a second reds, so a change of interval here moves that limit too.
   services.zfs.autoScrub = {
     enable = true;
     interval = "monthly";

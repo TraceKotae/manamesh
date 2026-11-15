@@ -132,6 +132,23 @@
   follow, a landing each. Fired on purpose the day it landed: a planted critical warning through the
   check's seam reds the row at 17:43:42Z, Gatus's log on wallbee sends email and ntfy within a
   second, and a plain run turns it green 19 s later with both resolves.
+- Amended: 2026-11-15 — **nas's and kopia's disks, and whether their pools' data is intact, red
+  their rows** ([[disk-health]] #2). Each box hands estate-lib's `disk-health-check` its three
+  disks — the NVMe it boots from, and its pool's two IronWolfs by the paths `tank.nix` declares —
+  and the check now judges a SATA hard disk too, by Daniel's set: the drive's own verdict FAILED
+  (`disk-<name>-failing`), an attribute at or below its threshold now
+  (`disk-<name>-<attribute>-failing`), and reallocated, pending, offline-uncorrectable and
+  reported-uncorrectable sectors past a declared count, 0 to start. Command timeouts — which a link
+  or a power event causes more often than the disk, and nas's two IronWolfs counted 6 and 5 the day
+  this landed — CRC errors, the temperature and the rest are logged only; a SATA SSD reds
+  `-not-judged` until the session that wires the first. Beside it, `modules/pool-health-check.nix`
+  reads `zpool status -j` and names, also by Daniel's set, a read, write or checksum error the pool
+  or any device in it counted since the counters were last cleared (`zpool clear` after looking; a
+  boot zeroes them too), files ZFS holds damaged, a last scrub older than 65 days
+  (`tank-scrub-<n>d`; `modules/storage-zfs.nix` scrubs monthly, so one missed month stays green and
+  a second reds), a pool never scrubbed, one whose last scan says nothing of when a scrub last
+  finished — a scrub stopped by hand, a resilver since — and a pool it could not read
+  (`tank-integrity-unread`). The pool's state and how full it is stay the publishers' own lines.
 
 
 ## Context

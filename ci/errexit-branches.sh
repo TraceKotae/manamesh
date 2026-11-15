@@ -71,6 +71,8 @@ stub ytqueue-pair-check 'exit 0'
 stub container-health-check 'exit 0'
 # the disk check: a red word, or a check that could not run
 stub disk-health-check 'printf "%s" "${STUB_DISKS:-}"; exit "${STUB_DISKS_RC:-0}"'
+# nas's and kopia's pool check, the same two answers
+stub pool-health-check 'printf "%s" "${STUB_POOLCHECK:-}"; exit "${STUB_POOLCHECK_RC:-0}"'
 # the restart check: the host's answer, or one container's — a loop, or a check that fails
 stub restart-loop-check '
 if [ $# -eq 0 ]; then printf "%s" "${STUB_RESTARTS:-}"; exit "${STUB_RESTARTS_RC:-0}"; fi
@@ -129,6 +131,12 @@ for host in nas kopia; do
   run "$u" STUB_FAILED=2;           expect "$u: two failed units" 0 "$row?success=false&error=2-failed-units,"
   run "$u" STUB_CAP=91;             expect "$u: the pool at 91 %" 0 "$row?success=false&error=tank-91pct,"
   run "$u" STUB_HEALTH=DEGRADED;    expect "$u: the pool degraded" 0 "$row?success=false&error=tank-DEGRADED,"
+  run "$u" STUB_POOLCHECK=tank-checksum-errors-3,
+  expect "$u: the pool counts checksum errors — named" 0 "$row?success=false&error=tank-checksum-errors-3,"
+  run "$u" STUB_POOLCHECK_RC=127;   expect "$u: the pool check could not run — said, the run goes on to its push" 0 "$row?success=false&error=tank-integrity-unread,"
+  run "$u" STUB_DISKS=disk-tank0-pending-1,
+  expect "$u: a disk reports a fault — named" 0 "$row?success=false&error=disk-tank0-pending-1,"
+  run "$u" STUB_DISKS_RC=127;       expect "$u: the disk check could not run — said, the run goes on to its push" 0 "$row?success=false&error=disks-unread,"
 done
 for host in nas kopia msa2; do
   u="$host-health-publisher"; row="hosts_$host/external"
