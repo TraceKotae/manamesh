@@ -97,7 +97,34 @@ write: a write to HouseWiFi's keys drops its devices for some seconds, so boxes 
 ## 8. The disk
 
 Wiped and read back empty, as its own sitting: it holds the box's host key — the identity that
-opens its repo's secrets — and its NetBird state.
+opens its repo's secrets — and its NetBird state. Walked on the retired Pis on 2026-11-15
+([[retired-drives-wiped]]):
+
+- **Read who it is before anything changes.** The drive's model, serial and size, and its own
+  system mounted read-only — a NixOS root names its box in its system profile
+  (`nix/var/nix/profiles/system` → `…-nixos-system-<box>-…`). A mismatch stops that drive.
+- **A Pi 5's NVMe stays in the box.** A plain Raspberry Pi OS Lite card boots it on the GL.iNet's own
+  Wi-Fi, BenchWiFi, where a station on the same network reaches it by ssh. The card is set up by
+  cloud-init on its boot partition — hostname, one user with a key made for the sitting, the Wi-Fi with
+  the key read from the station's own NetworkManager profile into the scratchpad, `nvme-cli` — plus an
+  empty `ssh` file, which turns sshd on, and `dtparam=pciex1` in `config.txt`, so the NVMe shows behind
+  any adapter. No Ethernet: a box that boots its own drive instead then has no network. The card moves
+  from box to box, so each run writes a log of its own name — a fixed one shows the last box's verdict.
+- **The EEPROM's boot order decides whether the card boots.** `0xf461` tries the card first. `0xf416`
+  (wallpi) tries the NVMe first: the card then carries `recovery.bin`, a `pieeprom.upd` with
+  `BOOT_ORDER=0xf461` and its `pieeprom.sig`, built on a booted card with `rpi-eeprom-config` and
+  `rpi-eeprom-digest` from the image's own bootloader files. The boot ROM runs `recovery.bin` before the
+  EEPROM, flashes, renames it and reboots into the card; `rpi-eeprom-config` on the card reads the new
+  order back.
+- **Erase with the drive's own command, then read everything back.** `nvme sanitize` (block or crypto
+  erase), else `nvme format --ses`, whichever `nvme id-ctrl` offers in `sanicap` or `fna`; then
+  `blkdiscard`; then the whole device read and compared with zeros — about 400 MB/s on a Pi 5, eleven
+  minutes for 256 GB.
+- **USB SSDs and SD cards go into a station**, named only by their `/dev/disk/by-id/usb-…` path, never
+  the station's own disk. A Samsung T7 advertises UNMAP but reports `lbpme=0`, so the kernel leaves
+  discard off until its `provisioning_mode` is set to `unmap`, which holds until it is unplugged;
+  discard, then read back. A USB card reader passes no discard: a card is overwritten with zeros and
+  read back — about 65 MB/s written and 85 MB/s read, an hour for 128 GB.
 
 ## Names that stay on purpose
 
