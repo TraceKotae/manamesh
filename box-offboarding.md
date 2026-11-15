@@ -40,8 +40,10 @@ is Gatus's reload line in its pod — `sudo docker logs gatus 2>&1 | grep "Valid
 endpoints"` — with the count the config now has, the rows answering 404 on the API, and no row red.
 
 **By hand, once it has landed:** `kopia server user delete root@<box>` on kopia — the loop only ever
-adds; whether its snapshots stay is an explicit choice, recorded — and the cache's leftovers on msa2,
-`/var/lib/nixcache/{state,roots,src}/<box>*`: a `.failed` marker left behind pages forever.
+adds; whether its snapshots stay is an explicit choice, recorded. The cache's leftovers on msa2,
+`/var/lib/nixcache/{state,roots,src}/<box>*`, go by themselves at the builder's next run, which
+removes what no target names and says so in its journal — a `.failed` marker left behind would
+page forever. To have them gone at once: `systemctl start nixcache-summon` on msa2.
 
 ## 2. Out of the Pi lane — none left
 

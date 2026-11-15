@@ -336,7 +336,9 @@ Variants:
   off-mesh it NXDOMAINs instantly, the fastest "cache absent" signal.
 - **nixci**: onboarded 2026-07-31 as the 2nd proving lane (unattended machinery), by the cache's
   name and with msa2's key; since 2026-11-14 a consumer of the other kind — «The estate's boxes»,
-  above, by address and with no key of msa2's (Daniel: *"1. agree."*).
+  above, by address and with no key of msa2's (Daniel: *"1. agree."*). It left the builder's
+  targets on 2026-11-15: what its own build fetches is in msa2's store through the press's part
+  1, which builds every box's system on a schedule (`hosts/msa2/press/README.md`).
 - **manamesh hosts nas/kopia**: consumers of the other kind since 2026-11-14 — «The estate's
   boxes», above, with no key of msa2's. Their hardened agents have **no host mesh DNS**, hence the
   address. (msa2 itself is never a consumer — self-substitution is a pointless loop, and
@@ -405,9 +407,9 @@ nixci). A machine can be a consumer without being a target.
 2. **Add the credential to sops**: GitHub key → `nix develop --command sops
    secrets/hosts/msa2-nixcache.yaml`, new key `nixcache_key_<name>` (the file already
    carries the signing key + `nixcache_key_nixsurfer`). GitLab pair →
-   `nixcache_token_<name>_user`/`_token` (nixci's live in
-   `secrets/hosts/msa2-nixcache-nixci.yaml` — its own file so creation was a pure
-   encrypt; fold-in note in .sops.yaml). manamesh-repo targets (nas/kopia) skip 1–2:
+   `nixcache_token_<name>_user`/`_token` (probepi's live in
+   `secrets/hosts/msa2-nixcache-probepi.yaml` — its own file so creation was a pure
+   encrypt; the note in .sops.yaml). manamesh-repo targets (nas/kopia) skip 1–2:
    reuse msa2's existing forge deploy-token pair (`secrets/hosts/msa2-forge.yaml`) and
    the `deploy` branch (the `github_deploy_key` lane died at forge-cut-github).
 3. **Register the target** in `hosts/msa2/nixcache.nix`: one `targets.<name>` entry —

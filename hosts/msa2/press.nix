@@ -190,13 +190,19 @@ in
 
     # The two repos msa2 had no token for (Daniel, 2026-11-14: *"8. yes"*): `msa2-press-read`,
     # a read_repository deploy token on each, no expiry. A file each, so that adding one was a
-    # plain encrypt and the next repo's will be too (.sops.yaml). manamesh and nixci are read
-    # with the pairs msa2 already holds (press/roster.nix), whose secrets their own modules
-    # declare.
+    # plain encrypt and the next repo's will be too (.sops.yaml). manamesh is read with the
+    # pair msa2 already holds (press/roster.nix), whose secret its own module declares, and
+    # nixci with the pair below.
     sops.secrets.press_token_forgebee_user.sopsFile = ../../secrets/hosts/msa2-press-forgebee.yaml;
     sops.secrets.press_token_forgebee.sopsFile = ../../secrets/hosts/msa2-press-forgebee.yaml;
     sops.secrets.press_token_wallbee_user.sopsFile = ../../secrets/hosts/msa2-press-wallbee.yaml;
     sops.secrets.press_token_wallbee.sopsFile = ../../secrets/hosts/msa2-press-wallbee.yaml;
+    # nixci's repo is read with the pair the cache builder read it with, `msa2-nixcache-pull`
+    # on manamesh/nixci: read_repository, no expiry. The builder's module declared it until
+    # nixci left its targets on 2026-11-15, when part 1 got its timer; the secret keeps the
+    # name and the file it was minted under, since a new name is a YubiKey touch for nothing.
+    sops.secrets.nixcache_token_nixci_user.sopsFile = ../../secrets/hosts/msa2-nixcache-nixci.yaml;
+    sops.secrets.nixcache_token_nixci.sopsFile = ../../secrets/hosts/msa2-nixcache-nixci.yaml;
 
     # On root's PATH for a drill, which is this program with a doctored roster — and `jq`,
     # which that drill and every read of a record in press/README.md are written with, and

@@ -350,10 +350,11 @@ creation_rules:
   # per-repo read-only GitHub deploy keys the builder pulls fleet repos with. msa2 decrypts
   # unattended at activation; the admin set recovers. NOT the watch-tower — the signing key mints the
   # fleet's binary trust and the watch-tower has no business holding it (the cloudflare precedent).
-  # The -nixci sibling holds that target's GitLab deploy-token pair (ADR-0070 §4: nixci's
+  # The -nixci sibling holds manamesh/nixci's GitLab deploy-token pair (ADR-0070 §4: nixci's
   # repo moved to msa2's GitLab, forge-nixci-repo 2026-08-08) — its own file so the flip
-  # was a pure encrypt (the separate-file precedent above); fold into
-  # msa2-nixcache.yaml at any attended sops session if preferred. The aarch64 targets' deploy
+  # was a pure encrypt (the separate-file precedent above). Minted for the builder's nixci
+  # target; since that target left on 2026-11-15 the press's part 1 reads nixci's repo with
+  # it, and hosts/msa2/press.nix declares it. The aarch64 targets' deploy
   # tokens had files of their own, added the same way; -forgepi and -wallpi left with their
   # boxes, and -probepi (2026-11-13, ADR-0078's amendment) holds architecture/probepi's
   # `msa2-nixcache-pull` pair, read_repository, for the target msa2 builds probepi's systems

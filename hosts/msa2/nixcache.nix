@@ -83,27 +83,11 @@ let
       attr = "nixosConfigurations.nixsurfer.config.system.build.toplevel";
       keyFile = config.sops.secrets.nixcache_key_nixsurfer.path;
     };
-    # The 2nd proving lane (2026-07-31): nixsurfer = manual-consent machinery, nixci =
-    # UNATTENDED (its self-update switches every 15 min off its repo's main). Stock
-    # kernel, so its closure is mostly upstream-cached — the wins are instant
-    # self-updates + manamesh flake-checks substituting from this warm store.
-    # Origin flipped 2026-08-08 (ADR-0070 §4, forge-nixci-repo): the CI box gates every
-    # OTHER architecture repo, so msa2 hosts AND gates its config — and this prebuild
-    # target follows the origin. Token pair: read_repository, no expiry, minted on
-    # manamesh/nixci (app/gitlab/README.md's DB-side table).
-    # Since 2026-11-14 nixci trusts cache.nixos.org's key alone (ADR-0102's amendment of that day),
-    # so it no longer takes the system built here: it builds its own, and takes from this store the
-    # packages that build fetched. The press's part 1 builds every box's system here since
-    # 2026-11-14 (hosts/msa2/press.nix), nixci's among them, but only when a hand starts it: the
-    # target stays for those packages until part 1 has its timer ([[press-on-its-timer]]). Its
-    # token pair is the one part 1 reads nixci's repo with (press/roster.nix).
-    nixci = {
-      repo = "https://gitlab.manamesh.org/manamesh/nixci.git";
-      branch = "main";
-      attr = "nixosConfigurations.nixci.config.system.build.toplevel";
-      tokenUserFile = config.sops.secrets.nixcache_token_nixci_user.path;
-      tokenFile = config.sops.secrets.nixcache_token_nixci.path;
-    };
+    # nixci was a target here from 2026-07-31, the 2nd proving lane, and left on 2026-11-15
+    # ([[press-on-its-timer]]). It trusts cache.nixos.org's key alone since 2026-11-14 (ADR-0102's
+    # amendment of that day) and so never took the system built here, only the packages that build
+    # fetched — and those the press's part 1 puts in this store on its own schedule, with every
+    # other box's (hosts/msa2/press.nix, which declares the token pair it reads nixci's repo with).
     # probepi — the Pi 3 that routes to the printers — and the one aarch64 target this builder
     # makes, its whole TOPLEVEL, under binfmt (`boot.binfmt.emulatedSystems` in configuration.nix;
     # ADR-0078's amendment of 2026-11-13, Daniel: "Lets go with A."). The Pi 5s' toplevels could
@@ -332,13 +316,12 @@ in
       };
     };
 
-    # Secrets (secrets/hosts/msa2-nixcache.yaml + its -nixci sibling; .sops.yaml scopes
+    # Secrets (secrets/hosts/msa2-nixcache.yaml + its -probepi sibling; .sops.yaml scopes
     # both msa2+admin, NOT the Pi): the narinfo signing key + one read-only credential
-    # per external target repo — GitHub deploy key or GitLab deploy-token pair.
+    # per external target repo — GitHub deploy key or GitLab deploy-token pair. The -nixci
+    # sibling's pair is declared by the press's module since nixci left the targets.
     sops.secrets.nixcache_signing_key.sopsFile = ../../secrets/hosts/msa2-nixcache.yaml;
     sops.secrets.nixcache_key_nixsurfer.sopsFile = ../../secrets/hosts/msa2-nixcache.yaml;
-    sops.secrets.nixcache_token_nixci_user.sopsFile = ../../secrets/hosts/msa2-nixcache-nixci.yaml;
-    sops.secrets.nixcache_token_nixci.sopsFile = ../../secrets/hosts/msa2-nixcache-nixci.yaml;
     sops.secrets.nixcache_token_probepi_user.sopsFile = ../../secrets/hosts/msa2-nixcache-probepi.yaml;
     sops.secrets.nixcache_token_probepi.sopsFile = ../../secrets/hosts/msa2-nixcache-probepi.yaml;
     # The aarch64 targets' credentials (ADR-0074) had a file each, for the same reason as -nixci: a
@@ -467,6 +450,36 @@ in
           [ -e "$ROOT/state/$1.failed" ] || echo "$2 $(date +%s) $3" > "$ROOT/state/$1.failed"
           log "$1: $3"
         }
+
+        # What no target names any more goes: a retired target's clone, its root and its state.
+        # A root left behind keeps that box's last system in this store for good, and a
+        # `.failed` left behind pages for good with nothing left to fix. Earlier targets'
+        # leftovers were removed by hand ([[forgepi-retired]]'s Log); since 2026-11-15 this run
+        # does it (box-offboarding.md). The names are the registry's, from eval; `manifest` is
+        # the builder's own marker and stays, and so does `last-tick`, which is no target's.
+        keep=" ${lib.concatStringsSep " " (lib.attrNames targets)} "
+        for path in "$ROOT"/roots/* "$ROOT"/src/*; do
+          [ -e "$path" ] || [ -L "$path" ] || continue
+          name=$(basename "$path")
+          case "$keep" in *" $name "*) continue ;; esac
+          if rm -rf -- "$path"; then
+            log "$name: no target any more — removed $path"
+          else
+            log "$name: no target any more — $path was NOT removed"
+          fi
+        done
+        for path in "$ROOT"/state/*.rev "$ROOT"/state/*.wanted "$ROOT"/state/*.failed; do
+          [ -e "$path" ] || continue
+          name=$(basename "$path")
+          name=''${name%.*}
+          [ "$name" = manifest ] && continue
+          case "$keep" in *" $name "*) continue ;; esac
+          if rm -f -- "$path"; then
+            log "$name: no target any more — removed $path"
+          else
+            log "$name: no target any more — $path was NOT removed"
+          fi
+        done
 
         ${lib.concatStrings (lib.mapAttrsToList buildTarget targets)}
 

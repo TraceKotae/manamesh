@@ -307,7 +307,7 @@ it is a plain encrypt ([`.sops.yaml`](../../../.sops.yaml)).
 | Repo | Read with | Where the token lives |
 |---|---|---|
 | `architecture/manamesh` (the forge) | `msa2-deploy-pull`, msa2's own pull pair | `secrets/hosts/msa2-forge.yaml` |
-| `manamesh/nixci` (msa2's GitLab) | `msa2-nixcache-pull`, the cache builder's pair | `secrets/hosts/msa2-nixcache-nixci.yaml` |
+| `manamesh/nixci` (msa2's GitLab) | `msa2-nixcache-pull`, the pair the cache builder read it with until nixci left its targets on 2026-11-15 | `secrets/hosts/msa2-nixcache-nixci.yaml` |
 | `manamesh/forgebee` (msa2's GitLab) | `msa2-press-read`, deploy token 8 | `secrets/hosts/msa2-press-forgebee.yaml` |
 | `architecture/wallbee` (the forge) | `msa2-press-read`, deploy token 18 | `secrets/hosts/msa2-press-wallbee.yaml` |
 

@@ -35,8 +35,9 @@
       url = "https://forge.manamesh.org/architecture/manamesh.git";
       token = "forge_deploy_token";
     };
-    # The cache builder's pair, `msa2-nixcache-pull` on manamesh/nixci (hosts/msa2/nixcache.nix,
-    # which declares the secret for as long as it builds nixci — until part 1 has its timer).
+    # `msa2-nixcache-pull` on manamesh/nixci: the pair the cache builder read this repo with
+    # until nixci left its targets on 2026-11-15. ../press.nix declares the secret, under the
+    # name it was minted with.
     nixci = {
       url = "https://gitlab.manamesh.org/manamesh/nixci.git";
       token = "nixcache_token_nixci";
