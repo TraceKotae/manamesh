@@ -110,7 +110,10 @@ not be written at all (it made `HoHokulani`), and `Thora` → `Toran` produced
 the golden record, the new matching lifted end-to-end name accuracy from 55 % to
 88 % (99 name occurrences, whisper on the card) and changed no correct text.
 Each block is its own pass, whole words first, so a split name (`Pente Silea`) is
-taken whole before an ending sees its tail. "Longest first" holds for the
+taken whole before an ending sees its tail. A key of several words matches them
+joined by spaces or hyphens alike — `Tuk Tun` takes "Tuk-Tun" too, which it missed
+until 2026-11-15 — so write a phrase with spaces and never add its hyphenated twin:
+`test_no_two_keys_are_one_when_a_hyphen_reads_as_a_space` refuses the pair. "Longest first" holds for the
 whole-word block only: in the endings block the shortest ending that fits wins,
 because the matcher's leading `\w*` is greedy — it matters only if one ending is
 the tail of another, which `test_no_ending_is_the_tail_of_another` refuses.
@@ -140,7 +143,14 @@ meetings. Recount either name with
 `campaigns/pirate-campaign-recordings`, `descent-into-avernus-recordings` and
 `meeting-minutes` — `-o`, because `-c` counts lines, not names. The accepted
 price: a real Becker or Sariel spoken in any transcript, meetings included,
-becomes Becca or Zariel.
+becomes Becca or Zariel. **Four more since 2026-11-15, two of them ordinary
+words** — every one, in each session's checkpoints merged again under that day's
+map, was the campaign's name ([[misheard-names-second-round]]): `Serial` →
+`Zariel` (English; 10, all Avernus), `Ammen` → `Amn` (German, *Amme*'s plural; 6,
+all Avernus), `Blaster` → `Bluster` (English; 34 in the pirates' sessions and 2
+more in the two without checkpoints, every one the helmsman, whom whisper never
+wrote Bluster) and `Asem`, `Azeem` → `Asim` (given names; one each, Avernus and a
+meeting). Their price is the same: the word or the name becomes the campaign's.
 `test_transcribe.py` holds the invariants — no rule damages a canonical name,
 corrections are idempotent, ordinary words survive — and `checks.dnd-worker-tests`
 runs them on every merge. The measurement is repeatable offline with

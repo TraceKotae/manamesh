@@ -103,13 +103,27 @@ def load_word_endings() -> dict[str, str]:
 #      suffix is part of the rule and not a later refinement.
 _SUFFIX = r"('s|’s|s)?"
 
+# A key of several words matches them joined by spaces or hyphens alike: whisper writes
+# "Tuk-Tun" as readily as "Tuk Tun", and a key written one way missed the other
+# ([[misheard-names-second-round]], 2026-11-15). The lookup reads the matched words the
+# same way, so a hyphenated shape never needs a key of its own.
+_JOIN = re.compile(r"[\s-]+")
+
+
+def _key_pattern(key: str) -> str:
+    return r"[\s-]+".join(re.escape(part) for part in _JOIN.split(key))
+
+
+def _lookup_key(text: str) -> str:
+    return _JOIN.sub(" ", text).casefold()
+
 
 @lru_cache(maxsize=8)
 def _whole_word_matcher(items: tuple[tuple[str, str], ...]) -> tuple[re.Pattern, dict]:
     keys = sorted((k for k, _ in items), key=len, reverse=True)
-    alt = "|".join(re.escape(k) for k in keys)
+    alt = "|".join(_key_pattern(k) for k in keys)
     return (re.compile(rf"\b({alt}){_SUFFIX}\b", re.IGNORECASE),
-            {k.casefold(): v for k, v in items})
+            {_lookup_key(k): v for k, v in items})
 
 
 @lru_cache(maxsize=8)
@@ -117,7 +131,7 @@ def _word_ending_matcher(items: tuple[tuple[str, str], ...]) -> tuple[re.Pattern
     keys = sorted((k for k, _ in items), key=len, reverse=True)
     alt = "|".join(re.escape(k) for k in keys)
     return (re.compile(rf"\w*({alt}){_SUFFIX}\b", re.IGNORECASE),
-            {k.casefold(): v for k, v in items})
+            {_lookup_key(k): v for k, v in items})
 
 
 def apply_corrections(
@@ -138,7 +152,7 @@ def apply_corrections(
             continue
         pattern, lookup = build(tuple(sorted(table.items())))
         text = pattern.sub(
-            lambda m: lookup[m.group(1).casefold()] + (m.group(2) or ""), text
+            lambda m: lookup[_lookup_key(m.group(1))] + (m.group(2) or ""), text
         )
     return text
 

@@ -224,6 +224,22 @@ class TestCorrectionMatching(unittest.TestCase):
         # An ordinary word that merely CONTAINS the ending is not a word ending in it.
         self.assertEqual(apply_corrections("kulanix", {}, endings), "kulanix")
 
+    def test_a_hyphen_and_a_space_join_a_keys_words_alike(self):
+        # Whisper wrote "Tuk-Tun" where the key said `Tuk Tun`, and the name stayed
+        # wrong ([[misheard-names-second-round]], 2026-11-15): a key's words match
+        # joined either way, whichever way the key itself is written.
+        table = {"Tuk Tun": "Tukktun", "Fantasy-Lehrer": "Penthesilea"}
+        for wrong, right in (("Tuk-Tun lacht", "Tukktun lacht"),
+                             ("Tuk Tun lacht", "Tukktun lacht"),
+                             ("Tuk - Tun lacht", "Tukktun lacht"),
+                             ("Tuk-Tuns Lachen", "Tukktuns Lachen"),
+                             ("die Fantasy Lehrer kommt", "die Penthesilea kommt"),
+                             ("die Fantasy-Lehrer kommt", "die Penthesilea kommt")):
+            self.assertEqual(apply_corrections(wrong, table), right)
+        # A one-word key keeps its own boundaries: the hyphen is still a word's end.
+        self.assertEqual(apply_corrections("Kazak-Clan", {"Kazak": "Kazrak"}), "Kazrak-Clan")
+        self.assertEqual(apply_corrections("TukTun lacht", table), "TukTun lacht")
+
 
 class TestShippedCorrectionsMap(unittest.TestCase):
     """Invariants over the map that actually ships, so a future rule cannot
@@ -257,16 +273,53 @@ class TestShippedCorrectionsMap(unittest.TestCase):
         ordinary = "Die Silos waren leer und Polly lachte über den Kraken im Tempo der Bale."
         self.assertEqual(self.fix(ordinary), ordinary)
 
-    def test_the_real_name_exceptions(self):
-        # Becker and Sariel are real names, so the rule above would keep them out —
-        # Daniel's calls keep them in: every Becker in the transcripts was the pirates'
-        # Becca (2026-09-12), every Sariel Avernus' Zariel (2026-11-14). The README's
-        # "Adding a rule" holds the counts and how to recount.
+    def test_the_exceptions_to_the_rule(self):
+        # Real names and ordinary words the rule above would keep out — Daniel's calls
+        # keep them in, because every one in the transcripts was the campaign's name:
+        # Becker the pirates' Becca (2026-09-12), Sariel Avernus' Zariel (2026-11-14);
+        # Serial Zariel, Ammen Amn, Blaster the pirates' helmsman Bluster, Asem and Azeem
+        # Asim (2026-11-15). The README's "Adding a rule" holds the counts and how to recount.
         self.assertEqual(self.fix("Captain Becker hat nach euch verlangt."),
                          "Captain Becca hat nach euch verlangt.")
         self.assertEqual(self.fix("Beckers Crew spielt auf."), "Beccas Crew spielt auf.")
         self.assertEqual(self.fix("Sariel stürzte aus dem Himmel."),
                          "Zariel stürzte aus dem Himmel.")
+        self.assertEqual(self.fix("Serial greift an, da Serial seinen Hammer hat."),
+                         "Zariel greift an, da Zariel seinen Hammer hat.")
+        self.assertEqual(self.fix("Kräutermischungen aus Ammen."), "Kräutermischungen aus Amn.")
+        self.assertEqual(self.fix("Den Steuermann haben wir Blaster."),
+                         "Den Steuermann haben wir Bluster.")
+        self.assertEqual(self.fix("Du hast nach Asem gesucht, Holly von Azeem gehört."),
+                         "Du hast nach Asim gesucht, Holly von Asim gehört.")
+
+    def test_the_second_round_reaches_its_families(self):
+        # Daniel's picks of 2026-11-15 ([[misheard-names-second-round]]), one shape of each
+        # kind: a whole word, a genitive whose key leaves its -s to the matcher, a phrase,
+        # a phrase hyphenated, and the two new endings with shapes nobody has heard yet.
+        for wrong, right in (
+                ("Zeriel lacht.", "Zariel lacht."),
+                ("Wir holen Zaries Schwert aus Zerias Festung.",
+                 "Wir holen Zariels Schwert aus Zariels Festung."),
+                ("der Palast aus Alder Ravenguards Vision", "der Palast aus Ulder Ravengards Vision"),
+                ("Schrecken des Ghostways", "Schrecken des Coastways"),
+                ("Das hast du von Captain Beccars Schiff.", "Das hast du von Captain Beccas Schiff."),
+                ("Vor dir siehst du Risas Karte.", "Vor dir siehst du Rilsa Karte."),
+                ("Jim Bezos und Jim-Bezos", "Jinbeos und Jinbeos"),
+                ("ein Halbblut-Lizard-Volk", "ein Halbblut-Lizardfolk"),
+                ("Tuk-Tun, Tuktung", "Tukktun, Tukktun"),
+                ("seinen Handy-Heversack", "seinen Handy-Haversack"),
+                ("Olantius, Ollantius und Ulantius", "Olanthius, Olanthius und Olanthius"),
+                ("Chimbeos und Wimbeos", "Jinbeos und Jinbeos")):
+            self.assertEqual(self.fix(wrong), right)
+
+    def test_no_two_keys_are_one_when_a_hyphen_reads_as_a_space(self):
+        # The matcher joins a key's words by spaces or hyphens alike, so two keys that
+        # differ only there would be one key with two answers — the map must not hold both.
+        seen = {}
+        for key, value in self.corrections.items():
+            norm = " ".join(key.replace("-", " ").split()).casefold()
+            self.assertNotIn(norm, seen, f"{key!r} and {seen.get(norm)!r} are one key")
+            seen[norm] = key
 
     def test_a_split_name_is_caught_before_its_ending(self):
         # The whole-word block runs first: whisper's split "Pente Silea" becomes the name
@@ -291,6 +344,12 @@ class TestShippedCorrectionsMap(unittest.TestCase):
         # cannot tell from the campaign's names — every form of Holly among them.
         text = ("Olli und Astrid fuhren mit dem Kahn von Kassel nach Krakau, "
                 "die Pantys im Gepäck, zum Amt.")
+        self.assertEqual(self.fix(text), text)
+        # The second round's (2026-11-15): Penthesilea's nickname, the names and words
+        # the sweep found standing for Rilsa, Zilos, Kazrak, Krakkan, Toran and the rest.
+        text = ("Lea, Leia und Rita sahen Silas und Kasper vor den Toren von Tilos; Morgan, "
+                "Valerie, Rea und Bekka aßen T-Brick, Kostja und Reza tranken Tee, Rakan las "
+                "über Beos und Nightwing, und sie morden keinen.")
         self.assertEqual(self.fix(text), text)
 
 

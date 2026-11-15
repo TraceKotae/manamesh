@@ -1,20 +1,61 @@
 {
-  "_readme": "Misheard form -> canonical campaign name. transcription_corrections match a WHOLE word (a trailing -s or 's is kept); word_ending_corrections match the END of a word, for a name the engine mangles only at the front. Order carries no meaning — all keys are tried in one pass, longest first. Never add a form that is an ordinary word in either language, or another real name: the map cannot tell 'the player said the name' from 'the player said the word', and a wrong rule damages correct text everywhere it appears. Two deliberate exceptions, Becker -> Becca and Sariel -> Zariel: app/dnd-worker/README.md, 'Adding a rule'.",
+  "_readme": "Misheard form -> canonical campaign name. transcription_corrections match a WHOLE word (a trailing -s or 's is kept); word_ending_corrections match the END of a word, for a name the engine mangles only at the front. Order carries no meaning — all keys are tried in one pass, longest first. Never add a form that is an ordinary word in either language, or another real name: the map cannot tell 'the player said the name' from 'the player said the word', and a wrong rule damages correct text everywhere it appears. Deliberate exceptions, each Daniel's call — Becker, Sariel, Serial, Ammen, Blaster, Asem, Azeem: app/dnd-worker/README.md, 'Adding a rule'. A key of several words matches them joined by spaces or hyphens alike, so write it with spaces and never add its hyphenated twin.",
   "transcription_corrections": {
     "Amm": "Amn",
+    "Ammen": "Amn",
 
     "Azim": "Asim",
+    "Asem": "Asim",
+    "Azeem": "Asim",
+
+    "Asmodius": "Asmodeus",
 
     "Astrea": "Astraea",
 
+    "Atlusk": "Atluusk",
+    "Adlusk": "Atluusk",
+
     "Becker": "Becca",
+    "Beccar": "Becca",
 
     "Bael": "Bel",
+
+    "Blaster": "Bluster",
+
+    "Candleheap": "Candlekeep",
+
+    "Carriptis": "Charybdis",
+    "Karyptis": "Charybdis",
+    "Kryptus": "Charybdis",
+
+    "Krysos": "Chrysos",
+
+    "Cloudbeaks": "Cloud Peaks",
+    "Cloudpicks": "Cloud Peaks",
+
+    "Ghostway": "Coastway",
+    "Koströs": "Coastway",
+    "Postway": "Coastway",
+
+    "Krokek": "Crokek",
+
+    "Drist": "Drizt",
 
     "Elturiel": "Elturel",
     "Eltoril": "Elturel",
     "Eltore": "Elturel",
     "Eltorel": "Elturel",
+    "Elture": "Elturel",
+    "Eltoriel": "Elturel",
+    "Eltruel": "Elturel",
+    "Eltur": "Elturel",
+    "Elturil": "Elturel",
+    "Elytorel": "Elturel",
+    "Etoril": "Elturel",
+
+    "Theonor": "Feanor",
+    "Feonor": "Feanor",
+    "Fionnur": "Feanor",
 
     "Vierbeug": "Firbolg",
     "vier Boys": "Firbolg",
@@ -23,14 +64,58 @@
     "Führburg": "Firbolg",
     "Philbox": "Firbolg",
     "Firbog": "Firbolg",
+    "Fürbolg": "Firbolg",
+    "Firbrook": "Firbolg",
+
+    "Goscher": "Gaucher",
+
+    "Goldscheste": "Goldfeste",
+
+    "Gradosch": "Gradasch",
+
+    "Heversack": "Haversack",
+    "Heathersack": "Haversack",
 
     "Rulani": "Hokulani",
     "Hogolani": "Hokulani",
     "Mogulani": "Hokulani",
+    "Hokolani": "Hokulani",
+    "Hopulani": "Hokulani",
+    "Zokolani": "Hokulani",
+    "Focolani": "Hokulani",
+    "Mulani": "Hokulani",
+    "Rolani": "Hokulani",
+    "Hokulan": "Hokulani",
+    "Hogulani": "Hokulani",
+    "Horulani": "Hokulani",
+    "Chocolani": "Hokulani",
+    "Topolani": "Hokulani",
 
     "Jinbius": "Jinbeos",
     "Jyn Beos": "Jinbeos",
     "Jim Beos": "Jinbeos",
+    "Jim Bezos": "Jinbeos",
+    "Tim Bezos": "Jinbeos",
+    "Jin Beos": "Jinbeos",
+    "Jen Beos": "Jinbeos",
+    "Jing Beos": "Jinbeos",
+    "Jill Beos": "Jinbeos",
+    "Jin Beyo": "Jinbeos",
+    "Jim Beers": "Jinbeos",
+    "Jenny Beers": "Jinbeos",
+    "Tim Börs": "Jinbeos",
+    "Chambios": "Jinbeos",
+    "Jimbios": "Jinbeos",
+    "Jinbios": "Jinbeos",
+    "Bejos": "Jinbeos",
+    "Jabeus": "Jinbeos",
+    "Schönbayos": "Jinbeos",
+    "Jendiveos": "Jinbeos",
+    "Genbeos": "Jinbeos",
+    "Jbeos": "Jinbeos",
+    "Jebios": "Jinbeos",
+    "Genbios": "Jinbeos",
+    "Chibios": "Jinbeos",
 
     "Kastrak": "Kazrak",
     "Kasrak": "Kazrak",
@@ -51,6 +136,15 @@
     "Kasra": "Kazrak",
     "Kassra": "Kazrak",
     "Kazak": "Kazrak",
+    "Karsraik": "Kazrak",
+    "Kersreik": "Kazrak",
+    "Kassavak": "Kazrak",
+
+    "Keau": "Keao",
+
+    "Kostje": "Kostchtchie",
+    "Kostil": "Kostchtchie",
+    "Kostschir": "Kostchtchie",
 
     "Krakan": "Krakkan",
     "Khakan": "Krakkan",
@@ -61,8 +155,28 @@
     "Chakran": "Krakkan",
     "Krakern": "Krakkan",
 
+    "Kreses": "Kresis",
+    "Kreeses": "Kresis",
+    "Krises": "Kresis",
+    "Grisys": "Kresis",
+
     "LaRocan": "Larroakan",
     "Laroacan": "Larroakan",
+    "Loracan": "Larroakan",
+    "Leroy Khan": "Larroakan",
+
+    "Lathanda": "Lathander",
+
+    "Lizard Volk": "Lizardfolk",
+    "Lizard Folk": "Lizardfolk",
+
+    "Mordenkain": "Mordenkainen",
+
+    "Mobray": "Mowbray",
+    "Mubray": "Mowbray",
+
+    "Naschkel": "Nashkel",
+    "Naschkelle": "Nashkel",
 
     "Obsidian Void": "Obsidian Vault",
 
@@ -78,6 +192,23 @@
     "Pente Silea": "Penthesilea",
     "Pen für Silea": "Penthesilea",
     "Pantheon Sinéas": "Penthesilea",
+    "Fantasy Lehrer": "Penthesilea",
+    "Fantasy Leia": "Penthesilea",
+    "Phantasy Leia": "Penthesilea",
+
+    "Rilza": "Rilsa",
+    "Rinsa": "Rilsa",
+    "Risas": "Rilsa",
+    "Rösa": "Rilsa",
+
+    "Sahaguin": "Sahuagin",
+
+    "Selvira": "Silvira",
+    "Sevira": "Silvira",
+
+    "Thavius Krieg": "Thavius Creek",
+
+    "Tirmat": "Tiamat",
 
     "Thoran": "Toran",
     "Zoran": "Toran",
@@ -85,15 +216,26 @@
     "Toron": "Toran",
     "Thordan": "Toran",
     "Torant": "Toran",
+    "Torand": "Toran",
+
+    "Praxigor": "Traxigor",
 
     "Tukton": "Tukktun",
     "Tugtun": "Tukktun",
     "Tuk Tun": "Tukktun",
     "Tuk Tung": "Tukktun",
+    "Tuktung": "Tukktun",
+
+    "Alder Ravengard": "Ulder Ravengard",
+    "Alder Ravenguard": "Ulder Ravengard",
+    "Older Ravengard": "Ulder Ravengard",
+    "Alda Ravengard": "Ulder Ravengard",
 
     "Umikomahahi": "Umikomakahi",
     "Umiko Makahi": "Umikomakahi",
     "Umikumakahi": "Umikomakahi",
+
+    "Usokau": "Uzzucau",
 
     "Van Tampur": "Vanthampur",
     "Vantampur": "Vanthampur",
@@ -102,6 +244,8 @@
     "Vantampo": "Vanthampur",
     "Van Tempo": "Vanthampur",
     "Van Thamper": "Vanthampur",
+    "Van Tampoer": "Vanthampur",
+    "Tampos": "Vanthampur",
 
     "Wandering empfohlen": "Wandering Emporium",
 
@@ -110,16 +254,41 @@
     "Würmergedon": "Wyrmageddon",
     "Pirmageddon": "Wyrmageddon",
     "Wurmergeld": "Wyrmageddon",
+    "Würmerkind": "Wyrmageddon",
+
+    "Yenogu": "Yeenoghu",
+    "Ienogu": "Yeenoghu",
 
     "Sariel": "Zariel",
+    "Zeriel": "Zariel",
+    "Zaryl": "Zariel",
+    "Zerial": "Zariel",
+    "Zeril": "Zariel",
+    "Zeryl": "Zariel",
+    "Zahriel": "Zariel",
+    "Zereal": "Zariel",
+    "Zeria": "Zariel",
+    "Zarie": "Zariel",
+    "Seril": "Zariel",
+    "Zere": "Zariel",
+    "Serial": "Zariel",
 
     "Zillows": "Zilos",
-    "Zelos": "Zilos"
+    "Zelos": "Zilos",
+    "Zylos": "Zilos",
+    "Zillus": "Zilos",
+    "Zilus": "Zilos",
+    "Elos": "Zilos",
+    "Cielos": "Zilos"
   },
   "word_ending_corrections": {
     "kulani": "Hokulani",
 
+    "mbeos": "Jinbeos",
+
     "srak": "Kazrak",
+
+    "lantius": "Olanthius",
 
     "silea": "Penthesilea"
   }
