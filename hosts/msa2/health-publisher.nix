@@ -1,8 +1,9 @@
 # hosts/msa2/health-publisher.nix — push msa2 host health to Gatus (ADR-0033, Increment 3).
 #
-# The host computes what only IT can see (root-NVMe usage, failed systemd units and units systemd
-# keeps restarting, the /tank NFS automount the pods depend on, docker's verdict on each
-# container) and POSTs success|failure to Gatus's external endpoint `hosts_msa2`.
+# The host computes what only IT can see (root-NVMe usage and the NVMe's own health record, failed
+# systemd units and units systemd keeps restarting, the /tank NFS automount the pods depend on,
+# docker's verdict on each container) and POSTs success|failure to Gatus's external endpoint
+# `hosts_msa2`.
 # The Pi only receives — it has no hosts:22 and can't run these checks itself (the role split).
 # A success=false push (a real problem) OR a missed heartbeat (host down / publisher wedged) alerts.
 #
@@ -50,6 +51,15 @@
 # test this: a switch moves the generation about 3 minutes after every merge, and a run may not fall
 # in that gap. Docker's own line pages on the first run that reads it and holds the row red until the
 # next switch, so read a retained one instead, with the check's own pipeline over `-b -1`.
+#
+# FIRING THE DISK CHECK'S RED ON PURPOSE ([[disk-health]]). A healthy disk cannot be made to report a
+# fault, so the drill plants one through the check's seam: one hand run of this unit's own script with
+# SMARTCTL naming a stub on /run (memory) that prints the disk's real readout with one field changed
+# and exits as smartctl would. It pushes a real red and pages — no slack, above — and the next timer
+# run, or `systemctl start health-publisher`, turns the row green; remove the stub after.
+# The unit's PATH lives in its environment, not in the script, so the hand run takes both:
+#   s=$(systemctl show health-publisher -p ExecStart --value | grep -o 'path=[^ ;]*' | cut -d= -f2)
+#   env $(systemctl show health-publisher -p Environment --value) SMARTCTL=/run/<stub> "$s"
 { config, lib, pkgs, estate-lib, ... }:
 let
   # The watch-tower's stable mesh IP — it has no DNS record (control node), so target the IP
@@ -62,6 +72,15 @@ let
   # baked at eval "never a runtime glob" (hosts/msa2/update-press.nix). NixOS names the
   # unit `container@<name>.service` and the machine `<name>`, both from this attr name.
   containers = lib.attrNames config.containers;
+
+  # The one disk, by model and serial: a replaced disk reads `disk-root-unread` until this line
+  # names the new one, never another disk's health under the old name ([[disk-health]]). Its limits
+  # are estate-lib's defaults, 0 media errors and 80 % worn: raise one here to answer a page that
+  # stays, after the disk has been looked at.
+  diskCheck = import "${estate-lib}/disk-health-check.nix" {
+    inherit pkgs;
+    disks.root.path = "/dev/disk/by-id/nvme-CT2000P310SSD8_253151E42F38";
+  };
 in
 {
   sops.secrets."GATUS_PUSH_TOKEN".sopsFile = ../../secrets/gatus-push.yaml;
@@ -73,7 +92,8 @@ in
     path = [ pkgs.curl pkgs.coreutils pkgs.util-linux pkgs.systemd
              (import ./ytqueue-pair-check.nix { inherit pkgs; })
              (import ./container-health-check.nix { inherit pkgs; })
-             (import "${estate-lib}/restart-loop-check.nix" { inherit pkgs; }) ];
+             (import "${estate-lib}/restart-loop-check.nix" { inherit pkgs; })
+             diskCheck ];
     serviceConfig.Type = "oneshot";
     script = ''
       set -uo pipefail
@@ -87,6 +107,11 @@ in
         "" | *[!0-9]*) err="''${err}root-disk-unread," ;;
         *) if [ "$pct" -ge 90 ]; then err="''${err}root-disk-''${pct}pct,"; fi ;;
       esac
+      # The disk's own health record (estate-lib's disk-health-check, [[disk-health]]): its critical
+      # warning, media errors past the declared count and wear past the limit, each by name, and a
+      # disk it could not read; its numbers, data written among them, go to this unit's journal.
+      dk=$(disk-health-check) || dk="disks-unread,"
+      err="''${err}''${dk}"
       nf=$(systemctl list-units --state=failed --no-legend --plain --no-pager | wc -l) || nf=unread
       case "$nf" in
         0) ;;

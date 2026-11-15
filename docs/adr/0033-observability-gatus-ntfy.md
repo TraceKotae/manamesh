@@ -116,6 +116,20 @@
   Both checks also ask for one line (`-n 1`). `grep -q` leaves at the first match, journalctl dies
   writing the rest, and under `pipefail` that read as no match: past about 4 KB of matches the red
   never fired, so a pod that kept ignoring its signal would have turned the row green again.
+- Amended: 2026-11-15 — **a disk's own health record reds its host's row** ([[disk-health]]). No
+  box read its disks' health: smartd ran nowhere, and the only disk fact on a row was how full it
+  is, so msa2's NVMe, which holds every database, could wear out or warn of its own failure under a
+  green row. estate-lib's `disk-health-check` reads each disk a box declares with smartctl and names
+  on the row the drive's own critical warning, one word per bit (`disk-<name>-spare-low`,
+  `-temperature`, `-degraded`, `-read-only`, …), media errors past a declared count, wear at a
+  declared limit — 0 and 80 % unless the box says otherwise — and a disk it could not read
+  (`disk-<name>-unread`); a kind of disk it does not judge yet, any but NVMe today, reds as
+  `-not-judged` instead of passing. The set is Daniel's call. The two counters only grow, so their
+  limits live in the box's repo, and a page that stays is answered by a new disk or a raised limit —
+  a red that could not clear would hide every other fault on the row. Every run logs each disk's
+  numbers, data written among them, in the publisher's journal. msa2's NVMe is the first
+  (`hosts/msa2/health-publisher.nix`); nas's and kopia's disks and the boxes in repos of their own
+  follow, a landing each.
 
 
 ## Context

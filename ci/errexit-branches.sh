@@ -69,6 +69,8 @@ printf "%s\n" "$got"
 # msa2's publisher reads these as well; each answers "nothing to say"
 stub ytqueue-pair-check 'exit 0'
 stub container-health-check 'exit 0'
+# the disk check: a red word, or a check that could not run
+stub disk-health-check 'printf "%s" "${STUB_DISKS:-}"; exit "${STUB_DISKS_RC:-0}"'
 # the restart check: the host's answer, or one container's — a loop, or a check that fails
 stub restart-loop-check '
 if [ $# -eq 0 ]; then printf "%s" "${STUB_RESTARTS:-}"; exit "${STUB_RESTARTS_RC:-0}"; fi
@@ -144,6 +146,8 @@ run "$u";                           expect "$u: healthy" 0 "$row?success=true&er
 run "$u" STUB_DF=fail;              expect "$u: the root disk unreadable — said, the run goes on to its push" 0 "$row?success=false&error=root-disk-unread,"
 run "$u" STUB_SYSTEMCTL=fail;       expect "$u: systemd cannot answer — said, never pushed as none" 0 "$row?success=false&error=failed-units-unread,"
 run "$u" STUB_PCT=91;               expect "$u: the root disk at 91 %" 0 "$row?success=false&error=root-disk-91pct,"
+run "$u" STUB_DISKS=disk-root-degraded,; expect "$u: the disk reports a fault — named" 0 "$row?success=false&error=disk-root-degraded,"
+run "$u" STUB_DISKS_RC=127;         expect "$u: the disk check could not run — said, the run goes on to its push" 0 "$row?success=false&error=disks-unread,"
 run "$u" STUB_FAILED=1;             expect "$u: one failed unit" 0 "$row?success=false&error=1-failed-units,"
 run "$u" STUB_MOUNT_RC=1;           expect "$u: the NAS mount gone" 0 "$row?success=false&error=tank-not-mounted,"
 run "$u" STUB_ACTIVE_RC=0;          expect "$u: every container and docker up, nothing wrong" 0 "$row?success=true&error="
