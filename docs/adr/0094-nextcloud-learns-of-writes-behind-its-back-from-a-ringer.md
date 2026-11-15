@@ -83,3 +83,24 @@ setting cannot help: no setting makes Nextcloud look at a folder nobody asks for
   supervise — and writes made on nas itself would still go unseen.
 - **A scan every minute while a session is up**: no ring needed, but it walks the tree over NFS every
   minute while Daniel works — the shape ADR-0064 retired for Media.
+
+## Amendment 2026-11-15 — one mold for every storage, judged on one row
+
+[[nextcloud-external-ringers]] gives the other storages their rings, so imagegen's ring becomes the
+estate's one mold for them: `hosts/msa2/nextcloud-ring.nix` declares each storage once — its root on
+msa2, its folder as Nextcloud names it, what rings it — and every storage gets the same walk, backstop
+and record (units `nextcloud-ring-<storage>`; the build-time checks are `checks.nextcloud-ring-tests`
+and `checks.nextcloud-ring-check-tests`). On the agent's proposal to judge every ring on one new row
+rather than on each storage's own, Daniel: *"yes, one place is preferred."*
+
+**One row judges every ring**: `services_nextcloud-ring`, pushed from msa2 every ~5 minutes by
+`nextcloud-ring-reporter`, each verdict named for its storage (`media-failed-25m-…`). It replaces
+decision 5's "the storage's health row", with decision 5's bounds unchanged. Imagegen's ring left the
+`imagegen-lane` row, which judges the card session alone again; and the storages after imagegen have
+no host-pushed row of their own — their writers' rows (`media-rescan`, `edgewalk-archive`) are Kestra's
+heartbeats, and two pushers into one row overwrite each other's verdicts.
+
+**Every ring's path unit is late** — `DefaultDependencies=false`, pulled in by `multi-user.target`,
+ordered after the mounts its paths need — whether those paths are on msa2's disk or on the tank: a path
+unit ordered after the tank closes the boot cycle `hosts/msa2/recording-ingest.nix` records, so the
+module makes the safe shape the only one.

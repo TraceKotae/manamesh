@@ -10,9 +10,10 @@
 # external-endpoint every ~5 min. What it reds on, each fired against a fixture in
 # ./imagegen-lane-check (flake.nix's checks.imagegen-lane-check-tests): a supervisor that stopped
 # writing, a session past its own backstop, a published clock that passed with nothing ended, a
-# ticket and a session that disagree, a session the ENGINE ended (refused, crashed), a self-test
-# that drew two pictures for one seed — which never clears by the clock — and the Nextcloud ring
-# (./imagegen-nextcloud-ring.nix, ADR-0094) failing for 20 min, deferred for two hours, or silent.
+# ticket and a session that disagree, a session the ENGINE ended (refused, crashed), and a self-test
+# that drew two pictures for one seed — which never clears by the clock. Telling Nextcloud about new
+# renders is judged with every other storage's ring on services_nextcloud-ring (./nextcloud-ring.nix,
+# ADR-0094).
 #
 # The backstop and the ticket name come from hosts/msa2/dgpu.nix's ONE declaration
 # (manamesh.gpu.dgpu.session) — the supervisor enforces the same number, tts-lane-check reads it too.
@@ -26,7 +27,6 @@ let
   # verdict over two files, which is what makes it testable against fixtures.
   stateFile = "/var/lib/imagegen/state/session.json";
   snapshot = "/var/lib/hoststats/latest.json";
-  ringState = config.manamesh.imagegen.nextcloudRing.stateFile; # declared once, by the ring itself
 
   imagegen-lane-check = pkgs.runCommand "imagegen-lane-check"
     { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
@@ -47,7 +47,7 @@ in
       tok="$(cat ${config.sops.secrets.GATUS_PUSH_TOKEN.path})"
       # The exit status is read, not just the output (the gpu-hold-reporter rule): a checker that
       # crashes prints nothing, and silence must never push green.
-      if err="$(${imagegen-lane-check}/bin/imagegen-lane-check ${stateFile} ${snapshot} ${session.who} ${toString (session.maxHours * 3600)} ${ringState} 2>/dev/null)"; then
+      if err="$(${imagegen-lane-check}/bin/imagegen-lane-check ${stateFile} ${snapshot} ${session.who} ${toString (session.maxHours * 3600)} 2>/dev/null)"; then
         if [ -z "$err" ]; then ok=true; else ok=false; fi
       else
         ok=false; err="checker-crashed"

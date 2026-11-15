@@ -1211,6 +1211,39 @@ external-endpoints:
         failure-threshold: 1
         success-threshold: 1
 
+  # nextcloud-ring — Nextcloud knows what was written behind its back (ADR-0094). A storage whose writers
+  # bypass Nextcloud rings a walk on msa2 that shallow-scans the folders that changed, so a synced
+  # client is sent to fetch them; each storage's ring writes its own record, and msa2's
+  # `nextcloud-ring-reporter` judges every record (hosts/msa2/nextcloud-ring-check) and POSTs
+  # success=false naming the storage: telling Nextcloud has failed for 20 min (`<storage>-failed-…`,
+  # with Nextcloud's own words), Nextcloud or the tank not there to be told for two hours
+  # (`-deferred-…`), no ring run for an hour (`-silent-…`). ONE row for every storage (Daniel,
+  # 2026-11-15: "one place is preferred"); imagegen's ring left the imagegen-lane row for it. Not an
+  # outage: Nextcloud serves, and the web UI and rclone still see every file (they list what they
+  # open). A missed heartbeat = msa2 down / reporter wedged. Push key = services_nextcloud-ring.
+  - name: nextcloud-ring
+    group: services
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 16m          # reporter pushes every ~5m; >16m gap (3 misses) = msa2 down / reporter wedged
+    alerts:
+      - type: email
+        failure-threshold: 1
+        success-threshold: 1
+        description: >-
+          A Nextcloud ring is failing (ADR-0094): files written into that storage behind Nextcloud's
+          back (renders, downloads, briefings, build archives, recordings) stop reaching synced
+          clients such as the desktop client. Nextcloud itself serves, and the web UI and rclone
+          still see every file. The error names the storage and why; the ring's own journal on msa2
+          has a failed scan's whole answer (journalctl -u nextcloud-ring-<storage>).
+          app/nextcloud/README.md, The rings.
+      - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
+        description: >-
+          Nextcloud ring failing — new files in that storage stop reaching synced clients. Nextcloud
+          serves; web UI sees all. journalctl -u nextcloud-ring-<storage> on msa2.
+
   # ytqueue lane health (ADR-0042 wedged-lane compensator, the tts-lane twin): msa2's
   # `ytqueue-lane-reporter` reads YTPTube's SQLite every ~5m and POSTs success=false when the
   # oldest type='queue' item has sat past ~6h — no per-job timeout exists in the yt-dlp tool

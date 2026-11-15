@@ -1,0 +1,202 @@
+# hosts/msa2/nextcloud-ring.nix — a file written into a Nextcloud storage behind Nextcloud's back shows
+# up in Daniel's synced folder by itself (ADR-0094; the front door is app/nextcloud/README.md, The rings).
+#
+# Things other than Nextcloud write into some of its Local storages, so Nextcloud's index never learns
+# of the file and no ETag changes. `filesystem_check_changes 1` re-checks a folder only when a client
+# LISTS it, and Daniel's desktop client never does: it polls the root's ETag every ~30 s and walks down
+# only when that changed [measured 2026-10-18: 45 polls over a clip that stayed missing from the index
+# for 14 min; one shallow scan of its folder, and the client fetched it 6 s later].
+#
+# ONE MOLD, ONE INSTANCE PER STORAGE (manamesh.nextcloudRing.storages, the entries at the bottom):
+#   THE RING — a writer's own event on msa2 starts nextcloud-ring-<storage>: a file it writes when it
+#     changed the storage (ringFiles).
+#   THE WALK (./nextcloud-ring-script.nix) — every folder under the storage's root whose mtime moved
+#     since the last walk that finished is shallow-scanned, parents first, which also propagates the
+#     ETags up to the storage's root, the thing the client polls. A walk with nothing changed touches
+#     neither Nextcloud nor the files.
+#   THE BACKSTOP — a timer, 15 min after the last run of any kind ended: a ring dropped while a walk
+#     ran, a deferred walk, a write nothing rang for.
+#   THE WITNESS — each ring's own state file, written by ExecStopPost on every run whatever the walk
+#     did, and judged, every storage's together, by ONE Gatus row, services_nextcloud-ring (Daniel,
+#     2026-11-15: "one place is preferred"), through ./nextcloud-ring-check. Bounded, because the row
+#     pages on its first red push: a ring still failing 20 min later, a Nextcloud or tank that could not
+#     be told for two hours, no run for an hour.
+# Every branch of the walk and the record runs at build against a stub docker, and each record it
+# writes is read back by the check that judges it (checks.nextcloud-ring-tests); the check's own
+# verdicts are checks.nextcloud-ring-check-tests.
+#
+# EVERY PATH UNIT IS LATE: DefaultDependencies=false, pulled in by multi-user.target, the shutdown edges
+# put back, ordered after the mounts its paths need. A ring path on the tank would otherwise close the
+# boot cycle ./recording-ingest.nix records (path unit → tank.mount → netbird-mesh → basic.target →
+# paths.target → path unit), which systemd breaks by deleting a job, silently — so the safe shape is
+# the only shape, and a storage added later cannot get it wrong.
+#
+# A NEW STORAGE is one entry at the bottom: its root on msa2, its folder as Nextcloud names it for one
+# user it is applicable to, and what rings it. The storages were made by hand with occ, so renaming one
+# without its `ncPath` fails every scan, and the row says so after 20 min.
+{ config, lib, pkgs, ... }:
+let
+  cfg = config.manamesh.nextcloudRing.storages;
+  base = "/var/lib/nextcloud-ring";
+  pi = "100.94.182.150"; # watchpi, Gatus :8080 on wt0; no DNS record on hosts -> by IP (the reporters' precedent)
+
+  ringOf = name: s: import ./nextcloud-ring-script.nix {
+    inherit pkgs name;
+    inherit (s) root ncPath ringFiles;
+    docker = "${pkgs.docker}/bin/docker";
+    dir = "${base}/${name}";
+  };
+
+  check = pkgs.runCommand "nextcloud-ring-check" { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
+    install -Dm755 ${./nextcloud-ring-check}/nextcloud_ring_check.py $out/bin/nextcloud-ring-check
+    wrapProgram $out/bin/nextcloud-ring-check --prefix PATH : ${lib.makeBinPath [ pkgs.python3 ]}
+  '';
+  checkArgs = lib.concatMapStringsSep " " (n: lib.escapeShellArg "${n}=${cfg.${n}.stateFile}") (lib.attrNames cfg);
+
+  # The scripts carry root and ring files as bare shell words and ncPath inside double quotes.
+  pathOk = spaces: p: builtins.match (if spaces then "/[A-Za-z0-9._/ -]*" else "/[A-Za-z0-9._/-]*") p != null;
+in
+{
+  options.manamesh.nextcloudRing.storages = lib.mkOption {
+    description = "The Nextcloud storages written behind Nextcloud's back, one ring each (ADR-0094).";
+    default = { };
+    type = lib.types.attrsOf (lib.types.submodule ({ name, ... }: {
+      options = {
+        root = lib.mkOption {
+          type = lib.types.str;
+          description = "The storage's tree on msa2.";
+        };
+        ncPath = lib.mkOption {
+          type = lib.types.str;
+          description = "The same folder as Nextcloud names it, for one user the storage is applicable to.";
+        };
+        ringFiles = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [ ];
+          description = "Files on msa2 a writer changes when it has changed the storage: a modification rings.";
+        };
+        stateFile = lib.mkOption {
+          type = lib.types.str;
+          default = "${base}/${name}/state.json";
+          readOnly = true;
+          description = "The ring's record of its last run: written by its ExecStopPost, judged by the nextcloud-ring check.";
+        };
+      };
+    }));
+  };
+
+  config = {
+    assertions = lib.concatLists (lib.mapAttrsToList (name: s: [
+      {
+        assertion = builtins.match "[a-z0-9-]+" name != null;
+        message = "nextcloud-ring: storage '${name}' — a name is [a-z0-9-]: it names the units and the row's verdicts";
+      }
+      {
+        assertion = lib.all (pathOk false) ([ s.root ] ++ s.ringFiles);
+        message = "nextcloud-ring ${name}: root and ringFiles are carried as bare shell words — absolute, no spaces or shell characters";
+      }
+      {
+        assertion = pathOk true s.ncPath;
+        message = "nextcloud-ring ${name}: ncPath is carried inside double quotes — absolute, no shell characters";
+      }
+    ]) cfg);
+
+    manamesh.nextcloudRing.storages = {
+      # ComfyUI's renders (ADR-0088). The pod's supervisor appends a receipt the moment a prompt leaves
+      # ComfyUI's queue (≤ 2 s, its queue poll) and when a session ends — on msa2's own disk, and the
+      # engine keeps no network (app/imagegen/supervisor/records.py; the dir is declared in
+      # services.nix). The /Imagegen storage is daniel's alone, made by hand (app/imagegen/README.md,
+      # The pictures in Nextcloud).
+      imagegen = {
+        root = "/tank/imagegen";
+        ncPath = "/daniel/files/Imagegen";
+        ringFiles = [ "/var/lib/imagegen/state/receipts.jsonl" ];
+      };
+    };
+
+    systemd.services = lib.mapAttrs'
+      (name: s: lib.nameValuePair "nextcloud-ring-${name}" {
+        description = "Tell Nextcloud about the folders that changed under ${s.root} (ADR-0094)";
+        after = [ "docker.service" ];
+        serviceConfig = {
+          Type = "oneshot";
+          StateDirectory = "nextcloud-ring/${name}";
+          ExecStart = "${(ringOf name s).walk}";
+          ExecStopPost = "${(ringOf name s).record}";
+          # The readiness wait is 600 s and each scan a second: past this, a hung occ is killed, and
+          # ExecStopPost writes the kill down as a failure.
+          TimeoutStartSec = "20min";
+        };
+      })
+      cfg // {
+      nextcloud-ring-reporter = {
+        description = "Push every Nextcloud ring's health to Gatus on watchpi (ADR-0094)";
+        after = [ "network-online.target" ];
+        wants = [ "network-online.target" ];
+        path = [ pkgs.curl pkgs.coreutils ];
+        serviceConfig.Type = "oneshot";
+        script = ''
+          set -uo pipefail
+          tok="$(cat ${config.sops.secrets.GATUS_PUSH_TOKEN.path})"
+          # The exit status is read, not just the output (the gpu-hold-reporter rule): a checker that
+          # crashes prints nothing, and silence must never push green.
+          if err="$(${check}/bin/nextcloud-ring-check ${checkArgs} 2>/dev/null)"; then
+            if [ -z "$err" ]; then ok=true; else ok=false; fi
+          else
+            ok=false; err="checker-crashed"
+          fi
+          # Best-effort: a push that does not arrive is caught by the row's heartbeat (the dead-man's
+          # switch), so swallow curl errors and NEVER fail this unit.
+          curl -fsS -m 10 -X POST -H "Authorization: Bearer $tok" \
+            "http://${pi}:8080/api/v1/endpoints/services_nextcloud-ring/external?success=$ok&error=$err" \
+            >/dev/null 2>&1 || true
+        '';
+      };
+    };
+
+    # PathModified, NOT PathChanged: it fires on the write as well as the close, so it does not lean on
+    # the writer closing the file — agenda-stats.nix records what a writer that never closes does to
+    # PathChanged. Late, every one (the header).
+    systemd.paths = lib.mapAttrs'
+      (name: s: lib.nameValuePair "nextcloud-ring-${name}" {
+        description = "Ring the Nextcloud walk of ${s.root} when its writer says it changed it (ADR-0094)";
+        wantedBy = [ "multi-user.target" ];
+        unitConfig = {
+          DefaultDependencies = false;
+          RequiresMountsFor = s.ringFiles;
+          Conflicts = [ "shutdown.target" ];
+          Before = [ "shutdown.target" ];
+          After = [ "sysinit.target" ];
+        };
+        pathConfig = {
+          PathModified = s.ringFiles;
+          Unit = "nextcloud-ring-${name}.service";
+        };
+      })
+      (lib.filterAttrs (_: s: s.ringFiles != [ ]) cfg);
+
+    systemd.timers = lib.mapAttrs'
+      (name: s: lib.nameValuePair "nextcloud-ring-${name}" {
+        description = "Backstop for the Nextcloud ring of ${s.root}";
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          # OnActiveSec (NOT OnBootSec) — never fire into a mid-switch window (the gitlab-mirror #47
+          # lesson); then 15 min after the last run of any kind ended.
+          OnActiveSec = "2min";
+          OnUnitInactiveSec = "15min";
+          RandomizedDelaySec = "30s";
+        };
+      })
+      cfg // {
+      nextcloud-ring-reporter = {
+        wantedBy = [ "timers.target" ];
+        # OnActiveSec (NOT OnBootSec) — never fire into a mid-switch window (the gitlab-mirror #47 lesson).
+        timerConfig = {
+          OnActiveSec = "4min";
+          OnUnitActiveSec = "5min";
+          RandomizedDelaySec = "20s";
+        };
+      };
+    };
+  };
+}

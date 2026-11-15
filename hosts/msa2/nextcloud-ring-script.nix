@@ -1,26 +1,28 @@
-# hosts/msa2/imagegen-nextcloud-ring-script.nix — the ring's two scripts (ADR-0094), as a function so
-# the module (./imagegen-nextcloud-ring.nix) and its build-time test (./imagegen-nextcloud-ring-tests.nix)
-# run the same text: `walk` tells Nextcloud about the folders that changed on the tank, `record`
+# hosts/msa2/nextcloud-ring-script.nix — one storage's ring, its two scripts (ADR-0094), as a function
+# so the module (./nextcloud-ring.nix) and its build-time test (./nextcloud-ring-tests.nix) run the
+# same text: `walk` tells Nextcloud about the folders that changed under `root`, `record`
 # (ExecStopPost) writes down what the run came to, whatever the walk did.
 #
-# `root`, `dir` and `receipts` are SHELL WORDS: the module passes literal paths, the test passes
-# variable references ("$RING_ROOT"), and nothing else differs between the two.
-{ pkgs, docker, root, ncPath, receipts, dir }:
+# `root`, `dir` and each of `ringFiles` are SHELL WORDS: the module passes literal paths, the test
+# passes variable references ("$RING_ROOT"), and nothing else differs between the two. `ringFiles`
+# are the files whose change rang the walk; one that changed while the walk ran rang into a running
+# unit and was dropped, so the walk goes again. A storage with none walks once per start.
+{ pkgs, docker, name, root, ncPath, ringFiles ? [ ], dir }:
 let
   occ = "${docker} exec -u 33 nextcloud-app php occ";
-  waitReady = import ./nextcloud-ready.nix { inherit pkgs occ; unit = "imagegen-nextcloud-ring"; };
+  waitReady = import ./nextcloud-ready.nix { inherit pkgs occ; unit = "nextcloud-ring-${name}"; };
   jq = "${pkgs.jq}/bin/jq";
   bin = pkgs.lib.makeBinPath [ pkgs.coreutils pkgs.findutils pkgs.gnugrep ];
 in
 {
-  walk = pkgs.writeShellScript "imagegen-nextcloud-ring-walk" ''
+  walk = pkgs.writeShellScript "nextcloud-ring-${name}-walk" ''
     set -uo pipefail
     PATH=${bin}
     rm -f ${dir}/outcome
     # How the run ended, for `record`: RESULT FOLDERS-SCANNED DETAIL.
     say() { printf '%s %s %s\n' "$1" "$2" "$3" > ${dir}/outcome; }
 
-    # The tank is a mesh-gated automount: nas away is a deferral, never a hang.
+    # A root on the tank sits behind a mesh-gated automount: nas away is a deferral, never a hang.
     timeout 10 ls ${root} >/dev/null 2>&1 || { say deferred 0 tank-unavailable; exit 0; }
 
     scanned=0 walks=0 ready=""
@@ -67,11 +69,16 @@ ${waitReady}
         scanned=$((scanned + 1))
       done
       mv ${dir}/walk ${dir}/walked
-      # A receipt that landed while this walk ran rang into a running unit and was dropped: walk
-      # again. Bounded — a session rendering back to back is caught by its next ring anyway. To the
-      # nanosecond: the receipt that rang lands in the same second the walk starts, and in whole
-      # seconds it read as a new one until the clock ticked [measured 2026-10-18: `4-walks` for one ring].
-      landed=$(stat -c %.9Y ${receipts} 2>/dev/null) || landed=0
+      # A ring file that changed while this walk ran rang into a running unit and was dropped: walk
+      # again. Bounded — a writer ringing back to back is caught by its next ring anyway. To the
+      # nanosecond: the ring that started the walk lands in the same second the walk starts, and in
+      # whole seconds it read as a new one until the clock ticked [measured 2026-10-18: `4-walks` for
+      # one ring]. The newest of the ring files decides; one missing reads as never changed.
+      landed=0
+${pkgs.lib.optionalString (ringFiles != [ ]) ''
+      landed=$(stat -c %.9Y ${pkgs.lib.concatStringsSep " " ringFiles} 2>/dev/null | sort -n | tail -n 1)
+      [ -n "$landed" ] || landed=0
+''}
       if [ "''${landed/./}" -le "$start_ns" ] || [ "$walks" -ge 5 ]; then
         break
       fi
@@ -79,10 +86,10 @@ ${waitReady}
     say ok "$scanned" "$walks-walks"
   '';
 
-  # The one writer of the state file the imagegen-lane check judges. ExecStopPost runs however the
+  # The one writer of the state file the nextcloud-ring check judges. ExecStopPost runs however the
   # walk ended — a crash, a kill or a typo included — and a walk that did not get to say how it
   # ended failed by the unit's own account.
-  record = pkgs.writeShellScript "imagegen-nextcloud-ring-record" ''
+  record = pkgs.writeShellScript "nextcloud-ring-${name}-record" ''
     set -u
     PATH=${bin}
     result="" folders=0 detail=""
@@ -103,7 +110,7 @@ ${waitReady}
     if [ "$result" = ok ]; then last_ok=$now since=null; elif [ "$since" = null ]; then since=$now; fi
     ${jq} -n --argjson at "$now" --arg result "$result" --arg detail "''${detail:0:200}" \
       --argjson folders "$folders" --argjson last_ok "$last_ok" --argjson since "$since" \
-      '{schema: "imagegen-nextcloud-ring/v1", at: $at, result: $result, detail: $detail,
+      '{schema: "nextcloud-ring/v1", at: $at, result: $result, detail: $detail,
         folders: $folders, last_ok: $last_ok, pending_since: $since}' > ${dir}/state.json.tmp \
       && mv ${dir}/state.json.tmp ${dir}/state.json
   '';

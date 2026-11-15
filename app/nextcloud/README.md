@@ -178,6 +178,39 @@ install and on every version upgrade, which would silently revert a baked patch 
   `systemctl restart nextcloud-webhooks`; read the `DEFER:` line and `active (exited)`;
   `--off`, remove the drop-in, `daemon-reload`, restart once more and read the converged line.
 
+## Files written behind Nextcloud's back — the rings (ADR-0094)
+
+Some of the Local external storages get files from things other than Nextcloud. Nextcloud's index
+never learns of such a file and no ETag changes, and `filesystem_check_changes 1` re-checks a folder
+only when a client *lists* it. The web UI and rclone list what they open, so they always see such a
+file; the desktop client does not — it polls the root's ETag every ~30 s and walks down only when that
+changed `[measured 2026-10-18]`, so the file never reaches a synced folder until something else
+changes the storage.
+
+So such a storage **rings**: its writer's own event on msa2 starts `nextcloud-ring-<storage>`, which
+shallow-scans every folder of the storage whose mtime moved since its last walk. The ETags move up to
+the root, and the desktop client fetches the file on its next poll, about half a minute after it
+landed. A backstop runs the same walk 15 minutes after the last run of any kind, for a ring dropped
+while a walk ran and a write nothing rang for. It is one module,
+[`hosts/msa2/nextcloud-ring.nix`](../../hosts/msa2/nextcloud-ring.nix): a storage is one entry there
+— its root on msa2, its folder as Nextcloud names it, and what rings it.
+
+| Storage | Nextcloud folder | What rings it |
+|---|---|---|
+| Imagegen | `/Imagegen` (daniel) | the imagegen supervisor's receipt, appended when a prompt or a session ends |
+
+**Watching it:** the Gatus row **`nextcloud-ring`** judges every storage's ring at once and names the
+one that is not well: `<storage>-failed-<N>m-<Nextcloud's words>` (telling Nextcloud has failed for
+20 minutes), `<storage>-deferred-<N>m-…` (Nextcloud or the tank not there to be told for two hours),
+`<storage>-silent-<N>m` (no run for an hour). It is not an outage: Nextcloud serves, and the web UI
+sees every file. Each ring's record is `/var/lib/nextcloud-ring/<storage>/state.json` on msa2, its
+journal holds a failed scan's whole answer (`journalctl -u nextcloud-ring-<storage>`), and
+`systemctl start nextcloud-ring-<storage>` runs a walk by hand.
+
+**Renaming a storage, or moving it to another user, means changing its `ncPath` in the module** — the
+scans fail until it matches, and the row reds after 20 minutes. A storage made later by hand
+(`occ files_external:create`) whose files come from outside Nextcloud needs its entry too.
+
 ## Backup (ADR-0011 / onboarding §10) — LIVE 2026-06-14 (#185, `docs/runbook-backups.md`)
 
 Backup-isolated by construction — **two distinct, different-host Kopia sources** (per-source

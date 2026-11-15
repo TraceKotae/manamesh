@@ -1,9 +1,10 @@
-# hosts/msa2/imagegen-nextcloud-ring-tests.nix — every branch of the ring (./imagegen-nextcloud-ring-script.nix,
+# hosts/msa2/nextcloud-ring-tests.nix — every branch of a storage's ring (./nextcloud-ring-script.nix,
 # ADR-0094) at build, against a stub `docker` that plays the Nextcloud container
-# (checks.imagegen-nextcloud-ring-tests). None of the failures can be summoned on the estate without
-# breaking Nextcloud for real. Each record the ring writes is then judged by the imagegen-lane check
-# itself — the writer of that file and its only reader proven together, so a field renamed on one
-# side fails here instead of turning the row green for ever.
+# (checks.nextcloud-ring-tests). None of the failures can be summoned on the estate without breaking
+# Nextcloud for real. Each record the ring writes is then judged by the nextcloud-ring check itself —
+# the writer of that file and its only reader proven together, so a field renamed on one side fails
+# here instead of turning the row green for ever. The storage is imagegen's, the first; what differs
+# between storages is only the words the module hands the script.
 { pkgs }:
 let
   # docker inspect -f {{.State.Running}} nextcloud-app          → $STUB_RUNNING (default true)
@@ -38,19 +39,39 @@ let
       *) echo "stub docker: unexpected call: $*" >&2; exit 97 ;;
     esac
   '';
-  ring = import ./imagegen-nextcloud-ring-script.nix {
+  ring = import ./nextcloud-ring-script.nix {
     inherit pkgs;
     docker = "${stub}/bin/docker";
+    name = "imagegen";
     root = ''"$RING_ROOT"'';
     dir = ''"$RING_DIR"'';
-    receipts = ''"$RING_RECEIPTS"'';
+    ringFiles = [ ''"$RING_RECEIPTS"'' ];
+    ncPath = "/daniel/files/Imagegen";
+  };
+  # The same storage rung by two files (the newest decides; one missing reads as never changed), and
+  # by none (a storage only its backstop or another unit rings walks once per start).
+  ringTwo = import ./nextcloud-ring-script.nix {
+    inherit pkgs;
+    docker = "${stub}/bin/docker";
+    name = "imagegen";
+    root = ''"$RING_ROOT"'';
+    dir = ''"$RING_DIR"'';
+    ringFiles = [ ''"$RING_RECEIPTS"'' ''"$RING_OTHER"'' ];
+    ncPath = "/daniel/files/Imagegen";
+  };
+  ringNone = import ./nextcloud-ring-script.nix {
+    inherit pkgs;
+    docker = "${stub}/bin/docker";
+    name = "imagegen";
+    root = ''"$RING_ROOT"'';
+    dir = ''"$RING_DIR"'';
     ncPath = "/daniel/files/Imagegen";
   };
   nc = "/daniel/files/Imagegen";
 in
-pkgs.runCommand "imagegen-nextcloud-ring-tests" { nativeBuildInputs = [ pkgs.jq pkgs.python3 ]; } ''
+pkgs.runCommand "nextcloud-ring-tests" { nativeBuildInputs = [ pkgs.jq pkgs.python3 ]; } ''
   set -u
-  export STUB_DIR=$PWD/stub RING_ROOT=$PWD/tank RING_DIR=$PWD/state RING_RECEIPTS=$PWD/receipts.jsonl
+  export STUB_DIR=$PWD/stub RING_ROOT=$PWD/tank RING_DIR=$PWD/state RING_RECEIPTS=$PWD/receipts.jsonl RING_OTHER=$PWD/other.ring
   export NC_READY_WAIT_S=0
   mkdir -p "$STUB_DIR" "$RING_DIR" "$RING_ROOT/work/video" "$RING_ROOT/input" "$RING_ROOT/library"
   hour_ago=$(( $(date +%s) - 3600 ))
@@ -58,21 +79,22 @@ pkgs.runCommand "imagegen-nextcloud-ring-tests" { nativeBuildInputs = [ pkgs.jq 
   fails=0 n=0
   is() { n=$((n + 1)); if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got [$2], want [$3]"; fails=$((fails + 1)); fi; }
   # One run the way systemd runs one: the walk, then ExecStopPost with the walk's result in its env.
-  run() {
+  runv() {
     rm -f "$STUB_DIR/scanned" "$STUB_DIR/touched"
-    if ${ring.walk} 2>"$STUB_DIR/stderr"; then r=success s=0; else s=$?; r=exit-code; fi
+    if "$1" 2>"$STUB_DIR/stderr"; then r=success s=0; else s=$?; r=exit-code; fi
     SERVICE_RESULT=$r EXIT_CODE=exited EXIT_STATUS=$s ${ring.record}
   }
+  run() { runv ${ring.walk}; }
   field() { jq -r ".$1" "$RING_DIR/state.json"; }
   scanned() { if [ -e "$STUB_DIR/scanned" ]; then paste -sd' ' "$STUB_DIR/scanned"; else echo -; fi; }
-  # The imagegen-lane check's own verdict on the record, SECONDS after the record was written.
+  # The nextcloud-ring check's own verdict on the record, SECONDS after the record was written.
   lane() {
-    python3 - "$RING_DIR/state.json" "$1" <<'PY'
+    PYTHONDONTWRITEBYTECODE=1 python3 - "$RING_DIR/state.json" "$1" <<'PY'
   import json, sys
-  sys.path.insert(0, "${./imagegen-lane-check}")
-  import imagegen_lane_check as c
+  sys.path.insert(0, "${./nextcloud-ring-check}")
+  import nextcloud_ring_check as c
   r = json.load(open(sys.argv[1]))
-  print(c._ring(sys.argv[1], r["at"] + int(sys.argv[2])) or "green")
+  print(c.ring("imagegen", sys.argv[1], r["at"] + int(sys.argv[2])) or "green")
   PY
   }
   quiet() { find "$RING_ROOT" -type d -exec touch -d "@$hour_ago" {} +; }   # nothing changed since
@@ -137,7 +159,7 @@ pkgs.runCommand "imagegen-nextcloud-ring-tests" { nativeBuildInputs = [ pkgs.jq 
   jq ".pending_since = $(( $(date +%s) - 7300 ))" "$RING_DIR/state.json" > "$RING_DIR/s" && mv "$RING_DIR/s" "$RING_DIR/state.json"
   STUB_MAINT=true run
   is "still not ready: the first deferral's stamp carried" "$(( $(field at) - $(field pending_since) >= 7300 ))" 1
-  is "still not ready: the lane reds it by name" "$(lane 0)" ring-deferred-121m-nextcloud-not-ready
+  is "still not ready: the lane reds it by name" "$(lane 0)" imagegen-deferred-121m-nextcloud-not-ready
   run
   is "ready again: ok, pending cleared" "$(field result) $(field pending_since)" "ok null"
 
@@ -160,7 +182,7 @@ pkgs.runCommand "imagegen-nextcloud-ring-tests" { nativeBuildInputs = [ pkgs.jq 
   is "a refused scan: its own words" "$(field detail)" "Path not found: ${nc}/work"
   is "a refused scan: pending since this run" "$(field pending_since)" "$(field at)"
   is "a refused scan: one failure waits for the backstop" "$(lane 0)" green
-  is "a refused scan: twenty minutes on, the lane reds it" "$(lane 1500)" ring-failed-25m-Path-not-found-daniel-files-Imagegen-work
+  is "a refused scan: twenty minutes on, the lane reds it" "$(lane 1500)" imagegen-failed-25m-Path-not-found-daniel-files-Imagegen-work
   run
   is "the next walk: the same folder again — the mark was kept" "$(scanned)" "${nc}/work"
   is "the next walk: ok" "$(field result)" ok
@@ -198,6 +220,26 @@ pkgs.runCommand "imagegen-nextcloud-ring-tests" { nativeBuildInputs = [ pkgs.jq 
   : > "$RING_ROOT/library/keep3.png"
   STUB_TOUCH=$RING_RECEIPTS STUB_TOUCH_ALL=1 run
   is "rings without end: five walks, then stop" "$(field result) $(field detail)" "ok 5-walks"
+  touch -d "@$hour_ago" "$RING_RECEIPTS"
+
+  # Two ring files: one that did not exist when the walk began and lands mid-walk rang too — walk again.
+  quiet; run
+  : > "$RING_ROOT/library/keep4.png"
+  rm -f "$RING_OTHER"
+  STUB_TOUCH=$RING_OTHER runv ${ringTwo.walk}
+  is "a second ring file landing mid-walk: walked once more" "$(field result) $(field detail)" "ok 2-walks"
+  touch -d "@$hour_ago" "$RING_OTHER"
+  quiet; run
+  : > "$RING_ROOT/library/keep5.png"
+  runv ${ringTwo.walk}
+  is "two ring files, neither newer than the walk: one walk" "$(field result) $(field detail)" "ok 1-walks"
+
+  # No ring file: whatever lands mid-walk, one walk per start — its next ring or the backstop has it.
+  quiet; run
+  : > "$RING_ROOT/library/keep6.png"
+  STUB_TOUCH=$RING_RECEIPTS runv ${ringNone.walk}
+  is "no ring file: one walk" "$(field result) $(field detail)" "ok 1-walks"
+  is "no ring file: the folder told once" "$(scanned)" "${nc}/library"
   touch -d "@$hour_ago" "$RING_RECEIPTS"
 
   # A walk that never said how it ended — killed, crashed, a typo — failed by the unit's own account.

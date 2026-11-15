@@ -1003,13 +1003,24 @@
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
 
-        # The imagegen Nextcloud ring (ADR-0094): every branch of its walk and its ExecStopPost
+        # The Nextcloud rings (ADR-0094): every branch of a storage's walk and its ExecStopPost
         # record against a stub docker — a scan Nextcloud refuses with exit 0, the pod down, a
         # Nextcloud not ready, the tank away, a folder the walk cannot read, a ring mid-walk, a
-        # killed walk — and each record read back by the imagegen-lane check that judges it.
-        imagegen-nextcloud-ring-tests = import ./hosts/msa2/imagegen-nextcloud-ring-tests.nix {
+        # killed walk — and each record read back by the nextcloud-ring check that judges it.
+        nextcloud-ring-tests = import ./hosts/msa2/nextcloud-ring-tests.nix {
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
+
+        # nextcloud-ring-check unit tests (the `services_nextcloud-ring` verdict, ADR-0094): every
+        # verdict and bound against a fixture, every storage's in one line, and an argument it does
+        # not understand refused.
+        nextcloud-ring-check-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "nextcloud-ring-check-tests" { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
+            cd ${./hosts/msa2/nextcloud-ring-check}
+            ${pkgs.python3}/bin/python3 -m unittest discover -v .
+            touch $out
+          '';
 
         # tts-lane-check unit tests (the `services_tts-lane` verdict — ADR-0043's wedged-lane
         # compensator, re-keyed by ADR-0085 §7). Nothing here can be manufactured on the
