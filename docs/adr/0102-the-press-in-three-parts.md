@@ -9,7 +9,9 @@
   store, is built since 2026-11-14 ([[harmonia-store]]; the amendment of that date, below), and
   harmonia compresses what it sends since the same day (the second amendment of that date). Part
   1's first piece — msa2 builds every box's system, started by hand — is built since that day
-  too ([[press-builds-every-box]]; the fourth amendment of that date).
+  too ([[press-builds-every-box]]; the fourth amendment of that date), and its second — each
+  box's own view, read, fetched and kept — since 2026-11-15 ([[press-box-view]]; the amendment
+  of that date).
 - Date: 2026-11-11
 - Deciders: Daniel
 - Amends: [0073](0073-service-shapes-nix-native.md) (the press's routine),
@@ -551,3 +553,19 @@ each; his answers are below, and what is the agent's own is marked.
   - One root keeps a box's list: a store file that lists the paths has them as its references,
     which the weekly collection follows. Nix writes it while it evaluates, with no build, and
     refuses a list that names a path the store does not hold.
+- **The task closes on the collector's dry answer** — *"3. yes we can close it."* The first real
+  weekly cleanup after the build is 2026-11-16 01:30 UTC, and reading it against the kept lists
+  is the first act of [[press-on-its-timer]]'s session.
+
+Built and read back the same night ([[press-box-view]]; !1646, `c4a5945d`). The first run with
+the views was prepared in 43 s: nas lacked the three paths, msa2 fetched them, and the four
+boxes after it found everything there; a second run, with nothing to fetch, took 12 s. Read
+from the other side, kopia's whole list — 489 paths, 507 with their closure — fetched for real
+into an empty store on kopia with kopia's own settings, came from msa2 path by path and none
+from cache.nixos.org, the Go modules that no key signs among them; the same command, asked for
+a path msa2 had built, was refused msa2's copy in Nix's own words. msa2's collector, asked what
+it would delete, named none of the 1,102 paths the five links keep, and had named 89 of them
+before the run. Both ways a view fails were fired on msa2: its own fetching cut off, and the
+cache an address nothing serves — where Nix ended well and would have had kopia build 5,069
+derivations, which the read refused to write down. What a view holds and how it is read is the
+folder's README, `hosts/msa2/press/README.md`.

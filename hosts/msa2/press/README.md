@@ -50,7 +50,8 @@ for it until part 1 has its timer.
 
 How long a run takes is what moved since the last one. The first, on 2026-11-14, built
 what the boxes already ran and took 1 min 51 s («Proven on msa2», below); a run after an
-update's inputs have moved downloads and builds everything that moved.
+update's inputs have moved downloads and builds everything that moved. The five views add
+seconds: a run with nothing to build and nothing to fetch took 12 s on 2026-11-15.
 
 ## Where a run is kept, and how to read it
 
@@ -221,7 +222,7 @@ it is a plain encrypt ([`.sops.yaml`](../../../.sops.yaml)).
   holds most of the list already. The view says what msa2 must hold, not what will cross
   the wire.
 - **Whether a box takes it.** The view asks msa2's own store what a box would accept; it
-  does not ask the box.
+  does not ask the box. A box was asked once, kopia («Proven on msa2 (2026-11-15)»).
 - **A fetch at an origin whose derivation says so in a way this program does not read.**
   It tells a fetch by `outputHash`, as a binding or inside structured attributes. A fetch
   it does not recognise is counted as a build, and msa2 does not fetch it.
@@ -304,3 +305,63 @@ the store.
   signalled together with the program, where the suite signals the program alone — a
   crash, a run that died, and the deleting of runs older than seven days, which has
   nothing to delete until a week of runs exists.
+
+## Proven on msa2 (2026-11-15): each box's own view
+
+- **The first run with the views**, `20261115T010810Z`, ended `prepared` in 43 s.
+
+  | Box | Would build | Would fetch | Of that, msa2 held | Fetched in this run | Kept, with its closure |
+  |---|---|---|---|---|---|
+  | nas | 389 | 490 | 487 | 3 | 2.1 GiB |
+  | kopia | 348 | 489 | 489 | 0 | 2.0 GiB |
+  | nixci | 373 | 703 | 703 | 0 | 3.6 GiB |
+  | wallbee | 406 | 885 | 885 | 0 | 5.8 GiB |
+  | forgebee | 387 | 536 | 536 | 0 | 8.0 GiB |
+
+  The three paths were go 1.26.10 and systemd-boot, fetched from cache.nixos.org
+  (59.3 MiB), and the Go modules of `sops-install-secrets`, fetched at their origin: the
+  fetch was asked first what it would build, answered itself alone, and ran. Every box
+  lacked the same three, read by hand an hour earlier. nas is first in the order and met
+  them, so the four boxes after it found them on msa2. msa2's own entry says `own store`.
+- **A second run** three minutes later ended `prepared` in 12 s: every view read, all of
+  it from msa2, nothing fetched, and the same list gave the same store file.
+- **Each of the six system paths is still the path that box runs**, read on the six boxes
+  after the second run.
+- **From the other side, on kopia.** kopia's whole list, 489 paths, was fetched for real
+  into an empty scratch store on kopia, with kopia's own Nix settings: 507 paths with
+  their closure, 2.0 GiB in 8 s, every one `from 'http://100.94.12.253:5000'` and none
+  from cache.nixos.org — the Go modules among them, which no key signs. The same command
+  on the same seat, asked for one path msa2 had built itself, answered `ignoring substitute
+  … as it's not signed by any of the keys in 'trusted-public-keys'` and took that path
+  from cache.nixos.org. kopia's own store lacked 17 of the 489.
+- **The weekly cleanup, asked and not run.** `nix-store --gc --print-dead` on msa2 says
+  what a cleanup would delete and deletes nothing; it takes about a minute. Before the
+  run it named 2,418 paths. After the run it named none of the 1,102 paths the five links
+  keep — and 89 of those, 157 MiB of build tools (binutils, a gcc wrapper, gnumake,
+  patchelf), had been on its list before the run. `nix-store --query --roots` names the
+  five links as the only thing that keeps go on msa2.
+- **The sad paths, fired on msa2** with the landed program, two boxes and a state folder
+  of its own:
+  - *short* — msa2's own fetching cut off, before any run had fetched: both views
+    `short` with three paths left each — go and systemd-boot `msa2 could not fetch it`,
+    the Go modules `fetching it would have msa2 build 752 derivations beside the fetch`
+    — the run `not prepared`, its unit clean, nothing fetched, and what msa2 did hold
+    kept all the same.
+  - *unread* — the cache an address nothing serves: both views `unread` in Nix's own
+    words, no number recorded, the run `not prepared`, its unit clean. The view's log
+    holds what Nix made of it: exit 0, and "these 5069 derivations will be built".
+- **Not fired on the box**, only in the suite: a list that cannot be kept, a path msa2
+  holds only as its own build, a stop while a view is read, and a fetch whose hash sits in
+  structured attributes.
+- **Not yet read: a real weekly cleanup.** The first one after this is 2026-11-16
+  01:30 UTC; reading it against the kept lists is the first act of
+  [[press-on-its-timer]]'s session (Daniel, 2026-11-15):
+
+      cd /var/lib/manamesh-press/runs
+      for link in */needs/*; do
+        nix-store --check-validity $(nix-store --query --references "$link") || echo "LOST: $link"
+      done
+      jq '{finished_at, nix: (.nix | {status, store_paths_deleted, freed_mib})}' /var/lib/estate-gc/receipt.json
+
+  The loop names nothing while every list is whole (tried 2026-11-15, ten links). The
+  cleanup before this one, 2026-11-09, deleted 10,680 paths, 14.5 GiB.
