@@ -26,6 +26,9 @@
 - Amended 2026-09-14 — **§5: manamesh's `flake-check` builds with its own repo's
   `nixVersions.latest`, not the image's nix** ([[gate-realisation-memory]],
   [[press-one-run]] session 1). The second paragraph under §5 records it.
+- Amended 2026-11-15 — **§5: every check manamesh's gate builds keeps its root, taken from the
+  check's own log** ([[gate-keeps-check-results]], [[flake-check-evaluates-once]], session 1 of
+  [[nixci-improvements]]). The third paragraph under §5 records it.
 - Amended 2026-08-09 — **workstation forge auth is `glab` + the OS keyring** (Daniel's
   call, at the first post-cutover clone). The cutover notes had recorded "no long-lived
   forge PAT exists by design"; that posture is deliberately replaced, because after the
@@ -266,6 +269,19 @@ that builds. The image's nix keeps its one home in nixci's `flake.lock` and runs
 job; both versions write the volume's store (schema 10). `latest` is never older than the
 default, so it moves with the press and needs no return; the job prints the nix it ran and
 its container's `memory.peak`. The measurements are the task's Log.
+
+**Amendment 2026-11-15 — every check keeps its root** ([[gate-keeps-check-results]],
+[[flake-check-evaluates-once]]). The 2026-09-04 paragraph has `flake-check` root the three
+toplevels it built, so nixci's Monday collection deleted every other check's result and the
+first merge request after it ran them all again — 105 derivations in 1565 s on 2026-10-19, where
+91–157 s was usual. Daniel, that day: *"yes keeping the tests makes sense or they will just be
+rebuilt without reason"* — so **the gate roots every check it built**, the three systems among
+them, each as `gcroots/gate/<sha>/<check>`. A finished check is mostly an empty file: the 77
+outputs beyond the three systems took under 1 MiB together on 2026-11-15. The roots come from the
+check's own log — the pairs `nix flake check` prints, which merge-watch already reads — so finding
+them evaluates nothing, where the step before evaluated the three systems a second time, 44 s a
+run. `ci/gate-roots.sh` refuses, red, when the log names less than it should, and
+`ci/gate-roots.nix` fires each refusal in the gate. The newest six pipelines' roots stay kept.
 
 ### 6. Gates for aarch64 hosts are eval-only
 

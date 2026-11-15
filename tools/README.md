@@ -384,5 +384,5 @@ lists ("Consumed by", "Components", "Related") in each referenced front door. Th
   read and written, network in and out. Every repo nixci gates writes here. A job runs two
   containers or more, its clone first; each starts with the job and stops by its end, so the
   line's time less its wall time places it, and the forge's job times (`projects/:id/jobs`) say
-  whose it was. Two jobs run at once, so a container that fits both goes to the one it starts
-  or ends with.
+  whose it was. Up to four jobs run at once (two before 2026-11-15), so a container that fits
+  several goes to the one it starts or ends with.

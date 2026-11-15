@@ -25,8 +25,8 @@
 # 2026-08-27): median wall 122–124 s, of which the jobs themselves sum to ~95 s and
 # eleven per-stage runner pickups to ~22 s — while the one real job, flake-check, took
 # 24 s warm. The parallel critical path is flake-check + advance-deploy + two pickups,
-# ~35 s; with five slots and ten jobs it was two waves, ~40–45 s — the runner is two
-# wide since 2026-09-04 (EXECUTOR REALITY below). Accepted trade: a red lint no longer
+# ~35 s; with five slots and ten jobs it was two waves, ~40–45 s — the runner was two
+# wide from 2026-09-04 and is four wide since 2026-11-15 (EXECUTOR REALITY below). Accepted trade: a red lint no longer
 # spares flake-check its run (24 s warm, minutes cold after a press) — the box is
 # otherwise idle, and "build time does not matter" (Daniel, 2026-08-16).
 # Auto-cancel still kills a superseded push.
@@ -59,7 +59,8 @@
 # weekly (nixci's forge-gate-nix-gc). kestra-validate and authentik-walk keep their own
 # images: each is a pod's image, lockstep with its recipe, and carries no /nix. Jobs must
 # carry tags: [nix] — the runner record is untagged-off. Every job runs under a 12 GiB
-# docker memory cap, two jobs wide (nixci !35, 2026-09-04: fewer, bigger jobs for the press
+# docker memory cap, four jobs wide (nixci !80, 2026-11-15: a pipeline's lints stop queuing in
+# one slot beside flake-check; two from nixci !35, 2026-09-04, fewer, bigger jobs for the press
 # era; the bot era ran five slots at 3g, then 5g — [[gate-realisation-memory]]'s Log has the
 # history). A NEW JOB CLASS HEAVIER THAN FLAKE-CHECK dies at that cap, red and re-runnable,
 # by design — before adding one, re-measure and raise the cap in nixci's forge-runners.nix,
@@ -196,12 +197,16 @@ variables:
 # the volume's store (schema 10). `latest` is never older than nixpkgs' default `nix`, so
 # it autoupdates with the press and needs no return. The memory.peak line is the job's
 # own reading: a climb back toward the cap is the regression signal.
-# ⚠ THIS JOB'S LOG HAS A READER ([[merge-watch-no-eval]]). `nix flake check` prints, for each
-# host, `checking derivation checks.x86_64-linux.<host>...` and then `derivation evaluated to
-# <path>`; tools/merge-watch.sh compares those paths between two pipelines to tell which boxes
-# a commit changes, so that no admin station has to evaluate one. Keep nix's own output in
-# this log: quieted or piped away, every landing awaits all three boxes and says the gate's
-# record is unread.
+# ⚠ THIS JOB'S LOG HAS TWO READERS. `nix flake check` prints, for each check, `checking derivation
+# checks.x86_64-linux.<name>...` and then `derivation evaluated to <path>`. tools/merge-watch.sh
+# compares the hosts' paths between two pipelines to tell which boxes a commit changes, so that no
+# admin station has to evaluate one ([[merge-watch-no-eval]]); the job itself roots every check
+# from them (its second step). So nix's output goes through `tee` — into this log as before, and
+# into /tmp/flake-check.log for ci/gate-roots.sh — under `set -o pipefail`, which keeps a failed
+# check red through the pipe. Without it the pipe's status is tee's: a check that failed to build
+# would still red the job where gate-roots finds its output missing, but `nix flake check` failing
+# anywhere else, every check built, would pass. Keep nix's own output in this log: quieted, or
+# sent anywhere but here, every landing awaits all three boxes and says the gate's record is unread.
 # ⚠ GIT FIRST, AND EVERY GIT INPUT FETCHED COLD (2026-10-28, [[gate-git-input-fetch]]). nix runs
 # `git` to fetch a git input and the image has none (header), so the job puts this repo's
 # gitMinimal on PATH before it evaluates anything. The volume usually holds estate-lib's source
@@ -217,6 +222,7 @@ flake-check:
   timeout: 120m
   script:
     - |
+      set -o pipefail
       nix_latest=$(nix build --no-link --print-out-paths --inputs-from . 'nixpkgs#nixVersions.latest^out')
       "$nix_latest/bin/nix" --version
       git_minimal=$(nix build --no-link --print-out-paths --inputs-from . 'nixpkgs#gitMinimal^out')
@@ -226,20 +232,16 @@ flake-check:
               (builtins.attrValues (builtins.fromJSON (builtins.readFile ./flake.lock)).nodes);
         in "git inputs fetched into an empty store: ${toString (builtins.length git)}\n"
            + builtins.concatStringsSep "" (map (n: "  ${n.locked.url} ${n.locked.rev} ${(builtins.fetchTree (removeAttrs n.locked [ "dir" ])).narHash}\n") git)'
-      "$nix_latest/bin/nix" flake check --print-build-logs
+      "$nix_latest/bin/nix" flake check --print-build-logs 2>&1 | tee /tmp/flake-check.log
       echo "flake-check memory.peak: $(cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo unread) bytes"
-    # A root per pipeline for the closures this check just built, so nixci's weekly
-    # collection of the /nix volume keeps recent landings warm ([[gate-image-nix-cache]]):
-    # the three toplevels (flake.nix's checks) linked under gcroots/gate/<sha>/<host>.
-    # `nix build` of an already-built derivation only prints its path; nixci keeps the
-    # newest six dirs by mtime and deletes the rest before it collects.
-    - |
-      d=/nix/var/nix/gcroots/gate/$CI_COMMIT_SHA
-      mkdir -p "$d"
-      for h in msa2 nas kopia; do
-        ln -sfn "$(nix build --no-link --print-out-paths ".#checks.x86_64-linux.$h")" "$d/$h"
-      done
-      echo "gc roots: $(ls "$d" | tr '\n' ' ')under $d"
+    # A root per pipeline for every check this one built, the three hosts' systems among them, so
+    # nixci's weekly collection of the /nix volume keeps recent landings warm and runs nothing
+    # unchanged again ([[gate-image-nix-cache]], [[gate-keeps-check-results]]): each linked as
+    # gcroots/gate/<sha>/<check>. ci/gate-roots.sh takes them from the log above, so nothing is
+    # evaluated a second time ([[flake-check-evaluates-once]] — it was 44 s), and refuses, red,
+    # when the log names less than it should. nixci keeps the newest six dirs by mtime and
+    # deletes the rest before it collects.
+    - bash ci/gate-roots.sh /tmp/flake-check.log "/nix/var/nix/gcroots/gate/$CI_COMMIT_SHA"
 
 # Authentik's flow walk, IN THE GATE ([[authentik-walk-in-gate]], ADR-0090's 2026-09-28 amendment): a
 # merge request that moves Authentik — or changes its blueprints, the walk, the declarations check or

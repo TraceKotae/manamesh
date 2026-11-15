@@ -220,6 +220,14 @@
           inherit (self) nixosConfigurations;
         };
 
+        # The forge gate's flake-check roots every check it built, read from its own log
+        # (ci/gate-roots.sh): the script on a log cut from a real pipeline and on that log broken
+        # each way it refuses, so a read that finds nothing is red here, never an empty root
+        # (ci/gate-roots.nix).
+        gate-roots = import ./ci/gate-roots.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        };
+
         # The PATH tooth ([[unit-script-set-e-lint]], estate-lib's unit-path-lint.py): every shell
         # text a declared service runs — the script NixOS wraps from `script`, an ExecStart script,
         # a shell's -c string — read from the built systems of the three hosts and their lane-1

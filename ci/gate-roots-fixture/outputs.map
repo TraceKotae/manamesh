@@ -1,0 +1,12 @@
+# What ci/gate-roots.nix's stand-in nix-store answers for `--query --outputs <drv>`: a derivation,
+# then its outputs. ok.log is pipeline 5021's flake-check log (2026-11-15), runner stamps removed and
+# cut to five checks and the devShell; the five lines below for those checks are what nixci's volume
+# answered for them the same day. Three things are added on purpose: the evaluation warning inside
+# silverbullet-code's pair, `docs-site` — a stand-in check with two outputs, hashes made up — and the
+# two `silverbullet-code> ` build-log lines that look like a check's pair and must not count.
+/nix/store/rswcsvx32akap42a4fryi8lc0gg08lyj-nixos-system-msa2-26.05.20261105.c56a87d.drv /nix/store/zmx5b9krbsm2fyldrh13s4bby2qwyc9w-nixos-system-msa2-26.05.20261105.c56a87d
+/nix/store/dbr8i7nnvcapn2j1ankhhm2ay99r6zln-nixos-system-nas-26.05.20261105.c56a87d.drv /nix/store/1p7dqpgqs1mh8sh6jfrdrrjjc04vlgwz-nixos-system-nas-26.05.20261105.c56a87d
+/nix/store/wd97knmsparidr6yyr7z0ggal5yi4pbq-nixos-system-kopia-26.05.20261105.c56a87d.drv /nix/store/0av1i48gmaciva872zry2395k3pbxpk3-nixos-system-kopia-26.05.20261105.c56a87d
+/nix/store/d73qq569xib0rwf02d4f0sznynzl1wbv-errexit-lint.drv /nix/store/pd8kqxiydr7bw8cryyiaizp3xfklc6d0-errexit-lint
+/nix/store/qp7bfi8i7iplg2rzm4c2iqzw8dz0xspi-silverbullet-code.drv /nix/store/zyx4jxmnn49fhy8zxwwla8s35i1vpghv-silverbullet-code
+/nix/store/9w0gx5v1k8q3m2n7c4b6f1d0a5s8r2yz-docs-site.drv /nix/store/1c8ws2m0j4rk6q9zbv3nf5x7hgd2a1lp-docs-site /nix/store/7k2d9qv0x3w5s1n8m4c6b0f2a9zhgr3j-docs-site-doc
