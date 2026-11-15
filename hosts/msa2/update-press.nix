@@ -33,9 +33,8 @@
 # stop and shutdown units (modules/stop-pods.nix and modules/safe-stop.nix declare both, as
 # before, for the estate's shutdown and a hand), the press's note and its timings, and the
 # sibling list. The old state folder, /var/lib/manamesh-update, is left on msa2 as it is.
-# Nothing on the wall reads its last record any more — the chip and the band draw the rebuilt
-# press's own entry since 2026-11-15 ([[press-on-the-wall]]) — and hoststats relays it until
-# that task's last landing.
+# Nothing reads its last record any more: the chip and the band draw the rebuilt press's own
+# entry, and hoststats stopped relaying the record, on 2026-11-15 ([[press-on-the-wall]]).
 { config, lib, pkgs, estate-lib, ... }:
 let
   cfg = config.manamesh.updatePress;

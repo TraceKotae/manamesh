@@ -800,7 +800,42 @@ After the landing that had a run write its walk (!1692, `e0efa2dd`; msa2 applied
   reporter; `update-control` restarted with the landing, two seconds between its stop and
   its start; no unit failed.
 
-Not seen on msa2, and fired in the suites alone: a run that goes on past a repo it could
-not read or a box that will not build, one that is stopped, one that crashes and one that
-dies, and a write for the wall that fails at a station. Not seen yet: the timer's own
-first run, which will be the first to walk unattended.
+What was not seen that hour is in the section below, after the first of them: a run that
+goes on past a repo it could not read.
+
+## Proven on msa2 (2026-11-15): a run that did not end prepared, on the wall
+
+The drill of «The row, fired for real», after the landing that built the wall's band
+(!1699, `23d87f84`; msa2 applied by 22:55:55Z) — with Daniel's leave for the one page it
+costs, and said to him before it was fired:
+
+- **A run went on past a repo it could not read.** Started at 22:59:02Z with wallbee's
+  token made wrong, on the real state folder. `repos` went bad after two tries, with the
+  forge's own words and `1 of 4 unread: wallbee`; nas, kopia, msa2 and nixci were built,
+  wallbee was passed over, forgebee was built, and the views were read, `4 of 5`. It ended
+  `not prepared` at 22:59:37Z, thirty-five seconds, and its record keeps the walk. The
+  hub's feed showed `repos` bad while the run was still building kopia.
+- **The entry said that the run had not ended well** — `run.ok` false — and the hub had
+  it three seconds after the run's end.
+- **The wall's chip, then its band.** While the run ran, under a minute, the band stayed
+  shut and the chip read `part 1 · views`. Fourteen seconds after the run's end the band
+  was opening, and at 23:00:02Z it stood whole: `not prepared` in red at its head, the
+  first tooth red and taller, `repos` red with its reason, wallbee slashed and `passed
+  over`, the other boxes ticked with their seconds, and the run's reason under the walk.
+  It was in every picture from 22:59:51Z to 23:02:35Z, taken eleven seconds apart, and
+  gone at 23:02:46Z: three minutes from the run's end, then folded with nothing left
+  behind.
+- **The row was red for 3 min 57 s.** The reporter's pass, started by hand as the drill
+  has it, pushed the run's reason at 22:59:39.9Z, and the wall's spine read `1 down ·
+  press-prepare`. Gatus's own log has one alert by mail at 22:59:39Z and one by ntfy at
+  22:59:40Z. The real unit's run, started at 23:03:19Z, ended `prepared` at 23:03:36Z;
+  its own poke of the reporter turned the row green at 23:03:37.2Z, and Gatus sent one
+  resolve on each channel that second.
+- `update-control` had restarted with the landing, four seconds between its stop and its
+  start, its self-test 10/10. No unit failed, and `/run/press-drill` is gone.
+
+Not seen on msa2, and fired in the suites alone: a box that will not build, a run that is
+stopped, one that crashes and one that dies, and a write for the wall that fails at a
+station. Not seen yet: the timer's own first run, which will be the first to walk
+unattended; and a station with a usual length — two runs that ended prepared have walked,
+and three are needed.

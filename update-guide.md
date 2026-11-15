@@ -619,7 +619,8 @@ a receipt naming every surface below as moved, current, or held with a reason; t
 the end (§Re-measuring this) was run in full and every number it produced is in that task's
 Log, not here. The open boxes — count them, never read a number — are six decided-out
 surfaces and one named follow-up ([[nixci-own-gate-loaded-image]]). From here on "is it
-current" is read from the press's receipt (`update_press.detail` on the hub, the MR body); this
+current" was read from the old press's receipt — the MR body, and `update_press.detail` on the
+hub until that record left the hub's feed on 2026-11-15; this
 list stays the walk-list a new service adds its boxes to.
 
 Plain version: **the press moves the NixOS half of the estate and the two GitLabs.**
@@ -1505,8 +1506,8 @@ the UNIT, never the file). A drill that reddened its unit also needs `systemctl 
 or `hosts_*`'s failed-unit row stays red past the heal.
 
 **Where a held sibling is READABLE** — not on the wall.
-`hoststats.update_press_state()` relays `point/points/verdict/detail/mr` and
-deliberately drops `siblings` (it carries token FILE paths), and `points` is keyed by point, so
+hoststats relayed the old press's `point/points/verdict/detail/mr` until 2026-11-15, when the
+record left the feed, and deliberately dropped `siblings` (it carries token FILE paths); `points` is keyed by point, so
 later `2-resolve` writes overwrite the per-sibling lines. What survives is the `siblings:`
 clause inside the `4-siblings` (or `6-done`) state line and the matching ntfy message — plus
 `/var/lib/manamesh-update/state.json`'s own `siblings` object on the box.

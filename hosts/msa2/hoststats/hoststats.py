@@ -2,9 +2,16 @@
 """hoststats — msa2's own vitals + job board as a stable JSON snapshot (hub dashboard).
 
 Stdlib only (the omada-stats / games-control house style). The output file IS the
-contract (schema `hoststats/v9`): /var/lib/hoststats/latest.json, refreshed by a
+contract (schema `hoststats/v10`): /var/lib/hoststats/latest.json, refreshed by a
 ~5 s timer and bind-mounted read-only into the hub pod — the same file-contract
 pattern as /var/lib/omada-stats/latest.json (no mesh hop, no bearer plumbing).
+
+v10 (2026-11-15) drops `update_press`, the OLD press's last record. Its units went that day
+([[pi-consolidation]] #35) and nothing wrote the record any more; the wall's chip and band
+drew it until they were built again on the rebuilt press's own entry, `press`
+([[press-on-the-wall]]). Nothing reads the key, and a page from before reads its absence
+as no press of the old kind running. /var/lib/manamesh-update/state.json stays on msa2,
+read by nothing here.
 
 v9 (2026-11-15) adds `press`: the rebuilt press's own entry — where it stands, the part in
 flight, and each part's answer to "would you start now" — relayed whole from the file its
@@ -100,7 +107,7 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 
-SCHEMA = "hoststats/v9"
+SCHEMA = "hoststats/v10"
 # How long the heavy lane's answer stays good. Disk and pool numbers move on the
 # scale of backups and downloads, not seconds — and the expensive probes (the kopia
 # box's 2 s timeout when it sleeps, a frozen tank's 2 s child) must not ride a 5 s
@@ -238,7 +245,6 @@ NETLAT = "/var/lib/netlat/latest.json"
 # APPLIED, what is staged behind a reboot, what was quarantined. Plain local files on
 # NVMe — none of the frozen-NFS discipline the /tank reads need.
 DEPLOY_STATE = "/var/lib/manamesh/state"
-UPDATE_PRESS_STATE = "/var/lib/manamesh-update/state.json"
 # The rebuilt press's entry on this feed (hosts/msa2/press/feed.py, schema press-feed/v1),
 # by the path the press's own module declares (hosts/msa2/press.nix `feedFile`), baked into
 # the wrapper: a name that lives in the nix and in the collector is resolved there, once.
@@ -2075,29 +2081,6 @@ def deploy_state() -> dict:
             "quarantined": _state_file("quarantined")}
 
 
-def update_press_state() -> dict | None:
-    """The OLD press's last record ([[update-one-press]]): which point its last run ended at,
-    its verdict, and when. Its units went on 2026-11-15 ([[pi-consolidation]] #35), so
-    nothing writes /var/lib/manamesh-update/state.json any more and no unit of it is watched:
-    this relays a record that no longer moves, for the wall's update chip — the days since
-    the estate last updated — until the rebuilt press writes that itself
-    ([[press-on-the-wall]]). None = the file is not there. The rebuilt press's own entry is
-    `press`, below.
-    """
-    try:
-        with open(UPDATE_PRESS_STATE) as fh:
-            data = json.load(fh)
-    except (OSError, ValueError):
-        return None
-    # Relayed whole, never re-judged; `siblings` and `landed` stay out (nothing on the wall
-    # reads them), and so does `pi_round`, which a record from before round 2 retired still
-    # carries ([[pi-consolidation]] #11). `acts` is the run's own walk and `ended` the second
-    # its verdict was written: the band draws both and keeps no copy ([[hub-press-optics]]).
-    return {k: data.get(k) for k in
-            ("started", "updated", "point", "points", "verdict", "detail", "mr",
-             "acts", "ended")}
-
-
 def press_feed(degraded: list[str]) -> dict | None:
     """The rebuilt press's own entry: where it stands, the part in flight or the last that
     ended, and each part's answer ([[press-on-its-timer]]; ADR-0102's amendment of
@@ -2517,7 +2500,6 @@ def snapshot(output: str | None = None) -> dict:
         "gpu": gpu(prev_snapshot, degraded),
         "netlat": netlat(degraded),
         "deploy": deploy_state(),
-        "update_press": update_press_state(),
         "press": press_feed(degraded),
         # ADR-0081's generic lane path. The speech portal produces here
         # ([[gpu-work-on-the-wall]]); a vendor's status page ([[netbird-status-on-wall]]),

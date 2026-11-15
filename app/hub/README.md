@@ -113,7 +113,8 @@ entry on the host feed, `press`, which the press's parts write
   neighbour that turns red grows to three tiles' width and squeezes this one from 289 px to
   219 (measured 2026-11-15), and what an ellipsis eats is a line's end.
 - Until 2026-11-15 it read the old press's record, `update_press`: a run's verdict and its
-  age. That press's units went that day, and its record stopped moving at 2026-11-09.
+  age. That press's units went that day, its record had stopped moving at 2026-11-09, and
+  hoststats relays it no more (`hoststats/v10`).
 
 The wall is a TOUCHSCREEN, so anything past the 1080 fold is one swipe away. **Nothing
 folds, nothing sheds, nothing is counted-and-dropped.** That replaces a height budget
@@ -191,7 +192,7 @@ advance.
   non-blocking lock.
 - **Every data card is still read-only.** Each is a host
   file-contract bind-mounted read-only — `/var/lib/hoststats/latest.json` (~5 s timer,
-  `hosts/msa2/hoststats.nix`, schema `hoststats/v8` — two lanes since v4: vitals every tick,
+  `hosts/msa2/hoststats.nix`, schema `hoststats/v10` — two lanes since v4: vitals every tick,
   the heavy disk/pool/backup probes on a 60 s in-script TTL stamped `heavy_at`; it also relays the other boxes'
   storage truth: `nas_pool` read off the tank NFS mount that nas writes onto, and
   `kopia_box` polled from wt0:8731 with a cached fallback, and `pis` — each Pi's own
@@ -1682,6 +1683,13 @@ the wall says across its own box's reboot — wallbee's turn takes the kiosk and
 
 `check.py` fires every row of the table and all four behaviours, in the scenes named
 `band…` («checking a change», below).
+
+**Seen on the real wall once,** on 2026-11-15: a run of part 1 made to end not prepared.
+The chip read `part 1 · views` while it ran; the band was opening fourteen seconds after
+the run's end, stood red for three minutes from that end, and folded
+(`hosts/msa2/press/README.md`, «Proven on msa2 (2026-11-15): a run that did not end
+prepared, on the wall»). Every other row is proven in the check alone until its part is
+built, and [[wall-holds-first-live]] lists each with what would show it.
 
 The rules, each one bought by a live sighting:
 

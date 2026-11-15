@@ -1011,3 +1011,22 @@ purpose and seen red. No real run has opened the band: part 1 ends in seconds, a
 and 3 are not built. Its first sighting on the wall is a run of part 1 made to end not
 prepared, which Daniel allowed for this session (*"3. Yes"*); what was seen is in
 [[press-on-the-wall]]'s Log.
+
+## Amendment (2026-11-15): the band's first run on the wall, and the old press's record off the feed ([[pi-consolidation]] #37)
+
+Two things close the wall's side of the rebuilt press, the last landing of the session that
+built it.
+
+- **The band was seen on the real wall, once.** A run of part 1 made to end not prepared —
+  the press's own drill, wallbee's token wrong, on Daniel's leave for the page it costs —
+  was red on the band for three minutes from its end and then folded; while it ran, under a
+  minute, the chip alone said so. The row paged once and resolved once. The times are in
+  `hosts/msa2/press/README.md`, «Proven on msa2 (2026-11-15): a run that did not end
+  prepared, on the wall». Every other state of the band waits for the part that makes it,
+  and [[wall-holds-first-live]] lists each with what would show it.
+- **The old press's record is on the hub's feed no more.** hoststats relayed
+  `update_press`, the old press's last record, for the chip and the band that drew it; both
+  draw the rebuilt press's own entry now, so the relay goes and the feed is a
+  `hoststats/v10`. The amendment above on what the wall shows had the read of the old
+  record go with the old press. The folder the record lies in stays on msa2, read by
+  nothing.

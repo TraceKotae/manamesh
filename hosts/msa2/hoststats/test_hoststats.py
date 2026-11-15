@@ -590,49 +590,6 @@ class TestPiHealth(unittest.TestCase):
                               "unknown must not render as 'aligned'")
 
 
-class TestUpdatePressState(unittest.TestCase):
-    """The press-state relay is a WHITELIST: a field the run writes reaches the wall
-    only if it is named here, and the run's top-level shape must stay exactly what
-    pressBusy() reads (a point with no verdict = a press in flight)."""
-
-    def _relay(self, payload):
-        with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "state.json")
-            json.dump(payload, open(path, "w"))
-            with mock.patch.object(hs, "UPDATE_PRESS_STATE", path):
-                return hs.update_press_state()
-
-    def test_a_retired_round_two_object_stays_off_the_relay(self):
-        # A record from before round 2 retired ([[pi-consolidation]] #11) still carries
-        # `pi_round`; nothing on the wall reads it any more, so the whitelist leaves it out
-        # and the run's own verdict stands.
-        got = self._relay({"point": "6-done", "verdict": "green", "points": {"6-done": "ok"},
-                           "pi_round": {"point": "7-pi-lane", "verdict": None,
-                                        "boxes": {"wallpi": {"stage": "downloading"}}},
-                           "siblings": {"nixci": {"gate": {"token_file": "/run/secrets/x"}}},
-                           "landed": "abc"})
-        self.assertEqual((got["point"], got["verdict"]), ("6-done", "green"))
-        self.assertNotIn("pi_round", got)
-        self.assertNotIn("siblings", got)
-        self.assertNotIn("landed", got)
-
-    def test_the_runs_own_walk_rides_the_relay(self):
-        acts = [{"id": "6-done", "name": "done", "ph": "finish", "say": "done", "st": "done",
-                 "since": "2026-10-31T10:00:00Z"}]
-        got = self._relay({"point": "6-done", "verdict": "green", "acts": acts, "ended": 1793440800})
-        self.assertEqual(got["acts"], acts)
-        self.assertEqual(got["ended"], 1793440800)
-
-    def test_a_record_from_before_the_walk_relays_null_not_absence(self):
-        got = self._relay({"point": "6-done", "verdict": "green"})
-        self.assertIsNone(got["acts"])
-        self.assertIsNone(got["ended"])
-
-    def test_absent_or_broken_file_is_none(self):
-        with mock.patch.object(hs, "UPDATE_PRESS_STATE", "/nonexistent/state.json"):
-            self.assertIsNone(hs.update_press_state())
-
-
 class TestPressFeed(unittest.TestCase):
     """The relay of the rebuilt press's own entry ([[press-on-its-timer]]; ADR-0102's amendment
     of 2026-11-15): whole, as its parts wrote it. An entry that could not be read is None and a
@@ -792,7 +749,10 @@ class TestKestraJobs(unittest.TestCase):
         self.assertIn(self.LIVE, snap["jobs"])
         self.assertIn(self.ENDED, snap["jobs"])
         self.assertNotIn("kestra_jobs", snap)
-        self.assertEqual(snap["schema"], "hoststats/v9")
+        self.assertEqual(snap["schema"], "hoststats/v10")
+        # The old press's record left the feed with v10: the rebuilt press's entry is `press`.
+        self.assertNotIn("update_press", snap)
+        self.assertIn("press", snap)
 
 
 class TestNasPool(unittest.TestCase):
