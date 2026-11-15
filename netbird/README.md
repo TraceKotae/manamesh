@@ -211,3 +211,32 @@ each network has one router: a dark router takes its network's pages with it.
   (`ip route show table all | grep -E '192\.168\.3[16]\.'`); on the router, `netbird-rt-fwd`
   in NetBird's own nftables table holds the accepts (probepi's runbook, "The printers'
   routes"; wallbee's README, "The plugs' route and the look at the gear").
+
+## Relays: how a client gets the one it uses ([[mesh-home-relay-far-away]])
+
+Two peers that cannot reach each other directly talk through one of NetBird's relay servers, and
+on this estate that is every container's path and every path of the watch-tower (ADR-0068;
+ADR-0076's amendment of 2026-11-12). Each client is handed a relay when it connects and keeps it
+until it connects again, and which server it gets depends on the DNS resolver it asks, not on the
+client. Read 2026-11-15, clients 0.71.4, 0.76.1 and 0.82.0.
+
+- **What hands a client its relay.** NetBird's servers give every client one URL,
+  `rels://relay.netbird.io:443`, and Route 53 answers that name by where the asking resolver seems
+  to be: the client's subnet when the resolver sends one (Google's 8.8.8.8 and Quad9's 9.9.9.11
+  do), the resolver's own address when it does not (Cloudflare's 1.1.1.1 and Quad9's 9.9.9.9) —
+  and some of those addresses map to Chicago or Madrid. Asked from the house's own address it
+  answers Frankfurt. An answer lives 60 s, so clients that connect together through one resolver
+  land on one server.
+- **How long it lasts.** Until the client starts again; until `netbird down` and `netbird up`,
+  which draw again without restarting its container; or until its connection to the relay drops,
+  when it looks the name up afresh and logs no new pick (`shared/relay/client/guard.go`).
+- **Which relay a pair uses.** Both ends use the relay of the peer whose WireGuard key sorts
+  higher (`client/internal/peer/worker_relay.go`), so a path stays near only if both peers hold a
+  near relay.
+- **Reading it.** `netbird status -d` — in a sidecar `docker exec <sidecar> netbird status -d`, in a
+  lane-1 container `nixos-container run <container> -- netbird-<container> status -d`, on a host
+  `netbird-mesh status -d`. The first `rels://` line under
+  `Relays:` is the client's own relay and each peer's `Relay server address` the one its path uses;
+  the server's name says its city (`streamline-de-fra1-3` is Frankfurt). The client's log has one
+  `chosen home Relay server` line for each pick, which names the server in 0.80.0 and later
+  (0.76.1 and 0.71.4 log only the URL).
