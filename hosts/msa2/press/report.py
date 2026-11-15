@@ -69,8 +69,10 @@ UTC = datetime.timezone.utc
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 # What systemd-analyze prints for a calendar, asked in UTC: one "Next elapse" line.
 NEXT_ELAPSE = re.compile(r"^\s*Next elapse: \w{3} (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) UTC\s*$", re.M)
-# What the row's error may carry: sized for the sentence on the wall and in the page.
+# What the row's error may carry: sized for the sentence on the wall and in the page. Of that,
+# what a run's own reason keeps at the least when another fault stands beside it.
 ERROR_MAX = 300
+WORDS_MIN = 80
 PUSH_TIMEOUT_S = 10
 
 
@@ -183,6 +185,20 @@ def words(entry):
     return "run %s %s: %s" % (entry["id"], entry["outcome"], why)
 
 
+def sentence(faults):
+    """The row's error from its faults, each (text, whether its words are someone else's).
+    Every fault is named, whatever its neighbour's length: a run's own reason and systemd's
+    own words are cut to the room the others leave — never below WORDS_MIN — where one clip
+    over the whole line let a long reason push a second fault out of it (read on the live row,
+    2026-11-15: a run not prepared AND overdue said only the first)."""
+    joint = " — and "
+    theirs = sum(1 for _text, elastic in faults if elastic)
+    fixed = sum(len(text) for text, elastic in faults if not elastic) + len(joint) * (len(faults) - 1)
+    room = max(WORDS_MIN, (ERROR_MAX - fixed) // theirs) if theirs else 0
+    return prepare.clip(joint.join(prepare.clip(text, room) if elastic else text
+                                   for text, elastic in faults), ERROR_MAX)
+
+
 def judge(status, when, schedule, grace_s, is_alive=prepare.alive, due_of=next_due):
     """(success, error) for the row, or None when there is nothing to say yet. `is_alive` and
     `due_of` are the two questions it asks of the box; the suite hands it stand-ins."""
@@ -190,8 +206,8 @@ def judge(status, when, schedule, grace_s, is_alive=prepare.alive, due_of=next_d
     flying = newest["outcome"] == "running" and is_alive(status.get("process"))
     faults = []
     if newest["outcome"] == "running" and not flying:
-        faults.append("run %s ended without a word — killed, or msa2 went down under it; its "
-                      "record still says running" % newest["id"])
+        faults.append(("run %s ended without a word — killed, or msa2 went down under it; its "
+                       "record still says running" % newest["id"], False))
         judged = None
     elif flying:
         judged = status.get("finished")
@@ -200,7 +216,7 @@ def judge(status, when, schedule, grace_s, is_alive=prepare.alive, due_of=next_d
     else:
         judged = newest
     if judged is not None and judged["outcome"] != "prepared":
-        faults.append(words(judged))
+        faults.append((words(judged), True))
     if not flying:
         # A run that was in flight when the schedule's time came was that time's run: the
         # next one is due after its END. A run with no end — one that died, a record that
@@ -211,13 +227,13 @@ def judge(status, when, schedule, grace_s, is_alive=prepare.alive, due_of=next_d
         except Unread as e:
             # Said beside what the run left, never in its place: a schedule this reporter
             # cannot read does not make a run that failed any less failed.
-            faults.append(str(e))
+            faults.append((str(e), True))
         else:
             if (when - due).total_seconds() > grace_s:
-                faults.append("no run started at its time — one was due %s by the schedule %r, "
-                              "and the newest, %s, is of %s"
-                              % (stamp(due), schedule, newest["id"], stamp(after)))
-    return (not faults, prepare.clip(" — and ".join(faults), ERROR_MAX))
+                faults.append(("no run started at its time — one was due %s by the schedule %r, "
+                               "and the newest, %s, is of %s"
+                               % (stamp(due), schedule, newest["id"], stamp(after)), False))
+    return (not faults, sentence(faults) if faults else "")
 
 
 # ---------------------------------------------------------------- the push

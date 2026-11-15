@@ -244,6 +244,30 @@ class Suite(unittest.TestCase):
         # It has no end, so the next one was due after its start.
         self.assertIn("is of 2026-11-15T06:45:00Z", error)
 
+    def test_a_long_reason_never_pushes_a_second_fault_out_of_the_error(self):
+        # Read on the live row, 2026-11-15: the forge's own words for a wrong token filled the
+        # whole line, and "no run started at its time" behind them was cut away.
+        forge = ("wallbee: unread — the fetch of main failed 2 times, 5 s waited — remote: HTTP "
+                 "Basic: Access denied. If a password was provided for Git authentication, the "
+                 "password was incorrect or you're required to use a token instead of a password. "
+                 "If a token was provided, it was either incorrect, expired, or improperly scoped.")
+        failed = run_of("20261115T064500Z", "not prepared", ended="2026-11-15T06:45:32Z", why=[forge])
+        success, error = self.judged(status_of(failed), when=at("2026-11-16T09:00:00Z"))
+        self.assertFalse(success)
+        self.assertLessEqual(len(error), report.ERROR_MAX)
+        self.assertTrue(error.startswith("run 20261115T064500Z not prepared: wallbee: unread — the "
+                                         "fetch of main failed 2 times"), error)
+        self.assertIn("… — and no run started at its time — one was due 2026-11-16T06:45:00Z by the "
+                      "schedule '*-*-* 06:45:00 UTC', and the newest, 20261115T064500Z, is of "
+                      "2026-11-15T06:45:32Z", error)
+        # Two reasons in someone else's words share what the fixed ones leave: a run's and systemd's.
+        success, error = self.judged(status_of(failed), schedule="every other tuesday")
+        self.assertLessEqual(len(error), report.ERROR_MAX)
+        self.assertIn("run 20261115T064500Z not prepared: wallbee: unread", error)
+        self.assertIn(" — and the schedule 'every other tuesday' was not read", error)
+        # Alone, a long reason has the whole line.
+        self.assertEqual(len(self.judged(status_of(failed))[1]), report.ERROR_MAX)
+
     def test_a_schedule_that_cannot_be_read_is_red_and_keeps_what_the_run_left(self):
         success, error = self.judged(status_of(MORNING), schedule="every other tuesday")
         self.assertFalse(success)

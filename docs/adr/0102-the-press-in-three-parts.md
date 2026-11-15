@@ -639,3 +639,17 @@ recommendation each. His answers are below, and what is the agent's own is marke
 - **The session is two** — *"1. Ok"*. The timer, the row and nixci off the cache builder's
   list are [[pi-consolidation]] #31. The wall's menu is #35, and the old press's units go
   in it: the amendment of 2026-11-14 has them go when part 1 takes the wall's button.
+
+Built and read back the same day ([[press-on-its-timer]]; !1656, `fe0c530e`, and !1660,
+`23e5b4fb`). The timer was loaded on msa2 and waiting for Mon 2026-11-16 06:45:00 UTC, and
+the landing itself started no run. The row took its first push green. A run in the real state
+folder with one repo's token made wrong ended not prepared, the row was red with the forge's
+own answer and Gatus paged by mail and ntfy; a second run, killed three seconds in, was red
+as one that ended without a word; and the next run by hand recorded it as died, ended
+prepared and turned the row green through its unit's own poke of the reporter — one page and
+one resolve. Overdue was fired on the box and pushed to nowhere. Before the push, a line with
+no zone made msa2's system refuse to evaluate, and words systemd cannot parse made the
+package refuse to build. Found on the live row and fixed: a long reason pushed a second fault
+out of the row's error. Not seen yet: the timer's own first run, and a red pushed inside
+Gatus's mute paging after it. What the row says and how the schedule is changed is the
+folder's README, `hosts/msa2/press/README.md`.

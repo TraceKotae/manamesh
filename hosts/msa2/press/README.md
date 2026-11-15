@@ -504,3 +504,43 @@ which asks the real `systemd-analyze` and pushes to a real server on the build's
       jq '{finished_at, nix: (.nix | {status, store_paths_deleted, freed_mib})}' /var/lib/estate-gc/receipt.json
 
   The loop names nothing while every list is whole.
+
+## Proven on msa2 (2026-11-15): the status, the schedule and the row
+
+- **The status, in flight and after.** A run started by hand at 12:04:58Z was read a second
+  later: `newest` was that run, `running`; `finished` and `prepared` were the run of
+  10:32Z; `process` named a boot, a pid and a start tick, and `alive()` said yes. The run
+  ended `prepared` 27 s after its start, and the file then named it three times, with no
+  process.
+- **The timer.** After the landing, `manamesh-press-prepare.timer` was loaded and waiting
+  for Mon 2026-11-16 06:45:00 UTC. The landing itself started no run: a timer that is new
+  waits for its first time.
+- **The row's first push.** Gatus took the config with the row at 13:00:58Z — 42 push rows
+  where it had 41 — and answered `endpoint not found` for it until the reporter, started
+  by hand, pushed green at 13:01:16Z.
+- **Red, in a run's own words.** A run in the real state folder with wallbee's token made
+  wrong («Firing its sad paths») ended `not prepared` in 26 s with its unit clean. The
+  status kept the earlier run as `prepared`. The reporter pushed red at 13:01:58Z with the
+  forge's own answer, `HTTP Basic: Access denied`, and Gatus paged in the same second, by
+  mail and by ntfy.
+- **Red, for a run that ended without a word.** A second run in the real state folder was
+  killed three seconds in, with `systemctl kill -s KILL` on its unit. The status went on
+  saying `running` and naming its process. The reporter pushed `run 20261115T130213Z ended
+  without a word` at 13:02:16Z. Gatus sent nothing for it: the row was red already.
+- **Green again, with no hand on the reporter.** `systemctl start manamesh-press-prepare` at
+  13:02:43Z recorded the killed run as `died` and ended `prepared` in 18 s. The run's unit
+  poked the reporter itself, which pushed green at 13:03:02Z, and Gatus sent its resolve by
+  mail and ntfy. One page and one resolve in all.
+- **Overdue, on the box and pushed to nowhere,** so the row was not touched: the reporter
+  with the unit's own config, a schedule of every ten seconds and no grace said `no run
+  started at its time — one was due 2026-11-15T13:03:10Z`, of a run that had ended at
+  13:03:01Z; with the hour's grace it said green. Handed a line with no zone it refused,
+  exit 2.
+- **Found by it:** a run that was both not prepared and overdue said only the first on the
+  live row, the forge's long answer having filled the line. The reporter now cuts a reason
+  in someone else's words to the room the other faults leave.
+- **Not fired on the box:** the timer's own first run, due the morning after; a time caught
+  up after a boot; a changed schedule line on the live timer; the heartbeat's own red after
+  two hours of silence; and a red pushed inside Gatus's nightly mute, which by Gatus's
+  rule and the backups' precedent pages at the first push after 07:00 UTC. That one is
+  read from Gatus's config and ADR-0033, never yet seen on this row.
