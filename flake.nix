@@ -2712,7 +2712,9 @@
             redirect = vh."http-redirect";
             closeName = "~ \"^/api/tasks/(?<ac_task>[A-Za-z0-9_-]{4,48})/close$\"";
             closeLoc = hub.locations.${closeName};
-            pressLoc = hub.locations."= /api/update/press";
+            # The wall's start of a part of the press (ADR-0102): one digit of three, named.
+            pressName = "~ \"^/api/press/(?<press_part>[1-3])/start$\"";
+            pressLoc = hub.locations.${pressName} or { };
             releaseLoc = hub.locations."= /api/imagegen/release";
             # The printers' stills ([[printer-camera-on-wall]]): one picture route, its name the shape
             # bambu-stats writes (its suite holds bambu-stats, this regex and app.js equal).
@@ -2773,8 +2775,10 @@
                 "the peer name or the mesh interface moved — the A-record, the Gatus row and the -ctl group seats key on the old ones"
               ++ lib.optional (closeLoc.proxyPass or "" != "http://100.94.12.253:8721/v1/tasks/$ac_task/close")
                 "the task-close route lost its named capture or its upstream — the id must reach agenda-control on msa2's wt0 :8721 unsubstituted"
-              ++ lib.optional (pressLoc.proxyPass or "" != "http://100.94.12.253:8722/v1/press")
-                "the press route no longer aims at update-control on msa2's wt0 :8722"
+              ++ lib.optional (pressLoc.proxyPass or "" != "http://100.94.12.253:8722/v1/parts/$press_part/start")
+                "the press route lost its named part or its upstream — the part must reach update-control on msa2's wt0 :8722 unsubstituted"
+              ++ lib.optional (hub.locations ? "= /api/update/press")
+                "the old press's button route is back — /api/update/press started manamesh-update, which the wall no longer starts"
               ++ lib.optional (estateLoc.proxyPass or "" != "http://100.94.182.150:8080/api/v1/endpoints/statuses$is_args$args")
                 "the estate rollup no longer proxies the Pi's Gatus statuses with the query passed through"
               ++ lib.optional (!(lib.hasInfix "$request_method" (closeLoc.extraConfig or "")
@@ -3285,6 +3289,24 @@
                 or (throw "checks.ntfy-door: msa2 declares no lan-gear-doors unit, whose pages go to ntfy (hosts/msa2/lan-gear-doors.nix)");
             test = ./app/ntfy/tools/door-test.sh;
           };
+
+        # update-control's suite (ADR-0102): the wall's start of a part of the press, on a real
+        # loopback socket, with the check it asks being the press's OWN feed.py on a state folder
+        # of the suite's — a lock held is a 409 in the press's words, a lock free a start — and
+        # `systemctl` a stand-in. Every way the verb could start something it should not, or hide
+        # that it failed, is fired once: a part that would not start, a check that failed, hung
+        # or said something else, no bearer, the retired /v1/press, a start systemd turned down.
+        update-control-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "update-control-tests"
+            {
+              env.PYTHONDONTWRITEBYTECODE = "1";
+              env.PRESS_FEED_PY = "${./hosts/msa2/press/feed.py}";
+            } ''
+            cd ${./hosts/msa2/update-control}
+            ${pkgs.python3}/bin/python3 -m unittest discover -v .
+            touch $out
+          '';
 
         # agenda-control unit tests (ADR-0067): the hub's first WRITE path. The verb
         # allowlist, the bearer check, task-id rejection (a crafted id would otherwise

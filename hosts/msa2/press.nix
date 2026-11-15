@@ -8,10 +8,10 @@
 # `services_press-prepare`, after every run and every thirty minutes. A run and the reporter
 # also write the press's entry on the hub's feed (press/feed.py), which hoststats relays as
 # `press`: where the press stands, the part in flight, and each part's answer to "would you
-# start now". The wall's menu, which draws it, comes with [[press-on-its-timer]]'s second
-# session, what an update moves with [[press-one-revision-per-input]] and
-# [[press-download-and-build]]. How to start a run, read its record, change its schedule and
-# fire its sad paths: press/README.md.
+# start now". The wall's menu draws it, and its taps start a part through update-control.nix,
+# which is handed this module's `answerCommand` and `partUnits`. What an update moves comes
+# with [[press-one-revision-per-input]] and [[press-download-and-build]]. How to start a run,
+# read its record, change its schedule and fire its sad paths: press/README.md.
 #
 # The old press (update-press.nix) is untouched and shares nothing with this file.
 #
@@ -175,6 +175,23 @@ in
     description = "Where the press writes its entry on the hub's feed; read by the collector that relays it.";
   };
 
+  # What the wall's button is handed (update-control.nix): the command that asks a part for its
+  # own answer — a part's number is appended — and the unit each BUILT part starts. Both are
+  # resolved here, where the press's programs and units are declared, so the daemon spells
+  # neither, and a part that is built later is one more entry in this list.
+  options.manamesh.press.answerCommand = lib.mkOption {
+    type = lib.types.listOf lib.types.str;
+    readOnly = true;
+    default = [ "${press-prepare}/bin/press-feed" "--state" stateDir "--answer" ];
+    description = "The command that prints a part's answer to \"would you start now\"; the part's number is its last argument.";
+  };
+  options.manamesh.press.partUnits = lib.mkOption {
+    type = lib.types.attrsOf lib.types.str;
+    readOnly = true;
+    default = { "1" = "manamesh-press-prepare.service"; };
+    description = "The systemd unit each built part of the press starts, by the part's number.";
+  };
+
   config = lib.mkIf cfg.enable {
     assertions = [
       {
@@ -193,6 +210,13 @@ in
           whose view is not read: with it missing from the roster every box would be read as
           taking from this store.
         '';
+      }
+      {
+        # The wall's button starts these by name (update-control.nix): a name this generation
+        # does not declare would be a tap answered "started" that starts nothing.
+        assertion = lib.all (u: config.systemd.services ? ${lib.removeSuffix ".service" u})
+          (lib.attrValues cfg.partUnits);
+        message = "hosts/msa2/press.nix: `partUnits` names a unit this host does not declare: ${toString (lib.attrValues cfg.partUnits)}.";
       }
       {
         assertion = lib.hasSuffix " UTC" schedule;

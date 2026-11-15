@@ -7,9 +7,9 @@ boxes the estate has now ([ADR-0102](../../../docs/adr/0102-the-press-in-three-p
 and this folder is its home. So far it holds part 1 without what an update moves: a run,
 on its schedule or started by hand, that builds all six boxes' systems on msa2, reads what
 each of the other five would build and fetch itself, fetches what msa2 lacked of that, and
-keeps a record of it all — a Gatus row that says when a run left no prepared update, and
-the press's entry on the hub's feed, which says where the press stands and whether each
-part would start.
+keeps a record of it all — a Gatus row that says when a run left no prepared update, the
+press's entry on the hub's feed, which says where the press stands and whether each part
+would start, and the wall's menu, which draws that entry and starts a run.
 
 **No press runs until all three parts are built** (Daniel, 2026-11-10). The old press is
 [`../update-press/`](../update-press/) with its unit `manamesh-update`; it cannot land
@@ -19,7 +19,7 @@ forgebee or wallbee and is not to be pressed. It shares nothing with what is her
 
 | Part | What it does | State |
 |---|---|---|
-| 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | builds every box's system from its repo's `main` and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule and by hand, with a Gatus row of its own and the press's entry on the hub's feed ([[press-on-its-timer]]). Still to come: the wall's menu, which draws that entry and starts a run (that task's second session), and its band and chip ([[press-on-the-wall]]; designed in ADR-0102's amendment of 2026-11-15), and what moves ([[press-one-revision-per-input]], [[press-download-and-build]]) |
+| 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | builds every box's system from its repo's `main` and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule, by hand and from the first row of the wall's menu, with a Gatus row of its own and the press's entry on the hub's feed ([[press-on-its-timer]]). Still to come: the wall's band and chip ([[press-on-the-wall]]; designed in ADR-0102's amendment of 2026-11-15), and what moves ([[press-one-revision-per-input]], [[press-download-and-build]]) |
 | 2 · Stage | the prepared update is merged and every box stages it | not built ([[press-stage]]) |
 | 3 · Back up and reboot | every box is backed up and rebooted onto it, in order | not built ([[press-backup-and-reboot]]) |
 
@@ -28,9 +28,9 @@ forgebee or wallbee and is not to be pressed. It shares nothing with what is her
     systemctl start manamesh-press-prepare        # on msa2, as root; waits for the run
     journalctl -u manamesh-press-prepare -f       # what it is doing
 
-Its timer starts it on its schedule («The schedule», below), and a hand may at any time.
-The hub's feed carries where it stands («The entry on the hub's feed», below); the wall's
-menu, which draws that entry and starts a run, is not built yet. A run:
+Its timer starts it on its schedule («The schedule», below), a hand may at any time, and
+so may two taps on the first row of the wall's menu («From the wall», below). The hub's
+feed carries where it stands («The entry on the hub's feed», below). A run:
 
 1. **reads each repo's `main`** into a bare copy of its own on msa2, with a token that
    cannot write. A forge that does not answer is waited for, 16 tries 30 seconds apart —
@@ -58,6 +58,32 @@ How long a run takes is what moved since the last one. The first, on 2026-11-14,
 what the boxes already ran and took 1 min 51 s («Proven on msa2», below); a run after an
 update's inputs have moved downloads and builds everything that moved. The five views add
 seconds: a run with nothing to build and nothing to fetch took 12 s on 2026-11-15.
+
+## From the wall
+
+One tap on the hub's *update everything* chip opens the press's menu, on the wall and on
+Daniel's two stations: a row per part, each drawn from the press's entry on the hub's feed.
+Two taps on a row that would start, start that part — the first arms the row for five
+seconds ([`app/hub/README.md`](../../../app/hub/README.md), «the press's menu», for the
+page's side).
+
+    journalctl -u update-control -n 20      # on msa2: every tap that reached it, and what it was told
+
+- **A tap asks the part itself.** The page posts `/api/press/<part>/start` to the hub, whose
+  nginx hands it, with its bearer, to `update-control` on msa2
+  ([`../update-control.nix`](../update-control.nix)). That daemon runs `press-feed
+  --answer <part>` — the check the part's own start runs — and then `systemctl start
+  --no-block` on the part's unit. It is handed both by this folder's module
+  ([`../press.nix`](../press.nix), `answerCommand` and `partUnits`), so a part that is
+  built later is one more line there.
+- **A part that would not start is not started,** and the row says the part's own reason:
+  `part 1 is running`, or `not built yet` for parts 2 and 3. The daemon keeps no rule of its
+  own, so a tap, the timer and a hand on msa2 are told the same thing by the same check.
+- **A check that could not be had is never a start.** The daemon answers 500 with what the
+  check said, and the row shows it as a fault.
+- **A run that begins between the answer and the start** — the timer's, say — is joined:
+  `systemctl start` finds the unit starting, and the wall is told a run of that part is
+  starting, which is true.
 
 ## Where a run is kept, and how to read it
 
@@ -143,7 +169,7 @@ one before it.
 ## The entry on the hub's feed
 
 `/var/lib/manamesh-press/feed.json` is what the hub is told of the press: msa2's hoststats
-relays it whole as `press` on the hub's feed, the wall's menu will draw it, and nothing
+relays it whole as `press` on the hub's feed, the wall's menu draws it, and nothing
 that reads it judges it — what a row of the menu says is written here, by the press
 ([`feed.py`](feed.py); ADR-0102's amendment of 2026-11-15 on what the wall shows).
 

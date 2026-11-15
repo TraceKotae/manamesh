@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import fcntl
 import importlib.util
 import json
 import math
@@ -2343,6 +2344,127 @@ def scenario_agendav1(fx):
     return fx
 
 
+# ── the rebuilt press's menu ([[pi-consolidation]] #35) ────────────────────────────────────────
+# The menu draws the press's own entry on the host feed, `press`, and judges none of it. So a
+# scenario here writes no entry by hand: it leaves a state folder as part 1 leaves one — a
+# status, and the press's lock held or free — and has the PRESS'S OWN program compose the entry
+# from it (hosts/msa2/press/feed.py; by path, on first use and never at import, because
+# `check.py --static` runs in a sandbox that holds app/hub alone). A menu fixture therefore
+# cannot drift from what the press writes: a field the press renames breaks the page's checks.
+PRESS_FEED_PY = os.path.join(HERE, "..", "..", "..", "hosts", "msa2", "press", "feed.py")
+_press_feed = None
+
+
+def press_feed_module():
+    global _press_feed
+    if _press_feed is None:
+        spec = importlib.util.spec_from_file_location("press_feed", PRESS_FEED_PY)
+        _press_feed = importlib.util.module_from_spec(spec)
+        sys.dont_write_bytecode = True
+        spec.loader.exec_module(_press_feed)
+    return _press_feed
+
+
+def _press_run(ago_s, outcome, took_s=26, why=()):
+    """A run as part 1's status names it, started `ago_s` seconds ago."""
+    started = _now() - ago_s
+    return {"id": time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(started)), "started": _iso(started),
+            "ended": None if outcome == "running" else _iso(started + took_s),
+            "outcome": outcome, "why": list(why)}
+
+
+def press_entry(newest, finished=None, prepared=None, running=False):
+    """The press's entry for a status like this one — composed by the press's own feed.py, with
+    the press's lock held here when a part is to be running. `newest` None is a state folder
+    with no status in it, which the entry says as unread."""
+    feed = press_feed_module()
+    if finished is None and newest is not None and newest["outcome"] != "running":
+        finished = newest
+    with tempfile.TemporaryDirectory() as state:
+        if newest is not None:
+            with open(feed.status_path(state), "w") as fh:
+                json.dump({"schema": feed.STATUS_SCHEMA, "written": _iso(_now()), "newest": newest,
+                           "finished": finished, "prepared": prepared, "process": None}, fh)
+        held = None
+        if running:
+            held = os.open(feed.lock_path(state), os.O_RDWR | os.O_CREAT, 0o644)
+            fcntl.flock(held, fcntl.LOCK_EX)
+        try:
+            return feed.compose(state)
+        finally:
+            if held is not None:
+                os.close(held)
+
+
+def _press_menu(fx, entry, post=None, days=2):
+    """The menu's own scene: the entry on the host feed, the old press quiet and `days` old so
+    the tile is what the scenario says it is, and — `post`, [status, body] — what the hub
+    answers a start with. Without `post` the harness answers as it answers every write it has
+    no route for, a 501."""
+    fx = _age_press(fx, days)
+    if entry is None:
+        fx["host"].pop("press", None)
+    else:
+        fx["host"]["press"] = entry
+    if post is not None:
+        fx["_press_post"] = post
+    return fx
+
+
+def scenario_pressmenu(fx):
+    """At rest: this morning's run prepared, part 1 would start, parts 2 and 3 not built. The
+    second tap on row 1 is answered as the daemon answers a start."""
+    morning = _press_run(3 * 3600, "prepared")
+    return _press_menu(fx, press_entry(morning, prepared=morning),
+                       post=[202, {"ok": True, "detail": "part 1 started"}])
+
+
+def scenario_pressmenustale(fx):
+    """The same menu under a tile that has aged yellow: one tap opens the menu and leaves the
+    tile's severity as it was (the two-tap's old regression, kept)."""
+    morning = _press_run(3 * 3600, "prepared")
+    return _press_menu(fx, press_entry(morning, prepared=morning),
+                       post=[202, {"ok": True, "detail": "part 1 started"}], days=8)
+
+
+def scenario_pressmenurun(fx):
+    """A run of part 1 in flight: the first row says so in the press's own words and takes no
+    tap; yesterday's prepared update still stands."""
+    yesterday = _press_run(86400, "prepared")
+    return _press_menu(fx, press_entry(_press_run(40, "running"), finished=yesterday,
+                                       prepared=yesterday, running=True))
+
+
+def scenario_pressmenurefused(fx):
+    """The row said part 1 would start, and a run began before the second tap: the part's own
+    no comes back from the start, and the row shows it. The last run here did not end prepared,
+    so the row also says that of when it last ran."""
+    yesterday = _press_run(86400, "prepared")
+    failed = _press_run(1800, "not prepared", why=["wallbee: its repo was not read — HTTP 401"])
+    return _press_menu(fx, press_entry(failed, prepared=yesterday),
+                       post=[409, {"error": "part 1 is running"}])
+
+
+def scenario_pressmenufault(fx):
+    """A start that could not be ASKED: the daemon's 500, which is a fault and is said as one."""
+    morning = _press_run(3 * 3600, "prepared")
+    return _press_menu(fx, press_entry(morning, prepared=morning),
+                       post=[500, {"error": "part 1's check did not answer — it exited 1: the "
+                                            "press's lock was not read: EIO"}])
+
+
+def scenario_pressmenuunread(fx):
+    """Part 1's status could not be read: the entry says so, and so does the menu. Part 1's
+    answer is the lock's and still stands; the start here meets the harness's 501."""
+    return _press_menu(fx, press_entry(None))
+
+
+def scenario_pressmenuabsent(fx):
+    """The feed carries no entry at all — a capture from before hoststats/v9, or a relay that
+    could not read it: the menu says it was not read and offers nothing to tap."""
+    return _press_menu(fx, None)
+
+
 SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "whisperjob": scenario_whisperjob, "whisperlast": scenario_whisperlast,
              "whisperlastunread": scenario_whisperlastunread,
@@ -2356,6 +2478,14 @@ SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "pressholdover": scenario_pressholdover, "pressmark": scenario_pressmark,
              "pressfaults": scenario_pressfaults, "pressfaultsup": scenario_pressfaultsup,
              "pressstale": scenario_pressstale,
+             "pressmenu": scenario_pressmenu, "pressmenustale": scenario_pressmenustale,
+             "pressmenurun": scenario_pressmenurun,
+             "pressmenurefused": scenario_pressmenurefused,
+             "pressmenufault": scenario_pressmenufault,
+             "pressmenuunread": scenario_pressmenuunread,
+             "pressmenuabsent": scenario_pressmenuabsent,
+             # The menu's two clocks are read on the scene at rest (check.py, MENU_ASSERT).
+             "pressmenulapse": scenario_pressmenu, "pressmenuidle": scenario_pressmenu,
              "renderfault": scenario_renderfault,
              "idle": scenario_idle, "stress": scenario_stress, "dark": scenario_dark,
              "gpu": scenario_gpu, "gpuidle": scenario_gpuidle,

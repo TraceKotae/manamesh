@@ -74,7 +74,11 @@ On that day's records the bar keeps exactly what the map already called major �
 `check.py --scenario load` gates it, from hoststats' own parsers.
 
 ⭐ **update everything** is the shelf's one interactive chip, and the only control the page
-always offers (the gpu area's *end imagegen* appears only while imagegen holds the card). Two-tap to fire (arm 5 s, then run), `tap:false` while a run is live because the
+always offers (the gpu area's *end imagegen* appears only while imagegen holds the card). One
+tap opens the press's menu, where two taps on a row start a part of the press («the press's
+menu», below); until 2026-11-15 two taps on the chip itself started the old press. The chip
+still reads the old press's record until the rebuilt press writes its own
+([[press-on-the-wall]]): `tap:false` while an old run is live because the
 press band above is that run's narration, and it ages out loud: **yellow at 7 days, red at
 14** since the last run, read from `/var/lib/manamesh-update/state.json`, which survives
 deploys and reboots. Nothing pages on that ageing — not because being behind is
@@ -82,7 +86,7 @@ wanted (the goal is that everything autoupdates, ADR-0075's 2026-08-29 amendment
 because it is a slow maintenance signal, not an incident: the wall says how many. A red verdict shows here too, with the run's
 own reason, and `.chip.bad` grows the tile in place the way any hurting subsystem does.
 There is no colour affordance for tappability, because hue is severity on this panel: the
-chip says `tap twice to run` in its note line instead.
+chip says `tap for the menu` in its note line instead.
 
 The wall is a TOUCHSCREEN, so anything past the 1080 fold is one swipe away. **Nothing
 folds, nothing sheds, nothing is counted-and-dropped.** That replaces a height budget
@@ -106,7 +110,8 @@ advance.
   being read-only when the agenda page gained a *close this task* button; the shelf's update
   chip added the second verb. What the container holds is a bearer opening exactly ONE verb
   on `agenda-control` (msa2 wt0:8721, the games-control shape) and a second opening ONE verb
-  on `update-control` (wt0:8722, the press); the Todoist token and the Kestra password never
+  on `update-control` (wt0:8722): start a part of the press, which the part itself may
+  refuse («the press's menu»); the Todoist token and the Kestra password never
   leave the host, so nothing this container holds can be replayed against a third party.
   nginx injects each bearer server-side — since the lane-1 move as a sops template rendered
   INSIDE the container, owned by nginx's user and `include`d by its route (the games
@@ -362,6 +367,52 @@ switch the wall. All of it is `site/wall.js`, which every page loads before its 
   again on every page, headless, with wallbee's `kiosk-screen` itself under the preview's
   origin — the cams page letting its camera go in the dark and the hour's return home on a
   shortened clock among it ([[wall-page-silent-off-home]]'s Log).
+
+### the press's menu — one tap, then two on a row
+
+The rebuilt press is three parts that Daniel starts one at a time, on different days if he
+likes (ADR-0102). So the shelf's update chip starts nothing itself any more: **one tap on it
+opens a menu**, on every hub seat, with a row per part — *prepare*, *stage*, *go live* — and
+**two taps on a row start that part**: the first arms the row for five seconds and says so,
+the second asks. (Daniel, 2026-11-14 and 2026-11-15, [[pi-consolidation]] #35 and #36;
+ADR-0102's amendments of those days.)
+
+- **Every word on a row is the press's own.** The menu draws `press` on `/api/host`, the entry
+  the press's parts write and hoststats relays whole
+  ([`hosts/msa2/press/`](../../hosts/msa2/press/README.md), «The entry on the hub's feed»):
+  whether the part would start now, its reason when it would not, what a start would act
+  on, when it last ran and how that ended. The page holds no rule about when a part may
+  run.
+- **The second tap asks the part itself.** `POST /api/press/<1|2|3>/start` goes through the
+  pod's nginx, which adds the bearer, to `update-control` on msa2
+  ([`hosts/msa2/update-control.nix`](../../hosts/msa2/update-control.nix)). The daemon asks
+  the part for its answer — the check the part's own start runs — and starts its unit, or
+  hands back the part's reason. So the reason a row shows before a tap and the answer after
+  it come from one check.
+
+  | The hub answers | The row says | Hue |
+  |---|---|---|
+  | 202 | `started ✓` — the part takes it from here; within one poll the row reads `part 1 is running` | none |
+  | 409, with the part's reason | `not now`, and the reason: a run began between the look and the tap | none — a part's own no is the page at rest |
+  | anything else, or nothing | `not started` with what the daemon said, or `unreachable` | warn — the way to the press is at fault, not the estate |
+
+- **A row that would not start takes no tap,** and neither does a row whose start is being
+  asked. The entry decides that, not the button's own `disabled`.
+- **An entry the feed does not carry is not "no press running".** The menu says it was not
+  read and offers nothing to tap. When part 1's status could not be read, the line under
+  the title says so with the reason; part 1's answer is the press's lock and still stands.
+- **Its clocks:** a row stays armed five seconds; an answer stays on its row six; a menu
+  nobody touches closes itself after thirty, as the off sheet's question does. It also
+  closes on its *close* button, a tap beside the card, `Esc`, and when the wall's screen
+  goes dark — a touch on a dark wall lands on its cover.
+- **Parts 2 and 3 are not built:** their rows say `not built yet` and take no tap, until
+  [[press-stage]] and [[press-backup-and-reboot]] make them writers of the same entry.
+- **What the menu is not:** the display of a part while it runs, and of where the press
+  stands between the parts. That is the band and the chip, which still draw the old
+  press's record and are built next ([[press-on-the-wall]]).
+- **`check.py` drives it** («checking a change», below): nine scenes, each fed an entry
+  that the press's own `feed.py` composed from a state folder the scenario made, so a
+  fixture cannot drift from what the press writes.
 
 ### the estate's off button — two taps and thirty seconds
 
@@ -2068,9 +2119,19 @@ It asserts what the head is FOR, at every scenario: the teeth keep two thirds of
 spine row, the verdict stays inside its plate and level with the greens, the spine stays
 a strip rather than becoming a paragraph, the minute rule is clock-wide, the nine rings
 share one row and fill it (dead air bounded — a changed gap that nobody re-solved shows
-up here, not on the wall), the pane row's three states hold, and the update tile's
-two-tap arms and fires **without dropping the tile's severity** — the regression that
-made it shrink under the finger. Exit 0 or 1, with the measured numbers printed.
+up here, not on the wall), the pane row's three states hold, and the update tile keeps
+its affordance in its note. Exit 0 or 1, with the measured numbers printed.
+
+It drives **the press's menu** for real, nine scenes (`pressmenu…`), each fed an entry the
+press's own `feed.py` composed: one tap on the tile opens it and leaves the tile exactly as
+it was — its severity included, the old two-tap's regression, kept; a row that would not
+start arms nothing, its button forced open included; the first tap on a row that would
+start arms that row alone, and the second asks the hub for exactly that part. The harness
+answers as the scene says — a start, the part's own no, a daemon's fault, its own plain
+501 — and logs what it was asked, so "nothing was asked" is read off the harness and not
+off the page. Two more passes read the menu's clocks: an armed row left alone lets go
+after five seconds with nothing asked, and an untouched menu closes after thirty. Fourteen
+ways the menu could go wrong were each made once in `app.js`, and each failed a pass.
 
 It also asserts the **status node and its rail**: every link runs centre to centre (the
 check that catches a link box the viewBox silently sized to 1700 px), a link's ends sit

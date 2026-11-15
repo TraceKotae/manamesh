@@ -70,7 +70,7 @@
     ./agenda-control.nix # the hub's write path: close a task, then ring taskmesh (ADR-0067)
     ./container-egress.nix # pods may not reach private address space (the MASQUERADE gave them the host's LAN reach for free) — ADR-0068
     ./update-press.nix # manamesh-update.service: the one-press update job ([[update-one-press]])
-    ./update-control.nix # the hub's update button -> systemctl start manamesh-update (MR 3)
+    ./update-control.nix # the wall's start of a part of the press: asks the part, then starts its unit (ADR-0102)
     ./press.nix # the rebuilt press, as far as it is built: part 1 builds every box's system here and keeps the run (ADR-0102)
     ./imagegen-control.nix # the wall's end-imagegen button: one verb on a unix socket only the hub container sees — [[imagegen-wall-release]]
     ./edgewalk-nix-cache.nix # the edgewalk lane's /nix volume: a cache the box creates and collects (estate-lib's nix-cache-volume.nix)

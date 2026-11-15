@@ -1,11 +1,17 @@
-# hosts/msa2/update-control.nix — the hub's update button ([[update-one-press]] MR 3).
+# hosts/msa2/update-control.nix — the wall's start of a part of the press (ADR-0102's
+# amendments of 2026-11-14 and 2026-11-15; built as [[update-one-press]] MR 3's button).
 #
 # The third control daemon, deliberately the games-control/agenda-control shape: a
-# stdlib-python daemon on msa2's wt0 mesh IP, ONE action verb (POST /v1/press = the same
-# `systemctl start manamesh-update` a hand-press is), bearer on the verb, tokenless
-# /healthz. 409 while a run or its resume tail is in flight, so a double-tap cannot
-# stack runs. The card's STATUS half never comes through here — hoststats already
-# relays the run's state file to the hub's /api/host (`update_press`).
+# stdlib-python daemon on msa2's wt0 mesh IP, ONE action verb — POST /v1/parts/<n>/start —
+# bearer on the verb, tokenless /healthz. It asks the part for its own answer, the check the
+# part's start runs (hosts/msa2/press/feed.py), and starts the part's unit when the answer is
+# that it would start; a part that would not is a 409 in the part's own words, which the
+# wall's menu shows. The daemon keeps no rule about when a part may run. What the menu's rows
+# say before a tap never comes through here — hoststats relays the press's entry to the hub's
+# /api/host (`press`).
+#
+# Until 2026-11-15 its one verb was POST /v1/press, which started the old press
+# (`manamesh-update`); that verb is gone, and the path answers 404.
 #
 # Root by construction (the games-control precedent): the daemon's whole job is
 # `systemctl start`. Containment = the one-verb allowlist + wt0-only bind + bearer +
@@ -13,6 +19,7 @@
 { config, lib, pkgs, ... }:
 let
   cfg = config.manamesh.updateControl;
+  press = config.manamesh.press;
 
   # msa2's own stable wt0 mesh IP (the games-control precedent — a host service has no
   # scar_ peer and no DNS name).
@@ -20,19 +27,20 @@ let
 
   src = ./update-control;
 
+  # The command that asks a part and the unit each built part starts are the press's own
+  # declarations (press.nix, `answerCommand` and `partUnits`): a name that lives in the press
+  # and in its button is resolved there, once, and spelled nowhere here.
   daemonConfig = pkgs.writeText "update-control.json" (builtins.toJSON {
     listen = listenIp;
     port = cfg.port;
     token_file = config.sops.secrets."update_control_token".path;
-    units = {
-      press = "manamesh-update.service";
-      resume = "manamesh-update-resume.service";
-    };
+    answer_cmd = press.answerCommand;
+    units = press.partUnits;
   });
 in
 {
   options.manamesh.updateControl = {
-    enable = lib.mkEnableOption "update-control (the hub's update button, [[update-one-press]] MR 3)";
+    enable = lib.mkEnableOption "update-control (the wall's start of a part of the press, ADR-0102)";
 
     port = lib.mkOption {
       type = lib.types.port;
@@ -42,6 +50,11 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = [{
+      assertion = press.enable;
+      message = "hosts/msa2/update-control.nix: the button starts the parts of the press, and this host does not enable the press (manamesh.press.enable).";
+    }];
+
     # The hub-side half of this token renders INSIDE the hub container as an nginx
     # include line (app/hub/container.nix — its own envelope, its own age identity), so
     # this host copy and that one are ENCRYPTED TWICE, FOR GOOD: a rotation edits both.
@@ -55,7 +68,7 @@ in
     networking.firewall.interfaces.wt0.allowedTCPPorts = [ cfg.port ];
 
     systemd.services.update-control = {
-      description = "update-control — the hub's update button ([[update-one-press]] MR 3)";
+      description = "update-control — the wall's start of a part of the press (ADR-0102)";
       wantedBy = [ "multi-user.target" ];
       after = [ "network-online.target" "netbird-mesh.service" ];
       wants = [ "network-online.target" ];

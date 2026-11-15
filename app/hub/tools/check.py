@@ -119,6 +119,18 @@ const chipState = () => {
                note: c.querySelector(".chipnote")?.textContent ?? "" }
            : { exists: false };
 };
+// The press's menu, as the page drew it: every word a row holds. The page builds the sheet
+// at the first tap on the tile, so before that there is none.
+const menuState = () => {
+  const s = document.getElementById("press-sheet");
+  if (!s) return { exists: false, open: false, sub: "", rows: [] };
+  const text = (el, sel) => el.querySelector(sel)?.textContent ?? "";
+  return { exists: true, open: !s.classList.contains("hidden"), sub: text(s, ".pmsub"),
+           rows: [...s.querySelectorAll(".pmrow")].map((row) => ({
+             part: Number(row.dataset.part), cls: row.className, disabled: row.disabled,
+             name: text(row, ".pmname"), does: text(row, ".pmdoes"), acts: text(row, ".pmacts"),
+             last: text(row, ".pmlast"), state: text(row, ".pmstate") })) };
+};
 
 // ── the status node and its rail ─────────────────────────────────────────────
 // ⭐ Two questions here, and only one of them is geometry. The SHAPE is measured
@@ -690,7 +702,6 @@ function emit(payload) {
 }
 
 const tapMode = new URLSearchParams(location.search).get("tap");
-const wantTap = tapMode === "1";
 // How long the page runs before it is measured. Most questions are about the first answer; the
 // band's blind window is about what time does to it (WAIT_MS).
 const waitMs = Number(new URLSearchParams(location.search).get("wait")) || 2600;
@@ -714,20 +725,47 @@ setTimeout(() => {
     }, 250);
     return;
   }
-  if (!wantTap) { emit(out); return; }
-  // The two-tap, fired for real: arm, then fire inside the window. The POST goes to
-  // the harness, which has no write route — so the REFUSAL branch is what runs, and
-  // that is deliberate: it is the branch a human never exercises on purpose.
+  if (!["menu", "menulapse", "menuidle"].includes(tapMode)) { emit(out); return; }
+  // The press's menu, driven for real. ONE tap on the tile opens it. A row that would not
+  // start takes no tap. The first tap on a row that would start arms it; the second asks the
+  // part, and the harness answers as the scenario says — started, the part's own no, a fault,
+  // or its plain 501. Then the menu is closed. Each step is logged as the page drew it.
   const chip = document.querySelector('.chip[data-key="update"]');
-  out.taps = [{ when: "resting", ...chipState() }];
+  const row = (n) => document.querySelector(`#press-sheet .pmrow[data-part="${n}"]`);
+  const log = (when) => out.menuTaps.push({ when, chip: chipState(), menu: menuState() });
+  out.menuTaps = [];
+  log("resting");
   chip.click();
   setTimeout(() => {
-    out.taps.push({ when: "armed", ...chipState() });
-    chip.click();
+    log("open");
+    if (tapMode === "menuidle") {
+      // Nobody touches it: it closes itself, as the off sheet's question does.
+      setTimeout(() => { log("idle"); emit(out); }, 31000);
+      return;
+    }
+    row(2)?.click();            // not built: a tap here must arm nothing
+    // ...and not through a row the page failed to disable either: two taps on part 3 with
+    // its button forced open. The entry decides, so nothing is armed and nothing is asked.
+    const three = row(3);
+    // (Forced open before EACH tap: the page disables the row again at every paint.)
+    if (three) { three.disabled = false; three.click(); three.disabled = false; three.click(); }
+    log("off-row");
+    row(1)?.click();
     setTimeout(() => {
-      out.taps.push({ when: "fired", ...chipState() });
-      emit(out);
-    }, 1200);
+      log("armed");
+      if (tapMode === "menulapse") {
+        // The five seconds run out untouched: the row lets go, and nothing was asked.
+        setTimeout(() => { log("lapsed"); emit(out); }, 5600);
+        return;
+      }
+      row(1)?.click();
+      setTimeout(() => {
+        log("fired");
+        document.getElementById("press-close")?.click();
+        log("closed");
+        emit(out);
+      }, 1200);
+    }, 250);
   }, 250);
 }, waitMs);
 """
@@ -1051,6 +1089,7 @@ def build_handler(fixtures, csp):
                "/_agenda.js": AGENDA_PROBE_JS, "/_cams.js": CAMS_PROBE_JS}
     closes = []        # every task id a page asked to close, in the order it asked
     asked = []         # every camera a page asked to watch, in the order it asked
+    starts = []        # every part of the press a page asked to start, in the order it asked
 
     class Handler(base):
         def _send(self, code, ctype, body):
@@ -1086,11 +1125,22 @@ def build_handler(fixtures, csp):
             super().do_GET()
 
         def do_POST(self):
+            # update-control's one verb, stood in for: the route the hub's nginx takes, one
+            # digit of three, answered as the scenario says (`_press_post`: [status, body]) —
+            # a start, the part's own no, a fault. Every ask is logged, so a pass can say that
+            # exactly one part was asked, or none.
+            m = re.fullmatch(r"/api/press/([1-3])/start", self.path)
+            if m:
+                starts.append(m.group(1))
+                if "_press_post" in fixtures:
+                    code, body = fixtures["_press_post"]
+                    self._send(code, "application/json", json.dumps(body).encode())
+                    return
             # agenda-control's one verb, stood in for: it takes any close but one whose
             # id starts `bad`, which it answers the way the daemon answers a close
             # Todoist refused. Every other POST stays what it was without this method —
-            # a 501 — because the home screen's two-tap checks assert their refusal
-            # branch against exactly that.
+            # a 501 — because the gpu area's two-tap and the press menu's unread scene
+            # assert their refusal branch against exactly that.
             m = re.fullmatch(r"/api/tasks/([A-Za-z0-9_-]{1,48})/close", self.path)
             if not m:
                 self.send_error(501, "Unsupported method ('POST')")
@@ -1103,6 +1153,7 @@ def build_handler(fixtures, csp):
                            json.dumps({"closed": m.group(1), "sync": "coalesced"}).encode())
 
     Handler.asked = asked
+    Handler.starts = starts
     return Handler
 
 
@@ -1261,7 +1312,7 @@ def assert_stale(m, r, want_cls):
     r.check("update tile reads its age, not its old verdict",
             re.match(r"^\d+d$", c["val"] or ""), f"val={c['val']!r}")
     r.check("update tile keeps its affordance visible",
-            "tap twice" in (c["note"] or ""), f"note={c['note']!r}")
+            "tap for the menu" in (c["note"] or ""), f"note={c['note']!r}")
 
 
 def assert_no_phantom_press(m, r):
@@ -1284,28 +1335,160 @@ def assert_no_phantom_press(m, r):
     r.check("press: the update tile does not read 'running'", c["val"] != "running",
             f"val={c['val']!r} note={c['note']!r}")
     r.check("press: ...so the one control stays offered",
-            "tap twice" in (c["note"] or ""), f"note={c['note']!r}")
+            "tap for the menu" in (c["note"] or ""), f"note={c['note']!r}")
 
 
-def assert_taps(m, r):
-    taps = {t["when"]: t for t in m.get("taps", [])}
-    if not taps:
-        r.check("two-tap fired", False, "no tap log — did the probe run with ?tap=1")
+# ── the press's menu ([[pi-consolidation]] #35) ─────────────────────────────────────────────
+# What each menu scenario must show. `live` is whether row 1 would start; `words` is what row
+# 1 says in the place of its target before any tap; `sub` a word of the line under the title;
+# and for a row that would start, what the second tap's answer puts on it — `state`, `said`,
+# and whether that is a fault (`bad`) — with `starts`, the parts the page asked the hub to
+# start, in order. Every word in here is the press's own (feed.py) or the daemon's: the page
+# adds only the row's state.
+MENU = {
+    "pressmenu": dict(live=True, words="each repo's main, as it stands", sub="the update prepared",
+                      last="· prepared", state="started ✓", said="the part takes it from here",
+                      bad=False, starts=["1"]),
+    "pressmenustale": dict(live=True, words="each repo's main, as it stands", sub="the update prepared",
+                           last="· prepared", state="started ✓", said="the part takes it from here",
+                           bad=False, starts=["1"], tile="warn"),
+    "pressmenurefused": dict(live=True, words="each repo's main, as it stands", sub="the update prepared",
+                             last="· not prepared", state="not now", said="part 1 is running",
+                             bad=False, starts=["1"]),
+    "pressmenufault": dict(live=True, words="each repo's main, as it stands", sub="the update prepared",
+                           last="· prepared", state="not started",
+                           said="part 1's check did not answer", bad=True, starts=["1"]),
+    "pressmenuunread": dict(live=True, words="each repo's main, as it stands",
+                            sub="not read — the press's status was not read", last="has not run yet",
+                            state="not started", said="the hub answered 501", bad=True, starts=["1"]),
+    "pressmenurun": dict(live=False, words="part 1 is running", sub="the update prepared",
+                         last="· prepared", starts=[]),
+    "pressmenuabsent": dict(live=False, words="not read", sub="the press's entry was not read",
+                            last="", starts=[]),
+}
+
+
+def _menu_steps(m, r, mode):
+    steps = {t["when"]: t for t in m.get("menuTaps", [])}
+    if not steps:
+        r.check("menu: the probe drove it", False, f"no tap log — did the probe run with ?tap={mode}")
+        return None
+    return steps
+
+
+def _row(step, part):
+    return next((x for x in step["menu"]["rows"] if x["part"] == part), None) or {}
+
+
+def assert_menu_opens(steps, r, want):
+    """What every menu pass shares: the tile, the one tap that opens the menu, and the rows as
+    the press's entry has them."""
+    rest, opened = steps["resting"], steps["open"]
+    r.check("menu: the tile is tappable at rest and says what a tap does",
+            rest["chip"].get("tap") and "tap for the menu" in (rest["chip"].get("note") or ""),
+            repr(rest["chip"]))
+    r.check("menu: nothing is open before a tap", rest["menu"]["open"] is False, repr(rest["menu"])[:80])
+    r.check("menu: ONE tap on the tile opens it", opened["menu"]["open"] is True, repr(opened["menu"])[:80])
+    # ⭐ The regression the old two-tap's check existed for, kept: a tap must not change the
+    # tile — `.chip.bad` and `.chip.warn` carry the tile's width, so a class that came or went
+    # under the finger would resize the row.
+    r.check("menu: the tap leaves the tile exactly as it was",
+            opened["chip"]["cls"] == rest["chip"]["cls"] and opened["chip"]["val"] == rest["chip"]["val"],
+            f"resting={rest['chip']['cls']!r} open={opened['chip']['cls']!r}")
+    if want.get("tile"):
+        r.check(f"menu: ...its severity ({want['tile']}) included", want["tile"] in opened["chip"]["cls"],
+                opened["chip"]["cls"])
+    rows = opened["menu"]["rows"]
+    r.check("menu: a row per part, in the press's order, by name",
+            [(x["part"], x["name"]) for x in rows] == [(1, "prepare"), (2, "stage"), (3, "go live")],
+            repr([(x["part"], x["name"]) for x in rows]))
+    r.check("menu: the line under the title is the entry's", want["sub"] in opened["menu"].get("sub", ""),
+            repr(opened["menu"].get("sub")))
+    one = _row(opened, 1)
+    r.check(f"menu: row 1 {'would start' if want['live'] else 'would not start'}, and is drawn so",
+            one.get("disabled") is (not want["live"])
+            and ("live" in one.get("cls", "").split()) is want["live"]
+            and one.get("state") == ("ready · tap twice" if want["live"] else "not now"),
+            repr(one))
+    r.check("menu: row 1 says what it would act on, or the press's own reason",
+            one.get("acts") == want["words"], repr(one.get("acts")))
+    r.check("menu: row 1 says when it last ran and how that ended",
+            (want["last"] in one.get("last", "")) if want["last"] else one.get("last") == "",
+            repr(one.get("last")))
+    if "pressmenuabsent" != want.get("_name"):
+        for part in (2, 3):
+            row = _row(opened, part)
+            r.check(f"menu: part {part} is not built, in the press's words, and takes no tap",
+                    row.get("disabled") is True and row.get("acts") == "not built yet"
+                    and row.get("state") == "not now" and row.get("last") == "has not run yet",
+                    repr(row))
+    else:
+        for part in (2, 3):
+            row = _row(opened, part)
+            r.check(f"menu: part {part} was not read either, and takes no tap",
+                    row.get("disabled") is True and row.get("acts") == "not read", repr(row))
+
+
+def assert_menu(m, r, name):
+    want = dict(MENU[name], _name=name)
+    steps = _menu_steps(m, r, "menu")
+    if steps is None:
         return
-    r.check("two-tap: the tile is tappable at rest", taps["resting"]["tap"],
-            taps["resting"]["cls"])
-    r.check("two-tap: the first tap arms", "armed" in taps["armed"]["cls"],
-            f"{taps['armed']['cls']} val={taps['armed']['val']!r}")
-    # ⭐ The regression this exists for: an overlay must COMPOSE with severity, never
-    # replace it — `.chip.bad` carries flex-grow 3.2, so dropping it resizes the row
-    # under the finger.
-    base_sev = [c for c in ("bad", "warn") if c in taps["resting"]["cls"]]
-    r.check("two-tap: arming keeps the tile's severity",
-            all(c in taps["armed"]["cls"] for c in base_sev),
-            f"resting={taps['resting']['cls']} armed={taps['armed']['cls']}")
-    r.check("two-tap: the second tap fires and the refusal branch renders",
-            taps["fired"]["val"] not in ("", "really?"),
-            f"val={taps['fired']['val']!r} note={taps['fired']['note']!r}")
+    assert_menu_opens(steps, r, want)
+    armed_rows = [x["part"] for x in steps["off-row"]["menu"]["rows"] if "armed" in x["cls"].split()]
+    r.check("menu: a tap on a row that would not start arms nothing — its button forced open included",
+            armed_rows == [], repr(armed_rows))
+    armed, fired = _row(steps["armed"], 1), _row(steps["fired"], 1)
+    if want["live"]:
+        r.check("menu: the first tap on row 1 arms it and says so",
+                "armed" in armed.get("cls", "").split() and armed.get("state") == "tap again to start part 1",
+                repr(armed))
+        r.check("menu: ...and arms no other row",
+                [x["part"] for x in steps["armed"]["menu"]["rows"] if "armed" in x["cls"].split()] == [1],
+                repr(steps["armed"]["menu"]["rows"]))
+        r.check("menu: the second tap asks the part, and its answer is on the row",
+                fired.get("state") == want["state"] and want["said"] in fired.get("acts", ""),
+                repr(fired))
+        r.check(f"menu: ...{'as a fault' if want['bad'] else 'with no alarm in it'}",
+                ("bad" in fired.get("cls", "").split()) is want["bad"]
+                and "armed" not in fired.get("cls", "").split(), repr(fired.get("cls")))
+    else:
+        r.check("menu: row 1 would not start, so two taps on it arm and ask nothing",
+                "armed" not in armed.get("cls", "").split() and fired.get("state") == "not now"
+                and fired.get("acts") == want["words"], repr(fired))
+    r.check("menu: the hub was asked to start exactly what was tapped twice — part 1, or nothing",
+            m.get("_starts") == want["starts"], repr(m.get("_starts")))
+    r.check("menu: close closes it", steps["closed"]["menu"]["open"] is False,
+            repr(steps["closed"]["menu"])[:80])
+
+
+def assert_menu_lapse(m, r, name):
+    steps = _menu_steps(m, r, "menulapse")
+    if steps is None:
+        return
+    armed, lapsed = _row(steps["armed"], 1), _row(steps["lapsed"], 1)
+    r.check("menu lapse: row 1 was armed", "armed" in armed.get("cls", "").split(), repr(armed))
+    r.check("menu lapse: five seconds on, untouched, it has let go",
+            "armed" not in lapsed.get("cls", "").split() and lapsed.get("state") == "ready · tap twice",
+            repr(lapsed))
+    r.check("menu lapse: ...and nothing was asked of the hub", m.get("_starts") == [], repr(m.get("_starts")))
+    r.check("menu lapse: the menu is still open", steps["lapsed"]["menu"]["open"] is True,
+            repr(steps["lapsed"]["menu"])[:80])
+
+
+def assert_menu_idle(m, r, name):
+    steps = _menu_steps(m, r, "menuidle")
+    if steps is None:
+        return
+    r.check("menu idle: it opened", steps["open"]["menu"]["open"] is True, repr(steps["open"]["menu"])[:80])
+    r.check("menu idle: thirty seconds untouched, it closed itself",
+            steps["idle"]["menu"]["open"] is False, repr(steps["idle"]["menu"])[:80])
+    r.check("menu idle: ...and nothing was asked of the hub", m.get("_starts") == [], repr(m.get("_starts")))
+
+
+MENU_ASSERT = {"menu": assert_menu, "menulapse": assert_menu_lapse, "menuidle": assert_menu_idle}
+# How long the page must run for a menu pass that waits on the menu's own clocks.
+MENU_BUDGET_MS = {"menulapse": 16000, "menuidle": 42000}
 
 
 # scenario -> (extra assertions, needs a tap run)
@@ -2568,7 +2751,7 @@ WAIT_MS = {"pressblind": 8000, "pressquiet": 8000,
            "pressoverdue": 625000, "pressquietover": 625000}
 
 PLAN = {
-    "live": (None, True),
+    "live": (None, False),
     "idle": (None, False),
     "gate": (None, False),
     "press": (lambda m, r: (assert_valley(m, r), assert_press_no_mark(m, r)), False),
@@ -2609,8 +2792,19 @@ PLAN = {
     "gpuhot": (assert_gpuhot, False),
     "imagegen": (assert_imagegen, "release"),
     "stormgroup": (assert_stormgroup, False),
-    "updatestale": (lambda m, r: assert_stale(m, r, "warn"), True),
+    "updatestale": (lambda m, r: assert_stale(m, r, "warn"), False),
     "updateoverdue": (lambda m, r: assert_stale(m, r, "bad"), False),
+    "pressmenu": (None, "menu"),
+    "pressmenustale": (lambda m, r: assert_stale(m, r, "warn"), "menu"),
+    "pressmenurefused": (None, "menu"),
+    "pressmenufault": (None, "menu"),
+    "pressmenuunread": (None, "menu"),
+    "pressmenurun": (None, "menu"),
+    "pressmenuabsent": (None, "menu"),
+    # The same scene twice more, for the menu's two clocks: a row armed and left alone, and a
+    # menu opened and left alone.
+    "pressmenulapse": (None, "menulapse"),
+    "pressmenuidle": (None, "menuidle"),
 }
 
 
@@ -2946,20 +3140,24 @@ def measure_scenario(name, fixtures_dir, chromium, want_tap=False, motion=False)
                               build_handler(fixtures, preview.production_csp()))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        mode = "1" if want_tap is True else want_tap
-        query = [f"tap={mode}"] if want_tap else []
+        query = [f"tap={want_tap}"] if want_tap else []
         wait = WAIT_MS.get(name)
         if wait:
             query.append(f"wait={wait}")
         url = f"http://127.0.0.1:{port}/_check.html" + ("?" + "&".join(query) if query else "")
-        return render(chromium, url, motion=motion, **({"budget_ms": wait + 4000} if wait else {}))
+        budget = wait + 4000 if wait else MENU_BUDGET_MS.get(want_tap)
+        m = render(chromium, url, motion=motion, **({"budget_ms": budget} if budget else {}))
+        # What the page asked the hub to start, as the harness logged it: the page's own word
+        # that it "asked" is not the evidence.
+        m["_starts"] = list(srv.RequestHandlerClass.starts)
+        return m
     finally:
         srv.shutdown()
 
 
 def run_scenario(name, fixtures_dir, chromium, want_tap) -> int:
     m = measure_scenario(name, fixtures_dir, chromium, want_tap=want_tap)
-    print(f"  scenario {name}" + (f"  (+two-tap{'' if want_tap is True else ': ' + want_tap})" if want_tap else ""))
+    print(f"  scenario {name}" + (f"  (+taps: {want_tap})" if want_tap else ""))
     r = Result()
     assert_common(m, r, name)
     assert_nodes(m, r, name)
@@ -2969,7 +3167,7 @@ def run_scenario(name, fixtures_dir, chromium, want_tap) -> int:
     if want_tap == "release":
         assert_release_taps(m, r)
     elif want_tap:
-        assert_taps(m, r)
+        MENU_ASSERT[want_tap](m, r, name)
     return r.failed
 
 
