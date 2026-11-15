@@ -359,3 +359,10 @@ lists ("Consumed by", "Components", "Related") in each referenced front door. Th
 - **`kopia-mesh`** — the backup repository by hand, on msa2 and nas
   ([`modules/kopia-client.nix`](../modules/kopia-client.nix),
   [`docs/runbook-backups.md`](../docs/runbook-backups.md)).
+- **`TZ=UTC journalctl -g 'docker-[0-9a-f]+\.scope: Consumed'`** — on nixci: what each gate
+  container cost, one line per container as it stops — CPU time, wall time, memory peak, bytes
+  read and written, network in and out. Every repo nixci gates writes here. A job runs two
+  containers or more, its clone first; each starts with the job and stops by its end, so the
+  line's time less its wall time places it, and the forge's job times (`projects/:id/jobs`) say
+  whose it was. Two jobs run at once, so a container that fits both goes to the one it starts
+  or ends with.

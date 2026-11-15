@@ -19,19 +19,20 @@
 # STAGE SHAPE (Daniel, 2026-08-27, superseding his 2026-08-11 fully-serial order):
 # TWO STAGES — `gate`, every verdict job at once, then `deploy`. The serial shape was a
 # call made during the live train session, when 3–5 bot MRs shared TWO runner slots and
-# the wall wanted one cell per job; the runner has been five wide since 2026-08-13 and
+# the wall wanted one cell per job; the runner was five wide from 2026-08-13 and
 # the MR waves retired with the train (ADR-0073), so the serialization had lost its
 # reason and kept its cost. Measured over the last 40 green pipelines (1782–1829,
 # 2026-08-27): median wall 122–124 s, of which the jobs themselves sum to ~95 s and
 # eleven per-stage runner pickups to ~22 s — while the one real job, flake-check, took
 # 24 s warm. The parallel critical path is flake-check + advance-deploy + two pickups,
-# ~35 s; with five slots and ten jobs it is two waves, ~40–45 s. Accepted trade: a red
-# lint no longer spares flake-check its run (24 s warm, minutes cold after a press) —
-# the box is otherwise idle, and "build time does not matter" (Daniel, 2026-08-16).
+# ~35 s; with five slots and ten jobs it was two waves, ~40–45 s — the runner is two
+# wide since 2026-09-04 (EXECUTOR REALITY below). Accepted trade: a red lint no longer
+# spares flake-check its run (24 s warm, minutes cold after a press) — the box is
+# otherwise idle, and "build time does not matter" (Daniel, 2026-08-16).
 # Auto-cancel still kills a superseded push.
 # ⭐ flake-check is DEFINED FIRST below on purpose: GitLab creates a stage's jobs in
 # config order and the runner takes pending jobs by id, so the long pole starts in the
-# first wave of five instead of queueing behind nine lints. On the wall the gate's jobs
+# first wave instead of queueing behind the lints. On the wall the gate's jobs
 # draw as UNLINKED nodes (parallel work claims no rail) and `deploy` keeps its rail
 # behind them ([[hub-parallel-stage-nodes]]; the collector lists a multi-job stage's
 # jobs — hosts/msa2/ci-stats/ci_stats.py parse_stages).
