@@ -3,15 +3,20 @@
 # same text: `walk` tells Nextcloud about the folders that changed under `root`, `record`
 # (ExecStopPost) writes down what the run came to, whatever the walk did.
 #
-# `root`, `dir` and each of `ringFiles` are SHELL WORDS: the module passes literal paths, the test
-# passes variable references ("$RING_ROOT"), and nothing else differs between the two. `ringFiles`
-# are the files whose change rang the walk; one that changed while the walk ran rang into a running
-# unit and was dropped, so the walk goes again. A storage with none walks once per start.
-{ pkgs, docker, name, root, ncPath, ringFiles ? [ ], dir }:
+# `root`, `dir` and each of `ringPaths` are SHELL WORDS: the module passes literal paths, the test
+# passes variable references ("$RING_ROOT"), and nothing else differs between the two. `ringPaths`
+# are the files and folders whose change rings the walk; one that changed while the walk ran rang into
+# a running unit and was dropped, so the walk goes again. A storage with none walks once per start.
+# `skipDirs` are folders under `root` the walk never enters or scans — a writer's scratch, whose files
+# are half-written by definition (ADR-0094, amended 2026-11-15).
+{ pkgs, docker, name, root, ncPath, ringPaths ? [ ], skipDirs ? [ ], dir }:
 let
   occ = "${docker} exec -u 33 nextcloud-app php occ";
   waitReady = import ./nextcloud-ready.nix { inherit pkgs occ; unit = "nextcloud-ring-${name}"; };
   jq = "${pkgs.jq}/bin/jq";
+  # find's prune for skipDirs, or nothing: `\( -path ROOT/a -o -path ROOT/b \) -prune -o`.
+  prune = pkgs.lib.optionalString (skipDirs != [ ])
+    "\\( ${pkgs.lib.concatMapStringsSep " -o " (d: "-path ${root}/${pkgs.lib.escapeShellArg d}") skipDirs} \\) -prune -o";
   bin = pkgs.lib.makeBinPath [ pkgs.coreutils pkgs.findutils pkgs.gnugrep ];
 in
 {
@@ -31,13 +36,14 @@ in
       start_ns=$(date +%s%N)
       start=$((start_ns / 1000000000))
       # Every folder whose mtime moved since the last walk that finished — a file added, removed or
-      # renamed moves its own folder's mtime, never its parents' — and on a first run every folder.
+      # renamed moves its own folder's mtime, never its parents' — and on a first run every folder;
+      # never one under skipDirs.
       # The mark is set a minute back: the tank's mtimes come from nas's clock, and a folder
       # scanned twice costs a second.
       touch -d "@$((start - 60))" ${dir}/walk
       newer=()
       [ -e ${dir}/walked ] && newer=(-newer ${dir}/walked)
-      mapfile -d "" dirs < <(find ${root} -type d "''${newer[@]}" -print0 2>${dir}/find.err | LC_ALL=C sort -z)
+      mapfile -d "" dirs < <(find ${root} ${prune} -type d "''${newer[@]}" -print0 2>${dir}/find.err | LC_ALL=C sort -z)
       # A folder the walk could not read is a change it could not see: unread, never fine.
       if [ -s ${dir}/find.err ]; then
         cat ${dir}/find.err >&2
@@ -69,14 +75,14 @@ ${waitReady}
         scanned=$((scanned + 1))
       done
       mv ${dir}/walk ${dir}/walked
-      # A ring file that changed while this walk ran rang into a running unit and was dropped: walk
+      # A ring path that changed while this walk ran rang into a running unit and was dropped: walk
       # again. Bounded — a writer ringing back to back is caught by its next ring anyway. To the
       # nanosecond: the ring that started the walk lands in the same second the walk starts, and in
       # whole seconds it read as a new one until the clock ticked [measured 2026-10-18: `4-walks` for
-      # one ring]. The newest of the ring files decides; one missing reads as never changed.
+      # one ring]. The newest of the ring paths decides; one missing reads as never changed.
       landed=0
-${pkgs.lib.optionalString (ringFiles != [ ]) ''
-      landed=$(stat -c %.9Y ${pkgs.lib.concatStringsSep " " ringFiles} 2>/dev/null | sort -n | tail -n 1)
+${pkgs.lib.optionalString (ringPaths != [ ]) ''
+      landed=$(stat -c %.9Y ${pkgs.lib.concatStringsSep " " ringPaths} 2>/dev/null | sort -n | tail -n 1)
       [ -n "$landed" ] || landed=0
 ''}
       if [ "''${landed/./}" -le "$start_ns" ] || [ "$walks" -ge 5 ]; then

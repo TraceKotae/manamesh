@@ -40,7 +40,10 @@ Craig's own per-packet debug lines for that recording.
 **Every** recording, no selection — consumers select: Nextcloud mounts the
 share's `craig/` subdir as external storage at **`/recordings/craig-recordings`**
 (nested mount point; scoped to named users — the human view: browse, manage,
-share — zero credentials, the mount is occ-declared config). Future sources
+share — zero credentials, the mount is occ-declared config). Every
+`recording-ingest` run rings Nextcloud when it finishes, so a lingering folder
+and a removed one reach a syncing client by themselves (ADR-0094;
+`app/nextcloud/README.md`, *Files written behind Nextcloud's back*). Future sources
 (meeting recordings, …) get sibling mounts under `/recordings/` with their own
 user scoping; the `.tmp` staging dir at the share root sits OUTSIDE every
 mount. The Phase-8 dnd pipeline will watch its campaign channels' subtrees on

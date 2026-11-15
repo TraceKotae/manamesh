@@ -188,6 +188,7 @@ services:
                 values:
                   allowed-paths:
                     - /artifacts
+                    - /ring          # the archive's Nextcloud ring file (ADR-0094) — Upload only
               - type: io.kestra.plugin.fs.local.List
                 values:
                   allowed-paths:
@@ -258,6 +259,7 @@ services:
       - /var/lib/kestra/storage:/app/storage   # NVMe — Kestra internal storage (task outputs/artifacts)
       - /var/lib/kestra/run:/run/kestra-exec   # the exec sandbox's API socket (DOCKER_HOST); group-gated (group_add 1100)
       - /var/lib/edgewalk-ci:/artifacts        # ADR-0047 — the edgewalk CI build archive; worker-JVM fs.local.Upload writes here (allowed-paths above), Nextcloud views it via files_external
+      - /var/lib/edgewalk-ci-ring:/ring        # ADR-0094 — edgewalk-archive-one writes `archived` here once a pipeline's binaries have all landed; msa2's nextcloud-ring-edgewalk-ci watches it
     healthcheck:                               # readiness on the management port (8081); nothing gates on app *healthy*
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8081/health >/dev/null || exit 1"]
       interval: 15s

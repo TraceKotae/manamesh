@@ -24,6 +24,10 @@ trigger runs the same flow and a ring carries no payload worth reading.
 | Secrets (webhook key + a dedicated Jellyfin API key) | `secrets.yaml` → `hosts/msa2/services.nix` |
 | Dead-man's switch (`services_media-rescan`, 28h) | `control/watchpi/gatus/config.yaml` |
 
+This doorbell keeps **Jellyfin** current. Nextcloud's own index of the Media storage has a ring of its
+own on msa2, `nextcloud-ring-media`, which watches the folders the writers land in
+(ADR-0094; `app/nextcloud/README.md`, *Files written behind Nextcloud's back*).
+
 **Who rings, and who cannot:** Nextcloud (uploads to the "Media" external storage) and YTPTube
 (downloads) both ring. **Direct host writes do not** — tts audiobooks, hand-dropped files, anything
 written straight to `/tank/media`. Neither does a restore-from-trash (Nextcloud 34 ships no

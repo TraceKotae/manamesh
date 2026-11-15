@@ -159,11 +159,14 @@ tasks:
       - id: verify_assert
         type: io.kestra.plugin.scripts.python.Script
         containerImage: localhost/kestra-task:exec  # loaded: app/kestra/task-images.nix
+        outputFiles:
+          - ring   # written only when the end state holds; `ring` below carries it to the host
         env:
           LISTED: "{% for f in outputs.verify_list.files %}{{ f.parent }}/{{ f.name }}\n{% endfor %}"
           WANT_LINUX: "{% if (outputs.dl_linux.uri ?? '') != '' %}{{ inputs.linux_dest }}{% endif %}"
           WANT_WINDOWS: "{% if (outputs.dl_windows.uri ?? '') != '' %}{{ inputs.windows_dest }}{% endif %}"
           WANT_ANDROID: "{% if (outputs.dl_android.uri ?? '') != '' %}{{ inputs.android_dest }}{% endif %}"
+          FOLDER: "{{ inputs.folder_path }}"
         script: |
           import os, sys
           listed = set()
@@ -179,6 +182,21 @@ tasks:
               print("(%d file(s) actually present under the pipeline folder)" % len(listed))
               sys.exit(1)
           print("end-state ok: %d expected file(s) present at destination" % len(want))
+          with open("ring", "w") as fh:
+              fh.write(os.environ.get("FOLDER", "") + "\n")
+
+      # THE NEXTCLOUD RING (ADR-0094). The binaries were written straight into the folder behind
+      # Nextcloud's back, so its index and Daniel's desktop client do not know of them. Writing this
+      # one file once the end state holds is the ring: msa2's nextcloud-ring-edgewalk-ci watches it
+      # (hosts/msa2/nextcloud-ring.nix) and tells Nextcloud about the folder, whole — a watch on the
+      # archive folder itself would have rung at the first binary, minutes before the last. Its
+      # content (the folder) is never read. NOT allowFailure: a ring that cannot be written is a
+      # defect to see, though the folder still reaches Nextcloud by the ring's 15-minute backstop.
+      - id: ring
+        type: io.kestra.plugin.fs.local.Upload
+        from: "{{ outputs.verify_assert.outputFiles['ring'] }}"
+        to: /ring/archived
+        overwrite: true
 
   # ⭐⭐ RECLAIM THE STAGING COPIES. http.Download writes each binary into Kestra INTERNAL STORAGE and
   # fs.local.Upload then COPIES it to /artifacts, so every archived byte is written twice and the

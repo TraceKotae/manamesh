@@ -17,6 +17,7 @@ This directory holds only the **sops secret** + this README; the moving parts li
 | Per-pipeline archive (jobs → download → write) subflow | `app/kestra-flows/edgewalk-archive-one.yaml` |
 | Host mount into Kestra (`/artifacts`, rw) + `allowed-paths` | `app/kestra/compose.yaml` |
 | Host mount into Nextcloud (`/mnt/edgewalk-ci`, ro) | `app/nextcloud/compose.yaml` (app + cron) |
+| The ring that tells Nextcloud about a new folder (ADR-0094) | `hosts/msa2/nextcloud-ring.nix`, the flow's `ring` task, Kestra's `/ring` mount |
 | The dir (`2775 33 33`), the secret wiring, the retention timer | `hosts/msa2/services.nix` |
 | The token | `app/edgewalk-ci/secrets.yaml` (this dir) |
 
@@ -48,18 +49,25 @@ after `/var/lib/edgewalk-ci` and the NC mount are live (`docker exec -u 33 nextc
 
 ```sh
 occ files_external:create "/Edgewalk CI" local null::null -c datadir=/mnt/edgewalk-ci
-occ files_external:option <id> filesystem_check_changes 1   # re-scan on access (inotify is dead on host mounts)
+occ files_external:option <id> filesystem_check_changes 1   # re-check a folder when a client lists it
 occ files_external:applicable <id> --add-user daniel        # daniel-only (add --add-user admin if wanted)
 ```
 
-`filesystem_check_changes 1` is why new/removed pipeline folders show up when daniel opens "Edgewalk CI"
-— nothing indexes it proactively.
+`filesystem_check_changes 1` shows a change to a client that *lists* the folder — the web UI, rclone —
+and to no other: the desktop client walks down only where an ETag changed, and a folder written behind
+Nextcloud's back changes none [measured 2026-11-15: pipeline 2710 sat on msa2 for hours, never on
+Daniel's desktop]. So the archive **rings** (ADR-0094; app/nextcloud/README.md, *Files written behind
+Nextcloud's back*): once a pipeline's binaries have all landed, the subflow's `ring` task writes
+`/ring/archived` (msa2's `/var/lib/edgewalk-ci-ring/archived`), `nextcloud-ring-edgewalk-ci` scans
+the folders that changed, and the desktop client fetches the new folder about half a minute later. The
+retention prune rings by finishing.
 
 ## How it works (see the flow header for detail)
 
-- **Poll:** every 15 min, 07:00–00:45 Europe/Berlin (no polls 01:00–07:00, which brackets the 03–04 UTC
-  kopia/WAN window). `select` only evaluates pipelines active in the last 7 days (caps re-checking
-  artifact-less pipelines), and dedups by folder existence — stateless, self-heals after a Kestra outage.
+- **Triggers:** a GitLab webhook on every pipeline (`edgewalk-artifacts-hook`), and a daily 07:00
+  Europe/Berlin poll as the backstop (`edgewalk-artifacts.yaml`, whose header has the arithmetic).
+  `select` only evaluates pipelines active in the last 7 days (caps re-checking artifact-less
+  pipelines), and dedups by folder existence — stateless, self-heals after a Kestra outage.
 - **Native worker-JVM tasks only:** `http.Request`/`Download` (mesh, `PRIVATE-TOKEN`) + `fs.local.List`/
   `Upload` (host folder). The `select`/`map` Python steps are pure logic in the `--network none` sandbox.
 - **Permissions:** the dir is `33:33 2775` (setgid); Kestra's worker (uid 1001) writes via `group_add:

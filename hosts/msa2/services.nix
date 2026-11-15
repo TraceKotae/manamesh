@@ -339,6 +339,11 @@
     # deliberate ownership-confusion guard, not a syntax problem. Verified on the host. The legacy
     # repair therefore lives in edgewalk-ci-retention below, which already walks this tree AS ROOT.
     "a+ /var/lib/edgewalk-ci - - - - d:group::rwx"
+    # The archive's Nextcloud ring (ADR-0094, hosts/msa2/nextcloud-ring.nix): once every binary of a
+    # pipeline has landed, edgewalk-archive-one writes `archived` here through its /ring mount, and
+    # nextcloud-ring-edgewalk-ci's path unit watches the file. Kestra REPLACES it (delete, then create),
+    # so group write on this folder is all it needs — and tmpfiles makes the folder, never Kestra.
+    "d /var/lib/edgewalk-ci-ring 2775 33 33 -"
     # ytqueue (the YouTube download portal, ADR-0042): YTPTube runs as 33:33 (the tank/media NFS gid contract),
     # so /config must be 33-owned — else docker creates the bind-mount source as root:root and the app can't
     # write. Holds SQLite history + presets + the auto-updated yt-dlp. The download tree is the NAS tank/media
@@ -1691,8 +1696,9 @@
   # storage). GitLab keeps only each ref's LATEST + a 4-week expiry; this is the durable 180-day tail.
   # Prune whole pipeline folders older than 180 days by mtime — each folder is written once at archive
   # time and never touched again, so mtime == archive time. Runs as root; -mindepth/-maxdepth 1 + -type d
-  # means only DIRECT child folders are ever removed, never the base. Deletions surface in Nextcloud on
-  # next browse (the mount's filesystem_check_changes re-scans on access; inotify is dead on host mounts).
+  # means only DIRECT child folders are ever removed, never the base. Each run, when it finishes, rings
+  # nextcloud-ring-edgewalk-ci (hosts/msa2/nextcloud-ring.nix, ADR-0094), which tells Nextcloud about the
+  # folders that went — a desktop client never lists a folder on its own to find out.
   systemd.services.edgewalk-ci-retention = {
     description = "Prune Edgewalk CI build-archive folders older than 180 days";
     serviceConfig.Type = "oneshot";

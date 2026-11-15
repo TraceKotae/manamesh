@@ -45,18 +45,19 @@ let
     name = "imagegen";
     root = ''"$RING_ROOT"'';
     dir = ''"$RING_DIR"'';
-    ringFiles = [ ''"$RING_RECEIPTS"'' ];
+    ringPaths = [ ''"$RING_RECEIPTS"'' ];
     ncPath = "/daniel/files/Imagegen";
   };
-  # The same storage rung by two files (the newest decides; one missing reads as never changed), and
-  # by none (a storage only its backstop or another unit rings walks once per start).
+  # The same storage rung by two files (the newest decides; one missing reads as never changed), by
+  # none (a storage only its backstop or another unit rings walks once per start), by a folder (its
+  # mtime moves when an entry lands), and with a writer's scratch folder it must never walk.
   ringTwo = import ./nextcloud-ring-script.nix {
     inherit pkgs;
     docker = "${stub}/bin/docker";
     name = "imagegen";
     root = ''"$RING_ROOT"'';
     dir = ''"$RING_DIR"'';
-    ringFiles = [ ''"$RING_RECEIPTS"'' ''"$RING_OTHER"'' ];
+    ringPaths = [ ''"$RING_RECEIPTS"'' ''"$RING_OTHER"'' ];
     ncPath = "/daniel/files/Imagegen";
   };
   ringNone = import ./nextcloud-ring-script.nix {
@@ -65,6 +66,25 @@ let
     name = "imagegen";
     root = ''"$RING_ROOT"'';
     dir = ''"$RING_DIR"'';
+    ncPath = "/daniel/files/Imagegen";
+  };
+  ringDir = import ./nextcloud-ring-script.nix {
+    inherit pkgs;
+    docker = "${stub}/bin/docker";
+    name = "imagegen";
+    root = ''"$RING_ROOT"'';
+    dir = ''"$RING_DIR"'';
+    ringPaths = [ ''"$RING_ROOT/input"'' ];
+    ncPath = "/daniel/files/Imagegen";
+  };
+  ringSkip = import ./nextcloud-ring-script.nix {
+    inherit pkgs;
+    docker = "${stub}/bin/docker";
+    name = "imagegen";
+    root = ''"$RING_ROOT"'';
+    dir = ''"$RING_DIR"'';
+    ringPaths = [ ''"$RING_RECEIPTS"'' ];
+    skipDirs = [ ".scratch-tmp" "work/cache dir" ];
     ncPath = "/daniel/files/Imagegen";
   };
   nc = "/daniel/files/Imagegen";
@@ -241,6 +261,28 @@ pkgs.runCommand "nextcloud-ring-tests" { nativeBuildInputs = [ pkgs.jq pkgs.pyth
   is "no ring file: one walk" "$(field result) $(field detail)" "ok 1-walks"
   is "no ring file: the folder told once" "$(scanned)" "${nc}/library"
   touch -d "@$hour_ago" "$RING_RECEIPTS"
+
+  # A ring folder: an entry landing in it mid-walk moves its mtime, and that rang too — walk again.
+  quiet; run
+  : > "$RING_ROOT/library/keep7.png"
+  STUB_TOUCH=$RING_ROOT/input runv ${ringDir.walk}
+  is "a ring folder moved mid-walk: walked once more" "$(field result) $(field detail)" "ok 2-walks"
+  is "a ring folder moved mid-walk: the second walk told it" "$(grep -c "^${nc}/input$" "$STUB_DIR/scanned")" 1
+
+  # A writer's scratch is never walked — not its own folder, nothing under it, a space in its name or
+  # not — while a change beside it is told as ever. A first walk never enters it either.
+  quiet; run
+  mkdir -p "$RING_ROOT/.scratch-tmp/dl-1" "$RING_ROOT/work/cache dir/inner"
+  : > "$RING_ROOT/.scratch-tmp/dl-1/video.mp4.part-Frag3"
+  : > "$RING_ROOT/work/cache dir/inner/x"
+  : > "$RING_ROOT/input/beside.png"
+  runv ${ringSkip.walk}
+  is "scratch: ok" "$(field result)" ok
+  is "scratch: never scanned, the change beside it told" "$(scanned)" "${nc} ${nc}/input ${nc}/work"
+  rm -f "$RING_DIR/walked"
+  runv ${ringSkip.walk}
+  is "scratch: a first walk does not enter it either" "$(grep -c -e scratch-tmp -e 'cache dir' "$STUB_DIR/scanned")" 0
+  rm -rf "$RING_ROOT/.scratch-tmp" "$RING_ROOT/work/cache dir"
 
   # A walk that never said how it ended — killed, crashed, a typo — failed by the unit's own account.
   rm -f "$RING_DIR/outcome"

@@ -104,3 +104,23 @@ heartbeats, and two pushers into one row overwrite each other's verdicts.
 ordered after the mounts its paths need — whether those paths are on msa2's disk or on the tank: a path
 unit ordered after the tank closes the boot cycle `hosts/msa2/recording-ingest.nix` records, so the
 module makes the safe shape the only one.
+
+**The other storages ring, each from what its writer can ring with** (decision 6; Daniel's calls on the
+agent's proposals):
+
+- **Media** rings by watching the folders its writers land in — the root, `Youtube`, `Movies`,
+  `audiobooks`, `briefings` — through msa2's own NFS client. That departs from decision 2's letter, "an
+  event on msa2's own disk", and keeps its reasons: msa2's kernel raises the event for msa2's own
+  writers, no network path is added, and `recording-ingest.path` proved the mechanism on this mount.
+  Daniel: *"yes as recommended"*. What nas changes by itself — its tmpfiles rule ages the briefings
+  out — raises nothing on msa2 and waits for the backstop. YTPTube's scratch, `.ytptube-tmp`, is never
+  walked: what lies there is half-written. Nextcloud 35 cannot hide that folder (`excluded_directories`
+  is gone, and `forbidden_filenames` makes the Local storage throw on the name), so on that, Daniel:
+  *"Ring skips it"*.
+- **Edgewalk CI** rings from the Kestra subflow: once its end-state check has found every binary, it
+  writes one file through a `/ring` mount that msa2 watches. A watch on the archive folder would have
+  rung at the first binary, minutes before the last (2 min 11 s for pipeline 2710). Daniel: *"yes as
+  recommended"*. The retention prune rings by finishing.
+- **Recordings** rings when `recording-ingest` finishes, since every writer of that storage ends there.
+  Daniel's desktop client does not sync it; on ringing it anyway, Daniel: *"lets ring anyways - its
+  cheap"*.

@@ -198,6 +198,19 @@ while a walk ran and a write nothing rang for. It is one module,
 | Storage | Nextcloud folder | What rings it |
 |---|---|---|
 | Imagegen | `/Imagegen` (daniel) | the imagegen supervisor's receipt, appended when a prompt or a session ends |
+| Media | `/Media` (admin, daniel) | an entry landing in, or leaving, the root, `Youtube`, `Movies`, `audiobooks` or `briefings` — YTPTube, tts, ytqueue-prune, a file dropped on msa2 |
+| Edgewalk CI | `/Edgewalk CI` (daniel) | `edgewalk-archive-one` writing `/var/lib/edgewalk-ci-ring/archived` once a pipeline's binaries have all landed; the retention prune finishing |
+| Recordings | `/recordings/craig-recordings` (admin, daniel) | each `recording-ingest` run finishing — a cook's `.poke` starts one, its timer another every 15 minutes |
+
+A ring watches what msa2 itself does: a writer on msa2 reaches the tank through msa2's own NFS client,
+so its kernel raises the event. **What nas changes by itself raises nothing on msa2** — its tmpfiles
+rule that ages the briefings out after 30 days is the one such writer today — and reaches Nextcloud
+by the backstop, within a quarter hour. **YTPTube's scratch, `Media/.ytptube-tmp`, is never walked**
+(`skipDirs`): what lies there is half-written. Nextcloud 35 has no setting that hides a folder
+(`excluded_directories` is gone, and `forbidden_filenames` makes the Local storage throw on the name
+rather than skip it), so what it indexed there before 2026-11-15 stays; a desktop client drops it from
+its disk by leaving `Media/.ytptube-tmp` out of its selective sync. Daniel's own client leaves
+`recordings/` out, so Recordings rings for the web UI's sake only — it is cheap.
 
 **Watching it:** the Gatus row **`nextcloud-ring`** judges every storage's ring at once and names the
 one that is not well: `<storage>-failed-<N>m-<Nextcloud's words>` (telling Nextcloud has failed for
@@ -206,6 +219,27 @@ one that is not well: `<storage>-failed-<N>m-<Nextcloud's words>` (telling Nextc
 sees every file. Each ring's record is `/var/lib/nextcloud-ring/<storage>/state.json` on msa2, its
 journal holds a failed scan's whole answer (`journalctl -u nextcloud-ring-<storage>`), and
 `systemctl start nextcloud-ring-<storage>` runs a walk by hand.
+
+**Drilling the row red** — it pages, so pick the moment. Make one ring fail by the unit's own account
+with a runtime drop-in, which the next boot forgets, and set a timer that takes it back by itself
+should the session die. Recordings is the ring to drill: no client syncs it, and the web UI sees its
+files regardless.
+
+```sh
+# on msa2, as root
+systemd-run --on-active=45min --unit=nextcloud-ring-drill-undo sh -c \
+  'rm -rf /run/systemd/system/nextcloud-ring-recordings.service.d; systemctl daemon-reload; systemctl start nextcloud-ring-recordings'
+mkdir -p /run/systemd/system/nextcloud-ring-recordings.service.d
+printf '[Service]\nExecStartPre=/run/current-system/sw/bin/false\n' \
+  > /run/systemd/system/nextcloud-ring-recordings.service.d/drill.conf
+systemctl daemon-reload && systemctl start nextcloud-ring-recordings
+```
+
+The record says `failed unit-exit-code-exited-1` at once; the row stays green for the 20 minutes a
+backstop gets to clear it, then the reporter's next push reds it as
+`recordings-failed-<N>m-unit-exit-code-exited-1`, and email and ntfy carry the description. Undo early
+with `systemctl start nextcloud-ring-drill-undo.service; systemctl stop nextcloud-ring-drill-undo.timer`;
+the record says `ok`, and the row is green again on the next push.
 
 **Renaming a storage, or moving it to another user, means changing its `ncPath` in the module** — the
 scans fail until it matches, and the row reds after 20 minutes. A storage made later by hand
