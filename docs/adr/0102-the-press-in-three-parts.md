@@ -960,3 +960,54 @@ Built against thirteen scenes of the hub's own check, each fed an entry the pres
 programs composed, where twenty rules of the chip were each broken once on purpose and seen
 red. The band still draws the old press's record, and so never opens: it is the session's
 next landing.
+
+## Amendment (2026-11-15): the band draws one part's walk — what its build settled ([[pi-consolidation]] #37)
+
+The design of this day kept the band as the press's device and gave it one part's walk:
+three teeth for the update's products, the part's stations on one level with a line under
+each, and no valley ([ADR-0081](0081-estate-job-contract.md)'s amendment of this day with
+it). The band is built, the third landing of the session that builds the wall's side. What
+it draws, and when, is in the hub's README, `app/hub/README.md`, «the press band». What the
+build settled beyond the design, each the agent's unless marked:
+
+- **A hold's walk comes first, and nothing takes its place.** The design has the band of a
+  part that stopped stay until the hold is lifted, and lets part 1 run during a hold. So
+  the band draws the run a hold carries for as long as the hold stands — also while a part
+  1 runs, however long.
+- **Whether a run ended well is the press's own word.** The entry says it as `run.ok`: the
+  run ended with its part's product — `prepared`, `staged`, `live`. The page spells no
+  ending, and a run that ended without saying so is drawn as one that did not end well. A
+  run of part 1 can end badly with no station gone bad — a crash between two of them — and
+  is red all the same.
+- **A run that died draws nothing.** It names no moment it ended at, so there are no three
+  minutes to time, which the design's red for a part 1 that did not end prepared needs.
+  Part 1's row pages for it and the menu says `died`.
+- **A part's own words ride its walk.** `headline` and `detail` in a status's walk are
+  relayed as the run's, under the stations' own rule: only under the run's name, and
+  dropped when the run died. The band's head and the chip say the headline; with no
+  sentence, the line under the walk says what each running station is called, or the
+  reasons a run gave for not making its product.
+- **The time the services are expected back moves once a station has outrun its usual
+  length.** The design has it as what is left of the running station and what lies ahead;
+  a station past its usual length has nothing left, so the time is then what lies ahead,
+  from now.
+- **The reds are explained in the station's own words** — `12 down · expected — the press:
+  the kopia reboot` — while a station that says it keeps the services off is running, and
+  at no other. What ends it is the run's end as the entry tells it, so a part that keeps
+  the services off has to write the entry at every ending of its unit, as part 1 does:
+  part 3 owes that ([[press-backup-and-reboot]]).
+- **The calm line at a station that takes the hub is the old band's, bounded as it was:**
+  ten minutes, then alarm. The band's read of its own age speaks on every band, a hold's
+  included.
+- **The old band is gone from the page** — its functions, the valley's styles, its fifteen
+  scenes of the hub's check, and the fixtures drawn through the old press's own list. The
+  page reads the old press's record nowhere any more; hoststats still relays it, until this
+  session's last landing.
+
+Built against the scenes of the hub's check named `band…`, each fed an entry the press's own
+programs composed — a status per part, a walk moved by `walk.py`, a hold with its run.
+Forty-seven rules of the band, and ten of the entry's new fields, were each broken once on
+purpose and seen red. No real run has opened the band: part 1 ends in seconds, and parts 2
+and 3 are not built. Its first sighting on the wall is a run of part 1 made to end not
+prepared, which Daniel allowed for this session (*"3. Yes"*); what was seen is in
+[[press-on-the-wall]]'s Log.

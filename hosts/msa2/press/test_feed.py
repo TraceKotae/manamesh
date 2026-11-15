@@ -206,7 +206,8 @@ class Suite(unittest.TestCase):
         self.assertEqual(got["run"], {"part": 1, "id": "20261115T064500Z",
                                       "started": "2026-11-15T06:45:00Z",
                                       "ended": "2026-11-15T06:45:32Z", "outcome": "prepared",
-                                      "why": [], "point": None, "acts": None,
+                                      "ok": True, "why": [], "point": None, "acts": None,
+                                      "headline": None, "detail": None,
                                       "update": {"prepared": "2026-11-15T06:45:32Z",
                                                  "staged": None, "live": None}})
         self.assertEqual([p["part"] for p in got["parts"]], [1, 2, 3])
@@ -345,6 +346,61 @@ class Suite(unittest.TestCase):
         self.leave(NOON, prepared=MORNING)
         self.assertEqual(feed.compose(self.state)["run"]["update"],
                          {"prepared": None, "staged": None, "live": None})
+
+    def test_a_run_says_itself_whether_it_ended_with_its_parts_product(self):
+        self.leave(MORNING, prepared=MORNING)
+        self.assertIs(feed.compose(self.state)["run"]["ok"], True)
+        self.leave(NOON, prepared=MORNING)
+        self.assertIs(feed.compose(self.state)["run"]["ok"], False)
+        # A product is its part's own word: a run of part 2 that ended `prepared` made none.
+        self.leave_part(2, STAGED)
+        self.assertIs(feed.compose(self.state)["run"]["ok"], True)
+        self.leave_part(2, dict(STAGED, outcome="prepared"))
+        self.assertIs(feed.compose(self.state)["run"]["ok"], False)
+        # In flight it has not ended, and that is neither.
+        self.leave_part(2, STAGING)
+        self.hold()
+        self.assertIsNone(feed.compose(self.state)["run"]["ok"])
+
+    def test_a_parts_own_words_ride_its_walk_and_no_other_runs(self):
+        self.leave(MORNING, prepared=MORNING)
+        # Part 1 says neither, and is told with neither.
+        run = feed.compose(self.state)["run"]
+        self.assertEqual((run["headline"], run["detail"]), (None, None))
+        acts = [{"id": "stage-nas", "name": "nas", "ph": "every box stages", "say": "nas staging",
+                 "st": "on", "since": 1794080000, "box": True}]
+        said = {"run": STAGING["id"], "point": "stage-nas", "acts": acts,
+                "headline": "3 of 6 staged", "detail": "msa2, wallbee and forgebee are staging"}
+        self.leave_part(2, STAGING, walk=said)
+        self.hold()
+        run = feed.compose(self.state)["run"]
+        self.assertEqual((run["headline"], run["detail"]),
+                         ("3 of 6 staged", "msa2, wallbee and forgebee are staging"))
+        cases = [("another run's walk", dict(said, run=MORNING["id"])),
+                 ("words with no stations", dict(said, acts="none")),
+                 ("words that are no words", dict(said, headline=6, detail=["staging"])),
+                 ("empty words", dict(said, headline=" ", detail=""))]
+        for label, walk in cases:
+            with self.subTest(label):
+                self.leave_part(2, STAGING, walk=walk)
+                run = feed.compose(self.state)["run"]
+                self.assertEqual((run["headline"], run["detail"]), (None, None))
+        # A sentence is sized for the band's line, and is one line.
+        self.leave_part(2, STAGING, walk=dict(said, detail="staging\n" + "x" * 900))
+        detail = feed.compose(self.state)["run"]["detail"]
+        self.assertEqual((len(detail), detail[:9], detail[-1]), (400, "staging x", "…"))
+
+    def test_a_run_that_ended_without_a_word_keeps_nothing_it_last_said_of_itself(self):
+        self.leave(MORNING, prepared=MORNING)
+        acts = [{"id": "stage-nas", "name": "nas", "ph": "every box stages", "say": "nas staging",
+                 "st": "on", "since": 1794080000, "box": True}]
+        self.leave_part(2, STAGING, walk={"run": STAGING["id"], "point": "stage-nas", "acts": acts,
+                                          "headline": "0 of 6 staged", "detail": "nas is staging"})
+        run = feed.compose(self.state)["run"]          # nothing holds the lock
+        self.assertEqual((run["outcome"], run["ok"], run["headline"], run["detail"]),
+                         ("died", False, None, None))
+        self.assertEqual((run["acts"][0]["st"], run["acts"][0]["failed"]),
+                         ("bad", "ended without a word"))
 
     # -- where the press stands ----------------------------------------------------------
 

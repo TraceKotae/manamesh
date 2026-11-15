@@ -178,9 +178,8 @@ one before it.
 
 `/var/lib/manamesh-press/feed.json` is what the hub is told of the press: msa2's hoststats
 relays it whole as `press` on the hub's feed, the wall draws it, and nothing that reads it
-judges it — what a row of the menu says, and what the band and the chip will, is written
-here, by the press ([`feed.py`](feed.py); ADR-0102's amendments of 2026-11-15 on what the
-wall shows).
+judges it — what a row of the menu, the band and the chip say is written here, by the
+press ([`feed.py`](feed.py); ADR-0102's amendments of 2026-11-15 on what the wall shows).
 
     curl -s https://hub.manamesh.org/api/host | jq .press      # from a station: what the hub has
     jq . /var/lib/manamesh-press/feed.json                     # on msa2: what the press wrote
@@ -190,7 +189,7 @@ wall shows).
 | In the entry | What it holds |
 |---|---|
 | `stands` | where the press stands between the parts. `prepared` is the newest prepared update: its run, and when it was made. `staged`, `live`, `main` and `hold` are what `stands.json` says («Where the press stands») |
-| `run` | the part in flight, or the last that ended: which part, its run, its start, its end, how it ended and why — and its walk: `acts`, its stations; `point`, the one it stands at; `update`, when each of the three products of the update it carries was made («The walk»). A run whose status still says `running` while it does not hold the press's lock is told as `died`, at once, and the stations it left running as bad |
+| `run` | the part in flight, or the last that ended: which part, its run, its start, its end, how it ended and why — and its walk: `acts`, its stations; `point`, the one it stands at; `update`, when each of the three products of the update it carries was made («The walk»). `ok` is whether it ended with its part's product — `prepared`, `staged`, `live` — and `null` while it runs, so no reader has to know the words a part can end with. `headline` and `detail` are the part's own few words and its sentence on where the run stands, where it gives them. A run whose status still says `running` while it does not hold the press's lock is told as `died`, at once, the stations it left running as bad, and what it last said of itself is dropped |
 | `parts` | one answer per part, in order: `live`, whether it would start now; `why`, the reason when it would not; `does`, what the part does; `acts_on`, what a start would act on; `last`, when it last ran and how that ended |
 | `unread` | `null`, or why something the entry is made from could not be read — a part's status, or where the press stands. What could not be read is then empty because nothing was read, never because nothing is prepared, and a `main` that could not be read is `null`, never `open` |
 | `written` | when the entry was written |
@@ -223,9 +222,12 @@ wall shows).
   row»). hoststats says an entry it could not read, and one older than 45 minutes, in the
   feed's `degraded`, and relays `press` as `null` for the first.
 - **What is not in it yet:** what a prepared update moves — part 1 builds each repo's
-  `main` as it stands until it decides what moves ([[press-one-revision-per-input]]). And
-  nothing on the wall draws the walk yet: the band and the chip are
-  [[press-on-the-wall]]'s next landings.
+  `main` as it stands until it decides what moves ([[press-one-revision-per-input]]).
+- **What the wall draws of it** is in the hub's front door (`app/hub/README.md`): the chip
+  says where the press stands («update everything»), the menu shows each part's answer
+  («the press's menu»), and the band draws a run's walk («the press band») — a part 2 or 3
+  at once, part 1 once it has run a minute or when it did not end prepared, and the run a
+  hold carries for as long as the hold stands.
 
 ## The walk
 
@@ -269,6 +271,25 @@ none.
   changes nothing: [`test_walk.py`](test_walk.py) and the program's own suite fire it.
 - **What the wall cannot be told while a write fails** is said once in the run's journal,
   and again only when the reason is another; the run goes on.
+
+## What a later part writes for the wall
+
+Parts 2 and 3 land as writers: the wall draws all three parts already, from entries
+`feed.py` composes out of files in the state folder, and the hub's own check draws its
+scenes through `walk.py` and `feed.py` ([[press-stage]], [[press-backup-and-reboot]]). What
+each part leaves there, and what the wall does with it:
+
+| The part writes | Where | What the wall does with it |
+|---|---|---|
+| its status, in part 1's shape | `status-2.json`, `status-3.json` — `feed.status_path` | the entry's `run` is the run in flight, or the one that ended last |
+| its walk, under its run's own name, moved by `walk.py` | `walk` in that status: `run`, `point`, `acts` | the band's stations. Its list in `walk.py` is provisional and the part's own to change: the page keeps no copy |
+| a headline and a sentence, where it has them | `headline` and `detail` in that `walk` | the band's head and the chip say the headline in place of a station's name (`3 of 6 staged`); the sentence stands under the walk |
+| the update its run carries | `update` in the status's `newest`: when it was `prepared`, `staged`, `live` | the band's three teeth and their times |
+| its product's word as the run's `outcome` when it ends well | `feed.PRODUCT`: `staged`, `live` | `run.ok`. Any other word is a run that did not make its product: the band draws it red |
+| where the press stands | `stands.json`: `staged`, `live`, `main`, `hold` | the chip, and `tools/estate-sync.sh` for a closed `main` |
+| a hold, with the run that stopped | `hold` in `stands.json`: `box`, `at`, `why`, `lift`, and `run` in the entry's own shape — `feed.run_of(part, status)` | the chip turns red and names the box; the band draws that run's walk until the hold is gone |
+| what a station takes away | `down`, `blind` and `will` on the station, in `walk.py` | while a `down` station runs, the wall explains the estate's reds as the press's own; at a `blind` one it keeps a calm line while the hub is gone, bounded at ten minutes |
+| the entry itself, at every ending of its unit | `feed.write`, as part 1's unit and its reporter do («The entry on the hub's feed») | a part that died is told as ended. Until it is, the wall goes on explaining reds for a station that is no longer running |
 
 ## Where the press stands
 

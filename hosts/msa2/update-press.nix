@@ -13,9 +13,9 @@
 #
 # What stays, and why:
 #   * The program's file, update-press/update-press.py, is still the home of the rules that
-#     decide what an update moves: ci/declared-pin-lint.py imports them, the hub's preview
-#     draws the old band through its LADDER, and part 1 will import them unchanged until they
-#     move into a file of their own ([[press-rules-own-file]]). Its SELF-TEST therefore still
+#     decide what an update moves: ci/declared-pin-lint.py imports them, and part 1 will
+#     import them unchanged until they move into a file of their own
+#     ([[press-rules-own-file]]). Its SELF-TEST therefore still
 #     runs where msa2's system is built — `system.checks`, below — so a rule broken by an
 #     edit fails the forge's gate. Nothing of the program is in the system that is built.
 #   * The three credentials the rebuilt press's parts 2 and 3 will use (Daniel, 2026-11-15):
@@ -32,8 +32,10 @@
 # What went with the units: the ladder's environment, its callers' names for the estate's
 # stop and shutdown units (modules/stop-pods.nix and modules/safe-stop.nix declare both, as
 # before, for the estate's shutdown and a hand), the press's note and its timings, and the
-# sibling list. The old state folder, /var/lib/manamesh-update, is left on msa2 as it is: the
-# hub's chip reads its last record until the rebuilt press writes its own ([[press-on-the-wall]]).
+# sibling list. The old state folder, /var/lib/manamesh-update, is left on msa2 as it is.
+# Nothing on the wall reads its last record any more — the chip and the band draw the rebuilt
+# press's own entry since 2026-11-15 ([[press-on-the-wall]]) — and hoststats relays it until
+# that task's last landing.
 { config, lib, pkgs, estate-lib, ... }:
 let
   cfg = config.manamesh.updatePress;

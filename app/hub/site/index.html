@@ -156,36 +156,36 @@
          Out here, document order and reading order are the same thing again. -->
     <!-- ── the press ──────────────────────────────────────────────────────────
          The estate's largest workload, so it takes the top of the zone rather
-         than sharing a lane. TWO TRACKS, because the press is not one walk:
+         than sharing a lane. The rebuilt press is three parts (ADR-0102), and
+         the band draws ONE PART'S WALK:
 
-         THE LADDER — the run's fixed, ordered stations on a rail. Because they are
-         known ahead, "what's next" is free: it is the engraved stations ahead of the
-         lit one. Nine of them are the OUTAGE (5.2-stop-pods stops every service unit —
-         pods AND lane-1 containers, ADR-0080's two dialects — and nothing returns
-         until 6-pods) and the rail DROPS for them, so the ladder is a VALLEY — flat,
-         dip, flat — and where you stand on it answers "can I use anything right now"
-         before a single station name is legible. 5.8-reboot drops one step further: it
-         is the only station where the wall itself goes dark, since the hub runs on
-         msa2. The hub deliberately stays UP for the rest of the wave, which is why the
-         floor is flat. Shape carries it; hue stays the alarm channel.
+         THE TEETH — the three products of the update the part carries: prepared,
+         staged, live, each with the time it was made, the one being made lit.
 
-         Round 2, the Pis, is not on this band: it follows 6-done in lanes of its own.
+         THE WALK — the part's own stations on a rail, the boxes among them by
+         name. Because they are known ahead, "what's next" is free: it is the
+         engraved stations ahead of the lit one. Under each is one line: how long
+         it took, what it is doing, or what it will take away while it runs. There
+         is no valley: the stations that keep the services off are one named span,
+         which says when the services are expected back. Shape carries it; hue
+         stays the alarm channel.
 
-         The ladder is PUBLISHED BY THE RUN, never hardcoded here — the pibuilder
-         precedent. LADDER in hosts/msa2/update-press/update-press.py is its home. -->
+         The walk is WRITTEN BY THE PART, never hardcoded here — the pibuilder
+         precedent. hosts/msa2/press/walk.py is the stations' home, and the press's
+         entry on the host feed (`press`, feed.py beside it) carries them. -->
     <div class="pressband hidden" id="pressband">
       <div class="phead">
-        <span class="pwhat">press</span>
+        <span class="pwhat" id="p-what">press</span>
         <span class="pstation" id="p-station"></span>
         <span class="pelapsed" id="p-elapsed"></span>
-        <span class="pmr" id="p-mr"></span>
+        <span class="pupdate" id="p-update"></span>
       </div>
+      <div class="pparts" id="p-parts"></div>
       <div class="pladder" id="p-ladder"></div>
-      <p class="pkey">the dip: services are down · the deepest step: the wall goes blind too</p>
       <dl class="psay">
         <dt>now</dt><dd id="p-now"></dd>
         <dt>next</dt><dd id="p-next"></dd>
-        <dt id="p-note-k" class="hidden">note</dt><dd id="p-note" class="hidden"></dd>
+        <dt id="p-note-k" class="hidden">by hand</dt><dd id="p-note" class="hidden"></dd>
       </dl>
     </div>
 

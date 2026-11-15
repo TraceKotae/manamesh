@@ -317,8 +317,10 @@ KNOWN_DRILLS = {
 }
 # The walk, published with the run ([[hub-press-optics]]; ADR-0081: the press owes the contract its
 # per-station `since` and an explicit skip). This is the one home of the stations' order and of what
-# the wall says about each: `acts` below reaches the wall through hoststats, app.js keeps no copy,
-# preview.py reads this one, and the self-test holds every station this file writes to it. The ids
+# the wall said about each: `acts` below reached the wall through hoststats, the hub's page drew
+# its band from it and the hub's fixtures were made through this list, until the rebuilt press's
+# band took the old one's place on 2026-11-15 ([[press-on-the-wall]]) — that press's stations are
+# hosts/msa2/press/walk.py's. The self-test still holds every station this file writes to it. The ids
 # do NOT sort — the run order is 4-merge -> 4-staged -> 4-siblings — so order is declared here,
 # and they keep their numbers: 5.1 and 5.5 were wallpi's and forgepi's no-wave stations until
 # the Pis left the press (2026-11-13).

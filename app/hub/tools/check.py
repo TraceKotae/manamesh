@@ -605,16 +605,42 @@ function nodes() {
     // element went missing.
     bandHidden: band.classList.contains("hidden"),
     ladder: lad && !band.classList.contains("hidden") ? walk(lad, ".pstage") : null,
-    band: band.classList.contains("hidden") ? null : {
-      away: band.classList.contains("away"),
-      overdue: band.classList.contains("overdue"),
-      blind: band.querySelector(".pblind")?.textContent ?? "",
-      station: document.getElementById("p-station")?.textContent ?? "",
-      now: document.getElementById("p-now")?.textContent ?? "",
-      next: document.getElementById("p-next")?.textContent ?? "",
-      note: document.getElementById("p-note")?.textContent ?? "",
-      noteShown: !document.getElementById("p-note")?.classList.contains("hidden"),
-    },
+    // The band's words go through setText, so the latest value is `dataset.txt` — mid-roll
+    // the DOM still holds the old string.
+    band: band.classList.contains("hidden") ? null : (() => {
+      const said = (el) => (el ? (el.dataset.txt ?? el.textContent) : "");
+      const id = (x) => said(document.getElementById(x));
+      const cutOff = (el) => !!el && el.scrollWidth > el.clientWidth;
+      return {
+        away: band.classList.contains("away"),
+        overdue: band.classList.contains("overdue"),
+        blind: said(band.querySelector(".pblind")),
+        verdict: band.dataset.verdict ?? null,
+        what: id("p-what"), station: id("p-station"), elapsed: id("p-elapsed"),
+        update: id("p-update"), now: id("p-now"), next: id("p-next"),
+        note: id("p-note"), noteK: id("p-note-k"),
+        noteShown: !document.getElementById("p-note")?.classList.contains("hidden"),
+        // The update's three products: each tooth's state, its words, and its height.
+        teeth: [...band.querySelectorAll("#p-parts .ppart")].map((el) => ({
+          st: ["ok", "on", "bad", "todo"].find((c) => el.classList.contains(c)) ?? "",
+          word: said(el.querySelector(".ppword")), when: said(el.querySelector(".ppwhen")),
+          whenCut: cutOff(el.querySelector(".ppwhen")),
+          wordY: Math.round(el.querySelector(".ppword").getBoundingClientRect().top),
+          h: Math.round(el.querySelector(".pptooth").getBoundingClientRect().height),
+        })),
+        // Each span's label as the stylesheet draws it, and the one line under each station.
+        spans: [...lad.querySelectorAll(".pstage.newphase")].map((el) => el.dataset.ph ?? ""),
+        facts: [...lad.querySelectorAll(".pstage")].map((el) => ({
+          name: said(el.querySelector(".pname")), fact: said(el.querySelector(".pfact")),
+          cut: cutOff(el.querySelector(".pfact")), nameCut: cutOff(el.querySelector(".pname")),
+          box: el.classList.contains("box"),
+          y: Math.round(el.querySelector(".pfact").getBoundingClientRect().top
+                        - lad.getBoundingClientRect().top),
+        })),
+        h: Math.round(band.getBoundingClientRect().height),
+        nowMs: Date.now(),
+      };
+    })(),
     offline: !document.getElementById("offline").classList.contains("hidden"),
     att: [...document.querySelectorAll("#attlist .minerow")].map((row) => row.textContent),
     armed: armed(),
@@ -667,6 +693,7 @@ const measure = () => ({
   spine: box(".spine"), spinerow: box(".spinerow"), spinegroups: box("#spinegroups"),
   verdict: box("#spine-verdict"), teeth: box("#spinegroups .teeth"),
   verdictText: document.getElementById("spine-verdict")?.textContent ?? "",
+  verdictBad: document.getElementById("spine-verdict")?.classList.contains("bad") ?? null,
   chip: chipState(),
   nodes: nodes(),
   roll: roll(),
@@ -1427,29 +1454,6 @@ def assert_chip(m, r, name):
                 c["restW"] and abs(c["w"] - c["restW"]) <= 2, f"{c['w']} px beside {c['restW']} px")
 
 
-def assert_no_phantom_press(m, r):
-    """[[hub-press-band-phantom]]: a FINISHED run plus a no-op resume unit opens
-    nothing.
-
-    Both readings are existence questions — the band is drawn or it is not, the tile
-    says `running` or it does not — which is the only kind a settled DOM answers
-    without flaking. The bug it pins was invisible in a diff and lasted one poll on
-    the wall: the tallest area on the page unfolding on two-day-old state because a
-    deploy converge had started `manamesh-update-resume.service`, which every
-    activation does.
-    """
-    n = m.get("nodes") or {}
-    r.check("press: a finished run opens no band", n.get("bandHidden") is True,
-            f"bandHidden={n.get('bandHidden')!r}")
-    r.check("press: ...and draws no ladder with it", n.get("ladder") is None,
-            f"{len(n.get('ladder') or [])} station(s) drawn")
-    c = m["chip"]
-    r.check("press: the update tile does not read 'running'", c["val"] != "running",
-            f"val={c['val']!r} note={c['note']!r}")
-    r.check("press: ...so the one control stays offered",
-            "tap for the menu" in (c["note"] or ""), f"note={c['note']!r}")
-
-
 # ── the press's menu ([[pi-consolidation]] #35) ─────────────────────────────────────────────
 # What each menu scenario must show. `live` is whether row 1 would start; `words` is what row
 # 1 says in the place of its target before any tap; `sub` a word of the line under the title;
@@ -1655,7 +1659,7 @@ def assert_nodes(m, r, scenario):
         walks.append(("ladder", n["ladder"]))
     # Only the two synthetic scenarios can promise a walk exists — `idle` is the
     # resting estate and draws none at all, which is the correct answer there.
-    if scenario in ("gate", "press"):
+    if scenario in ("gate", "bandpart3"):
         r.check("nodes: something draws through the node", bool(walks),
                 f"{len(walks)} walk(s)")
 
@@ -2476,168 +2480,476 @@ def assert_print(m, r):
             str([(s or {}).get("goCovers") for s in (st, lst, pst, nst)]))
 
 
-def assert_valley(m, r):
-    """The press ladder's three levels — the headline shape of this whole change."""
-    lad = (m.get("nodes") or {}).get("ladder")
-    if not lad:
-        r.check("valley: the press band renders", False, "no ladder")
-        return
-    want = len(preview.press_module().LADDER)
-    r.check("valley: every station of the press's own ladder", len(lad) == want,
-            f"{len(lad)} of {want}")
-    levels = sorted({c["y"] for c in lad})
-    r.check("valley: three levels", len(levels) == 3, str(levels))
-    if len(levels) == 3:
-        deep = [c["name"] for c in lad if c["y"] == levels[-1]]
-        r.check("valley: the wall's own blind window is the deepest step alone",
-                deep == ["REBOOT"], str(deep))
-        # One node on the floor for each station that takes the services down, read from the
-        # press's own ladder: a count typed here went stale when round 2's stations left it.
-        down = sum(1 for a in preview.press_module().LADDER
-                   if a.get("down") and not a.get("blind"))
-        floor = [c for c in lad if c["y"] == levels[1]]
-        r.check("valley: the floor is flat, one node per station that takes the services down",
-                len(floor) == down, f"{len(floor)} on the floor, {down} such stations")
+# ── the band: one part's walk ([[pi-consolidation]] #37) ───────────────────────────────────
+#
+# What the band shows of a press, held against the entry the page was fed — which the press's
+# own feed.py composed, from walks its own walk.py made and moved. Every scene here runs in a
+# browser whose zone is not the wall's (MENU_TZ): the band shows three kinds of time — when a
+# product was made, since when a hold stands, when the services are expected back — and each
+# is the wall's clock.
+
+BAND_NODE_PX = 46         # a station's node: half again the old band's 30 (ADR-0102, 2026-11-15)
+BAND_TEETH = ["1 · prepared", "2 · staged", "3 · live"]
+BAND_NODE_ST = {"wait": "todo", "on": "run", "done": "ok", "bad": "bad", "skip": "skip"}
 
 
 def _band(m):
     return (m.get("nodes") or {}).get("band") or {}
 
 
+def _lad(m):
+    return (m.get("nodes") or {}).get("ladder") or []
+
+
 def _lit(m):
-    return [c["name"] for c in ((m.get("nodes") or {}).get("ladder") or []) if c["st"] == "run"]
+    return [c["name"] for c in _lad(m) if c["st"] == "run"]
 
 
-def assert_press_counts(m, r):
-    """A station the run counts fills; every other lit one orbits."""
-    lad = (m.get("nodes") or {}).get("ladder") or []
-    lit = [c for c in lad if c["st"] == "run"]
-    r.check("count: the backup station is lit", [c["name"] for c in lit] == ["backup"], str(lit))
-    r.check("count: and it fills, 6 of 15, instead of orbiting",
+def _run(m):
+    """The run the entry names as in flight or last ended."""
+    return (m.get("_press") or {}).get("run") or {}
+
+
+def _hold(m):
+    return ((m.get("_press") or {}).get("stands") or {}).get("hold") or {}
+
+
+def wall_hm(epoch_s):
+    """A moment as the page's `fmtT` must say it: HH:MM on the wall's clock."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    return datetime.fromtimestamp(epoch_s, ZoneInfo(WALL_TZ)).strftime("%H:%M")
+
+
+def band_dur(s):
+    """A station's own length as the band says it: 38s, 1m 52s, 1h 04m."""
+    s = max(0, round(s))
+    if s < 60:
+        return f"{s}s"
+    if s < 3600:
+        return f"{s // 60}m {s % 60:02d}s"
+    return f"{s // 3600}h {s % 3600 // 60:02d}m"
+
+
+def band_fact(act):
+    """The one line under a station, from the station's own words."""
+    st = act.get("st")
+    if st == "done":
+        return " · ".join(x for x in (act.get("did"), band_dur(act["took_s"])
+                                      if isinstance(act.get("took_s"), int) else None) if x)
+    if st == "on":
+        return (f"{act['k']} of {act['n']}" if act.get("k") is not None and act.get("n")
+                else act.get("doing") or "")
+    if st == "bad":
+        return act.get("failed") or "failed"
+    if st == "skip":
+        return "passed over"
+    return act.get("will") or ""
+
+
+def assert_band_shut(m, r, why):
+    n = m.get("nodes") or {}
+    r.check(f"band: shut — {why}", n.get("bandHidden") is True, repr(n.get("bandHidden")))
+    r.check("band: ...and no walk is drawn with it", n.get("ladder") is None,
+            f"{len(n.get('ladder') or [])} stations")
+
+
+def assert_band_walk(m, r, run, part, name):
+    """The band is open and draws THIS run's walk: every station the part wrote, in its order,
+    on one level, each in its own state with its own line under it, under three teeth."""
+    n, b, lad = m.get("nodes") or {}, _band(m), _lad(m)
+    r.check("band: open", n.get("bandHidden") is False, repr(n.get("bandHidden")))
+    if not b:
+        return
+    acts = run.get("acts") or []
+    r.check("band: its head names the part", b.get("what") == f"press · part {part} of 3 · {name}",
+            repr(b.get("what")))
+    r.check("band: every station of the run's own walk, in its order, by name",
+            [c["name"] for c in lad] == [a["name"] for a in acts],
+            f"{[c['name'] for c in lad]}")
+    r.check("band: each station in the state its part wrote",
+            [c["st"] for c in lad] == [BAND_NODE_ST.get(a["st"]) for a in acts],
+            str([c["st"] for c in lad]))
+    r.check("band: no valley — every station on one level", len({c["y"] for c in lad}) == 1,
+            str(sorted({c["y"] for c in lad})))
+    r.check(f"band: a node is {BAND_NODE_PX} px", {c["d"] for c in lad} == {BAND_NODE_PX},
+            str(sorted({c["d"] for c in lad})))
+    facts = b.get("facts") or []
+    want = [band_fact(a) for a in acts]
+    r.check("band: one line under each station, the station's own", [f["fact"] for f in facts] == want,
+            f"{[f['fact'] for f in facts]} want {want}")
+    cut = [f["name"] for f in facts if f["cut"] or f["nameCut"]]
+    r.check("band: no name and no line under one is cut", not cut, str(cut))
+    r.check("band: the lines under the stations stand on one level, box or step",
+            len({f["y"] for f in facts}) == 1, str(sorted({f["y"] for f in facts})))
+    r.check("band: a box is marked a box, a step between boxes is not",
+            [f["box"] for f in facts] == [bool(a.get("box")) for a in acts],
+            str([f["box"] for f in facts]))
+    spans = []
+    for a in acts:
+        if not spans or spans[-1] != a["ph"]:
+            spans.append(a["ph"])
+    r.check("band: its spans are the walk's, each named once",
+            [s.split(" · back ~")[0] for s in b.get("spans") or []] == spans, str(b.get("spans")))
+    teeth = b.get("teeth") or []
+    r.check("band: three teeth, the update's three products", [t["word"] for t in teeth] == BAND_TEETH,
+            str([t["word"] for t in teeth]))
+    r.check("band: no tooth's time is cut", not any(t["whenCut"] for t in teeth),
+            str([t["when"] for t in teeth if t["whenCut"]]))
+
+
+def _teeth(m, r, states, whens):
+    teeth = _band(m).get("teeth") or []
+    r.check(f"band: its teeth are {', '.join(states)}", [t["st"] for t in teeth] == states,
+            str([t["st"] for t in teeth]))
+    r.check("band: each tooth says when its product was made, on the wall's clock, or what "
+            "its part is doing", [t["when"] for t in teeth] == whens,
+            f"{[t['when'] for t in teeth]} want {whens}")
+
+
+def _made(m, run, key):
+    """When a product of the run's update was made, as a tooth must say it."""
+    return wall_when(run["update"][key], _band(m).get("nowMs", 0))
+
+
+def assert_bandpart1(m, r):
+    run, b = _run(m), _band(m)
+    assert_band_walk(m, r, run, 1, "prepare")
+    r.check("part 1: the head says the station it is at", b.get("station") == "kopia", repr(b.get("station")))
+    r.check("part 1: how long it has run, and how long here",
+            re.fullmatch(r"7m · here \d+m", b.get("elapsed", "")) is not None, repr(b.get("elapsed")))
+    r.check("part 1: it carries no update yet and says so", b.get("update") == "preparing an update",
+            repr(b.get("update")))
+    _teeth(m, r, ["on", "todo", "todo"], ["running", "", ""])
+    r.check("part 1: its one running station is lit", _lit(m) == ["kopia"], str(_lit(m)))
+    lit = [c for c in _lad(m) if c["st"] == "run"]
+    r.check("part 1: it fills by its usual length instead of orbiting",
             bool(lit) and lit[0]["indet"] is False, str(lit))
+    r.check("part 1: with no sentence of the part's, the line says what the station is called",
+            b.get("now") == "building kopia", repr(b.get("now")))
+    r.check("part 1: next is the three stations ahead",
+            b.get("next") == "building msa2, building nixci, then building wallbee", repr(b.get("next")))
+    r.check("part 1: no verdict on a run in flight", b.get("verdict") == "", repr(b.get("verdict")))
+    r.check("part 1: no line by hand", b.get("noteShown") is False, repr(b.get("note")))
 
 
-def assert_press_bar(m, r):
-    """[[press-band-hidden-at-landing-bar]]: the band stays up at 6-bar."""
-    n = m.get("nodes") or {}
-    r.check("bar: the band stays open at 6-bar", n.get("bandHidden") is False,
-            repr(n.get("bandHidden")))
-    r.check("bar: and lights its own station", _lit(m) == ["bar"], str(_lit(m)))
+def assert_bandshort(m, r):
+    assert_band_shut(m, r, "part 1 has run under a minute")
+    r.check("short: the chip says the part is running", m["chip"]["val"] == "part 1 · kopia",
+            repr(m["chip"]["val"]))
 
 
-def assert_press_off_ladder(m, r):
-    """The class: a point the walk does not list leaves the band up and names itself."""
-    n = m.get("nodes") or {}
-    r.check("off the ladder: the band stays open", n.get("bandHidden") is False,
-            repr(n.get("bandHidden")))
-    r.check("off the ladder: the header names the point",
-            _band(m).get("station") == "6-something-new", repr(_band(m).get("station")))
-    r.check("off the ladder: the walk stays where the run stood", _lit(m) == ["pods"], str(_lit(m)))
+def assert_banddone1(m, r):
+    run, b = _run(m), _band(m)
+    assert_band_walk(m, r, run, 1, "prepare")
+    r.check("done 1: the head says its product, made", b.get("station") == "prepared ✓", repr(b.get("station")))
+    r.check("done 1: in the ok hue", b.get("verdict") == "green", repr(b.get("verdict")))
+    r.check("done 1: how long the run took", b.get("elapsed") == "11m", repr(b.get("elapsed")))
+    _teeth(m, r, ["ok", "todo", "todo"], [_made(m, run, "prepared"), "", ""])
+    r.check("done 1: the update it made is named", b.get("update") == f"the update prepared {_made(m, run, 'prepared')}",
+            repr(b.get("update")))
+    r.check("done 1: nothing is lit", _lit(m) == [], str(_lit(m)))
+    r.check("done 1: nothing is said to come next", b.get("next") == "nothing — this part is done",
+            repr(b.get("next")))
 
 
-def assert_press_blind(m, r):
-    """msa2 rebooting, seen: the calm line, nothing alarming yet."""
+def assert_bandfailed(m, r):
+    run, b = _run(m), _band(m)
+    assert_band_walk(m, r, run, 1, "prepare")
+    r.check("failed: the head says how the run ended, in the part's word",
+            b.get("station") == "not prepared", repr(b.get("station")))
+    r.check("failed: in the alarm hue", b.get("verdict") == "red", repr(b.get("verdict")))
+    _teeth(m, r, ["bad", "todo", "todo"], ["not prepared", "", ""])
+    teeth = b.get("teeth") or [{}]
+    r.check("failed: the tooth it did not make stands taller", teeth[0].get("h") == 9, str(teeth[0].get("h")))
+    r.check("failed: ...and the three teeth's words stay on one line",
+            len({t["wordY"] for t in teeth}) == 1, str([t.get("wordY") for t in teeth]))
+    lad = _lad(m)
+    r.check("failed: red at its own station", [c["name"] for c in lad if c["st"] == "bad"] == ["repos"],
+            str([c["name"] for c in lad if c["st"] == "bad"]))
+    r.check("failed: the box it passed over is neither done nor running",
+            [c["name"] for c in lad if c["st"] == "skip"] == ["wallbee"],
+            str([c["name"] for c in lad if c["st"] == "skip"]))
+    r.check("failed: the line under the walk is the run's own reason, whole",
+            b.get("now") == "wallbee: its repo was not read — HTTP 401", repr(b.get("now")))
+    r.check("failed: nothing is said to come next", b.get("next") == "nothing — the run stopped here",
+            repr(b.get("next")))
+    r.check("failed: a run that touched nothing prints no command", b.get("noteShown") is False,
+            repr(b.get("note")))
+
+
+def assert_bandpart2(m, r):
+    run, b = _run(m), _band(m)
+    assert_band_walk(m, r, run, 2, "stage")
+    r.check("part 2: the head is the part's own headline, which counts the boxes",
+            b.get("station") == "3 of 6 staged", repr(b.get("station")))
+    _teeth(m, r, ["ok", "on", "todo"], [_made(m, run, "prepared"), "running", ""])
+    r.check("part 2: the boxes that work side by side are all lit",
+            _lit(m) == ["msa2", "wallbee", "forgebee"], str(_lit(m)))
+    lit = [c for c in _lad(m) if c["st"] == "run"]
+    r.check("part 2: and each fills by itself", len({c["arc"] for c in lit}) == len(lit) == 3
+            and not any(c["indet"] for c in lit), str([(c["name"], c["arc"], c["indet"]) for c in lit]))
+    r.check("part 2: the line under the walk is the part's own sentence", b.get("now") == run.get("detail"),
+            repr(b.get("now")))
+    r.check("part 2: with nothing waiting, next says how the part ends",
+            b.get("next") == "nothing more — the part ends when these are done", repr(b.get("next")))
+    r.check("part 2: the chip says the same headline", m["chip"]["val"] == "part 2 · 3 of 6 staged",
+            repr(m["chip"]["val"]))
+
+
+def assert_band_hold(m, r, part, name, box):
+    """A hold's picture: the run the hold carries, red, with the way to lift it — and it is
+    there long after any three minutes."""
+    hold, b = _hold(m), _band(m)
+    run = hold.get("run") or {}
+    assert_band_walk(m, r, run, part, name)
+    r.check("hold: the head says where the press is held", b.get("station") == f"held at {box}",
+            repr(b.get("station")))
+    r.check("hold: in the alarm hue", b.get("verdict") == "red", repr(b.get("verdict")))
+    r.check("hold: since when, on the wall's clock",
+            b.get("elapsed") == "since " + wall_when(hold.get("at"), b.get("nowMs", 0)), repr(b.get("elapsed")))
+    lad = _lad(m)
+    r.check("hold: red at the box it stopped at", [c["name"] for c in lad if c["st"] == "bad"] == [box],
+            str([c["name"] for c in lad if c["st"] == "bad"]))
+    r.check("hold: nothing is lit", _lit(m) == [], str(_lit(m)))
+    r.check("hold: the line under the walk is the part's own sentence", b.get("now") == run.get("detail"),
+            repr(b.get("now")))
+    r.check("hold: nothing comes next", b.get("next") == "nothing — the press is held here", repr(b.get("next")))
+    r.check("hold: the command that lifts it, by hand",
+            b.get("noteShown") is True and b.get("noteK") == "by hand" and b.get("note") == hold.get("lift"),
+            repr((b.get("noteShown"), b.get("noteK"), b.get("note"))))
+    from datetime import datetime, timezone
+    ended = datetime.strptime(run["ended"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+    r.check("hold: it stays — the run ended far more than three minutes ago",
+            b.get("nowMs", 0) / 1000 - ended > 30 * 60, f"{round(b.get('nowMs', 0) / 1000 - ended)} s ago")
+    r.check("hold: the chip is red with the same box", m["chip"]["val"] == f"held · {box}", repr(m["chip"]["val"]))
+
+
+def assert_bandhalf(m, r):
+    assert_band_hold(m, r, 2, "stage", "wallbee")
+    _teeth(m, r, ["ok", "bad", "todo"], [_made(m, _hold(m)["run"], "prepared"), "held", ""])
+
+
+def assert_bandheld(m, r):
+    assert_band_hold(m, r, 3, "go live", "kopia")
+    run = _hold(m)["run"]
+    _teeth(m, r, ["ok", "ok", "bad"], [_made(m, run, "prepared"), _made(m, run, "staged"), "held"])
+
+
+def assert_bandheldrun(m, r):
+    """Part 1 runs under the hold, long enough to be load: the entry's run is part 1's, and
+    the band is still the hold's."""
+    from datetime import datetime, timezone
+    run = _run(m)
+    began = datetime.strptime(run["started"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+    r.check("held, part 1 running: the entry's run in flight is part 1's, with its stations, "
+            "and has run more than a minute",
+            (run.get("part"), run.get("outcome"), len(run.get("acts") or [])) == (1, "running", 8)
+            and _band(m).get("nowMs", 0) / 1000 - began > 60, repr((run.get("part"), run.get("outcome"))))
+    assert_bandheld(m, r)
+
+
+def assert_bandcrashed(m, r):
+    run, b = _run(m), _band(m)
+    r.check("crashed: the press says the run did not end well, and no station of it went bad",
+            run.get("ok") is False and not any(a["st"] == "bad" for a in run.get("acts") or []),
+            repr((run.get("ok"), [a["st"] for a in run.get("acts") or []])))
+    assert_band_walk(m, r, run, 1, "prepare")
+    r.check("crashed: the head says how it ended, in the part's word", b.get("station") == "crashed",
+            repr(b.get("station")))
+    r.check("crashed: in the alarm hue", b.get("verdict") == "red", repr(b.get("verdict")))
+    _teeth(m, r, ["bad", "todo", "todo"], ["crashed", "", ""])
+    r.check("crashed: the line under the walk is the run's own reason",
+            b.get("now") == "it crashed: KeyError: 'attr'", repr(b.get("now")))
+
+
+def assert_banddied(m, r):
+    run = _run(m)
+    r.check("died: the entry tells the run as died, with no moment it ended at",
+            (run.get("outcome"), run.get("ok"), run.get("ended")) == ("died", False, None),
+            repr((run.get("outcome"), run.get("ok"), run.get("ended"))))
+    r.check("died: the station it left running is told as bad",
+            [a["name"] for a in run.get("acts") or [] if a["st"] == "bad"] == ["nas"],
+            str([a["st"] for a in run.get("acts") or []]))
+    assert_band_shut(m, r, "a run that names no end has no three minutes to time")
+
+
+def _back(m):
+    """When the services are expected back, from the entry: what is left of the running station
+    that keeps them off, by its usual length, and the usual length of every such one ahead."""
+    acts = _run(m).get("acts") or []
+    on = next(a for a in acts if a["st"] == "on" and a.get("down"))
+    ahead = [a for a in acts if a["st"] == "wait" and a.get("down")]
+    return on["since"] + on["typical_s"] + sum(a["typical_s"] for a in ahead)
+
+
+def assert_bandpart3(m, r):
+    run, b = _run(m), _band(m)
+    assert_band_walk(m, r, run, 3, "go live")
+    r.check("part 3: the head says the box it is at", b.get("station") == "kopia", repr(b.get("station")))
+    _teeth(m, r, ["ok", "ok", "on"], [_made(m, run, "prepared"), _made(m, run, "staged"), "running"])
+    want = f"services off · back ~{wall_hm(_back(m))}"
+    r.check("part 3: the span the services are off in says when they are expected back, "
+            "on the wall's clock", (b.get("spans") or [""])[0] == want, f"{b.get('spans')} want {want!r}")
+    r.check("part 3: the line under the walk is the part's own sentence", b.get("now") == run.get("detail"),
+            repr(b.get("now")))
+    r.check("part 3: next is the three stations ahead",
+            b.get("next") == "the msa2 reboot, the estate turning green, then the nixci reboot",
+            repr(b.get("next")))
+    # The reds are the press's own doing while a station keeps the services off.
+    t = m["verdictText"]
+    r.check("part 3: the spine's verdict explains the reds, in the station's own words",
+            re.fullmatch(r"\d+ down · expected — the press: the kopia reboot", t) is not None, t)
+    r.check("part 3: ...and does not alarm at them", m["verdictBad"] is False, repr(m["verdictBad"]))
+    rows = [t for t in (m.get("nodes") or {}).get("att") or [] if t.startswith("feeds")]
+    r.check("part 3: the feeds' notes are one row", len(rows) == 1, str(rows))
+    r.check("part 3: it says they are expected, and of which station",
+            bool(rows) and "13 down · expected — the press: the kopia reboot" in rows[0], str(rows))
+    r.check("part 3: it counts them by source",
+            bool(rows) and "recordings 9" in rows[0] and "ci 3" in rows[0], str(rows))
+
+
+def assert_bandnoback(m, r):
+    run, b = _run(m), _band(m)
+    assert_band_walk(m, r, run, 3, "go live")
+    no_usual = [a["name"] for a in run.get("acts") or [] if a.get("down") and not a.get("typical_s")]
+    r.check("no back: one station that keeps the services off has no usual length",
+            no_usual == ["green"], str(no_usual))
+    r.check("no back: so nothing is said of when they are back",
+            b.get("spans") == ["services off", "the other three"], str(b.get("spans")))
+
+
+def assert_bandlate(m, r):
+    run, b = _run(m), _band(m)
+    assert_band_walk(m, r, run, 3, "go live")
+    acts = run.get("acts") or []
+    on = next(a for a in acts if a["st"] == "on")
+    ahead = sum(a["typical_s"] for a in acts if a["st"] == "wait" and a.get("down"))
+    now = b.get("nowMs", 0) / 1000
+    r.check("late: the running station has outrun its usual length",
+            now - on["since"] > on["typical_s"], f"{round(now - on['since'])} s of ~{on['typical_s']}")
+    # The page drew within the last second or two: either minute is its own clock's.
+    want = {f"services off · back ~{wall_hm(t + ahead)}" for t in (now - 2, now)}
+    r.check("late: so the services are expected back in what is still ahead, from now",
+            (b.get("spans") or [""])[0] in want, f"{b.get('spans')} want one of {sorted(want)}")
+
+
+def assert_bandcount(m, r):
+    run, b = _run(m), _band(m)
+    assert_band_walk(m, r, run, 3, "go live")
+    lit = [c for c in _lad(m) if c["st"] == "run"]
+    r.check("count: the backup station is lit", [c["name"] for c in lit] == ["backup"], str(lit))
+    r.check("count: and it fills, 6 of 17, instead of orbiting",
+            bool(lit) and lit[0]["indet"] is False and 60 <= lit[0]["arc"] <= 70, str(lit))
+    r.check("count: its line says the count",
+            [f["fact"] for f in b.get("facts") or [] if f["name"] == "backup"] == ["6 of 17"],
+            str(b.get("facts")))
+
+
+def assert_bandup(m, r):
+    run, b = _run(m), _band(m)
+    assert_band_walk(m, r, run, 3, "go live")
+    r.check("up: the head says the box it is at", b.get("station") == "nixci", repr(b.get("station")))
+    r.check("up: past the span, nothing is said of when the services are back",
+            b.get("spans") == ["services off", "the other three"], str(b.get("spans")))
+    t = m["verdictText"]
+    r.check("up: with the services back the reds alarm again",
+            m["verdictBad"] is True and "expected" not in t, t)
+    rows = [t for t in (m.get("nodes") or {}).get("att") or [] if t.startswith("feeds")]
+    r.check("up: every note of the feeds has its row", len(rows) == 13, str(len(rows)))
+    r.check("up: and none says expected", not any("expected" in t for t in rows), str(rows[:2]))
+
+
+def assert_bandblind(m, r):
+    """The hub's box rebooting, seen: the calm line, nothing alarming yet."""
     b = _band(m)
-    r.check("blind: the band stays open with the hub gone", b.get("away") is True, repr(b))
-    r.check("blind: it says why", "msa2 rebooting" in b.get("blind", ""), repr(b.get("blind")))
+    r.check("blind: the band stays open with the hub gone", b.get("away") is True, repr(b.get("away")))
+    r.check("blind: it says why, in the station's own words",
+            re.fullmatch(r"the msa2 reboot — the wall is blind until it is back · \d+s", b.get("blind", ""))
+            is not None, repr(b.get("blind")))
     r.check("blind: it is not alarming yet", b.get("overdue") is False, repr(b.get("overdue")))
-    r.check("blind: the deepest station is lit", _lit(m) == ["REBOOT"], str(_lit(m)))
+    r.check("blind: the station that takes the hub is the one lit", _lit(m) == ["msa2"], str(_lit(m)))
 
 
-def assert_press_overdue(m, r):
-    """msa2 rebooting and never back: past the bound the same line reads as broken."""
+def assert_bandoverdue(m, r):
+    """The same, and it never comes back: past the bound the line reads as broken."""
     b = _band(m)
-    r.check("overdue: past the bound the band alarms by itself", b.get("overdue") is True, repr(b))
-    r.check("overdue: it says msa2 has not returned", "has not returned" in b.get("blind", ""),
+    r.check("overdue: past the bound the band alarms by itself", b.get("overdue") is True, repr(b.get("overdue")))
+    r.check("overdue: it says the box has not come back, and what was expected",
+            re.fullmatch(r"msa2 has not come back in \d+m — expected ~5m", b.get("blind", "")) is not None,
             repr(b.get("blind")))
     r.check("overdue: the page's own banner says the hub is gone",
             (m.get("nodes") or {}).get("offline") is True, repr((m.get("nodes") or {}).get("offline")))
 
 
-def assert_press_quiet(m, r):
-    """No word at a station nobody announced: said, and calm."""
+def assert_bandquiet(m, r):
+    """No word at a station that announced nothing: said, and calm."""
     b = _band(m)
-    r.check("quiet: the band's own age read speaks", b.get("away") is True, repr(b))
-    r.check("quiet: it says how long", "no word from msa2" in b.get("blind", ""), repr(b.get("blind")))
+    r.check("quiet: the band's own age read speaks", b.get("away") is True, repr(b.get("away")))
+    r.check("quiet: it says how long, and that this is the run as it last stood",
+            re.fullmatch(r"no word from msa2 for \d+s — this is the run as it last stood", b.get("blind", ""))
+            is not None, repr(b.get("blind")))
     r.check("quiet: it is not alarming yet", b.get("overdue") is False, repr(b.get("overdue")))
 
 
-def assert_press_quiet_over(m, r):
+def assert_bandquietover(m, r):
     """The same past the bound, with no latch ever armed."""
     b = _band(m)
-    r.check("quiet over: past the bound the band alarms by itself", b.get("overdue") is True, repr(b))
-    r.check("quiet over: it names the station it stopped at", "5.4-backup-all" in b.get("blind", ""),
-            repr(b.get("blind")))
+    r.check("quiet over: past the bound the band alarms by itself", b.get("overdue") is True,
+            repr(b.get("overdue")))
+    r.check("quiet over: it names the station it stopped at",
+            re.fullmatch(r"no word from msa2 for \d+m, last at backup — no press explains this",
+                         b.get("blind", "")) is not None, repr(b.get("blind")))
 
 
-def assert_press_held(m, r):
-    """The band's three minutes after a green verdict: the run's end, with nothing lit."""
-    n, b = m.get("nodes") or {}, _band(m)
-    r.check("held: the band stays open after its verdict", n.get("bandHidden") is False,
-            repr(n.get("bandHidden")))
-    r.check("held: the header says the verdict", b.get("station") == "6-done · green",
-            repr(b.get("station")))
-    r.check("held: nothing is lit", _lit(m) == [], str(_lit(m)))
-    r.check("held: the receipt is cut to its sentence",
-            b.get("now") == "landed, estate green", repr(b.get("now")))
-    r.check("held: nothing is said to come next", "the run is over" in b.get("next", ""),
+def assert_banddone3(m, r):
+    run, b = _run(m), _band(m)
+    assert_band_walk(m, r, run, 3, "go live")
+    r.check("done 3: the head says its product, made", b.get("station") == "live ✓", repr(b.get("station")))
+    r.check("done 3: in the ok hue", b.get("verdict") == "green", repr(b.get("verdict")))
+    _teeth(m, r, ["ok", "ok", "ok"], [_made(m, run, k) for k in ("prepared", "staged", "live")])
+    r.check("done 3: nothing is lit and every station is done",
+            _lit(m) == [] and {c["st"] for c in _lad(m)} == {"ok"}, str({c["st"] for c in _lad(m)}))
+    r.check("done 3: nothing is said to come next", b.get("next") == "nothing — this part is done",
             repr(b.get("next")))
-    # 6-bar is passed without working when no moved service declares a landing bar — the
-    # one station a green run legitimately skips, and the third state is neither done nor lit.
-    skipped = [c["name"] for c in (n.get("ladder") or []) if c["st"] == "skip"]
-    r.check("held: a legitimately skipped station is neither done nor running",
-            skipped == ["bar"], str(skipped))
+    r.check("done 3: an ended part has no span that says when the services are back",
+            b.get("spans") == ["services off", "the other three"], str(b.get("spans")))
 
 
-def assert_press_held_red(m, r):
-    """A red press stays on the glass, red at its own station — it used to fold at once and this
-    cell was never drawn (measured 2026-10-07)."""
-    n, b = m.get("nodes") or {}, _band(m)
-    r.check("held red: the band stays open", n.get("bandHidden") is False, repr(n.get("bandHidden")))
-    r.check("held red: the header says it", b.get("station") == "5.4-backup-all · red",
-            repr(b.get("station")))
-    bad = [c["name"] for c in (n.get("ladder") or []) if c["st"] == "bad"]
-    r.check("held red: its station is the red one", bad == ["backup"], str(bad))
-    r.check("held red: its reason stays whole", "kopia-backup-nextcloud" in b.get("now", ""),
-            repr(b.get("now")))
-    r.check("held red: nothing is said to come next", "stopped here" in b.get("next", ""),
-            repr(b.get("next")))
+def assert_bandother(m, r):
+    r.check("other: the entry took no station of another run's", _run(m).get("acts") is None
+            and (_run(m).get("part"), _run(m).get("outcome")) == (2, "running"), repr(_run(m).get("acts")))
+    assert_band_shut(m, r, "the run in flight has no stations of its own")
+    r.check("other: the chip still says a part is running", m["chip"]["val"] == "part 2 · starting",
+            repr(m["chip"]["val"]))
 
 
-def assert_press_hold_over(m, r):
-    """Past its three minutes the band folds like any lane."""
-    n = m.get("nodes") or {}
-    r.check("hold over: the band is closed", n.get("bandHidden") is True, repr(n.get("bandHidden")))
-
-
-def assert_press_mark(m, r):
-    """An interloper says what it is: the dot's meaning on the band's note line."""
-    b = _band(m)
-    r.check("mark: the note line shows", b.get("noteShown") is True, repr(b))
-    r.check("mark: it names the note, the station and the words",
-            all(w in b.get("note", "") for w in ("ntfy-miss", "5.4-backup-all", "URLError")),
-            repr(b.get("note")))
-
-
-def assert_press_no_mark(m, r):
-    """A run with no interloper has no note line."""
-    r.check("no mark: the note line stays hidden", _band(m).get("noteShown") is False, repr(_band(m)))
-
-
-def assert_press_faults(m, r):
-    """While the press has the services off, the feeds' reds are one calm row by source."""
-    rows = [t for t in (m.get("nodes") or {}).get("att") or [] if t.startswith("feeds")]
-    r.check("faults: the feeds' notes are one row", len(rows) == 1, str(rows))
-    r.check("faults: it says they are expected", bool(rows) and "expected" in rows[0], str(rows))
-    r.check("faults: it counts them by source",
-            bool(rows) and "recordings 9" in rows[0] and "ci 3" in rows[0], str(rows))
-
-
-def assert_press_faults_up(m, r):
-    """With the services back the same notes are faults again, row by row."""
-    rows = [t for t in (m.get("nodes") or {}).get("att") or [] if t.startswith("feeds")]
-    r.check("faults up: every note has its row", len(rows) == 13, str(len(rows)))
-    r.check("faults up: and none says expected", not any("expected" in t for t in rows), str(rows[:2]))
+BAND_PLAN = {
+    "bandpart1": assert_bandpart1,
+    "bandshort": assert_bandshort,
+    "banddone1": assert_banddone1,
+    "banddone1short": lambda m, r: assert_band_shut(m, r, "part 1 ended prepared after seconds: it was never load"),
+    "bandfailed": assert_bandfailed,
+    "bandfailedover": lambda m, r: assert_band_shut(m, r, "a failed part 1 is past its three minutes"),
+    "bandpart2": assert_bandpart2,
+    "bandhalf": assert_bandhalf,
+    "bandpart3": assert_bandpart3,
+    "bandnoback": assert_bandnoback,
+    "bandlate": assert_bandlate,
+    "bandcount": assert_bandcount,
+    "bandup": assert_bandup,
+    "bandblind": assert_bandblind,
+    "bandoverdue": assert_bandoverdue,
+    "bandquiet": assert_bandquiet,
+    "bandquietover": assert_bandquietover,
+    "bandheld": assert_bandheld,
+    "bandheldrun": assert_bandheldrun,
+    "bandcrashed": assert_bandcrashed,
+    "banddied": assert_banddied,
+    "banddone3": assert_banddone3,
+    "banddone3over": lambda m, r: assert_band_shut(m, r, "part 3 is past its three minutes"),
+    "bandother": assert_bandother,
+}
 
 
 def assert_armed(m, r):
@@ -2897,28 +3209,14 @@ def assert_gpuhot(m, r):
 
 # How long a scenario's page runs before it is measured, in virtual milliseconds. The blind window
 # is about what time does to the band: one poll, then the hub gone, past the wall's bound.
-WAIT_MS = {"pressblind": 8000, "pressquiet": 8000,
-           "pressoverdue": 625000, "pressquietover": 625000}
+WAIT_MS = {"bandblind": 8000, "bandquiet": 8000,
+           "bandoverdue": 625000, "bandquietover": 625000}
 
 PLAN = {
     "live": (None, False),
     "idle": (None, False),
     "gate": (None, False),
-    "press": (lambda m, r: (assert_valley(m, r), assert_press_no_mark(m, r)), False),
-    "pressstale": (assert_no_phantom_press, False),
-    "presscount": (assert_press_counts, False),
-    "pressbar": (assert_press_bar, False),
-    "pressoff": (assert_press_off_ladder, False),
-    "pressblind": (assert_press_blind, False),
-    "pressoverdue": (assert_press_overdue, False),
-    "pressquiet": (assert_press_quiet, False),
-    "pressquietover": (assert_press_quiet_over, False),
-    "presshold": (assert_press_held, False),
-    "pressholdred": (assert_press_held_red, False),
-    "pressholdover": (assert_press_hold_over, False),
-    "pressmark": (assert_press_mark, False),
-    "pressfaults": (assert_press_faults, False),
-    "pressfaultsup": (assert_press_faults_up, False),
+    **{name: (check, False) for name, check in BAND_PLAN.items()},
     "storm": (assert_storm, False),
     "recording": (assert_parked, False),
     "jobs": (assert_jobs, False),
@@ -3304,7 +3602,9 @@ def measure_scenario(name, fixtures_dir, chromium, want_tap=False, motion=False)
             query.append(f"wait={wait}")
         url = f"http://127.0.0.1:{port}/_check.html" + ("?" + "&".join(query) if query else "")
         budget = wait + 4000 if wait else MENU_BUDGET_MS.get(want_tap)
-        m = render(chromium, url, motion=motion, tz=MENU_TZ if want_tap in MENU_ASSERT else None,
+        # The band's scenes too: its teeth, a hold's `since` and the span's `back ~` are times.
+        far = want_tap in MENU_ASSERT or name.startswith("band")
+        m = render(chromium, url, motion=motion, tz=MENU_TZ if far else None,
                    **({"budget_ms": budget} if budget else {}))
         # What the page asked the hub to start, as the harness logged it: the page's own word
         # that it "asked" is not the evidence.
@@ -3337,9 +3637,9 @@ def run_scenario(name, fixtures_dir, chromium, want_tap) -> int:
 # The motion pass, and it is ONE render for the whole suite. Motion is a property of
 # the stylesheet, not of a scenario's data — the same rules arm on every page — so
 # sweeping every scenario without the reduced-motion flag would buy nothing and
-# double the suite's wall clock. `press` is the scenario chosen because it puts the
-# most objects on screen at once: a ladder and the work lanes.
-MOTION_SCENARIO = "press"
+# double the suite's wall clock. `bandpart3` is the scenario chosen because it puts the
+# most objects on screen at once: the band's walk of ten stations and the work lanes.
+MOTION_SCENARIO = "bandpart3"
 
 
 def run_motion(fixtures_dir, chromium) -> int:
@@ -3412,7 +3712,7 @@ def dom_of(name, fixtures_dir, chromium, motion=False) -> str:
 # after that morning's deploy). Naming the tile would have fixed the instance; this
 # names the symptom, so the next component to make the same mistake reds instead of
 # shipping.
-NAN_SCENARIOS = ("live", "gc")
+NAN_SCENARIOS = ("live", "gc", "bandpart3", "bandheld")
 
 
 def run_no_nan(fixtures_dir, chromium) -> int:

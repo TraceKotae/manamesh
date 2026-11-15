@@ -51,8 +51,6 @@ from zoneinfo import ZoneInfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SITE = os.path.join(HERE, "..", "site")
-# The press's own source: its LADDER and walk_acts are what every press fixture is drawn from.
-PRESS_PY = os.path.join(HERE, "..", "..", "..", "hosts", "msa2", "update-press", "update-press.py")
 NGINX_CONF = os.path.join(HERE, "..", "container.nix")
 ROUTES = ("host", "omada", "estate", "agenda", "board")
 # /api/board/closed is a SECOND route on the board feed (the chronicle the reader
@@ -702,39 +700,6 @@ def cam_record(kind: bytes, data: bytes, clock: int = 0) -> bytes:
     its length, the camera's clock, then its bytes."""
     return struct.pack("!cII", kind, len(data), clock) + data
 
-def scenario_pressclose(fx):
-    """The press band CLOSING — the transition, not either end of it
-    ([[hub-area-despawn-reenqueue]]).
-
-    Watched on the wall 2026-08-28 during a no-op press: *"the window despawned —
-    popped back into existence — despawned again."* `setArea` cleared `areaWanted`
-    when the gesture STARTED, so for the length of the fold the guard fell back to
-    reading `.hidden` — which `areaNow` adds as the LAST beat of a close. It saw
-    "still shown, want hidden", disagreed, and re-enqueued the close on every render;
-    each re-entry cancels the in-flight exit animations, snapping the content back to
-    full opacity before folding again. Opening never showed it, because `.hidden`
-    comes off synchronously there.
-
-    ⚠ A still cannot catch this and neither can either endpoint: the busy payload
-    draws a healthy band and the green one draws none. Only the CHANGE is wrong, so
-    this rides the `_host2` mechanism the landing scenario uses — poll 1 is a run in
-    flight, poll 3 onwards is the same run finished green, which is exactly the pair
-    the live sampler captured off a real press.
-    """
-    host = fx["host"]
-    busy = copy.deepcopy(host)
-    busy["update_press"] = press_record("0-preflight", started_ago=20)
-    done = copy.deepcopy(host)
-    done["update_press"] = press_record("2-resolve", verdict="green", started_ago=20,
-                                        ended=_now() - 3600)
-    fx["host"] = busy
-    fx["_host2"] = done
-    fx["_flip_after"] = 2
-    _pull_timer(fx["host"])
-    _pull_timer(fx["_host2"])
-    return fx
-
-
 def scenario_bots(fx):
     """obsidianai's bots ([[obsidianai-wall-card]]): differing stage walks —
     a voice message mid-transcription (reply waiting), a voice reply being
@@ -1010,20 +975,6 @@ def scenario_stormnamed(fx):
     """One group down entirely, and small enough to name: at three metres a red tooth is not
     identifiable, so few enough rows are named — a whole group of them included."""
     return _one_group_down(fx, 2, NAME_DOWN_UPTO)
-
-
-def _age_press(fx, days):
-    """Move the last update run back N days, green, with no unit active — so the
-    tile's ageing is what is under test rather than a verdict or a live run."""
-    when = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - days * 86400))
-    host = fx["host"]
-    host["update_press"] = {"started": when, "updated": when, "point": None,
-                            "points": (host.get("update_press") or {}).get("points"),
-                            "verdict": "green", "detail": "", "mr": None}
-    units = host.setdefault("units", {})
-    units["update_press"] = "inactive"
-    units["update_press_resume"] = "inactive"
-    return fx
 
 
 def scenario_updatestale(fx):
@@ -1840,73 +1791,6 @@ def _reel_beat() -> int:
     return int((time.time() - _REEL_T0) / REEL_BEAT_S)
 
 
-# What each station says in a fixture. The stations are not listed here: the press's LADDER is
-# read by path, so a station added there is a station in every scene.
-REEL_DETAIL = {
-    "0-preflight": "checking kopia + forge",
-    "2-resolve": "resolving every repo",
-    "3-gate": "manamesh running",
-    "4-merge": "landed 29c95495, deploy advanced",
-    "4-staged": "waiting for kopia on 29c95495",
-    "4-siblings": "nixci merged",
-    "4-note": "the press's note went to nixci at 22:14:02Z — the ladder waits until 22:30:02Z",
-    "4-mesh": "NetBird's management answered (HTTP 401) — the ladder starts",
-    "5.2-stop-pods": "stopping 26 service units",
-    "5.3-ntfy-backup": "ntfy backed up",
-    "5.4-backup-all": "starting kopia-backup-nextcloud (6/10, 20-s stagger)",
-    "5.6-nas": "nas rebooting",
-    "5.7-kopia": "kopia rebooting",
-    "5.8-reboot": "msa2 rebooting",
-    "6-finalize": "finalizing",
-    "6-pods": "the pods coming back",
-    "6-bar": "pods up — waiting for a green since msa2 booted",
-    "6-gatus": "waiting for green",
-    "6-boxes": "nixci: reboot -> watch it return",
-    "6-done": "done",
-}
-PRESS_MR = "https://forge.manamesh.org/architecture/manamesh/-/merge_requests/379"
-_press = None
-
-
-def press_module():
-    """update-press.py by path, on first use and never at import: `check.py --static` runs in a
-    sandbox that holds app/hub alone."""
-    global _press
-    if _press is None:
-        spec = importlib.util.spec_from_file_location("update_press", PRESS_PY)
-        _press = importlib.util.module_from_spec(spec)
-        sys.dont_write_bytecode = True
-        spec.loader.exec_module(_press)
-    return _press
-
-
-def press_ladder():
-    return [(a["id"], REEL_DETAIL.get(a["id"], a["say"])) for a in press_module().LADDER]
-
-
-def press_record(point, verdict=None, started_ago=26 * 60, ended=None, k=None, n=None):
-    """A press's record as its run writes it, standing at `point`: the walk through the press's
-    own walk_acts, so a fixture cannot draw a state the run could not. 6-bar is passed as the run
-    passes it when no moved service declares a landing bar, unless the run stands at it."""
-    press = press_module()
-    stamp = _iso(_now())
-    walk = [dict(a, st="wait") for a in press.LADDER]
-    points = {}
-    for sid, detail in press_ladder():
-        skip = sid == "6-bar" and point != "6-bar"
-        walk = press.walk_acts(walk, sid, stamp, skip=skip)
-        points[sid] = detail
-        if sid == point:
-            break
-    if k is not None:
-        walk = press.walk_acts(walk, point, stamp, k=k, n=n)
-    if verdict:
-        walk = press.walk_acts(walk, point, stamp, verdict=verdict)
-    return {"started": _iso(_now() - started_ago), "updated": stamp, "point": point,
-            "points": points, "verdict": verdict, "detail": points[point], "mr": PRESS_MR,
-            "acts": walk, "ended": ended}
-
-
 REEL_IDLE = 6                # beats with NO press: the band folds away and back
 
 
@@ -1920,18 +1804,14 @@ def _reel_host(host, beat):
     host["collected_at"] = stamp
     host["heavy_at"] = stamp
 
-    ladder = press_ladder()
-    i = beat % (len(ladder) + REEL_IDLE)
-    units = host.setdefault("units", {})
-    if i >= len(ladder):
-        # The quiet tail of the lap: a finished run is not a running one, so the
-        # whole band has to go away — which is the fold this exists to exercise.
-        units["update_press"] = "inactive"
-        host["update_press"] = press_record(ladder[-1][0], verdict="green",
-                                            ended=_now() - 3600)
-    else:
-        units["update_press"] = "active"
-        host["update_press"] = press_record(ladder[i][0], started_ago=(i + 1) * 140)
+    # A part 3 walks its stations, one a beat. The quiet tail of the lap is the same part
+    # ended and long past its three minutes: a finished run is not a running one, so the
+    # whole band has to go away — which is the fold this exists to exercise.
+    stations = [row[0] for row in PART3_TOOK]
+    i = beat % (len(stations) + REEL_IDLE)
+    host["press"] = (_part3_done(3600) if i >= len(stations)
+                     else _part3_scene({"host": {}}, stations[i], here_s=REEL_BEAT_S,
+                                       doing="working")["host"]["press"])
 
     # ── the forge gate, landing its jobs one by one, then deploying, then quiet ──
     #
@@ -2029,177 +1909,12 @@ def _reel_omada(omada, beat):
     return omada
 
 
-def scenario_press(fx):
-    """The press mid-wave — the VALLEY at its floor.
-
-    The ladder is the panel's headline shape and until this existed no static
-    scenario could show it: `reel` walks past it on a wall clock, which is exactly
-    the wrong thing to hang an assertion on (18 beats of 24 have a band, so a gate
-    keyed on `reel` would pass three runs in four). This pins the run at 5.6-nas —
-    services down, so the rail sits on the flat floor, and 5.8-reboot still ahead at
-    the valley's deepest step. All three levels on one screen; the skipped state is
-    `presshold`'s, where a green run passes 6-bar.
-    """
-    host = fx.get("host") or {}
-    host.setdefault("units", {})["update_press"] = "active"
-    host["update_press"] = press_record("5.6-nas")
-    fx["host"] = host
-    return fx
-
-
-def scenario_presscount(fx):
-    """A station that counts: the run at 5.4 with 6 of 15 backups finished, so its node fills
-    instead of orbiting."""
-    host = fx.get("host") or {}
-    host.setdefault("units", {})["update_press"] = "active"
-    host["update_press"] = press_record("5.4-backup-all", k=6, n=15)
-    fx["host"] = host
-    return fx
-
-
-def scenario_pressbar(fx):
-    """The landing bar's wait ([[press-band-hidden-at-landing-bar]]): the band stays up at 6-bar,
-    the station the wall's old copy of the list did not have."""
-    host = fx.get("host") or {}
-    host.setdefault("units", {})["update_press"] = "active"
-    host["update_press"] = press_record("6-bar")
-    fx["host"] = host
-    return fx
-
-
-def _press_scene(fx, rec, degraded=None):
-    host = fx.get("host") or {}
-    host.setdefault("units", {})["update_press"] = "active" if rec["verdict"] is None else "inactive"
-    host["update_press"] = rec
-    if degraded is not None:
-        host["degraded"] = degraded
-    fx["host"] = host
-    return fx
-
-
-def scenario_presshold(fx):
-    """The band's three minutes after a green verdict: 6-done with its whole receipt as the run
-    writes it, one minute old, nothing after it."""
-    rec = press_record("6-done", verdict="green", ended=_now() - 60)
-    rec["detail"] = ("landed, estate green. gitlab: msa2 19.4.3 → 19.5.1. "
-                     "recipes: sidecar current (0.81.2); nginx current (1.31.8-alpine). "
-                     "siblings: nixci merged 7e96c1f9")
-    return _press_scene(fx, rec)
-
-
-def scenario_pressholdred(fx):
-    """A red press on the glass: red at its station, one minute old, the reason whole."""
-    rec = press_record("5.4-backup-all", verdict="red", ended=_now() - 60)
-    rec["detail"] = "backup FAILED: kopia-backup-nextcloud.service — journalctl -u <unit>; run stopped"
-    return _press_scene(fx, rec)
-
-
-def scenario_pressholdover(fx):
-    """Past the three minutes: the same green run, folded."""
-    return _press_scene(fx, press_record("6-done", verdict="green", ended=_now() - 200))
-
-
-def scenario_pressmark(fx):
-    """An interloper, written straight into `points`: it marks the station it happened at."""
-    rec = press_record("5.4-backup-all")
-    rec["points"]["ntfy-miss"] = "URLError: <urlopen error [Errno -2] Name or service not known>"
-    return _press_scene(fx, rec)
-
-
-# What the feeds said at 5.4 on 2026-08-30, the ladder's own doing ([[hub-press-optics]]).
-PRESS_FAULTS = ([f"recordings: {c} {w} unreadable: HTTP 502"
-                 for c in ("avernus", "pirates", "party") for w in ("pipelines", "pending", "failed")]
-                + ["kestra: unreadable: connection refused"]
-                + [f"ci: gitlab {p}: HTTP 502" for p in ("edgewalk", "manamesh-vault", "obsidianbuddy")])
-
-
-def scenario_pressfaults(fx):
-    """The feeds' reds while the press has the services off: one calm row, by source."""
-    return _press_scene(fx, press_record("5.4-backup-all"), degraded=PRESS_FAULTS)
-
-
-def scenario_pressfaultsup(fx):
-    """The same notes at 6-gatus, the services back: faults again, row by row."""
-    return _press_scene(fx, press_record("6-gatus"), degraded=PRESS_FAULTS)
-
-
-def scenario_pressoff(fx):
-    """A point the run's walk does not list: the walk stays where the run stood and the header
-    names the point. This is the class [[press-band-hidden-at-landing-bar]] was one case of."""
-    host = fx.get("host") or {}
-    host.setdefault("units", {})["update_press"] = "active"
-    rec = press_record("6-pods")
-    rec.update(point="6-something-new", detail="a station nobody told the ladder about")
-    rec["points"]["6-something-new"] = rec["detail"]
-    host["update_press"] = rec
-    fx["host"] = host
-    return fx
-
-
-def _press_goes_dark(fx, point, stale_s):
-    """The run at `point`, then the hub gone: one answer, then 502s on every route. The one answer
-    is `stale_s` old already, so the page has passed its own age limits by the time it reads."""
-    host = fx.get("host") or {}
-    host.setdefault("units", {})["update_press"] = "active"
-    host["update_press"] = press_record(point)
-    host["collected_at"] = _iso(_now() - stale_s)
-    fx["host"] = host
-    fx["_dark_after"] = 1
-    return fx
-
-
-def scenario_pressblind(fx):
-    """msa2 rebooting, seen: the latch armed from the station, the hub gone, the calm line."""
-    return _press_goes_dark(fx, "5.8-reboot", 25)
-
-
-def scenario_pressoverdue(fx):
-    """msa2 rebooting, and it never comes back: past the bound the line turns to alarm by itself.
-    check.py runs this one on eleven minutes of virtual time."""
-    return _press_goes_dark(fx, "5.8-reboot", 25)
-
-
-def scenario_pressquiet(fx):
-    """The hub gone at a station nobody announced: the age read says so, calmly at first."""
-    return _press_goes_dark(fx, "5.4-backup-all", 40)
-
-
-def scenario_pressquietover(fx):
-    """The same past the bound: no word for eleven minutes reads as broken with no latch armed."""
-    return _press_goes_dark(fx, "5.4-backup-all", 40)
-
-
-def scenario_pressstale(fx):
-    """The phantom press ([[hub-press-band-phantom]]) — the exact shape of the bug.
-
-    A run that FINISHED two days ago (verdict green, parked at 6-done, which is the
-    state file's resting shape — it is not generation-scoped and outlives the run by
-    design) plus `manamesh-update-resume` momentarily `active`, which is what every
-    deploy converge does to it: the unit is `wantedBy multi-user.target` and oneshot,
-    so a `switch-to-configuration` starts it and it no-ops in under a second.
-
-    On 2026-08-24 that pair opened the whole press band on the wall, at the ladder's
-    LAST station, and folded it away a tick later. Nothing here may open: no band, and
-    the update tile reads its AGE, not `running`. Both are existence questions, which
-    is the only kind a DOM dump answers honestly.
-    """
-    host = fx.get("host") or {}
-    done = _now() - 2 * 86400
-    host.setdefault("units", {})["update_press"] = "inactive"
-    host["units"]["update_press_resume"] = "active"
-    rec = press_record("6-done", verdict="green", started_ago=2 * 86400 + 28 * 60, ended=done)
-    rec.update(updated=_iso(done), detail="estate green — run complete", mr=None)
-    host["update_press"] = rec
-    fx["host"] = host
-    return fx
-
-
 def scenario_reel(fx):
     """A LAP of the estate, five seconds per beat — the only scenario that moves.
 
-    A whole press run walks the ladder (skips included), the forge gate fills and
-    empties, lanes arrive and leave, the vitals breathe, and once a lap the press
-    band folds away entirely. Everything a transition can be judged against.
+    A part 3 of the press walks its stations, the forge gate fills and empties, lanes
+    arrive and leave, the vitals breathe, and once a lap the press band folds away
+    entirely. Everything a transition can be judged against.
     """
     fx["_reel"] = {"host": _reel_host, "omada": _reel_omada,
                    "estate": _reel_estate}
@@ -2449,7 +2164,7 @@ def _press_run(ago_s, outcome, took_s=26, why=()):
 
 
 def press_entry(newest, finished=None, prepared=None, running=False, walk=None,
-                live_days=2, live_run=None, stands=None):
+                live_days=2, live_run=None, stands=None, later=None):
     """The press's entry for a state folder like this one — composed by the press's own feed.py,
     with the press's lock held here when a part is to be running. `newest` None is a state
     folder with no status in it, which the entry says as unread.
@@ -2457,7 +2172,10 @@ def press_entry(newest, finished=None, prepared=None, running=False, walk=None,
     `walk` is the newest run's stations, as walk.py made and moved them. Where the press stands
     is `stands`, the body of stands.json: left out, it is what msa2 has today — the estate last
     went live `live_days` ago, by the update `live_run`, which is None for the one time the old
-    press's last run gave it; False is a state folder with no such file at all."""
+    press's last run gave it; False is a state folder with no such file at all.
+
+    `later` is a status per later part, {2: …, 3: …}, each as that part will write its own
+    once it is built (`_later`): left out, no later part has ever run."""
     feed = press_feed_module()
     if finished is None and newest is not None and newest["outcome"] != "running":
         finished = newest
@@ -2472,6 +2190,9 @@ def press_entry(newest, finished=None, prepared=None, running=False, walk=None,
                 status["walk"] = {"run": newest["id"], "point": press_walk_module().point(walk),
                                   "acts": walk}
             with open(feed.status_path(state), "w") as fh:
+                json.dump(status, fh)
+        for part, status in (later or {}).items():
+            with open(feed.status_path(state, part), "w") as fh:
                 json.dump(status, fh)
         if stands is not False:
             with open(feed.stands_path(state), "w") as fh:
@@ -2488,10 +2209,7 @@ def press_entry(newest, finished=None, prepared=None, running=False, walk=None,
 
 
 def _press_tile(fx, entry):
-    """A scene of the rebuilt press: its entry on the host feed, or none at all, and the old
-    press's record quiet beside it, so the old band — which still reads that record until it
-    is built again — draws nothing."""
-    fx = _age_press(fx, 2)
+    """A scene of the rebuilt press: its entry on the host feed, or none at all."""
     if entry is None:
         fx["host"].pop("press", None)
     else:
@@ -2661,19 +2379,452 @@ CHIP = {"chiprest": scenario_chiprest, "chipuptodate": scenario_chipuptodate,
         "updateseed": scenario_updateseed}
 
 
-SCENARIOS = {**CHIP, "live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
+# ── the band: one part's walk ([[pi-consolidation]] #37) ───────────────────────────────────────
+# Every scene's walk is made and moved by the press's own walk.py, and its entry composed by the
+# press's own feed.py from a state folder the scene leaves — as the chip's and the menu's are.
+# Parts 2 and 3 are not built: what each will leave there, a status of part 1's shape and the
+# run a hold carries, is written here in the shape feed.py reads. The words in them — what a
+# station did, a part's headline and its sentence, `held` for a run that left a hold — are
+# the stills' (2026-11-15), and each part's own to choose when it is built.
+
+# What the feeds said at the old press's backup station on 2026-08-30, its own doing
+# ([[hub-press-optics]]): thirteen notes, nine for recordings alone.
+PRESS_FAULTS = ([f"recordings: {c} {w} unreadable: HTTP 502"
+                 for c in ("avernus", "pirates", "party") for w in ("pipelines", "pending", "failed")]
+                + ["kestra: unreadable: connection refused"]
+                + [f"ci: gitlab {p}: HTTP 502" for p in ("edgewalk", "manamesh-vault", "obsidianbuddy")])
+
+
+class _Walk:
+    """A walk of one part in the making, every move made by walk.py's own movers. The cursor
+    is a moment on the run's clock: a station that is done moves it on by what the station
+    took, so stations follow one another unless a scene says where one began (`at`)."""
+
+    def __init__(self, part, began_ago):
+        self.walk = press_walk_module()
+        self.acts = self.walk.stations(part, PRESS_BOXES)
+        self.at = _now() - began_ago
+
+    def _moved(self, took, at):
+        if at is None:
+            self.at += took
+        return self
+
+    def done(self, sid, took, did=None, at=None):
+        began = self.at if at is None else at
+        self.acts = self.walk.end(self.walk.begin(self.acts, sid, began), sid, began + took, did=did)
+        return self._moved(took, at)
+
+    def bad(self, sid, took, failed, at=None):
+        began = self.at if at is None else at
+        self.acts = self.walk.fail(self.walk.begin(self.acts, sid, began), sid, began + took, failed)
+        return self._moved(took, at)
+
+    def on(self, sid, doing=None, k=None, n=None, at=None):
+        self.acts = self.walk.begin(self.acts, sid, self.at if at is None else at, doing=doing, n=n)
+        if k is not None:
+            self.acts = self.walk.count(self.acts, sid, k)
+        return self
+
+    def skip(self, sid):
+        self.acts = self.walk.skip(self.acts, sid)
+        return self
+
+    def usual(self, took):
+        """Each named station's usual length, the press's own way: the median of three earlier
+        walks in which it ended well. A station not named has none."""
+        earlier = [dict(act, st="done", took_s=took[act["id"]]) for act in self.acts
+                   if act["id"] in took]
+        self.acts = self.walk.usual(self.acts, [earlier] * 3)
+        return self
+
+
+def _later_run(ago_s, outcome, took_s=0, prepared=None, staged=None, live=None):
+    """A later part's run as its status will name it: the update it carries beside."""
+    return dict(_press_run(ago_s, outcome, took_s=took_s),
+                update={"prepared": prepared, "staged": staged, "live": live})
+
+
+def _later(run, acts, headline=None, detail=None):
+    """A later part's status, as it will write it once it is built: part 1's shape, its walk
+    under the run's own name, and the part's own words beside the stations."""
+    walk = {"run": run["id"], "point": press_walk_module().point(acts), "acts": acts}
+    walk.update({key: value for key, value in (("headline", headline), ("detail", detail)) if value})
+    return {"schema": press_feed_module().STATUS_SCHEMA, "written": _iso(_now()), "newest": run,
+            "finished": None if run["outcome"] == "running" else run, "prepared": None,
+            "process": None, "walk": walk}
+
+
+def _live_before(days=3):
+    """When the estate last went live, by an update of the rebuilt press."""
+    return {"at": _iso(_now() - days * 86400), "run": "20261112T064500Z"}
+
+
+def scenario_bandpart1(fx):
+    """Part 1 in flight and long enough to be load: seven minutes in, building kopia's system,
+    which usually takes five. The band draws its walk."""
+    walk = (_Walk(1, 428).done("repos", 9, did="4 of 4").done("build-nas", 182)
+            .on("build-kopia", doing="building").usual({"build-kopia": 300}))
+    yesterday = _press_run(86400, "prepared")
+    return _press_tile(fx, press_entry(_press_run(428, "running"), finished=yesterday,
+                                       prepared=yesterday, running=True, walk=walk.acts))
+
+
+def _part1_ended(ended_ago, long=False):
+    """A run of part 1 that ended prepared: in twenty-five seconds, as one does today, or in
+    some eleven minutes, as one will once it downloads and builds."""
+    took = ((9, 182, 160, 120, 90, 60, 45, 30) if long else (2, 4, 2, 1, 0, 0, 0, 16))
+    total = sum(took)
+    walk = _Walk(1, ended_ago + total).done("repos", took[0], did="4 of 4")
+    for box, secs in zip(PRESS_BOXES, took[1:7]):
+        walk.done("build-" + box["name"], secs)
+    walk.done("views", took[7], did="5 of 5")
+    run = _press_run(ended_ago + total, "prepared", took_s=total)
+    return press_entry(run, prepared=run, walk=walk.acts)
+
+
+def scenario_banddone1(fx):
+    """Part 1 ended prepared a minute ago after a long run: its three minutes on the band."""
+    return _press_tile(fx, _part1_ended(60, long=True))
+
+
+def scenario_banddone1short(fx):
+    """Part 1 ended prepared a minute ago after twenty-five seconds — every morning's run today.
+    It was never load and the band stays shut: the chip says what is prepared."""
+    return _press_tile(fx, _part1_ended(60))
+
+
+def _part1_failed(ended_ago):
+    """A run of part 1 that did not end prepared, twenty-six seconds long: wallbee's repo was
+    not read, so its system was passed over and the run made nothing."""
+    walk = (_Walk(1, ended_ago + 26).bad("repos", 3, "1 of 4 unread: wallbee")
+            .done("build-nas", 4).done("build-kopia", 2).done("build-msa2", 1)
+            .done("build-nixci", 1).skip("build-wallbee").done("build-forgebee", 1)
+            .done("views", 14, did="4 of 4"))
+    failed = _press_run(ended_ago + 26, "not prepared",
+                        why=["wallbee: its repo was not read — HTTP 401"])
+    return press_entry(failed, prepared=_press_run(86400, "prepared"), walk=walk.acts)
+
+
+def scenario_bandfailed(fx):
+    """Part 1 did not end prepared, a minute ago: red on the band for its three minutes,
+    however short the run was."""
+    return _press_tile(fx, _part1_failed(60))
+
+
+def scenario_bandfailedover(fx):
+    """The same past its three minutes: the band has folded, and the chip and part 1's own
+    row say the rest."""
+    return _press_tile(fx, _part1_failed(200))
+
+
+def _part2_walk(began_ago, boxes):
+    """Part 2 past its merge, every box staging from the same moment: `boxes` is what became
+    of each — (state, seconds or what it is doing)."""
+    walk = (_Walk(2, began_ago).done("take", 4, did="main had not moved")
+            .done("gates", 372, did="4 of 4").done("merge", 21, did="main closed"))
+    together = walk.at
+    for name, (state, how) in boxes.items():
+        if state == "done":
+            walk.done("stage-" + name, how, at=together)
+        elif state == "bad":
+            walk.bad("stage-" + name, how, "did not stage", at=together)
+        else:
+            walk.on("stage-" + name, doing=how, at=together)
+    return walk.usual({"stage-msa2": 330, "stage-wallbee": 420, "stage-forgebee": 380})
+
+
+def scenario_bandpart2(fx):
+    """Part 2 in flight: merged, main closed, and the six boxes staging side by side — three
+    of them done. The headline counts them and each station fills by itself."""
+    morning = _press_run(13 * 3600, "prepared")
+    walk = _part2_walk(668, {"nas": ("done", 58), "kopia": ("done", 64),
+                             "msa2": ("on", "building its glue"), "nixci": ("done", 91),
+                             "wallbee": ("on", "downloading"), "forgebee": ("on", "downloading")})
+    status = _later(_later_run(668, "running", prepared=morning["ended"]), walk.acts,
+                    headline="3 of 6 staged",
+                    detail="msa2, wallbee and forgebee are staging — each takes its packages "
+                           "from msa2 and builds its own glue")
+    return _press_tile(fx, press_entry(morning, prepared=morning, running=True, later={2: status},
+                                       stands={"live": _live_before(), "main": "closed"}))
+
+
+def scenario_bandhalf(fx):
+    """Half staged: part 2 stopped forty-two minutes ago with wallbee not staged. The press is
+    held, and the walk that stopped is the picture of the hold: it stays, red at wallbee, with
+    the command that lifts it."""
+    morning = _press_run(13 * 3600, "prepared")
+    ended_ago = 42 * 60
+    walk = _part2_walk(ended_ago + 700, {"nas": ("done", 58), "kopia": ("done", 64),
+                                         "msa2": ("done", 301), "nixci": ("done", 91),
+                                         "wallbee": ("bad", 303), "forgebee": ("done", 262)})
+    run = _later_run(ended_ago + 700, "held", took_s=700, prepared=morning["ended"])
+    status = _later(run, walk.acts,
+                    detail="wallbee did not stage the update: nas, kopia, msa2, nixci and "
+                           "forgebee have it staged, and main is closed")
+    hold = {"box": "wallbee", "at": run["ended"], "lift": PRESS_LIFT,
+            "why": "wallbee did not stage the update",
+            "run": press_feed_module().run_of(2, status)}
+    return _press_tile(fx, press_entry(morning, prepared=morning, later={2: status},
+                                       stands={"live": _live_before(), "main": "closed",
+                                               "hold": hold}))
+
+
+# Part 3 as the stills drew it: what each station took, what two of them did, and what each
+# usually takes — every number made up, as the stills' were.
+PART3_TOOK = (("stop", 38, "26 units"), ("backup", 291, "17 snapshots"), ("reboot-nas", 112, None),
+              ("reboot-kopia", 121, None), ("reboot-msa2", 214, None), ("green", 96, None),
+              ("reboot-nixci", 88, None), ("reboot-wallbee", 74, None),
+              ("reboot-forgebee", 143, None), ("open", 3, None))
+PART3_USUAL = {"stop": 40, "backup": 300, "reboot-nas": 110, "reboot-kopia": 115,
+               "reboot-msa2": 214, "green": 96, "reboot-nixci": 90, "reboot-wallbee": 75,
+               "reboot-forgebee": 140, "open": 3}
+
+
+def _part3(upto, here_s=48, how="on", ended_ago=0, usual=PART3_USUAL, **said):
+    """Part 3 with every station before `upto` done, and `upto` running for `here_s` seconds
+    (`how` on), gone bad after them (bad) or done as well (done). An ended run's last move
+    was `ended_ago` seconds ago. -> (the walk, how long the run has run or ran)."""
+    before = [row for row in PART3_TOOK if row[0] != upto][:[row[0] for row in PART3_TOOK].index(upto)]
+    total = sum(took for _, took, _ in before) + here_s
+    walk = _Walk(3, ended_ago + total)
+    for sid, took, did in before:
+        walk.done(sid, took, did=did)
+    if how == "on":
+        walk.on(upto, **said)
+    elif how == "bad":
+        walk.bad(upto, here_s, said["failed"])
+    else:
+        walk.done(upto, here_s)
+    return walk.usual(usual), total
+
+
+def _part3_scene(fx, upto, here_s=48, usual=PART3_USUAL, detail=None, degraded=None, down=0,
+                 dark=None, **said):
+    """Part 3 in flight at `upto`: the update prepared yesterday morning and staged yesterday
+    evening, main closed. `degraded` is what hoststats' own notes say, `down` how many of the
+    estate's checks are red, and `dark` — seconds — a hub that answers once, that old already,
+    and is then gone."""
+    yesterday = _press_run(26 * 3600, "prepared")
+    staged_at = _iso(_now() - 14 * 3600)
+    walk, total = _part3(upto, here_s, usual=usual, **said)
+    status = _later(_later_run(total, "running", prepared=yesterday["ended"], staged=staged_at),
+                    walk.acts, detail=detail)
+    stands = {"live": _live_before(), "main": "closed",
+              "staged": {"run": yesterday["id"], "at": staged_at}}
+    fx = _press_tile(fx, press_entry(yesterday, prepared=yesterday, running=True,
+                                     later={3: status}, stands=stands))
+    if degraded is not None:
+        fx["host"]["degraded"] = degraded
+    if down:
+        _redden(fx, down)
+    if dark is not None:
+        fx["host"]["collected_at"] = _iso(_now() - dark)
+        fx["_dark_after"] = 1
+    return fx
+
+
+def scenario_bandpart3(fx):
+    """Part 3 in the span where the services are off: nas is back, kopia is rebooting. Every
+    station that keeps them off has a usual length, so the span says when they are expected
+    back; a dozen checks are red and thirteen feeds unreadable, and both are the press's own
+    doing — the spine's verdict and the attention pane say so."""
+    return _part3_scene(fx, "reboot-kopia", doing="rebooting", degraded=PRESS_FAULTS, down=12,
+                        detail="kopia rebooting — then read back on the system it staged")
+
+
+def scenario_bandnoback(fx):
+    """The same with no usual length for the estate turning green — a station that has not
+    ended well three times yet. Nothing is said of when the services are back."""
+    usual = {sid: took for sid, took in PART3_USUAL.items() if sid != "green"}
+    return _part3_scene(fx, "reboot-kopia", usual=usual, doing="rebooting")
+
+
+def scenario_bandlate(fx):
+    """The same with kopia's reboot at 200 seconds, where it usually takes 115: nothing is left
+    of it, so the time the services are expected back moves with the clock — what is still
+    ahead, from now."""
+    return _part3_scene(fx, "reboot-kopia", here_s=200, doing="rebooting")
+
+
+def scenario_bandcount(fx):
+    """A station that counts: six of seventeen snapshots taken. Its node fills by the count,
+    and its line says the count."""
+    usual = {sid: took for sid, took in PART3_USUAL.items() if sid != "backup"}
+    return _part3_scene(fx, "backup", here_s=103, usual=usual, doing="snapshotting", k=6, n=17)
+
+
+def scenario_bandup(fx):
+    """Part 3 past the span: msa2 is back, the estate has turned green and nixci is rebooting.
+    The same reds and the same unreadable feeds are faults again, row by row."""
+    return _part3_scene(fx, "reboot-nixci", doing="rebooting", degraded=PRESS_FAULTS, down=12)
+
+
+def scenario_bandblind(fx):
+    """msa2 rebooting, seen: the station said it would take the hub, the hub is gone, and the
+    band keeps the calm line. (check.py runs `bandoverdue` on eleven minutes of virtual time:
+    past the bound the same line turns to alarm by itself.)"""
+    return _part3_scene(fx, "reboot-msa2", here_s=20, doing="rebooting", dark=25)
+
+
+def scenario_bandquiet(fx):
+    """The hub gone at a station that announced nothing: the band's own age read says so,
+    calmly at first. (`bandquietover` is the same past the bound.)"""
+    return _part3_scene(fx, "backup", here_s=103, doing="snapshotting", dark=40)
+
+
+def _held_at_kopia(part1=None, part1_walk=None):
+    """The press held: kopia fell back in part 3, forty-two minutes ago. `part1` is part 1's
+    own newest run beside it, with its walk, when a scene has one in flight."""
+    yesterday = _press_run(26 * 3600, "prepared")
+    staged_at = _iso(_now() - 14 * 3600)
+    walk, total = _part3("reboot-kopia", 121, how="bad", ended_ago=42 * 60, failed="fell back")
+    run = _later_run(42 * 60 + total, "held", took_s=total, prepared=yesterday["ended"],
+                     staged=staged_at)
+    status = _later(run, walk.acts,
+                    detail="kopia fell back: it booted the system it ran before, not the one it "
+                           "staged. nas is live on the update; msa2, nixci, wallbee and forgebee "
+                           "wait staged, and msa2's services are up again")
+    hold = {"box": "kopia", "at": run["ended"], "lift": PRESS_LIFT,
+            "why": "kopia fell back to the system it ran before",
+            "run": press_feed_module().run_of(3, status)}
+    stands = {"live": _live_before(), "main": "closed", "hold": hold,
+              "staged": {"run": yesterday["id"], "at": staged_at}}
+    return press_entry(part1 or yesterday, finished=yesterday, prepared=yesterday,
+                       running=part1 is not None, walk=part1_walk, later={3: status},
+                       stands=stands)
+
+
+def scenario_bandheld(fx):
+    """A hold: the walk that stopped at kopia stays on the band, red, for as long as the hold
+    stands — no three minutes — with the command that lifts it."""
+    return _press_tile(fx, _held_at_kopia())
+
+
+def scenario_bandheldrun(fx):
+    """The same hold while a part 1 runs, seven minutes in — long enough to be load, and it
+    would have the band to itself with no hold. The band is still the picture of the hold."""
+    walk = (_Walk(1, 428).done("repos", 9, did="4 of 4").done("build-nas", 182)
+            .on("build-kopia", doing="building"))
+    return _press_tile(fx, _held_at_kopia(part1=_press_run(428, "running"), part1_walk=walk.acts))
+
+
+def scenario_bandcrashed(fx):
+    """Part 1 crashed a minute ago, between two stations: none of them went bad, and the run
+    still did not end prepared. The press says so itself (`run.ok`), and the band is red."""
+    walk = _Walk(1, 65).done("repos", 2, did="4 of 4").done("build-nas", 3)
+    crashed = _press_run(65, "crashed", took_s=5, why=["it crashed: KeyError: 'attr'"])
+    return _press_tile(fx, press_entry(crashed, prepared=_press_run(86400, "prepared"),
+                                       walk=walk.acts))
+
+
+def scenario_banddied(fx):
+    """Part 1 ended without a word — killed, or msa2 went down under it: its status still
+    says running and nothing holds the press's lock, so the entry tells it as died. It names
+    no moment it ended at, so there are no three minutes to time and the band stays shut."""
+    walk = _Walk(1, 300).done("repos", 2, did="4 of 4").on("build-nas", doing="building")
+    yesterday = _press_run(86400, "prepared")
+    return _press_tile(fx, press_entry(_press_run(300, "running"), finished=yesterday,
+                                       prepared=yesterday, walk=walk.acts))
+
+
+def _part3_done(ended_ago):
+    """Part 3 ended live: every box booted on the system it staged and main is open."""
+    yesterday = _press_run(26 * 3600, "prepared")
+    walk, total = _part3("open", 3, how="done", ended_ago=ended_ago)
+    run = _later_run(ended_ago + total, "live", took_s=total, prepared=yesterday["ended"],
+                     staged=_iso(_now() - 14 * 3600))
+    run["update"]["live"] = run["ended"]
+    status = _later(run, walk.acts, detail="every box booted on the system it staged, the "
+                                           "estate is green and main is open")
+    stands = {"live": {"at": run["ended"], "run": yesterday["id"]}, "main": "open"}
+    return press_entry(yesterday, prepared=yesterday, later={3: status}, stands=stands)
+
+
+def scenario_banddone3(fx):
+    """Part 3 ended live forty seconds ago: the band's three minutes, all three teeth made."""
+    return _press_tile(fx, _part3_done(40))
+
+
+def scenario_banddone3over(fx):
+    """The same past its three minutes: the band has folded like any lane."""
+    return _press_tile(fx, _part3_done(200))
+
+
+def scenario_bandother(fx):
+    """Part 2 in flight, and its status carries a walk under ANOTHER run's name: the entry
+    takes none of it and the band stays shut ([[hub-press-band-phantom]] — a band is never
+    drawn from stations that are not this run's)."""
+    morning = _press_run(13 * 3600, "prepared")
+    walk = _part2_walk(668, {"nas": ("done", 58), "kopia": ("on", "downloading")})
+    status = _later(_later_run(668, "running", prepared=morning["ended"]), walk.acts,
+                    headline="1 of 6 staged")
+    status["walk"]["run"] = morning["id"]
+    return _press_tile(fx, press_entry(morning, prepared=morning, running=True, later={2: status},
+                                       stands={"live": _live_before(), "main": "closed"}))
+
+
+def scenario_pressclose(fx):
+    """The press band CLOSING — the transition, not either end of it
+    ([[hub-area-despawn-reenqueue]]).
+
+    Watched on the wall 2026-08-28 during a no-op press: *"the window despawned —
+    popped back into existence — despawned again."* `setArea` cleared `areaWanted`
+    when the gesture STARTED, so for the length of the fold the guard fell back to
+    reading `.hidden` — which `areaNow` adds as the LAST beat of a close. It saw
+    "still shown, want hidden", disagreed, and re-enqueued the close on every render;
+    each re-entry cancels the in-flight exit animations, snapping the content back to
+    full opacity before folding again. Opening never showed it, because `.hidden`
+    comes off synchronously there.
+
+    ⚠ A still cannot catch this and neither can either endpoint: the busy payload
+    draws a healthy band and the ended one draws none. Only the CHANGE is wrong, so
+    this rides the `_host2` mechanism the landing scenario uses — poll 1 is a part 2
+    in flight, poll 3 onwards is the same run ended and long past its three minutes.
+    """
+    morning = _press_run(13 * 3600, "prepared")
+    stands = {"live": _live_before(), "main": "closed"}
+    walk = _Walk(2, 20).done("take", 4, did="main had not moved").on("gates", doing="waiting")
+    flying = _later(_later_run(20, "running", prepared=morning["ended"]), walk.acts)
+    busy = copy.deepcopy(fx["host"])
+    busy["press"] = press_entry(morning, prepared=morning, running=True, later={2: flying},
+                                stands=stands)
+    ended = _part2_walk(3600 + 700, {box["name"]: ("done", 60) for box in PRESS_BOXES})
+    staged = _later(_later_run(3600 + 700, "staged", took_s=700, prepared=morning["ended"]),
+                    ended.acts)
+    done = copy.deepcopy(fx["host"])
+    done["press"] = press_entry(morning, prepared=morning, later={2: staged}, stands=stands)
+    fx["host"] = busy
+    fx["_host2"] = done
+    fx["_flip_after"] = 2
+    _pull_timer(fx["host"])
+    _pull_timer(fx["_host2"])
+    return fx
+
+
+BAND = {"bandpart1": scenario_bandpart1, "banddone1": scenario_banddone1,
+        "banddone1short": scenario_banddone1short, "bandfailed": scenario_bandfailed,
+        "bandfailedover": scenario_bandfailedover, "bandpart2": scenario_bandpart2,
+        "bandhalf": scenario_bandhalf, "bandpart3": scenario_bandpart3,
+        "bandnoback": scenario_bandnoback, "bandlate": scenario_bandlate,
+        "bandcount": scenario_bandcount,
+        "bandup": scenario_bandup, "bandblind": scenario_bandblind,
+        # The same scene on eleven minutes of virtual time (check.py, WAIT_MS).
+        "bandoverdue": scenario_bandblind,
+        "bandquiet": scenario_bandquiet, "bandquietover": scenario_bandquiet,
+        "bandheld": scenario_bandheld, "bandheldrun": scenario_bandheldrun,
+        "bandcrashed": scenario_bandcrashed, "banddied": scenario_banddied,
+        "banddone3": scenario_banddone3, "banddone3over": scenario_banddone3over,
+        "bandother": scenario_bandother,
+        # Part 1 under a minute: the chip says it, the band stays shut (the chip's own scene).
+        "bandshort": scenario_chiprun}
+
+
+SCENARIOS = {**CHIP, **BAND, "live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "whisperjob": scenario_whisperjob, "whisperlast": scenario_whisperlast,
              "whisperlastunread": scenario_whisperlastunread,
              "whisperlastbare": scenario_whisperlastbare,
-             "reel": scenario_reel, "press": scenario_press,
-             "presscount": scenario_presscount, "pressbar": scenario_pressbar,
-             "pressoff": scenario_pressoff, "pressblind": scenario_pressblind,
-             "pressoverdue": scenario_pressoverdue, "pressquiet": scenario_pressquiet,
-             "pressquietover": scenario_pressquietover,
-             "presshold": scenario_presshold, "pressholdred": scenario_pressholdred,
-             "pressholdover": scenario_pressholdover, "pressmark": scenario_pressmark,
-             "pressfaults": scenario_pressfaults, "pressfaultsup": scenario_pressfaultsup,
-             "pressstale": scenario_pressstale,
+             "reel": scenario_reel,
              "pressmenu": scenario_pressmenu, "pressmenustale": scenario_pressmenustale,
              "pressmenurun": scenario_pressmenurun,
              "pressmenurefused": scenario_pressmenurefused,

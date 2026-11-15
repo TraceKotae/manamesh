@@ -435,8 +435,8 @@ ADR-0102's amendments of those days.)
 - **Parts 2 and 3 are not built:** their rows say `not built yet` and take no tap, until
   [[press-stage]] and [[press-backup-and-reboot]] make them writers of the same entry.
 - **What the menu is not:** the display of a part while it runs, and of where the press
-  stands between the parts. That is the band and the chip, which still draw the old
-  press's record and are built next ([[press-on-the-wall]]).
+  stands between the parts. That is the band («the press band», below) and the chip
+  («update everything», above).
 - **`check.py` drives it** («checking a change», below): nine scenes, each fed an entry
   that the press's own `feed.py` composed from a state folder the scenario made, so a
   fixture cannot drift from what the press writes.
@@ -806,8 +806,9 @@ between them is the useful part. A `pressclose` motion pass was once written, wi
 removed: with the flicker deliberately reintroduced it still reported *every assertion
 held*, because `--virtual-time-budget` fast-forwards the fold's `setTimeout` and collapses
 the window the re-enqueue lives in. That reasoning stands for any TRANSIENT mid-fold state,
-and `preview.py --scenario pressclose` (busy on poll 1, the same run green from poll 3, via
-the `_host2` mechanism) remains how a human watches for it.
+and `preview.py --scenario pressclose` (a part in flight on poll 1, the same run ended and
+past its three minutes from poll 3, via the `_host2` mechanism) remains how a human watches
+for it.
 
 ⭐ **It does not generalise to a close that never finishes, and on 2026-08-30 one did.**
 The fix for the flicker made `areaWanted` outlive the gesture's start, which made
@@ -841,7 +842,7 @@ a disc blooms under it, a tick or a cross strokes itself in.
 | `run` | with an honest fraction the arc walks to it; with none, a quarter arc **orbits**. |
 | `ok` | arc closes → disc blooms → tick. |
 | `bad` | the same shape in the alarm register, plus **one** shock ring, then dead quiet. |
-| `skip` | dashed and slashed. A THIRD state, and it is NOT done — `6-bar` passes without working when no moved service declares a landing bar. |
+| `skip` | dashed and slashed. A THIRD state, and it is NOT done — part 1 of the press passes a box's build without working when that box's repo was not read. |
 
 ⭐ **Why a circle is allowed here at all,** on a panel whose first law is *a full ring is
 always bad*: a completion node never RESTS full. Its closed ring exists for about a fifth
@@ -1418,9 +1419,10 @@ The producer is wrong and the wall says so.
 trackless lanes; each one leaves that loop as its producer joins the contract, as kestra's
 flows did on 2026-10-06 (*a kestra flow ends*, above).
 The timer rows hold their lap there meanwhile, built by the page from the row's own `ended`.
-The press is a contract producer whose renderer stays specialised — its band is a valley
-profile, not a lane — and it publishes its stations with their stamps and an explicit skip
-(ADR-0081's amendment of 2026-10-31, [[hub-press-optics]]).
+The press is a contract producer whose renderer stays specialised — its band is one part's
+walk under three teeth, not a lane — and each part publishes its stations, with the second
+each began as a number and an explicit skip (ADR-0081's amendments of 2026-10-31 and
+2026-11-15; «the press band», below).
 
 **The generic path is gated, not merely documented**: `check.py --scenario jobs` renders
 six producers this file has no code for and asserts one rule of the bar law each, plus
@@ -1564,54 +1566,67 @@ same waiters under the holder.
 
 ### the press band — the estate's largest workload
 
-The update press takes the TOP of the in-flight zone while it runs, rather than sharing a
-lane: it stops every service, backs everything up and reboots the machines one at a time,
-and on the old panel it appeared as a short list of text lines in a corner.
+The press takes the TOP of the in-flight zone while a part of it runs, rather than sharing
+a lane: it stops every service, backs everything up and reboots the machines one at a time.
 
-> **No run can open it today.** This band draws the OLD press's record, and the old
-> press's units are gone since 2026-11-15 ([[pi-consolidation]] #35): the record no longer
-> moves, so the band stays shut. The chip has read the rebuilt press's entry since that day
-> («update everything», above). Everything
-> below describes the band as it stood. It is built again for the rebuilt press — one
-> part's walk, no valley — with the chip, in [[press-on-the-wall]] (ADR-0102's amendment
-> of 2026-11-15); the menu that starts a part is «the press's menu», above.
+**It draws one part's walk** (Daniel, 2026-11-15, [[pi-consolidation]] #36 — ADR-0102's
+amendment of that day on what the wall shows of a press; built in #37). The rebuilt press
+is three parts, started on different days, and the band shows the one that runs:
 
-**The stations are the run's** (ADR-0081's amendment of 2026-10-31). `LADDER` in
-`hosts/msa2/update-press/update-press.py` is the one home of the stations, their order and
-what the wall says about each; the run publishes the walk as `update_press.acts`, each
-station with its `st` (`done`, `on`, `wait`, `bad`, `skip`), its `since`, and `k` of `n`
-where it counts something, and the page draws that without re-judging. The press's
-self-test reds a station this file writes and `LADDER` lacks, and `preview.py` draws its
-fixtures through the press's own `LADDER` and `walk_acts`. A point the walk does not list
-still cannot hide the band: the walk stays where the run stood and the header names the
-point. A copy of the list lived in the page until 2026-10-31, and at a station the copy
-lacked — `6-bar` from 2026-09-03 — the whole band disappeared
-([[press-band-hidden-at-landing-bar]]).
+- **The head:** `press · part 2 of 3 · stage`, then where the run is — the station's name,
+  or the part's own headline where it gives one (`3 of 6 staged`) — how long it has run and
+  how long at this station, and at the right the update it carries.
+- **Three teeth,** in the spine's idiom: the update's three products — prepared, staged,
+  live — each with the time it was made, the one being made lit, and one a run failed to
+  make red and taller.
+- **The walk:** the part's own stations on one rail, the boxes among them by name, in the
+  spans the part names (`build every box`, `services off`). Nine or ten stations where the
+  old press had 22, so a node is 46 px and a name reads from the sofa. Under each station
+  is one line: what it did and how long it took once it is done; its count, or what it is
+  doing, while it runs; why, once it is bad; and what it will take away while it is still
+  ahead — `the hub goes blind` at msa2's reboot, `this wall, gatus` at wallbee's. A station
+  that counts fills by its count, one with a usual length by that, and every other lit one
+  orbits. Boxes that work side by side each fill by themselves.
+- **`now` and `next`:** the part's own sentence where it gives one — without one, what each
+  running station is called, or the reasons a run gave for not making its product — and
+  the three stations ahead.
 
-Because the stations are known ahead, *"what's next" is free*: it is the engraved stations
-ahead of the lit one, which is the whole argument for the walk over a log — a log can only
-say where you have been.
+**There is no valley.** Until 2026-11-15 the rail dropped a level for the stations where
+the services are off, and two for the one that takes the wall. Daniel, at the design
+sitting: *"What we do not have to keep is the 'dip' that shows when something is down.
+Everything is down once during part three and i already know that."* Those stations are
+one named span now, and while a run stands in it the span says when the services are
+expected back, as a time on the wall's clock: `services off · back ~23:36`. It is what is
+left of the running station by its usual length, and the usual length of every station
+ahead that keeps them off; one of them without a usual length, and nothing is said. A
+station that has outrun its usual length has nothing left, so the time then moves with the
+clock.
 
-⭐ **The ladder is a VALLEY** (Daniel chose valley over plateau, 2026-08-23). Nine of the
-stations are the OUTAGE, and the rail DROPS for them, so the dangerous part of the run
-has a silhouette and needs no caption. One correction is why the floor is flat: **the hub
-deliberately stays up through the wave and keeps reporting**, so the dip means *services
-are down*, not *the wall is blind*. `5.8-reboot` is the one station that takes the wall
-with it — the hub runs ON msa2 — and it drops one step further, so the blind window
-keeps its own mark instead of disappearing into a nine-station trough. A station moves as
-one object, node and name together; only the phase labels are pinned to the top line.
+**The stations are the part's, and so is every word.** `hosts/msa2/press/walk.py` is the
+one home of each part's stations, their order and what the wall says of each. A part moves
+its walk there and writes it into its status, and the press's entry on the host feed
+(`press`, composed by `feed.py` beside it) carries it as `run.acts`. The page keeps no list
+of stations, of boxes, or of the words a part can end with: whether a run ended well is
+the entry's own word, `run.ok`. `preview.py` makes every fixture through the same two
+files. A copy of the old press's list lived in the page until 2026-10-31, and at a station
+the copy lacked the whole band disappeared ([[press-band-hidden-at-landing-bar]]).
 
-Three states beyond done/next: **skipped** (dashed and slashed — a station the run passes
-without working, or never reached because it ended green earlier), **red** at its own
-station, and **interloper marks** — `ntfy-miss` is written straight into the run's `points`
-and is an annotation on the walk, so it draws as a dot above the station it happened at, and
-its words go on the band's `note` line. A station that counts fills, and every other lit one
-orbits.
+**Which run it draws, and for how long** is the one judgement here that is the page's own
+(`pressPick` in `app.js`), in this order:
 
-**Nothing follows `6-done`.** Round 2 — the Pi round, which merged the Pi repos after it in a
-unit of its own — retired with the Pis ([[pi-consolidation]] #11), so `6-done` is the run's end
-and the band's `next` says the run is over. A record written before then still carries
-`update_press.pi_round`; hoststats leaves it off the relay.
+| The entry says | The band |
+| --- | --- |
+| a hold, carrying the run that stopped | that run's walk, red at its station: `held at <box>`, since when, and under `by hand` the command that lifts it. It **stays** until the hold is lifted — no three minutes, and no run of part 1 takes its place |
+| part 2 or 3 in flight | its walk, at once |
+| part 1 in flight | its walk once the run has lasted a minute, the page's bar for what counts as load (`LOAD_MIN_S`). Part 1 runs unattended every morning and ends in seconds today; until the minute, the chip alone says it runs |
+| a run that ended, inside its three minutes | parts 2 and 3: always. Part 1: when it ran a minute, or when it did not end prepared — red, however short the run was |
+| a run that ended and names no moment for it: one that died | nothing — there are no three minutes to time. Part 1's row and the menu say what became of it |
+| a run with no stations of its own | nothing. A walk rides its status under its run's name, and the entry takes no other run's ([[hub-press-band-phantom]]) |
+
+The three minutes are every finished lane's (`DONE_LAP_S`), on the payload's clock. A part
+that stopped and left the estate in between — half staged, or held at a box — needs a
+hand, and ADR-0081 gives such a failure no lap: the walk that stopped is the picture of the
+hold. The old band folded three minutes after a red and left it to the chip.
 
 **The verdict scales with the count, and can never wedge the teeth.** Naming every down
 check was right for the two or three this estate usually loses and catastrophic at scale:
@@ -1630,55 +1645,43 @@ fixed, and the structural one holds whatever the wording later becomes:
 `.spineverdict` is shrinkable, wrapping and capped at a third of the row, so the teeth
 keep two thirds no matter what any future wording does.
 
-Three behaviours that exist to stop the wall lying, and each is BOUNDED:
+Four behaviours that exist to stop the wall lying. Each rests on what a STATION says of
+itself — `down`, `blind` — and no longer on its place in one ladder:
 
-- **The band opens on the RUN, never on a unit** ([[hub-press-band-phantom]]).
-  `pressBusy()` asks the state file one question — *is there a point with no verdict yet?*
-  — because that is what "a press is in flight" means, and it stays true through
-  `5.8-reboot`, when no unit is alive at all. It used to read the units relay as well, and
-  both halves of that lied. `manamesh-update-resume` is `wantedBy multi-user.target` and
-  `Type=oneshot`, so **every activation starts it**, not every boot: an ordinary deploy
-  converge fired it at 2026-08-24 23:54:16 CEST, it no-opped in under a second, and the one
-  hoststats tick that caught it unfolded this whole band on the PREVIOUS run's state file —
-  at `6-done`, the last station — then folded it away again. `manamesh-update` is honest
-  about itself but starts before point 0 is written, so the first beat of a real press would
-  draw the last run's ladder too. The cost is deliberate: a press that cannot write its
-  state shows nothing here, because that case's signal is the unit's own failure reddening
-  `hosts_msa2`, and a band drawn from a state file that is not this run's is the failure
-  being fixed. `preview.py --scenario pressstale` is that exact pair, and `check.py` asserts
-  the band stays shut — against the old renderer it draws the whole ladder.
-
-- **It holds three minutes after its verdict**, green or red, the same `DONE_LAP_S` every
-  lane gets and on the same payload clock, from the second the run wrote the verdict (`ended`;
-  Daniel, 2026-10-31). A red station was never drawn before: the band folded on the sample that
-  carried the red. A green run's detail is its whole receipt, so the band holds its first
-  sentence; a red's words are the reason and stay whole. A record with no `ended` is simply
-  over.
-
-- **The red storm is explained, not hidden.** `5.2-stop-pods` stops 26 service units on
-  purpose (pods plus lane-1 containers, ADR-0080's two dialects), so Gatus reddens on purpose — the run's own note calls it "a red storm
-  (accepted)". While the run stands inside the down span the spine's verdict reads
-  `N down · expected — the press is at <station>` and drops the alarm colour. Every red
-  tooth still shows; only the summary is re-captioned, and only inside that span.
-- **The attention pane is told too.** While the services are off, hoststats' `degraded` notes
-  are the ladder's own doing — 13 rows on 2026-08-30, each cut at 34 characters — so they draw
-  as one calm row, counted by source. Outside that span they are faults, row by row.
-- **The blind window.** At `5.8-reboot` msa2 reboots — and the hub runs ON msa2, so
-  the wall loses everything, not just one feed, at the biggest moment of the biggest job.
-  The press holds 15 s at that station (`WALL_BEAT_S`) because a page has to see it: the
-  shutdown drops the hub about three seconds after it starts, and on the presses measured no
-  page ever read it. The page latches the moment into `sessionStorage` *before* the fetches
-  start failing, only from a station the run marks `blind`. A failing poll then draws the
-  ladder frozen with the elapsed running off the local clock. **Past `BLIND_BOUND_S` it turns
-  to alarm with the number attached** — an expected absence that could swallow a genuine msa2
-  death would be strictly worse than saying nothing. The bound is 10 min, 1.7 × the worst window
-  measured from the hub going dark to its first fresh payload (5m46s on 2026-08-30; 2m27s on
+- **The red storm is explained, not hidden.** Part 3 stops every service on purpose, so
+  Gatus reddens on purpose. While a station that says it keeps the services off is running,
+  the spine's verdict reads `N down · expected — the press: <the station's own words>` and
+  drops the alarm colour. Every red tooth still shows; only the summary is re-captioned,
+  and only at such a station — which is how a snapshot before the span and the minutes of
+  turning green after it come to be covered: each is a station that says so
+  ([[press-own-waits-read-as-faults]]).
+- **The attention pane is told too.** At such a station hoststats' `degraded` notes are the
+  press's own doing — 13 rows on 2026-08-30, each cut at 34 characters — so they draw as
+  one calm row, counted by source. At any other station they are faults, row by row.
+- **The blind window.** A station that takes the hub's own box takes the whole wall's feed
+  with it, at the biggest moment of the biggest job. The page latches the moment into
+  `sessionStorage` *before* the fetches start failing, and only from a station it has SEEN
+  running that says it does. A failing poll then draws the walk dimmed under a calm line —
+  `the msa2 reboot — the wall is blind until it is back · 2m` — with the elapsed running
+  off the local clock. **Past `BLIND_BOUND_S` it turns to alarm with the number attached**:
+  an expected absence that could swallow a genuine death of msa2 would be strictly worse
+  than saying nothing. The bound is 10 min, 1.7 × the worst window measured on the old
+  press from the hub going dark to its first fresh payload (5m46s on 2026-08-30; 2m27s on
   2026-10-31).
-- **The band reads its own age.** At any other station, no word for 30 s says so on the band
-  (`no word from msa2 for …`), and past the same bound it alarms with the station it stopped
-  at. msa2 serves its last payload for about a minute and a half after it returns, and
-  both reads keep speaking until a fresh one arrives. `check.py` fires all four: the scenes
-  `pressblind`, `pressoverdue`, `pressquiet` and `pressquietover` answer one poll, then 502.
+- **The band reads its own age.** At any other station, no word for 30 s says so on the
+  band (`no word from msa2 for …`), and past the same bound it alarms with the station it
+  stopped at. msa2 serves its last payload for about a minute and a half after it returns,
+  and both reads keep speaking until a fresh one arrives.
+
+**What ends the re-caption is the run's end, as the entry tells it.** A part that died is
+told as ended once the entry is written again, and today only part 1 and its reporter write
+it — after every ending of part 1's unit, and every thirty minutes. So a part that keeps
+the services off has to write the entry at every ending of its own unit, as part 1 does;
+that is [[press-backup-and-reboot]]'s to build with its stations. Not designed either: what
+the wall says across its own box's reboot — wallbee's turn takes the kiosk and Gatus's pod.
+
+`check.py` fires every row of the table and all four behaviours, in the scenes named
+`band…` («checking a change», below).
 
 The rules, each one bought by a live sighting:
 
@@ -1897,11 +1900,14 @@ where the group changes, a failure grows its tooth and names itself), **plain ro
 is *good*, which is exactly why it may never be drawn as a ring), and **the pipe**
 (the bar's discrete sibling: a walk through fixed engraved stations, one cell per
 stage — or, for a stage of several parallel jobs, one unlinked node per job — full =
-complete; a count stays a numeral because a count is not a phase) — and its variant the **profile**, where the pipe's cells differ in HEIGHT
-to carry a second fact about the walk itself: the press ladder draws its nine
-service-down stations tall, so the run has a silhouette (flat, plateau, flat) and where
-you stand on it answers "can I use anything right now" before a station name is legible.
-Height, never hue: hue stays the alarm channel.
+complete; a count stays a numeral because a count is not a phase). The pipe had a variant
+until 2026-11-15, the **profile**, where the cells differed in HEIGHT to carry a second fact
+about the walk itself: the old press's band dropped for the stations where the services
+were off, so the run had a silhouette, and where you stood on it answered "can I use
+anything right now" before a station name was legible. It went with that band's valley
+(Daniel: *"Everything is down once during part three and i already know that"*): the press
+band names the span and says when the services are back («the press band», above). Height,
+never hue, was its rule: hue stays the alarm channel.
 The wagon-and-locomotive rendering of the pipe retired 2026-08-11
 (Daniel's call — it now draws as plain strips of cells), and a seventh device —
 **the trace**, rate over time — left with the WAN graph the same day; the laws of
@@ -2178,6 +2184,30 @@ resting tile's width; and that it takes a tap in every state. Twenty ways the ch
 go wrong were each made once in `app.js` or `app.css`, and each failed a scene — but for one,
 a clause no entry the press can write would ever switch off, which was taken out instead.
 
+It reads **the band** in the scenes named `band…`, each fed an entry composed the same way:
+a status per part with a walk the press's own `walk.py` made and moved, `stands.json`, and
+for a hold the run it carries. Every scene that opens the band holds the walk against the
+entry — every station by name and in order, each in the state its part wrote, on ONE level,
+46 px wide, the station's own line under it and none cut, the lines on one level too; the
+spans; the three teeth. Then each scene holds one thing:
+
+| Scenes | What they hold |
+| --- | --- |
+| `bandpart1`, `bandshort` | part 1 after its first minute, filling by its usual length, and before it — shut, the chip saying it runs |
+| `banddone1`, `banddone1short` | the three minutes of a part 1 that ended prepared after a long run, and none after one of seconds |
+| `bandfailed`, `bandfailedover`, `bandcrashed`, `banddied` | a part 1 that did not end prepared: red inside its three minutes however short it was, gone past them; one that crashed with no station gone bad, red on the press's own word; one that died, which draws nothing |
+| `bandpart2`, `bandhalf` | part 2's boxes side by side under the part's headline, each filling by itself; and half staged — a hold, which stays |
+| `bandpart3`, `bandnoback`, `bandlate`, `bandcount`, `bandup` | the span where the services are off: the time they are expected back, the reds explained on the spine and in the attention pane; nothing said with one usual length missing; the time moving once a station has outrun its own; a station that counts; and past the span, where the same reds are faults again |
+| `bandblind`, `bandoverdue`, `bandquiet`, `bandquietover` | the blind window and the band's own age read, each calm and then past its bound — one poll, then a hub that answers 502, the second pair on eleven minutes of virtual time |
+| `bandheld`, `bandheldrun` | a hold at a box, forty-two minutes old and still there, with the command that lifts it; and the same under a part 1 seven minutes into its run |
+| `banddone3`, `banddone3over` | part 3 ended live, all three teeth made, and gone past its three minutes |
+| `bandother` | a walk under another run's name: the entry takes none of it, and nothing opens |
+
+All of them run in the far zone (below), since the band shows three kinds of time: when a
+product was made, since when a hold stands, and when the services are expected back.
+Forty-seven ways the band could go wrong were each made once — in `app.js`, in `app.css`
+or in the press's `feed.py` — and each failed a scene.
+
 ⭐ **A check picks its subject from the capture, never by name.** Two checks named theirs
 and went stale on a page that was right. `stormgroup` reddened the `deploy` group and asked
 for `all in deploy`; the board's reader pass opened `hub-press-optics` for its eight fenced
@@ -2204,16 +2234,17 @@ It also asserts the **status node and its rail**: every link runs centre to cent
 check that catches a link box the viewBox silently sized to 1700 px), a link's ends sit
 on the node centres it claims to join, a running arc never closes and an unstarted one
 draws nothing, and a resolved station RESTS as its glyph with no animation needed to reveal
-it. The `press` scenario pins the run mid-wave
-so the **valley** itself is assertable — every station of the press's own ladder, three levels, `5.8-reboot`
-alone at the deepest, both legitimate skips behind it. `reel` could not do that job: it
-walks the ladder on a wall clock, so a gate keyed on it would pass three runs in four.
+it. The band's scenes pin a part's run at one station, so the walk itself is assertable.
+`reel` could not do that job: it walks a part on a wall clock, so a gate keyed on it would
+pass on some runs and fail on others.
 
-Its sibling `pressstale` asserts the OFF branch of the same area — a finished run plus a
-no-op resume unit must open nothing at all ([[hub-press-band-phantom]]). That is an
-existence question, not an effect, which is why a DOM dump can answer it without flaking:
-before the fix it reported `bandHidden=False`, 18 stations drawn and the update tile
-reading `running`, which is Daniel's sighting reproduced numerically.
+The OFF branch of the same area is asserted too — `bandshort`, `banddone1short`, `banddied`,
+`bandother` and the scenes past their three minutes each hold that the band is shut and no
+walk is drawn. That is an existence question, not an effect, which is why a DOM dump can
+answer it without flaking. The class is [[hub-press-band-phantom]]: on 2026-08-24 a
+finished run of the old press, plus a unit that no-ops on every activation, opened the
+whole band for one poll — the dump then reported `bandHidden=False`, 18 stations drawn and
+the update tile reading `running`, which was Daniel's sighting reproduced numerically.
 
 ⭐ **One pass drops `--force-prefers-reduced-motion`, and it asks a different KIND of
 question.** Everything above measures a SETTLED page and must, because
@@ -2314,11 +2345,12 @@ unjudgeable; a jittering one makes it **misjudgeable**, which is worse, because 
 like evidence. Fixed to the real shape (~16 s per stage, three beats): 19.3 % → 91.1 %
 → 95 % → done.
 
-`press` is `reel`'s opposite and exists for the gate: it PINS the run at 5.6-nas so the
-valley is a fixture rather than a beat — all three levels, both legitimate skips, a
-running station and the tail on one screen, the same every time.
+`bandpart3` is `reel`'s opposite and exists for the check: it PINS a part 3 at kopia's
+reboot, so the walk is a fixture rather than a beat — the span where the services are off,
+a running station and the stations ahead on one screen, the same every time.
 
-⭐ **`jobs` is the contract's own gate** (ADR-0081) and it is built the way `press` is —
+⭐ **`jobs` is the contract's own gate** (ADR-0081) and it is built the way the band's
+scenes are —
 one fixture, one rule per record, the same every time. Six producers this page has no
 code for, one per rule of the bar law: a kopia snapshot at 3 of 4 (counted work), a nix
 build 2 h into a 30-minute median (the 95 cap, deliberately overrun), a soak halfway to

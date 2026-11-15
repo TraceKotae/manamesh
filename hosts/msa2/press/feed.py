@@ -18,7 +18,10 @@ tools/estate-sync.sh reads it, and none of them judges it — what they say is w
     run      the part in flight, or the last that ended: which part, its run, its start, its
              end, how it ended and why — and its walk: `acts`, the stations the wall's band
              draws, `point`, the one it stands at, and `update`, when each of the three
-             products of the update it carries was made (THE WALK, below)
+             products of the update it carries was made (THE WALK, below). `ok` is whether
+             it ended with its part's product — null while it runs — so that no reader has
+             to know the words a part can end with. `headline` and `detail` are the part's
+             own few words and its sentence on where the run stands, where it gives them
     parts    one answer per part, in the press's order (EACH PART'S ANSWER, below)
     unread   null, or why something the entry is made from could not be read. An entry that
              could not look says so: what it could not read is then empty because nothing
@@ -36,10 +39,11 @@ more writer and nothing here changes:
     stands.json     where the press stands beyond what is prepared
 
 THE WALK. A status carries its newest run's walk under that run's own name — `walk`: `run`,
-`point`, `acts` — and the entry takes it only when the name is the run's: one run's stations
-are never drawn under another's. The stations and the way a walk moves are walk.py's, beside
-this file. A run that ended without a word is told as `died`, and the stations it left
-running are told as bad, at once.
+`point`, `acts`, and `headline` and `detail` where the part says them — and the entry takes
+it only when the name is the run's: one run's stations, and one run's words, are never drawn
+under another's. The stations and the way a walk moves are walk.py's, beside this file. A run
+that ended without a word is told as `died`, the stations it left running are told as bad,
+at once, and what it last said of itself is dropped: it is no longer true.
 
 WHERE THE PRESS STANDS. <state>/stands.json, a `press-stands/v1`, holds what parts 2 and 3
 write once they are built, and each key that is missing is the quiet answer:
@@ -120,6 +124,10 @@ DOES = {
     3: "every box is backed up and rebooted onto it, in order",
 }
 ACTS_ON = {1: "each repo's main, as it stands"}
+# The word a part's run ends with when it has made its product (ADR-0102's amendment of
+# 2026-11-14): any other ending left none. The entry says which it was — `run.ok` — so the
+# wall never reads an ending's word to learn whether it was a good one.
+PRODUCT = {1: "prepared", 2: "staged", 3: "live"}
 # The words a start is refused with, and the wall's row shows: one home for both.
 RUNNING = "part 1 is running"
 NOT_BUILT = "not built yet"
@@ -299,12 +307,23 @@ def walk_of(status, run_id):
     return None, None
 
 
+def words_of(walk):
+    """What a part says of its run beside the stations — (its headline, its sentence), each
+    None where the part gives none — from a walk `walk_of` has taken as the run's. The
+    headline is the few words the wall says in place of a station's name — boxes that work
+    side by side are counted there, `3 of 6 staged` — and the sentence stands under the walk."""
+    return tuple(clip(walk[key], n) if isinstance(walk.get(key), str) and walk[key].strip() else None
+                 for key, n in (("headline", 80), ("detail", 400)))
+
+
 def run_of(part, status):
     """The entry's `run` for a part's newest run, as its status has it. The update a run of
     part 1 carries is the one it makes, prepared when it ended so; a later part says which
     update it carries in its own status."""
     newest = status["newest"]
     point, acts = walk_of(status, newest["id"])
+    # A part's words ride its walk: with no stations of this run's, none of them is told.
+    headline, detail = words_of(status["walk"]) if acts is not None else (None, None)
     if part == 1:
         update = {"prepared": newest.get("ended") if newest["outcome"] == "prepared" else None,
                   "staged": None, "live": None}
@@ -312,8 +331,10 @@ def run_of(part, status):
         update = newest.get("update") if isinstance(newest.get("update"), dict) else None
     return {"part": part, "id": newest["id"], "started": newest.get("started"),
             "ended": newest.get("ended"), "outcome": newest["outcome"],
+            "ok": None if newest["outcome"] == "running" else newest["outcome"] == PRODUCT[part],
             "why": [clip(line) for line in newest["why"]],
-            "update": update, "point": point, "acts": acts}
+            "update": update, "point": point, "headline": headline, "detail": detail,
+            "acts": acts}
 
 
 # ---------------------------------------------------------------- the entry
@@ -354,7 +375,7 @@ def compose(state, mine=None, when=None):
         if part != flying and not isinstance(running, OSError):
             # The status still says running and its run does not hold the lock: the run is
             # gone. Its part's next start writes `died` into its record; the wall is told now.
-            runs[part].update(outcome="died", why=[DIED])
+            runs[part].update(outcome="died", ok=False, why=[DIED], headline=None, detail=None)
             for act in runs[part]["acts"] or ():
                 if act["st"] == "on":
                     act.update(st="bad", failed=DIED_AT)

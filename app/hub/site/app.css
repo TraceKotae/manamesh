@@ -1246,7 +1246,7 @@ body { overscroll-behavior-y: contain; }
 
 /* ── the press band ───────────────────────────────────────────────────────────
    A recessed well inside the zone: the press is not a lane, it is an instrument
-   that takes the zone's head while it runs. Everything below spends SHAPE, never
+   that takes the zone's head while a part runs. Everything below spends SHAPE, never
    hue — hue is still the alarm channel and a red run is the only thing here that
    may take one. */
 /* ⭐ Its own fold, and much slower than the shared one. `--fold` is 0.5 s, which is
@@ -1255,60 +1255,86 @@ body { overscroll-behavior-y: contain; }
    box had moved. Daniel: "It is relatively high. It snaps on close." The other half of
    the fix is in app.js (setArea), which empties the band before this runs. */
 .pressband { --fold: 1.2s var(--out); --foldfade: .9s var(--out);
-             background: rgba(0, 0, 0, .18); border-radius: 10px; padding: 14px 16px 12px;
+             background: rgba(0, 0, 0, .18); border-radius: 10px; padding: 16px 20px 14px;
              box-shadow: inset 0 0 0 1px var(--rule); margin-bottom: 14px; }
 
-.phead { display: flex; align-items: baseline; gap: 14px; margin-bottom: 20px; }
+.phead { display: flex; align-items: baseline; gap: 14px; margin-bottom: 14px; }
 .pwhat { font-family: var(--legend); font-weight: 600; font-size: 11px;
          letter-spacing: .22em; text-transform: uppercase; color: var(--dim); }
-/* The STATION is the headline, not the word "update" — at three metres the one
+/* The STATION is the headline, not the word "press" — at three metres the one
    thing worth reading is where the run has got to. */
 .pstation { font-family: var(--legend); font-weight: 600; font-size: 30px;
             letter-spacing: .01em; color: var(--ink); }
 .pelapsed { font-size: 20px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.pmr { margin-left: auto; font-family: var(--legend); font-size: 12px;
-       letter-spacing: .1em; color: var(--dim); }
+.pupdate { margin-left: auto; font-family: var(--legend); font-size: 13px;
+           letter-spacing: .08em; color: var(--dim); white-space: nowrap; }
 
-/* ⭐ THE PROFILE, AND IT IS A VALLEY (Daniel chose valley over plateau,
-   2026-08-23). Stations hang from one top line and DROP for the nine where the
-   services are off, so the outage has a silhouette and needs no caption to say
-   which part of the run is the dangerous part.
+/* ⭐ THE UPDATE'S THREE PRODUCTS, as three long teeth — the spine's idiom, so "two of
+   three made" reads the way "all checks green" does (Daniel on the stills, 2026-11-15).
+   Made is the spine's resting green, the one being made is ink, the one not yet is an
+   engraved line, and the one a run failed to make is the alarm's. */
+/* Bottom-aligned: a tooth a run failed to make stands taller, and the three labels stay on
+   one line under them. */
+.pparts { display: flex; align-items: flex-end; gap: 14px; margin: 0 0 18px; }
+.ppart { flex: 1 1 0; min-width: 0; display: grid; grid-template-columns: auto 1fr;
+         column-gap: 10px; row-gap: 7px; align-items: baseline; }
+.pptooth { grid-column: 1 / -1; height: 5px; border-radius: 1px; background: var(--rule); }
+.ppart.ok .pptooth { background: var(--ok-rest); }
+.ppart.on .pptooth { background: var(--ink-2); }
+.ppart.bad .pptooth { height: 9px; background: var(--alarm); }
+.ppword { font-family: var(--legend); font-weight: 600; font-size: 11px; letter-spacing: .18em;
+          text-transform: uppercase; color: var(--dim); }
+.ppart.on .ppword { color: var(--ink); }
+.ppart.bad .ppword { color: var(--alarm); }
+.ppwhen { font-family: var(--mono); font-size: 11px; color: var(--dim); white-space: nowrap;
+          overflow: hidden; text-overflow: ellipsis; }
+.ppart.bad .ppwhen { color: var(--alarm); }
 
-   One correction changed its shape, and it is the reason the floor is flat: the
-   hub deliberately STAYS UP through the wave and keeps reporting. So the dip means
-   "services are down", not "the wall is blind" — and `5.8-reboot`, the single
-   station where the wall really does go dark, drops one step further. The blind
-   window keeps its own mark instead of disappearing into a nine-station trough.
+/* ⭐ THE WALK: FEWER, BIGGER STATIONS, ON ONE LEVEL. One part walks at a time, and its
+   walk is about ten stations where the old press's was twenty-two, so a node is half again
+   as large, a name is read from the sofa, and each station has a line of its own under it.
 
-   A station moves as ONE OBJECT — the node and its name together, with only the
-   phase label pinned to the top line. Dropping the node alone left every top-level
-   name stranded half a valley below its own circle, reading as a gap rather than as
-   a label. The three geometry numbers (--nd, --drop, --slot) are written onto
-   .pladder from JS: a link SVG's endpoints and the node's own box have to agree to
-   the pixel, and a second copy here would drift the day one of them moved. */
-.pladder { display: flex; align-items: flex-start; gap: 0; --phgap: 20px; }
+   It was a VALLEY until 2026-11-15: the stations where the services are off dropped a
+   level, and the one that takes the wall dropped two. Daniel, at the design sitting: "What
+   we do not have to keep is the 'dip' that shows when something is down. Everything is down
+   once during part three and i already know that." The span's own label says it now, with
+   the time the services are expected back.
+
+   `--nd` is the node's size and this is its one home: a flat link is scale-free (app.js,
+   makeLink), so nothing is written from the script. */
+.pladder { display: flex; align-items: flex-start; gap: 0; --nd: 46px; --phgap: 34px;
+           margin-top: 6px; }
 .pstage { position: relative; flex: 1 1 0; min-width: 0; display: flex;
           flex-direction: column; align-items: center;
-          padding-top: 16px;                                /* the phase label */
-          padding-bottom: calc(var(--slot) - var(--nd)); }  /* room to drop into */
-.pstage > .rlink { top: 16px; height: var(--slot); }
+          padding-top: 22px; }                              /* the span's label */
+.pstage > .rlink { top: 22px; height: var(--nd); }
 .pstage > .node { --d: var(--nd); }
-.pstage > .node, .pname { transform: translateY(calc(var(--lvl, 0) * var(--drop))); }
-.pname { margin-top: 5px; text-align: center; font-family: var(--legend);
-         font-weight: 600; font-size: 9px; letter-spacing: .06em;
-         text-transform: uppercase; color: var(--dim); white-space: nowrap;
+.pname { margin-top: 9px; text-align: center; font-family: var(--legend);
+         font-weight: 600; font-size: 13px; line-height: 18px; letter-spacing: .1em;
+         text-transform: uppercase; color: var(--ink-2); white-space: nowrap;
          overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+/* A box is the thing the eye looks for; a step between boxes steps back — in size, not in
+   place: one line height for both, so the lines under the names stay on one level. */
+.pstage:not(.box) .pname { font-weight: 500; letter-spacing: .14em; font-size: 11px; }
+.pstage.todo .pname { color: var(--dim); }
+/* The one line under a station: how long it took, what it is doing, why it failed, or
+   what it will take away. One line, cut by its box and never by the script. */
+.pfact { display: block; margin-top: 3px; min-height: 14px; max-width: 100%;
+         font-style: normal; text-align: center; font-family: var(--mono); font-size: 11px;
+         color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pstage.on .pfact { color: var(--ink-2); }
+.pstage.bad .pfact { color: var(--alarm); }
 
-/* A phase break is a gap and a name — the spine's idiom, so two grouped rows of
+/* A span break is a gap and a name — the spine's idiom, so two grouped rows of
    cells on one page read the same way. attr() keeps it out of JS and out of an
    inline style attribute, which the pod CSP would drop anyway. */
 .pstage.newphase { margin-left: var(--phgap); }
-/* The link has to cross the phase gap too, or the rail breaks at every phase
-   boundary and reads as four unrelated runs. */
+/* The link has to cross the gap too, or the rail breaks at every span
+   boundary and reads as unrelated runs. */
 .pstage.newphase > .rlink { left: calc(-50% - var(--phgap));
                             width: calc(100% + var(--phgap)); }
 .pstage.newphase::before { content: attr(data-ph); position: absolute; top: 0;
-  left: 0; font-family: var(--legend); font-weight: 600; font-size: 9px;
+  left: 0; font-family: var(--legend); font-weight: 600; font-size: 10px;
   letter-spacing: .18em; text-transform: uppercase; color: var(--dim);
   white-space: nowrap; }
 
@@ -1317,43 +1343,34 @@ body { overscroll-behavior-y: contain; }
 /* SKIPPED is a third state and it is not "done" — the node draws its own slash;
    this only stops the name claiming the station ran. */
 .pstage.skip .pname { font-style: italic; opacity: .7; }
-/* An INTERLOPER — `ntfy-miss`: written into the run's points
-   without ever being a station. A mark on the neighbouring cell, never a cell. */
-.pstage.note::after { content: ""; position: absolute; top: 9px; left: 50%;
-  width: 4px; height: 4px; margin-left: -2px; border-radius: 50%;
-  background: var(--warn); }
 
-.pkey { margin: 10px 0 0; font-family: var(--legend); font-weight: 600; font-size: 9px;
-        letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
-
-/* now / next. The engraved cells carry what is next STRUCTURALLY; eighteen station
-   names are not legible from the sofa, so the words are the same fact at reading
-   distance. Both, not either. */
-.psay { display: grid; grid-template-columns: 54px 1fr; gap: 4px 14px; margin: 14px 0 0; }
+/* now / next. The engraved stations carry what is next STRUCTURALLY; the words are the
+   same fact at reading distance. Both, not either. */
+.psay { display: grid; grid-template-columns: 62px 1fr; gap: 4px 14px; margin: 16px 0 0; }
 .psay dt { font-family: var(--legend); font-weight: 600; font-size: 10px;
            letter-spacing: .18em; text-transform: uppercase; color: var(--dim);
-           line-height: 1.7; }
+           line-height: 1.7; white-space: nowrap; }
 .psay dd { margin: 0; font-size: 15px; color: var(--ink-2); }
 #p-next { color: var(--dim); }
 /* The words a red run stopped on stay whole, and a long one wraps no further than this. */
 #p-now { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3;
          overflow: hidden; }
-/* An interloper's words, the dot's meaning. One line, cut by the box and not by the code. */
-#p-note { color: var(--warn); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The command that lifts a hold, by hand. One line, cut by the box and not by the code. */
+#p-note { color: var(--ink-2); font-family: var(--mono); font-size: 13px; white-space: nowrap;
+          overflow: hidden; text-overflow: ellipsis; }
 #p-note.hidden, #p-note-k.hidden { display: none; }
-/* The run's verdict on the band's three minutes. */
+/* How the run ended, on the band's head: its product made, or not. */
 .pressband[data-verdict="red"] .pstation { color: var(--alarm); }
-.pressband[data-verdict="cancelled"] .pstation { color: var(--warn); }
 .pressband[data-verdict="green"] .pstation { color: var(--ok); }
 
 /* ── the blind window ─────────────────────────────────────────────────────────
-   At 5.8-reboot msa2 goes down, and the hub runs ON msa2 — so the wall loses
-   everything, not just one feed, at the biggest moment of the biggest job. The
-   calm face is TIME-BOXED: the elapsed counter is always on screen, and past the
-   bound this line turns to alarm with the number attached. An expected absence
-   that could swallow a genuine msa2 death would be strictly worse than today, so
-   the box is short and it is visible. The same line says when the run's word has
-   stopped at any other station.
+   A station that takes the hub's own box takes the whole wall's feed with it, not
+   just one feed, at the biggest moment of the biggest job. The calm face is
+   TIME-BOXED: the elapsed counter is always on screen, and past the bound this line
+   turns to alarm with the number attached. An expected absence that could swallow a
+   genuine death of msa2 would be strictly worse than saying nothing, so the box is
+   short and it is visible. The same line says when the run's word has stopped at any
+   other station.
    `away`, not `blind`: renderWork OWNS `.blind` inside this same zone and removes
    any it finds when the hot-and-empty read clears. */
 .pressband.away .pladder { opacity: .4; }
