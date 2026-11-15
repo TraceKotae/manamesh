@@ -11,7 +11,8 @@
   1's first piece — msa2 builds every box's system, started by hand — is built since that day
   too ([[press-builds-every-box]]; the fourth amendment of that date), and its second — each
   box's own view, read, fetched and kept — since 2026-11-15 ([[press-box-view]]; the amendment
-  of that date).
+  of that date). Since the same day part 1 runs by itself on one schedule line, with a Gatus
+  row of its own ([[press-on-its-timer]]; the second amendment of that date).
 - Date: 2026-11-11
 - Deciders: Daniel
 - Amends: [0073](0073-service-shapes-nix-native.md) (the press's routine),
@@ -576,3 +577,65 @@ before the run. Both ways a view fails were fired on msa2: its own fetching cut 
 cache an address nothing serves — where Nix ended well and would have had kopia build 5,069
 derivations, which the read refused to write down. What a view holds and how it is read is the
 folder's README, `hosts/msa2/press/README.md`.
+
+## Amendment (2026-11-15): part 1 runs on one schedule line, and its row reads its lateness from it ([[pi-consolidation]] #31)
+
+The amendment of 2026-11-14 gave part 1 a timer, daily at 06:45 UTC, and a row of its own.
+The session that built both put its route to Daniel with three questions and a
+recommendation each. His answers are below, and what is the agent's own is marked.
+
+- **The cadence is not fixed, and it is one line.** The agent had offered a row that is
+  also red on a morning with no run, worded as 26 hours without one. Daniel: *"Not quite -
+  we will run at a cadence. Wether thats daily or weekly is tbd - and should be easily
+  changeable."* Daily is therefore a first value and not the design — *"lets start with
+  daily."* Part 1's schedule is one line in the press's roster, in systemd's calendar
+  words, and the timer runs on it; a change of the cadence is a merge of that line.
+- **The row's lateness is read from that line** — the agent's design, shown to him beside
+  the trigger. The row's reporter asks systemd for the schedule's first time after the
+  newest run, and the row is red when that time has passed by more than a grace with no
+  run started. No number says how late is late, so a changed cadence moves the timer and
+  the alarm together. "After the newest run" is after its end: a run that was in flight
+  when the time came was that time's run. The grace, an hour, is the agent's, said to him
+  and not asked. Measured for it: systemd 260.5, which msa2 runs, answers a daily and a
+  weekly line alike (`systemd-analyze calendar --base-time`).
+- **Kestra was weighed as the trigger and not taken** — his question: *"Perhaps kestra can
+  serve as a easy to adapt trigger?"* Read for it on 2026-11-15:
+  - a flow changes by a merge and never in Kestra's page, which the next deploy overwrites
+    (`app/kestra-flows/README.md`), so a cron there is no nearer to a hand than this line;
+  - the scheduled flows keep their cron and their Gatus interval in two places, moved
+    together by hand (`media-rescan.yaml`);
+  - the route exists as a mold — `games-reaper.yaml` calls a control daemon on msa2 with a
+    token — and for the press it needs Kestra's peer in the update button's mesh group and
+    that button's token in Kestra's secrets;
+  - the press's clock would sit in a pod the press itself updates, held on 1.x until its
+    2.0 migration, and once parts 2 and 3 run on a cadence the token that starts them would
+    sit beside Daniel's own automation.
+
+  Daniel: *"systemd, no kestra in the path then."* Said to him as possible later, and not
+  built: a cadence set at the wall, a stored setting with a control in the menu.
+- **The schedule ends in UTC** — the agent's, found in the build. Without a zone systemd
+  reads a calendar in the box's own, Europe/Berlin on msa2, and the reporter asks in UTC:
+  the timer and the row would be an hour apart. With another zone's name the answer
+  depends on whether the asking process finds that zone's file: one that does not reads
+  the time as UTC and ends well (07:45 Europe/Berlin answered as 07:45 UTC in a shell
+  with no `TZDIR`). The estate's hours are UTC, so the build refuses a line that does not
+  end in it, and a line systemd cannot parse.
+- **What the row says.** The amendment of 2026-11-14 has a run that did not end prepared
+  red the row. Built, the row is red for four things, each named in its error: the newest
+  run that ended did not end prepared; a run ended without a word; a run is overdue; the
+  reporter could not read part 1's status or the schedule. While a run is in flight the
+  row keeps what the last ended run left. The agent's, each from the estate's rule that a
+  reader which could not look never reports fine.
+- **Part 1 says where it stands in one file**, `status.json` beside its runs: the newest
+  run, the newest that ended, the newest prepared, and while a run is in flight the name
+  of its process — its boot, its pid and the tick the kernel started it at. A run that
+  was killed leaves `running` behind until the next start; a reader tells it from a run
+  in flight by that name, which no later process can take. The agent's.
+- **A missed time is caught up, and the mute delays the page** — the agent's, said to him
+  and not asked. A time that passed while msa2 was off is run when the box is back. 06:45
+  UTC lies inside Gatus's nightly mute, 03:00 to 07:00: a morning that is not prepared is
+  red on the row at once and pages at the reporter's first push after 07:00, as the
+  backups' verdict, pushed at 07:10, does (ADR-0033).
+- **The session is two** — *"1. Ok"*. The timer, the row and nixci off the cache builder's
+  list are [[pi-consolidation]] #31. The wall's menu is #35, and the old press's units go
+  in it: the amendment of 2026-11-14 has them go when part 1 takes the wall's button.

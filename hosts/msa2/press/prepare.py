@@ -77,10 +77,10 @@ A start while a run is in flight is refused by name, writes nothing and exits 0.
 a roster this program does not understand is refused before anything is read or written, exit 2.
 
 Exit 0 for a run that is not prepared is on purpose: nothing is broken on msa2 that day, and a
-failed unit pages through hosts_msa2. Until part 1 has a timer and a Gatus row of its own
-([[press-on-its-timer]]) a hand starts each run, and that hand reads the record. What a view
-counts — how much a box would build, how much it would fetch — fails no run: the numbers have
-no bound until a week of runs gives a baseline (Daniel, 2026-11-14).
+failed unit pages through hosts_msa2. What says that a run left no prepared update is part 1's
+own Gatus row: report.py, beside this file, reads the status and pushes it after every run. What
+a view counts — how much a box would build, how much it would fetch — fails no run: the numbers
+have no bound until a week of runs gives a baseline (Daniel, 2026-11-14).
 
 THE STATUS. <state>/status.json is written when a run starts and when it ends, renamed into
 place, for the readers that must not list the runs themselves — the row's reporter, the hub's

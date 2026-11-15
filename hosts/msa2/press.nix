@@ -1,12 +1,14 @@
-# hosts/msa2/press.nix — the rebuilt press (ADR-0102), as far as it is built: two pieces of
-# part 1. `manamesh-press-prepare.service` reads each repo's `main` with a token that cannot
-# write, builds every box's system from it on msa2, reads what each of the other boxes would
-# build and fetch itself, fetches what msa2's store lacked of that, and keeps the run under
-# /var/lib/manamesh-press — per repo the commit, per box the system and its view. Nothing
-# starts it but a hand: its timer, its Gatus row and the wall's menu come with
-# [[press-on-its-timer]], what an update moves with [[press-one-revision-per-input]] and
-# [[press-download-and-build]]. How to start a run, read its record and fire its sad paths:
-# press/README.md.
+# hosts/msa2/press.nix — the rebuilt press (ADR-0102), as far as it is built: part 1, without
+# what an update moves. `manamesh-press-prepare.service` reads each repo's `main` with a token
+# that cannot write, builds every box's system from it on msa2, reads what each of the other
+# boxes would build and fetch itself, fetches what msa2's store lacked of that, and keeps the
+# run under /var/lib/manamesh-press — per repo the commit, per box the system and its view.
+# Its timer starts it on the roster's one schedule line, and a hand may at any time;
+# `manamesh-press-report.service` pushes where part 1 stands to its Gatus row,
+# `services_press-prepare`, after every run and every thirty minutes. The wall's menu comes
+# with [[press-on-its-timer]]'s second session, what an update moves with
+# [[press-one-revision-per-input]] and [[press-download-and-build]]. How to start a run, read
+# its record, change its schedule and fire its sad paths: press/README.md.
 #
 # The old press (update-press.nix) is untouched and shares nothing with this file.
 #
@@ -17,9 +19,14 @@
 #     with no daemon in between — so the cache builder's containment binds here as it does
 #     there, and is taken from that unit by reference: the memory caps and the cores are sized
 #     together (hosts/msa2/nixcache.nix, `localBuildCores`), and one home keeps them together.
-#   * The suite runs HERE, at the build, on the unit's own PATH (update-press.nix's rule: a
+#   * The suites run HERE, at the build, on the units' own PATH (update-press.nix's rule: a
 #     tool the unit lacks must fail the build, not the first run). msa2's system holds this
-#     package, so the forge gate's flake-check runs the suite on every pipeline.
+#     package, so the forge gate's flake-check runs them on every pipeline.
+#   * The schedule is ONE line (press/roster.nix, `schedule.prepare`; Daniel, 2026-11-15: the
+#     cadence is not fixed and is easily changed). The timer runs on it and the reporter is
+#     handed the same line, from which it asks systemd when a run was due — so the row's
+#     lateness is no number that a change of cadence would leave behind. It ends in UTC, by an
+#     assertion below: report.py's header says what any other reading costs.
 #   * A box's view is asked of the one cache every box trusts, under that cache's key alone
 #     (press/prepare.py's header says why msa2's own cache is not in the question). The key is
 #     estate-lib's — the one the boxes' own Nix is set to trust (nix-cache.nix) — resolved
@@ -45,6 +52,26 @@ let
     url = "https://cache.nixos.org";
     public_key = (import "${estate-lib}/nix-cache-settings.nix").publicKey;
   };
+
+  # Part 1's schedule, the one line the timer and the row's lateness both read.
+  schedule = roster.schedule.prepare;
+
+  # The watch-tower's push door (Gatus :8080 on its mesh address; no DNS record, so by its
+  # address — nixcache-reporter.nix's idiom), and the row this module's reporter pushes to.
+  gatus = "100.94.182.150";
+  rowKey = "services_press-prepare";
+
+  reportConfig = pkgs.writeText "press-report.json" (builtins.toJSON {
+    schema = "press-report/v1";
+    status_file = "/var/lib/manamesh-press/status.json";
+    inherit schedule;
+    # A run started by the timer begins within seconds of its time, and one caught up after a
+    # boot within seconds of the timers; an hour is what a slow boot may take, not a cadence.
+    grace_s = 3600;
+    push_url = "http://${gatus}:8080/api/v1/endpoints/${rowKey}/external";
+    # Declared in health-publisher.nix, co-imported on msa2 (the reporters' shared token).
+    token_file = config.sops.secrets.GATUS_PUSH_TOKEN.path;
+  });
 
   rosterFile = pkgs.writeText "press-roster.json" (builtins.toJSON {
     schema = "press-roster/v2";
@@ -79,28 +106,47 @@ let
 
   # What a NixOS service's PATH holds before a wrapper adds anything (update-press.nix,
   # `unitPath`): the suite runs on the tools above and these, and nothing else.
-  unitPath = lib.makeBinPath (pressTools ++ [ pkgs.coreutils pkgs.findutils pkgs.gnugrep
-    pkgs.gnused config.systemd.package ]);
+  servicePath = [ pkgs.coreutils pkgs.findutils pkgs.gnugrep pkgs.gnused config.systemd.package ];
+  unitPath = lib.makeBinPath (pressTools ++ servicePath);
 
-  # The interpreter is named, not found (modules/follow's rule). The two files are copied one
-  # by one, so an edit to the folder's README builds nothing.
+  # The reporter asks systemd about the schedule (`systemd-analyze calendar`): the systemd
+  # this box runs, the one its timer is run by.
+  reportTools = [ config.systemd.package ];
+  reportPath = lib.makeBinPath (reportTools ++ servicePath);
+
+  # The interpreter is named, not found (modules/follow's rule). The files are copied one by
+  # one, so an edit to the folder's README builds nothing — and into ONE folder, because the
+  # reporter imports part 1's program for the status's schema and for `alive`: the two cannot
+  # come to read the status differently. Each suite runs on its own program's PATH, as its
+  # unit has it; the schedule is parsed by systemd here, so a line systemd would refuse fails
+  # the build and not the timer.
   press-prepare = pkgs.runCommand "press-prepare"
     { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
-      mkdir suite
-      cp ${./press/prepare.py} suite/prepare.py
+      mkdir -p $out/lib/press suite
+      cp ${./press/prepare.py} $out/lib/press/prepare.py
+      cp ${./press/report.py} $out/lib/press/report.py
+      cp $out/lib/press/prepare.py $out/lib/press/report.py suite/
       cp ${./press/test_prepare.py} suite/test_prepare.py
+      cp ${./press/test_report.py} suite/test_report.py
       env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${unitPath} PYTHONDONTWRITEBYTECODE=1 \
         ${pkgs.python3}/bin/python3 suite/test_prepare.py
+      env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${reportPath} PYTHONDONTWRITEBYTECODE=1 \
+        ${pkgs.python3}/bin/python3 suite/test_report.py
+      env -i TZ=UTC ${config.systemd.package}/bin/systemd-analyze calendar ${lib.escapeShellArg schedule}
       makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-prepare \
-        --add-flags ${./press/prepare.py} \
+        --add-flags $out/lib/press/prepare.py \
         --prefix PATH : ${lib.makeBinPath pressTools}
+      makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-report \
+        --add-flags $out/lib/press/report.py \
+        --prefix PATH : ${lib.makeBinPath reportTools}
     '';
 in
 {
   options.manamesh.press.enable = lib.mkEnableOption ''
-    the rebuilt press (ADR-0102), as far as it is built: part 1's hand-started run, which builds
-    every box's system on msa2, reads and fetches what each other box would fetch itself, and
-    keeps each run under /var/lib/manamesh-press
+    the rebuilt press (ADR-0102), as far as it is built: part 1's run, on its schedule and by
+    hand, which builds every box's system on msa2, reads and fetches what each other box would
+    fetch itself and keeps each run under /var/lib/manamesh-press — and the reporter of its
+    Gatus row
   '';
 
   config = lib.mkIf cfg.enable {
@@ -120,6 +166,15 @@ in
           once. The box the press runs on is the store the others take from, and the one box
           whose view is not read: with it missing from the roster every box would be read as
           taking from this store.
+        '';
+      }
+      {
+        assertion = lib.hasSuffix " UTC" schedule;
+        message = ''
+          hosts/msa2/press/roster.nix: part 1's schedule, "${schedule}", does not end in UTC.
+          Without a zone systemd reads it in this box's own, Europe/Berlin, and the row's
+          reporter, which asks in UTC, would take the timer's time for another — an hour apart,
+          and two in summer. The estate's hours are UTC; write the line in them.
         '';
       }
       {
@@ -168,6 +223,51 @@ in
         TimeoutStartSec = "6h";
         inherit (config.systemd.services.nixcache-build.serviceConfig)
           CPUWeight IOSchedulingClass MemoryHigh MemoryMax;
+        # The row hears of every ending at once, a run that was killed included: this runs
+        # however the unit ends, where a line at the program's end would not. `restart`, not
+        # `start`: a report in flight read the status before this run wrote its ending, and a
+        # start would join it. The `-`: a poke that systemd turns down — the box is going
+        # down — must not make a run that ended well a failed unit; the reporter's own timer
+        # comes round within thirty minutes.
+        ExecStopPost = "-${config.systemd.package}/bin/systemctl restart --no-block manamesh-press-report.service";
+      };
+    };
+
+    # Part 1 by itself, on the roster's one schedule line. Persistent: a time that passed
+    # while msa2 was off is caught up when it is back (estate-gc's and deploy-pull's rule), so
+    # a morning the box slept through is not a morning without a run. A timer that is new has
+    # no stamp and waits for its first time; one whose schedule was changed runs at once only
+    # when the new schedule had a time since its last run.
+    systemd.timers.manamesh-press-prepare = {
+      description = "The press's part 1 on its schedule: ${schedule}";
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnCalendar = schedule;
+        Persistent = true;
+      };
+    };
+
+    # The row's reporter (press/report.py's header says what it pushes and why it never
+    # fails). A unit of its own, so that it speaks while a run is in flight; its thirty
+    # minutes round the clock are what the row's two-hour heartbeat watches.
+    systemd.services.manamesh-press-report = {
+      description = "Push where the press's part 1 stands to its Gatus row (ADR-0102)";
+      after = [ "network-online.target" ];
+      wants = [ "network-online.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${press-prepare}/bin/press-report --config ${reportConfig}";
+      };
+    };
+
+    systemd.timers.manamesh-press-report = {
+      description = "The cadence of the press's row reporter";
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        # :07/:37 — off the deploy loop's :00/5 and the cache reporter's :12/:42.
+        OnCalendar = "*:07/30";
+        Persistent = true;
+        RandomizedDelaySec = "20s";
       };
     };
   };

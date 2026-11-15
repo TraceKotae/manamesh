@@ -1441,6 +1441,42 @@ external-endpoints:
         success-threshold: 1
         description: "nixcache builder: last summoned run failed (error names the target) — consumers build locally (degraded, not broken). Fix + re-summon: docs/runbook-nixcache.md."
 
+  # press-prepare — where the press's part 1 stands (ADR-0102's amendments of 2026-11-14 and
+  # 2026-11-15; hosts/msa2/press/README.md, «The row»). msa2's `manamesh-press-report` reads the
+  # one file part 1 writes about itself and pushes after every run and every 30 minutes. Red is
+  # one of four things, and the error says which:
+  #   * the newest run did not end prepared — with that run's own reason;
+  #   * a run ended without a word: killed, or msa2 went down under it;
+  #   * a run is overdue: the schedule's time passed by more than an hour and none started. The
+  #     schedule is ONE line, hosts/msa2/press/roster.nix, which the timer runs on and which the
+  #     reporter asks systemd about — so this row holds no number that a change of cadence would
+  #     leave behind (Daniel, 2026-11-15), and nothing here is edited when that line is;
+  #   * the reporter could not read the file or the schedule: unread is never pushed as fine.
+  # While a run is in flight the row keeps what the last ended run left.
+  # NOT urgent by construction: nothing on the estate is broken by a red here. No box takes
+  # part 1's work until a later part of the press is started, and that part takes the newest run
+  # that IS prepared (ADR-0102: "a morning that does not end prepared blocks no press").
+  # A run at 06:45 UTC ends inside the maintenance window above: the row is red at once and
+  # the page goes out at the reporter's first push after 07:00 UTC (the backup reporter's
+  # 07:10 is placed for the same reason).
+  # Thresholds 1/1 (the heartbeat tiles' rule). Push key = services_press-prepare.
+  - name: press-prepare
+    group: services
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 2h           # the reporter pushes every 30m round the clock and after every run;
+                             # >2h (3 misses) = msa2 down or the reporter wedged. This watches the
+                             # REPORTER; a run that did not come is the reporter's own third verdict.
+    alerts:
+      - type: email
+        failure-threshold: 1
+        success-threshold: 1
+        description: "The press's part 1 left no prepared update, and the row's error says which of these it was: its newest run did not end prepared (the run's own reason follows), a run ended without a word, a run did not start at its scheduled time, or the reporter could not read part 1's status. NOTHING is broken on the estate: no box takes part 1's work until a later part of the press is started, and that part takes the newest run that IS prepared. Read it on msa2: jq . /var/lib/manamesh-press/status.json, then that run's record and logs under /var/lib/manamesh-press/runs/. A run by hand is systemctl start manamesh-press-prepare, and the next run that ends prepared turns this green: hosts/msa2/press/README.md, «The row»."
+      - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
+        description: "press part 1: no prepared update — the row's error says why (a run not prepared, a run that died, a run overdue, or status unread). Nothing is broken; no box takes it yet. msa2: jq . /var/lib/manamesh-press/status.json — hosts/msa2/press/README.md, «The row»."
+
   # taskmesh sync health (ADR-0044): the hourly Kestra flow's FINAL task POSTs success|failure here
   # after each sync cycle (over the #404 scar_kestra grant, token = the sops base64 copy
   # taskmesh_gatus_push_token). One signal covers everything silent: kestra down, the flow broken or

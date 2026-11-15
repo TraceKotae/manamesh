@@ -228,10 +228,11 @@
   manamesh.updatePress.enable = true;
   manamesh.updateControl.enable = true;
 
-  # The rebuilt press (ADR-0102), as far as it is built: part 1's run, started by hand —
-  # `systemctl start manamesh-press-prepare` — which builds all six boxes' systems from their
-  # repos' main and keeps the run. No press runs until all three parts are built; the unit
-  # above is the old one and is not to be pressed (Daniel, 2026-11-10).
+  # The rebuilt press (ADR-0102), as far as it is built: part 1's run — on its schedule, the
+  # one line in press/roster.nix, or by hand, `systemctl start manamesh-press-prepare` — which
+  # builds all six boxes' systems from their repos' main and keeps the run, and the reporter of
+  # its Gatus row. No press runs until all three parts are built; the unit above is the old
+  # one and is not to be pressed (Daniel, 2026-11-10).
   manamesh.press.enable = true;
 
   # The wall's end-imagegen button ([[imagegen-wall-release]], ADR-0067's 2026-09-27 amendment):

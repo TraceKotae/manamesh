@@ -371,8 +371,10 @@ lists ("Consumed by", "Components", "Related") in each referenced front door. Th
 - **`systemctl start manamesh-press-prepare`** — on msa2: the rebuilt press's part 1, which
   builds all six boxes' systems from their repos' `main`, reads what each of the other five
   would fetch itself and holds that for them, and keeps the run under
-  `/var/lib/manamesh-press/runs/`. It ends clean whether or not the run ended prepared, so
-  read the record, not the unit
+  `/var/lib/manamesh-press/runs/`. Its timer starts it on the one schedule line in
+  `hosts/msa2/press/roster.nix`; this is the same run by hand. It ends clean whether or not
+  the run ended prepared, so read `/var/lib/manamesh-press/status.json` or the run's record,
+  not the unit; its Gatus row, `services_press-prepare`, says the same within seconds
   ([`hosts/msa2/press/README.md`](../hosts/msa2/press/README.md)).
 - **`kopia-mesh`** — the backup repository by hand, on msa2 and nas
   ([`modules/kopia-client.nix`](../modules/kopia-client.nix),

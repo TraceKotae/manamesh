@@ -4,9 +4,10 @@ The press is the estate's way of updating itself: msa2 works out what an update 
 builds every box's system from it, every box then stages that system, and at the end each
 box is backed up and rebooted onto it. It is being built again, in three parts, for the
 boxes the estate has now ([ADR-0102](../../../docs/adr/0102-the-press-in-three-parts.md)),
-and this folder is its home. So far it holds two pieces of part 1: a run that builds all
-six boxes' systems on msa2, reads what each of the other five would build and fetch
-itself, fetches what msa2 lacked of that, and keeps a record of it all.
+and this folder is its home. So far it holds part 1 without what an update moves: a run,
+on its schedule or started by hand, that builds all six boxes' systems on msa2, reads what
+each of the other five would build and fetch itself, fetches what msa2 lacked of that, and
+keeps a record of it all — and a Gatus row that says when a run left no prepared update.
 
 **No press runs until all three parts are built** (Daniel, 2026-11-10). The old press is
 [`../update-press/`](../update-press/) with its unit `manamesh-update`; it cannot land
@@ -16,7 +17,7 @@ forgebee or wallbee and is not to be pressed. It shares nothing with what is her
 
 | Part | What it does | State |
 |---|---|---|
-| 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | builds every box's system from its repo's `main` and reads each box's own view, started by hand ([[press-builds-every-box]], [[press-box-view]]). Still to come: the timer, the wall's menu and a Gatus row ([[press-on-its-timer]]), and what moves ([[press-one-revision-per-input]], [[press-download-and-build]]) |
+| 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | builds every box's system from its repo's `main` and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule and by hand, with a Gatus row of its own ([[press-on-its-timer]]). Still to come: the wall's menu (that task's second session), and what moves ([[press-one-revision-per-input]], [[press-download-and-build]]) |
 | 2 · Stage | the prepared update is merged and every box stages it | not built ([[press-stage]]) |
 | 3 · Back up and reboot | every box is backed up and rebooted onto it, in order | not built ([[press-backup-and-reboot]]) |
 
@@ -25,7 +26,8 @@ forgebee or wallbee and is not to be pressed. It shares nothing with what is her
     systemctl start manamesh-press-prepare        # on msa2, as root; waits for the run
     journalctl -u manamesh-press-prepare -f       # what it is doing
 
-Nothing else starts it: it has no timer yet and the wall does not know it. A run:
+Its timer starts it on its schedule («The schedule», below), and a hand may at any time.
+The wall does not know it yet. A run:
 
 1. **reads each repo's `main`** into a bare copy of its own on msa2, with a token that
    cannot write. A forge that does not answer is waited for, 16 tries 30 seconds apart —
@@ -45,8 +47,8 @@ deploy tokens, and each of the two minted for it was proven to be refused a push
 A repo it cannot read, a box that will not build and a view that is not whole are each
 named in the record. The other repos and boxes are still done, and the unit still ends
 clean: nothing is broken on msa2 that day, and a failed unit would page through
-`hosts_msa2`. **A hand starts the run, so the hand reads the record** — there is no row
-for it until part 1 has its timer.
+`hosts_msa2`. What says that a run left no prepared update is its Gatus row, within
+seconds of the run's end («The row», below).
 
 How long a run takes is what moved since the last one. The first, on 2026-11-14, built
 what the boxes already ran and took 1 min 51 s («Proven on msa2», below); a run after an
@@ -129,6 +131,72 @@ answers it, `alive()` in [`prepare.py`](prepare.py), and a reader uses that answ
 A record that cannot be read is in the file as `unread`, with the reason, and counts as the
 newest run and as one that ended: a run nobody could look at is never passed over for the
 one before it.
+
+## The schedule
+
+Part 1 runs by itself on one line: `schedule.prepare` in [`roster.nix`](roster.nix),
+daily at 06:45 UTC to start. The cadence is not fixed and is meant to be easily changed
+(Daniel, 2026-11-15). **To change it, change that line in a merge request.** When msa2
+has applied the merge, the timer runs on the new line and the row reads its lateness from
+it; nothing else is edited.
+
+    systemd-analyze calendar --iterations=3 'Mon *-*-* 06:45:00 UTC'   # what a line means, before merging it
+    systemctl list-timers manamesh-press-prepare.timer                  # on msa2: when it runs next
+
+- **The line is in systemd's calendar words and ends in UTC**
+  (`man systemd.time`, «Calendar Events»; examples beside the line). The build refuses a
+  line without it: systemd reads a calendar with no zone in the box's own, Europe/Berlin
+  on msa2, which is an hour from what the row's reporter would take it for. A line
+  systemd cannot parse fails the build too.
+- **A time that passed while msa2 was off is caught up** when the box is back.
+- **A changed line runs at once only when the new schedule had a time since the last
+  run.** From weekly to daily on a Wednesday it runs at once; from daily to weekly it
+  waits for its day.
+- **A start while a run is in flight starts nothing.** The run in flight was that time's
+  run, and the row counts it so.
+- **Why 06:45 UTC:** after the hosts' quiet hours (03:00–06:00) and the backups
+  (03:05–03:55), before the day. It is inside Gatus's nightly mute (03:00–07:00), which
+  delays a page and not the row («The row»).
+
+Kestra was weighed as the trigger, on Daniel's question, and not taken: a flow's cron
+changes by the same merge as this line, its alarm would have been a second number kept
+beside it by hand, and the press's clock would have sat in a pod the press itself updates
+(ADR-0102's amendment of 2026-11-15).
+
+## The row
+
+`services_press-prepare` on Gatus says whether part 1 left a prepared update. msa2's
+`manamesh-press-report` reads [`status.json`](#where-part-1-stands) and pushes after
+every run and every thirty minutes ([`report.py`](report.py)).
+
+    curl -s https://status.manamesh.org/api/v1/endpoints/services_press-prepare/statuses | jq '.results[-1]'
+    journalctl -u manamesh-press-report -n 5      # on msa2: what it pushed, and why
+    systemctl start manamesh-press-report         # on msa2: push now
+
+It is red for one of four things, and its error says which:
+
+| The error begins | What happened | What turns it green |
+|---|---|---|
+| `run <id> not prepared:`, `crashed:`, `stopped:`, `died:` or `unread:` | the newest run that ended did not end prepared; its own `why` follows | the next run that ends prepared |
+| `run <id> ended without a word` | the status says `running` and that run's process is gone: it was killed, or msa2 went down under it | the next run, which records the dead one as `died` |
+| `no run started at its time` | the schedule's first time after the newest run ended has passed by more than an hour, and no run has started since | a run: the timer's next, or one by hand |
+| `the press's status …` or `the schedule … was not read` | the reporter could not read the file or the schedule; it never pushes that as fine | whatever the words name |
+
+- **Nothing on the estate is broken by a red here.** No box takes part 1's work until a
+  later part is started, and that part takes the newest run that is prepared. The row
+  pages by mail and ntfy at its first red, as `services_nixcache-build` does.
+- **While a run is in flight the row keeps what the last ended run left,** and no run is
+  overdue.
+- **The lateness is not a number.** The reporter asks systemd for the schedule's first
+  time after the newest run, with the line the timer runs on, so a change of the cadence
+  moves both. "After the newest run" is after its end: a run that was in flight when the
+  time came was that time's run. The grace is an hour.
+- **A morning's page comes after 07:00 UTC.** Gatus records a push inside its nightly mute
+  and pages nothing until the mute ends, so a run at 06:45 UTC that is not prepared is
+  red on the row at once and pages at the reporter's first push after 07:00 — about
+  07:07 UTC. The backups' verdict is pushed at 07:10 UTC for the same reason (ADR-0033).
+- **A reporter that is gone is the row's heartbeat:** two hours without a push turn it
+  red by Gatus itself.
 
 ## Each box's own view
 
@@ -265,7 +333,12 @@ it is a plain encrypt ([`.sops.yaml`](../../../.sops.yaml)).
   would stop a healthy build, so the build runs without it. A download from a cache that
   dies is ended by Nix itself after five minutes, five times over; an image that a build
   fetches and that only trickles has no signal of its own.
-- **A run nobody started.** There is no timer, so there is nothing to be late against.
+- **The cache builder running beside it.** Nothing keeps the press's run and
+  `nixcache-build` apart, and each may take up to 48 GiB of msa2's 91
+  ([`../nixcache.nix`](../nixcache.nix)); the cache builder is summoned on Friday at
+  08:37 UTC and by every poke. A run takes seconds while part 1 moves nothing. Once it
+  decides what moves, a run can be long, and the two can meet
+  ([[press-one-revision-per-input]]).
 
 ## Firing its sad paths
 
@@ -305,6 +378,26 @@ Then, as root, with the copy under `/run/press-drill/`:
 `hosts_msa2` counts it. A second such start while the first runs is the refusal. Delete
 the scratch folder and `/run/press-drill` afterwards: the folder's links hold systems in
 the store.
+
+**The row, fired for real.** A drill on a state folder of its own never reaches the row,
+which reads the real one. To turn the row red and green again, the roster keeps its
+`state_dir` and one repo gets a wrong token: the run then lands among the real runs, not
+prepared, and is kept its seven days like any other. **It pages**, by mail and ntfy, once
+red and once resolved, so say so first.
+
+    mkdir -p /run/press-drill && echo wrong > /run/press-drill/token
+    jq '.fetch_retries = 1 | .fetch_wait_s = 5 | .repos.wallbee.token_file = "/run/press-drill/token"' \
+      "$(systemctl show manamesh-press-prepare -p ExecStart --value \
+           | grep -o '/nix/store/[^ ;]*-press-roster.json' | head -1)" > /run/press-drill/roster.json
+    systemd-run --wait --collect --pipe --unit=press-drill \
+      -p CPUWeight=20 -p IOSchedulingClass=idle -p MemoryHigh=32G -p MemoryMax=48G \
+      --setenv=HOME=/root press-prepare --roster /run/press-drill/roster.json
+    systemctl start manamesh-press-report     # the drill's unit has no reporter behind it
+    systemctl start manamesh-press-prepare    # the real run: prepared, and the row is green
+    rm -rf /run/press-drill
+
+The reporter's other verdicts are fired in its suite ([`test_report.py`](test_report.py)),
+which asks the real `systemd-analyze` and pushes to a real server on the build's loopback.
 
 ## Proven on msa2 (2026-11-14)
 
