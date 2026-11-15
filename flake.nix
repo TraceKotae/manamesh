@@ -164,6 +164,13 @@
           # No eval half: every pod unit runs the one loader the module writes.
           pod-image-load =
             pkgs.testers.runNixOSTest (import ./tests/pod-image-load.nix);
+          # The CI tool images' loader (hosts/msa2/ci-images.nix) loads only what docker lacks:
+          # a converge that moves no image loads none, a moved image under its fixed tag loads
+          # alone and the tag follows, the daemon and not the receipt decides, and a failed load
+          # fails the switch and leaves no receipt — through real switches, against docker's
+          # containerd image store. The declaration half is the module's own assertion.
+          ci-images-load =
+            pkgs.testers.runNixOSTest (import ./tests/ci-images-load.nix);
         };
 
       nixosConfigurations = {

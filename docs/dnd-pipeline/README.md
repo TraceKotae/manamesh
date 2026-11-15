@@ -32,7 +32,7 @@ composite-system case, `docs/README.md` "The estate graph").
    `http://whisper:8000` and GitLab by docker-DNS alias, never over the mesh
    (`ci/recording-transcribe.yml`, `ci/recording-meetings.yml` for meetings;
    stage contract and checkpoint rules: `app/dnd-worker/README.md`). The tool image is
-   a nix build that `hosts/msa2/ci-images.nix` docker-loads onto msa2 at every converge —
+   a nix build that `hosts/msa2/ci-images.nix` docker-loads onto msa2 whenever docker lacks it —
    no registry in the path (`app/dnd-worker/image.nix`, [[ci-tool-images-nix]]).
 4. **Land + enqueue** *(git)* — the transcript lands on main and a job-file drops
    into the content repo's `recording-jobs/pending/` — git as the queue.

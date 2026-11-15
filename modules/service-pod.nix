@@ -42,6 +42,14 @@ let
   # only msa2's own host reaches. The default keeps every other pod's unit as it was.
   sidecarImage = import ./netbird-sidecar-image.nix { inherit pkgs; };
 
+  # A pod's images, and the <NAME>_IMAGE each renders: the name compose interpolates and the
+  # estate GC reads its keep-set from. One rule for the unit's env (`imageEnv` in mkPod) and for
+  # the assertion that no two images of one pod render the same name — the env is an attrset,
+  # which keeps the first and says nothing (hosts/msa2/ci-images.nix met it, 2026-11-15).
+  podImages = pod: pod.images ++ lib.optional pod.sidecar sidecarImage;
+  imageEnvName = drv:
+    "${lib.toUpper (builtins.replaceStrings [ "-" ] [ "_" ] drv.imageName)}_IMAGE";
+
   # Where every pod unit's loader takes its per-image lock (see `loadImages`). One path for
   # the whole host, because the lock only means something if every unit opens the same file.
   imageLockDir = "/run/manamesh-image-load";
@@ -213,12 +221,10 @@ let
       # makes the skip below correct rather than merely fast.
       # Rendered as <NAME>_IMAGE=name:tag for compose to ''${VAR}-interpolate; a failed
       # load fails the unit loudly, which is the deploy health gate's signal.
-      allImages = pod.images ++ lib.optional pod.sidecar sidecarImage;
+      allImages = podImages pod;
 
       imageEnv = lib.listToAttrs (map
-        (drv: lib.nameValuePair
-          "${lib.toUpper (builtins.replaceStrings [ "-" ] [ "_" ] drv.imageName)}_IMAGE"
-          "${drv.imageName}:${drv.imageTag}")
+        (drv: lib.nameValuePair (imageEnvName drv) "${drv.imageName}:${drv.imageTag}")
         allImages);
       # The page rule's store path, only for a pod whose compose mounts it (`nginxSeats`).
       pageEnv = lib.optionalAttrs (pageRuleMounts pod > 0) {
@@ -727,6 +733,18 @@ in {
 
             A seat that replaces /etc/nginx/nginx.conf passes only when that file has no http block.
           '';
+        })
+      enabledPods
+    # One <NAME>_IMAGE per image (`imageEnvName` above): a second image of one name would leave
+    # compose and the estate GC's keep-set with the first alone.
+    ++ lib.mapAttrsToList
+      (name: pod:
+        let
+          names = map imageEnvName (podImages pod);
+          shared = lib.unique (lib.filter (n: lib.count (x: x == n) names > 1) names);
+        in {
+          assertion = shared == [ ];
+          message = "manamesh.pods.${name}: ${lib.concatStringsSep ", " shared} named by more than one image — the unit's env keeps the first, so compose and the estate GC's keep-set never see the others (modules/service-pod.nix).";
         })
       enabledPods;
 

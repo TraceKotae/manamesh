@@ -27,7 +27,7 @@ whisper was handed 131-byte pointer files and every transcript came back empty
 ([[dnd-worker-lfs-filter]]). `gitrepo.lfs_pull` now refuses to hand on a pointer (the stage
 fails by name), and `checks.dnd-worker-tests` asserts the config against git-lfs, red on an
 empty one. `hosts/msa2/ci-images.nix` docker-loads it onto msa2's daemon as
-`dnd-worker:ci` at every converge — the daemon the runner creates every job container on —
+`dnd-worker:ci` whenever a converge finds the daemon without it — the daemon the runner creates every job container on —
 and the three templates name it with `pull_policy: never`. No registry, no Dockerfile,
 nothing to bump: it moves with the press like every nix build, and rollback is the previous
 generation's loader. The tests run pre-merge in `checks.dnd-worker-tests` on the same env

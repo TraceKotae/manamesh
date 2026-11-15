@@ -10,6 +10,7 @@ not `checks`**, and that is deliberate:
     nix build .#vmTests.x86_64-linux.safe-stop             # two VMs, ~4 min (four shutdowns)
     nix build .#vmTests.x86_64-linux.estate-off            # three VMs, ~1 min (two shutdowns)
     nix build .#vmTests.x86_64-linux.pod-image-load
+    nix build .#vmTests.x86_64-linux.ci-images-load
 
 ## Why they are not in `nix flake check`
 
@@ -116,5 +117,21 @@ network and without one, and waits for every helper it starts before it asks any
   runs the one loader `modules/service-pod.nix` writes, so no host declaration can drift from
   it.
 
+- **`ci-images-load.nix`** — the CI tool images' loader loads only what docker lacks
+  ([[ci-images-load-skip]]). `hosts/msa2/ci-images.nix` runs at every converge, and loading
+  every image every time wrote 1.83 GiB to msa2's disk per run. It keeps a receipt per image
+  and loads when the receipt names another store path or docker's tag no longer resolves to the
+  recorded id. Its tags are fixed, so the case the pod loader's skip cannot cover is the one that
+  matters: a new image under the same name. Pins, through real `switch-to-configuration` runs
+  between specialisations, against the containerd image store: the boot loads every image and
+  renders one keep-set line per image, two sharing a name; a switch that moves nothing loads
+  nothing, and docker re-stamps no tag; a moved image loads alone, the tag answers with it, and
+  docker re-stamped that tag alone, the positive control for the line before; the rollback loads
+  the old one back; a tag moved by hand, an image removed and a receipt removed each load again,
+  the plain-archive body included; and a failed load fails the switch, stops there and leaves no
+  receipt, and the next switch finds every image held. The bytes are read on msa2, not here. The
+  eval half is the module's own assertion: one keep-set line per image, in every build of msa2.
+
 The first two encode measurements taken 2026-08-29, the third and fourth 2026-08-30, the
-fifth 2026-09-05/06, the sixth 2026-09-13/14; the receipts are in the tasks' Logs.
+fifth 2026-09-05/06, the sixth 2026-09-13/14, the seventh 2026-11-15; the receipts are in the
+tasks' Logs.

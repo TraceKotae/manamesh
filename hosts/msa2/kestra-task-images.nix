@@ -40,7 +40,10 @@
 #     switch-to-configuration starts an inactive oneshot, so every converge re-loads
 #     (1.5 s warm) and a hand `podman rmi` self-heals at the next one. A plain oneshot
 #     never enters `active`: read its fire from ExecMainStartTimestamp + Result, never
-#     from an empty ActiveEnterTimestamp.
+#     from an empty ActiveEnterTimestamp. Unlike ci-images it keeps no receipt: podman
+#     writes almost nothing for an image it holds — +0.1 MiB in kestra-exec's own cgroup for
+#     one run, where ci-images' docker wrote 1.83 GiB (measured 2026-11-15; ADR-0075's
+#     amendment of that day). docker.service's io.stat cannot see this unit's writes.
 #   * after + wants the kestra pod — the OPPOSITE direction from ci-images, which must run
 #     BEFORE the runner. Here the sandbox must be up first, so the unit waits for the
 #     socket rather than racing it, bounded at 180 s. The bound is generous on purpose: a

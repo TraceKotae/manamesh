@@ -917,7 +917,7 @@ What does **not** move is everything the code is built *on*.
 - [x] **~~dnd-worker~~ — SETTLED 2026-09-03 by [[ci-tool-images-nix]]**: the Dockerfile is
       gone; `app/dnd-worker/image.nix` is a `streamLayeredImage` (python, requests, git,
       git-lfs — nixpkgs' at the flake pin, moved by `nix flake update`), docker-loaded onto
-      msa2's daemon as `dnd-worker:ci` by `hosts/msa2/ci-images.nix` at every converge and
+      msa2's daemon as `dnd-worker:ci` by `hosts/msa2/ci-images.nix` and
       named by the three recording templates with `pull_policy: never` — the first CI image
       with no registry in its path. History: base `python:3.14-slim`, frozen since 2026-08.
       *Check:* `ls app/dnd-worker/Dockerfile` → nothing.

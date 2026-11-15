@@ -14,7 +14,7 @@ tag name and 581 packages from npmjs).
 
 **It is a nix build** (`image.nix`, ADR-0075 — [[ci-image-quartz-builder]], 2026-09-03), on the
 mold `app/dnd-worker/image.nix` proved: `hosts/msa2/ci-images.nix` docker-loads it onto msa2's
-daemon as `quartz-builder:ci` at every converge — the daemon the runner creates every job
+daemon as `quartz-builder:ci` whenever a converge finds the daemon without it — the daemon the runner creates every job
 container on — and the templates name it with `pull_policy: never`. No registry, no Dockerfile.
 Rollback is the previous generation's loader. `checks.quartz-builder-fixture` builds a
 two-page vault with the same tree in the gate, at a subpath `baseUrl`, and asserts the site it

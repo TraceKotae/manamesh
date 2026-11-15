@@ -497,6 +497,38 @@ for a runner that merely stops moving until the forge leaves GitLab's backport w
 one. The job helper image stays the runner's own pull by its version tag
 (`gitlab-runner-helper:x86_64-v<version>`), as under nixpkgs; loading it from a recipe was not taken.
 
+## Amendment (2026-11-15): the CI images' loader loads only what docker lacks
+
+The 2026-09-02 amendment loads the in-house tool images onto msa2's docker daemon "by a loader
+unit under a fixed tag", and the 2026-09-04 one names that shape "a oneshot that re-loads at every
+converge". Both rest on the premise this ADR's Decision states for the pod loader: a present image
+loads as a fast no-op. It was measured false twice — for the pods on 2026-09-12 (docker reads the
+whole stream to find out; `modules/service-pod.nix` has skipped what docker holds since), and for
+the CI images on 2026-11-15: 1.83 GiB written to msa2's one disk per run, 73 runs in a boot of
+28.6 h while the images moved three times, one image each ([[ci-images-load-skip]],
+[[msa2-unneeded-writes]]).
+
+**The decision.** The CI loader still runs at every converge, and loads an image only when docker
+does not hold the deployed generation's: each load leaves a receipt — the store path it loaded and
+the image id docker gave the tag — and a run whose receipt names this store path while docker's tag
+still resolves to that id loads nothing. The receipt is the loader's claim; docker's answer decides.
+The pods' skip key, a content-derived tag, does not carry over: the CI tags are fixed so that the
+pipeline templates can name them, and a fixed tag stays when the image moves. A second,
+content-derived docker tag beside the fixed one was weighed and not taken: it keeps every superseded
+image tagged, which changes what the estate GC holds and for how long. `RemainAfterExit=` was
+weighed and not taken: a changed unit reloads all five images where one moved, and nothing looks at
+docker again until the next change.
+
+**What follows.**
+- The loader's `<NAME>_IMAGE` lines, the estate GC's keep-set for these images (ADR-0079), carry
+  the tag in the name. A run that loads nothing tags nothing, so an image the lines do not name is
+  no longer kept young by every converge — and `forge-gate:nixci-gate` was one: it shared
+  `FORGE_GATE_IMAGE` with `forge-gate:nix`, and a Nix attrset keeps the first. An assertion keeps one
+  line per image, in this loader and in the pod loader.
+- The Kestra sandbox's loader (the 2026-09-04 amendment) keeps re-loading at every converge: podman
+  writes almost nothing for an image it holds — +0.1 MiB, measured in its own container on
+  2026-11-15 — so a receipt there would be machinery with nothing to save.
+
 ## Consequences
 
 - **ADR-0073's twelve rules survive with two edits**: rule 4's `container@*` enumeration
