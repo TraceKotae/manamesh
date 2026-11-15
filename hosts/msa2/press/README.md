@@ -229,7 +229,7 @@ it is a plain encrypt ([`.sops.yaml`](../../../.sops.yaml)).
   holds them and nothing keeps them on msa2: the cleanup of 2026-11-15 deleted the 207 MiB
   tree manamesh's flake reads `nixpkgs-unstable` from, and the next run fetched it again
   from cache.nixos.org. A box that evaluates after its own cleanup fetches its inputs the
-  same way, from msa2 when msa2 holds them.
+  same way, from msa2 when msa2 holds them ([[press-keeps-flake-inputs]]).
 - **A fetch at an origin whose derivation says so in a way this program does not read.**
   It tells a fetch by `outputHash`, as a binding or inside structured attributes. A fetch
   it does not recognise is counted as a build, and msa2 does not fetch it.
