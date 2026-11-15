@@ -34,11 +34,15 @@ wildcard, no separate nginx/db container); the host wiring is in `hosts/msa2/ser
   (it pulls its repo from here every quarter of an hour) and msa2's `recording-lane-reporter`
   ([[unit-script-set-e-lint]]). Starting each once more clears it. The pod's NetBird client draws a new
   relay at every start ([[mesh-home-relay-far-away]]).
-- **Its job log quotes commit messages into msa2's journal.** When a commit that references something
-  (`!N`, `#N`) reaches `main` here, `ProcessCommitWorker` logs the whole commit, message included, under
-  the container's id: 14 of 14 such commits and none of the 25 without a reference, measured 2026-11-01.
-  So anything that searches that journal's text must name who is speaking
-  ([[force-kill-check-reads-quotes]], ADR-0033).
+- **Its logs stay in its own files, out of msa2's journal** (since 2026-11-15, [[gitlab-journal-flood]]).
+  The image tailed every log file to its output, which docker hands to the journal — 83 % of the
+  journal's lines; `GITLAB_SKIP_TAIL_LOGS` in `compose.yaml` turns the tail off. Read GitLab's logs in
+  `/var/lib/gitlab/logs/` on msa2, or live with `docker exec gitlab gitlab-ctl tail <service>`; the
+  journal keeps the container's start-up and reconfigure output (`journalctl CONTAINER_NAME=gitlab`).
+  Until then its job log quoted commit messages into the journal: `ProcessCommitWorker` logged every
+  commit that references something (`!N`, `#N`), message included — 14 of 14, measured 2026-11-01. Any
+  container's output can still quote, so anything that searches the journal's text names who is
+  speaking ([[force-kill-check-reads-quotes]], ADR-0033).
 
 ## CI runner + instance settings (Phase 5.2b)
 

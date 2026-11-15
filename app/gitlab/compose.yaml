@@ -53,6 +53,14 @@ services:
       - sidecar
     shm_size: "512m"                     # bundled Postgres needs more than docker's 64m default
     environment:
+      # The image tails every one of GitLab's log files to its output (`gitlab-ctl tail` in
+      # /assets/init-container), and docker hands that output to msa2's journal: 83 % of the
+      # journal's lines and most of what journald writes to msa2's one disk, measured 2026-11-15
+      # ([[gitlab-journal-flood]]). The image's own switch skips the tail; runsvdir stays the
+      # background child the script's closing `wait` holds. GitLab's own files keep everything —
+      # /var/lib/gitlab/logs on msa2, or `docker exec gitlab gitlab-ctl tail <service>` — and its
+      # start-up and reconfigure output still reach the journal.
+      GITLAB_SKIP_TAIL_LOGS: "true"
       GITLAB_ROOT_PASSWORD: ${GITLAB_ROOT_PASSWORD:?set GITLAB_ROOT_PASSWORD (sops -> EnvironmentFile in services.nix)}
       GITLAB_SMTP_PASSWORD: ${GITLAB_SMTP_PASSWORD:?set GITLAB_SMTP_PASSWORD (sops -> EnvironmentFile in services.nix)}
       GITLAB_OMNIBUS_CONFIG: |
