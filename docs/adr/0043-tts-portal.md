@@ -4,6 +4,7 @@
 - Date: 2026-06-30
 - Deciders: Daniel
 - Amended: 2026-07-02 — the engine is **Kokoro** (upstream, Renovate-pinned), not the first-party Chatterbox build; default voice `af_heart`; output is **wav**. See the Amendment.
+- Amended: 2026-11-15 — **retention is enforced**, by the box that holds each target's folder, and the registry keeps the number. See the Amendment (2026-11-15).
 - Plan: `docs/plan-tts-portal.md` (the implementation roadmap + build starting-position this ADR records)
 - Anchors: 0030/0038 (the obsidianai job-queue **processor** — the pattern lifted here), 0042 (ytqueue — the "one portal, many clients hit the same source-agnostic API" *exposure* precedent), 0027 (whisper — the speech-engine pod shape; TTS is its mirror)
 
@@ -171,3 +172,29 @@ whole reversal was a one-container swap, with every client and the entire portal
 future higher-quality CPU engine (or a GPU one, if msa2 ever gets a dGPU — ADR-0039) is the same swap;
 and a multi-engine "fast Kokoro + a quality engine, routed on the job `model` field" is a noted later
 option (Chatterbox and Orpheus were both A/B'd this way with zero portal changes).
+
+## Amendment (2026-11-15): retention is enforced, by the box that holds each folder ([[audio-ages-out]])
+
+The registry declared each target's retention and nothing enforced it: on 2026-11-15 the
+`ephemeral` folder held renders back to the portal's first week, and the briefings went back to
+July ([[audio-retention-gc]]).
+
+- **The box that holds a target's folder ages its files out**, with systemd's tmpfiles age at that
+  box's daily clean, by modification time alone: `ephemeral` on msa2 (`/var/lib/tts/audio`,
+  `hosts/msa2/services.nix`), `briefing` on nas (`/tank/media/briefings`,
+  `hosts/nas/configuration.nix`), where the dataset is local and no root walk crosses NFS.
+  `audiobook` stays permanent.
+- **The number stays in the registry** (`app/tts/app/targets.py`), and that is how "derive" in the
+  Decision reads now: `tts-tests` holds every target to a rule of its age on the folder flake.nix
+  names for it, a permanent target to none, and reds a target with a retention and nothing to
+  enforce it (`app/test_retention.py`). A retention changes in the registry and on its rule, in one
+  change.
+- **30 days for both** — Daniel: *"30d can be the default for gc. Dont see many benefits of going
+  shorter."* `ephemeral` was declared at 7.
+- A job whose audio aged out answers `410` on `GET /jobs/{id}/audio`, as it already did for a
+  missing artifact. Jellyfin drops a briefing that went at its daily rescan (ADR-0064's backstop).
+
+Considered and not taken: **the portal pruning its own folders in-process** — the Decision's literal
+shape, but new code with no alarm of its own, where a cleaner that fails on either box is already a
+failed unit in that box's health push; **ytqueue's prune** for the briefings — a host-root walk over
+NFS, under a unit named for another service.

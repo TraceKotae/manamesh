@@ -116,8 +116,8 @@ defer already handles any straggler. The assemble handler itself needs no change
 
 - **Where things are**: sections + note in `campaigns/obsidianbuddy`
   (`briefing/sections/<date>/`, `vault/Briefing/<date>.md` → vault.manamesh.org/buddy);
-  wav in `/tank/media/briefings` (~30 d declared retention; also in the daily room as a
-  voice message); job files in `recording-jobs/{pending,done,failed}`.
+  audio in `/tank/media/briefings` (kept 30 days, aged out by nas — `app/tts/README.md`; also in
+  the daily room as a voice message); job files in `recording-jobs/{pending,done,failed}`.
 - **Timing**: enqueue 06:33 Berlin → scan on the next full hour (07:00) → note+audio
   typically by ~07:15. The scanner grid is epoch-aligned (`recording_scan_interval` 3600 →
   :00); a failed cycle retries in 60 s.
@@ -141,8 +141,8 @@ defer already handles any straggler. The assemble handler itself needs no change
   rendered `kestra-app.env` on msa2). Same date = files/notes overwrite; the room gets a
   fresh ping.
 - **Audio but no voice message**: check the backend log for `/notify-audio` errors (m.audio
-  upload) and that the wav landed on `/data/briefing-audio/` (worker-side drop). The wav in
-  `/tank/media/briefings` is written by the tts portal regardless.
+  upload) and that the audio landed on `/data/briefing-audio/` (worker-side drop, kept 30 days).
+  The copy in `/tank/media/briefings` is written by the tts portal regardless.
 - **No briefing at all**: `journalctl -M obsidianai -u obsidianai-worker -u obsidianai-api`
   on msa2 (scanner + handler lines; obsidianai is a lane-1 container, ADR-0080), then the
   escalation trail — a job that failed 3× sits in `recording-jobs/failed/` with a room

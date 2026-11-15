@@ -218,6 +218,15 @@ in
         "R /home/claude/.claude/projects/-data-vaults-*"
         "r /data/web-allowlist.txt"
         "R /data/web-fetches"
+        # The audio it leaves behind goes after 30 days ([[audio-ages-out]]; Daniel, 2026-11-15:
+        # "30d can be the default for gc"): a voice message the bot saved to transcribe, a briefing
+        # dropped for its post (nothing deletes it after), an answer read aloud whose post never
+        # came. The container's own daily cleaner applies these, by modification time alone, so no
+        # ctime refresh can keep a file; tests/test_audio_ages_out.py holds them to the folders
+        # the code names.
+        "e /data/audio - - - m:30d"
+        "e /data/speech-replies - - - m:30d"
+        "e /data/briefing-audio - - - m:30d"
       ];
 
       # The CLI on the container's PATH as well as the units': `machinectl shell claude@obsidianai`

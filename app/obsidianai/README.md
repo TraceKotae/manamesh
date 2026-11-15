@@ -489,7 +489,8 @@ any render ahead of it, in the speech lane and in the portal's one worker — by
 - **How:** `speak_reply` sends the portal the room's model for that language — the router puts
   both of the room's models on the job when the answer is posted — with `format: opus` and
   `target: ephemeral`, drops the audio in `/data/speech-replies/`, and the backend posts it
-  (MSC3245) and deletes the file. A model it does not know fails the job by name. A Higgs render
+  (MSC3245) and deletes the file; one a crash or a failed post leaves there goes after 30 days
+  (State, below). A model it does not know fails the job by name. A Higgs render
   takes its turn on the card with whisper's jobs, so a long transcribe delays it, and it delays a
   transcription — a voice message's too — the same way.
 - **When it fails:** the room gets `🔇 Couldn't read that answer aloud: <reason>`; the text is
@@ -838,7 +839,13 @@ no list to keep (ADR-0095 §4), and the old way left the worker with the second 
   `/var/lib/obsidianai` (msa2 NVMe, uid 1000 on both sides of the bind, never NFS —
   ADR-0014), mounted as `/data` exactly as the pod had it; the CLI `--resume` session files
   in the container's own `/home/claude/.claude` (carried over from the pod's volume once);
-  the netbird identity in the container tree (`/var/lib/netbird-obsidianai`).
+  the netbird identity in the container tree (`/var/lib/netbird-obsidianai`). The audio it
+  drops — a voice message saved to transcribe (`/data/audio`), a briefing dropped for its post
+  (`/data/briefing-audio`), an answer read aloud whose post never came (`/data/speech-replies`)
+  — goes 30 days after it was written, by the container's own tmpfiles rules and daily clean
+  (`container.nix`; `tests/test_audio_ages_out.py` holds each folder the code names to a rule,
+  [[audio-ages-out]]). The copies posted to a room live in Matrix, a year after anyone last
+  opened them (ADR-0053); the portal keeps its own for 30 days (`app/tts/README.md`).
 - **Backup**: state is **Kopia-exempt** — it is reconstructible (the vaults are
   the durable record, in git; CLI sessions are ephemeral by design). The vault
   *content* is backed up as the `campaigns/*` repos already are

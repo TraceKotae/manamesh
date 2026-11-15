@@ -208,7 +208,8 @@ Kokoro's own**, above.
 - **The check reads words, not meaning.** An answer that mixes the two languages evenly can get
   the other voice, which costs pronunciation and never the text.
 - **The audio sits in `/data/speech-replies/` only between the render and the post**; a crash
-  in that window leaves the file behind.
+  in that window, or a post that fails, leaves the file behind — and since 2026-11-15 the
+  container's daily clean removes it 30 days after it was written ([[audio-ages-out]]).
 - **The command list** (`src/bot/help.py`) gains `!tts`; the gate refuses the command without it.
 
 ## Alternatives considered

@@ -53,12 +53,12 @@ wait its turn for the card behind a transcribe (hours, by decision — [[gpu-job
 The one place that maps a job's `target` to where the audio lands + how long it lives + the default
 voice. v1 entries:
 
-- **`ephemeral`** → `/var/lib/tts/audio` (NVMe), ~7 d, fetched back via `GET /jobs/{id}/audio` — the
+- **`ephemeral`** → `/var/lib/tts/audio` (NVMe), 30 d, fetched back via `GET /jobs/{id}/audio` — the
   Kestra "read me this text" case. `app/kestra-flows/tts-smoke.yaml` takes `model` and `format`
   inputs, which makes it the on-demand prover of either engine and of the transcode.
 - **`audiobook`** → `/tank/media/audiobooks` (NAS bind), permanent — one new producer feeding the
   existing Jellyfin/Nextcloud media tree. The `2775`/gid-33 setgid dir gives produced files group 33.
-- **`briefing`** → `/tank/media/briefings` (NAS bind), ~30 d — the spoken morning report (ADR-0046):
+- **`briefing`** → `/tank/media/briefings` (NAS bind), 30 d — the spoken morning report (ADR-0046):
   obsidianai's `briefing_assemble` submits the day's report with a date-stamped `filename` so
   Jellyfin/Nextcloud show names, not job UUIDs; the same artifact is also fetched back via
   `GET /jobs/{id}/audio` for the Matrix voice message.
@@ -68,8 +68,13 @@ Artifacts are named `<job_id>.<format>` unless the job carries a **`filename`** 
 filename **overwrites** — that's what makes a re-submitted daily briefing idempotent; pick unique
 stems (dates, titles) when you don't want that.
 
-Retention is declared but **not yet enforced**; an age-prune (the ytqueue hardcoded-path defensive
-`find`, ADR-0042) is a later additive change scoped to a named transient target.
+**Retention is enforced by the box that holds each folder** (ADR-0043 as amended 2026-11-15,
+[[audio-ages-out]]): systemd ages its files out by modification time at that box's daily clean, on
+the folder's tmpfiles line — msa2 for `ephemeral` (`hosts/msa2/services.nix`), nas for `briefing`
+(`hosts/nas/configuration.nix`). The number lives here, in the registry, and `tts-tests` refuses a
+rule that disagrees with it, or a target with a retention and no rule (`app/test_retention.py`), so
+a new transient target brings its rule in the same change. A job whose audio aged out answers
+`410` on `GET /jobs/{id}/audio`. Jellyfin drops a briefing that went at its daily rescan (07:20).
 
 ## Using the portal (client onboarding)
 
@@ -105,11 +110,11 @@ voice messages that way before its client retried (`POLL_RETRY` in
 `app/obsidianai/src/worker/tts_client.py`).
 
 Pick the **target** by what should happen to the audio:
-- **`ephemeral`** — fetch it back via `/jobs/<id>/audio` (7-day retention): the "read me this text" case
+- **`ephemeral`** — fetch it back via `/jobs/<id>/audio` (kept 30 days): the "read me this text" case
   (a Kestra agenda read-back, an obsidianai voice reply attached to Matrix).
 - **`audiobook`** — the portal writes the wav to `/tank/media/audiobooks` (permanent, on the NAS media
   tree); do **not** fetch it via the API — it's already visible to Jellyfin/Nextcloud.
-- **`briefing`** — both at once (~30-day retention): the wav lands in `/tank/media/briefings`
+- **`briefing`** — both at once (kept 30 days): the wav lands in `/tank/media/briefings`
   (Jellyfin/Nextcloud) *and* stays fetchable via `/jobs/<id>/audio` (the obsidianai morning report
   fetches it back for the Matrix voice message, ADR-0046). Pass a date-stamped `filename`.
 
@@ -339,7 +344,8 @@ and it sits under `tools/` so it cannot rehash the pod's source.
 ## Storage
 
 - `/var/lib/tts/{db,audio}` — queue + ephemeral output (msa2 NVMe hot tier, ADR-0014). `tmpfiles`
-  in `hosts/msa2/services.nix`. (Kokoro bundles its model in the image — no weight cache.)
+  in `hosts/msa2/services.nix`, whose `audio` line also ages the output out (Targets, above).
+  (Kokoro bundles its model in the image — no weight cache.)
 - `/var/lib/tts/model-cache` — the Higgs engine's weights (the port and its codec, ~9.5 GB), seeded
   once by a local copy and mounted read-only as `/models`; reconstructible by re-download, so
   backup-exempt (ADR-0083 §6). Declared by a `tmpfiles` line AND mounted by the compose, so both
@@ -350,8 +356,8 @@ and it sits under `tools/` so it cannot rehash the pod's source.
   the first run** (else the bind is an empty `root:root` dir the pod can't populate cleanly):
   `mkdir /tank/media/audiobooks && chown 33:33 /tank/media/audiobooks && chmod 2775 …` (or add a
   `datasets."media/audiobooks"` to `hosts/nas/tank.nix`, the `tank.media` precedent).
-- `/tank/media/briefings` — the morning-report audio (NAS mirror, bind-mounted rw, ~30 d declared
-  retention). Same pre-create recipe as audiobooks (`33:33`, `2775`).
+- `/tank/media/briefings` — the morning-report audio (NAS mirror, bind-mounted rw), aged out after
+  30 days by nas itself (Targets, above). Same pre-create recipe as audiobooks (`33:33`, `2775`).
 
 ## Secrets
 

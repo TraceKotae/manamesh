@@ -101,5 +101,11 @@
     "d /tank/imagegen/library 2775 33 33 -"
     "d /tank/models 0755 root root -"
     "d /tank/models/imagegen 0755 root root -"
+    # The spoken morning briefings the speech portal writes (its `briefing` target, app/tts) age
+    # out here, by modification time — tank/media keeps no access times — after the retention the
+    # portal's registry declares (ADR-0043 as amended 2026-11-15); tts-tests refuses this age when
+    # it disagrees. `e` creates nothing and changes no owner or mode: it only ages. Jellyfin drops
+    # a briefing that went at its daily rescan (07:20, app/kestra-flows/media-rescan.yaml).
+    "e /tank/media/briefings - - - m:30d"
   ];
 }

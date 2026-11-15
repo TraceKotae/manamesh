@@ -404,9 +404,12 @@
     # The Kokoro engine bundles its model in the image, so IT needs no model cache. What is backed
     # up is the voice registry on the tank (ADR-0085 §2), never this tree: the queue is
     # re-submittable and the audio re-synthesisable (app/tts/README.md).
+    # The ephemeral target's audio ages out here, by modification time, after the retention the
+    # portal's registry declares for it (app/tts/app/targets.py; ADR-0043 as amended 2026-11-15):
+    # tts-tests refuses this age when it disagrees with the registry.
     "d /var/lib/tts 0755 root root -"
     "d /var/lib/tts/db 0755 root root -"
-    "d /var/lib/tts/audio 0755 root root -"
+    "d /var/lib/tts/audio 0755 root root m:30d"
     # The higgs engine's two dirs. ROOT-owned, and that is a measured requirement rather than a
     # default: the container runs as uid 0 (its vendor image's interpreter lives under /root — the
     # exception ADR-0085 §3 records) with cap_drop ALL, and without CAP_DAC_OVERRIDE that root

@@ -2005,10 +2005,28 @@
         # the filename rule and the four endpoints, all engine-free: the handler's engine
         # call is an httpx.MockTransport, so nothing here reaches for Kokoro.
         tts-tests =
-          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            # Each target's folder, on the box that holds it, with the age of every tmpfiles rule
+            # that box declares on it (app/tts/app/test_retention.py holds them to the registry,
+            # ADR-0043 as amended 2026-11-15). The host paths are the pod's binds in compose.yaml,
+            # and the test checks that too. A new target needs its line here, or the suite reds.
+            fieldsOf = rule: builtins.filter (f: builtins.isString f && f != "") (builtins.split "[[:space:]]+" rule);
+            folder = host: path: {
+              inherit host path;
+              ages = builtins.filter (age: age != "-")
+                (map (fs: if builtins.length fs > 5 then builtins.elemAt fs 5 else "-")
+                  (builtins.filter (fs: builtins.length fs > 1 && builtins.elemAt fs 1 == path)
+                    (map fieldsOf self.nixosConfigurations.${host}.config.systemd.tmpfiles.rules)));
+            };
           in pkgs.runCommand "tts-tests"
             {
               env.PYTHONDONTWRITEBYTECODE = "1";
+              env.TTS_RETENTION_RULES = builtins.toJSON {
+                ephemeral = folder "msa2" "/var/lib/tts/audio";
+                briefing = folder "nas" "/tank/media/briefings";
+                audiobook = folder "nas" "/tank/media/audiobooks";
+              };
               nativeBuildInputs = [
                 (pkgs.python3.withPackages (ps: [
                   ps.fastapi ps.aiosqlite ps.httpx ps.pydantic-settings
@@ -2022,6 +2040,8 @@
                 pkgs.ffmpeg-headless
               ];
             } ''
+            # the retention test skips without the hosts' rules; here it must run
+            test -n "$TTS_RETENTION_RULES" || { echo "no TTS_RETENTION_RULES: the retention test would skip" >&2; exit 1; }
             cd ${./app/tts}
             python3 -m unittest discover -v -s app -t .
             touch $out
@@ -2278,6 +2298,11 @@
               # [[obsidianai-box-agents]]) — every agent on opus at max effort, read from what it asks for.
               env.OBSIDIANAI_BOX_JOB_ENV =
                 builtins.toJSON self.nixosConfigurations.msa2.config.manamesh.obsidianaiBox.guest.jobEnv;
+              # The container's own tmpfiles rules, as msa2 evaluates them: every folder the code
+              # drops audio into is aged out by one of them (tests/test_audio_ages_out.py,
+              # [[audio-ages-out]]).
+              env.OBSIDIANAI_TMPFILES_RULES =
+                builtins.toJSON self.nixosConfigurations.msa2.config.containers.obsidianai.config.systemd.tmpfiles.rules;
               # git: the git_ops suite drives real local repos (push classification,
               # the stranded-commit paths, sparse mirrors); without the binary those
               # tests skipif-away and the gate proves nothing about them (2026-09-04).
@@ -2299,6 +2324,8 @@
             test -s "$OBSIDIANAI_BOX_PROFILES" || { echo "msa2 renders no profile list for the box" >&2; exit 1; }
             # and the agents' test skips without the box job's environment; here it must run
             test -n "$OBSIDIANAI_BOX_JOB_ENV" || { echo "msa2's guest names no environment for its job" >&2; exit 1; }
+            # and the audio folders' test skips without the container's tmpfiles rules; here it must run
+            test -n "$OBSIDIANAI_TMPFILES_RULES" || { echo "no OBSIDIANAI_TMPFILES_RULES: the audio test would skip" >&2; exit 1; }
             # the shipped profiles file, so the schema gate reads what the box mounts
             export OBSIDIANAI_PROFILES_YAML=${./app/obsidianai/config/vault-profiles.yaml}
             cd ${./app/obsidianai/src}
