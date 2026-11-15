@@ -22,7 +22,17 @@ and under <state>/repos one bare mirror per repo, where refs/prepared/<run> keep
 run built from for as long as the run is kept. Beside the two folders, <state>/status.json says
 where part 1 stands without a reader listing the runs (THE STATUS, below), and
 <state>/feed.json is the press's entry on the hub's feed, which a run writes anew when it
-starts and when it ends (feed.py, beside this file, is its home and says what it holds).
+starts, at every station and when it ends (feed.py, beside this file, is its home and says
+what it holds).
+
+THE WALK. A run walks part 1's stations — the repos, a station per box in the roster's order,
+the views — and the wall's band draws them. The stations and the way a walk moves are
+walk.py's, beside this file, and this program names no station that file does not have. The
+walk is in the record as `walk`, moved after every step: a station's state, the second it
+began, how long it took, what it counted, and its usual length — the median of what it took
+in the kept runs that ended prepared, where three of them have it. A box that will not build
+and a repo that was not read leave their station bad and the run goes on, as before; a run
+that is stopped or crashes leaves the station it stood at bad.
 
 A record that says `prepared` is a prepared update (ADR-0102's amendments of 2026-11-14): per
 repo a commit, per box the system built from it. `base` is the tip of `main` as it was read
@@ -86,15 +96,17 @@ own Gatus row: report.py, beside this file, reads the status and pushes it after
 a view counts — how much a box would build, how much it would fetch — fails no run: the numbers
 have no bound until a week of runs gives a baseline (Daniel, 2026-11-14).
 
-THE STATUS. <state>/status.json is written when a run starts and when it ends, renamed into
-place, for the readers that must not list the runs themselves — the row's reporter and the
-press's entry on the hub's feed:
+THE STATUS. <state>/status.json is written when a run starts, at every station and when it
+ends, renamed into place, for the readers that must not list the runs themselves — the row's
+reporter and the press's entry on the hub's feed:
     newest    the run that started last: its id, start, end, outcome and why
     finished  the newest run that has ended, however it ended — what is still true while a
               run is in flight
     prepared  the newest run that is prepared: the update a later part would take
     process   while `newest` is running, the one name of its process — the boot it runs in,
               its pid and the tick the kernel started it at; null once the run has ended
+    walk      the walk of `newest`, under that run's own name: `run`, the station it stands
+              at (`point`) and its stations (`acts`); null for a run whose record has none
 A run that ended without a word leaves `newest` as `running`, as it leaves its record, until
 the next start. A reader tells the two apart with `alive()`, on `process`: that boot, that
 pid, started at that tick — a name no later process can take. A record that cannot be read
@@ -123,8 +135,9 @@ import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import feed  # noqa: E402 — what every part shares: the press's lock, and its entry on the hub's feed
+import walk  # noqa: E402 — each part's stations, and the one way a walk moves
 
-SCHEMA = "press-prepared/v2"
+SCHEMA = "press-prepared/v3"
 STATUS_SCHEMA = feed.STATUS_SCHEMA
 ROSTER_SCHEMA = "press-roster/v2"
 TAG = "[press-prepare]"
@@ -301,6 +314,8 @@ def sweep_dead(runs_dir):
             rec["outcome"] = "died"
             rec["why"] = ["the run ended without writing its outcome — killed, or the box went "
                           "down under it; found by the next start"]
+            if walk_of(rec) is not None:
+                rec["walk"] = walk.stop(rec["walk"], time.time(), "ended without a word")
             write_record(run_dir, rec)
             say("run %s: found still `running` with nothing running — recorded as died" % run_id)
 
@@ -347,7 +362,7 @@ def write_status(state, process=None):
     while its run is in flight, and is written only then. A record that cannot be read is
     `unread` by name and counts as the newest and as ended — never passed over."""
     runs_dir = os.path.join(state, "runs")
-    newest = finished = prepared = None
+    newest = finished = prepared = acts = None
     for run_id in sorted(os.listdir(runs_dir)):
         path = os.path.join(runs_dir, run_id, "record.json")
         if not ID_RE.match(run_id) or not os.path.exists(path):
@@ -357,6 +372,7 @@ def write_status(state, process=None):
         except ValueError:
             continue  # shaped like a run's name and no moment in time: not a run either
         entry = {"id": run_id, "started": started, "ended": None, "outcome": "unread", "why": []}
+        acts = None
         try:
             with open(path) as f:
                 rec = json.load(f)
@@ -364,6 +380,7 @@ def write_status(state, process=None):
             if not isinstance(outcome, str) or not isinstance(why, list):
                 raise ValueError("it names no outcome this program wrote")
             entry.update(outcome=outcome, why=[clip(line) for line in why], ended=rec.get("ended"))
+            acts = walk_of(rec)
         except (OSError, ValueError, AttributeError) as e:
             entry["why"] = ["its record was not read: %s" % clip(e, 200)]
         newest = entry
@@ -372,9 +389,13 @@ def write_status(state, process=None):
         if entry["outcome"] == "prepared":
             prepared = entry
     in_flight = newest is not None and newest["outcome"] == "running"
+    # The walk is the newest run's own and says so by that run's name, so that no reader can
+    # draw one run's stations under another's: `acts` above is the last record's the loop read.
     status = {"schema": STATUS_SCHEMA, "written": iso(now()), "newest": newest,
               "finished": finished, "prepared": prepared,
-              "process": process if in_flight else None}
+              "process": process if in_flight else None,
+              "walk": ({"run": newest["id"], "point": walk.point(acts), "acts": acts}
+                       if newest is not None and acts is not None else None)}
     tmp = feed.status_path(state) + ".tmp"
     with open(tmp, "w") as f:
         json.dump(status, f, indent=1)
@@ -382,18 +403,75 @@ def write_status(state, process=None):
     os.replace(tmp, feed.status_path(state))
 
 
-def tell_feed(state, mine):
-    """The press's entry on the hub's feed, written anew (feed.py). `mine` is this run's own
-    word about the lock it holds. An entry that could not be written is said and fails no run:
-    the row's reporter writes it again after every ending, and reds the row when it cannot.
-    A stop that arrives while it is written is still a stop."""
+def walk_of(rec):
+    """A record's walk when it is one — a list of stations, each with its name and its state —
+    and None otherwise: a record from before runs walked, or one whose walk is not a walk."""
+    acts = rec.get("walk") if isinstance(rec, dict) else None
+    if isinstance(acts, list) and all(isinstance(act, dict) and isinstance(act.get("id"), str)
+                                      and act.get("st") in walk.STATES for act in acts):
+        return acts
+    return None
+
+
+def earlier_walks(runs_dir):
+    """The walks of the kept runs that ended prepared: what a station's usual length is taken
+    from (walk.usual). A record that cannot be read gives none — a usual length helps the wall
+    say when, and no run stands on it."""
+    walks = []
+    for run_id in sorted(os.listdir(runs_dir)):
+        try:
+            with open(os.path.join(runs_dir, run_id, "record.json")) as f:
+                rec = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(rec, dict) and rec.get("outcome") == "prepared" and walk_of(rec) is not None:
+            walks.append(rec["walk"])
+    return walks
+
+
+def told(state, run_dir, rec, moved):
+    """The run's walk has moved: write the record, then the status and the press's entry on the
+    hub's feed, which carry the walk to the wall. The record is what a run stands on, and a
+    record that cannot be written ends the run as it always did. The status and the entry are
+    the wall's picture here: one that could not be written is said, and the run goes on."""
+    rec["walk"] = moved
+    write_record(run_dir, rec)
     try:
-        feed.write(state, mine)
+        write_status(state, process_of(os.getpid()))
+        _SAID["status"] = None
     except Stopped:
         raise
     except Exception as e:  # noqa: BLE001 — the wall's picture is not what a run stands on
-        say("the press's entry on the hub's feed was not written: %s"
-            % clip("%s: %s" % (type(e).__name__, e)))
+        words = clip("%s: %s" % (type(e).__name__, e))
+        if _SAID["status"] != words:
+            say("the status was not written at a station, and the wall is not told where "
+                "the run stands: %s" % words)
+        _SAID["status"] = words
+    tell_feed(state, "running", station=True)
+
+
+# What a write for the wall last said it could not do. A run has a dozen stations, and one
+# that cannot write its picture says so once, and again when the reason is another — not at
+# every station. The start's and the end's are said whatever came before.
+_SAID = {"status": None, "feed": None}
+
+
+def tell_feed(state, mine, station=False):
+    """The press's entry on the hub's feed, written anew (feed.py). `mine` is this run's own
+    word about the lock it holds. An entry that could not be written is said and fails no run:
+    the row's reporter writes it again after every ending, and reds the row when it cannot.
+    `station` is a write at one of the run's stations, where a failure already said is not
+    said again. A stop that arrives while it is written is still a stop."""
+    try:
+        feed.write(state, mine)
+        _SAID["feed"] = None
+    except Stopped:
+        raise
+    except Exception as e:  # noqa: BLE001 — the wall's picture is not what a run stands on
+        words = clip("%s: %s" % (type(e).__name__, e))
+        if not (station and _SAID["feed"] == words):
+            say("the press's entry on the hub's feed was not written: %s" % words)
+        _SAID["feed"] = words
 
 
 # ---------------------------------------------------------------- git
@@ -915,14 +993,20 @@ def remove_tree(path):
     shutil.rmtree(path)
 
 
-def read_views(roster, state, run_dir, rec, child):
+def read_views(roster, state, run_dir, rec, child, moved):
     """After the builds: every box that takes from this store gets its view, in the roster's
-    order, the record written after each. One scratch store serves them all — it holds
-    derivations and never a built path, so every box still starts from nothing — and it is
-    deleted before the first view and after the last: a run that died left one behind."""
+    order, the record written after each and the walk's `views` station counting them
+    (`moved` writes both). One scratch store serves them all — it holds derivations and never
+    a built path, so every box still starts from nothing — and it is deleted before the first
+    view and after the last: a run that died left one behind."""
     scratch = os.path.join(state, "view-store")
     remove_tree(scratch)
     known = {}
+    taking = [box["name"] for box in roster["boxes"] if not box["own_store"]]
+    if not taking:
+        moved(walk.skip(rec["walk"], "views"))  # every box is the store: there is no view to read
+        return
+    moved(walk.begin(rec["walk"], "views", time.time(), doing="reading", n=len(taking)))
     try:
         for box in roster["boxes"]:
             name = box["name"]
@@ -932,10 +1016,10 @@ def read_views(roster, state, run_dir, rec, child):
                 continue
             if entry["state"] != "built":
                 view.update(state="skipped", reason="its system was not built")
-                write_record(run_dir, rec)
+                moved(walk.count(rec["walk"], "views", taking.index(name) + 1))
                 continue
             view["state"] = "reading"
-            write_record(run_dir, rec)
+            moved(walk.count(rec["walk"], "views", taking.index(name), doing="reading %s's" % name))
             say("%s: reading what it would build and fetch itself" % name)
             view_box(scratch, run_dir, name, entry["system"], view, roster["upstream"], child, known)
             if view["state"] in ("read", "short"):
@@ -946,7 +1030,15 @@ def read_views(roster, state, run_dir, rec, child):
                        view["kept_paths"], view["kept"], view["seconds"]))
             if view["state"] != "read":
                 say("%s: its view is %s — %s" % (name, view["state"], view["reason"]))
-            write_record(run_dir, rec)
+            moved(walk.count(rec["walk"], "views", taking.index(name) + 1))
+        states = [rec["boxes"][name]["view"]["state"] for name in taking]
+        broken = [state_ for state_ in states if state_ in ("short", "unkept", "unread")]
+        if broken:
+            moved(walk.fail(rec["walk"], "views", time.time(),
+                            "%d of %d not whole" % (len(broken), len(taking))))
+        else:
+            moved(walk.end(rec["walk"], "views", time.time(),
+                           did="%d of %d" % (states.count("read"), len(taking))))
     finally:
         # A stop or a crash leaves a tool running: it ends before its store is deleted.
         end_child(child)
@@ -1005,8 +1097,13 @@ def prepare(roster, state, run_id, run_dir, rec, child):
     """Read every repo, build every box, read every box's view, and write the record after
     every step. A repo that cannot be read, a box that will not build and a view that is not
     whole are each named, and the rest go on."""
+    def moved(acts):
+        told(state, run_dir, rec, acts)
+
     mirrors = {}
-    for name, repo in roster["repos"].items():
+    repos = len(roster["repos"])
+    moved(walk.begin(rec["walk"], "repos", time.time(), doing="reading", n=repos))
+    for read, (name, repo) in enumerate(roster["repos"].items(), 1):
         entry = rec["repos"][name]
         say("%s: reading %s of %s" % (name, repo["branch"], repo["url"]))
         try:
@@ -1015,7 +1112,7 @@ def prepare(roster, state, run_id, run_dir, rec, child):
         except Unread as e:
             entry.update(read="unread", reason=clip(e))
             say("%s: unread — %s" % (name, entry["reason"]))
-            write_record(run_dir, rec)
+            moved(walk.count(rec["walk"], "repos", read))
             continue
         # The ref is what keeps the commit in the mirror while the run is kept, and what lets
         # nix fetch it by its hash once it is no longer the branch's tip.
@@ -1030,19 +1127,26 @@ def prepare(roster, state, run_id, run_dir, rec, child):
             say("%s: its lock's inputs are unread — %s" % (name, entry["inputs_unread"]))
         mirrors[name] = mirror
         say("%s: %s at %s" % (name, repo["branch"], tip))
-        write_record(run_dir, rec)
+        moved(walk.count(rec["walk"], "repos", read))
+    unread = [name for name, entry in rec["repos"].items() if entry["read"] != "ok"]
+    if unread:
+        moved(walk.fail(rec["walk"], "repos", time.time(),
+                        "%d of %d unread: %s" % (len(unread), repos, ", ".join(unread))))
+    else:
+        moved(walk.end(rec["walk"], "repos", time.time(), did="%d of %d" % (repos, repos)))
 
     for box in roster["boxes"]:
         name = box["name"]
         entry = rec["boxes"][name]
+        station = "build-" + name
         if box["repo"] not in mirrors:
             entry.update(state="skipped", reason="its repo, %s, was not read" % box["repo"])
             say("%s: skipped — %s" % (name, entry["reason"]))
-            write_record(run_dir, rec)
+            moved(walk.skip(rec["walk"], station))
             continue
         commit = rec["repos"][box["repo"]]["commit"]
         entry["state"] = "building"
-        write_record(run_dir, rec)
+        moved(walk.begin(rec["walk"], station, time.time(), doing="building"))
         say("%s: building %s at %s" % (name, box["attr"], commit))
         began = time.monotonic()
         system, reason = build_box(run_dir, box, mirrors[box["repo"]], commit, roster["cores"],
@@ -1051,12 +1155,13 @@ def prepare(roster, state, run_id, run_dir, rec, child):
         if system:
             entry.update(state="built", system=system)
             say("%s: built %s in %d s" % (name, system, entry["seconds"]))
+            moved(walk.end(rec["walk"], station, time.time()))
         else:
             entry.update(state="failed", reason=clip(reason))
             say("%s: will not build — %s" % (name, entry["reason"]))
-        write_record(run_dir, rec)
+            moved(walk.fail(rec["walk"], station, time.time(), "will not build"))
 
-    read_views(roster, state, run_dir, rec, child)
+    read_views(roster, state, run_dir, rec, child, moved)
 
     why = ["%s: unread — %s" % (name, entry["reason"])
            for name, entry in rec["repos"].items() if entry["read"] != "ok"]
@@ -1103,6 +1208,8 @@ def run(roster, state, lock_fd):
                                 "system": None, "seconds": None, "reason": None,
                                 "log": "logs/%s.log" % box["name"], "view": new_view(box)}
                   for box in roster["boxes"]},
+        # The stations this run walks, each with its usual length where the kept runs give one.
+        "walk": walk.usual(walk.stations(1, roster["boxes"]), earlier_walks(runs_dir)),
     }
     child = {"proc": None}
     code = 0
@@ -1118,10 +1225,12 @@ def run(roster, state, lock_fd):
     except Stopped as e:
         end_child(child)
         rec["outcome"], rec["why"], code = "stopped", ["stopped by %s" % e], 1
+        rec["walk"] = walk.stop(rec["walk"], time.time(), "stopped")
     except Exception as e:  # noqa: BLE001 — whatever it was, the record says the run ended on it
         end_child(child)
         traceback.print_exc()
         rec["outcome"], rec["why"], code = "crashed", [clip("%s: %s" % (type(e).__name__, e))], 1
+        rec["walk"] = walk.stop(rec["walk"], time.time(), "crashed")
     rec["ended"] = iso(now())
     write_record(run_dir, rec)
     say("run %s: %s%s" % (run_id, rec["outcome"],

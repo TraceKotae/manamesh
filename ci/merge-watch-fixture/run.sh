@@ -1527,7 +1527,9 @@ is "estate-sync: a feed with no entry of the press is unread, never no press" "$
 knob press other
 is "estate-sync: an entry that is not the press's is unread" "$(sync | grep -c '^OK')$(sync | grep -c "^UNKNOWN: the press's entry on the feed is not a press-feed/v1")" 01
 knob press unread
-is "estate-sync: an entry that could not read its status says so" "$(sync | grep -c '^OK')$(sync | grep -c '^UNKNOWN: the press could not read its own status — the status was not read')" 01
+is "estate-sync: an entry that could not read its status says so" "$(sync | grep -c '^OK')$(sync | grep -c '^UNKNOWN: the press could not read its own state — the status was not read')" 01
+knob press blank
+is "estate-sync: a main that was not read is never taken for open" "$(sync | grep -c '^OK')$(sync | grep -c "^UNKNOWN: the press's entry does not say whether main is open or closed")$(sync | grep -c '^UNKNOWN: the press could not read its own state — where the press stands was not read')" 011
 knob press ajar
 is "estate-sync: a word for main this tool does not know is unread" "$(sync | grep -c '^OK')$(sync | grep -c "^UNKNOWN: the press's entry says main is 'ajar'")" 01
 knob press part9

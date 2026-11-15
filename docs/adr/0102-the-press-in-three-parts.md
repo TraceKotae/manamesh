@@ -864,3 +864,66 @@ Not seen yet: the timer's own first run. Not built: the band and the chip, which
 draw the old press's last record. How the entry is read, how a tap travels and what was
 proven is the folder's README, `hosts/msa2/press/README.md`; the page's side is
 `app/hub/README.md`.
+
+## Amendment (2026-11-15): the press writes its walk — where the stations live, and what the entry is made from ([[pi-consolidation]] #37)
+
+The design of this day gave the wall a band that draws one part's walk and had *each part's
+own list* of stations make the feeds the band is built against, *so that parts 2 and 3 land
+as writers alone*. Where those lists live before parts 2 and 3 exist it left to the build,
+as its first question. The session that builds the band and the chip put its route to
+Daniel as four landings and four calls with a recommendation each: *"1. yes all of 37
+tonight. If I see context coming close I will tell you, dont try to infer context. 2. as
+recommended 3. Yes 4. yes"*. This is what the first landing settled; what follows from his
+calls and what is the agent's own is marked.
+
+- **The stations of all three parts live in the press's own folder** — his call 2.
+  `hosts/msa2/press/walk.py` is the one home of each part's stations, their order and the
+  words the wall says of each, and of the few functions that move a walk. Part 1's list is
+  real and part 1 walks it: the repos, a station per box in the roster's order, the views.
+  Parts 2 and 3's are the stations the design's stills drew, there so that the band is
+  checked against lists a part will write; each is its part's own to change when it is
+  built ([[press-stage]], [[press-backup-and-reboot]]). The other way was put beside it and
+  not taken: made-up lists in the hub's fixtures, which check the page against stations no
+  part wrote — the shape in which a station the page's copy lacked once hid the whole band
+  (ADR-0081's amendment of 2026-10-31). The boxes are handed to the file; it spells none.
+- **A station says what it takes away** — the design's, built here: `down` where it keeps
+  the services off, `blind` where it takes the hub and so the wall's own feed, `will` in
+  words for a station still ahead. In part 3's list the services are off from the stop
+  until the press's own box is back and the estate is green, and that box's reboot is the
+  blind one, because the feed is relayed from it. The agent's reading; the part's to change.
+- **Each part keeps a status, and the entry is made from them** — the agent's. Part 1's is
+  `status.json`, as before; a later part writes `status-<part>.json` in the same shape, and
+  a file that is not there is a part that has never run. With them the entry reads
+  `stands.json`, where the press stands beyond what is prepared, and the press's one lock.
+  Of the runs the statuses name, the entry's `run` is the one in flight, or with none in
+  flight the one that ended last. So a part that is built later is one more writer of one
+  more file, and nothing that reads the entry — the relay, the wall, `estate-sync.sh` —
+  changes with it. It stays a `press-feed/v1`: fields were added and none changed its
+  meaning but one, below.
+- **A walk rides its status under its run's own name,** and the entry takes it only when
+  that name is the run's — the agent's. The old band once opened on another run's record
+  ([[hub-press-band-phantom]]); here that is refused where the entry is made.
+- **A hold carries the run that stopped** — the agent's. Part 1 starts during a hold
+  (his call of this day's design), and its run is then the newest: the entry's `run` alone
+  would lose the walk that stopped at a box, which the design calls the picture of the
+  hold. `stands.hold.run` keeps it, in the shape of the entry's own `run`.
+- **When the estate last went live is seeded once** — the agent's, said to him beside the
+  calls. Nothing writes `stands.live` until part 3 exists, and the chip counts its days
+  from it. msa2's module seeds `stands.json` with the old press's last ending,
+  2026-11-09T00:27:50Z, and no run: tmpfiles copies the seed only where no file is. With
+  no run in it, the chip's red after 14 days stays off, as he had it (*"7. sure. not
+  important."*).
+- **A `main` that could not be read is null, never `open`** — the agent's, and the one
+  field whose meaning moved: it was the constant `open`. `tools/estate-sync.sh` answers
+  `UNKNOWN` for it in words of its own.
+- **A station's usual length is a median** — the agent's: of what the station took in the
+  kept runs that ended prepared, where at least three have it. The design draws the time
+  the services are expected back only where every station that keeps them off has one.
+- **Part 1's walk has no station for what moves.** It decides nothing yet; the station
+  comes with [[press-one-revision-per-input]], as one more entry in the list.
+
+Built in the suites this day — `test_walk.py`, and the entry's and part 1's with it — where
+forty-three of the rules above were each broken once on purpose and seen red. Nothing on
+the wall draws the walk yet: the chip and the band are the next landings of the same
+session, and what was read back on msa2 is in the folder's README,
+`hosts/msa2/press/README.md`.

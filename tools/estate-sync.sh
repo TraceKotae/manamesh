@@ -11,7 +11,8 @@
 #   hub     https://hub.manamesh.org/api/host     deploy (msa2) + fleet.{nas,kopia}:
 #                                                 applied / staged / quarantined vs deploy's tip
 #   press   .press, the press's own entry         main closed, a hold, or part 2 or 3 in flight → WARN;
-#           (hosts/msa2/press/feed.py)            no entry, one that could not read its status, or a
+#           (hosts/msa2/press/feed.py)            no entry, one that could not read what it is made
+#                                                 from, one that does not say whether main is open, or a
 #                                                 word this tool does not know → UNKNOWN. Part 1 in
 #                                                 flight is no change in flight: it builds on msa2
 #                                                 and touches no box and no repo (ADR-0102).
@@ -81,9 +82,10 @@ else
     # --- the press: its own entry on the feed ------------------------------------------------
     # What holds a landing is a part that changes the estate — part 2 stages every box, part 3
     # reboots them — a main the press has closed, and a hold. An entry that is missing, that
-    # says it could not read its own status, or that says something this tool does not know is
-    # UNKNOWN: whether main is closed was not read. The old press's record (`update_press`) is
-    # read here no more; its units are gone.
+    # says it could not read what it is made from — a part's status, or where the press stands,
+    # in which case its `main` is null and never `open` — or that says something this tool does
+    # not know is UNKNOWN: whether main is closed was not read. The old press's record
+    # (`update_press`) is read here no more; its units are gone.
     press=$(jq -c '.press // null' <<<"$body" 2>/dev/null)
     if [[ -z $press || $press == null ]]; then
         unk "the hub's feed carries no entry of the press — whether a part is running or main is closed was not read"
@@ -91,11 +93,12 @@ else
         unk "the press's entry on the feed is not a press-feed/v1 — whether a part is running or main is closed was not read"
     else
         unread=$(jq -r '.unread // ""' <<<"$press")
-        [[ -z $unread ]] || unk "the press could not read its own status — ${unread:0:120}"
+        [[ -z $unread ]] || unk "the press could not read its own state — ${unread:0:120}"
         pmain=$(jq -r '.stands.main // ""' <<<"$press")
         case $pmain in
             open) ;;
             closed) warn "main is closed by the press — an update is staged, and nothing lands until part 3 has ended" ;;
+            "") unk "the press's entry does not say whether main is open or closed" ;;
             *) unk "the press's entry says main is '$pmain', which this tool does not know" ;;
         esac
         hold=$(jq -r '.stands.hold | if . == null then "" else "\(.box // "?"): \(.why // "it gives no reason")" end' <<<"$press")

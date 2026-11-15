@@ -176,8 +176,8 @@ its `OK` line.
   lines — the forge or the hub could not be read, the hub answered with something that
   is not the feed, `jq` is missing, a host has no live deploy state, no applied
   commit, or no row at all, or the press's entry is missing from the feed, says it could
-  not read its own status, or says something this tool does not know. **UNKNOWN is not
-  OK.** It always exits 0: the verdict is the printed line.
+  not read what it is made from, does not say whether `main` is open, or says something
+  this tool does not know. **UNKNOWN is not OK.** It always exits 0: the verdict is the printed line.
 - **The press is read from its own entry** on the feed, `press`
   ([`hosts/msa2/press/`](../hosts/msa2/press/README.md), «The entry on the hub's feed»). A
   run of part 1 is no change in flight — it builds on msa2 and touches no box and no

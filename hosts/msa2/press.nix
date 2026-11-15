@@ -7,8 +7,9 @@
 # `manamesh-press-report.service` pushes where part 1 stands to its Gatus row,
 # `services_press-prepare`, after every run and every thirty minutes. A run and the reporter
 # also write the press's entry on the hub's feed (press/feed.py), which hoststats relays as
-# `press`: where the press stands, the part in flight, and each part's answer to "would you
-# start now". The wall's menu draws it, and its taps start a part through update-control.nix,
+# `press`: where the press stands, the part in flight with its walk — the stations a run
+# goes through, press/walk.py — and each part's answer to "would you start now". The wall's
+# menu draws it, and its taps start a part through update-control.nix,
 # which is handed this module's `answerCommand` and `partUnits`. What an update moves comes
 # with [[press-one-revision-per-input]] and [[press-download-and-build]]. How to start a run,
 # read its record, change its schedule and fire its sad paths: press/README.md.
@@ -65,6 +66,19 @@ let
 
   # Part 1's schedule, the one line the timer and the row's lateness both read.
   schedule = roster.schedule.prepare;
+
+  # WHEN THE ESTATE LAST WENT LIVE ON AN UPDATE, until the rebuilt press has taken one live:
+  # the old press's last run ended green at this second (`updated` in its record on msa2,
+  # read 2026-11-15). The wall's chip counts the days since the estate last took an update
+  # from `stands.live` on the press's entry, which part 3 will write; until it does, this is
+  # the one value there is — `run` is null in it, since no update of the rebuilt press has
+  # gone live. It seeds <state>/stands.json ONCE: tmpfiles copies the file only where none
+  # is, so a later part's write is never touched. The seed goes when part 3 writes its own
+  # ([[press-backup-and-reboot]]); press/README.md, «Where the press stands».
+  standsSeed = pkgs.writeText "press-stands-seed.json" (builtins.toJSON {
+    schema = "press-stands/v1";
+    live = { at = "2026-11-09T00:27:50Z"; run = null; by = "the old press"; };
+  });
 
   # The watch-tower's push door (Gatus :8080 on its mesh address; no DNS record, so by its
   # address — nixcache-reporter.nix's idiom), and the row this module's reporter pushes to.
@@ -128,7 +142,9 @@ let
   # one, so an edit to the folder's README builds nothing — and into ONE folder, because the
   # three programs import each other: part 1's and the reporter's both import the feed's, for
   # the press's lock, the status's one reader and the entry, and the reporter imports part 1's
-  # for `alive` — so no two of them can come to read the status differently. Each suite runs
+  # for `alive` — so no two of them can come to read the status differently. Part 1's also
+  # imports the walk's, the stations it goes through; the feed's imports nothing of the
+  # folder, and is handed out as a file by itself (flake.nix, update-control's suite). Each suite runs
   # on its own program's PATH, as its unit has it (the feed's program starts nothing, and runs
   # on part 1's); the schedule is parsed by systemd here, so a line systemd would refuse fails
   # the build and not the timer.
@@ -136,14 +152,19 @@ let
     { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
       mkdir -p $out/lib/press suite
       cp ${./press/feed.py} $out/lib/press/feed.py
+      cp ${./press/walk.py} $out/lib/press/walk.py
       cp ${./press/prepare.py} $out/lib/press/prepare.py
       cp ${./press/report.py} $out/lib/press/report.py
-      cp $out/lib/press/feed.py $out/lib/press/prepare.py $out/lib/press/report.py suite/
+      cp $out/lib/press/feed.py $out/lib/press/walk.py $out/lib/press/prepare.py \
+        $out/lib/press/report.py suite/
       cp ${./press/test_feed.py} suite/test_feed.py
+      cp ${./press/test_walk.py} suite/test_walk.py
       cp ${./press/test_prepare.py} suite/test_prepare.py
       cp ${./press/test_report.py} suite/test_report.py
       env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${unitPath} PYTHONDONTWRITEBYTECODE=1 \
         ${pkgs.python3}/bin/python3 suite/test_feed.py
+      env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${unitPath} PYTHONDONTWRITEBYTECODE=1 \
+        ${pkgs.python3}/bin/python3 suite/test_walk.py
       env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${unitPath} PYTHONDONTWRITEBYTECODE=1 \
         ${pkgs.python3}/bin/python3 suite/test_prepare.py
       env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${reportPath} PYTHONDONTWRITEBYTECODE=1 \
@@ -268,6 +289,14 @@ in
     # which that drill and every read of a record in press/README.md are written with, and
     # which msa2 did not have (read 2026-11-15: `jq: command not found`).
     environment.systemPackages = [ press-prepare pkgs.jq ];
+
+    # Where the press stands, seeded once (`standsSeed`, above): `C` copies only where no
+    # file is. The folder is the unit's StateDirectory and is named here too, so that a box
+    # set up anew has it before the seed is copied in.
+    systemd.tmpfiles.rules = [
+      "d ${stateDir} 0755 root root -"
+      "C ${stateDir}/stands.json 0644 root root - ${standsSeed}"
+    ];
 
     systemd.services.manamesh-press-prepare = {
       description = "The press's part 1: build every box's system from its repo's main, read each box's view and keep the run (ADR-0102)";

@@ -10,25 +10,52 @@ DIR is the press's state folder, handed over by the NixOS module (hosts/msa2/pre
 program names it nowhere, and it reads nothing else — no roster, no repo, no box.
 
 THE ENTRY. <state>/feed.json, renamed into place: one object, which msa2's hoststats relays
-whole as `press` on the hub's feed. The wall's menu draws it and tools/estate-sync.sh reads
-it, and neither judges it — what a row says is written here.
+whole as `press` on the hub's feed. The wall's menu, its band and its chip draw it and
+tools/estate-sync.sh reads it, and none of them judges it — what they say is written here.
     stands   where the press stands between the parts. `prepared` is the newest prepared
-             update: its run, and when it was made. `staged`, `live` and `hold` are null and
-             `main` is `open` until the parts that write them are built: nothing can be
-             staged, no box can hold the press and main cannot be closed by a press that
-             has no part 2
+             update: its run, and when it was made. `staged`, `live`, `main` and `hold` are
+             what <state>/stands.json says (WHERE THE PRESS STANDS, below)
     run      the part in flight, or the last that ended: which part, its run, its start, its
-             end, how it ended and why. Its walk — the stations the wall's band draws — is
-             not in the entry yet ([[press-on-the-wall]])
+             end, how it ended and why — and its walk: `acts`, the stations the wall's band
+             draws, `point`, the one it stands at, and `update`, when each of the three
+             products of the update it carries was made (THE WALK, below)
     parts    one answer per part, in the press's order (EACH PART'S ANSWER, below)
-    unread   null, or why part 1's status could not be read. An entry that could not look
-             says so: its `stands` and `run` are then empty because nothing was read, never
-             because nothing is prepared
+    unread   null, or why something the entry is made from could not be read. An entry that
+             could not look says so: what it could not read is then empty because nothing
+             was read, never because nothing is prepared, and `main` is null, not `open`
 What a prepared update moves is not in the entry: part 1 builds each repo's `main` as it
 stands and moves nothing until it decides what does ([[press-one-revision-per-input]]).
 
-WHO WRITES IT. A run of part 1, when it starts and when it ends; and the reporter of part 1's
-row at every pass — after every ending of the run's unit, however it ended, and every thirty
+WHAT IT IS MADE FROM. A status per part, `stands.json`, and the press's lock — files in the
+state folder, each written by the part it belongs to, so a part that is built later is one
+more writer and nothing here changes:
+    status.json     part 1's status (prepare.py): its newest run, the newest that ended, the
+                    newest that is prepared, and the newest run's walk
+    status-2.json   the same of part 2, and status-3.json of part 3, once each is built. A
+                    file that is not there is a part that has never run
+    stands.json     where the press stands beyond what is prepared
+
+THE WALK. A status carries its newest run's walk under that run's own name — `walk`: `run`,
+`point`, `acts` — and the entry takes it only when the name is the run's: one run's stations
+are never drawn under another's. The stations and the way a walk moves are walk.py's, beside
+this file. A run that ended without a word is told as `died`, and the stations it left
+running are told as bad, at once.
+
+WHERE THE PRESS STANDS. <state>/stands.json, a `press-stands/v1`, holds what parts 2 and 3
+write once they are built, and each key that is missing is the quiet answer:
+    staged   null, or the update every box has staged: its run, and since when
+    live     null, or when the estate last went live on an update: `at`, and `run`, the
+             update that went live — null for the one time the old press's last run gave it,
+             which the module seeds the file with (hosts/msa2/press.nix)
+    main     `open` or `closed`: closed from part 2's merge until part 3 has ended
+    hold     null, or the press held where a part stopped and needs a hand: its `box`, `at`,
+             `why`, `lift` — the command that lifts it, by hand on msa2 — and `run`, the
+             run that stopped, in the shape of the entry's own `run`, which the band draws
+             for as long as the hold stands
+A file that is not there is all four quiet. One that cannot be read is said in `unread`.
+
+WHO WRITES IT. A run of part 1, when it starts, at every station and when it ends; and the
+reporter of part 1's row at every pass — after every ending of the run's unit, however it ended, and every thirty
 minutes — so a run that was killed does not leave the first row saying "running" until the
 next start. An entry the reporter could not write turns part 1's row red, by name.
 
@@ -69,9 +96,11 @@ import sys
 import time
 
 SCHEMA = "press-feed/v1"
-# Part 1's status, which this program reads and prepare.py writes: the name has one home, here,
-# below both of them.
+# A part's status, which this program reads and the part writes — prepare.py, for part 1: the
+# name has one home, here, below all of them.
 STATUS_SCHEMA = "press-status/v1"
+# Where the press stands beyond what is prepared, which parts 2 and 3 will write.
+STANDS_SCHEMA = "press-stands/v1"
 TAG = "[press-feed]"
 USAGE = "usage: press-feed --state DIR (--answer PART | --write)"
 UTC = datetime.timezone.utc
@@ -96,6 +125,8 @@ RUNNING = "part 1 is running"
 NOT_BUILT = "not built yet"
 LOCK_UNREAD = "the press's lock was not read: %s"
 DIED = "it ended without a word — killed, or msa2 went down under it"
+# The same, under the station it left running: the band's one line there.
+DIED_AT = "ended without a word"
 
 
 class Refusal(Exception):
@@ -131,9 +162,15 @@ def lock_path(state):
     return os.path.join(state, "lock")
 
 
-def status_path(state):
-    """Part 1's status: prepare.py writes it there, and its readers read it there."""
-    return os.path.join(state, "status.json")
+def status_path(state, part=1):
+    """A part's status: the part writes it there, and its readers read it there. Part 1's is
+    `status.json`, as prepare.py has written it since before another part had one."""
+    return os.path.join(state, "status.json" if part == 1 else "status-%d.json" % part)
+
+
+def stands_path(state):
+    """Where the press stands beyond what is prepared (WHERE THE PRESS STANDS, above)."""
+    return os.path.join(state, "stands.json")
 
 
 def claim(state):
@@ -199,26 +236,84 @@ def ask(state):
 
 # ---------------------------------------------------------------- part 1's status
 
-def read_status(path):
-    """The status as part 1 wrote it, or Unread. Its shape is checked as far as its readers
-    read it: a file that is not a status must never be judged as one."""
+def read_status(path, what="the press's status", absent=False):
+    """A status as its part wrote it, or Unread. Its shape is checked as far as its readers
+    read it: a file that is not a status must never be judged as one. With `absent`, a file
+    that is not there is None — a part that has never run — and that alone: any other
+    failure to read it is Unread."""
     try:
         with open(path) as f:
             status = json.load(f)
+    except FileNotFoundError as e:
+        if absent:
+            return None
+        raise Unread("%s was not read: %s" % (what, clip(e, 160)))
     except (OSError, ValueError) as e:
-        raise Unread("the press's status was not read: %s" % clip(e, 160))
+        raise Unread("%s was not read: %s" % (what, clip(e, 160)))
     if not isinstance(status, dict) or status.get("schema") != STATUS_SCHEMA:
-        raise Unread("the press's status is not a %s: %s" % (STATUS_SCHEMA, path))
+        raise Unread("%s is not a %s: %s" % (what, STATUS_SCHEMA, path))
     for key in ("newest", "finished", "prepared"):
         entry = status.get(key)
         if entry is None:
             continue
         if not (isinstance(entry, dict) and isinstance(entry.get("id"), str)
                 and isinstance(entry.get("outcome"), str) and isinstance(entry.get("why"), list)):
-            raise Unread("the press's status names no run under `%s` that its readers can read" % key)
+            raise Unread("%s names no run under `%s` that its readers can read" % (what, key))
     if status.get("newest") is None:
-        raise Unread("the press's status names no run: none has started on this box")
+        raise Unread("%s names no run: none has started on this box" % what)
     return status
+
+
+def read_stands(path):
+    """Where the press stands beyond what is prepared, or Unread. A file that is not there is
+    {}: nothing is staged, no update of this press has gone live, main is open and nothing
+    holds — what is true until a part writes otherwise."""
+    try:
+        with open(path) as f:
+            stands = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as e:
+        raise Unread("where the press stands was not read: %s" % clip(e, 160))
+    if not isinstance(stands, dict) or stands.get("schema") != STANDS_SCHEMA:
+        raise Unread("where the press stands is not a %s: %s" % (STANDS_SCHEMA, path))
+    if stands.get("main", "open") not in ("open", "closed"):
+        raise Unread("where the press stands says main is %r, and it is open or closed"
+                     % (stands.get("main"),))
+    for key in ("staged", "live", "hold"):
+        if stands.get(key) is not None and not isinstance(stands[key], dict):
+            raise Unread("where the press stands names no `%s` that its readers can read" % key)
+    return stands
+
+
+def walk_of(status, run_id):
+    """A status's walk when it is that run's: (the station it stands at, its stations). A walk
+    under another run's name, or one that is no walk, is (None, None) — a run from before runs
+    walked draws no stations, and never another run's."""
+    walk = status.get("walk")
+    if (isinstance(walk, dict) and walk.get("run") == run_id and isinstance(walk.get("acts"), list)
+            and all(isinstance(act, dict) and isinstance(act.get("id"), str)
+                    and isinstance(act.get("st"), str) for act in walk["acts"])):
+        point = walk.get("point")
+        return (point if isinstance(point, str) else None), [dict(act) for act in walk["acts"]]
+    return None, None
+
+
+def run_of(part, status):
+    """The entry's `run` for a part's newest run, as its status has it. The update a run of
+    part 1 carries is the one it makes, prepared when it ended so; a later part says which
+    update it carries in its own status."""
+    newest = status["newest"]
+    point, acts = walk_of(status, newest["id"])
+    if part == 1:
+        update = {"prepared": newest.get("ended") if newest["outcome"] == "prepared" else None,
+                  "staged": None, "live": None}
+    else:
+        update = newest.get("update") if isinstance(newest.get("update"), dict) else None
+    return {"part": part, "id": newest["id"], "started": newest.get("started"),
+            "ended": newest.get("ended"), "outcome": newest["outcome"],
+            "why": [clip(line) for line in newest["why"]],
+            "update": update, "point": point, "acts": acts}
 
 
 # ---------------------------------------------------------------- the entry
@@ -230,44 +325,72 @@ def compose(state, mine=None, when=None):
     if mine not in (None, "running", "ended"):
         raise ValueError("mine is %r, and it is None, 'running' or 'ended'" % (mine,))
     running = ask(state) if mine is None else mine == "running"
+    unread = []
+    statuses = {}
+    for part in PARTS:
+        try:
+            status = read_status(status_path(state, part),
+                                 what="the press's status" if part == 1 else "part %d's status" % part,
+                                 absent=part != 1)
+        except Unread as e:
+            status = None
+            unread.append(str(e))
+        statuses[part] = status or {}
     try:
-        status, unread = read_status(status_path(state)), None
+        stands = read_stands(stands_path(state))
     except Unread as e:
-        status, unread = {}, str(e)
+        stands = None
+        unread.append(str(e))
 
-    run = None
-    newest = status.get("newest")
-    if newest is not None:
-        run = {"part": 1, "id": newest["id"], "started": newest.get("started"),
-               "ended": newest.get("ended"), "outcome": newest["outcome"],
-               "why": [clip(line) for line in newest["why"]]}
-        if run["outcome"] == "running" and running is False:
-            # The record still says running and nothing holds the lock: the run is gone. The
-            # next start writes `died` into its record; the wall is told now.
-            run.update(outcome="died", why=[DIED])
+    # Each part's newest run. Only one part runs at a time, under the press's one lock: with
+    # the lock held, the run in flight is the one that says `running` and started last, and
+    # any other that still says so is gone; with the lock free, every one that says so is.
+    runs = {part: run_of(part, status) for part, status in statuses.items()
+            if status.get("newest") is not None}
+    saying = sorted((part for part, run in runs.items() if run["outcome"] == "running"),
+                    key=lambda part: (runs[part]["started"] or "", part))
+    flying = saying[-1] if saying and running is not False else None
+    for part in saying:
+        if part != flying and not isinstance(running, OSError):
+            # The status still says running and its run does not hold the lock: the run is
+            # gone. Its part's next start writes `died` into its record; the wall is told now.
+            runs[part].update(outcome="died", why=[DIED])
+            for act in runs[part]["acts"] or ():
+                if act["st"] == "on":
+                    act.update(st="bad", failed=DIED_AT)
+                    act.pop("doing", None)
+
+    # The part in flight, or the last that ended.
+    if flying is not None:
+        run = runs[flying]
+    else:
+        ended = sorted(runs.values(), key=lambda r: (r["ended"] or r["started"] or "", r["part"]))
+        run = ended[-1] if ended else None
 
     parts = [answer(part, running) for part in PARTS]
-    # When part 1 last ran and how that ended: the run above once it has ended, a run that
-    # died included; while one is in flight, the newest that ended before it.
-    ended = run if run is not None and run["outcome"] != "running" else status.get("finished")
+    # When each part last ran and how that ended: its newest run once that has ended, a run
+    # that died included; while it is in flight, the newest that ended before it.
     for entry in parts:
-        entry["last"] = None
-    if ended is not None:
-        parts[0]["last"] = {"at": ended.get("ended") or ended.get("started"),
-                            "outcome": ended["outcome"]}
+        mine_ = runs.get(entry["part"])
+        last = (mine_ if mine_ is not None and mine_["outcome"] != "running"
+                else statuses[entry["part"]].get("finished"))
+        entry["last"] = ({"at": last.get("ended") or last.get("started"),
+                          "outcome": last["outcome"]} if last is not None else None)
 
-    prepared = status.get("prepared")
+    prepared = statuses[1].get("prepared")
     return {
         "schema": SCHEMA,
         "written": stamp(when),
-        "unread": unread,
+        "unread": "; ".join(unread) or None,
         "stands": {
             "prepared": ({"run": prepared["id"], "at": prepared.get("ended")}
                          if prepared is not None else None),
-            "staged": None,
-            "live": None,
-            "main": "open",
-            "hold": None,
+            "staged": stands.get("staged") if stands is not None else None,
+            "live": stands.get("live") if stands is not None else None,
+            # Not read is not open: a reader that asks whether main is closed must not be
+            # told it is open by an entry that could not look (tools/estate-sync.sh).
+            "main": stands.get("main", "open") if stands is not None else None,
+            "hold": stands.get("hold") if stands is not None else None,
         },
         "run": run,
         "parts": parts,

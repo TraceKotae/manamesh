@@ -93,7 +93,7 @@ feed() {
     done
     [ -z "$(knob busy)" ] || apply=activating
     # The press's own entry (hosts/msa2/press/feed.py, press-feed/v1), at rest unless a knob
-    # says otherwise: `press` = absent | other | unread | closed | ajar | held | part<N>.
+    # says otherwise: `press` = absent | other | unread | blank | closed | ajar | held | part<N>.
     local press kind
     kind=$(knob press)
     press=$(jq -cn --arg stamp "$stamp" '{schema: "press-feed/v1", written: $stamp, unread: null,
@@ -108,6 +108,8 @@ feed() {
         absent) press=null ;;
         other) press='{"schema":"press-status/v1","newest":null}' ;;
         unread) press=$(jq -c '.unread = "the status was not read: no such file" | .run = null | .stands.prepared = null' <<<"$press") ;;
+        # Where the press stands could not be read: the entry says so, and its main is null.
+        blank) press=$(jq -c '.unread = "where the press stands was not read: Expecting value" | .stands.main = null' <<<"$press") ;;
         closed) press=$(jq -c '.stands.main = "closed" | .stands.staged = {run: "20260101T064500Z", at: "2026-01-01T19:31:00Z"}' <<<"$press") ;;
         ajar) press=$(jq -c '.stands.main = "ajar"' <<<"$press") ;;
         held) press=$(jq -c '.stands.hold = {box: "kopia", why: "kopia fell back to the system it ran before"}' <<<"$press") ;;

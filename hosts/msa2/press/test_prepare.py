@@ -419,6 +419,10 @@ class Rig:
         with open(os.path.join(self.state, "status.json")) as f:
             return json.load(f)
 
+    def walk(self, run_id=None):
+        """A run's walk, as {station: the station}."""
+        return {act["id"]: act for act in self.record(run_id)["walk"]}
+
     def calls_of(self):
         """Every call of the stand-in: [tool, argument, …]."""
         if not os.path.exists(self.calls):
@@ -477,6 +481,16 @@ class Rig:
             self.git("--git-dir", self.mirror(name), "update-ref", "refs/prepared/" + run_id, tip)
         return run_id
 
+    def walked_run(self, days, took, outcome="prepared"):
+        """A run as an earlier start left it, `days` ago, whose walk took `took` seconds at
+        every station — what a later run takes a station's usual length from."""
+        run_id = self.old_run(days, outcome)
+        acts = [{"id": sid, "name": sid, "ph": "x", "say": sid, "st": "done", "since": 1, "took_s": took}
+                for sid in ("repos", "build-a", "build-b", "build-c", "views")]
+        with open(os.path.join(self.state, "runs", run_id, "record.json"), "w") as f:
+            json.dump({"schema": "press-prepared/v3", "id": run_id, "outcome": outcome, "walk": acts}, f)
+        return run_id
+
 
 class Suite(unittest.TestCase):
     def setUp(self):
@@ -491,7 +505,7 @@ class Suite(unittest.TestCase):
         p = rig.start()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         rec = rig.record()
-        self.assertEqual(rec["schema"], "press-prepared/v2")
+        self.assertEqual(rec["schema"], "press-prepared/v3")
         self.assertEqual(rec["outcome"], "prepared")
         self.assertEqual(rec["why"], [])
         self.assertEqual(rec["id"], rig.runs()[-1])
@@ -528,6 +542,22 @@ class Suite(unittest.TestCase):
         self.assertIsNone(status["process"])
         self.assertRegex(status["written"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         self.assertEqual([e for e in os.listdir(rig.state) if e.endswith(".tmp")], [])
+        # The run walked its stations: the repos, a box each in the roster's order, the views
+        # — which no box of this roster has, each being the store itself.
+        self.assertEqual([(act["id"], act["st"]) for act in rec["walk"]],
+                         [("repos", "done"), ("build-a", "done"), ("build-b", "done"),
+                          ("build-c", "done"), ("views", "skip")])
+        repos = rig.walk()["repos"]
+        self.assertEqual((repos["k"], repos["n"], repos["did"]), (2, 2, "2 of 2"))
+        for act in rec["walk"][:4]:
+            self.assertIs(type(act["since"]), int)
+            self.assertIs(type(act["took_s"]), int)
+            self.assertNotIn("doing", act)
+            self.assertNotIn("typical_s", act)      # no earlier run to take a usual length from
+        self.assertEqual([act["id"] for act in rec["walk"] if act.get("box")],
+                         ["build-a", "build-b", "build-c"])
+        # The status carries that walk under this run's name, with the station it stands at.
+        self.assertEqual(status["walk"], {"run": rec["id"], "point": "views", "acts": rec["walk"]})
 
     def test_each_box_is_one_nix_build_at_the_exact_commit_in_the_rosters_order(self):
         rig = self.rig
@@ -656,6 +686,12 @@ class Suite(unittest.TestCase):
         self.assertEqual([rec["boxes"][box]["state"] for box in "abc"], ["built", "built", "skipped"])
         self.assertEqual(rec["boxes"]["c"]["reason"], "its repo, two, was not read")
         self.assertEqual(len(rig.nix_calls()), 2)
+        # The walk: the repos' station bad and naming the one, its box passed over.
+        walk = rig.walk()
+        self.assertEqual((walk["repos"]["st"], walk["repos"]["failed"], walk["repos"]["k"], walk["repos"]["n"]),
+                         ("bad", "1 of 2 unread: two", 2, 2))
+        self.assertEqual([walk["build-" + box]["st"] for box in "abc"], ["done", "done", "skip"])
+        self.assertEqual(rig.status()["walk"]["point"], "repos")
 
     # -- each box's own view -------------------------------------------------------------
     # The store the stand-in plays, for a box X: the box would build unit-X, stub-X and its
@@ -700,6 +736,11 @@ class Suite(unittest.TestCase):
         self.assertNotIn("checking '", log)
         self.assertIn("a: would build 3 and fetch 5 — 3 from msa2, 2 from the internet; "
                       "fetched 2 now, 0 left; 5 kept by needs/a", p.stdout)
+        # The walk's last station counted the two boxes that take from the store, not the third.
+        views = rig.walk()["views"]
+        self.assertEqual((views["st"], views["k"], views["n"], views["did"]), ("done", 2, 2, "2 of 2"))
+        self.assertIs(type(views["took_s"]), int)
+        self.assertNotIn("doing", views)
 
     def test_a_view_is_asked_of_the_one_cache_under_its_key_alone_in_an_empty_store(self):
         rig = self.rig
@@ -779,6 +820,11 @@ class Suite(unittest.TestCase):
         self.assertEqual(rec["why"], ["%s: its view is unread — %s" % (box, said[box]) for box in "abdefgh"])
         self.assertIn("a: its view is unread — nix could not say", p.stdout)
         self.assertFalse(os.path.exists(os.path.join(rig.state, "view-store")))
+        # The walk's station for the views is bad and counts them: every box was still asked.
+        views = rig.walk()["views"]
+        self.assertEqual((views["st"], views["failed"], views["k"], views["n"]),
+                         ("bad", "7 of 8 not whole", 8, 8))
+        self.assertEqual(rig.status()["walk"]["point"], "views")
 
     def test_what_msa2_cannot_fetch_is_short_named_and_the_rest_is_kept(self):
         rig = self.rig
@@ -861,6 +907,22 @@ class Suite(unittest.TestCase):
         self.assertEqual(len(rec["why"]), 1)
         self.assertTrue(rec["why"][0].startswith("a: will not build — "))
         self.assertEqual(len(rig.asked("nix", "build", "--dry-run")), 1)
+        # The box is what is bad on the walk. The views' station is not: no view was broken,
+        # and it says how many of the two were read.
+        walk = rig.walk()
+        self.assertEqual((walk["build-a"]["st"], walk["build-a"]["failed"]), ("bad", "will not build"))
+        self.assertEqual((walk["views"]["st"], walk["views"]["did"], walk["views"]["k"], walk["views"]["n"]),
+                         ("done", "1 of 2", 2, 2))
+
+    def test_the_last_box_having_no_view_still_brings_the_views_station_to_its_count(self):
+        # The count is the boxes asked, not the views read: with the last box's system not
+        # built, nothing after it would move the count to its end.
+        rig = self.rig
+        rig.plan(fail=["b"])
+        rig.start(rig.roster(boxes=rig.taking("a", "b")))
+        views = rig.walk()["views"]
+        self.assertEqual(rig.view("b")["state"], "skipped")
+        self.assertEqual((views["st"], views["did"], views["k"], views["n"]), ("done", "1 of 2", 2, 2))
 
     def test_a_stop_while_a_view_is_read_ends_nix_and_deletes_the_scratch_store(self):
         rig = self.rig
@@ -870,6 +932,10 @@ class Suite(unittest.TestCase):
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         rig.wait_for(lambda: rig.view("b")["state"] == "reading")
         rig.wait_for(lambda: len(rig.asked("nix", "build", "--dry-run")) == 2)
+        # While it reads: one of the two views is done, and the station says whose it is on.
+        views = rig.walk()["views"]
+        self.assertEqual((views["st"], views["k"], views["n"], views["doing"]),
+                         ("on", 1, 2, "reading b's"))
         began = time.monotonic()
         proc.send_signal(signal.SIGTERM)
         out, _ = proc.communicate(timeout=30)
@@ -880,6 +946,9 @@ class Suite(unittest.TestCase):
         self.assertEqual([rec["boxes"][box]["view"]["state"] for box in "abc"],
                          ["read", "reading", "own store"])
         self.assertFalse(os.path.exists(os.path.join(rig.state, "view-store")))
+        views = rig.walk()["views"]
+        self.assertEqual((views["st"], views["failed"], views["k"]), ("bad", "stopped", 1))
+        self.assertNotIn("doing", views)
 
     def test_a_scratch_store_a_dead_run_left_is_deleted_before_anything_is_read(self):
         rig = self.rig
@@ -975,10 +1044,25 @@ class Suite(unittest.TestCase):
                          (False, "part 1 is running"))
         self.assertIsNone(flying["stands"]["prepared"])
         self.assertIsNone(flying["unread"])
+        # And at its stations: the entry has the run's walk as it stands — the repos read, the
+        # first box building since a second given as a number, the rest still ahead.
+        self.assertEqual(flying["run"]["point"], "build-a")
+        self.assertEqual([(act["id"], act["st"]) for act in flying["run"]["acts"]],
+                         [("repos", "done"), ("build-a", "on"), ("build-b", "wait"),
+                          ("build-c", "wait"), ("views", "wait")])
+        building = flying["run"]["acts"][1]
+        self.assertEqual(building["doing"], "building")
+        self.assertIs(type(building["since"]), int)
+        self.assertLess(abs(building["since"] - time.time()), 30)
+        self.assertEqual(flying["run"]["update"], {"prepared": None, "staged": None, "live": None})
         out, _ = proc.communicate(timeout=60)
         self.assertEqual(proc.returncode, 0, out)
         ended = self.feed_entry()
         rec = rig.record()
+        self.assertEqual(ended["run"]["acts"], rec["walk"])
+        self.assertEqual([act["st"] for act in ended["run"]["acts"]], ["done"] * 4 + ["skip"])
+        self.assertGreaterEqual(ended["run"]["acts"][1]["took_s"], 2)     # the build slept three
+        self.assertEqual(ended["run"]["update"]["prepared"], rec["ended"])
         self.assertEqual((ended["run"]["id"], ended["run"]["outcome"], ended["run"]["ended"]),
                          (run_id, "prepared", rec["ended"]))
         # Written while this process still held the lock, and part 1 would start all the same.
@@ -998,6 +1082,13 @@ class Suite(unittest.TestCase):
         self.assertEqual(entry["parts"][0]["last"]["outcome"], "not prepared")
         self.assertTrue(entry["parts"][0]["live"])
         self.assertIsNone(entry["stands"]["prepared"])
+        # The walk went on past the box that would not build, and says which one it was.
+        self.assertEqual([(act["id"], act["st"], act.get("failed")) for act in entry["run"]["acts"]],
+                         [("repos", "done", None), ("build-a", "done", None),
+                          ("build-b", "bad", "will not build"), ("build-c", "done", None),
+                          ("views", "skip", None)])
+        self.assertEqual(entry["run"]["point"], "build-b")
+        self.assertEqual(entry["run"]["update"]["prepared"], None)
 
     def test_a_run_that_was_stopped_still_writes_its_ending_to_the_entry(self):
         rig = self.rig
@@ -1012,6 +1103,12 @@ class Suite(unittest.TestCase):
         self.assertEqual((entry["run"]["outcome"], entry["run"]["why"]),
                          ("stopped", ["stopped by SIGTERM"]))
         self.assertTrue(entry["parts"][0]["live"])
+        # The station it stood at is bad, with the one word of why; the rest still wait.
+        self.assertEqual([(act["id"], act["st"], act.get("failed")) for act in entry["run"]["acts"]],
+                         [("repos", "done", None), ("build-a", "bad", "stopped"),
+                          ("build-b", "wait", None), ("build-c", "wait", None),
+                          ("views", "wait", None)])
+        self.assertNotIn("doing", entry["run"]["acts"][1])
 
     def test_a_run_that_was_killed_leaves_its_entry_until_a_writer_comes_round(self):
         rig = self.rig
@@ -1029,6 +1126,10 @@ class Suite(unittest.TestCase):
         self.assertEqual((entry["run"]["outcome"], entry["run"]["why"]), ("died", [feed.DIED]))
         self.assertTrue(entry["parts"][0]["live"])
         self.assertEqual(entry["parts"][0]["last"]["outcome"], "died")
+        # The wall is told where it died: the box it was building, bad.
+        self.assertEqual([(act["id"], act["st"]) for act in entry["run"]["acts"]][:3],
+                         [("repos", "done"), ("build-a", "bad"), ("build-b", "wait")])
+        self.assertEqual(entry["run"]["acts"][1]["failed"], "ended without a word")
 
     def test_a_stop_that_arrives_while_the_entry_is_written_is_still_a_stop(self):
         # The write says whatever it met and goes on — but not a stop: one swallowed there
@@ -1050,8 +1151,70 @@ class Suite(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual(rig.record()["outcome"], "prepared")
         self.assertEqual(rig.status()["newest"]["outcome"], "prepared")
-        # Said twice: at the start and at the end.
+        # Said twice: at the start and at the end — and not once more at each of the run's
+        # stations, which all met the same thing.
         self.assertEqual(p.stdout.count("the press's entry on the hub's feed was not written"), 2)
+
+    def test_a_status_that_cannot_be_written_at_a_station_is_said_once_and_the_run_goes_on(self):
+        rig = self.rig
+        mod = load_program()
+        real, calls = mod.write_status, []
+
+        def at_stations_only(state, process=None):
+            calls.append(process)
+            # The start's write is the first, and the end's has no process: both go through.
+            if process is not None and len(calls) > 1:
+                raise OSError(28, "No space left on device")
+            return real(state, process)
+        mod.write_status = at_stations_only
+        old = dict(os.environ)
+        os.environ.clear()
+        os.environ.update(rig.env)
+        said = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(said):
+                code = mod.main(["--roster", rig.roster()])
+        finally:
+            os.environ.clear()
+            os.environ.update(old)
+        self.assertEqual(code, 0, said.getvalue())
+        rec = rig.record()
+        self.assertEqual(rec["outcome"], "prepared")
+        self.assertEqual([act["st"] for act in rec["walk"]], ["done"] * 4 + ["skip"])
+        self.assertGreater(len(calls), 5)
+        self.assertEqual(said.getvalue().count("the status was not written at a station"), 1)
+        self.assertIn("No space left on device", said.getvalue())
+        # The end's write went through, so the status has the whole walk after all.
+        self.assertEqual(rig.status()["walk"]["acts"], rec["walk"])
+
+    def test_a_stations_usual_length_is_the_median_of_the_kept_runs_that_ended_prepared(self):
+        rig = self.rig
+        os.makedirs(os.path.join(rig.state, "repos"), exist_ok=True)
+        for name in ("one", "two"):
+            rig.git("init", "--quiet", "--bare", rig.mirror(name))
+            rig.git("--git-dir", rig.mirror(name), "fetch", "--quiet", rig.url(name), "main")
+        # Three that ended prepared, and one that did not and took far longer: it is no sample.
+        for days, took in ((1, 40), (2, 300), (3, 60)):
+            rig.walked_run(days, took)
+        rig.walked_run(4, 9000, outcome="not prepared")
+        p = rig.start()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        walk = rig.walk()
+        self.assertEqual({sid: act.get("typical_s") for sid, act in walk.items()},
+                         {"repos": 60, "build-a": 60, "build-b": 60, "build-c": 60, "views": 60})
+        # The entry carries it to the wall.
+        self.assertEqual(self.feed_entry()["run"]["acts"][1]["typical_s"], 60)
+
+    def test_two_kept_runs_are_not_yet_a_usual_length(self):
+        rig = self.rig
+        os.makedirs(os.path.join(rig.state, "repos"), exist_ok=True)
+        for name in ("one", "two"):
+            rig.git("init", "--quiet", "--bare", rig.mirror(name))
+            rig.git("--git-dir", rig.mirror(name), "fetch", "--quiet", rig.url(name), "main")
+        for days, took in ((1, 40), (2, 300)):
+            rig.walked_run(days, took)
+        rig.start()
+        self.assertEqual([act for act in rig.record()["walk"] if "typical_s" in act], [])
 
     def test_what_it_does_not_understand_is_refused_before_anything_is_written(self):
         rig = self.rig
@@ -1111,6 +1274,11 @@ class Suite(unittest.TestCase):
         self.assertEqual(rec["why"], ["RuntimeError: the store is gone"])
         self.assertIsNotNone(rec["ended"])
         self.assertEqual(rec["boxes"]["a"]["state"], "building")
+        # The walk says where: the box it was building, bad, and nothing after it walked.
+        self.assertEqual([(act["id"], act["st"], act.get("failed")) for act in rec["walk"]],
+                         [("repos", "done", None), ("build-a", "bad", "crashed"),
+                          ("build-b", "wait", None), ("build-c", "wait", None), ("views", "wait", None)])
+        self.assertEqual(rig.status()["walk"]["point"], "build-a")
         status = rig.status()
         self.assertEqual((status["newest"]["outcome"], status["finished"]["why"]),
                          ("crashed", ["RuntimeError: the store is gone"]))
@@ -1177,6 +1345,9 @@ class Suite(unittest.TestCase):
         self.assertEqual(len(rig.runs()), 2)
         self.assertEqual(rig.record(killed)["outcome"], "died")
         self.assertIn("ended without writing its outcome", rig.record(killed)["why"][0])
+        # Its record's walk says where it died too, for whoever reads the kept run.
+        self.assertEqual([(act["st"], act.get("failed")) for act in rig.record(killed)["walk"]][:3],
+                         [("done", None), ("bad", "ended without a word"), ("wait", None)])
         self.assertEqual(rig.record()["outcome"], "prepared")
         self.assertIn("run %s: found still `running`" % killed, p.stdout)
         status = rig.status()

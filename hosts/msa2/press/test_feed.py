@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The suite of press-feed (feed.py, beside this file): the press's one lock, each part's
-answer and every picture the entry on the hub's feed can hold, each fired once. It runs where
+answer and every picture the entry on the hub's feed can hold — a run's walk, where the press
+stands, a later part's run — each fired once. It runs where
 msa2's system is built (hosts/msa2/press.nix), so an entry broken by an edit fails the gate and
 not the wall. By hand: `python3 hosts/msa2/press/test_feed.py`.
 
@@ -40,6 +41,23 @@ MORNING = run_of("20261115T064500Z", "prepared", ended="2026-11-15T06:45:32Z")
 NOON = run_of("20261115T120000Z", "not prepared", ended="2026-11-15T12:00:26Z",
               why=["wallbee: its repo was not read — HTTP 401"])
 FLYING = run_of("20261115T130000Z", "running")
+# Runs of part 2, as its status will have them once it is built: the evening after MORNING.
+STAGED = dict(run_of("20261115T193100Z", "staged", ended="2026-11-15T19:42:08Z"),
+              update={"prepared": "2026-11-15T06:45:32Z", "staged": "2026-11-15T19:42:08Z",
+                      "live": None})
+STAGING = dict(run_of("20261115T193100Z", "running"),
+               update={"prepared": "2026-11-15T06:45:32Z", "staged": None, "live": None})
+
+
+def walk_of(run, *states):
+    """A status's walk under a run's name: three stations in these states."""
+    acts = [{"id": sid, "name": sid, "ph": "read", "say": sid, "st": st}
+            for sid, st in zip(("repos", "build-nas", "views"), states)]
+    for act in acts:
+        if act["st"] == "on":
+            act.update(since=1794000000, doing="building")
+    on = [act["id"] for act in acts if act["st"] == "on"]
+    return {"run": run["id"], "point": on[0] if on else None, "acts": acts}
 
 
 class Suite(unittest.TestCase):
@@ -56,6 +74,21 @@ class Suite(unittest.TestCase):
         status.update(change)
         with open(os.path.join(self.state, "status.json"), "w") as f:
             json.dump(status, f)
+
+    def leave_part(self, part, newest, finished=None, **change):
+        """A later part's status, as it will write it: part 1's shape, in a file of its own."""
+        if finished is None and newest["outcome"] != "running":
+            finished = newest
+        status = {"schema": "press-status/v1", "written": "2026-11-15T19:42:09Z", "newest": newest,
+                  "finished": finished}
+        status.update(change)
+        with open(os.path.join(self.state, "status-%d.json" % part), "w") as f:
+            json.dump(status, f)
+
+    def stand(self, text=None, **stands):
+        """Where the press stands, as parts 2 and 3 will write it."""
+        with open(os.path.join(self.state, "stands.json"), "w") as f:
+            f.write(text if text is not None else json.dumps(dict(stands, schema="press-stands/v1")))
 
     def hold(self, how=fcntl.LOCK_EX, text=b"run 20261115T130000Z, pid 4242\n"):
         """The press's lock, held as another process holds it, until the test ends."""
@@ -168,10 +201,14 @@ class Suite(unittest.TestCase):
         self.assertEqual(got["stands"], {"prepared": {"run": "20261115T064500Z",
                                                      "at": "2026-11-15T06:45:32Z"},
                                          "staged": None, "live": None, "main": "open", "hold": None})
+        # A status with no walk gives a run with no stations, and never another run's. The
+        # update a run of part 1 carries is the one it made.
         self.assertEqual(got["run"], {"part": 1, "id": "20261115T064500Z",
                                       "started": "2026-11-15T06:45:00Z",
                                       "ended": "2026-11-15T06:45:32Z", "outcome": "prepared",
-                                      "why": []})
+                                      "why": [], "point": None, "acts": None,
+                                      "update": {"prepared": "2026-11-15T06:45:32Z",
+                                                 "staged": None, "live": None}})
         self.assertEqual([p["part"] for p in got["parts"]], [1, 2, 3])
         self.assertEqual(got["parts"][0], {"part": 1, "live": True, "why": None,
                                            "does": feed.DOES[1], "acts_on": feed.ACTS_ON[1],
@@ -263,6 +300,187 @@ class Suite(unittest.TestCase):
                 self.assertIsNone(got["parts"][0]["last"])
                 # The lock was still asked: part 1's answer does not rest on the status.
                 self.assertTrue(got["parts"][0]["live"])
+
+    # -- the walk ------------------------------------------------------------------------
+
+    def test_a_runs_walk_is_in_the_entry_with_the_station_it_stands_at(self):
+        self.leave(FLYING, finished=MORNING, prepared=MORNING,
+                   walk=walk_of(FLYING, "done", "on", "wait"))
+        self.hold()
+        run = feed.compose(self.state)["run"]
+        self.assertEqual(run["point"], "build-nas")
+        self.assertEqual([(act["id"], act["st"]) for act in run["acts"]],
+                         [("repos", "done"), ("build-nas", "on"), ("views", "wait")])
+        self.assertEqual(run["acts"][1]["since"], 1794000000)
+        # A run in flight has made nothing yet: no tooth of its update has a time.
+        self.assertEqual(run["update"], {"prepared": None, "staged": None, "live": None})
+
+    def test_a_walk_under_another_runs_name_is_never_drawn_under_this_one(self):
+        cases = [("another run's", walk_of(MORNING, "done", "done", "done")),
+                 ("no name", dict(walk_of(FLYING, "done", "on", "wait"), run=None)),
+                 ("no stations", {"run": FLYING["id"], "point": None, "acts": "repos"}),
+                 ("a station that is no station", {"run": FLYING["id"], "acts": [{"id": "repos"}]}),
+                 ("not a walk", ["repos"])]
+        self.hold()
+        for label, walk in cases:
+            with self.subTest(label):
+                self.leave(FLYING, finished=MORNING, prepared=MORNING, walk=walk)
+                run = feed.compose(self.state)["run"]
+                self.assertEqual((run["id"], run["outcome"]), (FLYING["id"], "running"))
+                self.assertEqual((run["point"], run["acts"]), (None, None))
+
+    def test_a_run_that_ended_without_a_word_leaves_the_stations_it_ran_bad(self):
+        self.leave(FLYING, finished=MORNING, prepared=MORNING,
+                   walk=walk_of(FLYING, "done", "on", "wait"))
+        run = feed.compose(self.state)["run"]
+        self.assertEqual(run["outcome"], "died")
+        self.assertEqual([(act["id"], act["st"], act.get("failed")) for act in run["acts"]],
+                         [("repos", "done", None), ("build-nas", "bad", "ended without a word"),
+                          ("views", "wait", None)])
+        self.assertNotIn("doing", run["acts"][1])
+        # The station it stood at is still the one the entry names.
+        self.assertEqual(run["point"], "build-nas")
+
+    def test_the_update_a_run_of_part_1_carries_is_prepared_only_when_it_ended_so(self):
+        self.leave(NOON, prepared=MORNING)
+        self.assertEqual(feed.compose(self.state)["run"]["update"],
+                         {"prepared": None, "staged": None, "live": None})
+
+    # -- where the press stands ----------------------------------------------------------
+
+    def test_with_no_word_of_where_it_stands_nothing_is_staged_and_main_is_open(self):
+        self.leave(MORNING, prepared=MORNING)
+        got = feed.compose(self.state)
+        self.assertEqual((got["stands"]["staged"], got["stands"]["live"], got["stands"]["main"],
+                          got["stands"]["hold"], got["unread"]), (None, None, "open", None, None))
+
+    def test_when_the_estate_last_went_live_is_relayed_as_it_was_written(self):
+        self.leave(MORNING, prepared=MORNING)
+        seed = {"at": "2026-11-09T00:27:50Z", "run": None, "by": "the old press"}
+        self.stand(live=seed)
+        got = feed.compose(self.state)
+        self.assertEqual(got["stands"]["live"], seed)
+        self.assertEqual((got["stands"]["main"], got["stands"]["staged"], got["stands"]["hold"]),
+                         ("open", None, None))
+        self.assertIsNone(got["unread"])
+
+    def test_a_staged_update_a_closed_main_and_a_hold_are_relayed_as_they_were_written(self):
+        self.leave(MORNING, prepared=MORNING)
+        staged = {"run": "20261115T064500Z", "at": "2026-11-15T19:42:08Z"}
+        hold = {"box": "kopia", "at": "2026-11-16T05:00:00Z", "why": "kopia fell back",
+                "lift": "press-lift", "run": {"part": 3, "id": "20261116T045000Z", "acts": []}}
+        self.stand(staged=staged, main="closed", hold=hold)
+        got = feed.compose(self.state)["stands"]
+        self.assertEqual((got["staged"], got["main"], got["hold"], got["live"]),
+                         (staged, "closed", hold, None))
+        self.assertEqual(got["prepared"]["run"], "20261115T064500Z")
+
+    def test_where_it_stands_that_cannot_be_read_is_unread_and_main_is_not_called_open(self):
+        self.leave(MORNING, prepared=MORNING)
+        cases = [("half a file", "{half a sta", "where the press stands was not read"),
+                 ("another schema", json.dumps({"schema": "press-status/v1"}), "is not a press-stands/v1"),
+                 ("a list", "[]", "is not a press-stands/v1"),
+                 ("a main that is neither", json.dumps({"schema": "press-stands/v1", "main": "ajar"}),
+                  "says main is 'ajar'"),
+                 ("a hold that is no hold", json.dumps({"schema": "press-stands/v1", "hold": "kopia"}),
+                  "names no `hold`"),
+                 ("a staged that is no update", json.dumps({"schema": "press-stands/v1", "staged": 7}),
+                  "names no `staged`")]
+        for label, text, word in cases:
+            with self.subTest(label):
+                self.stand(text)
+                got = feed.compose(self.state)
+                self.assertIn(word, got["unread"])
+                self.assertEqual((got["stands"]["staged"], got["stands"]["live"],
+                                  got["stands"]["main"], got["stands"]["hold"]),
+                                 (None, None, None, None))
+                # What was read is still told: the status is not what failed.
+                self.assertEqual(got["stands"]["prepared"]["run"], "20261115T064500Z")
+                self.assertEqual(got["run"]["id"], "20261115T064500Z")
+        # A folder where the file is: not an absent file, and said.
+        os.remove(os.path.join(self.state, "stands.json"))
+        os.makedirs(os.path.join(self.state, "stands.json"))
+        self.assertIn("where the press stands was not read", feed.compose(self.state)["unread"])
+
+    # -- a later part's run --------------------------------------------------------------
+
+    def test_a_later_part_that_has_never_run_has_no_status_and_that_is_not_unread(self):
+        self.leave(MORNING, prepared=MORNING)
+        got = feed.compose(self.state)
+        self.assertIsNone(got["unread"])
+        self.assertEqual([part["last"] for part in got["parts"][1:]], [None, None])
+        self.assertEqual(feed.status_path(self.state), os.path.join(self.state, "status.json"))
+        self.assertEqual(feed.status_path(self.state, 2), os.path.join(self.state, "status-2.json"))
+
+    def test_a_later_part_in_flight_is_the_run_and_part_1_keeps_its_own_last(self):
+        self.leave(MORNING, prepared=MORNING)
+        walk = {"run": STAGING["id"], "point": "stage-nas",
+                "acts": [{"id": "merge", "name": "merge", "ph": "land", "say": "the merge", "st": "done"},
+                         {"id": "stage-nas", "name": "nas", "ph": "every box stages",
+                          "say": "nas staging", "st": "on", "since": 1794080000, "box": True}]}
+        self.leave_part(2, STAGING, walk=walk)
+        self.hold()
+        got = feed.compose(self.state)
+        run = got["run"]
+        self.assertEqual((run["part"], run["id"], run["outcome"]), (2, STAGING["id"], "running"))
+        self.assertEqual((run["point"], [act["id"] for act in run["acts"]]),
+                         ("stage-nas", ["merge", "stage-nas"]))
+        # The update it carries is its own word, relayed.
+        self.assertEqual(run["update"], STAGING["update"])
+        self.assertEqual(got["parts"][0]["last"], {"at": "2026-11-15T06:45:32Z", "outcome": "prepared"})
+        self.assertIsNone(got["parts"][1]["last"])
+
+    def test_the_last_run_that_ended_is_the_run_whichever_part_it_was(self):
+        self.leave(MORNING, prepared=MORNING)
+        self.leave_part(2, STAGED)
+        got = feed.compose(self.state)
+        self.assertEqual((got["run"]["part"], got["run"]["outcome"]), (2, "staged"))
+        self.assertEqual(got["parts"][1]["last"], {"at": "2026-11-15T19:42:08Z", "outcome": "staged"})
+        # The next morning's run of part 1 is then the last that ended, and part 2 keeps its own.
+        tomorrow = run_of("20261116T064500Z", "prepared", ended="2026-11-16T06:45:29Z")
+        self.leave(tomorrow, prepared=tomorrow)
+        got = feed.compose(self.state)
+        self.assertEqual((got["run"]["part"], got["run"]["id"]), (1, "20261116T064500Z"))
+        self.assertEqual(got["parts"][1]["last"], {"at": "2026-11-15T19:42:08Z", "outcome": "staged"})
+
+    def test_a_run_of_part_1_in_flight_is_the_run_while_a_later_part_has_ended(self):
+        self.leave(run_of("20261116T064500Z", "running"), finished=MORNING, prepared=MORNING)
+        self.leave_part(2, STAGED)
+        self.hold()
+        got = feed.compose(self.state)
+        self.assertEqual((got["run"]["part"], got["run"]["outcome"]), (1, "running"))
+        self.assertEqual(got["parts"][1]["last"]["outcome"], "staged")
+
+    def test_a_later_part_that_ended_without_a_word_is_told_as_died(self):
+        self.leave(MORNING, prepared=MORNING)
+        self.leave_part(2, STAGING)
+        got = feed.compose(self.state)          # nothing holds the lock
+        self.assertEqual((got["run"]["part"], got["run"]["outcome"], got["run"]["why"]),
+                         (2, "died", [feed.DIED]))
+        self.assertEqual(got["parts"][1]["last"], {"at": "2026-11-15T19:31:00Z", "outcome": "died"})
+
+    def test_of_two_runs_that_say_running_the_one_that_started_last_holds_the_lock(self):
+        self.leave(FLYING, finished=MORNING, prepared=MORNING)   # started 13:00, never ended
+        self.leave_part(2, STAGING)                               # started 19:31
+        self.hold()
+        got = feed.compose(self.state)
+        self.assertEqual((got["run"]["part"], got["run"]["outcome"]), (2, "running"))
+        self.assertEqual(got["parts"][0]["last"], {"at": "2026-11-15T13:00:00Z", "outcome": "died"})
+
+    def test_a_later_parts_status_that_cannot_be_read_is_unread_by_its_part(self):
+        self.leave(MORNING, prepared=MORNING)
+        with open(os.path.join(self.state, "status-3.json"), "w") as f:
+            f.write("{half a stat")
+        got = feed.compose(self.state)
+        self.assertIn("part 3's status was not read", got["unread"])
+        # Part 1's is still told.
+        self.assertEqual((got["run"]["part"], got["run"]["id"]), (1, "20261115T064500Z"))
+        self.assertEqual(got["stands"]["prepared"]["run"], "20261115T064500Z")
+        # Two things unread are both named.
+        self.stand("{")
+        got = feed.compose(self.state)
+        self.assertIn("part 3's status was not read", got["unread"])
+        self.assertIn("where the press stands was not read", got["unread"])
 
     # -- writing it ----------------------------------------------------------------------
 
