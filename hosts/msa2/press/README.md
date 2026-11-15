@@ -17,7 +17,7 @@ forgebee or wallbee and is not to be pressed. It shares nothing with what is her
 
 | Part | What it does | State |
 |---|---|---|
-| 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | builds every box's system from its repo's `main` and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule and by hand, with a Gatus row of its own ([[press-on-its-timer]]). Still to come: the wall's menu (that task's second session), and what moves ([[press-one-revision-per-input]], [[press-download-and-build]]) |
+| 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | builds every box's system from its repo's `main` and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule and by hand, with a Gatus row of its own ([[press-on-its-timer]]). Still to come: the wall's menu (that task's second session) and its band and chip ([[press-on-the-wall]]; designed in ADR-0102's amendment of 2026-11-15), and what moves ([[press-one-revision-per-input]], [[press-download-and-build]]) |
 | 2 · Stage | the prepared update is merged and every box stages it | not built ([[press-stage]]) |
 | 3 · Back up and reboot | every box is backed up and rebooted onto it, in order | not built ([[press-backup-and-reboot]]) |
 

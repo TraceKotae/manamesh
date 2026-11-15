@@ -234,3 +234,23 @@ Proof: the press's self-test reds a station it writes and `LADDER` lacks, and fo
 through every state; `check.py` draws every scene through the press's own list, the blind window and
 the age read past their bound among them, each assertion broken on purpose once; and the live wall
 ([[hub-press-optics]]'s Log).
+
+## Amendment (2026-11-15): the press's band draws one part of three, and loses its valley
+
+Decider: Daniel, in [[pi-consolidation]] #36 (*"yes we can keep the band. What we do not have to
+keep is the "dip" that shows when something is down."*), on the agent's stills. The decision above
+kept the press's band as a richer device than a lane, *a valley profile whose height carries the
+outage*. The rebuilt press is three parts ([ADR-0102](0102-the-press-in-three-parts.md)), and its
+band draws the walk of the part in flight: the valley goes, the stations that keep the services off
+are a named span, and a station says in words what it takes away while it runs. The band stays a
+device that specialises over the contract's shape, picked by a payload key of its own.
+
+- **A station of the band is an act of this contract, to the field.** The old walk carried the
+  moment a station began as text, where `actFill` reads a number, so no station of it could fill by
+  its usual length (`typical_s`); the rebuilt press's stations carry `since` as every lane does.
+- **A part that stopped and needs a hand has no lap**, as the amendment of 2026-09-29 has it for
+  any failure that needs one: its band stays until the hold is lifted. The old band folded three
+  minutes after a red.
+
+What the band shows, what the shelf's chip and the menu say, and what each part writes is ADR-0102's
+amendment of this date. Nothing is built; the build is [[press-on-the-wall]]'s.

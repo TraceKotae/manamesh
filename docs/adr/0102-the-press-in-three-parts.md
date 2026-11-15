@@ -12,7 +12,9 @@
   too ([[press-builds-every-box]]; the fourth amendment of that date), and its second — each
   box's own view, read, fetched and kept — since 2026-11-15 ([[press-box-view]]; the amendment
   of that date). Since the same day part 1 runs by itself on one schedule line, with a Gatus
-  row of its own ([[press-on-its-timer]]; the second amendment of that date).
+  row of its own ([[press-on-its-timer]]; the second amendment of that date). What the wall
+  shows of the three parts is designed since that day too, and not built
+  ([[press-on-the-wall]]; the third amendment of that date).
 - Date: 2026-11-11
 - Deciders: Daniel
 - Amends: [0073](0073-service-shapes-nix-native.md) (the press's routine),
@@ -653,3 +655,132 @@ package refuse to build. Found on the live row and fixed: a long reason pushed a
 out of the row's error. Not seen yet: the timer's own first run, and a red pushed inside
 Gatus's mute paging after it. What the row says and how the schedule is changed is the
 folder's README, `hosts/msa2/press/README.md`.
+
+## Amendment (2026-11-15): what the wall shows of a press, and what each part writes for it ([[pi-consolidation]] #36)
+
+The wall drew a press as one band, the stations of one run, read from the old press's own
+record (ADR-0081). The rebuilt press is three parts on six boxes, started on different days,
+and writes nothing that band can draw; the amendment of 2026-11-14 gave the wall a menu and
+said nothing of a part in flight. Daniel asked for the display to be designed again — *"not
+just the buttons but the actual press progress"* — in a sitting ahead of the menu's build
+([[press-on-the-wall]]). The sitting drew before it asked: eleven stills at the wall's size,
+drawn by the hub's own page on a scratch copy from made-up feeds, put to him with the calls
+below. His answers are quoted, and what is the agent's own is marked.
+
+- **The band stays the press's device, and it draws one part's walk.** *"yes we can keep the
+  band. What we do not have to keep is the "dip" that shows when something is down.
+  Everything is down once during part three and i already know that. Feel free to make up a
+  design and be creative."* And on the stills: *"looks great - just like that."*
+  - A part in flight takes the top of the in-flight zone, as the old run did. Its stations
+    are that part's own steps with the six boxes among them by name, in the press's order:
+    nine or ten stations where the old run had 22, so a node is half again as large and a
+    name can be read from the sofa.
+  - Above the walk, three teeth in the spine's idiom are the three products of the update
+    the part carries — prepared, staged, live — each with the time it was made, the one
+    being made lit.
+  - There is no valley. The stations that keep the services off are one named span, and
+    while the run stands in it the span says when the services are expected back, as a
+    clock time — *"keep it."* It is what is left of the station the run is on, by that
+    station's usual length, and the usual length of every station after it that keeps them
+    off; one station without a usual length, and nothing is said.
+  - Under each station is one line: how long it took once it is done, what it is doing
+    while it runs, and what it will take away while it is still ahead — the hub at msa2's
+    reboot, the wall itself and Gatus at wallbee's, the forge at forgebee's.
+  - Boxes that work side by side, as they do while they stage, each fill by themselves,
+    and the headline counts them: `3 of 6 staged`.
+- **What stays on the wall, and how long.** A part that ended well holds the three minutes
+  every finished lane gets and folds (ADR-0081). A part that stopped and left the estate in
+  between — half staged, or held at a box — needs a hand, and ADR-0081 gives such a
+  failure no lap: its band stays, red at the station, until the hold is lifted. The walk
+  that stopped at a box is therefore the picture of the hold. The old band folded three
+  minutes after a red and left it to the chip. Two things here are the agent's, said to
+  him and not asked by themselves: part 1, which runs unattended and usually ends in
+  seconds, joins the band once a run has lasted a minute, the page's own bar for what
+  counts as load; and a run of part 1 that did not end prepared, which touches nothing,
+  holds its three minutes in red like any failed lane and leaves the rest to the chip and
+  to its Gatus row.
+- **Between the parts, the shelf's chip says where the press stands** — *"3. as
+  recommended"*. One line while the state costs nothing: what is prepared and how many
+  moves it holds, with the time since the estate last went live on an update. Staged and
+  waiting for part 3, it is yellow and says that `main` is closed. Half staged or held, it
+  is red, grows in place and names the box, the reason and the way to lift the hold. Its
+  age keeps his 7 days for yellow; the red after 14 comes back once the rebuilt press has
+  gone live once — until then no press can run, by his own rule (*"7. sure. not
+  important."*).
+- **The menu opens at one tap on the chip, on every hub seat** — *"4. ok"*: the hub's
+  group holds his two stations and the wall, and no one else's. It has a row per part, and
+  a row says three things: whether its part would start now, and why not when it would
+  not; what it would act on; and when it last ran and how that ended — his own note on
+  the menu: *"shows all 3 stages and whether they are available … all show when they ran
+  last."* A row that would start takes two taps: the first arms it for five seconds and
+  says so, the second starts the part (*"5. ok"*; shown on the stills beside two taps to
+  open the menu, *"4. as drawn"*). That is the double tap of the amendment of 2026-11-14.
+- **Part 1 starts whenever no part is running** — his note on the menu: *"stage 1 is
+  available always"*. The amendment of 2026-11-14 had the first button live "when nothing
+  runs and nothing is staged", and a hold block all three. On the stills he asked back:
+  *"Part 1 again would invalidate a prepared part 2 but other than that i dont see a reason
+  for it not being able to rerun?"* A newer prepared update invalidates none. msa2 keeps
+  each one its seven days: before part 2 the newer is the one part 2 takes, and the older
+  can still be staged by hand; after part 2 the staged update is the press, part 3 takes
+  exactly that, and a newer one waits for the next press. Part 1 writes to nothing. And a
+  start refused for where the press stands would write no run, which part 1's own row reads
+  as a time with no run: a page every morning of a gap or a hold — the agent's reading of
+  the row as it is built, that refusal never having been built. Asked two things at the
+  close with a recommendation each — whether part 1 then starts while an update is staged
+  and during a hold too, and what becomes of two parked tasks — he answered in one line,
+  *"yes to both as recommended."*, which the agent read as both. So the first row is live
+  whenever no part runs, and a hold blocks the second and the third. The agent's, said to
+  him beside that and not asked by itself: the menu's start of part 2 names the prepared
+  update its row showed, and part 2 stages that one or refuses, so a run of part 1 between
+  a look and a tap cannot change what is staged; a hand picks an older one by the same
+  name.
+- **An older prepared update is picked, and a hold is lifted, by hand on msa2** — *"5. as
+  recommended"*. The menu shows the newest prepared update, and a held press prints the
+  command that lifts it, as the estate's off sheet prints its own: a hold is lifted by
+  someone who has read why it is there.
+- **Each part writes what the wall shows, and the page judges none of it** — *"6. as
+  recommended"*. One key on the hub's feed, relayed whole:
+
+  | In the key | What it holds | Who writes it |
+  |---|---|---|
+  | where the press stands | the newest prepared update and what it moves; what is staged, and since when; when the estate last went live on an update; whether `main` is open or closed; a hold, with its box, its reason and the way to lift it | each part, when it starts and when it ends |
+  | the part in flight, or the last that ended | which part, the update it carries, its start and its end, and its walk | the part, at every station |
+  | each part's answer | whether it would start now, why not, what it would act on, when it last ran and how that ended | each part's own check, the one its start runs |
+
+  A station of the walk is an act of ADR-0081's contract — its name, its state, the second
+  it began, a count where it counts something, its usual length where one is known — and
+  what the band needs beside: its phase, the words the wall says of it, whether it is a
+  box, and what it takes away while it runs. The stations are each part's own list and the
+  page keeps no copy, as since 2026-10-31. The menu shows a part's answer before a tap and
+  the start gives the same answer after it, so the refusal stays the part's own.
+  `tools/estate-sync.sh`, and `tools/merge-watch.sh` through it, read the same key for a
+  press in flight and for a closed `main`; the read of the old record goes with the old
+  press.
+- **What goes with the old band, and what it bought that stays.** The valley and its
+  caption go. Three things stay, each resting on what a station says it takes away and no
+  longer on a station's place in one ladder: the estate's reds re-captioned as the press's
+  own while a station keeps the services off; the calm, bounded line while msa2 reboots
+  and takes the hub with it; and the band's read of its own age. The first now holds at
+  every station that says so, which is how the two waits [[press-own-waits-read-as-faults]]
+  named — a GitLab's snapshot before the span, the minutes of turning green after it —
+  come to be covered: each is a station that says what it takes away. New, and not
+  designed here: wallbee's turn takes the wall's own box and Gatus's pod with it. The
+  kiosk comes back by itself ([[wall-on-watchtower-box]]); what the page says across its
+  own box's reboot is [[press-backup-and-reboot]]'s to design with its stations.
+- **Not decided here:** each part's list of stations; how a part reads the boxes; the
+  names of the commands; and probepi's place on the walk ([[probepi-in-the-press]]).
+- **Where it is built.** The menu, its first button and the old press's units are
+  [[press-on-its-timer]]'s second session, which also gives the key its first writer,
+  part 1. The band and the chip are [[press-on-the-wall]]'s build, a session of its own
+  right after it (*"9. ok"*): it draws all three parts from feeds made by the press's own
+  lists of stations, so that parts 2 and 3 land as writers alone. The old press's three
+  credentials — two tokens that merge and the reboot lane's key — stay declared when its
+  units go, since parts 2 and 3 use them (*"8. as recommended"*). The page that drew the
+  stills is on the forge as the branch `pi-consolidation-37-wall-draft`, one commit that
+  is never merged; that build starts from it.
+
+Nothing is built. Measured for the design on 2026-11-15: the hub's feed carried the old
+press's record alone — 22 stations — with what msa2, nas and kopia had applied and staged,
+and nothing of nixci, forgebee, wallbee or part 1; and the old walk's stations carried the
+moment they began as text, where the contract's fill reads a number, so none of them could
+fill by its usual length. The key's stations carry it as the contract does.
