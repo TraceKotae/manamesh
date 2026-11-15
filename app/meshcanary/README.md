@@ -5,6 +5,10 @@
 a **fresh** connection — the capability that died in the 2026-08-11/12 signal outage while
 every established tunnel stayed green and every ordinary probe with it.
 
+- **For the afternoon of 2026-11-15 the canary picks its relay from a list** — an experiment
+  of [[mesh-home-relay-far-away]] (session #1 of [[boxes-stay-on-mesh]]), the
+  `NB_HOME_RELAY_SERVERS` block in `compose.yaml`, taken out again by the session's closing
+  merge request. Each restart still re-brokers through signal, so the tile means what it did.
 - **The restart is the probe.** A restarted agent loses its in-memory state and must
   re-broker every connection through NetBird's signal plane. The reporter then runs
   `docker exec meshcanary-sidecar wget …/health` against Gatus on the Pi (up to 120 s).

@@ -23,6 +23,23 @@ services:
       NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
       NB_HOSTNAME: meshcanary
       NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+      # EXPERIMENT, for the afternoon of 2026-11-15 only ([[mesh-home-relay-far-away]], session #1
+      # of [[boxes-stay-on-mesh]]; Daniel: "yes lets try it"). The client then ignores the one relay
+      # URL NetBird hands it (rels://relay.netbird.io:443, which Route 53 answers by where the asking
+      # resolver seems to be) and races this list instead: it opens up to 7 at once and keeps the
+      # first that connects (picker.go, client 0.82.0; NetBird's own comment calls the variable a
+      # lab/debug knob). Seven entries, so all race together: a live server in Chicago, a name that
+      # does not exist, NetBird's own name, Madrid, and three of Frankfurt's ten. Each tick's
+      # `connected to Relay server` lines in /var/log/netbird/client.log show the order they won in.
+      # The session's closing merge request takes it out again.
+      NB_HOME_RELAY_SERVERS: >-
+        rels://streamline-us-chi1-0.relay.netbird.io:443,
+        rels://streamline-de-fra1-99.relay.netbird.io:443,
+        rels://relay.netbird.io:443,
+        rels://streamline-es-mad1-0.relay.netbird.io:443,
+        rels://streamline-de-fra1-0.relay.netbird.io:443,
+        rels://streamline-de-fra1-1.relay.netbird.io:443,
+        rels://streamline-de-fra1-2.relay.netbird.io:443
     cap_add:
       - NET_ADMIN                        # kernel mode: create wt0
     devices:
