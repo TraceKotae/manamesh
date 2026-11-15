@@ -4,14 +4,18 @@ fired once. It runs where msa2's system is built (hosts/msa2/press.nix), on the 
 PATH, so a broken ending fails the gate and the box's converge — never the first run that
 meets it. By hand: `python3 hosts/msa2/press/test_prepare.py`, with git on PATH.
 
-Real git over repos made here; `nix` is a stand-in written into a folder ahead of the real
-one on PATH. It builds nothing: it records the arguments it was called with, makes the
-out-link to a folder that plays the store, and fails, waits or succeeds as the test's plan
-says. What no stand-in can show — a token read through the credential helper, a real build's
-path — is proven on msa2 and recorded in the folder's README.
+Real git over repos made here; `nix` and `nix-store` are one stand-in written into a folder
+ahead of the real ones on PATH. It builds nothing: it records the arguments it was called
+with, makes the out-link to a folder that plays the store, and fails, waits or succeeds as
+the test's plan says. For a box's view it plays a small store: what a box would build and
+fetch, which of that the store holds, which it built itself, and what a fetch brings — in
+Nix 2.34.9's own words, as read on msa2 on 2026-11-15. What no stand-in can show — a token
+read through the credential helper, a real build's path, what a real box takes from the
+store — is proven on msa2 and recorded in the folder's README.
 """
 import datetime
 import fcntl
+import hashlib
 import importlib.util
 import json
 import os
@@ -28,11 +32,193 @@ PREPARE = os.path.join(HERE, "prepare.py")
 UTC = datetime.timezone.utc
 
 FAKE_NIX = r'''#!%s
-import hashlib, json, os, sys, time
+import hashlib, json, os, re, sys, time
 plan = json.load(open(os.environ["FAKE_NIX_PLAN"]))
+tool = os.path.basename(sys.argv[0])
 args = sys.argv[1:]
 with open(plan["calls"], "a") as f:
-    f.write(json.dumps(args) + "\n")
+    f.write(json.dumps([tool] + args) + "\n")
+
+
+def sp(name):
+    return "/nix/store/%%s-%%s" %% (hashlib.sha256(name.encode()).hexdigest()[:32], name)
+
+
+def name_of(path):
+    return os.path.basename(path)[33:]
+
+
+def fetched():
+    try:
+        with open(plan["fetched"]) as f:
+            return set(json.load(f))
+    except OSError:
+        return set()
+
+
+def held(path):
+    # The store this plays: a compiler, a vendored source and a build's own stub are what it
+    # lacks until a fetch brings them; everything else it holds.
+    name = name_of(path)
+    if name in fetched():
+        return True
+    return not (name == "go" or name.startswith(("vendor-", "stub-")) or name in plan.get("lacking", []))
+
+
+def own_build(path):
+    name = name_of(path)
+    return name.startswith(("unit-", "nixos-system-")) or name in plan.get("own_builds", [])
+
+
+def die(text, code=1):
+    sys.stderr.write(text)
+    sys.exit(code)
+
+
+def view_mode(box):
+    return plan.get("view_fail", {}).get(box)
+
+
+if tool == "nix-store":
+    if args[:2] == ["--query", "--deriver"]:
+        box = re.search(r"nixos-system-(.+)$", args[2]).group(1)
+        print("unknown-deriver" if view_mode(box) == "deriver" else sp("nixos-system-%%s.drv" %% box))
+    elif args[:2] == ["--query", "--outputs"]:
+        for drv in args[2:]:
+            print(sp(name_of(drv)[:-len(".drv")]))
+    elif args[:2] == ["--check-validity", "--print-invalid"]:
+        for path in args[2:]:
+            if not held(path):
+                print(path)
+    elif args[:2] == ["--query", "--valid-derivers"]:
+        # Two derivations make the same result: an older one that is in no plan, and the plan's.
+        print(sp("older-" + name_of(args[2]) + ".drv"))
+        print(sp(name_of(args[2]) + ".drv"))
+    elif args[:2] == ["--query", "--binding"]:
+        binding, drv = args[2], args[3]
+        is_fetch = name_of(drv).startswith(("vendor-", "image-"))
+        structured = name_of(drv) in plan.get("structured", [])
+        if binding == "outputHash" and is_fetch and not structured:
+            print("sha256-rdiuCTl92biIdCdRouCbqUgjqM50Gi/oY3k5oOWKd9E=")
+        elif binding == "__json" and structured:
+            print(json.dumps({"name": name_of(drv), "outputHash": "sha256-rdiu", "outputHashMode": "recursive"}))
+        else:
+            die("error: derivation '%%s' has no environment binding named '%%s'\n" %% (drv, binding))
+    elif args[0] == "--realise" and "--dry-run" in args:
+        drv = args[-1]
+        builds = [sp("tool-%%d.drv" %% n) for n in range(plan.get("fetch_builds", {}).get(name_of(drv), 0))]
+        builds.append(drv)
+        sys.stderr.write("this derivation will be built:\n" if len(builds) == 1
+                         else "these %%d derivations will be built:\n" %% len(builds))
+        sys.stderr.write("".join("  %%s\n" %% path for path in builds))
+        sys.stderr.write("this path will be fetched (0.1 MiB download, 0.4 MiB unpacked):\n  %%s\n" %% sp("cacert"))
+    elif args[0] == "--realise":
+        got, failed = fetched(), False
+        for arg in args[1:]:
+            if arg.startswith("--"):
+                continue
+            name = name_of(arg)
+            name = name[:-len(".drv")] if name.endswith(".drv") else name
+            if name in plan.get("unfetchable", []):
+                sys.stderr.write("error: unable to download 'https://cache.example/%%s.nar': HTTP error 500\n" %% name)
+                failed = True
+            else:
+                sys.stderr.write("copying path '%%s' from 'https://cache.example'...\n" %% sp(name))
+                got.add(name)
+                print(sp(name))
+        with open(plan["fetched"], "w") as f:
+            json.dump(sorted(got), f)
+        sys.exit(1 if failed else 0)
+    elif args[:2] == ["--query", "--references"]:
+        with open(os.path.realpath(args[2]) + ".refs") as f:
+            for path in json.load(f):
+                print(path)
+    else:
+        die("the stand-in has no answer for: nix-store %%r\n" %% (args,), 99)
+    sys.exit(0)
+
+if args[0] == "copy":
+    scratch, drv = args[args.index("--to") + 1], args[-1]
+    box = re.search(r"nixos-system-(.+)\.drv$", drv).group(1)
+    if view_mode(box) == "copy":
+        die("error: path '%%s' is not valid\n" %% drv)
+    # A store's folders are read-only: the program has to delete through that.
+    folder = os.path.join(scratch, "nix", "store", "source-" + box)
+    os.makedirs(folder)
+    with open(os.path.join(folder, "flake.nix"), "w") as f:
+        f.write("# a source\n")
+    os.chmod(folder, 0o555)
+    sys.stderr.write("copying path '%%s' from 'local'...\n" %% drv)
+    sys.exit(0)
+
+if args[:2] == ["store", "verify"]:
+    asked, code = sys.stdin.read().split(), 0
+    for path in asked:
+        sys.stderr.write("checking '%%s'...\n" %% path)
+        if not held(path):
+            sys.stderr.write("error: path '%%s' is not valid\n" %% path)
+            code |= 4
+        elif own_build(path):
+            sys.stderr.write("path '%%s' is untrusted\n" %% path)
+            code |= 2
+    sys.exit(code)
+
+if args[0] == "build" and "--dry-run" in args:
+    drv = args[-1].rsplit("^", 1)[0]
+    box = re.search(r"nixos-system-(.+)\.drv$", drv).group(1)
+    time.sleep(plan.get("sleep_view", {}).get(box, 0))
+    mode = view_mode(box)
+    builds = [sp("unit-%%s.drv" %% box), sp("stub-%%s.drv" %% box), sp("vendor-%%s.drv" %% box),
+              sp("image-%%s.drv" %% box), drv]
+    fetches = [sp("glibc"), sp("pkg-" + box), sp("go")]
+    said = []
+    if mode == "plan":
+        die("warning: unable to download 'https://cache.example/x.narinfo': HTTP error 500; "
+            "retrying in 250 ms (attempt 1/5)\n"
+            "error: unable to download 'https://cache.example/x.narinfo': HTTP error 500\n")
+    if mode == "unasked":
+        # What nix 2.34.9 does with a cache nothing serves (fired 2026-11-15): its last
+        # warning, exit 0, and a plan that builds everything from source.
+        said.append("warning: unable to download 'https://cache.example/nix-cache-info': Could not "
+                    "connect to server (7) Failed to connect to cache.example: Could not connect to server")
+        builds, fetches = [sp("bootstrap-tools.drv")] + builds, []
+    if mode == "nofetch":
+        fetches = []
+    if mode == "nosystem":
+        builds.remove(drv)
+    if mode == "retried":
+        said.append("warning: unable to download 'https://cache.example/x.narinfo': HTTP error 503; "
+                    "retrying in 281 ms (attempt 1/5)")
+    said.append("these %%d derivations will be built:" %% (len(builds) + (1 if mode == "count" else 0)))
+    said += ["  " + path for path in builds]
+    if fetches:
+        said.append("these %%d paths will be fetched (1.5 MiB download, 4.0 MiB unpacked):" %% len(fetches))
+        said += ["  " + path for path in fetches]
+    sys.stderr.write("\n".join(said) + "\n")
+    sys.exit(0)
+
+if args[0] == "build" and "--expr" in args:
+    expr, link = args[args.index("--expr") + 1], args[args.index("--out-link") + 1]
+    name = re.search(r'builtins\.toFile "([^"]+)"', expr).group(1)
+    box = name[len("press-needs-"):]
+    with open(re.search(r"builtins\.readFile (\S+?)\)", expr).group(1)) as f:
+        paths = json.load(f)
+    for path in paths:
+        if not held(path):
+            die("error: path '%%s' is required, but there is no substituter that can build it\n" %% path)
+    if box in plan.get("keep_fail", []):
+        die("error: writing to file: No space left on device\n")
+    text = "\n".join(paths) + "\n"
+    path = os.path.join(plan["store"], "%%s-%%s" %% (hashlib.sha256(text.encode()).hexdigest()[:32], name))
+    with open(path, "w") as f:
+        f.write(text)
+    with open(path + ".refs", "w") as f:
+        json.dump(paths[1:] if box in plan.get("keep_lies", []) else paths, f)
+    if os.path.lexists(link):
+        os.unlink(link)
+    os.symlink(path, link)
+    sys.exit(0)
+
 ref = args[1]
 link = args[args.index("--out-link") + 1]
 box = ref.split("#", 1)[1].split(".")[1]
@@ -97,9 +283,20 @@ def load_program():
     return mod
 
 
+UPSTREAM = {"url": "https://cache.example",
+            "public_key": "cache.example-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="}
+
+
+def sp(name):
+    """A store path as the stand-in names it."""
+    return "/nix/store/%s-%s" % (hashlib.sha256(name.encode()).hexdigest()[:32], name)
+
+
 class Rig:
     """Two repos and three boxes on a state folder of their own: `one` has boxes a and b,
-    `two` has box c — so a repo that is not read leaves a box to skip and boxes to build."""
+    `two` has box c — so a repo that is not read leaves a box to skip and boxes to build.
+    Every box is the store itself unless a test says which ones take from it (`taking`), so
+    the tests of reading and building ask nothing of a view."""
 
     def __init__(self, tmp):
         self.tmp = tmp
@@ -110,9 +307,10 @@ class Rig:
         self.bin = os.path.join(tmp, "bin")
         os.makedirs(self.bin)
         os.makedirs(self.store)
-        with open(os.path.join(self.bin, "nix"), "w") as f:
-            f.write(FAKE_NIX)
-        os.chmod(os.path.join(self.bin, "nix"), 0o755)
+        for tool in ("nix", "nix-store"):
+            with open(os.path.join(self.bin, tool), "w") as f:
+                f.write(FAKE_NIX)
+            os.chmod(os.path.join(self.bin, tool), 0o755)
         for name in ("user", "token"):
             with open(os.path.join(tmp, name), "w") as f:
                 f.write("unused-by-a-local-path\n")
@@ -151,22 +349,32 @@ class Rig:
         return self.git("rev-parse", "HEAD", cwd=work)
 
     def plan(self, **plan):
-        plan.update(calls=self.calls, store=self.store)
+        plan.update(calls=self.calls, store=self.store, fetched=os.path.join(self.tmp, "fetched.json"))
         with open(self.plan_file, "w") as f:
             json.dump(plan, f)
 
     def default(self):
         return {
-            "schema": "press-roster/v1", "state_dir": self.state, "keep_days": 7, "cores": 16,
-            "fetch_retries": 1, "fetch_wait_s": 0,
+            "schema": "press-roster/v2", "state_dir": self.state, "keep_days": 7, "cores": 16,
+            "fetch_retries": 1, "fetch_wait_s": 0, "upstream": dict(UPSTREAM),
             "repos": {name: {"url": self.url(name), "branch": "main",
                              "token_user_file": os.path.join(self.tmp, "user"),
                              "token_file": os.path.join(self.tmp, "token")}
                       for name in ("one", "two")},
-            "boxes": [{"name": box, "repo": repo,
+            "boxes": [{"name": box, "repo": repo, "own_store": True,
                        "attr": "nixosConfigurations.%s.config.system.build.toplevel" % box}
                       for box, repo in (("a", "one"), ("b", "one"), ("c", "two"))],
         }
+
+    def taking(self, *names, more=()):
+        """The roster's boxes, with these taking from the store — and `more` boxes beside
+        them, in repo `one`, taking too."""
+        boxes = self.default()["boxes"]
+        boxes += [dict(boxes[0], name=name, attr=boxes[0]["attr"].replace(".a.", ".%s." % name))
+                  for name in more]
+        for box in boxes:
+            box["own_store"] = box["name"] not in names + tuple(more)
+        return boxes
 
     def roster(self, **change):
         """The roster as a file: the default one, with whole keys replaced, or dropped (None)."""
@@ -203,11 +411,32 @@ class Rig:
         with open(os.path.join(self.state, "runs", run_id or self.runs()[-1], "record.json")) as f:
             return json.load(f)
 
-    def nix_calls(self):
+    def calls_of(self):
+        """Every call of the stand-in: [tool, argument, …]."""
         if not os.path.exists(self.calls):
             return []
         with open(self.calls) as f:
             return [json.loads(line) for line in f]
+
+    def nix_calls(self):
+        """The builds of a system, as their arguments."""
+        return [call[1:] for call in self.calls_of()
+                if call[:2] == ["nix", "build"] and "--dry-run" not in call and "--expr" not in call]
+
+    def asked(self, *head):
+        """The stand-in's calls that begin with these words."""
+        return [call for call in self.calls_of() if call[:len(head)] == list(head)]
+
+    def view(self, box, run_id=None):
+        return self.record(run_id)["boxes"][box]["view"]
+
+    def kept(self, box):
+        """What the link of a box's list leads to: (the file's lines, its references)."""
+        link = os.path.join(self.state, "runs", self.runs()[-1], "needs", box)
+        with open(link) as f:
+            lines = f.read().split()
+        with open(os.path.realpath(link) + ".refs") as f:
+            return lines, json.load(f)
 
     def mirror(self, name):
         return os.path.join(self.state, "repos", name + ".git")
@@ -254,7 +483,7 @@ class Suite(unittest.TestCase):
         p = rig.start()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         rec = rig.record()
-        self.assertEqual(rec["schema"], "press-prepared/v1")
+        self.assertEqual(rec["schema"], "press-prepared/v2")
         self.assertEqual(rec["outcome"], "prepared")
         self.assertEqual(rec["why"], [])
         self.assertEqual(rec["id"], rig.runs()[-1])
@@ -275,6 +504,11 @@ class Suite(unittest.TestCase):
             self.assertEqual(os.path.realpath(os.path.join(run_dir, "systems", box)), entry["system"])
             self.assertTrue(os.path.getsize(os.path.join(run_dir, entry["log"])) > 0)
             self.assertIsInstance(entry["seconds"], int)
+            # The box that is the store has no view, and says so.
+            self.assertEqual(entry["view"]["state"], "own store")
+            self.assertIn("takes nothing from itself", entry["view"]["reason"])
+        self.assertEqual(os.listdir(os.path.join(run_dir, "needs")), [])
+        self.assertEqual(rig.asked("nix-store"), [])
         self.assertIn("run %s: prepared" % rec["id"], p.stdout)
 
     def test_each_box_is_one_nix_build_at_the_exact_commit_in_the_rosters_order(self):
@@ -320,7 +554,7 @@ class Suite(unittest.TestCase):
         rig.tips["three"] = rig.remote("three", lock="not json")
         roster = rig.default()
         roster["repos"]["three"] = dict(roster["repos"]["one"], url=rig.url("three"))
-        roster["boxes"].append({"name": "d", "repo": "three",
+        roster["boxes"].append({"name": "d", "repo": "three", "own_store": True,
                                 "attr": "nixosConfigurations.d.config.system.build.toplevel"})
         p = rig.start(rig.roster(repos=roster["repos"], boxes=roster["boxes"]))
         rec = rig.record()
@@ -405,6 +639,273 @@ class Suite(unittest.TestCase):
         self.assertEqual(rec["boxes"]["c"]["reason"], "its repo, two, was not read")
         self.assertEqual(len(rig.nix_calls()), 2)
 
+    # -- each box's own view -------------------------------------------------------------
+    # The store the stand-in plays, for a box X: the box would build unit-X, stub-X and its
+    # system, and fetch glibc, pkg-X and go from the cache, vendor-X and image-X at an origin.
+    # The store holds glibc, pkg-X and image-X in a form a box accepts, unit-X and the system
+    # as its own builds, and lacks go, vendor-X and stub-X.
+
+    def test_a_box_that_takes_from_the_store_gets_its_view_fetched_and_kept(self):
+        rig = self.rig
+        p = rig.start(rig.roster(boxes=rig.taking("a", "b")))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record()
+        self.assertEqual((rec["outcome"], rec["why"]), ("prepared", []))
+        a, b, c = (rec["boxes"][box]["view"] for box in "abc")
+        self.assertEqual(
+            {key: a[key] for key in ("state", "reason", "would_build", "would_fetch", "from_msa2",
+                                     "from_internet", "fetched_now", "left", "left_named",
+                                     "kept", "kept_paths", "nix_said", "log")},
+            {"state": "read", "reason": None, "would_build": 3, "would_fetch": 5, "from_msa2": 3,
+             "from_internet": 2, "fetched_now": 2, "left": 0, "left_named": [], "kept": "needs/a",
+             "kept_paths": 5, "nix_said": {"download": "1.5 MiB", "unpacked": "4.0 MiB"},
+             "log": "logs/a.view.log"})
+        self.assertIsInstance(a["seconds"], int)
+        # go came with a's fetch: b finds it in the store.
+        self.assertEqual((b["state"], b["from_msa2"], b["from_internet"], b["fetched_now"]),
+                         ("read", 4, 1, 1))
+        self.assertEqual((c["state"], c["log"], c["would_build"]), ("own store", None, None))
+        self.assertFalse(any("nixos-system-c" in " ".join(call) for call in rig.calls_of()[3:]))
+        # The one link keeps the list: its file is the list, and its references are the list.
+        wanted = sorted(sp(name) for name in ("glibc", "pkg-a", "go", "vendor-a", "image-a"))
+        self.assertEqual(rig.kept("a"), (wanted, wanted))
+        run_dir = os.path.join(rig.state, "runs", rec["id"])
+        self.assertEqual(sorted(os.listdir(os.path.join(run_dir, "needs"))), ["a", "b"])
+        self.assertFalse(os.path.exists(os.path.join(rig.state, "view-store")))
+        with open(os.path.join(run_dir, "logs", "a.view.log")) as f:
+            log = f.read()
+        self.assertIn("$ nix build --dry-run --store", log)
+        self.assertIn("these 3 paths will be fetched (1.5 MiB download, 4.0 MiB unpacked):", log)
+        self.assertIn("copying path '%s' from 'https://cache.example'..." % sp("go"), log)
+        # A list the program reads back is not copied into the log: the question and the exit.
+        self.assertIn("$ nix-store --check-validity --print-invalid … 3 paths\n= exit 0\n", log)
+        self.assertNotIn("checking '", log)
+        self.assertIn("a: would build 3 and fetch 5 — 3 from msa2, 2 from the internet; "
+                      "fetched 2 now, 0 left; 5 kept by needs/a", p.stdout)
+
+    def test_a_view_is_asked_of_the_one_cache_under_its_key_alone_in_an_empty_store(self):
+        rig = self.rig
+        rig.start(rig.roster(boxes=rig.taking("a")))
+        scratch = os.path.join(rig.state, "view-store")
+        (copy,) = rig.asked("nix", "copy")
+        self.assertEqual(copy[2:-1], ["--derivation", "--no-check-sigs", "--to", scratch])
+        (dry,) = rig.asked("nix", "build", "--dry-run")
+        self.assertEqual(dry[3:5], ["--store", scratch])
+        self.assertEqual(dry[-1], sp("nixos-system-a.drv") + "^*")
+        options = dict(zip(dry[6:-1:3], dry[7:-1:3]))
+        self.assertEqual(dry[5:-1:3], ["--option"] * len(options))
+        self.assertEqual(options, {
+            "substituters": UPSTREAM["url"], "extra-substituters": "",
+            "trusted-public-keys": UPSTREAM["public_key"], "extra-trusted-public-keys": "",
+            "require-sigs": "true", "fallback": "false"})
+        for verify in rig.asked("nix", "store", "verify"):
+            self.assertEqual(verify[3:6], ["--no-contents", "--sigs-needed", "1"])
+            self.assertEqual(verify[verify.index("trusted-public-keys") + 1], UPSTREAM["public_key"])
+            self.assertEqual(verify[verify.index("secret-key-files") + 1], "")
+            self.assertEqual(verify[-1], "--stdin")
+        # Fetched: the cache's path as a path, the origin's by its derivation, asked first what
+        # it would build — and never what a box builds itself, held here or not.
+        realised = [[arg for arg in call[2:] if not arg.startswith("--")]
+                    for call in rig.asked("nix-store", "--realise") if "--dry-run" not in call]
+        self.assertEqual(realised, [[sp("go")], [sp("vendor-a.drv")]])
+        self.assertEqual(rig.asked("nix-store", "--realise", "--dry-run"),
+                         [["nix-store", "--realise", "--dry-run", sp("vendor-a.drv")]])
+
+    def test_a_fetch_whose_hash_sits_in_structured_attributes_is_still_a_fetch(self):
+        rig = self.rig
+        rig.plan(structured=["vendor-a.drv"])
+        rig.start(rig.roster(boxes=rig.taking("a")))
+        view = rig.view("a")
+        self.assertEqual((view["state"], view["would_build"], view["would_fetch"], view["fetched_now"]),
+                         ("read", 3, 5, 2))
+        self.assertEqual(rig.asked("nix-store", "--query", "--binding", "__json")[0][-1],
+                         sp("vendor-a.drv"))
+
+    def test_a_retry_nix_recovered_from_is_still_a_read(self):
+        rig = self.rig
+        rig.plan(view_fail={"a": "retried"})
+        rig.start(rig.roster(boxes=rig.taking("a")))
+        self.assertEqual((rig.record()["outcome"], rig.view("a")["state"]), ("prepared", "read"))
+
+    def test_a_view_that_could_not_be_taken_is_unread_by_name_and_never_a_number(self):
+        rig = self.rig
+        modes = {"a": "plan", "b": "unasked", "d": "nofetch", "e": "count", "f": "nosystem",
+                 "g": "copy", "h": "deriver"}
+        rig.plan(view_fail=modes)
+        p = rig.start(rig.roster(boxes=rig.taking("a", "b", "c", more=tuple("defgh"))))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record()
+        said = {
+            "a": "nix could not say what it would build and fetch — error: unable to download "
+                 "'https://cache.example/x.narinfo': HTTP error 500",
+            "b": "nix said something beside its two lists — warning: unable to download "
+                 "'https://cache.example/nix-cache-info': Could not connect to server (7) Failed to "
+                 "connect to cache.example: Could not connect to server",
+            "d": "nix would fetch nothing from https://cache.example, and from an empty store every "
+                 "system fetches — that cache was not asked",
+            "e": "nix announced 6 to build and listed 5",
+            "f": "nix would not build the system itself, from an empty store",
+            "g": "its derivations were not copied into the empty store — error: path '%s' is not valid"
+                 % sp("nixos-system-g.drv"),
+            "h": "this store does not know the derivation of its system — unknown-deriver",
+        }
+        for box, reason in said.items():
+            view = rec["boxes"][box]["view"]
+            self.assertEqual((view["state"], view["reason"]), ("unread", reason), box)
+            self.assertEqual((view["would_build"], view["would_fetch"], view["from_msa2"], view["kept"]),
+                             (None, None, None, None), box)
+            self.assertEqual(rec["boxes"][box]["state"], "built")
+        # The box beside them is read, and every system was built.
+        self.assertEqual(rec["boxes"]["c"]["view"]["state"], "read")
+        self.assertEqual(rec["outcome"], "not prepared")
+        self.assertEqual(rec["why"], ["%s: its view is unread — %s" % (box, said[box]) for box in "abdefgh"])
+        self.assertIn("a: its view is unread — nix could not say", p.stdout)
+        self.assertFalse(os.path.exists(os.path.join(rig.state, "view-store")))
+
+    def test_what_msa2_cannot_fetch_is_short_named_and_the_rest_is_kept(self):
+        rig = self.rig
+        rig.plan(unfetchable=["go", "vendor-b"])
+        p = rig.start(rig.roster(boxes=rig.taking("a", "b")))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record()
+        a, b = rec["boxes"]["a"]["view"], rec["boxes"]["b"]["view"]
+        self.assertEqual((a["state"], a["from_internet"], a["fetched_now"], a["left"], a["kept_paths"]),
+                         ("short", 2, 1, 1, 4))
+        self.assertEqual(a["left_named"], [{"path": sp("go"), "why": "msa2 could not fetch it"}])
+        self.assertEqual(a["reason"], "msa2 could not fetch 1 of what it would take: go")
+        self.assertEqual((b["state"], b["fetched_now"], b["left"]), ("short", 0, 2))
+        self.assertEqual(b["reason"], "msa2 could not fetch 2 of what it would take: go, vendor-b")
+        # What is held is kept all the same: the list without what could not be fetched.
+        wanted = sorted(sp(name) for name in ("glibc", "pkg-a", "vendor-a", "image-a"))
+        self.assertEqual(rig.kept("a"), (wanted, wanted))
+        self.assertEqual(rec["outcome"], "not prepared")
+        self.assertEqual(rec["why"], [
+            "a: its view is short — msa2 could not fetch 1 of what it would take: go",
+            "b: its view is short — msa2 could not fetch 2 of what it would take: go, vendor-b"])
+        with open(os.path.join(rig.state, "runs", rec["id"], "logs", "a.view.log")) as f:
+            self.assertIn("error: unable to download 'https://cache.example/go.nar': HTTP error 500", f.read())
+
+    def test_a_fetch_that_would_have_msa2_build_its_own_tools_is_not_run(self):
+        rig = self.rig
+        rig.plan(fetch_builds={"vendor-a.drv": 2})
+        rig.start(rig.roster(boxes=rig.taking("a")))
+        rec = rig.record()
+        view = rec["boxes"]["a"]["view"]
+        self.assertEqual((view["state"], view["fetched_now"], view["left"]), ("short", 1, 1))
+        self.assertEqual(view["left_named"], [
+            {"path": sp("vendor-a"),
+             "why": "fetching it would have msa2 build 2 derivations beside the fetch"}])
+        self.assertEqual(rec["outcome"], "not prepared")
+        # Asked, and then not run.
+        self.assertEqual([call for call in rig.asked("nix-store", "--realise")
+                          if sp("vendor-a.drv") in call],
+                         [["nix-store", "--realise", "--dry-run", sp("vendor-a.drv")]])
+
+    def test_a_path_msa2_holds_only_as_its_own_build_is_left_named_and_fails_no_run(self):
+        rig = self.rig
+        rig.plan(own_builds=["pkg-a"])
+        rig.start(rig.roster(boxes=rig.taking("a")))
+        rec = rig.record()
+        view = rec["boxes"]["a"]["view"]
+        self.assertEqual((rec["outcome"], rec["why"]), ("prepared", []))
+        self.assertEqual((view["state"], view["from_msa2"], view["from_internet"], view["fetched_now"],
+                          view["left"], view["kept_paths"]), ("read", 2, 3, 2, 1, 4))
+        self.assertEqual(view["left_named"], [
+            {"path": sp("pkg-a"), "why": "msa2 holds its own build of it, which a box refuses"}])
+        self.assertNotIn(sp("pkg-a"), rig.kept("a")[0])
+
+    def test_a_list_that_cannot_be_kept_is_unkept_and_the_run_is_not_prepared(self):
+        rig = self.rig
+        rig.plan(keep_fail=["a"], keep_lies=["b"])
+        rig.start(rig.roster(boxes=rig.taking("a", "b")))
+        rec = rig.record()
+        a, b = rec["boxes"]["a"]["view"], rec["boxes"]["b"]["view"]
+        self.assertEqual((a["state"], a["reason"], a["kept"], a["kept_paths"]),
+                         ("unkept", "error: writing to file: No space left on device", None, None))
+        self.assertEqual(a["would_fetch"], 5)
+        # A link whose file does not have the list as its references keeps less than it says.
+        self.assertEqual((b["state"], b["kept"]), ("unkept", None))
+        self.assertIn("has 4 references where the list has 5 paths", b["reason"])
+        self.assertEqual(rec["outcome"], "not prepared")
+        self.assertEqual([line.split(" — ")[0] for line in rec["why"]],
+                         ["a: its view is unkept", "b: its view is unkept"])
+        needs = os.path.join(rig.state, "runs", rec["id"], "needs")
+        self.assertFalse(any(name.endswith(".list") for name in os.listdir(needs)))
+
+    def test_a_box_whose_system_did_not_build_has_no_view_to_read(self):
+        rig = self.rig
+        rig.plan(fail=["a"])
+        rig.start(rig.roster(boxes=rig.taking("a", "b")))
+        rec = rig.record()
+        self.assertEqual((rec["boxes"]["a"]["view"]["state"], rec["boxes"]["a"]["view"]["reason"]),
+                         ("skipped", "its system was not built"))
+        self.assertEqual(rec["boxes"]["b"]["view"]["state"], "read")
+        self.assertEqual(len(rec["why"]), 1)
+        self.assertTrue(rec["why"][0].startswith("a: will not build — "))
+        self.assertEqual(len(rig.asked("nix", "build", "--dry-run")), 1)
+
+    def test_a_stop_while_a_view_is_read_ends_nix_and_deletes_the_scratch_store(self):
+        rig = self.rig
+        rig.plan(sleep_view={"b": 60})
+        proc = subprocess.Popen([sys.executable, PREPARE, "--roster",
+                                 rig.roster(boxes=rig.taking("a", "b"))], env=rig.env,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        rig.wait_for(lambda: rig.view("b")["state"] == "reading")
+        rig.wait_for(lambda: len(rig.asked("nix", "build", "--dry-run")) == 2)
+        began = time.monotonic()
+        proc.send_signal(signal.SIGTERM)
+        out, _ = proc.communicate(timeout=30)
+        self.assertLess(time.monotonic() - began, 20)
+        rec = rig.record()
+        self.assertEqual(proc.returncode, 1, out)
+        self.assertEqual((rec["outcome"], rec["why"]), ("stopped", ["stopped by SIGTERM"]))
+        self.assertEqual([rec["boxes"][box]["view"]["state"] for box in "abc"],
+                         ["read", "reading", "own store"])
+        self.assertFalse(os.path.exists(os.path.join(rig.state, "view-store")))
+
+    def test_a_scratch_store_a_dead_run_left_is_deleted_before_anything_is_read(self):
+        rig = self.rig
+        left = os.path.join(rig.state, "view-store", "nix", "store", "source-x")
+        os.makedirs(left)
+        with open(os.path.join(left, "flake.nix"), "w") as f:
+            f.write("# left by a run that died\n")
+        os.chmod(left, 0o555)
+        p = rig.start()
+        self.assertEqual((p.returncode, rig.record()["outcome"]), (0, "prepared"), p.stdout + p.stderr)
+        self.assertFalse(os.path.exists(os.path.join(rig.state, "view-store")))
+
+    def test_the_dry_runs_words_are_read_as_nix_2_34_says_them(self):
+        mod = load_program()
+        url = "https://cache.example"
+        a, b, c = sp("a.drv"), sp("b"), sp("c")
+        builds, fetches, sizes = mod.parse_plan(
+            "these 2 derivations will be built:\n  %s\n  %s.drv\n"
+            "these 2 paths will be fetched (2.4 GiB download, 5.7 GiB unpacked):\n  %s\n  %s\n"
+            % (a, b, b, c), url)
+        self.assertEqual((builds, fetches, sizes),
+                         ([a, b + ".drv"], [b, c], {"download": "2.4 GiB", "unpacked": "5.7 GiB"}))
+        # One of each is worded apart.
+        builds, fetches, sizes = mod.parse_plan(
+            "this derivation will be built:\n  %s\n"
+            "this path will be fetched (0.1 MiB download, 0.3 MiB unpacked):\n  %s\n" % (a, b), url)
+        self.assertEqual((builds, fetches, sizes["unpacked"]), ([a], [b], "0.3 MiB"))
+        for label, text, word in (
+                ("a path nix knows no way to", "don't know how to build these paths:\n  %s\n" % b,
+                 "something beside its two lists — don't know how to build these paths:"),
+                ("a list announced twice", "this derivation will be built:\n  %s\n" * 2 % (a, a)
+                 + "this path will be fetched (1 MiB download, 1 MiB unpacked):\n  %s\n" % b,
+                 "something beside its two lists — this derivation will be built:"),
+                ("a path under no list", "  %s\nthis path will be fetched (1 MiB download, 1 MiB "
+                 "unpacked):\n  %s\n" % (a, b), "something beside its two lists"),
+                ("a list one short", "these 3 paths will be fetched (1 MiB download, 1 MiB unpacked):\n"
+                 "  %s\n  %s\n" % (b, c), "announced 3 to fetch and listed 2"),
+                ("nothing at all", "", "would fetch nothing from https://cache.example"),
+        ):
+            with self.subTest(label):
+                with self.assertRaises(mod.Unreadable) as caught:
+                    mod.parse_plan(text, url)
+                self.assertIn(word, str(caught.exception))
+
     # -- refused -------------------------------------------------------------------------
 
     def test_a_start_while_a_run_is_in_flight_is_refused_and_writes_nothing(self):
@@ -435,6 +936,16 @@ class Suite(unittest.TestCase):
              dict(roster=rig.roster(boxes=boxes + [{"name": "z", "repo": "nine", "attr": "x"}]))),
             ("a box named twice", dict(roster=rig.roster(boxes=boxes + [boxes[0]]))),
             ("a box with a key too many", dict(roster=rig.roster(boxes=[dict(boxes[0], skip=True)]))),
+            ("a box that does not say whether it is the store",
+             dict(roster=rig.roster(boxes=[dict(boxes[0], own_store="no")]))),
+            ("no cache to ask a view of", dict(roster=rig.roster(upstream=None))),
+            ("a cache with a key too many",
+             dict(roster=rig.roster(upstream=dict(UPSTREAM, trusted=True)))),
+            ("a cache address with an option on it",
+             dict(roster=rig.roster(upstream=dict(UPSTREAM, url="https://cache.example --option x")))),
+            ("a key that is no key", dict(roster=rig.roster(upstream=dict(UPSTREAM, public_key="none")))),
+            ("a state folder Nix would read as something else",
+             dict(roster=rig.roster(state_dir=os.path.join(rig.tmp, "a state")))),
         ]
         for label, how in cases:
             with self.subTest(label):
@@ -443,6 +954,7 @@ class Suite(unittest.TestCase):
                 self.assertIn("refused:", p.stderr)
                 self.assertIn("usage: press-prepare --roster FILE", p.stderr)
                 self.assertFalse(os.path.exists(rig.state), label)
+                self.assertFalse(os.path.exists(os.path.join(rig.tmp, "a state")), label)
 
     # -- crashed, stopped, died ----------------------------------------------------------
 

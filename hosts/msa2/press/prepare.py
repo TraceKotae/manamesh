@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""press-prepare — the press's part 1 (ADR-0102), its first piece: msa2 reads each repo's
-`main`, builds every box's system from it, and keeps the run.
+"""press-prepare — the press's part 1 (ADR-0102), as far as it is built: msa2 reads each
+repo's `main`, builds every box's system from it, reads what each box would build and fetch
+itself, fetches what this store lacked of that, and keeps the run.
 
     press-prepare --roster FILE
 
@@ -10,9 +11,13 @@ program names no repo and no box.
 
 WHAT A RUN LEAVES. One folder per run under <state>/runs, named by the run's start in UTC
 (20261115T064500Z — a day can hold several runs):
-    record.json     the run's record, renamed into place after every step
-    systems/<box>   the system built for that box: the out-link, which is its GC root
-    logs/<box>.log  what nix said while it built
+    record.json          the run's record, renamed into place after every step
+    systems/<box>        the system built for that box: the out-link, which is its GC root
+    needs/<box>          what that box would fetch and this store holds for it: a link to one
+                         store file that lists those paths and so has them as its
+                         references — the one link keeps them all from the collector
+    logs/<box>.log       what nix said while it built
+    logs/<box>.view.log  what nix said while the box's view was read and fetched
 and under <state>/repos one bare mirror per repo, where refs/prepared/<run> keeps the commit a
 run built from for as long as the run is kept.
 
@@ -23,10 +28,46 @@ and `commit` is what was built. They are the same until part 1 decides what move
 alone: once a repo's `main` has moved, the same moves go onto the new tip and give another
 commit and other paths, so a prepared update is known by its run and by what it moves.
 
+EACH BOX'S OWN VIEW. That msa2 built a box's system does not show that msa2 holds what the
+box needs. A box trusts cache.nixos.org's key alone: it passes over whatever msa2 built and
+builds that itself, and to build it, it needs tools that are in no finished system. So after
+the builds the run asks, for every box that takes from this store:
+  1. Nix, what the box would do from an empty store with this store away: a dry run in a
+     scratch store that holds the system's derivations and nothing else, with the one cache
+     every box trusts (`upstream` in the roster) and that cache's key alone. Its two lists
+     are what the box would build and what it would fetch. This store's own cache is NOT
+     named in that question: Nix plans a dry run without checking a signature, so it counts
+     what msa2 built — which a box refuses — as something the box would fetch (measured
+     2026-11-15: 307 builds for wallbee that way, 408 in truth, its one compile among the
+     missing).
+  2. this store, about each of those paths, with Nix's own checks: is the path held
+     (`nix-store --check-validity`), and in a form a box accepts — signed by that key, or
+     named by its own content (`nix store verify --sigs-needed 1`)? Among what Nix says the
+     box would build are fetches at an origin — an image, a vendored source — which no cache
+     signs and a box takes from this store by content: a fixed-output derivation, told by
+     its `outputHash`. Those count as fetched, not as built.
+  3. Then the run fetches what this store lacked — a cache's path from the cache, an
+     origin's by running its fetch — and
+  4. keeps the whole list from the weekly collection with one root, needs/<box>.
+The box that IS this store has no view (`own_store` in the roster): it takes nothing from
+itself, and what its system needed it fetched when it built that system, here.
+
+A view ends as its `state`:
+    read       the read was taken, and this store holds everything the box would fetch but
+               what `left_named` names: a path msa2 holds only as its own build, whose copy
+               a box refuses, stays with the internet — named, and it fails no run
+    short      the read was taken, and msa2 could not fetch some of it: `left_named` has each
+    unkept     the list could not be kept from the collector
+    unread     the read could not be taken: `reason` holds why, in Nix's own words
+    own store  this box is the store
+    skipped    the box's system was not built, so there is nothing to read
+
 HOW A RUN ENDS — each ending is the record's `outcome`:
-    prepared      every repo read and every system built                          exit 0
-    not prepared  a repo was not read or a system did not build: `why` names each
-                  one, and every other repo and box was still done                exit 0
+    prepared      every repo read, every system built, every view read with this
+                  store holding all a box would fetch, and each list kept          exit 0
+    not prepared  a repo was not read, a system did not build, or a view is short,
+                  unkept or unread (Daniel, 2026-11-15): `why` names each one, and
+                  every other repo and box was still done                          exit 0
     crashed       the program met something it has no name for                    exit 1
     stopped       it was told to stop (SIGTERM, SIGINT)                           exit 1
     died          it ended without a word: written by the NEXT start, which finds
@@ -36,7 +77,9 @@ a roster this program does not understand is refused before anything is read or 
 
 Exit 0 for a run that is not prepared is on purpose: nothing is broken on msa2 that day, and a
 failed unit pages through hosts_msa2. Until part 1 has a timer and a Gatus row of its own
-([[press-on-its-timer]]) a hand starts each run, and that hand reads the record.
+([[press-on-its-timer]]) a hand starts each run, and that hand reads the record. What a view
+counts — how much a box would build, how much it would fetch — fails no run: the numbers have
+no bound until a week of runs gives a baseline (Daniel, 2026-11-14).
 
 WHY THE BUILD HAS NO WATCHDOG OF ITS OWN. `manamesh-follow` (modules/follow) ends a download
 that brings its unit under 1 MiB in ten minutes, which is every compile: it would stop a
@@ -59,8 +102,8 @@ import time
 import traceback
 import urllib.parse
 
-SCHEMA = "press-prepared/v1"
-ROSTER_SCHEMA = "press-roster/v1"
+SCHEMA = "press-prepared/v2"
+ROSTER_SCHEMA = "press-roster/v2"
 TAG = "[press-prepare]"
 USAGE = "usage: press-prepare --roster FILE"
 ID_FMT = "%Y%m%dT%H%M%SZ"
@@ -69,12 +112,21 @@ NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
 ATTR_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.'-]*$")
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
+# The state folder's path is written into a Nix expression as a path (keep()), so it holds
+# nothing Nix would read as anything else.
+STATE_RE = re.compile(r"^(/[A-Za-z0-9._+-]+)+$")
+CACHE_URL_RE = re.compile(r"^(https?|file)://[A-Za-z0-9._~:/?&=%@+-]+$")
+PUBLIC_KEY_RE = re.compile(r"^[A-Za-z0-9._-]+:[A-Za-z0-9+/]+=*$")
 UTC = datetime.timezone.utc
 
 ROSTER_KEYS = {"schema", "state_dir", "keep_days", "cores", "fetch_retries", "fetch_wait_s",
-               "repos", "boxes"}
+               "upstream", "repos", "boxes"}
+UPSTREAM_KEYS = {"url", "public_key"}
 REPO_KEYS = {"url", "branch", "token_user_file", "token_file"}
-BOX_KEYS = {"name", "repo", "attr"}
+BOX_KEYS = {"name", "repo", "attr", "own_store"}
+
+# What a view's record names of the paths left for the internet; the count is beside it.
+LEFT_NAMED = 20
 
 
 class Refusal(Exception):
@@ -83,6 +135,14 @@ class Refusal(Exception):
 
 class Unread(Exception):
     """A repo could not be read; the message is the reason the record carries."""
+
+
+class Unreadable(Exception):
+    """A box's view could not be taken; the message is the reason its record carries."""
+
+
+class Unkept(Exception):
+    """What a box would fetch could not be kept from the collector; the message says why."""
 
 
 class Stopped(Exception):
@@ -133,8 +193,15 @@ def load_roster(path):
     if set(roster) != ROSTER_KEYS:
         raise Refusal("the roster's keys are not the ones this program reads: %s"
                       % ", ".join(sorted(set(roster) ^ ROSTER_KEYS)))
-    if not (isinstance(roster["state_dir"], str) and os.path.isabs(roster["state_dir"])):
-        raise Refusal("state_dir is not an absolute path")
+    if not (isinstance(roster["state_dir"], str) and STATE_RE.match(roster["state_dir"])):
+        raise Refusal("state_dir is not an absolute path of plain characters")
+    upstream = roster["upstream"]
+    if not isinstance(upstream, dict) or set(upstream) != UPSTREAM_KEYS:
+        raise Refusal("upstream is not {%s}" % ", ".join(sorted(UPSTREAM_KEYS)))
+    if not (isinstance(upstream["url"], str) and CACHE_URL_RE.match(upstream["url"])):
+        raise Refusal("upstream names no cache address this program can ask")
+    if not (isinstance(upstream["public_key"], str) and PUBLIC_KEY_RE.match(upstream["public_key"])):
+        raise Refusal("upstream names no public key")
     for key, least in (("keep_days", 1), ("cores", 1), ("fetch_retries", 0), ("fetch_wait_s", 0)):
         if not _is_int(roster[key], least):
             raise Refusal("%s is not a whole number of at least %d" % (key, least))
@@ -167,6 +234,8 @@ def load_roster(path):
                           % (box["name"], box["repo"]))
         if not (isinstance(box["attr"], str) and ATTR_RE.match(box["attr"])):
             raise Refusal("box %s names no flake attribute this program can build" % box["name"])
+        if not isinstance(box["own_store"], bool):
+            raise Refusal("box %s: own_store is neither true nor false" % box["name"])
     return roster
 
 
@@ -381,11 +450,404 @@ def end_child(child):
         proc.wait()
 
 
+# ---------------------------------------------------------------- each box's own view
+
+BUILD_HEAD = re.compile(r"^(?:this derivation|these (\d+) derivations) will be built:$")
+FETCH_HEAD = re.compile(r"^(?:this path|these (\d+) paths) will be fetched "
+                        r"\((.+) download, (.+) unpacked\):$")
+LISTED = re.compile(r"^  (/nix/store/[0-9a-z]{32}-\S+)$")
+UNTRUSTED = re.compile(r"^path '(/nix/store/[^']+)' is untrusted$")
+# Nix saying it will ask once more. What it ends on is what counts: its last word on a cache it
+# gave up on has no "retrying" in it, and is caught as something beside the lists.
+RETRYING = re.compile(r"^warning: unable to download .*; retrying in \d+ ms \(attempt \d+/\d+\)$")
+NO_BINDING = "has no environment binding named"
+# The one root that keeps a box's list (keep()): a file Nix writes while it evaluates, whose
+# text is the paths and whose references are therefore the paths.
+KEEP_EXPR = ('builtins.toFile "%s" (builtins.concatStringsSep "\\n" '
+             '(map (p: "${builtins.storePath p}") (builtins.fromJSON (builtins.readFile %s))) + "\\n")')
+
+
+def short_name(path):
+    """A store path's name without its hash: what a sentence can carry."""
+    return os.path.basename(path)[33:] or path
+
+
+def named(paths, most=5):
+    names = sorted(short_name(p) for p in paths)
+    return ", ".join(names[:most]) + (" and %d more" % (len(names) - most) if len(names) > most else "")
+
+
+def first_error(text, otherwise):
+    """Nix's own word for what went wrong: its first `error:` line that says something, else
+    its last line."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    for line in lines:
+        if line.startswith("error:") and len(line) > len("error:"):
+            return line
+    return lines[-1] if lines else otherwise
+
+
+def chunked(items, size=400):
+    """A list of paths as arguments, a few hundred at a time: a system's list is longer than
+    one command line may be."""
+    items = sorted(items)
+    for at in range(0, len(items), size):
+        yield items[at:at + size]
+
+
+def tool(cmd, child, log, paths=(), feed=None, quiet=False, fine=(0,)):
+    """One call of nix or nix-store for a view. Its process is the one a stop ends. The view's
+    log gets the question and the exit, and the answer too — unless the answer is a list this
+    program reads back (`quiet`) and the exit is one it expects (`fine`)."""
+    shown = " ".join(shlex.quote(c) for c in cmd)
+    if paths:
+        shown += " … %d paths" % len(paths)
+    log.write(("$ %s\n" % shown).encode())
+    log.flush()
+    proc = subprocess.Popen(list(cmd) + list(paths),
+                            stdin=subprocess.DEVNULL if feed is None else subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    child["proc"] = proc
+    out, err = proc.communicate(None if feed is None else feed.encode())
+    child["proc"] = None
+    if not quiet or proc.returncode not in fine:
+        log.write(out)
+        log.write(err)
+    log.write(("= exit %d\n" % proc.returncode).encode())
+    log.flush()
+    return proc.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+
+
+def plan_options(upstream):
+    """What the dry run is asked under: the one cache every box trusts and that cache's key
+    alone, spelled out, so that nothing msa2's own nix.conf holds or gains changes what a box
+    would do. `fallback` is off: a cache that stops answering midway then ends the read
+    (exit 1, fired 2026-11-15) instead of being disabled and planned around."""
+    return ["--option", "substituters", upstream["url"], "--option", "extra-substituters", "",
+            "--option", "trusted-public-keys", upstream["public_key"],
+            "--option", "extra-trusted-public-keys", "", "--option", "require-sigs", "true",
+            "--option", "fallback", "false"]
+
+
+def parse_plan(text, url):
+    """Nix's dry run, read back: (the derivations it would build, the paths it would fetch,
+    what it said of their size). It prints those two lists and nothing else, so anything
+    beside them ends the read and is never a number. The case that matters: a cache that
+    cannot be reached is passed over with a warning and exit 0, and Nix then plans to build
+    everything from source (fired 2026-11-15) — hence a warning, a count that does not match
+    its list, and a plan with nothing to fetch are each `unread`. One line is let through:
+    Nix saying that it asks again."""
+    builds, fetches, announced, sizes, into = [], [], {}, None, None
+    for line in text.splitlines():
+        listed = LISTED.match(line)
+        if listed and into is not None:
+            into.append(listed.group(1))
+            continue
+        into = None
+        if not line.strip() or RETRYING.match(line.strip()):
+            continue
+        head = BUILD_HEAD.match(line)
+        if head and "build" not in announced:
+            announced["build"], into = int(head.group(1) or 1), builds
+            continue
+        head = FETCH_HEAD.match(line)
+        if head and "fetch" not in announced:
+            announced["fetch"], into = int(head.group(1) or 1), fetches
+            sizes = {"download": head.group(2), "unpacked": head.group(3)}
+            continue
+        raise Unreadable("nix said something beside its two lists — %s" % clip(line, 240))
+    for what, listed in (("build", builds), ("fetch", fetches)):
+        if announced.get(what, 0) != len(listed):
+            raise Unreadable("nix announced %d to %s and listed %d"
+                             % (announced.get(what, 0), what, len(listed)))
+    if not fetches:
+        raise Unreadable("nix would fetch nothing from %s, and from an empty store every "
+                         "system fetches — that cache was not asked" % url)
+    return builds, fetches, sizes
+
+
+def not_held(paths, child, log):
+    """Which of these paths this store does not hold: `nix-store --check-validity`, which with
+    --print-invalid names each one it lacks and ends well."""
+    lacking = set()
+    for part in chunked(paths):
+        rc, out, err = tool(["nix-store", "--check-validity", "--print-invalid"], child, log,
+                            paths=part, quiet=True)
+        answer = set(out.split())
+        if rc != 0 or not answer <= set(part):
+            raise Unreadable("nix-store --check-validity exited %d — %s"
+                             % (rc, clip(first_error(err, "it named a path it was not asked about"), 240)))
+        lacking |= answer
+    return lacking
+
+
+def refused(paths, upstream, child, log):
+    """Which of these paths, all held here, a box would refuse from this store: neither signed
+    by the one key every box trusts nor named by its own content. That is Nix's own check
+    (`nix store verify --sigs-needed 1`), made on this store's records — `--no-contents`
+    reads no file — under that key alone: neither a key msa2's nix.conf may gain nor one it
+    may come to sign with can make a path pass."""
+    paths = sorted(paths)
+    if not paths:
+        return set()
+    rc, _, err = tool(["nix", "store", "verify", "--no-contents", "--sigs-needed", "1",
+                       "--option", "trusted-public-keys", upstream["public_key"],
+                       "--option", "extra-trusted-public-keys", "",
+                       "--option", "secret-key-files", "", "--stdin"],
+                      child, log, feed="\n".join(paths) + "\n", quiet=True, fine=(0, 2))
+    answer = {m.group(1) for m in (UNTRUSTED.match(line.strip()) for line in err.splitlines()) if m}
+    # Its exit is a sum — 1 a path's content is wrong, 2 a path is untrusted, 4 a path could
+    # not be checked — so 2 and a list, or 0 and none, and nothing else.
+    if rc not in (0, 2) or (rc == 2) != bool(answer) or not answer <= set(paths):
+        raise Unreadable("nix store verify exited %d and named %d of %d paths untrusted — %s"
+                         % (rc, len(answer), len(paths), clip(first_error(err, "it said nothing"), 200)))
+    return answer
+
+
+def is_fetch(drv, child, log, known):
+    """Is this derivation a fetch at an origin — a fixed-output one, whose result is named by
+    its content? Told by its `outputHash`: a binding of its own, or, in a derivation with
+    structured attributes, a key of its `__json`. `known` holds the answers of this run."""
+    if drv in known:
+        return known[drv]
+    answer = False
+    for binding in ("outputHash", "__json"):
+        rc, out, err = tool(["nix-store", "--query", "--binding", binding, drv], child, log,
+                            quiet=True, fine=(0, 1))
+        if rc == 0:
+            try:
+                answer = binding == "outputHash" or "outputHash" in json.loads(out)
+            except ValueError:
+                raise Unreadable("the structured attributes of %s were not read" % short_name(drv))
+            break
+        if NO_BINDING not in err:
+            raise Unreadable("nix-store --query --binding exited %d for %s — %s"
+                             % (rc, short_name(drv), clip(first_error(err, "it said nothing"), 200)))
+    known[drv] = answer
+    return answer
+
+
+def origin_fetches(builds, upstream, child, log, known):
+    """Of the derivations a box would build, the fetches at an origin, as {result: derivation},
+    and which of those results this store lacks. Asked through the results, because few can be
+    one: a fetch's result is either not held here, or held and named by its content — it is
+    never held as a build of this store's own, which is what nearly all of the list is."""
+    plan = set(builds)
+    results = set()
+    for part in chunked(plan):
+        rc, out, err = tool(["nix-store", "--query", "--outputs"], child, log, paths=part, quiet=True)
+        if rc != 0:
+            raise Unreadable("nix-store --query --outputs exited %d — %s"
+                             % (rc, clip(first_error(err, "it said nothing"), 240)))
+        results |= set(out.split())
+    lacking = not_held(results, child, log)
+    own = refused(results - lacking, upstream, child, log)
+    found = {}
+    for path in sorted(results - own):
+        rc, out, err = tool(["nix-store", "--query", "--valid-derivers", path], child, log, quiet=True)
+        makers = sorted(set(out.split()) & plan)
+        if rc != 0 or not makers:
+            raise Unreadable("no derivation of the plan is known to make %s — %s"
+                             % (short_name(path), clip(first_error(err, "nix-store named none"), 200)))
+        if is_fetch(makers[0], child, log, known):
+            found[path] = makers[0]
+    return found, lacking & set(found)
+
+
+def read_view(scratch, system, upstream, child, log, known):
+    """What a box would do from an empty store with this store away, and what of it this store
+    holds — the header's steps 1 and 2. Unreadable when any question got no answer."""
+    rc, out, err = tool(["nix-store", "--query", "--deriver", system], child, log, quiet=True)
+    drv = out.strip()
+    if rc != 0 or not drv.endswith(".drv"):
+        raise Unreadable("this store does not know the derivation of its system — %s"
+                         % clip(first_error(err, drv or "it named none"), 240))
+    # The copy says a line per derivation, six thousand for one system: kept out of the log.
+    rc, _, err = tool(["nix", "copy", "--derivation", "--no-check-sigs", "--to", scratch, drv],
+                      child, log, quiet=True)
+    if rc != 0:
+        raise Unreadable("its derivations were not copied into the empty store — %s"
+                         % clip(first_error(err, "nix copy exited %d" % rc), 240))
+    rc, _, err = tool(["nix", "build", "--dry-run", "--store", scratch] + plan_options(upstream)
+                      + [drv + "^*"], child, log)
+    if rc != 0:
+        raise Unreadable("nix could not say what it would build and fetch — %s"
+                         % clip(first_error(err, "nix build --dry-run exited %d" % rc), 240))
+    builds, fetches, sizes = parse_plan(err, upstream["url"])
+    if drv not in builds:
+        raise Unreadable("nix would not build the system itself, from an empty store")
+    origin, origin_lacking = origin_fetches(builds, upstream, child, log, known)
+    cache = set(fetches)
+    lacking = not_held(cache, child, log)
+    return {"builds": set(builds) - set(origin.values()), "cache": cache, "origin": origin,
+            "lacking": lacking | origin_lacking,
+            "own": refused(cache - lacking, upstream, child, log), "sizes": sizes}
+
+
+def planned_builds(text):
+    """The derivations a dry run says it would build, or None when it names no such list."""
+    builds, into = None, False
+    for line in text.splitlines():
+        listed = LISTED.match(line)
+        if listed and into:
+            builds.append(listed.group(1))
+            continue
+        into = False
+        if builds is None and BUILD_HEAD.match(line):
+            builds, into = [], True
+    return builds
+
+
+def fetch_lacking(found, child, log):
+    """Step 3: fetch what this store lacked — a cache's path from the cache, as msa2 fetches
+    anything, under its own settings; a fetch at an origin by realising its derivation.
+    Returns {path: why} for each fetch at an origin that was not run.
+
+    msa2 fetches for a view and never builds for one. With its cache away, realising a fetch
+    would have Nix build the fetch's own tools from source — a compiler, then what compiles
+    the compiler: asked on msa2 on 2026-11-15 with fetching cut off, the Go modules of
+    sops-install-secrets came to 930 derivations, from the first seed up. So each fetch at an
+    origin is first asked as a dry run, and runs only when the fetch itself is all that would
+    be built. The cache's paths come first, so the tools a fetch needs are here by then; a
+    fetch that waits on another fetch runs at the next run. Whether a fetch that ran also
+    worked is not judged here: what is still lacking is read again after."""
+    for part in chunked(found["lacking"] & found["cache"]):
+        tool(["nix-store", "--realise", "--keep-going"], child, log, paths=part)
+    not_run = {}
+    for path in sorted(found["lacking"] & set(found["origin"])):
+        drv = found["origin"][path]
+        rc, _, err = tool(["nix-store", "--realise", "--dry-run", drv], child, log)
+        builds = planned_builds(err)
+        if rc != 0 or builds is None:
+            not_run[path] = "nix did not say what fetching it would build"
+        elif builds != [drv]:
+            not_run[path] = ("fetching it would have msa2 build %d derivations beside the fetch"
+                             % len(set(builds) - {drv}))
+        else:
+            tool(["nix-store", "--realise", drv], child, log)
+    return not_run
+
+
+def keep(run_dir, name, paths, child, log):
+    """Step 4: keep these paths, all held here, from the weekly collection with ONE root — a
+    store file that lists them and so has them as its references, which the collector
+    follows. Nix writes the file while it evaluates, with no build, and refuses a list that
+    names a path this store does not hold; the same call makes the link, so the file is never
+    without a root. Read back from the root itself: its references are the list."""
+    listing = os.path.join(run_dir, "needs", name + ".list")
+    link = os.path.join(run_dir, "needs", name)
+    with open(listing, "w") as f:
+        json.dump(sorted(paths), f)
+    try:
+        rc, _, err = tool(["nix", "build", "--impure", "--out-link", link, "--expr",
+                           KEEP_EXPR % ("press-needs-" + name, listing)], child, log)
+        if rc != 0 or not os.path.islink(link):
+            raise Unkept(clip(first_error(err, "nix build exited %d and left no link" % rc), 300))
+        rc, out, err = tool(["nix-store", "--query", "--references", link], child, log, quiet=True)
+        if rc != 0 or set(out.split()) != set(paths):
+            raise Unkept("the link's file has %d references where the list has %d paths — %s"
+                         % (len(set(out.split())), len(paths),
+                            clip(first_error(err, "nix-store ended well"), 200)))
+    finally:
+        os.unlink(listing)
+    return "needs/" + name
+
+
+def view_box(scratch, run_dir, name, system, view, upstream, child, known):
+    """One box's view, read, fetched and kept; `view` is its entry in the record."""
+    began = time.monotonic()
+    with open(os.path.join(run_dir, view["log"]), "ab") as log:
+        try:
+            found = read_view(scratch, system, upstream, child, log, known)
+            wanted = found["cache"] | set(found["origin"])
+            missing = found["lacking"] | found["own"]
+            view.update(would_build=len(found["builds"]), would_fetch=len(wanted),
+                        from_msa2=len(wanted - missing), from_internet=len(missing),
+                        nix_said=found["sizes"])
+            not_run = fetch_lacking(found, child, log)
+            lacking = not_held(wanted, child, log)
+            own = refused(found["cache"] - lacking, upstream, child, log)
+            left = ([{"path": path, "why": not_run.get(path, "msa2 could not fetch it")}
+                     for path in sorted(lacking)]
+                    + [{"path": path, "why": "msa2 holds its own build of it, which a box refuses"}
+                       for path in sorted(own)])
+            view.update(fetched_now=len(found["lacking"] - lacking), left=len(left),
+                        left_named=left[:LEFT_NAMED])
+            held = wanted - lacking - own
+            view["kept"] = keep(run_dir, name, held, child, log)
+            view["kept_paths"] = len(held)
+            if lacking:
+                view.update(state="short", reason="msa2 could not fetch %d of what it would take: %s"
+                            % (len(lacking), named(lacking)))
+            else:
+                view["state"] = "read"
+        except Unreadable as e:
+            view.update(state="unread", reason=clip(e))
+        except Unkept as e:
+            view.update(state="unkept", reason=clip(e))
+    view["seconds"] = int(time.monotonic() - began)
+
+
+def remove_tree(path):
+    """Delete a scratch store. Its folders are read-only, as a store's are: root deletes
+    through that, and the suite's user does not."""
+    if not os.path.lexists(path):
+        return
+    for root, dirs, _files in os.walk(path):
+        for name in dirs:
+            entry = os.path.join(root, name)
+            if not os.path.islink(entry):
+                os.chmod(entry, 0o700)
+    shutil.rmtree(path)
+
+
+def read_views(roster, state, run_dir, rec, child):
+    """After the builds: every box that takes from this store gets its view, in the roster's
+    order, the record written after each. One scratch store serves them all — it holds
+    derivations and never a built path, so every box still starts from nothing — and it is
+    deleted before the first view and after the last: a run that died left one behind."""
+    scratch = os.path.join(state, "view-store")
+    remove_tree(scratch)
+    known = {}
+    try:
+        for box in roster["boxes"]:
+            name = box["name"]
+            entry = rec["boxes"][name]
+            view = entry["view"]
+            if box["own_store"]:
+                continue
+            if entry["state"] != "built":
+                view.update(state="skipped", reason="its system was not built")
+                write_record(run_dir, rec)
+                continue
+            view["state"] = "reading"
+            write_record(run_dir, rec)
+            say("%s: reading what it would build and fetch itself" % name)
+            view_box(scratch, run_dir, name, entry["system"], view, roster["upstream"], child, known)
+            if view["state"] in ("read", "short"):
+                say("%s: would build %d and fetch %d — %d from msa2, %d from the internet; "
+                    "fetched %d now, %d left; %d kept by %s (%d s)"
+                    % (name, view["would_build"], view["would_fetch"], view["from_msa2"],
+                       view["from_internet"], view["fetched_now"], view["left"],
+                       view["kept_paths"], view["kept"], view["seconds"]))
+            if view["state"] != "read":
+                say("%s: its view is %s — %s" % (name, view["state"], view["reason"]))
+            write_record(run_dir, rec)
+    finally:
+        # A stop or a crash leaves a tool running: it ends before its store is deleted.
+        end_child(child)
+        try:
+            remove_tree(scratch)
+        except OSError as e:
+            say("the scratch store %s was not deleted (%s) — the next run deletes it first"
+                % (scratch, clip(e, 160)))
+
+
 # ---------------------------------------------------------------- what is kept
 
 def prune(state, keep_days, current, when):
-    """Runs older than keep_days go, with their roots (the out-links) and the refs that kept
-    their commits. Two stay whatever their age: the run that just ended, and the newest one
+    """Runs older than keep_days go, with their roots (the out-links, and the links that keep
+    what each box would fetch) and the refs that kept their commits. Two stay whatever their age: the run that just ended, and the newest one
     that is prepared — so msa2's store never loses the last set that built to the weekly
     collection, and whether a later part may still take a run that old is that part's rule."""
     runs_dir = os.path.join(state, "runs")
@@ -426,8 +888,9 @@ def prune(state, keep_days, current, when):
 # ---------------------------------------------------------------- a run
 
 def prepare(roster, state, run_id, run_dir, rec, child):
-    """Read every repo, build every box, and write the record after every step. A repo that
-    cannot be read and a box that will not build are each named, and the rest go on."""
+    """Read every repo, build every box, read every box's view, and write the record after
+    every step. A repo that cannot be read, a box that will not build and a view that is not
+    whole are each named, and the rest go on."""
     mirrors = {}
     for name, repo in roster["repos"].items():
         entry = rec["repos"][name]
@@ -479,11 +942,30 @@ def prepare(roster, state, run_id, run_dir, rec, child):
             say("%s: will not build — %s" % (name, entry["reason"]))
         write_record(run_dir, rec)
 
+    read_views(roster, state, run_dir, rec, child)
+
     why = ["%s: unread — %s" % (name, entry["reason"])
            for name, entry in rec["repos"].items() if entry["read"] != "ok"]
     why += ["%s: will not build — %s" % (name, entry["reason"])
             for name, entry in rec["boxes"].items() if entry["state"] == "failed"]
+    why += ["%s: its view is %s — %s" % (name, entry["view"]["state"], entry["view"]["reason"])
+            for name, entry in rec["boxes"].items()
+            if entry["view"]["state"] in ("short", "unkept", "unread")]
     return why
+
+
+def new_view(box):
+    """A box's view as a run starts: every field a reader may ask for, none of them guessed."""
+    view = {"state": "pending", "reason": None, "seconds": None,
+            "log": "logs/%s.view.log" % box["name"],
+            "would_build": None, "would_fetch": None, "from_msa2": None, "from_internet": None,
+            "nix_said": None, "fetched_now": None, "left": None, "left_named": [],
+            "kept": None, "kept_paths": None}
+    if box["own_store"]:
+        view.update(state="own store", log=None,
+                    reason="this box is the store: it takes nothing from itself, and what its "
+                           "system needed it fetched when it built that system, here")
+    return view
 
 
 def run(roster, state, lock_fd):
@@ -495,6 +977,7 @@ def run(roster, state, lock_fd):
     sweep_dead(runs_dir)
     run_dir = os.path.join(runs_dir, run_id)
     os.makedirs(os.path.join(run_dir, "systems"))
+    os.makedirs(os.path.join(run_dir, "needs"))
     os.makedirs(os.path.join(run_dir, "logs"))
     rec = {
         "schema": SCHEMA, "id": run_id, "started": iso(started), "ended": None,
@@ -504,7 +987,7 @@ def run(roster, state, lock_fd):
                   for name, repo in roster["repos"].items()},
         "boxes": {box["name"]: {"repo": box["repo"], "attr": box["attr"], "state": "pending",
                                 "system": None, "seconds": None, "reason": None,
-                                "log": "logs/%s.log" % box["name"]}
+                                "log": "logs/%s.log" % box["name"], "view": new_view(box)}
                   for box in roster["boxes"]},
     }
     child = {"proc": None}

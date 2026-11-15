@@ -4,8 +4,9 @@ The press is the estate's way of updating itself: msa2 works out what an update 
 builds every box's system from it, every box then stages that system, and at the end each
 box is backed up and rebooted onto it. It is being built again, in three parts, for the
 boxes the estate has now ([ADR-0102](../../../docs/adr/0102-the-press-in-three-parts.md)),
-and this folder is its home. So far it holds the first piece of part 1: a run that builds
-all six boxes' systems on msa2 and keeps a record of what it built.
+and this folder is its home. So far it holds two pieces of part 1: a run that builds all
+six boxes' systems on msa2, reads what each of the other five would build and fetch
+itself, fetches what msa2 lacked of that, and keeps a record of it all.
 
 **No press runs until all three parts are built** (Daniel, 2026-11-10). The old press is
 [`../update-press/`](../update-press/) with its unit `manamesh-update`; it cannot land
@@ -15,7 +16,7 @@ forgebee or wallbee and is not to be pressed. It shares nothing with what is her
 
 | Part | What it does | State |
 |---|---|---|
-| 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | builds every box's system from its repo's `main`, started by hand ([[press-builds-every-box]]). Still to come: each box's own view ([[press-box-view]]), the timer, the wall's menu and a Gatus row ([[press-on-its-timer]]), and what moves ([[press-one-revision-per-input]], [[press-download-and-build]]) |
+| 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | builds every box's system from its repo's `main` and reads each box's own view, started by hand ([[press-builds-every-box]], [[press-box-view]]). Still to come: the timer, the wall's menu and a Gatus row ([[press-on-its-timer]]), and what moves ([[press-one-revision-per-input]], [[press-download-and-build]]) |
 | 2 · Stage | the prepared update is merged and every box stages it | not built ([[press-stage]]) |
 | 3 · Back up and reboot | every box is backed up and rebooted onto it, in order | not built ([[press-backup-and-reboot]]) |
 
@@ -32,16 +33,20 @@ Nothing else starts it: it has no timer yet and the wall does not know it. A run
    ([`forge-retry.sh`](../../../modules/deploy-pull/forge-retry.sh));
 2. **builds each box's system** at exactly the commit it read, one `nix build` per box, in
    the press's order: nas, kopia, msa2, nixci, wallbee, forgebee;
-3. **writes its record** after every step, and at the end deletes the runs older than
+3. **reads each box's own view** — what that box would build and fetch itself — fetches
+   what msa2's store lacked of it and keeps the list from the weekly cleanup
+   («Each box's own view», below);
+4. **writes its record** after every step, and at the end deletes the runs older than
    seven days.
 
 It touches no other box and writes to no repo: its four tokens are `read_repository`
 deploy tokens, and each of the two minted for it was proven to be refused a push.
 
-A repo it cannot read and a box that will not build are each named in the record. The
-other repos and boxes are still done, and the unit still ends clean: nothing is broken on
-msa2 that day, and a failed unit would page through `hosts_msa2`. **A hand starts the
-run, so the hand reads the record** — there is no row for it until part 1 has its timer.
+A repo it cannot read, a box that will not build and a view that is not whole are each
+named in the record. The other repos and boxes are still done, and the unit still ends
+clean: nothing is broken on msa2 that day, and a failed unit would page through
+`hosts_msa2`. **A hand starts the run, so the hand reads the record** — there is no row
+for it until part 1 has its timer.
 
 How long a run takes is what moved since the last one. The first, on 2026-11-14, built
 what the boxes already ran and took 1 min 51 s («Proven on msa2», below); a run after an
@@ -50,10 +55,13 @@ update's inputs have moved downloads and builds everything that moved.
 ## Where a run is kept, and how to read it
 
     /var/lib/manamesh-press/
-      runs/<run>/record.json     the run's record
-      runs/<run>/systems/<box>   the system built for that box — a link into the store
-      runs/<run>/logs/<box>.log  what nix said while it built
-      repos/<repo>.git           msa2's bare copy of that repo
+      runs/<run>/record.json          the run's record
+      runs/<run>/systems/<box>        the system built for that box — a link into the store
+      runs/<run>/needs/<box>          what that box would fetch, which msa2 holds for it —
+                                      a link to one store file that lists the paths
+      runs/<run>/logs/<box>.log       what nix said while it built
+      runs/<run>/logs/<box>.view.log  what nix said while the box's view was read
+      repos/<repo>.git                msa2's bare copy of that repo
 
 A run is named by its start in UTC, `20261115T064500Z`, since a day can hold several.
 
@@ -61,9 +69,13 @@ A run is named by its start in UTC, `20261115T064500Z`, since a day can hold sev
     jq '{id, outcome, why}' "$(ls | tail -1)"/record.json              # the newest run
     jq -r '.boxes | to_entries[] | "\(.key)\t\(.value.state)\t\(.value.system)"' <run>/record.json
     jq '.repos | map_values({base, commit, read})' <run>/record.json
+    jq '.boxes | map_values(.view | {state, would_build, would_fetch, from_msa2, from_internet, fetched_now, left})' <run>/record.json
+
+`jq` is on msa2 for these since 2026-11-15; before that day it was not, and the lines
+above could only be run from a station.
 
 A record whose `outcome` is `prepared` is a **prepared update**: one commit per repo, one
-system path per box, which is what the later parts take.
+system path per box and each box's view, which is what the later parts take.
 
 - `base` is the tip of `main` as the run read it, and `commit` is what it built. The two
   are the same for now. Once part 1 decides what moves, `commit` is a commit of its own on
@@ -82,14 +94,95 @@ How a run ends is the record's `outcome`:
 
 | `outcome` | What happened | The unit |
 |---|---|---|
-| `prepared` | every repo read, every system built | ends clean |
-| `not prepared` | a repo was not read or a system did not build; `why` names each | ends clean |
+| `prepared` | every repo read, every system built, every view read with msa2 holding all a box would fetch, and each list kept | ends clean |
+| `not prepared` | a repo was not read, a system did not build, or a view is `short`, `unkept` or `unread`; `why` names each | ends clean |
 | `crashed` | the program met something it has no name for; `why` holds it | fails |
 | `stopped` | it was told to stop — `systemctl stop`, or the unit's six hours ran out | fails |
 | `died` | it ended without a word: killed, or msa2 went down under it. The **next** start writes this, when it finds the record still `running` | — |
 | `running` | it is running now — or it died and no run has started since | — |
 
 A start while a run is in flight is refused by name, writes nothing and ends clean.
+
+## Each box's own view
+
+That msa2 built a box's system does not show that msa2 holds what the box needs. A box
+trusts cache.nixos.org's key alone, so it passes over whatever msa2 built and builds that
+part — its glue: its units, its configuration, its initrd, the system that ties them
+together — itself. To build it, the box needs tools that are in no finished system: a
+compiler, a vendored source. A view is the list of all of that, for one box, and the run
+makes msa2 hold it.
+
+**How it is asked.** For every box but msa2:
+
+1. **Nix says what the box would do** from an empty store with msa2 away: a dry run in a
+   scratch store that holds the system's derivations and nothing else, asked of
+   cache.nixos.org alone under cache.nixos.org's key. It answers with two lists: what the
+   box would build, and what it would fetch.
+2. **msa2's own store is asked about each path**, with Nix's own checks: does it hold the
+   path, and in a form a box accepts — signed by cache.nixos.org, or named by its own
+   content? Some of what Nix lists as a build is a fetch at an origin — an image, a
+   vendored source — which no cache signs and which a box takes from msa2 by content;
+   those count as fetched.
+3. **msa2 fetches what it lacked**: a cache's path from the cache, an origin's by running
+   its fetch. It fetches for a view and never builds for one: a fetch that would have msa2
+   build anything beside the fetch itself is not run, and is named. With cache.nixos.org
+   away, Nix would otherwise build the fetch's own tools from source — 930 derivations for
+   one box's Go modules, asked on 2026-11-15.
+4. **One link keeps the list**: `needs/<box>` leads to a store file that lists every path
+   and so has them as its references, which the weekly cleanup follows.
+
+**msa2's cache is not named in that first question, on purpose.** Nix plans a dry run
+without checking a signature. msa2's cache offers every box's glue, signed by msa2 alone;
+a box refuses it, and the dry run counts it as something the box would fetch. Asked that
+way on 2026-11-15, wallbee would build 307 derivations; in truth it builds 408, and its
+one real compile, `sops-install-secrets`, was among the 101 the dry run had hidden.
+
+**msa2 has no view.** It is the store: it takes nothing from itself, and what its own
+system needed it fetched when it built that system here. Its entry says `own store`.
+
+**What a view says**, per box, under `.boxes.<box>.view`:
+
+| Field | What it is |
+|---|---|
+| `would_build` | derivations the box would build itself, from an empty store |
+| `would_fetch` | paths it would fetch: from a cache, or at an origin by content |
+| `from_msa2`, `from_internet` | how that split **before** this run fetched anything |
+| `fetched_now` | what this run fetched onto msa2 |
+| `left`, `left_named` | what stays with the internet after the run, the first twenty named with why |
+| `kept`, `kept_paths` | the link that keeps the list, and how many paths it keeps |
+| `nix_said` | Nix's own word for the size of the cache's part: download, unpacked |
+
+All of it is from an empty store, so it is an upper bound: a box that updates holds most
+of it already and builds only the glue that changed.
+
+    readlink -f <run>/needs/wallbee                    # the one file that keeps the list
+    cat <run>/needs/wallbee                            # the list itself
+    less <run>/logs/wallbee.view.log                   # nix's two lists, and what was fetched
+
+**How a view ends** is its `state`:
+
+| `state` | What happened | The run |
+|---|---|---|
+| `read` | the view was read, and msa2 holds everything the box would fetch but what `left_named` names | can be prepared |
+| `short` | the view was read, and msa2 could not fetch some of it; `left_named` has each path | `not prepared` |
+| `unkept` | the list could not be kept from the cleanup | `not prepared` |
+| `unread` | the view could not be read; `reason` holds Nix's own words | `not prepared` |
+| `own store` | the box is msa2 | — |
+| `skipped` | the box's system was not built, so there is nothing to read | `not prepared` already |
+
+That a view which is not whole makes the run `not prepared` is Daniel's call of
+2026-11-15. **The numbers never fail a run**: they have no bound until a week of runs
+gives a baseline (Daniel, 2026-11-14).
+
+One thing can be `left` without failing a run: a path msa2 holds only as its own build
+while cache.nixos.org holds it too. A box refuses msa2's copy and takes cache.nixos.org's.
+msa2 cannot fetch over a path it holds, so the run names it and goes on. None existed on
+2026-11-15; if the list ever fills, `nix store copy-sigs` is the tool that closes it.
+
+**A cache that cannot be asked is `unread`, never a number.** Nix passes a cache it cannot
+reach over with a warning and still ends well, and then plans to build everything from
+source. So anything Nix says beside its two lists ends the read, and so does a plan with
+nothing to fetch. One line is let through: Nix saying it asks again.
 
 ## What is kept
 
@@ -99,14 +192,19 @@ night). Two runs stay whatever their age: the one that just ended, and the newes
 is prepared — so msa2's store never loses the last set of systems that built. Whether a
 later part may still take a run older than seven days is that part's rule.
 
-What a box needs only to build its own system — its build tools — is not kept by these
-links and can still go on a Monday: that is [[press-box-view]].
+What a box would fetch — its packages and the tools it needs only to build its own
+glue — is kept by the run's `needs/<box>` links, one per box, and goes with the run's
+folder like the systems. msa2's own build tools are not kept: msa2 fetches them again when
+a build of its own needs them.
 
 ## The roster
 
 [`roster.nix`](roster.nix) is the one list of the press's repos and boxes, in the press's
 order. The program is handed it as a file and names none of them; the later parts read the
-same list. A box that joins is an entry there, with its repo's entry and that repo's
+same list. The module adds two things as it renders that file
+([`../press.nix`](../press.nix)): the cache a view is asked of, with the key estate-lib
+hands every box, and which box is the store itself — the one whose host name the roster
+is rendered on. A box that joins is an entry there, with its repo's entry and that repo's
 read-only token when the repo is new — a file of its own under `secrets/hosts/`, so adding
 it is a plain encrypt ([`.sops.yaml`](../../../.sops.yaml)).
 
@@ -119,9 +217,14 @@ it is a plain encrypt ([`.sops.yaml`](../../../.sops.yaml)).
 
 ## What it cannot see
 
-- **Whether msa2 holds what a box needs.** A box trusts cache.nixos.org's key alone and
-  passes over what msa2 built itself, so a built system does not show that the box will
-  find its packages on msa2 ([[press-box-view]]).
+- **What a box really fetches when it updates.** A view starts from an empty store; a box
+  holds most of the list already. The view says what msa2 must hold, not what will cross
+  the wire.
+- **Whether a box takes it.** The view asks msa2's own store what a box would accept; it
+  does not ask the box.
+- **A fetch at an origin whose derivation says so in a way this program does not read.**
+  It tells a fetch by `outputHash`, as a binding or inside structured attributes. A fetch
+  it does not recognise is counted as a build, and msa2 does not fetch it.
 - **A build that is slow.** Nothing watches the build but the unit's six hours. The
   estate's download watchdog, [`manamesh-follow`](../../../modules/follow/follow.py), calls
   a unit stalled when it received under 1 MiB in ten minutes, which is every compile — it
@@ -147,7 +250,15 @@ ExecStart --value`). In a copy of it, with `jq`:
 - for **a repo it cannot read**, one repo's `token_file` names a file that holds a wrong
   token;
 - for **a box that will not build**, one more box names an attribute its flake does not
-  have, `nixosConfigurations.nobox.config.system.build.toplevel`.
+  have, `nixosConfigurations.nobox.config.system.build.toplevel`, and `own_store` false
+  like every box but msa2 — its view is then `skipped`;
+- for **a view that cannot be read**, `upstream.url` names an address nothing serves,
+  `http://127.0.0.1:9`: every view is then `unread`, in Nix's words.
+
+A view that is **short** needs msa2 to lack something a box would fetch, so it can be
+fired only then — after a weekly cleanup, or before the first run that fetches. The drill
+is the same command with msa2's own fetching cut off, which the view's question does not
+use: `--setenv=NIX_CONFIG='substituters ='` beside `--setenv=HOME=/root`.
 
 Then, as root, with the copy under `/run/press-drill/`:
 

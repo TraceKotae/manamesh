@@ -33,8 +33,10 @@ themselves meanwhile ([[forgebee-updates-itself]], [[wallbee-updates-itself]]). 
 [ADR-0102](docs/adr/0102-the-press-in-three-parts.md): three parts — msa2 downloads and builds, every
 box stages, then each is backed up and rebooted — with msa2's store feeding every box and gate.
 Its first piece is built since 2026-11-14: a run, started by hand on msa2, that builds all six
-boxes' systems from their repos' `main` and keeps each run as a record — what the rebuilt press is,
-what of it is built and how to run and read it is
+boxes' systems from their repos' `main` and keeps each run as a record. Since 2026-11-15 the run
+also reads what each of the other five boxes would build and fetch itself, fetches what msa2's
+store lacked of that and keeps it from the weekly cleanup. What the rebuilt press is, what of it
+is built and how to run and read it is
 [`hosts/msa2/press/README.md`](hosts/msa2/press/README.md). It moves nothing yet.
 Everything below describes the press as it stands today.
 

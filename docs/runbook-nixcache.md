@@ -73,9 +73,17 @@ only key the gate image is written with.
   — nothing fetches on a box's demand. Since 2026-11-14 the press's part 1 builds every box's
   system there, each time a hand starts it, and keeps a run's six systems for seven days
   ([`hosts/msa2/press/README.md`](../hosts/msa2/press/README.md)): what a box's system is made
-  of is then in the cache. What a box needs only to build that system is not kept past the
-  weekly collection yet ([[press-box-view]]), and between runs a box finds what the last run
-  left and fetches the rest from cache.nixos.org.
+  of is then in the cache. Since 2026-11-15 each run also reads what every other box would
+  fetch to build its own system — its build tools, a vendored source — fetches what this store
+  lacked of it and keeps the list for as long as the run is kept («Each box's own view» in that
+  README). Between runs a box finds what the last run left and fetches the rest from
+  cache.nixos.org.
+- **A dry run does not say what a box takes.** `nix build --dry-run` plans without checking a
+  signature: with this cache named, it lists as "will be fetched" what msa2 built — which the
+  box then refuses, and builds (measured 2026-11-15, nix 2.34.9: 307 builds for wallbee by the
+  dry run, 408 in truth). What a box takes is read from a real fetch, the `copying path … from`
+  lines below, or asked the way the press asks it: the plan of cache.nixos.org alone, and this
+  store asked about each path.
 - **Reading it on a box:**
 
   ```sh

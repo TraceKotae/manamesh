@@ -483,3 +483,71 @@ of them read for the first time. A repo handed a wrong token was `unread` by nam
 that does not exist was named as one that will not build, with the other repo and box done
 beside them and the unit clean. What a run leaves, how it is read and how its sad paths are
 fired is the folder's README, `hosts/msa2/press/README.md`.
+
+## Amendment (2026-11-15): a box's view is asked of cache.nixos.org alone, and a view that is not whole is not a prepared update ([[pi-consolidation]] #30)
+
+The amendment of 2026-11-14 that made each box's view part of part 1's product worded the read
+as a dry run from an empty store that trusts cache.nixos.org's key alone, with msa2's cache and
+cache.nixos.org both named. The session that built it read that premise again before building,
+and it no longer held. What it found was put to Daniel with three calls and a recommendation
+each; his answers are below, and what is the agent's own is marked.
+
+- **Nix plans a dry run without checking a signature** — measured on 2026-11-15, nix 2.34.9. A
+  store that trusts cache.nixos.org's key alone, asked in a dry run for wallbee's system with
+  msa2's cache as its one cache, answered that it would fetch all 1,094 paths of it — the 335
+  that msa2 built among them, which the same store refuses when it really fetches. Since part 1
+  builds every box's system on msa2 (the fourth amendment of 2026-11-14), msa2's cache offers
+  every box's glue. Asked as worded, wallbee would build 307 derivations; the box builds 408.
+  The 101 the dry run hides are ones a box builds itself: `sops-install-secrets`, its one real
+  compile, `etc` and the initrd among them. The numbers of 2026-11-14, 390 and 893, were taken
+  before msa2 had built wallbee's system once, which is why they did not show it.
+- **The read is asked the other way** — *"1. ok"*. Nix plans against cache.nixos.org alone,
+  which is what a box does with msa2 away; and everything a box accepts from msa2 is something
+  cache.nixos.org signed, or something named by its own content. Then msa2's own store is asked
+  about each path, with Nix's own checks: is the path held, and would a store that trusts that
+  key alone accept it (`nix store verify --sigs-needed 1`, on the store's records). Among what
+  Nix lists as a build are fetches at an origin — an image, a vendored source — which no cache
+  signs and a box takes from msa2 by content; a fixed-output derivation tells them, and they
+  count as fetched. Not taken: the wording kept, whose numbers hide the builds; and a planner of
+  the agent's own over the cache's index, more code than the thing it would check.
+- **What it reads, each box at the system part 1 had built** (msa2, 2026-11-15):
+
+  | Box | Would build | Would fetch from a cache | Of that, msa2 lacked | Fetches at an origin |
+  |---|---|---|---|---|
+  | nas | 390 | 489 paths, 2.0 GiB | 2 | 1, lacked |
+  | kopia | 349 | 488 paths, 2.0 GiB | 2 | 1, lacked |
+  | nixci | 374 | 702 paths, 3.5 GiB | 2 | 1, lacked |
+  | wallbee | 408 | 883 paths, 5.7 GiB | 2 | 2: 1 lacked, 1 held |
+  | forgebee | 389 | 534 paths, 3.5 GiB | 2 | 2: 1 lacked, 1 held |
+
+  What every box lacked was the same three, each needed only to build a box's own glue: go
+  1.26.10 and systemd-boot, which cache.nixos.org holds, and the Go modules of
+  `sops-install-secrets`, a fetch at an origin. The two fetches msa2 held by content are
+  wallbee's netbird image and forgebee's GitLab image. No path was held by msa2 only as its own
+  build while cache.nixos.org held it too — the case the amendment of 2026-11-14 had expected.
+- **A view that is not whole is not a prepared update** — asked what a run says when the new
+  step fails, the view as a report only put beside it: *"a)"*. `prepared` now means every repo
+  read, every system built, every view read with msa2 holding all the box would fetch, and each
+  list kept. A view that could not be read, a path msa2 could not fetch and a list that could
+  not be kept each make that run `not prepared`, by name. The numbers fail no run, as the
+  amendment of 2026-11-14 has it. One thing is named and fails no run, which is the agent's
+  reading of his call and not his word: a path msa2 holds only as its own build, which msa2
+  cannot fetch over.
+- **msa2 has no view** — the agent's, and a change to what it had laid out to Daniel, where
+  msa2 was read like the other five. msa2 is the store: it takes nothing from itself, and its
+  own glue is built where its tools were fetched. From an empty store its list would be its
+  whole system, 122 GiB, with the tools of everything it compiles — fetched and kept each week
+  for a box that never stages from another store. Its entry says `own store`.
+- **What the build added to keep the read honest**, the agent's:
+  - A cache that cannot be asked is `unread`, never a number. Nix passes a cache it cannot
+    reach over with a warning, ends well, and plans to build everything from source (fired
+    2026-11-15, with and without `fallback`). So anything Nix says beside its two lists ends
+    the read, a plan with nothing to fetch ends it, and only Nix's own "retrying" is let through.
+    A cache that answers and then fails ends the dry run itself, exit 1, with `fallback` off.
+  - msa2 fetches for a view and never builds for one. With its cache away, realising a fetch at
+    an origin would have Nix build the fetch's tools from source — asked on msa2 with fetching
+    cut off, 930 derivations for the Go modules alone. Each such fetch is asked as a dry run and
+    runs only when the fetch itself is all that would be built.
+  - One root keeps a box's list: a store file that lists the paths has them as its references,
+    which the weekly collection follows. Nix writes it while it evaluates, with no build, and
+    refuses a list that names a path the store does not hold.
