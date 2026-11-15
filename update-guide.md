@@ -353,11 +353,14 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   Pi round; a first attempt that evening red-lined at 3-gate because `kestra-validate`'s
   10 m budget was spent on the cold pull of the new engine image (9 m 42 s) — the job's
   timeout is now sized to the pull ([[press-recipe-versions]]'s Log has the timeline);
-  `update-press --dry-run` resolves and prints every recipe's target or "current" without
-  downloading anything (dry never prefetches) — run it as root on msa2 IN the unit's working
-  directory, `cd /var/lib/manamesh-update/repo`, because dry mode takes the shell's directory
-  for its work tree, and a red at any point pages `manamesh-update` as a real run's would: two
-  false reds from a dry run started in `/root` on 2026-10-11 ([[press-dry-run-pages]]); the hold branch was fired once for real on
+  `update-press --dry-run` resolved and printed every recipe's target or "current" without
+  downloading anything (dry never prefetched). **That command is no longer on msa2:** it left
+  with the old press's units on 2026-11-15, and what an update would move is part 1's to say
+  once it decides the pins ([[press-download-and-build]]). The program's file can still be
+  started by hand out of a checkout, and must not be: dry mode takes the shell's directory
+  for its work tree, and a red at any point pages `manamesh-update` as a real run's would — two
+  false reds from a dry run started in `/root` on 2026-10-11 ([[press-dry-run-pages]], dropped
+  with the command and not fixed); the hold branch was fired once for real on
   2026-09-03 with a bogus tag (the task's Log). **First press receipt 2026-09-03 15:47Z**: seven moves
   landed in one run (the sidecar, nginx, glibc postgres' digest, both redis, the sandbox,
   foundryvtt), two current, none held — 44 minutes end to end; [[press-recipe-versions]]'s
