@@ -22,6 +22,8 @@
   job-file's archive in the same commit. "No internet" stops being a line in the prompts.
 - Amended: 2026-11-14 — the agent links an entity once and the worker links every other mention
   of the names the note's links use (below, "code links every mention").
+- Amended: 2026-11-15 — the DM's analysis waits for its session's notes and is named for the
+  session (below, "the analysis is named for its session").
 
 ## Context
 
@@ -291,3 +293,36 @@ with the name the prose uses (`[[PlayerCharacter/Krakkan Tukktun|Krakkan]]`) —
 opens. Every link it writes, and every folder link the note had, carries its text, so a page reads
 the same under Quartz v4 and v5. The older session notes of both campaigns are linked once by the
 same code (Daniel, 2026-11-14: *"lets backfill"*).
+
+## Amendment 2026-11-15 — the analysis is named for its session (dm-analysis-filenames)
+
+Since 2026-06-26 an analysis was filed under its recording's code
+(`2026-11-13_nvyeFfsVrvus_dm-analysis.md`), after three recordings of one day wrote one
+date-named file — and the DM site titled each page with that name. Daniel's scheme (2026-11-14)
+is the date, what the file is, the session's title from the players' notes and the code:
+`2026-11-13_dm-analysis_Wyrmageddon_the_Unsquished_nvyeFfsVrvus.md` and its `table-dynamics` twin.
+The notes and the analysis ran side by side, so the title did not exist yet when the analysis ran.
+
+**The scanner holds an analysis until its session's notes have landed.** The `dm_analysis` profile
+names, per campaign, the profile whose repository queues that campaign's notes (`notes_from`); an
+analysis job-file is not enqueued while the session's notes job-file is still in that repository's
+`pending/`, read from a clone fetched after the analysis job-file was seen. A hold creates no job, so
+it is never a failed attempt and never pages: the recording lane's row reads only `failed/` and
+`given-up/`, and the wall does not read the DM vault's queue. It is bounded — a day from the
+analysis job-file's landing (Daniel: *"D4 24h is ok."*) — and the notes' landing pokes the scan,
+so a held analysis starts within seconds of them. Released, the job carries the title of the one
+session note whose frontmatter holds its `recording_id`: the note's filename past
+`Session_<date>_`, made a plain name. Notes that failed, a missing note, two of them, a note without
+a title, or a day gone by let the analysis run untitled, as `<date>_<kind>_<code>.md`. Two other
+shapes were considered: the briefing's fail-soft defer, whose waits count as failures and escalate
+after three; and the notes job enqueueing the analysis, where a failed notes job would drop the
+analysis silently.
+
+**The worker names, titles and replaces.** The handler names the pair, writes the `title:` line
+the site shows — `2026-11-13 · DM analysis · Wyrmageddon the Unsquished`, the date first because the
+site's explorer sorts pages by title (Daniel, 2026-11-15: *"DC a"*) — drops a title heading of the
+agent's own, and deletes every other file of the recording in the analysis dir in the same commit,
+so a recording keeps one pair. A run that did not write both documents fails its job: the files it
+would replace never go with nothing in their place. The cost is time: an analysis lands after its
+notes instead of beside them. The older pairs were renamed and titled by hand in the DM vault
+(Daniel: *"D5 yes"*). `app/obsidianai/src/worker/recording_scan.py`, `handlers/recording.py`.

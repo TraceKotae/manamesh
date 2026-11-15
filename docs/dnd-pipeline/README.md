@@ -46,8 +46,13 @@ composite-system case, `docs/README.md` "The estate graph").
    Avernus in the DM's mode, the pirates in the player's — writes two private
    documents into `avernus-dm-vault`'s `vault/session-analysis/`; in the DM's mode it
    first reads the session's plan and the vault's running notes, and says so when
-   there is no plan. Each lands in one commit with its job-file archived (ADR-0038;
-   `app/obsidianai/README.md`).
+   there is no plan. The analysis starts once its session's notes have landed — the
+   scanner holds it while the notes' job-file is still queued, at most a day — and is
+   named for the session: `<date>_<kind>_<Title>_<code>.md`, the title the players'
+   session note carries, its page on the DM site titled
+   `2026-11-13 · DM analysis · Wyrmageddon the Unsquished`; past the day, or with no
+   titled note, it runs untitled. Each lands in one commit with its job-file archived
+   (ADR-0038; `app/obsidianai/README.md`).
 6. **Publish** *(files)* — the `vault/**` push fires `ci/recording-publish.yml`:
    the job runs on the store-built `quartz-builder:ci` image (`app/quartz-builder`,
    Quartz v4 + its `node_modules` baked in, docker-loaded onto msa2 by

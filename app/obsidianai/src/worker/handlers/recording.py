@@ -9,7 +9,9 @@ task-block / entity-index toggle):
   - **recording_analysis** (Stage 2b) — in the DM's private avernus-dm-vault:
     write the DM/player session analysis + table dynamics (reads, in the DM's
     mode, the session's plan and the vault's running notes, and prior analyses
-    for deltas; touches nothing but vault/session-analysis/).
+    for deltas; touches nothing but vault/session-analysis/). The pair is named
+    for its session and titled by the worker, and the recording's other files
+    there go in the same commit ([[dm-analysis-filenames]]).
 
 Both prompts take the one player roster, `prompts/_rosters.md`, in at assembly
 (`{player_rosters}`), so a new player is one edit.
@@ -103,6 +105,18 @@ ROSTERS_PLACEHOLDER = "{player_rosters}"
 PLANS_DIR = "vault/plans"
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
+# The analysis pair is named for its session (Daniel, 2026-11-14, D3): the date, what the file is,
+# the session's title from the players' notes — handed in by the scanner as `session_title`
+# (recording_scan.py), absent when the notes gave none — and the recording's code:
+# `2026-11-13_dm-analysis_Wyrmageddon_the_Unsquished_nvyeFfsVrvus.md` and its table-dynamics twin.
+# Each page is titled `2026-11-13 · DM analysis · Wyrmageddon the Unsquished` — the date first, as
+# in the name, because the DM site's explorer sorts pages by title (Daniel, 2026-11-15: "DC a").
+ANALYSIS_DIR = "vault/session-analysis"
+_PLAIN = re.compile(r"[A-Za-z0-9_-]+")          # a recording id, an analysis dir
+_TITLE = re.compile(r"[\w-]{1,80}")             # recording_scan.py makes a note's title this plain
+_MODE_LABELS = {"dm": "DM analysis", "player": "Player analysis"}
+DYNAMICS_LABEL = "Table dynamics"
+
 # The notes agent links an entity once, where the note first names it; the worker links the rest of
 # the session note's mentions before it lands (mention_links.py, [[session-notes-link-every-mention]]).
 SESSIONS_DIR = "vault/Sessions"
@@ -143,7 +157,8 @@ def handle_recording_analysis(
     (or player-side) session analysis + table dynamics into the DM's PRIVATE
     avernus-dm-vault. The agent reads the transcript, in `dm` mode the session's
     plan and the vault's running notes, and recent prior analyses (for deltas),
-    and writes the two date-stable docs under vault/session-analysis/."""
+    and writes the two docs the task names under vault/session-analysis/; the
+    worker titles them and removes the recording's other files (`_name_analysis`)."""
     return _run_recording_job(
         job, api_client, config, profile,
         prompt_file="recording_analysis.md",
@@ -267,10 +282,15 @@ def _run_recording_job(
     run = _job_in_box(job, profile, prompt_text, extra=extra,
                       label=f"recording agent for session {session}",
                       shown=shown)
-    linked = _link_session_note(run, payload["recording_id"]) if commit_kind == "notes" else {}
+    writes: dict[str, tuple[bytes, bool]] = {}
+    deletes: list[str] = []
+    if commit_kind == "notes":
+        writes = _link_session_note(run, payload["recording_id"])
+    elif commit_kind == "analysis":
+        writes, deletes = _name_analysis(run, payload)
     push = _land_job(profile, run.base, run.taken, job_file,
                      f"{commit_kind}: session {session} (agentic, ADR-0038)",
-                     force_paths=FORCE_STAGE_ROOTS, writes=linked)
+                     force_paths=FORCE_STAGE_ROOTS, writes=writes, deletes=deletes)
     if not push.success:
         raise RuntimeError(push.message)
     logger.info("Recording_%s for session %s committed from its box (%d file(s) changed)",
@@ -441,11 +461,12 @@ def _build_analysis_task_block(payload: dict, plan: str | None = None) -> str:
     """The per-session analysis task (Stage 2b). Carries the mode (dm|player), the
     analysis dir and, in `dm` mode, the session's plan or that there is none; the
     agent reads the transcript at the mount path, the prep, and prior analyses, then
-    writes the two date-stable docs under vault/session-analysis/."""
+    writes the two docs at the paths `_analysis_files` names for the session."""
     adir = payload["analysis_dir"]
     date = payload["date"]
     rid = payload["recording_id"]
     mode = payload["analysis_mode"]
+    analysis, dynamics = _analysis_files(payload)
     if mode != "dm":
         plan_line = ""
     elif plan:
@@ -453,8 +474,6 @@ def _build_analysis_task_block(payload: dict, plan: str | None = None) -> str:
     else:
         plan_line = (f"- plan: none — the vault holds no `{PLANS_DIR}/session-{date}.md`; "
                      "say so where you judge what was prepared\n")
-    # Filenames carry the recording_id so multiple recordings on ONE date don't
-    # overwrite each other's analysis (the prior date-only scheme collided).
     return (
         "Analyze this recorded session for the DM's private analysis vault.\n\n"
         f"- campaign: {payload['campaign']}\n"
@@ -462,16 +481,100 @@ def _build_analysis_task_block(payload: dict, plan: str | None = None) -> str:
         f"- date: {date}\n"
         f"- recording_id: {rid}\n"
         f"- mode: {mode}\n"
-        f"- analysis dir: vault/session-analysis/{adir}/\n"
+        f"- analysis dir: {ANALYSIS_DIR}/{adir}/\n"
         f"{plan_line}\n"
         f"The transcript is at `{payload['transcript_path']}` — read it in full "
         "first. Then read what your instructions send you to — "
         + ("the prep, and " if mode == "dm" else "")
         + "the recent prior analyses in that dir for deltas — and "
-        "write the two documents per your instructions:\n"
-        f"- vault/session-analysis/{adir}/{date}_{rid}_{mode}-analysis.md\n"
-        f"- vault/session-analysis/{adir}/{date}_{rid}_table-dynamics.md"
+        "write the two documents per your instructions, at exactly these paths:\n"
+        f"- {analysis}\n"
+        f"- {dynamics}"
     )
+
+
+def _analysis_files(payload: dict) -> tuple[str, str]:
+    """The two files a recording's analysis is, under its analysis dir: `<date>_<mode>-analysis_
+    <Title>_<code>.md` and `<date>_table-dynamics_<Title>_<code>.md`, `_<Title>` left out when the
+    job carries no `session_title`. Every part becomes a path, so one that is not plain refuses the
+    job before a box is spent."""
+    date, rid, mode, adir = (str(payload.get(k, "")) for k in
+                             ("date", "recording_id", "analysis_mode", "analysis_dir"))
+    if not (_ISO_DATE.fullmatch(date) and _PLAIN.fullmatch(rid) and _PLAIN.fullmatch(adir)
+            and mode in _MODE_LABELS):
+        raise RuntimeError(f"the analysis job's date {date!r}, recording_id {rid!r}, mode {mode!r} or "
+                           f"dir {adir!r} is not plain — refusing to name its files")
+    title = payload.get("session_title")
+    if title is not None and not (isinstance(title, str) and _TITLE.fullmatch(title)):
+        raise RuntimeError(f"the analysis job's session_title {title!r} is not a plain name — "
+                           "refusing to name its files")
+    mid = f"_{title}" if title else ""
+    base = f"{ANALYSIS_DIR}/{adir}/{date}"
+    return f"{base}_{mode}-analysis{mid}_{rid}.md", f"{base}_table-dynamics{mid}_{rid}.md"
+
+
+def _page_title(payload: dict, label: str) -> str:
+    """An analysis page's title: `2026-11-13 · DM analysis · Wyrmageddon the Unsquished` — the
+    date and the label alone when the job carries no session title."""
+    parts = [str(payload["date"]), label]
+    if payload.get("session_title"):
+        parts.append(str(payload["session_title"]).replace("_", " "))
+    return " · ".join(parts)
+
+
+def _titled(data: bytes, title: str) -> bytes:
+    """An analysis as it lands: a `title:` line at its top — the DM site titles a page that has none
+    by its file's name — and no title heading of the agent's own, which would show as a second
+    title (Daniel, 2026-11-15: "DA a"). Frontmatter the agent wrote keeps its other lines."""
+    text = data.decode("utf-8")
+    front: list[str] = []
+    if text.startswith("---\n"):
+        end = text.find("\n---\n", 3)
+        if end != -1:
+            front = [ln for ln in text[4:end].split("\n") if ln and not ln.startswith("title:")]
+            text = text[end + 5:]
+    body = text.lstrip("\n")
+    if body.startswith("# "):
+        body = body.split("\n", 1)[1].lstrip("\n") if "\n" in body else ""
+    head = "\n".join(["---", f"title: {json.dumps(title, ensure_ascii=False)}", *front, "---"])
+    return f"{head}\n\n{body}".encode("utf-8")
+
+
+def _of_recording(path: str, adir: str, rid: str) -> bool:
+    """`path` is a file of recording `rid` in the analysis dir `adir`: named the way the analyses
+    were since 2026-06-26 (`<date>_<code>_<kind>.md`) or are now (`<date>_<kind>[_<Title>]_<code>.md`)."""
+    name = path[len(adir):] if path.startswith(adir) else ""
+    code = re.escape(rid)
+    return bool(name) and re.fullmatch(rf"\d{{4}}-\d{{2}}-\d{{2}}_(?:{code}_[^/]+|[^/]+_{code})\.md",
+                                       name) is not None
+
+
+def _name_analysis(run: "_BoxRun", payload: dict) -> tuple[dict[str, tuple[bytes, bool]], list[str]]:
+    """The run's two documents as they land, each titled (`_titled`), and every other file of the
+    recording its copy held in the analysis dir, to delete in the same commit — the code-named pair
+    of before, an untitled pair the notes' title now replaces — so a recording keeps one pair. A run
+    that did not write both documents, or wrote another file of the recording, fails the job by name:
+    the files it would replace must never go with nothing in their place."""
+    files = _analysis_files(payload)
+    adir = files[0].rsplit("/", 1)[0] + "/"
+    rid = payload["recording_id"]
+    missing = [p for p in files if p not in run.taken.writes]
+    if missing:
+        raise RuntimeError(f"the analysis run did not write {', '.join(missing)} — nothing of it lands")
+    stray = sorted(p for p in run.taken.writes if p not in files and _of_recording(p, adir, rid))
+    if stray:
+        raise RuntimeError(f"the analysis run wrote {', '.join(stray)} besides the two files it was "
+                           "named — nothing of it lands")
+    labels = (_MODE_LABELS[payload["analysis_mode"]], DYNAMICS_LABEL)
+    writes = {}
+    for path, label in zip(files, labels):
+        data, executable = run.taken.writes[path]
+        writes[path] = (_titled(data, _page_title(payload, label)), executable)
+    deletes = sorted(p for p in run.sent.digests
+                     if p not in files and p not in run.taken.deletes and _of_recording(p, adir, rid))
+    if deletes:
+        logger.info("The analysis of %s replaces %s", rid, ", ".join(deletes))
+    return writes, deletes
 
 
 def _build_meeting_task_block(payload: dict) -> str:
@@ -620,13 +723,15 @@ def _land_job(
     *,
     force_paths: tuple[str, ...],
     writes: dict[str, tuple[bytes, bool]] | None = None,
+    deletes: list[str] | None = None,
 ):
     """A headless job's work onto main, whole or not at all (git_ops.land_run): what its box handed
-    back, `writes` — the handler's own (the briefing's next job-file, a quiet day's section) — and
-    the job-file moved pending -> done in the same commit, so a job that lands is never re-enqueued
-    and one that does not stays pending. `force_paths` land under an ignore-all .gitignore, as
-    commit_and_push force-stages them. A job-file that is not the queue's own is refused: its
-    bytes would be committed. Returns the push's result."""
+    back, `writes` and `deletes` — the handler's own (the briefing's next job-file, a quiet day's
+    section, an analysis' titled pair and the files it replaces) — and the job-file moved pending ->
+    done in the same commit, so a job that lands is never re-enqueued and one that does not stays
+    pending. `force_paths` land under an ignore-all .gitignore, as commit_and_push force-stages
+    them. A job-file that is not the queue's own is refused: its bytes would be committed. Returns
+    the push's result."""
     parts = job_file.split("/")
     if len(parts) != 3 or parts[:2] != ["recording-jobs", "pending"] or parts[2] in ("", ".", ".."):
         raise RuntimeError(f"the job file {job_file!r} is not one of recording-jobs/pending/")
@@ -635,7 +740,8 @@ def _land_job(
         archived = fh.read()
     landing = {**taken.writes, **(writes or {})}
     landing[os.path.join("recording-jobs", "done", os.path.basename(job_file))] = (archived, False)
-    push, _refused = land_run(vault_path, base, landing, [*taken.deletes, job_file], message,
+    gone = [*taken.deletes, *(p for p in (deletes or []) if p not in taken.deletes), job_file]
+    push, _refused = land_run(vault_path, base, landing, gone, message,
                               token_env=profile.git_token_env or TOKEN_ENV,
                               force_paths=force_paths, whole=True)
     return push

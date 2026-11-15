@@ -133,6 +133,40 @@ class TestLoadFromYaml:
         with pytest.raises(ValueError, match=r"\['dnd'\] name no box_paths"):
             load_profiles(f)
 
+    _LANES = """
+        - id: avernus
+          display_name: Avernus
+          git_url: "https://gitlab.manamesh.org/campaigns/descent-into-avernus.git"
+          worker_vault_path: /data/vaults/avernus/work
+          index_path: /data/vaults/avernus/index
+          system_prompt_file: recording_notes.md
+          scan_recording_jobs: {scan}
+          box_paths: [vault]
+        - id: dm_analysis
+          display_name: DM Analysis
+          git_url: "https://gitlab.manamesh.org/campaigns/avernus-dm-vault.git"
+          worker_vault_path: /data/vaults/dm-analysis/work
+          index_path: /data/vaults/dm-analysis/index
+          system_prompt_file: recording_analysis.md
+          scan_recording_jobs: {holder}
+          notes_from: {{avernus: {source}}}
+          box_paths: [vault/session-analysis]
+    """
+
+    def test_notes_from_names_where_a_campaigns_notes_are_queued(self, tmp_path):
+        f = self._write(tmp_path, self._LANES.format(scan="true", holder="true", source="avernus"))
+        assert load_profiles(f)[1].notes_from == {"avernus": "avernus"}
+
+    @pytest.mark.parametrize("scan, holder, source, match", [
+        ("false", "true", "avernus", r"notes_from names no profile the scanner polls \(avernus: avernus\)"),
+        ("true", "true", "pirates", r"\(avernus: pirates\)"),
+        ("true", "false", "avernus", "names notes_from but the scanner does not poll it"),
+    ])
+    def test_notes_from_refuses_what_the_scanner_cannot_read(self, tmp_path, scan, holder, source, match):
+        f = self._write(tmp_path, self._LANES.format(scan=scan, holder=holder, source=source))
+        with pytest.raises(ValueError, match=match):
+            load_profiles(f)
+
     def test_rejects_duplicate_id(self, tmp_path):
         f = self._write(tmp_path, """
             - id: daily

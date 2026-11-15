@@ -172,6 +172,11 @@ class VaultProfile(BaseModel):
       for the chat vaults.
     - scan_recording_jobs: True if the worker's recording scanner polls this
       repo's recording-jobs/pending/ queue (the ADR-0038 git-as-queue trigger).
+    - notes_from: campaign -> the id of the scanned profile whose repository holds that
+      campaign's notes. The scanner holds an analysis job-file of this profile while its
+      session's notes job-file is still in that repository's queue, at most a day, then hands
+      the job the title of the session note carrying its recording_id (worker/recording_scan.py;
+      ADR-0038's amendment of 2026-11-15, [[dm-analysis-filenames]]). Only dm_analysis sets it.
     - construction_tree: a note, relative to the agent's cwd, that the worker draws
       whole before every run, from the case folders and the forks' and cases' frontmatter
       (worker/vault/tree.py), and never commits: silverbullet-sync commits the page, and
@@ -231,6 +236,8 @@ class VaultProfile(BaseModel):
     # recording-jobs/pending/ queue (the git-as-queue trigger, ADR-0038) and
     # enqueues recording_notes / recording_analysis jobs.
     scan_recording_jobs: bool = False
+    # Where each campaign's notes are queued, so its analysis waits for them (docstring above).
+    notes_from: dict[str, str] = Field(default_factory=dict)
     # The vault inside the repo (docstring above): the agent's cwd relative to
     # worker_vault_path. "" = the clone root (the headless recording lanes, whose
     # handlers spell vault/ themselves).
@@ -492,6 +499,18 @@ def _load_from_yaml(path: Path) -> list[VaultProfile]:
             f"profiles {unboxed} name no box_paths: every agent run happens in the agent's box "
             "(ADR-0095), and the worker's container runs none"
         )
+    # A held analysis is read against another profile's scan clone (worker/recording_scan.py): the
+    # holding profile is one the scanner polls, and each campaign names one it polls too — refused
+    # here, where a name that resolves nowhere would otherwise be met as a scan error every cycle.
+    scanned = {p.id for p in profiles if p.scan_recording_jobs}
+    for p in profiles:
+        if p.notes_from and not p.scan_recording_jobs:
+            raise ValueError(f"profile {p.id!r} names notes_from but the scanner does not poll it")
+        unknown = sorted(f"{c}: {pid}" for c, pid in p.notes_from.items() if pid not in scanned)
+        if unknown:
+            raise ValueError(
+                f"profile {p.id!r}: notes_from names no profile the scanner polls ({', '.join(unknown)})"
+            )
     if not profiles:
         raise ValueError(
             f"vault profiles YAML at {path} is empty — at least one profile required"

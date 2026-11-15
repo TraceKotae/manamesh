@@ -198,7 +198,7 @@ def test_loop_scans_on_a_poke_and_on_the_grid(monkeypatch):
     scans = []
     monkeypatch.setattr(recording_scan, "_STARTUP_DELAY", 0)
     monkeypatch.setattr(recording_scan, "_scan_profile",
-                        lambda client, config, profile: scans.append(profile.id))
+                        lambda client, config, profile, *rest: scans.append(profile.id))
     monkeypatch.setattr(recording_scan, "_seconds_to_next_grid", lambda interval: 0.05)
 
     shutdown = threading.Event()
@@ -233,7 +233,7 @@ def test_loop_without_a_poke_url_sleeps_on_the_grid_only(monkeypatch):
     scans = []
     monkeypatch.setattr(recording_scan, "_STARTUP_DELAY", 0)
     monkeypatch.setattr(recording_scan, "_scan_profile",
-                        lambda client, config, profile: scans.append(profile.id))
+                        lambda client, config, profile, *rest: scans.append(profile.id))
     monkeypatch.setattr(recording_scan, "_seconds_to_next_grid", lambda interval: 0.01)
     monkeypatch.setattr(recording_scan, "PokeSubscription",
                         lambda *a, **k: pytest.fail("no subscription without a URL"))

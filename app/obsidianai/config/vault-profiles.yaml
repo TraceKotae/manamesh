@@ -231,8 +231,10 @@
 # Stage 2b (ADR-0038): the DM's PRIVATE analysis vault (avernus-dm-vault),
 # HEADLESS. The CI land+enqueue drops recording-jobs/pending/<s>__analysis.json
 # here (avernus -> dm mode, pirates -> player mode); this profile's scanner
-# consumes it and the recording_analysis handler writes
-# vault/session-analysis/<dir>/<date>_{dm,player}-analysis.md + _table-dynamics.md,
+# holds it until the session's notes have landed (`notes_from`, below) and the
+# recording_analysis handler writes the pair named for the session,
+# vault/session-analysis/<dir>/<date>_{dm,player}-analysis_<Title>_<code>.md + its
+# _table-dynamics_ twin, titled by the worker ([[dm-analysis-filenames]]),
 # direct-pushed to main (push: Maintainers — loosened from "No one" for ADR-0038;
 # obsidianai-bot is a campaigns Maintainer, so the DEFAULT token writes it). A
 # main + vault/** push fires the repo's OWN publish CI -> vault.manamesh.org/
@@ -251,6 +253,12 @@
   taxonomy: dnd
   matrix_presence: false
   scan_recording_jobs: true
+  # Each campaign's analysis waits for its session's notes, queued in that campaign's content
+  # repo — the profile that scans it — at most a day, then takes the session note's title for its
+  # name (worker/recording_scan.py; ADR-0038's amendment of 2026-11-15).
+  notes_from:
+    avernus: avernus
+    pirates: pirates
   read_only_mounts:
     # Both campaigns' transcript homes, mounted READ-ONLY at _recordings_<campaign>
     # (audio sparse-excluded). The analysis job's transcript_path names the right

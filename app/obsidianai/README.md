@@ -222,6 +222,20 @@ link it writes — and every link with a folder the note had — carries its tex
 same under Quartz v4 and v5. A pass that fails lands the note as the agent wrote it, and the journal
 says so (`Could not link the mentions of …`); a good one logs `Linked <note>: N mention(s) linked`.
 
+**The DM's analysis waits for its session's notes and is named for the session** (since 2026-11-15,
+[[dm-analysis-filenames]], ADR-0038's amendment of that day). The scanner holds an analysis job-file
+while the session's notes job-file is still in the content repo's `pending/` — `notes_from` on the
+`dm_analysis` profile names, per campaign, the profile that scans that repo — at most a day from the
+analysis job-file's landing. A hold creates no job, so it is never a failed attempt and never pages;
+the journal logs `holding <file> — its notes are still pending …` each scan, and the notes' landing
+pokes the scan that releases it. Released, the job carries the title of the one session note holding
+its `recording_id` (the note's filename past `Session_<date>_`), and the journal says `titled …` or
+why it runs `untitled`. The handler names the pair `<date>_<kind>_<Title>_<code>.md`
+(`<date>_<kind>_<code>.md` untitled), writes the `title:` line the DM site shows
+(`2026-11-13 · DM analysis · Wyrmageddon the Unsquished`), drops a title heading of the agent's own
+and deletes every other file of the recording in its analysis dir in the same commit. A run that did
+not write both files, or wrote another file of the recording, fails its job, and nothing of it lands.
+
 **A chat room's read-only mounts go into its box** (since 2026-10-25, [[obsidianai-box-readonly-mounts]]):
 daily's `_infra`, infra's `_config` and dnd's `_player` — the second repository a room reads beside its
 notes — reach every box of that room read-only, at the path its prompt names, so moving those rooms

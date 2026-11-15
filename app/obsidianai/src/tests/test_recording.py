@@ -105,13 +105,13 @@ def _config():
     )
 
 
-def _box(monkeypatch, ran=None, text="wrote the note"):
+def _box(monkeypatch, ran=None, text="wrote the note", taken=None, sent=None):
     """The job's run in its box (handlers/recording.py `_job_in_box`) as a stand-in: the prompt it
-    was handed goes into `ran`, and it hands back nothing to take."""
+    was handed goes into `ran`, and it hands back `taken` (nothing, by default) of the copy `sent`."""
     def run(job, profile, prompt_text, **k):
         if ran is not None:
             ran.update(prompt=prompt_text, label=k.get("label"), shown=k.get("shown"))
-        return recording._BoxRun(Taken(), "base", Sent(), text)
+        return recording._BoxRun(taken or Taken(), "base", sent or Sent(), text)
     monkeypatch.setattr(recording, "_job_in_box", run)
 
 
@@ -253,14 +253,63 @@ def _analysis_payload(**overrides):
     return base
 
 
+ADIR = "vault/session-analysis/descent-into-avernus/"
+
+
+def _analysis_run(payload, **files):
+    """What an analysis run hands back: the two documents the task named, as the agent wrote them,
+    plus `files` ({path: text}) — or only `files`, when `files` names `only=True`."""
+    only = files.pop("only", False)
+    analysis, dynamics = recording._analysis_files(payload)
+    writes = {} if only else {analysis: (b"# DM Analysis - a heading of its own\n\n## Session Arc\n", False),
+                              dynamics: (b"### Session Profile\n- **Date**: 2026-03-29\n", False)}
+    writes.update({p: (t.encode(), False) for p, t in files.items()})
+    return Taken(writes=writes)
+
+
 def test_analysis_task_block_carries_mode_dir_and_exact_paths():
     block = recording._build_analysis_task_block(_analysis_payload())
     assert "mode: dm" in block
     assert "_recordings_avernus/transcripts/2026-03-29_lChSYKIUxyBz/transcript.txt" in block
-    # the two EXACT paths the agent must produce — filenames carry the recording_id
-    # so same-date recordings don't collide (lChSYKIUxyBz in the names)
-    assert "vault/session-analysis/descent-into-avernus/2026-03-29_lChSYKIUxyBz_dm-analysis.md" in block
-    assert "vault/session-analysis/descent-into-avernus/2026-03-29_lChSYKIUxyBz_table-dynamics.md" in block
+    # the two EXACT paths the agent must produce: the date, what the file is, the recording's code —
+    # untitled, since this job carries no session title
+    assert f"- {ADIR}2026-03-29_dm-analysis_lChSYKIUxyBz.md\n" in block
+    assert block.endswith(f"- {ADIR}2026-03-29_table-dynamics_lChSYKIUxyBz.md")
+
+
+def test_analysis_is_named_for_its_session():
+    # Daniel's scheme (2026-11-14, D3): date, kind, the notes' title, the recording's code
+    titled = _analysis_payload(session_title="The_Stealthy_Hand")
+    assert recording._analysis_files(titled) == (
+        f"{ADIR}2026-03-29_dm-analysis_The_Stealthy_Hand_lChSYKIUxyBz.md",
+        f"{ADIR}2026-03-29_table-dynamics_The_Stealthy_Hand_lChSYKIUxyBz.md")
+    assert f"- {ADIR}2026-03-29_dm-analysis_The_Stealthy_Hand_lChSYKIUxyBz.md" in \
+        recording._build_analysis_task_block(titled)
+    player = _analysis_payload(analysis_mode="player", analysis_dir="pirate-campaign",
+                               session_title="The_Sirens_Broken_Encore")
+    assert recording._analysis_files(player)[0] == \
+        "vault/session-analysis/pirate-campaign/2026-03-29_player-analysis_The_Sirens_Broken_Encore_lChSYKIUxyBz.md"
+    # the page titles: the date first, as in the name (Daniel, 2026-11-15: "DC a")
+    assert recording._page_title(titled, "DM analysis") == "2026-03-29 · DM analysis · The Stealthy Hand"
+    assert recording._page_title(_analysis_payload(), "Table dynamics") == "2026-03-29 · Table dynamics"
+
+
+@pytest.mark.parametrize("bad", [
+    {"session_title": "../../world-state"}, {"session_title": "a/b"}, {"session_title": ""},
+    {"session_title": "x" * 81}, {"session_title": 7}, {"recording_id": "../x"},
+    {"analysis_dir": "../plans"}, {"analysis_mode": "gm"}, {"date": "2026-3-29"},
+])
+def test_analysis_refuses_a_name_part_that_is_not_plain(bad):
+    with pytest.raises(RuntimeError, match="not (a )?plain"):
+        recording._analysis_files(_analysis_payload(**bad))
+
+
+def test_titled_writes_the_title_line_and_drops_the_agents_heading():
+    out = recording._titled(b"# DM Analysis \xe2\x80\x94 Descent\n\n## Arc\ntext\n", "2026-03-29 · DM analysis")
+    assert out.decode() == '---\ntitle: "2026-03-29 · DM analysis"\n---\n\n## Arc\ntext\n'
+    # frontmatter the agent wrote keeps its other lines; a heading below level 1 is a section, kept
+    out = recording._titled(b"---\ntitle: old\ntags: [x]\n---\n## Table Dynamics\n", "T \"q\"")
+    assert out.decode() == '---\ntitle: "T \\"q\\""\ntags: [x]\n---\n\n## Table Dynamics\n'
 
 
 def test_analysis_happy_path_skips_index_and_commits_analysis_message(tmp_path, monkeypatch):
@@ -277,7 +326,7 @@ def test_analysis_happy_path_skips_index_and_commits_analysis_message(tmp_path, 
     monkeypatch.setattr(recording, "check_remote", lambda *a, **k: True)
     monkeypatch.setattr(recording, "_sync_recording_vault", lambda *a, **k: None)
     ran = {}
-    _box(monkeypatch, ran, "wrote analysis")
+    _box(monkeypatch, ran, "wrote analysis", taken=_analysis_run(payload))
     landed = _landing(monkeypatch)
     # build_index=False for analysis: the entity-index builder must NOT be called
     monkeypatch.setattr(recording, "build_entity_index_from_vault",
@@ -290,10 +339,81 @@ def test_analysis_happy_path_skips_index_and_commits_analysis_message(tmp_path, 
     assert landed["message"].startswith("analysis: session")   # commit_kind drives the message
     assert "mode: dm" in ran["prompt"]                         # the analysis task block was assembled
     assert landed["deletes"] == [payload["job_file"]]          # archived pending -> done
-    assert list(landed["writes"]) == ["recording-jobs/done/2026-03-29_lChSYKIUxyBz__analysis.json"]
+    assert sorted(landed["writes"]) == [
+        "recording-jobs/done/2026-03-29_lChSYKIUxyBz__analysis.json",
+        f"{ADIR}2026-03-29_dm-analysis_lChSYKIUxyBz.md",
+        f"{ADIR}2026-03-29_table-dynamics_lChSYKIUxyBz.md"]
     # no plan in the vault: the task says so, and the box is held to the transcript alone
     assert "- plan: none — the vault holds no `vault/plans/session-2026-03-29.md`" in ran["prompt"]
     assert ran["shown"] == (payload["transcript_path"],)
+
+
+def _analysis_job(tmp_path, monkeypatch, payload, taken, sent=None):
+    """An analysis job through the handler, its run handing back `taken` of the copy `sent`: what it
+    would land, or the RuntimeError it fails with."""
+    prof = _analysis_profile(tmp_path)
+    work = tmp_path / "work"
+    work.mkdir(exist_ok=True)
+    _seed_job_file(work, payload)
+    monkeypatch.setattr(recording, "check_remote", lambda *a, **k: True)
+    monkeypatch.setattr(recording, "_sync_recording_vault", lambda *a, **k: None)
+    _box(monkeypatch, None, "wrote analysis", taken=taken, sent=sent)
+    landed = _landing(monkeypatch)
+    recording.handle_recording_analysis(
+        {"id": "jt", "type": "recording_analysis", "payload": payload}, object(), _config(), prof)
+    return landed
+
+
+def test_analysis_lands_titled_and_replaces_the_recordings_other_files(tmp_path, monkeypatch):
+    payload = _analysis_payload(session_title="The_Stealthy_Hand")
+    held = [f"{ADIR}2026-03-29_lChSYKIUxyBz_dm-analysis.md",                  # the code-named pair
+            f"{ADIR}2026-03-29_lChSYKIUxyBz_table-dynamics.md",
+            f"{ADIR}2026-03-29_dm-analysis_lChSYKIUxyBz.md",                   # an untitled one
+            f"{ADIR}2026-03-29_sIuKJ1lttxtR_dm-analysis.md",                   # another recording's
+            f"{ADIR}2026-03-29_dm-analysis_A_Portrait_of_Holly_0uDH0pkPsrhd.md",
+            f"{ADIR}2026-03-29_dm-analysis.md",                                # the date-only one
+            "vault/session-analysis/pirate-campaign/2026-03-29_lChSYKIUxyBz_player-analysis.md",
+            "vault/plans/session-2026-03-29.md"]
+    landed = _analysis_job(tmp_path, monkeypatch, payload, _analysis_run(payload),
+                           Sent(digests={p: "d" for p in held}))
+    analysis = f"{ADIR}2026-03-29_dm-analysis_The_Stealthy_Hand_lChSYKIUxyBz.md"
+    dynamics = f"{ADIR}2026-03-29_table-dynamics_The_Stealthy_Hand_lChSYKIUxyBz.md"
+    assert landed["writes"][analysis][0].decode() == (
+        '---\ntitle: "2026-03-29 · DM analysis · The Stealthy Hand"\n---\n\n## Session Arc\n')
+    assert landed["writes"][dynamics][0].decode().startswith(
+        '---\ntitle: "2026-03-29 · Table dynamics · The Stealthy Hand"\n---\n\n### Session Profile\n')
+    # one recording, one pair: this recording's other files in its dir go in the same commit, and
+    # nothing of another recording's, nor of another dir
+    assert landed["deletes"] == sorted(held[:3]) + [payload["job_file"]]
+
+
+def test_analysis_run_that_did_not_write_both_documents_lands_nothing(tmp_path, monkeypatch):
+    payload = _analysis_payload(session_title="The_Stealthy_Hand")
+    analysis = recording._analysis_files(payload)[0]
+    with pytest.raises(RuntimeError, match="did not write .*table-dynamics_The_Stealthy_Hand"):
+        _analysis_job(tmp_path, monkeypatch, payload, _analysis_run(payload, only=True, **{analysis: "x"}),
+                      Sent(digests={f"{ADIR}2026-03-29_lChSYKIUxyBz_dm-analysis.md": "d"}))
+
+
+def test_analysis_run_that_wrote_another_file_of_the_recording_lands_nothing(tmp_path, monkeypatch):
+    payload = _analysis_payload(session_title="The_Stealthy_Hand")
+    old = f"{ADIR}2026-03-29_lChSYKIUxyBz_dm-analysis.md"
+    with pytest.raises(RuntimeError, match="wrote .*_lChSYKIUxyBz_dm-analysis.md besides"):
+        _analysis_job(tmp_path, monkeypatch, payload, _analysis_run(payload, **{old: "kept it"}),
+                      Sent(digests={old: "d"}))
+
+
+def test_analysis_with_a_bad_title_refuses_before_a_box_is_spent(tmp_path, monkeypatch):
+    payload = _analysis_payload(session_title="../../plans/x")
+    prof = _analysis_profile(tmp_path)
+    (tmp_path / "work").mkdir()
+    _seed_job_file(tmp_path / "work", payload)
+    monkeypatch.setattr(recording, "check_remote", lambda *a, **k: True)
+    monkeypatch.setattr(recording, "_sync_recording_vault", lambda *a, **k: None)
+    monkeypatch.setattr(recording, "_job_in_box", lambda *a, **k: pytest.fail("no box for a bad name"))
+    with pytest.raises(RuntimeError, match="session_title .* not a plain name"):
+        recording.handle_recording_analysis(
+            {"id": "jb", "type": "recording_analysis", "payload": payload}, object(), _config(), prof)
 
 
 # --- the analysis reads the prep (dnd-pipeline-improvements #1) -----------------
@@ -317,7 +437,7 @@ def test_analysis_run_names_the_plan_and_the_box_must_be_shown_it(tmp_path, monk
     monkeypatch.setattr(recording, "check_remote", lambda *a, **k: True)
     monkeypatch.setattr(recording, "_sync_recording_vault", lambda *a, **k: None)
     ran = {}
-    _box(monkeypatch, ran, "wrote analysis")
+    _box(monkeypatch, ran, "wrote analysis", taken=_analysis_run(payload))
     _landing(monkeypatch)
 
     out = recording.handle_recording_analysis(
@@ -503,6 +623,130 @@ def test_scan_escalates_and_notifies(tmp_path, monkeypatch):
     assert len(client.notifications) == 1 and "failed" in client.notifications[0]
 
 
+# --- an analysis waits for its session's notes (dm-analysis-filenames) ----------
+
+SESSION = "2026-03-29_lChSYKIUxyBz"
+
+
+def _held_layout(tmp_path, monkeypatch, *, notes_pending, landed_ago=60, note=None, fetch_fails=False):
+    """The dm_analysis scan clone with one analysis job-file pending, the avernus clone beside it —
+    its notes job-file pending or not, `note` ({filename: text}) in its sessions folder — and the two
+    profiles as the scanner holds them. Returns (client, cfg, dm profile, by_id, fetched paths)."""
+    scan_root = tmp_path / "scan"
+    dm_pend = scan_root / "dm_analysis" / "recording-jobs" / "pending"
+    dm_pend.mkdir(parents=True)
+    (dm_pend / f"{SESSION}__analysis.json").write_text(json.dumps(_analysis_payload()))
+    av = scan_root / "avernus"
+    (av / "recording-jobs" / "pending").mkdir(parents=True)
+    if notes_pending:
+        (av / "recording-jobs" / "pending" / f"{SESSION}__notes.json").write_text("{}")
+    (av / "vault" / "Sessions").mkdir(parents=True)
+    for name, text in (note or {}).items():
+        (av / "vault" / "Sessions" / name).write_text(text)
+    fetched = []
+
+    def fetch(path, url, **k):
+        if fetch_fails and path.endswith("avernus"):
+            raise RuntimeError("git fetch failed: GitLab is not responding")
+        fetched.append(path)
+    monkeypatch.setattr(recording_scan, "ensure_scan_clone", fetch)
+    monkeypatch.setattr(recording_scan, "file_landed_at",
+                        lambda *a, **k: int(recording_scan.time.time()) - landed_ago)
+    dm = _analysis_profile(tmp_path).model_copy(update={"notes_from": {"avernus": "avernus"}})
+    by_id = {"dm_analysis": dm, "avernus": _profile(tmp_path)}
+    cfg = types.SimpleNamespace(recording_scan_root=str(scan_root))
+    return _FakeClient({}), cfg, dm, by_id, fetched
+
+
+def _note(rid, body="# The Stealthy Hand\n"):
+    return f"---\nrecording_id: {rid}\ndate: 2026-03-29\n---\n{body}"
+
+
+def test_scan_holds_an_analysis_while_its_notes_are_pending(tmp_path, monkeypatch):
+    client, cfg, dm, by_id, fetched = _held_layout(tmp_path, monkeypatch, notes_pending=True)
+    recording_scan._scan_profile(client, cfg, dm, by_id)
+    assert client.enqueued == []                        # held: no job, so no attempt is counted
+    # the notes repo was read afresh, after the analysis job-file was seen
+    assert fetched == [str(tmp_path / "scan" / "dm_analysis"), str(tmp_path / "scan" / "avernus")]
+
+
+def test_scan_releases_an_analysis_titled_once_its_notes_have_landed(tmp_path, monkeypatch):
+    client, cfg, dm, by_id, _ = _held_layout(
+        tmp_path, monkeypatch, notes_pending=False,
+        note={"Session_2026-03-29_The_Stealthy_Hand.md": _note("lChSYKIUxyBz"),
+              "Session_2026-03-29_A_Portrait_of_Holly.md": _note("0uDH0pkPsrhd"),
+              "Session_2026-03-29.md": _note("sIuKJ1lttxtR")})
+    recording_scan._scan_profile(client, cfg, dm, by_id)
+    [(vid, jtype, payload)] = client.enqueued
+    assert (vid, jtype) == ("dm_analysis", "recording_analysis")
+    assert payload["session_title"] == "The_Stealthy_Hand"
+
+
+def test_scan_releases_an_analysis_untitled_after_a_day(tmp_path, monkeypatch):
+    client, cfg, dm, by_id, _ = _held_layout(
+        tmp_path, monkeypatch, notes_pending=True, landed_ago=recording_scan.NOTES_WAIT_S + 5,
+        note={"Session_2026-03-29_The_Stealthy_Hand.md": _note("lChSYKIUxyBz")})
+    recording_scan._scan_profile(client, cfg, dm, by_id)
+    [(_, _, payload)] = client.enqueued
+    assert "session_title" not in payload               # D4: past 24 h it runs untitled
+
+
+@pytest.mark.parametrize("note, why", [
+    ({}, "no session note carries"),
+    ({"Session_2026-03-29.md": _note("lChSYKIUxyBz")}, "has no title"),
+    ({"Session_2026-03-29_A.md": _note("lChSYKIUxyBz"), "Session_2026-03-29_B.md": _note("lChSYKIUxyBz")},
+     "2 session notes carry"),
+    ({"Session_2026-03-29_The_Stealthy_Hand.md": "# no frontmatter\nrecording_id: lChSYKIUxyBz\n"},
+     "no session note carries"),
+])
+def test_scan_releases_an_analysis_untitled_when_the_notes_give_no_one_title(tmp_path, monkeypatch, caplog,
+                                                                             note, why):
+    client, cfg, dm, by_id, _ = _held_layout(tmp_path, monkeypatch, notes_pending=False, note=note)
+    with caplog.at_level("INFO", logger="recording_scan"):
+        recording_scan._scan_profile(client, cfg, dm, by_id)
+    [(_, _, payload)] = client.enqueued
+    assert "session_title" not in payload
+    assert why in caplog.text and "untitled" in caplog.text
+
+
+def test_scan_gives_no_verdict_on_notes_it_could_not_read(tmp_path, monkeypatch):
+    # inside the day: the profile's scan fails, so the loop retries in a minute
+    client, cfg, dm, by_id, _ = _held_layout(tmp_path, monkeypatch, notes_pending=False, fetch_fails=True)
+    with pytest.raises(RuntimeError, match="GitLab is not responding"):
+        recording_scan._scan_profile(client, cfg, dm, by_id)
+    assert client.enqueued == []
+    # past it, the wait is over: the analysis runs untitled
+    client, cfg, dm, by_id, _ = _held_layout(tmp_path / "late", monkeypatch, notes_pending=True,
+                                             fetch_fails=True, landed_ago=recording_scan.NOTES_WAIT_S)
+    recording_scan._scan_profile(client, cfg, dm, by_id)
+    [(_, _, payload)] = client.enqueued
+    assert "session_title" not in payload
+
+
+def test_scan_holds_nothing_else(tmp_path, monkeypatch):
+    # the notes' own queue, and a campaign the profile names no notes for, are never held
+    client, cfg, dm, by_id, _ = _held_layout(tmp_path, monkeypatch, notes_pending=True)
+    recording_scan._scan_profile(client, cfg, by_id["avernus"], by_id)
+    assert [p["job_file"] for _, _, p in client.enqueued] == [f"recording-jobs/pending/{SESSION}__notes.json"]
+    client = _FakeClient({})
+    recording_scan._scan_profile(client, cfg, dm.model_copy(update={"notes_from": {"pirates": "avernus"}}), by_id)
+    [(_, _, payload)] = client.enqueued
+    assert "session_title" not in payload
+
+
+@pytest.mark.parametrize("filename, title", [
+    ("Session_2026-11-13_Wyrmageddon_the_Unsquished.md", "Wyrmageddon_the_Unsquished"),
+    ("Session_2026-11-13_The_Serpent's_Feather.md", "The_Serpents_Feather"),
+    ("Session_2026-11-13_Größe  und Glück.md", "Größe_und_Glück"),
+    ("Session_2026-11-13_" + "A" * 90 + ".md", "A" * 80),
+])
+def test_session_title_is_made_a_plain_name(tmp_path, filename, title):
+    (tmp_path / "vault" / "Sessions").mkdir(parents=True)
+    (tmp_path / "vault" / "Sessions" / filename).write_text(_note("nvyeFfsVrvus"))
+    assert recording_scan._session_title(str(tmp_path), "nvyeFfsVrvus") == (title, "")
+    assert recording._analysis_files(_analysis_payload(session_title=title))    # the handler takes it
+
+
 class _FakeShutdown:
     """A shutdown Event whose wait() records the requested delay and sets itself
     after `break_after` calls, so recording_scan_loop runs a bounded number of
@@ -531,7 +775,7 @@ def test_scan_loop_survives_a_failing_cycle_and_retries_fast(tmp_path, monkeypat
     prof = _profile(tmp_path)   # scan_recording_jobs=True
     scanned = []
 
-    def boom(client, config, profile):
+    def boom(client, config, profile, *rest):
         scanned.append(profile.id)
         raise RuntimeError("git fetch failed: remote: GitLab is not responding")
 

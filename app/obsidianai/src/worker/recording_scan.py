@@ -24,10 +24,19 @@ scanner scans on arrival. The grid tick stays as the reconciler, the message is
 never read (a poke carries zero capability — modules/deploy-poke.nix), and the
 subscription writes its own state to a file msa2 reads host-side, because a
 fallback that always works is exactly what hides a dead fast path.
+
+Since 2026-11-15 ([[dm-analysis-filenames]], ADR-0038 amendment) a profile that
+names `notes_from` has its analysis job-files HELD while the session's notes
+job-file is still in the notes repo's pending/ — at most NOTES_WAIT_S from the
+analysis job-file's landing — and then hands the job the title of the session
+note carrying its recording_id, so the analysis is named for its session. A hold
+creates no job: never a failed attempt, never a page; the journal says `holding`.
+The notes landing pokes the scan, so a held analysis starts within seconds of it.
 """
 import json
 import logging
 import os
+import re
 import threading
 import time
 
@@ -42,6 +51,20 @@ logger = logging.getLogger(__name__)
 
 PENDING_DIR = os.path.join("recording-jobs", "pending")
 FAILED_DIR = os.path.join("recording-jobs", "failed")
+
+# An analysis waits for its session's notes at most this long from its own job-file's landing
+# (Daniel, 2026-11-14: "D4 24h is ok"), then runs without their title.
+NOTES_WAIT_S = 24 * 3600
+ANALYSIS_SUFFIX = "__analysis.json"
+NOTES_SUFFIX = "__notes.json"
+# Where the notes job writes a session note, and the name it gives one (prompts/recording_notes.md):
+# `Session_<date>_<Title_With_Underscores>.md`, or `Session_<date>.md` from the old pipeline.
+SESSIONS_DIR = os.path.join("vault", "Sessions")
+_NOTE_TITLE = re.compile(r"^Session_\d{4}-\d{2}-\d{2}_(.+)\.md$")
+# The frontmatter line the notes job writes, read as handlers/recording.py's `_RECORDING_ID` reads it.
+_NOTE_RID = re.compile(r"""^recording_id:[ \t]*["']?([^"'\s]+)""", re.M)
+# A title becomes part of a filename (handlers/recording.py refuses one that is not this plain).
+TITLE_MAX = 80
 
 # job-file suffix (the part after '__', before .json) -> job type.
 _JOB_TYPE_BY_SUFFIX = {
@@ -104,6 +127,7 @@ def recording_scan_loop(
         config.recording_scan_interval, [p.id for p in scan_profiles],
         poke_url or "off",
     )
+    by_id = {p.id: p for p in profiles}     # a held analysis reads its notes repo's clone
     shutdown.wait(_STARTUP_DELAY)
     while not shutdown.is_set():
         failed = 0
@@ -112,7 +136,7 @@ def recording_scan_loop(
                 if shutdown.is_set():
                     break
                 try:
-                    _scan_profile(client, config, profile)
+                    _scan_profile(client, config, profile, by_id)
                 except Exception:
                     failed += 1
                     logger.exception(
@@ -273,9 +297,12 @@ class PokeSubscription:
 
 
 def _scan_profile(
-    client: Bee1Client, config: Settings, profile: VaultProfile
+    client: Bee1Client, config: Settings, profile: VaultProfile,
+    profiles: dict[str, VaultProfile] | None = None,
 ) -> None:
-    """Refresh the profile's scan clone and enqueue each pending job-file."""
+    """Refresh the profile's scan clone and enqueue each pending job-file — an analysis of a
+    profile that names `notes_from` only once its session's notes have landed (module doc);
+    `profiles` (by id) are where those notes are read."""
     token_env = profile.git_token_env or TOKEN_ENV
     scan_path = os.path.join(config.recording_scan_root, profile.id)
     ensure_scan_clone(scan_path, profile.git_url, token_env=token_env)
@@ -305,6 +332,12 @@ def _scan_profile(
         landed = file_landed_at(scan_path, payload["job_file"])
         if landed:
             payload["landed_at"] = landed
+        if job_type == "recording_analysis" and profile.notes_from:
+            hold, title = _notes_for_analysis(config, profile, profiles or {}, name, payload, landed)
+            if hold:
+                continue
+            if title:
+                payload["session_title"] = title
         resp = client.create_recording_job(profile.id, job_type, payload)
         status = resp.get("status")
         if status == "created":
@@ -317,6 +350,97 @@ def _scan_profile(
                 resp.get("failed_attempts", 0),
             )
         # exists / error: nothing to do this cycle
+
+
+def _notes_for_analysis(
+    config: Settings,
+    profile: VaultProfile,
+    profiles: dict[str, VaultProfile],
+    name: str,
+    payload: dict,
+    landed: int | None,
+    now: float | None = None,
+) -> tuple[bool, str | None]:
+    """(hold, title) for the analysis job-file `name`: hold while its session's notes job-file is
+    still pending in the campaign's notes repo — that repo's scan clone fetched afresh here, so a
+    notes job-file pushed before this analysis is always seen — and never past NOTES_WAIT_S from
+    the analysis' landing, nor when that landing is unknown. Released, the title is that of the one
+    session note carrying the job's recording_id; None when the notes failed, wrote no such note,
+    wrote several, or one with no title — the analysis then runs untitled, and the journal says why."""
+    now = time.time() if now is None else now
+    source_id = profile.notes_from.get(str(payload.get("campaign", "")))
+    if source_id is None:
+        logger.info("scan: %s — campaign %r names no notes to wait for; untitled",
+                    name, payload.get("campaign"))
+        return False, None
+    source = profiles.get(source_id)
+    if source is None:
+        raise RuntimeError(f"notes_from names profile {source_id!r}, which the scanner was not given")
+    expired = landed is None or now - landed >= NOTES_WAIT_S
+    source_path = os.path.join(config.recording_scan_root, source.id)
+    try:
+        ensure_scan_clone(source_path, source.git_url, token_env=source.git_token_env or TOKEN_ENV)
+    except Exception as exc:
+        if not expired:
+            raise   # the profile's scan fails and retries in a minute: no verdict on an unread queue
+        logger.warning("scan: %s — could not read %s's notes (%s) and its wait is over; untitled",
+                       name, source.id, str(exc)[:200])
+        return False, None
+    session = name[:-len(ANALYSIS_SUFFIX)]
+    if os.path.isfile(os.path.join(source_path, PENDING_DIR, session + NOTES_SUFFIX)):
+        if not expired:
+            logger.info("scan: holding %s — its notes are still pending in %s (until %s at most)",
+                        name, source.id, time.strftime("%Y-%m-%d %H:%MZ",
+                                                       time.gmtime(landed + NOTES_WAIT_S)))
+            return True, None
+        logger.warning("scan: %s — its notes are still pending in %s and its wait is over "
+                       "(landed %s); untitled", name, source.id,
+                       "at an unknown time" if landed is None else
+                       time.strftime("%Y-%m-%d %H:%MZ", time.gmtime(landed)))
+        return False, None
+    title, why = _session_title(source_path, str(payload.get("recording_id", "")))
+    if title:
+        logger.info("scan: %s — its notes have landed in %s; titled %r", name, source.id, title)
+    else:
+        logger.info("scan: %s — its notes are not pending in %s, and %s; untitled",
+                    name, source.id, why)
+    return False, title
+
+
+def _session_title(clone: str, recording_id: str) -> tuple[str | None, str]:
+    """The title of the one session note in `clone` whose frontmatter carries `recording_id`: its
+    filename past `Session_<date>_`, made a plain name — spaces to underscores, any other character
+    that is neither a letter, a digit, `_` nor `-` dropped (`The_Serpent's_Feather` ->
+    `The_Serpents_Feather`), at most TITLE_MAX long. (None, why) when there is no such title."""
+    folder = os.path.join(clone, SESSIONS_DIR)
+    try:
+        names = sorted(n for n in os.listdir(folder) if n.endswith(".md"))
+    except OSError as exc:
+        return None, f"its sessions folder could not be read ({type(exc).__name__})"
+    hits, unread = [], []
+    for note in names:
+        try:
+            with open(os.path.join(folder, note), encoding="utf-8") as fh:
+                text = fh.read(8192)
+        except (OSError, UnicodeDecodeError):
+            unread.append(note)
+            continue
+        head = text.split("\n---", 1)[0] if text.startswith("---") else ""
+        rid = _NOTE_RID.search(head)
+        if rid and rid.group(1) == recording_id:
+            hits.append(note)
+    if len(hits) != 1:
+        # a note that could not be read is unread, never "no such note"
+        return None, (f"{len(hits)} session notes carry recording_id {recording_id}: {hits}" if hits else
+                      f"no readable session note carries recording_id {recording_id} "
+                      f"({len(unread)} could not be read: {unread[:3]})" if unread else
+                      f"no session note carries recording_id {recording_id}")
+    m = _NOTE_TITLE.match(hits[0])
+    if not m:
+        return None, f"its session note {hits[0]} has no title"
+    title = re.sub(r"_{2,}", "_", re.sub(r"[^\w-]", "", re.sub(r"\s+", "_", m.group(1))))
+    title = title[:TITLE_MAX].strip("_-")
+    return (title, "") if title else (None, f"its session note {hits[0]} has no usable title")
 
 
 def _job_type_for_file(name: str) -> str | None:
