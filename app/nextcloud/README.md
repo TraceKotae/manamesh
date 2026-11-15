@@ -208,9 +208,17 @@ rule that ages the briefings out after 30 days is the one such writer today — 
 by the backstop, within a quarter hour. **YTPTube's scratch, `Media/.ytptube-tmp`, is never walked**
 (`skipDirs`): what lies there is half-written. Nextcloud 35 has no setting that hides a folder
 (`excluded_directories` is gone, and `forbidden_filenames` makes the Local storage throw on the name
-rather than skip it), so what it indexed there before 2026-11-15 stays; a desktop client drops it from
-its disk by leaving `Media/.ytptube-tmp` out of its selective sync. Daniel's own client leaves
-`recordings/` out, so Recordings rings for the web UI's sake only — it is cheap.
+rather than skip it), and a client that lists the folder still makes Nextcloud re-check it one level
+deep: when a walk scans Media's root, the folder's ETag moves with it, and Daniel's client listed it
+straight after the first walk on 2026-11-15 — so a download in progress there could reach a synced
+disk that way. A desktop client is clear of it by leaving `Media/.ytptube-tmp` out of its selective
+sync. Daniel's own client leaves `recordings/` out, so Recordings rings for the web UI's sake only —
+it is cheap.
+
+**A file shares the client's queue.** The client fetches what one poll found one file at a time, so a
+small file waits behind whatever else that poll found: on 2026-11-15 a 42-byte test file in
+`Media/Movies` was in the index a second after it was written and on the client's list 39 s later,
+and then waited behind a pipeline's 700 MB of edgewalk binaries.
 
 **Watching it:** the Gatus row **`nextcloud-ring`** judges every storage's ring at once and names the
 one that is not well: `<storage>-failed-<N>m-<Nextcloud's words>` (telling Nextcloud has failed for
@@ -220,25 +228,34 @@ sees every file. Each ring's record is `/var/lib/nextcloud-ring/<storage>/state.
 journal holds a failed scan's whole answer (`journalctl -u nextcloud-ring-<storage>`), and
 `systemctl start nextcloud-ring-<storage>` runs a walk by hand.
 
-**Drilling the row red** — it pages, so pick the moment. Make one ring fail by the unit's own account
-with a runtime drop-in, which the next boot forgets, and set a timer that takes it back by itself
-should the session die. Recordings is the ring to drill: no client syncs it, and the web UI sees its
-files regardless.
+**A walk that fails ends cleanly.** A failure the walk can name — a scan Nextcloud refuses, a folder
+it cannot read — goes into its record with exit 0, and the ring's row judges it after the grace a
+backstop needs. A failed unit would also red `hosts_msa2`'s failed-units count on its next push, an
+alarm about the alarm: the 2026-11-15 drill, made with a failing `ExecStartPre`, reddened the host row
+three minutes in and paged twice. Only a run that cannot say how it ended — killed, crashed, timed
+out — fails its unit.
+
+**Drilling the row red** — it pages, so pick the moment. Make one ring's walk fail its own way with a
+runtime drop-in, which the next boot forgets, and set a timer that takes it back by itself should
+the session die. Recordings is the ring to drill: no client syncs it, and the web UI sees its files
+regardless.
 
 ```sh
 # on msa2, as root
 systemd-run --on-active=45min --unit=nextcloud-ring-drill-undo sh -c \
   'rm -rf /run/systemd/system/nextcloud-ring-recordings.service.d; systemctl daemon-reload; systemctl start nextcloud-ring-recordings'
 mkdir -p /run/systemd/system/nextcloud-ring-recordings.service.d
-printf '[Service]\nExecStartPre=/run/current-system/sw/bin/false\n' \
+printf '[Service]\nExecStart=\nExecStart=/run/current-system/sw/bin/sh -c "echo failed 0 drill > /var/lib/nextcloud-ring/recordings/outcome"\n' \
   > /run/systemd/system/nextcloud-ring-recordings.service.d/drill.conf
 systemctl daemon-reload && systemctl start nextcloud-ring-recordings
 ```
 
-The record says `failed unit-exit-code-exited-1` at once; the row stays green for the 20 minutes a
-backstop gets to clear it, then the reporter's next push reds it as
-`recordings-failed-<N>m-unit-exit-code-exited-1`, and email and ntfy carry the description. Undo early
-with `systemctl start nextcloud-ring-drill-undo.service; systemctl stop nextcloud-ring-drill-undo.timer`;
+The record says `failed drill` at once, the unit stays clean and so does `hosts_msa2`; the row stays
+green for the 20 minutes a backstop gets to clear it, then the reporter's next push reds it as
+`recordings-failed-<N>m-drill`, and email and ntfy carry the description. Measured on 2026-11-15 (with
+a failing `ExecStartPre`, which also failed the unit): started 18:17:22Z, the row red at 18:39:39Z,
+22 minutes, and ntfy carried the page with its description in the same second. Undo early with
+`systemctl start nextcloud-ring-drill-undo.service; systemctl stop nextcloud-ring-drill-undo.timer`;
 the record says `ok`, and the row is green again on the next push.
 
 **Renaming a storage, or moving it to another user, means changing its `ncPath` in the module** — the

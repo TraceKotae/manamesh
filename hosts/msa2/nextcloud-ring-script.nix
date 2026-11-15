@@ -24,7 +24,12 @@ in
     set -uo pipefail
     PATH=${bin}
     rm -f ${dir}/outcome
-    # How the run ended, for `record`: RESULT FOLDERS-SCANNED DETAIL.
+    # How the run ended, for `record`: RESULT FOLDERS-SCANNED DETAIL. A failure the walk can name is
+    # said here and ends the run with exit 0, never a failed unit: the ring's own row judges it, with the
+    # grace a backstop needs, while a failed unit reds hosts_msa2's failed-units count on its next push —
+    # an alarm about the alarm (omada-reporter.nix). Measured in the 2026-11-15 drill: the host row red
+    # three minutes in, the ring's row after its twenty. Only a run that could not say how it ended —
+    # killed, crashed, timed out — fails the unit, by systemd's own account.
     say() { printf '%s %s %s\n' "$1" "$2" "$3" > ${dir}/outcome; }
 
     # A root on the tank sits behind a mesh-gated automount: nas away is a deferral, never a hang.
@@ -48,7 +53,7 @@ in
       if [ -s ${dir}/find.err ]; then
         cat ${dir}/find.err >&2
         say failed "$scanned" "$(head -n 1 ${dir}/find.err)"
-        exit 1
+        exit 0   # said: the ring's row judges it (say, above)
       fi
       if [ "''${#dirs[@]}" -gt 0 ] && [ -z "$ready" ]; then
         # Pod down: the next ring or the backstop tries again (the nextcloud-previews posture).
@@ -70,7 +75,7 @@ ${waitReady}
           cat ${dir}/scan.err >&2
           why=$({ printf '%s\n' "$res"; cat ${dir}/scan.err; } | grep -v -e '^\[' -e '^Starting scan' -e '^$' | head -n 1)
           say failed "$scanned" "''${why:-no-verdict}"
-          exit 1
+          exit 0   # said: the ring's row judges it (say, above)
         fi
         scanned=$((scanned + 1))
       done

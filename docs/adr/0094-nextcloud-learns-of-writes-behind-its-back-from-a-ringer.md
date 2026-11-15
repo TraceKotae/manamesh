@@ -124,3 +124,11 @@ agent's proposals):
 - **Recordings** rings when `recording-ingest` finishes, since every writer of that storage ends there.
   Daniel's desktop client does not sync it; on ringing it anyway, Daniel: *"lets ring anyways - its
   cheap"*.
+
+**A walk that fails ends its unit cleanly.** The live drill of 2026-11-15 found decision 5's bound not
+holding: the walk exited 1 on the failures it records, the failed unit reddened `hosts_msa2`'s
+failed-units count three minutes in, and that row pages on its first red push — long before the ring's
+own row could weigh the failure. A failure the walk can name now ends the run with exit 0 and reaches
+the ring's row through its record alone, the convention every estate alarm unit keeps
+(`hosts/msa2/omada-reporter.nix`: "an alarm about the alarm"). A run that cannot say how it ended —
+killed, crashed, timed out — still fails its unit.

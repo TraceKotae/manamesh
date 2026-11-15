@@ -102,6 +102,7 @@ pkgs.runCommand "nextcloud-ring-tests" { nativeBuildInputs = [ pkgs.jq pkgs.pyth
   runv() {
     rm -f "$STUB_DIR/scanned" "$STUB_DIR/touched"
     if "$1" 2>"$STUB_DIR/stderr"; then r=success s=0; else s=$?; r=exit-code; fi
+    walk_exit=$s
     SERVICE_RESULT=$r EXIT_CODE=exited EXIT_STATUS=$s ${ring.record}
   }
   run() { runv ${ring.walk}; }
@@ -201,6 +202,7 @@ pkgs.runCommand "nextcloud-ring-tests" { nativeBuildInputs = [ pkgs.jq pkgs.pyth
   is "a refused scan: failed" "$(field result)" failed
   is "a refused scan: its own words" "$(field detail)" "Path not found: ${nc}/work"
   is "a refused scan: pending since this run" "$(field pending_since)" "$(field at)"
+  is "a refused scan: the unit ends cleanly, so hosts_msa2's failed-units count stays out of it" "$walk_exit" 0
   is "a refused scan: one failure waits for the backstop" "$(lane 0)" green
   is "a refused scan: twenty minutes on, the lane reds it" "$(lane 1500)" imagegen-failed-25m-Path-not-found-daniel-files-Imagegen-work
   run
@@ -217,6 +219,7 @@ pkgs.runCommand "nextcloud-ring-tests" { nativeBuildInputs = [ pkgs.jq pkgs.pyth
     chmod 755 "$RING_ROOT/work/locked"
     is "an unreadable folder: failed" "$(field result)" failed
     is "an unreadable folder: find says so" "$(field detail | cut -c1-5)" "find:"
+    is "an unreadable folder: the unit ends cleanly" "$walk_exit" 0
     run
   fi
 
