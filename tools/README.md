@@ -46,7 +46,8 @@ change on top of main where that needs no looking at, draws the task board, wait
 turn, pushes, opens the merge request, follows its gate, waits for the estate to be in sync,
 merges, follows main's gate and the `deploy` fast-forward, and waits for the boxes. It
 replaces the watcher every session used to write by hand. It prints one verdict and nothing
-else, so run it in the background and read the line it ends on.
+else, so run it in the background and read the line it ends on. It lands the repo it is run
+in: manamesh, or estate-lib (below).
 
 - **Run:** `tools/merge-watch.sh land <branch> --title "…" [--description FILE]
   [--message FILE]`. `--message` is the squash commit's message: a branch of one commit
@@ -74,8 +75,11 @@ else, so run it in the background and read the line it ends on.
   beside it, `merge-watch.turn` is one line — who holds the turn here and where it is: `cat`
   it for a glance. `mr` takes a turn, since it starts a gate; `watch` takes none. A gate
   rehearsal (`update-guide.md`) holds every landing behind it for the whole of its gate.
+  Each repo takes turns within itself (Daniel): estate-lib's landings wait for estate-lib's
+  and manamesh's for manamesh's, since across the two no gate is thrown away; estate-lib's
+  lock and label are `merge-watch.estate-lib.turn.lock` and `merge-watch.estate-lib.turn`.
 - **Answers:** the last line on stdout is the verdict and the exit code is its class —
-  `LANDED` or `GREEN` 0, `RED` 1, `REFUSED` 2, `HELD` 3, `STALLED` 4, `STAGED` 5,
+  `LANDED`, `GREEN` or estate-lib's `MERGED` 0, `RED` 1, `REFUSED` 2, `HELD` 3, `STALLED` 4, `STAGED` 5,
   `UNFINISHED` 6 — and every line says whether the merge happened, which of your commits the
   pushed one was made from when it is not your branch's own, and, once, how long it waited
   for its turn and behind whom ("waited 14 min for the turn, behind !1597"). Evidence, when
@@ -102,6 +106,18 @@ else, so run it in the background and read the line it ends on.
   upgrade that words those log lines differently would look like: every landing awaiting
   all three, slower and never wrong. Before any merge it waits for all three to be in sync
   (`estate-sync.sh`), whatever the change: one change lands at a time.
+- **estate-lib:** run in a clone of `architecture/estate-lib` with this tool from a manamesh
+  checkout — `/path/to/manamesh/tools/merge-watch.sh land <branch> --title "…"` — it lands
+  estate-lib's merge requests the same way: the move onto main, the turn, the gate, the squash
+  under the commit's own message ([[merge-watch-estate-lib]]). No box reads estate-lib's main,
+  so it draws no board, waits for no estate and no quiet hours, follows no `deploy` and no
+  boxes, and refuses `--all` and `--anyway`. After the merge it follows estate-lib's main gate,
+  then waits up to 10 minutes for the copy on msa2's GitLab, which nixci and forgebee read, to
+  carry the commit (`STALLED` when it does not), and ends on `MERGED`, never `LANDED`: no box
+  runs the change until its repo's pin moves (`nix flake update estate-lib`, in that repo's own
+  merge request — manamesh's lands through this tool). The line names what each repo of the
+  forge's `architecture` group pins — `carries it`, or how many commits behind — and says that
+  repos off the forge are not read: msa2's GitLab answers no read without a login.
 - **Starts no `nix`,** on either admin station — an evaluation freezes nixsurfer — so it
   runs bare on both. What a landing needs evaluated, the gate has evaluated. The boxes'
   quiet hours it reads as text, the two defaults in
@@ -120,7 +136,8 @@ else, so run it in the background and read the line it ends on.
   that fails the forge's lint, a merge past a red pipeline, a push to `deploy`.
 - **Reads:** the forge through `glab api` and `git ls-remote origin` — `flake-check`'s
   log of two pipelines among it — estate-lib at the rev `flake.lock` pins, with `git fetch`,
-  for the tasks tool; the hub's `/api/host`, the `deploy_<box>` rows through
+  for the tasks tool; for an estate-lib landing, its copy with `git ls-remote` and each
+  group repo's `flake.lock` through `glab api`; the hub's `/api/host`, the `deploy_<box>` rows through
   `status.manamesh.org`, and the forge's poke delivery log when a box is late.
 - **Cannot see:** whether the change works — `applied` is the box's word that it switched
   and passed its health check, nothing more. Whether two changes that share no file still
@@ -131,9 +148,9 @@ else, so run it in the background and read the line it ends on.
   forge gate's own, which is the only one it lints. The box repos, which it refuses. For the
   turn: a run on the other station, or under another `$XDG_RUNTIME_DIR`, in the seconds
   between its read of the forge and its gate showing there — two such runs can both start; a
-  session whose branch predates the turn, which runs the tool its own checkout holds; and
-  estate-lib's merge requests. The press and a hand merge take no turn: it waits for them,
-  never they for it.
+  session whose branch predates the turn, which runs the tool its own checkout holds; and the
+  other repo's merge requests, since each repo's turn is its own. The press and a hand merge
+  take no turn: it waits for them, never they for it.
 - **Runs in the gate:** the flake check `merge-watch-selftest` runs its `--self-test` —
   every ending fired once against a stand-in forge and hub
   ([`ci/merge-watch-fixture/`](../ci/merge-watch-fixture/run.sh)), two runs started together

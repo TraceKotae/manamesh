@@ -23,6 +23,10 @@
 #
 # The tasks tool a commit pins is no part of this forge: the tool fetches it with git, from the
 # repo the world's flake.lock names (run.sh, lib_make).
+#
+# In a world where the forge is estate-lib's (run.sh, libworld), group.json is the forge's list of
+# the group's repos, locks/<project, encoded> what each of them pins, and copy.git the copy on
+# msa2's GitLab, which a merge here pushes main to, as the forge's push mirror does.
 set -u
 W=${MW_WORLD:?the fixture runner sets it}
 G=(git -C "$W/origin.git")
@@ -70,6 +74,13 @@ flock 9 || { echo "glab stand-in: the world's lock cannot be taken" >&2 && exit 
 echo "$method $path" >>"$W/calls"
 if take forge-down; then dark; fi
 [ -z "$(knob forge-auth)" ] || fail 401 "401 Unauthorized"
+case $path in
+    groups/*/projects*) # the group's repos, which estate-lib's landing reads the pins of (run.sh, libworld)
+        [ -f "$W/group.json" ] || fail 404 "404 Group Not Found"
+        cat "$W/group.json"
+        exit 0
+        ;;
+esac
 rest=${path#projects/}
 case $rest in */*) r=/${rest#*/} ;; *) r="" ;; esac
 
@@ -382,6 +393,11 @@ case "$method $r" in
             s=$("${G[@]}" commit-tree "$head^{tree}" -p "$main" -m "$msg")
         fi
         [ "$how" = no-move ] || "${G[@]}" update-ref refs/heads/main "$s"
+        # estate-lib's copy on msa2's GitLab (run.sh, libworld): the forge's push mirror carries the
+        # merge, unless knobs/copy says it stays behind
+        if [ -d "$W/copy.git" ] && [ "$(knob copy)" != stale ]; then
+            "${G[@]}" push -q "$W/copy.git" refs/heads/main:refs/heads/main 2>/dev/null
+        fi
         merged_as "$iid" "$s"
         "${G[@]}" update-ref -d "refs/heads/$branch"
         if [ "$how" = on-top ]; then # another change lands right behind it, and its pipeline buries ours
@@ -478,6 +494,14 @@ case "$method $r" in
         sha=${r##*/}
         "${G[@]}" cat-file -e "$sha^{commit}" 2>/dev/null || fail 404 "404 Commit Not Found"
         jq -cn --arg id "$sha" --arg d "$("${G[@]}" show -s --format=%cI "$sha")" '{id: $id, committed_date: $d}'
+        ;;
+    "GET /repository/files/flake.lock/raw"*)
+        # what another repo of the group pins (run.sh, libworld): no file is a repo with no
+        # flake.lock, and one that says "dark" a read the forge does not answer
+        f=$W/locks/${rest%%/*}
+        [ -f "$f" ] || fail 404 "404 File Not Found"
+        [ "$(cat "$f")" != dark ] || dark
+        cat "$f"
         ;;
     "GET /hooks?"* | "GET /hooks")
         echo '[{"id":2,"push_events_branch_filter":null},{"id":1,"push_events_branch_filter":"deploy"}]'

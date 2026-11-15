@@ -38,7 +38,7 @@ export MW_NIX_CALLS=$T/nix-calls
 export GIT_AUTHOR_NAME=fixture GIT_AUTHOR_EMAIL=fixture@forge.test
 export GIT_COMMITTER_NAME=fixture GIT_COMMITTER_EMAIL=fixture@forge.test
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
-pass=0 fail=0 N=0 W="" RC=0 P="" C0=""
+pass=0 fail=0 N=0 W="" RC=0 P="" C0="" TOOL=tools/merge-watch.sh # the tool, as a run finds it from the clone it runs in
 ENVV=()
 NOWHERE=0000000000000000000000000000000000000001 # a full sha no repo here holds
 
@@ -59,7 +59,7 @@ LIB_REV=$(lib_make "$LIB" "$FIX/tasks") || { echo "merge-watch self-test: could 
 
 world() { # a fresh forge, a clone of it, and every box in sync on main's tip
     local s h
-    N=$((N + 1)) W=$T/w$N ENVV=()
+    N=$((N + 1)) W=$T/w$N ENVV=() TOOL=tools/merge-watch.sh
     mkdir -p "$W"/{bin,knobs,mrs,pipes,gatus,state,home,run} "$W"/hosts/{msa2,nas,kopia}
     for s in glab curl nix; do
         {
@@ -245,7 +245,7 @@ run_bg() { # run_bg <tag> <clone> <arguments…> — the tool in the background 
         setsid -w env PATH="$W/bin:$PATH" HOME="$W/home" MW_WORLD="$W" MW_STATE_DIR="$W/state" MW_ORIGIN_URL="$W/origin.git" \
             HUB_API=http://hub.test/api/host MW_GATUS=http://gatus.test/endpoints \
             MW_POLL_S=0 MW_CREATE_PAUSE_S=0 MW_CEILING_S=60 MW_HOUR_UTC=12 XDG_RUNTIME_DIR="$W/run" "${ENVV[@]}" \
-            timeout 300 bash tools/merge-watch.sh "$@" >"$W/out-$tag" 2>"$W/err-$tag"
+            timeout 300 bash "$TOOL" "$@" >"$W/out-$tag" 2>"$W/err-$tag"
         echo $? >"$W/rc-$tag"
     ) 2>"$W/bg-$tag" & # the shell's own word when a run is killed on purpose stays out of the report
     BG[$tag]=$!
@@ -279,7 +279,7 @@ run() { # run <arguments…> — the tool, in the world's clone, against the sta
         env PATH="$W/bin:$PATH" HOME="$W/home" MW_WORLD="$W" MW_STATE_DIR="$W/state" MW_ORIGIN_URL="$W/origin.git" \
             HUB_API=http://hub.test/api/host MW_GATUS=http://gatus.test/endpoints \
             MW_POLL_S=0 MW_CREATE_PAUSE_S=0 MW_CEILING_S=30 MW_HOUR_UTC=12 XDG_RUNTIME_DIR="$W/run" "${ENVV[@]}" \
-            timeout 300 bash tools/merge-watch.sh "$@"
+            timeout 300 bash "$TOOL" "$@"
     ) >"$W/out" 2>"$W/err"
     RC=$?
 }
@@ -1344,6 +1344,148 @@ ENVV=(MW_QUIET_LINE_S=1)
 run land feature --title t
 is "a wait with nothing new says so once in a while, and how long" "$(logs | grep -c '… still: the turn: behind !21 in its gate.*, for [0-9]* s$' | grep -c '^[1-9]')" 1
 check "  …and lands" 0 "LANDED: !7"
+
+# ---- estate-lib: its merge requests, landed the same way --------------------------------------
+# The code the repos share lands through this tool too, run in a clone of estate-lib with the
+# tool from a manamesh checkout (Daniel, [[merge-watch-estate-lib]]). No box reads estate-lib's
+# main, so it draws no board, waits for no estate, follows no deploy and no boxes, and ends on
+# MERGED once main's gate is green and the copy on msa2's GitLab carries the commit, naming what
+# each repo on the forge pins. Its landings take turns with each other, never with manamesh's.
+# Here origin.git is estate-lib's forge (main alone), copy.git the copy, group.json the forge's
+# list of the group's repos and locks/ what each of them pins.
+libworld() {
+    local s
+    N=$((N + 1)) W=$T/w$N
+    mkdir -p "$W"/{bin,knobs,mrs,pipes,state,home,run,locks} "$W/mm/tools"
+    for s in glab curl nix; do
+        {
+            printf '#!%s\n' "$BASH"
+            tail -n +2 "$FIX/$s"
+        } >"$W/bin/$s"
+        chmod +x "$W/bin/$s"
+    done
+    cp "$SRC/tools/merge-watch.sh" "$SRC/tools/estate-sync.sh" "$W/mm/tools/"
+    TOOL=$W/mm/tools/merge-watch.sh
+    git init -q --bare -b main "$W/origin.git"
+    git init -q --bare -b main "$W/copy.git"
+    git init -q -b main "$W/repo"
+    (
+        cd "$W/repo" || exit 1
+        echo 'Code the repos share.' >README.md
+        echo '{ pkgs }: pkgs.hello' >a.nix
+        git add -A && git commit -qm 'estate-lib' && git remote add origin "$W/origin.git" \
+            && git push -q origin main && git push -q "$W/copy.git" main
+    ) || { echo "merge-watch self-test: could not build estate-lib's world" && exit 2; }
+    C0=$(git -C "$W/repo" rev-parse HEAD)
+    mkdir -p "$W/pipes/99"
+    echo "$C0" >"$W/pipes/99/sha"
+    echo main >"$W/pipes/99/ref"
+    echo success >"$W/pipes/99/seq"
+    : >"$W/pipes/99/kind"
+    date +%s >"$W/pipes/99/created"
+    # the group: manamesh pins the commit main starts at, wallbee's lock does not answer, and a
+    # repo with no flake.lock imports nothing
+    jq -cn '["manamesh", "estate-lib", "wallbee", "nolock"] | map({path_with_namespace: "architecture/\(.)"})' >"$W/group.json"
+    jq -n --arg r "$C0" '{nodes: {"estate-lib": {locked: {type: "git", rev: $r}}}, version: 7}' >"$W/locks/architecture%2Fmanamesh"
+    echo dark >"$W/locks/architecture%2Fwallbee"
+    ENVV=(MW_ORIGIN_URL=https://forge.test/architecture/manamesh.git MW_LIB_ORIGIN_URL="$W/origin.git" MW_LIB_COPY_URL="$W/copy.git")
+}
+
+libworld
+change feature a.nix
+run land feature --title 'a.nix: one commit'
+is "estate-lib: no board drawn, no estate waited for, no box awaited" \
+    "$(logs | grep -cE 'board is drawn|estate is not in sync|awaited|deploy carries|quiet hours')" 0
+is "  …in a turn of its own: estate-lib's label, free again, and manamesh's never made" \
+    "$(cut -c1-10 "$W/run/merge-watch.estate-lib.turn" 2>/dev/null) $([ -e "$W/run/merge-watch.turn" ] && echo made || echo unmade)" "free since unmade"
+check "estate-lib: one commit lands, and the line says MERGED" 0 "MERGED: !7 as $P — merged " \
+    "its copy on msa2's GitLab carries it · no box runs it until its repo's pin moves: manamesh pins ${C0:0:8} (1 behind), wallbee unread; repos off this forge are not read"
+is "  …after main's gate went green" "$(tail -n 1 "$W/out" | grep -c "· main's gate green [0-9:]*Z · its copy")" 1
+is "  …the verdict the only line on stdout, nothing on stderr" "$(wc -l <"$W/out") $(wc -c <"$W/err")" "1 0"
+is "  …main and its copy at the pushed commit, after one merge call" \
+    "$(forge rev-parse main) $(git -C "$W/copy.git" rev-parse main) $(calls 'PUT .*/merge$')" "$P $P 1"
+run land feature
+check "estate-lib: land again after it merged — picked up, nothing sent twice" 0 "MERGED: !7 as $P"
+is "  …still one merge call" "$(calls 'PUT .*/merge$')" 1
+jq -n --arg r "$P" '{nodes: {"estate-lib": {locked: {type: "git", rev: $r}}}, version: 7}' >"$W/locks/architecture%2Fmanamesh"
+run watch "$P"
+is "estate-lib: watch takes no turn" "$(logs | grep -c 'the turn')" 0
+check "  …follows a merged commit, and a repo that pins it says so" 0 "MERGED: $P — " "manamesh carries it (pins ${P:0:8})"
+# What the pins say when they cannot say the commit: a pin on a commit main never carried, a repo
+# list the forge does not give, a group where nothing imports estate-lib — read by `watch` on the
+# commit above, which follows its landing again and asks the pins afresh.
+side=$(git -C "$W/repo" commit-tree "$C0^{tree}" -p "$C0" -m 'a commit main never carried')
+git -C "$W/repo" push -q origin "$side:refs/heads/side"
+jq -n --arg r "$side" '{nodes: {"estate-lib": {locked: {type: "git", rev: $r}}}, version: 7}' >"$W/locks/architecture%2Fmanamesh"
+run watch "$P"
+check "estate-lib: a pin on a commit main never carried is said so" 0 "MERGED: $P — " "manamesh pins ${side:0:8} (not on the way to it)"
+mv "$W/group.json" "$W/group.json.away"
+run watch "$P"
+check "  …a group the forge does not list is unread, never no importer" 0 "MERGED: $P — " "what the repos pin is unread: the forge did not list architecture's repos"
+jq -cn '["estate-lib", "nolock"] | map({path_with_namespace: "architecture/\(.)"})' >"$W/group.json"
+run watch "$P"
+check "  …and a group where nothing imports it says that" 0 "MERGED: $P — " "no repo of architecture imports it; repos off this forge are not read"
+ENVV+=(MW_LIB_COPY_URL="$W/no-copy.git" MW_COPY_BOUND_S=0)
+run watch "$P"
+check "  …a copy that cannot be read is no copy that carries it" 4 "STALLED: estate-lib's copy on msa2's GitLab does not carry ${P:0:8}" "it could not be read"
+
+libworld
+change feature a.nix
+run mr feature --title t
+check "estate-lib: mr stops at its gate" 0 "GREEN: !7's gate passed for $P" "nothing merged"
+
+libworld
+change feature a.nix
+run land feature --all
+check "estate-lib: --all is refused" 2 "REFUSED: --all and --anyway are about manamesh's boxes"
+run land feature --anyway
+check "  …and so is --anyway" 2 "REFUSED: --all and --anyway are about manamesh's boxes"
+is "  …nothing pushed" "$(pushed feature)" absent
+
+libworld
+change feature a.nix
+knob main-pipe failed
+run land feature --title t
+check "estate-lib: its main gate goes red" 1 "RED: estate-lib's main gate — pipeline" "no repo should pin it until main is green"
+
+libworld
+change feature a.nix
+knob copy stale
+ENVV+=(MW_COPY_BOUND_S=0)
+run land feature --title t
+check "estate-lib: its copy never carries the merge" 4 "STALLED: estate-lib's copy on msa2's GitLab does not carry ${P:0:8}" "it reads ${C0:0:8}"
+
+libworld
+change feature a.nix
+foreign README.md
+run land feature --title t
+S=$(forge rev-parse main)
+check "estate-lib: a branch behind main that shares no file is moved onto it" 0 "MERGED: !7 as $S" "moved onto main"
+is "  …and its copy holds the moved commit" "$(git -C "$W/copy.git" rev-parse main)" "$S"
+
+libworld
+change feature a.nix
+foreign a.nix
+run land feature --title t
+check "  …and one that shares a file is the agent's to rebase" 2 "REFUSED: main moved — feature is 1 commit(s) behind main" "a.nix — main's side came in with"
+
+libworld
+change feature a.nix
+other 21 README.md 'running running running success' 'running running success'
+run land feature --title t
+S=$(forge rev-parse main)
+is "estate-lib's turn: behind another of its merge requests in its gate" "$(logs | grep -c 'the turn: behind !21 in its gate')" 1
+check "  …then merged, moved onto main" 0 "MERGED: !7 as $S" "moved onto main"
+
+# One turn per repo (Daniel): a manamesh landing holding its turn on this station holds no
+# estate-lib landing back.
+libworld
+change feature a.nix
+exec {held}>>"$W/run/merge-watch.turn.lock"
+flock -n "$held" || never "the fixture could not take manamesh's lock itself"
+run land feature --title t
+check "estate-lib's turn is its own: manamesh's lock, held here, holds nothing back" 0 "MERGED: !7 as $P"
+exec {held}>&-
 
 # ---- tools/estate-sync.sh: what it could not read is UNKNOWN, never OK ------------------------
 world

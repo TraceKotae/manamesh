@@ -252,9 +252,10 @@ everything else lands where the placement law puts it (the last rule under "Sess
   with `-o short-monotonic`.
 - Run `date -u` before writing any timestamp into docs, MRs or logs — never narrate time
   from memory or a plan.
-- **manamesh lands through `tools/merge-watch.sh`** — its entry in `tools/README.md` is
-  the manual: one command from a committed branch to the boxes having applied it, one
-  verdict as its last line, the exit code its class. Run it bare and in the background,
+- **manamesh and estate-lib land through `tools/merge-watch.sh`**, run in the clone — its
+  entry in `tools/README.md` is the manual: one command from a committed branch to the boxes
+  having applied it (estate-lib's ends `MERGED`: no box runs it until a repo's pin moves),
+  one verdict as its last line, the exit code its class. Run it bare and in the background,
   and again when it says `UNFINISHED`; never write a landing watcher by hand. A box repo
   still lands by hand: the merge pinned to the MR's head (`sha=`), the title your own,
   main's tip read back — forgebee adds a merge commit on the squash.

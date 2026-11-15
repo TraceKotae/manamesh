@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# tools/merge-watch.sh — land one change on manamesh and say how it ended ([[merge-watch]]).
+# tools/merge-watch.sh — land one change on manamesh or estate-lib and say how it ended ([[merge-watch]]).
 #
 # Every landing used to be watched by a script written from memory in the session that needed
 # it, and the same mistakes came back each time: a loop that only looked for success, a verdict
 # read off the commit before the one that was pushed, an empty answer taken for an answer. This
-# is the one copy. A run takes a committed branch as far as it can and prints ONE verdict.
+# is the one copy. A run takes a committed branch as far as it can and prints ONE verdict. It
+# lands the repo it is run in: manamesh, or estate-lib with this tool from a manamesh checkout
+# (ESTATE-LIB, below); run outside any clone, the checkout it lives in.
 #
 #   merge-watch.sh mr    <branch> --title T [--description FILE]
 #       wait for the turn (THE TURN), push the branch — as it is, or as the one commit made from
@@ -32,6 +34,7 @@
 # the turn is said once, in the verdict ("waited 14 min for the turn, behind !1597").
 # The exit code is the verdict's class, and every line says whether the merge happened:
 #   0 LANDED / GREEN   the awaited boxes applied it / the merge request's gate passed
+#     MERGED           estate-lib's change is on its main and its copy, and no box runs it yet
 #   1 RED              a real failure: a gate, a box that rolled it back, a feed that froze
 #   2 REFUSED          a precondition is not met and the line names it. A branch behind main
 #                      that shares a file with what main gained is one, and so is a branch the
@@ -59,7 +62,20 @@
 # The ceiling counts the wait for the turn and the boxes after it, and stops while the run holds
 # the turn — save a forge that does not answer, so a run cannot hang inside its turn (Daniel).
 # What is pushed is worked out before the wait, so a branch that cannot be moved is refused at
-# once, and again after it when main moved meanwhile.
+# once, and again after it when main moved meanwhile. Each repo takes turns within itself, and
+# all of the above is the repo's own forge project: of two gates in one repo the first to merge
+# makes the other worthless, and across the two repos none is (Daniel, [[merge-watch-estate-lib]]).
+# estate-lib's lock is merge-watch.estate-lib.turn.lock, its label merge-watch.estate-lib.turn.
+#
+# ESTATE-LIB. The code the repos share lands the same way, run in a clone of estate-lib: the move
+# onto main, the turn, the gate, the squash pinned to the pushed commit under its own message. No
+# box reads estate-lib's main — a box takes a change when its own repo's pin moves (ADR-0096) — so
+# it draws no board, waits for no estate and no quiet hours before the merge, and follows no
+# `deploy` and no boxes after it; --all and --anyway mean nothing there and are refused. After the
+# merge it follows estate-lib's main gate, then waits for the copy on msa2's GitLab, which nixci
+# and forgebee read, to carry the commit. It ends on MERGED, never LANDED (Daniel): the line names
+# what each repo of the forge's group pins — the commit, or how far behind — and says that repos
+# off this forge are not read: msa2's GitLab answers no read without a login, and this holds none.
 #
 # WHICH BOXES. msa2 is always awaited. nas and kopia are awaited only when this commit gives
 # them a different system than the one they run — and that is read off the gate, never worked
@@ -122,11 +138,13 @@
 # its health check, nothing more; forgebee's reconcile, wallbee's fetch and msa2's GitLab (the
 # verdict names them when the change touches what they read); the box repos. For the turn: a run
 # on another station, or under another $XDG_RUNTIME_DIR, in the seconds between its read of the
-# forge and its merge request's gate showing there; estate-lib's merge requests; and the press
-# and a hand merge take no turn — this waits for them, never they for it.
+# forge and its merge request's gate showing there; the other repo's merge requests, since each
+# repo's turn is its own; and the press and a hand merge take no turn — this waits for them,
+# never they for it.
 #
-# Test seams (the fixture sets them; a normal run sets none): MW_ORIGIN_URL, HUB_API, MW_GATUS,
-# MW_STATE_DIR, MW_HOUR_UTC, and the MW_*_S bounds below; XDG_RUNTIME_DIR places the turn's lock.
+# Test seams (the fixture sets them; a normal run sets none): MW_ORIGIN_URL, MW_LIB_ORIGIN_URL,
+# MW_LIB_COPY_URL, HUB_API, MW_GATUS, MW_STATE_DIR, MW_HOUR_UTC, and the MW_*_S bounds below;
+# XDG_RUNTIME_DIR places the turn's lock.
 set -uo pipefail
 export LC_ALL=C
 
@@ -136,8 +154,13 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd) || exit 2
 HOST=${MW_HOST:-forge.manamesh.org}
 PROJECT=${MW_PROJECT:-architecture/manamesh}
 ORIGIN_URL=${MW_ORIGIN_URL:-https://$HOST/$PROJECT.git}
+# estate-lib (ESTATE-LIB, above), and its read-only copy on msa2's GitLab (ADR-0096's amendment of 2026-10-28)
+LIB_PROJECT=architecture/estate-lib
+LIB_ORIGIN_URL=${MW_LIB_ORIGIN_URL:-https://$HOST/$LIB_PROJECT.git}
+LIB_COPY_URL=${MW_LIB_COPY_URL:-https://gitlab.manamesh.org/$LIB_PROJECT.git}
 HUB=${HUB_API:-https://hub.manamesh.org/api/host}
 GATUS=${MW_GATUS:-https://status.manamesh.org/api/v1/endpoints}
+KIND=manamesh                           # the repo this run lands: manamesh | estate-lib, from origin below
 ENC=${PROJECT//\//%2F}
 
 # Bounds, in seconds. A bound ends a WAIT; it is never how a failure is found.
@@ -154,6 +177,7 @@ RUNNER_BOUND=${MW_RUNNER_BOUND_S:-1800} # a job of that pipeline has started (th
 HOLD=${MW_HOLD_S:-300}                  # the estate comes into sync before the merge
 MOVE_BOUND=${MW_MOVE_BOUND_S:-60}       # main's tip shows the merge
 DEPLOY_BOUND=${MW_DEPLOY_BOUND_S:-180}  # a green gate moves `deploy`
+COPY_BOUND=${MW_COPY_BOUND_S:-600}      # estate-lib's copy carries the merge (the press waits as long)
 FROZEN=${MW_FROZEN_S:-180}              # the feed's own stamp moves
 LATE=${MW_LATE_S:-300}                  # a box is late enough to ask what became of its poke
 HOST_BOUND=${MW_HOST_BOUND_S:-2400}     # … and late enough that its half-hour timer had its turn
@@ -254,7 +278,22 @@ if [ "$(jq -rn --arg t "$TITLE" '$t | length')" -gt 255 ]; then
     bad_args "--title is longer than the 255 characters the forge takes"
 fi
 
-cd "$ROOT" || exit 2
+# The repo it lands is the one it is run in — estate-lib's clone runs this tool from a manamesh
+# checkout — and outside any clone the checkout it lives in. ROOT stays that checkout, for what
+# the tool reads of manamesh itself (estate-sync.sh).
+REPO=$(git rev-parse --show-toplevel 2>/dev/null) || REPO=""
+[ -n "$REPO" ] || REPO=$ROOT
+cd "$REPO" || exit 2
+origin=$(git remote get-url origin 2>/dev/null) || origin=""
+case ${origin%.git} in
+    "${ORIGIN_URL%.git}") ;;
+    "${LIB_ORIGIN_URL%.git}") KIND=estate-lib PROJECT=$LIB_PROJECT ENC=${LIB_PROJECT//\//%2F} ;;
+    *) KIND="" ;; # refused below, once the run can say so
+esac
+if [ "$KIND" = estate-lib ]; then
+    [ "$ALL$ANYWAY" = 00 ] || bad_args "--all and --anyway are about manamesh's boxes, and estate-lib's landing awaits none"
+    PAGE="" # estate-lib keeps no board
+fi
 STATE=${MW_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/merge-watch}
 RUN=$STATE/$(date -u +%Y%m%dT%H%M%SZ)-$verb-$(printf '%s' "$target" | tr -c 'A-Za-z0-9._-' '_' | cut -c1-48)
 mkdir -p "$RUN" 2>/dev/null || bad_args "cannot write under $STATE"
@@ -401,14 +440,14 @@ must_read() { # the same, for a call whose 4xx is nobody's plan
 mr_read() { api "$RUN/mr.json" "projects/$ENC/merge_requests/$IID"; }
 mr() { jq -r "$1" "$RUN/mr.json"; } # a field of the merge request as last read
 
-tips() { # the forge's main and deploy tips, full length; 1 = unread
+tips() { # the forge's main and deploy tips, full length; 1 = unread. estate-lib has no deploy.
     local refs
     refs=$(timeout 30 git ls-remote origin refs/heads/main refs/heads/deploy 2>>"$LOG") || return 1
     MAIN_TIP=$(awk '$2 == "refs/heads/main" { print $1 }' <<<"$refs")
     DEPLOY_TIP=$(awk '$2 == "refs/heads/deploy" { print $1 }' <<<"$refs")
-    [ -n "$MAIN_TIP" ] && [ -n "$DEPLOY_TIP" ]
+    [ -n "$MAIN_TIP" ] && { [ -n "$DEPLOY_TIP" ] || [ "$KIND" = estate-lib ]; }
 }
-need_tips() { until tips; do unanswered "main's and deploy's tips" && nap; done; }
+need_tips() { until tips; do unanswered "the forge's tips" && nap; done; }
 branch_tip() { # the forge's tip of $BRANCH, nothing when it has no such branch; 1 = unread
     local refs
     refs=$(timeout 30 git ls-remote origin "refs/heads/$BRANCH" 2>>"$LOG") || return 1
@@ -471,6 +510,9 @@ gate_red() { # gate_red <mr|main> <pipeline> <its state> <failed jobs> — the e
     fi
     where="pipeline $id"
     [ -z "$FOLLOWED" ] || where="pipeline $id, for ${FOLLOWED:0:8} which landed on top"
+    if [ "$KIND" = estate-lib ]; then
+        verdict 1 "RED: estate-lib's main gate — $where is $state${names:+ at $names}; $(merged_note), and no repo should pin it until main is green" "${ev[@]}"
+    fi
     verdict 1 "RED: main's gate — $where is $state${names:+ at $names}; $(merged_note), and deploys are paused until main is green" "${ev[@]}"
 }
 
@@ -776,7 +818,7 @@ shared() {
              }
              END { for (p in a) above(p, b); for (p in b) above(p, a) }' "$d/mine" "$d/theirs"
     } | sort -u >"$d/shared" || return 1
-    if grep -qxF -- "$PAGE" "$d/shared"; then
+    if [ -n "$PAGE" ] && grep -qxF -- "$PAGE" "$d/shared"; then
         b=$(page_sans_board "$base") && o=$(page_sans_board "$mine") && m=$(page_sans_board "$theirs") || return 1
         if [ "$o" = "$b" ]; then
             PAGE_FROM=theirs
@@ -894,12 +936,17 @@ draw() {
 }
 
 # what_to_push — $WANT: main's tip with the branch's change laid over it (the branch's own tree
-# when it is not behind), its board drawn. Refuses where it cannot be made; waits where the forge
-# does not answer.
+# when it is not behind), its board drawn where the repo keeps one. Refuses where it cannot be
+# made; waits where the forge does not answer.
 what_to_push() {
     local rc
     lay "$MAIN_TIP" "$BASE" "$OWN" \
         || verdict 2 "REFUSED: $BRANCH's change could not be laid over main (${MAIN_TIP:0:8}) file by file — rebase it onto origin/main and run this again; nothing pushed, $(merged_note)"
+    if [ -z "$PAGE" ]; then # estate-lib keeps no board
+        WANT=$(ig write-tree 2>>"$LOG") && [ -n "$WANT" ] \
+            || verdict 2 "REFUSED: git could not write the tree to push (the log has its words) — nothing pushed, $(merged_note)"
+        return 0
+    fi
     while :; do
         tool_read
         rc=$?
@@ -926,8 +973,10 @@ made() { # made <parent> <message file> — $C: one commit of $WANT on <parent>,
 # until main's gate for its merge has finished.
 
 turn_open() { # this station's lock and the label beside it; a refusal when the lock cannot be had
-    local base=/tmp/merge-watch-$UID.turn
-    [ -z "${XDG_RUNTIME_DIR-}" ] || base=$XDG_RUNTIME_DIR/merge-watch.turn
+    local name=merge-watch base
+    [ "$KIND" = manamesh ] || name=merge-watch.$KIND # each repo takes turns within itself (Daniel)
+    base=/tmp/$name-$UID.turn
+    [ -z "${XDG_RUNTIME_DIR-}" ] || base=$XDG_RUNTIME_DIR/$name.turn
     TURN_LOCK=$base.lock TURN_LABEL=$base
     # no stderr redirection here: on `exec` it would stay for the rest of the run
     if ! exec {TURN_FD}>>"$TURN_LOCK"; then
@@ -941,7 +990,7 @@ turn_label() { # turn_label <line> — the one line a glance at the label reads,
 }
 turn_phase() { # turn_phase <phase> — where the holder of the turn is, on its label (Daniel's fifth point)
     [ "$TURN_HELD" = 1 ] || return 0
-    turn_label "$BRANCH${IID:+ !$IID} — $1 since $(date -u +%H:%M:%SZ) · its turn since $(date -u -d "@$TURN_T0" +%H:%M:%SZ) · $ROOT · pid $$"
+    turn_label "$BRANCH${IID:+ !$IID} — $1 since $(date -u +%H:%M:%SZ) · its turn since $(date -u -d "@$TURN_T0" +%H:%M:%SZ) · $REPO · pid $$"
 }
 turn_release() { # turn_release <why> — the turn ends: the lock is let go, and the label says so
     [ "$TURN_HELD" = 1 ] || return 0
@@ -1044,8 +1093,12 @@ inflight() {
         # (Daniel): a run that merges does so within one read of that.
         quiet=0
         if [ "$(jq "[.[] | select(.status | IN($UNDONE))] | length" "$d/pipes.json")" = 0 ]; then
-            out=$(bash "$ROOT/tools/estate-sync.sh" 2>&1)
-            if grep -q '^OK: estate in sync' <<<"$out"; then quiet=1; fi
+            if [ "$KIND" = estate-lib ]; then
+                quiet=1 # its merge waits for no estate: the count runs from the last pipeline alone
+            else
+                out=$(bash "$ROOT/tools/estate-sync.sh" 2>&1)
+                if grep -q '^OK: estate in sync' <<<"$out"; then quiet=1; fi
+            fi
         fi
         if [ "$quiet" = 0 ]; then
             CALM_SINCE=0
@@ -1107,8 +1160,10 @@ main_moved() {
         if shared "$base" "$P" "$MAIN_TIP"; then
             if [ -s "$RUN/push/shared" ]; then
                 why="both sides touch: $(head -n 8 "$RUN/push/shared" | paste -sd' ' -)"
-            else
+            elif [ -n "$PAGE" ]; then
                 why="the two share no file: a conflict can only be inside $PAGE's board block — take either side there, the board is drawn again here"
+            else
+                why="the two share no file: the rebase meets no conflict"
             fi
         fi
     fi
@@ -1231,6 +1286,8 @@ premerge() { # everything that must hold before the merge is sent
         fi
         nap
     done
+    # estate-lib's merge changes no box (ADR-0096): neither the estate nor the quiet hours hold it
+    [ "$KIND" = manamesh ] || return 0
     if [ "$ANYWAY" = 1 ]; then
         scope_take "$P" "$PIPE"
         log "--anyway: merging without waiting for the estate; estate-sync said: $(bash "$ROOT/tools/estate-sync.sh" 2>&1 | tr '\n' ' ')"
@@ -1331,6 +1388,93 @@ landed() {
     verdict 0 "LANDED: $lead — $out"
 }
 
+# ------------------------------------------------------------------ estate-lib after its merge
+#
+# No box reads estate-lib's main: a box takes a change when its own repo's pin moves (ADR-0096).
+# So its landing ends with main's gate, the copy on msa2's GitLab carrying the commit, and what
+# the forge's repos pin of it — MERGED, never LANDED (Daniel, [[merge-watch-estate-lib]]).
+
+# pins_note — what each repo of the forge's group pins of estate-lib on its main. A repo with no
+# flake.lock, or one that imports no estate-lib, is no importer; a lock that could not be read is
+# said unread. Repos off this forge are not read: msa2's GitLab answers no read without a login,
+# and this tool holds none there.
+pins_note() {
+    local d=$RUN/pins p name rev rc said=()
+    mkdir -p "$d"
+    if ! api "$d/group.json" "groups/$(uri "${PROJECT%%/*}")/projects?archived=false&per_page=100"; then
+        echo "what the repos pin is unread: the forge did not list ${PROJECT%%/*}'s repos"
+        return
+    fi
+    while IFS= read -r p; do
+        [ -n "$p" ] && [ "$p" != "$PROJECT" ] || continue
+        name=${p#*/}
+        api "$d/lock.json" "projects/$(uri "$p")/repository/files/flake.lock/raw?ref=main"
+        rc=$?
+        if [ "$rc" = 4 ] && [ "$HTTP" = 404 ]; then continue; fi # no flake.lock: no importer
+        if [ "$rc" != 0 ]; then
+            said+=("$name unread")
+            continue
+        fi
+        rev=$(jq -r '.nodes["estate-lib"].locked.rev? // empty' "$d/lock.json" 2>>"$LOG")
+        [ -n "$rev" ] || continue # it imports no estate-lib
+        carries "$rev"
+        case $? in
+            0) said+=("$name carries it (pins ${rev:0:8})") ;;
+            1)
+                if git merge-base --is-ancestor "$rev" "$S" 2>/dev/null; then
+                    said+=("$name pins ${rev:0:8} ($(git rev-list --count "$rev..$S") behind)")
+                else
+                    said+=("$name pins ${rev:0:8} (not on the way to it)")
+                fi
+                ;;
+            *) said+=("$name pins ${rev:0:8} (whether that carries it is unread)") ;;
+        esac
+    done < <(jq -r '.[]?.path_with_namespace // empty' "$d/group.json" | sort)
+    [ "${#said[@]}" -gt 0 ] || said=("no repo of ${PROJECT%%/*} imports it")
+    echo "$(list "${said[@]}"); repos off this forge are not read"
+}
+lib_merged() {
+    local parts=() lead=$S notes out="" x
+    [ -z "$IID" ] || lead="!$IID as $S"
+    [ -z "$MERGED_AT" ] || parts+=("merged ${MERGED_AT:11:8}Z")
+    [ -z "$PIPE_DONE" ] || parts+=("main's gate green ${PIPE_DONE:11:8}Z")
+    parts+=("its copy on msa2's GitLab carries it")
+    parts+=("no box runs it until its repo's pin moves: $(pins_note)")
+    [ -z "$PUSH_NOTE" ] || parts+=("the pushed commit was $PUSH_NOTE")
+    notes=$(waited_note)
+    [ -z "$notes" ] || parts+=("$notes")
+    for x in "${parts[@]}"; do out+="${out:+ · }$x"; done
+    verdict 0 "MERGED: $lead — $out"
+}
+lib_landing() { # estate-lib's main gate, then its copy — for $S, which is on main; ends in a verdict
+    local t0 refs copy="" c why
+    turn_phase "main's gate for ${S:0:8}"
+    until gate main "$S"; do nap; done
+    turn_release "main's gate for ${S:0:8} has finished (pipeline $PIPE)"
+    git fetch --quiet origin main >>"$LOG" 2>&1
+    # the copy, which only the forge's push mirror writes, and which nixci and forgebee read
+    t0=$(date +%s)
+    while :; do
+        why="it could not be read"
+        if refs=$(timeout 30 git ls-remote "$LIB_COPY_URL" refs/heads/main 2>>"$LOG"); then
+            copy=${refs%%[[:space:]]*}
+            why="it reads ${copy:0:8}"
+            if [ -n "$copy" ]; then
+                carries "$copy"
+                c=$?
+                [ "$c" != 0 ] || break
+                [ "$c" = 1 ] || why="it reads ${copy:0:8}, which the forge could not place"
+            fi
+        fi
+        [ $(($(date +%s) - t0)) -lt "$COPY_BOUND" ] \
+            || verdict 4 "STALLED: estate-lib's copy on msa2's GitLab does not carry ${S:0:8} $(dur "$COPY_BOUND") after main's gate — $why; the forge's push mirror writes it (app/gitlab/README.md) — $(merged_note)"
+        waiting "estate-lib's copy on msa2's GitLab does not carry ${S:0:8} yet"
+        nap
+    done
+    say "estate-lib's copy on msa2's GitLab carries ${S:0:8}"
+    lib_merged
+}
+
 landing() { # main's gate, the `deploy` fast-forward, the boxes — for $S, which is on main
     local c t_ff late hint collected frozen_at="" frozen_from=0 h red busy pending staged
     T_MERGE=$(epoch "$MERGED_AT") || T_MERGE=""
@@ -1339,6 +1483,7 @@ landing() { # main's gate, the `deploy` fast-forward, the boxes — for $S, whic
     fi
     [ -n "$T_MERGE" ] || T_MERGE=$(epoch "$(jq -r '.committed_date // empty' "$RUN/commit.json" 2>/dev/null)") || T_MERGE=$START
     GATE_FROM=$T_MERGE
+    [ "$KIND" = manamesh ] || lib_landing # no deploy and no boxes: it ends in there
     turn_phase "main's gate for ${S:0:8}"
     while :; do # until `deploy` carries the commit: nothing advances it past a red gate
         if tips; then
@@ -1434,10 +1579,9 @@ landing() { # main's gate, the `deploy` fast-forward, the boxes — for $S, whic
 
 # ------------------------------------------------------------------ the run
 
-origin=$(git remote get-url origin 2>/dev/null) || origin=""
-[ "${origin%.git}" = "${ORIGIN_URL%.git}" ] \
-    || verdict 2 "REFUSED: this lands $PROJECT on $HOST and nothing else; origin here is '${origin:-unset}' — nothing was done"
-say "$verb $target (ceiling ${CEILING}s)"
+[ -n "$KIND" ] \
+    || verdict 2 "REFUSED: this lands $PROJECT or $LIB_PROJECT on $HOST and nothing else; origin here is '${origin:-unset}' — nothing was done"
+say "$verb $target in $REPO, $PROJECT (ceiling ${CEILING}s)"
 
 if [ "$verb" = watch ]; then
     S=$target
