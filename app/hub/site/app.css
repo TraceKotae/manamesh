@@ -1778,7 +1778,7 @@ body { overscroll-behavior-y: contain; }
 /* ── the press's menu ([[pi-consolidation]] #35; ADR-0102's amendment of 2026-11-15) ─────────────
    Opened by one tap on the shelf's update chip, on every hub seat: a row per part of the press,
    each drawn from the press's own entry on the feed. Drawn first for the stills Daniel chose from
-   (the branch pi-consolidation-37-wall-draft); #37 builds the band and the chip beside it. */
+   at the design sitting; the band and the chip of the same design are #37's, above. */
 .presssheet { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center;
               justify-content: center; background: rgba(8, 7, 7, .9); }
 .presssheet.hidden { display: none; }

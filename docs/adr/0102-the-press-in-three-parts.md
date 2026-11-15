@@ -1030,3 +1030,6 @@ built it.
   `hoststats/v10`. The amendment above on what the wall shows had the read of the old
   record go with the old press. The folder the record lies in stays on msa2, read by
   nothing.
+- **The page that drew the stills is gone from the forge.** The branch
+  `pi-consolidation-37-wall-draft`, one commit, `b51ae3dc`, was kept for the build to start
+  from; the band being built, Daniel had it deleted — *"yes the draft can go."*
