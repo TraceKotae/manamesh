@@ -1277,3 +1277,42 @@ had read them:
   GiB fuller.
 - 133 requests, 20 of them GitHub's API — as the walk on NixMain that downloaded nothing.
 - The 23 files that then differed from `main` were exactly the 23 the walk had named.
+
+**The wall draws the count** — the third landing, call 4 as built on the page (!1711,
+`94c699bc`). The tile's note reads the entry's one count — `12 moves`, `1 move`, `nothing
+to move` — and the menu's line adds what a rule held, `… · 12 moves, 2 held`. An entry
+from before runs counted still reads `prepared`. Every word is the entry's; the page
+counts nothing. Daniel was shown a still drawn from a made-up entry before it merged:
+*"the tile looks good."*
+
+**Read back the same evening** (the folder's README, «Proven on msa2 (2026-11-16): the
+pins»):
+
+- **A drill of a whole run first**, in a state folder of its own where nothing reaches
+  the row, then the real run by hand on call 5, started 22:48:08Z: `prepared` in 4 min
+  15 s with 21 moves — five inputs and sixteen pins — and two held, GitLab and nixci's
+  runner. Nothing paged, and the row was green in the run's last second.
+- **The same `main` and the same moves were the same commit, with the pins in it.** The
+  drill, cloning the four repos afresh, and the run ten minutes later made the same four
+  hashes, changed the same files and built the same six system paths. manamesh's commit
+  changes its lock and the 23 files the walk named, and git's own list of them is the
+  record's.
+- **Built from those commits.** The system built for msa2 holds the ten moved images
+  where the one it runs holds the ten they replace, and the three moved sources are among
+  its build inputs, built. manamesh's commit, evaluated on NixMain, gave the path msa2
+  built. Each repo's `main` at its home stood unmoved, and no home held a ref of the
+  press's.
+- **On the wall itself**, which took the new page by itself within five minutes of the
+  landing: the tile read `tap for the menu · 21 moves`, and the menu, opened with one tap
+  through the wall's own session, `the update prepared yesterday 23:52 · 21 moves, 2
+  held` — it was past midnight there. The menu closed by itself and nothing was started.
+- **What the evening measured that the design had not reckoned with.** A walk fetches
+  everything that moved at every run, because the rules learn an image's hash by fetching
+  it: 1.7 GiB and four minutes each time while these thirteen are not on `main`
+  ([[press-first-week-read]]). And GitHub keeps its count of requests without a login per
+  site of its own, the name moving between sites, so the sixty an hour are a worst case
+  and one read of the count is not the count ([[github-api-budget]]).
+- **Not seen for real**, and fired in the two suites alone: a walk that did not happen, a
+  file no rule named, a download the stall rule held, a stop while the pins are walked —
+  and a pin that moves in nixci, wallbee or forgebee, GitLab being held and the sidecar
+  current.

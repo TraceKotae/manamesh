@@ -35,7 +35,10 @@ rules that decide what an update moves, until part 1 takes them into a file of t
 
 Its timer starts it on its schedule («The schedule», below), a hand may at any time, and
 so may two taps on the first row of the wall's menu («From the wall», below). The hub's
-feed carries where it stands («The entry on the hub's feed», below). A run:
+feed carries where it stands («The entry on the hub's feed», below). The unit is a
+oneshot, so while a run is in flight systemd calls it `activating`, never `active`: a
+watcher that asks `systemctl is-active --quiet` takes a running run for one that ended
+(a drill started with `systemd-run` is `active`). A run:
 
 1. **takes msa2's build lock**, waiting for the cache builder when that is building
    («msa2's build lock», below);
@@ -77,7 +80,9 @@ that moved the locks, on 2026-11-16, took 28 min 58 s, nineteen of them msa2's o
 («Proven on msa2 (2026-11-16): the locks», below). The next run, with the same `main` and
 the same revisions, makes the same commits and finds the same systems built: 14 s that
 evening. The five views add seconds: a run with nothing to build and nothing to fetch took
-12 s on 2026-11-15.
+12 s on 2026-11-15. Since a run decides the pins too, it also fetches every image and
+source that moved and is not on `main` yet, each time: 4 min 15 s later that evening with
+nothing to build, 237 s of it the pins' walk («Proven on msa2 (2026-11-16): the pins»).
 
 ## From the wall
 
@@ -555,10 +560,14 @@ The program itself:
 - **The tools a walk calls** are on the wrapper's PATH: the rules' own list of them, held
   to this program's where msa2's system is built. A walk that lacks one is refused before
   anything is touched.
-- **What it asked of whom** is in the result, counted by host (`asked`): GitHub answers
-  sixty requests an hour without a login, to the whole house, and a walk's source pins
-  asked it twenty times on 2026-11-16 — so three walks in one hour run it out, and the
-  third holds its source pins by name ([[github-api-budget]]).
+- **What it asked of whom** is in the result, counted by host (`asked`). A walk's source
+  pins asked GitHub's API twenty times on 2026-11-16, without a login, and a walk GitHub
+  turns away holds its source pins by name («What it cannot see», GitHub's patience).
+- **A walk fetches everything that moved, every time.** The rules learn an image's hash
+  by fetching it, so each run downloads every image and source that moved and is not on
+  `main` yet, whether msa2's store holds it already or not: ten images and three sources
+  on 2026-11-16, 1.7 GiB and four minutes, three times that evening. The store keeps one
+  copy; the minutes and the bytes are every morning's until a part 2 merges the move.
 
 **A walk by hand** takes the four repos' trees out of the press's own copies, into a
 folder of its own. With `dry` true it decides and writes nothing and downloads nothing:
@@ -786,11 +795,15 @@ it is a plain encrypt ([`.sops.yaml`](../../../.sops.yaml)).
 - **An input of an input.** Every repo has its inputs' own inputs follow its own (`follows`),
   so there are none today. One that did not follow would be locked by Nix from that input's
   own lock, and is in no `decided`.
-- **GitHub's patience.** GitHub answers sixty unauthenticated questions an hour to the
-  whole house. A run asks one per input per branch, four today, and its pins' walk about
-  twenty more for the source pins (`jq .pins.asked <run>/record.json`): two runs fit into
-  an hour and a third does not. A run GitHub turned away at an input is `not prepared` in
-  GitHub's own words; turned away at a source pin, that pin is held by name
+- **GitHub's patience.** GitHub answers sixty questions an hour that come without a
+  login, and a run asks one per input per branch, four today, and twenty more in its
+  pins' walk for the source pins (`jq .pins.asked <run>/record.json`). GitHub keeps that
+  count per site of its own, and the name `api.github.com` moves between its sites: on
+  2026-11-16 one run's questions were counted at three of them, and a read of the count
+  said what the site that answered had counted, which is why two reads a minute apart
+  disagreed. So two runs fit into any hour and a third may or may not — nothing here
+  knows which site will be asked. A run GitHub turned away at an input is `not prepared`
+  in GitHub's own words; turned away at a source pin, that pin is held by name
   ([[github-api-budget]]).
 - **A build on msa2 that takes no lock.** The build lock keeps a run and the cache
   builder apart and nothing else: msa2's own landings build their system in the deploy
@@ -1269,3 +1282,115 @@ other content, a lock Nix would not write or wrote otherwise, a source no addres
 written for, and a stop while the run decides. Seen nowhere real: two release lines in the
 estate's own repos — `nixos-26.11` is no branch on GitHub yet — and what a week of
 mornings fetches and keeps ([[press-first-week-read]]).
+
+## Proven on msa2 (2026-11-16): the pins
+
+After the landing that put the pins' program on msa2 (!1709, `86dcdc32`; msa2 applied by
+21:59:26Z), and before any run started it:
+
+- **The walk by hand, for real**, started at 22:00:15Z in a unit and a folder of its own
+  («What moves: the pins») over the four repos' `main` as the evening's last run had read
+  them: 16 subjects moved, 15 were current and 2 were held — GitLab in the rules' own
+  words, `the forge's GitLab pin is not read — it lives in forgebee's repo`, and nixci's
+  runner with nothing to pair with. wallbee's sidecar stood where manamesh's stands.
+  Thirteen downloads, each under the stall rule and each read as done: 4 min 4 s in all,
+  1.7 GiB received, 5.4 GiB of memory at its peak, msa2's disk 4.7 GiB fuller.
+- **The files that then differed from `main` were exactly the files the walk named**, 23
+  of them, by `diff -rq` against a second archive: what a run's check of its commits
+  rests on.
+- **Git's plumbing over the press's own copies**, with the git the unit runs (2.54.0):
+  each of the four repos, laid out of its bare copy and read back, gave no file that
+  differed, none the repo ignores, and the tree `main` has.
+
+After the landing that had a run take the pins (!1710, `d8d38627`; msa2 applied by
+22:23:24Z):
+
+- **A drill of a whole run first**, in a state folder of its own, where nothing can reach
+  the row: started at 22:37:55Z, `prepared` at 22:44:59Z. It cloned the four repos afresh,
+  decided five inputs, walked the pins in 241 s and built the six systems — nas in 41 s,
+  msa2 in 94 s, the other four in under ten seconds each. The three source pins that had
+  moved built: `bpmnlint-12.1.1`, `bpmn-js-18.33.0` and `quartz-5.0.0-unstable-2026-11-10`
+  are among the build inputs of the system it built for msa2, each with its output in the
+  store. Its unit: `7min 43.621s CPU time over 7min 3.939s wall clock time, 10.8G memory
+  peak, 10.4G written to disk, 1.9G incoming IP traffic`; msa2's disk 3.9 GiB fuller.
+- **The first real run that moves pins**, started by hand at 22:48:08Z (Daniel: the first
+  real run right after the landing, whatever the hour): `prepared` at 22:52:23Z, 4 min
+  15 s, of which the pins' walk took 237 s and the six builds four seconds, the drill
+  having built them. A `press-prepared/v6`: `moves` 21, `counts` five inputs, sixteen pins
+  and two held; the walk's `moves` station ended with `21 moves, 2 held`.
+
+  | What moved | From | To |
+  |---|---|---|
+  | nixpkgs, `nixos-26.05` | `c56a87d8` | `b349185b` |
+  | nixpkgs, `nixpkgs-unstable` | `4fe25e12` | `5d2b81a7` |
+  | sops-nix | `89a234ce` | `7c637afd` |
+  | disko | `cedd626e` | `1dd30c29` |
+  | estate-lib, `main` | `0f7b8365` | `a4a53a1c` |
+  | kestra-exec | 5.8.9 | 6.1.3 |
+  | manyfold-solo | 0.154.1 | 0.154.2 |
+  | lk-jwt-service | v0.9.0 | v0.10.0 |
+  | synapse | v1.164.2 | v1.165.0 |
+  | mautrix-whatsapp | v0.2610.0 | v0.2611.0 |
+  | nextcloud-base | 35.0.2-fpm | 35.0.3-fpm |
+  | postgres, postgres-alpine | 18.6 | 18.7 |
+  | nginx `1.31.8-alpine`, redis-alpine `8.10.3-alpine` | the tag's digest | its new digest |
+  | three groups of image lines: `moby/buildkit:rootless`, `postgres:18-alpine`, `python:3.12-alpine` | the tag's digest | its new digest, in eight lines of four files |
+  | bpmnlint | v12.0.0 | v12.1.1 |
+  | bpmn-js | v18.31.1 | v18.33.0 |
+  | quartz, branch `v5` | its commit of 2026-11-08 | of 2026-11-10 |
+
+  Held, in the record by name and in the entry as a count: GitLab and nixci's runner.
+  Current: nine recipes, the sidecar in manamesh and in wallbee, and four source pins.
+- **Four commits, on msa2 alone:** manamesh `04f49b1d`, nixci `761e9b29`, wallbee
+  `236b39b0`, forgebee `a9a8735b`. Read with git out of the bare copies: each sits on the
+  `main` the run read, has that one parent, is by `manamesh press`, carries that `main`'s
+  date and has `Manamesh-Press: stage-only` as one whole line. manamesh's changes 24 files
+  — `flake.lock` and the 23 paths the walk named — and git's own list of them is the
+  record's `changed`; the other three change `flake.lock` alone. Its subject, the lists
+  counted because their names ran past 255 characters: `press: flake.lock — disko, nixpkgs,
+  nixpkgs-unstable, sops-nix; kernels: latest 7.3.1 → 7.3.4, default 6.18.60 → 6.18.63;
+  recipes: 10 moved; images: 3 moved; sources: 3 moved`, and one line per move beneath
+  it. The rules word a source pin on a tag line by the line's own numbers, so bpmnlint's
+  line reads `0.0 → 1.1`. Asked from NixMain a minute after the run, each repo's `main` at
+  its home stood where the run had read it, and no home held a `refs/prepared/` ref.
+- **The same `main` and the same moves were the same commit**: the drill, cloning afresh
+  ten minutes earlier, and the real run made the same four hashes, the same list of
+  changed files, the same six system paths and the same 33 subjects.
+- **The systems are built from those commits.** The system the run built for msa2 holds
+  the ten moved recipes' image archives where the system msa2 runs holds the ten they
+  replace — 26 archives in each — and kernel 7.3.4 for 7.3.1. manamesh's commit, fetched
+  out of msa2's bare copy onto NixMain and evaluated there, gave
+  `a8jlqiww…-nixos-system-msa2-26.05.20261115.b349185`, the path msa2 built.
+- **The row and the entry.** The row was green at 22:52:23Z, the second the run ended,
+  and none of its fifty kept results, back to 00:37Z that day, is red; nothing paged. The
+  hub's entry, read from NixMain while the run walked, said `moves` on with `deciding the
+  pins`; read after it, `stands.prepared` named the run with `moves` 21 and `held` 2.
+- **The wall**, after the landing that has the page draw the counts (!1711, `94c699bc`;
+  msa2 applied by 22:59:45Z): the live page was that landing's file byte for byte, and
+  the wall took it by itself within five minutes. Read off the wall's own screen: the
+  tile said `tap for the menu · 21 moves`, and the menu, opened with one tap, `the update
+  prepared yesterday 23:52 · 21 moves, 2 held` — it was six minutes past midnight there.
+  The menu closed by itself after its thirty seconds and no run was started.
+- **What a walk costs every time.** The real run's walk downloaded the thirteen again —
+  `1.7G incoming IP traffic`, 237 s — although the drill had fetched them ten minutes
+  before: the rules learn an image's hash by fetching it. So every run downloads every
+  image that moved and is not on `main` yet, until a part 2 merges it
+  ([[press-first-week-read]]).
+- **What it asked of whom**, the same in each of the evening's four walks: 133 requests,
+  20 of them GitHub's API. Docker Hub, asked at 22:47Z, told the house a hundred pulls an
+  hour with 78 left, five minutes after the drill's walk. GitHub's count turned out to be
+  kept per site of GitHub's own («What it cannot see»).
+- **What the kept runs held afterwards** («What is kept»; 22 runs, read at 22:54Z with the
+  drill's folders gone): 7,098 store paths of 152.1 GiB by Nix's count, 4,088 of them and
+  29.2 GiB kept by the press alone. The run reached 3,401 paths, 182 of them — 8.2 GiB —
+  new against every kept run before it.
+- The drill touched neither the real state nor the row, no unit failed, and
+  `/var/lib/manamesh-press-drill` and `/run/press-drill` are gone.
+
+Not seen on msa2, and fired in the two suites alone: a walk that did not happen — a
+program that cannot be started, crashes, is refused its plan or leaves a result the run
+cannot read — a file that differs and that no rule named, a file the repo ignores, a
+subject the stall rule held, a follower that would move backwards or names another image,
+and a stop while the pins are walked. Seen nowhere real: a pin that moves in nixci,
+wallbee or forgebee — GitLab and the runner are held, and the sidecar stood where the
+host's agent stands — and so a sidecar that moves in two repos as one.

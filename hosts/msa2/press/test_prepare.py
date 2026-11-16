@@ -362,7 +362,7 @@ os.symlink(path, link)
 # trees, says what the test has it say, and ends as the test has it end — and records what
 # it was handed and what it saw in the trees, so a test can hold the run to both.
 FAKE_PINS = r'''#!%s
-import json, os, sys, time
+import json, os, signal, sys, time
 plan = json.load(open(os.environ["FAKE_NIX_PLAN"]))
 mine = plan.get("pins", {})
 args = sys.argv[1:]
@@ -377,6 +377,15 @@ for name, tree in handed["trees"].items():
 with open(plan["calls"], "a") as f:
     f.write(json.dumps(["pins", json.dumps({"handed": handed, "seen": seen, "pid": os.getpid()})]) + "\n")
 print("[press-pins] walking %%s by the rules" %% ", ".join(sorted(handed["trees"])), flush=True)
+def stopped(_signum, _frame):
+    # What a stop finds: a run ends this program BEFORE it deletes the trees it was handed.
+    with open(plan["calls"], "a") as f:
+        f.write(json.dumps(["pins-stopped", json.dumps(
+            {"trees": all(os.path.isdir(tree["tree"]) for tree in handed["trees"].values())})]) + "\n")
+    sys.exit(143)
+
+
+signal.signal(signal.SIGTERM, stopped)
 time.sleep(mine.get("sleep", 0))
 if mine.get("refuse"):
     sys.stderr.write("[press-pins] refused: %%s — nothing touched\n" %% mine["refuse"])
@@ -1983,6 +1992,10 @@ class Suite(unittest.TestCase):
         self.assertEqual((rig.walk()["moves"]["st"], rig.walk()["moves"]["failed"]), ("bad", "stopped"))
         self.assertFalse(os.path.exists(os.path.join(rig.state, "pin-work")))
         self.assertFalse(os.path.exists("/proc/%d" % pid), "the pins' program outlived the stop")
+        # It was ended before its trees were deleted, never left running in a folder that is
+        # going or gone.
+        self.assertEqual([json.loads(call[1]) for call in rig.calls_of() if call[0] == "pins-stopped"],
+                         [{"trees": True}])
         self.assertEqual(rig.nix_calls(), [])
 
     def test_a_folder_a_dead_run_left_is_made_anew_before_the_pins_are_walked(self):
