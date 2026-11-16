@@ -36,18 +36,20 @@ Its timer starts it on its schedule («The schedule», below), a hand may at any
 so may two taps on the first row of the wall's menu («From the wall», below). The hub's
 feed carries where it stands («The entry on the hub's feed», below). A run:
 
-1. **reads each repo's `main`** into a bare copy of its own on msa2, with a token that
+1. **takes msa2's build lock**, waiting for the cache builder when that is building
+   («msa2's build lock», below);
+2. **reads each repo's `main`** into a bare copy of its own on msa2, with a token that
    cannot write. A forge that does not answer is waited for, 16 tries 30 seconds apart —
    the bound the hosts' own pulls wait
    ([`forge-retry.sh`](../../../modules/deploy-pull/forge-retry.sh));
-2. **builds each box's system** at exactly the commit it read, one `nix build` per box, in
+3. **builds each box's system** at exactly the commit it read, one `nix build` per box, in
    the press's order: nas, kopia, msa2, nixci, wallbee, forgebee;
-3. **reads each box's own view** — what that box would build and fetch itself — fetches
+4. **reads each box's own view** — what that box would build and fetch itself — fetches
    what msa2's store lacked of it and keeps the list from the weekly cleanup
    («Each box's own view», below);
-4. **writes its record** after every step, and at the end deletes the runs older than
+5. **writes its record** after every step, and at the end deletes the runs older than
    seven days;
-5. **writes the press's entry on the hub's feed** when it starts, at every station of its
+6. **writes the press's entry on the hub's feed** when it starts, at every station of its
    walk and when it ends («The walk», below).
 
 It touches no other box and writes to no repo: its four tokens are `read_repository`
@@ -56,7 +58,8 @@ deploy tokens, and each of the two minted for it was proven to be refused a push
 A repo it cannot read, a box that will not build and a view that is not whole are each
 named in the record. The other repos and boxes are still done, and the unit still ends
 clean: nothing is broken on msa2 that day, and a failed unit would page through
-`hosts_msa2`. What says that a run left no prepared update is its Gatus row, within
+`hosts_msa2`. A run that never had the build lock reads and builds nothing, and says that
+by name the same way. What says that a run left no prepared update is its Gatus row, within
 seconds of the run's end («The row», below).
 
 How long a run takes is what moved since the last one. The first, on 2026-11-14, built
@@ -114,6 +117,7 @@ A run is named by its start in UTC, `20261115T064500Z`, since a day can hold sev
     jq '.repos | map_values({base, commit, read})' <run>/record.json
     jq '.boxes | map_values(.view | {state, would_build, would_fetch, from_msa2, from_internet, fetched_now, left})' <run>/record.json
     jq -r '.walk[] | "\(.id)\t\(.st)\t\(.took_s // "-") s\t\(.failed // .did // "")"' <run>/record.json   # its stations
+    jq '.build_lock' <run>/record.json                                  # whether it waited for msa2's build lock, how long, for whom
 
 `jq` is on msa2 for these since 2026-11-15; before that day it was not, and the lines
 above could only be run from a station.
@@ -139,7 +143,7 @@ How a run ends is the record's `outcome`:
 | `outcome` | What happened | The unit |
 |---|---|---|
 | `prepared` | every repo read, every system built, every view read with msa2 holding all a box would fetch, and each list kept | ends clean |
-| `not prepared` | a repo was not read, a system did not build, or a view is `short`, `unkept` or `unread`; `why` names each | ends clean |
+| `not prepared` | a repo was not read, a system did not build, or a view is `short`, `unkept` or `unread`; `why` names each. Or the run never had msa2's build lock, and then nothing was read or built | ends clean |
 | `crashed` | the program met something it has no name for; `why` holds it | fails |
 | `stopped` | it was told to stop — `systemctl stop`, or the unit's six hours ran out | fails |
 | `died` | it ended without a word: killed, or msa2 went down under it. The **next** start writes this, when it finds the record still `running` | — |
@@ -374,6 +378,40 @@ It is red for one of five things, and its error says which:
 - **A reporter that is gone is the row's heartbeat:** two hours without a push turn it
   red by Gatus itself.
 
+## msa2's build lock
+
+Two units build on msa2 under the same memory caps: a run of part 1 and the cache builder
+([`../nixcache.nix`](../nixcache.nix)), each up to 48 GiB of the box's 91 and sixteen
+compilers wide. The caps are sized for one build, and two at once can stall each other at
+full CPU with nothing red. So they take turns (Daniel, 2026-11-16): whichever starts second
+waits for the first.
+
+    cat /run/lock/msa2-build.lock                      # on msa2: who last took it — true only while it is held
+    flock --nonblock /run/lock/msa2-build.lock true && echo free || echo held
+    jq '.build_lock' /var/lib/manamesh-press/runs/<run>/record.json
+
+- **The lock is the kernel's**, on one file, `/run/lock/msa2-build.lock`, whose path msa2's
+  cache module resolves once and hands to both. It is held for as long as the holder's
+  process lives and is gone with it however it ends, so a build that died never holds the
+  next one off. The holder writes one line into the file saying who it is; the line is true
+  only while the lock is held.
+- **A run takes it before it reads or builds anything** and keeps it until its process
+  ends. A run that finds it held waits at its first station — the wall reads `waiting for
+  msa2's build lock` — and says in its journal whom it waits for. Once it has the lock the
+  station begins anew, so the wait is not counted into what the station usually takes.
+- **A run waits two hours, then ends `not prepared` by name**, with nothing read or built
+  and its unit clean: `msa2's build lock was not free after 7200 s — held by nixcache-build,
+  pid …`. The row turns red with that line, like any morning without a prepared update. A
+  lock that could not be asked ends the run the same way: a run never builds beside another
+  build because it could not find out.
+- **The cache builder waits seven hours**, longer than a run can live — a run's unit ends
+  it after six — so the builder never gives up on a run that is healthy. If its wait does
+  run out, every target is marked failed by name and nothing is built
+  ([`docs/runbook-nixcache.md`](../../../docs/runbook-nixcache.md), «The build lock»).
+- **The three numbers are held in order by the build**: a run's wait, a run's ceiling, the
+  builder's wait ([`../press.nix`](../press.nix), `runCeilingS`).
+- **A drill takes the same lock**: the roster it is handed names it.
+
 ## Each box's own view
 
 That msa2 built a box's system does not show that msa2 holds what the box needs. A box
@@ -509,12 +547,10 @@ it is a plain encrypt ([`.sops.yaml`](../../../.sops.yaml)).
   would stop a healthy build, so the build runs without it. A download from a cache that
   dies is ended by Nix itself after five minutes, five times over; an image that a build
   fetches and that only trickles has no signal of its own.
-- **The cache builder running beside it.** Nothing keeps the press's run and
-  `nixcache-build` apart, and each may take up to 48 GiB of msa2's 91
-  ([`../nixcache.nix`](../nixcache.nix)); the cache builder is summoned on Friday at
-  08:37 UTC and by every poke. A run takes seconds while part 1 moves nothing. Once it
-  decides what moves, a run can be long, and the two can meet
-  ([[press-one-revision-per-input]]).
+- **A build on msa2 that takes no lock.** The build lock keeps a run and the cache
+  builder apart and nothing else: msa2's own landings build their system in the deploy
+  loop's unit, under no cap of these and with no lock, as they always have beside the
+  cache builder. A run and a landing can still build at once.
 
 ## Firing its sad paths
 
@@ -540,6 +576,13 @@ ExecStart --value`). In a copy of it, with `jq`:
   like every box but msa2 — its view is then `skipped`;
 - for **a view that cannot be read**, `upstream.url` names an address nothing serves,
   `http://127.0.0.1:9`: every view is then `unread`, in Nix's words.
+
+For **a run that waits for the build lock**, and one whose wait runs out, another shell
+holds the lock while the drill starts — `build_wait_s` 5 in the copy for the second, so
+that it gives up in seconds. The cache builder waits behind the same hold, which is the
+other half of the proof:
+
+    ( exec 8>>/run/lock/msa2-build.lock; flock 8; echo "a drill, pid $$" > /run/lock/msa2-build.lock; sleep 60 ) &
 
 A view that is **short** needs msa2 to lack something a box would fetch, so it can be
 fired only then — after a weekly cleanup, or before the first run that fetches. The drill

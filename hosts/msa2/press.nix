@@ -24,6 +24,9 @@
 #     with no daemon in between — so the cache builder's containment binds here as it does
 #     there, and is taken from that unit by reference: the memory caps and the cores are sized
 #     together (hosts/msa2/nixcache.nix, `localBuildCores`), and one home keeps them together.
+#     They are sized for ONE build, so a run and the cache builder take turns on msa2's one
+#     build lock, whose path that module resolves once and the roster hands on (`runCeilingS`,
+#     below, for the numbers).
 #   * The suites run HERE, at the build, on the units' own PATH (update-press.nix's rule: a
 #     tool the unit lacks must fail the build, not the first run). msa2's system holds this
 #     package, so the forge gate's flake-check runs them on every pipeline.
@@ -97,14 +100,32 @@ let
     token_file = config.sops.secrets.GATUS_PUSH_TOKEN.path;
   });
 
+  # A RUN'S CEILING, and its wait for msa2's build lock (hosts/msa2/nixcache.nix, `buildLockLib`,
+  # says why there is one lock: the cache builder builds on this box under the same caps, and
+  # the two take turns — Daniel, 2026-11-16).
+  #   * Six hours end a run, as its unit's start timeout: the backstop for a build that hangs,
+  #     and the one bound on an image that a build fetches and that trickles (prepare.py's
+  #     header says why no watchdog sits on the build). msa2's own stage of an eleven-day move
+  #     took 21 minutes ([[host-nix-scheduler-memory]]), and a run must be over before the next
+  #     day's. The cache builder waits longer than this for the lock, by the assertion below:
+  #     a run cannot outlive that wait, so the builder never gives up on a run that is healthy.
+  #   * Two hours a run waits for the lock, then it ends `not prepared` by name with nothing
+  #     read or built: a cold Surface kernel, the builder's longest job on record, takes about
+  #     twenty minutes on this box (nixcache.nix's header), and four of the six hours stay
+  #     for the run itself.
+  runCeilingS = 6 * 60 * 60;
+  buildWaitS = 2 * 60 * 60;
+
   rosterFile = pkgs.writeText "press-roster.json" (builtins.toJSON {
-    schema = "press-roster/v2";
+    schema = "press-roster/v3";
     state_dir = stateDir;
     # A prepared update is kept seven days (Daniel, 2026-11-14; ADR-0102's amendment).
     keep_days = 7;
     cores = config.manamesh.nixcache.localBuildCores;
     fetch_retries = fetchRetries;
     fetch_wait_s = fetchWaitS;
+    build_lock = config.manamesh.nixcache.buildLock;
+    build_wait_s = buildWaitS;
     inherit upstream;
     repos = lib.mapAttrs
       (_: r: {
@@ -259,6 +280,17 @@ in
         '';
       }
       {
+        assertion = buildWaitS < runCeilingS && runCeilingS < config.manamesh.nixcache.buildLockWaitS;
+        message = ''
+          hosts/msa2/press.nix: the three numbers of msa2's build lock are out of order. A run
+          waits ${toString buildWaitS} s for the lock, its unit ends it after ${toString runCeilingS} s, and the cache
+          builder waits ${toString config.manamesh.nixcache.buildLockWaitS} s for a run (hosts/msa2/nixcache.nix, `buildLockWaitS`).
+          They must rise in that order: a run that could wait as long as it may live would be
+          ended by its unit while waiting — a failed unit, which pages — and a builder that
+          waits less than a run may live gives up on a run that is healthy.
+        '';
+      }
+      {
         assertion = lib.hasInfix "\${FORGE_RETRY_MAX:-${toString fetchRetries}}" retrySrc
           && lib.hasInfix "\${FORGE_RETRY_SLEEP:-${toString fetchWaitS}}" retrySrc;
         message = ''
@@ -311,11 +343,8 @@ in
         Type = "oneshot";
         ExecStart = "${press-prepare}/bin/press-prepare --roster ${rosterFile}";
         StateDirectory = stateName;
-        # The backstop for a build that hangs, and the one bound on an image that a build
-        # fetches and that trickles (prepare.py's header says why no watchdog sits on the
-        # build). Six hours: msa2's own stage of an eleven-day move took 21 minutes
-        # ([[host-nix-scheduler-memory]]), and a run must be over before the next day's.
-        TimeoutStartSec = "6h";
+        # A run's ceiling (`runCeilingS`, above, says what it bounds and what is held to it).
+        TimeoutStartSec = "${toString runCeilingS}s";
         inherit (config.systemd.services.nixcache-build.serviceConfig)
           CPUWeight IOSchedulingClass MemoryHigh MemoryMax;
         # The row hears of every ending at once, a run that was killed included — and so does

@@ -1033,3 +1033,61 @@ built it.
 - **The page that drew the stills is gone from the forge.** The branch
   `pi-consolidation-37-wall-draft`, one commit, `b51ae3dc`, was kept for the build to start
   from; the band being built, Daniel had it deleted — *"yes the draft can go."*
+
+## Amendment (2026-11-16): part 1 decides the locks — Daniel's calls, and msa2's one build lock ([[pi-consolidation]] #32)
+
+The session that has part 1 decide the repos' locks opened by laying out its route and eight
+calls, each with a recommendation. Daniel: *"1-8 as recommended."* The eight, as they were put
+to him:
+
+1. **The session is three landings**, each read back on msa2 before the next: the build lock
+   below, the locks, the records — with a cut after the second if the session grows heavy.
+2. **An input that cannot be read makes the run `not prepared`, by name**, as the old press
+   stopped its run on a failed `nix flake update`. The other way was put beside it and not
+   taken: holding that one input where it is and preparing the rest, which is what decision
+   11 says of a subject. A flake input had no hold before and has none now.
+3. **A run of part 1 and the cache builder build one at a time**; the second waits, bounded.
+   The other way, smaller caps for both at all times, was not taken.
+4. **Part 1 stays daily at 06:45 UTC** once its runs do real work — download and build what
+   moved, seven days of systems kept — and the first week's time and disk numbers come back
+   to him. The cadence stays one line.
+5. **The first real run is started by hand right after the locks land**, whatever the hour,
+   and pages once if the update does not build.
+6. **The chip's count of moves is drawn with the pins** ([[press-download-and-build]]), when
+   the count is whole; this session writes the count into the press's entry.
+7. **The kernels in the commit's subject** — `(new line)`, which [[kernel-tracks]] reads —
+   come with the pins too, where the rest of the subject is composed.
+8. **[[press-keeps-flake-inputs]] stays a task of its own.**
+
+**msa2's one build lock** — call 3, built first, since the task had named it as its own to
+settle before a run is long ([[press-one-revision-per-input]]'s Log):
+
+- **Why a lock and not a number.** The cache builder and a run of part 1 each build under
+  `MemoryMax` 48 GiB, of msa2's 91, sixteen compilers wide. The caps do not bound what a build
+  asks for, only how hard it is punished past them, and a cgroup with nothing left to reclaim
+  stalls at full CPU with nothing red (`hosts/msa2/nixcache.nix`, measured 2026-09-20). Two
+  builds at once are that stall. Halving both would slow every build to cure a meeting that
+  is rare.
+- **One lock, the kernel's**, on `/run/lock/msa2-build.lock`: held while the holder's process
+  lives, gone with it however it ends. Its path is resolved once, in the cache's module, and
+  handed to both. The holder writes one line saying who it is, which a waiter reads to say
+  whom it waits for.
+- **Each side waits a bounded time, and the three numbers are held in order by the build**:
+  a run waits two hours for the builder; a run's unit ends it after six; the builder waits
+  seven. So the builder never gives up on a run that is healthy, and a run is never ended by
+  its unit while it waits.
+- **A wait that runs out is said by name and builds nothing.** A run ends `not prepared` —
+  `msa2's build lock was not free after … s — held by …` — with its unit clean, and the row
+  says the rest. The builder marks every target failed, so a summon that built nothing does
+  not read as green. A lock that could not be asked is treated the same on both sides: never
+  as a free one.
+- **A run waits at its first station**, which the wall shows as waiting, and the station
+  begins anew once the lock is had: a morning that waited does not move what the wall takes
+  for the station's usual length.
+- **What it does not cover** — the agent's, said here and not asked of him: msa2's own
+  landings build their system in the deploy loop's unit, which takes no lock, as they always
+  have beside the cache builder.
+
+Each ending of the lock is fired where msa2's system is built: the shell half by a harness of
+its own (`hosts/msa2/build-lock/`), the run's half in part 1's suite. A record is a
+`press-prepared/v4` with `build_lock`, and the roster a `press-roster/v3`.

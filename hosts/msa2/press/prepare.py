@@ -80,13 +80,23 @@ HOW A RUN ENDS — each ending is the record's `outcome`:
                   store holding all a box would fetch, and each list kept          exit 0
     not prepared  a repo was not read, a system did not build, or a view is short,
                   unkept or unread (Daniel, 2026-11-15): `why` names each one, and
-                  every other repo and box was still done                          exit 0
+                  every other repo and box was still done — or the run never had
+                  msa2's build lock, and then nothing was read or built            exit 0
     crashed       the program met something it has no name for                    exit 1
     stopped       it was told to stop (SIGTERM, SIGINT)                           exit 1
     died          it ended without a word: written by the NEXT start, which finds
                   the record still `running`
 A start while a part is running is refused by name, writes nothing and exits 0: the check is
 the press's one lock (feed.py), and its words are the ones the wall's menu shows before a tap.
+
+MSA2'S BUILD LOCK. Before a run reads or builds anything it takes msa2's one build lock
+(`build_lock` in the roster; hosts/msa2/nixcache.nix says why there is one): the cache
+builder builds on this box under the same memory caps, and the two take turns. A run that
+finds the lock held waits for its holder, at its first station and saying whom it waits
+for, up to `build_wait_s`; then it goes on and holds the lock until it ends. Its record
+says how long it waited and for whom (`build_lock`). A wait that ran out, or a lock that
+could not be asked, ends the run `not prepared` by name with nothing read or built — a
+run never builds beside another build because it could not find out.
 An argument or a roster this program does not understand is refused before anything is read or
 written, exit 2.
 
@@ -121,6 +131,7 @@ TimeoutStartSec. What has no signal of its own is an image that a build fetches 
 trickles: only that ceiling bounds it.
 """
 import datetime
+import fcntl
 import json
 import os
 import re
@@ -137,9 +148,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import feed  # noqa: E402 — what every part shares: the press's lock, and its entry on the hub's feed
 import walk  # noqa: E402 — each part's stations, and the one way a walk moves
 
-SCHEMA = "press-prepared/v3"
+SCHEMA = "press-prepared/v4"
 STATUS_SCHEMA = feed.STATUS_SCHEMA
-ROSTER_SCHEMA = "press-roster/v2"
+ROSTER_SCHEMA = "press-roster/v3"
 TAG = "[press-prepare]"
 USAGE = "usage: press-prepare --roster FILE"
 ID_FMT = "%Y%m%dT%H%M%SZ"
@@ -156,13 +167,17 @@ PUBLIC_KEY_RE = re.compile(r"^[A-Za-z0-9._-]+:[A-Za-z0-9+/]+=*$")
 UTC = datetime.timezone.utc
 
 ROSTER_KEYS = {"schema", "state_dir", "keep_days", "cores", "fetch_retries", "fetch_wait_s",
-               "upstream", "repos", "boxes"}
+               "build_lock", "build_wait_s", "upstream", "repos", "boxes"}
 UPSTREAM_KEYS = {"url", "public_key"}
 REPO_KEYS = {"url", "branch", "token_user_file", "token_file"}
 BOX_KEYS = {"name", "repo", "attr", "own_store"}
 
 # What a view's record names of the paths left for the internet; the count is beside it.
 LEFT_NAMED = 20
+# How often a run that waits for msa2's build lock asks again.
+BUILD_POLL_S = 2
+# The holder of a lock who wrote no line about itself: said so, never given a name.
+NO_NAME = "a build that has not said who it is"
 
 
 class Refusal(Exception):
@@ -183,6 +198,15 @@ class Unkept(Exception):
 
 class Stopped(Exception):
     """SIGTERM or SIGINT arrived."""
+
+
+class Held(Exception):
+    """msa2's build lock was not free within the wait. `holder` is the holder's own line,
+    `waited` the seconds this run waited."""
+
+    def __init__(self, holder, waited):
+        super().__init__("held by %s" % holder)
+        self.holder, self.waited = holder, waited
 
 
 def say(msg):
@@ -238,9 +262,12 @@ def load_roster(path):
         raise Refusal("upstream names no cache address this program can ask")
     if not (isinstance(upstream["public_key"], str) and PUBLIC_KEY_RE.match(upstream["public_key"])):
         raise Refusal("upstream names no public key")
-    for key, least in (("keep_days", 1), ("cores", 1), ("fetch_retries", 0), ("fetch_wait_s", 0)):
+    for key, least in (("keep_days", 1), ("cores", 1), ("fetch_retries", 0), ("fetch_wait_s", 0),
+                       ("build_wait_s", 0)):
         if not _is_int(roster[key], least):
             raise Refusal("%s is not a whole number of at least %d" % (key, least))
+    if not (isinstance(roster["build_lock"], str) and STATE_RE.match(roster["build_lock"])):
+        raise Refusal("build_lock is not an absolute path of plain characters")
     repos, boxes = roster["repos"], roster["boxes"]
     if not isinstance(repos, dict) or not repos:
         raise Refusal("the roster names no repo")
@@ -472,6 +499,74 @@ def tell_feed(state, mine, station=False):
         if not (station and _SAID["feed"] == words):
             say("the press's entry on the hub's feed was not written: %s" % words)
         _SAID["feed"] = words
+
+
+# ---------------------------------------------------------------- msa2's build lock
+
+def take_build_lock(path, wait_s, who, waiting):
+    """Take msa2's one build lock, waiting up to `wait_s` seconds for a holder. Returns (the
+    descriptor that holds it, the seconds waited, the holder waited for or None). The lock is
+    the kernel's and this process's own: it goes when the process does, however that ends,
+    and no child inherits it. `waiting(holder)` is called once, when the lock is first found
+    held. Raises Held when the wait ran out, and OSError when the lock could not be asked —
+    neither is ever taken for a free lock."""
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        began, holder = time.monotonic(), None
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                # The holder's own line, read while the lock is held: only then is it true.
+                seen = clip(os.pread(fd, 200, 0).decode("utf-8", "replace"), 200) or NO_NAME
+                waited = time.monotonic() - began
+                if waited >= wait_s:
+                    raise Held(seen, int(waited))
+                if holder is None:
+                    waiting(seen)
+                holder = seen
+                time.sleep(min(BUILD_POLL_S, wait_s - waited))
+        os.ftruncate(fd, 0)
+        os.pwrite(fd, ("%s, pid %d\n" % (who, os.getpid())).encode(), 0)
+        return fd, int(time.monotonic() - began), holder
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def take_turn(roster, run_id, rec, moved):
+    """Before anything is read or built: this run's turn on msa2's build lock. Returns (the
+    descriptor that holds the lock, None), or (None, why the run did not get its turn) — the
+    one line the record's `why` and the row then carry. A run that has to wait stands at its
+    first station meanwhile and says whom it waits for; the station begins anew once the
+    lock is had, so the wait is not counted into what the station usually takes."""
+    first = rec["walk"][0]["id"]
+
+    def waiting(holder):
+        say("msa2's build lock is held by %s — waiting up to %d s"
+            % (holder, roster["build_wait_s"]))
+        moved(walk.begin(rec["walk"], first, time.time(), doing="waiting for msa2's build lock"))
+
+    try:
+        fd, waited, holder = take_build_lock(roster["build_lock"], roster["build_wait_s"],
+                                             "the press's part 1, run %s" % run_id, waiting)
+    except Held as e:
+        rec["build_lock"] = {"waited_s": e.waited, "held_by": e.holder, "had": False}
+        why = ("msa2's build lock was not free after %d s — held by %s; nothing was read or built"
+               % (e.waited, e.holder))
+    except OSError as e:
+        rec["build_lock"] = {"waited_s": 0, "held_by": None, "had": False}
+        why = ("msa2's build lock could not be asked (%s) — nothing was read or built"
+               % clip("%s: %s" % (type(e).__name__, e), 200))
+    else:
+        rec["build_lock"] = {"waited_s": waited, "held_by": holder, "had": True}
+        if holder is not None:
+            say("msa2's build lock was free after %d s" % waited)
+        return fd, None
+    say(why)
+    moved(walk.fail(rec["walk"], first, time.time(), "msa2's build lock was not had"))
+    return None, why
 
 
 # ---------------------------------------------------------------- git
@@ -1189,18 +1284,27 @@ def new_view(box):
 
 def run(roster, state, lock_fd):
     runs_dir = os.path.join(state, "runs")
-    started = now()
-    run_id = started.strftime(ID_FMT)
+    # A run is named by the second it started in. One that ended inside that second — refused
+    # its turn, stopped at once — has the name, and a start that follows it at once waits for
+    # the next second instead of writing into that run's folder.
+    while True:
+        started = now()
+        run_id = started.strftime(ID_FMT)
+        run_dir = os.path.join(runs_dir, run_id)
+        if not os.path.lexists(run_dir):
+            break
+        time.sleep(0.1)
     os.ftruncate(lock_fd, 0)
     os.pwrite(lock_fd, ("run %s, pid %d\n" % (run_id, os.getpid())).encode(), 0)
     sweep_dead(runs_dir)
-    run_dir = os.path.join(runs_dir, run_id)
     os.makedirs(os.path.join(run_dir, "systems"))
     os.makedirs(os.path.join(run_dir, "needs"))
     os.makedirs(os.path.join(run_dir, "logs"))
     rec = {
         "schema": SCHEMA, "id": run_id, "started": iso(started), "ended": None,
         "outcome": "running", "why": [],
+        # msa2's build lock: how long this run waited for it and for whom, once it is asked.
+        "build_lock": None,
         "repos": {name: {"url": repo["url"], "branch": repo["branch"], "read": "pending",
                          "reason": None, "base": None, "commit": None, "inputs": None}
                   for name, repo in roster["repos"].items()},
@@ -1220,7 +1324,14 @@ def run(roster, state, lock_fd):
         write_status(state, process_of(os.getpid()))
         tell_feed(state, "running")
         say("run %s: started, kept in %s" % (run_id, run_dir))
-        rec["why"] = prepare(roster, state, run_id, run_dir, rec, child)
+        # The descriptor that holds msa2's build lock is never closed here: the lock is this
+        # process's, and goes when the process does — a few moments after the last build.
+        _held, no_turn = take_turn(roster, run_id, rec,
+                                   lambda acts: told(state, run_dir, rec, acts))
+        if no_turn:
+            rec["why"] = [no_turn]
+        else:
+            rec["why"] = prepare(roster, state, run_id, run_dir, rec, child)
         rec["outcome"] = "not prepared" if rec["why"] else "prepared"
     except Stopped as e:
         end_child(child)

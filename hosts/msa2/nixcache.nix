@@ -189,6 +189,24 @@ let
   # one `.drv` builder). Reaching for it first cost a detour; don't repeat it.
   localBuildCores = 16;
 
+  # msa2's ONE BUILD LOCK (Daniel, 2026-11-16; ADR-0102's amendment of that day). The cores
+  # above and the caps below are sized for one build. Two units build on this box under them —
+  # this builder and the press's part 1 (press.nix, which takes the caps from here by
+  # reference) — and nothing kept them apart: 2 × 48 GiB against the box's 91, 2 × 16 compilers
+  # wide, which is the stall the note above describes, with nothing red. So they take turns:
+  # whichever starts second waits for the first. The lock is the kernel's, on this one file,
+  # held while the holder's process lives and gone with it however it ends
+  # (build-lock/build-lock.sh, whose harness fires each of its endings at the build). The path
+  # has one spelling, here, handed to both: this unit's script below, the press through its
+  # roster. /run/lock is systemd's own folder for locks, on a tmpfs: a reboot leaves none.
+  buildLockLib = import ./build-lock { inherit pkgs; };
+  buildLockPath = "/run/lock/msa2-build.lock";
+  # How long THIS builder waits for the lock before it gives up by name: longer than its one
+  # other holder can live. A run of the press's part 1 is ended by its unit after six hours,
+  # and press.nix holds that ceiling under this number by an assertion. A wait that runs out
+  # marks every target failed, so a summon that built nothing never reads as green.
+  buildLockWaitS = 7 * 60 * 60;
+
   # Per-target build block: cheap ls-remote gate -> clean detach checkout at the exact
   # tip (clean tree ⇒ self.rev is set ⇒ configurationRevision and every drv hash match
   # the consumer's own clean clone) -> build + record. Each target runs in a subshell:
@@ -284,6 +302,21 @@ in
     default = localBuildCores;
     readOnly = true;
     description = "The cores one build on msa2 may use; the `let` binding of the same name says why.";
+  };
+
+  # msa2's one build lock, for the other unit that builds on this box (hosts/msa2/press.nix):
+  # its path, and how long this builder waits for it — the press's run must end sooner.
+  options.manamesh.nixcache.buildLock = lib.mkOption {
+    type = lib.types.str;
+    default = buildLockPath;
+    readOnly = true;
+    description = "The file msa2's one build lock is held on; the `let` binding `buildLockLib` says why there is one.";
+  };
+  options.manamesh.nixcache.buildLockWaitS = lib.mkOption {
+    type = lib.types.ints.positive;
+    default = buildLockWaitS;
+    readOnly = true;
+    description = "The seconds the cache builder waits for msa2's build lock before it fails every target by name.";
   };
 
   config = lib.mkIf cfg.enable {
@@ -401,7 +434,7 @@ in
       restartIfChanged = false;
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
-      path = [ pkgs.git pkgs.openssh pkgs.nix pkgs.coreutils ];
+      path = [ pkgs.git pkgs.openssh pkgs.nix pkgs.coreutils pkgs.util-linux ]; # util-linux: flock, for the build lock
       environment.HOME = "/root";
       serviceConfig = {
         Type = "oneshot";
@@ -450,6 +483,25 @@ in
           [ -e "$ROOT/state/$1.failed" ] || echo "$2 $(date +%s) $3" > "$ROOT/state/$1.failed"
           log "$1: $3"
         }
+
+        # msa2's ONE BUILD LOCK, before anything is read or built (`buildLockLib`, above): a run
+        # of the press's part 1 that is building is waited for, and this run then holds the
+        # lock until its shell ends. A wait that ran out, or a lock that could not be asked,
+        # fails EVERY target by name and builds nothing — the verdict nixcache-summon reads is
+        # then red, where a run that had quietly built nothing would have read as current.
+        . ${buildLockLib}/build-lock.sh
+        BUILD_LOCK_TAG=nixcache-build
+        if ! build_lock_take ${lib.escapeShellArg buildLockPath} ${toString buildLockWaitS} nixcache-build; then
+          if [ -n "$BUILD_LOCK_WHY" ]; then
+            why="could not be asked ($BUILD_LOCK_WHY)"
+          else
+            why="was not free after ${toString buildLockWaitS} s, held by ''${BUILD_LOCK_HOLDER:-a build that has not said who it is}"
+          fi
+          for name in ${lib.concatStringsSep " " (lib.attrNames targets)}; do
+            fail "$name" - "msa2's build lock $why — nothing was read or built; summon again"
+          done
+          exit 0
+        fi
 
         # What no target names any more goes: a retired target's clone, its root and its state.
         # A root left behind keeps that box's last system in this store for good, and a

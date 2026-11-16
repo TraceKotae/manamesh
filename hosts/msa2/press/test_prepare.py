@@ -308,6 +308,9 @@ class Rig:
         self.store = os.path.join(tmp, "store")
         self.calls = os.path.join(tmp, "nix-calls.jsonl")
         self.plan_file = os.path.join(tmp, "plan.json")
+        # msa2's build lock, which the program shares with the cache builder: free in every
+        # test but the ones that hold it.
+        self.build_lock = os.path.join(tmp, "build.lock")
         self.bin = os.path.join(tmp, "bin")
         os.makedirs(self.bin)
         os.makedirs(self.store)
@@ -359,8 +362,9 @@ class Rig:
 
     def default(self):
         return {
-            "schema": "press-roster/v2", "state_dir": self.state, "keep_days": 7, "cores": 16,
+            "schema": "press-roster/v3", "state_dir": self.state, "keep_days": 7, "cores": 16,
             "fetch_retries": 1, "fetch_wait_s": 0, "upstream": dict(UPSTREAM),
+            "build_lock": self.build_lock, "build_wait_s": 20,
             "repos": {name: {"url": self.url(name), "branch": "main",
                              "token_user_file": os.path.join(self.tmp, "user"),
                              "token_file": os.path.join(self.tmp, "token")}
@@ -505,8 +509,10 @@ class Suite(unittest.TestCase):
         p = rig.start()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         rec = rig.record()
-        self.assertEqual(rec["schema"], "press-prepared/v3")
+        self.assertEqual(rec["schema"], "press-prepared/v4")
         self.assertEqual(rec["outcome"], "prepared")
+        # msa2's build lock was free: had at once, and nobody was waited for.
+        self.assertEqual(rec["build_lock"], {"waited_s": 0, "held_by": None, "had": True})
         self.assertEqual(rec["why"], [])
         self.assertEqual(rec["id"], rig.runs()[-1])
         self.assertRegex(rec["started"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
@@ -1025,6 +1031,140 @@ class Suite(unittest.TestCase):
         self.assertNotIn("refused", p.stdout)
         self.assertEqual(rig.record()["outcome"], "prepared")
 
+    # -- msa2's build lock ----------------------------------------------------------------
+
+    def hold_build_lock(self, line="nixcache-build, pid 4711\n"):
+        """Another build on this box: it holds msa2's build lock and has said who it is."""
+        fd = os.open(self.rig.build_lock, os.O_RDWR | os.O_CREAT, 0o644)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        os.write(fd, line.encode())
+        return fd
+
+    def build_lock_free(self):
+        fd = os.open(self.rig.build_lock, os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        finally:
+            os.close(fd)
+        return True
+
+    def test_a_run_holds_the_build_lock_while_it_builds_says_who_it_is_and_lets_go(self):
+        rig = self.rig
+        rig.plan(sleep={"b": 60})
+        proc = rig.spawn()
+        rig.wait_for(lambda: rig.record()["boxes"]["b"]["state"] == "building")
+        self.assertFalse(self.build_lock_free())
+        with open(rig.build_lock) as f:
+            self.assertRegex(f.read(), r"^the press's part 1, run %s, pid %d\n$"
+                             % (rig.runs()[-1], proc.pid))
+        # nix, the run's child, does not hold it: when the run is gone the lock is free,
+        # whatever became of what it had started.
+        proc.send_signal(signal.SIGTERM)
+        proc.communicate(timeout=30)
+        self.assertTrue(self.build_lock_free())
+        # …and so it is after a run that ended by itself.
+        rig.plan()
+        p = rig.start()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(rig.record()["outcome"], "prepared")
+        self.assertTrue(self.build_lock_free())
+
+    def test_a_run_waits_for_the_build_locks_holder_says_whom_for_and_then_goes_on(self):
+        rig = self.rig
+        fd = self.hold_build_lock()
+        proc = rig.spawn()
+        # It stands at its first station meanwhile, and the wall is told what it is doing.
+        rig.wait_for(lambda: rig.walk()["repos"].get("doing") == "waiting for msa2's build lock")
+        self.assertEqual(rig.status()["walk"]["point"], "repos")
+        self.assertEqual(rig.record()["repos"]["one"]["read"], "pending")
+        self.assertFalse(os.path.exists(rig.mirror("one")))
+        self.assertEqual(rig.calls_of(), [])
+        time.sleep(3.1)  # a wait of whole seconds, which the station's own time must not hold
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        out, _ = proc.communicate(timeout=60)
+        self.assertEqual(proc.returncode, 0, out)
+        self.assertIn("msa2's build lock is held by nixcache-build, pid 4711 — waiting up to 20 s", out)
+        self.assertRegex(out, r"msa2's build lock was free after \d+ s")
+        rec = rig.record()
+        self.assertEqual(rec["outcome"], "prepared")
+        self.assertEqual((rec["build_lock"]["held_by"], rec["build_lock"]["had"]),
+                         ("nixcache-build, pid 4711", True))
+        self.assertGreaterEqual(rec["build_lock"]["waited_s"], 3)
+        # The station began anew once the lock was had: the wait is not in what it took, so
+        # a morning that waited does not move what the wall takes for the station's usual.
+        repos = rig.walk()["repos"]
+        self.assertEqual((repos["st"], repos["did"]), ("done", "2 of 2"))
+        self.assertNotIn("doing", repos)
+        self.assertLessEqual(repos["took_s"], 1)
+
+    def test_a_build_lock_held_past_the_wait_is_not_prepared_by_name_and_nothing_is_read(self):
+        rig = self.rig
+        self.hold_build_lock()
+        p = rig.start(rig.roster(build_wait_s=1))
+        # Nothing is broken on the box: the unit ends clean, and the row says the rest.
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record()
+        self.assertEqual(rec["outcome"], "not prepared")
+        self.assertEqual(len(rec["why"]), 1)
+        self.assertRegex(rec["why"][0], r"^msa2's build lock was not free after \d+ s — held by "
+                                        r"nixcache-build, pid 4711; nothing was read or built$")
+        self.assertEqual((rec["build_lock"]["held_by"], rec["build_lock"]["had"]),
+                         ("nixcache-build, pid 4711", False))
+        # Nothing was read and nothing built — and the holder's own line is as it was.
+        self.assertEqual({entry["read"] for entry in rec["repos"].values()}, {"pending"})
+        self.assertEqual({entry["state"] for entry in rec["boxes"].values()}, {"pending"})
+        self.assertFalse(os.path.exists(rig.mirror("one")))
+        self.assertEqual(rig.calls_of(), [])
+        with open(rig.build_lock) as f:
+            self.assertEqual(f.read(), "nixcache-build, pid 4711\n")
+        # The first station says why, and the ones after it were never walked.
+        walk = rig.walk()
+        self.assertEqual((walk["repos"]["st"], walk["repos"]["failed"]),
+                         ("bad", "msa2's build lock was not had"))
+        self.assertEqual({walk[sid]["st"] for sid in walk if sid != "repos"}, {"wait"})
+        # The status and the row's reason are that one line; no update is prepared by it.
+        status = rig.status()
+        self.assertEqual((status["newest"]["outcome"], status["newest"]["why"]),
+                         ("not prepared", rec["why"]))
+        self.assertIsNone(status["prepared"])
+
+    def test_a_holder_that_left_no_line_is_waited_for_and_given_no_name(self):
+        rig = self.rig
+        self.hold_build_lock(line="")
+        p = rig.start(rig.roster(build_wait_s=0))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record()
+        self.assertEqual(rec["outcome"], "not prepared")
+        self.assertIn("held by a build that has not said who it is", rec["why"][0])
+
+    def test_a_build_lock_that_cannot_be_asked_is_never_taken_for_a_free_one(self):
+        rig = self.rig
+        p = rig.start(rig.roster(build_lock=os.path.join(rig.tmp, "no-such-folder", "build.lock")))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record()
+        self.assertEqual(rec["outcome"], "not prepared")
+        self.assertRegex(rec["why"][0], r"^msa2's build lock could not be asked \(FileNotFoundError: "
+                                        r".*\) — nothing was read or built$")
+        self.assertEqual(rec["build_lock"], {"waited_s": 0, "held_by": None, "had": False})
+        self.assertEqual(rig.calls_of(), [])
+        self.assertEqual(rig.walk()["repos"]["st"], "bad")
+
+    def test_a_stop_while_it_waits_for_the_build_lock_is_a_stop(self):
+        rig = self.rig
+        self.hold_build_lock()
+        proc = rig.spawn()
+        rig.wait_for(lambda: rig.walk()["repos"].get("doing") == "waiting for msa2's build lock")
+        proc.send_signal(signal.SIGTERM)
+        out, _ = proc.communicate(timeout=30)
+        self.assertEqual(proc.returncode, 1, out)
+        rec = rig.record()
+        self.assertEqual((rec["outcome"], rec["why"]), ("stopped", ["stopped by SIGTERM"]))
+        self.assertEqual((rig.walk()["repos"]["st"], rig.walk()["repos"]["failed"]), ("bad", "stopped"))
+        self.assertEqual(rig.calls_of(), [])
+
     # -- the entry on the hub's feed -----------------------------------------------------
 
     def feed_entry(self):
@@ -1241,6 +1381,11 @@ class Suite(unittest.TestCase):
             ("a key that is no key", dict(roster=rig.roster(upstream=dict(UPSTREAM, public_key="none")))),
             ("a state folder Nix would read as something else",
              dict(roster=rig.roster(state_dir=os.path.join(rig.tmp, "a state")))),
+            ("no build lock", dict(roster=rig.roster(build_lock=None))),
+            ("a build lock that is no absolute path", dict(roster=rig.roster(build_lock="build.lock"))),
+            ("a wait for the build lock that is not a number",
+             dict(roster=rig.roster(build_wait_s="20"))),
+            ("no wait for the build lock", dict(roster=rig.roster(build_wait_s=None))),
         ]
         for label, how in cases:
             with self.subTest(label):

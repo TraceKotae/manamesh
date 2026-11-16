@@ -212,6 +212,36 @@ misses the aimed clock and falls back the same way (poke from phone/nixmain, or 
 local Surface-kernel build at login consent). The old :07/15-vs-:14/15 phase choreography
 is gone with the tick; consumers no longer race anything.
 
+## The build lock (since 2026-11-16)
+
+The builder and the press's part 1 (`manamesh-press-prepare`) build on msa2 under the same memory
+caps, which are sized for one build. They take turns on one lock, so neither builds while the
+other does (Daniel, 2026-11-16; ADR-0102's amendment of that day).
+
+```sh
+cat /run/lock/msa2-build.lock                                              # on msa2: who last took it — true only while it is held
+flock --nonblock /run/lock/msa2-build.lock true && echo free || echo held  # whether it is held now
+journalctl -u nixcache-build -n 5                                          # a builder that waits says whom it waits for
+```
+
+- **A summon during a run of the press waits.** `nixcache-build` starts, says `msa2's build lock is
+  held by the press's part 1, run …, pid … — waiting up to 25200 s` and builds once the run has
+  ended. `nixcache-summon` waits with it, as it waits for any build.
+- **It waits seven hours, longer than a run of the press can live** — that run's unit ends it after
+  six. A wait that does run out, or a lock that could not be asked, marks every target failed:
+  `state/<name>.failed` reads `- <epoch> msa2's build lock was not free after 25200 s, held by … —
+  nothing was read or built; summon again`. Nothing was built and nothing is wrong with the
+  target: find what held the lock that long, then summon again, which clears the markers.
+- **The lock is the kernel's** and goes with its holder's process however that ends, so a build
+  that died holds nothing. The line in the file is the holder's own word and is true only while
+  the lock is held; one left behind names nobody.
+- **The press's side** — a run waits two hours for the builder, then ends `not prepared` by name:
+  `hosts/msa2/press/README.md`, «msa2's build lock». The path and the builder's wait are
+  `buildLock` and `buildLockWaitS` in `hosts/msa2/nixcache.nix`; the lock's shell half and the
+  harness that fires each of its endings at the build are `hosts/msa2/build-lock/`.
+- **It keeps these two apart and nothing else.** msa2's own landings build in the deploy loop's
+  unit and take no lock.
+
 ## The Pi manifest (msa2:8732, since 2026-11-13)
 
 A target with `manifest = true` — `probepi` alone — is also published: at the end of every run
