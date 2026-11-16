@@ -567,7 +567,9 @@ The program itself:
   by fetching it, so each run downloads every image and source that moved and is not on
   `main` yet, whether msa2's store holds it already or not: ten images and three sources
   on 2026-11-16, 1.7 GiB and four minutes, three times that evening. The store keeps one
-  copy; the minutes and the bytes are every morning's until a part 2 merges the move.
+  copy; the minutes and the bytes are every morning's until a part 2 merges the move, or
+  until a run remembers what it fetched ([[press-fetches-once]], Daniel's call that
+  evening).
 
 **A walk by hand** takes the four repos' trees out of the press's own copies, into a
 folder of its own. With `dry` true it decides and writes nothing and downloads nothing:
