@@ -13,11 +13,13 @@
 # goes through, press/walk.py — and each part's answer to "would you start now". The wall's
 # menu draws it, and its taps start a part through update-control.nix,
 # which is handed this module's `answerCommand` and `partUnits`. The pins an update moves come
-# with [[press-download-and-build]]. How to start a run, read its record, change its schedule
-# and fire its sad paths: press/README.md.
+# with [[press-download-and-build]]: the program that decides them, `press-pins` (press/pins.py),
+# is built here and is on root's PATH for a walk by hand, and no run starts it yet. How to
+# start a run, read its record, change its schedule and fire its sad paths: press/README.md.
 #
 # The old press's units are gone since 2026-11-15; update-press.nix keeps its rules' self-test and
-# the credentials parts 2 and 3 will use, and shares nothing with this file.
+# the credentials parts 2 and 3 will use. What this file takes from it: the rules' own file,
+# which `press-pins` runs as it is, and GitLab's release keyring, which those rules read.
 #
 # Why this shape:
 #   * The roster (press/roster.nix) is the one list of the press's repos and boxes. The program
@@ -179,6 +181,32 @@ let
   reportTools = [ config.systemd.package ];
   reportPath = lib.makeBinPath (reportTools ++ servicePath);
 
+  # WHAT THE PINS' WALK RUNS (press/pins.py, which runs the old press's rules as they are):
+  # the tools those rules call, as the old press's wrapper listed them (update-press.nix,
+  # `pressTools`, which says what each is for) — the two image and source prefetchers, yarn's,
+  # the `tar` yarn's needs from its caller's PATH, gpgv for GitLab's signature on a runner
+  # release, and `manamesh-follow`, under which every download runs. `nix` is this box's own,
+  # as for the builds; it brings `nix-hash` and `nix-prefetch-url`. The program refuses to
+  # walk when one is missing, and its suite holds this list to the rules' own
+  # (`REQUIRED_TOOLS`) where the system is built — so a tool the walk lacks fails the build.
+  follow = import ../../modules/follow { inherit pkgs; };
+  pinsTools = [
+    config.nix.package
+    pkgs.git
+    pkgs.coreutils
+    follow
+    pkgs.nix-prefetch-docker
+    pkgs.nix-prefetch-git
+    pkgs.prefetch-yarn-deps
+    pkgs.gnutar
+    pkgs.gnupg
+  ];
+  # What the walk sees when a run starts it: its own tools ahead of the unit's.
+  pinsPath = lib.makeBinPath (pinsTools ++ pressTools ++ servicePath);
+  # GitLab's release key, as the old press's module dearmors it: one keyring, beside the
+  # fingerprint the rules pin.
+  runnerKeyring = config.manamesh.updatePress.runnerKeyring;
+
   # The interpreter is named, not found (modules/follow's rule). The files are copied one by
   # one, so an edit to the folder's README builds nothing — and into ONE folder, because the
   # three programs import each other: part 1's and the reporter's both import the feed's, for
@@ -189,6 +217,11 @@ let
   # on its own program's PATH, as its unit has it (the feed's program starts nothing, and runs
   # on part 1's); the schedule is parsed by systemd here, so a line systemd would refuse fails
   # the build and not the timer.
+  #
+  # The pins' program imports none of the four and none imports it: it is started as a program
+  # of its own. Beside it goes the old press's file, copied as it is — the rules it runs — and
+  # its suite walks with exactly that copy, on the PATH a run starts it with (`pinsPath`), told
+  # by PRESS_UNIT_PATH that this PATH is the one to hold to the rules' list of tools.
   press-prepare = pkgs.runCommand "press-prepare"
     { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
       mkdir -p $out/lib/press suite
@@ -196,12 +229,18 @@ let
       cp ${./press/walk.py} $out/lib/press/walk.py
       cp ${./press/prepare.py} $out/lib/press/prepare.py
       cp ${./press/report.py} $out/lib/press/report.py
+      cp ${./press/pins.py} $out/lib/press/pins.py
+      cp ${./update-press/update-press.py} $out/lib/press/update-press.py
       cp $out/lib/press/feed.py $out/lib/press/walk.py $out/lib/press/prepare.py \
-        $out/lib/press/report.py suite/
+        $out/lib/press/report.py $out/lib/press/pins.py $out/lib/press/update-press.py suite/
       cp ${./press/test_feed.py} suite/test_feed.py
       cp ${./press/test_walk.py} suite/test_walk.py
       cp ${./press/test_prepare.py} suite/test_prepare.py
       cp ${./press/test_report.py} suite/test_report.py
+      cp ${./press/test_pins.py} suite/test_pins.py
+      env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${pinsPath} PYTHONDONTWRITEBYTECODE=1 \
+        PRESS_UNIT_PATH=1 RUNNER_KEYRING=${runnerKeyring} \
+        ${pkgs.python3}/bin/python3 suite/test_pins.py
       env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${unitPath} PYTHONDONTWRITEBYTECODE=1 \
         ${pkgs.python3}/bin/python3 suite/test_feed.py
       env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${unitPath} PYTHONDONTWRITEBYTECODE=1 \
@@ -219,6 +258,10 @@ let
         --prefix PATH : ${lib.makeBinPath reportTools}
       makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-feed \
         --add-flags $out/lib/press/feed.py
+      makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-pins \
+        --add-flags "$out/lib/press/pins.py --rules $out/lib/press/update-press.py" \
+        --set RUNNER_KEYRING ${runnerKeyring} \
+        --prefix PATH : ${lib.makeBinPath pinsTools}
     '';
 in
 {
@@ -319,6 +362,17 @@ in
           They must rise in that order: a run that could wait as long as it may live would be
           ended by its unit while waiting — a failed unit, which pages — and a builder that
           waits less than a run may live gives up on a run that is healthy.
+        '';
+      }
+      {
+        # The pins' program runs the old press's rules as they are. Their self-test runs
+        # where that module is enabled (update-press.nix, `system.checks`): without it a rule
+        # an edit broke would reach a run with no build having tried it.
+        assertion = config.manamesh.updatePress.enable;
+        message = ''
+          hosts/msa2/press.nix: the press's pins program runs the old press's rules
+          (press/pins.py over update-press/update-press.py), and manamesh.updatePress is not
+          enabled on this host — so nothing in this build runs those rules' self-test.
         '';
       }
       {

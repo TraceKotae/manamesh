@@ -5,7 +5,8 @@ builds every box's system from it, every box then stages that system, and at the
 box is backed up and rebooted onto it. It is being built again, in three parts, for the
 boxes the estate has now ([ADR-0102](../../../docs/adr/0102-the-press-in-three-parts.md)),
 and this folder is its home. So far it holds part 1 with the locks an update moves and
-without its pins: a run, on its schedule or started by hand, that decides every flake input
+without its pins — the program that decides the pins is built and walked by hand, and no
+run starts it yet («The pins' program», below): a run, on its schedule or started by hand, that decides every flake input
 once and writes it into each repo's lock — a commit of its own per repo, on msa2 only —
 builds all six boxes' systems from those commits, reads what each of the other five would
 build and fetch itself, fetches what msa2 lacked of that, and keeps a record of it all — a
@@ -24,7 +25,7 @@ rules that decide what an update moves, until part 1 takes them into a file of t
 
 | Part | What it does | State |
 |---|---|---|
-| 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | decides every flake input once and writes it into each repo's lock, as one commit per repo on msa2 («What moves: the locks», below; [[press-one-revision-per-input]]), builds every box's system from those commits and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule, by hand and from the first row of the wall's menu, with a Gatus row of its own and the press's entry on the hub's feed ([[press-on-its-timer]]), which carries the run's walk, station by station («The walk», below), drawn by the wall's band and chip ([[press-on-the-wall]]). Still to come: the pins an update moves ([[press-download-and-build]]) |
+| 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | decides every flake input once and writes it into each repo's lock, as one commit per repo on msa2 («What moves: the locks», below; [[press-one-revision-per-input]]), builds every box's system from those commits and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule, by hand and from the first row of the wall's menu, with a Gatus row of its own and the press's entry on the hub's feed ([[press-on-its-timer]]), which carries the run's walk, station by station («The walk», below), drawn by the wall's band and chip ([[press-on-the-wall]]). Still to come: a run that takes the pins an update moves — the program that decides them is built, `press-pins`, and is walked by hand until then («The pins' program», below; [[press-download-and-build]]) |
 | 2 · Stage | the prepared update is merged and every box stages it | not built ([[press-stage]]) |
 | 3 · Back up and reboot | every box is backed up and rebooted onto it, in order | not built ([[press-backup-and-reboot]]) |
 
@@ -464,6 +465,73 @@ What a run decides is what it finds at its hour: tomorrow's run decides again, a
 prepared update keeps its own revisions for as long as it is kept. Putting a kept update's
 moves onto a `main` that has moved since is part 2's ([[press-stage]]).
 
+## The pins' program
+
+The second thing an update moves is its **pins**: versions typed into a file of a repo and
+not held by its lock. An image recipe's tag, digest and hash. An image line in a CI file,
+the runner's config or a Kestra flow. A build's upstream source at a commit. GitLab's own
+version, which moves along its upgrade path. The NetBird sidecar, which follows the host's
+agent. nixci's runner. The rules that decide them are the old press's and stay in its
+file until they get one of their own
+([`../update-press/update-press.py`](../update-press/update-press.py), which
+[`update-guide.md`](../../../update-guide.md) says in words; [[press-rules-own-file]]).
+`press-pins` ([`pins.py`](pins.py)) runs those rules as they are, over trees it is handed,
+and says what they found. **No run of part 1 starts it yet** ([[press-download-and-build]]):
+it is walked by hand.
+
+    press-pins --plan FILE --out FILE     # on msa2, as root; the wrapper hands it the rules' file
+
+- **It is a program of its own, never part of a run's process.** The rules are ten
+  thousand lines written for another program, with a state of their own. Whatever they do
+  — raise, exit, hang on a download — ends in this program, and a run will read an exit
+  code and a file.
+- **The rules' file is not edited.** `pins.py` loads it and puts itself in the place of
+  five things the file assumes of the old press: the checkout it walks, the old press's
+  record, its page, its exit, and one read of `git` that a plain tree cannot answer
+  (`pins.py`'s header names each). It refuses a rules file that lacks anything it uses, so
+  a rule that was renamed is never read as a rule that found nothing.
+- **Every subject is in the result once**, as `moved`, `current` or `held` with its
+  reason: GitLab, nixci's runner, the sidecar, every recipe that declares a tracked tag,
+  every tracked image line, every source pin. **A subject that cannot be read is held by
+  name and the rest go on** — the rules' own way, unchanged (ADR-0102, decision 11).
+- **A hold pages nobody** (Daniel, 2026-11-16). The old press paged when its stall rule
+  stopped a download; here that is a line in the walk's output and the subject's hold in
+  the result.
+- **GitLab is held whole today, and nixci's runner with it**: the rules do not read the
+  forge's version where forgebee keeps it, so they hold both instances by name until they
+  do ([[forgebee-in-the-press]]), and the runner has nothing to pair with.
+- **One pin in two repos is one pin** — `same` in the plan, this program's one rule of
+  its own (Daniel, 2026-11-16: one sidecar pin estate-wide). wallbee's Gatus pod runs the
+  sidecar manamesh's pods run, as a recipe in wallbee's repo that nothing moved. After the
+  rules have walked, that recipe is given the three pin lines of the recipe it follows, as
+  that file then stands. It is never moved backwards, and a recipe that names another
+  image is held by name. The two count as one move.
+- **The tools a walk calls** are on the wrapper's PATH: the rules' own list of them, held
+  to this program's where msa2's system is built. A walk that lacks one is refused before
+  anything is touched.
+- **What it asked of whom** is in the result, counted by host (`asked`): GitHub answers
+  sixty requests an hour without a login, to the whole house, and a walk's source pins
+  asked it twenty times on 2026-11-16 — so three walks in one hour run it out, and the
+  third holds its source pins by name ([[github-api-budget]]).
+
+**A walk by hand** takes the four repos' trees out of the press's own copies, into a
+folder of its own. With `dry` true it decides and writes nothing and downloads nothing:
+
+    mkdir -p /run/press-drill/pins && cd /run/press-drill/pins
+    for r in manamesh nixci wallbee forgebee; do mkdir $r && git --git-dir /var/lib/manamesh-press/repos/$r.git archive refs/heads/main | tar -x -C $r; done
+    jq -n --arg d "$PWD" '{schema: "press-pins-plan/v1", dry: true,
+        trees: (["manamesh", "nixci", "wallbee", "forgebee"] | map({key: ., value: {tree: ($d + "/" + .), lock_before: null}}) | from_entries),
+        same: [{repo: "wallbee", path: "app/gatus/sidecar-image.nix", as: {repo: "manamesh", path: "modules/netbird-sidecar-image.nix"}}]}' > plan.json
+    systemd-run --wait --collect --pipe --unit=press-drill-pins --setenv=HOME=/root \
+      press-pins --plan "$PWD/plan.json" --out "$PWD/out.json"
+    jq -r '.subjects[] | [.outcome, .kind, .repo, .name, (.from // "-"), (.to // "-"), (.reason // "")] | @tsv' out.json
+    jq '{moved, held, current, would_move, asked}' out.json
+
+With `dry` false the same walk downloads what moved, into msa2's store, and rewrites the
+files in the trees: `diff -r` against a second archive is what an update's commits would
+carry beside their locks. It runs in a unit of its own because the stall rule reads the
+bytes its unit received. Delete `/run/press-drill` afterwards.
+
 ## msa2's build lock
 
 Two units build on msa2 under the same memory caps: a run of part 1 and the cache builder
@@ -654,8 +722,9 @@ it is a plain encrypt ([`.sops.yaml`](../../../.sops.yaml)).
   dies is ended by Nix itself after five minutes, five times over; an image that a build
   fetches and that only trickles has no signal of its own.
 - **The pins.** An image's tag, a recipe's version, GitLab's hop: the old press's rules
-  decide those, and part 1 does not take them yet ([[press-download-and-build]]). A
-  prepared update moves the locks alone.
+  decide those, and a run does not take them yet ([[press-download-and-build]]). A
+  prepared update moves the locks alone; what the pins would move is a walk by hand
+  («The pins' program»).
 - **Whether what it decided is good.** A run takes each branch's tip as it finds it. That
   the six systems build from it is the run's own proof; that they work is not something
   part 1 can know.
@@ -680,7 +749,13 @@ with real git and a stand-in for `nix`. It runs where msa2's system is built, so
 ending fails the forge's gate. The entry's suite ([`test_feed.py`](test_feed.py)) runs
 there too: the press's lock held and free, a question asked in the instant of a start,
 each part's answer, and every picture the entry can hold — at rest, in flight, a run that
-died, a status and a lock that could not be read, a writer that had to wait.
+died, a status and a lock that could not be read, a writer that had to wait. And so does
+the pins' program's ([`test_pins.py`](test_pins.py)), in two halves: the old press's own
+file, loaded as it is and walking trees made there, with the registries, GitHub, `nix` and
+`manamesh-follow` as stand-ins; and the command itself, handed a small rules file, for
+what the real rules cannot be made to do on purpose — a rule that raises, that calls the
+old press's exit, that ends the process. That suite runs on the PATH a walk has, and holds
+the tools a walk calls to the rules' own list.
 
 On msa2 a drill is the program itself, handed a doctored copy of its roster with a state
 folder of its own, so nothing it does lands among the real runs. The roster the unit

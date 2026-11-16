@@ -13,11 +13,12 @@
 #
 # What stays, and why:
 #   * The program's file, update-press/update-press.py, is still the home of the rules that
-#     decide what an update moves: ci/declared-pin-lint.py imports them, and part 1 will
-#     import them unchanged until they move into a file of their own
-#     ([[press-rules-own-file]]). Its SELF-TEST therefore still
-#     runs where msa2's system is built — `system.checks`, below — so a rule broken by an
-#     edit fails the forge's gate. Nothing of the program is in the system that is built.
+#     decide what an update moves: ci/declared-pin-lint.py imports them, and the rebuilt
+#     press's part 1 runs them unchanged, as a program of its own (press/pins.py, packaged
+#     by press.nix), until they move into a file of their own ([[press-rules-own-file]]).
+#     Its SELF-TEST therefore still runs where msa2's system is built — `system.checks`,
+#     below — so a rule broken by an edit fails the forge's gate. The file is in msa2's
+#     system as that program's rules and as nothing that can be started by itself.
 #   * The three credentials the rebuilt press's parts 2 and 3 will use (Daniel, 2026-11-15):
 #     the two tokens that merge — `update-press`, Maintainer, `api`, on architecture/manamesh
 #     (secrets/hosts/msa2-forge-update.yaml, `forge_update_token`) and on manamesh/nixci
@@ -102,8 +103,8 @@ let
 
   # The self-test runs HERE, at build, on the PATH the old unit had: the program proves its own
   # teeth, and a check broken by an edit fails msa2's build — `nix flake check` on the forge's
-  # gate, and the box's own converge. The output is a marker and nothing else: no wrapper, no
-  # program, so nothing of the old press can be run out of the system this builds.
+  # gate, and the box's own converge. The output is a marker and nothing else: no wrapper and
+  # no program, so this file puts no way to start the old press into the system it builds.
   update-press-selftest = pkgs.runCommand "update-press-selftest" { } ''
     env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${unitPath} \
       RUNNER_KEYRING=${runnerKeyring} \
@@ -118,6 +119,17 @@ in
       what is left of the old press ([[update-one-press]]): its rules' self-test in this host's
       build, and the credentials the rebuilt press's parts 2 and 3 will use. It declares no unit
     '';
+
+    # GitLab's release key as the keyring gpgv reads (`runnerKeyring`, above), for the rebuilt
+    # press's part 1, which runs these rules as they are (press.nix, press/pins.py): one
+    # keyring, made here once, beside the fingerprint the rules pin and the self-test that
+    # reads it.
+    runnerKeyring = lib.mkOption {
+      type = lib.types.package;
+      readOnly = true;
+      default = runnerKeyring;
+      description = "GitLab's runner release key, dearmored: what the rules' RUNNER_KEYRING names.";
+    };
   };
 
   config = lib.mkIf cfg.enable {

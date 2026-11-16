@@ -1158,3 +1158,78 @@ and built on msa2 is the folder's README, `hosts/msa2/press/README.md`.
   no branch yet. What a week of mornings fetches and keeps comes back to Daniel as call 4
   has it ([[press-first-week-read]]): the first update held 19 GiB that no earlier kept run
   did.
+
+## Amendment (2026-11-16): part 1 decides the pins — Daniel's calls, and the program that runs the old rules ([[pi-consolidation]] #34)
+
+The session that has part 1 decide the pins opened by laying out its route and six calls,
+each with a recommendation. Daniel: *"1. yes as recommended. I will notify you should context
+run too close."*, *"2-6 all as recommended."* The six, as they were put to him:
+
+1. **The session is four landings**, each read back before the next: the pins' program, a
+   run that takes the pins, the wall, the records — with a cut after the second if the
+   session grows heavy.
+2. **The NetBird sidecar is one pin estate-wide.** wallbee's Gatus pod runs the sidecar
+   manamesh's pods run, as a recipe in wallbee's repo that no rule moved. It is decided
+   once, in manamesh, by the pairing rule as it stands — the host agent's version — and
+   written into wallbee's recipe as the same lines, declared in the press's roster as an
+   input read from two places is. The other way was put beside it and not taken: leaving it
+   by hand, with the record naming it.
+3. **A held subject leaves the run `prepared`**: named in the record and counted on the
+   wall, with no red row and no page. That includes a download the stall rule stopped,
+   which paged under the old press. A pins' program that cannot run is another thing: the
+   run is `not prepared`, by name. The other way was put beside it and not taken: a new
+   hold reddening the row once.
+4. **One count**: inputs and pins together, each subject once, with the holds counted
+   beside it. The chip reads `12 moves`, or `nothing to move`; the menu's line reads `the
+   update prepared today 07:45 · 12 moves, 4 held`.
+5. **The first real run is started by hand right after the second landing**, whatever the
+   hour: it downloads every image that moved since the old press last ran, and pages once
+   if it does not end prepared.
+6. **The holds by hand that decision 10 needs are a task of their own**, built with part
+   2, their first consumer ([[press-holds-by-hand]]): GitLab held by hand, and an update
+   that moves nothing. The other way was put beside it and not taken: building them with
+   the pins.
+
+Said to him beside the six and not asked — the agent's: the old press's file is not edited;
+the kernels go into manamesh's subject alone, as the old press's title had them; GitLab
+stays held whole, both instances and both runners, by his call of 2026-11-13; and the
+requests a walk sends GitHub are counted, with no token.
+
+**The pins' program** — the first landing, and where marked the agent's:
+
+- **Decision 11 as built: the rules run as they are.** `press-pins`
+  (`hosts/msa2/press/pins.py`) loads the old press's file unchanged and runs its two
+  entries — `prefetch_pins`, five resolvers over the repo the rules call their own, and
+  `nixci_runner_write` — over trees it is handed. It restates no rule. What it puts
+  itself in the place of is five things that file assumes of the old press: the checkout
+  it walks, the old press's record, its page, its exit, and one read of `git` that a
+  plain tree cannot answer.
+- **It is a program of its own, started as a child and never loaded into a run** — the
+  agent's. The rules are ten thousand lines written for another program, with a state of
+  their own; whatever they do ends in that process, and a run reads an exit code and a
+  file. It refuses a rules file that lacks anything it uses, and a tool its walk calls
+  that is not on PATH, before anything is touched.
+- **Every subject is in the result once**, as moved, current or held with its reason, and
+  a rule that left no word of its subject is held by name — never read as nothing to
+  move.
+- **Call 2 as built: `same`**, the program's one rule of its own. After the rules have
+  walked, a recipe that follows another takes that recipe's three pin lines as the file
+  then stands, when the two name one image under one final name. It is never moved
+  backwards, nothing is downloaded for it — the hash of a recipe is made of the image, its
+  digest and its final name and tag — and it counts with what it follows as one move.
+- **Call 3 as built, in the program:** the old press's page is a line in the walk's
+  output, and the subject's hold is in the result.
+- **What a walk writes into a commit's message is what moved and nothing else** — the
+  agent's. The rules' warnings about what else a registry holds are in the result's
+  notes: nixci, forgebee and wallbee stamp their commit into their system, so a line that
+  could differ between two runs which move the same would be new systems every morning.
+- **What a walk asks of whom is counted by host.** Read on NixMain on 2026-11-16, a walk
+  that decides and downloads nothing: 133 requests, 20 of them GitHub's API of the sixty
+  an hour the whole house has without a login ([[github-api-budget]]).
+
+Each ending is fired in the program's suite, where msa2's system is built: the old
+press's own file walking trees made there, with the registries, GitHub, `nix` and
+`manamesh-follow` as stand-ins, and the command itself handed a small rules file for what
+the real rules cannot be made to do on purpose. Each rule of the program was broken once
+on purpose and seen red there. The suite holds the tools a walk calls to the rules' own
+list, on the PATH a walk has. No run starts the program yet.

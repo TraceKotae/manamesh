@@ -1,0 +1,602 @@
+#!/usr/bin/env python3
+"""press-pins — the pins an update moves, decided by the old press's rules as they are
+(ADR-0102, decision 11, and its amendment of 2026-11-16 on the pins).
+
+    press-pins --rules FILE --plan FILE --out FILE
+
+A PIN is a version that is typed into a file of a repo and not held by its flake.lock: an
+image recipe's tag, digest and hash; an image line in a CI file, the runner's config or a
+Kestra flow; a build's upstream source at a commit; GitLab's own version, which moves along
+its upgrade path; the NetBird sidecar, which follows the host's agent; nixci's runner binary.
+What moves each of them, how far, and that a subject which cannot be read is HELD by name
+while the rest go on, are the rules the old press ran
+(hosts/msa2/update-press/update-press.py, `prefetch_pins` and `nixci_runner_write`;
+update-guide.md says them in words). This program restates none of them. It loads that file
+as it is, stands in for what the file assumes of its surroundings, runs its rules over the
+trees it is handed, and says what they found:
+
+    --rules FILE   the old press's file, unchanged
+    --plan FILE    what to walk (THE PLAN, below): part 1 writes one for every run
+                   (prepare.py), and a hand writes one for a drill
+    --out FILE     what was found (THE RESULT, below), renamed into place
+
+It runs as a program of its own, never inside part 1's process: the rules are ten thousand
+lines written for another program, with a state of their own, and whatever they do — raise,
+exit, hang on a download — ends here, where part 1 reads an exit code and a file.
+
+WHAT IT STANDS IN FOR — and it touches nothing else of the rules' file:
+    WORK_DIR           the rules walk one checkout, named by a global of their module:
+                       here the plan's tree of the repo the rules call their own
+                       (`GITLAB_RUNNER_RECIPE["repo"]`)
+    write_state        the old press's record and its walk on the wall: here one line on
+                       stdout, so the old record's file is never written
+    ntfy               a page. The old press paged when its stall rule stopped a download;
+                       here that is a line on stdout and the subject's hold, by name, in
+                       the result — a hold pages nobody (Daniel, 2026-11-16)
+    red                the old press's exit with a page. No rule calls it; here it raises,
+                       so a path that did would end this program by name and not quietly
+    read_kernel_moves  it read `git show HEAD:flake.lock`, which a tree that is no checkout
+                       does not have: here the lock before the move is a file the plan
+                       names, and the rest of that function is done as it did it
+Everything else runs as it ran under the old press: the registries and GitHub are asked
+without a login, every download runs under manamesh-follow, GitLab's signature on a runner
+release is checked by gpgv against the keyring RUNNER_KEYRING names, and the host agent's
+version is evaluated in the tree.
+
+ONE RULE IS THIS PROGRAM'S OWN — `same` in the plan: a recipe that is ONE pin in two repos.
+wallbee's Gatus pod runs the NetBird sidecar manamesh's pods run, as a recipe of its own in
+wallbee's repo, which nothing moved (Daniel, 2026-11-16: one sidecar pin estate-wide). After
+the rules have walked, each such recipe is given the three pin lines of the recipe it
+follows — as that file then stands, moved or not — when the two name one image under one
+final name. It is never moved backwards: a follower that holds a newer version than what it
+follows is held by name. Nothing is downloaded for it: the hash of a recipe is made of the
+image, its digest and its final name and tag, and those are then the same.
+
+THE PLAN (`press-pins-plan/v1`):
+    trees   {repo: {"tree": DIR, "lock_before": FILE or null}} — every repo this walk has a
+            tree of: DIR holds the repo's files as the update will have them, its moved
+            flake.lock among them; FILE is that repo's flake.lock before the move (the
+            kernels are read from the two). A repo the rules name and the plan does not
+            hold leaves its subjects held by name.
+    same    [{"repo", "path", "as": {"repo", "path"}}] — the rule above, as the press's
+            roster declares it
+    dry     true decides and writes nothing, downloads nothing, and says what would move
+
+THE RESULT (`press-pins/v1`), when `state` is `walked`:
+    subjects  every subject once: `key`, `kind` (gitlab, runner, sidecar, recipe, image,
+              source, same), `repo`, `name`, `outcome` — moved, current, held, or dry —
+              `from` and `to`, the `reason` of a hold, `notes` (what the rules warn of
+              beside it), `files` (where it lives), `follows` (for a `same`: the subject
+              whose pin it takes, so that the two count as one move), `line` (a moved
+              subject's line for a commit's message: what moved, from where to where, and
+              nothing that could differ between two runs that move the same), and `detail`,
+              the rules' own row as they wrote it
+    repos     per tree: `paths`, the files the walk changed; `suffix` and `suffix_compact`,
+              what the rules add to a commit's subject for what moved there (the compact
+              one counts its lists); `lines`, the moved subjects' lines
+    kernels   what the lock's move does to the two kernel lines, as the rules read it —
+              null when nixpkgs did not move, `unread` with the reason when it could not
+              be read (which stops nothing)
+    moved, held, current
+              how many subjects, a follower counted with what it follows when both move
+    downloads what manamesh-follow said of each download
+    asked     how many requests went to each host — GitHub answers sixty an hour without
+              a login, to the whole house
+A `state` of `crashed` carries `why`: the rules, or this program, met something neither has
+a name for. What the trees then hold is not to be used.
+
+Exit 0: walked — whatever was held. Exit 1: crashed, and the result says why. Exit 2: an
+argument, a plan or a rules file this program does not understand, or a tool the walk
+calls that is not on PATH (WALK_TOOLS, below); nothing was touched.
+"""
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import traceback
+import urllib.parse
+import urllib.request
+
+SCHEMA = "press-pins/v1"
+PLAN_SCHEMA = "press-pins-plan/v1"
+TAG = "[press-pins]"
+USAGE = "usage: press-pins --rules FILE --plan FILE --out FILE"
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+# A path inside a tree, as the plan may name one: plain words between slashes, never one
+# that climbs out.
+PART_RE = re.compile(r"^[A-Za-z0-9._+-]+$")
+PLAN_KEYS = {"schema", "trees", "same", "dry"}
+TREE_KEYS = {"tree", "lock_before"}
+SAME_KEYS = {"repo", "path", "as"}
+AS_KEYS = {"repo", "path"}
+
+# Everything of the rules' file this program uses. A file that lacks one is refused before
+# anything is walked: a rule that was renamed must never read as a rule that found nothing.
+NEEDS = ("prefetch_pins", "nixci_runner_write", "_state", "WORK_DIR", "write_state", "ntfy",
+         "red", "nixpkgs_rev", "kernels_at", "kernel_title_suffix", "gitlab_title_suffix",
+         "recipes_title_suffix", "images_title_suffix", "sources_title_suffix",
+         "sibling_title_suffix", "gitlab_summary", "recipes_summary", "images_summary",
+         "sources_summary", "_recipe_line", "_image_line", "_source_line", "parse_recipe",
+         "rewrite_recipe", "_recipe_attr", "recipe_version", "recipe_label", "_vt",
+         "GITLAB_RUNNER_RECIPE", "GITLAB_SERVER_RECIPES", "NIXCI_RUNNER_PIN", "SIDECAR_RECIPE",
+         "REQUIRED_TOOLS")
+
+# What a row of the rules says beside its outcome that could differ between two runs which
+# move the same: a warning about what else a registry holds. In the result's `notes`, never
+# in a line a commit's message carries.
+WARNINGS = ("successor", "successor_pending", "outside", "line_pending")
+
+# The tools a walk calls, by the names the rules' own list gives them (`REQUIRED_TOOLS`, which
+# says what each is for). That list is the old press's whole one; the rest of it served the
+# old press's workspace and its ladder, and is named here too, so that a tool the rules come
+# to require is one somebody placed — the suite holds the two lists together to the rules'.
+# A walk that lacks one is refused before anything is touched: a missing tool is a fault of
+# the configuration, never a hold. A dry walk downloads nothing and needs `nix` alone.
+WALK_TOOLS = ("nix", "nix-prefetch-docker", "nix-prefetch-git", "prefetch-yarn-deps", "tar",
+              "nix-hash", "manamesh-follow", "gpgv", "nix-prefetch-url")
+LADDER_TOOLS = ("git", "systemctl", "ssh", "journalctl")
+DRY_TOOLS = ("nix",)
+
+
+class Refusal(Exception):
+    """An argument, a plan or a rules file this program does not understand: exit 2."""
+
+
+class RulesExit(Exception):
+    """The rules called the old press's exit."""
+
+
+def say(msg):
+    print("%s %s" % (TAG, msg), flush=True)
+
+
+def clip(text, n=400):
+    text = " ".join(str(text).split())
+    return text if len(text) <= n else text[:n - 1] + "…"
+
+
+# ---------------------------------------------------------------- what it is handed
+
+def parse_args(argv):
+    want = ("--rules", "--plan", "--out")
+    if len(argv) != 6 or tuple(argv[0::2]) != want or not all(argv[1::2]):
+        raise Refusal("it takes --rules FILE --plan FILE --out FILE, in that order and "
+                      "nothing else, not: %s" % (" ".join(argv) or "(no argument)"))
+    return argv[1], argv[3], argv[5]
+
+
+def _inside(path):
+    """Is `path` a relative path of plain parts that stays inside the tree it is read in?"""
+    return (isinstance(path, str) and bool(path)
+            and all(PART_RE.match(part) and part not in (".", "..") for part in path.split("/")))
+
+
+def load_plan(path):
+    """The plan, or a Refusal that says what is wrong with it. An unknown key is refused
+    too: a plan with a typo must never walk as if the line were not there."""
+    try:
+        with open(path) as f:
+            plan = json.load(f)
+    except (OSError, ValueError) as e:
+        raise Refusal("the plan %s was not read: %s" % (path, e))
+    if not isinstance(plan, dict) or plan.get("schema") != PLAN_SCHEMA:
+        raise Refusal("the plan %s is not a %s" % (path, PLAN_SCHEMA))
+    if set(plan) != PLAN_KEYS:
+        raise Refusal("the plan's keys are not the ones this program reads: %s"
+                      % ", ".join(sorted(set(plan) ^ PLAN_KEYS)))
+    if not isinstance(plan["dry"], bool):
+        raise Refusal("dry is neither true nor false")
+    trees = plan["trees"]
+    if not isinstance(trees, dict) or not trees:
+        raise Refusal("the plan names no tree")
+    for name, tree in trees.items():
+        if not NAME_RE.match(name) or not isinstance(tree, dict) or set(tree) != TREE_KEYS:
+            raise Refusal("tree %r is not {%s}" % (name, ", ".join(sorted(TREE_KEYS))))
+        if not (isinstance(tree["tree"], str) and os.path.isabs(tree["tree"])
+                and os.path.isdir(tree["tree"])):
+            raise Refusal("tree %s: %r is no folder at an absolute path" % (name, tree["tree"]))
+        before = tree["lock_before"]
+        if before is not None and not (isinstance(before, str) and os.path.isabs(before)):
+            raise Refusal("tree %s: lock_before is neither null nor an absolute path" % name)
+    if not isinstance(plan["same"], list):
+        raise Refusal("same is not a list")
+    seen = set()
+    for item in plan["same"]:
+        if not isinstance(item, dict) or set(item) != SAME_KEYS:
+            raise Refusal("an entry of same is not {%s}: %r" % (", ".join(sorted(SAME_KEYS)), item))
+        lead = item["as"]
+        if not isinstance(lead, dict) or set(lead) != AS_KEYS:
+            raise Refusal("an entry of same follows no {%s}: %r"
+                          % (", ".join(sorted(AS_KEYS)), lead))
+        for what in (item, lead):
+            if not (isinstance(what["repo"], str) and NAME_RE.match(what["repo"])):
+                raise Refusal("an entry of same names no repo: %r" % (what["repo"],))
+            if not _inside(what["path"]):
+                raise Refusal("an entry of same names no path inside a tree: %r" % (what["path"],))
+        mine = (item["repo"], item["path"])
+        if mine == (lead["repo"], lead["path"]):
+            raise Refusal("%s:%s follows itself" % mine)
+        if mine in seen:
+            raise Refusal("%s:%s is named twice in same" % mine)
+        seen.add(mine)
+    return plan
+
+
+def load_rules(path):
+    """The rules' file as a module, exactly as it is. Refused when it cannot be loaded, or
+    lacks something this program uses of it."""
+    try:
+        spec = importlib.util.spec_from_file_location("press_rules", path)
+        rules = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rules)
+    except Exception as e:  # noqa: BLE001 — whatever it was, the rules were not loaded
+        raise Refusal("the rules %s were not loaded: %s"
+                      % (path, clip("%s: %s" % (type(e).__name__, e), 240)))
+    missing = [name for name in NEEDS if not hasattr(rules, name)]
+    if missing:
+        raise Refusal("the rules %s lack what this program uses of them: %s"
+                      % (path, ", ".join(missing)))
+    return rules
+
+
+def lacking(rules, dry, which=shutil.which):
+    """The tools this walk would call that are not on PATH, each with what the rules say it
+    is for."""
+    return ["%s (%s)" % (tool, rules.REQUIRED_TOOLS.get(tool, "the rules do not say what for"))
+            for tool in (DRY_TOOLS if dry else WALK_TOOLS) if which(tool) is None]
+
+
+# ---------------------------------------------------------------- the stand-ins
+
+def stand_in(rules, asked):
+    """Put this program in the place of what the rules assume of the old press (the header
+    says each), and count every request the walk sends, by host."""
+    def write_state(point, detail="", verdict=None, skip=False, k=None, n=None):
+        say(detail or point)
+
+    def ntfy(msg):
+        say("no page is sent for it — %s" % clip(msg, 300))
+
+    def red(point, reason, cancelled=False):
+        raise RulesExit("the rules called the old press's exit at %s: %s" % (point, reason))
+
+    rules.write_state, rules.ntfy, rules.red = write_state, ntfy, red
+
+    real = urllib.request.urlopen
+
+    def urlopen(req, *args, **kwargs):
+        url = req if isinstance(req, str) else getattr(req, "full_url", "")
+        host = urllib.parse.urlsplit(url).hostname or "?"
+        asked[host] = asked.get(host, 0) + 1
+        return real(req, *args, **kwargs)
+
+    # The rules ask through this one door, by the module's name at every call.
+    urllib.request.urlopen = urlopen
+
+
+def kernel_moves(rules, tree):
+    """What this update's lock does to the two kernel lines, as the rules' own
+    `read_kernel_moves` reads it — None when nixpkgs did not move, else {"old", "new"}, or
+    {"unread": why}, which stops nothing — with the lock before the move read from the file
+    the plan names, since the tree is no checkout with a HEAD."""
+    if tree["lock_before"] is None:
+        return None
+    try:
+        with open(tree["lock_before"]) as f:
+            before = rules.nixpkgs_rev(json.load(f))
+        with open(os.path.join(tree["tree"], "flake.lock")) as f:
+            after = rules.nixpkgs_rev(json.load(f))
+        if before == after:
+            return None
+        return {"old": rules.kernels_at(before), "new": rules.kernels_at(after)}
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
+        return {"unread": "%s: %s" % (type(e).__name__, str(e)[:200])}
+
+
+# ---------------------------------------------------------------- the rules' rows, read
+
+def _quiet(row):
+    """A row of the rules without its warnings: what its line in a commit's message is made
+    from, so that two runs which move the same write the same line."""
+    return {key: value for key, value in row.items() if key not in WARNINGS}
+
+
+def _notes(row, more=()):
+    notes = [row[key] for key in WARNINGS if row.get(key)]
+    return notes + [note for note in more if note]
+
+
+def _subject(key, kind, repo, name, outcome, files, detail, **more):
+    row = {"key": key, "kind": kind, "repo": repo, "name": name, "outcome": outcome,
+           "from": None, "to": None, "reason": None, "notes": [], "files": sorted(files),
+           "follows": None, "line": None, "detail": detail}
+    row.update(more)
+    return row
+
+
+def rows_of(rules, own, runner, trees):
+    """Every subject the rules decided, once, out of the state they keep (`_state`). A
+    subject the rules left no word of is held by name: a rule that did not speak is never a
+    rule that found nothing."""
+    state, rows = rules._state, []
+    unspoken = "the rules left no word of it"
+
+    gitlab = state.get("gitlab")
+    homes = [recipe["path"] for recipe in rules.GITLAB_SERVER_RECIPES if recipe["repo"] == own]
+    homes.append(rules.GITLAB_RUNNER_RECIPE["path"])
+    if not isinstance(gitlab, dict):
+        rows.append(_subject("gitlab", "gitlab", own, "gitlab", "held", homes, None,
+                             reason=unspoken))
+    else:
+        outcome = {"hop": "moved"}.get(gitlab.get("outcome"), gitlab.get("outcome"))
+        moves = gitlab.get("moves") or {}
+        line = None
+        if outcome == "moved":
+            line = "gitlab %s → %s%s" % (
+                gitlab.get("current"), gitlab.get("target"),
+                " (runner %s)" % gitlab["runner"] if gitlab.get("runner") else "")
+        rows.append(_subject(
+            "gitlab", "gitlab", own, "gitlab", outcome, homes, gitlab,
+            **{"from": gitlab.get("current"),
+               "to": gitlab.get("target") if outcome in ("moved", "dry") else None,
+               "reason": gitlab.get("reason") if outcome == "held" else None,
+               "notes": [note for note in (
+                   gitlab.get("waits"), gitlab.get("floor"),
+                   gitlab.get("reason") if outcome != "held" else None,
+                   "the forge's half is not moved by this run" if moves.get("forge") else None)
+                         if note],
+               "line": line}))
+
+    netbird = state.get("netbird")
+    if not isinstance(netbird, dict):
+        rows.append(_subject("sidecar", "sidecar", own, "sidecar", "held",
+                             [rules.SIDECAR_RECIPE], None, reason=unspoken))
+    else:
+        outcome = {"hop": "moved"}.get(netbird.get("outcome"), netbird.get("outcome"))
+        rows.append(_subject(
+            "sidecar", "sidecar", own, "sidecar", outcome, [rules.SIDECAR_RECIPE], netbird,
+            **{"from": netbird.get("current"),
+               "to": netbird.get("target") if outcome in ("moved", "dry") else None,
+               "reason": netbird.get("reason") if outcome == "held" else None,
+               "line": ("sidecar %s → %s" % (netbird.get("current"), netbird.get("target"))
+                        if outcome == "moved" else None)}))
+
+    for kind, lines in (("recipes", rules._recipe_line), ("images", rules._image_line),
+                        ("sources", rules._source_line)):
+        found = state.get(kind)
+        one = kind[:-1]
+        if not isinstance(found, dict):
+            rows.append(_subject(one + "s", one, own, kind, "held", [], None, reason=unspoken))
+            continue
+        for key, row in sorted(found.items()):
+            outcome = row.get("outcome")
+            files = list(row.get("files") or ([row["file"]] if row.get("file") else []))
+            if row.get("lockstep"):
+                files.append(row["lockstep"])
+            more = [("major hop %s" % row["major_hop"]) if row.get("major_hop") else None,
+                    ("line hop %s" % row["line_hop"]) if row.get("line_hop") else None,
+                    ("landing bar %s" % row["bar"]) if row.get("bar") else None]
+            rows.append(_subject(
+                "%s:%s" % (one, key), one, own, row.get("name") or key, outcome, files, row,
+                **{"from": row.get("current"),
+                   "to": row.get("target") if outcome in ("moved", "dry") else None,
+                   "reason": row.get("reason") if outcome == "held" else None,
+                   "notes": _notes(row, more),
+                   "line": lines(_quiet(row)) if outcome == "moved" else None}))
+
+    plan = state.get("nixci_runner")
+    home = [rules.NIXCI_RUNNER_PIN["path"]]
+    if not isinstance(plan, dict):
+        rows.append(_subject("runner", "runner", runner, "gitlab-runner", "held", home, None,
+                             reason=unspoken))
+    elif runner not in trees:
+        rows.append(_subject("runner", "runner", runner, "gitlab-runner", "held", home, plan,
+                             reason="the repo that holds it, %s, has no tree in this walk"
+                             % runner))
+    else:
+        outcome = plan.get("outcome")
+        if outcome is None:  # a dry walk: the plan is all there is
+            outcome = "dry" if plan.get("target") else "held"
+        rows.append(_subject(
+            "runner", "runner", runner, "gitlab-runner", outcome, home, plan,
+            **{"from": plan.get("from"),
+               "to": plan.get("to") if outcome == "moved" else (
+                   plan.get("target") if outcome == "dry" else None),
+               "reason": (plan.get("reason") or plan.get("why")) if outcome == "held" else None,
+               "notes": [plan["why"]] if plan.get("why") and outcome != "held" else [],
+               "line": ("gitlab-runner %s → %s" % (plan.get("from"), plan.get("to"))
+                        if outcome == "moved" else None)}))
+    return rows
+
+
+# ---------------------------------------------------------------- one pin in two repos
+
+def _pin(rules, text):
+    """What a recipe says of its image and its pin, each field exactly once."""
+    pin = rules.parse_recipe(text)
+    pin["hash"] = rules._recipe_attr(text, "hash")
+    pin["finalImageName"] = rules._recipe_attr(text, "finalImageName")
+    pin["os"] = rules._recipe_attr(text, "os", "linux")
+    pin["arch"] = rules._recipe_attr(text, "arch", "amd64")
+    return pin
+
+
+def follow(rules, plan, rows):
+    """The plan's `same`, after the rules have walked: each recipe takes the three pin lines
+    of the recipe it follows, as that file then stands. Returns (its rows, {repo: the paths
+    it wrote})."""
+    trees, found, wrote = plan["trees"], [], {}
+    for item in plan["same"]:
+        repo, path = item["repo"], item["path"]
+        lead_repo, lead_path = item["as"]["repo"], item["as"]["path"]
+        leader = next((row for row in rows
+                       if row["repo"] == lead_repo and lead_path in row["files"]), None)
+        row = _subject("same:%s:%s" % (repo, path), "same", repo,
+                       leader["name"] if leader else os.path.basename(path), "held", [path],
+                       {"as": "%s:%s" % (lead_repo, lead_path)},
+                       follows=leader["key"] if leader else None)
+        found.append(row)
+        try:
+            for name in (repo, lead_repo):
+                if name not in trees:
+                    raise ValueError("%s has no tree in this walk" % name)
+            mine_file = os.path.join(trees[repo]["tree"], path)
+            with open(mine_file) as f:
+                mine_text = f.read()
+            with open(os.path.join(trees[lead_repo]["tree"], lead_path)) as f:
+                lead = _pin(rules, f.read())
+            mine = _pin(rules, mine_text)
+            for field in ("imageName", "finalImageName", "os", "arch"):
+                if mine[field] != lead[field]:
+                    raise ValueError("it is not the image it follows: %s is %r here and %r in "
+                                     "%s:%s" % (field, mine[field], lead[field], lead_repo,
+                                                lead_path))
+            was, now = (rules.recipe_label(pin["finalImageTag"]) for pin in (mine, lead))
+            row.update({"from": was, "name": row["name"] if leader else mine["finalImageName"]})
+            fields = ("finalImageTag", "imageDigest", "hash")
+            if all(mine[field] == lead[field] for field in fields):
+                # A dry walk writes nothing, so what it follows still stands where it stood.
+                if leader is not None and leader["outcome"] == "dry":
+                    row.update(outcome="dry", to=leader["to"],
+                               notes=["moves with %s" % leader["key"]])
+                else:
+                    row["outcome"] = "current"
+                continue
+            if (rules._vt(rules.recipe_version(mine["finalImageTag"]))
+                    > rules._vt(rules.recipe_version(lead["finalImageTag"]))):
+                raise ValueError("it holds %s, NEWER than the %s it follows in %s:%s — not "
+                                 "moving backwards" % (was, now, lead_repo, lead_path))
+            row["to"] = now
+            if plan["dry"]:
+                row["outcome"] = "dry"
+                continue
+            text = rules.rewrite_recipe(mine_text, lead["finalImageTag"], lead["imageDigest"],
+                                        lead["hash"])
+            tmp = mine_file + ".tmp"
+            with open(tmp, "w") as f:
+                f.write(text)
+            os.replace(tmp, mine_file)
+            wrote.setdefault(repo, []).append(path)
+            row.update(outcome="moved", line="%s %s, as %s's %s holds it" % (
+                row["name"], "%s → %s" % (was, now) if was != now else "%s digest refresh" % now,
+                lead_repo, lead_path))
+        except (OSError, ValueError, KeyError) as e:
+            row.update(outcome="held", reason=clip("%s" % e, 300))
+        finally:
+            say("%s:%s: %s%s" % (repo, path, row["outcome"],
+                                 " — " + row["reason"] if row["reason"] else ""))
+    return found, wrote
+
+
+# ---------------------------------------------------------------- the walk
+
+def walk(rules, plan):
+    """Run the rules over the plan's trees and return the result. The rules' own repo is
+    walked by their five resolvers; the runner's repo gets its pin; then the plan's `same`."""
+    trees, dry = plan["trees"], plan["dry"]
+    own = rules.GITLAB_RUNNER_RECIPE["repo"]
+    runner = rules.NIXCI_RUNNER_PIN["repo"]
+    paths = {name: set() for name in trees}
+    asked = {}
+    stand_in(rules, asked)
+
+    kernels = None
+    if own in trees:
+        rules.WORK_DIR = trees[own]["tree"]
+        say("walking %s by the rules%s" % (own, " — dry: nothing is downloaded or written"
+                                           if dry else ""))
+        paths[own].update(rules.prefetch_pins("", dry=dry))
+        kernels = kernel_moves(rules, trees[own])
+        rules._state["kernels"] = kernels
+    else:
+        say("the rules walk the repo they call %s, and this walk has no tree of it: every "
+            "subject of theirs is held" % own)
+    if runner in trees and not dry:
+        paths[runner].update(rules.nixci_runner_write({"name": runner,
+                                                       "workdir": trees[runner]["tree"]}))
+    rows = rows_of(rules, own, runner, trees)
+    if own not in trees:
+        why = "the repo the rules walk, %s, has no tree in this walk" % own
+        for row in rows:
+            if row["repo"] == own:
+                row.update(outcome="held", reason=why)
+    followers, wrote = follow(rules, plan, rows)
+    rows += followers
+    for name, more in wrote.items():
+        paths[name].update(more)
+
+    for summary in (rules.gitlab_summary, rules.recipes_summary, rules.images_summary,
+                    rules.sources_summary):
+        say(summary())
+
+    repos = {}
+    for name in trees:
+        suffix = {}
+        for compact in (False, True):
+            text = ""
+            if name == own:
+                text += (rules.kernel_title_suffix() + rules.gitlab_title_suffix()
+                         + rules.recipes_title_suffix(compact)
+                         + rules.images_title_suffix(compact)
+                         + rules.sources_title_suffix(compact))
+            if name == runner:
+                text += rules.sibling_title_suffix(runner)
+            for row in followers:
+                if row["repo"] == name and row["outcome"] == "moved":
+                    text += "; %s %s" % (row["name"], "%s → %s" % (row["from"], row["to"])
+                                         if row["from"] != row["to"] else "digest refresh")
+            suffix[compact] = text
+        repos[name] = {"paths": sorted(paths[name]), "suffix": suffix[False],
+                       "suffix_compact": suffix[True],
+                       "lines": [row["line"] for row in rows
+                                 if row["repo"] == name and row["outcome"] == "moved"]}
+
+    moved = {row["follows"] or row["key"] for row in rows if row["outcome"] == "moved"}
+    counts = {word: sum(1 for row in rows if row["outcome"] == word)
+              for word in ("held", "current", "dry")}
+    say("%d moved, %d held, %d current%s" % (len(moved), counts["held"], counts["current"],
+                                             ", %d would move" % counts["dry"] if dry else ""))
+    return {"schema": SCHEMA, "state": "walked", "dry": dry, "subjects": rows, "repos": repos,
+            "kernels": kernels, "moved": len(moved), "held": counts["held"],
+            "current": counts["current"], "would_move": counts["dry"],
+            "downloads": [d for d in rules._state.get("downloads") or [] if isinstance(d, dict)],
+            "asked": dict(sorted(asked.items()))}
+
+
+def write_out(path, result):
+    """Renamed into place, so a reader never sees half a result."""
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(result, f, indent=1)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def main(argv):
+    try:
+        rules_path, plan_path, out = parse_args(argv)
+        plan = load_plan(plan_path)
+        rules = load_rules(rules_path)
+        missing = lacking(rules, plan["dry"])
+        if missing:
+            raise Refusal("the walk's tools are not all on PATH: %s" % "; ".join(missing))
+    except Refusal as e:
+        print("%s refused: %s — nothing touched\n%s" % (TAG, e, USAGE), file=sys.stderr)
+        return 2
+    try:
+        result = walk(rules, plan)
+    except (Exception, SystemExit) as e:  # noqa: BLE001 — the rules are another program's
+        traceback.print_exc()
+        why = clip("%s: %s" % (type(e).__name__, e))
+        say("crashed — %s; what the trees hold now is not to be used" % why)
+        write_out(out, {"schema": SCHEMA, "state": "crashed", "why": why})
+        return 1
+    write_out(out, result)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
