@@ -68,8 +68,10 @@ def _names(boxes):
 
 
 def _part1(boxes):
-    """Read the repos, build every box's system, read each box's own view."""
-    return ([_station("repos", "repos", "read", "reading the repos")]
+    """Read the repos, decide what moves and write it into each repo's lock, build every
+    box's system, read each box's own view."""
+    return ([_station("repos", "repos", "read", "reading the repos"),
+             _station("moves", "moves", "decide", "deciding what moves")]
             + [_station("build-" + name, name, "build every box", "building %s" % name, box=True)
                for name in _names(boxes)]
             + [_station("views", "views", "check", "reading what each box would fetch")])

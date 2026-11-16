@@ -34,6 +34,26 @@
   # part's first page with 413 and nothing would be red.
   pages = "https://ntfy.manamesh.org/manamesh-update";
 
+  # WHO THE PRESS'S COMMITS ARE BY. Part 1 makes one commit per repo for every update it
+  # prepares — the lock moved, or nothing where nothing moved — and part 2 will merge that very
+  # commit, fast-forward, so this is the name `main`'s history shows for an update. (The old
+  # press wrote as `manamesh update-press`; a new name tells the two apart in a log.)
+  committer = {
+    name = "manamesh press";
+    email = "press@manamesh.org";
+  };
+
+  # AN INPUT THAT IS READ FROM TWO PLACES IS ONE INPUT — each copy, with its home. estate-lib,
+  # the code the repos share, lives on the forge; msa2's GitLab keeps a read-only copy that the
+  # forge's push mirror feeds, for the repos that live there (nixci's, and forgebee's: the forge
+  # cannot hold the config of the box it runs on — ADR-0070 §4, ADR-0096). Part 1 decides such
+  # an input once, at its home, and writes a lock that reads the copy only once the copy holds
+  # that commit with the same content. The addresses are spelled as a lock's node has them:
+  # `git+` and the repo's address, without its branch.
+  copies = {
+    "git+https://gitlab.manamesh.org/architecture/estate-lib" = "git+https://forge.manamesh.org/architecture/estate-lib";
+  };
+
   # The repos part 1 reads, each at `main`: the branch a merge lands on, and the one part 2 will
   # put its own commit on. (msa2, nas and kopia deploy from `deploy`, which the forge's gate
   # moves to `main` after every green pipeline.)

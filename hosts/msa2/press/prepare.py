@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """press-prepare — the press's part 1 (ADR-0102), as far as it is built: msa2 reads each
-repo's `main`, builds every box's system from it, reads what each box would build and fetch
-itself, fetches what this store lacked of that, and keeps the run.
+repo's `main`, decides every flake input once and writes it into each repo's lock as a commit
+of its own, builds every box's system from those commits, reads what each box would build and
+fetch itself, fetches what this store lacked of that, and keeps the run. The pins an update
+moves are not decided yet ([[press-download-and-build]]).
 
     press-prepare --roster FILE
 
 FILE is the roster the NixOS module renders (hosts/msa2/press.nix, from press/roster.nix): the
 repos to read, each with a read-only token, and the boxes to build, in the press's order. This
-program names no repo and no box.
+program names no repo, no box and no input.
 
 WHAT A RUN LEAVES. One folder per run under <state>/runs, named by the run's start in UTC
 (20261115T064500Z — a day can hold several runs):
@@ -16,17 +18,18 @@ WHAT A RUN LEAVES. One folder per run under <state>/runs, named by the run's sta
     needs/<box>          what that box would fetch and this store holds for it: a link to one
                          store file that lists those paths and so has them as its
                          references — the one link keeps them all from the collector
+    logs/moves.log       what nix said while the inputs were decided and the locks written
     logs/<box>.log       what nix said while it built
     logs/<box>.view.log  what nix said while the box's view was read and fetched
 and under <state>/repos one bare mirror per repo, where refs/prepared/<run> keeps the commit a
-run built from for as long as the run is kept. Beside the two folders, <state>/status.json says
+run made and built from for as long as the run is kept — and with it the `main` it sits on. Beside the two folders, <state>/status.json says
 where part 1 stands without a reader listing the runs (THE STATUS, below), and
 <state>/feed.json is the press's entry on the hub's feed, which a run writes anew when it
 starts, at every station and when it ends (feed.py, beside this file, is its home and says
 what it holds).
 
-THE WALK. A run walks part 1's stations — the repos, a station per box in the roster's order,
-the views — and the wall's band draws them. The stations and the way a walk moves are
+THE WALK. A run walks part 1's stations — the repos, what moves, a station per box in the
+roster's order, the views — and the wall's band draws them. The stations and the way a walk moves are
 walk.py's, beside this file, and this program names no station that file does not have. The
 walk is in the record as `walk`, moved after every step: a station's state, the second it
 began, how long it took, what it counted, and its usual length — the median of what it took
@@ -36,10 +39,37 @@ that is stopped or crashes leaves the station it stood at bad.
 
 A record that says `prepared` is a prepared update (ADR-0102's amendments of 2026-11-14): per
 repo a commit, per box the system built from it. `base` is the tip of `main` as it was read
-and `commit` is what was built. They are the same until part 1 decides what moves; from then on
-`commit` is part 1's own, on top of `base`. A commit and its system paths hold for that `base`
-alone: once a repo's `main` has moved, the same moves go onto the new tip and give another
-commit and other paths, so a prepared update is known by its run and by what it moves.
+and `commit` is what was built: the run's own commit on top of `base`, which moves the repo's
+lock or, where nothing moved, nothing (WHAT MOVES, below). A commit and its system paths hold
+for that `base` alone: once a repo's `main` has moved, the same moves go onto the new tip and
+give another commit and other paths, so a prepared update is known by its run and by what it
+moves — the record's `decided`.
+
+WHAT MOVES. After the repos are read, the run decides every flake input the repos' locks
+name — once per source and branch asked for, so repos on one release line get one revision
+and repos on two get one each — and writes it into every lock that names it. The record says
+it three ways:
+    decided   one entry per input per branch asked for: its `source` and `ref`, who names it
+              (`named_by`: the repo, the input's name there, the address it is read `at` and
+              the commit its lock held it at, `from`), and how it ended as `state` —
+                  decided   `rev` is the branch's tip, `hash` its content, `moves` whether
+                            any lock held it at another commit
+                  pinned    its flake names one commit: not asked, not moved
+                  unread    its tip could not be read, or a copy it is read from does not
+                            hold the commit, or it is of a kind this program does not move;
+                            `reason` says which, in Nix's words where Nix said it
+    moves     how many inputs move, each counted once however many repos name it; null
+              when the update was not decided
+    repos.<repo>: `lock` — `moved`, `same`, or why there is no commit: `unread` (the lock on
+              main could not be read), `undecided` (an input was unread), `unwritten` (Nix
+              would not write it, or what it wrote is not what was decided), each with
+              `lock_reason` — `moved`, what moved in this repo, from where to where, and
+              `inputs`, what the run's commit locks
+One input that is unread leaves the whole update undecided: no lock is written and nothing is
+built (Daniel, 2026-11-16) — a run never prepares an update with one input left behind. A
+repo whose own lock could not be read or written gets no commit and its boxes are passed
+over; the other repos and boxes are still done. The section «what moves: the locks», below,
+says how an input is decided and how a commit is made.
 
 EACH BOX'S OWN VIEW. That msa2 built a box's system does not show that msa2 holds what the
 box needs. A box trusts cache.nixos.org's key alone: it passes over whatever msa2 built and
@@ -78,9 +108,10 @@ A view ends as its `state`:
 HOW A RUN ENDS — each ending is the record's `outcome`:
     prepared      every repo read, every system built, every view read with this
                   store holding all a box would fetch, and each list kept          exit 0
-    not prepared  a repo was not read, a system did not build, or a view is short,
-                  unkept or unread (Daniel, 2026-11-15): `why` names each one, and
-                  every other repo and box was still done — or the run never had
+    not prepared  a repo was not read, an input was not decided, a lock was not read
+                  or written, a system did not build, or a view is short, unkept or
+                  unread (Daniel, 2026-11-15 and 2026-11-16): `why` names each one,
+                  and whatever could still be done was done — or the run never had
                   msa2's build lock, and then nothing was read or built            exit 0
     crashed       the program met something it has no name for                    exit 1
     stopped       it was told to stop (SIGTERM, SIGINT)                           exit 1
@@ -148,9 +179,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import feed  # noqa: E402 — what every part shares: the press's lock, and its entry on the hub's feed
 import walk  # noqa: E402 — each part's stations, and the one way a walk moves
 
-SCHEMA = "press-prepared/v4"
+SCHEMA = "press-prepared/v5"
 STATUS_SCHEMA = feed.STATUS_SCHEMA
-ROSTER_SCHEMA = "press-roster/v3"
+ROSTER_SCHEMA = "press-roster/v4"
 TAG = "[press-prepare]"
 USAGE = "usage: press-prepare --roster FILE"
 ID_FMT = "%Y%m%dT%H%M%SZ"
@@ -163,11 +194,26 @@ COMMIT_RE = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
 # nothing Nix would read as anything else.
 STATE_RE = re.compile(r"^(/[A-Za-z0-9._+-]+)+$")
 CACHE_URL_RE = re.compile(r"^(https?|file)://[A-Za-z0-9._~:/?&=%@+-]+$")
+# What this program writes into an address it asks Nix a source at: an owner, a repo and a
+# branch on GitHub, each one plain word; a git repo's address, and its branch. Anything else
+# is refused by name — an address is never built from a name Nix could read as two.
+WORD_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+GIT_URL_RE = re.compile(r"^(https?|ssh|git|file)://[A-Za-z0-9._~:/@+-]+$")
+HASH_RE = re.compile(r"^sha256-[A-Za-z0-9+/]{43}=$")
+# The stage marker is one line of a commit's message, and a committer's name and e-mail are
+# handed to git: one line each, and nothing git or a shell would read as more.
+LINE_RE = re.compile(r"^[^\x00-\x1f\x7f]+$")
+EMAIL_RE = re.compile(r"^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$")
+# What a lock's node may say of a source for this program to write its address: any other
+# key is something an address would have to carry and this program does not know how.
+SOURCE_KEYS = {"github": {"type", "owner", "repo", "ref"}, "git": {"type", "url", "ref"}}
 PUBLIC_KEY_RE = re.compile(r"^[A-Za-z0-9._-]+:[A-Za-z0-9+/]+=*$")
 UTC = datetime.timezone.utc
 
 ROSTER_KEYS = {"schema", "state_dir", "keep_days", "cores", "fetch_retries", "fetch_wait_s",
-               "build_lock", "build_wait_s", "upstream", "repos", "boxes"}
+               "build_lock", "build_wait_s", "marker", "committer", "copies", "copy_wait_s",
+               "copy_poll_s", "upstream", "repos", "boxes"}
+COMMITTER_KEYS = {"name", "email"}
 UPSTREAM_KEYS = {"url", "public_key"}
 REPO_KEYS = {"url", "branch", "token_user_file", "token_file"}
 BOX_KEYS = {"name", "repo", "attr", "own_store"}
@@ -198,6 +244,16 @@ class Unkept(Exception):
 
 class Stopped(Exception):
     """SIGTERM or SIGINT arrived."""
+
+
+class Undecided(Exception):
+    """An input's revision could not be decided: its source could not be read, or it is of a
+    kind this program does not move. The message is the reason the record carries."""
+
+
+class Unwritten(Exception):
+    """A repo's lock could not be written, or does not hold what was decided; the message
+    says which."""
 
 
 class Held(Exception):
@@ -268,6 +324,30 @@ def load_roster(path):
             raise Refusal("%s is not a whole number of at least %d" % (key, least))
     if not (isinstance(roster["build_lock"], str) and STATE_RE.match(roster["build_lock"])):
         raise Refusal("build_lock is not an absolute path of plain characters")
+    for key in ("copy_wait_s", "copy_poll_s"):
+        if not _is_int(roster[key], 0):
+            raise Refusal("%s is not a whole number of at least 0" % key)
+    if not (isinstance(roster["marker"], str) and LINE_RE.match(roster["marker"])
+            and roster["marker"] == roster["marker"].strip()):
+        raise Refusal("marker is not one line a commit's message can carry as a line of its own")
+    committer = roster["committer"]
+    if not isinstance(committer, dict) or set(committer) != COMMITTER_KEYS:
+        raise Refusal("committer is not {%s}" % ", ".join(sorted(COMMITTER_KEYS)))
+    if not (isinstance(committer["name"], str) and LINE_RE.match(committer["name"])
+            and "<" not in committer["name"] and ">" not in committer["name"]):
+        raise Refusal("committer names nobody git can take as a name")
+    if not (isinstance(committer["email"], str) and EMAIL_RE.match(committer["email"])):
+        raise Refusal("committer has no e-mail address git can take")
+    copies = roster["copies"]
+    if not isinstance(copies, dict):
+        raise Refusal("copies is not a list of sources, each with its home")
+    for copy, home in copies.items():
+        for what, source in (("a copy", copy), ("a copy's home", home)):
+            if not (isinstance(source, str) and source.startswith("git+")
+                    and GIT_URL_RE.match(source[len("git+"):])):
+                raise Refusal("%s is no git source this program can ask: %r" % (what, source))
+        if copy == home or home in copies:
+            raise Refusal("the copy %s has no home that is not itself a copy" % copy)
     repos, boxes = roster["repos"], roster["boxes"]
     if not isinstance(repos, dict) or not repos:
         raise Refusal("the roster names no repo")
@@ -407,6 +487,9 @@ def write_status(state, process=None):
             if not isinstance(outcome, str) or not isinstance(why, list):
                 raise ValueError("it names no outcome this program wrote")
             entry.update(outcome=outcome, why=[clip(line) for line in why], ended=rec.get("ended"))
+            # How many inputs the run moves, once it has decided them: the wall's count.
+            if _is_int(rec.get("moves"), 0):
+                entry["moves"] = rec["moves"]
             acts = walk_of(rec)
         except (OSError, ValueError, AttributeError) as e:
             entry["why"] = ["its record was not read: %s" % clip(e, 200)]
@@ -586,7 +669,7 @@ def credential_helper(repo):
         shlex.quote(repo["token_user_file"]), shlex.quote(repo["token_file"]))
 
 
-def run_git(args, mirror=None, repo=None):
+def run_git(args, mirror=None, repo=None, env=None):
     cmd = ["git"]
     if repo is not None:
         # The empty value clears every helper that came before it; then the one helper.
@@ -594,7 +677,7 @@ def run_git(args, mirror=None, repo=None):
     if mirror is not None:
         cmd += ["--git-dir", mirror]
     p = subprocess.run(cmd + args, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                       errors="replace", env=git_env())
+                       errors="replace", env=dict(git_env(), **(env or {})))
     return p.returncode, p.stdout, p.stderr
 
 
@@ -639,14 +722,19 @@ def _source_of(spec):
     return kind
 
 
-def lock_inputs(mirror, commit):
-    """What the commit locks each of the flake's own inputs at, from its flake.lock: the
-    revision, the ref the flake asks for (its release line) and where it comes from. Raises
-    when the lock cannot be read that way; the caller records that it is unread."""
-    rc, out, err = run_git(["show", "%s:flake.lock" % commit], mirror=mirror)
+def show(mirror, commit, path):
+    """A file of the repo at a commit, as text, or ValueError with git's own reason."""
+    rc, out, err = run_git(["show", "%s:%s" % (commit, path)], mirror=mirror)
     if rc != 0:
-        raise ValueError("flake.lock was not read at %s: %s" % (commit[:12], clip(err, 160)))
-    lock = json.loads(out)
+        raise ValueError("%s was not read at %s: %s" % (path, commit[:12], clip(err, 160)))
+    return out
+
+
+def lock_roots(lock):
+    """The flake's own inputs out of a parsed flake.lock, as {name: …}: the revision each is
+    locked at, the ref the flake asks for (its release line), where it comes from, and the
+    node's `original` and `locked` as they stand. `own` is False for an input that is no
+    node of its own but follows another's: it moves when that one does."""
     nodes = lock["nodes"]
     root = nodes[lock["root"]]
 
@@ -662,11 +750,423 @@ def lock_inputs(mirror, commit):
 
     found = {}
     for name in sorted(root.get("inputs", {})):
-        node = node_of(root["inputs"][name])
+        target = root["inputs"][name]
+        node = node_of(target)
         locked, original = node.get("locked", {}), node.get("original", {})
         found[name] = {"rev": locked.get("rev"), "ref": original.get("ref"),
-                       "source": _source_of(original or locked)}
+                       "source": _source_of(original or locked),
+                       "own": isinstance(target, str), "original": original, "locked": locked}
     return found
+
+
+def lock_inputs(mirror, commit):
+    """What the commit locks each of the flake's own inputs at, from its flake.lock: the
+    revision, the ref the flake asks for (its release line) and where it comes from. Raises
+    when the lock cannot be read that way; the caller records that it is unread."""
+    return {name: {"rev": node["rev"], "ref": node["ref"], "source": node["source"]}
+            for name, node in lock_roots(json.loads(show(mirror, commit, "flake.lock"))).items()}
+
+
+# ---------------------------------------------------------------- nix, asked
+
+def first_error(text, otherwise):
+    """Nix's own word for what went wrong: its first `error:` line that says something, else
+    its last line."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    for line in lines:
+        if line.startswith("error:") and len(line) > len("error:"):
+            return line
+    return lines[-1] if lines else otherwise
+
+
+def tool(cmd, child, log, paths=(), feed=None, quiet=False, fine=(0,)):
+    """One call of nix or nix-store for a view. Its process is the one a stop ends. The view's
+    log gets the question and the exit, and the answer too — unless the answer is a list this
+    program reads back (`quiet`) and the exit is one it expects (`fine`)."""
+    shown = " ".join(shlex.quote(c) for c in cmd)
+    if paths:
+        shown += " … %d paths" % len(paths)
+    log.write(("$ %s\n" % shown).encode())
+    log.flush()
+    proc = subprocess.Popen(list(cmd) + list(paths),
+                            stdin=subprocess.DEVNULL if feed is None else subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    child["proc"] = proc
+    out, err = proc.communicate(None if feed is None else feed.encode())
+    child["proc"] = None
+    if not quiet or proc.returncode not in fine:
+        log.write(out)
+        log.write(err)
+    log.write(("= exit %d\n" % proc.returncode).encode())
+    log.flush()
+    return proc.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+
+
+# ---------------------------------------------------------------- what moves: the locks
+#
+# ONE REVISION PER INPUT, PER RELEASE LINE (ADR-0102's amendments of 2026-11-14 and
+# 2026-11-16). The first thing an update moves is the repos' locks: which revision of NixOS
+# and of each other input a box builds from. Until 2026-11-16 a press ran `nix flake update`
+# in each repo by itself, at its own moment, and nothing held the repos to one revision. A
+# run now decides every input ONCE — the tip of the branch the flakes ask for, read at one
+# moment — and writes that revision into every lock that names the input at that branch.
+# Repos that ask for different branches of one source sit on different release lines and
+# get a revision each. An input its flake pins to one commit is not moved.
+#
+# AN INPUT READ FROM TWO PLACES is one input (`copies` in the roster: estate-lib, whose home
+# is the forge and whose read-only copy msa2's GitLab keeps for the repos that live there).
+# It is decided at its home, and each copy must hold that commit with the same content
+# before a lock that reads the copy is written: a copy trails its home for the moments
+# after a change lands there, and is waited for, bounded.
+#
+# WHAT IS ASKED OF NIX, each measured on msa2 with nix 2.34.9 on 2026-11-16:
+#   `nix flake prefetch --json --refresh <address>`  names a branch's tip — its commit, its
+#       content hash, when it was last changed — or, at an address that names a commit,
+#       fetches exactly that one; a commit a copy does not hold is `Cannot find Git
+#       revision`, exit 1
+#   `nix flake lock <folder> --override-input <input> <address at the commit> …`  writes
+#       those revisions into the folder's flake.lock, keeps each input's `original` — the
+#       branch it asks for — and leaves every other input as it was; handed the revisions
+#       a lock already holds, it leaves the file byte for byte
+# The folder holds the repo's flake.nix and flake.lock and nothing else: a lock is made from
+# those two alone, so no checkout of the repo is needed, and none is made.
+#
+# THE COMMIT a run makes for a repo sits on top of the `main` it read and changes
+# flake.lock alone — or nothing, where nothing moved: an empty commit, so that every press
+# takes one way through its later parts (Daniel, 2026-11-14). Its message carries the stage
+# marker as a line of its own, which is what makes a box stage the landing and not switch
+# to it. It is made in the repo's bare copy with git's plumbing, kept by the run's ref and
+# pushed nowhere. Nothing in it names the run or the hour: its date is the date of the
+# commit it sits on, so the same `main` with the same moves is the same commit — and, since
+# three of the boxes stamp their commit into their system, the same six systems. A morning
+# with nothing new builds nothing.
+
+def address(spec, rev=None):
+    """The address Nix is asked a source at, from what a lock says of it (`original`): its
+    branch's tip, or with `rev` that one commit. Undecided when the source is of a kind this
+    program does not move, or says something an address would have to carry and this
+    program does not know how to write — never an address with a part left out."""
+    kind = spec.get("type")
+    if kind not in SOURCE_KEYS:
+        raise Undecided("a source of the kind %r is not one this program moves" % (kind,))
+    more = sorted(set(spec) - SOURCE_KEYS[kind])
+    if more:
+        raise Undecided("its lock says %s of it, which this program does not write into an "
+                        "address" % ", ".join(more))
+    ref = spec.get("ref")
+    if kind == "github":
+        for part in (spec.get("owner"), spec.get("repo")) + ((ref,) if ref is not None else ()):
+            if not (isinstance(part, str) and WORD_RE.match(part)):
+                raise Undecided("%r is no name this program writes into an address" % (part,))
+        last = rev or ref
+        return "github:%s/%s%s" % (spec["owner"], spec["repo"], "/" + last if last else "")
+    url = spec.get("url")
+    if not (isinstance(url, str) and GIT_URL_RE.match(url)):
+        raise Undecided("%r is no git address this program can ask" % (url,))
+    if ref is not None and not (isinstance(ref, str) and BRANCH_RE.match(ref)):
+        raise Undecided("%r is no branch this program writes into an address" % (ref,))
+    query = (["ref=" + ref] if ref else []) + (["rev=" + rev] if rev else [])
+    return "git+" + url + ("?" + "&".join(query) if query else "")
+
+
+def prefetch(addr, child, log):
+    """Ask Nix what a source holds at an address: its commit, its content hash and when it
+    was last changed. `--refresh`, so that the answer is the source's own of this moment
+    and never one Nix remembered. Undecided, in Nix's words, when it could not be read."""
+    rc, out, err = tool(["nix", "flake", "prefetch", "--json", "--refresh", addr], child, log)
+    if rc != 0:
+        raise Undecided(clip(first_error(err, "nix flake prefetch exited %d" % rc), 240))
+    try:
+        got = json.loads(out)
+        rev, hash_ = got["locked"]["rev"], got["hash"]
+        modified = got["locked"].get("lastModified")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise Undecided("nix flake prefetch ended well and named no commit this program can read")
+    if not (isinstance(rev, str) and COMMIT_RE.match(rev) and isinstance(hash_, str)
+            and HASH_RE.match(hash_)):
+        raise Undecided("nix flake prefetch named no commit and content hash: %s"
+                        % clip(out, 160))
+    return {"rev": rev, "hash": hash_,
+            "modified": modified if _is_int(modified, 0) else None}
+
+
+def named_of(group):
+    """An input in a sentence: the name the repos give it, and the branch they ask for."""
+    names = sorted({entry["input"] for entry in group["named_by"]})
+    return "/".join(names) + (" (%s)" % group["ref"] if group["ref"] else "")
+
+
+def gather(copies, locks):
+    """Every input the read repos name, once per source and branch asked for: who names it,
+    at which of its addresses, and the revision each lock holds it at. `locks` is
+    {repo: lock_roots(…)}. An input its flake pins to one commit stands by itself — it is
+    not moved — and so does each branch of one source: a release line of its own."""
+    groups = {}
+    for repo in sorted(locks):
+        for name, node in sorted(locks[repo].items()):
+            if not node["own"]:
+                continue
+            source, spec = node["source"], node["original"]
+            pinned = spec.get("rev") if isinstance(spec.get("rev"), str) else None
+            key = (copies.get(source, source), node["ref"] or "", pinned or "")
+            group = groups.setdefault(key, {
+                "source": key[0], "ref": node["ref"], "pinned": pinned, "state": "pending",
+                "rev": None, "hash": None, "modified": None, "reason": None, "moves": None,
+                "named_by": [], "specs": {}})
+            group["named_by"].append({"repo": repo, "input": name, "at": source,
+                                      "from": node["rev"]})
+            # What each lock says of the source, kept per repo: two repos may name one source
+            # and say different things of it, and neither is dropped for the other's.
+            group["specs"][(repo, name)] = spec
+    return [groups[key] for key in sorted(groups)]
+
+
+def await_copy(source, spec, group, wait_s, poll_s, child, log):
+    """A copy of an input must hold the commit decided at its home, with the same content,
+    before a lock that reads the copy is written. A copy that does not hold it yet trails
+    its home and is asked again, `poll_s` apart, for `wait_s`; past that, and for a copy
+    whose content is another, Undecided — the repos would lock different things."""
+    began, said = time.monotonic(), False
+    while True:
+        try:
+            got = prefetch(address(spec, rev=group["rev"]), child, log)
+            break
+        except Undecided as e:
+            waited = time.monotonic() - began
+            if waited >= wait_s:
+                raise Undecided("its copy at %s did not hold %s after %d s, and its home %s "
+                                "does — %s" % (source, group["rev"][:12], waited,
+                                               group["source"], e))
+            if not said:
+                say("%s: its copy at %s does not hold %s yet — asking again for up to %d s"
+                    % (named_of(group), source, group["rev"][:12], wait_s))
+                said = True
+            time.sleep(min(poll_s, wait_s - waited))
+    if (got["rev"], got["hash"]) != (group["rev"], group["hash"]):
+        raise Undecided("its copy at %s holds %s with other content than its home %s (%s "
+                        "against %s) — a copy that is not its source"
+                        % (source, got["rev"][:12], group["source"], got["hash"], group["hash"]))
+
+
+def decide_one(group, roster, child, log):
+    """Decide one input: the tip of the branch asked for, read at its home once, and every
+    copy it is read from holding that commit. An input its flake pins stays where it is."""
+    if group["pinned"]:
+        group.update(state="pinned", rev=group["pinned"], moves=False)
+        return
+    # Every address the input is read at must be one this program can write, in every repo:
+    # one that is not leaves the input undecided, never a repo's lock written without it.
+    at = {}
+    for use in group["named_by"]:
+        spec = group["specs"][(use["repo"], use["input"])]
+        address(spec)
+        at.setdefault(use["at"], spec)
+    home = at.get(group["source"])
+    if home is None:
+        # Every repo reads it from a copy: the home's address is a copy's, at the home.
+        home = dict(next(iter(at.values())), url=group["source"][len("git+"):])
+    group.update(prefetch(address(home), child, log))
+    for source, spec in sorted(at.items()):
+        if source != group["source"]:
+            await_copy(source, spec, group, roster["copy_wait_s"], roster["copy_poll_s"],
+                       child, log)
+    group.update(state="decided",
+                 moves=any(entry["from"] != group["rev"] for entry in group["named_by"]))
+
+
+def write_lock(work, mirror, base, wanted, child, log):
+    """Write a repo's lock: `wanted` is {input: (the address of its source at the decided
+    commit, that commit)}. The folder `work` is made anew and holds the repo's flake.nix and
+    flake.lock at `base` and nothing else. Returns (the new flake.lock's path, or None where
+    Nix left the lock as it was; the inputs as the lock then holds them). Read back from the
+    file Nix wrote: every input at the commit that was decided, and asking for the branch
+    it asked for before — else Unwritten, by name."""
+    remove_tree(work)
+    os.makedirs(work)
+    try:
+        before = show(mirror, base, "flake.lock")
+        for name, text in (("flake.nix", show(mirror, base, "flake.nix")), ("flake.lock", before)):
+            with open(os.path.join(work, name), "w") as f:
+                f.write(text)
+    except ValueError as e:
+        raise Unwritten(clip(e, 240))
+    if wanted:
+        cmd = ["nix", "flake", "lock", work]
+        for name in sorted(wanted):
+            cmd += ["--override-input", name, wanted[name][0]]
+        rc, _, err = tool(cmd, child, log)
+        if rc != 0:
+            raise Unwritten(clip(first_error(err, "nix flake lock exited %d" % rc), 240))
+    path = os.path.join(work, "flake.lock")
+    try:
+        with open(path) as f:
+            after = f.read()
+        roots, was = lock_roots(json.loads(after)), lock_roots(json.loads(before))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        raise Unwritten("the lock Nix left could not be read: %s"
+                        % clip("%s: %s" % (type(e).__name__, e), 200))
+    for name, (_addr, rev) in sorted(wanted.items()):
+        if name not in roots or roots[name]["rev"] != rev:
+            raise Unwritten("the lock holds %s at %s where %s was decided"
+                            % (name, (roots.get(name, {}).get("rev") or "nothing")[:12], rev[:12]))
+    for name in sorted(was):
+        if name not in roots or roots[name]["original"] != was[name]["original"]:
+            raise Unwritten("the lock no longer asks for %s as the flake does" % name)
+    return (None if after == before else path), roots
+
+
+def commit_message(moved, marker):
+    """The message of a run's commit: what it moves in this repo, and the stage marker as a
+    line of its own. Nothing of the run or the hour — the same moves are the same message."""
+    if moved:
+        names = [move["input"] for move in moved]
+        subject = "press: flake.lock — " + ", ".join(names[:4]) + (
+            ", +%d more" % (len(names) - 4) if len(names) > 4 else "")
+    else:
+        subject = "press: nothing moved in this repo"
+    lines = ["%s%s: %s → %s" % (move["input"], " (%s)" % move["ref"] if move["ref"] else "",
+                                (move["from"] or "nothing")[:12], move["to"][:12])
+             for move in moved]
+    return "\n".join([subject, ""] + lines + ([""] if lines else []) + [marker]) + "\n"
+
+
+def make_commit(mirror, base, lock_path, message, committer, work):
+    """A commit on top of `base` in the repo's bare copy: flake.lock replaced by `lock_path`,
+    or nothing changed where that is None — an empty commit. Made with git's plumbing over
+    an index of its own, so no checkout exists that could be dirty. Its name, e-mail and
+    date are fixed — the date is `base`'s — so the same base, lock and message are the same
+    commit. Returns its hash; Unwritten when git would not make it."""
+    def git(args, env=None):
+        rc, out, err = run_git(args, mirror=mirror, env=env)
+        if rc != 0:
+            raise Unwritten("git %s: %s" % (args[0], clip(err, 200)))
+        return out.strip()
+
+    if lock_path is None:
+        tree = git(["rev-parse", "--verify", "--quiet", "%s^{tree}" % base])
+    else:
+        mode = git(["ls-tree", base, "flake.lock"]).split(None, 1)[0]
+        blob = git(["hash-object", "-w", "--no-filters", lock_path])
+        index = {"GIT_INDEX_FILE": os.path.join(work, "index")}
+        git(["read-tree", base], env=index)
+        git(["update-index", "--cacheinfo", "%s,%s,flake.lock" % (mode, blob)], env=index)
+        tree = git(["write-tree"], env=index)
+    when = "@%s +0000" % git(["show", "-s", "--format=%ct", base])
+    with open(os.path.join(work, "message"), "w") as f:
+        f.write(message)
+    commit = git(["commit-tree", tree, "-p", base, "-F", os.path.join(work, "message")],
+                 env={"GIT_AUTHOR_NAME": committer["name"], "GIT_AUTHOR_EMAIL": committer["email"],
+                      "GIT_COMMITTER_NAME": committer["name"],
+                      "GIT_COMMITTER_EMAIL": committer["email"],
+                      "GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when})
+    if not COMMIT_RE.match(commit):
+        raise Unwritten("git commit-tree ended well and named no commit")
+    return commit
+
+
+def move_locks(roster, state, run_id, run_dir, rec, mirrors, child, moved):
+    """Between the repos and the builds: decide every input once, write each repo's lock and
+    make each repo's commit, the record and the walk's `moves` station written as it goes.
+    Returns the repos whose commit is made — the ones a box can be built from. An input
+    that could not be decided leaves the whole update undecided and no lock is written
+    (Daniel, 2026-11-16): a run never prepares an update with one input left behind."""
+    locks = {}
+    for name in sorted(mirrors):
+        entry = rec["repos"][name]
+        try:
+            locks[name] = lock_roots(json.loads(show(mirrors[name], entry["base"], "flake.lock")))
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            entry.update(lock="unread", lock_reason=clip("%s: %s" % (type(e).__name__, e), 200))
+    groups = gather(roster["copies"], locks)
+
+    def recorded():
+        return [{key: value for key, value in group.items() if key != "specs"} for group in groups]
+
+    rec["decided"] = recorded()
+    moved(walk.begin(rec["walk"], "moves", time.time(), doing="deciding", n=len(groups)))
+    work_root = os.path.join(state, "lock-work")
+    made = set()
+    try:
+        with open(os.path.join(run_dir, "logs", "moves.log"), "ab") as log:
+            for at, group in enumerate(groups, 1):
+                try:
+                    decide_one(group, roster, child, log)
+                except Undecided as e:
+                    group.update(state="unread", reason=clip(e))
+                    say("%s: unread — %s" % (named_of(group), group["reason"]))
+                else:
+                    say("%s: %s %s%s" % (named_of(group), "pinned at" if group["pinned"] else "at",
+                                         group["rev"][:12], " — moves" if group["moves"] else ""))
+                rec["decided"] = recorded()
+                moved(walk.count(rec["walk"], "moves", at))
+            unread = [group for group in groups if group["state"] == "unread"]
+            if unread:
+                for name in locks:
+                    rec["repos"][name].update(lock="undecided", lock_reason=(
+                        "the update was not decided: %s unread"
+                        % ", ".join(named_of(group) for group in unread)))
+                moved(walk.fail(rec["walk"], "moves", time.time(), "%d of %d unread: %s" % (
+                    len(unread), len(groups), ", ".join(named_of(group) for group in unread))))
+                return made
+            rec["moves"] = sum(1 for group in groups if group["moves"])
+            moved(walk.count(rec["walk"], "moves", len(groups), doing="writing the locks"))
+            for name in sorted(locks):
+                entry = rec["repos"][name]
+                mine = [(use["input"], group) for group in groups if group["state"] == "decided"
+                        for use in group["named_by"] if use["repo"] == name]
+                work = os.path.join(work_root, name)
+                try:
+                    wanted = {inp: (address(group["specs"][(name, inp)], rev=group["rev"]),
+                                    group["rev"])
+                              for inp, group in mine}
+                    lock_path, roots = write_lock(work, mirrors[name], entry["base"], wanted,
+                                                  child, log)
+                    changed = [{"input": inp, "ref": group["ref"],
+                                "from": locks[name][inp]["rev"], "to": group["rev"]}
+                               for inp, group in sorted(mine, key=lambda pair: pair[0])
+                               if locks[name][inp]["rev"] != group["rev"]]
+                    if lock_path is not None and not changed:
+                        # Nix wrote something nobody decided: an input the lock did not hold,
+                        # taken at whatever its tip was. That is not one revision per input.
+                        raise Unwritten("Nix changed the lock although none of its inputs "
+                                        "moved — the lock on main does not hold what its "
+                                        "flake.nix asks for")
+                    commit = make_commit(mirrors[name], entry["base"], lock_path,
+                                         commit_message(changed, roster["marker"]),
+                                         roster["committer"], work)
+                    rc, _, err = run_git(["update-ref", "refs/prepared/%s" % run_id, commit],
+                                         mirror=mirrors[name])
+                    if rc != 0:
+                        raise Unwritten("the run's ref was not moved onto its commit: %s"
+                                        % clip(err, 200))
+                except (Undecided, Unwritten) as e:
+                    entry.update(lock="unwritten", lock_reason=clip(e))
+                    say("%s: its lock was not written — %s" % (name, entry["lock_reason"]))
+                    continue
+                entry.update(commit=commit, lock="moved" if changed else "same", moved=changed,
+                             inputs={inp: {"rev": node["rev"], "ref": node["ref"],
+                                           "source": node["source"]}
+                                     for inp, node in roots.items()})
+                entry.pop("inputs_unread", None)
+                made.add(name)
+                say("%s: %s — its commit is %s" % (
+                    name, "moves " + ", ".join(move["input"] for move in changed)
+                    if changed else "nothing moved", commit[:12]))
+            failed = sorted(set(mirrors) - made)
+            if failed:
+                moved(walk.fail(rec["walk"], "moves", time.time(), "%d of %d locks not written: %s"
+                                % (len(failed), len(mirrors), ", ".join(failed))))
+            else:
+                moved(walk.end(rec["walk"], "moves", time.time(),
+                               did="%d of %d move" % (rec["moves"], len(groups))))
+            return made
+    finally:
+        end_child(child)
+        try:
+            remove_tree(work_root)
+        except OSError as e:
+            say("the folder %s was not deleted (%s) — the next run makes it anew"
+                % (work_root, clip(e, 160)))
 
 
 # ---------------------------------------------------------------- the build
@@ -764,45 +1264,12 @@ def named(paths, most=5):
     return ", ".join(names[:most]) + (" and %d more" % (len(names) - most) if len(names) > most else "")
 
 
-def first_error(text, otherwise):
-    """Nix's own word for what went wrong: its first `error:` line that says something, else
-    its last line."""
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    for line in lines:
-        if line.startswith("error:") and len(line) > len("error:"):
-            return line
-    return lines[-1] if lines else otherwise
-
-
 def chunked(items, size=400):
     """A list of paths as arguments, a few hundred at a time: a system's list is longer than
     one command line may be."""
     items = sorted(items)
     for at in range(0, len(items), size):
         yield items[at:at + size]
-
-
-def tool(cmd, child, log, paths=(), feed=None, quiet=False, fine=(0,)):
-    """One call of nix or nix-store for a view. Its process is the one a stop ends. The view's
-    log gets the question and the exit, and the answer too — unless the answer is a list this
-    program reads back (`quiet`) and the exit is one it expects (`fine`)."""
-    shown = " ".join(shlex.quote(c) for c in cmd)
-    if paths:
-        shown += " … %d paths" % len(paths)
-    log.write(("$ %s\n" % shown).encode())
-    log.flush()
-    proc = subprocess.Popen(list(cmd) + list(paths),
-                            stdin=subprocess.DEVNULL if feed is None else subprocess.PIPE,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    child["proc"] = proc
-    out, err = proc.communicate(None if feed is None else feed.encode())
-    child["proc"] = None
-    if not quiet or proc.returncode not in fine:
-        log.write(out)
-        log.write(err)
-    log.write(("= exit %d\n" % proc.returncode).encode())
-    log.flush()
-    return proc.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
 
 
 def plan_options(upstream):
@@ -1214,7 +1681,8 @@ def prepare(roster, state, run_id, run_dir, rec, child):
         rc, _, err = run_git(["update-ref", "refs/prepared/%s" % run_id, tip], mirror=mirror)
         if rc != 0:
             raise RuntimeError("%s: the run's ref was not written: %s" % (name, clip(err, 200)))
-        entry.update(read="ok", base=tip, commit=tip)
+        # `commit` stays empty until the run has made its own, on top of this tip.
+        entry.update(read="ok", base=tip)
         try:
             entry["inputs"] = lock_inputs(mirror, tip)
         except (ValueError, KeyError, TypeError, AttributeError) as e:
@@ -1230,12 +1698,17 @@ def prepare(roster, state, run_id, run_dir, rec, child):
     else:
         moved(walk.end(rec["walk"], "repos", time.time(), did="%d of %d" % (repos, repos)))
 
+    made = move_locks(roster, state, run_id, run_dir, rec, mirrors, child, moved)
+
     for box in roster["boxes"]:
         name = box["name"]
         entry = rec["boxes"][name]
         station = "build-" + name
-        if box["repo"] not in mirrors:
-            entry.update(state="skipped", reason="its repo, %s, was not read" % box["repo"])
+        if box["repo"] not in made:
+            entry.update(state="skipped", reason=(
+                "its repo, %s, was not read" % box["repo"] if box["repo"] not in mirrors
+                else "its repo, %s, has no commit of this run's: %s"
+                % (box["repo"], rec["repos"][box["repo"]]["lock_reason"])))
             say("%s: skipped — %s" % (name, entry["reason"]))
             moved(walk.skip(rec["walk"], station))
             continue
@@ -1260,6 +1733,11 @@ def prepare(roster, state, run_id, run_dir, rec, child):
 
     why = ["%s: unread — %s" % (name, entry["reason"])
            for name, entry in rec["repos"].items() if entry["read"] != "ok"]
+    why += ["%s: unread — %s" % (named_of(group), group["reason"])
+            for group in rec["decided"] or () if group["state"] == "unread"]
+    why += ["%s: its lock was %s — %s" % (name, "not read" if entry["lock"] == "unread"
+                                         else "not written", entry["lock_reason"])
+            for name, entry in rec["repos"].items() if entry["lock"] in ("unread", "unwritten")]
     why += ["%s: will not build — %s" % (name, entry["reason"])
             for name, entry in rec["boxes"].items() if entry["state"] == "failed"]
     why += ["%s: its view is %s — %s" % (name, entry["view"]["state"], entry["view"]["reason"])
@@ -1305,8 +1783,12 @@ def run(roster, state, lock_fd):
         "outcome": "running", "why": [],
         # msa2's build lock: how long this run waited for it and for whom, once it is asked.
         "build_lock": None,
+        # What the run decided: one entry per input per branch asked for, across the repos —
+        # and how many of them move something. Empty until the repos are read.
+        "decided": None, "moves": None,
         "repos": {name: {"url": repo["url"], "branch": repo["branch"], "read": "pending",
-                         "reason": None, "base": None, "commit": None, "inputs": None}
+                         "reason": None, "base": None, "commit": None, "inputs": None,
+                         "lock": "pending", "lock_reason": None, "moved": None}
                   for name, repo in roster["repos"].items()},
         "boxes": {box["name"]: {"repo": box["repo"], "attr": box["attr"], "state": "pending",
                                 "system": None, "seconds": None, "reason": None,

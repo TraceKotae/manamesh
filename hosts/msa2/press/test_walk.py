@@ -34,11 +34,12 @@ def at(acts, sid):
 class Lists(unittest.TestCase):
     def test_part_1_reads_the_repos_builds_every_box_in_order_and_reads_the_views(self):
         acts = walk.stations(1, BOXES)
-        self.assertEqual(ids(acts), ["repos"] + ["build-" + n for n in NAMES] + ["views"])
-        self.assertEqual([a["name"] for a in acts], ["repos"] + NAMES + ["views"])
+        self.assertEqual(ids(acts), ["repos", "moves"] + ["build-" + n for n in NAMES] + ["views"])
+        self.assertEqual([a["name"] for a in acts], ["repos", "moves"] + NAMES + ["views"])
         self.assertEqual([a["id"] for a in acts if a.get("box")], ["build-" + n for n in NAMES])
-        # Three spans, in order, and nothing of part 1 takes anything away.
-        self.assertEqual([a["ph"] for a in acts], ["read"] + ["build every box"] * 6 + ["check"])
+        # Four spans, in order, and nothing of part 1 takes anything away.
+        self.assertEqual([a["ph"] for a in acts],
+                         ["read", "decide"] + ["build every box"] * 6 + ["check"])
         for act in acts:
             self.assertEqual(act["st"], "wait")
             for key in ("down", "blind", "will"):
@@ -148,7 +149,7 @@ class Moves(unittest.TestCase):
         self.assertNotIn("doing", nas)
         # The next box is walked as if nothing had happened: the run goes on.
         acts = walk.end(walk.begin(acts, "build-kopia", 130), "build-kopia", 140)
-        self.assertEqual([a["st"] for a in acts][1:4], ["bad", "done", "wait"])
+        self.assertEqual([a["st"] for a in acts][2:5], ["bad", "done", "wait"])
 
     def test_a_station_begun_again_drops_what_its_last_walk_left(self):
         acts = walk.fail(walk.begin(self.acts, "repos", 100, n=4), "repos", 105, "1 of 4 unread")
@@ -203,12 +204,12 @@ class Moves(unittest.TestCase):
         self.assertEqual(self.acts, before)
 
     def test_a_station_the_walk_does_not_have_is_an_error_that_names_the_stations(self):
-        for move in (lambda: walk.begin(self.acts, "moves", 1),
-                     lambda: walk.count(self.acts, "moves", 1),
-                     lambda: walk.end(self.acts, "moves", 1),
-                     lambda: walk.fail(self.acts, "moves", 1, "why"),
-                     lambda: walk.skip(self.acts, "moves")):
-            with self.assertRaisesRegex(KeyError, "no station 'moves'.*repos, build-nas"):
+        for move in (lambda: walk.begin(self.acts, "pins", 1),
+                     lambda: walk.count(self.acts, "pins", 1),
+                     lambda: walk.end(self.acts, "pins", 1),
+                     lambda: walk.fail(self.acts, "pins", 1, "why"),
+                     lambda: walk.skip(self.acts, "pins")):
+            with self.assertRaisesRegex(KeyError, "no station 'pins'.*repos, moves, build-nas"):
                 move()
 
     def test_where_a_run_stands(self):

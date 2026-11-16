@@ -1,6 +1,6 @@
 # Applying Updates
 
-**Where the press stands (2026-11-15).** The estate updates by **the press**, and the press
+**Where the press stands (2026-11-16).** The estate updates by **the press**, and the press
 is being built again in three parts
 ([ADR-0102](docs/adr/0102-the-press-in-three-parts.md);
 [`hosts/msa2/press/README.md`](hosts/msa2/press/README.md) says what is built and how to
@@ -10,7 +10,8 @@ run and read it). **The old press can no longer run:** its two units,
 instead of starting it. So nothing moves the estate's inputs until parts 2 and 3 of the
 rebuilt press exist — Daniel's rule for the meantime is two paragraphs down. What runs
 today is part 1: daily at 06:45 UTC, by hand, and from the first row of that menu, it
-builds every box's system on msa2 and moves nothing.
+decides what an update would move in every repo's lock, builds every box's system from
+that on msa2, and changes no repo and no box: its commits stay on msa2.
 
 **This guide still describes the old press throughout,** and it is two things. Its
 **rules** — what an update moves, and what it holds back and why — are live: they are the
@@ -58,9 +59,13 @@ boxes' systems from their repos' `main` and keeps each run as a record. Since 20
 also reads what each of the other five boxes would build and fetch itself, fetches what msa2's
 store lacked of that and keeps it from the weekly cleanup. Since the same day it runs by itself,
 daily at 06:45 UTC — one schedule line, changed in a merge — and a Gatus row of its own,
-`services_press-prepare`, says when a run left no prepared update. What the rebuilt press is,
-what of it is built and how to run and read it is
-[`hosts/msa2/press/README.md`](hosts/msa2/press/README.md). It moves nothing yet.
+`services_press-prepare`, says when a run left no prepared update. Since 2026-11-16 a run
+decides the locks: every flake input once, at its branch's tip, written into each repo's lock
+as a commit of its own on msa2 that is pushed nowhere — one revision per input and release
+line across the repos, where the old press ran `nix flake update` in each repo by itself — and
+the six systems are built from those commits. The pins are not decided yet. What the rebuilt
+press is, what of it is built and how to run and read it is
+[`hosts/msa2/press/README.md`](hosts/msa2/press/README.md). No repo and no box is changed by it yet.
 Since the same day its first row on the wall's menu starts a run, and the old press's units
 are gone. Everything below describes the old press: its rules, which are still the rules,
 and its run, which no longer exists.

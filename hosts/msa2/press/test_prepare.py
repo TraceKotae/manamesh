@@ -21,6 +21,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -36,7 +37,7 @@ PREPARE = os.path.join(HERE, "prepare.py")
 UTC = datetime.timezone.utc
 
 FAKE_NIX = r'''#!%s
-import hashlib, json, os, re, sys, time
+import base64, hashlib, json, os, re, sys, time
 plan = json.load(open(os.environ["FAKE_NIX_PLAN"]))
 tool = os.path.basename(sys.argv[0])
 args = sys.argv[1:]
@@ -139,6 +140,104 @@ if tool == "nix-store":
                 print(path)
     else:
         die("the stand-in has no answer for: nix-store %%r\n" %% (args,), 99)
+    sys.exit(0)
+
+def commit_in(addr):
+    # An address as the program writes it: (the source, the branch asked for, the commit named).
+    m = re.match(r"^github:([^/?]+)/([^/?]+)(?:/([^?]+))?$", addr)
+    if m:
+        last = m.group(3)
+        rev = last if last and re.fullmatch(r"[0-9a-f]{40}", last) else None
+        return "github:%%s/%%s" %% m.group(1, 2), None if rev else last, rev
+    base, _, query = addr.partition("?")
+    asked = dict(part.split("=", 1) for part in query.split("&") if part)
+    return base, asked.get("ref"), asked.get("rev")
+
+
+def content_hash(rev, source):
+    # A commit's content: the same at every source, unless the plan says a source is no copy.
+    text = rev + plan.get("other_content", {}).get(source, "")
+    return "sha256-" + base64.b64encode(hashlib.sha256(text.encode()).digest()).decode()
+
+
+if args[:2] == ["flake", "prefetch"]:
+    addr = args[-1]
+    if "--json" not in args or "--refresh" not in args:
+        die("the stand-in is asked a tip only with --json and --refresh: %%r\n" %% (args,), 99)
+    source, ref, rev = commit_in(addr)
+    key = source + ("#" + ref if ref else "")
+    time.sleep(plan.get("sleep_prefetch", {}).get(key, 0))
+    if key in plan.get("unreadable", []):
+        # nix 2.34.9's own words for a source it could not fetch, as read on 2026-11-16.
+        die("error:\n       … while fetching the input '%%s'\n\n"
+            "       error: Failed to fetch git repository '%%s'\n" %% (addr, source))
+    if rev is None:
+        rev = plan.get("tips", {}).get(key) or hashlib.sha1(("tip of " + key).encode()).hexdigest()
+    else:
+        # A commit asked of a source: a copy that trails does not hold it yet.
+        lacks = plan.get("copy_lacks", {}).get(source)
+        count = os.path.join(os.path.dirname(plan["calls"]), "asked-" + hashlib.sha1(source.encode()).hexdigest())
+        asked = int(open(count).read()) if os.path.exists(count) else 0
+        with open(count, "w") as f:
+            f.write(str(asked + 1))
+        if lacks is not None and (lacks == "always" or asked < lacks):
+            die("error: Failed to fetch git repository '%%s'\n"
+                "warning: could not update local clone of Git repository '%%s'; continuing with the most recent version\n"
+                "error:\n       … while fetching the input '%%s'\n\n"
+                "       error: Cannot find Git revision '%%s' in ref '%%s' of repository '%%s'! Please make sure "
+                "that the rev exists on the ref you've specified or add allRefs = true; to fetchGit.\n"
+                %% (source, source, addr, rev, ref, source))
+    if key in plan.get("says_nothing", []):
+        print("{}")
+        sys.exit(0)
+    print(json.dumps({"hash": content_hash(rev, source),
+                      "locked": {"lastModified": 1794756927, "rev": rev},
+                      "original": {}, "storePath": sp("source")}))
+    sys.exit(0)
+
+if args[:2] == ["flake", "lock"]:
+    folder = args[2]
+    repo = os.path.basename(folder)
+    pairs = [(args[i + 1], args[i + 2]) for i, arg in enumerate(args) if arg == "--override-input"]
+    if not os.path.exists(os.path.join(folder, "flake.nix")):
+        die("error: path '%%s' does not contain a 'flake.nix'\n" %% folder)
+    if sorted(os.listdir(folder)) != ["flake.lock", "flake.nix"]:
+        die("the stand-in locks a folder that holds the two files and nothing else: %%r\n"
+            %% (sorted(os.listdir(folder)),), 99)
+    if repo in plan.get("lock_fail", {}):
+        die("error: %%s\n" %% plan["lock_fail"][repo])
+    path = os.path.join(folder, "flake.lock")
+    with open(path) as f:
+        lock = json.load(f)
+    root = lock["nodes"][lock["root"]]["inputs"]
+    changed = False
+    for name, addr in pairs:
+        source, _ref, rev = commit_in(addr)
+        if rev is None:
+            die("the stand-in writes a commit into a lock, and was handed none: %%s\n" %% addr, 99)
+        if name in plan.get("lock_lies", []):
+            rev = "f" * 40
+        node = lock["nodes"][root[name]]
+        if node["locked"].get("rev") != rev:
+            sys.stderr.write("• Updated input '%%s':\n    '%%s'\n  → '%%s'\n" %% (name, node["locked"].get("rev"), rev))
+            node["locked"] = dict(node["locked"], rev=rev, narHash=content_hash(rev, source),
+                                  lastModified=1794756927)
+            changed = True
+        if name in plan.get("lock_forgets_branch", []):
+            node["original"] = dict(node["original"], ref="another")
+            changed = True
+    if repo in plan.get("lock_adds", []):
+        # An input the flake asks for and the lock did not hold: Nix takes it at its tip.
+        lock["nodes"]["extra"] = {"locked": {"type": "github", "owner": "x", "repo": "extra", "rev": "e" * 40},
+                                  "original": {"type": "github", "owner": "x", "repo": "extra"}}
+        root["extra"] = "extra"
+        changed = True
+    if changed:
+        # Nix leaves a lock it has nothing to write into byte for byte (read 2026-11-16).
+        sys.stderr.write("warning: updating lock file \"%%s\"\n" %% path)
+        with open(path, "w") as f:
+            json.dump(lock, f, indent=2, sort_keys=True)
+            f.write("\n")
     sys.exit(0)
 
 if args[0] == "copy":
@@ -258,6 +357,19 @@ os.makedirs(path, exist_ok=True)
 os.symlink(path, link)
 ''' % sys.executable
 
+MARKER = "Manamesh-Press: stage-only"
+# What each of the rig's inputs is asked at, and the commit its lock holds: the stand-in's
+# answer for a tip unless a test plans another, so that by default nothing moves.
+NIXPKGS = "github:NixOS/nixpkgs#nixos-26.05"
+ESTATE_LIB = "git+https://forge.example/estate-lib#main"
+DISKO = "github:nix-community/disko"
+HELD = {NIXPKGS: "c56a87d8e41ce69bd2af57eb35dcc117a9dfca33",
+        ESTATE_LIB: "0f7b8365bad5f23510caff7b8b9986fa800d83bc",
+        DISKO: "cedd626e11b635470fa6f9fdb8ad79b0075dd7f9"}
+NEW_NIXPKGS = "b349185bb79c7cf7ad8ea8c097931730bf473c71"
+NEW_ESTATE_LIB = "a4a53a1c93d2450ac034129da05dfdbb385072ed"
+COPY = "git+https://gitlab.example/estate-lib"
+
 LOCK = {
     "nodes": {
         "root": {"inputs": {"nixpkgs": "nixpkgs", "estate-lib": "estate-lib", "disko": "disko",
@@ -356,15 +468,19 @@ class Rig:
         return self.git("rev-parse", "HEAD", cwd=work)
 
     def plan(self, **plan):
+        plan["tips"] = dict(HELD, **plan.get("tips", {}))
         plan.update(calls=self.calls, store=self.store, fetched=os.path.join(self.tmp, "fetched.json"))
         with open(self.plan_file, "w") as f:
             json.dump(plan, f)
 
     def default(self):
         return {
-            "schema": "press-roster/v3", "state_dir": self.state, "keep_days": 7, "cores": 16,
+            "schema": "press-roster/v4", "state_dir": self.state, "keep_days": 7, "cores": 16,
             "fetch_retries": 1, "fetch_wait_s": 0, "upstream": dict(UPSTREAM),
             "build_lock": self.build_lock, "build_wait_s": 20,
+            "marker": MARKER, "committer": {"name": "the press", "email": "press@example.org"},
+            "copies": {COPY: "git+https://forge.example/estate-lib"},
+            "copy_wait_s": 20, "copy_poll_s": 0,
             "repos": {name: {"url": self.url(name), "branch": "main",
                              "token_user_file": os.path.join(self.tmp, "user"),
                              "token_file": os.path.join(self.tmp, "token")}
@@ -457,6 +573,21 @@ class Rig:
     def mirror(self, name):
         return os.path.join(self.state, "repos", name + ".git")
 
+    def in_mirror(self, name, *args):
+        """git, asked of msa2's bare copy of a repo."""
+        return self.git("--git-dir", self.mirror(name), *args)
+
+    def lock_at(self, name, commit):
+        """The flake.lock a commit of a repo holds, as {input: its commit}."""
+        lock = json.loads(self.in_mirror(name, "show", "%s:flake.lock" % commit))
+        root = lock["nodes"][lock["root"]]["inputs"]
+        return {inp: lock["nodes"][node]["locked"]["rev"] for inp, node in root.items()
+                if isinstance(node, str)}
+
+    def flake_calls(self, verb):
+        """The stand-in's calls of `nix flake <verb>`, as their arguments after the verb."""
+        return [call[3:] for call in self.calls_of() if call[:3] == ["nix", "flake", verb]]
+
     def refs(self, name):
         return self.git("--git-dir", self.mirror(name), "for-each-ref",
                         "--format=%(refname) %(objectname)", "refs/prepared/").splitlines()
@@ -490,7 +621,7 @@ class Rig:
         every station — what a later run takes a station's usual length from."""
         run_id = self.old_run(days, outcome)
         acts = [{"id": sid, "name": sid, "ph": "x", "say": sid, "st": "done", "since": 1, "took_s": took}
-                for sid in ("repos", "build-a", "build-b", "build-c", "views")]
+                for sid in ("repos", "moves", "build-a", "build-b", "build-c", "views")]
         with open(os.path.join(self.state, "runs", run_id, "record.json"), "w") as f:
             json.dump({"schema": "press-prepared/v3", "id": run_id, "outcome": outcome, "walk": acts}, f)
         return run_id
@@ -509,7 +640,7 @@ class Suite(unittest.TestCase):
         p = rig.start()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         rec = rig.record()
-        self.assertEqual(rec["schema"], "press-prepared/v4")
+        self.assertEqual(rec["schema"], "press-prepared/v5")
         self.assertEqual(rec["outcome"], "prepared")
         # msa2's build lock was free: had at once, and nobody was waited for.
         self.assertEqual(rec["build_lock"], {"waited_s": 0, "held_by": None, "had": True})
@@ -519,10 +650,21 @@ class Suite(unittest.TestCase):
         self.assertRegex(rec["ended"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         for name in ("one", "two"):
             repo = rec["repos"][name]
-            self.assertEqual((repo["read"], repo["base"], repo["commit"]),
-                             ("ok", rig.tips[name], rig.tips[name]))
+            self.assertEqual((repo["read"], repo["base"]), ("ok", rig.tips[name]))
+            # Every input stands at its branch's tip already, so nothing moves — and the repo
+            # still gets the run's commit: an empty one, on top of the tip that was read.
+            self.assertEqual((repo["lock"], repo["moved"], repo["lock_reason"]), ("same", [], None))
+            self.assertNotEqual(repo["commit"], rig.tips[name])
+            self.assertEqual(rig.in_mirror(name, "rev-parse", repo["commit"] + "^"), rig.tips[name])
+            self.assertEqual(rig.in_mirror(name, "rev-parse", repo["commit"] + "^{tree}"),
+                             rig.in_mirror(name, "rev-parse", rig.tips[name] + "^{tree}"))
             # The commit is kept by a ref of the run's own name in the repo's mirror.
-            self.assertEqual(rig.refs(name), ["refs/prepared/%s %s" % (rec["id"], rig.tips[name])])
+            self.assertEqual(rig.refs(name), ["refs/prepared/%s %s" % (rec["id"], repo["commit"])])
+        self.assertEqual(rec["moves"], 0)
+        self.assertEqual([(d["source"], d["ref"], d["state"], d["moves"]) for d in rec["decided"]],
+                         [("git+https://forge.example/estate-lib", "main", "decided", False),
+                          ("github:NixOS/nixpkgs", "nixos-26.05", "decided", False),
+                          ("github:nix-community/disko", None, "decided", False)])
         run_dir = os.path.join(rig.state, "runs", rec["id"])
         for box in ("a", "b", "c"):
             entry = rec["boxes"][box]
@@ -542,20 +684,22 @@ class Suite(unittest.TestCase):
         # prepared — in the record's own words, and no process: nothing is running.
         status = rig.status()
         this = {"id": rec["id"], "started": rec["started"], "ended": rec["ended"],
-                "outcome": "prepared", "why": []}
+                "outcome": "prepared", "why": [], "moves": 0}
         self.assertEqual(status["schema"], "press-status/v1")
         self.assertEqual((status["newest"], status["finished"], status["prepared"]), (this, this, this))
         self.assertIsNone(status["process"])
         self.assertRegex(status["written"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         self.assertEqual([e for e in os.listdir(rig.state) if e.endswith(".tmp")], [])
-        # The run walked its stations: the repos, a box each in the roster's order, the views
-        # — which no box of this roster has, each being the store itself.
+        # The run walked its stations: the repos, what moves, a box each in the roster's
+        # order, the views — which no box of this roster has, each being the store itself.
         self.assertEqual([(act["id"], act["st"]) for act in rec["walk"]],
-                         [("repos", "done"), ("build-a", "done"), ("build-b", "done"),
-                          ("build-c", "done"), ("views", "skip")])
+                         [("repos", "done"), ("moves", "done"), ("build-a", "done"),
+                          ("build-b", "done"), ("build-c", "done"), ("views", "skip")])
         repos = rig.walk()["repos"]
         self.assertEqual((repos["k"], repos["n"], repos["did"]), (2, 2, "2 of 2"))
-        for act in rec["walk"][:4]:
+        moves = rig.walk()["moves"]
+        self.assertEqual((moves["k"], moves["n"], moves["did"]), (3, 3, "0 of 3 move"))
+        for act in rec["walk"][:5]:
             self.assertIs(type(act["since"]), int)
             self.assertIs(type(act["took_s"]), int)
             self.assertNotIn("doing", act)
@@ -572,8 +716,9 @@ class Suite(unittest.TestCase):
         self.assertEqual(len(calls), 3)
         for call, (box, repo) in zip(calls, (("a", "one"), ("b", "one"), ("c", "two"))):
             self.assertEqual(call[0], "build")
+            # …the run's own commit, which the box's repo does not hold: out of msa2's copy.
             self.assertEqual(call[1], "git+file://%s?rev=%s#nixosConfigurations.%s.config.system.build.toplevel"
-                             % (rig.mirror(repo), rig.tips[repo], box))
+                             % (rig.mirror(repo), rec["repos"][repo]["commit"], box))
             self.assertEqual(call[call.index("--out-link") + 1],
                              os.path.join(rig.state, "runs", rec["id"], "systems", box))
             self.assertEqual(call[call.index("--cores") + 1], "16")
@@ -603,7 +748,9 @@ class Suite(unittest.TestCase):
         self.assertEqual(inputs["also"], inputs["nixpkgs"])
         self.assertNotIn("inputs_unread", rec["repos"]["one"])
 
-    def test_a_lock_that_cannot_be_read_is_unread_by_name_and_the_box_is_still_built(self):
+    def test_a_lock_that_cannot_be_read_is_named_its_box_skipped_and_the_others_built(self):
+        # A lock is what a run decides: one it cannot read gets no commit, and nothing is
+        # built from a repo with none. The repos whose locks were read are done all the same.
         rig = self.rig
         rig.tips["three"] = rig.remote("three", lock="not json")
         roster = rig.default()
@@ -612,10 +759,22 @@ class Suite(unittest.TestCase):
                                 "attr": "nixosConfigurations.d.config.system.build.toplevel"})
         p = rig.start(rig.roster(repos=roster["repos"], boxes=roster["boxes"]))
         rec = rig.record()
-        self.assertEqual((p.returncode, rec["outcome"]), (0, "prepared"))
-        self.assertIsNone(rec["repos"]["three"]["inputs"])
-        self.assertIn("JSONDecodeError", rec["repos"]["three"]["inputs_unread"])
-        self.assertEqual(rec["boxes"]["d"]["state"], "built")
+        self.assertEqual((p.returncode, rec["outcome"]), (0, "not prepared"))
+        three = rec["repos"]["three"]
+        self.assertIsNone(three["inputs"])
+        self.assertIn("JSONDecodeError", three["inputs_unread"])
+        self.assertEqual((three["lock"], three["commit"]), ("unread", None))
+        self.assertIn("JSONDecodeError", three["lock_reason"])
+        self.assertEqual(len(rec["why"]), 1)
+        self.assertRegex(rec["why"][0], r"^three: its lock was not read — JSONDecodeError")
+        self.assertEqual(rec["boxes"]["d"]["state"], "skipped")
+        self.assertIn("its repo, three, has no commit of this run's", rec["boxes"]["d"]["reason"])
+        self.assertEqual([rec["boxes"][box]["state"] for box in "abc"], ["built"] * 3)
+        self.assertEqual((rig.walk()["moves"]["st"], rig.walk()["moves"]["failed"]),
+                         ("bad", "1 of 3 locks not written: three"))
+        self.assertEqual(rig.walk()["build-d"]["st"], "skip")
+        # The ref still keeps the tip that was read: nothing of this run's sits on it.
+        self.assertEqual(rig.refs("three"), ["refs/prepared/%s %s" % (rec["id"], rig.tips["three"])])
 
     def test_a_second_run_reads_the_new_tip_and_the_first_runs_commit_is_still_kept(self):
         rig = self.rig
@@ -629,9 +788,16 @@ class Suite(unittest.TestCase):
         self.assertNotEqual(first["id"], second["id"])
         self.assertEqual(second["repos"]["one"]["base"], new_tip)
         self.assertEqual(second["repos"]["two"]["base"], rig.tips["two"])
-        self.assertEqual(rig.refs("one"), ["refs/prepared/%s %s" % (first["id"], rig.tips["one"]),
-                                           "refs/prepared/%s %s" % (second["id"], new_tip)])
+        # Each run's own commit is kept by its ref, the first run's although main moved on.
+        self.assertEqual(rig.refs("one"),
+                         ["refs/prepared/%s %s" % (first["id"], first["repos"]["one"]["commit"]),
+                          "refs/prepared/%s %s" % (second["id"], second["repos"]["one"]["commit"])])
+        self.assertEqual(rig.in_mirror("one", "rev-parse", second["repos"]["one"]["commit"] + "^"),
+                         new_tip)
         self.assertNotEqual(first["boxes"]["a"]["system"], second["boxes"]["a"]["system"])
+        # Repo two's main did not move and nothing else did: the second run's commit there IS
+        # the first run's — nothing of a run or an hour is in a commit — and so is its system.
+        self.assertEqual(first["repos"]["two"]["commit"], second["repos"]["two"]["commit"])
         self.assertEqual(first["boxes"]["c"]["system"], second["boxes"]["c"]["system"])
 
     # -- not prepared --------------------------------------------------------------------
@@ -663,7 +829,8 @@ class Suite(unittest.TestCase):
         self.assertEqual(rec["outcome"], "not prepared")
         self.assertEqual(rec["why"], [
             "c: will not build — error: flake 'git+file://%s?rev=%s' does not provide attribute "
-            "'nixosConfigurations.c.config.system.build.toplevel'" % (rig.mirror("two"), rig.tips["two"])])
+            "'nixosConfigurations.c.config.system.build.toplevel'"
+            % (rig.mirror("two"), rec["repos"]["two"]["commit"])])
 
     def test_a_build_that_ends_well_and_leaves_no_system_has_not_built(self):
         rig = self.rig
@@ -1031,6 +1198,401 @@ class Suite(unittest.TestCase):
         self.assertNotIn("refused", p.stdout)
         self.assertEqual(rig.record()["outcome"], "prepared")
 
+    # -- what moves: the locks ------------------------------------------------------------
+    # The rig's two repos hold one lock: nixpkgs at the branch nixos-26.05, estate-lib at main
+    # of its home, disko at its default branch, and `also`, which follows nixpkgs. A tip the
+    # plan does not name is the commit the lock holds, so only what a test moves, moves.
+
+    def repo_two(self, change):
+        """Repo `two` with another lock: `change(lock)` edits a copy of the rig's own."""
+        lock = json.loads(json.dumps(LOCK))
+        change(lock)
+        work = self.rig.url("two")
+        with open(os.path.join(work, "flake.lock"), "w") as f:
+            json.dump(lock, f)
+        self.rig.tips["two"] = self.rig.commit("two", "another lock")
+
+    def decided(self, source, ref=None, pinned=None):
+        found = [d for d in self.rig.record()["decided"]
+                 if (d["source"], d["ref"], d["pinned"]) == (source, ref, pinned)]
+        self.assertEqual(len(found), 1, self.rig.record()["decided"])
+        return found[0]
+
+    def test_an_input_is_decided_once_and_written_into_every_lock_that_names_it(self):
+        rig = self.rig
+        rig.plan(tips={NIXPKGS: NEW_NIXPKGS, ESTATE_LIB: NEW_ESTATE_LIB})
+        p = rig.start()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record()
+        self.assertEqual((rec["outcome"], rec["why"], rec["moves"]), ("prepared", [], 2))
+        # Each input was asked ONCE, at its branch's tip, however many repos name it …
+        self.assertEqual(sorted(call[-1] for call in rig.flake_calls("prefetch")),
+                         ["git+https://forge.example/estate-lib?ref=main", "github:NixOS/nixpkgs/nixos-26.05",
+                          "github:nix-community/disko"])
+        # … and each repo's lock was written once, with every decided input at its commit.
+        locks = rig.flake_calls("lock")
+        self.assertEqual([os.path.basename(call[0]) for call in locks], ["one", "two"])
+        for call in locks:
+            self.assertEqual(call[1:], [
+                "--override-input", "disko", "github:nix-community/disko/" + HELD[DISKO],
+                "--override-input", "estate-lib",
+                "git+https://forge.example/estate-lib?ref=main&rev=" + NEW_ESTATE_LIB,
+                "--override-input", "nixpkgs", "github:NixOS/nixpkgs/" + NEW_NIXPKGS])
+        nixpkgs = self.decided("github:NixOS/nixpkgs", "nixos-26.05")
+        self.assertEqual((nixpkgs["state"], nixpkgs["rev"], nixpkgs["moves"]), ("decided", NEW_NIXPKGS, True))
+        self.assertRegex(nixpkgs["hash"], r"^sha256-")
+        self.assertEqual(nixpkgs["modified"], 1794756927)
+        self.assertEqual(nixpkgs["named_by"], [
+            {"repo": repo, "input": "nixpkgs", "at": "github:NixOS/nixpkgs", "from": HELD[NIXPKGS]}
+            for repo in ("one", "two")])
+        self.assertEqual(self.decided("github:nix-community/disko")["moves"], False)
+        self.assertNotIn("specs", nixpkgs)
+        moved = [{"input": "estate-lib", "ref": "main", "from": HELD[ESTATE_LIB], "to": NEW_ESTATE_LIB},
+                 {"input": "nixpkgs", "ref": "nixos-26.05", "from": HELD[NIXPKGS], "to": NEW_NIXPKGS}]
+        for name in ("one", "two"):
+            repo = rec["repos"][name]
+            self.assertEqual((repo["lock"], repo["moved"]), ("moved", moved))
+            # The commit sits on the tip that was read and changes flake.lock alone …
+            self.assertEqual(rig.in_mirror(name, "rev-parse", repo["commit"] + "^"), rig.tips[name])
+            self.assertEqual(rig.in_mirror(name, "diff", "--name-only", rig.tips[name], repo["commit"]),
+                             "flake.lock")
+            # … which holds what was decided, and the input nobody moved where it was.
+            self.assertEqual(rig.lock_at(name, repo["commit"]),
+                             {"nixpkgs": NEW_NIXPKGS, "estate-lib": NEW_ESTATE_LIB, "disko": HELD[DISKO]})
+            self.assertEqual(repo["inputs"]["nixpkgs"], {"rev": NEW_NIXPKGS, "ref": "nixos-26.05",
+                                                         "source": "github:NixOS/nixpkgs"})
+            self.assertEqual(repo["inputs"]["also"], repo["inputs"]["nixpkgs"])
+            # Its message says what it moves, and carries the stage marker as a line of its own.
+            self.assertEqual(rig.in_mirror(name, "log", "-1", "--format=%B", repo["commit"]),
+                             "press: flake.lock — estate-lib, nixpkgs\n\n"
+                             "estate-lib (main): 0f7b8365bad5 → a4a53a1c93d2\n"
+                             "nixpkgs (nixos-26.05): c56a87d8e41c → b349185bb79c\n\n" + MARKER)
+            self.assertEqual(rig.refs(name), ["refs/prepared/%s %s" % (rec["id"], repo["commit"])])
+        # The systems are built from those commits, and the wall is told how many inputs move.
+        self.assertEqual([call[1].split("rev=")[1].split("#")[0] for call in rig.nix_calls()],
+                         [rec["repos"]["one"]["commit"]] * 2 + [rec["repos"]["two"]["commit"]])
+        self.assertEqual(rig.status()["prepared"]["moves"], 2)
+        self.assertEqual(self.feed_entry()["stands"]["prepared"],
+                         {"run": rec["id"], "at": rec["ended"], "moves": 2})
+        moves = rig.walk()["moves"]
+        self.assertEqual((moves["st"], moves["k"], moves["n"], moves["did"]), ("done", 3, 3, "2 of 3 move"))
+        self.assertNotIn("doing", moves)
+        # Nothing is left of the folder the locks were written in.
+        self.assertFalse(os.path.exists(os.path.join(rig.state, "lock-work")))
+        self.assertTrue(os.path.getsize(os.path.join(rig.state, "runs", rec["id"], "logs", "moves.log")) > 0)
+
+    def test_the_commit_is_the_roster_committers_dated_as_its_parent_and_the_same_for_the_same_moves(self):
+        rig = self.rig
+        rig.plan(tips={NIXPKGS: NEW_NIXPKGS})
+        rig.start()
+        first = rig.record()
+        commit = first["repos"]["one"]["commit"]
+        self.assertEqual(rig.in_mirror("one", "log", "-1", "--format=%an <%ae>|%cn <%ce>", commit),
+                         "the press <press@example.org>|the press <press@example.org>")
+        # Its date is the date of the commit it sits on: nothing of the run's hour is in it.
+        self.assertEqual(rig.in_mirror("one", "log", "-1", "--format=%at %ct", commit),
+                         " ".join([rig.in_mirror("one", "log", "-1", "--format=%ct", rig.tips["one"])] * 2))
+        time.sleep(1.1)  # a run is named by its second
+        rig.start()
+        second = rig.record()
+        self.assertNotEqual(first["id"], second["id"])
+        # The same main and the same moves: the same commits, and the same systems.
+        for name in ("one", "two"):
+            self.assertEqual(first["repos"][name]["commit"], second["repos"][name]["commit"])
+        for box in "abc":
+            self.assertEqual(first["boxes"][box]["system"], second["boxes"][box]["system"])
+        # Another move is another commit.
+        rig.plan(tips={NIXPKGS: NEW_NIXPKGS, ESTATE_LIB: NEW_ESTATE_LIB})
+        time.sleep(1.1)
+        rig.start()
+        self.assertNotEqual(rig.record()["repos"]["one"]["commit"], commit)
+
+    def test_a_repo_where_nothing_moved_gets_an_empty_commit_with_the_marker(self):
+        # Repo two holds nixpkgs at its tip already; repo one is behind. One input moves, in
+        # one repo — and both get their commit.
+        rig = self.rig
+        self.repo_two(lambda lock: lock["nodes"]["nixpkgs"]["locked"].update(rev=NEW_NIXPKGS))
+        rig.plan(tips={NIXPKGS: NEW_NIXPKGS})
+        p = rig.start()
+        rec = rig.record()
+        self.assertEqual((rec["outcome"], rec["moves"]), ("prepared", 1))
+        one, two = rec["repos"]["one"], rec["repos"]["two"]
+        self.assertEqual((one["lock"], [move["input"] for move in one["moved"]]), ("moved", ["nixpkgs"]))
+        self.assertEqual((two["lock"], two["moved"]), ("same", []))
+        self.assertEqual(rig.in_mirror("two", "rev-parse", two["commit"] + "^"), rig.tips["two"])
+        self.assertEqual(rig.in_mirror("two", "diff", "--name-only", rig.tips["two"], two["commit"]), "")
+        self.assertEqual(rig.in_mirror("two", "log", "-1", "--format=%B", two["commit"]),
+                         "press: nothing moved in this repo\n\n" + MARKER)
+        # The marker is a whole line in both messages: what a box looks for, as it looks.
+        for name, repo in (("one", one), ("two", two)):
+            lines = rig.in_mirror(name, "log", "-1", "--format=%B", repo["commit"]).splitlines()
+            self.assertEqual(lines.count(MARKER), 1)
+        # Both locks now hold nixpkgs at one commit.
+        self.assertEqual(rig.lock_at("one", one["commit"])["nixpkgs"], rig.lock_at("two", two["commit"])["nixpkgs"])
+        self.assertIn("two: nothing moved", p.stdout)
+        self.assertIn("one: moves nixpkgs", p.stdout)
+
+    def test_two_branches_of_one_source_are_two_release_lines_with_a_revision_each(self):
+        rig = self.rig
+        self.repo_two(lambda lock: lock["nodes"]["nixpkgs"]["original"].update(ref="nixos-26.11"))
+        new_2611 = "2611" * 10
+        rig.plan(tips={NIXPKGS: NEW_NIXPKGS, "github:NixOS/nixpkgs#nixos-26.11": new_2611})
+        rig.start()
+        rec = rig.record()
+        self.assertEqual((rec["outcome"], rec["moves"]), ("prepared", 2))
+        line_05 = self.decided("github:NixOS/nixpkgs", "nixos-26.05")
+        line_11 = self.decided("github:NixOS/nixpkgs", "nixos-26.11")
+        self.assertEqual(([use["repo"] for use in line_05["named_by"]], line_05["rev"]), (["one"], NEW_NIXPKGS))
+        self.assertEqual(([use["repo"] for use in line_11["named_by"]], line_11["rev"]), (["two"], new_2611))
+        self.assertEqual(rig.lock_at("one", rec["repos"]["one"]["commit"])["nixpkgs"], NEW_NIXPKGS)
+        self.assertEqual(rig.lock_at("two", rec["repos"]["two"]["commit"])["nixpkgs"], new_2611)
+        self.assertIn("nixpkgs (nixos-26.11): c56a87d8e41c → 261126112611",
+                      rig.in_mirror("two", "log", "-1", "--format=%B", rec["repos"]["two"]["commit"]))
+        # Four inputs were decided, each once: the two lines, estate-lib and disko.
+        self.assertEqual(len(rig.flake_calls("prefetch")), 4)
+
+    def copy_in_repo_two(self):
+        """Repo `two` reads estate-lib from its copy, as nixci and forgebee do."""
+        def change(lock):
+            for part in ("locked", "original"):
+                lock["nodes"]["estate-lib"][part]["url"] = COPY[len("git+"):]
+        self.repo_two(change)
+
+    def test_an_input_read_from_a_copy_is_decided_at_its_home_and_the_copy_must_hold_it(self):
+        rig = self.rig
+        self.copy_in_repo_two()
+        rig.plan(tips={ESTATE_LIB: NEW_ESTATE_LIB})
+        p = rig.start()
+        rec = rig.record()
+        self.assertEqual((p.returncode, rec["outcome"], rec["moves"]), (0, "prepared", 1))
+        # One input, named at two addresses: decided at its home, then asked of the copy at
+        # exactly that commit.
+        lib = self.decided("git+https://forge.example/estate-lib", "main")
+        self.assertEqual([(use["repo"], use["at"]) for use in lib["named_by"]],
+                         [("one", "git+https://forge.example/estate-lib"), ("two", COPY)])
+        asked = [call[-1] for call in rig.flake_calls("prefetch") if "estate-lib" in call[-1]]
+        self.assertEqual(asked, ["git+https://forge.example/estate-lib?ref=main",
+                                 COPY + "?ref=main&rev=" + NEW_ESTATE_LIB])
+        # Each lock is written at the address its flake reads the input from.
+        written = {os.path.basename(call[0]): call[call.index("estate-lib") + 1]
+                   for call in rig.flake_calls("lock")}
+        self.assertEqual(written, {"one": "git+https://forge.example/estate-lib?ref=main&rev=" + NEW_ESTATE_LIB,
+                                   "two": COPY + "?ref=main&rev=" + NEW_ESTATE_LIB})
+        for name in ("one", "two"):
+            self.assertEqual(rig.lock_at(name, rec["repos"][name]["commit"])["estate-lib"], NEW_ESTATE_LIB)
+
+    def test_a_copy_that_trails_its_home_is_waited_for_and_then_the_locks_are_written(self):
+        rig = self.rig
+        self.copy_in_repo_two()
+        rig.plan(tips={ESTATE_LIB: NEW_ESTATE_LIB}, copy_lacks={COPY: 2})
+        p = rig.start()
+        rec = rig.record()
+        self.assertEqual((p.returncode, rec["outcome"]), (0, "prepared"), p.stdout + p.stderr)
+        self.assertEqual(p.stdout.count("its copy at %s does not hold a4a53a1c93d2 yet" % COPY), 1)
+        self.assertEqual(len([c for c in rig.flake_calls("prefetch") if c[-1].startswith(COPY)]), 3)
+        self.assertEqual(rig.lock_at("two", rec["repos"]["two"]["commit"])["estate-lib"], NEW_ESTATE_LIB)
+
+    def test_a_copy_that_never_holds_the_commit_leaves_the_update_undecided_and_nothing_is_written(self):
+        rig = self.rig
+        self.copy_in_repo_two()
+        rig.plan(tips={ESTATE_LIB: NEW_ESTATE_LIB, NIXPKGS: NEW_NIXPKGS}, copy_lacks={COPY: "always"})
+        p = rig.start(rig.roster(copy_wait_s=1))
+        rec = rig.record()
+        self.assertEqual((p.returncode, rec["outcome"]), (0, "not prepared"), p.stdout + p.stderr)
+        self.assertEqual(len(rec["why"]), 1)
+        self.assertRegex(rec["why"][0], r"^estate-lib \(main\): unread — its copy at %s did not hold "
+                                        r"a4a53a1c93d2 after \d+ s, and its home "
+                                        r"git\+https://forge\.example/estate-lib does — error: Failed to fetch"
+                                        % re.escape(COPY))
+        self.assertIsNone(rec["moves"])
+        lib = self.decided("git+https://forge.example/estate-lib", "main")
+        self.assertEqual((lib["state"], lib["moves"]), ("unread", None))
+        # One input undecided is the whole update undecided: no lock is written and nothing
+        # is built — not even from the repo that never reads the copy, nor for the input
+        # that was decided.
+        self.assertEqual(self.decided("github:NixOS/nixpkgs", "nixos-26.05")["state"], "decided")
+        self.assertEqual(rig.flake_calls("lock"), [])
+        self.assertEqual(rig.nix_calls(), [])
+        for name in ("one", "two"):
+            repo = rec["repos"][name]
+            self.assertEqual((repo["lock"], repo["commit"], repo["moved"]), ("undecided", None, None))
+            self.assertIn("the update was not decided: estate-lib (main) unread", repo["lock_reason"])
+            self.assertEqual(rig.refs(name), ["refs/prepared/%s %s" % (rec["id"], rig.tips[name])])
+        self.assertEqual({rec["boxes"][box]["state"] for box in "abc"}, {"skipped"})
+        self.assertIn("has no commit of this run's: the update was not decided",
+                      rec["boxes"]["a"]["reason"])
+        walk = rig.walk()
+        self.assertEqual((walk["moves"]["st"], walk["moves"]["failed"]),
+                         ("bad", "1 of 3 unread: estate-lib (main)"))
+        self.assertEqual([walk["build-" + box]["st"] for box in "abc"], ["skip"] * 3)
+        self.assertIsNone(rig.status()["prepared"])
+        self.assertNotIn("moves", rig.status()["newest"])
+
+    def test_a_copy_with_other_content_than_its_home_is_no_copy_and_nothing_is_written(self):
+        rig = self.rig
+        self.copy_in_repo_two()
+        rig.plan(tips={ESTATE_LIB: NEW_ESTATE_LIB}, other_content={COPY: "tampered"})
+        p = rig.start()
+        rec = rig.record()
+        self.assertEqual((p.returncode, rec["outcome"]), (0, "not prepared"))
+        self.assertRegex(rec["why"][0], r"^estate-lib \(main\): unread — its copy at %s holds a4a53a1c93d2 "
+                                        r"with other content than its home .* — a copy that is not its source$"
+                                        % re.escape(COPY))
+        self.assertEqual(rig.flake_calls("lock"), [])
+        self.assertEqual(rig.nix_calls(), [])
+
+    def test_an_input_that_cannot_be_read_is_named_in_nixs_words_and_nothing_is_written(self):
+        rig = self.rig
+        rig.plan(tips={ESTATE_LIB: NEW_ESTATE_LIB}, unreadable=[NIXPKGS])
+        p = rig.start()
+        rec = rig.record()
+        # Nothing is broken on the box: the unit ends clean, and the row says the rest.
+        self.assertEqual((p.returncode, rec["outcome"]), (0, "not prepared"))
+        self.assertEqual(rec["why"], ["nixpkgs (nixos-26.05): unread — error: Failed to fetch git "
+                                      "repository 'github:NixOS/nixpkgs'"])
+        self.assertEqual(self.decided("github:NixOS/nixpkgs", "nixos-26.05")["rev"], None)
+        # The other inputs were still asked — the record says where each stands — and no
+        # lock was written, the one that moves included.
+        self.assertEqual(self.decided("git+https://forge.example/estate-lib", "main")["rev"], NEW_ESTATE_LIB)
+        self.assertEqual(rig.flake_calls("lock"), [])
+        self.assertEqual(rig.nix_calls(), [])
+        self.assertEqual(rig.status()["newest"]["why"], rec["why"])
+
+    def test_what_nix_says_of_a_tip_is_taken_only_as_a_commit_and_a_content_hash(self):
+        rig = self.rig
+        rig.plan(says_nothing=[DISKO])
+        rig.start()
+        rec = rig.record()
+        self.assertEqual(rec["outcome"], "not prepared")
+        self.assertEqual(rec["why"], ["disko: unread — nix flake prefetch ended well and named no "
+                                      "commit this program can read"])
+        rig.plan(tips={DISKO: "not-a-commit"})
+        time.sleep(1.1)
+        rig.start()
+        self.assertRegex(rig.record()["why"][0], r"^disko: unread — nix flake prefetch named no commit "
+                                                 r"and content hash: ")
+
+    def test_a_source_this_program_cannot_write_an_address_for_is_undecided_by_name(self):
+        cases = [
+            ("a kind it does not move",
+             lambda lock: lock["nodes"]["disko"].update(
+                 original={"type": "tarball", "url": "https://example.org/disko.tar.gz"},
+                 locked={"type": "tarball", "url": "https://example.org/disko.tar.gz", "narHash": "sha256-x"}),
+             r"^disko: unread — a source of the kind 'tarball' is not one this program moves$"),
+            ("something an address would have to carry",
+             lambda lock: lock["nodes"]["estate-lib"]["original"].update(submodules=True),
+             r"^estate-lib \(main\): unread — its lock says submodules of it, which this program does "
+             r"not write into an address$"),
+            ("a branch an address would read as two",
+             lambda lock: lock["nodes"]["nixpkgs"]["original"].update(ref="release/26.05"),
+             r"^nixpkgs \(release/26.05\): unread — 'release/26.05' is no name this program writes into "
+             r"an address$"),
+        ]
+        for label, change, why in cases:
+            with self.subTest(label):
+                tmp = tempfile.mkdtemp(prefix="press-prepare-")
+                self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+                self.rig = rig = Rig(tmp)
+                self.repo_two(change)
+                p = rig.start()
+                rec = rig.record()
+                self.assertEqual((p.returncode, rec["outcome"]), (0, "not prepared"), label)
+                self.assertEqual(len(rec["why"]), 1, rec["why"])
+                self.assertRegex(rec["why"][0], why)
+                self.assertEqual(rig.flake_calls("lock"), [])
+                self.assertEqual(rig.nix_calls(), [])
+
+    def test_an_input_its_flake_pins_to_one_commit_is_not_asked_and_not_moved(self):
+        rig = self.rig
+        pin = "1dd30c29c88d" + "0" * 28
+        self.repo_two(lambda lock: (lock["nodes"]["disko"]["original"].update(rev=pin),
+                                    lock["nodes"]["disko"]["locked"].update(rev=pin)))
+        rig.plan(tips={DISKO: NEW_NIXPKGS, NIXPKGS: NEW_NIXPKGS})
+        p = rig.start()
+        rec = rig.record()
+        self.assertEqual((p.returncode, rec["outcome"], rec["moves"]), (0, "prepared", 2))
+        pinned = self.decided("github:nix-community/disko", pinned=pin)
+        self.assertEqual((pinned["state"], pinned["rev"], pinned["moves"]), ("pinned", pin, False))
+        self.assertEqual([use["repo"] for use in pinned["named_by"]], ["two"])
+        self.assertIn("disko: pinned at 1dd30c29c88d", p.stdout)
+        # Repo one asks for the branch and moves with it; repo two's pin is not handed to Nix.
+        written = {os.path.basename(call[0]): call[1:] for call in rig.flake_calls("lock")}
+        self.assertIn("disko", written["one"])
+        self.assertNotIn("disko", written["two"])
+        self.assertEqual(rig.lock_at("two", rec["repos"]["two"]["commit"])["disko"], pin)
+        self.assertEqual(rig.lock_at("one", rec["repos"]["one"]["commit"])["disko"], NEW_NIXPKGS)
+
+    def test_a_lock_nix_would_not_write_is_named_its_boxes_skipped_and_the_other_repo_built(self):
+        rig = self.rig
+        rig.plan(tips={NIXPKGS: NEW_NIXPKGS}, lock_fail={"one": "cannot write lock file of flake"})
+        p = rig.start()
+        rec = rig.record()
+        self.assertEqual((p.returncode, rec["outcome"]), (0, "not prepared"))
+        self.assertEqual(rec["why"], ["one: its lock was not written — error: cannot write lock file of flake"])
+        one, two = rec["repos"]["one"], rec["repos"]["two"]
+        self.assertEqual((one["lock"], one["commit"]), ("unwritten", None))
+        self.assertEqual(rig.refs("one"), ["refs/prepared/%s %s" % (rec["id"], rig.tips["one"])])
+        self.assertEqual((two["lock"], rig.lock_at("two", two["commit"])["nixpkgs"]), ("moved", NEW_NIXPKGS))
+        self.assertEqual([rec["boxes"][box]["state"] for box in "abc"], ["skipped", "skipped", "built"])
+        self.assertEqual((rig.walk()["moves"]["st"], rig.walk()["moves"]["failed"]),
+                         ("bad", "1 of 2 locks not written: one"))
+        # The update was decided, and says how much it moves; it is not a prepared one.
+        self.assertEqual(rec["moves"], 1)
+        self.assertIsNone(rig.status()["prepared"])
+
+    def test_a_lock_is_read_back_and_one_that_does_not_hold_what_was_decided_is_not_committed(self):
+        cases = [
+            ("another commit than the one decided", dict(lock_lies=["nixpkgs"]),
+             r"^one: its lock was not written — the lock holds nixpkgs at ffffffffffff where b349185bb79c "
+             r"was decided$"),
+            ("another branch asked for than before", dict(lock_forgets_branch=["nixpkgs"]),
+             r"^one: its lock was not written — the lock no longer asks for (also|nixpkgs) as the flake does$"),
+            ("an input nobody decided", dict(lock_adds=["one", "two"], tips={}),
+             r"^one: its lock was not written — Nix changed the lock although none of its inputs moved"),
+        ]
+        for label, plan, why in cases:
+            with self.subTest(label):
+                tmp = tempfile.mkdtemp(prefix="press-prepare-")
+                self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+                self.rig = rig = Rig(tmp)
+                rig.plan(**dict({"tips": {NIXPKGS: NEW_NIXPKGS}}, **plan))
+                p = rig.start()
+                rec = rig.record()
+                self.assertEqual((p.returncode, rec["outcome"]), (0, "not prepared"), label)
+                self.assertRegex(rec["why"][0], why)
+                self.assertIsNone(rec["repos"]["one"]["commit"])
+                self.assertEqual(rig.refs("one"), ["refs/prepared/%s %s" % (rec["id"], rig.tips["one"])])
+                self.assertNotIn("a", [call[1].split("#")[1].split(".")[1] for call in rig.nix_calls()])
+
+    def test_a_stop_while_an_input_is_decided_ends_nix_and_leaves_no_folder(self):
+        rig = self.rig
+        rig.plan(sleep_prefetch={NIXPKGS: 60})
+        proc = rig.spawn()
+        rig.wait_for(lambda: rig.walk()["moves"].get("doing") == "deciding"
+                     and len(rig.flake_calls("prefetch")) == 2)
+        proc.send_signal(signal.SIGTERM)
+        out, _ = proc.communicate(timeout=30)
+        self.assertEqual(proc.returncode, 1, out)
+        rec = rig.record()
+        self.assertEqual((rec["outcome"], rec["why"]), ("stopped", ["stopped by SIGTERM"]))
+        self.assertEqual((rig.walk()["moves"]["st"], rig.walk()["moves"]["failed"]), ("bad", "stopped"))
+        self.assertFalse(os.path.exists(os.path.join(rig.state, "lock-work")))
+        self.assertEqual(rig.nix_calls(), [])
+
+    def test_a_folder_a_dead_run_left_is_made_anew_before_a_lock_is_written_in_it(self):
+        rig = self.rig
+        left = os.path.join(rig.state, "lock-work", "one")
+        os.makedirs(left)
+        with open(os.path.join(left, "flake.lock"), "w") as f:
+            f.write("what a run that died had written")
+        with open(os.path.join(left, "index"), "w") as f:
+            f.write("its index")
+        rig.plan(tips={NIXPKGS: NEW_NIXPKGS})
+        p = rig.start()
+        # The stand-in refuses a folder that holds anything but the two files.
+        self.assertEqual((p.returncode, rig.record()["outcome"]), (0, "prepared"), p.stdout + p.stderr)
+        self.assertEqual(rig.lock_at("one", rig.record()["repos"]["one"]["commit"])["nixpkgs"], NEW_NIXPKGS)
+
     # -- msa2's build lock ----------------------------------------------------------------
 
     def hold_build_lock(self, line="nixcache-build, pid 4711\n"):
@@ -1083,6 +1645,7 @@ class Suite(unittest.TestCase):
         self.assertFalse(os.path.exists(rig.mirror("one")))
         self.assertEqual(rig.calls_of(), [])
         time.sleep(3.1)  # a wait of whole seconds, which the station's own time must not hold
+        let_go = time.time()
         fcntl.flock(fd, fcntl.LOCK_UN)
         out, _ = proc.communicate(timeout=60)
         self.assertEqual(proc.returncode, 0, out)
@@ -1093,12 +1656,14 @@ class Suite(unittest.TestCase):
         self.assertEqual((rec["build_lock"]["held_by"], rec["build_lock"]["had"]),
                          ("nixcache-build, pid 4711", True))
         self.assertGreaterEqual(rec["build_lock"]["waited_s"], 3)
-        # The station began anew once the lock was had: the wait is not in what it took, so
-        # a morning that waited does not move what the wall takes for the station's usual.
+        # The station began anew once the lock was had — at a second no earlier than the one
+        # the holder let go in — so the wait is not in what it took, and a morning that
+        # waited does not move what the wall takes for the station's usual. (Held to the
+        # second it began at, not to how fast two repos are read on a busy box.)
         repos = rig.walk()["repos"]
         self.assertEqual((repos["st"], repos["did"]), ("done", "2 of 2"))
         self.assertNotIn("doing", repos)
-        self.assertLessEqual(repos["took_s"], 1)
+        self.assertGreaterEqual(repos["since"], int(let_go))
 
     def test_a_build_lock_held_past_the_wait_is_not_prepared_by_name_and_nothing_is_read(self):
         rig = self.rig
@@ -1188,9 +1753,9 @@ class Suite(unittest.TestCase):
         # first box building since a second given as a number, the rest still ahead.
         self.assertEqual(flying["run"]["point"], "build-a")
         self.assertEqual([(act["id"], act["st"]) for act in flying["run"]["acts"]],
-                         [("repos", "done"), ("build-a", "on"), ("build-b", "wait"),
-                          ("build-c", "wait"), ("views", "wait")])
-        building = flying["run"]["acts"][1]
+                         [("repos", "done"), ("moves", "done"), ("build-a", "on"),
+                          ("build-b", "wait"), ("build-c", "wait"), ("views", "wait")])
+        building = flying["run"]["acts"][2]
         self.assertEqual(building["doing"], "building")
         self.assertIs(type(building["since"]), int)
         self.assertLess(abs(building["since"] - time.time()), 30)
@@ -1200,15 +1765,15 @@ class Suite(unittest.TestCase):
         ended = self.feed_entry()
         rec = rig.record()
         self.assertEqual(ended["run"]["acts"], rec["walk"])
-        self.assertEqual([act["st"] for act in ended["run"]["acts"]], ["done"] * 4 + ["skip"])
-        self.assertGreaterEqual(ended["run"]["acts"][1]["took_s"], 2)     # the build slept three
+        self.assertEqual([act["st"] for act in ended["run"]["acts"]], ["done"] * 5 + ["skip"])
+        self.assertGreaterEqual(ended["run"]["acts"][2]["took_s"], 2)     # the build slept three
         self.assertEqual(ended["run"]["update"]["prepared"], rec["ended"])
         self.assertEqual((ended["run"]["id"], ended["run"]["outcome"], ended["run"]["ended"]),
                          (run_id, "prepared", rec["ended"]))
         # Written while this process still held the lock, and part 1 would start all the same.
         self.assertEqual((ended["parts"][0]["live"], ended["parts"][0]["why"]), (True, None))
         self.assertEqual(ended["parts"][0]["last"], {"at": rec["ended"], "outcome": "prepared"})
-        self.assertEqual(ended["stands"]["prepared"], {"run": run_id, "at": rec["ended"]})
+        self.assertEqual(ended["stands"]["prepared"], {"run": run_id, "at": rec["ended"], "moves": 0})
         self.assertNotIn("was not written", out)
 
     def test_a_run_that_is_not_prepared_says_so_in_the_entry_and_part_1_would_start_again(self):
@@ -1224,9 +1789,9 @@ class Suite(unittest.TestCase):
         self.assertIsNone(entry["stands"]["prepared"])
         # The walk went on past the box that would not build, and says which one it was.
         self.assertEqual([(act["id"], act["st"], act.get("failed")) for act in entry["run"]["acts"]],
-                         [("repos", "done", None), ("build-a", "done", None),
-                          ("build-b", "bad", "will not build"), ("build-c", "done", None),
-                          ("views", "skip", None)])
+                         [("repos", "done", None), ("moves", "done", None),
+                          ("build-a", "done", None), ("build-b", "bad", "will not build"),
+                          ("build-c", "done", None), ("views", "skip", None)])
         self.assertEqual(entry["run"]["point"], "build-b")
         self.assertEqual(entry["run"]["update"]["prepared"], None)
 
@@ -1245,10 +1810,10 @@ class Suite(unittest.TestCase):
         self.assertTrue(entry["parts"][0]["live"])
         # The station it stood at is bad, with the one word of why; the rest still wait.
         self.assertEqual([(act["id"], act["st"], act.get("failed")) for act in entry["run"]["acts"]],
-                         [("repos", "done", None), ("build-a", "bad", "stopped"),
-                          ("build-b", "wait", None), ("build-c", "wait", None),
-                          ("views", "wait", None)])
-        self.assertNotIn("doing", entry["run"]["acts"][1])
+                         [("repos", "done", None), ("moves", "done", None),
+                          ("build-a", "bad", "stopped"), ("build-b", "wait", None),
+                          ("build-c", "wait", None), ("views", "wait", None)])
+        self.assertNotIn("doing", entry["run"]["acts"][2])
 
     def test_a_run_that_was_killed_leaves_its_entry_until_a_writer_comes_round(self):
         rig = self.rig
@@ -1267,9 +1832,10 @@ class Suite(unittest.TestCase):
         self.assertTrue(entry["parts"][0]["live"])
         self.assertEqual(entry["parts"][0]["last"]["outcome"], "died")
         # The wall is told where it died: the box it was building, bad.
-        self.assertEqual([(act["id"], act["st"]) for act in entry["run"]["acts"]][:3],
-                         [("repos", "done"), ("build-a", "bad"), ("build-b", "wait")])
-        self.assertEqual(entry["run"]["acts"][1]["failed"], "ended without a word")
+        self.assertEqual([(act["id"], act["st"]) for act in entry["run"]["acts"]][:4],
+                         [("repos", "done"), ("moves", "done"), ("build-a", "bad"),
+                          ("build-b", "wait")])
+        self.assertEqual(entry["run"]["acts"][2]["failed"], "ended without a word")
 
     def test_a_stop_that_arrives_while_the_entry_is_written_is_still_a_stop(self):
         # The write says whatever it met and goes on — but not a stop: one swallowed there
@@ -1320,7 +1886,7 @@ class Suite(unittest.TestCase):
         self.assertEqual(code, 0, said.getvalue())
         rec = rig.record()
         self.assertEqual(rec["outcome"], "prepared")
-        self.assertEqual([act["st"] for act in rec["walk"]], ["done"] * 4 + ["skip"])
+        self.assertEqual([act["st"] for act in rec["walk"]], ["done"] * 5 + ["skip"])
         self.assertGreater(len(calls), 5)
         self.assertEqual(said.getvalue().count("the status was not written at a station"), 1)
         self.assertIn("No space left on device", said.getvalue())
@@ -1341,7 +1907,8 @@ class Suite(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         walk = rig.walk()
         self.assertEqual({sid: act.get("typical_s") for sid, act in walk.items()},
-                         {"repos": 60, "build-a": 60, "build-b": 60, "build-c": 60, "views": 60})
+                         {"repos": 60, "moves": 60, "build-a": 60, "build-b": 60, "build-c": 60,
+                          "views": 60})
         # The entry carries it to the wall.
         self.assertEqual(self.feed_entry()["run"]["acts"][1]["typical_s"], 60)
 
@@ -1386,6 +1953,27 @@ class Suite(unittest.TestCase):
             ("a wait for the build lock that is not a number",
              dict(roster=rig.roster(build_wait_s="20"))),
             ("no wait for the build lock", dict(roster=rig.roster(build_wait_s=None))),
+            ("no stage marker", dict(roster=rig.roster(marker=None))),
+            ("a stage marker of two lines", dict(roster=rig.roster(marker=MARKER + "\nmore"))),
+            ("a stage marker that is not a line by itself", dict(roster=rig.roster(marker=" " + MARKER))),
+            ("an empty stage marker", dict(roster=rig.roster(marker=""))),
+            ("nobody the commits are by", dict(roster=rig.roster(committer=None))),
+            ("a committer with a key too many",
+             dict(roster=rig.roster(committer={"name": "the press", "email": "p@example.org", "key": "x"}))),
+            ("a committer whose name git would read as two",
+             dict(roster=rig.roster(committer={"name": "the press <root@msa2>", "email": "p@example.org"}))),
+            ("a committer with no e-mail address",
+             dict(roster=rig.roster(committer={"name": "the press", "email": "nobody"}))),
+            ("copies that are no list of sources", dict(roster=rig.roster(copies=[COPY]))),
+            ("a copy that is no git source", dict(roster=rig.roster(copies={"github:x/y": COPY}))),
+            ("a copy whose home is a flag",
+             dict(roster=rig.roster(copies={COPY: "git+https://forge.example/x --option y"}))),
+            ("a copy that is its own home", dict(roster=rig.roster(copies={COPY: COPY}))),
+            ("a copy whose home is a copy",
+             dict(roster=rig.roster(copies={COPY: "git+https://b.example/x",
+                                            "git+https://b.example/x": "git+https://c.example/x"}))),
+            ("a wait for a copy that is not a number", dict(roster=rig.roster(copy_wait_s="600"))),
+            ("no pause between two asks of a copy", dict(roster=rig.roster(copy_poll_s=None))),
         ]
         for label, how in cases:
             with self.subTest(label):
@@ -1421,8 +2009,9 @@ class Suite(unittest.TestCase):
         self.assertEqual(rec["boxes"]["a"]["state"], "building")
         # The walk says where: the box it was building, bad, and nothing after it walked.
         self.assertEqual([(act["id"], act["st"], act.get("failed")) for act in rec["walk"]],
-                         [("repos", "done", None), ("build-a", "bad", "crashed"),
-                          ("build-b", "wait", None), ("build-c", "wait", None), ("views", "wait", None)])
+                         [("repos", "done", None), ("moves", "done", None),
+                          ("build-a", "bad", "crashed"), ("build-b", "wait", None),
+                          ("build-c", "wait", None), ("views", "wait", None)])
         self.assertEqual(rig.status()["walk"]["point"], "build-a")
         status = rig.status()
         self.assertEqual((status["newest"]["outcome"], status["finished"]["why"]),
@@ -1491,8 +2080,9 @@ class Suite(unittest.TestCase):
         self.assertEqual(rig.record(killed)["outcome"], "died")
         self.assertIn("ended without writing its outcome", rig.record(killed)["why"][0])
         # Its record's walk says where it died too, for whoever reads the kept run.
-        self.assertEqual([(act["st"], act.get("failed")) for act in rig.record(killed)["walk"]][:3],
-                         [("done", None), ("bad", "ended without a word"), ("wait", None)])
+        self.assertEqual([(act["st"], act.get("failed")) for act in rig.record(killed)["walk"]][:4],
+                         [("done", None), ("done", None), ("bad", "ended without a word"),
+                          ("wait", None)])
         self.assertEqual(rig.record()["outcome"], "prepared")
         self.assertIn("run %s: found still `running`" % killed, p.stdout)
         status = rig.status()

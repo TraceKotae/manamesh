@@ -4,13 +4,14 @@ The press is the estate's way of updating itself: msa2 works out what an update 
 builds every box's system from it, every box then stages that system, and at the end each
 box is backed up and rebooted onto it. It is being built again, in three parts, for the
 boxes the estate has now ([ADR-0102](../../../docs/adr/0102-the-press-in-three-parts.md)),
-and this folder is its home. So far it holds part 1 without what an update moves: a run,
-on its schedule or started by hand, that builds all six boxes' systems on msa2, reads what
-each of the other five would build and fetch itself, fetches what msa2 lacked of that, and
-keeps a record of it all — a Gatus row that says when a run left no prepared update, the
-press's entry on the hub's feed, which says where the press stands, whether each part
-would start and which station a run is at, and the wall's menu, which draws that entry and
-starts a run.
+and this folder is its home. So far it holds part 1 with the locks an update moves and
+without its pins: a run, on its schedule or started by hand, that decides every flake input
+once and writes it into each repo's lock — a commit of its own per repo, on msa2 only —
+builds all six boxes' systems from those commits, reads what each of the other five would
+build and fetch itself, fetches what msa2 lacked of that, and keeps a record of it all — a
+Gatus row that says when a run left no prepared update, the press's entry on the hub's
+feed, which says where the press stands, whether each part would start and which station a
+run is at, and the wall's menu, which draws that entry and starts a run.
 
 **No press runs until all three parts are built** (Daniel, 2026-11-10). The old press could
 not land forgebee or wallbee, and since 2026-11-15 it cannot run at all: its units and its
@@ -23,7 +24,7 @@ rules that decide what an update moves, until part 1 takes them into a file of t
 
 | Part | What it does | State |
 |---|---|---|
-| 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | builds every box's system from its repo's `main` and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule, by hand and from the first row of the wall's menu, with a Gatus row of its own and the press's entry on the hub's feed ([[press-on-its-timer]]), which carries the run's walk, station by station («The walk», below). Still to come: the wall's band and chip, which draw that walk and where the press stands ([[press-on-the-wall]]; designed in ADR-0102's amendment of 2026-11-15), and what moves ([[press-one-revision-per-input]], [[press-download-and-build]]) |
+| 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | decides every flake input once and writes it into each repo's lock, as one commit per repo on msa2 («What moves: the locks», below; [[press-one-revision-per-input]]), builds every box's system from those commits and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule, by hand and from the first row of the wall's menu, with a Gatus row of its own and the press's entry on the hub's feed ([[press-on-its-timer]]), which carries the run's walk, station by station («The walk», below), drawn by the wall's band and chip ([[press-on-the-wall]]). Still to come: the pins an update moves ([[press-download-and-build]]) |
 | 2 · Stage | the prepared update is merged and every box stages it | not built ([[press-stage]]) |
 | 3 · Back up and reboot | every box is backed up and rebooted onto it, in order | not built ([[press-backup-and-reboot]]) |
 
@@ -42,30 +43,36 @@ feed carries where it stands («The entry on the hub's feed», below). A run:
    cannot write. A forge that does not answer is waited for, 16 tries 30 seconds apart —
    the bound the hosts' own pulls wait
    ([`forge-retry.sh`](../../../modules/deploy-pull/forge-retry.sh));
-3. **builds each box's system** at exactly the commit it read, one `nix build` per box, in
-   the press's order: nas, kopia, msa2, nixci, wallbee, forgebee;
-4. **reads each box's own view** — what that box would build and fetch itself — fetches
+3. **decides what moves**: every flake input the repos' locks name, once per source and
+   branch, at its branch's tip — and writes it into each repo's lock as a commit of its
+   own on top of that `main`, kept on msa2 and pushed nowhere («What moves: the locks»,
+   below);
+4. **builds each box's system** at exactly that commit, one `nix build` per box, in the
+   press's order: nas, kopia, msa2, nixci, wallbee, forgebee;
+5. **reads each box's own view** — what that box would build and fetch itself — fetches
    what msa2's store lacked of it and keeps the list from the weekly cleanup
    («Each box's own view», below);
-5. **writes its record** after every step, and at the end deletes the runs older than
+6. **writes its record** after every step, and at the end deletes the runs older than
    seven days;
-6. **writes the press's entry on the hub's feed** when it starts, at every station of its
+7. **writes the press's entry on the hub's feed** when it starts, at every station of its
    walk and when it ends («The walk», below).
 
 It touches no other box and writes to no repo: its four tokens are `read_repository`
 deploy tokens, and each of the two minted for it was proven to be refused a push.
 
-A repo it cannot read, a box that will not build and a view that is not whole are each
-named in the record. The other repos and boxes are still done, and the unit still ends
-clean: nothing is broken on msa2 that day, and a failed unit would page through
-`hosts_msa2`. A run that never had the build lock reads and builds nothing, and says that
-by name the same way. What says that a run left no prepared update is its Gatus row, within
+A repo it cannot read, an input it cannot decide, a lock it cannot write, a box that will
+not build and a view that is not whole are each named in the record. Whatever can still be
+done is done, and the unit still ends clean: nothing is broken on msa2 that day, and a
+failed unit would page through `hosts_msa2`. A run that never had the build lock reads and
+builds nothing, and says that by name the same way. What says that a run left no prepared update is its Gatus row, within
 seconds of the run's end («The row», below).
 
-How long a run takes is what moved since the last one. The first, on 2026-11-14, built
-what the boxes already ran and took 1 min 51 s («Proven on msa2», below); a run after an
-update's inputs have moved downloads and builds everything that moved. The five views add
-seconds: a run with nothing to build and nothing to fetch took 12 s on 2026-11-15.
+How long a run takes is what moved since the last one that built it. The first, on
+2026-11-14, built what the boxes already ran and took 1 min 51 s («Proven on msa2», below);
+a run whose inputs have moved downloads and builds everything that moved, once — the next
+morning's run, with the same `main` and the same revisions, makes the same commits and
+finds the same systems built. The five views add seconds: a run with nothing to build and
+nothing to fetch took 12 s on 2026-11-15.
 
 ## From the wall
 
@@ -100,6 +107,7 @@ page's side).
       runs/<run>/systems/<box>        the system built for that box — a link into the store
       runs/<run>/needs/<box>          what that box would fetch, which msa2 holds for it —
                                       a link to one store file that lists the paths
+      runs/<run>/logs/moves.log       what nix said while the inputs were decided and the locks written
       runs/<run>/logs/<box>.log       what nix said while it built
       runs/<run>/logs/<box>.view.log  what nix said while the box's view was read
       repos/<repo>.git                msa2's bare copy of that repo
@@ -114,7 +122,8 @@ A run is named by its start in UTC, `20261115T064500Z`, since a day can hold sev
     cd /var/lib/manamesh-press/runs
     jq '{id, outcome, why}' "$(ls | tail -1)"/record.json              # the newest run
     jq -r '.boxes | to_entries[] | "\(.key)\t\(.value.state)\t\(.value.system)"' <run>/record.json
-    jq '.repos | map_values({base, commit, read})' <run>/record.json
+    jq '.repos | map_values({base, commit, read, lock, moved})' <run>/record.json
+    jq -r '.decided[] | "\(.state)\t\(.moves)\t\(.rev[0:12])\t\(.source) \(.ref // "")\t\([.named_by[].repo] | join(","))"' <run>/record.json   # each input, once
     jq '.boxes | map_values(.view | {state, would_build, would_fetch, from_msa2, from_internet, fetched_now, left})' <run>/record.json
     jq -r '.walk[] | "\(.id)\t\(.st)\t\(.took_s // "-") s\t\(.failed // .did // "")"' <run>/record.json   # its stations
     jq '.build_lock' <run>/record.json                                  # whether it waited for msa2's build lock, how long, for whom
@@ -125,15 +134,17 @@ above could only be run from a station.
 A record whose `outcome` is `prepared` is a **prepared update**: one commit per repo, one
 system path per box and each box's view, which is what the later parts take.
 
-- `base` is the tip of `main` as the run read it, and `commit` is what it built. The two
-  are the same for now. Once part 1 decides what moves, `commit` is a commit of its own on
-  top of `base`, kept on msa2 and pushed nowhere.
+- `base` is the tip of `main` as the run read it, and `commit` is what it built: the run's
+  own commit on top of `base`, which moves the repo's lock — or nothing, where nothing
+  moved — kept on msa2 and pushed nowhere («What moves: the locks», below).
 - **A commit and its system paths hold for that `base` alone.** A repo's `main` moves many
   times a day, and part 2 then puts the same moves onto the new tip, which gives another
   commit and other paths. A prepared update is therefore known by its run and by what it
   moves, never by a commit (Daniel, 2026-11-14).
 - `inputs` is what the commit's `flake.lock` holds each of the repo's own inputs at: the
-  revision, the branch the flake asks for, where it comes from.
+  revision, the branch the flake asks for, where it comes from. `moved` is what the commit
+  changed of that, and the record's `decided` is the same from the other side: each input
+  once, with every repo that names it.
 - The same commit gives the same system path on msa2 and on the box, so a box's own
   system can be held against the record: `readlink -f /run/current-system` on a box that
   runs its repo's `main`.
@@ -143,7 +154,7 @@ How a run ends is the record's `outcome`:
 | `outcome` | What happened | The unit |
 |---|---|---|
 | `prepared` | every repo read, every system built, every view read with msa2 holding all a box would fetch, and each list kept | ends clean |
-| `not prepared` | a repo was not read, a system did not build, or a view is `short`, `unkept` or `unread`; `why` names each. Or the run never had msa2's build lock, and then nothing was read or built | ends clean |
+| `not prepared` | a repo was not read, an input was not decided, a lock was not read or written, a system did not build, or a view is `short`, `unkept` or `unread`; `why` names each. Or the run never had msa2's build lock, and then nothing was read or built | ends clean |
 | `crashed` | the program met something it has no name for; `why` holds it | fails |
 | `stopped` | it was told to stop — `systemctl stop`, or the unit's six hours ran out | fails |
 | `died` | it ended without a word: killed, or msa2 went down under it. The **next** start writes this, when it finds the record still `running` | — |
@@ -192,7 +203,7 @@ press ([`feed.py`](feed.py); ADR-0102's amendments of 2026-11-15 on what the wal
 
 | In the entry | What it holds |
 |---|---|
-| `stands` | where the press stands between the parts. `prepared` is the newest prepared update: its run, and when it was made. `staged`, `live`, `main` and `hold` are what `stands.json` says («Where the press stands») |
+| `stands` | where the press stands between the parts. `prepared` is the newest prepared update: its run, when it was made, and `moves`, how many inputs it moves — each counted once however many repos name it, `null` for a run from before runs decided any. `staged`, `live`, `main` and `hold` are what `stands.json` says («Where the press stands») |
 | `run` | the part in flight, or the last that ended: which part, its run, its start, its end, how it ended and why — and its walk: `acts`, its stations; `point`, the one it stands at; `update`, when each of the three products of the update it carries was made («The walk»). `ok` is whether it ended with its part's product — `prepared`, `staged`, `live` — and `null` while it runs, so no reader has to know the words a part can end with. `headline` and `detail` are the part's own few words and its sentence on where the run stands, where it gives them. A run whose status still says `running` while it does not hold the press's lock is told as `died`, at once, the stations it left running as bad, and what it last said of itself is dropped |
 | `parts` | one answer per part, in order: `live`, whether it would start now; `why`, the reason when it would not; `does`, what the part does; `acts_on`, what a start would act on; `last`, when it last ran and how that ended |
 | `unread` | `null`, or why something the entry is made from could not be read — a part's status, or where the press stands. What could not be read is then empty because nothing was read, never because nothing is prepared, and a `main` that could not be read is `null`, never `open` |
@@ -225,8 +236,10 @@ press ([`feed.py`](feed.py); ADR-0102's amendments of 2026-11-15 on what the wal
   write it, which goes on, and turns part 1's row red at the reporter's next pass («The
   row»). hoststats says an entry it could not read, and one older than 45 minutes, in the
   feed's `degraded`, and relays `press` as `null` for the first.
-- **What is not in it yet:** what a prepared update moves — part 1 builds each repo's
-  `main` as it stands until it decides what moves ([[press-one-revision-per-input]]).
+- **What a prepared update moves is in it as a count alone,** `stands.prepared.moves`.
+  Which inputs, and from where to where, is the run's record. No page draws the count yet:
+  the chip takes it once the pins are counted too ([[press-download-and-build]]; Daniel,
+  2026-11-16).
 - **What the wall draws of it** is in the hub's front door (`app/hub/README.md`): the chip
   says where the press stands («update everything»), the menu shows each part's answer
   («the press's menu»), and the band draws a run's walk («the press band») — a part 2 or 3
@@ -247,7 +260,7 @@ none.
 
 | Part | Its stations | Whose list |
 |---|---|---|
-| 1 | `repos` · a station per box, `build-<box>` · `views` | part 1 walks it at every run |
+| 1 | `repos` · `moves` · a station per box, `build-<box>` · `views` | part 1 walks it at every run |
 | 2 | `take` · `gates` · `merge` · a station per box, `stage-<box>`, side by side | provisional: the stations the design's stills drew, until [[press-stage]] builds the part |
 | 3 | `stop` · `backup` · a station per box, `reboot-<box>`, with `green` after the press's own box · `open` | provisional, until [[press-backup-and-reboot]] builds the part |
 
@@ -265,8 +278,10 @@ none.
   prepared, where at least three of them have it. Fewer, and the station has none — the
   wall then says nothing of when, which is true.
 - **A run that goes on past a fault leaves the station bad and walks the next:** a repo
-  that was not read (`repos`, with which ones), a box that will not build, a view that is
-  not whole (`views`, with how many). A box whose repo was not read is `skip`. A run that
+  that was not read (`repos`, with which ones), an input that was not decided or a lock
+  that was not written (`moves`, with which ones), a box that will not build, a view that
+  is not whole (`views`, with how many). A box whose repo was not read, or has no commit
+  of the run's, is `skip`. A run that
   is stopped or crashes leaves the station it stood at bad, and so does a run that died —
   told to the wall at once, and written into its record by the next start.
 - **One run's stations are never drawn under another's.** A status carries its walk under
@@ -377,6 +392,65 @@ It is red for one of five things, and its error says which:
   07:07 UTC. The backups' verdict is pushed at 07:10 UTC for the same reason (ADR-0033).
 - **A reporter that is gone is the row's heartbeat:** two hours without a push turn it
   red by Gatus itself.
+
+## What moves: the locks
+
+The first thing an update moves is each repo's `flake.lock`: which revision of NixOS and
+of every other input a box builds from. The old press ran `nix flake update` in each repo
+by itself, at its own moment, and nothing held the repos to one revision. A run of part 1
+decides **every input once** and writes that revision into every lock that names it (Daniel,
+2026-11-14: one revision per input, per release line).
+
+    cd /var/lib/manamesh-press/runs
+    jq -r '.decided[] | "\(.state)\t\(.moves)\t\(.rev[0:12])\t\(.source) \(.ref // "")\t\([.named_by[].repo] | join(","))"' <run>/record.json
+    jq '.repos | map_values({lock, commit, moved})' <run>/record.json
+    git --git-dir ../repos/wallbee.git show --stat refs/prepared/<run>     # the commit itself: its message, and flake.lock alone
+    less <run>/logs/moves.log                                              # every question asked of nix, and its answer
+
+- **Once per source and branch asked for.** The run gathers every input the four locks name
+  and decides each at the tip of the branch the flakes ask for, read at one moment (`nix
+  flake prefetch --refresh`). Repos that ask for the same branch get one revision. Repos
+  that ask for different branches of one source — `nixos-26.05` and `nixos-26.11`, while
+  26.11 moves repo by repo — sit on two release lines and get a revision each.
+- **An input read from two places is one input** (`copies` in [`roster.nix`](roster.nix)):
+  estate-lib lives on the forge, and msa2's GitLab keeps a read-only copy for the repos
+  that live there. It is decided at its home, and a copy must hold that commit **with the
+  same content** before a lock that reads the copy is written. A copy trails its home for
+  the moments after a change lands there: it is asked again every twenty seconds for ten
+  minutes.
+- **An input its flake pins to one commit is not moved,** and not asked: its `state` is
+  `pinned`. An input that only follows another's moves when that one does.
+- **Each repo's lock is written by Nix** (`nix flake lock --override-input …`), in a folder
+  that holds the repo's `flake.nix` and `flake.lock` and nothing else — a lock is made from
+  those two alone, so no checkout of the repo exists. The run then reads the file back:
+  every input at the commit that was decided, each still asking for the branch it asked
+  for. A lock that holds anything else is not committed.
+- **The commit** sits on top of the `main` the run read and changes `flake.lock` alone, or
+  nothing where nothing moved — an empty commit, so that every press takes one way through
+  its later parts (Daniel, 2026-11-14). Its message names what it moves in that repo, from
+  where to where, and carries the stage marker, `Manamesh-Press: stage-only`, as a line of
+  its own: what makes a box stage a landing and not switch to it. The run's ref,
+  `refs/prepared/<run>`, keeps it; no token of the press can push it.
+- **The same `main` and the same moves are the same commit.** Nothing of the run or the
+  hour is in a commit: its author is the roster's `committer` and its date is the date of
+  the commit it sits on. So a morning with nothing new makes the commits of the morning
+  before — and, since nixci, forgebee and wallbee stamp their commit into their system,
+  the same six systems, already built.
+- **One input that cannot be decided leaves the whole update undecided** (Daniel,
+  2026-11-16): the run ends `not prepared`, the input named in Nix's own words, and no lock
+  is written and nothing is built — not for the repos that never name that input either.
+  An update with one input left behind is not prepared. The same goes for a copy that does
+  not hold the commit after its ten minutes, a copy whose content is another, and a source
+  of a kind this program cannot write an address for.
+- **A repo whose own lock cannot be read or written gets no commit,** and its boxes are
+  passed over by name; the other repos and their boxes are still done. The run is `not
+  prepared` all the same.
+- **`moves` counts inputs, not locks:** nixpkgs moving in four repos is one move. It is in
+  the record, the status and the press's entry («The entry on the hub's feed»).
+
+What a run decides is what it finds at its hour: tomorrow's run decides again, and a
+prepared update keeps its own revisions for as long as it is kept. Putting a kept update's
+moves onto a `main` that has moved since is part 2's ([[press-stage]]).
 
 ## msa2's build lock
 
@@ -547,6 +621,21 @@ it is a plain encrypt ([`.sops.yaml`](../../../.sops.yaml)).
   would stop a healthy build, so the build runs without it. A download from a cache that
   dies is ended by Nix itself after five minutes, five times over; an image that a build
   fetches and that only trickles has no signal of its own.
+- **The pins.** An image's tag, a recipe's version, GitLab's hop: the old press's rules
+  decide those, and part 1 does not take them yet ([[press-download-and-build]]). A
+  prepared update moves the locks alone.
+- **Whether what it decided is good.** A run takes each branch's tip as it finds it. That
+  the six systems build from it is the run's own proof; that they work is not something
+  part 1 can know.
+- **An input no lock names.** The run decides what the locks hold. An input a `flake.nix`
+  asks for and its lock on `main` does not hold would be Nix's to pick while it writes the
+  lock; the run refuses that lock by name instead of committing a revision nobody decided.
+- **An input of an input.** Every repo has its inputs' own inputs follow its own (`follows`),
+  so there are none today. One that did not follow would be locked by Nix from that input's
+  own lock, and is in no `decided`.
+- **GitHub's patience.** A tip on GitHub is one unauthenticated question, of which GitHub
+  answers sixty an hour to msa2's address; a run asks one per input per branch, four today.
+  A run GitHub turned away is `not prepared` in GitHub's own words.
 - **A build on msa2 that takes no lock.** The build lock keeps a run and the cache
   builder apart and nothing else: msa2's own landings build their system in the deploy
   loop's unit, under no cap of these and with no lock, as they always have beside the
@@ -583,6 +672,29 @@ that it gives up in seconds. The cache builder waits behind the same hold, which
 other half of the proof:
 
     ( exec 8>>/run/lock/msa2-build.lock; flock 8; echo "a drill, pid $$" > /run/lock/msa2-build.lock; sleep 60 ) &
+
+**What moves** is drilled with a repo of the drill's own: a folder on msa2's disk, named
+in the copy of the roster as one more repo — its `url` the folder, its two token files any
+file, since a folder asks for no login — with no box of its own, so the drill builds only
+the six real systems, which a run of that morning has built already. In the folder: `git
+init`, a `flake.nix` and a `flake.lock` taken out of a real repo's copy on msa2 and changed
+as the drill needs, committed on `main`.
+
+    cd /run/press-drill && git init -q -b main same && cd same
+    git --git-dir /var/lib/manamesh-press/repos/wallbee.git show refs/prepared/<run>:flake.nix > flake.nix
+    git --git-dir /var/lib/manamesh-press/repos/wallbee.git show refs/prepared/<run>:flake.lock > flake.lock
+    git add -A && git -c user.name=drill -c user.email=drill@msa2 commit -qm "a drill"
+    jq '.repos.same = (.repos.wallbee | .url = "/run/press-drill/same")' roster.json > r && mv r roster.json
+
+- for **a repo where nothing moves**, the two files as a run's own commit has them
+  (`refs/prepared/<run>`, as above): its lock stands at every tip already, and the repo gets
+  the empty commit with the marker;
+- for **two release lines**, the same with `nixos-26.05` changed to another branch
+  nixpkgs has, in `flake.nix` and in the lock's `original`: the folder's nixpkgs is decided
+  by itself, beside the real repos';
+- for **an input that cannot be decided**, the lock's estate-lib given an address nothing
+  serves, in `original` and in `locked`: the run names it in Nix's words, writes no lock in
+  any repo and builds nothing.
 
 A view that is **short** needs msa2 to lack something a box would fetch, so it can be
 fired only then — after a weekly cleanup, or before the first run that fetches. The drill

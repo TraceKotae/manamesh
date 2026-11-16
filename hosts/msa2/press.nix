@@ -1,8 +1,10 @@
-# hosts/msa2/press.nix — the rebuilt press (ADR-0102), as far as it is built: part 1, without
-# what an update moves. `manamesh-press-prepare.service` reads each repo's `main` with a token
-# that cannot write, builds every box's system from it on msa2, reads what each of the other
-# boxes would build and fetch itself, fetches what msa2's store lacked of that, and keeps the
-# run under /var/lib/manamesh-press — per repo the commit, per box the system and its view.
+# hosts/msa2/press.nix — the rebuilt press (ADR-0102), as far as it is built: part 1, with the
+# locks an update moves and without its pins. `manamesh-press-prepare.service` reads each
+# repo's `main` with a token that cannot write, decides every flake input once and writes it
+# into each repo's lock — a commit of its own per repo, kept on msa2 and pushed nowhere —
+# builds every box's system from those commits on msa2, reads what each of the other boxes
+# would build and fetch itself, fetches what msa2's store lacked of that, and keeps the run
+# under /var/lib/manamesh-press — per repo the commit, per box the system and its view.
 # Its timer starts it on the roster's one schedule line, and a hand may at any time;
 # `manamesh-press-report.service` pushes where part 1 stands to its Gatus row,
 # `services_press-prepare`, after every run and every thirty minutes. A run and the reporter
@@ -10,9 +12,9 @@
 # `press`: where the press stands, the part in flight with its walk — the stations a run
 # goes through, press/walk.py — and each part's answer to "would you start now". The wall's
 # menu draws it, and its taps start a part through update-control.nix,
-# which is handed this module's `answerCommand` and `partUnits`. What an update moves comes
-# with [[press-one-revision-per-input]] and [[press-download-and-build]]. How to start a run,
-# read its record, change its schedule and fire its sad paths: press/README.md.
+# which is handed this module's `answerCommand` and `partUnits`. The pins an update moves come
+# with [[press-download-and-build]]. How to start a run, read its record, change its schedule
+# and fire its sad paths: press/README.md.
 #
 # The old press's units are gone since 2026-11-15; update-press.nix keeps its rules' self-test and
 # the credentials parts 2 and 3 will use, and shares nothing with this file.
@@ -53,6 +55,18 @@ let
   retrySrc = builtins.readFile ../../modules/deploy-pull/forge-retry.sh;
 
   secretPath = name: config.sops.secrets.${name}.path;
+
+  # The stage marker — the line in a commit's message that makes a box stage a landing and not
+  # switch to it — has one text in two homes: deploy-pull's, which msa2, nas and kopia read,
+  # and estate-lib's, which nixci, forgebee and wallbee read. Part 1 writes it into the commit
+  # it makes for every repo, so the two are held together here too, by an assertion below.
+  pressNote = import "${estate-lib}/press-note.nix" { inherit pkgs; };
+
+  # How long a copy of an input that trails its home is asked again before the run gives the
+  # input up by name (press/roster.nix, `copies`): the old press's ten minutes, twenty seconds
+  # apart — "a push mirror lands in seconds; ten minutes is a broken one".
+  copyWaitS = 600;
+  copyPollS = 20;
 
   # The press's state folder: the unit's StateDirectory, and the one spelling every reader of
   # it is handed — the roster, the reporter, the feed's program, and hoststats through
@@ -117,7 +131,7 @@ let
   buildWaitS = 2 * 60 * 60;
 
   rosterFile = pkgs.writeText "press-roster.json" (builtins.toJSON {
-    schema = "press-roster/v3";
+    schema = "press-roster/v4";
     state_dir = stateDir;
     # A prepared update is kept seven days (Daniel, 2026-11-14; ADR-0102's amendment).
     keep_days = 7;
@@ -126,6 +140,12 @@ let
     fetch_wait_s = fetchWaitS;
     build_lock = config.manamesh.nixcache.buildLock;
     build_wait_s = buildWaitS;
+    # What a run writes into the commit it makes for each repo, and how it treats an input
+    # that is read from two places (`pressNote` and `copyWaitS`, above; press/roster.nix).
+    marker = config.manamesh.deployPull.pressStageMarker;
+    inherit (roster) committer copies;
+    copy_wait_s = copyWaitS;
+    copy_poll_s = copyPollS;
     inherit upstream;
     repos = lib.mapAttrs
       (_: r: {
@@ -204,9 +224,11 @@ in
 {
   options.manamesh.press.enable = lib.mkEnableOption ''
     the rebuilt press (ADR-0102), as far as it is built: part 1's run, on its schedule and by
-    hand, which builds every box's system on msa2, reads and fetches what each other box would
-    fetch itself and keeps each run under /var/lib/manamesh-press — the reporter of its
-    Gatus row, and the press's entry on the hub's feed
+    hand, which decides every flake input once and writes it into each repo's lock, as a commit
+    of its own on msa2 that is pushed nowhere, builds every box's system from those commits,
+    reads and fetches what each other box would fetch itself and keeps each run under
+    /var/lib/manamesh-press — the reporter of its Gatus row, and the press's entry on the hub's
+    feed
   '';
 
   # The press's entry on the hub's feed (press/feed.py), by its path: hoststats, which relays
@@ -280,6 +302,15 @@ in
         '';
       }
       {
+        assertion = config.manamesh.deployPull.pressStageMarker == pressNote.stageMarker;
+        message = ''
+          hosts/msa2/press.nix: deploy-pull's stage marker (${config.manamesh.deployPull.pressStageMarker})
+          is not estate-lib's (${pressNote.stageMarker}). Part 1 writes one line into every repo's
+          commit; msa2, nas and kopia look for the first and nixci, forgebee and wallbee for the
+          second, so with two texts a press's landing would go live on one set of boxes.
+        '';
+      }
+      {
         assertion = buildWaitS < runCeilingS && runCeilingS < config.manamesh.nixcache.buildLockWaitS;
         message = ''
           hosts/msa2/press.nix: the three numbers of msa2's build lock are out of order. A run
@@ -331,7 +362,7 @@ in
     ];
 
     systemd.services.manamesh-press-prepare = {
-      description = "The press's part 1: build every box's system from its repo's main, read each box's view and keep the run (ADR-0102)";
+      description = "The press's part 1: decide what moves in every repo's lock, build every box's system from it, read each box's view and keep the run (ADR-0102)";
       # A landing that changes this unit must not end a run that is building: the change
       # takes effect at the next start (the cache builder's rule).
       restartIfChanged = false;

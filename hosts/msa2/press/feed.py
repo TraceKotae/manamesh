@@ -13,8 +13,9 @@ THE ENTRY. <state>/feed.json, renamed into place: one object, which msa2's hosts
 whole as `press` on the hub's feed. The wall's menu, its band and its chip draw it and
 tools/estate-sync.sh reads it, and none of them judges it — what they say is written here.
     stands   where the press stands between the parts. `prepared` is the newest prepared
-             update: its run, and when it was made. `staged`, `live`, `main` and `hold` are
-             what <state>/stands.json says (WHERE THE PRESS STANDS, below)
+             update: its run, when it was made, and how many inputs it moves (`moves`, null
+             for a run from before runs decided any). `staged`, `live`, `main` and `hold`
+             are what <state>/stands.json says (WHERE THE PRESS STANDS, below)
     run      the part in flight, or the last that ended: which part, its run, its start, its
              end, how it ended and why — and its walk: `acts`, the stations the wall's band
              draws, `point`, the one it stands at, and `update`, when each of the three
@@ -26,8 +27,9 @@ tools/estate-sync.sh reads it, and none of them judges it — what they say is w
     unread   null, or why something the entry is made from could not be read. An entry that
              could not look says so: what it could not read is then empty because nothing
              was read, never because nothing is prepared, and `main` is null, not `open`
-What a prepared update moves is not in the entry: part 1 builds each repo's `main` as it
-stands and moves nothing until it decides what does ([[press-one-revision-per-input]]).
+What a prepared update moves is in the entry as a count alone — how many inputs, each
+counted once however many repos name it. Which ones, and from where to where, is the run's
+record (prepare.py); the pins will add theirs ([[press-download-and-build]]).
 
 WHAT IT IS MADE FROM. A status per part, `stands.json`, and the press's lock — files in the
 state folder, each written by the part it belongs to, so a part that is built later is one
@@ -119,7 +121,7 @@ WRITE_WAIT_S = 0.05
 
 PARTS = (1, 2, 3)
 DOES = {
-    1: "msa2 reads every repo's main and builds every box's system",
+    1: "msa2 decides what moves and builds every box's system",
     2: "the prepared update is merged and every box stages it",
     3: "every box is backed up and rebooted onto it, in order",
 }
@@ -316,6 +318,13 @@ def words_of(walk):
                  for key, n in (("headline", 80), ("detail", 400)))
 
 
+def moves_of(entry):
+    """How many inputs a run moves, as its status says it: a whole number, or None for a run
+    that decided none — one from before runs did, or one that ended before it had."""
+    moves = entry.get("moves")
+    return moves if isinstance(moves, int) and not isinstance(moves, bool) and moves >= 0 else None
+
+
 def run_of(part, status):
     """The entry's `run` for a part's newest run, as its status has it. The update a run of
     part 1 carries is the one it makes, prepared when it ended so; a later part says which
@@ -404,7 +413,8 @@ def compose(state, mine=None, when=None):
         "written": stamp(when),
         "unread": "; ".join(unread) or None,
         "stands": {
-            "prepared": ({"run": prepared["id"], "at": prepared.get("ended")}
+            "prepared": ({"run": prepared["id"], "at": prepared.get("ended"),
+                          "moves": moves_of(prepared)}
                          if prepared is not None else None),
             "staged": stands.get("staged") if stands is not None else None,
             "live": stands.get("live") if stands is not None else None,

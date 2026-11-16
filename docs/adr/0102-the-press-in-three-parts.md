@@ -1091,3 +1091,47 @@ settle before a run is long ([[press-one-revision-per-input]]'s Log):
 Each ending of the lock is fired where msa2's system is built: the shell half by a harness of
 its own (`hosts/msa2/build-lock/`), the run's half in part 1's suite. A record is a
 `press-prepared/v4` with `build_lock`, and the roster a `press-roster/v3`.
+
+**What the locks' build settled** — calls 2 and 6 above, and, where marked, the agent's:
+
+- **An input is decided by asking Nix for its branch's tip, once** (`nix flake prefetch
+  --refresh`), and written by Nix into each lock (`nix flake lock --override-input`), which
+  keeps the branch each flake asks for. Both were measured on msa2 with nix 2.34.9 before
+  anything was built on them ([[press-one-revision-per-input]]'s Log). An input is one
+  source at one branch: repos that ask for another branch of the same source are another
+  release line and get a revision of their own, which is the amendment of 2026-11-14 as it
+  was worded.
+- **estate-lib's two addresses are one input, declared as data** (`copies` in the press's
+  roster): decided at its home, the forge, and written into a lock that reads the copy only
+  once the copy holds that commit with the same content, asked again for ten minutes — the
+  old press's rule and its numbers, which compared the repos after each had updated itself.
+- **A lock is written in a folder that holds `flake.nix` and `flake.lock` alone**, and the
+  commit is made with git's plumbing in the repo's bare copy — the agent's. A lock is made
+  from those two files, so no checkout exists that could be dirty or would have to be
+  cleaned, which the old press's workspaces were not.
+- **The same `main` with the same moves is the same commit** — the agent's, said to Daniel
+  with the route and not asked. Nothing of the run or the hour is in a commit: its date is
+  its parent's and its message says only what it moves. Three boxes stamp their commit into
+  their system, so a commit that named its run would be six new systems every morning with
+  nothing new; and a part 2 that finds `main` where part 1 left it can hold its own commit
+  against part 1's by its hash.
+- **One input that cannot be decided leaves the whole update undecided** — call 2, as built:
+  no lock is written and nothing is built, for the repos that never name that input too.
+  The agent's, beside it: a repo whose own lock cannot be read or written gets no commit
+  and its boxes are passed over, while the other repos are still written and built — the
+  rehearsal of the boxes that can be rehearsed is worth having on a morning that is not
+  prepared either way.
+- **What the run refuses to decide by itself, each by name** — the agent's: a source of a
+  kind it cannot write an address for, or one whose lock says more of it than an address
+  of its can carry; and a lock Nix changed although none of its inputs moved, which is an
+  input the flake asks for and `main`'s lock does not hold. An input its flake pins to one
+  commit is left where it is.
+- **A count of moves is in the press's entry and on no page** — call 6. It counts inputs,
+  each once however many repos name it. Part 1's walk has its `moves` station, between the
+  repos and the builds; the page needed no change for it, and the hub's own check draws its
+  scenes with it.
+
+Each ending is fired in part 1's suite, with real git and a stand-in that answers in Nix's
+own words. A record is a `press-prepared/v5` — `decided`, `moves`, and per repo `lock`,
+`moved` and the commit — and the roster a `press-roster/v4`. What the first real run moved
+and built on msa2 is the folder's README, `hosts/msa2/press/README.md`.

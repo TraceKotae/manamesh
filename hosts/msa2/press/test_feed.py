@@ -185,6 +185,16 @@ class Suite(unittest.TestCase):
         self.assertIn("Permission denied", got["why"])
         self.assertIsNone(got["acts_on"])
 
+    def test_the_entry_says_how_many_inputs_the_prepared_update_moves(self):
+        # The count is the run's own, from its status; nothing is a count that is not one.
+        for said, told in ((5, 5), (0, 0), (None, None), (True, None), ("5", None), (-1, None),
+                           (2.0, None)):
+            with self.subTest(said=said):
+                self.leave(MORNING, prepared=dict(MORNING, moves=said))
+                self.assertEqual(feed.compose(self.state)["stands"]["prepared"],
+                                 {"run": "20261115T064500Z", "at": "2026-11-15T06:45:32Z",
+                                  "moves": told})
+
     def test_a_part_the_press_does_not_have_is_refused(self):
         for part in (0, 4, "1", None):
             with self.subTest(part=part), self.assertRaises(feed.Refusal):
@@ -198,8 +208,10 @@ class Suite(unittest.TestCase):
         self.assertEqual(sorted(got), ["parts", "run", "schema", "stands", "unread", "written"])
         self.assertEqual(got["schema"], "press-feed/v1")
         self.assertIsNone(got["unread"])
+        # MORNING is a run from before runs decided what moves: its count is not known, and
+        # is not said to be none.
         self.assertEqual(got["stands"], {"prepared": {"run": "20261115T064500Z",
-                                                     "at": "2026-11-15T06:45:32Z"},
+                                                     "at": "2026-11-15T06:45:32Z", "moves": None},
                                          "staged": None, "live": None, "main": "open", "hold": None})
         # A status with no walk gives a run with no stations, and never another run's. The
         # update a run of part 1 carries is the one it made.

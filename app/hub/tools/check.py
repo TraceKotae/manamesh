@@ -2744,7 +2744,8 @@ def assert_bandheldrun(m, r):
     began = datetime.strptime(run["started"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
     r.check("held, part 1 running: the entry's run in flight is part 1's, with its stations, "
             "and has run more than a minute",
-            (run.get("part"), run.get("outcome"), len(run.get("acts") or [])) == (1, "running", 8)
+            # Nine: the repos, what moves, the six boxes, the views (hosts/msa2/press/walk.py).
+            (run.get("part"), run.get("outcome"), len(run.get("acts") or [])) == (1, "running", 9)
             and _band(m).get("nowMs", 0) / 1000 - began > 60, repr((run.get("part"), run.get("outcome"))))
     assert_bandheld(m, r)
 
