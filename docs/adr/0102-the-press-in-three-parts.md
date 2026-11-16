@@ -1135,3 +1135,26 @@ Each ending is fired in part 1's suite, with real git and a stand-in that answer
 own words. A record is a `press-prepared/v5` — `decided`, `moves`, and per repo `lock`,
 `moved` and the commit — and the roster a `press-roster/v4`. What the first real run moved
 and built on msa2 is the folder's README, `hosts/msa2/press/README.md`.
+
+**Read back on msa2 the same evening** (that README, «Proven on msa2 (2026-11-16)»):
+
+- **The lock.** A run and the cache builder each waited for the other and said whom they
+  waited for — the builder for 1,709 s behind the first run that moved anything, then done
+  in a second.
+- **The first prepared update that moves anything**, started by hand on call 5: five inputs
+  decided in 16 s, four commits that no remote holds, and the six systems built from them
+  in 28 min 58 s, nineteen of those minutes msa2's own. It levelled estate-lib, which three
+  repos had held one commit behind manamesh. wallbee's commit, evaluated on NixMain, gave
+  the system path msa2 built.
+- **The same `main` and the same moves were the same commit**, three times: the next run
+  made the four hashes again in 14 s and built nothing, and so did a drill that cloned the
+  four repos afresh into a folder of its own.
+- **In that drill's folder**, with repos of its own: a repo asking for `nixos-25.11` got
+  that line's revision while five repos got `nixos-26.05`'s; a repo where nothing moved
+  got an empty commit with the marker; and one input at an address nothing serves left the
+  run `not prepared` with no lock written in any of seven repos and nothing built.
+- **Not seen for real:** a copy trailing its home — estate-lib's copy held the commit at
+  the first asking — and two release lines in the estate's own repos, `nixos-26.11` being
+  no branch yet. What a week of mornings fetches and keeps comes back to Daniel as call 4
+  has it ([[press-first-week-read]]): the first update held 19 GiB that no earlier kept run
+  did.

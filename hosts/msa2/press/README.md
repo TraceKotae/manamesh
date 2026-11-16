@@ -69,10 +69,12 @@ seconds of the run's end («The row», below).
 
 How long a run takes is what moved since the last one that built it. The first, on
 2026-11-14, built what the boxes already ran and took 1 min 51 s («Proven on msa2», below);
-a run whose inputs have moved downloads and builds everything that moved, once — the next
-morning's run, with the same `main` and the same revisions, makes the same commits and
-finds the same systems built. The five views add seconds: a run with nothing to build and
-nothing to fetch took 12 s on 2026-11-15.
+a run whose inputs have moved downloads and builds everything that moved, once — the first
+that moved the locks, on 2026-11-16, took 28 min 58 s, nineteen of them msa2's own system
+(«Proven on msa2 (2026-11-16): the locks», below). The next run, with the same `main` and
+the same revisions, makes the same commits and finds the same systems built: 14 s that
+evening. The five views add seconds: a run with nothing to build and nothing to fetch took
+12 s on 2026-11-15.
 
 ## From the wall
 
@@ -127,6 +129,13 @@ A run is named by its start in UTC, `20261115T064500Z`, since a day can hold sev
     jq '.boxes | map_values(.view | {state, would_build, would_fetch, from_msa2, from_internet, fetched_now, left})' <run>/record.json
     jq -r '.walk[] | "\(.id)\t\(.st)\t\(.took_s // "-") s\t\(.failed // .did // "")"' <run>/record.json   # its stations
     jq '.build_lock' <run>/record.json                                  # whether it waited for msa2's build lock, how long, for whom
+
+Every kept run in one table — how it ended, how many inputs moved, how long it took and
+each station's seconds — and what each run cost msa2 in systemd's own count, CPU, memory
+at its peak, bytes received and written:
+
+    for r in */record.json; do jq -r '[.id, .outcome, (.moves // "-" | tostring), ((.ended // .started | fromdateiso8601) - (.started | fromdateiso8601) | tostring) + " s", ([.walk[]? | select(.took_s != null) | "\(.id)=\(.took_s)"] | join(" "))] | @tsv' "$r"; done
+    TZ=UTC journalctl -u manamesh-press-prepare -o short-iso --no-pager | grep Consumed
 
 `jq` is on msa2 for these since 2026-11-15; before that day it was not, and the lines
 above could only be run from a station.
@@ -445,6 +454,9 @@ decides **every input once** and writes that revision into every lock that names
 - **A repo whose own lock cannot be read or written gets no commit,** and its boxes are
   passed over by name; the other repos and their boxes are still done. The run is `not
   prepared` all the same.
+- **A repo's commit is the record's word, not the ref's.** A repo that got no commit of the
+  run's — `commit` is `null` in the record — still has the run's ref, on the `main` the run
+  read.
 - **`moves` counts inputs, not locks:** nixpkgs moving in four repos is one move. It is in
   the record, the status and the press's entry («The entry on the hub's feed»).
 
@@ -580,6 +592,26 @@ What a box would fetch — its packages and the tools it needs only to build its
 glue — is kept by the run's `needs/<box>` links, one per box, and goes with the run's
 folder like the systems. msa2's own build tools are not kept, nor the sources its flakes
 are evaluated from: msa2 fetches them again when a build of its own needs them.
+
+What the kept runs hold in msa2's store is counted from their links, by Nix's own size of
+each path — on msa2, as root, reading only:
+
+    cd /var/lib/manamesh-press/runs && t=$(mktemp -d)
+    size() { nix path-info --stdin --json --json-format 1 < "$1" | jq -r '[.[] | .narSize] | "\(length) paths, \(add // 0) bytes"'; }
+    nix-store -qR */systems/* */needs/* | sort -u > $t/kept
+    nix-store --gc --print-roots | awk -v p="$PWD/" '{gsub(/"/, "", $1)} index($1, p) != 1 && $NF ~ /^\/nix\/store\// {print $NF}' \
+      | sort -u | comm -12 - <(nix path-info --all | sort -u) | xargs -r nix-store -qR | sort -u > $t/other
+    comm -23 $t/kept $t/other > $t/alone
+    size $t/kept      # every path the kept runs reach
+    size $t/alone     # those no other root on msa2 reaches: what a cleanup would free if the press kept nothing
+    : > $t/seen       # then, run by run: what each reaches that no kept run before it did
+    for r in */; do find "$r" -mindepth 2 -maxdepth 2 -type l | xargs -r nix-store -qR | sort -u > $t/this
+      comm -23 $t/this $t/seen > $t/new; echo "$r $(size $t/new)"; sort -u -o $t/seen $t/seen $t/this; done
+    rm -rf $t
+
+Read while no run is in flight: a build's own temporary roots count as another root's. The
+numbers of the first update that moved anything are under «Proven on msa2 (2026-11-16): the
+locks».
 
 ## The roster
 
@@ -994,3 +1026,112 @@ stopped, one that crashes and one that dies, and a write for the wall that fails
 station. Not seen yet: the timer's own first run, which will be the first to walk
 unattended; and a station with a usual length — two runs that ended prepared have walked,
 and three are needed.
+
+## Proven on msa2 (2026-11-16): the build lock
+
+After the landing that gave the two units their lock (!1705, `a6a6a2a2`; msa2 applied by
+19:33:02Z):
+
+- **A run waited for a holder, and said so on the wall.** A shell held the lock from
+  19:33:48Z. The real unit, started at 19:33:49Z, stood at `repos` with `waiting for msa2's
+  build lock` — in its status, and in the entry on the hub's feed read from NixMain in that
+  second — and its journal named the holder: `msa2's build lock is held by a drill of the
+  lock by hand, pid 681112 — waiting up to 7200 s`.
+- **The cache builder waited behind the same hold.** Started at 19:34:05Z, `nixcache-build`
+  said the same of itself, `waiting up to 25200 s`. When the shell let go at 19:34:38Z the
+  builder took the lock (`was free after 33 s`), found both its targets current and was
+  done two seconds later.
+- **The run then took it from the builder** at 19:34:41Z — `was free after 52 s` — read the
+  four repos in one second and ended `prepared` at 19:35:07Z. Its record: `build_lock`
+  `{"waited_s": 52, "held_by": "nixcache-build, pid 681689", "had": true}`, the holder it
+  last saw; `repos` took 1 s, the wait not in it. The row was green a second later.
+- **A wait that runs out**, as a drill on a state folder of its own with the wait cut to
+  five seconds and the lock held by hand: `not prepared` after five seconds — `msa2's build
+  lock was not free after 5 s — held by a drill of the lock by hand, pid 698154; nothing
+  was read or built` — no repo copied, no box touched, its unit clean.
+- **The builder waited behind a run that was really building** — the first that moved the
+  locks, below. Started at 20:20:45Z, twenty-nine seconds into that run, it said `msa2's
+  build lock is held by the press's part 1, run 20261116T202016Z, pid 832508 — waiting up
+  to 25200 s`, and when the run ended at 20:49:14Z: `was free after 1709 s`. It found both
+  its targets current and was done a second later. That run had waited for nobody:
+  `{"waited_s": 0, "held_by": null, "had": true}`.
+- In neither hour did a unit fail or anything page, and the builder left no `.failed`
+  marker.
+- **Not fired on the box:** the builder's own seven hours running out and a lock it cannot
+  open — both run off the box, on the unit's script as msa2's system renders it, against a
+  scratch folder: exit 0, both targets marked failed with the holder's name, nothing cloned.
+
+## Proven on msa2 (2026-11-16): the locks
+
+The timer's own first run, which the sections above still wait for, came that morning at
+06:45:01Z and ended `prepared` in 32 s, its walk unwatched. That evening, after the landing
+that had a run decide the locks (!1706, `9faad032`; msa2 applied by 20:20:03Z):
+
+- **The first run that moved anything**, started by hand at 20:20:16Z (Daniel: the first
+  real run right after the locks land, whatever the hour). It read the four repos in 2 s
+  and decided five inputs in 16 s with six questions of Nix: estate-lib at the forge, then
+  its copy on msa2's GitLab at that commit, which held it at the first asking; sops-nix;
+  nixpkgs at `nixos-26.05` and at `nixpkgs-unstable`; disko. All five moved:
+
+  | Input | From | To | In the lock of |
+  |---|---|---|---|
+  | nixpkgs, `nixos-26.05` | `c56a87d8` | `b349185b` | all four |
+  | nixpkgs, `nixpkgs-unstable` | `4fe25e12` | `5d2b81a7` | manamesh |
+  | sops-nix | `89a234ce` | `11e5885d` | all four |
+  | disko | `cedd626e` | `1dd30c29` | all four |
+  | estate-lib, `main` | `0f7b8365` | `a4a53a1c` | nixci, forgebee, wallbee — manamesh held it already |
+
+- **Four commits, on msa2 alone:** manamesh `3cb05f16`, nixci `a00261cd`, wallbee
+  `e50dea7b`, forgebee `0bfc7c28`. Each sits on the `main` the run read, is by `manamesh
+  press`, carries that `main`'s date, changes `flake.lock` alone — twelve lines in
+  manamesh, thirteen in each of the others — and has `Manamesh-Press: stage-only` as one
+  whole line. Asked from NixMain after the evening's runs and drills, each repo's `main`
+  at its home stood where the run had read it, and no remote held a `refs/prepared/` ref.
+- **Six systems built from those commits**, the run `prepared` at 20:49:14Z, 28 min 58 s
+  after its start. nas took 8 min 14 s (397 derivations built, 488 paths fetched), kopia
+  10 s, msa2 18 min 55 s (2,093 built, 1,340 fetched, a 5.3 GiB download), nixci 26 s,
+  wallbee 31 s, forgebee 10 s; the five views 8 s, with nothing left to fetch. The unit's
+  own count: `39min 51.702s CPU time over 28min 57.188s wall clock time, 28.3G memory
+  peak, 6.9G read from disk, 39.4G written to disk, 9.3G incoming IP traffic`. msa2's disk
+  held 28.5 GiB more after the run than before it, 668 GiB still free.
+- **The same system from another box.** wallbee's commit, fetched out of msa2's bare copy
+  onto NixMain while the run was still building, evaluated there to
+  `6x1nr426…-nixos-system-wallbee-26.05.20261115.b349185` — the path msa2 then built.
+- **The record, the row and the entry.** A `press-prepared/v5`: `moves` 5, each repo's
+  lock `moved` with what moved from where to where. The walk had nine stations, `moves`
+  among them with `5 of 5 move`. The row was green in the second the run ended, nothing
+  paged, and the hub's entry, read from NixMain ten seconds on, said where the press
+  stands: `prepared`, by that run, `moves` 5.
+- **The second run made the same commits.** Started by hand at 20:49:51Z, the tips where
+  they had been: `prepared` at 20:50:05Z, fourteen seconds, three of them deciding — the
+  same four commit hashes, the same six system paths, nothing built.
+- **Two release lines and an empty commit**, by the drill of «Firing its sad paths» in a
+  state folder of its own, with two repos of the drill's own made from wallbee's prepared
+  commit: one as it stands, one asking for nixpkgs at `nixos-25.11`. Six inputs were
+  decided, nixpkgs three times — `nixos-26.05` at `b349185b` for five repos,
+  `nixpkgs-unstable` for manamesh, and `nixos-25.11` at `b6018f87` for the one repo, whose
+  commit moves nixpkgs alone, its lock still asking for `nixos-25.11`, its other inputs
+  as they were. The repo where nothing moved got its empty commit: its parent's tree,
+  `press: nothing moved in this repo`, and the marker. The four real repos, cloned afresh
+  into the drill's folder, got the four hashes of the real runs a third time, and the six
+  systems were found built: `prepared` within 35 s.
+- **An input that cannot be read**, the same drill with a third repo whose estate-lib has
+  an address nothing serves: `not prepared` within ten seconds — `estate-lib (main): unread —
+  error: Failed to fetch git repository 'https://forge.manamesh.org/architecture/no-such-repo'`.
+  The six other inputs were decided, and no lock was written in any of the seven repos —
+  each `undecided`, `the update was not decided: estate-lib (main) unread` — every box
+  was passed over by name, `moves` went bad on the walk with `1 of 7 unread`, and the
+  unit ended clean.
+- The drills touched neither the real state nor the row: the status still named the
+  second run, the row's last word was that run's, no unit failed, and
+  `/var/lib/manamesh-press-drill` and `/run/press-drill` are gone.
+- **What the kept runs held afterwards** («What is kept»; 21 runs, read at 20:52Z): 6,916
+  store paths of 143.9 GiB by Nix's count, 3,906 of them and 21.0 GiB kept by the press
+  alone. The first run that moved reached 3,393 paths, 3,204 of them — 19.0 GiB — new
+  against every kept run before it; the second run added none.
+
+Not seen on msa2, and fired in part 1's suite alone: a copy that trails its home or holds
+other content, a lock Nix would not write or wrote otherwise, a source no address is
+written for, and a stop while the run decides. Seen nowhere real: two release lines in the
+estate's own repos — `nixos-26.11` is no branch on GitHub yet — and what a week of
+mornings fetches and keeps ([[press-first-week-read]]).
