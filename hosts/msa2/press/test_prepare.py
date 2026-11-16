@@ -357,6 +357,70 @@ os.makedirs(path, exist_ok=True)
 os.symlink(path, link)
 ''' % sys.executable
 
+# The pins' program, as a stand-in: it is handed a plan and leaves a result, as pins.py does
+# (that file's header has both). It walks no rules. It writes what a test plans into the
+# trees, says what the test has it say, and ends as the test has it end — and records what
+# it was handed and what it saw in the trees, so a test can hold the run to both.
+FAKE_PINS = r'''#!%s
+import json, os, sys, time
+plan = json.load(open(os.environ["FAKE_NIX_PLAN"]))
+mine = plan.get("pins", {})
+args = sys.argv[1:]
+handed = json.load(open(args[args.index("--plan") + 1]))
+out = args[args.index("--out") + 1]
+seen = {}
+for name, tree in handed["trees"].items():
+    files = sorted(os.path.relpath(os.path.join(root, entry), tree["tree"])
+                   for root, _dirs, entries in os.walk(tree["tree"]) for entry in entries)
+    seen[name] = {"files": files, "lock": open(os.path.join(tree["tree"], "flake.lock")).read(),
+                  "before": open(tree["lock_before"]).read()}
+with open(plan["calls"], "a") as f:
+    f.write(json.dumps(["pins", json.dumps({"handed": handed, "seen": seen, "pid": os.getpid()})]) + "\n")
+print("[press-pins] walking %%s by the rules" %% ", ".join(sorted(handed["trees"])), flush=True)
+time.sleep(mine.get("sleep", 0))
+if mine.get("refuse"):
+    sys.stderr.write("[press-pins] refused: %%s — nothing touched\n" %% mine["refuse"])
+    sys.exit(2)
+repos = {name: {"paths": [], "suffix": "", "suffix_compact": "", "lines": []}
+         for name in handed["trees"]}
+for said, key in ((True, "write"), (False, "stray")):
+    for name, files in mine.get(key, {}).items():
+        for path, text in files.items():
+            full = os.path.join(handed["trees"][name]["tree"], path)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w") as f:
+                f.write(text)
+            if said:
+                repos[name]["paths"].append(path)
+for name, more in mine.get("say", {}).items():
+    repos[name].update(more)
+if mine.get("crash"):
+    print("[press-pins] crashed — %%s; what the trees hold now is not to be used" %% mine["crash"],
+          flush=True)
+    json.dump({"schema": "press-pins/v1", "state": "crashed", "why": mine["crash"]}, open(out, "w"))
+    sys.exit(1)
+if mine.get("die"):
+    print("Killed", flush=True)
+    sys.exit(mine["die"])
+subjects = mine.get("subjects", [])
+result = {"schema": "press-pins/v1", "state": "walked", "dry": False, "subjects": subjects,
+          "repos": repos, "kernels": None, "would_move": 0, "downloads": [],
+          "asked": {"api.github.com": 20},
+          "moved": len({s.get("follows") or s["key"] for s in subjects if s["outcome"] == "moved"}),
+          "held": sum(1 for s in subjects if s["outcome"] == "held"),
+          "current": sum(1 for s in subjects if s["outcome"] == "current")}
+result.update(mine.get("result", {}))
+for key in mine.get("drop", []):
+    del result[key]
+if mine.get("garbage"):
+    with open(out, "w") as f:
+        f.write("{ not json")
+elif not mine.get("no_out"):
+    json.dump(result, open(out, "w"))
+print("[press-pins] %%d moved, %%d held, %%d current" %% (result.get("moved", 0), result.get("held", 0),
+                                                       result.get("current", 0)), flush=True)
+'''
+
 MARKER = "Manamesh-Press: stage-only"
 # What each of the rig's inputs is asked at, and the commit its lock holds: the stand-in's
 # answer for a tip unless a test plans another, so that by default nothing moves.
@@ -430,6 +494,9 @@ class Rig:
             with open(os.path.join(self.bin, tool), "w") as f:
                 f.write(FAKE_NIX)
             os.chmod(os.path.join(self.bin, tool), 0o755)
+        self.pins = os.path.join(tmp, "fake-pins")
+        with open(self.pins, "w") as f:
+            f.write(FAKE_PINS % sys.executable)
         for name in ("user", "token"):
             with open(os.path.join(tmp, name), "w") as f:
                 f.write("unused-by-a-local-path\n")
@@ -475,12 +542,15 @@ class Rig:
 
     def default(self):
         return {
-            "schema": "press-roster/v4", "state_dir": self.state, "keep_days": 7, "cores": 16,
+            "schema": "press-roster/v5", "state_dir": self.state, "keep_days": 7, "cores": 16,
             "fetch_retries": 1, "fetch_wait_s": 0, "upstream": dict(UPSTREAM),
             "build_lock": self.build_lock, "build_wait_s": 20,
             "marker": MARKER, "committer": {"name": "the press", "email": "press@example.org"},
             "copies": {COPY: "git+https://forge.example/estate-lib"},
             "copy_wait_s": 20, "copy_poll_s": 0,
+            "pins": {"command": [sys.executable, self.pins],
+                     "same": [{"repo": "two", "path": "follower.nix",
+                               "as": {"repo": "one", "path": "leader.nix"}}]},
             "repos": {name: {"url": self.url(name), "branch": "main",
                              "token_user_file": os.path.join(self.tmp, "user"),
                              "token_file": os.path.join(self.tmp, "token")}
@@ -558,6 +628,28 @@ class Rig:
     def asked(self, *head):
         """The stand-in's calls that begin with these words."""
         return [call for call in self.calls_of() if call[:len(head)] == list(head)]
+
+    def pins_walks(self):
+        """Each start of the pins' stand-in: what it was `handed`, what it `seen` in the
+        trees, and its `pid`."""
+        return [json.loads(call[1]) for call in self.calls_of() if call[0] == "pins"]
+
+    def changed_by(self, name, commit):
+        """The files a commit of a repo changes, by git's own word."""
+        return self.in_mirror(name, "diff-tree", "--no-commit-id", "--name-only", "-r",
+                              commit).split()
+
+    def add_file(self, name, path, text):
+        """One more file on a repo's main, beside its flake: something a pin can live in."""
+        work = self.url(name)
+        full = os.path.join(work, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w") as f:
+            f.write(text)
+        self.git("add", "-A", cwd=work)
+        self.git("commit", "--quiet", "-m", "add %s" % path, cwd=work)
+        self.tips[name] = self.git("rev-parse", "HEAD", cwd=work)
+        return self.tips[name]
 
     def view(self, box, run_id=None):
         return self.record(run_id)["boxes"][box]["view"]
@@ -640,7 +732,7 @@ class Suite(unittest.TestCase):
         p = rig.start()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         rec = rig.record()
-        self.assertEqual(rec["schema"], "press-prepared/v5")
+        self.assertEqual(rec["schema"], "press-prepared/v6")
         self.assertEqual(rec["outcome"], "prepared")
         # msa2's build lock was free: had at once, and nobody was waited for.
         self.assertEqual(rec["build_lock"], {"waited_s": 0, "held_by": None, "had": True})
@@ -684,7 +776,7 @@ class Suite(unittest.TestCase):
         # prepared — in the record's own words, and no process: nothing is running.
         status = rig.status()
         this = {"id": rec["id"], "started": rec["started"], "ended": rec["ended"],
-                "outcome": "prepared", "why": [], "moves": 0}
+                "outcome": "prepared", "why": [], "moves": 0, "held": 0}
         self.assertEqual(status["schema"], "press-status/v1")
         self.assertEqual((status["newest"], status["finished"], status["prepared"]), (this, this, this))
         self.assertIsNone(status["process"])
@@ -698,7 +790,7 @@ class Suite(unittest.TestCase):
         repos = rig.walk()["repos"]
         self.assertEqual((repos["k"], repos["n"], repos["did"]), (2, 2, "2 of 2"))
         moves = rig.walk()["moves"]
-        self.assertEqual((moves["k"], moves["n"], moves["did"]), (3, 3, "0 of 3 move"))
+        self.assertEqual((moves["k"], moves["n"], moves["did"]), (3, 3, "0 moves"))
         for act in rec["walk"][:5]:
             self.assertIs(type(act["since"]), int)
             self.assertIs(type(act["took_s"]), int)
@@ -1273,9 +1365,9 @@ class Suite(unittest.TestCase):
                          [rec["repos"]["one"]["commit"]] * 2 + [rec["repos"]["two"]["commit"]])
         self.assertEqual(rig.status()["prepared"]["moves"], 2)
         self.assertEqual(self.feed_entry()["stands"]["prepared"],
-                         {"run": rec["id"], "at": rec["ended"], "moves": 2})
+                         {"run": rec["id"], "at": rec["ended"], "moves": 2, "held": 0})
         moves = rig.walk()["moves"]
-        self.assertEqual((moves["st"], moves["k"], moves["n"], moves["did"]), ("done", 3, 3, "2 of 3 move"))
+        self.assertEqual((moves["st"], moves["k"], moves["n"], moves["did"]), ("done", 3, 3, "2 moves"))
         self.assertNotIn("doing", moves)
         # Nothing is left of the folder the locks were written in.
         self.assertFalse(os.path.exists(os.path.join(rig.state, "lock-work")))
@@ -1593,6 +1685,318 @@ class Suite(unittest.TestCase):
         self.assertEqual((p.returncode, rig.record()["outcome"]), (0, "prepared"), p.stdout + p.stderr)
         self.assertEqual(rig.lock_at("one", rig.record()["repos"]["one"]["commit"])["nixpkgs"], NEW_NIXPKGS)
 
+    # -- what moves: the pins -------------------------------------------------------------
+    #
+    # The pins' program is a stand-in here (FAKE_PINS): what it is handed, what a run makes
+    # of what it leaves, and every way it can fail to leave anything. What the real program
+    # does with the old press's rules is its own suite's, test_pins.py.
+
+    SIDECAR = {"key": "sidecar", "kind": "sidecar", "repo": "one", "name": "sidecar",
+               "outcome": "moved", "from": "0.82.0", "to": "0.83.0", "reason": None, "notes": [],
+               "files": ["pins/sidecar.nix"], "follows": None, "line": "sidecar 0.82.0 → 0.83.0"}
+    FOLLOWER = dict(SIDECAR, key="same:two:pins/sidecar.nix", kind="same", repo="two",
+                    follows="sidecar")
+    GITLAB = {"key": "gitlab", "kind": "gitlab", "repo": "one", "name": "gitlab", "outcome": "held",
+              "from": "19.5.3", "to": None, "reason": "the forge's GitLab pin is not read",
+              "notes": [], "files": ["app/gitlab/image.nix"], "follows": None, "line": None}
+    SAID = {"suffix": "; sidecar 0.82.0 → 0.83.0", "suffix_compact": "; sidecar 0.82.0 → 0.83.0",
+            "lines": ["sidecar 0.82.0 → 0.83.0"]}
+
+    def pinned_repos(self):
+        """Both repos with a file a pin lives in, as their main has it."""
+        for name in ("one", "two"):
+            self.rig.add_file(name, "pins/sidecar.nix", 'finalImageTag = "0.82.0";\n')
+
+    def test_the_walk_is_handed_each_repos_files_with_the_lock_just_written(self):
+        rig = self.rig
+        self.pinned_repos()
+        rig.plan(tips={NIXPKGS: NEW_NIXPKGS})
+        p = rig.start()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        walks = rig.pins_walks()
+        self.assertEqual(len(walks), 1)  # one walk over every repo, not one per repo
+        handed, seen = walks[0]["handed"], walks[0]["seen"]
+        self.assertEqual((handed["schema"], handed["dry"]), ("press-pins-plan/v1", False))
+        self.assertEqual(handed["same"], rig.default()["pins"]["same"])
+        self.assertEqual(sorted(handed["trees"]), ["one", "two"])
+        for name in ("one", "two"):
+            # The repo's files as its main has them, and nothing else in the folder …
+            self.assertEqual(seen[name]["files"], ["flake.lock", "flake.nix", "pins/sidecar.nix"])
+            # … with the lock the run just wrote, and the lock main had beside it.
+            self.assertEqual(json.loads(seen[name]["lock"])["nodes"]["nixpkgs"]["locked"]["rev"],
+                             NEW_NIXPKGS)
+            self.assertEqual(json.loads(seen[name]["before"])["nodes"]["nixpkgs"]["locked"]["rev"],
+                             HELD[NIXPKGS])
+        # Nothing is left of the folder the trees were laid out in, and what it said is kept.
+        self.assertFalse(os.path.exists(os.path.join(rig.state, "pin-work")))
+        with open(os.path.join(rig.state, "runs", rig.runs()[-1], "logs", "pins.log")) as f:
+            log = f.read()
+        self.assertIn("[press-pins] walking one, two by the rules", log)
+        self.assertIn("= exit 0", log)
+        self.assertIn("[pins] [press-pins] walking one, two by the rules", p.stdout)
+
+    def test_a_pin_that_moves_is_in_its_repos_commit_and_counted_with_the_inputs(self):
+        rig = self.rig
+        self.pinned_repos()
+        moved = 'finalImageTag = "0.83.0";\n'
+        rig.plan(tips={NIXPKGS: NEW_NIXPKGS},
+                 pins={"write": {"one": {"pins/sidecar.nix": moved}, "two": {"pins/sidecar.nix": moved}},
+                       "say": {"one": self.SAID, "two": self.SAID},
+                       "subjects": [self.SIDECAR, self.FOLLOWER, self.GITLAB]})
+        p = rig.start()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record()
+        # A held subject leaves the run prepared (Daniel, 2026-11-16).
+        self.assertEqual((rec["outcome"], rec["why"]), ("prepared", []))
+        # One count: the input and the pin, the pin once though two repos carry it.
+        self.assertEqual((rec["moves"], rec["counts"]), (2, {"inputs": 1, "pins": 1, "held": 1}))
+        pins = rec["pins"]
+        self.assertEqual((pins["state"], pins["reason"], pins["moved"], pins["held"], pins["current"]),
+                         ("decided", None, 1, 1, 0))
+        self.assertEqual([row["key"] for row in pins["subjects"]],
+                         ["sidecar", "same:two:pins/sidecar.nix", "gitlab"])
+        self.assertEqual(pins["subjects"][2]["reason"], "the forge's GitLab pin is not read")
+        self.assertEqual(pins["asked"], {"api.github.com": 20})
+        for name in ("one", "two"):
+            repo = rec["repos"][name]
+            # The commit changes the lock and the pin's file, and nothing else …
+            self.assertEqual(rig.changed_by(name, repo["commit"]), ["flake.lock", "pins/sidecar.nix"])
+            self.assertEqual(repo["changed"], ["flake.lock", "pins/sidecar.nix"])
+            self.assertEqual(repo["pins"], {"paths": ["pins/sidecar.nix"],
+                                            "lines": ["sidecar 0.82.0 → 0.83.0"]})
+            self.assertEqual(rig.in_mirror(name, "show", repo["commit"] + ":pins/sidecar.nix"),
+                             moved.strip())
+            self.assertEqual(rig.lock_at(name, repo["commit"])["nixpkgs"], NEW_NIXPKGS)
+            self.assertEqual(rig.in_mirror(name, "rev-parse", repo["commit"] + "^"), rig.tips[name])
+            # … and its message says both, the pins in the walk's own words.
+            self.assertEqual(rig.in_mirror(name, "log", "-1", "--format=%B", repo["commit"]),
+                             "press: flake.lock — nixpkgs; sidecar 0.82.0 → 0.83.0\n\n"
+                             "nixpkgs (nixos-26.05): c56a87d8e41c → b349185bb79c\n"
+                             "sidecar 0.82.0 → 0.83.0\n\n" + MARKER)
+        # The systems are built from those commits, and the wall is told both counts.
+        self.assertEqual([call[1].split("rev=")[1].split("#")[0] for call in rig.nix_calls()],
+                         [rec["repos"]["one"]["commit"]] * 2 + [rec["repos"]["two"]["commit"]])
+        self.assertEqual((rig.status()["prepared"]["moves"], rig.status()["prepared"]["held"]), (2, 1))
+        self.assertEqual(self.feed_entry()["stands"]["prepared"],
+                         {"run": rec["id"], "at": rec["ended"], "moves": 2, "held": 1})
+        moves = rig.walk()["moves"]
+        self.assertEqual((moves["st"], moves["did"]), ("done", "2 moves, 1 held"))
+        self.assertNotIn("doing", moves)
+        self.assertIn("the pins: 1 move, 1 held, 0 current", p.stdout)
+
+    def test_a_pin_that_moves_alone_names_itself_in_the_subject_and_the_same_moves_are_the_same_commit(self):
+        rig = self.rig
+        self.pinned_repos()
+        plan = {"write": {"one": {"pins/sidecar.nix": 'finalImageTag = "0.83.0";\n'}},
+                "say": {"one": self.SAID}, "subjects": [self.SIDECAR]}
+        rig.plan(pins=plan)
+        rig.start()
+        first = rig.record()
+        one, two = first["repos"]["one"], first["repos"]["two"]
+        self.assertEqual((first["outcome"], first["moves"], one["lock"]), ("prepared", 1, "same"))
+        self.assertEqual(rig.changed_by("one", one["commit"]), ["pins/sidecar.nix"])
+        self.assertEqual(rig.in_mirror("one", "log", "-1", "--format=%B", one["commit"]),
+                         "press: sidecar 0.82.0 → 0.83.0\n\nsidecar 0.82.0 → 0.83.0\n\n" + MARKER)
+        # The repo the walk changed nothing in gets its empty commit, as before.
+        self.assertEqual(rig.changed_by("two", two["commit"]), [])
+        self.assertEqual(rig.in_mirror("two", "log", "-1", "--format=%B", two["commit"]),
+                         "press: nothing moved in this repo\n\n" + MARKER)
+        self.assertEqual(rig.walk()["moves"]["did"], "1 move")
+        # The same main and the same moves: the same commits, on another morning.
+        time.sleep(1.1)
+        rig.start()
+        second = rig.record()
+        self.assertNotEqual(first["id"], second["id"])
+        for name in ("one", "two"):
+            self.assertEqual(first["repos"][name]["commit"], second["repos"][name]["commit"])
+        # A file the walk named and left as it was is no change: the walk may name more than
+        # it moved, and never less.
+        rig.plan(pins={"write": {"one": {"pins/sidecar.nix": 'finalImageTag = "0.82.0";\n'}}})
+        time.sleep(1.1)
+        rig.start()
+        third = rig.record()["repos"]["one"]
+        self.assertEqual((rig.record()["outcome"], third["changed"], third["pins"]["paths"]),
+                         ("prepared", [], ["pins/sidecar.nix"]))
+
+    def test_a_subject_longer_than_a_title_holds_is_counted_and_then_cut_never_sent_whole(self):
+        prog = load_program()
+        moved = [{"input": "nixpkgs", "ref": "nixos-26.05", "from": "a" * 40, "to": "b" * 40}]
+        long_list = "; recipes: " + ", ".join("recipe-%02d" % n for n in range(40))
+        self.assertGreater(len("press: flake.lock — nixpkgs" + long_list), prog.SUBJECT_MAX)
+        self.assertEqual(prog.subject_of(moved, long_list, "; recipes: 40 moved"),
+                         "press: flake.lock — nixpkgs; recipes: 40 moved")
+        cut = prog.subject_of(moved, long_list, long_list)
+        self.assertEqual((len(cut), cut[-1]), (prog.SUBJECT_MAX, "…"))
+        self.assertEqual(prog.subject_of([], "; sidecar 1 → 2", "; sidecar 1 → 2"), "press: sidecar 1 → 2")
+        self.assertEqual(prog.subject_of([], "", ""), "press: nothing moved in this repo")
+        self.assertEqual(prog.subject_of(moved, "", ""), "press: flake.lock — nixpkgs")
+
+    def test_a_pins_program_that_did_not_walk_leaves_no_commit_anywhere_and_the_run_not_prepared(self):
+        self.pinned_repos()
+        stray = {"one": {"pins/sidecar.nix": "half-written"}}
+        for plan, words in (
+                ({"refuse": "the walk's tools are not all on PATH: tar"},
+                 "the pins' program exited 2 — [press-pins] refused: the walk's tools are not all on PATH: tar — nothing touched"),
+                ({"crash": "RuntimeError: a rule broke", "stray": stray},
+                 "the pins' program exited 1 — RuntimeError: a rule broke"),
+                ({"die": 137, "stray": stray}, "the pins' program exited 137 — Killed"),
+                ({"no_out": True}, "ended well and left no result this program can read: FileNotFoundError"),
+                ({"garbage": True}, "ended well and left no result this program can read: JSONDecodeError"),
+                ({"result": {"schema": "press-pins/v0"}}, "what the pins' program left is not a press-pins/v1"),
+                ({"result": {"state": "crashed"}}, "did not walk for real: its result says 'crashed'"),
+                ({"result": {"dry": True}}, "did not walk for real: its result says 'walked', dry"),
+                ({"result": {"repos": {"one": {"paths": [], "suffix": "", "suffix_compact": "", "lines": []}}}},
+                 "answered for one where it was handed one, two"),
+                ({"say": {"one": {"lines": ["two\nlines"]}}},
+                 "what the pins' program says of one is not paths, a subject's words and lines, each one line"),
+                ({"say": {"one": {"suffix": "; a subject\nwith a body"}}},
+                 "what the pins' program says of one is not paths"),
+                ({"subjects": [dict(self.SIDECAR, outcome="dry")]},
+                 "named a subject without its name or with an outcome that is not moved, current or held"),
+                ({"drop": ["held"]}, "did not count what it held")):
+            with self.subTest(plan=plan):
+                tmp = tempfile.mkdtemp(prefix="press-prepare-", dir=self.tmp)
+                rig = self.rig = Rig(tmp)
+                self.pinned_repos()
+                rig.plan(tips={NIXPKGS: NEW_NIXPKGS}, pins=plan)
+                p = rig.start()
+                rec = rig.record()
+                # The unit ends clean, and the run says by name why it is not prepared.
+                self.assertEqual((p.returncode, rec["outcome"]), (0, "not prepared"))
+                self.assertEqual(len(rec["why"]), 1)
+                self.assertTrue(rec["why"][0].startswith("the pins were not decided — "), rec["why"])
+                self.assertIn(words, rec["why"][0])
+                self.assertEqual((rec["pins"]["state"], rec["moves"], rec["counts"]),
+                                 ("undecided", None, None))
+                self.assertIn(words, rec["pins"]["reason"])
+                self.assertIsNone(rec["pins"]["subjects"])
+                # No commit in any repo — the lock that was written is in none — and what a
+                # walk that broke left in its trees is nowhere.
+                for name in ("one", "two"):
+                    repo = rec["repos"][name]
+                    self.assertEqual((repo["commit"], repo["lock"]), (None, "moved"))
+                    self.assertEqual(rig.refs(name), ["refs/prepared/%s %s" % (rec["id"], rig.tips[name])])
+                self.assertEqual(rig.nix_calls(), [])
+                for box in "abc":
+                    self.assertEqual((rec["boxes"][box]["state"], rec["boxes"][box]["reason"]),
+                                     ("skipped", "its repo, %s, has no commit of this run's: the pins "
+                                                 "were not decided" % rec["boxes"][box]["repo"]))
+                walk = rig.walk()
+                self.assertEqual((walk["moves"]["st"], walk["moves"]["failed"]),
+                                 ("bad", "the pins were not decided"))
+                self.assertEqual([walk["build-" + box]["st"] for box in "abc"], ["skip"] * 3)
+                self.assertFalse(os.path.exists(os.path.join(rig.state, "pin-work")))
+                self.assertFalse(os.path.exists(os.path.join(rig.state, "lock-work")))
+
+    def test_a_pins_program_that_cannot_be_started_is_said_by_name(self):
+        rig = self.rig
+        roster = rig.default()
+        roster["pins"]["command"] = [os.path.join(self.tmp, "no-such-program")]
+        p = rig.start(rig.roster(pins=roster["pins"]))
+        rec = rig.record()
+        self.assertEqual((p.returncode, rec["outcome"]), (0, "not prepared"))
+        self.assertIn("the pins were not decided — the pins' program could not be started: "
+                      "FileNotFoundError", rec["why"][0])
+        self.assertEqual(rig.nix_calls(), [])
+
+    def test_a_file_the_walk_changed_and_did_not_name_leaves_that_repo_without_a_commit(self):
+        rig = self.rig
+        self.pinned_repos()
+        rig.plan(tips={NIXPKGS: NEW_NIXPKGS},
+                 pins={"write": {"one": {"pins/sidecar.nix": "moved\n"}},
+                       "stray": {"one": {"flake.nix": "# rewritten by nobody\n",
+                                         "pins/sidecar.nix.tmp": "half\n"}}})
+        p = rig.start()
+        rec = rig.record()
+        one, two = rec["repos"]["one"], rec["repos"]["two"]
+        reason = ("its files differ from the main that was read in flake.nix, pins/sidecar.nix.tmp, "
+                  "which no rule said it moved")
+        self.assertEqual((p.returncode, rec["outcome"], rec["why"]),
+                         (0, "not prepared", ["one: its commit was not made — " + reason]))
+        self.assertEqual((one["commit"], one["commit_reason"], one["lock"]), (None, reason, "moved"))
+        self.assertEqual(rig.refs("one"), ["refs/prepared/%s %s" % (rec["id"], rig.tips["one"])])
+        # The pins were decided, and the other repo is committed and its box built.
+        self.assertEqual((rec["pins"]["state"], two["commit_reason"]), ("decided", None))
+        self.assertEqual(rig.changed_by("two", two["commit"]), ["flake.lock"])
+        self.assertEqual([rec["boxes"][box]["state"] for box in "abc"], ["skipped", "skipped", "built"])
+        self.assertEqual(rec["boxes"]["a"]["reason"],
+                         "its repo, one, has no commit of this run's: " + reason)
+        self.assertEqual((rig.walk()["moves"]["st"], rig.walk()["moves"]["failed"]),
+                         ("bad", "1 of 2 commits not made: one"))
+
+    def test_a_file_the_walk_left_that_the_repo_ignores_is_named_and_not_left_out_quietly(self):
+        rig = self.rig
+        rig.add_file("one", ".gitignore", "result\n")
+        rig.plan(pins={"write": {"one": {"result": "a build's link\n"}}})
+        rig.start()
+        rec = rig.record()
+        one = rec["repos"]["one"]
+        self.assertEqual((rec["outcome"], one["commit"]), ("not prepared", None))
+        self.assertEqual(one["commit_reason"],
+                         "the walk left result, which the repo ignores — a commit would leave it out")
+
+    def test_a_repo_whose_lock_does_not_stand_is_not_walked_and_the_rest_is(self):
+        rig = self.rig
+        rig.plan(tips={NIXPKGS: NEW_NIXPKGS}, lock_fail={"one": "cannot write lock file of flake"})
+        rig.start()
+        rec = rig.record()
+        self.assertEqual(sorted(rig.pins_walks()[0]["handed"]["trees"]), ["two"])
+        self.assertEqual((rec["pins"]["state"], rec["repos"]["two"]["lock"]), ("decided", "moved"))
+        self.assertIsNotNone(rec["repos"]["two"]["commit"])
+        self.assertEqual((rig.walk()["moves"]["st"], rig.walk()["moves"]["failed"]),
+                         ("bad", "1 of 2 locks not written: one"))
+        # With no lock standing anywhere there is nothing to walk: the locks' own reasons are
+        # what the run is not prepared for, and the pins' program is not started.
+        tmp = tempfile.mkdtemp(prefix="press-prepare-", dir=self.tmp)
+        rig = Rig(tmp)
+        rig.plan(tips={NIXPKGS: NEW_NIXPKGS},
+                 lock_fail={name: "cannot write lock file of flake" for name in ("one", "two")})
+        rig.start()
+        rec = rig.record()
+        self.assertEqual(rig.pins_walks(), [])
+        self.assertEqual((rec["pins"]["state"], rec["pins"]["reason"]), ("skipped", "no repo's lock stands"))
+        self.assertEqual(len(rec["why"]), 2)
+        self.assertEqual((rig.walk()["moves"]["st"], rig.walk()["moves"]["failed"]),
+                         ("bad", "2 of 2 locks not written: one, two"))
+
+    def test_an_update_undecided_before_the_pins_does_not_walk_them(self):
+        rig = self.rig
+        rig.plan(unreadable=[NIXPKGS])
+        rig.start()
+        rec = rig.record()
+        self.assertEqual(rec["outcome"], "not prepared")
+        self.assertEqual(rig.pins_walks(), [])
+        self.assertEqual((rec["pins"]["state"], rec["pins"]["reason"]),
+                         ("skipped", "the update was not decided before them"))
+
+    def test_a_stop_while_the_pins_are_walked_ends_their_program_and_leaves_no_folder(self):
+        rig = self.rig
+        rig.plan(pins={"sleep": 60})
+        proc = rig.spawn()
+        rig.wait_for(lambda: rig.walk()["moves"].get("doing") == "deciding the pins" and rig.pins_walks())
+        pid = rig.pins_walks()[0]["pid"]
+        self.assertTrue(os.path.isdir(os.path.join(rig.state, "pin-work", "one", "tree")))
+        proc.send_signal(signal.SIGTERM)
+        out, _ = proc.communicate(timeout=30)
+        rec = rig.record()
+        self.assertEqual((proc.returncode, rec["outcome"], rec["why"]), (1, "stopped", ["stopped by SIGTERM"]))
+        self.assertEqual((rig.walk()["moves"]["st"], rig.walk()["moves"]["failed"]), ("bad", "stopped"))
+        self.assertFalse(os.path.exists(os.path.join(rig.state, "pin-work")))
+        self.assertFalse(os.path.exists("/proc/%d" % pid), "the pins' program outlived the stop")
+        self.assertEqual(rig.nix_calls(), [])
+
+    def test_a_folder_a_dead_run_left_is_made_anew_before_the_pins_are_walked(self):
+        rig = self.rig
+        left = os.path.join(rig.state, "pin-work", "one", "tree", "pins")
+        os.makedirs(left)
+        with open(os.path.join(left, "leftover.nix"), "w") as f:
+            f.write("a dead run's\n")
+        rig.start()
+        rec = rig.record()
+        self.assertEqual(rec["outcome"], "prepared")
+        self.assertEqual(rig.pins_walks()[0]["seen"]["one"]["files"], ["flake.lock", "flake.nix"])
+        self.assertEqual(rig.changed_by("one", rec["repos"]["one"]["commit"]), [])
+
     # -- msa2's build lock ----------------------------------------------------------------
 
     def hold_build_lock(self, line="nixcache-build, pid 4711\n"):
@@ -1773,7 +2177,8 @@ class Suite(unittest.TestCase):
         # Written while this process still held the lock, and part 1 would start all the same.
         self.assertEqual((ended["parts"][0]["live"], ended["parts"][0]["why"]), (True, None))
         self.assertEqual(ended["parts"][0]["last"], {"at": rec["ended"], "outcome": "prepared"})
-        self.assertEqual(ended["stands"]["prepared"], {"run": run_id, "at": rec["ended"], "moves": 0})
+        self.assertEqual(ended["stands"]["prepared"],
+                         {"run": run_id, "at": rec["ended"], "moves": 0, "held": 0})
         self.assertNotIn("was not written", out)
 
     def test_a_run_that_is_not_prepared_says_so_in_the_entry_and_part_1_would_start_again(self):
@@ -1974,6 +2379,23 @@ class Suite(unittest.TestCase):
                                             "git+https://b.example/x": "git+https://c.example/x"}))),
             ("a wait for a copy that is not a number", dict(roster=rig.roster(copy_wait_s="600"))),
             ("no pause between two asks of a copy", dict(roster=rig.roster(copy_poll_s=None))),
+            ("no program for the pins", dict(roster=rig.roster(pins=None))),
+            ("pins with a key too many",
+             dict(roster=rig.roster(pins=dict(rig.default()["pins"], dry=True)))),
+            ("a pins' program that is one string",
+             dict(roster=rig.roster(pins={"command": rig.pins, "same": []}))),
+            ("a pins' program found on PATH and not at a path",
+             dict(roster=rig.roster(pins={"command": ["press-pins"], "same": []}))),
+            ("no command for the pins at all",
+             dict(roster=rig.roster(pins={"command": [], "same": []}))),
+            ("a pin in two repos that names no path",
+             dict(roster=rig.roster(pins={"command": [rig.pins],
+                                          "same": [{"repo": "two", "as": {"repo": "one", "path": "a"}}]}))),
+            ("a pin in two repos that follows a repo the roster does not hold",
+             dict(roster=rig.roster(pins={"command": [rig.pins], "same": [
+                 {"repo": "two", "path": "a", "as": {"repo": "nine", "path": "a"}}]}))),
+            ("a pin in two repos that is no entry", dict(roster=rig.roster(
+                pins={"command": [rig.pins], "same": ["two:a=one:a"]}))),
         ]
         for label, how in cases:
             with self.subTest(label):

@@ -1,7 +1,8 @@
-# hosts/msa2/press.nix — the rebuilt press (ADR-0102), as far as it is built: part 1, with the
-# locks an update moves and without its pins. `manamesh-press-prepare.service` reads each
-# repo's `main` with a token that cannot write, decides every flake input once and writes it
-# into each repo's lock — a commit of its own per repo, kept on msa2 and pushed nowhere —
+# hosts/msa2/press.nix — the rebuilt press (ADR-0102), as far as it is built: part 1.
+# `manamesh-press-prepare.service` reads each repo's `main` with a token that cannot write,
+# decides what an update moves — every flake input once, and every pin by the old press's
+# rules, which `press-pins` (press/pins.py) runs as they are — and writes it into each repo
+# as a commit of its own, kept on msa2 and pushed nowhere. It then
 # builds every box's system from those commits on msa2, reads what each of the other boxes
 # would build and fetch itself, fetches what msa2's store lacked of that, and keeps the run
 # under /var/lib/manamesh-press — per repo the commit, per box the system and its view.
@@ -12,10 +13,10 @@
 # `press`: where the press stands, the part in flight with its walk — the stations a run
 # goes through, press/walk.py — and each part's answer to "would you start now". The wall's
 # menu draws it, and its taps start a part through update-control.nix,
-# which is handed this module's `answerCommand` and `partUnits`. The pins an update moves come
-# with [[press-download-and-build]]: the program that decides them, `press-pins` (press/pins.py),
-# is built here and is on root's PATH for a walk by hand, and no run starts it yet. How to
-# start a run, read its record, change its schedule and fire its sad paths: press/README.md.
+# which is handed this module's `answerCommand` and `partUnits`. `press-pins` is a program of
+# its own, which a run starts once, after the locks are written; it is on root's PATH too,
+# for a walk by hand. How to start a run, read its record, change its schedule and fire its
+# sad paths: press/README.md.
 #
 # The old press's units are gone since 2026-11-15; update-press.nix keeps its rules' self-test and
 # the credentials parts 2 and 3 will use. What this file takes from it: the rules' own file,
@@ -133,7 +134,7 @@ let
   buildWaitS = 2 * 60 * 60;
 
   rosterFile = pkgs.writeText "press-roster.json" (builtins.toJSON {
-    schema = "press-roster/v4";
+    schema = "press-roster/v5";
     state_dir = stateDir;
     # A prepared update is kept seven days (Daniel, 2026-11-14; ADR-0102's amendment).
     keep_days = 7;
@@ -148,6 +149,12 @@ let
     inherit (roster) committer copies;
     copy_wait_s = copyWaitS;
     copy_poll_s = copyPollS;
+    # The program that decides the pins — started by a run as a child, once, after the locks
+    # are written — and the roster's own rule for a pin that is in two repos.
+    pins = {
+      command = [ "${press-prepare}/bin/press-pins" ];
+      inherit (roster.pins) same;
+    };
     inherit upstream;
     repos = lib.mapAttrs
       (_: r: {
@@ -267,8 +274,9 @@ in
 {
   options.manamesh.press.enable = lib.mkEnableOption ''
     the rebuilt press (ADR-0102), as far as it is built: part 1's run, on its schedule and by
-    hand, which decides every flake input once and writes it into each repo's lock, as a commit
-    of its own on msa2 that is pushed nowhere, builds every box's system from those commits,
+    hand, which decides what an update moves — every flake input once, every pin by the old
+    press's rules — and writes it into each repo as a commit of its own on msa2 that is
+    pushed nowhere, builds every box's system from those commits,
     reads and fetches what each other box would fetch itself and keeps each run under
     /var/lib/manamesh-press — the reporter of its Gatus row, and the press's entry on the hub's
     feed
@@ -318,6 +326,10 @@ in
       {
         assertion = lib.allUnique (map (b: b.name) roster.boxes);
         message = "hosts/msa2/press/roster.nix: a box is named twice.";
+      }
+      {
+        assertion = lib.all (s: roster.repos ? ${s.repo} && roster.repos ? ${s.as.repo}) roster.pins.same;
+        message = "hosts/msa2/press/roster.nix: `pins.same` names a repo the roster does not hold.";
       }
       {
         assertion = lib.count (b: b.name == config.networking.hostName) roster.boxes == 1;
@@ -416,7 +428,7 @@ in
     ];
 
     systemd.services.manamesh-press-prepare = {
-      description = "The press's part 1: decide what moves in every repo's lock, build every box's system from it, read each box's view and keep the run (ADR-0102)";
+      description = "The press's part 1: decide what moves in every repo — its lock and its pins — build every box's system from it, read each box's view and keep the run (ADR-0102)";
       # A landing that changes this unit must not end a run that is building: the change
       # takes effect at the next start (the cache builder's rule).
       restartIfChanged = false;

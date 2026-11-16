@@ -54,6 +54,21 @@
     "git+https://gitlab.manamesh.org/architecture/estate-lib" = "git+https://forge.manamesh.org/architecture/estate-lib";
   };
 
+  # A PIN THAT IS IN TWO REPOS IS ONE PIN — each recipe that follows another, with the one it
+  # follows (Daniel, 2026-11-16: the NetBird sidecar is one pin estate-wide). wallbee's Gatus
+  # pod runs the sidecar manamesh's pods run, as a recipe of its own in wallbee's repo. The
+  # rules decide the sidecar once, in manamesh, by the host agent's version; part 1 then gives
+  # wallbee's recipe the same three pin lines, in the same update, and counts the two as one
+  # move. A follower is never moved backwards, and one that names another image is held by
+  # name (press/pins.py, `same`). Paths are as the repos have them, from each repo's root.
+  pins.same = [
+    {
+      repo = "wallbee";
+      path = "app/gatus/sidecar-image.nix";
+      as = { repo = "manamesh"; path = "modules/netbird-sidecar-image.nix"; };
+    }
+  ];
+
   # The repos part 1 reads, each at `main`: the branch a merge lands on, and the one part 2 will
   # put its own commit on. (msa2, nas and kopia deploy from `deploy`, which the forge's gate
   # moves to `main` after every green pipeline.)

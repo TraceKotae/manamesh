@@ -10,15 +10,20 @@ run and read it). **The old press can no longer run:** its two units,
 instead of starting it. So nothing moves the estate's inputs until parts 2 and 3 of the
 rebuilt press exist — Daniel's rule for the meantime is two paragraphs down. What runs
 today is part 1: daily at 06:45 UTC, by hand, and from the first row of that menu, it
-decides what an update would move in every repo's lock, builds every box's system from
-that on msa2, and changes no repo and no box: its commits stay on msa2.
+decides what an update would move in every repo — its lock, and since 2026-11-16 its pins
+— builds every box's system from that on msa2, and changes no repo and no box: its commits
+stay on msa2.
 
 **This guide still describes the old press throughout,** and it is two things. Its
 **rules** — what an update moves, and what it holds back and why — are live: they are the
-file the pin lint reads and part 1 will import unchanged
-(`hosts/msa2/update-press/update-press.py`, until [[press-rules-own-file]]), so the
-sections on GitLab, the recipes, the kernels and the coverage checklist say what the next
-press will move. Its **run** — «During a press», at the end, with everything under it —
+file the pin lint reads and part 1 runs unchanged, as a program of its own
+(`hosts/msa2/update-press/update-press.py`, until [[press-rules-own-file]];
+`hosts/msa2/press/README.md`, «What moves: the pins»), so the sections on GitLab, the
+recipes, the kernels and the coverage checklist say what the next press will move. Two
+things differ in part 1, both Daniel's calls of 2026-11-16: a subject the rules hold pages
+nobody — a download the stall rule stopped included, which the old press paged for — and
+the NetBird sidecar is one pin estate-wide, so wallbee's recipe takes the lines manamesh's
+holds, in the same update. Its **run** — «During a press», at the end, with everything under it —
 describes units that no longer exist: it is kept as the record parts 2 and 3 are built
 from, says so at its head, and is rewritten with them.
 

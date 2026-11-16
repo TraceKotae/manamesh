@@ -1232,4 +1232,48 @@ press's own file walking trees made there, with the registries, GitHub, `nix` an
 `manamesh-follow` as stand-ins, and the command itself handed a small rules file for what
 the real rules cannot be made to do on purpose. Each rule of the program was broken once
 on purpose and seen red there. The suite holds the tools a walk calls to the rules' own
-list, on the PATH a walk has. No run starts the program yet.
+list, on the PATH a walk has. That landing put the program on msa2 and into no run.
+
+**A run takes the pins** — the second landing, and where marked the agent's:
+
+- **The pins come after the locks, in one walk over every repo.** A run lays out one tree
+  per repo whose lock stands — the repo's files at the `main` it read, out of msa2's bare
+  copy, with the lock it just wrote — and starts the program once over them all. The
+  sidecar follows the host agent's version, which is read out of that lock.
+- **A commit is made from what its tree then holds, and held against what was said** — the
+  agent's. Git says which files differ from `main`; each must be the lock or a path the
+  walk named. A file that differs and that no rule accounts for leaves that repo without a
+  commit, by name, and so does a file the walk left that the repo ignores. The other
+  repos are still committed and built.
+- **Call 3 as built, in a run.** A held subject is in the record by name and the run is
+  `prepared`. **An update is decided whole or not at all** — the agent's, said to Daniel
+  with the route as the reading of his call: a program that could not be started, did not
+  end well, or left a result the run cannot read has decided nothing, so no commit is made
+  in any repo and nothing is built, as with an input that could not be read. What a walk
+  that broke left in its trees is never committed.
+- **Call 4 as built.** A record's `moves` is inputs and pins together, each subject once,
+  a pin in two repos once; `counts` says the two apart and how many pins are held. The
+  status and the press's entry carry `moves` and `held`; no page draws them until the
+  wall's landing.
+- **A commit's subject says what moved in that repo**: the lock's inputs, then the rules'
+  own words for the pins — the kernels a moved nixpkgs brings, in manamesh's alone, GitLab,
+  the sidecar, the recipes, the image lines, the sources. Past the 255 characters a merge
+  request's title may hold, the lists are counted, and what is still too long is cut.
+
+A record is a `press-prepared/v6` — `pins`, `counts`, and per repo `pins`, `changed` and
+`commit_reason` — and the roster a `press-roster/v5`, which names the pins' program and
+`pins.same`. Each ending is fired in part 1's suite with a stand-in for the program, and
+each rule was broken once on purpose and seen red there.
+
+**Measured on msa2 before a run took it** — the walk by hand, for real, in a folder of its
+own, started 22:00:15Z on 2026-11-16 over the four repos' `main` as the evening's last run
+had read them:
+
+- 16 subjects moved, 15 were current and 2 were held: GitLab, in the rules' own words —
+  *the forge's GitLab pin is not read — it lives in forgebee's repo* — and nixci's runner,
+  with nothing to pair with. wallbee's sidecar stood where manamesh's stands.
+- 13 downloads, each under the stall rule in the walk's own unit and each read as done:
+  4 min 4 s in all, 1.7 GiB received, 5.4 GiB of memory at its peak, and msa2's disk 4.7
+  GiB fuller.
+- 133 requests, 20 of them GitHub's API — as the walk on NixMain that downloaded nothing.
+- The 23 files that then differed from `main` were exactly the 23 the walk had named.

@@ -378,8 +378,9 @@ lists ("Consumed by", "Components", "Related") in each referenced front door. Th
   ([`modules/stop-pods.nix`](../modules/stop-pods.nix)). Start the unit, not the binary:
   the binary gets its list of services from the unit and refuses to run without it.
 - **`systemctl start manamesh-press-prepare`** — on msa2: the rebuilt press's part 1, which
-  builds all six boxes' systems from their repos' `main`, reads what each of the other five
-  would fetch itself and holds that for them, and keeps the run under
+  decides what an update moves in every repo — its lock and its pins — as a commit per repo
+  that stays on msa2, builds all six boxes' systems from those commits, reads what each of
+  the other five would fetch itself and holds that for them, and keeps the run under
   `/var/lib/manamesh-press/runs/`. Its timer starts it on the one schedule line in
   `hosts/msa2/press/roster.nix`; this is the same run by hand. It ends clean whether or not
   the run ended prepared, so read `/var/lib/manamesh-press/status.json` or the run's record,
