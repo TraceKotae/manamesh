@@ -2155,12 +2155,16 @@ def press_walk_module():
     return _press_walk
 
 
-def _press_run(ago_s, outcome, took_s=26, why=()):
-    """A run as part 1's status names it, started `ago_s` seconds ago."""
+def _press_run(ago_s, outcome, took_s=26, why=(), moves=None, held=None):
+    """A run as part 1's status names it, started `ago_s` seconds ago. `moves` and `held` are
+    the two counts a run carries once it has decided what moves — inputs and pins together,
+    and the pins a rule held; left out, the run is one from before runs counted them."""
     started = _now() - ago_s
-    return {"id": time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(started)), "started": _iso(started),
-            "ended": None if outcome == "running" else _iso(started + took_s),
-            "outcome": outcome, "why": list(why)}
+    run = {"id": time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(started)), "started": _iso(started),
+           "ended": None if outcome == "running" else _iso(started + took_s),
+           "outcome": outcome, "why": list(why)}
+    run.update({key: count for key, count in (("moves", moves), ("held", held)) if count is not None})
+    return run
 
 
 def press_entry(newest, finished=None, prepared=None, running=False, walk=None,
@@ -2228,9 +2232,10 @@ def _press_menu(fx, entry, post=None):
 
 
 def scenario_pressmenu(fx):
-    """At rest: this morning's run prepared, part 1 would start, parts 2 and 3 not built. The
-    second tap on row 1 is answered as the daemon answers a start."""
-    morning = _press_run(3 * 3600, "prepared")
+    """At rest: this morning's run prepared — twelve subjects move and two pins are held, which
+    the line under the title says — part 1 would start, parts 2 and 3 not built. The second
+    tap on row 1 is answered as the daemon answers a start."""
+    morning = _press_run(3 * 3600, "prepared", moves=12, held=2)
     return _press_menu(fx, press_entry(morning, prepared=morning),
                        post=[202, {"ok": True, "detail": "part 1 started"}])
 
@@ -2289,7 +2294,28 @@ PRESS_LIFT = "manamesh-press lift"     # the stills' word for it; part 3 names t
 
 
 def scenario_chiprest(fx):
-    """At rest: an update prepared this morning, the estate live on one two days ago."""
+    """At rest: an update prepared this morning that moves twelve subjects, the estate live on
+    one two days ago. The pins it holds are the menu's to say, one tap away."""
+    morning = _press_run(3 * 3600, "prepared", moves=12, held=2)
+    return _press_tile(fx, press_entry(morning, prepared=morning))
+
+
+def scenario_chipone(fx):
+    """An update that moves one subject: the tile counts in words a person would say."""
+    morning = _press_run(3 * 3600, "prepared", moves=1, held=0)
+    return _press_tile(fx, press_entry(morning, prepared=morning))
+
+
+def scenario_chipnothing(fx):
+    """A morning with nothing new: an update is prepared and moves nothing. The tile says that,
+    which is another thing than no update being prepared."""
+    morning = _press_run(3 * 3600, "prepared", moves=0, held=2)
+    return _press_tile(fx, press_entry(morning, prepared=morning))
+
+
+def scenario_chipuncounted(fx):
+    """An update prepared before runs counted what moves: the entry carries no count, and the
+    tile says that an update is prepared — never a number it made up, never "nothing"."""
     morning = _press_run(3 * 3600, "prepared")
     return _press_tile(fx, press_entry(morning, prepared=morning))
 
@@ -2354,7 +2380,7 @@ def scenario_chiprun(fx):
     acts = walk.end(walk.count(walk.begin(acts, "repos", now - 40, doing="reading", n=4), "repos", 4),
                     "repos", now - 38, did="4 of 4")
     acts = walk.end(walk.count(walk.begin(acts, "moves", now - 38, doing="deciding", n=5), "moves", 5),
-                    "moves", now - 31, did="4 of 5 move")
+                    "moves", now - 31, did="12 moves, 2 held")
     acts = walk.end(walk.begin(acts, "build-nas", now - 31, doing="building"), "build-nas", now - 12)
     acts = walk.begin(acts, "build-kopia", now - 12, doing="building")
     yesterday = _press_run(86400, "prepared")
@@ -2373,7 +2399,9 @@ def scenario_chipabsent(fx):
     return _press_tile(fx, None)
 
 
-CHIP = {"chiprest": scenario_chiprest, "chipuptodate": scenario_chipuptodate,
+CHIP = {"chiprest": scenario_chiprest, "chipone": scenario_chipone,
+        "chipnothing": scenario_chipnothing, "chipuncounted": scenario_chipuncounted,
+        "chipuptodate": scenario_chipuptodate,
         "chipnone": scenario_chipnone, "chipnever": scenario_chipnever,
         "chipstaged": scenario_chipstaged, "chipheld": scenario_chipheld,
         "chiprun": scenario_chiprun, "chipunread": scenario_chipunread,
@@ -2465,7 +2493,7 @@ def _live_before(days=3):
 def scenario_bandpart1(fx):
     """Part 1 in flight and long enough to be load: seven minutes in, building kopia's system,
     which usually takes five. The band draws its walk."""
-    walk = (_Walk(1, 428).done("repos", 2, did="4 of 4").done("moves", 7, did="4 of 5 move")
+    walk = (_Walk(1, 428).done("repos", 2, did="4 of 4").done("moves", 7, did="12 moves, 2 held")
             .done("build-nas", 182).on("build-kopia", doing="building").usual({"build-kopia": 300}))
     yesterday = _press_run(86400, "prepared")
     return _press_tile(fx, press_entry(_press_run(428, "running"), finished=yesterday,
@@ -2478,7 +2506,7 @@ def _part1_ended(ended_ago, long=False):
     took = ((2, 7, 182, 160, 120, 90, 60, 45, 30) if long else (1, 1, 4, 2, 1, 0, 0, 0, 16))
     total = sum(took)
     walk = (_Walk(1, ended_ago + total).done("repos", took[0], did="4 of 4")
-            .done("moves", took[1], did="4 of 5 move" if long else "0 of 5 move"))
+            .done("moves", took[1], did="12 moves, 2 held" if long else "0 moves, 2 held"))
     for box, secs in zip(PRESS_BOXES, took[2:8]):
         walk.done("build-" + box["name"], secs)
     walk.done("views", took[8], did="5 of 5")
@@ -2501,7 +2529,7 @@ def _part1_failed(ended_ago):
     """A run of part 1 that did not end prepared, twenty-six seconds long: wallbee's repo was
     not read, so its system was passed over and the run made nothing."""
     walk = (_Walk(1, ended_ago + 26).bad("repos", 2, "1 of 4 unread: wallbee")
-            .done("moves", 1, did="0 of 5 move")
+            .done("moves", 1, did="0 moves, 2 held")
             .done("build-nas", 4).done("build-kopia", 2).done("build-msa2", 1)
             .done("build-nixci", 1).skip("build-wallbee").done("build-forgebee", 1)
             .done("views", 14, did="4 of 4"))
@@ -2708,7 +2736,7 @@ def scenario_bandheld(fx):
 def scenario_bandheldrun(fx):
     """The same hold while a part 1 runs, seven minutes in — long enough to be load, and it
     would have the band to itself with no hold. The band is still the picture of the hold."""
-    walk = (_Walk(1, 428).done("repos", 2, did="4 of 4").done("moves", 7, did="4 of 5 move")
+    walk = (_Walk(1, 428).done("repos", 2, did="4 of 4").done("moves", 7, did="12 moves, 2 held")
             .done("build-nas", 182).on("build-kopia", doing="building"))
     return _press_tile(fx, _held_at_kopia(part1=_press_run(428, "running"), part1_walk=walk.acts))
 
@@ -2716,7 +2744,7 @@ def scenario_bandheldrun(fx):
 def scenario_bandcrashed(fx):
     """Part 1 crashed a minute ago, between two stations: none of them went bad, and the run
     still did not end prepared. The press says so itself (`run.ok`), and the band is red."""
-    walk = (_Walk(1, 65).done("repos", 1, did="4 of 4").done("moves", 1, did="0 of 5 move")
+    walk = (_Walk(1, 65).done("repos", 1, did="4 of 4").done("moves", 1, did="0 moves, 2 held")
             .done("build-nas", 3))
     crashed = _press_run(65, "crashed", took_s=5, why=["it crashed: KeyError: 'attr'"])
     return _press_tile(fx, press_entry(crashed, prepared=_press_run(86400, "prepared"),
@@ -2727,7 +2755,7 @@ def scenario_banddied(fx):
     """Part 1 ended without a word — killed, or msa2 went down under it: its status still
     says running and nothing holds the press's lock, so the entry tells it as died. It names
     no moment it ended at, so there are no three minutes to time and the band stays shut."""
-    walk = (_Walk(1, 300).done("repos", 1, did="4 of 4").done("moves", 1, did="0 of 5 move")
+    walk = (_Walk(1, 300).done("repos", 1, did="4 of 4").done("moves", 1, did="0 moves, 2 held")
             .on("build-nas", doing="building"))
     yesterday = _press_run(86400, "prepared")
     return _press_tile(fx, press_entry(_press_run(300, "running"), finished=yesterday,

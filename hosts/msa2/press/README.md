@@ -259,7 +259,9 @@ press ([`feed.py`](feed.py); ADR-0102's amendments of 2026-11-15 on what the wal
 - **What a prepared update moves is in it as two counts alone,** `stands.prepared.moves`
   and `stands.prepared.held` (Daniel, 2026-11-16: one count of inputs and pins together,
   the holds beside it). Which ones, from where to where, and why a pin is held, is the
-  run's record. No page draws the counts yet.
+  run's record. The wall's chip says the first — `12 moves`, `nothing to move` — and the
+  menu's line under its title both: `the update prepared today 07:45 · 12 moves, 2 held`
+  (`app/hub/README.md`, «update everything»).
 - **What the wall draws of it** is in the hub's front door (`app/hub/README.md`): the chip
   says where the press stands («update everything»), the menu shows each part's answer
   («the press's menu»), and the band draws a run's walk («the press band») — a part 2 or 3

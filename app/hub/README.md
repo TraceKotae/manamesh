@@ -86,7 +86,7 @@ entry on the host feed, `press`, which the press's parts write
 
 | The entry says | The chip reads | Its note | Hue |
 |---|---|---|---|
-| an update is prepared | `prepared`, and how long ago the estate last went live | `tap for the menu` | none |
+| an update is prepared | what it moves — `12 moves`, `1 move`, `nothing to move` — and how long ago the estate last went live; `prepared` alone for an update from before runs counted | `tap for the menu` | none |
 | what is prepared is what is live | `up to date` | `tap for the menu` | none |
 | nothing is prepared | `none prepared` | `tap for the menu` | none |
 | a part is in flight | `part 1 · kopia` — the part, and its headline or the station it stands at | `tap for the menu` | none |
@@ -94,6 +94,16 @@ entry on the host feed, `press`, which the press's parts write
 | the press is held | `held · kopia`, and since when | the reason, and the command that lifts the hold on msa2 — two lines | bad: the tile grows in place |
 | the entry is missing, or says it could not read what it is made from | `not read` | `tap for the menu` | warn |
 
+- **What a prepared update moves is one count, the press's own** (Daniel, 2026-11-16,
+  [[pi-consolidation]] #34; ADR-0102's amendment of that day): `stands.prepared.moves`, every
+  flake input and every pin together, each once however many repos carry it. The tile says it
+  as a person would — `12 moves`, `1 move`, `nothing to move` — and the menu's line under its
+  title adds the pins a rule held where they stand: `the update prepared today 07:45 · 12
+  moves, 2 held`. Which ones, and why a pin is held, is the run's record on msa2
+  ([`hosts/msa2/press/`](../../hosts/msa2/press/README.md), «What moves: the pins»). An entry
+  that carries no count — an update prepared before runs counted — is said as `prepared`:
+  never as a number, and never as nothing. `check.py`'s scenes `chiprest`, `chipone`,
+  `chipnothing` and `chipuncounted` hold the four, and `pressmenu` the menu's line.
 - **It ages out loud** (Daniel, 2026-08-23): once the estate has not gone live on an update
   for **7 days the age becomes the reading, in yellow** — `8d`, with what is prepared stepped
   down into the note — and after **14 it is red**. The red waits until the rebuilt press has

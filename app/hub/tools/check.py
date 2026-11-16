@@ -1401,7 +1401,12 @@ HINT = "tap for the menu"
 
 
 CHIP = {
-    "chiprest": dict(hue=None, val="prepared", note=HINT, age=r"^2d ago$"),
+    "chiprest": dict(hue=None, val="12 moves", note=HINT, age=r"^2d ago$"),
+    # One count, said as a person would say it; an update that moves nothing is not no update;
+    # and an update from before runs counted is said as prepared, never as a number.
+    "chipone": dict(hue=None, val="1 move", note=HINT, age=r"^2d ago$"),
+    "chipnothing": dict(hue=None, val="nothing to move", note=HINT, age=r"^2d ago$"),
+    "chipuncounted": dict(hue=None, val="prepared", note=HINT, age=r"^2d ago$"),
     "chipuptodate": dict(hue=None, val="up to date", note=HINT, age=r"^2h ago$"),
     "chipnone": dict(hue=None, val="none prepared", note=HINT, age=r"^2d ago$"),
     "chipnever": dict(hue="warn", val="never", note=f"{HINT} · prepared", age=r"^$"),
@@ -1464,7 +1469,7 @@ def assert_chip(m, r, name):
 MENU = {
     "pressmenu": dict(live=True, words="each repo's main, as it stands", sub="the update prepared",
                       last="· prepared", state="started ✓", said="the part takes it from here",
-                      bad=False, starts=["1"]),
+                      bad=False, starts=["1"], counts=" · 12 moves, 2 held"),
     "pressmenustale": dict(live=True, words="each repo's main, as it stands", sub="the update prepared",
                            last="· prepared", state="started ✓", said="the part takes it from here",
                            bad=False, starts=["1"], tile="warn"),
@@ -1535,9 +1540,21 @@ def assert_menu_opens(steps, r, want):
     entry, now_ms = want.get("_entry") or {}, opened.get("nowMs")
     prepared = (entry.get("stands") or {}).get("prepared")
     if prepared and not entry.get("unread"):
-        said = f"the update prepared {wall_when(prepared['at'], now_ms)}"
-        r.check("menu: the prepared update's time is the wall's, not the browser's",
+        # ...and beside the time, what the update moves and how many pins it holds — the
+        # entry's two counts, in the page's words; nothing where the entry carries no count.
+        moves, held = prepared.get("moves"), prepared.get("held")
+        counts = ""
+        if isinstance(moves, int):
+            counts = " · " + ("nothing to move" if moves == 0 else "1 move" if moves == 1
+                              else f"{moves} moves") + (f", {held} held" if held else "")
+        said = f"the update prepared {wall_when(prepared['at'], now_ms)}{counts}"
+        r.check("menu: the prepared update's time is the wall's, not the browser's, and its "
+                "counts are the entry's",
                 opened["menu"].get("sub") == said, f"{opened['menu'].get('sub')!r}, want {said!r}")
+        if want.get("counts"):
+            r.check("menu: the line says what the update moves and holds",
+                    opened["menu"].get("sub", "").endswith(want["counts"]),
+                    repr(opened["menu"].get("sub")))
     last = ((entry.get("parts") or [{}])[0] or {}).get("last")
     if last:
         said = f"last ran {wall_when(last['at'], now_ms)} · {last['outcome']}"
@@ -3247,7 +3264,7 @@ PLAN = {
     # Fifteen days and no update of the rebuilt press live yet: yellow, never red.
     "updateseed": (lambda m, r: (assert_stale(m, r, "warn"), assert_chip(m, r, "updateseed")), False),
     **{name: ((lambda m, r, name=name: assert_chip(m, r, name)), False)
-       for name in ("chiprest", "chipuptodate", "chipnone", "chipnever", "chipstaged", "chipheld",
+       for name in ("chiprest", "chipone", "chipnothing", "chipuncounted", "chipuptodate", "chipnone", "chipnever", "chipstaged", "chipheld",
                     "chiprun", "chipunread", "chipabsent", "chipsqueezed")},
     "pressmenu": (None, "menu"),
     "pressmenustale": (lambda m, r: assert_stale(m, r, "warn"), "menu"),

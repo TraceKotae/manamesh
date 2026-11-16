@@ -2668,6 +2668,27 @@ function pressAt(run) {
   return at?.name ?? run.point ?? "starting";
 }
 
+// ⭐ WHAT A PREPARED UPDATE MOVES, AS THE WALL SAYS IT (Daniel, 2026-11-16, [[pi-consolidation]]
+// #34): one count, the press's own — `stands.prepared.moves`, every flake input and every pin
+// together, each once — with the pins a rule held where they stand counted beside it
+// (`held`). The page forms the words and judges nothing: a count the entry does not carry —
+// an update prepared before runs counted — is said as neither a number nor "nothing", and the
+// tile then says only that an update is prepared.
+function pressMoves(prepared) {
+  const n = prepared?.moves;
+  if (!Number.isInteger(n) || n < 0) return null;
+  return n === 0 ? "nothing to move" : n === 1 ? "1 move" : `${n} moves`;
+}
+
+// The menu's line has room for both counts: ` · 12 moves, 4 held`. A hold is said only where
+// there is one, and never without the count it stands beside.
+function pressCounts(prepared) {
+  const moves = pressMoves(prepared);
+  if (moves == null) return "";
+  const held = Number.isInteger(prepared.held) && prepared.held > 0 ? `, ${prepared.held} held` : "";
+  return ` · ${moves}${held}`;
+}
+
 function pressChip(P) {
   const tile = { name: "update everything", tap: true };
   if (P == null || P.unread) {
@@ -2695,7 +2716,8 @@ function pressChip(P) {
     : liveAge >= UPDATE_WARN_S ? "warn" : "";
   const prepared = s.prepared;
   const what = !prepared ? "none prepared"
-    : s.live?.run && prepared.run === s.live.run ? "up to date" : "prepared";
+    : s.live?.run && prepared.run === s.live.run ? "up to date"
+    : pressMoves(prepared) ?? "prepared";
   // ⭐ THE BIG READING EXPLAINS THE HUE. Once the tile has aged, the age becomes the reading
   // and what is prepared steps down into the note; the age chip stands down rather than say
   // the same thing twice. A tile that said "prepared" in yellow would be hue and text
@@ -2765,7 +2787,7 @@ function paintPressMenu() {
   put(pressSheet.querySelector(".pmsub"),
     P == null ? "the press's entry was not read — nothing can be started from here"
     : P.unread ? `not read — ${P.unread}`
-    : prepared ? `the update prepared ${pressWhen(prepared.at, now)}`
+    : prepared ? `the update prepared ${pressWhen(prepared.at, now)}${pressCounts(prepared)}`
     : "nothing is prepared");
   if (pressSaid && now >= pressSaid.until) pressSaid = null;
   const armed = now < pressArmed.until ? pressArmed.part : 0;
