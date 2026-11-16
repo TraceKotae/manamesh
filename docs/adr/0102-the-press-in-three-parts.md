@@ -1143,9 +1143,9 @@ and built on msa2 is the folder's README, `hosts/msa2/press/README.md`.
   in a second.
 - **The first prepared update that moves anything**, started by hand on call 5: five inputs
   decided in 16 s, four commits that no remote holds, and the six systems built from them
-  in 28 min 58 s, nineteen of those minutes msa2's own. It levelled estate-lib, which three
-  repos had held one commit behind manamesh. wallbee's commit, evaluated on NixMain, gave
-  the system path msa2 built.
+  — 28 min 58 s in all, nineteen of those minutes msa2's own system. It levelled
+  estate-lib, which three repos had held four commits behind manamesh. wallbee's commit,
+  evaluated on NixMain, gave the system path msa2 built.
 - **The same `main` and the same moves were the same commit**, three times: the next run
   made the four hashes again in 14 s and built nothing, and so did a drill that cloned the
   four repos afresh into a folder of its own.
