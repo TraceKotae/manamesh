@@ -17,7 +17,10 @@
   ([[press-on-the-wall]]; the third amendment of that date). Of part 2, the first station —
   msa2 takes a prepared update, makes it again on today's `main` and builds it, started by
   hand, nothing pushed — is built since 2026-11-17 ([[press-takes-prepared]]; the second
-  amendment of that date).
+  amendment of that date), and so is the second: it pushes each repo's commit, opens a merge
+  request in each of the four repos, reads their gates and closes the merge requests again,
+  with nothing merged ([[press-opens-and-gates]]; the amendment of that date on the merge
+  requests and their gates).
 - Date: 2026-11-11
 - Deciders: Daniel
 - Amends: [0073](0073-service-shapes-nix-native.md) (the press's routine),
@@ -1707,3 +1710,53 @@ recommended"*, *"D5 ok as recommended"*, *"D6 ok"*, then *"go"*.
 
 The first landing declares the two secrets and changes no program: the roster's second name
 for a repo's token comes with the station that reads it.
+
+**What the build of the station settled.** Each is the agent's, within the calls above:
+
+- The station is `gates` in `hosts/msa2/press/stage.py`, and what the press says to a GitLab
+  is a file of its own beside it, `gitlab.py`: the few calls, and the one judgment taken
+  from their answers. A call ends with what the GitLab said, with `Refused` when it
+  answered with an error, or with `Away` when it did not answer — and a caller that got
+  `Away` has read nothing. The estate's two GitLabs are spelled by neither file: the module
+  reads each repo's off its address and writes the API to ask and the project there into
+  the roster, a `press-roster/v6`, beside the file of the token that merges.
+- **A gate's verdict is read off the merge request,** and only while its head and its
+  pipeline are both at the commit the run pushed. Green is a pipeline that ended `success`;
+  red one that ended any other way, or a job that failed while the others run — one that
+  may fail and one the runner lost left out; `gone` a merge request that is no longer open.
+- **Every run's merge request is its own.** Before a repo's first push whatever is open
+  from the press's branch is closed, its pipeline cancelled where it still runs, and the
+  branch deleted: that is how the next start takes over what a killed run left, and it
+  means no verdict of an earlier run's pipeline is ever read — the same commit pushed again
+  gets a pipeline of its own.
+- **A pipeline nothing waits for is cancelled.** A run that ends at a red gate, or is
+  stopped, leaves the other gates' pipelines running, and `tools/merge-watch.sh` counts a
+  running merge-request pipeline as a change in flight: left alone it would hold every
+  landing until it had ended.
+- **A round is the whole of `take` again.** Every repo is read and every system built once
+  more; where a `main` stood that is the same commit and a build that finds everything
+  there. A repo whose commit did not change is not pushed again and keeps its verdict. The
+  three rounds count every time the update is taken, a move found before the push
+  included.
+- **A gate whose repo's `main` has moved is not read,** so its red cannot end a run that
+  is about to take that repo's commit again. And **with every gate green each `main` is
+  read once more** before the update is called gated: the suite's first run of that case
+  ended on a read taken before the last verdict.
+- **The read before the push has a read's patience** — as many tries, as far apart, as a
+  read of a repo — where a read under the gates is one of many and is simply unread.
+- **One wait for all of a run's gates,** counted from its first push across every round,
+  with the wait for msa2's build lock in a later round cut to what is left of it. The
+  module holds the lock's wait, the gates' and an hour for the first builds to the unit's
+  six hours, since a run its unit ends is a failed unit, which pages. A stopped run has
+  two minutes to close what it opened, and each of its calls six seconds.
+- **The record is a `press-stage/v2`:** `gated` beside `taken`, `rounds`, `turned`, and
+  per repo what was pushed, its merge request, the pipeline that judged it, its gate and
+  whether the run tidied up behind itself. The run's sentence says `gated`, `taken, not
+  gated` or `not taken`, with every reason.
+- **The roster msa2 renders is loaded where its system is built,** by the program's own
+  loader. Read for it that evening: nothing held the two together, so a key the module
+  wrote and the loader did not know would have passed the gate and stopped the next
+  morning's run of part 1.
+- **Not built:** a lock against a hand that merges the press's merge request while a run
+  waits on it. The run sees it at its next read and ends; the merge request says whose it
+  is; and from its last verdict to its closing are seconds.

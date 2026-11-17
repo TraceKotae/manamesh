@@ -36,6 +36,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PREPARE = os.path.join(HERE, "prepare.py")
 UTC = datetime.timezone.utc
 
+# Part 2's wait for its gates, as a roster has it: short, so that a suite whose stand-in is
+# scripted wrong waits seconds and not the real bound (test_stage.py reads it).
+GATES = {"branch": "press/update", "poll_s": 0, "quiet_s": 8, "ceiling_s": 20, "rounds": 3}
+
 FAKE_NIX = r'''#!%s
 import base64, hashlib, json, os, re, sys, time
 plan = json.load(open(os.environ["FAKE_NIX_PLAN"]))
@@ -356,6 +360,10 @@ if box in plan.get("no_link", []):
 path = os.path.join(plan["store"], "%%s-nixos-system-%%s"
                     %% (hashlib.sha256((rev + box + plan.get("drift", {}).get(box, "")).encode()).hexdigest()[:32], box))
 os.makedirs(path, exist_ok=True)
+# An out-link that is there is replaced, as nix replaces one: part 2 builds a box again into
+# the same run's folder when a main moved under its gates (stage.py).
+if os.path.islink(link):
+    os.unlink(link)
 os.symlink(path, link)
 ''' % sys.executable
 
@@ -563,7 +571,7 @@ class Rig:
 
     def default(self):
         return {
-            "schema": "press-roster/v5", "state_dir": self.state, "keep_days": 7, "cores": 16,
+            "schema": "press-roster/v6", "state_dir": self.state, "keep_days": 7, "cores": 16,
             "fetch_retries": 1, "fetch_wait_s": 0, "upstream": dict(UPSTREAM),
             "build_lock": self.build_lock, "build_wait_s": 20,
             "marker": MARKER, "committer": {"name": "the press", "email": "press@example.org"},
@@ -572,9 +580,14 @@ class Rig:
             "pins": {"command": [sys.executable, self.pins],
                      "same": [{"repo": "two", "path": "follower.nix",
                                "as": {"repo": "one", "path": "leader.nix"}}]},
+            # Part 2's, which this program is handed and reads none of: how long it waits
+            # for its gates, and each repo's GitLab with the token that merges there.
+            "gates": dict(GATES),
             "repos": {name: {"url": self.url(name), "branch": "main",
                              "token_user_file": os.path.join(self.tmp, "user"),
-                             "token_file": os.path.join(self.tmp, "token")}
+                             "token_file": os.path.join(self.tmp, "token"),
+                             "api": "http://127.0.0.1:9/api/v4", "project": "group/" + name,
+                             "merge_token_file": os.path.join(self.tmp, "token")}
                       for name in ("one", "two")},
             "boxes": [{"name": box, "repo": repo, "own_store": True,
                        "attr": "nixosConfigurations.%s.config.system.build.toplevel" % box}
@@ -2552,6 +2565,38 @@ class Suite(unittest.TestCase):
                  {"repo": "two", "path": "a", "as": {"repo": "nine", "path": "a"}}]}))),
             ("a pin in two repos that is no entry", dict(roster=rig.roster(
                 pins={"command": [rig.pins], "same": ["two:a=one:a"]}))),
+            # What part 2 reads of the roster is held where the roster is loaded, so part 1
+            # refuses it too: one roster, and a mistake in it stops at the first start.
+            ("no wait for the gates", dict(roster=rig.roster(gates=None))),
+            ("gates with a key too many", dict(roster=rig.roster(gates=dict(GATES, retries=3)))),
+            ("gates with a key too few",
+             dict(roster=rig.roster(gates={k: v for k, v in GATES.items() if k != "quiet_s"}))),
+            ("a branch for the press that is a flag",
+             dict(roster=rig.roster(gates=dict(GATES, branch="--force")))),
+            ("the press's branch the branch a repo is read at",
+             dict(roster=rig.roster(gates=dict(GATES, branch="main")))),
+            ("a wait for the gates that is not a number",
+             dict(roster=rig.roster(gates=dict(GATES, ceiling_s="3h")))),
+            ("an update that may not be taken once",
+             dict(roster=rig.roster(gates=dict(GATES, rounds=0)))),
+            ("a repo with no token that merges", dict(roster=rig.roster(repos={
+                name: {k: v for k, v in repo.items() if k != "merge_token_file"}
+                for name, repo in rig.default()["repos"].items()}))),
+            ("a token that merges at no absolute path", dict(roster=rig.roster(repos={
+                name: dict(repo, merge_token_file="token")
+                for name, repo in rig.default()["repos"].items()}))),
+            ("a GitLab's API at an address with an option on it", dict(roster=rig.roster(repos={
+                name: dict(repo, api="https://forge.example/api/v4 --insecure")
+                for name, repo in rig.default()["repos"].items()}))),
+            ("a GitLab's API that is no http address", dict(roster=rig.roster(repos={
+                name: dict(repo, api="file:///etc")
+                for name, repo in rig.default()["repos"].items()}))),
+            ("a project that is one word", dict(roster=rig.roster(repos={
+                name: dict(repo, project=name)
+                for name, repo in rig.default()["repos"].items()}))),
+            ("a project an address would read as more", dict(roster=rig.roster(repos={
+                name: dict(repo, project="group/%s?x=1" % name)
+                for name, repo in rig.default()["repos"].items()}))),
         ]
         for label, how in cases:
             with self.subTest(label):

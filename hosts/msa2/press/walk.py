@@ -6,7 +6,7 @@ A part of the press walks a row of stations, and the wall's band draws that row 
 of its own. This file is the one home of the stations of all three parts — their order and
 the words the wall says of each — and of the few functions that move a walk. A part makes
 its walk here (`stations`), moves it here as it goes (`begin`, `count`, `end`, `fail`,
-`skip`, `stop`) and writes it into its own status, from where the press's entry on the hub's
+`skip`, `wait`, `stop`) and writes it into its own status, from where the press's entry on the hub's
 feed carries it (feed.py). The hub's fixtures are made by the same functions
 (app/hub/tools/preview.py), so the page is checked against walks a part can write and no
 others. It reads nothing and writes nothing: no roster, no state folder, no clock.
@@ -35,10 +35,13 @@ this file spells none. A box is a dict with its `name`; `own_store` marks the bo
 itself runs on, whose reboot takes the services and the hub; `away` is what the reboot of any
 other box takes away, in the wall's words.
 
-WHICH LISTS ARE REAL. Part 1's is what prepare.py walks. Of part 2's, `take` is walked by
-stage.py since 2026-11-17 — one station for all it does there: reading the repos, putting
-the update onto today's `main` and building every box's system once more, counted by the
-systems built — and a run ends there, with the stations after it still waiting. The rest of
+WHICH LISTS ARE REAL. Part 1's is what prepare.py walks. Of part 2's, `take` and `gates`
+are walked by stage.py since 2026-11-17. `take` is one station for all it does there:
+reading the repos, putting the update onto today's `main` and building every box's system
+once more, counted by the systems built. `gates` is one station for the four repos' merge
+requests: the push, the opening and the wait for every gate, counted by the gates that are
+green. A `main` that moves under the gates sends the run back to `take`, and `gates` waits
+again (`wait`). A run ends there, with the stations after it still waiting. The rest of
 part 2's list and all of part 3's are the stations the design sitting's stills drew
 (2026-11-15, [[press-on-the-wall]]), here so that the band is built and checked against
 lists a part will write. Each is its part's own to change when the part is built
@@ -203,6 +206,16 @@ def skip(acts, sid):
     """The walk with this station passed without working."""
     walk, act = _moved(acts, sid)
     act["st"] = SKIP
+    for key in ("since", "took_s", "doing", "did", "failed", "k", "n"):
+        act.pop(key, None)
+    return walk
+
+
+def wait(acts, sid):
+    """The walk with this station waiting again, as it was before the run reached it: a run
+    that goes back to an earlier station leaves no later one saying it is at work, or done."""
+    walk, act = _moved(acts, sid)
+    act["st"] = WAIT
     for key in ("since", "took_s", "doing", "did", "failed", "k", "n"):
         act.pop(key, None)
     return walk

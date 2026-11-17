@@ -178,6 +178,24 @@ class Moves(unittest.TestCase):
         self.assertEqual(at(walk.skip(counting, "views"), "views"),
                          dict(at(self.acts, "views"), st="skip"))
 
+    def test_a_station_a_run_goes_back_behind_waits_again_as_it_did_before(self):
+        # Part 2 goes back to `take` when a main moves under its gates: `gates` then waits.
+        fresh = walk.stations(2, BOXES)
+        acts = walk.end(walk.begin(fresh, "take", 90), "take", 95, did="6 built")
+        acts = walk.count(walk.begin(acts, "gates", 100, doing="waiting for manamesh", n=4), "gates", 3)
+        acts = walk.wait(acts, "gates")
+        self.assertEqual(at(acts, "gates"), at(fresh, "gates"))
+        self.assertEqual(walk.point(acts), "take")
+        # …and so does one that had ended, or gone bad.
+        for moved in (walk.end(walk.begin(fresh, "gates", 100), "gates", 130, did="4 green"),
+                      walk.fail(walk.begin(fresh, "gates", 100), "gates", 130, "red: manamesh")):
+            self.assertEqual(at(walk.wait(moved, "gates"), "gates"), at(fresh, "gates"))
+        # The station it goes back to begins anew, with nothing of its first walk left.
+        again = at(walk.begin(acts, "take", 200, doing="reading the repos", n=6), "take")
+        self.assertEqual((again["st"], again["since"], again["k"], again["n"]), ("on", 200, 0, 6))
+        self.assertNotIn("did", again)
+        self.assertNotIn("took_s", again)
+
     def test_a_run_that_ended_where_it_stood_leaves_every_running_station_bad(self):
         acts = walk.stations(2, BOXES)
         acts = walk.end(walk.begin(acts, "take", 90), "take", 95)
@@ -199,6 +217,7 @@ class Moves(unittest.TestCase):
         walk.end(self.acts, "repos", 2, did="x")
         walk.fail(self.acts, "repos", 2, "y")
         walk.skip(self.acts, "repos")
+        walk.wait(self.acts, "repos")
         walk.stop(walk.begin(self.acts, "repos", 1), 2, "z")
         walk.usual(self.acts, [walk.end(walk.begin(self.acts, "repos", 1), "repos", 5)] * 3)
         self.assertEqual(self.acts, before)
@@ -208,7 +227,8 @@ class Moves(unittest.TestCase):
                      lambda: walk.count(self.acts, "pins", 1),
                      lambda: walk.end(self.acts, "pins", 1),
                      lambda: walk.fail(self.acts, "pins", 1, "why"),
-                     lambda: walk.skip(self.acts, "pins")):
+                     lambda: walk.skip(self.acts, "pins"),
+                     lambda: walk.wait(self.acts, "pins")):
             with self.assertRaisesRegex(KeyError, "no station 'pins'.*repos, moves, build-nas"):
                 move()
 

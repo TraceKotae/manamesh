@@ -1,5 +1,5 @@
 # hosts/msa2/press.nix — the rebuilt press (ADR-0102), as far as it is built: part 1, and
-# the first station of part 2.
+# the first two stations of part 2.
 # `manamesh-press-prepare.service` reads each repo's `main` with a token that cannot write,
 # decides what an update moves — every flake input once, and every pin by the old press's
 # rules, which `press-pins` (press/pins.py) runs as they are — and writes it into each repo
@@ -25,9 +25,12 @@
 # ADR-0102's amendments of 2026-11-17): started by hand, it takes a prepared update — the one
 # its instance names by the run that prepared it, or `newest` — reads the four repos' `main`
 # with the SAME tokens that cannot write, puts the update's moves onto each `main` that has
-# moved since, builds the six systems once more and stops. Nothing is pushed, and the wall's
-# menu goes on saying `not built yet` of part 2: `partUnits` below holds part 1 alone until
-# the part is whole ([[press-stage]]).
+# moved since and builds the six systems once more. Then it pushes each repo's commit to the
+# press's own branch there, opens a merge request in each of the four, waits for their gates
+# and stops — with the tokens that merge, which no other unit reads. Nothing is merged: a run
+# closes its merge requests and deletes its branches as it ends. The wall's menu goes on
+# saying `not built yet` of part 2: `partUnits` below holds part 1 alone until the part is
+# whole ([[press-stage]]).
 #
 # The old press's units are gone since 2026-11-15; update-press.nix keeps its rules' self-test and
 # the credentials parts 2 and 3 will use. What this file takes from it: the rules' own file,
@@ -52,6 +55,14 @@
 #     ([[press-stage]]): one unit, whoever starts it, and the journal says which update. It is
 #     handed the roster part 1 is handed, and nothing of its own: the same repos, tokens,
 #     boxes, state folder and build lock.
+#   * A repo's GitLab is read off its address, here, once (`gitlabOf`): the roster the
+#     program is handed names the API to ask and the project there for every repo, and the
+#     file of the token that merges. The estate has two GitLabs, and the program spells
+#     neither. Part 1 is handed the same roster and reads none of that.
+#   * The roster msa2 renders is loaded HERE, at the build, by the program's own loader
+#     (`press-roster-loads`, below). The suites walk rosters of their own, so a key this file
+#     writes and the loader does not know would pass every one of them and stop the next
+#     morning's run of part 1 at its first line.
 #   * The schedule is ONE line (press/roster.nix, `schedule.prepare`; Daniel, 2026-11-15: the
 #     cadence is not fixed and is easily changed). The timer runs on it and the reporter is
 #     handed the same line, from which it asks systemd when a run was due — so the row's
@@ -150,8 +161,33 @@ let
   runCeilingS = 6 * 60 * 60;
   buildWaitS = 2 * 60 * 60;
 
+  # PART 2'S WAIT FOR ITS GATES (press/stage.py, THE GATES). The old press's three numbers,
+  # each with the reason it had there (update-press/update-press.py, `GATE_POLL_S`):
+  #   * Every twenty seconds a run reads each gate, and each `main`.
+  #   * Thirty minutes with nothing running and nothing changing in any of a run's gates end
+  #     it by name: no job waits that long for a free slot on a runner that is there.
+  #   * Three hours from a run's first push end it by name whatever its gates do — the
+  #     backstop for a hang. A job that runs is bounded by its gate's own `timeout:`; the
+  #     slowest gate on record is manamesh's at 88 minutes (pipeline 4238, 2026-10-31).
+  # A run waits for msa2's build lock first and for its gates after, and its unit must
+  # outlast both: the assertion below holds the three together, with an hour left for the
+  # builds of the first round.
+  gatesPollS = 20;
+  gatesQuietS = 30 * 60;
+  gatesCeilingS = 3 * 60 * 60;
+
+  # A repo's GitLab, read off its address: `https://<host>/<group>/<project>.git` is asked
+  # at `https://<host>/api/v4` about the project `<group>/<project>`. null for an address of
+  # another shape, which the assertion below refuses.
+  gitlabOf = url:
+    let m = builtins.match "(https://[^/]+)/(.+)\\.git" url;
+    in if m == null then null else {
+      api = "${builtins.elemAt m 0}/api/v4";
+      project = builtins.elemAt m 1;
+    };
+
   rosterFile = pkgs.writeText "press-roster.json" (builtins.toJSON {
-    schema = "press-roster/v5";
+    schema = "press-roster/v6";
     state_dir = stateDir;
     # A prepared update is kept seven days (Daniel, 2026-11-14; ADR-0102's amendment).
     keep_days = 7;
@@ -173,12 +209,23 @@ let
       inherit (roster.pins) same;
     };
     inherit upstream;
+    # Part 2's wait for its gates: the roster's branch and rounds, and the three numbers
+    # above (`gatesPollS`).
+    gates = {
+      inherit (roster.gates) branch rounds;
+      poll_s = gatesPollS;
+      quiet_s = gatesQuietS;
+      ceiling_s = gatesCeilingS;
+    };
     repos = lib.mapAttrs
       (_: r: {
         inherit (r) url;
         branch = r.branch or "main";
         token_user_file = secretPath "${r.token}_user";
         token_file = secretPath r.token;
+        # For part 2: the repo's GitLab, and the token that merges there.
+        inherit (gitlabOf r.url) api project;
+        merge_token_file = secretPath r.merge_token;
       })
       roster.repos;
     boxes = map
@@ -258,8 +305,9 @@ let
   # the press's lock, the status's one reader and the entry, and the reporter imports part 1's
   # for `alive` — so no two of them can come to read the status differently. Part 1's also
   # imports the walk's, the stations it goes through; part 2's imports all three — what the
-  # two parts do alike is written once, in part 1's (press/stage.py's header says what); the
-  # feed's imports nothing of the
+  # two parts do alike is written once, in part 1's (press/stage.py's header says what) —
+  # and gitlab.py, what the press says to a GitLab, which imports nothing of the folder and
+  # whose suite is part 2's; the feed's imports nothing of the
   # folder, and is handed out as a file by itself (flake.nix, update-control's suite). Each suite runs
   # on its own program's PATH, as its unit has it (the feed's program starts nothing, and runs
   # on part 1's); the schedule is parsed by systemd here, so a line systemd would refuse fails
@@ -277,12 +325,13 @@ let
       cp ${./press/walk.py} $out/lib/press/walk.py
       cp ${./press/prepare.py} $out/lib/press/prepare.py
       cp ${./press/stage.py} $out/lib/press/stage.py
+      cp ${./press/gitlab.py} $out/lib/press/gitlab.py
       cp ${./press/report.py} $out/lib/press/report.py
       cp ${./press/pins.py} $out/lib/press/pins.py
       cp ${./press/image-paths.nix} $out/lib/press/image-paths.nix
       cp ${./update-press/update-press.py} $out/lib/press/update-press.py
       cp $out/lib/press/feed.py $out/lib/press/walk.py $out/lib/press/prepare.py \
-        $out/lib/press/stage.py $out/lib/press/report.py $out/lib/press/pins.py \
+        $out/lib/press/stage.py $out/lib/press/gitlab.py $out/lib/press/report.py $out/lib/press/pins.py \
         $out/lib/press/image-paths.nix $out/lib/press/update-press.py suite/
       cp ${./press/test_feed.py} suite/test_feed.py
       cp ${./press/test_walk.py} suite/test_walk.py
@@ -320,6 +369,20 @@ let
         --set RUNNER_KEYRING ${runnerKeyring} \
         --prefix PATH : ${lib.makeBinPath pinsTools}
     '';
+
+  # The roster this box renders, loaded by the program's own loader where the system is
+  # built (the header says why here). It reads the one file both units are started with and
+  # opens nothing the file names: a path of a secret is held to being a path, and no more.
+  press-roster-loads = pkgs.runCommand "press-roster-loads" { } ''
+    env -i HOME="$TMPDIR" PYTHONDONTWRITEBYTECODE=1 ${pkgs.python3}/bin/python3 -c '
+    import sys
+    sys.path.insert(0, sys.argv[1])
+    import prepare
+    roster = prepare.load_roster(sys.argv[2])
+    print("the roster loads: %d repos, %d boxes" % (len(roster["repos"]), len(roster["boxes"])))
+    ' ${press-prepare}/lib/press ${rosterFile}
+    touch $out
+  '';
 in
 {
   options.manamesh.press.enable = lib.mkEnableOption ''
@@ -329,9 +392,9 @@ in
     pushed nowhere, builds every box's system from those commits,
     reads and fetches what each other box would fetch itself and keeps each run under
     /var/lib/manamesh-press — the reporter of its Gatus row, and the press's entry on the hub's
-    feed; and part 2's first station, started by hand, which takes a prepared update, puts its
-    moves onto each repo's main as it stands and builds the six systems once more, with
-    nothing pushed
+    feed; and part 2's first two stations, started by hand, which take a prepared update, put
+    its moves onto each repo's main as it stands, build the six systems once more, open a
+    merge request in each of the four repos and read their gates, with nothing merged
   '';
 
   # The press's entry on the hub's feed (press/feed.py), by its path: hoststats, which relays
@@ -429,6 +492,23 @@ in
         '';
       }
       {
+        assertion = lib.all (r: gitlabOf r.url != null) (lib.attrValues roster.repos);
+        message = ''
+          hosts/msa2/press/roster.nix: a repo's address is not `https://<host>/<group>/<project>.git`.
+          Part 2 reads the repo's GitLab off it — the API it asks and the project there — and
+          has no other way to know either.
+        '';
+      }
+      {
+        assertion = buildWaitS + gatesCeilingS + 60 * 60 <= runCeilingS;
+        message = ''
+          hosts/msa2/press.nix: a run of part 2 waits ${toString buildWaitS} s for msa2's build lock and then
+          ${toString gatesCeilingS} s for its gates, and its unit ends it after ${toString runCeilingS} s. The first two and an
+          hour for the builds must fit into the third: a run its unit ends is a failed unit,
+          which pages, where a wait that ran out ends the run by name and pages nobody.
+        '';
+      }
+      {
         # The pins' program runs the old press's rules as they are. Their self-test runs
         # where that module is enabled (update-press.nix, `system.checks`): without it a rule
         # an edit broke would reach a run with no build having tried it.
@@ -492,6 +572,10 @@ in
     sops.secrets.press_merge_token_wallbee.sopsFile = ../../secrets/hosts/msa2-press-merge-wallbee.yaml;
     sops.secrets.press_merge_token_forgebee.sopsFile = ../../secrets/hosts/msa2-press-merge-forgebee.yaml;
 
+    # A dependency of the build and no part of the built system (update-press.nix's rule
+    # for its self-test): the roster this box renders loads.
+    system.checks = [ press-roster-loads ];
+
     # On root's PATH for a drill, which is this program with a doctored roster — and `jq`,
     # which that drill and every read of a record in press/README.md are written with, and
     # which msa2 did not have (read 2026-11-15: `jq: command not found`).
@@ -534,15 +618,16 @@ in
       };
     };
 
-    # Part 2, as far as it is built: its first station (press/stage.py). A template, whose
-    # instance names the update — the run that prepared it, or `newest` (the header says why
-    # a template). No timer and no button start it: `partUnits` above holds part 1 alone, so
-    # the wall's menu says `not built yet`, and a run is a hand's
-    # (`systemctl start manamesh-press-stage@newest`). It is part 1's unit in every setting
-    # that bounds a build on this box, taken by reference: the same caps, the same ceiling
-    # and the same one build lock, under which the two parts and the cache builder take turns.
+    # Part 2, as far as it is built: its first two stations (press/stage.py). A template,
+    # whose instance names the update — the run that prepared it, or `newest` (the header
+    # says why a template). No timer and no button start it: `partUnits` above holds part 1
+    # alone, so the wall's menu says `not built yet`, and a run is a hand's
+    # (`systemctl start manamesh-press-stage@newest`) — which opens four merge requests on the
+    # real repos and closes them again. It is part 1's unit in every setting that bounds a
+    # build on this box, taken by reference: the same caps, the same ceiling and the same one
+    # build lock, under which the two parts and the cache builder take turns.
     systemd.services."manamesh-press-stage@" = {
-      description = "The press's part 2, as far as it is built: take the prepared update %i, put its moves onto each repo's main as it stands and build every box's system from it — nothing is pushed (ADR-0102)";
+      description = "The press's part 2, as far as it is built: take the prepared update %i, put its moves onto each repo's main as it stands, build every box's system from it, open a merge request in every repo and read their gates — nothing is merged (ADR-0102)";
       # A landing that changes this unit must not end a run that is building (part 1's rule).
       restartIfChanged = false;
       after = [ "network-online.target" ];
@@ -553,6 +638,11 @@ in
         ExecStart = "${press-prepare}/bin/press-stage --roster ${rosterFile} --update %i";
         StateDirectory = stateName;
         TimeoutStartSec = "${toString runCeilingS}s";
+        # A run that is stopped tidies the repos behind it before it ends — a pipeline
+        # cancelled, a merge request closed and a branch deleted in each of the four, six
+        # seconds a call at most (press/stage.py, `LEAVE_TIMEOUT_S`) — after its build has
+        # had ten to end. systemd's ninety would cut the last repo short.
+        TimeoutStopSec = "120s";
         inherit (config.systemd.services.manamesh-press-prepare.serviceConfig)
           CPUWeight IOSchedulingClass MemoryHigh MemoryMax ExecStopPost;
       };

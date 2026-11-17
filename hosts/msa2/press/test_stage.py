@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The suite of press-stage (stage.py, beside this file): part 2's first station, `take`,
-with every ending it has fired once. It runs where msa2's system is built
+"""The suite of press-stage (stage.py, beside this file): part 2's first two stations, `take`
+and `gates`, with every ending they have fired once. It runs where msa2's system is built
 (hosts/msa2/press.nix), on the unit's own PATH, so a broken ending fails the gate and the
 box's converge — never the first run that meets it. By hand:
 `python3 hosts/msa2/press/test_stage.py`, with git on PATH.
@@ -12,33 +12,48 @@ commit exactly as part 1 leaves them. Then `main` moves, or does not, by real co
 the repos' homes, and part 2 is started. What no stand-in can show — a real lock under a
 real `nix build`, a real box's system path — is proven on msa2 and recorded in the folder's
 README.
+
+The gates are read off a stand-in for a GitLab's API (`FakeGitlab`), on this process's
+loopback. The program's own `git push` goes to the repos' homes, which are folders here,
+and the stand-in reads the press's branch out of them — so a merge request there is at the
+commit that was really pushed, and a branch it is told to delete is really gone. What a
+gate says, and when, is each test's script. What it cannot show — that a real GitLab opens
+a merge request for an empty commit, makes a pipeline for it, and takes these calls from a
+project's own token — is proven on the forge's drill project (the README).
 """
 import contextlib
 import datetime
 import fcntl
+import http.server
 import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import feed  # noqa: E402
+import gitlab  # noqa: E402 — the press's calls of a GitLab, and a gate's verdict
 import test_prepare as part1  # noqa: E402 — its rig, and its stand-ins
 
 STAGE = os.path.join(HERE, "stage.py")
 MARKER = part1.MARKER
 NEW_NIXPKGS = part1.NEW_NIXPKGS
 OLD_NIXPKGS = part1.HELD[part1.NIXPKGS]
-STOPS_HERE = ("the update is taken and built on today's main, and nothing was pushed — the run "
-              "stops after `take`: the gates, the merge and the boxes' stage are not built yet")
+STOPS_HERE = ("the update is taken, pushed and gated — every gate is green on a main that stood "
+              "— and nothing was merged: the run stops after `gates`, its merge requests closed; "
+              "the merge and the boxes' stage are not built yet")
+BRANCH = part1.GATES["branch"]
 
 # A file a pin lives in: twenty lines, the pin in the middle, so that a landing can change a
 # line of the same file that is not the pin's and not beside it.
@@ -67,15 +82,196 @@ def load_stage():
     spec.loader.exec_module(mod)
     return mod
 
+class FakeGitlab:
+    """A stand-in for a GitLab's API (the header): merge requests and pipelines for the rig's
+    repos, each under a project and behind that project's token.
+        script[project]   what every NEW pipeline of the project goes through, one step per
+                          read of its merge request, the last one for good: a status, or
+                          {"status": …, "jobs": [...]}. `["success"]` when a test says nothing
+        hooks             functions (method, project, rest, body) → None, or (status, what to
+                          answer) in place of the stand-in's own answer: a test's faults
+        calls             every call it took: (method, project, rest)
+    A pipeline is made when a merge request is first read at a commit, as GitLab makes one
+    for a merge request's new head, and the one it replaces is cancelled."""
+
+    def __init__(self, homes, tokens, env):
+        self.homes, self.tokens, self.env = homes, tokens, env
+        self.script, self.hooks, self.calls = {}, [], []
+        self.requests = {project: [] for project in homes}
+        self.pipelines = {}
+        self.lock = threading.RLock()
+        fake = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                pass
+
+            def _serve(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                raw = self.rfile.read(length) if length else b""
+                body = json.loads(raw) if raw else None
+                with fake.lock:
+                    status, answer = fake.answer(self.command, self.path,
+                                                 self.headers.get("PRIVATE-TOKEN"), body)
+                data = (b"" if answer is None
+                        else answer.encode() if isinstance(answer, str) else json.dumps(answer).encode())
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            do_GET = do_POST = do_PUT = do_DELETE = _serve
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = "http://127.0.0.1:%d/api/v4" % self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def head(self, project, branch):
+        p = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "refs/heads/" + branch],
+                           cwd=self.homes[project], env=self.env, capture_output=True, text=True)
+        return p.stdout.strip() or None
+
+    def step(self, pipe):
+        step = pipe["script"][min(pipe["reads"], len(pipe["script"]) - 1)]
+        return step if isinstance(step, dict) else {"status": step}
+
+    def view(self, project, mr, read=True):
+        """A merge request as GitLab answers it: at its branch's head, with that head's pipeline."""
+        seen = dict(mr, sha=self.head(project, mr["source_branch"]), head_pipeline=None)
+        if mr["state"] != "opened" or seen["sha"] is None:
+            return seen
+        mine = [pipe for pipe in self.pipelines.values()
+                if (pipe["project"], pipe["iid"]) == (project, mr["iid"])]
+        pipe = next((pipe for pipe in mine if pipe["sha"] == seen["sha"]), None)
+        if pipe is None:
+            for old in mine:
+                if self.step(old)["status"] not in gitlab.ENDED:
+                    old["script"], old["reads"] = ["canceled"], 0
+            pipe = {"id": 100 + len(self.pipelines), "project": project, "iid": mr["iid"],
+                    "sha": seen["sha"], "reads": 0,
+                    "script": list(self.script.get(project, ["success"]))}
+            self.pipelines[pipe["id"]] = pipe
+        elif read:
+            pipe["reads"] += 1
+        seen["head_pipeline"] = {"id": pipe["id"], "sha": pipe["sha"],
+                                 "status": self.step(pipe)["status"],
+                                 "web_url": "http://gitlab.example/%s/-/pipelines/%d" % (project, pipe["id"])}
+        return seen
+
+    def answer(self, method, path, token, body):
+        found = re.match(r"^/api/v4/projects/([^/]+)(/.*)?$", path)
+        if not found:
+            return 404, {"message": "404 Not Found"}
+        project, rest = urllib.parse.unquote(found.group(1)), found.group(2) or ""
+        self.calls.append((method, project, rest))
+        for hook in list(self.hooks):
+            said = hook(method, project, rest, body)
+            if said is not None:
+                return said
+        if project not in self.homes or token != self.tokens[project]:
+            # GitLab answers a project a token may not see as one that is not there.
+            return (401, {"message": "401 Unauthorized"}) if project in self.homes \
+                else (404, {"message": "404 Project Not Found"})
+        route, _, query = rest.partition("?")
+        asked = dict(urllib.parse.parse_qsl(query))
+        mrs = self.requests[project]
+        if route == "/merge_requests" and method == "GET":
+            return 200, [self.view(project, mr, read=False) for mr in mrs
+                         if mr["state"] == asked.get("state", mr["state"])
+                         and mr["source_branch"] == asked.get("source_branch", mr["source_branch"])
+                         and mr["target_branch"] == asked.get("target_branch", mr["target_branch"])]
+        if route == "/merge_requests" and method == "POST":
+            if any(mr["state"] == "opened" and mr["source_branch"] == body["source_branch"]
+                   for mr in mrs):
+                return 409, {"message": ["Another open merge request already exists for this "
+                                         "source branch: !%d" % mrs[-1]["iid"]]}
+            if self.head(project, body["source_branch"]) is None:
+                return 400, {"message": {"source_branch": ["is invalid"]}}
+            mr = dict(body, iid=len(mrs) + 1, state="opened",
+                      web_url="http://gitlab.example/%s/-/merge_requests/%d" % (project, len(mrs) + 1))
+            mrs.append(mr)
+            return 201, self.view(project, mr, read=False)
+        found = re.match(r"^/merge_requests/(\d+)$", route)
+        if found:
+            mr = next((mr for mr in mrs if mr["iid"] == int(found.group(1))), None)
+            if mr is None:
+                return 404, {"message": "404 Not found"}
+            if method == "PUT":
+                if (body or {}).get("state_event") == "close":
+                    mr["state"] = "closed"
+                return 200, self.view(project, mr, read=False)
+            return 200, self.view(project, mr)
+        found = re.match(r"^/repository/branches/(.+)$", route)
+        if found and method == "DELETE":
+            branch = urllib.parse.unquote(found.group(1))
+            if self.head(project, branch) is None:
+                return 404, {"message": "404 Branch Not Found"}
+            subprocess.run(["git", "branch", "--quiet", "-D", branch], cwd=self.homes[project],
+                           env=self.env, check=True, capture_output=True)
+            return 204, None
+        found = re.match(r"^/pipelines/(\d+)/(jobs|cancel)$", route)
+        if found and int(found.group(1)) in self.pipelines:
+            pipe = self.pipelines[int(found.group(1))]
+            if found.group(2) == "cancel":
+                if self.step(pipe)["status"] not in gitlab.ENDED:
+                    pipe["script"], pipe["reads"] = ["canceled"], 0
+                return 200, {"id": pipe["id"], "status": self.step(pipe)["status"]}
+            step = self.step(pipe)
+            return 200, step.get("jobs", [{"id": pipe["id"] * 10, "name": "flake-check",
+                                           "status": step["status"], "allow_failure": False}])
+        return 404, {"message": "404 Not Found"}
+
+    # -- what a test asks of it ------------------------------------------------------------
+
+    def open(self, project):
+        return [mr for mr in self.requests[project] if mr["state"] == "opened"]
+
+    def asked(self, method, project=None, rest=None):
+        """The calls it took of one kind, as their paths under the project."""
+        return [r for m, p, r in self.calls if m == method and project in (None, p)
+                and (rest is None or re.search(rest, r))]
+
+    def status_of(self, pipeline):
+        return self.step(self.pipelines[pipeline])["status"]
+
 
 class Rig(part1.Rig):
     """Part 1's rig — two repos, three boxes — with a pin's file and a lock of many lines on
-    both repos' `main`, and what part 2 adds: its own starts, runs and reads."""
+    both repos' `main`, and what part 2 adds: its own starts, runs and reads, and a GitLab
+    for the two repos, each with a token of its own that merges."""
 
     def __init__(self, tmp):
         super().__init__(tmp)
         for name in ("one", "two"):
             self.land(name, {"pins/sidecar.nix": pin_file(), "flake.lock": lock_text()}, "a pin")
+            with open(os.path.join(tmp, "merge-" + name), "w") as f:
+                f.write("the-token-that-merges-in-%s\n" % name)
+        self.gitlab = FakeGitlab({"group/" + name: self.url(name) for name in ("one", "two")},
+                                 {"group/" + name: "the-token-that-merges-in-%s" % name
+                                  for name in ("one", "two")}, self.env)
+
+    def default(self):
+        roster = super().default()
+        for name, repo in roster["repos"].items():
+            repo.update(api=self.gitlab.url, merge_token_file=os.path.join(self.tmp, "merge-" + name))
+        return roster
+
+    def gates(self, **change):
+        """A roster's `gates` with some of it changed: a test's own bounds."""
+        return dict(part1.GATES, **change)
+
+    def heads(self, name):
+        """The branches a repo's home holds."""
+        return self.git("for-each-ref", "--format=%(refname:short)", "refs/heads/",
+                        cwd=self.url(name)).split()
+
+    def station(self, which, run_id=None):
+        return {act["id"]: act for act in self.record2(run_id)["walk"]}[which]
 
     def land(self, name, files, text="a landing"):
         """A landing on a repo's `main`, at its home: these files, as one commit."""
@@ -153,6 +349,7 @@ class Suite(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="press-stage-")
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.rig = Rig(self.tmp)
+        self.addCleanup(self.rig.gitlab.close)
 
     def not_taken(self, p, *words):
         """A run that ended by itself with the update not taken: clean, and by name."""
@@ -173,9 +370,11 @@ class Suite(unittest.TestCase):
         p = rig.stage()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         rec = rig.record2()
-        self.assertEqual(rec["schema"], "press-stage/v1")
-        # The station made what the next one takes, and the run stops there: never `staged`.
-        self.assertEqual((rec["outcome"], rec["taken"], rec["why"]), ("not staged", True, [STOPS_HERE]))
+        self.assertEqual(rec["schema"], "press-stage/v2")
+        # Each station made what the next one takes, and the run stops there: never `staged`.
+        self.assertEqual((rec["outcome"], rec["taken"], rec["gated"], rec["why"]),
+                         ("not staged", True, True, [STOPS_HERE]))
+        self.assertEqual((rec["rounds"], rec["turned"]), (1, []))
         self.assertEqual(rec["update"], {"run": was["id"], "asked": "newest", "prepared": was["ended"],
                                          "moves": 2, "held": 0})
         self.assertEqual(rec["build_lock"], {"waited_s": 0, "held_by": None, "had": True})
@@ -207,20 +406,21 @@ class Suite(unittest.TestCase):
         self.assertEqual([call[:2] for call in rig.calls_of()[mark:]], [["nix", "build"]] * 3)
         for call in rig.calls_of()[mark:]:
             self.assertIn("--no-update-lock-file", call)
-        # The walk: `take` is done and says what it did; the stations that are not built wait.
+        # The walk: `take` and `gates` are done and say what they did; the stations that are
+        # not built wait.
         self.assertEqual([(act["id"], act["st"]) for act in rec["walk"]],
-                         [("take", "done"), ("gates", "wait"), ("merge", "wait"),
+                         [("take", "done"), ("gates", "done"), ("merge", "wait"),
                           ("stage-a", "wait"), ("stage-b", "wait"), ("stage-c", "wait")])
         take = rig.take()
         self.assertEqual((take["k"], take["n"], take["did"]),
                          (3, 3, "3 built"))
         self.assertNotIn("doing", take)
         # The run's sentence: which update and, at its end, how it ended.
-        self.assertEqual(rec["detail"], "the update of run %s: 2 moves — taken: every main stood "
-                                        "where it was prepared" % was["id"])
+        self.assertEqual(rec["detail"], "the update of run %s: 2 moves — gated: 2 gates green"
+                         % was["id"])
         self.assertIn("run %s: started — taking the update of run %s: 2 moves, prepared at %s, kept in"
                       % (rec["id"], was["id"], was["ended"]), p.stdout)
-        self.assertIn("run %s: not staged, the update taken" % rec["id"], p.stdout)
+        self.assertIn("run %s: not staged, the update taken and gated — " % rec["id"], p.stdout)
         self.assertIn("[press-stage] one: part 1's own commit", p.stdout)
         self.assertNotIn("[press-prepare]", p.stdout)
         # Part 2's status, in part 1's shape, with the update the run carries and its walk.
@@ -231,7 +431,7 @@ class Suite(unittest.TestCase):
         self.assertEqual((status["schema"], status["newest"], status["finished"]),
                          ("press-status/v1", this, this))
         self.assertEqual((status["staged"], status["prepared"], status["process"]), (None, None, None))
-        self.assertEqual(status["walk"], {"run": rec["id"], "point": "take", "acts": rec["walk"],
+        self.assertEqual(status["walk"], {"run": rec["id"], "point": "gates", "acts": rec["walk"],
                                           "detail": rec["detail"]})
         # The entry on the hub's feed: this run, as one that did not make its part's product;
         # part 1 would start again, and the menu is still told that part 2 is not built.
@@ -239,7 +439,7 @@ class Suite(unittest.TestCase):
         self.assertEqual((entry["run"]["part"], entry["run"]["id"], entry["run"]["outcome"],
                           entry["run"]["ok"]), (2, rec["id"], "not staged", False))
         self.assertEqual(entry["run"]["update"], this["update"])
-        self.assertEqual((entry["run"]["point"], entry["run"]["detail"]), ("take", rec["detail"]))
+        self.assertEqual((entry["run"]["point"], entry["run"]["detail"]), ("gates", rec["detail"]))
         self.assertEqual([(part["live"], part["why"]) for part in entry["parts"][:2]],
                          [(True, None), (False, "not built yet")])
         self.assertEqual(entry["parts"][1]["last"], {"at": rec["ended"], "outcome": "not staged"})
@@ -263,7 +463,7 @@ class Suite(unittest.TestCase):
         self.assertEqual(rec["repos"]["one"]["commit"], older["repos"]["one"]["commit"])
         self.assertNotEqual(rec["repos"]["one"]["commit"], newer["repos"]["one"]["commit"])
         self.assertEqual(rec["taken"], True)
-        self.assertTrue(rec["detail"].startswith("the update of run %s: 0 moves — taken" % older["id"]))
+        self.assertTrue(rec["detail"].startswith("the update of run %s: 0 moves — gated" % older["id"]))
 
     # -- main has moved --------------------------------------------------------------------
 
@@ -285,7 +485,8 @@ class Suite(unittest.TestCase):
         p = rig.stage()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         rec = rig.record2()
-        self.assertEqual((rec["outcome"], rec["taken"], rec["why"]), ("not staged", True, [STOPS_HERE]))
+        self.assertEqual((rec["outcome"], rec["taken"], rec["gated"], rec["why"]),
+                         ("not staged", True, True, [STOPS_HERE]))
         one, two = rec["repos"]["one"], rec["repos"]["two"]
         self.assertEqual((one["base"], one["moved"], one["again"]), (tip, True, "made"))
         self.assertEqual((two["moved"], two["again"], two["commit"]),
@@ -321,10 +522,10 @@ class Suite(unittest.TestCase):
             self.assertNotEqual(rec["boxes"][box]["system"], was["boxes"][box]["system"])
         self.assertEqual((rec["boxes"]["c"]["state"], rec["boxes"]["c"]["same"]), ("built", True))
         self.assertEqual(rig.take()["did"], "3 built")
-        self.assertEqual(rec["detail"], "the update of run %s: 2 moves — taken: made again on "
-                                        "today's main in one" % was["id"])
+        self.assertEqual(rec["detail"], "the update of run %s: 2 moves — gated: 2 gates green, made "
+                                        "again on today's main in one" % was["id"])
         self.assertIn("one: the same moves on today's main — its commit is %s" % commit[:12], p.stdout)
-        # Nothing was decided again, and nothing reached the repos' homes.
+        # Nothing was decided again, and nothing of the run is left at the repos' homes.
         self.assertEqual([call[:2] for call in rig.calls_of()[mark:]], [["nix", "build"]] * 3)
         self.assertEqual(rig.git("rev-parse", "HEAD", cwd=rig.url("one")), tip)
         self.assertEqual(rig.git("for-each-ref", "--format=%(refname)", cwd=rig.url("one")),
@@ -663,6 +864,656 @@ class Suite(unittest.TestCase):
         self.assertNotEqual(a["system"], a["prepared_system"])
         self.assertIn(a["system"], a["reason"])
         self.assertEqual([rec["boxes"][box]["state"] for box in ("b", "c")], ["built", "built"])
+
+    # -- the gates: pushed, opened, read ---------------------------------------------------------
+
+    def not_gated(self, p, *words):
+        """A run that ended by itself with the update taken and not gated: clean, and by name."""
+        self.assertEqual(p.returncode, 0)
+        rec = self.rig.record2()
+        self.assertEqual((rec["outcome"], rec["taken"], rec["gated"]), ("not staged", True, False))
+        for word in words:
+            self.assertIn(word, " | ".join(rec["why"]))
+        self.assertEqual(self.rig.station("gates")["st"], "bad")
+        # The run's sentence says it too — and, between the two, where the commit was made again.
+        self.assertRegex(rec["detail"], r" — taken(, made again on today's main in [a-z, ]+)?, "
+                                        r"not gated: " + re.escape(" · ".join(rec["why"])) + "$")
+        return rec
+
+    def nothing_left(self):
+        """Nothing of the press is open at the repos' homes, and no `main` has moved."""
+        rig = self.rig
+        for name in ("one", "two"):
+            self.assertEqual(rig.heads(name), ["main"])
+            self.assertEqual(rig.gitlab.open("group/" + name), [])
+            self.assertEqual(rig.git("rev-parse", "main", cwd=rig.url(name)), rig.tips[name])
+
+    def at_gates(self, doing="waiting for"):
+        """Whether the run in flight stands at its gates and says so."""
+        try:
+            return self.rig.station("gates").get("doing", "").startswith(doing)
+        except (IndexError, KeyError, OSError, ValueError):
+            return False
+
+    def test_every_repos_commit_is_pushed_a_merge_request_opened_and_its_gate_read(self):
+        rig = self.rig
+        was = rig.prepared()
+        rig.land("two", {"docs/notes.md": "a note\n"})
+        p = rig.stage()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record2()
+        self.assertEqual((rec["taken"], rec["gated"], rec["rounds"], rec["turned"]), (True, True, 1, []))
+        for at, name in enumerate(("one", "two")):
+            repo, project = rec["repos"][name], "group/" + name
+            # What was pushed is the commit `take` took: part 1's own, or the one made again.
+            self.assertEqual(repo["pushed"], repo["commit"])
+            self.assertIsInstance(repo["pushed_at"], int)
+            (mr,) = rig.gitlab.requests[project]
+            self.assertEqual(repo["request"], {"iid": 1, "url": mr["web_url"]})
+            # One merge request into `main`, titled as the commit is, unsquashed — a squash is
+            # another commit than msa2 built from — and its branch to go with its merge.
+            self.assertEqual((mr["source_branch"], mr["target_branch"], mr["squash"],
+                              mr["remove_source_branch"]), (BRANCH, "main", False, True))
+            self.assertEqual(mr["title"], rig.in_mirror(name, "log", "-1", "--format=%s", repo["commit"]))
+            self.assertIn("in its run %s on msa2, for the update that run %s prepared: 2 moves."
+                          % (rec["id"], was["id"]), mr["description"])
+            self.assertIn("never a hand's", mr["description"])
+            pipe = 100 + at
+            self.assertEqual(repo["pipeline"], {"id": pipe, "status": "success", "url":
+                                                "http://gitlab.example/%s/-/pipelines/%d" % (project, pipe)})
+            self.assertEqual((repo["gate"], repo["gate_reason"], repo["swept"]),
+                             ("green", "pipeline %d passed" % pipe, None))
+            self.assertIsInstance(repo["gate_s"], int)
+            # The run closed what it opened and deleted its branch: between runs nothing of
+            # the press is open on a repo.
+            self.assertEqual((mr["state"], repo["tidied"], repo["tidied_reason"]), ("closed", True, None))
+            self.assertEqual(rig.gitlab.calls.count(("POST", project, "/merge_requests")), 1)
+            self.assertIn("%s: pushed %s to %s and opened !1 — %s"
+                          % (name, repo["commit"][:12], BRANCH, mr["web_url"]), p.stdout)
+            self.assertIn("%s: its gate is green — pipeline %d passed" % (name, pipe), p.stdout)
+            self.assertIn("%s: closed !1 and deleted %s" % (name, BRANCH), p.stdout)
+        self.assertEqual(rec["repos"]["two"]["again"], "made")
+        self.nothing_left()
+        # No pipeline was cancelled: every gate had ended.
+        self.assertEqual(rig.gitlab.asked("POST", rest="/cancel$"), [])
+        gates = rig.station("gates")
+        self.assertEqual((gates["st"], gates["k"], gates["n"], gates["did"]), ("done", 2, 2, "2 green"))
+        self.assertNotIn("doing", gates)
+        # Neither token reached a command line, the environment or what the program said.
+        self.assertNotIn("the-token-that-merges", p.stdout + p.stderr)
+
+    def test_an_update_that_moves_nothing_opens_a_merge_request_for_its_empty_commit(self):
+        rig = self.rig
+        rig.prepared(moving=False)
+        p = rig.stage()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record2()
+        self.assertEqual((rec["gated"], rec["repos"]["one"]["changed"]), (True, []))
+        (mr,) = rig.gitlab.requests["group/one"]
+        self.assertEqual(mr["title"], "press: nothing moved in this repo")
+        self.assertEqual(rec["detail"], "the update of run %s: 0 moves — gated: 2 gates green"
+                         % rec["update"]["run"])
+        self.nothing_left()
+
+    def test_a_verdict_counts_for_the_commit_that_was_pushed_and_for_no_other(self):
+        sha, old = "a" * 40, "b" * 40
+
+        def mr(pipe_sha=sha, status="running", head=sha, state="opened"):
+            return {"state": state, "sha": head,
+                    "head_pipeline": None if pipe_sha is None else
+                    {"id": 7, "sha": pipe_sha, "status": status}}
+        job = {"id": 1, "name": "flake-check", "status": "running"}
+        failed = {"id": 2, "name": "tasks-lint", "status": "failed"}
+        cases = [
+            ("green", "pipeline 7 passed", mr(status="success"), None),
+            ("red", "pipeline 7 failed — tasks-lint", mr(status="failed"), [job, failed]),
+            ("red", "pipeline 7 canceled", mr(status="canceled"), []),
+            ("red", "pipeline 7 skipped", mr(status="skipped"), None),
+            # A job that failed is the verdict while the others still run…
+            ("red", "tasks-lint failed in pipeline 7, which still runs", mr(), [job, failed]),
+            # …unless it may fail, or the runner lost it: GitLab runs that one again.
+            ("wait", "pipeline 7 is running", mr(), [job, dict(failed, allow_failure=True)]),
+            ("wait", "pipeline 7 is running",
+             mr(), [job, dict(failed, failure_reason="runner_system_failure")]),
+            ("wait", "pipeline 7 is pending", mr(status="pending"), None),
+            ("wait", "pipeline 7 is manual", mr(status="manual"), None),
+            # The old head's pipeline, still shown right after a push: never this commit's.
+            ("wait", "no pipeline for the pushed commit yet", mr(pipe_sha=old, status="failed"), None),
+            ("wait", "no pipeline for the pushed commit yet", mr(head=old, status="success"), None),
+            ("wait", "no pipeline for the pushed commit yet", mr(pipe_sha=None), None),
+            ("gone", "its merge request is merged, not open", mr(status="success", state="merged"), None),
+            ("gone", "its merge request is closed, not open", mr(state="closed"), None),
+        ]
+        for want, words, seen, jobs in cases:
+            with self.subTest(words=words, seen=seen):
+                self.assertEqual(gitlab.verdict(seen, jobs, sha), (want, words))
+        # Whether anything moved between two reads, and whether a job is at work.
+        self.assertEqual(gitlab.trace(mr(), [job, failed], sha),
+                         ((7, "running", ((1, "running"), (2, "failed"))), True))
+        self.assertEqual(gitlab.trace(mr(status="pending"), [dict(job, status="pending")], sha),
+                         ((7, "pending", ((1, "pending"),)), False))
+        self.assertEqual(gitlab.trace(mr(pipe_sha=old), None, sha), ((None, None, ()), False))
+        # What a GitLab said is one line, whatever it sent.
+        self.assertEqual(gitlab.one_line('{"message": "401 Unauthorized"}'), "401 Unauthorized")
+        self.assertEqual(gitlab.one_line('{"message": {"title": ["is too long"]}}'),
+                         '{"title": ["is too long"]}')
+        page = "<html>\n <body>\n  502 Bad Gateway\n" + "x" * 900
+        self.assertEqual(len(gitlab.one_line(page)), 300)
+        self.assertNotIn("\n", gitlab.one_line(page))
+        # …an error that is no text among it: a refused connection once crashed a run here.
+        self.assertEqual(gitlab.one_line(ConnectionRefusedError(111, "Connection refused")),
+                         "[Errno 111] Connection refused")
+
+    def test_a_red_gate_ends_the_run_with_nothing_merged_and_names_its_pipeline(self):
+        rig = self.rig
+        rig.prepared()
+        rig.gitlab.script["group/one"] = ["running", "failed"]
+        rig.gitlab.script["group/two"] = ["running"]
+        p = rig.stage()
+        rec = self.not_gated(p, "one: its gate is red — pipeline 100 failed — flake-check "
+                                "(http://gitlab.example/group/one/-/pipelines/100)")
+        self.assertEqual(len(rec["why"]), 1)
+        one, two = rec["repos"]["one"], rec["repos"]["two"]
+        self.assertEqual((one["gate"], one["gate_reason"]), ("red", "pipeline 100 failed — flake-check"))
+        # The other gate had not ended: it is not waited for, and its pipeline is cancelled —
+        # nothing waits for it, and it would hold the lane and every landing behind it.
+        self.assertEqual((two["gate"], two["gate_reason"]), ("waiting", "pipeline 101 is running"))
+        self.assertEqual(rig.gitlab.asked("POST", rest="/cancel$"), ["/pipelines/101/cancel"])
+        self.assertEqual(rig.gitlab.status_of(101), "canceled")
+        gates = rig.station("gates")
+        self.assertEqual((gates["k"], gates["n"], gates["failed"]), (0, 2, "red: one"))
+        self.assertEqual((one["tidied"], two["tidied"]), (True, True))
+        self.nothing_left()
+        self.assertIn("run %s: not staged, the update taken, not gated — " % rec["id"], p.stdout)
+        entry = rig.entry()
+        self.assertEqual((entry["run"]["ok"], entry["run"]["point"]), (False, "gates"))
+
+    def test_a_job_that_failed_reds_its_gate_while_the_pipeline_still_runs(self):
+        rig = self.rig
+        rig.prepared()
+        at_work = {"id": 2, "name": "flake-check", "status": "running"}
+        rig.gitlab.script["group/one"] = [
+            "pending", {"status": "running", "jobs": [
+                {"id": 1, "name": "tasks-lint", "status": "failed", "allow_failure": False}, at_work]}]
+        # A job that may fail and one the runner lost are not the gate's verdict: read twice
+        # while the pipeline runs, and the gate is green when it has passed.
+        tolerated = {"status": "running", "jobs": [
+            {"id": 3, "name": "advice", "status": "failed", "allow_failure": True},
+            {"id": 4, "name": "lost", "status": "failed", "failure_reason": "runner_system_failure"},
+            dict(at_work, id=5)]}
+        rig.gitlab.script["group/two"] = [tolerated, tolerated, "success"]
+        # (A pipeline is made when its merge request is opened, and each read of the gate is
+        # one step on: the first read sees the second step.)
+        rig.gitlab.script["group/one"].insert(1, "running")
+        rec = self.not_gated(rig.stage(), "one: its gate is red — tasks-lint failed in pipeline "
+                                          "100, which still runs")
+        self.assertEqual((rec["repos"]["one"]["gate"], rec["repos"]["two"]["gate"]), ("red", "green"))
+        self.assertEqual(rig.gitlab.asked("POST", rest="/cancel$"), ["/pipelines/100/cancel"])
+        self.assertEqual(rig.station("gates")["k"], 1)
+        # The jobs of the gate that passed were read while it ran, the tolerated failures among them.
+        self.assertGreaterEqual(len(rig.gitlab.asked("GET", "group/two", "/pipelines/101/jobs")), 1)
+        self.nothing_left()
+
+    # -- a main that moves under the run -----------------------------------------------------------
+
+    def when(self, method, project, rest, nth, then):
+        """At the nth call of a kind the stand-in takes, do something — and let it answer."""
+        seen = []
+
+        def hook(m, p, r, _body):
+            if (m, p) == (method, project) and re.search(rest, r):
+                seen.append(r)
+                if len(seen) == nth:
+                    then()
+        self.rig.gitlab.hooks.append(hook)
+
+    def test_a_main_that_moves_under_a_gate_sends_the_run_back_to_take(self):
+        rig = self.rig
+        was = rig.prepared()
+        rig.gitlab.script["group/one"] = ["running", "running", "running", "success"]
+        landed = []
+        self.when("GET", "group/one", r"^/merge_requests/1$", 2,
+                  lambda: landed.append(rig.land("one", {"docs/notes.md": "a note\n"})))
+        mark = len(rig.calls_of())
+        p = rig.stage()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record2()
+        one, two = rec["repos"]["one"], rec["repos"]["two"]
+        self.assertEqual((rec["taken"], rec["gated"], rec["rounds"]), (True, True, 2))
+        (turn,) = rec["turned"]
+        self.assertEqual({k: turn[k] for k in ("round", "repo", "from", "to", "where")},
+                         {"round": 1, "repo": "one", "from": was["repos"]["one"]["base"],
+                          "to": landed[0], "where": "under the gates"})
+        # The update was taken again on the new tip — the same moves, made again and built
+        # again — and pushed under the same merge request, whose new head got a pipeline of
+        # its own; the old head's was replaced, and its verdict never read.
+        self.assertEqual((one["base"], one["again"], one["pushed"]), (landed[0], "made", one["commit"]))
+        self.assertEqual(rig.in_mirror("one", "rev-parse", one["commit"] + "^"), landed[0])
+        self.assertEqual(rig.taken("one"), ["refs/taken/%s %s" % (rec["id"], one["commit"])])
+        self.assertEqual((one["request"]["iid"], one["pipeline"]["id"], one["gate"]), (1, 102, "green"))
+        self.assertEqual(rig.gitlab.status_of(100), "canceled")
+        self.assertEqual(rig.gitlab.calls.count(("POST", "group/one", "/merge_requests")), 1)
+        # The repo whose main stood keeps its commit, its merge request and its verdict.
+        self.assertEqual((two["again"], two["pushed"], two["pipeline"]["id"], two["gate"]),
+                         ("own", was["repos"]["two"]["commit"], 101, "green"))
+        self.assertEqual(rig.gitlab.calls.count(("POST", "group/two", "/merge_requests")), 1)
+        self.assertNotIn("two: pushed %s to %s, under" % (two["commit"][:12], BRANCH), p.stdout)
+        self.assertEqual(p.stdout.count("two: its gate is green"), 1)
+        # Every system was built in each round, at that round's commits.
+        self.assertEqual(rig.builds_since(mark),
+                         [("a", was["repos"]["one"]["commit"]), ("b", was["repos"]["one"]["commit"]),
+                          ("c", two["commit"]),
+                          ("a", one["commit"]), ("b", one["commit"]), ("c", two["commit"])])
+        self.assertEqual([(act["id"], act["st"]) for act in rec["walk"]][:3],
+                         [("take", "done"), ("gates", "done"), ("merge", "wait")])
+        self.assertEqual(rig.station("gates")["did"], "2 green")
+        self.assertEqual(rec["detail"], "the update of run %s: 2 moves — gated: 2 gates green, made "
+                                        "again on today's main in one, main having moved under the "
+                                        "run once" % was["id"])
+        self.assertIn("one: main moved under the gates — it stands at %s" % landed[0][:12], p.stdout)
+        self.assertIn("one: pushed %s to %s, under !1" % (one["commit"][:12], BRANCH), p.stdout)
+        self.nothing_left()
+
+    def test_a_gate_whose_main_has_moved_is_not_read_its_verdict_is_for_a_commit_that_cannot_land(self):
+        rig = self.rig
+        rig.prepared()
+        # The gate would say red at the very read after its repo's main moved.
+        rig.gitlab.script["group/one"] = ["running", "running", "failed"]
+        rig.gitlab.script["group/two"] = ["running"]
+
+        def land():
+            rig.land("one", {"docs/notes.md": "a note\n"})
+            rig.gitlab.script["group/one"] = ["success"]   # for the pipeline of the commit made again
+            rig.gitlab.pipelines[101]["script"] = ["success"]
+        self.when("GET", "group/one", r"^/merge_requests/1$", 1, land)
+        p = rig.stage()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record2()
+        self.assertEqual((rec["gated"], rec["rounds"], len(rec["turned"])), (True, 2, 1))
+        # The old head's pipeline was read once, while it ran, and never at its red end: the
+        # merge request was asked once in each round, and once more as the run closed it.
+        self.assertEqual(len(rig.gitlab.asked("GET", "group/one", r"^/merge_requests/1$")), 3)
+        self.assertNotIn("its gate is red", p.stdout)
+
+    def test_a_main_that_moved_while_the_systems_were_built_is_found_before_anything_is_pushed(self):
+        rig = self.rig
+        rig.prepared()
+        rig.plan(sleep={"c": 2})
+        proc = rig.spawn_stage()
+        rig.wait_for(lambda: rig.runs2() and rig.record2()["boxes"]["c"]["state"] == "building")
+        tip = rig.land("two", {"docs/notes.md": "a note\n"})
+        self.assertEqual(rig.gitlab.calls, [])
+        out, _ = proc.communicate(timeout=60)
+        self.assertEqual(proc.returncode, 0, out)
+        rec = rig.record2()
+        self.assertEqual((rec["gated"], rec["rounds"]), (True, 2))
+        self.assertEqual([(turn["repo"], turn["to"], turn["where"]) for turn in rec["turned"]],
+                         [("two", tip, "before the push")])
+        self.assertIn("two: main moved before the push", out)
+        # Nothing was pushed for a tip that had moved: each repo got one push, in the second
+        # round, and its one merge request.
+        for name in ("one", "two"):
+            self.assertEqual(rig.gitlab.calls.count(("POST", "group/" + name, "/merge_requests")), 1)
+            self.assertEqual(rig.gitlab.requests["group/" + name][0]["iid"], 1)
+        self.assertEqual(rec["repos"]["two"]["base"], tip)
+        self.nothing_left()
+
+    def test_a_main_that_cannot_be_read_again_before_the_push_ends_the_run_with_nothing_pushed(self):
+        rig = self.rig
+        rig.prepared()
+        rig.plan(sleep={"c": 2})
+        proc = rig.spawn_stage()
+        rig.wait_for(lambda: rig.runs2() and rig.record2()["boxes"]["c"]["state"] == "building")
+        os.rename(rig.url("two"), rig.url("two") + ".away")
+        out, _ = proc.communicate(timeout=60)
+        os.rename(rig.url("two") + ".away", rig.url("two"))
+        rec = self.not_gated(proc, "two: ", "main was not read again before the push, in 2 tries")
+        self.assertIn("main was not read again; once more in 0 s (1/1)", out)
+        self.assertEqual(rig.station("gates")["failed"], "main unread")
+        self.assertEqual([rec["repos"][name]["pushed"] for name in ("one", "two")], [None, None])
+        self.assertEqual(rig.gitlab.calls, [])
+        self.nothing_left()
+
+    def test_gates_that_are_all_green_do_not_count_while_a_main_is_unread(self):
+        rig = self.rig
+        rig.prepared()
+        rig.gitlab.script["group/one"] = ["running"]
+        away = rig.url("two") + ".away"
+
+        def green_and_gone():
+            # The last gate turns green in the very read in which a home stops answering.
+            os.rename(rig.url("two"), away)
+            rig.gitlab.pipelines[100]["script"] = ["success"]
+            threading.Timer(1.5, os.rename, (away, rig.url("two"))).start()
+        self.when("GET", "group/one", r"^/merge_requests/1$", 2, green_and_gone)
+        p = rig.stage()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record2()
+        self.assertEqual((rec["gated"], rec["rounds"]), (True, 1))
+        # Not gated on a main nobody had read: waited for, said once, and read again.
+        self.assertEqual(p.stdout.count("main: unread — two: "), 1)
+        self.assertEqual(p.stdout.count("main: read again"), 1)
+        self.assertLess(p.stdout.index("one: its gate is green"), p.stdout.index("main: read again"))
+
+    def test_a_main_that_keeps_moving_ends_the_run_by_name_after_its_rounds(self):
+        rig = self.rig
+        rig.prepared()
+        rig.gitlab.script["group/one"] = ["running"]
+        count = []
+
+        def move(method, project, rest, _body):
+            # At every second read of the gate: one more landing, in the repo that stood so far.
+            if (method, project, rest) == ("GET", "group/two", "/merge_requests/1"):
+                count.append(rest)
+                if len(count) % 2 == 0 and len(rig.record2()["turned"]) == len(count) // 2 - 1:
+                    rig.land("two", {"docs/notes-%d.md" % len(count): "a note\n"})
+        rig.gitlab.script["group/two"] = ["running"]
+        rig.gitlab.hooks.append(move)
+        p = rig.stage()
+        rec = self.not_gated(p, "main moved under the run 3 times, in two: the update was taken 3 "
+                                "times and is not taken again — start it once main stands")
+        self.assertEqual((rec["rounds"], [turn["round"] for turn in rec["turned"]]), (3, [1, 2, 3]))
+        self.assertEqual(rig.station("gates")["failed"], "main kept moving")
+        self.assertEqual(rig.station("take")["st"], "done")
+        self.nothing_left()
+
+    def test_a_round_that_does_not_get_msa2s_build_lock_again_leaves_the_update_not_taken(self):
+        rig = self.rig
+        rig.prepared()
+        rig.gitlab.script["group/one"] = ["running"]
+        held = []
+
+        def land_and_hold():
+            rig.land("one", {"docs/notes.md": "a note\n"})
+            held.append(self.hold_build_lock())
+        self.when("GET", "group/one", r"^/merge_requests/1$", 2, land_and_hold)
+        p = rig.stage(roster=rig.roster(build_wait_s=0))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record2()
+        # The lock was free for the first round's builds and given back for its gates —
+        # which is how the test's own hand could take it — and not had again for the second.
+        self.assertEqual((rec["taken"], rec["gated"], rec["rounds"]), (False, False, 1))
+        self.assertIn("msa2's build lock was not free after 0 s — held by nixcache-build, pid 4711",
+                      rec["why"][0])
+        self.assertEqual((rig.station("take")["st"], rig.station("take")["failed"]),
+                         ("bad", "msa2's build lock was not had"))
+        self.assertEqual(rig.station("gates")["st"], "wait")
+        self.assertTrue(rec["detail"].endswith(" — not taken: " + rec["why"][0]))
+        self.nothing_left()
+
+    def test_msa2s_build_lock_is_given_back_while_a_run_waits_on_its_gates(self):
+        rig = self.rig
+        rig.prepared()
+        rig.gitlab.script["group/one"] = ["running"]
+        proc = rig.spawn_stage()
+        rig.wait_for(self.at_gates)
+        fd = os.open(rig.build_lock, os.O_RDWR)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)   # raises while the run holds it
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        # The press's own lock is the run's for as long as it lives.
+        self.assertEqual(feed.ask(rig.state), 2)
+        gates = rig.station("gates")
+        self.assertEqual((gates["st"], gates["k"], gates["n"], gates["doing"]),
+                         ("on", 1, 2, "waiting for one"))
+        self.assertEqual(rig.entry()["run"]["point"], "gates")
+        with rig.gitlab.lock:
+            rig.gitlab.pipelines[100]["script"] = ["success"]
+        out, _ = proc.communicate(timeout=60)
+        self.assertEqual(proc.returncode, 0, out)
+        self.assertEqual(rig.record2()["gated"], True)
+
+    # -- what a home or a GitLab will not do --------------------------------------------------------
+
+    def test_a_push_a_home_refuses_leaves_the_update_not_gated_and_starts_no_other_gate(self):
+        rig = self.rig
+        rig.prepared()
+        hook = os.path.join(rig.url("one"), ".git", "hooks", "pre-receive")
+        with open(hook, "w") as f:
+            f.write("#!/bin/sh\necho 'no pushes today' >&2\nexit 1\n")
+        os.chmod(hook, 0o755)
+        rec = self.not_gated(rig.stage(), "one: its commit was not taken to its repo — its push was "
+                                          "refused", "no pushes today")
+        self.assertEqual((rec["repos"]["one"]["pushed"], rec["repos"]["one"]["request"]), (None, None))
+        # A gate that cannot count is not started: the repo after it was not pushed.
+        self.assertEqual((rec["repos"]["two"]["pushed"], rec["repos"]["two"]["gate"]), (None, "pending"))
+        self.assertEqual(rig.gitlab.asked("POST"), [])
+        self.assertEqual(rig.station("gates")["failed"], "not pushed: one")
+        self.nothing_left()
+        # The other way round — the first repo pushed and its gate started, the second refused
+        # — the run ends before it has read a gate once, and the pipeline it never read is
+        # cancelled all the same: its merge request is asked for it.
+        os.remove(hook)
+        hook = os.path.join(rig.url("two"), ".git", "hooks", "pre-receive")
+        with open(hook, "w") as f:
+            f.write("#!/bin/sh\necho 'no pushes today' >&2\nexit 1\n")
+        os.chmod(hook, 0o755)
+        rig.gitlab.script["group/one"] = ["running"]
+        time.sleep(1.1)
+        rec = self.not_gated(rig.stage(), "two: its commit was not taken to its repo")
+        one = rec["repos"]["one"]
+        self.assertEqual((one["gate"], one["pipeline"], one["tidied"]), ("waiting", None, True))
+        self.assertEqual(rig.gitlab.asked("POST", rest="/cancel$"), ["/pipelines/100/cancel"])
+        self.assertEqual(rig.gitlab.status_of(100), "canceled")
+        self.nothing_left()
+
+    def test_a_token_a_gitlab_does_not_take_is_refused_once_and_by_name(self):
+        rig = self.rig
+        rig.prepared()
+        with open(os.path.join(self.tmp, "merge-one"), "w") as f:
+            f.write("a-token-of-yesterday\n")
+        rec = self.not_gated(rig.stage(), "one: its commit was not taken to its repo — its GitLab "
+                                          "refused — 401: 401 Unauthorized")
+        # Asked once, and nothing pushed: what an earlier run left is asked for before the push.
+        self.assertEqual(len(rig.gitlab.asked("GET", "group/one")), 1)
+        self.assertEqual(rig.gitlab.asked("POST"), [])
+        self.assertEqual(rec["repos"]["one"]["gate"], "pending")
+        self.nothing_left()
+        # A token that is not there at all is said the same way, and asks no GitLab anything.
+        os.remove(os.path.join(self.tmp, "merge-one"))
+        mark = len(rig.gitlab.calls)
+        time.sleep(1.1)
+        self.not_gated(rig.stage(), "one: its commit was not taken to its repo — its GitLab refused "
+                                    "— the token that merges was not read on this box")
+        self.assertEqual(rig.gitlab.calls[mark:], [])
+
+    def test_a_merge_request_gitlab_answers_400_is_opened_again_and_one_it_keeps_refusing_is_not(self):
+        rig = self.rig
+        rig.prepared()
+        refuse = {"left": 2}
+
+        def too_soon(method, project, rest, _body):
+            if (method, project, rest) == ("POST", "group/one", "/merge_requests") and refuse["left"]:
+                refuse["left"] -= 1
+                return 400, {"message": {"source_branch": ["is invalid"]}}
+        rig.gitlab.hooks.append(too_soon)
+        p = rig.stage()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(rig.record2()["gated"], True)
+        self.assertEqual(rig.gitlab.calls.count(("POST", "group/one", "/merge_requests")), 3)
+        # Four tries, and the last 400 is the refusal — in GitLab's own words, one line of them.
+        refuse["left"] = 99
+        mark = len(rig.gitlab.calls)
+        time.sleep(1.1)
+        p = rig.stage()
+        rec = self.not_gated(p, "one: its commit was not taken to its repo — its GitLab refused — "
+                                "400: {\"source_branch\": [\"is invalid\"]}")
+        self.assertEqual(rig.gitlab.calls[mark:].count(("POST", "group/one", "/merge_requests")), 4)
+        # The branch it had pushed is deleted again, though no merge request came of it.
+        one = rec["repos"]["one"]
+        self.assertEqual((one["pushed"], one["request"], one["tidied"]), (one["commit"], None, True))
+        self.assertEqual(one["gate"], "pending")
+        self.assertIn("one: deleted %s" % BRANCH, p.stdout)
+        self.nothing_left()
+
+    def test_a_gitlab_that_does_not_answer_is_unread_and_waited_for_never_red(self):
+        rig = self.rig
+        rig.prepared()
+        page = {"left": 3}
+
+        def starting(method, project, rest, _body):
+            if ((method, project) == ("GET", "group/one") and re.match(r"^/merge_requests/\d+$", rest)
+                    and page["left"]):
+                page["left"] -= 1
+                return 502, "<html>\n<head><title>502 Bad Gateway</title></head>\n" + "<p>x</p>\n" * 60
+        rig.gitlab.hooks.append(starting)
+        p = rig.stage()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(rig.record2()["gated"], True)
+        # Said once, in one line, and once more when it was read again.
+        self.assertEqual(p.stdout.count("one: unread — HTTP 502 from %s" % rig.gitlab.url), 1)
+        self.assertEqual(p.stdout.count("one: read again"), 1)
+        self.assertNotIn("<html>", p.stdout)
+        # One that stays away is waited for until the run's time for its gates is over, and
+        # is named as unread: never as red, and never as a gate in which nothing ran.
+        page["left"] = 10 ** 9
+        time.sleep(1.1)
+        rec = self.not_gated(rig.stage(roster=rig.roster(gates=rig.gates(quiet_s=1, ceiling_s=2))),
+                             "no verdict 2 s after the first push — still waited for: one; unread: one")
+        one, two = rec["repos"]["one"], rec["repos"]["two"]
+        self.assertEqual((one["gate"], two["gate"]), ("unread", "green"))
+        self.assertEqual(rig.station("gates")["failed"], "no verdict: one")
+        # A merge request that cannot be asked cannot be closed either: said, and left — the
+        # one whose GitLab answers is closed.
+        self.assertEqual((one["tidied"], two["tidied"], len(rec["why"])), (False, True, 2))
+        self.assertIn("one: what this run opened there was not closed — HTTP 502", rec["why"][1])
+        self.assertEqual((rig.heads("one"), rig.heads("two")), (["main", BRANCH], ["main"]))
+        # A GitLab nothing answers for at all: found at the first call, before any push —
+        # after the repo before it has taken over what the last run left.
+        page["left"] = 0
+        repos = rig.default()["repos"]
+        repos["two"]["api"] = "http://127.0.0.1:9/api/v4"
+        time.sleep(1.1)
+        rec = self.not_gated(rig.stage(roster=rig.roster(repos=repos)),
+                             "two: its commit was not taken to its repo — its GitLab did not answer "
+                             "— http://127.0.0.1:9/api/v4 did not answer")
+        self.assertEqual((rec["repos"]["two"]["gate"], rec["repos"]["one"]["swept"]), ("unread", [2]))
+        self.nothing_left()
+
+    def test_gates_in_which_nothing_runs_end_the_run_by_name_and_one_at_work_is_never_quiet(self):
+        rig = self.rig
+        rig.prepared()
+        # No runner takes the job: the pipeline is there, and nothing of it runs or changes.
+        rig.gitlab.script["group/one"] = [{"status": "pending", "jobs": [
+            {"id": 1, "name": "flake-check", "status": "pending"}]}]
+        rec = self.not_gated(rig.stage(roster=rig.roster(gates=rig.gates(quiet_s=1))),
+                             "nothing has run or changed in the gates of one for 1 s — one: "
+                             "pipeline 100 is pending")
+        self.assertEqual(rig.station("gates")["failed"], "nothing ran: one")
+        self.assertEqual(rec["repos"]["one"]["gate_reason"], "pipeline 100 is pending")
+        self.assertEqual(rig.gitlab.status_of(100), "canceled")
+        self.nothing_left()
+        # A job that runs is progress for as long as it runs: only the run's whole time ends it.
+        rig.gitlab.script["group/one"] = ["running"]
+        time.sleep(1.1)
+        self.not_gated(rig.stage(roster=rig.roster(gates=rig.gates(quiet_s=1, ceiling_s=3))),
+                       "no verdict 3 s after the first push — still waited for: one")
+        self.assertEqual(rig.station("gates")["failed"], "no verdict: one")
+        # A run whose time for its gates is over before it pushes pushes nothing.
+        mark = len(rig.gitlab.calls)
+        time.sleep(1.1)
+        self.not_gated(rig.stage(roster=rig.roster(gates=rig.gates(ceiling_s=0))),
+                       "the 0 s a run may wait on its gates were over before this round's push")
+        self.assertEqual(rig.gitlab.calls[mark:], [])
+        self.assertEqual(rig.station("gates")["failed"], "no time left")
+
+    def test_a_merge_request_another_hand_closed_or_merged_cannot_count(self):
+        rig = self.rig
+        rig.prepared()
+        rig.gitlab.script["group/one"] = ["running"]
+
+        def by_hand():
+            rig.gitlab.requests["group/one"][0]["state"] = "merged"
+        self.when("GET", "group/one", r"^/merge_requests/1$", 2, by_hand)
+        rec = self.not_gated(rig.stage(), "one: its gate cannot count — its merge request is merged, "
+                                          "not open (http://gitlab.example/group/one/-/pipelines/100)")
+        self.assertEqual(rec["repos"]["one"]["gate"], "gone")
+        self.assertEqual(rig.station("gates")["failed"], "closed by a hand: one")
+
+    # -- between runs nothing of the press is open on the repos --------------------------------------
+
+    def test_what_an_earlier_run_left_is_closed_before_this_run_opens_its_own(self):
+        rig = self.rig
+        rig.prepared()
+        rig.gitlab.script["group/one"] = ["running"]
+        proc = rig.spawn_stage()
+        rig.wait_for(self.at_gates)
+        dead = rig.record2()["id"]
+        proc.kill()
+        proc.communicate(timeout=30)
+        # A run that was killed closes nothing: its branches, its merge requests and a
+        # pipeline that still runs are all there.
+        self.assertEqual(rig.heads("one"), ["main", BRANCH])
+        self.assertEqual([mr["iid"] for mr in rig.gitlab.open("group/one")], [1])
+        self.assertEqual(rig.gitlab.status_of(100), "running")
+        del rig.gitlab.script["group/one"]
+        time.sleep(1.1)
+        p = rig.stage()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record2()
+        self.assertEqual(rig.record2(dead)["outcome"], "died")
+        # The next start takes over: the old merge requests closed, the pipeline that still
+        # ran cancelled, the branch deleted — and a merge request of its own, whose pipeline
+        # is the only one it reads.
+        for name in ("one", "two"):
+            repo = rec["repos"][name]
+            self.assertEqual((repo["swept"], repo["request"]["iid"], repo["gate"]), ([1], 2, "green"))
+            self.assertEqual([mr["state"] for mr in rig.gitlab.requests["group/" + name]],
+                             ["closed", "closed"])
+            self.assertIn("%s: an earlier run had left !1 open — closed, and its branch deleted" % name,
+                          p.stdout)
+        self.assertEqual(rig.gitlab.status_of(100), "canceled")
+        self.assertEqual((rec["gated"], rec["repos"]["one"]["pipeline"]["id"]), (True, 102))
+        self.nothing_left()
+
+    def test_a_run_that_is_stopped_at_its_gates_closes_what_it_opened(self):
+        rig = self.rig
+        was = rig.prepared()
+        rig.gitlab.script["group/one"] = ["running"]
+        proc = rig.spawn_stage()
+        rig.wait_for(self.at_gates)
+        proc.send_signal(signal.SIGTERM)
+        out, _ = proc.communicate(timeout=60)
+        self.assertEqual(proc.returncode, 1, out)
+        rec = rig.record2()
+        self.assertEqual((rec["outcome"], rec["why"], rec["taken"], rec["gated"]),
+                         ("stopped", ["stopped by SIGTERM"], None, None))
+        self.assertEqual((rig.station("gates")["st"], rig.station("gates")["failed"]), ("bad", "stopped"))
+        self.assertEqual(rig.station("take")["st"], "done")
+        self.assertEqual([rec["repos"][name]["tidied"] for name in ("one", "two")], [True, True])
+        self.assertEqual(rig.gitlab.status_of(100), "canceled")
+        self.assertEqual(rec["detail"], "the update of run %s: 2 moves — stopped by SIGTERM" % was["id"])
+        self.nothing_left()
+
+    def test_what_a_gitlab_will_not_close_is_said_and_left_for_the_next_start(self):
+        rig = self.rig
+        rig.prepared()
+
+        def away(method, project, rest, _body):
+            if (method, project) == ("PUT", "group/one"):
+                return 503, "<html>back soon</html>"
+        rig.gitlab.hooks.append(away)
+        p = rig.stage()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record2()
+        # The update is gated all the same; what stayed is said beside it, by name.
+        self.assertEqual((rec["gated"], rec["why"][0], len(rec["why"])), (True, STOPS_HERE, 2))
+        self.assertTrue(rec["detail"].endswith(" — gated: 2 gates green · " + rec["why"][1]), rec["detail"])
+        self.assertIn("one: what this run opened there was not closed — HTTP 503 from %s; the next "
+                      "start takes it over" % rig.gitlab.url, rec["why"][1])
+        one, two = rec["repos"]["one"], rec["repos"]["two"]
+        self.assertEqual((one["tidied"], two["tidied"]), (False, True))
+        self.assertIn("HTTP 503", one["tidied_reason"])
+        self.assertEqual((rig.heads("one"), rig.heads("two")), (["main", BRANCH], ["main"]))
+        self.assertIn("one: !1 and %s stayed" % BRANCH, p.stdout)
+        rig.gitlab.hooks.clear()
+        time.sleep(1.1)
+        p = rig.stage()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual((rig.record2()["repos"]["one"]["swept"], rig.record2()["repos"]["two"]["swept"]),
+                         ([1], None))
+        self.nothing_left()
+
 
     # -- a start that is refused -------------------------------------------------------------
 

@@ -220,7 +220,7 @@ import walk  # noqa: E402 — each part's stations, and the one way a walk moves
 
 SCHEMA = "press-prepared/v7"
 STATUS_SCHEMA = feed.STATUS_SCHEMA
-ROSTER_SCHEMA = "press-roster/v5"
+ROSTER_SCHEMA = "press-roster/v6"
 # What this program hands the pins' program, and what it takes back (pins.py, beside this
 # file, is the home of both).
 PINS_PLAN_SCHEMA = "press-pins-plan/v2"
@@ -251,11 +251,21 @@ EMAIL_RE = re.compile(r"^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$")
 # key is something an address would have to carry and this program does not know how.
 SOURCE_KEYS = {"github": {"type", "owner", "repo", "ref"}, "git": {"type", "url", "ref"}}
 PUBLIC_KEY_RE = re.compile(r"^[A-Za-z0-9._-]+:[A-Za-z0-9+/]+=*$")
+# A repo's GitLab, as part 2 asks it (gitlab.py): its API's address, and the project's path
+# there — which goes into that address as one word, so it holds nothing an address reads as
+# more.
+API_URL_RE = re.compile(r"^https?://[A-Za-z0-9._:\[\]-]+(/[A-Za-z0-9._~-]+)*/?$")
+PROJECT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)+$")
 UTC = datetime.timezone.utc
 
 ROSTER_KEYS = {"schema", "state_dir", "keep_days", "cores", "fetch_retries", "fetch_wait_s",
                "build_lock", "build_wait_s", "marker", "committer", "copies", "copy_wait_s",
-               "copy_poll_s", "pins", "upstream", "repos", "boxes"}
+               "copy_poll_s", "pins", "upstream", "gates", "repos", "boxes"}
+# Part 2's wait for the gates (stage.py; this program reads none of it): the branch it pushes
+# in every repo, how often it reads a gate, how long nothing may run or change, how long a
+# run may wait in all, and how often an update is taken before a `main` that keeps moving
+# ends the run.
+GATES_KEYS = {"branch", "poll_s", "quiet_s", "ceiling_s", "rounds"}
 COMMITTER_KEYS = {"name", "email"}
 PINS_KEYS = {"command", "same"}
 SAME_KEYS = {"repo", "path", "as"}
@@ -264,7 +274,10 @@ AS_KEYS = {"repo", "path"}
 # the forge refuses a title longer than this.
 SUBJECT_MAX = 255
 UPSTREAM_KEYS = {"url", "public_key"}
-REPO_KEYS = {"url", "branch", "token_user_file", "token_file"}
+# A repo: where it is read (`url`, `branch`, with the read-only pair) and, for part 2, how
+# its GitLab is asked — `api`, `project` — and the file of the token that merges there.
+REPO_KEYS = {"url", "branch", "token_user_file", "token_file", "api", "project",
+             "merge_token_file"}
 BOX_KEYS = {"name", "repo", "attr", "own_store"}
 
 # What a view's record names of the paths left for the internet; the count is beside it.
@@ -402,6 +415,14 @@ def load_roster(path):
                 raise Refusal("%s is no git source this program can ask: %r" % (what, source))
         if copy == home or home in copies:
             raise Refusal("the copy %s has no home that is not itself a copy" % copy)
+    gates = roster["gates"]
+    if not isinstance(gates, dict) or set(gates) != GATES_KEYS:
+        raise Refusal("gates is not {%s}" % ", ".join(sorted(GATES_KEYS)))
+    if not (isinstance(gates["branch"], str) and BRANCH_RE.match(gates["branch"])):
+        raise Refusal("gates names no branch a push can make")
+    for key, least in (("poll_s", 0), ("quiet_s", 0), ("ceiling_s", 0), ("rounds", 1)):
+        if not _is_int(gates[key], least):
+            raise Refusal("gates.%s is not a whole number of at least %d" % (key, least))
     repos, boxes = roster["repos"], roster["boxes"]
     if not isinstance(repos, dict) or not repos:
         raise Refusal("the roster names no repo")
@@ -412,9 +433,16 @@ def load_roster(path):
             raise Refusal("repo %s has no url" % name)
         if not (isinstance(repo["branch"], str) and BRANCH_RE.match(repo["branch"])):
             raise Refusal("repo %s names no branch this program can read" % name)
-        for key in ("token_user_file", "token_file"):
+        if repo["branch"] == gates["branch"]:
+            raise Refusal("repo %s is read at %s, which is the branch part 2 pushes: its merge "
+                          "request would be from a branch into itself" % (name, repo["branch"]))
+        for key in ("token_user_file", "token_file", "merge_token_file"):
             if not (isinstance(repo[key], str) and os.path.isabs(repo[key])):
                 raise Refusal("repo %s: %s is not an absolute path" % (name, key))
+        if not (isinstance(repo["api"], str) and API_URL_RE.match(repo["api"])):
+            raise Refusal("repo %s: api is no address of a GitLab's API" % name)
+        if not (isinstance(repo["project"], str) and PROJECT_RE.match(repo["project"])):
+            raise Refusal("repo %s: project is no path of a project on a GitLab" % name)
     if not isinstance(boxes, list) or not boxes:
         raise Refusal("the roster names no box")
     seen = set()

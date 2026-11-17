@@ -445,11 +445,12 @@ ADR-0102's amendments of those days.)
   goes dark — a touch on a dark wall lands on its cover.
 - **Parts 2 and 3 are not built:** their rows say `not built yet` and take no tap, until
   [[press-stage]] and [[press-backup-and-reboot]] make them writers of the same entry.
-  Part 2's first station does run since 2026-11-17, by hand on msa2 and never from this
+  Part 2's first two stations do run since 2026-11-17, by hand on msa2 and never from this
   menu ([`hosts/msa2/press/`](../../hosts/msa2/press/README.md), «A run of part 2, as far
-  as it is built»). The band draws such a run at once, at `take`, and holds it red for its
-  three minutes when it ends: it stops after that station and so never ends `staged`.
-  While it runs, row 1 says `part 2 is running`.
+  as it is built»). The band draws such a run at once — at `take`, then at `gates`, where
+  it can stand for an hour while manamesh's gate runs, and at `take` again when a `main`
+  moved under it — and holds it red for its three minutes when it ends: it stops after
+  `gates` and so never ends `staged`. While it runs, row 1 says `part 2 is running`.
 - **What the menu is not:** the display of a part while it runs, and of where the press
   stands between the parts. That is the band («the press band», below) and the chip
   («update everything», above).

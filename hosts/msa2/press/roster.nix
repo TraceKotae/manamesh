@@ -6,9 +6,10 @@
 # here, plus its repo's entry and that repo's read-only token when the repo is new.
 #
 # Data only: no path of a secret, no store path. `token` names the sops secret that holds the
-# repo's read-only deploy token, and `<token>_user` the secret that holds its username; the
-# module that reads this file (../press.nix) turns both into paths, so a token nobody declared
-# fails the evaluation and not the run.
+# repo's read-only deploy token, and `<token>_user` the secret that holds its username;
+# `merge_token` names the secret that holds the token that merges there, which part 2 pushes
+# and opens its merge request with. The module that reads this file (../press.nix) turns all
+# three into paths, so a token nobody declared fails the evaluation and not the run.
 {
   # WHEN PART 1 RUNS BY ITSELF — the one line to change (Daniel, 2026-11-15: the cadence is not
   # fixed, daily to start). The timer runs on it and the Gatus row reads its lateness from it,
@@ -43,6 +44,17 @@
     email = "press@manamesh.org";
   };
 
+  # THE PRESS'S BRANCH, AND HOW OFTEN AN UPDATE IS TAKEN (Daniel, 2026-11-17; press/stage.py,
+  # THE GATES). Part 2 pushes each repo's commit to this one branch in that repo and opens
+  # one merge request from it; a run that ends without merging closes the request and deletes
+  # the branch, so between runs it exists nowhere. It is the old press's name, and no repo
+  # protects it or builds from it. `rounds`: a `main` that moves under a run sends the run
+  # back to take the update again — this many times in all, then the run ends by name.
+  gates = {
+    branch = "press/update";
+    rounds = 3;
+  };
+
   # AN INPUT THAT IS READ FROM TWO PLACES IS ONE INPUT — each copy, with its home. estate-lib,
   # the code the repos share, lives on the forge; msa2's GitLab keeps a read-only copy that the
   # forge's push mirror feeds, for the repos that live there (nixci's, and forgebee's: the forge
@@ -71,29 +83,40 @@
 
   # The repos part 1 reads, each at `main`: the branch a merge lands on, and the one part 2 will
   # put its own commit on. (msa2, nas and kopia deploy from `deploy`, which the forge's gate
-  # moves to `main` after every green pipeline.)
+  # moves to `main` after every green pipeline.) A repo's address says which GitLab it is on
+  # and which project it is there: the module reads both off it for part 2, which asks that
+  # GitLab's API. `merge_token` is `update-press` on that project — a project access token,
+  # Maintainer, `api` (press/README.md, «The roster», has the four).
   repos = {
     # msa2's own pull pair, `msa2-deploy-pull` on architecture/manamesh (hosts/msa2/configuration.nix).
+    # The token that merges is the old press's, which ../update-press.nix keeps declared.
     manamesh = {
       url = "https://forge.manamesh.org/architecture/manamesh.git";
       token = "forge_deploy_token";
+      merge_token = "forge_update_token";
     };
     # `msa2-nixcache-pull` on manamesh/nixci: the pair the cache builder read this repo with
     # until nixci left its targets on 2026-11-15. ../press.nix declares the secret, under the
     # name it was minted with.
+    # The token that merges is the old press's too (../update-press.nix).
     nixci = {
       url = "https://gitlab.manamesh.org/manamesh/nixci.git";
       token = "nixcache_token_nixci";
+      merge_token = "gitlab_nixci_update_token";
     };
     # `msa2-press-read` (deploy token 8) on manamesh/forgebee, msa2's GitLab — minted 2026-11-14.
+    # `update-press` (project access token 59) there — minted 2026-11-17.
     forgebee = {
       url = "https://gitlab.manamesh.org/manamesh/forgebee.git";
       token = "press_token_forgebee";
+      merge_token = "press_merge_token_forgebee";
     };
     # `msa2-press-read` (deploy token 18) on architecture/wallbee, the forge — minted 2026-11-14.
+    # `update-press` (project access token 41) there — minted 2026-11-17.
     wallbee = {
       url = "https://forge.manamesh.org/architecture/wallbee.git";
       token = "press_token_wallbee";
+      merge_token = "press_merge_token_wallbee";
     };
   };
 
