@@ -187,7 +187,7 @@ long as the run is kept.
 | `repos.<repo>.again` | `own`: `main` stood, and the commit is part 1's. `made`: `main` had moved, and the same moves are on its tip. `clash`: a landing changed what the update moves. `unmade`: the commit could not be made again, or what was made is not the update |
 | `boxes.<box>` | `system`, what this run built; `prepared_system`, what part 1 built; `same`, whether they are one path |
 | `taken` | whether the station made what the next one takes: every repo's commit, and every box's system built from it |
-| `detail` | which update the run carries, in one sentence, which the wall says under the walk |
+| `detail` | the run's sentence, which the wall says under the walk: which update it carries and, once it has ended, how — taken, and in which repos the commit was made again; not taken, and why; stopped; crashed |
 
 - **From part 1's own commit a box's system must be part 1's.** The same commit gives the
   same system (measured 2026-11-14). A box that builds another is `failed`, by name: its
@@ -471,10 +471,18 @@ none.
   ones), a box that will not build, a view that is not whole (`views`, with how many).
 - **`take` is one station for all part 2 does on msa2.** It says what it is doing as it
   goes — reading the repos, putting the update onto today's `main`, building each box by
-  name — counts the systems built, and says what it did when it is done, in the few words
-  the band's line under a station holds: `6 built, 1 made again`, or `6 built, as
-  prepared`. A clash, a repo that was not read and a box that will not build leave it bad,
-  with which.
+  name — counts the systems built, and says what it did when it is done: `6 built`. The
+  band's one line under a station is what it did and how long it took, about 27
+  characters in all (`app/hub/site/app.js`, `pressFact`), so a station says little there,
+  and when it is bad the kind or the count first and the names after: `a clash in
+  wallbee`, `not made again: manamesh`, `1 of 4 repos unread: nixci`, `1 of 6 will not
+  build: nas`.
+- **How a run of part 2 ended is in its sentence,** `detail`, which the band says under
+  the walk: while it runs, which update it carries; once it has ended, that and `taken:
+  made again on today's main in manamesh`, or `taken: every main stood where it was
+  prepared`, or `not taken:` with every reason, or that it was stopped or crashed. The
+  band shows a part's sentence in place of a run's reasons (`app.js`, `words`), so a run
+  that gives a sentence has to put its reasons into it.
 - **`moves` says what it is doing as it goes** — deciding the inputs, writing the locks,
   deciding the pins, writing the commits — and what it did when it is done: `12 moves, 2
   held`. A box whose repo was not read, or has no commit

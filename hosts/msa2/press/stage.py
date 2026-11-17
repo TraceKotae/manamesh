@@ -73,8 +73,14 @@ THE RECORD, a `press-stage/v1`:
               the boxes that stamp their commit into their system
     taken     whether the station made what the next one takes: every repo's commit, and
               every box's system built from it
-    detail    which update the run carries, in one sentence: the wall says it under the walk
-    walk      the run's stations (walk.py): `take` is walked, the others wait
+    detail    the run's sentence, which the wall says under the walk: which update it
+              carries and, once it has ended, how — taken, and in which repos the commit was
+              made again; or not taken, and why. The wall's band shows a part's sentence in
+              place of a run's reasons (app/hub/site/app.js, `words`), so the reasons are in it
+    walk      the run's stations (walk.py): `take` is walked, the others wait. The one
+              line the band has under a station is what it did and how long it took, in
+              about 27 characters: `take` says how many systems it built, and when it is
+              bad the count or the kind first and the names after
 
 HOW A RUN ENDS — the record's `outcome`:
     not staged   the only ending of a run that ended by itself while the part's later
@@ -511,12 +517,10 @@ def take(roster, state, run_id, run_dir, rec, child, moved):
     clashes = sorted(name for name, entry in rec["repos"].items() if entry["again"] == "clash")
     unmade = sorted(name for name, entry in rec["repos"].items() if entry["again"] == "unmade")
     if clashes or unmade:
-        failed = []
-        if clashes:
-            failed.append("the update clashes with a landing: %s" % ", ".join(
-                "%s (%s)" % (name, prepare._some(rec["repos"][name]["clash"], 3)) for name in clashes))
-        if unmade:
-            failed.append("commits not made again: %s" % ", ".join(unmade))
+        # The band's line under a station is short: the kind first, the repos after. Which
+        # files, and why, is the run's sentence and its record.
+        failed = (["a clash in %s" % ", ".join(clashes)] if clashes else []) + (
+            ["not made again: %s" % ", ".join(unmade)] if unmade else [])
         moved(walk.fail(rec["walk"], STATION, time.time(), "; ".join(failed)))
         return (["%s: %s — this prepared update is refused, and a new one has to be prepared"
                  % (name, rec["repos"][name]["again_reason"]) for name in clashes]
@@ -560,12 +564,10 @@ def take(roster, state, run_id, run_dir, rec, child, moved):
         moved(walk.fail(walk.count(rec["walk"], STATION, done), STATION, time.time(),
                         "%d of %d will not build: %s" % (len(failed), len(boxes), ", ".join(failed))))
     else:
-        # A few words: the band's line under a station holds about two dozen characters
-        # (read off the wall on 2026-11-17, where a longer one was cut short).
-        made = sum(1 for entry in rec["repos"].values() if entry["again"] == "made")
+        # The band appends how long the station took, and the line holds about 27
+        # characters (read off the wall twice on 2026-11-17, each time cut short).
         moved(walk.end(walk.count(rec["walk"], STATION, done), STATION, time.time(),
-                       did="%d built, %s" % (done, "%d made again" % made if made
-                                             else "as prepared")))
+                       did="%d built" % done))
     return why
 
 
@@ -642,15 +644,22 @@ def run(roster, state, lock_fd, asked, prepared):
         rec["taken"] = not why
         rec["why"] = why or [STOPS_HERE]
         rec["outcome"] = NOT_STAGED
+        # How it ended goes into the run's sentence: the wall says that in place of `why`.
+        made = sorted(name for name, entry in rec["repos"].items() if entry["again"] == "made")
+        rec["detail"] += (" — not taken: %s" % " · ".join(why) if why
+                          else " — taken: made again on today's main in %s" % ", ".join(made) if made
+                          else " — taken: every main stood where it was prepared")
     except prepare.Stopped as e:
         prepare.end_child(child)
         rec["outcome"], rec["why"], code = "stopped", ["stopped by %s" % e], 1
         rec["walk"] = walk.stop(rec["walk"], time.time(), "stopped")
+        rec["detail"] += " — %s" % rec["why"][0]
     except Exception as e:  # noqa: BLE001 — whatever it was, the record says the run ended on it
         prepare.end_child(child)
         traceback.print_exc()
         rec["outcome"], rec["why"], code = "crashed", [clip("%s: %s" % (type(e).__name__, e))], 1
         rec["walk"] = walk.stop(rec["walk"], time.time(), "crashed")
+        rec["detail"] += " — crashed: %s" % rec["why"][0]
     rec["ended"] = iso(now())
     prepare.write_record(run_dir, rec)
     say("run %s: %s, the update %s — %s" % (

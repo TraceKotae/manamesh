@@ -213,9 +213,11 @@ class Suite(unittest.TestCase):
                           ("stage-a", "wait"), ("stage-b", "wait"), ("stage-c", "wait")])
         take = rig.take()
         self.assertEqual((take["k"], take["n"], take["did"]),
-                         (3, 3, "3 built, as prepared"))
+                         (3, 3, "3 built"))
         self.assertNotIn("doing", take)
-        self.assertEqual(rec["detail"], "the update of run %s: 2 moves" % was["id"])
+        # The run's sentence: which update and, at its end, how it ended.
+        self.assertEqual(rec["detail"], "the update of run %s: 2 moves — taken: every main stood "
+                                        "where it was prepared" % was["id"])
         self.assertIn("run %s: started — taking the update of run %s: 2 moves, prepared at %s, kept in"
                       % (rec["id"], was["id"], was["ended"]), p.stdout)
         self.assertIn("run %s: not staged, the update taken" % rec["id"], p.stdout)
@@ -261,7 +263,7 @@ class Suite(unittest.TestCase):
         self.assertEqual(rec["repos"]["one"]["commit"], older["repos"]["one"]["commit"])
         self.assertNotEqual(rec["repos"]["one"]["commit"], newer["repos"]["one"]["commit"])
         self.assertEqual(rec["taken"], True)
-        self.assertEqual(rec["detail"], "the update of run %s: 0 moves" % older["id"])
+        self.assertTrue(rec["detail"].startswith("the update of run %s: 0 moves — taken" % older["id"]))
 
     # -- main has moved --------------------------------------------------------------------
 
@@ -318,7 +320,9 @@ class Suite(unittest.TestCase):
             self.assertEqual((rec["boxes"][box]["state"], rec["boxes"][box]["same"]), ("built", False))
             self.assertNotEqual(rec["boxes"][box]["system"], was["boxes"][box]["system"])
         self.assertEqual((rec["boxes"]["c"]["state"], rec["boxes"]["c"]["same"]), ("built", True))
-        self.assertEqual(rig.take()["did"], "3 built, 1 made again")
+        self.assertEqual(rig.take()["did"], "3 built")
+        self.assertEqual(rec["detail"], "the update of run %s: 2 moves — taken: made again on "
+                                        "today's main in one" % was["id"])
         self.assertIn("one: the same moves on today's main — its commit is %s" % commit[:12], p.stdout)
         # Nothing was decided again, and nothing reached the repos' homes.
         self.assertEqual([call[:2] for call in rig.calls_of()[mark:]], [["nix", "build"]] * 3)
@@ -365,8 +369,12 @@ class Suite(unittest.TestCase):
             self.assertEqual(rig.taken(name), [])
         self.assertEqual(rig.calls_of()[mark:], [])
         self.assertEqual([entry["state"] for entry in rec["boxes"].values()], ["pending"] * 3)
-        self.assertEqual(rig.take()["failed"], "the update clashes with a landing: one "
-                                               "(pins/sidecar.nix), two (flake.lock)")
+        self.assertEqual(rig.take()["failed"], "a clash in one, two")
+        # The wall says the run's sentence in place of its reasons: they are in it.
+        self.assertEqual(rec["detail"], "the update of run %s: 2 moves — not taken: %s"
+                         % (rec["update"]["run"], " · ".join(rec["why"])))
+        self.assertIn("one: a landing changed the lines the update moves in pins/sidecar.nix",
+                      rig.entry()["run"]["detail"])
         self.assertIn("one: refused — a landing changed the lines the update moves in "
                       "pins/sidecar.nix", p.stdout)
         entry = rig.entry()
@@ -587,7 +595,7 @@ class Suite(unittest.TestCase):
                              % was["repos"]["one"]["base"][:12])
         self.assertEqual(rec["repos"]["one"]["again"], "unmade")
         self.assertEqual(rig.calls_of()[mark:], [])
-        self.assertEqual(rig.take()["failed"], "commits not made again: one")
+        self.assertEqual(rig.take()["failed"], "not made again: one")
 
     def test_a_commit_without_the_stage_marker_is_never_taken(self):
         # The line that makes a box stage a landing and not switch to it: a commit without it
@@ -768,7 +776,7 @@ class Suite(unittest.TestCase):
         entry = rig.entry()
         self.assertEqual((entry["run"]["part"], entry["run"]["outcome"], entry["run"]["ok"],
                           entry["run"]["point"]), (2, "running", None, "take"))
-        self.assertEqual(entry["run"]["detail"], rec["detail"])
+        self.assertEqual(entry["run"]["detail"], "the update of run %s: 2 moves" % was["id"])
         self.assertEqual((entry["parts"][0]["live"], entry["parts"][0]["why"]),
                          (False, "part 2 is running"))
         # A stop: nix is ended with it, the record says so, and part 1 would start again.
@@ -782,7 +790,40 @@ class Suite(unittest.TestCase):
         entry = rig.entry()
         self.assertEqual((entry["run"]["outcome"], entry["run"]["ok"], entry["parts"][0]["live"]),
                          ("stopped", False, True))
+        self.assertEqual(entry["run"]["detail"], "the update of run %s: 2 moves — stopped by SIGTERM"
+                         % was["id"])
         self.assertEqual(feed.ask(rig.state), False)
+
+    def test_what_the_program_has_no_name_for_ends_the_run_crashed_and_fails_the_unit(self):
+        rig = self.rig
+        was = rig.prepared()
+        stage = load_stage()
+
+        def boom(*_args):
+            raise RuntimeError("a thing nobody named")
+        stage.take = boom
+        old = dict(os.environ)
+        os.environ.clear()
+        os.environ.update(rig.env)
+        said = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(said), contextlib.redirect_stderr(io.StringIO()):
+                code = stage.main(["--roster", rig.roster(), "--update", "newest"])
+        finally:
+            os.environ.clear()
+            os.environ.update(old)
+        self.assertEqual(code, 1, said.getvalue())
+        rec = rig.record2()
+        self.assertEqual((rec["outcome"], rec["why"], rec["taken"]),
+                         ("crashed", ["RuntimeError: a thing nobody named"], None))
+        self.assertEqual(rec["detail"], "the update of run %s: 2 moves — crashed: RuntimeError: a "
+                                        "thing nobody named" % was["id"])
+        self.assertIsNotNone(rec["ended"])
+        # The status and the entry are told the ending, and part 1 would start again.
+        self.assertEqual(rig.status2()["newest"]["outcome"], "crashed")
+        entry = rig.entry()
+        self.assertEqual((entry["run"]["part"], entry["run"]["outcome"], entry["run"]["ok"],
+                          entry["parts"][0]["live"]), (2, "crashed", False, True))
 
     def test_a_status_that_cannot_be_written_at_a_station_is_said_once_and_the_run_goes_on(self):
         rig = self.rig
