@@ -1623,6 +1623,13 @@ before the run and after it. A second run three minutes later took 3 s and made 
 commit. The hub's feed carried the walk, `tools/estate-sync.sh` answered that part 2 was
 running — no other landing was in flight for `merge-watch` to hold — and the wall's own
 screen showed the band red, `not staged`, inside its three minutes; no unit failed and no
-row was red after. Found on that screen and changed with these records: the line under
-`take` was cut short and the sentence under the walk carried a raw time, so both say less.
-Not fired on msa2: a stop or a kill of the real unit, which would page.
+row was red after. Not fired on msa2: a stop or a kill of the real unit, which would page.
+
+What the wall says of such a run was then put right in two more landings, each read back
+on the wall's own screen after a run of the real unit (!1718, !1719). The line under a
+station is what the station did and how long it took, about 27 characters, so `take` says
+only how many systems it built. And the band says a part's own sentence under the walk in
+place of a run's reasons, so a run of part 2 ends its sentence with how it ended — taken,
+and in which repos the commit was made again; not taken, and why; stopped; crashed. As
+first landed, an update refused for a clash would have shown no reason there. A later
+part that gives the wall a sentence owes it the same.

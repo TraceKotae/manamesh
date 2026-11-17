@@ -1861,12 +1861,29 @@ Run `20261117T183041Z` ended at 18:33:00Z, `not staged`, the update taken.
   `press · part 2 of 3 · stage · not staged · 2m`, the first tooth `prepared today 11:13`,
   the second red, `take` ticked and the eight stations after it waiting, the update's
   sentence under the walk and `next: nothing — the run stopped here`. The line under
-  `take` was cut short there, `6 built, 1 of 4 repos made …`; it and the sentence were
-  shortened in the change that brought this section.
+  `take` was cut short there, `6 built, 1 of 4 repos made …`.
 - **A second run on the same `main`**, at 18:34:59Z, took 3 s and made the same commit,
   `49998556`, and the same six systems. Part 1's row was pushed within a second of its
   end, by the unit's own poke of the reporter.
 
+**What the wall then had the station say** took two more landings and a run after each,
+every one `not staged` with the update taken, in 140 s, msa2's system built anew in 131 s
+of them:
+
+| The run | Its `main`, and manamesh's commit made again | The wall's own screen |
+|---|---|---|
+| 18:55:48Z, after the records' landing (!1718) had shortened the line | `9cd8e71c`, as `ca5b75ec` | at 18:58:19Z, `6 built, 1 made again · 2m …`: the page appends how long a station took, and the line was cut again |
+| 19:15:06Z, after !1719 | `6ca5b51c`, as `32eec5ca` | at 19:17:35Z, `6 built · 2m 20s`, whole; under the walk `the update of run 20261117T101210Z: 21 moves, 2 held — taken: made again on today's main in manamesh` |
+
+Between the two the page's code was read (`app/hub/site/app.js`): the line under a
+station is what it did and how long it took, and the line under the walk is a part's own
+sentence wherever it gives one — a run's reasons only where it gives none. As first
+landed, an update refused for a clash would therefore have shown no reason on the wall.
+Since !1719 the run's sentence ends with how the run ended («The walk»). So `main` moved
+between runs of the real unit after all, three times, and each time the same update was
+made again on the new tip.
+
 Not fired on msa2: a stop or a kill of the real unit, which would fail it and page; a
-wait for msa2's build lock; a run that died. Each is fired in the suite. Not seen: part
-1's timer meeting a run of part 2; a `main` that moves between two runs of the real unit.
+wait for msa2's build lock; a run that died; and a run that did not take the update, on
+the real wall — its sentence is fired in the suite, and was seen in the drills' records
+alone. Not seen: part 1's timer meeting a run of part 2.
