@@ -1313,9 +1313,12 @@ class Suite(unittest.TestCase):
         os.remove(os.path.join(self.tmp, "merge-one"))
         mark = len(rig.gitlab.calls)
         time.sleep(1.1)
-        self.not_gated(rig.stage(), "one: its commit was not taken to its repo — its GitLab refused "
-                                    "— the token that merges was not read on this box")
+        p = rig.stage()
+        self.not_gated(p, "one: its commit was not taken to its repo — the token that merges was "
+                          "not read on this box")
         self.assertEqual(rig.gitlab.calls[mark:], [])
+        # No GitLab was asked, so none is said to have refused (drilled on msa2, 2026-11-17).
+        self.assertNotIn("GitLab refused", p.stdout)
 
     def test_a_merge_request_gitlab_answers_400_is_opened_again_and_one_it_keeps_refusing_is_not(self):
         rig = self.rig
@@ -1476,8 +1479,12 @@ class Suite(unittest.TestCase):
         out, _ = proc.communicate(timeout=60)
         self.assertEqual(proc.returncode, 1, out)
         rec = rig.record2()
+        # How far it came is in the record of a run that was stopped, too: the update was
+        # taken, and its gates had not said (drilled on msa2, 2026-11-17: the run's last line
+        # said `not taken` of an update it had pushed).
         self.assertEqual((rec["outcome"], rec["why"], rec["taken"], rec["gated"]),
-                         ("stopped", ["stopped by SIGTERM"], None, None))
+                         ("stopped", ["stopped by SIGTERM"], True, False))
+        self.assertIn(": stopped, the update taken, not gated — stopped by SIGTERM", out)
         self.assertEqual((rig.station("gates")["st"], rig.station("gates")["failed"]), ("bad", "stopped"))
         self.assertEqual(rig.station("take")["st"], "done")
         self.assertEqual([rec["repos"][name]["tidied"] for name in ("one", "two")], [True, True])
@@ -1635,8 +1642,9 @@ class Suite(unittest.TestCase):
         out, _ = proc.communicate(timeout=30)
         self.assertEqual(proc.returncode, 1, out)
         rec = rig.record2()
-        self.assertEqual((rec["outcome"], rec["why"], rec["taken"]),
-                         ("stopped", ["stopped by SIGTERM"], None))
+        self.assertEqual((rec["outcome"], rec["why"], rec["taken"], rec["gated"]),
+                         ("stopped", ["stopped by SIGTERM"], False, None))
+        self.assertIn(": stopped, the update not taken — stopped by SIGTERM", out)
         self.assertEqual((rig.take()["st"], rig.take()["failed"]), ("bad", "stopped"))
         entry = rig.entry()
         self.assertEqual((entry["run"]["outcome"], entry["run"]["ok"], entry["parts"][0]["live"]),
@@ -1644,6 +1652,10 @@ class Suite(unittest.TestCase):
         self.assertEqual(entry["run"]["detail"], "the update of run %s: 2 moves — stopped by SIGTERM"
                          % was["id"])
         self.assertEqual(feed.ask(rig.state), False)
+
+    def test_one_gate_is_not_called_gates(self):
+        stage = load_stage()
+        self.assertEqual([stage.gates_word(n) for n in (1, 2, 4)], ["1 gate", "2 gates", "4 gates"])
 
     def test_what_the_program_has_no_name_for_ends_the_run_crashed_and_fails_the_unit(self):
         rig = self.rig
@@ -1665,8 +1677,8 @@ class Suite(unittest.TestCase):
             os.environ.update(old)
         self.assertEqual(code, 1, said.getvalue())
         rec = rig.record2()
-        self.assertEqual((rec["outcome"], rec["why"], rec["taken"]),
-                         ("crashed", ["RuntimeError: a thing nobody named"], None))
+        self.assertEqual((rec["outcome"], rec["why"], rec["taken"], rec["gated"]),
+                         ("crashed", ["RuntimeError: a thing nobody named"], False, None))
         self.assertEqual(rec["detail"], "the update of run %s: 2 moves — crashed: RuntimeError: a "
                                         "thing nobody named" % was["id"])
         self.assertIsNotNone(rec["ended"])

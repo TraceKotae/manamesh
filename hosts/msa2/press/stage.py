@@ -877,7 +877,7 @@ def gates(roster, state, run_id, run_dir, rec, moved, deadline):
                                                        entry["request"]["iid"]))
         except (Ungated, Unmade, gitlab.Away, gitlab.Refused) as e:
             words = ("its GitLab did not answer — %s" % e if isinstance(e, gitlab.Away)
-                     else "its GitLab refused — %s" % e if isinstance(e, gitlab.Refused) else str(e))
+                     else refusal(e) if isinstance(e, gitlab.Refused) else str(e))
             # No gate is there to judge anything: `pending`, with why — or `unread`.
             entry.update(gate="unread" if isinstance(e, gitlab.Away) else "pending",
                          gate_reason=clip(words))
@@ -913,8 +913,8 @@ def gates(roster, state, run_id, run_dir, rec, moved, deadline):
                 entry.update(gate="unread", gate_reason=clip(e))
                 continue
             except gitlab.Refused as e:
-                entry.update(gate="unread", gate_reason=clip("its GitLab refused the read — %s" % e))
-                red.append("%s: its gate was not read — its GitLab refused: %s" % (name, clip(e, 200)))
+                entry.update(gate="unread", gate_reason=clip(refusal(e, "refused the read")))
+                red.append("%s: its gate was not read — %s" % (name, clip(refusal(e), 200)))
                 continue
             state_, words = gitlab.verdict(mr, jobs, entry["commit"])
             sign, runs = gitlab.trace(mr, jobs, entry["commit"])
@@ -994,6 +994,16 @@ def count(value):
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
 
+def refusal(e, what="refused"):
+    """A `gitlab.Refused` in a run's words: what its GitLab said — or, where nothing was asked
+    of it because this box holds no token to ask with, only that."""
+    return "its GitLab %s — %s" % (what, e) if e.status else str(e)
+
+
+def gates_word(n):
+    return "1 gate" if n == 1 else "%d gates" % n
+
+
 def times(n):
     return "once" if n == 1 else "twice" if n == 2 else "%d times" % n
 
@@ -1057,10 +1067,18 @@ def run(roster, state, lock_fd, asked, prepared):
     code = 0
     # msa2's build lock while this run holds it: had for a round's builds and given back for
     # its gates, which build nothing on this box (the header, THE GATES).
-    lock = {"fd": None}
+    lock, reached = {"fd": None}, False
 
     def moved(acts):
         told(state, run_dir, rec, acts)
+
+    def how_far(why):
+        """`taken` and `gated`, read off the walk however the run ended — by itself, stopped
+        or crashed: whether `take` stands done, and, once the gates were reached, whether
+        nothing stood in their way."""
+        last = next(act for act in rec["walk"] if act["id"] == STATION)
+        rec["taken"] = last["st"] == walk.DONE
+        rec["gated"] = (rec["taken"] and not why) if reached else None
 
     def turn_at_the_lock(wait_s):
         lock["fd"], no_turn = prepare.take_turn(dict(roster, build_wait_s=wait_s), run_id, rec,
@@ -1082,7 +1100,7 @@ def run(roster, state, lock_fd, asked, prepared):
         say("run %s: started — taking %s%s, kept in %s" % (
             run_id, rec["detail"],
             ", prepared at %s" % prepared["ended"] if prepared.get("ended") else "", run_dir))
-        conf, deadline, reached = roster["gates"], None, False
+        conf, deadline = roster["gates"], None
         no_turn = turn_at_the_lock(roster["build_wait_s"])
         why = [no_turn] if no_turn else []
         while not why:
@@ -1114,9 +1132,7 @@ def run(roster, state, lock_fd, asked, prepared):
                 max(0, min(roster["build_wait_s"], int(deadline - time.monotonic()))))
             if no_turn:
                 why = [no_turn]
-        last = next(act for act in rec["walk"] if act["id"] == STATION)
-        rec["taken"] = last["st"] == walk.DONE
-        rec["gated"] = (rec["taken"] and not why) if reached else None
+        how_far(why)
         # Every ending but a merge leaves nothing of the press open on the repos.
         left = ["%s: what this run opened there was not closed — %s; the next start takes "
                 "it over" % (name, rec["repos"][name]["tidied_reason"])
@@ -1127,8 +1143,8 @@ def run(roster, state, lock_fd, asked, prepared):
         made = sorted(name for name, entry in rec["repos"].items() if entry["again"] == "made")
         again = ", made again on today's main in %s" % ", ".join(made) if made else ""
         if rec["gated"]:
-            rec["detail"] += " — gated: %d gates green%s%s%s" % (
-                len(rec["repos"]), again,
+            rec["detail"] += " — gated: %s green%s%s%s" % (
+                gates_word(len(rec["repos"])), again,
                 ", main having moved under the run %s" % times(len(rec["turned"]))
                 if rec["turned"] else "", "".join(" · " + line for line in left))
         elif rec["taken"]:
@@ -1138,6 +1154,7 @@ def run(roster, state, lock_fd, asked, prepared):
     except prepare.Stopped as e:
         prepare.end_child(child)
         rec["outcome"], rec["why"], code = "stopped", ["stopped by %s" % e], 1
+        how_far(rec["why"])
         rec["walk"] = walk.stop(rec["walk"], time.time(), "stopped")
         rec["detail"] += " — %s" % rec["why"][0]
         hurried()
@@ -1145,6 +1162,7 @@ def run(roster, state, lock_fd, asked, prepared):
         prepare.end_child(child)
         traceback.print_exc()
         rec["outcome"], rec["why"], code = "crashed", [clip("%s: %s" % (type(e).__name__, e))], 1
+        how_far(rec["why"])
         rec["walk"] = walk.stop(rec["walk"], time.time(), "crashed")
         rec["detail"] += " — crashed: %s" % rec["why"][0]
         hurried()

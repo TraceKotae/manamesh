@@ -267,8 +267,8 @@ long as the run is kept.
 | `boxes.<box>` | `system`, what this run built; `prepared_system`, what part 1 built; `same`, whether they are one path |
 | `repos.<repo>`, its gate | `pushed`, the commit on the press's branch there, and `pushed_at`, the second it was pushed; `request`, its merge request — `iid`, `url`; `pipeline`, the one that judges the commit — `id`, `url`, `status`; `gate` and its `gate_reason`; `gate_s`, how long the verdict took from the push; `swept`, the merge requests of an earlier run it closed first; `tidied`, whether the run closed its merge request and deleted its branch when it ended, with `tidied_reason` where it could not |
 | `repos.<repo>.gate` | `pending`: no gate is there — nothing was pushed, or a push or a merge request was refused, with why in `gate_reason`. `waiting`: its gate has not said. `green`, `red`. `gone`: another hand closed or merged its merge request. `unread`: its GitLab did not answer, or refused the read |
-| `taken` | whether `take` made what the next station takes: every repo's commit, and every box's system built from it |
-| `gated` | whether `gates` did: every repo's commit pushed and its gate green, on a `main` that stood through it. `null` for a run that never reached the gates |
+| `taken` | whether `take` made what the next station takes: every repo's commit, and every box's system built from it. A run that was stopped or crashed says it too |
+| `gated` | whether `gates` did: every repo's commit pushed and its gate green, on a `main` that stood through it. `null` for a run that never reached the gates; `false` for one that was stopped or crashed at them |
 | `rounds`, `turned` | how often the update was taken — 1 when no `main` moved under the run — and each time one did: the `round`, the `repo`, the tip the run had read (`from`), the one it found (`to`), and `where`: `before the push`, or `under the gates` |
 | `detail` | the run's sentence, which the wall says under the walk: which update it carries and, once it has ended, how — gated, and in which repos the commit was made again; taken and not gated, and why; not taken, and why; stopped; crashed |
 
@@ -284,8 +284,8 @@ How a run ends is the record's `outcome`:
 | `outcome` | What happened | The unit |
 |---|---|---|
 | `not staged` | the only ending of a run that ended by itself, for as long as the part's later stations are not built. `taken` and `gated` say how far it came. `why` names what stood in the way. Of the take: a repo that was not read, a clash, a commit that could not be made again, a box that will not build, or msa2's build lock not had. Of the gates: a push or a merge request that was refused, a red gate, a merge request another hand closed, a wait that ran out, a `main` that moved in every round. When the update is gated, `why` says that the run stops there — and names what it could not close behind it | ends clean |
-| `crashed` | the program met something it has no name for. It closes what it opened, as far as it gets | fails |
-| `stopped` | it was told to stop, or the unit's six hours ran out. It closes what it opened, as far as it gets in its two minutes | fails |
+| `crashed` | the program met something it has no name for. It closes what it opened, as far as it gets. `taken` and `gated` say how far it had come | fails |
+| `stopped` | it was told to stop, or the unit's six hours ran out. It closes what it opened, as far as it gets in its two minutes. `taken` and `gated` say how far it had come | fails |
 | `died` | it ended without a word. The **next** start of part 2 writes this | — |
 
 **Part 2 has no Gatus row** (Daniel, 2026-08-18, which ADR-0102 left as it is for parts 2
