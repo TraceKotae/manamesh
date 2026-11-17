@@ -167,8 +167,42 @@ class Suite(unittest.TestCase):
                          {"part": 1, "live": False, "why": "part 1 is running",
                           "does": feed.DOES[1], "acts_on": None})
 
+    def test_a_start_that_is_turned_away_is_told_the_part_that_runs(self):
+        # The holder's own line says which part it is: part 1's has no such word, and a
+        # holder that has written nothing yet is taken for part 1.
+        for line, part in ((b"run 20261115T130000Z, pid 4242\n", 1),
+                           (b"part 2, run 20261115T193100Z, pid 4243\n", 2),
+                           (b"part 3, run 20261116T045000Z, pid 4244\n", 3),
+                           (b"part 20, run x\n", 1), (b"partly\n", 1), (None, 1)):
+            fd = self.hold(text=line)
+            try:
+                with self.subTest(line=line):
+                    self.assertEqual(feed.ask(self.state), part)
+                    self.assertEqual(feed.answer(1, feed.ask(self.state))["why"],
+                                     "part %d is running" % part)
+            finally:
+                # Let go whatever the answer was: the next line's hold would wait for this one.
+                os.ftruncate(fd, 0)
+                fcntl.flock(fd, fcntl.LOCK_UN)
+        self.assertEqual([feed.part_of(line) for line in ("", None, "part 2", "part 2, run x")],
+                         [1, 1, 2, 2])
+        # A run's own word about itself, with no number: part 1, as before a part 2 could run.
+        self.assertEqual(feed.answer(1, True)["why"], "part 1 is running")
+
+    def test_a_run_of_part_2_says_of_itself_that_part_2_is_running(self):
+        self.leave(MORNING, prepared=MORNING)
+        self.leave_part(2, STAGING)
+        got = feed.compose(self.state, mine="running", part=2)
+        self.assertEqual((got["parts"][0]["live"], got["parts"][0]["why"]), (False, "part 2 is running"))
+        self.assertEqual((got["run"]["part"], got["run"]["outcome"]), (2, "running"))
+        # …and the entry it writes says the same.
+        self.assertEqual(feed.write(self.state, "running", part=2)["parts"][0]["why"],
+                         "part 2 is running")
+        with self.assertRaises(ValueError):
+            feed.compose(self.state, mine="running", part=4)
+
     def test_parts_2_and_3_are_not_built_whatever_the_lock_says(self):
-        for running in (False, True, OSError("no")):
+        for running in (False, True, 2, OSError("no")):
             for part in (2, 3):
                 with self.subTest(part=part, running=running):
                     got = feed.answer(part, running)
@@ -194,6 +228,115 @@ class Suite(unittest.TestCase):
                 self.assertEqual(feed.compose(self.state)["stands"]["prepared"],
                                  {"run": "20261115T064500Z", "at": "2026-11-15T06:45:32Z",
                                   "moves": told, "held": told})
+
+    # -- part 2's check -------------------------------------------------------------------
+
+    def prepared(self, run_id="20261115T064500Z", **change):
+        """A prepared update's record, as far as part 2 reads it, in part 1's own folder."""
+        rec = {"schema": "press-prepared/v7", "id": run_id, "outcome": "prepared",
+               "ended": "2026-11-15T06:45:32Z", "moves": 3, "counts": {"held": 1},
+               "repos": {"one": {"base": "a" * 40, "commit": "b" * 40}},
+               "boxes": {"nas": {"repo": "one", "system": "/nix/store/x-nixos-system-nas"}}}
+        rec.update(change)
+        folder = os.path.join(self.state, "runs", run_id)
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "record.json"), "w") as f:
+            json.dump(rec, f)
+        return rec
+
+    def test_part_2_would_take_the_newest_prepared_update_or_the_one_that_is_named(self):
+        self.leave(NOON, prepared=MORNING)
+        newest = self.prepared()
+        older = self.prepared("20261114T064500Z", moves=9)
+        self.assertEqual(feed.stage_check(self.state), (None, newest))
+        self.assertEqual(feed.stage_check(self.state, "newest"), (None, newest))
+        self.assertEqual(feed.stage_check(self.state, "20261114T064500Z"), (None, older))
+        # A named update is read from its own record: no status is needed for it.
+        os.remove(os.path.join(self.state, "status.json"))
+        self.assertEqual(feed.stage_check(self.state, "20261114T064500Z"), (None, older))
+        self.assertEqual(feed.runs_path(self.state), os.path.join(self.state, "runs"))
+        self.assertEqual(feed.runs_path(self.state, 2), os.path.join(self.state, "runs-2"))
+
+    def test_part_2_would_not_start_and_says_why_each_in_its_own_words(self):
+        self.leave(MORNING, prepared=MORNING)
+        self.prepared()
+
+        def why(update="newest", running=False):
+            got, record = feed.stage_check(self.state, update, running)
+            self.assertIsNone(record)       # a refusal never hands an update on
+            return got
+
+        # A part is running, by its number; and a lock that could not be asked is no "free".
+        self.assertEqual(why(running=1), "part 1 is running")
+        self.assertEqual(why(running=2), "part 2 is running")
+        self.assertIn("the press's lock was not read", why(running=PermissionError(13, "no")))
+        # A name that is no update's — before anything is read.
+        for name in ("", "newst", "2026-11-15", "20261115T064500", "../x", None, 7):
+            with self.subTest(name=name):
+                self.assertIn("names no update", why(name))
+        # A hold, with what lifts it; an update that is staged; a main that is closed.
+        self.stand(hold={"box": "kopia", "why": "kopia fell back", "lift": "press-lift kopia"})
+        self.assertEqual(why(), "the press is held at kopia — kopia fell back; lifted by hand on "
+                                "msa2: press-lift kopia")
+        self.stand(hold={})
+        self.assertEqual(why(), "the press is held at a box it does not name — it gives no reason")
+        self.stand(staged={"run": "20261114T064500Z", "at": "2026-11-14T19:00:00Z"}, main="closed")
+        self.assertEqual(why(), "an update is staged already (run 20261114T064500Z) — part 3 "
+                                "takes it live")
+        self.stand(main="closed")
+        self.assertIn("main is closed by the press and no update is staged", why())
+        # Where the press stands could not be read: never taken for "nothing holds".
+        self.stand("{half a sta")
+        self.assertIn("where the press stands was not read", why())
+        self.stand()
+        # Nothing prepared; a status that cannot be read; a status that names no run.
+        self.leave(NOON, prepared=None)
+        self.assertEqual(why(), "no prepared update is kept on msa2 — part 1 prepares one")
+        with open(os.path.join(self.state, "status.json"), "w") as f:
+            f.write("{half")
+        self.assertIn("the press's status was not read", why())
+        os.remove(os.path.join(self.state, "status.json"))
+        self.assertIn("the press's status was not read", why())
+        self.leave(MORNING, prepared=MORNING)
+        # A run that is not kept, one that did not end prepared, one whose record is no record.
+        self.assertEqual(why("20261101T064500Z"), "run 20261101T064500Z is not kept on msa2: it "
+                                                  "never ran, or it was older than the days kept")
+        self.prepared("20261113T064500Z", outcome="not prepared")
+        self.assertEqual(why("20261113T064500Z"),
+                         "run 20261113T064500Z is no prepared update: its record says not prepared")
+        self.prepared("20261113T064500Z", outcome="running")
+        self.assertIn("its record says running", why("20261113T064500Z"))
+        for label, change, word in (
+                ("another schema", {"schema": "press-stage/v1"}, "is not a prepared update's"),
+                ("another run's record", {"id": "20261114T064500Z"}, "names another run"),
+                ("no repos", {"repos": {}}, "does not name a commit for each of its repos"),
+                ("a repo with no commit", {"repos": {"one": {"base": "a" * 40, "commit": None}}},
+                 "does not name a commit"),
+                ("a commit that is no commit", {"repos": {"one": {"base": "a" * 40, "commit": "HEAD"}}},
+                 "does not name a commit"),
+                ("a box with no system", {"boxes": {"nas": {"repo": "one", "system": None}}},
+                 "a system for each of its boxes"),
+                ("a box with no repo", {"boxes": {"nas": {"system": "/nix/store/x"}}},
+                 "a system for each of its boxes")):
+            with self.subTest(label):
+                self.prepared(**change)
+                self.assertIn(word, why())
+        with open(os.path.join(self.state, "runs", "20261115T064500Z", "record.json"), "w") as f:
+            f.write("{half a rec")
+        self.assertIn("run 20261115T064500Z's record was not read", why())
+        with open(os.path.join(self.state, "runs", "20261115T064500Z", "record.json"), "w") as f:
+            f.write("[]")
+        self.assertIn("is not a prepared update's", why())
+
+    def test_the_menu_is_told_not_built_yet_of_part_2_while_its_own_check_already_answers(self):
+        # Part 2 is built along its walk: its start runs its check, and the wall's menu is
+        # given that answer only in the session that builds the part whole.
+        self.leave(MORNING, prepared=MORNING)
+        self.prepared()
+        self.assertIsNone(feed.stage_check(self.state)[0])
+        self.assertEqual(feed.compose(self.state)["parts"][1]["why"], "not built yet")
+        p = self.cli("--state", self.state, "--answer", "2")
+        self.assertEqual(json.loads(p.stdout)["why"], "not built yet")
 
     def test_a_part_the_press_does_not_have_is_refused(self):
         for part in (0, 4, "1", None):
@@ -564,7 +707,7 @@ class Suite(unittest.TestCase):
         self.leave(MORNING, prepared=MORNING)
         seen = []
 
-        def composed(state, mine=None, when=None):
+        def composed(state, mine=None, when=None, part=1):
             other = os.open(os.path.join(state, "feed.lock"), os.O_RDWR)
             try:
                 fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)

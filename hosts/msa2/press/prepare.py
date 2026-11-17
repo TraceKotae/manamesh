@@ -648,14 +648,15 @@ def told(state, run_dir, rec, moved):
 _SAID = {"status": None, "feed": None}
 
 
-def tell_feed(state, mine, station=False):
+def tell_feed(state, mine, station=False, part=1):
     """The press's entry on the hub's feed, written anew (feed.py). `mine` is this run's own
-    word about the lock it holds. An entry that could not be written is said and fails no run:
-    the row's reporter writes it again after every ending, and reds the row when it cannot.
+    word about the lock it holds, and `part` the part the run is of — part 2's run writes its
+    entry through here too (stage.py). An entry that could not be written is said and fails no
+    run: the row's reporter writes it again after every ending, and reds the row when it cannot.
     `station` is a write at one of the run's stations, where a failure already said is not
     said again. A stop that arrives while it is written is still a stop."""
     try:
-        feed.write(state, mine)
+        feed.write(state, mine, part=part)
         _SAID["feed"] = None
     except Stopped:
         raise
@@ -700,12 +701,14 @@ def take_build_lock(path, wait_s, who, waiting):
         raise
 
 
-def take_turn(roster, run_id, rec, moved):
+def take_turn(roster, run_id, rec, moved, who="the press's part 1"):
     """Before anything is read or built: this run's turn on msa2's build lock. Returns (the
     descriptor that holds the lock, None), or (None, why the run did not get its turn) — the
     one line the record's `why` and the row then carry. A run that has to wait stands at its
     first station meanwhile and says whom it waits for; the station begins anew once the
-    lock is had, so the wait is not counted into what the station usually takes."""
+    lock is had, so the wait is not counted into what the station usually takes. `who` is
+    what the holder's line calls this run, which the cache builder and the next run read
+    while they wait: part 2 builds under the same lock and says it is part 2 (stage.py)."""
     first = rec["walk"][0]["id"]
 
     def waiting(holder):
@@ -715,7 +718,7 @@ def take_turn(roster, run_id, rec, moved):
 
     try:
         fd, waited, holder = take_build_lock(roster["build_lock"], roster["build_wait_s"],
-                                             "the press's part 1, run %s" % run_id, waiting)
+                                             "%s, run %s" % (who, run_id), waiting)
     except Held as e:
         rec["build_lock"] = {"waited_s": e.waited, "held_by": e.holder, "had": False}
         why = ("msa2's build lock was not free after %d s — held by %s; nothing was read or built"
@@ -2020,19 +2023,22 @@ def read_views(roster, state, run_dir, rec, child, moved):
 
 # ---------------------------------------------------------------- what is kept
 
-def prune(state, keep_days, current, when):
+def prune(state, keep_days, current, when, runs="runs", refs="refs/prepared/", product="prepared"):
     """Runs older than keep_days go, with their roots (the out-links, and the links that keep
     what each box would fetch) and the refs that kept their commits. Two stay whatever their age: the run that just ended, and the newest one
     that is prepared — so msa2's store never loses the last set that built to the weekly
-    collection, and whether a later part may still take a run that old is that part's rule."""
-    runs_dir = os.path.join(state, "runs")
+    collection. A later part takes what is kept: it has no rule of its own for an update's
+    age (feed.py, PART 2'S CHECK). The same rule keeps a later part's runs, handed where they
+    are: `runs`, the folder; `refs`, where its commits are kept in the bare copies; `product`,
+    the word its runs end well with (stage.py, for part 2)."""
+    runs_dir = os.path.join(state, runs)
     outcomes = {}
     for run_id in sorted(os.listdir(runs_dir)):
         if not ID_RE.match(run_id):
             say("%s under %s is no run of this program's — left as it is" % (run_id, runs_dir))
             continue
         outcomes[run_id] = read_outcome(os.path.join(runs_dir, run_id))
-    prepared = [run_id for run_id, outcome in outcomes.items() if outcome == "prepared"]
+    prepared = [run_id for run_id, outcome in outcomes.items() if outcome == product]
     newest_prepared = max(prepared) if prepared else None
     cutoff = when - datetime.timedelta(days=keep_days)
     for run_id in sorted(outcomes):
@@ -2048,8 +2054,7 @@ def prune(state, keep_days, current, when):
         mirror = os.path.join(repos_dir, entry)
         if not os.path.exists(os.path.join(mirror, "HEAD")):
             continue
-        rc, out, err = run_git(["for-each-ref", "--format=%(refname)", "refs/prepared/"],
-                               mirror=mirror)
+        rc, out, err = run_git(["for-each-ref", "--format=%(refname)", refs], mirror=mirror)
         if rc != 0:
             raise RuntimeError("%s: its refs were not listed: %s" % (entry, clip(err, 200)))
         for ref in out.split():
@@ -2279,7 +2284,7 @@ def main(argv):
     lock_fd, holder = feed.claim(state)
     if lock_fd is None:
         say("refused: %s (%s) — this start did nothing"
-            % (feed.RUNNING, holder or "it has not said which"))
+            % (feed.running_words(feed.part_of(holder)), holder or "it has not said which"))
         return 0
     try:
         return run(roster, state, lock_fd)

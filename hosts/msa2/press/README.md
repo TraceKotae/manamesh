@@ -11,7 +11,10 @@ builds all six boxes' systems from those commits, reads what each of the other f
 build and fetch itself, fetches what msa2 lacked of that, and keeps a record of it all — a
 Gatus row that says when a run left no prepared update, the press's entry on the hub's
 feed, which says where the press stands, whether each part would start and which station a
-run is at, and the wall's menu, which draws that entry and starts a run.
+run is at, and the wall's menu, which draws that entry and starts a run. And it holds the
+first station of part 2: a run, started by hand, that takes a prepared update, puts its
+moves onto each repo's `main` as it stands that hour, builds the six systems once more
+and stops, with nothing pushed.
 
 **No press runs until all three parts are built** (Daniel, 2026-11-10). The old press could
 not land forgebee or wallbee, and since 2026-11-15 it cannot run at all: its units and its
@@ -25,7 +28,7 @@ rules that decide what an update moves, until part 1 takes them into a file of t
 | Part | What it does | State |
 |---|---|---|
 | 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | decides every flake input once and every pin by the old press's rules, and writes both into each repo as one commit per repo on msa2 («What moves: the locks» and «What moves: the pins», below; [[press-one-revision-per-input]], [[press-download-and-build]]), builds every box's system from those commits and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule, by hand and from the first row of the wall's menu, with a Gatus row of its own and the press's entry on the hub's feed ([[press-on-its-timer]]), which carries the run's walk, station by station («The walk», below), drawn by the wall's band and chip ([[press-on-the-wall]]). |
-| 2 · Stage | the prepared update is merged and every box stages it | not built. Its build is laid out along its walk, a session a station — [[press-takes-prepared]], [[press-opens-and-gates]], [[press-merges-and-closes]], [[press-reads-every-box]] — and [[press-stage]] is the part whole and its first real run (ADR-0102's amendment of 2026-11-17). |
+| 2 · Stage | the prepared update is merged and every box stages it | its first station is built, and the rest is not. The part is built along its walk, a session a station (ADR-0102's amendments of 2026-11-17): `take` runs since 2026-11-17, by hand — it takes a prepared update, makes it again on today's `main` and builds it, and nothing leaves msa2 («A run of part 2, as far as it is built», below; [[press-takes-prepared]]). Still to build: the merge requests and their gates ([[press-opens-and-gates]]), the merge and the closing of `main` ([[press-merges-and-closes]]), the read of every box's stage ([[press-reads-every-box]]), and then the part whole and its first real run ([[press-stage]]). Until that last one the wall's menu says `not built yet` of part 2. |
 | 3 · Back up and reboot | every box is backed up and rebooted onto it, in order | not built ([[press-backup-and-reboot]]) |
 
 ## A run of part 1
@@ -88,6 +91,151 @@ of it the pins' walk, and 5 min 43 s the next morning with 1.86 GB received («P
 msa2 (2026-11-16): the pins»). The first run that remembered took 59 s, 43 of them the
 walk, and received 21 MB («Proven on msa2 (2026-11-17): a run fetches an image once»).
 
+## A run of part 2, as far as it is built
+
+    systemctl start manamesh-press-stage@newest             # on msa2, as root: the newest prepared update
+    systemctl start manamesh-press-stage@20261117T064500Z   # the update that run prepared
+    journalctl -u 'manamesh-press-stage@*' -f               # what it is doing
+
+Part 2 lands a prepared update, and its first station, `take`, happens on msa2 alone
+([`stage.py`](stage.py)). The unit is a template and its instance names the update: the
+run that prepared it, or `newest`. Only a hand starts it. The wall's menu says `not built
+yet` of part 2 until the part is whole, and no timer runs it.
+
+**It decides nothing** (Daniel, 2026-11-14: *"We explicitly use what part 1 delivered and
+not more"*). It asks no source for a newer revision and walks no rule. What it takes is the
+commit part 1 made for each repo, kept in msa2's bare copy. A run:
+
+1. **is refused at its start, or starts** («What a start is refused for», below);
+2. **takes msa2's build lock**, as part 1 does («msa2's build lock»);
+3. **reads each repo's `main`** as it stands now, with part 1's tokens, which cannot write;
+4. **takes each repo's commit.** Where `main` stands where the update was prepared, that
+   is part 1's own commit, hash for hash. Where `main` has moved, the same moves go onto
+   the new tip («The same moves on today's `main`», below);
+5. **builds each box's system once more**, at exactly that commit, in the press's order;
+6. **writes its record** after every step and keeps it seven days, and writes the walk to
+   the wall as part 1 does («The walk»);
+7. **stops.** Nothing is pushed, no merge request is opened and no box is touched.
+
+An update is taken whole or not at all. Every repo is read, and every clash named, before
+the first build, so nothing is built from a part of an update.
+
+### The same moves on today's `main`
+
+A prepared update was made on the `main` of the morning, and `main` moves many times a
+day. git puts the update onto the new tip (Daniel, 2026-11-17: *"lets keep it as simple as
+possible - git sounds good"*): a three-way merge of the prepared commit onto today's tip,
+with the commit the update was prepared on as their common ancestor. It runs in msa2's
+bare copy, with no checkout (`git merge-tree --write-tree --merge-base`). The result is a
+commit of its own on today's tip. It carries part 1's message byte for byte, the stage
+marker in it, the press's committer and the date of the tip it sits on, so the same update
+on the same `main` is the same commit whoever makes it and whenever.
+
+- **A landing that changed the very lines the update moves refuses that prepared update**
+  (Daniel, 2026-11-14). git says so as a conflict and names the file. The run ends with the
+  update not taken, and a new one has to be prepared: a run of part 1, by hand or the next
+  morning's.
+- **A merge that went through is still held to the lines.** What the new commit changes on
+  today's `main` must be, file by file and line by line, what the prepared commit changed
+  on its own `main`. A landing that made one of the update's changes itself — the same pin
+  moved by hand to the same value — is therefore a clash too: git merges two sides that
+  made the same change without a word, and the update would no longer move what its
+  record says. The record's `again_reason` says which of the two it was.
+- **A merged `flake.lock` is read back by what it means.** git put that file together as
+  text; Nix did not write it. So every input the update moves must stand in it where the
+  update moves it, and every other input where today's `main` has it — the whole of what
+  the lock says of an input: its revision, its content's hash, when it was changed. Each
+  system is then built with `--no-update-lock-file`.
+  - That flag is the second net, not the first. Measured with nix 2.34.9 on 2026-11-17,
+    on a flake of two inputs: under it Nix refuses a lock that lacks an input the flake
+    names, one that names an input the flake does not, and one that asks for an input at
+    another branch than the flake. It takes a node nothing names. And it takes a revision
+    whose content hash is another revision's without a word, for as long as its store
+    holds that content: it built the newer content under the older revision's name.
+  - What lands in a lock by hand is one input. The fifteen landings that touched
+    manamesh's `flake.lock` in the three weeks to 2026-11-17 each moved estate-lib's pin
+    and nothing else. Such a landing after the morning's run merges clean when the update
+    leaves estate-lib alone in that repo, and is a clash when the update moves it too.
+- **A commit without the stage marker is never taken.** That line makes a box stage a
+  landing and not switch to it, so its absence would send the merge live on every box at
+  once. It is asked for on every commit, whether `main` moved or not.
+- **A `main` whose history was rewritten is refused**, by name: the commit the update was
+  prepared on must still be in it.
+
+### Where a run of part 2 is kept, and how to read it
+
+    /var/lib/manamesh-press/
+      runs-2/<run>/record.json        the run's record, a `press-stage/v1`
+      runs-2/<run>/systems/<box>      the system built for that box — a link into the store
+      runs-2/<run>/logs/<box>.log     what nix said while it built
+      status-2.json                   where part 2 stands, in part 1's shape
+
+Part 2's runs are beside part 1's, in a folder of their own, and neither program lists the
+other's. In each repo's bare copy, `refs/taken/<run>` keeps the commit a run took for as
+long as the run is kept.
+
+    cd /var/lib/manamesh-press/runs-2
+    jq '{id, outcome, taken, why, update}' "$(ls | tail -1)"/record.json     # the newest run
+    jq '.repos | map_values({moved, again, again_reason, clash, commit, base})' <run>/record.json
+    jq -r '.boxes | to_entries[] | "\(.key)\t\(.value.state)\t\(.value.same)\t\(.value.system)"' <run>/record.json
+    jq -r '.walk[] | "\(.id)\t\(.st)\t\(.took_s // "-") s\t\(.failed // .did // "")"' <run>/record.json
+
+| In the record | What it holds |
+|---|---|
+| `update` | the update that was taken: `run`, the run that prepared it; `asked`, the name the start was handed, a run's or `newest`; when it was `prepared`; its `moves` and `held` as part 1 counted them |
+| `repos.<repo>` | `prepared`, the `base` and `commit` of part 1's record; `base`, the tip of `main` as this run read it; `moved`, whether that is another commit; `commit`, the commit this run took, which a later station pushes; `again` and its `again_reason`; `clash`, the files of a clash; `changed`, every file the commit changes |
+| `repos.<repo>.again` | `own`: `main` stood, and the commit is part 1's. `made`: `main` had moved, and the same moves are on its tip. `clash`: a landing changed what the update moves. `unmade`: the commit could not be made again, or what was made is not the update |
+| `boxes.<box>` | `system`, what this run built; `prepared_system`, what part 1 built; `same`, whether they are one path |
+| `taken` | whether the station made what the next one takes: every repo's commit, and every box's system built from it |
+| `detail` | which update the run carries, in one sentence, which the wall says under the walk |
+
+- **From part 1's own commit a box's system must be part 1's.** The same commit gives the
+  same system (measured 2026-11-14). A box that builds another is `failed`, by name: its
+  system depends on something the commit does not hold.
+- **From a commit made again the systems differ** wherever a system holds something a
+  landing changed, and always on nixci, wallbee and forgebee, which stamp their commit
+  into their system.
+
+How a run ends is the record's `outcome`:
+
+| `outcome` | What happened | The unit |
+|---|---|---|
+| `not staged` | the only ending of a run that ended by itself, for as long as the part's later stations are not built. `taken` says how far it came. `why` names what stood in the way: a repo that was not read, a clash, a commit that could not be made again, a box that will not build, or msa2's build lock not had. When the update is taken, `why` says that the run stops there | ends clean |
+| `crashed` | the program met something it has no name for | fails |
+| `stopped` | it was told to stop, or the unit's six hours ran out | fails |
+| `died` | it ended without a word. The **next** start of part 2 writes this | — |
+
+**Part 2 has no Gatus row** (Daniel, 2026-08-18, which ADR-0102 left as it is for parts 2
+and 3). What says how a run ended is its last line in the journal, its record, and the
+wall: the band draws a run of part 2 at once, and any run that did not end `staged` in red
+for three minutes. Every run of this station ends so, a good one too, until the part is
+whole. A unit that failed — a crash, a stop — pages through `hosts_msa2`, as part 1's does.
+
+### What a start is refused for
+
+A refusal writes no record, starts no run and ends the unit clean, and it is the same for
+a hand, a timer and, once the part is whole, the wall's button (ADR-0102's amendment of
+2026-11-14). The check is one function, `stage_check` in [`feed.py`](feed.py):
+
+| The start says | When |
+|---|---|
+| `part 1 is running`, `part 2 is running` | a part holds the press's one lock |
+| `… names no update` | the instance is neither a run's name nor `newest` |
+| `the press is held at <box> — <why>` | a hold stands, with what lifts it |
+| `an update is staged already` | part 2 has landed one, and part 3 takes it live |
+| `main is closed by the press and no update is staged` | a run of part 2 ended after its merge |
+| `no prepared update is kept on msa2` | part 1 has left none |
+| `run <run> is not kept on msa2` | it never ran, or it was older than the days kept |
+| `run <run> is no prepared update` | it did not end prepared, or its record names no commit for each repo and no system for each box |
+| `run <run> prepared its update for other repos or boxes than the press has today` | the roster changed since. This one is `stage.py`'s own, since it needs the roster |
+
+- **What can be taken is what msa2 keeps:** seven days of runs, and the newest prepared
+  one whatever its age («What is kept»). Part 2 has no rule of its own for an update's age.
+- **The hosts' quiet hours are not refused yet.** That refusal protects the poke at the
+  merge and is built with it ([[press-merges-and-closes]]; Daniel, 2026-11-17).
+- **While part 2 runs, a start of part 1 is told `part 2 is running`,** the timer's too.
+  The press's lock says which part holds it: part 2 begins its line there with `part 2`.
+
 ## From the wall
 
 One tap on the hub's *update everything* chip opens the press's menu, on the wall and on
@@ -106,8 +254,10 @@ page's side).
   ([`../press.nix`](../press.nix), `answerCommand` and `partUnits`), so a part that is
   built later is one more line there.
 - **A part that would not start is not started,** and the row says the part's own reason:
-  `part 1 is running`, or `not built yet` for parts 2 and 3. The daemon keeps no rule of its
-  own, so a tap, the timer and a hand on msa2 are told the same thing by the same check.
+  `part 1 is running` — or `part 2 is running`, while a hand's run of part 2's first
+  station holds the press's lock — or `not built yet` for parts 2 and 3. The daemon keeps
+  no rule of its own, so a tap, the timer and a hand on msa2 are told the same thing by
+  the same check.
 - **A check that could not be had is never a start.** The daemon answers 500 with what the
   check said, and the row shows it as a fault.
 - **A run that begins between the answer and the start** — the timer's, say — is joined:
@@ -126,7 +276,9 @@ page's side).
       runs/<run>/logs/<box>.log       what nix said while it built
       runs/<run>/logs/<box>.view.log  what nix said while the box's view was read
       repos/<repo>.git                msa2's bare copy of that repo
+      runs-2/<run>/…                  a run of part 2 («A run of part 2, as far as it is built»)
       status.json                     where part 1 stands, in one file («Where part 1 stands»)
+      status-2.json                   where part 2 stands, in the same shape
       stands.json                     where the press stands beyond what is prepared («Where the press stands»)
       feed.json                       the press's entry on the hub's feed («The entry on the hub's feed»)
       lock                            the press's one lock: held by the part that runs
@@ -242,15 +394,20 @@ press ([`feed.py`](feed.py); ADR-0102's amendments of 2026-11-15 on what the wal
   running (Daniel, 2026-11-15), so its answer is the press's lock, `lock` in the state
   folder: the kernel's, held by a run for as long as its process lives and gone with it
   however it ends. A run that died therefore holds nothing, and the lock, not a record,
-  says whether a part is running. Parts 2 and 3 answer `not built yet`.
+  says whether a part is running — and which: the holder's own line in that file names
+  its part, so a start that is turned away is told `part 2 is running` while part 2 runs.
+  Parts 2 and 3 answer `not built yet` to the menu. Part 2's own start already runs its
+  check («What a start is refused for»); the menu is given that answer when the part is
+  whole ([[press-stage]]).
 - **Asking keeps nothing.** `press-feed --answer` and every writer of the entry ask the
   lock with a shared hold of an instant, and a start tries for a second before it says a
   part is running, so a question asked in the instant of a start never turns it away.
 - **It is made from files the parts write,** so a part that is built later is one more
-  writer: a status per part — `status.json`, part 1's, and `status-2.json` and
-  `status-3.json` once those parts exist, in part 1's shape, a file that is not there being
-  a part that has never run — and `stands.json`. Of the runs the statuses name, the entry's
-  `run` is the one in flight, or with none in flight the one that ended last.
+  writer: a status per part — `status.json`, part 1's; `status-2.json`, which a run of
+  part 2's first station writes since 2026-11-17; and `status-3.json` once part 3 exists —
+  each in part 1's shape, a file that is not there being a part that has never run — and
+  `stands.json`. Of the runs the statuses name, the entry's `run` is the one in flight,
+  or with none in flight the one that ended last.
 - **Three writers, and every write is made from what is true then.** A run writes the
   entry when it starts, at every station and when it ends. The row's reporter writes it at
   every pass:
@@ -292,7 +449,7 @@ none.
 | Part | Its stations | Whose list |
 |---|---|---|
 | 1 | `repos` · `moves` · a station per box, `build-<box>` · `views` | part 1 walks it at every run |
-| 2 | `take` · `gates` · `merge` · a station per box, `stage-<box>`, side by side | provisional: the stations the design's stills drew, until [[press-stage]] builds the part |
+| 2 | `take` · `gates` · `merge` · a station per box, `stage-<box>`, side by side | `take` is walked by a run of part 2 since 2026-11-17, and the run ends there with the others still waiting. They are provisional: the stations the design's stills drew, until [[press-stage]] builds the part |
 | 3 | `stop` · `backup` · a station per box, `reboot-<box>`, with `green` after the press's own box · `open` | provisional, until [[press-backup-and-reboot]] builds the part |
 
 - **A station is an act of the estate's job contract** and what the band needs beside:
@@ -312,6 +469,11 @@ none.
   that was not read (`repos`, with which ones), an input or the pins that were not
   decided, a lock that was not written or a commit that was not made (`moves`, with which
   ones), a box that will not build, a view that is not whole (`views`, with how many).
+- **`take` is one station for all part 2 does on msa2.** It says what it is doing as it
+  goes — reading the repos, putting the update onto today's `main`, building each box by
+  name — counts the systems built, and says what it did when it is done: `6 built, 1 of 4
+  repos made again`. A clash, a repo that was not read and a box that will not build leave
+  it bad, with which.
 - **`moves` says what it is doing as it goes** — deciding the inputs, writing the locks,
   deciding the pins, writing the commits — and what it did when it is done: `12 moves, 2
   held`. A box whose repo was not read, or has no commit
@@ -329,8 +491,11 @@ none.
 
 Parts 2 and 3 land as writers: the wall draws all three parts already, from entries
 `feed.py` composes out of files in the state folder, and the hub's own check draws its
-scenes through `walk.py` and `feed.py` ([[press-stage]], [[press-backup-and-reboot]]). What
-each part leaves there, and what the wall does with it:
+scenes through `walk.py` and `feed.py` ([[press-stage]], [[press-backup-and-reboot]]). Part
+2's first station writes the first five rows of this table since 2026-11-17 — its status,
+its walk, a sentence, the update it carries, and an outcome that is never `staged` yet;
+`stands.json` it does not touch. What each part leaves there, and what the wall does
+with it:
 
 | The part writes | Where | What the wall does with it |
 |---|---|---|
@@ -762,6 +927,12 @@ prepared run is also what the next run remembers its images from («What moves: 
 its commits, kept in the bare copies by `refs/prepared/<run>`, and the archives its systems
 hold.
 
+A run of part 2 is kept by the same rule, in its own folder, `runs-2`: seven days, then
+its folder goes with the links that kept its six systems, and with `refs/taken/<run>` in
+each bare copy. Two stay whatever their age, as with part 1: the run that just ended, and
+the newest that ended `staged` — which no run can yet, the part's later stations not
+being built. Neither part's cleanup touches the other's runs or refs.
+
 What a box would fetch — its packages and the tools it needs only to build its own
 glue — is kept by the run's `needs/<box>` links, one per box, and goes with the run's
 folder like the systems. msa2's own build tools are not kept, nor the sources its flakes
@@ -869,6 +1040,21 @@ it is a plain encrypt ([`.sops.yaml`](../../../.sops.yaml)).
   ([[github-api-budget]]). Three walks inside eight minutes did run it out on
   2026-11-17: the third was turned away at two source pins, `HTTP 403 rate limit exceeded`,
   and the house had no questions left for an hour («Proven on msa2 (2026-11-17)»).
+- **What a box would fetch for a commit made again.** Part 2 builds each system once
+  more and does not read the boxes' views again: those are part 1's, of part 1's commit.
+  Where a landing since brought something msa2's store lacks and a box needs only to
+  build its own glue, that box takes it from cache.nixos.org when it stages.
+- **A clash that is none.** A merge that went through is held to the lines, and git may
+  write the update's change in other lines where a landing changed the same file close
+  by — among lines that repeat, say. That update is then refused although nothing
+  clashed, and a new one is prepared. It errs to the refusal on purpose.
+- **A morning that meets part 2.** A run of part 2 that is in flight at part 1's hour
+  turns the timer's start away, `part 2 is running`, and no run is started that morning:
+  part 1's row turns red an hour later and pages («The row»). A run of this station takes
+  minutes and is a hand's, by day.
+- **A landing after the take.** Nothing holds `main` still once a run has ended: the
+  commit it took is for the tip it read. The station that pushes it holds it against
+  `main` again ([[press-opens-and-gates]]).
 - **A build on msa2 that takes no lock.** The build lock keeps a run and the cache
   builder apart and nothing else: msa2's own landings build their system in the deploy
   loop's unit, under no cap of these and with no lock, as they always have beside the
@@ -893,6 +1079,17 @@ names an archive's path, since a build has no nixpkgs to evaluate: the text nixp
 asked with is evaluated once where msa2's system is, over a pin that is no image
 ([`../press.nix`](../press.nix), `imagePathsSample`), so a nixpkgs whose `pullImage` no
 longer takes it fails the gate and not a morning's walk.
+
+Part 2's suite ([`test_stage.py`](test_stage.py)) runs there as well. It makes no
+prepared update up: each test first runs part 1 itself over the rig of part 1's suite,
+then moves `main` by real commits in the repos' homes — or does not — and starts part 2.
+So every ending of the station is fired once over a record and a commit as part 1
+leaves them: a `main` that stands, one that moved beside the update, a landing on the
+very lines, a landing that made the update's change itself, a rewritten history, a
+commit without the stage marker, a repo that cannot be read, a box that will not build,
+part 1's own commit building another system, each refusal of a start, a stop, and a run
+that died. What it cannot run is a real lock under a real `nix build`: that is msa2's to
+show, in a drill (*part 2's station*, below).
 
 **Every walk that is not dry asks GitHub's API about twenty times**, a drill's and a walk by
 hand's like a run's, out of the sixty an hour the whole house has: three of them in one
@@ -979,6 +1176,59 @@ Then, as root, with the copy under `/run/press-drill/`:
 `hosts_msa2` counts it. A second such start while the first runs is the refusal. Delete
 the scratch folder and `/run/press-drill` afterwards: the folder's links hold systems in
 the store.
+
+**Part 2's station** is drilled on a copy of the press's own state folder, so that it
+has a prepared update to take without a run of part 1, which would ask GitHub. Part 2
+itself asks no source for anything. The copy is the drill's state folder; the roster is
+the unit's own with that folder in it:
+
+    mkdir -p /run/press-drill && cp -a /var/lib/manamesh-press /var/lib/manamesh-press-drill
+    jq '.state_dir = "/var/lib/manamesh-press-drill" | .fetch_retries = 1 | .fetch_wait_s = 5' \
+      "$(systemctl show manamesh-press-prepare -p ExecStart --value \
+           | grep -o '/nix/store/[^ ;]*-press-roster.json' | head -1)" > /run/press-drill/roster.json
+
+`main` moves in a home of the drill's own: a bare folder cloned from msa2's copy of a
+repo, named in the roster as that repo's `url`, with a landing committed into it.
+
+    cd /run/press-drill && git clone -q --bare /var/lib/manamesh-press-drill/repos/wallbee.git wallbee.git
+    git clone -q wallbee.git wallbee && cd wallbee
+    # … change what the drill needs, then:
+    git -c user.name=drill -c user.email=drill@msa2 commit -qam "a drill's landing" && git push -q origin HEAD:main
+    jq '.repos.wallbee.url = "/run/press-drill/wallbee.git"' ../roster.json > ../r && mv ../r ../roster.json
+
+- for **a `main` that stands**, no landing at all, provided no repo's real `main` has
+  moved since the newest prepared run: every repo is `own`, and every system is the path
+  part 1 built;
+- for **a `main` that moved beside the update**, a landing that changes a file the update
+  does not, a line of the README: that repo is `made`, the others `own`. A box that
+  stamps its commit into its system then builds another system than part 1's;
+- for **a landing on the very lines**, one that changes a line the update moves — in
+  `flake.lock`, the `rev` under an input the update moves, given forty other hex digits:
+  the run ends not taken, `flake.lock` named, and nothing is built;
+- for **a lock git merged**, a landing that moves an input the update leaves alone to
+  another revision of its own history — the whole node, taken out of an older
+  `flake.lock` of the repo with `jq`, so that the file keeps Nix's own layout. The merge
+  goes through, the lock is read back, and the real `nix build` takes it;
+- for **a repo it cannot read**, one repo's `token_file` names a file that holds a wrong
+  token, as for part 1;
+- for **a box that will not build**, one box's `attr` names an attribute its flake does
+  not have. (One more box, as part 1's drill adds, is refused here before anything is
+  read: the update was prepared for the boxes the press had.)
+- for **a start that is refused**, the drill folder's `stands.json` given a hold with
+  `jq '.hold = {box: "kopia", why: "a drill"}'`, or the update named by a run that is not
+  kept, or by one that did not end prepared.
+
+Then, as root:
+
+    systemd-run --wait --collect --pipe --unit=press-drill \
+      -p CPUWeight=20 -p IOSchedulingClass=idle -p MemoryHigh=32G -p MemoryMax=48G \
+      --setenv=HOME=/root press-stage --roster /run/press-drill/roster.json --update newest
+    jq '{outcome, taken, why}' "$(ls -d /var/lib/manamesh-press-drill/runs-2/* | tail -1)"/record.json
+
+The drill builds under msa2's real build lock and takes turns with the cache builder and
+a run of part 1; the press's own lock is the copy's, so the real press is not held. The
+wall sees nothing of it. Delete `/var/lib/manamesh-press-drill` and `/run/press-drill`
+afterwards: the folder's links hold systems in the store.
 
 **The row, fired for real.** A drill on a state folder of its own never reaches the row,
 which reads the real one. To turn the row red and green again, the roster keeps its

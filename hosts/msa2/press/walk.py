@@ -35,11 +35,15 @@ this file spells none. A box is a dict with its `name`; `own_store` marks the bo
 itself runs on, whose reboot takes the services and the hub; `away` is what the reboot of any
 other box takes away, in the wall's words.
 
-WHICH LISTS ARE REAL. Part 1's is what prepare.py walks. Parts 2 and 3 are not built: their
-lists are the stations the design sitting's stills drew (2026-11-15, [[press-on-the-wall]]),
-here so that the band is built and checked against lists a part will write. Each is its
-part's own to change when the part is built ([[press-stage]], [[press-backup-and-reboot]]):
-a station added, dropped or renamed here needs no change on the page.
+WHICH LISTS ARE REAL. Part 1's is what prepare.py walks. Of part 2's, `take` is walked by
+stage.py since 2026-11-17 — one station for all it does there: reading the repos, putting
+the update onto today's `main` and building every box's system once more, counted by the
+systems built — and a run ends there, with the stations after it still waiting. The rest of
+part 2's list and all of part 3's are the stations the design sitting's stills drew
+(2026-11-15, [[press-on-the-wall]]), here so that the band is built and checked against
+lists a part will write. Each is its part's own to change when the part is built
+([[press-stage]], [[press-backup-and-reboot]]): a station added, dropped or renamed here
+needs no change on the page.
 """
 import statistics
 

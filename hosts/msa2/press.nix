@@ -1,4 +1,5 @@
-# hosts/msa2/press.nix — the rebuilt press (ADR-0102), as far as it is built: part 1.
+# hosts/msa2/press.nix — the rebuilt press (ADR-0102), as far as it is built: part 1, and
+# the first station of part 2.
 # `manamesh-press-prepare.service` reads each repo's `main` with a token that cannot write,
 # decides what an update moves — every flake input once, and every pin by the old press's
 # rules, which `press-pins` (press/pins.py) runs as they are — and writes it into each repo
@@ -20,6 +21,14 @@
 # still holds the archive (press/pins.py, «A RUN FETCHES AN IMAGE ONCE»). How to start a run,
 # read its record, change its schedule and fire its sad paths: press/README.md.
 #
+# `manamesh-press-stage@<update>.service` is part 2 as far as it is built (press/stage.py;
+# ADR-0102's amendments of 2026-11-17): started by hand, it takes a prepared update — the one
+# its instance names by the run that prepared it, or `newest` — reads the four repos' `main`
+# with the SAME tokens that cannot write, puts the update's moves onto each `main` that has
+# moved since, builds the six systems once more and stops. Nothing is pushed, and the wall's
+# menu goes on saying `not built yet` of part 2: `partUnits` below holds part 1 alone until
+# the part is whole ([[press-stage]]).
+#
 # The old press's units are gone since 2026-11-15; update-press.nix keeps its rules' self-test and
 # the credentials parts 2 and 3 will use. What this file takes from it: the rules' own file,
 # which `press-pins` runs as it is, and GitLab's release keyring, which those rules read.
@@ -37,6 +46,12 @@
 #   * The suites run HERE, at the build, on the units' own PATH (update-press.nix's rule: a
 #     tool the unit lacks must fail the build, not the first run). msa2's system holds this
 #     package, so the forge gate's flake-check runs them on every pipeline.
+#   * Part 2's unit is a TEMPLATE, and its instance is the update (Daniel, 2026-11-17: an
+#     update is named by hand as `manamesh-press-stage@newest` or `@<run>`). A oneshot takes no
+#     argument but its instance, and the wall's start will name the update its row showed
+#     ([[press-stage]]): one unit, whoever starts it, and the journal says which update. It is
+#     handed the roster part 1 is handed, and nothing of its own: the same repos, tokens,
+#     boxes, state folder and build lock.
 #   * The schedule is ONE line (press/roster.nix, `schedule.prepare`; Daniel, 2026-11-15: the
 #     cadence is not fixed and is easily changed). The timer runs on it and the reporter is
 #     handed the same line, from which it asks systemd when a run was due — so the row's
@@ -239,10 +254,12 @@ let
 
   # The interpreter is named, not found (modules/follow's rule). The files are copied one by
   # one, so an edit to the folder's README builds nothing — and into ONE folder, because the
-  # three programs import each other: part 1's and the reporter's both import the feed's, for
+  # programs import each other: part 1's and the reporter's both import the feed's, for
   # the press's lock, the status's one reader and the entry, and the reporter imports part 1's
   # for `alive` — so no two of them can come to read the status differently. Part 1's also
-  # imports the walk's, the stations it goes through; the feed's imports nothing of the
+  # imports the walk's, the stations it goes through; part 2's imports all three — what the
+  # two parts do alike is written once, in part 1's (press/stage.py's header says what); the
+  # feed's imports nothing of the
   # folder, and is handed out as a file by itself (flake.nix, update-control's suite). Each suite runs
   # on its own program's PATH, as its unit has it (the feed's program starts nothing, and runs
   # on part 1's); the schedule is parsed by systemd here, so a line systemd would refuse fails
@@ -259,16 +276,18 @@ let
       cp ${./press/feed.py} $out/lib/press/feed.py
       cp ${./press/walk.py} $out/lib/press/walk.py
       cp ${./press/prepare.py} $out/lib/press/prepare.py
+      cp ${./press/stage.py} $out/lib/press/stage.py
       cp ${./press/report.py} $out/lib/press/report.py
       cp ${./press/pins.py} $out/lib/press/pins.py
       cp ${./press/image-paths.nix} $out/lib/press/image-paths.nix
       cp ${./update-press/update-press.py} $out/lib/press/update-press.py
       cp $out/lib/press/feed.py $out/lib/press/walk.py $out/lib/press/prepare.py \
-        $out/lib/press/report.py $out/lib/press/pins.py $out/lib/press/image-paths.nix \
-        $out/lib/press/update-press.py suite/
+        $out/lib/press/stage.py $out/lib/press/report.py $out/lib/press/pins.py \
+        $out/lib/press/image-paths.nix $out/lib/press/update-press.py suite/
       cp ${./press/test_feed.py} suite/test_feed.py
       cp ${./press/test_walk.py} suite/test_walk.py
       cp ${./press/test_prepare.py} suite/test_prepare.py
+      cp ${./press/test_stage.py} suite/test_stage.py
       cp ${./press/test_report.py} suite/test_report.py
       cp ${./press/test_pins.py} suite/test_pins.py
       env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${pinsPath} PYTHONDONTWRITEBYTECODE=1 \
@@ -280,11 +299,16 @@ let
         ${pkgs.python3}/bin/python3 suite/test_walk.py
       env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${unitPath} PYTHONDONTWRITEBYTECODE=1 \
         ${pkgs.python3}/bin/python3 suite/test_prepare.py
+      env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${unitPath} PYTHONDONTWRITEBYTECODE=1 \
+        ${pkgs.python3}/bin/python3 suite/test_stage.py
       env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${reportPath} PYTHONDONTWRITEBYTECODE=1 \
         ${pkgs.python3}/bin/python3 suite/test_report.py
       env -i TZ=UTC ${config.systemd.package}/bin/systemd-analyze calendar ${lib.escapeShellArg schedule}
       makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-prepare \
         --add-flags $out/lib/press/prepare.py \
+        --prefix PATH : ${lib.makeBinPath pressTools}
+      makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-stage \
+        --add-flags $out/lib/press/stage.py \
         --prefix PATH : ${lib.makeBinPath pressTools}
       makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-report \
         --add-flags $out/lib/press/report.py \
@@ -305,7 +329,9 @@ in
     pushed nowhere, builds every box's system from those commits,
     reads and fetches what each other box would fetch itself and keeps each run under
     /var/lib/manamesh-press — the reporter of its Gatus row, and the press's entry on the hub's
-    feed
+    feed; and part 2's first station, started by hand, which takes a prepared update, puts its
+    moves onto each repo's main as it stands and builds the six systems once more, with
+    nothing pushed
   '';
 
   # The press's entry on the hub's feed (press/feed.py), by its path: hoststats, which relays
@@ -491,6 +517,30 @@ in
         # down — must not make a run that ended well a failed unit; the reporter's own timer
         # comes round within thirty minutes.
         ExecStopPost = "-${config.systemd.package}/bin/systemctl restart --no-block manamesh-press-report.service";
+      };
+    };
+
+    # Part 2, as far as it is built: its first station (press/stage.py). A template, whose
+    # instance names the update — the run that prepared it, or `newest` (the header says why
+    # a template). No timer and no button start it: `partUnits` above holds part 1 alone, so
+    # the wall's menu says `not built yet`, and a run is a hand's
+    # (`systemctl start manamesh-press-stage@newest`). It is part 1's unit in every setting
+    # that bounds a build on this box, taken by reference: the same caps, the same ceiling
+    # and the same one build lock, under which the two parts and the cache builder take turns.
+    systemd.services."manamesh-press-stage@" = {
+      description = "The press's part 2, as far as it is built: take the prepared update %i, put its moves onto each repo's main as it stands and build every box's system from it — nothing is pushed (ADR-0102)";
+      # A landing that changes this unit must not end a run that is building (part 1's rule).
+      restartIfChanged = false;
+      after = [ "network-online.target" ];
+      wants = [ "network-online.target" ];
+      environment.HOME = "/root";
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${press-prepare}/bin/press-stage --roster ${rosterFile} --update %i";
+        StateDirectory = stateName;
+        TimeoutStartSec = "${toString runCeilingS}s";
+        inherit (config.systemd.services.manamesh-press-prepare.serviceConfig)
+          CPUWeight IOSchedulingClass MemoryHigh MemoryMax ExecStopPost;
       };
     };
 

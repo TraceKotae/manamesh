@@ -14,7 +14,10 @@
   of that date). Since the same day part 1 runs by itself on one schedule line, with a Gatus
   row of its own ([[press-on-its-timer]]; the second amendment of that date). What the wall
   shows of the three parts is designed since that day too, and not built
-  ([[press-on-the-wall]]; the third amendment of that date).
+  ([[press-on-the-wall]]; the third amendment of that date). Of part 2, the first station —
+  msa2 takes a prepared update, makes it again on today's `main` and builds it, started by
+  hand, nothing pushed — is built since 2026-11-17 ([[press-takes-prepared]]; the second
+  amendment of that date).
 - Date: 2026-11-11
 - Deciders: Daniel
 - Amends: [0073](0073-service-shapes-nix-native.md) (the press's routine),
@@ -1511,3 +1514,95 @@ good idea, lets write that up as the future session plan. 1-3 as recommended."*
   holds are proven by a drill and not by landing one.
 
 Nothing is built, and no box and no repo but this one was touched.
+
+## Amendment (2026-11-17): part 2 takes a prepared update — Daniel's calls, and what the build of its first station settled ([[pi-consolidation]] #40)
+
+The first of part 2's sessions opened by laying out its route in two landings and six calls,
+each with a recommendation. Daniel's answers, in his words: *"D1 yes. I will let you know
+when we reach context limits."*, *"D2 lets keep it as simple as possible - git sounds
+good."*, *"D3 as recommended"*, *"D4 as recommended"*, *"D5 as recommended"*, *"D6 yes no
+issue"*. The agent read the six together as his go for the build.
+
+- **git puts the update onto today's `main`** — D2. Where a repo's `main` has moved since
+  the update was prepared, the same moves go onto the new tip by git's own three-way merge
+  of the prepared commit, with the commit it was prepared on as the common ancestor, in
+  msa2's bare copy and with no checkout (`git merge-tree --write-tree --merge-base`). A
+  conflict is the refusal the amendment of 2026-11-14 asks for, and git names the file.
+  The new commit carries part 1's message byte for byte, the press's committer and the
+  date of the tip it sits on, so the same update on the same `main` is the same commit.
+  Where `main` has not moved the commit is part 1's own, hash for hash, and nothing is
+  made. Put beside it and not taken: Nix writing each lock again from the decided
+  revisions while git merges the pin files alone — two mechanisms, and a clash rule of its
+  own for the lock.
+  - Tried that day on NixMain with the real prepared commit of run `20261117T101210Z`,
+    fetched read-only out of msa2's copy: it merged clean onto a `main` two landings
+    further, changing the same 24 files; an unmoved `main` gave part 1's commit back hash
+    for hash; a landing made on purpose on a line the update moves was refused with its
+    file named, exit 1; and a commit git could not read was exit 128, which is no clash.
+  - **The price, said to him with the call: a merged `flake.lock` is not written by Nix.**
+    Fifteen landings by hand had touched manamesh's lock in the three weeks before, every
+    one of them estate-lib's pin and nothing else (counted in `main`'s history that day).
+    It is held three ways. What the new commit
+    changes on today's `main` must be, file by file and line by line, what the prepared
+    commit changed. The merged lock is read back by what it means: every input the update
+    moves stands where the update moves it and every other where today's `main` has it,
+    the whole of what the lock says of each. And each system is built with
+    `--no-update-lock-file`.
+  - Measured with nix 2.34.9, the version msa2 runs, on a rig that day: under that flag
+    Nix refuses a lock that lacks an input its flake names, one that names an input its
+    flake does not, and one that asks for an input at another branch. It does not refuse
+    a node nothing names. And it takes a revision whose content hash is another
+    revision's without a word, for as long as its store holds that content — it built
+    the newer content under the older revision's name. So the read-back holds an input's
+    whole entry, never its revision alone, and the flag is the second net, not the first.
+- **A landing that made one of the update's changes itself refuses the update too** — said
+  to him with D2. git merges two sides that made the same change without a word, and the
+  update would then no longer move what its record says. The record says which of the
+  two refusals it was.
+- **A run that stops after `take` ends `not staged`, and the wall shows it** — D3. The
+  station is built before the stations after it, so a run ends there and never with the
+  part's product. Its outcome is `not staged`, with `taken` beside it for whether the
+  station made what the next one takes. The wall draws part 2's walk while it runs and
+  holds it red for three minutes after, a good run too; nothing pages; and while it runs
+  `tools/merge-watch.sh` holds other landings, as for any part 2 in flight. Put beside it
+  and not taken: a run that writes nothing for the wall until the part is whole.
+- **The hosts' quiet hours are refused with the merge, not here** — D4. Decision 1 has
+  the press decline to start part 2 when those hours are too near. What they endanger is
+  the poke at the merge, and how near is too near needs the gates' length; the refusal is
+  built in [[press-merges-and-closes]]. A run that stops at `take` pokes nothing.
+- **A hand names an update as the unit's instance** — D5:
+  `systemctl start manamesh-press-stage@newest`, or `@<run>` for the update a run
+  prepared. A oneshot takes no argument but its instance, and the journal then says which
+  update a run took.
+- **The proof** — D6: drills on msa2 in a copy of the press's state folder, with a folder
+  on msa2's disk as one repo's home and a landing committed into it, then the real run by
+  hand once the build has landed, without asking again; it pages only if it crashes.
+- **Said to him beside the calls, and not asked** — the agent's, each built as said: no
+  touch of his key, no sops edit and no NetBird change, since the run reads with part 1's
+  tokens and "nothing pushed" is what those allow; the wall's menu goes on saying `not
+  built yet` of part 2; its runs are kept in a folder of their own for seven days; the
+  boxes' views are not read again, so a box may fetch from the internet what a landing
+  brought and msa2 lacks; a system built from part 1's own commit must be part 1's path,
+  or the run says so by name; part 1's refusal names the part that runs; and part 1's
+  program changes only where a function the two parts share needs a parameter.
+- **Built other than said, and the agent's to flag.** He was told that a prepared update
+  older than seven days is refused by name. It is not built: part 2 has no rule of its own
+  for an update's age. What msa2 keeps is what can be taken — seven days of runs, and the
+  newest prepared one whatever its age, which part 1 keeps on purpose. An update that old
+  exists only when part 1 has left none for a week, its row red throughout; refusing it
+  would leave the estate further behind than taking it; and the rule would have needed
+  the roster's number in a check that reads none. It is a few lines should he want it.
+- **What the build settled.** The program is `hosts/msa2/press/stage.py`, its unit the
+  template `manamesh-press-stage@`, its record a `press-stage/v1` under `runs-2/` beside
+  part 1's `runs/`, its commits kept by `refs/taken/<run>` in the bare copies, its status
+  `status-2.json`. It is handed part 1's roster and nothing of its own. Part 2's check is
+  one function beside part 1's (`stage_check`, `feed.py`), which its start runs and the
+  menu is given when the part is whole. The press's lock says which part holds it. An
+  update is taken whole or not at all: every repo is read and every clash named before
+  the first build. A commit without the stage marker is never taken, asked for on every
+  commit: without that line the merge would go live on every box at once. And `take` is
+  one station for all of it, counted by the systems built.
+- **Not decided here:** how a start by hand is kept from walking past what is proven once
+  the merge is built ([[press-merges-and-closes]]); and what the menu's start hands the
+  part — the update's name, which the daemon's one verb does not carry yet
+  ([[press-stage]]).

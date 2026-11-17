@@ -351,8 +351,10 @@ if box in plan.get("no_attr", []):
     sys.exit(1)
 if box in plan.get("no_link", []):
     sys.exit(0)
+# The same commit gives the same system — unless the plan says a box's build is not what it
+# was (`drift`): a system that depends on something the commit does not hold.
 path = os.path.join(plan["store"], "%%s-nixos-system-%%s"
-                    %% (hashlib.sha256((rev + box).encode()).hexdigest()[:32], box))
+                    %% (hashlib.sha256((rev + box + plan.get("drift", {}).get(box, "")).encode()).hexdigest()[:32], box))
 os.makedirs(path, exist_ok=True)
 os.symlink(path, link)
 ''' % sys.executable

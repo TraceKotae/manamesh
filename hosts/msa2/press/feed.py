@@ -78,7 +78,10 @@ its process lives, gone with it however it ends, and inherited by no child. `cla
 for a start. `held` asks without keeping it — a shared lock, taken and dropped at once — and
 that is why a start tries for a second before it says a part is running: a question asked in
 that instant must not turn a start away. A run that died holds nothing, so the lock, not a
-record, says whether a part is running.
+record, says whether a part is running. WHICH part is the holder's own line in that file:
+part 1 writes `run <id>, pid <n>`, as it has since before another part could hold the lock,
+and a later part begins its line with `part <n>` — so a start that is turned away is told
+the part that runs, never `part 1` for a part 2 (`part_of`).
 
 EACH PART'S ANSWER is the check its start runs, so the wall shows before a tap what the start
 says after it (ADR-0102's amendments of 2026-11-14 and 2026-11-15):
@@ -89,7 +92,19 @@ says after it (ADR-0102's amendments of 2026-11-14 and 2026-11-15):
     last     when the part last ran and how that ended, or null (in the entry only: `--answer`
              asks the lock alone and reads no status)
 Part 1 starts whenever no part is running (Daniel, 2026-11-15), so its answer is the lock.
-Parts 2 and 3 are not built and say that.
+Parts 2 and 3 say `not built yet` to the wall's menu. Part 2 is being built along its walk
+(ADR-0102's amendments of 2026-11-17), and its own start already runs its check
+(`stage_check`, PART 2'S CHECK below): the menu is given that answer in the session that
+builds the part whole ([[press-stage]]).
+
+PART 2'S CHECK — would it start now, and on which update. Asked with the update's name: a
+run's, as part 1 named it, or `newest`. It would not start while a part is running, while
+the press is held, while an update is staged or `main` is closed, when no update is
+prepared, and when the one that is named is not kept on this box or did not end prepared.
+What it would take is the record of the run that prepared the update, read here as far as
+part 2 reads it. How old an update may be is no rule of its own: what msa2 keeps is what
+can be taken (prepare.py, `prune` — seven days of runs, and the newest prepared one
+whatever its age).
 
 HOW IT ENDS. `--answer`: exit 0 with the answer on stdout; exit 1 when the lock could not be
 read, and nothing on stdout — whoever asked must not take silence for "would start".
@@ -100,6 +115,7 @@ import datetime
 import fcntl
 import json
 import os
+import re
 import sys
 import time
 
@@ -133,8 +149,22 @@ ACTS_ON = {1: "each repo's main, as it stands"}
 # wall never reads an ending's word to learn whether it was a good one.
 PRODUCT = {1: "prepared", 2: "staged", 3: "live"}
 # The words a start is refused with, and the wall's row shows: one home for both.
-RUNNING = "part 1 is running"
+RUNNING_FMT = "part %d is running"
+RUNNING = RUNNING_FMT % 1
 NOT_BUILT = "not built yet"
+# Part 2's own, beside them (PART 2'S CHECK in the header).
+NEWEST = "newest"
+RUN_RE = re.compile(r"^\d{8}T\d{6}Z$")
+COMMIT_RE = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
+NO_SUCH_UPDATE = ("%s names no update: an update is named by the run that prepared it, like "
+                  "20261117T064500Z, or `newest`")
+HELD = "the press is held at %s — %s"
+STAGED = "an update is staged already%s — part 3 takes it live"
+CLOSED = ("main is closed by the press and no update is staged — a run of part 2 ended after "
+          "its merge, and a hand has to look before another starts")
+NONE_PREPARED = "no prepared update is kept on msa2 — part 1 prepares one"
+NOT_KEPT = "run %s is not kept on msa2: it never ran, or it was older than the days kept"
+NOT_PREPARED = "run %s is no prepared update: its record says %s"
 LOCK_UNREAD = "the press's lock was not read: %s"
 DIED = "it ended without a word — killed, or msa2 went down under it"
 # The same, under the station it left running: the band's one line there.
@@ -180,6 +210,12 @@ def status_path(state, part=1):
     return os.path.join(state, "status.json" if part == 1 else "status-%d.json" % part)
 
 
+def runs_path(state, part=1):
+    """Where a part keeps its runs, a folder each: part 1's is `runs`, as prepare.py has kept
+    them since before another part had any, and a later part's is `runs-<part>`."""
+    return os.path.join(state, "runs" if part == 1 else "runs-%d" % part)
+
+
 def stands_path(state):
     """Where the press stands beyond what is prepared (WHERE THE PRESS STANDS, above)."""
     return os.path.join(state, "stands.json")
@@ -220,11 +256,27 @@ def held(state):
         os.close(fd)
 
 
+def part_of(holder):
+    """Which part holds the press's lock, from the line its holder wrote there (THE PRESS'S ONE
+    LOCK, above): a later part begins its line with `part <n>`; part 1's has no such word, and
+    a holder that has written nothing yet is taken for part 1 too — the one part that could
+    hold the lock before a later one was built."""
+    named = re.match(r"part ([1-3])\b", holder or "")
+    return int(named.group(1)) if named else 1
+
+
+def running_words(which):
+    """The words a start is turned away with while a part runs. `which` is that part's number;
+    anything else that is true — a run's own word about itself — is part 1."""
+    return RUNNING_FMT % (which if type(which) is int and which in PARTS else 1)
+
+
 # ---------------------------------------------------------------- each part's answer
 
 def answer(part, running):
-    """One part's answer. `running` is whether a part is running — True, False, or an OSError
-    when the lock could not be asked, in which case the part does not say it would start."""
+    """One part's answer. `running` is whether a part is running — False, the number of the
+    part that is, or an OSError when the lock could not be asked, in which case the part does
+    not say it would start."""
     if part not in PARTS:
         raise Refusal("the press has no part %r: its parts are %s"
                       % (part, ", ".join(str(p) for p in PARTS)))
@@ -233,17 +285,94 @@ def answer(part, running):
     if isinstance(running, OSError):
         why = LOCK_UNREAD % clip(running, 160)
     else:
-        why = RUNNING if running else None
+        why = running_words(running) if running else None
     return {"part": 1, "live": why is None, "why": why, "does": DOES[1],
             "acts_on": ACTS_ON[1] if why is None else None}
 
 
 def ask(state):
-    """Whether a part is running, for `answer`: the lock's word, or the OSError it met."""
+    """Whether a part is running, for `answer`: False, the number of the part that holds the
+    lock, or the OSError the question met."""
     try:
-        return held(state)[0]
+        running, holder = held(state)
     except OSError as e:
         return e
+    return part_of(holder) if running else False
+
+
+# ---------------------------------------------------------------- part 2's check
+
+def prepared_record(state, run):
+    """The record of the run that prepared an update, as far as part 2 reads it: (None, the
+    record), or (why this update cannot be taken, None). Part 2 takes a commit per repo and a
+    system per box out of it, so a record that does not name those is no update a later part
+    can take — said here, at the start, and never found out at the merge."""
+    path = os.path.join(runs_path(state), run, "record.json")
+    try:
+        with open(path) as f:
+            rec = json.load(f)
+    except FileNotFoundError:
+        return NOT_KEPT % run, None
+    except (OSError, ValueError) as e:
+        return "run %s's record was not read: %s" % (run, clip(e, 160)), None
+    if not isinstance(rec, dict) or not str(rec.get("schema")).startswith("press-prepared/"):
+        return "run %s's record is not a prepared update's: %s" % (run, path), None
+    if rec.get("id") != run:
+        return "run %s's record names another run, %s" % (run, clip(repr(rec.get("id")), 40)), None
+    if rec.get("outcome") != "prepared":
+        return NOT_PREPARED % (run, clip(rec.get("outcome"), 40)), None
+    repos, boxes = rec.get("repos"), rec.get("boxes")
+
+    def commit(value):
+        return isinstance(value, str) and bool(COMMIT_RE.match(value))
+
+    if not (isinstance(repos, dict) and repos and isinstance(boxes, dict) and boxes
+            and all(isinstance(repo, dict) and commit(repo.get("base")) and commit(repo.get("commit"))
+                    for repo in repos.values())
+            and all(isinstance(box, dict) and isinstance(box.get("repo"), str)
+                    and isinstance(box.get("system"), str) and box["system"].startswith("/")
+                    for box in boxes.values())):
+        return ("run %s's record does not name a commit for each of its repos and a system for "
+                "each of its boxes: no later part can take it" % run), None
+    return None, rec
+
+
+def stage_check(state, update=NEWEST, running=False):
+    """Part 2's check (PART 2'S CHECK in the header): (None, the record of the update a start
+    would take), or (why it would not start, None) — in the words its start refuses with.
+    `update` names the update: the run that prepared it, or `newest`. `running` is whether a
+    part is running, as for `answer`; a start that holds the press's lock itself says False."""
+    if isinstance(running, OSError):
+        return LOCK_UNREAD % clip(running, 160), None
+    if running:
+        return running_words(running), None
+    if not (isinstance(update, str) and (update == NEWEST or RUN_RE.match(update))):
+        return NO_SUCH_UPDATE % clip(repr(update), 60), None
+    try:
+        stands = read_stands(stands_path(state))
+    except Unread as e:
+        return str(e), None
+    hold, staged = stands.get("hold"), stands.get("staged")
+    if hold is not None:
+        why = HELD % (hold.get("box") or "a box it does not name",
+                      clip(hold.get("why") or "it gives no reason", 200))
+        if isinstance(hold.get("lift"), str) and hold["lift"].strip():
+            why += "; lifted by hand on msa2: %s" % clip(hold["lift"], 120)
+        return why, None
+    if staged is not None:
+        run = staged.get("run")
+        return STAGED % (" (run %s)" % run if isinstance(run, str) and run else ""), None
+    if stands.get("main", "open") != "open":
+        return CLOSED, None
+    if update == NEWEST:
+        try:
+            status = read_status(status_path(state))
+        except Unread as e:
+            return str(e), None
+        if status.get("prepared") is None:
+            return NONE_PREPARED, None
+        update = status["prepared"]["id"]
+    return prepared_record(state, update)
 
 
 # ---------------------------------------------------------------- part 1's status
@@ -351,13 +480,15 @@ def run_of(part, status):
 
 # ---------------------------------------------------------------- the entry
 
-def compose(state, mine=None, when=None):
+def compose(state, mine=None, when=None, part=1):
     """The entry, from what is true now. `mine` is a run's own word about the lock it holds
-    itself, which it cannot ask: "running" at its start, "ended" at its end. Every other
-    writer leaves it out and the lock is asked."""
+    itself, which it cannot ask: "running" at its start, "ended" at its end — and `part` the
+    part that run is of. Every other writer leaves both out and the lock is asked."""
     if mine not in (None, "running", "ended"):
         raise ValueError("mine is %r, and it is None, 'running' or 'ended'" % (mine,))
-    running = ask(state) if mine is None else mine == "running"
+    if part not in PARTS:
+        raise ValueError("the press has no part %r" % (part,))
+    running = ask(state) if mine is None else (part if mine == "running" else False)
     unread = []
     statuses = {}
     for part in PARTS:
@@ -432,9 +563,9 @@ def compose(state, mine=None, when=None):
     }
 
 
-def write(state, mine=None):
-    """Write the entry anew and return it. Raises Busy when another writer held it for the
-    whole wait, and OSError when the folder would not take it."""
+def write(state, mine=None, part=1):
+    """Write the entry anew and return it. `mine` and `part` are `compose`'s. Raises Busy when
+    another writer held it for the whole wait, and OSError when the folder would not take it."""
     lock_fd = os.open(os.path.join(state, "feed.lock"), os.O_RDWR | os.O_CREAT, 0o644)
     try:
         for attempt in range(WRITE_TRIES):
@@ -446,7 +577,7 @@ def write(state, mine=None):
                     raise Busy("another writer held the entry for %.0f s"
                                % (WRITE_TRIES * WRITE_WAIT_S))
                 time.sleep(WRITE_WAIT_S)
-        entry = compose(state, mine)
+        entry = compose(state, mine, part=part)
         tmp = os.path.join(state, "feed.json.tmp")
         with open(tmp, "w") as f:
             json.dump(entry, f, indent=1)
