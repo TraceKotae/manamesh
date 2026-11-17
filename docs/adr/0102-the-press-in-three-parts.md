@@ -1633,3 +1633,77 @@ place of a run's reasons, so a run of part 2 ends its sentence with how it ended
 and in which repos the commit was made again; not taken, and why; stopped; crashed. As
 first landed, an update refused for a clash would have shown no reason there. A later
 part that gives the wall a sentence owes it the same.
+
+## Amendment (2026-11-17): part 2 opens its merge requests and reads their gates — Daniel's calls ([[pi-consolidation]] #41)
+
+The second of part 2's sessions opened by laying out its route in three landings and six
+calls, each with a recommendation. Daniel's answers, in his words: *"D1 yes, i will let you
+know if context gets too full."*, *"D2 ok as recommended."*, *"D3 as recommended"*, *"D4 as
+recommended"*, *"D5 ok as recommended"*, *"D6 ok"*, then *"go"*.
+
+- **The two missing tokens are sealed with no touch of his key** — D2. They are twins of the
+  two the old press left: `update-press`, a project access token, Maintainer, `api`, on
+  `architecture/wallbee` and on `manamesh/forgebee` — Maintainer because the merge is built
+  next and merges with them. The agent mints them over the API as his account. Each goes
+  into a sops file of its own, which is a plain encrypt: no YubiKey is asked. Put beside it
+  and not taken: the two files the older tokens live in, at three touches, which would also
+  have taken forgepi's revoked value out of one of them. Said to him with the call: no touch
+  leaves that value where it is, and leaves unproven that his keys open the two new files —
+  a token is minted again in a minute, so nothing is recovered from them.
+  - Other than he was told, and flagged: he was told the tokens would carry no expiry, as
+    manamesh's does. Both GitLabs answer a mint without a date `expires_at is missing`, so
+    each carries `2999-12-31`, the date nixci's has carried since 2026-08-19. An expiring
+    token is the convention elsewhere; here it is a press that stops one morning on a 401.
+- **Between runs the press leaves nothing open on the repos** — D3. It pushes one branch per
+  repo, `press/update`, and opens one merge request per run. A run that ends without merging
+  closes its merge requests and deletes its branches; a run that was killed cannot, and the
+  next start takes over what it finds. Put beside it and not taken: leaving them open, as
+  the old press did. The old press merged a green merge request at once, so what it left
+  open was red and could not be merged. Until the merge is built every good run of this
+  station ends with four green ones, which a hand could merge — squashed, by the projects'
+  default — outside the press's own count of what is staged. A red gate stays readable at
+  its pipeline's address, which the run's record names.
+- **A `main` that moved sends the same run back to `take`** — D4. The update is made again
+  on the new tip, built again, pushed again and gated again, by the run itself, three rounds
+  at most; then it ends `not staged` by name. `main` is read before the push and at every
+  poll of the gates, so a run turns round when `main` moves and not when a gate that can no
+  longer count has finished. Put beside it and not taken: the run ending at the first move,
+  for a hand to start again. This is what the amendment of 2026-11-14 asks — the same moves
+  on the new tip, built again on msa2 before anything merges — done without a hand; the
+  rebase on the forge that decision 4 first named stays replaced.
+- **A drill project on the forge** — D5: `architecture/press-drill`, private, with a flake
+  that builds in a second and a gate whose colour and length a file on its `main` decides.
+  The station's sad paths are fired there: a red gate, a `main` that moves under a gate, and
+  a merge request for an empty commit — what the first real run of the part opens in all
+  four repos, with an update that moves nothing, and what no GitLab of the estate had been
+  asked for. The project stays, as the drill the press's README words and for the session
+  that builds the merge. Put beside it and not taken: a doctored update against a real repo
+  for the red gate, and a real landing in a box repo to move `main`.
+- **The real run is a hand's, once the station has landed, without asking again** — D6. It
+  opens four merge requests with the real update and waits for the real gates. Said to him
+  with it: while it runs every landing through `tools/merge-watch.sh` waits, for as long as
+  manamesh's gate takes — 4 to 88 minutes over the old press's last ten merge requests; it
+  may end red for a real reason, which is then what the session reports and does not mend;
+  it pages nobody unless its unit crashes; and it is started only with four hours to spare
+  before part 1's hour, 06:45 UTC, which a part 2 in flight would turn away.
+- **Said to him beside the calls, and not asked** — the agent's:
+  - a gate's verdict counts only for the commit the run pushed, and a gate is red at its
+    first failed job, not when its pipeline's last job has ended;
+  - a run in whose gates nothing has run or changed for thirty minutes ends by name, and so
+    does one with no verdict after three hours; a GitLab that does not answer is unread and
+    waited for, never red. These are the old press's numbers and lessons; none of its code
+    is kept;
+  - msa2's build lock is given back while a run waits on gates, so the cache builder does
+    not wait an hour behind a run that is building nothing;
+  - a run still ends `not staged`, now with `gated` beside `taken`, and the wall's menu
+    goes on saying `not built yet` of part 2;
+  - the hosts' quiet hours stay the merge's session's, which is handed the gates' measured
+    lengths;
+  - the build holds the roster msa2 renders to the program's own loader, which nothing
+    does today: a key the two disagree on would pass the gate and fail the next morning's
+    run of part 1;
+  - no NetBird change and no new sops recipient; forgebee's project stays on merge commits
+    until the merge is built.
+
+The first landing declares the two secrets and changes no program: the roster's second name
+for a repo's token comes with the station that reads it.

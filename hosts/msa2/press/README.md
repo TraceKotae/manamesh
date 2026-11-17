@@ -985,6 +985,30 @@ it is a plain encrypt ([`.sops.yaml`](../../../.sops.yaml)).
 | `manamesh/forgebee` (msa2's GitLab) | `msa2-press-read`, deploy token 8 | `secrets/hosts/msa2-press-forgebee.yaml` |
 | `architecture/wallbee` (the forge) | `msa2-press-read`, deploy token 18 | `secrets/hosts/msa2-press-wallbee.yaml` |
 
+**The tokens that merge** are a second set: part 2 pushes its branch and opens its merge
+request with them, and merges with them once the merge is built. Each is `update-press`, a
+project access token, Maintainer, `api`, and msa2 renders all four since 2026-11-17. No
+program reads them yet: the roster names them from part 2's second station on
+([[press-opens-and-gates]]).
+
+| Repo | Token | Where it lives |
+|---|---|---|
+| `architecture/manamesh` (the forge) | `update-press`, token 32, the old press's | `secrets/hosts/msa2-forge-update.yaml` |
+| `manamesh/nixci` (msa2's GitLab) | `update-press`, token 46, the old press's | `secrets/hosts/msa2-gitlab-update.yaml` |
+| `architecture/wallbee` (the forge) | `update-press`, token 41, minted 2026-11-17 | `secrets/hosts/msa2-press-merge-wallbee.yaml` |
+| `manamesh/forgebee` (msa2's GitLab) | `update-press`, token 59, minted 2026-11-17 | `secrets/hosts/msa2-press-merge-forgebee.yaml` |
+
+- **Each can merge into the `main` its boxes apply by themselves,** so each is a file msa2
+  alone opens unattended ([`.sops.yaml`](../../../.sops.yaml)).
+- **A repo that joins gets one of its own, with no YubiKey touch.** It is minted over the
+  API from an admin station — `POST projects/<project>/access_tokens` with
+  `{"name": "update-press", "scopes": ["api"], "access_level": 40, "expires_at": "2999-12-31"}`;
+  both GitLabs refuse one without a date — and the answer is piped through `jq` into
+  `sops encrypt --filename-override secrets/hosts/msa2-press-merge-<repo>.yaml … /dev/stdin`.
+  The token then reaches no file in plaintext, no command line and no screen. A new file is
+  a plain encrypt; what that leaves unproven is that a YubiKey opens it, which nothing
+  needs: a token is minted again in a minute.
+
 ## What it cannot see
 
 - **What a box really fetches when it updates.** A view starts from an empty store; a box

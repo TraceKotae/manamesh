@@ -478,6 +478,20 @@ in
     sops.secrets.nixcache_token_nixci_user.sopsFile = ../../secrets/hosts/msa2-nixcache-nixci.yaml;
     sops.secrets.nixcache_token_nixci.sopsFile = ../../secrets/hosts/msa2-nixcache-nixci.yaml;
 
+    # The two tokens that MERGE which msa2 lacked (ADR-0102's amendments of 2026-11-17): part
+    # 2 pushes its branch, opens its merge request and — once the merge is built — merges in
+    # all four repos, and the old press's two, which update-press.nix keeps declared, are
+    # manamesh's and nixci's. These are their twins for wallbee's and forgebee's repos:
+    # `update-press`, a project access token, Maintainer, `api`, minted 2026-11-17 over the
+    # API from NixMain with the far expiry nixci's carries (2999-12-31: both GitLabs refuse a
+    # new token without a date). A file each and a plain encrypt, so no YubiKey touch
+    # (Daniel, 2026-11-17; .sops.yaml says what that leaves unproven). Each can merge into
+    # the `main` its box applies by itself within seconds, as the two older ones can into
+    # manamesh's and nixci's. No unit reads them yet: part 2's second station does, with the
+    # roster's second name for a repo's token ([[press-opens-and-gates]]).
+    sops.secrets.press_merge_token_wallbee.sopsFile = ../../secrets/hosts/msa2-press-merge-wallbee.yaml;
+    sops.secrets.press_merge_token_forgebee.sopsFile = ../../secrets/hosts/msa2-press-merge-forgebee.yaml;
+
     # On root's PATH for a drill, which is this program with a doctored roster — and `jq`,
     # which that drill and every read of a record in press/README.md are written with, and
     # which msa2 did not have (read 2026-11-15: `jq: command not found`).
