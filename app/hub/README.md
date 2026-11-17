@@ -2322,6 +2322,27 @@ a workstation shell that exported `LD_LIBRARY_PATH`: the pinned chromium died on
 did not ship with, on every scenario, unmodified main included. `env -u LD_LIBRARY_PATH
 python3 app/hub/tools/check.py …` is the run that works there.
 
+### a picture of the real wall
+
+What the page draws on the wall's own panel is read off wallbee's kiosk session, whose
+compositor offers screen copy. It is a read: nothing on the box changes and nothing on the
+screen is touched.
+
+```sh
+ssh daniel@wallbee 'U=$(id -u kiosk); sudo -u kiosk env XDG_RUNTIME_DIR=/run/user/$U \
+  WAYLAND_DISPLAY=wayland-0 HOME=/tmp/kiosk-shot-home \
+  nix --extra-experimental-features "nix-command flakes" run nixpkgs#grim -- /tmp/wall.png'
+scp daniel@wallbee:/tmp/wall.png . && ssh daniel@wallbee 'sudo rm -rf /tmp/wall.png /tmp/kiosk-shot-home'
+```
+
+`grim` comes from the nixpkgs wallbee's own system is built from, which its registry pins,
+and is fetched into its store the first time: the first picture, on 2026-11-17, was there
+about ten seconds after the command, the fetch among them. It is the whole screen, 1920 ×
+1080. `wlrctl` and `wtype` from the same
+nixpkgs give that session a pointer and keys, and a tap made so is a touch at the wall
+([[wall-page-silent-off-home]]'s Log) — an action there, where a picture is not. The kiosk
+itself is wallbee's (`architecture/wallbee`, README «The wall»).
+
 ### previewing a change (`tools/preview.py`)
 
 This page has now shipped visibly broken to the wall twice for the same reason — the

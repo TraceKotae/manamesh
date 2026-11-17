@@ -446,10 +446,12 @@ def fits(roster, prepared):
     was = {name: box.get("repo") for name, box in prepared["boxes"].items()}
     today = {box["name"]: box["repo"] for box in roster["boxes"]}
     if set(prepared["repos"]) != set(roster["repos"]) or was != today:
+        def listed(boxes, repos):
+            return "the boxes %s, in the repos %s" % (", ".join(sorted(boxes)), ", ".join(sorted(repos)))
+
         return ("run %s prepared its update for other repos or boxes than the press has today "
-                "(%s in %s; today %s in %s) — a new update has to be prepared"
-                % (prepared["id"], ", ".join(sorted(was)), ", ".join(sorted(prepared["repos"])),
-                   ", ".join(sorted(today)), ", ".join(sorted(roster["repos"]))))
+                "— then %s; today %s — a new update has to be prepared"
+                % (prepared["id"], listed(was, prepared["repos"]), listed(today, roster["repos"])))
     return None
 
 
@@ -558,11 +560,12 @@ def take(roster, state, run_id, run_dir, rec, child, moved):
         moved(walk.fail(walk.count(rec["walk"], STATION, done), STATION, time.time(),
                         "%d of %d will not build: %s" % (len(failed), len(boxes), ", ".join(failed))))
     else:
+        # A few words: the band's line under a station holds about two dozen characters
+        # (read off the wall on 2026-11-17, where a longer one was cut short).
         made = sum(1 for entry in rec["repos"].values() if entry["again"] == "made")
         moved(walk.end(walk.count(rec["walk"], STATION, done), STATION, time.time(),
-                       did="%d built, %s" % (done, "%d of %d repos made again"
-                                             % (made, len(rec["repos"])) if made
-                                             else "every main where it was prepared")))
+                       did="%d built, %s" % (done, "%d made again" % made if made
+                                             else "as prepared")))
     return why
 
 
@@ -611,8 +614,10 @@ def run(roster, state, lock_fd, asked, prepared):
                                 "same": None, "seconds": None, "reason": None,
                                 "log": "logs/%s.log" % box["name"]}
                   for box in roster["boxes"]},
-        "detail": "the update run %s prepared%s%s" % (
-            prepared["id"], " at %s" % prepared["ended"] if prepared.get("ended") else "",
+        # Which update, by the name a hand starts it with. When it was prepared is the
+        # band's own to say, from `update.prepared` in the status.
+        "detail": "the update of run %s%s" % (
+            prepared["id"],
             ": %s%s" % (prepare.moves_word(moves), ", %d held" % held if held else "")
             if moves is not None else ""),
         "walk": walk.usual(walk.stations(PART, roster["boxes"]), earlier_walks(runs_dir)),
@@ -627,7 +632,9 @@ def run(roster, state, lock_fd, asked, prepared):
         prepare.write_record(run_dir, rec)
         write_status(state, prepare.process_of(os.getpid()))
         tell_feed(state, "running")
-        say("run %s: started — taking %s, kept in %s" % (run_id, rec["detail"], run_dir))
+        say("run %s: started — taking %s%s, kept in %s" % (
+            run_id, rec["detail"],
+            ", prepared at %s" % prepared["ended"] if prepared.get("ended") else "", run_dir))
         # The descriptor that holds msa2's build lock is never closed here: the lock is this
         # process's, and goes when the process does.
         _held, no_turn = prepare.take_turn(roster, run_id, rec, moved, who="the press's part 2")

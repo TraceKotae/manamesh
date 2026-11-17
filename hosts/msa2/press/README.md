@@ -471,9 +471,10 @@ none.
   ones), a box that will not build, a view that is not whole (`views`, with how many).
 - **`take` is one station for all part 2 does on msa2.** It says what it is doing as it
   goes — reading the repos, putting the update onto today's `main`, building each box by
-  name — counts the systems built, and says what it did when it is done: `6 built, 1 of 4
-  repos made again`. A clash, a repo that was not read and a box that will not build leave
-  it bad, with which.
+  name — counts the systems built, and says what it did when it is done, in the few words
+  the band's line under a station holds: `6 built, 1 made again`, or `6 built, as
+  prepared`. A clash, a repo that was not read and a box that will not build leave it bad,
+  with which.
 - **`moves` says what it is doing as it goes** — deciding the inputs, writing the locks,
   deciding the pins, writing the commits — and what it did when it is done: `12 moves, 2
   held`. A box whose repo was not read, or has no commit
@@ -1089,7 +1090,8 @@ very lines, a landing that made the update's change itself, a rewritten history,
 commit without the stage marker, a repo that cannot be read, a box that will not build,
 part 1's own commit building another system, each refusal of a start, a stop, and a run
 that died. What it cannot run is a real lock under a real `nix build`: that is msa2's to
-show, in a drill (*part 2's station*, below).
+show, in a drill (*part 2's station*, below; «Proven on msa2 (2026-11-17): part 2 takes a
+prepared update»).
 
 **Every walk that is not dry asks GitHub's API about twenty times**, a drill's and a walk by
 hand's like a run's, out of the sixty an hour the whole house has: three of them in one
@@ -1196,9 +1198,10 @@ repo, named in the roster as that repo's `url`, with a landing committed into it
     git -c user.name=drill -c user.email=drill@msa2 commit -qam "a drill's landing" && git push -q origin HEAD:main
     jq '.repos.wallbee.url = "/run/press-drill/wallbee.git"' ../roster.json > ../r && mv ../r ../roster.json
 
-- for **a `main` that stands**, no landing at all, provided no repo's real `main` has
-  moved since the newest prepared run: every repo is `own`, and every system is the path
-  part 1 built;
+- for **a `main` that stands**, no landing at all: every repo is `own`, and every system
+  is the path part 1 built. A repo whose real `main` has moved since the newest prepared
+  run is given a home of the drill's own, as cloned: msa2's copy still holds the `main`
+  the update was prepared on, until part 1 or part 2 reads that repo again;
 - for **a `main` that moved beside the update**, a landing that changes a file the update
   does not, a line of the README: that repo is `made`, the others `own`. A box that
   stamps its commit into its system then builds another system than part 1's;
@@ -1796,3 +1799,66 @@ that cannot be read, one image under two hashes. Seen nowhere yet: a cleanup bet
 walk's question and the build; and the timer's own first run with a memory, Wed 2026-11-18
 06:45 UTC — an image that moves that night will be the one `fetched` among the `known`,
 which the first week's read has in its table ([[press-first-week-read]]).
+
+## Proven on msa2 (2026-11-17): part 2 takes a prepared update
+
+The station landed as `b494fcd4` (!1717; merged 18:22:57Z, applied on msa2 by 18:27:15Z).
+The unit's package on msa2 is the store path NixMain had built before the landing, so its
+six suites had run in three builds: NixMain's, the gate's and msa2's own. The update in
+every run below is the morning's, run `20261117T101210Z`: 21 moves, 2 held. All times UTC.
+
+**Drilled first, on a copy of the state folder** («Firing its sad paths», *part 2's
+station*): eight drills between 18:27:46Z and 18:30:06Z. Seven left a run, each unit
+ending clean; the refusals leave none.
+
+| The drill | What the run did |
+|---|---|
+| every `main` where the update was prepared | four repos `own`, part 1's commits hash for hash; six systems, each the path part 1 built; 3 s |
+| a landing beside the update: a line in wallbee's README | wallbee `made` — a commit on the landing's, by `manamesh press`, dated as that tip, its message part 1's byte for byte, changing `flake.lock` alone as part 1's does. wallbee's system another path, built in 7 s; the other five part 1's; 9 s in all |
+| a landing on the very lines: nixpkgs' `rev` in wallbee's lock | not taken: `a landing changed the lines the update moves in flake.lock`; nothing built; 1 s |
+| a lock git merged: a landing set estate-lib's pin in manamesh back one revision, four lines, where the update moves disko, nixpkgs, nixpkgs-unstable and sops-nix | the merge went through. The lock made again holds estate-lib where the landing put it and the four others where the update moves them, and the commit changes the same 24 files as part 1's. The real `nix build` took it: nas in 8 s, kopia in 7 s, msa2 in 18 s, other systems than part 1's; 35 s in all |
+| a landing that made the update's change itself: wallbee's lock as part 1's commit has it | not taken: `on today's main the update would no longer change what it changed when it was prepared, in flake.lock` |
+| a repo it cannot read: nixci, a wrong token | not taken after two tries, in GitLab's own words; no commit taken, nothing built; 6 s |
+| a box that will not build: nas, an attribute its flake does not have | not taken, nas named in Nix's words; the other five built |
+| a start that is refused, seven ways | each in its own words, exit 0, no record written: a name that is no update's, a run that is not kept, a run that did not end prepared, a hold, an update staged, `main` closed with nothing staged, an update prepared for other boxes than the roster's. Arguments it does not understand: exit 2 |
+
+While the second of them ran, part 1's answer asked of the drill's own lock was `part 2
+is running`, and the lock's line `part 2, run 20261117T182804Z, pid 628042`. GitHub's
+count stood at 60 before the drills and after them: part 2 asks GitHub nothing.
+
+**Then the real run, by hand:** `systemctl start manamesh-press-stage@newest` at 18:30:40Z.
+Run `20261117T183041Z` ended at 18:33:00Z, `not staged`, the update taken.
+
+- **manamesh's `main` had moved** three landings since the morning, the station's own
+  among them, from `b6a6b049` to `b494fcd4`. The update was made again there as
+  `49998556`: the same 24 files, part 1's message byte for byte, the press's committer,
+  the date of the tip. nixci's, forgebee's and wallbee's `main` stood, and their commits
+  are part 1's own.
+- **The six systems:** nas and kopia are the paths part 1 built, in 3 s and 2 s, although
+  their repo's commit was made again — nothing those landings changed is in their
+  systems. msa2 is another system, built in 131 s: the press's own programs are in it,
+  and their suites ran once more under the update's nixpkgs. nixci, wallbee and forgebee
+  are part 1's.
+- **The unit ended clean:** 139 s, 1 min 41 s of CPU, 3.6 G of memory at its peak and
+  149 kB received — nothing was downloaded. No unit failed. All 81 Gatus rows were green
+  on the wall at 18:34:34Z and on the status page at 18:36:20Z.
+- **Nothing was pushed.** Each repo's `main` at its home, read with the roster's tokens
+  ten seconds before the start and twenty-five after the end, was the same commit:
+  manamesh `b494fcd4`, nixci `8d73e581`, forgebee `ddf7af54`, wallbee `9d48bb46`.
+- **The hub's feed** carried the walk while it ran — part 2 at `take`, two of six built,
+  `building msa2` — with row 1 saying `part 2 is running`; and `tools/estate-sync.sh`
+  answered `WARN: the press's part 2 is running — one change in flight is the press`, and
+  `OK` again after.
+- **The wall's own screen**, read at 18:34:34Z, inside the three minutes: the band red,
+  `press · part 2 of 3 · stage · not staged · 2m`, the first tooth `prepared today 11:13`,
+  the second red, `take` ticked and the eight stations after it waiting, the update's
+  sentence under the walk and `next: nothing — the run stopped here`. The line under
+  `take` was cut short there, `6 built, 1 of 4 repos made …`; it and the sentence were
+  shortened in the change that brought this section.
+- **A second run on the same `main`**, at 18:34:59Z, took 3 s and made the same commit,
+  `49998556`, and the same six systems. Part 1's row was pushed within a second of its
+  end, by the unit's own poke of the reporter.
+
+Not fired on msa2: a stop or a kill of the real unit, which would fail it and page; a
+wait for msa2's build lock; a run that died. Each is fired in the suite. Not seen: part
+1's timer meeting a run of part 2; a `main` that moves between two runs of the real unit.

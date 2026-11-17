@@ -213,10 +213,11 @@ class Suite(unittest.TestCase):
                           ("stage-a", "wait"), ("stage-b", "wait"), ("stage-c", "wait")])
         take = rig.take()
         self.assertEqual((take["k"], take["n"], take["did"]),
-                         (3, 3, "3 built, every main where it was prepared"))
+                         (3, 3, "3 built, as prepared"))
         self.assertNotIn("doing", take)
-        self.assertEqual(rec["detail"], "the update run %s prepared at %s: 2 moves"
-                         % (was["id"], was["ended"]))
+        self.assertEqual(rec["detail"], "the update of run %s: 2 moves" % was["id"])
+        self.assertIn("run %s: started — taking the update of run %s: 2 moves, prepared at %s, kept in"
+                      % (rec["id"], was["id"], was["ended"]), p.stdout)
         self.assertIn("run %s: not staged, the update taken" % rec["id"], p.stdout)
         self.assertIn("[press-stage] one: part 1's own commit", p.stdout)
         self.assertNotIn("[press-prepare]", p.stdout)
@@ -260,8 +261,7 @@ class Suite(unittest.TestCase):
         self.assertEqual(rec["repos"]["one"]["commit"], older["repos"]["one"]["commit"])
         self.assertNotEqual(rec["repos"]["one"]["commit"], newer["repos"]["one"]["commit"])
         self.assertEqual(rec["taken"], True)
-        self.assertEqual(rec["detail"], "the update run %s prepared at %s: 0 moves"
-                         % (older["id"], older["ended"]))
+        self.assertEqual(rec["detail"], "the update of run %s: 0 moves" % older["id"])
 
     # -- main has moved --------------------------------------------------------------------
 
@@ -318,7 +318,7 @@ class Suite(unittest.TestCase):
             self.assertEqual((rec["boxes"][box]["state"], rec["boxes"][box]["same"]), ("built", False))
             self.assertNotEqual(rec["boxes"][box]["system"], was["boxes"][box]["system"])
         self.assertEqual((rec["boxes"]["c"]["state"], rec["boxes"]["c"]["same"]), ("built", True))
-        self.assertEqual(rig.take()["did"], "3 built, 1 of 2 repos made again")
+        self.assertEqual(rig.take()["did"], "3 built, 1 made again")
         self.assertIn("one: the same moves on today's main — its commit is %s" % commit[:12], p.stdout)
         # Nothing was decided again, and nothing reached the repos' homes.
         self.assertEqual([call[:2] for call in rig.calls_of()[mark:]], [["nix", "build"]] * 3)
@@ -702,7 +702,8 @@ class Suite(unittest.TestCase):
         boxes = rig.default()["boxes"][:2]
         self.refused(rig.stage(roster=rig.roster(boxes=boxes)),
                      "run %s prepared its update for other repos or boxes than the press has "
-                     "today (a, b, c in one, two; today a, b in one, two)" % was["id"])
+                     "today — then the boxes a, b, c, in the repos one, two; today the boxes a, b, "
+                     "in the repos one, two — a new update has to be prepared" % was["id"])
         # Nor did these — and the wall's picture is part 1's last word, as it was.
         self.assertEqual(rig.calls_of()[mark:], [])
         self.assertEqual((rig.entry()["run"]["part"], rig.entry()["run"]["id"]), (1, failed["id"]))

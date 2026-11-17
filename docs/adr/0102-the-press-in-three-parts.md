@@ -1606,3 +1606,23 @@ issue"*. The agent read the six together as his go for the build.
   the merge is built ([[press-merges-and-closes]]); and what the menu's start hands the
   part — the update's name, which the daemon's one verb does not carry yet
   ([[press-stage]]).
+
+Built and read back the same evening ([[press-takes-prepared]]; `hosts/msa2/press/README.md`,
+«Proven on msa2 (2026-11-17): part 2 takes a prepared update»). The station landed as
+`b494fcd4` (!1717) and was on msa2 by 18:27:15Z. Eight drills on a copy of the state folder
+came first, each as the README words it: every `main` standing, a landing beside the update,
+a landing on the very lines, a lock git merged — estate-lib's pin set back by a landing
+where the update moves the four other inputs, which the real `nix build` took — a landing
+that made the update's change itself, a repo that cannot be read, a box that will not
+build, and seven refusals of a start. Then the real run, started by hand at 18:30:40Z:
+manamesh's `main` had moved three landings since the morning, and the update was made again
+on it as `49998556`, the same 24 files under part 1's message; the three other repos' commits
+were part 1's own; the six systems were built in 139 s, 131 of them msa2's, and five of the
+six were the paths part 1 had built. Each repo's `main` at its home was the same commit
+before the run and after it. A second run three minutes later took 3 s and made the same
+commit. The hub's feed carried the walk, `tools/estate-sync.sh` answered that part 2 was
+running — no other landing was in flight for `merge-watch` to hold — and the wall's own
+screen showed the band red, `not staged`, inside its three minutes; no unit failed and no
+row was red after. Found on that screen and changed with these records: the line under
+`take` was cut short and the sentence under the walk carried a raw time, so both say less.
+Not fired on msa2: a stop or a kill of the real unit, which would page.
