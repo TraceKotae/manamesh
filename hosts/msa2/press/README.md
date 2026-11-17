@@ -85,7 +85,8 @@ moved — once: the morning it moves, and not again while the newest prepared up
 it («What moves: the pins», *a run fetches an image once*). Until 2026-11-17 it downloaded
 them all at every run: 4 min 15 s on the evening of 2026-11-16 with nothing to build, 237 s
 of it the pins' walk, and 5 min 43 s the next morning with 1.86 GB received («Proven on
-msa2 (2026-11-16): the pins»).
+msa2 (2026-11-16): the pins»). The first run that remembered took 59 s, 43 of them the
+walk, and received 21 MB («Proven on msa2 (2026-11-17): a run fetches an image once»).
 
 ## From the wall
 
@@ -865,7 +866,9 @@ it is a plain encrypt ([`.sops.yaml`](../../../.sops.yaml)).
   disagreed. So two runs fit into any hour and a third may or may not — nothing here
   knows which site will be asked. A run GitHub turned away at an input is `not prepared`
   in GitHub's own words; turned away at a source pin, that pin is held by name
-  ([[github-api-budget]]).
+  ([[github-api-budget]]). Three walks inside eight minutes did run it out on
+  2026-11-17: the third was turned away at two source pins, `HTTP 403 rate limit exceeded`,
+  and the house had no questions left for an hour («Proven on msa2 (2026-11-17)»).
 - **A build on msa2 that takes no lock.** The build lock keeps a run and the cache
   builder apart and nothing else: msa2's own landings build their system in the deploy
   loop's unit, under no cap of these and with no lock, as they always have beside the
@@ -890,6 +893,14 @@ names an archive's path, since a build has no nixpkgs to evaluate: the text nixp
 asked with is evaluated once where msa2's system is, over a pin that is no image
 ([`../press.nix`](../press.nix), `imagePathsSample`), so a nixpkgs whose `pullImage` no
 longer takes it fails the gate and not a morning's walk.
+
+**Every walk that is not dry asks GitHub's API about twenty times**, a drill's and a walk by
+hand's like a run's, out of the sixty an hour the whole house has: three of them in one
+hour run it out, the last holds its source pins on a 403, and every station's `nix flake
+update` is turned away with it until the hour is over. Read what is left first — the
+question itself is not counted — and space a real run after the drills:
+
+    curl -s https://api.github.com/rate_limit | jq '.resources.core | {remaining, reset: (.reset | todate)}'
 
 On msa2 a drill is the program itself, handed a doctored copy of its roster with a state
 folder of its own, so nothing it does lands among the real runs. The roster the unit
@@ -1471,3 +1482,67 @@ subject the stall rule held, a follower that would move backwards or names anoth
 and a stop while the pins are walked. Seen nowhere real: a pin that moves in nixci,
 wallbee or forgebee — GitLab and the runner are held, and the sidecar stood where the
 host's agent stands — and so a sidecar that moves in two repos as one.
+
+## Proven on msa2 (2026-11-17): a run fetches an image once
+
+Before the build, reading only: the morning's run, `20261117T064500Z`, the first the timer
+started with pins to decide, was prepared in 5 min 43 s — its walk 229 s, thirteen
+downloads, 1,855,202,812 bytes. Twelve were the evening's again; the thirteenth had moved
+overnight, kestra-exec's base. Each of the 26 recipes of that run's manamesh commit, named
+by nixpkgs' own `pullImage` in 0.47 s, was a path msa2's store held.
+
+After the landing (!1714, `b6a6b049`; msa2 applied by 09:09:49Z):
+
+- **A walk by hand, with a doctored memory**, started at 09:10:10Z in a unit and a folder of
+  its own («Firing its sad paths»): the four repos as the morning's run had read them, with
+  the lock it wrote, and that run's commits as `known` — two recipes changed first, the
+  `hash` line of lk-jwt-service and the `imageDigest` line of nginx. It ended in 52 s:
+  `remembered from the update run 20261117T064500Z prepared: 26 recipes`, the archives
+  named, eight images answered from the memory and two downloaded. lk-jwt-service, in the
+  walk's words, was `known from the update run … prepared, and downloaded all the same:
+  the store does not hold its archive`; nginx was downloaded with no run named, being
+  another image than the one remembered. Five downloads in all, those two and the three
+  sources, 53 MB. 16 moved, 2 held and 15 current, as in the morning — and the four trees
+  it left were, file for file, what the morning's downloading walk had written (`diff -rq`
+  against that run's commits: no line).
+- **A whole run twice, in a state folder of its own.** The first, 09:11:19Z, had no
+  prepared run before it: `memory.run` null, ten images `fetched`, thirteen downloads of
+  1,854,829,998 bytes, its walk 229 s, prepared in 6 min 3 s with 1.7 G received. The
+  second, 09:17:24Z, remembered the first: 26 recipes, the archives named, ten images
+  `known`, its walk 35 s, prepared in 1 min 10 s with 4.4 M received. Both are a
+  `press-prepared/v7`.
+- **GitHub turned that second run away at two source pins.** It was the third walk in
+  eight minutes, and the three had used the house's sixty questions: bpmn-js and quartz
+  were held in GitHub's words, `HTTP 403 rate limit exceeded`, so that run counted 19 moves
+  and 4 held, and its manamesh commit and msa2's system were not the first run's; the
+  other three repos' commits and five systems were. Read from msa2 and from NixMain at
+  09:19Z: 60 used, none left, back at 10:10:48Z. The real run waited for that, so that the
+  estate's newest prepared update would not be one with two pins held by a drill.
+- **The real run**, started by hand at 10:12:10Z with all sixty questions back:
+  `20261117T101210Z`, `prepared` at 10:13:09Z, 59 s. It remembered the morning's run — 26
+  recipes, the archives named — and every one of the ten moved images was `known`; it
+  downloaded the three sources, 16 MB in 6.6 s, and nothing else. Its walk took 43 s for
+  the morning's 229. systemd's count of the unit: `Consumed 22.467s CPU time over 59.112s
+  wall clock time, 812.8M memory peak, 786.8M written to disk, 21.2M incoming IP traffic`,
+  for the morning's 2 min 33 s of CPU, 4.3 G, 2.5 G and 1.7 G. 21 moves and 2 held; the
+  same 33 subjects as the morning, outcome for outcome.
+- **Known or downloaded, the same commit.** manamesh's commit of that run, `cdf2a913`, is
+  the one the drill's first run had made an hour earlier on the same `main` by
+  downloading all ten, and the system built for msa2 is that run's path, `00w8sy3b…`. It
+  holds the 26 image archives the morning's system holds, path for path. nixci's,
+  wallbee's and forgebee's commits are the morning's, `761e9b29`, `236b39b0` and
+  `a9a8735b`. Against the morning's commit, manamesh's differs in the thirteen files the
+  landing itself changed and in no recipe.
+- **The row and the entry.** The row was green at 10:13:09Z, the second the run ended, and
+  none of its fifty kept results is red; nothing paged. The press's entry names the run
+  under `stands.prepared` with 21 moves and 2 held. GitHub counted 24 questions for the
+  run: four for the inputs and twenty for the walk.
+- The drill's two folders were deleted at 09:19Z, no unit failed, and the real state held
+  the morning's run as its newest until the real run.
+
+Not seen on msa2, and fired in the two suites alone: archives that cannot be named, a
+store that cannot be asked, a repo whose commit cannot be laid out, a remembered recipe
+that cannot be read, one image under two hashes. Seen nowhere yet: a cleanup between a
+walk's question and the build; and the timer's own first run with a memory, Wed 2026-11-18
+06:45 UTC — an image that moves that night will be the one `fetched` among the `known`,
+which the first week's read has in its table ([[press-first-week-read]]).

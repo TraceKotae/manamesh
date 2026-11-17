@@ -1405,3 +1405,32 @@ msa2 that day; and each rule that was built was broken once on purpose and seen 
 again, which is another image — kestra-exec's base did so overnight, 264 MB; the three
 source pins, whose rule needs the tree it downloads and not a hash alone; and nixci's
 runner, once the rules no longer hold it.
+
+**Read back the same day** (the folder's README, «Proven on msa2 (2026-11-17): a run fetches
+an image once»), after the landing (!1714, `b6a6b049`; msa2 applied by 09:09:49Z):
+
+- **A walk by hand with a doctored memory first**, in a unit and a folder of its own: 52 s
+  where the morning's walk had taken 229. Eight images were answered from the memory; the
+  two whose remembered recipes had been changed were downloaded — one because the store
+  did not hold the archive that hash names, one because it was another image than the one
+  remembered — each said so in the result. The trees it left were, file for file, what
+  the morning's downloading walk had written.
+- **A whole run twice, in a state folder of its own**: the first remembered nothing and
+  downloaded all ten images, 1.85 GB, its walk 229 s; the second downloaded none, its walk
+  35 s and the run 1 min 10 s.
+- **The real run, by hand on call 3**, started 10:12:10Z: `prepared` in 59 s for the
+  morning's 5 min 43 s, its walk 43 s, every one of the ten moved images `known` from the
+  morning's run, 21 MB received for 1.86 GB. The same 33 subjects, outcome for outcome,
+  21 moves and 2 held; nothing paged, and the row was green in the run's last second.
+- **Known or downloaded, the same commit.** That run's manamesh commit and the system
+  built for msa2 are the ones the drill's first run had made an hour earlier, on the same
+  `main`, by downloading all ten.
+- **What the proof ran into.** Three walks inside eight minutes used the house's sixty
+  questions at GitHub: the drill's second run was turned away at two source pins and held
+  them by name, and the real run waited an hour for the count, so that the estate's newest
+  prepared update would not be one a drill had left two pins short ([[github-api-budget]]).
+  The folder's README now says what a drill costs there, where the drills are described.
+- **Not seen for real**, and fired in the two suites alone: archives that cannot be named,
+  a store that cannot be asked, a commit that cannot be laid out, a remembered recipe
+  that cannot be read. Seen nowhere yet: the timer's own first run with a memory, Wed
+  2026-11-18 ([[press-first-week-read]]).
