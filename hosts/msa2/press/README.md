@@ -25,7 +25,7 @@ rules that decide what an update moves, until part 1 takes them into a file of t
 | Part | What it does | State |
 |---|---|---|
 | 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | decides every flake input once and every pin by the old press's rules, and writes both into each repo as one commit per repo on msa2 («What moves: the locks» and «What moves: the pins», below; [[press-one-revision-per-input]], [[press-download-and-build]]), builds every box's system from those commits and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule, by hand and from the first row of the wall's menu, with a Gatus row of its own and the press's entry on the hub's feed ([[press-on-its-timer]]), which carries the run's walk, station by station («The walk», below), drawn by the wall's band and chip ([[press-on-the-wall]]). |
-| 2 · Stage | the prepared update is merged and every box stages it | not built ([[press-stage]]) |
+| 2 · Stage | the prepared update is merged and every box stages it | not built. Its build is laid out along its walk, a session a station — [[press-takes-prepared]], [[press-opens-and-gates]], [[press-merges-and-closes]], [[press-reads-every-box]] — and [[press-stage]] is the part whole and its first real run (ADR-0102's amendment of 2026-11-17). |
 | 3 · Back up and reboot | every box is backed up and rebooted onto it, in order | not built ([[press-backup-and-reboot]]) |
 
 ## A run of part 1
@@ -490,7 +490,7 @@ decides **every input once** and writes that revision into every lock that names
 
 What a run decides is what it finds at its hour: tomorrow's run decides again, and a
 prepared update keeps its own revisions for as long as it is kept. Putting a kept update's
-moves onto a `main` that has moved since is part 2's ([[press-stage]]).
+moves onto a `main` that has moved since is part 2's ([[press-takes-prepared]]).
 
 ## What moves: the pins
 

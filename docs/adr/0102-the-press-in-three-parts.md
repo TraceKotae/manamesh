@@ -1434,3 +1434,80 @@ an image once»), after the landing (!1714, `b6a6b049`; msa2 applied by 09:09:49
   a store that cannot be asked, a commit that cannot be laid out, a remembered recipe
   that cannot be read. Seen nowhere yet: the timer's own first run with a memory, Wed
   2026-11-18 ([[press-first-week-read]]).
+
+## Amendment (2026-11-17): part 2 is built along its walk — Daniel's calls on its proof, the freeze and the read of the boxes ([[pi-consolidation]] #45)
+
+Part 2 was one session in the build's plan. A sitting that built nothing laid it out. Asked
+which structure the agent would suggest, Daniel was shown one session per station of the
+part's walk, with three calls beside it and a recommendation for each, and took them: *"yes
+good idea, lets write that up as the future session plan. 1-3 as recommended."*
+
+- **Part 2 is built along its walk, a session a station, and each session ends with a run
+  stopped where its station ends.** It takes a prepared update, makes it again on today's
+  `main` and builds it, and nothing leaves msa2 ([[press-takes-prepared]]). It opens the four
+  merge requests on the real repos and reads their gates, and nothing is merged
+  ([[press-opens-and-gates]]). It merges and closes `main`, on a scratch project on each
+  GitLab ([[press-merges-and-closes]]). It reads every box's stage
+  ([[press-reads-every-box]]). Then part 1 takes its holds by hand
+  ([[press-holds-by-hand]]), and the part runs whole for the first time ([[press-stage]]).
+  The cut between the gates and the merge is the merge itself: up to it a run on the real
+  repos changes no box, and from it on every box stages. Until that last session the wall's
+  menu says `not built yet` of part 2, and a run that stops at a station is started by hand.
+- **Part 2 is proven before part 3 exists** — the first of the three calls. A real update
+  that moves nothing is taken through the whole part from the wall's menu; then the boxes are
+  rebooted by hand in the runbook's order (`docs/runbook-reboot-round.md`), each read back,
+  and `main` is opened by the part's own lift. Put beside it and not taken: part 2 proven on
+  scratch projects alone, its first real run waiting for the first run of the whole press,
+  where two unproven parts would meet. Decision 10's steps stand as they are for that first
+  run; this is one empty landing more, ahead of them. Said to him with it: about a quarter of
+  an hour of services down, and his presence.
+  - Read for it on 2026-11-17: a stage ends only in a reboot. A staged box stops at its stage
+    at every tick, and a landing on top of a stage stages again (`modules/deploy-pull.nix`;
+    estate-lib's `self-update.nix`). So every real run of part 2 leaves reboots owed, and
+    until part 3 is built a hand pays them.
+  - Read with it: an update that moves nothing does not stage every box. msa2, nas and kopia
+    stamp no commit into their system, and deploy-pull does not look for the marker on a box
+    that still runs the system it booted: it records the landing applied. nixci, forgebee and
+    wallbee stamp their commit, so every commit is another system and they always stage. What
+    the part reads as its product on a box that already runs the update is its build's to
+    word, and his to settle.
+- **`main` is closed twice** — the second call. First in the press's own entry on the hub's
+  feed, which `tools/estate-sync.sh` reads and behind which `tools/merge-watch.sh` holds a
+  landing; then on the two GitLabs, so that no account can merge. The first alone stops a
+  landing through that tool and nothing else: `--anyway` passes it, a merge by hand reads
+  nothing, and no box repo's landing asks the press. Decision 4's open point stands as it
+  was, unproven: whether a token can close `main` on a GitLab without a licence. The session
+  that builds the merge sees that first, on a scratch project; if no token can, the question
+  goes back to Daniel — the fallback named in the consequences above, a gate job that fails
+  during the freeze, against the entry alone.
+  - Measured on 2026-11-17 through the forge's API: `main` on `architecture/manamesh` takes
+    pushes from no one and merges from Maintainers, on `architecture/wallbee` both from
+    Maintainers, each by role; the forge answers `19.5.3-ee`, and its licence read names no
+    plan. Read the same day on GitLab's own page for that API: protecting a branch takes a
+    role for who may merge, "no access" among them, and changing that in place is marked
+    Premium and Ultimate. Unprotecting and protecting again is the way known to work without
+    a licence, and it leaves `main` unprotected in between. Not read: nixci's and forgebee's
+    projects on msa2's GitLab.
+- **The boxes are read through the press's lane** — the third call: `status`, as the old
+  press asked nas, kopia and nixci, and forgebee and wallbee take estate-lib's
+  `reboot-lane.nix`, for which the mesh's doors and msa2's pins of their host keys already
+  exist. Put beside it and not taken: a feed of its own on each box, new machinery on three
+  boxes where part 3 needs the lane for its reboots anyway. Read for it: nas and kopia answer
+  through manamesh's own copy of the lane, which prints a state file it cannot read as empty,
+  where estate-lib's says `unread`; the lanes come to say it one way in that session.
+- **Two tokens are missing.** The old press's two that merge are for manamesh's and nixci's
+  repos (the amendment of 2026-11-15 on what the wall shows); for wallbee's and forgebee's
+  msa2 holds part 1's read-only tokens alone. Two more are minted and sealed under Daniel's
+  key in the session that opens the merge requests.
+- **Said to him with the plan, and taken with it:** the holds by hand are a session of their
+  own, free to move anywhere ahead of the first real run; part 2's sessions stand ahead of
+  the first week's read in the schedule, which keeps its Monday
+  ([[press-first-week-read]]); and [[press-keeps-flake-inputs]] is scheduled after part 2,
+  before the first run — it is part 1's work, and nothing of part 2 waits on it.
+- **Not decided here:** each session's route; the part's stations, which stay provisional in
+  `hosts/msa2/press/walk.py`; the names of the lift and of the part's other commands; how
+  near the hosts' quiet hours are too near; and in which order the four repos merge. One
+  thing was put to him and not answered, so it is the agent's and no call of his: that the
+  holds are proven by a drill and not by landing one.
+
+Nothing is built, and no box and no repo but this one was touched.
