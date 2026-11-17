@@ -451,6 +451,9 @@ ADR-0102's amendments of those days.)
   it can stand for an hour while manamesh's gate runs, and at `take` again when a `main`
   moved under it — and holds it red for its three minutes when it ends: it stops after
   `gates` and so never ends `staged`. While it runs, row 1 says `part 2 is running`.
+  For as long as its merge request in manamesh's repo is open, the forge tile says `1 MR`
+  and *waiting on you* counts it, though it is the press's to merge and no decision a
+  hand owes (seen on the wall, 2026-11-17); both go back when the run closes it.
 - **What the menu is not:** the display of a part while it runs, and of where the press
   stands between the parts. That is the band («the press band», below) and the chip
   («update everything», above).

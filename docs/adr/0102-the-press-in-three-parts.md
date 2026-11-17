@@ -1760,3 +1760,34 @@ for a repo's token comes with the station that reads it.
 - **Not built:** a lock against a hand that merges the press's merge request while a run
   waits on it. The run sees it at its next read and ends; the merge request says whose it
   is; and from its last verdict to its closing are seconds.
+
+**Built and read back, 2026-11-17.** Four landings: the two tokens (!1721), the station
+(!1722, on msa2 by 21:45:21Z), three things its drills showed to be said wrongly
+(!1724) and the records. What each run did is the press's README, «Proven on msa2
+(2026-11-17): part 2 opens its merge requests and reads their gates»; here, what the
+decisions above met.
+
+- **The drill project exists and stays:** `architecture/press-drill` on the forge, private.
+  Nine runs of the station against it fired an empty commit's merge request and its green
+  gate, a red gate, a job that failed while its pipeline still ran, a `main` moved under
+  a waiting gate, a killed run taken over by the next start, a stop, a token the forge
+  refuses and one missing on the box. Each was read from the forge's own side.
+- **What no stand-in could show held on a GitLab:** it opens a merge request for an
+  empty commit and makes a pipeline for it; a project's token pushes, opens, reads,
+  cancels, closes and deletes; after a push under an open merge request the head and
+  its pipeline move to the new commit, and the forge cancels the old head's pipeline
+  itself, every gate's jobs being interruptible; and the same commit pushed again in a
+  later run gets a pipeline of its own.
+- **The real run** opened four merge requests on the four repos and closed them again
+  seventy-nine minutes later, with nothing merged and each `main` where it was. Three gates
+  were green within three minutes. manamesh's was red after 78, for a fault of the
+  update's own that the queue had foretold ([[quartz-51-nested-links]]). So the decision
+  that a red gate stops the run with nothing merged was met on the real repos, on its
+  first evening.
+- **What the run cost was as told:** `estate-sync` warned for its eighty-two minutes, and no
+  landing was in flight to be held. Not told beforehand: the wall's *waiting on you*
+  counts the press's merge request in manamesh's repo while it is open.
+- **Three things were said wrongly, and none changed what a run does:** a run stopped
+  at its gates called its update `not taken`; a token missing on the box was called a
+  GitLab's refusal; one gate was `1 gates`. Each is mended, with a test its fault turns
+  red.

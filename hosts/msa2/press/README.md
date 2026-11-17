@@ -107,8 +107,9 @@ says `not built yet` of part 2 until the part is whole, and no timer runs it.
 **A start opens four merge requests on the real repos, and closes them again.** Nothing is
 merged, so no box is touched (ADR-0102's amendments of 2026-11-17). What a run costs while
 it runs: every landing through `tools/merge-watch.sh` waits behind it, for as long as
-manamesh's gate takes — 4 to 88 minutes for the old press's updates — and a run in flight
-at 06:45 UTC turns part 1's morning run away («What it cannot see»).
+manamesh's gate takes — 4 to 88 minutes for the old press's updates, 78 for this
+station's first — and a run in flight at 06:45 UTC turns part 1's morning run away («What
+it cannot see»).
 
 **It decides nothing** (Daniel, 2026-11-14: *"We explicitly use what part 1 delivered and
 not more"*). It asks no source for a newer revision and walks no rule. What it takes is the
@@ -1263,7 +1264,9 @@ and a job that runs past the quiet bound; a merge request another hand merged; w
 killed run left; a stop at the gates; and a merge request a GitLab will not close. Each
 rule of the station was broken once on purpose and seen to turn one of them red. What no
 stand-in can show is a GitLab itself: that it opens a merge request for an empty commit
-and makes a pipeline for it, and takes these calls from a project's own token.
+and makes a pipeline for it, and takes these calls from a project's own token. That is
+the drill project's to show (*part 2's gates*, below; «Proven on msa2 (2026-11-17): part 2
+opens its merge requests and reads their gates»).
 
 **Every walk that is not dry asks GitHub's API about twenty times**, a drill's and a walk by
 hand's like a run's, out of the sixty an hour the whole house has: three of them in one
@@ -1404,6 +1407,67 @@ The drill builds under msa2's real build lock and takes turns with the cache bui
 a run of part 1; the press's own lock is the copy's, so the real press is not held. The
 wall sees nothing of it. Delete `/var/lib/manamesh-press-drill` and `/run/press-drill`
 afterwards: the folder's links hold systems in the store.
+
+**Part 2's gates** are drilled on a project of the drill's own, `architecture/press-drill`
+on the forge: private, nothing deploys from it and no box reads it. It is a flake with no
+inputs whose one output builds in a second, and a gate that files on its `main` decide:
+`gate.txt` says `green` or `red`, `sleep.txt` how many seconds the gate takes, and a file
+`after.txt` gives a merge request's gate a second job that runs that many seconds once
+the first has ended, red or green. The drill's roster holds that one repo and one box, so
+a run pushes, opens and closes there alone and the four real repos see nothing of it.
+
+The drill mints a token of its own and revokes it afterwards — `update-press`, Maintainer,
+`api`, as the real ones are. It goes from the API's answer through a pipe into a file
+that is root's alone on msa2, and reaches no command line and no screen:
+
+    printf '%s' '{"name":"update-press","scopes":["api"],"access_level":40,"expires_at":"<a week on>"}' \
+      | glab api -X POST projects/architecture%2Fpress-drill/access_tokens -H 'Content-Type: application/json' --input - \
+      | jq -r .token | ssh root@msa2 'umask 077; mkdir -p /run/press-drill; cat > /run/press-drill/token; echo update-press > /run/press-drill/user'
+
+The roster is the unit's own, with the drill's repo and box in place of the estate's and
+shorter waits:
+
+    jq '.state_dir = "/var/lib/manamesh-press-drill" | .fetch_retries = 1 | .fetch_wait_s = 5
+        | .repos = {drill: {url: "https://forge.manamesh.org/architecture/press-drill.git", branch: "main",
+            token_user_file: "/run/press-drill/user", token_file: "/run/press-drill/token",
+            api: "https://forge.manamesh.org/api/v4", project: "architecture/press-drill",
+            merge_token_file: "/run/press-drill/token"}}
+        | .boxes = [{name: "drill", repo: "drill", attr: "packages.x86_64-linux.default", own_store: true}]
+        | .pins.same = [] | .copies = {}
+        | .gates.poll_s = 5 | .gates.quiet_s = 300 | .gates.ceiling_s = 900' \
+      "$(systemctl show manamesh-press-prepare -p ExecStart --value \
+           | grep -o '/nix/store/[^ ;]*-press-roster.json' | head -1)" > /run/press-drill/roster.json
+
+Part 1 runs once on that roster first (`press-prepare --roster …`, as above) and prepares
+an update that moves nothing: the repo's empty commit with the marker. That walk asks
+GitHub nothing — the rules' own repo has no tree in it, so every subject of theirs is
+held. Then part 2, `press-stage --roster /run/press-drill/roster.json --update newest`,
+once for each:
+
+- for **a green gate on an empty commit**, the project as it stands;
+- for **a red gate**, `red` in `gate.txt`, committed on the project's `main`. Every commit
+  there moves `main`, so the run makes the empty commit again on the new tip;
+- for **a job that failed while its pipeline still runs**, `red` and an `after.txt` of 90:
+  the run ends at the failed job and cancels the pipeline;
+- for **a `main` that moves under a gate**, `sleep.txt` at 60, and a commit pushed to the
+  project's `main` once the run's record names its gate's pipeline: the run takes the
+  update again and its merge request gets the new commit;
+- for **a run that was killed**, `systemctl kill -s KILL press-drill` while its gate runs,
+  and then the next start, which closes what it left;
+- for **a stop**, `systemctl stop press-drill` while its gate runs;
+- for **a token the GitLab does not take**, and **one that is not on the box**, a copy of
+  the roster whose `merge_token_file` names a file with other words in it, or no file.
+
+What each left is read from the forge's own side as well:
+
+    glab api "projects/architecture%2Fpress-drill/merge_requests?state=all&per_page=5" | jq -c '.[] | {iid, state, sha}'
+    glab api "projects/architecture%2Fpress-drill/pipelines?per_page=5" | jq -c '.[] | {id, status, source, ref}'
+    git ls-remote --heads https://forge.manamesh.org/architecture/press-drill.git
+
+The branches are asked of git and not of the API's list of them, which answered `main`
+alone five seconds after a branch had been pushed again (2026-11-17); the branch asked
+by name was there. Afterwards the two folders are deleted and the token revoked:
+`glab api -X DELETE projects/architecture%2Fpress-drill/access_tokens/<id>`.
 
 **The row, fired for real.** A drill on a state folder of its own never reaches the row,
 which reads the real one. To turn the row red and green again, the roster keeps its
@@ -2051,3 +2115,113 @@ Not fired on msa2: a stop or a kill of the real unit, which would fail it and pa
 wait for msa2's build lock; a run that died; and a run that did not take the update, on
 the real wall — its sentence is fired in the suite, and was seen in the drills' records
 alone. Not seen: part 1's timer meeting a run of part 2.
+
+## Proven on msa2 (2026-11-17): part 2 opens its merge requests and reads their gates
+
+Four landings. The two tokens first, as `788daca5` (!1721; applied on msa2 by 20:29:27Z):
+read back there at 20:30:14Z, the four that merge are root's alone and each answered its
+own project's API as that project's bot, at Maintainer. Then the station, as `73505f63`
+(!1722; merged 21:40:01Z, applied on msa2 by 21:45:21Z): read back at 21:45:40Z with no
+run started — both units name one roster, a `press-roster/v6` with each repo's API, project
+and token that merges. Then three things the drills had shown to be said wrongly, as
+`3f5d5891` (!1724; applied on msa2 by 23:40:24Z), and the records. All times UTC.
+
+**The drill project** («Firing its sad paths», *part 2's gates*) was made at 21:51:45Z:
+`architecture/press-drill`, private, project 10 on the forge. Its first gate on `main`
+ran on the forge's own gate runner and was green in 33 s. Part 1, run once on the drill's
+roster at 21:53:29Z, ended `prepared` in a second: no move, six subjects held, the repo's
+empty commit with the marker, its one system built. GitHub's count stood at 44 before and
+after.
+
+**Then part 2, nine times, between 21:53:39Z and 22:02:25Z,** each run read from the
+forge's side as well:
+
+| The drill | What the run did, and what the forge showed |
+|---|---|
+| a green gate on an empty commit | pushed the empty commit — no line changed — and opened !1; the forge made a merge-request pipeline at that commit; green 36 s after the push. The run closed !1 as its project's bot and deleted its branch: `not staged`, taken and gated, 38 s |
+| a red gate | `main` had moved by the drill's own commit, so the empty commit was made again on it. Not gated: `its gate is red — pipeline 5137 failed — gate`, with the pipeline's address; !2 closed, its branch deleted; the unit ended clean |
+| a job that failed while its pipeline still runs | the job `gate` failed after 23 s and a second job ran on. The run ended at its next read, `gate failed in pipeline 5139, which still runs`, cancelled the pipeline and closed !3 |
+| a `main` that moved under a gate | a commit landed on the project's `main` while the gate of !4 ran; the run found it three seconds later, took the update again on the new tip, built its system again — the real `nix build` replaced the run's link — and pushed under !4. The forge cancelled the old head's pipeline itself; the new one was green 93 s after its push. `rounds` 2, one entry in `turned`, `under the gates`; gated; 1 min 51 s |
+| a run that was killed | killed eleven seconds in, with !5 open and its pipeline running: its record still said `running`, and the drill's lock was free. The next start recorded it as `died`, closed !5, whose pipeline the forge then showed `canceled`, deleted the branch and pushed the same commit again as !6 — which got a pipeline of its own, green in 70 s. `swept` names !5 |
+| a stop | stopped with the gate of !7 running. Within a second !7 was closed, its pipeline cancelling and its branch gone; `stopped`, `tidied` true, the unit failed as a stopped unit does |
+| a token the forge does not take | `its GitLab refused — 401: 401 Unauthorized`, asked once, nothing pushed |
+| a token that is not on the box | not taken to its repo, by name; the forge was asked nothing |
+
+Seven merge requests in all, each opened and closed by the project's own bot, and after
+each run `git ls-remote` showed `main` alone. Four merge requests in a row were at one
+and the same commit, and each had a pipeline of its own: a later run reads no earlier
+run's verdict.
+
+**What the drills showed to be said wrongly,** mended in a landing of their own (!1724),
+each with a test that the fault turns red:
+
+- A run stopped at its gates ended its journal with `the update not taken`, and its
+  record said `taken: null`, of an update it had pushed. A stopped or crashed run now
+  says how far it had come.
+- A token that is not on the box was called a refusal of the GitLab, which had been
+  asked nothing.
+- A run with one repo said `1 gates green`.
+
+Read back on msa2 once that had landed, with three more runs on the drill project
+between 23:40:39Z and 23:41:49Z: a green gate, whose sentence ends `gated: 1 gate green`;
+a stop at the gates, ending `stopped, the update taken, not gated`, with `taken: true`
+and `gated: false` in its record and its merge request closed; and the missing token,
+said as `the token that merges was not read on this box`, with no refusal of a GitLab's.
+
+**Read before the real run, from msa2,** at 22:03:04Z: the station's own first call —
+the open merge requests from `press/update` — made by the unit's package and Python
+against each of the four real repos with its token that merges. Each GitLab answered,
+none had one open, and each token stood at Maintainer.
+
+**Then the real run, by hand:** `systemctl start manamesh-press-stage@newest` at 22:03:39Z,
+the estate in sync and nothing else in flight. Run `20261117T220339Z` took the morning's
+update — run `20261117T101210Z`: 21 moves, 2 held — and ended at 23:25:44Z, `not staged`:
+the update taken and not gated, for a fault of the update's own.
+
+- **`take`, 3 min 19 s.** manamesh's `main` had moved since the morning, to `73505f63`,
+  and the update was made again there as `1d2bee50`. nixci's, forgebee's and wallbee's
+  stood, and their commits are part 1's. Five systems are the paths part 1 built; msa2's
+  is another, built in 191 s — the press's own programs are in it, and their suites ran
+  once more under the update's nixpkgs.
+- **Four merge requests, pushed and opened between 22:07:00Z and 22:07:06Z,** each by its
+  project's own bot, unsquashed, titled as its commit: forgebee's !17, manamesh's !1723,
+  nixci's !81, wallbee's !25. msa2's build lock was free from then on.
+- **Three gates green.** nixci's verdict was read 49 s after its push, forgebee's after
+  95 s, wallbee's after 161 s — its pipeline had waited 65 s for the forge's runner
+  behind manamesh's jobs, and ran 70 s.
+- **manamesh's gate red, 78 min 40 s after its push.** Fifteen of its sixteen jobs were
+  green within twelve minutes. `flake-check` ran the whole time: the checks are built
+  where the gate runs, and under the update's nixpkgs that was 78 minutes of building and
+  testing, `ctranslate2` compiled among it. It failed at `checks.quartz-fixture`. The
+  update moves Quartz to its source of 2026-11-10, which opens a note named like its
+  folder from a bare link, and the gate's declarations for obsidianai's links still call
+  that Obsidian's alone. The queue held this since 2026-11-14 ([[quartz-51-nested-links]]:
+  *"the next press that moves Quartz reds at checks.quartz-fixture"*). It is the update's
+  own fault, and was not mended here.
+- **The run ended by name fourteen seconds after the pipeline did:** `manamesh: its gate
+  is red — pipeline 5147 failed — flake-check`, with the pipeline's address, in its last
+  line, its record and its sentence. It closed the four merge requests between 23:25:41Z
+  and 23:25:43Z and deleted the four branches. The unit ended clean after 1 h 22 min:
+  2 min 42 s of CPU, 3.6 G of memory at its peak. No unit failed and nobody was paged.
+- **Nothing was merged.** Each `main`, read at 22:03:04Z and at 23:27:25Z: manamesh
+  `73505f63`, nixci `8d73e581`, forgebee `ddf7af54`, wallbee `9d48bb46`. No `press/update`
+  on any of the four, no merge request open, the estate in sync, all 81 Gatus rows green.
+- **While it ran,** `tools/estate-sync.sh` answered `WARN: the press's part 2 is running —
+  one change in flight is the press`, and `OK` again after. No landing was in flight to
+  be held behind it.
+- **The wall's own screen at 22:07:18Z:** the band at `gates`, `3m · here 20s`; `take`
+  ticked, `6 built · 3m 19s`; `0 of 4` under `gates`; the update's sentence; `next: the
+  merge, nas staging, then kopia staging`. The forge tile said `1 MR`, and *waiting on
+  you* counted it.
+- **And at 23:26:02Z, eighteen seconds after the end:** the band red, `not staged · 82m`;
+  `gates` crossed, `red: manamesh` under it; the run's whole sentence with the pipeline's
+  address; `next: nothing — the run stopped here`. In flight, the forge's failed pipeline
+  of !1723 was held red beside it.
+
+**Afterwards** the drill's token was revoked, at 23:42:02Z — asked of its project once
+more, it was answered 401 — and the drill's two folders on msa2 were deleted. The drill
+project stays, its `main` a green gate of thirty seconds.
+
+Not fired on the real repos, each being the drill project's: a `main` that moved under
+the gates, a kill, a stop. Not seen: a landing held behind a run, and part 1's timer
+meeting a run of part 2.
