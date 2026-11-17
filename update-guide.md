@@ -201,7 +201,10 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   current; a new one IS the version move: read the version from the config blob, prefetch by
   digest with the final name:tag, rewrite the three pin lines. The new label keeps the old
   label's suffix (`1.31.5-alpine`, `2.0.78-stable`). Anything unreadable **holds that recipe
-  by name**; the rest of the press proceeds.
+  by name**; the rest of the press proceeds. In the rebuilt press's part 1 the prefetch is
+  a download only the first time: after that the hash is answered from the newest
+  prepared update, for as long as msa2's store holds the image
+  ([`hosts/msa2/press/README.md`](hosts/msa2/press/README.md), «What moves: the pins»).
 - **The version-tag walk** (the exact-tag class, part 2): the walker lists the registry's
   tags — every page of the plain OCI `tags/list`, or it holds — keeps the FULL matches of
   the shape (one `*` per numeric run: `v2.0.0-rc14`, `v1.3.37-no-plugins`, `v2.7.2-amd64`,

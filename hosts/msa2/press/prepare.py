@@ -67,8 +67,10 @@ and handed each repo's files with the lock just written). The record says it so:
               could not walk or what it left could not be read; `skipped` when the update
               was undecided before it — and what the program found, as it wrote it:
               `subjects`, every subject once as moved, current or held with its reason
-              (pins.py's header has a row's fields), `kernels`, `downloads`, and `asked`,
-              the requests it sent, by host
+              (pins.py's header has a row's fields), `kernels`, `downloads`, `asked`, the
+              requests it sent, by host, and — WHAT A RUN REMEMBERS, below — `images`,
+              every image whose hash the rules asked for, as `known` or `fetched`, and
+              `memory`, what the answer for a known one was taken from
     moves     how many subjects move — inputs and pins together, each counted once however
               many repos name it (Daniel, 2026-11-16); null when the update was not decided
     counts    the same apart: `inputs` and `pins` that move, and `held`, the subjects a rule
@@ -81,6 +83,18 @@ and handed each repo's files with the lock just written). The record says it so:
               this repo and the lines its commit's message carries for them, and `changed`,
               every file the commit changes. A repo whose lock stands and that still has no
               commit says why in `commit_reason`.
+WHAT A RUN REMEMBERS (Daniel, 2026-11-16: a run fetches an image once). The rules learn an
+image's hash by downloading the image, and an image that moved stays moved, morning after
+morning, until a later part merges it. The newest prepared update has that image already:
+its commit holds the recipe with the hash, and msa2's store the archive, kept with that
+run's systems. So a run lays out each repo's commit of the newest kept run that ended
+`prepared`, out of its bare copy, beside the trees it hands the pins' program, and names
+them in the plan as `known`. That program answers a hash from there when the image is the
+same in all it is made of and the store still holds the archive, and downloads it as before
+when not (pins.py's header says how the store is asked). Nothing is a file of its own: the
+memory is the commit, and it lives as long as its run does. A repo whose commit of that run
+cannot be laid out is named as lacking, and what it would have answered is downloaded.
+
 A HELD SUBJECT LEAVES THE RUN PREPARED (Daniel, 2026-11-16): a pin the rules could not read,
 or hold on purpose, stays where it is, by name, and the rest move — the rules' own way, and
 ADR-0102's decision 11. It pages nobody and reds nothing; the wall counts it.
@@ -204,13 +218,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import feed  # noqa: E402 — what every part shares: the press's lock, and its entry on the hub's feed
 import walk  # noqa: E402 — each part's stations, and the one way a walk moves
 
-SCHEMA = "press-prepared/v6"
+SCHEMA = "press-prepared/v7"
 STATUS_SCHEMA = feed.STATUS_SCHEMA
 ROSTER_SCHEMA = "press-roster/v5"
 # What this program hands the pins' program, and what it takes back (pins.py, beside this
 # file, is the home of both).
-PINS_PLAN_SCHEMA = "press-pins-plan/v1"
-PINS_SCHEMA = "press-pins/v1"
+PINS_PLAN_SCHEMA = "press-pins-plan/v2"
+PINS_SCHEMA = "press-pins/v2"
 TAG = "[press-prepare]"
 USAGE = "usage: press-prepare --roster FILE"
 ID_FMT = "%Y%m%dT%H%M%SZ"
@@ -1227,11 +1241,63 @@ def check_pins(result, trees):
     for count in ("moved", "held", "current"):
         if not _is_int(result.get(count), 0):
             raise Unpinned("the pins' program did not count what it %s" % count)
+    images, memory = result.get("images"), result.get("memory")
+    if not (isinstance(images, list)
+            and all(isinstance(row, dict) and row.get("how") in ("known", "fetched", "failed")
+                    for row in images)
+            and isinstance(memory, dict)):
+        raise Unpinned("the pins' program did not say of each image whether its hash was "
+                       "known, fetched or not had, or what it remembered")
 
 
-def walk_pins(roster, root, trees, child, log):
+def remembered(state, mirrors, root):
+    """What the newest prepared update holds, laid out for the pins' program (the header,
+    WHAT A RUN REMEMBERS): {"run", "trees": {repo: a folder}, "lacking": {repo: why}}, or
+    None when no kept run ended prepared — this run's own record says `running` while it is
+    asked, so it is never its own memory. Each folder holds a repo's files as
+    that run's commit has them, out of the repo's bare copy, where refs/prepared/<run> keeps
+    the commit for as long as its run is kept. A repo whose commit could not be laid out is
+    `lacking`, by name: the walk then downloads what that repo would have answered."""
+    runs_dir = os.path.join(state, "runs")
+    for other in sorted(os.listdir(runs_dir), reverse=True):
+        if not ID_RE.match(other):
+            continue
+        try:
+            with open(os.path.join(runs_dir, other, "record.json")) as f:
+                was = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(was, dict) and was.get("outcome") == "prepared":
+            break
+    else:
+        return None
+    known = {"run": other, "trees": {}, "lacking": {}}
+    for name in sorted(mirrors):
+        tree = os.path.join(root, name)
+        index = {"GIT_INDEX_FILE": os.path.join(root, name + ".index")}
+        try:
+            entry = was.get("repos", {}).get(name)
+            commit = entry.get("commit") if isinstance(entry, dict) else None
+            if not (isinstance(commit, str) and COMMIT_RE.match(commit)):
+                raise Unwritten("run %s holds no commit of it" % other)
+            os.makedirs(tree)
+            _git(mirrors[name], ["read-tree", commit], env=index)
+            _git(mirrors[name], ["--work-tree", tree, "checkout-index", "--all", "--force"],
+                 env=index)
+        except (Unwritten, OSError, AttributeError) as e:
+            known["lacking"][name] = clip("%s" % e if isinstance(e, Unwritten)
+                                          else "%s: %s" % (type(e).__name__, e), 200)
+            say("%s: what run %s prepared of it is not remembered — %s"
+                % (name, other, known["lacking"][name]))
+            continue
+        known["trees"][name] = tree
+    return known
+
+
+def walk_pins(roster, root, trees, known, child, log):
     """Start the pins' program over the trees and return what it found (its result: pins.py's
-    header). `trees` is {repo: (the tree's folder, the lock `main` had)}. What it says goes
+    header). `trees` is {repo: (the tree's folder, the lock `main` had)}, and `known` what
+    the newest prepared update holds (`remembered`, above), or None. What it says goes
     into the run's pins.log and the journal as it says it, and its process is the one a stop
     ends — its own downloads with it, since a unit's stop reaches every process of the unit.
     Unpinned, by name, when it could not be started, did not end well, or left nothing this
@@ -1239,6 +1305,7 @@ def walk_pins(roster, root, trees, child, log):
     plan_path, out_path = os.path.join(root, "plan.json"), os.path.join(root, "out.json")
     with open(plan_path, "w") as f:
         json.dump({"schema": PINS_PLAN_SCHEMA, "dry": False, "same": roster["pins"]["same"],
+                   "known": known,
                    "trees": {name: {"tree": tree, "lock_before": before}
                              for name, (tree, before) in sorted(trees.items())}}, f, indent=1)
     cmd = roster["pins"]["command"] + ["--plan", plan_path, "--out", out_path]
@@ -1342,6 +1409,8 @@ def decide(roster, state, run_id, run_dir, rec, mirrors, child, moved):
     rec["decided"] = recorded()
     moved(walk.begin(rec["walk"], "moves", time.time(), doing="deciding", n=len(groups)))
     lock_root, pin_root = os.path.join(state, "lock-work"), os.path.join(state, "pin-work")
+    # A folder of its own, beside the trees': a repo may have any name a tree's folder has.
+    known_root = os.path.join(state, "known-work")
     made = set()
     try:
         with open(os.path.join(run_dir, "logs", "moves.log"), "ab") as log:
@@ -1419,10 +1488,15 @@ def decide(roster, state, run_id, run_dir, rec, mirrors, child, moved):
             return made
         moved(walk.count(rec["walk"], "moves", len(groups), doing="deciding the pins"))
         began = time.monotonic()
+        # What the newest prepared update holds, for the walk to answer a hash from.
+        remove_tree(known_root)
+        os.makedirs(known_root)
+        known = remembered(state, mirrors, known_root)
         try:
             with open(os.path.join(run_dir, "logs", "pins.log"), "ab") as log:
                 found = walk_pins(roster, pin_root,
-                                  {name: tree[:2] for name, tree in trees.items()}, child, log)
+                                  {name: tree[:2] for name, tree in trees.items()}, known,
+                                  child, log)
         except Unpinned as e:
             rec["pins"].update(state="undecided", reason=clip(e),
                                seconds=int(time.monotonic() - began))
@@ -1432,12 +1506,17 @@ def decide(roster, state, run_id, run_dir, rec, mirrors, child, moved):
         rec["pins"].update(
             state="decided", seconds=int(time.monotonic() - began),
             **{key: found.get(key) for key in ("subjects", "moved", "held", "current", "kernels",
-                                               "downloads", "asked")})
+                                               "downloads", "asked", "images", "memory")})
         inputs = sum(1 for group in groups if group["moves"])
         rec["counts"] = {"inputs": inputs, "pins": found["moved"], "held": found["held"]}
         rec["moves"] = inputs + found["moved"]
         say("the pins: %s, %d held, %d current (%d s)" % (
             moves_word(found["moved"]), found["held"], found["current"], rec["pins"]["seconds"]))
+        if found["images"]:
+            say("the images: %d known from run %s, %d downloaded" % (
+                sum(1 for row in found["images"] if row["how"] == "known"),
+                found["memory"].get("run"),
+                sum(1 for row in found["images"] if row["how"] == "fetched")))
         moved(walk.count(rec["walk"], "moves", len(groups), doing="writing the commits"))
         for name in sorted(trees):
             entry = rec["repos"][name]
@@ -1478,7 +1557,7 @@ def decide(roster, state, run_id, run_dir, rec, mirrors, child, moved):
         return made
     finally:
         end_child(child)
-        for root in (lock_root, pin_root):
+        for root in (lock_root, pin_root, known_root):
             try:
                 remove_tree(root)
             except OSError as e:
@@ -2121,7 +2200,8 @@ def run(roster, state, lock_fd):
         # What the pins' program found, once it has walked: every subject by name.
         "pins": {"state": "pending", "reason": None, "seconds": None, "log": "logs/pins.log",
                  "subjects": None, "moved": None, "held": None, "current": None,
-                 "kernels": None, "downloads": None, "asked": None},
+                 "kernels": None, "downloads": None, "asked": None,
+                 "images": None, "memory": None},
         "repos": {name: {"url": repo["url"], "branch": repo["branch"], "read": "pending",
                          "reason": None, "base": None, "commit": None, "inputs": None,
                          "lock": "pending", "lock_reason": None, "moved": None,

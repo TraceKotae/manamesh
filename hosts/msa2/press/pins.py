@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """press-pins — the pins an update moves, decided by the old press's rules as they are
-(ADR-0102, decision 11, and its amendment of 2026-11-16 on the pins).
+(ADR-0102, decision 11, and its amendments of 2026-11-16 on the pins and of 2026-11-17 on
+what a run remembers).
 
     press-pins --rules FILE --plan FILE --out FILE
 
@@ -38,10 +39,36 @@ WHAT IT STANDS IN FOR — and it touches nothing else of the rules' file:
     read_kernel_moves  it read `git show HEAD:flake.lock`, which a tree that is no checkout
                        does not have: here the lock before the move is a file the plan
                        names, and the rest of that function is done as it did it
+    prefetch_image     the rules learn an image's hash by downloading the image: here the
+                       newest prepared update is asked first, and the rules' own function
+                       downloads what that cannot answer (A RUN FETCHES AN IMAGE ONCE)
 Everything else runs as it ran under the old press: the registries and GitHub are asked
 without a login, every download runs under manamesh-follow, GitLab's signature on a runner
 release is checked by gpgv against the keyring RUNNER_KEYRING names, and the host agent's
 version is evaluated in the tree.
+
+A RUN FETCHES AN IMAGE ONCE — `known` in the plan (Daniel, 2026-11-16: a run remembers what
+the newest prepared update already fetched). An image that moved and is not on `main` yet
+moves again at every walk, and the rules would download it every time. The newest prepared
+update has it already: its commit holds the recipe with the hash, and msa2's store the
+archive. So before the rules walk, every recipe in the trees `known` names is read with the
+rules' own parser — the image, its digest, its arch, its final name and its final tag, and
+the hash that commit holds for them: the five things an image's hash is made of (the rules'
+`prefetch_image` says why), with `os` the `linux` the rules always fetch. When the rules ask
+for the hash of exactly those five, the answer is that hash and nothing is downloaded — IF
+the store still holds the archive:
+    its path  is named by nixpkgs' own `pullImage` (image-paths.nix, beside this file),
+              evaluated at most once per walk, on the first such question, over every
+              remembered recipe, with the nixpkgs the walk's own tree locks — the one the
+              update is built from. Read-only: nothing is written into the store for it.
+              (Daniel, 2026-11-17: the evaluation over a restated name.)
+    the store is asked with `nix-store --check-validity`, which asks nobody but msa2.
+Whatever is not a plain yes is the rules' own download, under the stall rule as ever: an
+image nothing is remembered of, a path that could not be named, a store that does not hold
+the archive or could not be asked. So the worst a fault here can do is what every walk did
+before it: fetch. The result says of every image the rules asked for which of the two it
+was (`images`), and what the memory was made of (`memory`). A source pin is fetched as
+before: its rule needs the tree it downloads, not a hash alone.
 
 ONE RULE IS THIS PROGRAM'S OWN — `same` in the plan: a recipe that is ONE pin in two repos.
 wallbee's Gatus pod runs the NetBird sidecar manamesh's pods run, as a recipe of its own in
@@ -52,7 +79,7 @@ final name. It is never moved backwards: a follower that holds a newer version t
 follows is held by name. Nothing is downloaded for it: the hash of a recipe is made of the
 image, its digest and its final name and tag, and those are then the same.
 
-THE PLAN (`press-pins-plan/v1`):
+THE PLAN (`press-pins-plan/v2`):
     trees   {repo: {"tree": DIR, "lock_before": FILE or null}} — every repo this walk has a
             tree of: DIR holds the repo's files as the update will have them, its moved
             flake.lock among them; FILE is that repo's flake.lock before the move (the
@@ -61,8 +88,12 @@ THE PLAN (`press-pins-plan/v1`):
     same    [{"repo", "path", "as": {"repo", "path"}}] — the rule above, as the press's
             roster declares it
     dry     true decides and writes nothing, downloads nothing, and says what would move
+    known   null, or what the newest prepared update holds (above): {"run": its run,
+            "trees": {repo: DIR}, each repo's files as that run's commit has them, and
+            "lacking": {repo: why}, the repos whose commit could not be laid out — said
+            again in the result, never passed over}
 
-THE RESULT (`press-pins/v1`), when `state` is `walked`:
+THE RESULT (`press-pins/v2`), when `state` is `walked`:
     subjects  every subject once: `key`, `kind` (gitlab, runner, sidecar, recipe, image,
               source, same), `repo`, `name`, `outcome` — moved, current, held, or dry —
               `from` and `to`, the `reason` of a hold, `notes` (what the rules warn of
@@ -80,6 +111,15 @@ THE RESULT (`press-pins/v1`), when `state` is `walked`:
     moved, held, current
               how many subjects, a follower counted with what it follows when both move
     downloads what manamesh-follow said of each download
+    images    every image the rules asked the hash of, in their order: `image`, `digest`,
+              `arch`, `name` and `tag` (the five), its `hash`, and `how` it was had —
+              `known`, from the update prepared in `run`, nothing downloaded; `fetched`,
+              downloaded, with `why` when the memory held it and it was fetched all the
+              same; `failed`, with `why`: the download did not end well, and the rules
+              hold that subject
+    memory    what was remembered: the `run`, how many `recipes` it gave, `unread` — what
+              of it could not be read, by name — and `paths`: `named`, `not asked` (no
+              question needed them) or `unnamed`, with the `reason`
     asked     how many requests went to each host — GitHub answers sixty an hour without
               a login, to the whole house
 A `state` of `crashed` carries `why`: the rules, or this program, met something neither has
@@ -87,7 +127,7 @@ a name for. What the trees then hold is not to be used.
 
 Exit 0: walked — whatever was held. Exit 1: crashed, and the result says why. Exit 2: an
 argument, a plan or a rules file this program does not understand, or a tool the walk
-calls that is not on PATH (WALK_TOOLS, below); nothing was touched.
+calls that is not on PATH (WALK_TOOLS and OWN_TOOLS, below); nothing was touched.
 """
 import importlib.util
 import json
@@ -100,16 +140,21 @@ import traceback
 import urllib.parse
 import urllib.request
 
-SCHEMA = "press-pins/v1"
-PLAN_SCHEMA = "press-pins-plan/v1"
+SCHEMA = "press-pins/v2"
+PLAN_SCHEMA = "press-pins-plan/v2"
 TAG = "[press-pins]"
 USAGE = "usage: press-pins --rules FILE --plan FILE --out FILE"
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 # A path inside a tree, as the plan may name one: plain words between slashes, never one
 # that climbs out.
 PART_RE = re.compile(r"^[A-Za-z0-9._+-]+$")
-PLAN_KEYS = {"schema", "trees", "same", "dry"}
+PLAN_KEYS = {"schema", "trees", "same", "dry", "known"}
 TREE_KEYS = {"tree", "lock_before"}
+KNOWN_KEYS = {"run", "trees", "lacking"}
+# A run of part 1, as it names itself (prepare.py, ID_FMT).
+RUN_RE = re.compile(r"^\d{8}T\d{6}Z$")
+HASH_RE = re.compile(r"^sha256-[A-Za-z0-9+/]{43}=$")
+STORE_PATH_RE = re.compile(r"^/[A-Za-z0-9._+/-]+/[0-9a-z]{32}-[A-Za-z0-9._+?=-]+$")
 SAME_KEYS = {"repo", "path", "as"}
 AS_KEYS = {"repo", "path"}
 
@@ -122,7 +167,7 @@ NEEDS = ("prefetch_pins", "nixci_runner_write", "_state", "WORK_DIR", "write_sta
          "sources_summary", "_recipe_line", "_image_line", "_source_line", "parse_recipe",
          "rewrite_recipe", "_recipe_attr", "recipe_version", "recipe_label", "_vt",
          "GITLAB_RUNNER_RECIPE", "GITLAB_SERVER_RECIPES", "NIXCI_RUNNER_PIN", "SIDECAR_RECIPE",
-         "REQUIRED_TOOLS")
+         "REQUIRED_TOOLS", "prefetch_image", "find_recipes", "split_recipes")
 
 # What a row of the rules says beside its outcome that could differ between two runs which
 # move the same: a warning about what else a registry holds. In the result's `notes`, never
@@ -139,6 +184,21 @@ WALK_TOOLS = ("nix", "nix-prefetch-docker", "nix-prefetch-git", "prefetch-yarn-d
               "nix-hash", "manamesh-follow", "gpgv", "nix-prefetch-url")
 LADDER_TOOLS = ("git", "systemctl", "ssh", "journalctl")
 DRY_TOOLS = ("nix",)
+# What this program's own rule calls beside them, and what for (A RUN FETCHES AN IMAGE ONCE):
+# no tool of the rules', so in no list of theirs. A walk that lacks one is refused the same.
+OWN_TOOLS = {"nix-store": "asking msa2's store whether it still holds an image's archive"}
+
+# The function nixpkgs' pullImage is asked with, as text: beside this file, where the build
+# puts it and where the repo keeps it.
+PATHS_EXPR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "image-paths.nix")
+# The system nixpkgs is evaluated for. A path is made of the archive's name and its hash, so
+# any system nixpkgs evaluates gives the same answer; this is the one every box here runs.
+EVAL_SYSTEM = "x86_64-linux"
+# One evaluation took half a second on msa2 (2026-11-17), and a question of the store 18 ms.
+# The bounds are for a nixpkgs Nix has to fetch first, which the rules' own evaluations wait
+# for as long, and for a store that does not answer.
+EVAL_S = 5 * 60
+STORE_ASK_S = 60
 
 
 class Refusal(Exception):
@@ -222,6 +282,23 @@ def load_plan(path):
         if mine in seen:
             raise Refusal("%s:%s is named twice in same" % mine)
         seen.add(mine)
+    known = plan["known"]
+    if known is not None:
+        if not isinstance(known, dict) or set(known) != KNOWN_KEYS:
+            raise Refusal("known is neither null nor {%s}" % ", ".join(sorted(KNOWN_KEYS)))
+        if not (isinstance(known["run"], str) and RUN_RE.match(known["run"])):
+            raise Refusal("known names no run: %r" % (known["run"],))
+        if not isinstance(known["trees"], dict) or not isinstance(known["lacking"], dict):
+            raise Refusal("known's trees and lacking are not each {repo: …}")
+        for name, tree in known["trees"].items():
+            if not (isinstance(name, str) and NAME_RE.match(name) and isinstance(tree, str)
+                    and os.path.isabs(tree) and os.path.isdir(tree)):
+                raise Refusal("known tree %r: %r is no folder at an absolute path" % (name, tree))
+        for name, why in known["lacking"].items():
+            if not (isinstance(name, str) and NAME_RE.match(name) and isinstance(why, str) and why):
+                raise Refusal("known lacks %r and does not say why" % (name,))
+            if name in known["trees"]:
+                raise Refusal("known both holds and lacks %s" % name)
     return plan
 
 
@@ -244,14 +321,15 @@ def load_rules(path):
 
 def lacking(rules, dry, which=shutil.which):
     """The tools this walk would call that are not on PATH, each with what the rules say it
-    is for."""
-    return ["%s (%s)" % (tool, rules.REQUIRED_TOOLS.get(tool, "the rules do not say what for"))
-            for tool in (DRY_TOOLS if dry else WALK_TOOLS) if which(tool) is None]
+    is for — or, for this program's own, what this program says."""
+    return ["%s (%s)" % (tool, OWN_TOOLS.get(tool) or rules.REQUIRED_TOOLS.get(
+                tool, "the rules do not say what for"))
+            for tool in (DRY_TOOLS if dry else WALK_TOOLS + tuple(OWN_TOOLS)) if which(tool) is None]
 
 
 # ---------------------------------------------------------------- the stand-ins
 
-def stand_in(rules, asked):
+def stand_in(rules, asked, memory):
     """Put this program in the place of what the rules assume of the old press (the header
     says each), and count every request the walk sends, by host."""
     def write_state(point, detail="", verdict=None, skip=False, k=None, n=None):
@@ -264,6 +342,37 @@ def stand_in(rules, asked):
         raise RulesExit("the rules called the old press's exit at %s: %s" % (point, reason))
 
     rules.write_state, rules.ntfy, rules.red = write_state, ntfy, red
+
+    fetch = rules.prefetch_image
+
+    def prefetch_image(image, digest, arch, final_name, final_tag):
+        """An image's hash: from the newest prepared update when it holds exactly these five
+        things and the store its archive, else the rules' own download. Whatever that
+        download raises is the rules' to hold their subject by, as it always was."""
+        key = (image, digest, arch, final_name, final_tag)
+        row = {"image": image, "digest": digest, "arch": arch, "name": final_name,
+               "tag": final_tag, "hash": None, "how": "failed",
+               "run": memory.run if key in memory.held else None, "why": None}
+        memory.rows.append(row)
+        known, why = memory.answer(key)
+        if known is not None:
+            row.update(how="known", hash=known)
+            say("%s:%s — its hash is known from the update run %s prepared, and the store "
+                "holds its archive: nothing is downloaded" % (final_name, final_tag, memory.run))
+            return known
+        if why:
+            say("%s:%s — known from the update run %s prepared, and downloaded all the same: "
+                "%s" % (final_name, final_tag, memory.run, why))
+        try:
+            got = fetch(image, digest, arch, final_name, final_tag)
+        except BaseException as e:
+            row["why"] = clip("%sits download did not end well: %s" % (why + "; " if why else "", e), 300)
+            raise
+        row.update(how="fetched", hash=got, why=why)
+        return got
+
+    # The rules call it by the module's name at every use: the picker, the pairing, the walk.
+    rules.prefetch_image = prefetch_image
 
     real = urllib.request.urlopen
 
@@ -294,6 +403,166 @@ def kernel_moves(rules, tree):
         return {"old": rules.kernels_at(before), "new": rules.kernels_at(after)}
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
         return {"unread": "%s: %s" % (type(e).__name__, str(e)[:200])}
+
+
+# ---------------------------------------------------------------- what a run remembers
+
+def nix_string(text):
+    """`text` as a Nix string in double quotes: the three things such a string reads as
+    something else — a backslash, a quote, and the opening of an antiquotation — escaped."""
+    return '"%s"' % text.replace("\\", "\\\\").replace('"', '\\"').replace("${", "\\${")
+
+
+def last_error(text, otherwise):
+    """The line a tool's stderr ends its account on: Nix says the cause last, under what it
+    was doing when it met it."""
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    said = [line for line in lines if line.startswith("error:") and line != "error:"]
+    return (said or lines or [otherwise])[-1]
+
+
+def _pin(rules, text):
+    """What a recipe says of its image and its pin, each field exactly once."""
+    pin = rules.parse_recipe(text)
+    pin["hash"] = rules._recipe_attr(text, "hash")
+    pin["finalImageName"] = rules._recipe_attr(text, "finalImageName")
+    pin["os"] = rules._recipe_attr(text, "os", "linux")
+    pin["arch"] = rules._recipe_attr(text, "arch", "amd64")
+    return pin
+
+
+class Memory:
+    """What the newest prepared update holds of every image (the header, A RUN FETCHES AN
+    IMAGE ONCE): `held` is {the five things: {"hash", "at"}}, read once from the plan's
+    `known` with the rules' own parser. `answer` is what the stand-in for the rules' fetch
+    asks; `rows` is every image the rules asked for, as the result's `images`."""
+
+    def __init__(self, rules, known, lock):
+        # `lock` is the walk's own tree's flake.lock. Only the rules ask for a hash, and they
+        # walk only where their own repo has a tree, so a question always has one.
+        self.rules, self.lock = rules, lock
+        self.run = known["run"] if known else None
+        self.held, self.unread, self.rows = {}, [], []
+        self.paths = self.unnamed = None
+        if not known:
+            return
+        split = set()
+        for name, why in sorted(known["lacking"].items()):
+            self.unread.append("%s: %s" % (name, why))
+        for name, tree in sorted(known["trees"].items()):
+            try:
+                recipes = rules.find_recipes(tree)
+            except Exception as e:  # noqa: BLE001 — whatever it was, that tree gave nothing
+                self.unread.append("%s: its recipes were not found — %s"
+                                   % (name, clip("%s: %s" % (type(e).__name__, e), 160)))
+                continue
+            for path in recipes:
+                at = "%s:%s" % (name, path)
+                try:
+                    with open(os.path.join(tree, path)) as f:
+                        parts = rules.split_recipes(f.read())
+                except (OSError, ValueError) as e:
+                    self.unread.append("%s — %s" % (at, clip(e, 160)))
+                    continue
+                for part in parts[1:]:
+                    try:
+                        pin = _pin(rules, part)
+                        if pin["os"] != "linux":
+                            raise ValueError("its os is %r, and the rules fetch linux" % pin["os"])
+                        if not HASH_RE.match(pin["hash"]):
+                            raise ValueError("its hash %r is no sha256 in SRI form" % pin["hash"])
+                    except ValueError as e:
+                        self.unread.append("%s — %s" % (at, clip(e, 160)))
+                        continue
+                    key = (pin["imageName"], pin["imageDigest"], pin["arch"],
+                           pin["finalImageName"], pin["finalImageTag"])
+                    seen = self.held.get(key)
+                    if key in split or (seen and seen["hash"] != pin["hash"]):
+                        # One image under two hashes: neither is known, and both are named.
+                        self.unread.append("%s — %s:%s has another hash here than in %s"
+                                           % (at, key[3], key[4],
+                                              seen["at"] if seen else "a recipe read before"))
+                        self.held.pop(key, None)
+                        split.add(key)
+                        continue
+                    self.held.setdefault(key, {"hash": pin["hash"], "at": at})
+        say("remembered from the update run %s prepared: %d recipe%s%s" % (
+            self.run, len(self.held), "" if len(self.held) == 1 else "s",
+            ", %d thing%s unread" % (len(self.unread), "" if len(self.unread) == 1 else "s")
+            if self.unread else ""))
+
+    def name_paths(self):
+        """Have nixpkgs' own pullImage name the archive of every remembered recipe, in one
+        evaluation with the nixpkgs the walk's tree locks. Sets `paths`, or `unnamed` with
+        the reason — and is not asked again in this walk either way."""
+        keys = sorted(self.held)
+        try:
+            with open(self.lock) as f:
+                lock = json.load(f)
+            nodes = lock["nodes"]
+            locked = nodes[nodes[lock["root"]]["inputs"]["nixpkgs"]]["locked"]
+            # The rules read the same input for the kernels: the two reads are one, or none.
+            if not isinstance(locked, dict) or locked.get("rev") != self.rules.nixpkgs_rev(lock):
+                raise ValueError("the lock's nixpkgs is not the one the rules read")
+            with open(PATHS_EXPR) as f:
+                function = f.read()
+            asked = [{"imageName": key[0], "imageDigest": key[1], "arch": key[2],
+                      "finalImageName": key[3], "finalImageTag": key[4], "os": "linux",
+                      "hash": self.held[key]["hash"]} for key in keys]
+            expr = ("(\n%s\n) { pkgs = import (builtins.fetchTree (builtins.fromJSON %s)) "
+                    "{ system = %s; config = { }; overlays = [ ]; }; "
+                    "pins = builtins.fromJSON %s; }"
+                    % (function, nix_string(json.dumps(locked, sort_keys=True)),
+                       nix_string(EVAL_SYSTEM), nix_string(json.dumps(asked))))
+            p = subprocess.run(["nix", "eval", "--read-only", "--json", "--expr", expr],
+                               capture_output=True, text=True, timeout=EVAL_S)
+            if p.returncode != 0:
+                raise ValueError("nix eval exited %d: %s"
+                                 % (p.returncode, last_error(p.stderr, "and said nothing")))
+            paths = json.loads(p.stdout)
+            if not (isinstance(paths, list) and len(paths) == len(keys)
+                    and all(isinstance(path, str) and STORE_PATH_RE.match(path) for path in paths)):
+                raise ValueError("nix eval did not name %d store paths: %s"
+                                 % (len(keys), clip(p.stdout, 160)))
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
+            self.unnamed = clip("%s: %s" % (type(e).__name__, e), 300)
+            say("the remembered archives could not be named — %s; every image this walk "
+                "asks for is downloaded, as before" % self.unnamed)
+            return
+        self.paths = dict(zip(keys, paths))
+
+    def answer(self, key):
+        """(the hash, None) when the newest prepared update holds these five things and the
+        store holds their archive. Else (None, why it is downloaded all the same) — the why
+        None where nothing was remembered of it, which needs no reason."""
+        entry = self.held.get(key)
+        if entry is None:
+            return None, None
+        if self.paths is None and self.unnamed is None:
+            self.name_paths()
+        if self.unnamed is not None:
+            return None, "its archive could not be named: %s" % self.unnamed
+        try:
+            p = subprocess.run(["nix-store", "--check-validity", self.paths[key]],
+                               capture_output=True, text=True, timeout=STORE_ASK_S)
+        except (OSError, subprocess.SubprocessError) as e:
+            return None, "the store could not be asked: %s" % clip("%s: %s" % (type(e).__name__, e), 200)
+        if p.returncode == 0:
+            return entry["hash"], None
+        said = last_error(p.stderr, "and said nothing")
+        if "is not valid" in said:
+            return None, "the store does not hold its archive, %s" % os.path.basename(self.paths[key])
+        return None, "the store could not be asked: nix-store exited %d: %s" % (p.returncode, clip(said, 200))
+
+    def summary(self):
+        if self.paths is not None:
+            paths, reason = "named", None
+        elif self.unnamed is not None:
+            paths, reason = "unnamed", self.unnamed
+        else:
+            paths, reason = "not asked", None
+        return {"run": self.run, "recipes": len(self.held), "unread": list(self.unread),
+                "paths": paths, "reason": reason}
 
 
 # ---------------------------------------------------------------- the rules' rows, read
@@ -414,16 +683,6 @@ def rows_of(rules, own, runner, trees):
 
 # ---------------------------------------------------------------- one pin in two repos
 
-def _pin(rules, text):
-    """What a recipe says of its image and its pin, each field exactly once."""
-    pin = rules.parse_recipe(text)
-    pin["hash"] = rules._recipe_attr(text, "hash")
-    pin["finalImageName"] = rules._recipe_attr(text, "finalImageName")
-    pin["os"] = rules._recipe_attr(text, "os", "linux")
-    pin["arch"] = rules._recipe_attr(text, "arch", "amd64")
-    return pin
-
-
 def follow(rules, plan, rows):
     """The plan's `same`, after the rules have walked: each recipe takes the three pin lines
     of the recipe it follows, as that file then stands. Returns (its rows, {repo: the paths
@@ -501,7 +760,9 @@ def walk(rules, plan):
     runner = rules.NIXCI_RUNNER_PIN["repo"]
     paths = {name: set() for name in trees}
     asked = {}
-    stand_in(rules, asked)
+    memory = Memory(rules, plan["known"],
+                    os.path.join(trees[own]["tree"], "flake.lock") if own in trees else None)
+    stand_in(rules, asked, memory)
 
     kernels = None
     if own in trees:
@@ -559,10 +820,16 @@ def walk(rules, plan):
               for word in ("held", "current", "dry")}
     say("%d moved, %d held, %d current%s" % (len(moved), counts["held"], counts["current"],
                                              ", %d would move" % counts["dry"] if dry else ""))
+    how = {word: sum(1 for row in memory.rows if row["how"] == word)
+           for word in ("known", "fetched", "failed")}
+    if memory.rows:
+        say("the images' hashes: %d known, %d fetched%s" % (
+            how["known"], how["fetched"], ", %d not had" % how["failed"] if how["failed"] else ""))
     return {"schema": SCHEMA, "state": "walked", "dry": dry, "subjects": rows, "repos": repos,
             "kernels": kernels, "moved": len(moved), "held": counts["held"],
             "current": counts["current"], "would_move": counts["dry"],
             "downloads": [d for d in rules._state.get("downloads") or [] if isinstance(d, dict)],
+            "images": memory.rows, "memory": memory.summary(),
             "asked": dict(sorted(asked.items()))}
 
 

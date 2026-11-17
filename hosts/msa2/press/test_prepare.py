@@ -374,8 +374,15 @@ for name, tree in handed["trees"].items():
                    for root, _dirs, entries in os.walk(tree["tree"]) for entry in entries)
     seen[name] = {"files": files, "lock": open(os.path.join(tree["tree"], "flake.lock")).read(),
                   "before": open(tree["lock_before"]).read()}
+# What it was handed to remember: per repo of `known`, every file's text.
+known = handed["known"]
+remembered = {}
+for name, tree in (known or {"trees": {}})["trees"].items():
+    remembered[name] = {os.path.relpath(os.path.join(root, entry), tree): open(os.path.join(root, entry)).read()
+                        for root, _dirs, entries in os.walk(tree) for entry in entries}
 with open(plan["calls"], "a") as f:
-    f.write(json.dumps(["pins", json.dumps({"handed": handed, "seen": seen, "pid": os.getpid()})]) + "\n")
+    f.write(json.dumps(["pins", json.dumps({"handed": handed, "seen": seen, "remembered": remembered,
+                                            "pid": os.getpid()})]) + "\n")
 print("[press-pins] walking %%s by the rules" %% ", ".join(sorted(handed["trees"])), flush=True)
 def stopped(_signum, _frame):
     # What a stop finds: a run ends this program BEFORE it deletes the trees it was handed.
@@ -406,15 +413,18 @@ for name, more in mine.get("say", {}).items():
 if mine.get("crash"):
     print("[press-pins] crashed — %%s; what the trees hold now is not to be used" %% mine["crash"],
           flush=True)
-    json.dump({"schema": "press-pins/v1", "state": "crashed", "why": mine["crash"]}, open(out, "w"))
+    json.dump({"schema": "press-pins/v2", "state": "crashed", "why": mine["crash"]}, open(out, "w"))
     sys.exit(1)
 if mine.get("die"):
     print("Killed", flush=True)
     sys.exit(mine["die"])
 subjects = mine.get("subjects", [])
-result = {"schema": "press-pins/v1", "state": "walked", "dry": False, "subjects": subjects,
+result = {"schema": "press-pins/v2", "state": "walked", "dry": False, "subjects": subjects,
           "repos": repos, "kernels": None, "would_move": 0, "downloads": [],
-          "asked": {"api.github.com": 20},
+          "asked": {"api.github.com": 20}, "images": mine.get("images", []),
+          "memory": {"run": known["run"] if known else None, "recipes": 0,
+                     "unread": sorted("%%s: %%s" %% pair for pair in (known or {"lacking": {}})["lacking"].items()),
+                     "paths": "not asked", "reason": None},
           "moved": len({s.get("follows") or s["key"] for s in subjects if s["outcome"] == "moved"}),
           "held": sum(1 for s in subjects if s["outcome"] == "held"),
           "current": sum(1 for s in subjects if s["outcome"] == "current")}
@@ -741,7 +751,7 @@ class Suite(unittest.TestCase):
         p = rig.start()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         rec = rig.record()
-        self.assertEqual(rec["schema"], "press-prepared/v6")
+        self.assertEqual(rec["schema"], "press-prepared/v7")
         self.assertEqual(rec["outcome"], "prepared")
         # msa2's build lock was free: had at once, and nobody was waited for.
         self.assertEqual(rec["build_lock"], {"waited_s": 0, "held_by": None, "had": True})
@@ -1725,7 +1735,9 @@ class Suite(unittest.TestCase):
         walks = rig.pins_walks()
         self.assertEqual(len(walks), 1)  # one walk over every repo, not one per repo
         handed, seen = walks[0]["handed"], walks[0]["seen"]
-        self.assertEqual((handed["schema"], handed["dry"]), ("press-pins-plan/v1", False))
+        self.assertEqual((handed["schema"], handed["dry"]), ("press-pins-plan/v2", False))
+        # No update was prepared before this run: there is nothing to remember, said as such.
+        self.assertIsNone(handed["known"])
         self.assertEqual(handed["same"], rig.default()["pins"]["same"])
         self.assertEqual(sorted(handed["trees"]), ["one", "two"])
         for name in ("one", "two"):
@@ -1738,6 +1750,7 @@ class Suite(unittest.TestCase):
                              HELD[NIXPKGS])
         # Nothing is left of the folder the trees were laid out in, and what it said is kept.
         self.assertFalse(os.path.exists(os.path.join(rig.state, "pin-work")))
+        self.assertFalse(os.path.exists(os.path.join(rig.state, "known-work")))
         with open(os.path.join(rig.state, "runs", rig.runs()[-1], "logs", "pins.log")) as f:
             log = f.read()
         self.assertIn("[press-pins] walking one, two by the rules", log)
@@ -1827,6 +1840,128 @@ class Suite(unittest.TestCase):
         self.assertEqual((rig.record()["outcome"], third["changed"], third["pins"]["paths"]),
                          ("prepared", [], ["pins/sidecar.nix"]))
 
+    # -- what a run remembers ---------------------------------------------------------------
+
+    MOVED = 'finalImageTag = "0.83.0";\n'
+    IMAGES = [{"image": "netbirdio/netbird", "digest": "sha256:" + "f" * 64, "arch": "amd64",
+               "name": "netbird", "tag": "0.83.0-ffffffffffff", "hash": "sha256-" + "S" * 43 + "=",
+               "how": "known", "run": "20261117T064500Z", "why": None}]
+
+    def moving(self, **more):
+        return dict({"write": {"one": {"pins/sidecar.nix": self.MOVED}}, "say": {"one": self.SAID},
+                     "subjects": [self.SIDECAR]}, **more)
+
+    def test_a_run_hands_the_walk_what_the_newest_prepared_update_holds(self):
+        rig = self.rig
+        self.pinned_repos()
+        rig.plan(tips={NIXPKGS: NEW_NIXPKGS}, pins=self.moving())
+        rig.start()
+        first = rig.record()
+        self.assertEqual(first["outcome"], "prepared")
+        self.assertIsNone(rig.pins_walks()[0]["handed"]["known"])
+        self.assertEqual(first["pins"]["memory"]["run"], None)
+
+        # The next run: the same main, the same moves. It hands the walk each repo's files as
+        # the first run's COMMIT has them — the pin moved, the lock moved — in folders of
+        # their own, beside the trees of main it is to walk.
+        time.sleep(1.1)
+        rig.plan(tips={NIXPKGS: NEW_NIXPKGS}, pins=self.moving(images=self.IMAGES))
+        p = rig.start()
+        second = rig.record()
+        self.assertEqual((second["outcome"], second["id"] != first["id"]), ("prepared", True))
+        walked = rig.pins_walks()[1]
+        known = walked["handed"]["known"]
+        self.assertEqual((known["run"], sorted(known["trees"]), known["lacking"]),
+                         (first["id"], ["one", "two"], {}))
+        for name, tree in known["trees"].items():
+            self.assertEqual(tree, os.path.join(rig.state, "known-work", name))
+            self.assertNotEqual(tree, walked["handed"]["trees"][name]["tree"])
+        self.assertEqual(sorted(walked["remembered"]["one"]), ["flake.lock", "flake.nix", "pins/sidecar.nix"])
+        self.assertEqual(walked["remembered"]["one"]["pins/sidecar.nix"], self.MOVED)
+        self.assertEqual(walked["remembered"]["two"]["pins/sidecar.nix"], 'finalImageTag = "0.82.0";\n')
+        self.assertEqual(json.loads(walked["remembered"]["one"]["flake.lock"])["nodes"]["nixpkgs"]["locked"]["rev"],
+                         NEW_NIXPKGS)
+        # What it walks is still main: the pin where main has it.
+        self.assertEqual(walked["seen"]["one"]["files"], ["flake.lock", "flake.nix", "pins/sidecar.nix"])
+        # The record says of each image how its hash was had, and what was remembered — the
+        # walk's own words, as it left them.
+        self.assertEqual(second["pins"]["images"], self.IMAGES)
+        self.assertEqual(second["pins"]["memory"], {"run": first["id"], "recipes": 0, "unread": [],
+                                                    "paths": "not asked", "reason": None})
+        self.assertIn("the images: 1 known from run %s, 0 downloaded" % first["id"], p.stdout)
+        # The same main and the same moves are the same commits, remembered or not.
+        for name in ("one", "two"):
+            self.assertEqual(first["repos"][name]["commit"], second["repos"][name]["commit"])
+        self.assertFalse(os.path.exists(os.path.join(rig.state, "known-work")))
+
+    def test_what_is_remembered_is_the_newest_run_that_ended_prepared(self):
+        rig = self.rig
+        self.pinned_repos()
+        rig.plan(pins=self.moving())
+        rig.start()
+        prepared = rig.record()
+        self.assertEqual(prepared["outcome"], "prepared")
+        # A run after it that is not prepared — its pins' program crashed — is not a memory.
+        time.sleep(1.1)
+        rig.plan(pins={"crash": "RuntimeError: a rule broke"})
+        rig.start()
+        failed = rig.record()
+        self.assertEqual(failed["outcome"], "not prepared")
+        time.sleep(1.1)
+        rig.plan(pins=self.moving())
+        rig.start()
+        third = rig.record()
+        self.assertEqual(third["outcome"], "prepared")
+        handed = [walk["handed"]["known"] for walk in rig.pins_walks()]
+        self.assertEqual([known and known["run"] for known in handed],
+                         [None, prepared["id"], prepared["id"]])
+        # Nor is a run that was never this program's, or one whose record cannot be read.
+        os.makedirs(os.path.join(rig.state, "runs", "notes"))
+        unread = os.path.join(rig.state, "runs", "29990101T000000Z")
+        os.makedirs(unread)
+        with open(os.path.join(unread, "record.json"), "w") as f:
+            f.write("{ not json")
+        time.sleep(1.1)
+        rig.start()
+        self.assertEqual(rig.pins_walks()[-1]["handed"]["known"]["run"], third["id"])
+
+    def test_a_commit_that_cannot_be_laid_out_is_named_and_the_rest_is_remembered(self):
+        rig = self.rig
+        self.pinned_repos()
+        rig.plan(pins=self.moving())
+        rig.start()
+        first = rig.record()
+        # The record of that run loses its commit for one repo, and names one git does not
+        # hold for the other... and then only for one, so that the other is still laid out.
+        path = os.path.join(rig.state, "runs", first["id"], "record.json")
+        for doctor, lacking, held in (
+                (lambda repos: (repos["one"].update(commit=None), repos["two"].update(commit="0" * 40)),
+                 {"one": "run %s holds no commit of it" % first["id"], "two": "git read-tree: "}, []),
+                (lambda repos: repos["two"].update(commit="0" * 40),
+                 {"two": "git read-tree: "}, ["one"]),
+                (lambda repos: repos.pop("two"),
+                 {"two": "run %s holds no commit of it" % first["id"]}, ["one"])):
+            rec = json.loads(json.dumps(first))
+            doctor(rec["repos"])
+            with open(path, "w") as f:
+                json.dump(rec, f)
+            time.sleep(1.1)
+            p = rig.start()
+            self.assertEqual(rig.record()["outcome"], "prepared", p.stdout)
+            known = rig.pins_walks()[-1]["handed"]["known"]
+            self.assertEqual((known["run"], sorted(known["trees"]), sorted(known["lacking"])),
+                             (first["id"], held, sorted(lacking)))
+            for name, words in lacking.items():
+                self.assertTrue(known["lacking"][name].startswith(words), known["lacking"][name])
+                self.assertIn("%s: what run %s prepared of it is not remembered — %s"
+                              % (name, first["id"], words), p.stdout)
+            # The walk's own word of it reaches the record.
+            self.assertEqual(len(rig.record()["pins"]["memory"]["unread"]), len(lacking))
+            # The doctored run is the newest prepared one again for the next round.
+            for later in rig.runs():
+                if later != first["id"]:
+                    shutil.rmtree(os.path.join(rig.state, "runs", later))
+
     def test_a_subject_longer_than_a_title_holds_is_counted_and_then_cut_never_sent_whole(self):
         prog = load_program()
         moved = [{"input": "nixpkgs", "ref": "nixos-26.05", "from": "a" * 40, "to": "b" * 40}]
@@ -1851,7 +1986,7 @@ class Suite(unittest.TestCase):
                 ({"die": 137, "stray": stray}, "the pins' program exited 137 — Killed"),
                 ({"no_out": True}, "ended well and left no result this program can read: FileNotFoundError"),
                 ({"garbage": True}, "ended well and left no result this program can read: JSONDecodeError"),
-                ({"result": {"schema": "press-pins/v0"}}, "what the pins' program left is not a press-pins/v1"),
+                ({"result": {"schema": "press-pins/v1"}}, "what the pins' program left is not a press-pins/v2"),
                 ({"result": {"state": "crashed"}}, "did not walk for real: its result says 'crashed'"),
                 ({"result": {"dry": True}}, "did not walk for real: its result says 'walked', dry"),
                 ({"result": {"repos": {"one": {"paths": [], "suffix": "", "suffix_compact": "", "lines": []}}}},
@@ -1862,7 +1997,11 @@ class Suite(unittest.TestCase):
                  "what the pins' program says of one is not paths"),
                 ({"subjects": [dict(self.SIDECAR, outcome="dry")]},
                  "named a subject without its name or with an outcome that is not moved, current or held"),
-                ({"drop": ["held"]}, "did not count what it held")):
+                ({"drop": ["held"]}, "did not count what it held"),
+                ({"drop": ["images"]}, "did not say of each image whether its hash was known, fetched or not had"),
+                ({"drop": ["memory"]}, "did not say of each image whether its hash was known, fetched or not had"),
+                ({"images": [{"name": "redis", "how": "guessed"}]},
+                 "did not say of each image whether its hash was known, fetched or not had")):
             with self.subTest(plan=plan):
                 tmp = tempfile.mkdtemp(prefix="press-prepare-", dir=self.tmp)
                 rig = self.rig = Rig(tmp)
@@ -1896,6 +2035,7 @@ class Suite(unittest.TestCase):
                 self.assertEqual([walk["build-" + box]["st"] for box in "abc"], ["skip"] * 3)
                 self.assertFalse(os.path.exists(os.path.join(rig.state, "pin-work")))
                 self.assertFalse(os.path.exists(os.path.join(rig.state, "lock-work")))
+                self.assertFalse(os.path.exists(os.path.join(rig.state, "known-work")))
 
     def test_a_pins_program_that_cannot_be_started_is_said_by_name(self):
         rig = self.rig
@@ -1991,6 +2131,7 @@ class Suite(unittest.TestCase):
         self.assertEqual((proc.returncode, rec["outcome"], rec["why"]), (1, "stopped", ["stopped by SIGTERM"]))
         self.assertEqual((rig.walk()["moves"]["st"], rig.walk()["moves"]["failed"]), ("bad", "stopped"))
         self.assertFalse(os.path.exists(os.path.join(rig.state, "pin-work")))
+        self.assertFalse(os.path.exists(os.path.join(rig.state, "known-work")))
         self.assertFalse(os.path.exists("/proc/%d" % pid), "the pins' program outlived the stop")
         # It was ended before its trees were deleted, never left running in a folder that is
         # going or gone.

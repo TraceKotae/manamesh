@@ -1316,3 +1316,92 @@ pins»):
   file no rule named, a download the stall rule held, a stop while the pins are walked —
   and a pin that moves in nixci, wallbee or forgebee, GitLab being held and the sidecar
   current.
+
+## Amendment (2026-11-17): a run fetches an image once — Daniel's calls, and how the store is asked ([[pi-consolidation]] #39)
+
+The evening of 2026-11-16 measured what the design had not reckoned with: the rules learn an
+image's hash by downloading the image, so a walk downloads every image that moved and is not
+on `main` yet, at every run. Told so, Daniel asked *"a mitigation for 1. that we can think
+about?"* and, shown four with a recommendation, took the first: *"Option 1 it is. Open it as
+you suggested and land it."* — a run remembers what the newest prepared update already
+fetched ([[press-fetches-once]]). The three not taken: leaving it, since a part 2 ends it; a
+pull-through registry cache on msa2, a new service; and walking the pins dry on ordinary
+mornings, which leaves a morning's update without its pins.
+
+The session that built it opened by laying out its route and three calls, each with a
+recommendation:
+
+1. **The session is #39 alone, in two landings** — the change, then the records after its
+   read-back. *"D1: ok"*.
+2. **How msa2's store is asked before a download is skipped**, which the task had left open.
+   Three ways were put to him. A, the recommendation: the archive's store path computed by
+   Nix's own path tool from a name the program restates — how nixpkgs' `pullImage` names an
+   archive — with that one line held to nixpkgs' at the build. B: no question at all, on the
+   ground that a prepared run's systems keep its images. C: nixpkgs' own `pullImage`
+   evaluated for the path, set aside by the agent as an evaluation of nixpkgs in every walk.
+   Daniel: *"Eval should be pretty fast though? -> Leaning towards eval as the most native
+   option, any downsides?"* Measured on msa2 before the answer, reading only: all 26 recipes
+   of that morning's prepared commit named in 0.47 s, one alone in 0.45 s, about 100 MiB
+   allocated; 26 of 26 paths the ones A would have computed, and all 26 in msa2's store;
+   nothing written into the store by a read-only evaluation. On those numbers the agent
+   changed its recommendation to C and named what stays against it — it needs a nixpkgs
+   when the walk asks, the suite cannot run the real expression, a failed evaluation is
+   quiet, and it evaluates plain nixpkgs and not msa2's own with the estate's overlays.
+   Daniel: *"eval it is."*
+3. **The proof**: a walk by hand with a doctored memory, a whole run twice in a state folder
+   of its own, then the real run by hand, whatever the hour, which pages once if it does not
+   end prepared. *"D3: yes test it, you may start a run - pages are not an issue."*
+
+Said to him beside the three and not asked — the agent's: the memory is the press's own
+commit on msa2 and no file of its own; only the newest prepared update is remembered; the
+source pins and nixci's runner are fetched as before; and the record becomes a
+`press-prepared/v7`.
+
+**As built** — and where marked, the agent's:
+
+- **Decision 11 stands: the rules' file is not edited.** `press-pins` puts itself in the
+  place of a sixth thing that file assumes, its one function that downloads an image for
+  its hash. The picker, the pairing and the recipe walk all reach it by name, and each
+  still decides what it decided.
+- **What is remembered is the newest prepared update's commits.** A run lays out each
+  repo's commit of the newest kept run that ended `prepared`, out of its bare copy, beside
+  the trees it hands the walk. The walk reads every recipe in them with the rules' own
+  parser: the image, its digest, its arch, its final name and its final tag — the five
+  things an image's hash is made of — and the hash that commit holds for them. One image
+  under two hashes is not known — the agent's. A repo whose commit cannot be laid out, and
+  a recipe that cannot be read, are named in the record and never passed over.
+- **Call 2 as built.** Nixpkgs' own `pullImage` names the archive of every remembered
+  recipe in one read-only evaluation (`hosts/msa2/press/image-paths.nix`), with the nixpkgs
+  the walk's own tree locks, which is the one the update is built from; that read of the
+  lock is held to the rules' own read of it, for the kernels. msa2's store is then asked
+  for each path with `nix-store --check-validity`, which asks nobody else. The evaluation
+  runs at most once per walk, on the first remembered image the rules ask about — the
+  agent's — so a walk in which no remembered image moved pays nothing.
+- **The evaluation's text meets the real `pullImage` where msa2's system is evaluated** —
+  the agent's, against the second downside. The suite's `nix` is a stand-in, so
+  `hosts/msa2/press.nix` evaluates the same file once over a pin that is no image, and
+  holds it to one store path per pin: a nixpkgs whose `pullImage` no longer takes those
+  arguments fails the gate, and part 1's own build of the update that brings it, and not
+  a morning's walk. What the path is is held to nothing: that is nixpkgs' to say.
+- **Whatever is not a plain yes is a download, as before**, under the stall rule: an image
+  nothing is remembered of, an archive that could not be named, a store that does not hold
+  it or could not be asked. A fault in what was built here can cost a download and nothing
+  else. The third downside stands as Daniel took it: a memory that fails every morning
+  reds nothing and pages nobody, and is one line in the record.
+- **The record says how each hash was had.** A `press-prepared/v7` carries, from the walk,
+  every image the rules asked for as `known`, with the run it is remembered from, or
+  `fetched`, with the reason when it was remembered and downloaded all the same, or
+  `failed`, which the rules hold as they held it — and what the memory was made of. The
+  plan and the result are a `press-pins-plan/v2` and a `press-pins/v2`.
+- **Nothing else changes.** What moves, each commit and its message, the holds, the one
+  count and the row are what a walk that downloaded would give: the same `main` and the
+  same moves are still the same commit.
+
+Each ending is fired in the two suites, where msa2's system is built, with stand-ins for
+`nix` and `nix-store` whose words for a path the store does not hold are Nix's own, read on
+msa2 that day; and each rule that was built was broken once on purpose and seen red there.
+
+**Not spared, and not built:** the first run after an image moved; a tag whose digest moves
+again, which is another image — kestra-exec's base did so overnight, 264 MB; the three
+source pins, whose rule needs the tree it downloads and not a hash alone; and nixci's
+runner, once the rules no longer hold it.

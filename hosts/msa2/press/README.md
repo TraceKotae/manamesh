@@ -80,9 +80,12 @@ that moved the locks, on 2026-11-16, took 28 min 58 s, nineteen of them msa2's o
 («Proven on msa2 (2026-11-16): the locks», below). The next run, with the same `main` and
 the same revisions, makes the same commits and finds the same systems built: 14 s that
 evening. The five views add seconds: a run with nothing to build and nothing to fetch took
-12 s on 2026-11-15. Since a run decides the pins too, it also fetches every image and
-source that moved and is not on `main` yet, each time: 4 min 15 s later that evening with
-nothing to build, 237 s of it the pins' walk («Proven on msa2 (2026-11-16): the pins»).
+12 s on 2026-11-15. Since a run decides the pins too, it also downloads every image that
+moved — once: the morning it moves, and not again while the newest prepared update holds
+it («What moves: the pins», *a run fetches an image once*). Until 2026-11-17 it downloaded
+them all at every run: 4 min 15 s on the evening of 2026-11-16 with nothing to build, 237 s
+of it the pins' walk, and 5 min 43 s the next morning with 1.86 GB received («Proven on
+msa2 (2026-11-16): the pins»).
 
 ## From the wall
 
@@ -505,6 +508,8 @@ and says what they found. A run of part 1 starts it once, after the locks are wr
     cd /var/lib/manamesh-press/runs
     jq -r '.pins.subjects[] | [.outcome, .kind, .repo, .name, (.from // "-"), (.to // "-"), (.reason // "")] | @tsv' <run>/record.json
     jq '.repos | map_values({commit, changed, pins})' <run>/record.json
+    jq -r '.pins.images[] | [.how, .name, .tag, (.run // "-"), (.why // "")] | @tsv' <run>/record.json   # each image's hash: known, or fetched
+    jq '.pins.memory, [.pins.downloads[].what]' <run>/record.json                # what was remembered, and what was downloaded
     git --git-dir ../repos/manamesh.git show --stat refs/prepared/<run>      # the commit: its message, and every file it changes
     less <run>/logs/pins.log                                                 # what the walk said, the rules' own lines among it
     press-pins --plan FILE --out FILE     # by hand, on msa2, as root; the wrapper hands it the rules' file
@@ -563,20 +568,46 @@ The program itself:
 - **What it asked of whom** is in the result, counted by host (`asked`). A walk's source
   pins asked GitHub's API twenty times on 2026-11-16, without a login, and a walk GitHub
   turns away holds its source pins by name («What it cannot see», GitHub's patience).
-- **A walk fetches everything that moved, every time.** The rules learn an image's hash
-  by fetching it, so each run downloads every image and source that moved and is not on
-  `main` yet, whether msa2's store holds it already or not: ten images and three sources
-  on 2026-11-16, 1.7 GiB and four minutes, three times that evening. The store keeps one
-  copy; the minutes and the bytes are every morning's until a part 2 merges the move, or
-  until a run remembers what it fetched ([[press-fetches-once]], Daniel's call that
-  evening).
+- **A run fetches an image once** (Daniel, 2026-11-16: a run remembers what the newest
+  prepared update already fetched; [[press-fetches-once]]). The rules learn an image's hash
+  by downloading the image, and an image that moved stays moved, morning after morning,
+  until a later part merges it. The newest prepared update has it already: its commit
+  holds the recipe with the hash, and msa2's store the archive, kept with that run's
+  systems. So a run lays out each repo's commit of the newest kept run that ended
+  `prepared` beside the trees it hands the walk, and the walk reads every recipe in them
+  with the rules' own parser. When the rules then ask for the hash of an image that is the
+  same in the five things its hash is made of — the image, its digest, its arch, its final
+  name and its final tag — and the store still holds the archive, the hash is answered
+  from there and nothing is downloaded. Nothing else changes: what moves, each commit and
+  its message, the holds and the count are what a walk that downloaded would give.
+  - **The store is asked by the archive's own path, and nixpkgs names it** (Daniel,
+    2026-11-17: *"eval it is."*). `pins.py` hands nixpkgs' own `pullImage` every
+    remembered recipe in one read-only evaluation ([`image-paths.nix`](image-paths.nix)),
+    with the nixpkgs the walk's own tree locks — the one the update is built from — and
+    asks msa2's store for each path with `nix-store --check-validity`, which asks nobody
+    else. It evaluates at most once per walk, on the first remembered image the rules ask
+    about: a walk in which no remembered image moved pays nothing. Nothing of nixpkgs is
+    restated, so an archive that nixpkgs comes to name differently is followed.
+  - **Whatever is not a plain yes is a download, as before,** under the stall rule: an
+    image nothing is remembered of, an archive that could not be named, a store that does
+    not hold it or could not be asked. The record says of every image the rules asked for
+    how its hash was had — `known`, with the run it is remembered from, or `fetched`, with
+    the reason when it was remembered and downloaded all the same — and what the memory
+    was made of, with everything of it that could not be read, by name (`.pins.images`,
+    `.pins.memory`).
+  - **What it does not spare:** the first run after an image moved; a tag whose digest
+    moves again, which is another image — kestra-exec's base, `quay.io/podman/stable`,
+    did so between the evening of 2026-11-16 and the next morning, 264 MB; the source pins,
+    whose rule needs the tree it downloads and not a hash alone (three of them, 16 MB and
+    five seconds a walk on 2026-11-16); and nixci's runner, once the rules no longer hold
+    it. The store keeps one copy of an archive however often it is asked for.
 
 **A walk by hand** takes the four repos' trees out of the press's own copies, into a
 folder of its own. With `dry` true it decides and writes nothing and downloads nothing:
 
     mkdir -p /run/press-drill/pins && cd /run/press-drill/pins
     for r in manamesh nixci wallbee forgebee; do mkdir $r && git --git-dir /var/lib/manamesh-press/repos/$r.git archive refs/heads/main | tar -x -C $r; done
-    jq -n --arg d "$PWD" '{schema: "press-pins-plan/v1", dry: true,
+    jq -n --arg d "$PWD" '{schema: "press-pins-plan/v2", dry: true, known: null,
         trees: (["manamesh", "nixci", "wallbee", "forgebee"] | map({key: ., value: {tree: ($d + "/" + .), lock_before: null}}) | from_entries),
         same: [{repo: "wallbee", path: "app/gatus/sidecar-image.nix", as: {repo: "manamesh", path: "modules/netbird-sidecar-image.nix"}}]}' > plan.json
     systemd-run --wait --collect --pipe --unit=press-drill-pins --setenv=HOME=/root \
@@ -588,6 +619,20 @@ With `dry` false the same walk downloads what moved, into msa2's store, and rewr
 files in the trees: `diff -r` against a second archive is what an update's commits would
 carry beside their locks. It runs in a unit of its own because the stall rule reads the
 bytes its unit received. Delete `/run/press-drill` afterwards.
+
+With `known` null a walk remembers nothing and downloads every image that moved. To have
+it remember what a run does, lay the newest prepared update's commits out beside the trees
+and name them:
+
+    run=$(jq -r .prepared.id /var/lib/manamesh-press/status.json)
+    for r in manamesh nixci wallbee forgebee; do mkdir -p known/$r && git --git-dir /var/lib/manamesh-press/repos/$r.git archive refs/prepared/$run | tar -x -C known/$r; done
+    jq --arg d "$PWD/known" --arg run "$run" '.dry = false | .known = {run: $run, lacking: {},
+        trees: (["manamesh", "nixci", "wallbee", "forgebee"] | map({key: ., value: ($d + "/" + .)}) | from_entries)}' plan.json > p && mv p plan.json
+
+A recipe in `known/` whose `hash` line is changed by hand is an image the store does not
+hold; one whose `imageDigest` line is changed is an image nothing is remembered of. Each
+is then downloaded, and the result says which: the drill for those two answers
+(«Firing its sad paths»).
 
 ## msa2's build lock
 
@@ -711,7 +756,10 @@ A run is kept seven days; then its folder goes, and with it the links that kept 
 systems from msa2's weekly collection ([`estate-gc`](../../../modules/estate-gc.nix), Monday
 night). Two runs stay whatever their age: the one that just ended, and the newest one that
 is prepared — so msa2's store never loses the last set of systems that built. Whether a
-later part may still take a run older than seven days is that part's rule.
+later part may still take a run older than seven days is that part's rule. The newest
+prepared run is also what the next run remembers its images from («What moves: the pins»):
+its commits, kept in the bare copies by `refs/prepared/<run>`, and the archives its systems
+hold.
 
 What a box would fetch — its packages and the tools it needs only to build its own
 glue — is kept by the run's `needs/<box>` links, one per box, and goes with the run's
@@ -778,6 +826,17 @@ it is a plain encrypt ([`.sops.yaml`](../../../.sops.yaml)).
   would stop a healthy build, so the build runs without it. A download from a cache that
   dies is ended by Nix itself after five minutes, five times over; an image that a build
   fetches and that only trickles has no signal of its own.
+- **A cleanup between a walk's question and the build.** A walk asks the store whether it
+  holds a remembered archive and the build wants it minutes later. The archives a prepared
+  run's systems hold are kept with that run; one that no system holds, deleted in
+  between, is fetched by the build itself, with no stall rule over it. The weekly cleanup
+  runs in the night to Monday and a run in the morning (`systemctl list-timers
+  estate-gc.timer manamesh-press-prepare.timer`).
+- **A memory that fails every morning.** When the remembered archives cannot be named, or
+  the store cannot be asked, a walk downloads every image as it did before 2026-11-17 and
+  the run is prepared: the reason is in the record (`.pins.memory.reason`, and each
+  image's `why`) and in the walk's own lines, and nothing reds or pages. The minutes and
+  the bytes are what would show it, in a morning's `.pins.seconds` and `.pins.downloads`.
 - **A pin no rule names.** The walk moves what the old press's rules move: a recipe that
   declares a tracked tag, an image line that wears `# tracked:`, a source pin that
   declares its ref, GitLab, the sidecar, nixci's runner. A recipe with no tracked tag —
@@ -821,11 +880,16 @@ there too: the press's lock held and free, a question asked in the instant of a 
 each part's answer, and every picture the entry can hold — at rest, in flight, a run that
 died, a status and a lock that could not be read, a writer that had to wait. And so does
 the pins' program's ([`test_pins.py`](test_pins.py)), in two halves: the old press's own
-file, loaded as it is and walking trees made there, with the registries, GitHub, `nix` and
-`manamesh-follow` as stand-ins; and the command itself, handed a small rules file, for
+file, loaded as it is and walking trees made there, with the registries, GitHub, `nix`,
+`nix-store` and `manamesh-follow` as stand-ins — every way a remembered image can be
+answered or downloaded among them; and the command itself, handed a small rules file, for
 what the real rules cannot be made to do on purpose — a rule that raises, that calls the
 old press's exit, that ends the process. That suite runs on the PATH a walk has, and holds
-the tools a walk calls to the rules' own list.
+the tools a walk calls to the rules' own list. What it cannot run is the evaluation that
+names an archive's path, since a build has no nixpkgs to evaluate: the text nixpkgs is
+asked with is evaluated once where msa2's system is, over a pin that is no image
+([`../press.nix`](../press.nix), `imagePathsSample`), so a nixpkgs whose `pullImage` no
+longer takes it fails the gate and not a morning's walk.
 
 On msa2 a drill is the program itself, handed a doctored copy of its roster with a state
 folder of its own, so nothing it does lands among the real runs. The roster the unit
@@ -876,6 +940,17 @@ as the drill needs, committed on `main`.
 - for **an input that cannot be decided**, the lock's estate-lib given an address nothing
   serves, in `original` and in `locked`: the run names it in Nix's words, writes no lock in
   any repo and builds nothing.
+
+**What a run remembers** is drilled with a walk by hand over the four repos' `main`, handed
+the newest prepared update's commits as `known` («What moves: the pins», *a walk by
+hand*), with two of the remembered recipes changed in `known/` first: one `hash` line
+given another hash of the right shape — an image the store does not hold — and one
+`imageDigest` line given another digest — an image nothing is remembered of. The walk then
+downloads those two under the stall rule and answers every other moved image from the
+memory, and `jq -r '.images[] | [.how, .name, (.why // "")] | @tsv' out.json` says which
+was which. A whole run that remembers nothing is a drill in a state folder of its own
+(below): its first run has no prepared run before it and downloads everything, and its
+second downloads no image.
 
 A view that is **short** needs msa2 to lack something a box would fetch, so it can be
 fired only then — after a weekly cleanup, or before the first run that fetches. The drill

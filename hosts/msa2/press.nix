@@ -15,8 +15,10 @@
 # menu draws it, and its taps start a part through update-control.nix,
 # which is handed this module's `answerCommand` and `partUnits`. `press-pins` is a program of
 # its own, which a run starts once, after the locks are written; it is on root's PATH too,
-# for a walk by hand. How to start a run, read its record, change its schedule and fire its
-# sad paths: press/README.md.
+# for a walk by hand. A run fetches an image once: it hands that program the newest prepared
+# update's commits, and the program answers an image's hash from there while msa2's store
+# still holds the archive (press/pins.py, «A RUN FETCHES AN IMAGE ONCE»). How to start a run,
+# read its record, change its schedule and fire its sad paths: press/README.md.
 #
 # The old press's units are gone since 2026-11-15; update-press.nix keeps its rules' self-test and
 # the credentials parts 2 and 3 will use. What this file takes from it: the rules' own file,
@@ -214,6 +216,27 @@ let
   # fingerprint the rules pin.
   runnerKeyring = config.manamesh.updatePress.runnerKeyring;
 
+  # WHERE AN IMAGE'S ARCHIVE IS IN THE STORE is asked of nixpkgs' own `pullImage`, with one
+  # text (press/image-paths.nix) that two readers evaluate: the pins' program on msa2, once a
+  # walk, and this module, here — over a pin that is no image, with this system's own nixpkgs.
+  # The program's suite cannot evaluate nixpkgs, so this is where that text meets the real
+  # `pullImage` before a run does: an assertion below holds it to one store path per pin, and
+  # a nixpkgs whose `pullImage` no longer takes these arguments fails this evaluation in
+  # nixpkgs' own words — the gate's, and part 1's own build of the update that brings it.
+  # What the path is is not held to anything: that is nixpkgs' to say.
+  imagePathsSample = import ./press/image-paths.nix {
+    inherit pkgs;
+    pins = [{
+      imageName = "example.invalid/no-image";
+      imageDigest = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
+      hash = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+      finalImageName = "no-image";
+      finalImageTag = "0-000000000000";
+      os = "linux";
+      arch = "amd64";
+    }];
+  };
+
   # The interpreter is named, not found (modules/follow's rule). The files are copied one by
   # one, so an edit to the folder's README builds nothing — and into ONE folder, because the
   # three programs import each other: part 1's and the reporter's both import the feed's, for
@@ -228,7 +251,8 @@ let
   # The pins' program imports none of the four and none imports it: it is started as a program
   # of its own. Beside it goes the old press's file, copied as it is — the rules it runs — and
   # its suite walks with exactly that copy, on the PATH a run starts it with (`pinsPath`), told
-  # by PRESS_UNIT_PATH that this PATH is the one to hold to the rules' list of tools.
+  # by PRESS_UNIT_PATH that this PATH is the one to hold to the rules' list of tools. And beside
+  # it goes image-paths.nix, which it reads as text and hands to `nix eval`.
   press-prepare = pkgs.runCommand "press-prepare"
     { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
       mkdir -p $out/lib/press suite
@@ -237,9 +261,11 @@ let
       cp ${./press/prepare.py} $out/lib/press/prepare.py
       cp ${./press/report.py} $out/lib/press/report.py
       cp ${./press/pins.py} $out/lib/press/pins.py
+      cp ${./press/image-paths.nix} $out/lib/press/image-paths.nix
       cp ${./update-press/update-press.py} $out/lib/press/update-press.py
       cp $out/lib/press/feed.py $out/lib/press/walk.py $out/lib/press/prepare.py \
-        $out/lib/press/report.py $out/lib/press/pins.py $out/lib/press/update-press.py suite/
+        $out/lib/press/report.py $out/lib/press/pins.py $out/lib/press/image-paths.nix \
+        $out/lib/press/update-press.py suite/
       cp ${./press/test_feed.py} suite/test_feed.py
       cp ${./press/test_walk.py} suite/test_walk.py
       cp ${./press/test_prepare.py} suite/test_prepare.py
@@ -385,6 +411,18 @@ in
           hosts/msa2/press.nix: the press's pins program runs the old press's rules
           (press/pins.py over update-press/update-press.py), and manamesh.updatePress is not
           enabled on this host — so nothing in this build runs those rules' self-test.
+        '';
+      }
+      {
+        # press/image-paths.nix, evaluated here with this system's nixpkgs (`imagePathsSample`,
+        # above, says why here): one pin in, one store path out.
+        assertion = builtins.length imagePathsSample == 1
+          && lib.all (path: lib.hasPrefix "${builtins.storeDir}/" path) imagePathsSample;
+        message = ''
+          hosts/msa2/press/image-paths.nix: handed one pin, nixpkgs' pullImage did not give one
+          store path (${toString imagePathsSample}). The pins' program asks msa2's store for an
+          image's archive by that path before it skips a download (press/pins.py, «A RUN
+          FETCHES AN IMAGE ONCE»): with no path it downloads every image at every run again.
         '';
       }
       {
