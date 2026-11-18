@@ -1791,3 +1791,142 @@ decisions above met.
   at its gates called its update `not taken`; a token missing on the box was called a
   GitLab's refusal; one gate was `1 gates`. Each is mended, with a test its fault turns
   red.
+
+## Amendment (2026-11-18): part 2 merges and closes `main` — Daniel's calls, and what the build of its third station settled ([[pi-consolidation]] #42)
+
+The third of part 2's sessions opened by laying out its route in three landings and seven
+calls, each with a recommendation. Daniel's answers, in his words: *"D0 ok - i will let you
+know when context reaches ~70%"*, *"D1 ok"*, *"D2 ok"*, *"D3 quiet hours will be removed in
+the future. The worst we need to expect is the home internet line dropping at night for a
+few minutes - until we get better internet (optic fiber) in february."*, *"D4 as
+recommended"*, *"D5 ok as recommended"*, *"D6 ok"*. D3 was put to him once more, three ways
+— no refusal, one at the merge alone, both as first proposed — and he took the first; asked
+with it whether a task should hold the quiet hours' removal: *"I have opened a new goal for
+the quiet hours. It has already landed."* ([[quiet-hours-removed]]).
+
+- **A project's own token closes `main`, and no account that was tried gets past it.**
+  This answers decision 4's open point, the item under "Unproven" above, and the question
+  the amendment of 2026-11-17 put first. Measured on 2026-11-18 on both GitLabs — the
+  forge and msa2's, each `19.5.3-ee` — on a drill project each, with a throwaway token of
+  the press's kind (`update-press`, a project access token, Maintainer, `api`):
+  - the token adds a rule and removes one (`201`, `204`), takes a merge request out of
+    its draft and merges;
+  - with `main` closed, a merge is answered `401` for the token and for Daniel's account,
+    the project's Owner, and his push to `main` is refused by GitLab's own hook;
+  - opened again, the token merges, and `main`'s tip is the commit that was pushed, under
+    its own hash — on msa2's GitLab too, where that was unread;
+  - a merge of a draft is answered `405` for both accounts.
+
+  So the fallback named in the consequences, a gate job that fails during the freeze, is
+  not built. An administrator of a GitLab was not tried.
+- **`main` is closed by a covering rule, and is never unprotected** — the agent's, said to
+  him beside the calls. The press adds a rule named for the branch with `*` behind it,
+  `main*`, with push and merge at `No one`, and only then removes the rule named `main`;
+  to open, it puts that rule back and only then removes the covering one. GitLab lets the
+  most permissive of the rules that cover a branch decide (its own page; both rules
+  standing, the token could still push and merge), so `main` is open with both and closed
+  with the covering one alone, and a change that is cut short leaves one of those two.
+  Put beside it and not taken: removing `main`'s only rule and adding another, the way
+  the amendment of 2026-11-17 knew, which leaves `main` open to every Developer in
+  between — and for good when the second call is lost, which is what a line that drops
+  for a few minutes makes of it; and a change in place, one call, which GitLab's page
+  marks as needing a licence.
+- **What an open `main` is is declared, per repo, in the roster** — the agent's, said
+  beside the calls: who may push and who may merge, as each GitLab had it that day —
+  `architecture/manamesh` takes no push and a Maintainer's merge, the three box repos take
+  both from Maintainers. The lift puts back exactly that; a merge is refused beforehand
+  where a `main` stands any other way; and the press changes no rule it did not make.
+- **The freeze stays at the merge, and the press's merge requests are drafts** — D2.
+  Decision 4 stands: closing `main` before the gates would hold all four repos for up to
+  three hours and add an opening and a closing around the merge. What the task had asked
+  to be weighed — a hand that merges the press's merge request while a run waits, squashed
+  by the projects' default — is met by GitLab's own refusal of a draft. The run takes the
+  word away right before its own merge, and puts it back when it goes back to its gates.
+- **The hosts' quiet hours are not refused** — D3. This replaces decision 1's sentence
+  that the press declines to start part 2 when those hours are too near, and Daniel's call
+  of 2026-11-17 that the refusal is built with the merge: the quiet hours go
+  ([[quiet-hours-removed]], his goal of this day), and a refusal built now would leave
+  with them. Until they have gone, a merge whose poke reaches a box between 03:00 and
+  06:00 UTC is staged when that box's timer comes round at 06:00, with `main` closed over
+  it. Parts 2 and 3 are started from the wall until boot counting (decision 9), so only a
+  hand that starts part 2 in the small hours meets it. The station that reads every
+  box's stage is told so ([[press-reads-every-box]]'s Log): its wait for the boxes
+  outlasts that gap, or the quiet hours go first.
+- **One line of the roster keeps a start by hand from merging** — D4. `through` is the
+  station a run stops after, `gates` or `merge`. msa2's roster says `gates` until the part
+  has run whole; a drill's says `merge`; the program refuses any other word where msa2's
+  system is built. The first real run of the part moves that line ([[press-stage]]).
+  This answers what the amendment of 2026-11-17 left under "not decided here".
+- **The repos merge in the press's order, and the first merge is the point of no return**
+  — D5. The order is that of the boxes, so the estate's own repo first: its `main` moves
+  most, and a merge its GitLab refuses there is refused while nothing is merged anywhere,
+  which costs another round or ends the run with the repos as they were. Each repo's
+  `main` is closed on its GitLab right after its own merge. From the first merge on,
+  whatever stands in the way is a hold: the run ends `held`, `main` stays closed, and the
+  press's entry names where, why and the command that lifts it. Put beside it and not
+  proposed: a run that takes the remaining repos again by itself.
+- **A twin drill project on msa2's GitLab** — D6: `architecture/press-drill` there, the
+  forge's files, private, gated by nixci's runner on that GitLab; it stays.
+- **The proof the Quartz session left open** — D1, and Daniel's *"The proove will be with
+  a pi consolidation session, not here."* A run of part 1 by hand at 19:30:36Z prepared an
+  update of 20 moves, 2 held, which leaves Quartz where `60eb8c17` put it; part 2, started
+  at 19:33:34Z with the code msa2 then ran, took it and ended gated at 19:50:32Z — four
+  gates green, nixci's and forgebee's in 49 s, wallbee's in 47 s, manamesh's in 16 min 45 s
+  — with its four merge requests closed and each `main` unmoved. The morning's prepared
+  update could not have been the one: it moved Quartz, which that landing had since moved
+  by hand, and `take` refuses an update whose change a landing already made.
+
+**What the build of the station settled.** Each is the agent's, within the calls above:
+
+- **Everything a wait cannot change is read in every repo before anything is merged:**
+  that each project merges fast-forward, how each `main` stands on its GitLab, that each
+  merge request, out of its draft, is one its GitLab would merge — by GitLab's own word,
+  asked again while it is still checking — and that each `main` still stands where the
+  run read it.
+- **`main` is closed in the press's entry before the first merge is sent,** and opened
+  there again only when the run knows that nothing merged. For as long as a run has it
+  closed there, an ending that is not the station's own — a stop, a crash — is a hold
+  too: what a run could not say is not taken for "nothing".
+- **A repo's `main` is closed on its GitLab before its tip is read back** at the repo's
+  home, so the tip that is read is the one a box stages. One that is not the merged
+  commit — a landing got in beside the merge — is a hold, by name.
+- **A GitLab that does not answer is waited for, fifteen minutes in all across the
+  station**, and read before anything is sent again: a merge whose answer was lost may
+  have landed. A merge request whose merge was sent and never answered for is left alone,
+  and the hold says so. The run's ceiling holds the gates' three hours, these fifteen
+  minutes and forty-five for the first round's builds, where it held an hour for them.
+- **A hold fails part 2's unit,** so `hosts_msa2` is red for as long as it stands; a lift
+  that went through clears it. The press writes no page of its own yet.
+- **The lift is a command, `manamesh-press lift`,** on root's PATH on msa2 — the line the
+  design sitting's stills drew. It opens `main` on every repo's GitLab and then in the
+  entry, takes a hold away, undoes no merge, leaves a repo whose rules the press did not
+  make as it is and then says nothing is lifted, and does not run beside a part.
+- **The record is a `press-stage/v3`** — `merged`, `closed`, `through` and `entry` beside
+  `taken` and `gated`, and per repo how its merge and its `main` stand — and the roster a
+  `press-roster/v7`. A run that merged everything still ends `not staged`: reading every
+  box's stage is the next station.
+- **forgebee's project merges fast-forward since 2026-11-18 20:25 UTC** (Daniel,
+  2026-11-14, for the session that builds the merge), read back from msa2's GitLab. A
+  landing by hand there now needs its branch on `main`'s tip, as nixci's and wallbee's do.
+
+**Other than he was told, each flagged to him:**
+
+- The plan said both GitLabs run without a licence. That is unread: both answer the
+  licence question `403` to his account, and the line in [[press-merges-and-closes]]'s Log
+  of 2026-11-17 that the forge's read "names no plan" was most likely the same refusal,
+  read through a filter that printed empty fields. A change of a rule in place, which
+  GitLab's page marks as licensed, went through on the forge's drill project. The press
+  builds on neither: only on calls the page gives every tier.
+- The twin drill project is `architecture/press-drill` on msa2's GitLab, where he was
+  told `manamesh/press-drill`. His account is no member of the `manamesh` group there —
+  `root` owns it — and making it there would have been an agent granting access.
+- The lift was announced as a unit started by hand. It is a command: a hand that lifts
+  reads what it did where it typed it, and its exit.
+- The session's route had the quiet hours' refusal in its first landing. It is not built
+  (D3).
+
+**Not seen, each the first real run's to show** ([[press-stage]]): the estate's own four
+tokens merging and closing — they have opened and read merge requests and never merged or
+touched a rule; the forge's push mirror of `architecture/manamesh` carrying `main` while
+the covering rule alone protects it — msa2's mirror watch is its failure signal; and a
+hold on the real wall.

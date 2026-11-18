@@ -1,24 +1,36 @@
 #!/usr/bin/env python3
-"""press-stage — the press's part 2 (ADR-0102), as far as it is built: its first two
-stations, `take` and `gates`. msa2 takes a prepared update — the newest, or the one a hand
-names — reads each repo's `main` as it stands now, puts the update's moves onto it where it
-has moved since and builds every box's system from the result once more. Then it pushes
-each repo's commit to a branch of the press's own, opens a merge request in every repo,
-waits for their gates, and stops. Nothing is merged, so no box is touched.
+"""press-stage — the press's part 2 (ADR-0102), as far as it is built: its first three
+stations, `take`, `gates` and `merge`. msa2 takes a prepared update — the newest, or the
+one a hand names — reads each repo's `main` as it stands now, puts the update's moves onto
+it where it has moved since and builds every box's system from the result once more. Then
+it pushes each repo's commit to a branch of the press's own, opens a merge request in every
+repo and waits for their gates. Where its roster lets it go on, it merges each commit as it
+is and closes `main`; where the roster has it stop after the gates — msa2's own does —
+nothing is merged, and no box is touched.
 
     press-stage --roster FILE --update RUN|newest
+    press-stage --roster FILE --lift
 
 FILE is the roster part 1 is handed (hosts/msa2/press.nix): the same repos, boxes, state
-folder and build lock, and for each repo its GitLab and the token that merges there. RUN is
-the name of the run that prepared the update, `20261117T064500Z`; `newest` is the newest
-run that ended prepared. This program names no repo, no box and no update.
+folder and build lock, and for each repo its GitLab, the token that merges there and the
+rule its `main` has while it is open. RUN is the name of the run that prepared the update,
+`20261117T064500Z`; `newest` is the newest run that ended prepared. `--lift` opens `main`
+again, by hand (THE LIFT, below). This program names no repo, no box and no update.
 
 WHAT IS BUILT, AND WHAT IS NOT. Part 2 is built along its walk, a session a station
 (ADR-0102's amendments of 2026-11-17): take, the gates, the merge, every box's stage. These
-are the first two. A run ends where the second ends, and so it never ends `staged`: its
-outcome is `not staged`, with `taken` and `gated` beside it — whether each station made
-what the next one takes. The wall's menu says `not built yet` of part 2 until the part is
-whole ([[press-stage]]); a run is started by hand (the README, «A run of part 2»).
+are the first three. A run ends where the third ends at the latest, and so it never ends
+`staged`: its outcome is `not staged`, with `taken`, `gated` and `merged` beside it —
+whether each station made what the next one takes. The wall's menu says `not built yet` of
+part 2 until the part is whole ([[press-stage]]); a run is started by hand (the README, «A
+run of part 2»).
+
+HOW FAR A RUN WALKS is its roster's word, `through`: the station it stops after, `gates` or
+`merge` (Daniel, 2026-11-18). The merge is proven on drill projects, one on each GitLab,
+and not on the estate's repos: from the merge on every box stages, and what reads that is
+not built. So the roster msa2 renders says `gates`, and a start by hand there merges
+nothing; a drill's roster says `merge`. The first real run of the part moves that one line
+([[press-stage]]).
 
 THE UPDATE IS TAKEN, NEVER DECIDED AGAIN (Daniel, 2026-11-14: «We explicitly use what part
 1 delivered and not more»). A prepared update is one commit per repo, kept in msa2's bare
@@ -81,6 +93,55 @@ taken to the repos, and each repo's own gate judges it:
 msa2's build lock is held while a run builds and given back while it waits on gates, which
 build nothing on this box: the cache builder does not wait an hour behind a waiting run.
 
+THE MERGE (Daniel's calls of 2026-11-18, [[pi-consolidation]] #42; ADR-0102's amendment of
+that day). With every gate green on a `main` that stood, each repo's commit becomes its
+`main`, and `main` is closed until a hand opens it:
+    * A merge request is a DRAFT while its gate runs (gitlab.py, `DRAFT`): GitLab merges no
+      draft, for no account, so a hand cannot land the press's commit — squashed, by the
+      projects' default — while a run waits. The run takes the word away right before its
+      own merge, and puts it back when it has to go back to its gates.
+    * Before anything is merged, everything a wait cannot change is read: each project
+      merges fast-forward; each `main` stands on its GitLab as the roster declares it for
+      an open `main`; each merge request, out of its draft, is one its GitLab would merge;
+      and each `main` still stands where the run read it. One that does not is the run's
+      ending, by name, with nothing merged — or, for a `main` that moved, the way back to
+      `take`, as under the gates.
+    * `main` is closed TWICE (Daniel, 2026-11-17). First in the press's own entry,
+      <state>/stands.json, before the first merge is sent — tools/estate-sync.sh reads it,
+      and tools/merge-watch.sh holds a landing behind it. Then on each GitLab, right after
+      that repo's own merge, so that no account can push or merge there (gitlab.py, HOW A
+      BRANCH STANDS): the covering rule goes on, the branch's own rule comes off, and
+      `main` is never unprotected in between.
+    * The repos merge in the press's order — the order of their boxes, so the estate's own
+      repo first: its `main` moves most, and a merge its GitLab refuses there is refused
+      while nothing is merged anywhere.
+    * The merge is pinned to the commit the run pushed, unsquashed. In a project that
+      merges fast-forward that commit is then `main`'s tip under its own hash — the commit
+      msa2 built every system from — and the run reads the tip back at the repo's home.
+    * THE FIRST MERGE IS THE POINT OF NO RETURN. Up to it every ending leaves the repos as
+      they were: the entry opened again, the merge requests closed. From it on a box
+      stages, and whatever then stands in the way is a HOLD: the run ends `held`, `main`
+      stays closed, and the entry names the repo, the reason and the lift. A hold fails
+      the unit, so hosts_msa2 is red for as long as it stands. A run that is stopped or
+      crashes while it has `main` closed in the entry leaves a hold too, whatever it had
+      merged by then: what it could not say is not taken for "nothing".
+    * Each repo's `main` is closed on its GitLab before its tip is read back at the repo's
+      home, so the tip that is read is the one a box stages. One that is not the commit
+      this run merged — a landing got in beside the merge — is a hold, by name.
+    * A GitLab that does not answer is waited for, `merge.away_s` in all across the
+      station (Daniel, 2026-11-18: the home's line drops for a few minutes at night) —
+      and read before anything is sent again: a merge whose answer was lost may have
+      landed. A wait that runs out is the station's ending: not merged while nothing is,
+      a hold after.
+
+THE LIFT. `--lift` is a hand's (the module's command for it is the roster's `merge.lift`):
+it opens `main` on every repo's GitLab — the branch's own rule back as the roster declares
+it, then the covering rule off — and, once every one is open, in the press's entry, where
+it also takes a hold away. A repo whose rules the press did not make is left as it is, by
+name, and then nothing is said to be lifted. It runs under the press's one lock, so never
+beside a part. What a lift does NOT do is undo a merge: after a hold the repos that merged
+stay merged, and the record of the run that stopped says which.
+
 WHAT A RUN LEAVES. One folder per run under <state>/runs-2, named by the run's start in
 UTC — part 1's are under <state>/runs, and neither program lists the other's:
     record.json      the run's record, renamed into place after every step
@@ -90,7 +151,7 @@ In each repo's bare copy, refs/taken/<run> keeps the commit the run took for as 
 the run is kept. <state>/status-2.json says where part 2 stands, in part 1's shape, and the
 press's entry on the hub's feed carries the run's walk to the wall (feed.py).
 
-THE RECORD, a `press-stage/v2`:
+THE RECORD, a `press-stage/v3`:
     update    the update that was taken: `run`, the run that prepared it; `asked`, the name
               the start was handed — a run's, or `newest`; when it was `prepared`, and its
               `moves` and `held` as part 1 counted them
@@ -106,7 +167,13 @@ THE RECORD, a `press-stage/v2`:
               `gate_reason`, and `gate_s`, how long its verdict took from the push;
               `swept`, the merge requests of an earlier run it closed first; `tidied`,
               whether the run closed its merge request and deleted its branch when it
-              ended, with `tidied_reason` where it could not
+              ended, with `tidied_reason` where it could not. And of its merge: `ready`,
+              whether its merge request is out of its draft; `merged` — `pending`,
+              `asked` (the merge was sent, or was about to be, and nothing says how it
+              ended), `merged` or `refused` — with `merged_reason` and `merged_at`; `tip`,
+              its `main` at its home as read back after the merge; `door` — `open`,
+              `closed`, `between`, `other` or `unread`, how its `main` stands on its
+              GitLab as this run last read it — with `door_reason`
     boxes.<box>: `system`, what this run built; `prepared_system`, what part 1 built; and
               `same`, whether they are one path. From a commit of part 1's own they must
               be: the same commit gives the same system (measured 2026-11-14), and a box
@@ -117,6 +184,13 @@ THE RECORD, a `press-stage/v2`:
               every box's system built from it
     gated     whether `gates` did: every repo's commit pushed and its gate green, on a
               `main` that stood through it. None for a run that never reached the gates
+    merged    whether `merge` did: every repo's commit its `main`'s tip. None for a run
+              that never reached the merge — every run on a roster that stops at `gates`
+    closed    whether `main` is closed, in the press's entry and on every repo's GitLab.
+              None for a run that never reached the merge
+    through   the station the roster had the run stop after
+    entry     what this run did to `main` in the press's entry: None, `closed`, or `opened
+              again` when nothing was merged after all
     rounds    how often the update was taken: 1 when no `main` moved under the run
     turned    each time a `main` moved under it: the `round`, the `repo`, the tip the run
               had read (`from`) and the one it found (`to`), and `where` — before the
@@ -126,20 +200,25 @@ THE RECORD, a `press-stage/v2`:
               made again; not gated, or not taken, and why. The wall's band shows a part's
               sentence in place of a run's reasons (app/hub/site/app.js, `words`), so the
               reasons are in it
-    walk      the run's stations (walk.py): `take` and `gates` are walked, the others
-              wait. The one line the band has under a station is what it did and how long
-              it took, in about 27 characters: `take` says how many systems it built and
-              `gates` how many are green, and when one is bad the count or the kind first
-              and the names after
+    walk      the run's stations (walk.py): `take`, `gates` and — where the roster lets
+              the run go on — `merge` are walked, the others wait. The one line the band
+              has under a station is what it did and how long it took, in about 27
+              characters: `take` says how many systems it built, `gates` how many are
+              green and `merge` how many are merged, and when one is bad the count or the
+              kind first and the names after
 
 HOW A RUN ENDS — the record's `outcome`:
-    not staged   the only ending of a run that ended by itself while the part's later
-                 stations are not built. `taken` and `gated` say how far it came, and
-                 `why` what stood in the way — or, when it is gated, that the run stops
-                 here                                                              exit 0
+    not staged   the ending of a run that ended by itself with the repos as they were,
+                 or with the update merged whole and `main` closed — while the part's
+                 last station is not built. `taken`, `gated` and `merged` say how far it
+                 came, and `why` what stood in the way — or that the run stops there
+                                                                                   exit 0
+    held         it stopped after its first merge with something in the way: a hold is
+                 in the press's entry, `main` stays closed, and a hand lifts it     exit 1
     crashed      the program met something it has no name for                      exit 1
     stopped      it was told to stop (SIGTERM, SIGINT)                             exit 1
     died         it ended without a word: written by the NEXT start
+A run that crashed or was stopped after its first merge leaves a hold too.
 An update is taken whole or not at all: a repo that cannot be read, a clash, a commit that
 cannot be made again and a box that will not build each leave it not taken, by name. Every
 repo is read, and every clash named, before the first build: nothing is built from a part
@@ -147,9 +226,11 @@ of an update. And it is gated whole or not at all: a push or a merge request a G
 refuses, a red gate, a merge request another hand closed, a wait that ran out and a `main`
 that moved once too often each leave it not gated, by name. Exit 0 for those is on
 purpose, as it is for a run of part 1 that is not prepared: nothing is broken on msa2, and
-a failed unit pages through hosts_msa2. Part 2 has no Gatus row (Daniel, 2026-08-18): what
-says how a run ended is its last line, its record and the wall's band, which draws any run
-that did not end `staged` in red for three minutes.
+a failed unit pages through hosts_msa2. A hold is the other thing: the estate is in
+between and needs a hand, so it fails the unit and that row is its red — the press writes
+no page of its own yet ([[press-stage]]). Part 2 has no Gatus row (Daniel, 2026-08-18):
+what says how a run ended is its last line, its record and the wall's band, which draws any
+run that did not end `staged` in red for three minutes.
 
 A START THAT IS REFUSED writes no record, starts no run and exits 0 (ADR-0102's amendment
 of 2026-11-14: the refusal is the part's own, at its start, the same for the button, a
@@ -157,8 +238,11 @@ timer and a hand). The check is feed.py's (PART 2'S CHECK) — a part is running
 is no update's, the press is held, an update is staged, `main` is closed, nothing is
 prepared, the named run is not kept or did not end prepared — and one more here, which
 needs the roster: an update that was prepared for other repos or boxes than the press has
-today. Not among them yet: the hosts' quiet hours, which are refused with the merge they
-protect ([[press-merges-and-closes]]; Daniel, 2026-11-17).
+today. The hosts' quiet hours are NOT among them, and no merge is refused for them (Daniel,
+2026-11-18, against ADR-0102's decision 1 and his own call of 2026-11-17: the quiet hours
+go — [[quiet-hours-removed]]). Until they have gone, a merge whose poke reaches a box
+between 03:00 and 06:00 UTC is staged there when the box's timer comes round at 06:00, with
+`main` closed over it.
 
 IT BUILDS UNDER MSA2'S BUILD LOCK and the press's one lock, as part 1 does (prepare.py,
 MSA2'S BUILD LOCK; feed.py): one build at a time on this box, and one part of the press.
@@ -184,20 +268,31 @@ import prepare  # noqa: E402 — what part 1 and this part do alike (the header'
 import walk  # noqa: E402 — each part's stations, and the one way a walk moves
 
 PART = 2
-SCHEMA = "press-stage/v2"
+SCHEMA = "press-stage/v3"
 TAG = "[press-stage]"
-USAGE = "usage: press-stage --roster FILE --update RUN|newest"
-# The two stations this program walks, by their names in walk.py's list of part 2.
+USAGE = "usage: press-stage --roster FILE (--update RUN|newest | --lift)"
+# The three stations this program walks, by their names in walk.py's list of part 2.
 STATION = "take"
 GATES = "gates"
+MERGE = "merge"
 # Where a run's commit is kept in a repo's bare copy for as long as the run is kept.
 REFS = "refs/taken/"
-# How a run that ended by itself ends while the part's later stations are not built.
+# How a run that ended by itself ends while the part's last station is not built, and how one
+# ends that stopped after its first merge with something in the way.
 NOT_STAGED = "not staged"
-# …and its one `why` when both stations made what the next one takes.
+HELD = "held"
+# A run's one `why` when it made everything its roster let it make: on a roster that has it
+# stop after the gates, and on one that lets it merge.
 STOPS_HERE = ("the update is taken, pushed and gated — every gate is green on a main that stood "
-              "— and nothing was merged: the run stops after `gates`, its merge requests closed; "
-              "the merge and the boxes' stage are not built yet")
+              "— and nothing was merged: this roster has a run stop after `gates`, its merge "
+              "requests closed. The merge is proven on the drill projects and not on these "
+              "repos yet")
+MERGED_STOPS_HERE = ("the update is merged — each repo's commit is its main's tip — and main is "
+                     "closed, in the press's entry and on each repo's GitLab; the run stops "
+                     "after `merge`: reading every box's stage is not built yet. main stays "
+                     "closed until a hand opens it, on msa2: %s")
+# The hold a run leaves when it stops after its first merge: what the wall names it by.
+HOLD_AT = "the merge"
 # The name a push signs in with. A GitLab takes any name beside a project's access token:
 # the token is the credential.
 PUSH_USER = "update-press"
@@ -243,10 +338,23 @@ class Ungated(Exception):
     carries."""
 
 
+class Waited(Exception):
+    """A GitLab, or a repo's home, did not answer until the merge's wait was over. Nothing
+    was read: the message says what was asked, for how long, and what was last heard."""
+
+
+class Odd(Exception):
+    """A repo's `main` stands on its GitLab in a way the press did not make — rules of
+    another hand's — or would not come to stand as asked. The message says how."""
+
+
 def parse_args(argv):
+    """(the roster's file, the update's name) — or (the roster's file, None) for `--lift`."""
+    if len(argv) == 3 and argv[0] == "--roster" and argv[2] == "--lift":
+        return argv[1], None
     if len(argv) != 4 or argv[0] != "--roster" or argv[2] != "--update":
-        raise Refusal("it takes --roster FILE --update RUN|newest and nothing else, not: %s"
-                      % (" ".join(argv) or "(no argument)"))
+        raise Refusal("it takes --roster FILE and then --update RUN|newest or --lift, and "
+                      "nothing else, not: %s" % (" ".join(argv) or "(no argument)"))
     return argv[1], argv[3]
 
 
@@ -780,8 +888,20 @@ def leave(roster, rec, timeout=gitlab.TIMEOUT_S):
         if not entry.get("pushed") or entry.get("tidied"):
             continue  # nothing of this run's is there, or it is gone already
         what = "!%d and %s" % (req["iid"], branch) if req is not None else branch
+        if entry.get("merged") == "asked":
+            # Its merge was sent and nothing says how it ended: a merge request that may be
+            # merging is not closed under its own merge. A hand reads it (the hold says so).
+            entry.update(tidied=False, tidied_reason="its merge was sent and how it ended is "
+                                                     "unread: nothing of it was closed")
+            left.append(name)
+            say("%s: %s left as it is — its merge was sent and how it ended is unread"
+                % (name, what))
+            continue
+        merged = entry.get("merged") == "merged"
         try:
-            if req is not None:
+            # A merge request that is merged is closed already, and its GitLab took the
+            # branch with it; a branch it left behind goes here.
+            if req is not None and not merged:
                 closed(repo, req["iid"], timeout)
             gitlab.delete_branch(repo, branch, timeout)
         except (gitlab.Away, gitlab.Refused) as e:
@@ -790,9 +910,22 @@ def leave(roster, rec, timeout=gitlab.TIMEOUT_S):
             say("%s: %s stayed — %s; the next start takes it over" % (name, what, clip(e, 200)))
             continue
         entry.update(tidied=True, tidied_reason=None)
-        say("%s: %s" % (name, "closed !%d and deleted %s" % (req["iid"], branch)
-                        if req is not None else "deleted %s" % branch))
+        if not merged:
+            say("%s: %s" % (name, "closed !%d and deleted %s" % (req["iid"], branch)
+                            if req is not None else "deleted %s" % branch))
     return left
+
+
+def turned(rec, found, where):
+    """A `main` has moved under the run: say it, and write it into the record's `turned`. The
+    caller takes the update again."""
+    for name in sorted(found):
+        entry = rec["repos"][name]
+        rec["turned"].append({"round": rec["rounds"], "repo": name, "from": entry["base"],
+                              "to": found[name], "where": where, "at": iso(now())})
+        say("%s: main moved %s — it stands at %s, and the commit this run took sits on "
+            "%s: the update is taken again" % (name, where, found[name][:12],
+                                               entry["base"][:12]))
 
 
 def gates(roster, state, run_id, run_dir, rec, moved, deadline):
@@ -814,13 +947,7 @@ def gates(roster, state, run_id, run_dir, rec, moved, deadline):
         return why, False
 
     def turn(found, where):
-        for name in sorted(found):
-            entry = rec["repos"][name]
-            rec["turned"].append({"round": rec["rounds"], "repo": name, "from": entry["base"],
-                                  "to": found[name], "where": where, "at": iso(now())})
-            say("%s: main moved %s — it stands at %s, and the commit this run took sits on "
-                "%s: the update is taken again" % (name, where, found[name][:12],
-                                                   entry["base"][:12]))
+        turned(rec, found, where)
         flush()
         return [], True
 
@@ -866,11 +993,16 @@ def gates(roster, state, run_id, run_dir, rec, moved, deadline):
                          gate_reason=None, pipeline=None, gate_s=None, tidied=None,
                          tidied_reason=None)
             if entry["request"] is None:
-                made = open_request(repo, branch, git(mirror_of(state, name), [
-                    "show", "-s", "--format=%s", entry["commit"]])[1].strip()[:prepare.SUBJECT_MAX],
-                    described(rec, run_id), conf["poll_s"])
-                entry["request"] = {"iid": made["iid"], "url": made.get("web_url")}
-                say("%s: pushed %s to %s and opened !%d — %s"
+                # Its title is the commit's subject behind the word that makes it a draft
+                # (the header, THE MERGE), cut so that the two together are a title GitLab
+                # takes. The subject is kept: the merge takes the word away again.
+                subject = git(mirror_of(state, name), ["show", "-s", "--format=%s", entry[
+                    "commit"]])[1].strip()[:prepare.SUBJECT_MAX - len(gitlab.DRAFT)]
+                made = open_request(repo, branch, subject, described(rec, run_id), conf["poll_s"])
+                entry["request"] = {"iid": made["iid"], "url": made.get("web_url"),
+                                    "title": subject}
+                entry["ready"] = False
+                say("%s: pushed %s to %s and opened !%d, as a draft — %s"
                     % (name, entry["commit"][:12], branch, made["iid"], made.get("web_url")))
             else:
                 say("%s: pushed %s to %s, under !%d" % (name, entry["commit"][:12], branch,
@@ -988,6 +1120,413 @@ def gates(roster, state, run_id, run_dir, rec, moved, deadline):
         # read before it.
 
 
+# ---------------------------------------------------------------- the merge
+
+def order(roster):
+    """The repos in the press's order: the order of their boxes, so the repo of the first box
+    first, and a repo no box is in after them."""
+    names = []
+    for name in [box["repo"] for box in roster["boxes"]] + sorted(roster["repos"]):
+        if name not in names:
+            names.append(name)
+    return names
+
+
+def patient(what, ask, until, pause, said):
+    """`ask()`, asked again for as long as nothing answers — a GitLab that is away, a repo's
+    home that does not say — until the second `until`, the merge's one wait (the header,
+    THE MERGE). A silence is said once per thing asked. Waited when the wait is over: nothing
+    was read. What a GitLab answers with an error is no silence, and is the caller's."""
+    began = time.monotonic()
+    while True:
+        try:
+            return ask()
+        except (gitlab.Away, prepare.Unread) as e:
+            at = time.monotonic()
+            if at >= until:
+                raise Waited("%s was not read — unanswered for %d s when the merge's wait was "
+                             "over: %s" % (what, at - began, clip(e, 200)))
+            if what not in said:
+                said.add(what)
+                say("%s: unread — %s; asked again until it answers" % (what, clip(e, 200)))
+            time.sleep(max(0.05, min(pause, until - at)))
+
+
+def set_door(name, repo, want, until, pause, said):
+    """Bring a repo's `main` to stand `closed`, or `open`, on its GitLab, by its rules
+    (gitlab.py, HOW A BRANCH STANDS), from wherever it stands — a closing or an opening that
+    was cut short included. Every step is read before the next is taken: a call whose answer
+    was lost is never sent twice. Returns the words for how it stands. Waited when its GitLab
+    went silent for good; gitlab.Refused when it will not; Odd for rules the press did not
+    make, which it does not touch."""
+    branch, levels = repo["branch"], repo["open"]
+    cover = gitlab.cover_of(branch)
+    what = "%s: the rules of its %s" % (name, branch)
+    # A closing is two changes and an opening two; each is read back, and one whose answer
+    # was lost is read once more before it is sent again.
+    for _ in range(8):
+        how, words = gitlab.door(patient(what, lambda: gitlab.rules(repo), until, pause, said),
+                                 branch, levels)
+        if how == "other":
+            raise Odd(words)
+        if how == want:
+            if want == "closed":
+                # The covering rule is there. That it covers this branch is GitLab's to say.
+                found = patient("%s: its %s" % (name, branch), lambda: gitlab.branch(repo, branch),
+                                until, pause, said)
+                if found.get("protected") is not True:
+                    # Never seen, and never to be left: the branch's own rule, closed.
+                    gitlab.protect(repo, branch, gitlab.NO_ONE, gitlab.NO_ONE)
+                    raise Odd("the press's rule `%s` is there and its GitLab does not call %s "
+                              "protected: a rule of its own was put on it, closed"
+                              % (cover, branch))
+            return words
+        try:
+            if want == "closed" and how == "open":
+                gitlab.protect(repo, cover, gitlab.NO_ONE, gitlab.NO_ONE)
+            elif want == "closed":
+                gitlab.unprotect(repo, branch)
+            elif how == "closed":
+                gitlab.protect(repo, branch, levels["push"], levels["merge"])
+            else:
+                gitlab.unprotect(repo, cover)
+        except gitlab.Away as e:
+            if time.monotonic() >= until:
+                raise Waited("%s were not changed — its GitLab went silent under the change, "
+                             "and the merge's wait is over: %s" % (what, clip(e, 200)))
+            time.sleep(max(0.05, min(pause, until - time.monotonic())))
+    raise Odd("its rules did not come to stand %s: they stand %s — %s" % (want, how, words))
+
+
+def redraft(roster, rec, names):
+    """A run that goes back to its gates leaves no merge request out of its draft (the
+    header, THE MERGE). As far as each GitLab lets it: one that will not is said, and its
+    merge request stays one a hand could merge until this run merges or closes it."""
+    for name in names:
+        entry, repo = rec["repos"][name], roster["repos"][name]
+        req = entry.get("request")
+        if req is None or not entry.get("ready"):
+            continue
+        try:
+            gitlab.draft(repo, req["iid"], req["title"], LEAVE_TIMEOUT_S)
+            entry["ready"] = False
+        except (gitlab.Away, gitlab.Refused) as e:
+            say("%s: !%d was not made a draft again — %s; until this run merges or closes it, "
+                "a hand could merge it" % (name, req["iid"], clip(e, 200)))
+
+
+def send_merge(name, repo, req, commit, until, pause, said):
+    """Merge one repo's merge request at its commit, and say how that ended: (`merged`,
+    None), or (`refused`, why) when its GitLab will not and nothing was merged. After every
+    answer that is not a plain yes the merge request is READ, and only then is anything
+    sent again: a merge whose answer was lost may have landed, and a GitLab that is still
+    checking says no with the same number as one that never will (the old press, 2026-09).
+    Waited when it went silent and never said: whether it merged is then unread."""
+    what = "%s: its merge request" % name
+    while True:
+        no = None
+        try:
+            answer = gitlab.merge(repo, req["iid"], commit)
+            if isinstance(answer, dict) and answer.get("state") == "merged":
+                return "merged", None
+        except gitlab.Refused as e:
+            no = e
+        except gitlab.Away as e:
+            if what not in said:
+                said.add(what)
+                say("%s: its GitLab did not answer the merge — %s; the merge request is read "
+                    "before anything is sent again" % (name, clip(e, 200)))
+        mr = patient(what, lambda: gitlab.request(repo, req["iid"]), until, pause, said)
+        mr = mr if isinstance(mr, dict) else {}
+        state_, status = mr.get("state"), mr.get("detailed_merge_status")
+        if state_ == "merged":
+            return "merged", None
+        if state_ not in ("opened", "locked"):
+            return "refused", "its merge request is %s, not open" % (state_ or "in no state GitLab names")
+        if no is not None and not (state_ == "locked" or status in gitlab.NOT_YET):
+            return "refused", "%s%s" % (refusal(no, "refused the merge"),
+                                        "; it calls the merge request `%s`" % status if status else "")
+        if time.monotonic() >= until:
+            raise Waited("%s was sent to merge and did not merge until the merge's wait was "
+                         "over — its GitLab calls it `%s`%s"
+                         % (what, status or state_, ": %s" % clip(no, 160) if no is not None else ""))
+        # Locked: GitLab is merging it. Still checking: asked again. Open after a silence:
+        # the call did not land, and is sent again.
+        time.sleep(max(0.05, min(pause, until - time.monotonic())))
+
+
+def merge(roster, state, run_id, run_dir, rec, moved):
+    """The station (the header, THE MERGE): make each repo's commit its `main`, and close
+    `main`. Returns (how it ended, why): (`merged`, nothing); (`turned`, nothing) for a
+    `main` that moved, which the caller takes the update for again; (`not merged`, a line
+    each) with the repos as they were; or (`held`, a line each) — it stopped after its
+    first merge."""
+    conf, repos = roster["merge"], roster["repos"]
+    names, pause = order(roster), roster["gates"]["poll_s"]
+    until, said = time.monotonic() + conf["away_s"], set()
+
+    def flush():
+        prepare.write_record(run_dir, rec)
+
+    def done():
+        return sum(1 for name in names if rec["repos"][name]["merged"] == "merged")
+
+    def back(line, why):
+        """It ends with nothing merged: the entry open again where this run closed it."""
+        if rec["entry"] == "closed":
+            feed.write_stands(state, main="open")
+            rec["entry"] = "opened again"
+        moved(walk.fail(walk.count(rec["walk"], MERGE, done()), MERGE, time.time(), line))
+        return "not merged", why
+
+    def again(found, where):
+        """A `main` moved: back to `take`, with no merge request left out of its draft."""
+        if rec["entry"] == "closed":
+            feed.write_stands(state, main="open")
+            rec["entry"] = "opened again"
+        redraft(roster, rec, names)
+        turned(rec, found, where)
+        flush()
+        return "turned", []
+
+    def held(line, why):
+        moved(walk.fail(walk.count(rec["walk"], MERGE, done()), MERGE, time.time(), line))
+        return HELD, why
+
+    moved(walk.begin(rec["walk"], MERGE, time.time(), doing="reading how each main stands",
+                     n=len(names)))
+    # Everything a wait cannot change, before anything is: how each project merges, and how
+    # each `main` stands on its GitLab.
+    try:
+        for name in names:
+            entry, repo = rec["repos"][name], repos[name]
+            found = patient("%s: its project" % name, lambda: gitlab.project(repo), until, pause, said)
+            how = found.get("merge_method")
+            if how != "ff" or found.get("squash_option") == "always":
+                return back("%s: not fast-forward" % name, [
+                    "%s: its project merges %s, and the commit msa2 built every system from "
+                    "would not be main's tip — it has to merge fast-forward, unsquashed"
+                    % (name, "squashed, always" if how == "ff" else "by `%s`" % how)])
+            how, words = gitlab.door(
+                patient("%s: the rules of its %s" % (name, repo["branch"]),
+                        lambda: gitlab.rules(repo), until, pause, said),
+                repo["branch"], repo["open"])
+            entry.update(door=how, door_reason=words)
+            if how != "open":
+                return back("%s: main is %s" % (name, "not as declared" if how == "other" else how), [
+                    "%s: on its GitLab %s does not stand open as the roster declares it — %s%s"
+                    % (name, repo["branch"], words,
+                       "; a hand opens it on msa2: %s" % conf["lift"] if how != "other" else "")])
+        flush()
+        found = patient("each main", lambda: moved_mains(roster, rec), until, pause, said)
+        if found:
+            return again(found, "before the merge")
+
+        # Out of their drafts, and each one its GitLab would merge.
+        moved(walk.count(rec["walk"], MERGE, 0, doing="readying the merge requests"))
+        for name in names:
+            entry, repo = rec["repos"][name], repos[name]
+            req = entry["request"]
+            patient("%s: its merge request" % name,
+                    lambda: gitlab.ready(repo, req["iid"], req["title"]), until, pause, said)
+            entry["ready"] = True
+        flush()
+        for name in names:
+            entry, repo = rec["repos"][name], repos[name]
+            req = entry["request"]
+            while True:
+                mr = patient("%s: its merge request" % name,
+                             lambda: gitlab.request(repo, req["iid"]), until, pause, said)
+                mr = mr if isinstance(mr, dict) else {}
+                status = mr.get("detailed_merge_status")
+                if mr.get("state") != "opened":
+                    status = "%s, not open" % (mr.get("state") or "in no state GitLab names")
+                elif mr.get("sha") != entry["commit"]:
+                    status = "at %s, not at the commit this run pushed" % str(mr.get("sha"))[:12]
+                elif mr.get("draft") or mr.get("work_in_progress"):
+                    status = "still a draft"
+                elif status == gitlab.MERGEABLE:
+                    break
+                elif status in gitlab.NOT_YET and time.monotonic() < until:
+                    time.sleep(max(0.05, min(pause, until - time.monotonic())))
+                    continue
+                # A `main` that moved makes a merge request one that needs a rebase: that is
+                # the way back to `take`, and the next read of each `main` finds it.
+                found = patient("each main", lambda: moved_mains(roster, rec), until, pause, said)
+                if found:
+                    return again(found, "before the merge")
+                return back("%s: not mergeable" % name, [
+                    "%s: its GitLab would not merge !%d — it calls it `%s`"
+                    % (name, req["iid"], status)])
+        found = patient("each main", lambda: moved_mains(roster, rec), until, pause, said)
+        if found:
+            return again(found, "before the merge")
+    except Waited as e:
+        return back("unread", [str(e)])
+    except gitlab.Refused as e:
+        return back("refused", ["a GitLab refused what the merge asked first — %s"
+                                % clip(refusal(e), 300)])
+
+    # Closed in the press's entry first, before the first merge is sent.
+    try:
+        feed.write_stands(state, main="closed")
+    except (OSError, ValueError, feed.Unread) as e:
+        return back("the entry not written", [
+            "main was not closed in the press's entry, so nothing was merged: %s" % clip(e, 200)])
+    rec["entry"] = "closed"
+    flush()
+    tell_feed(state, "running", station=True)
+    say("main is closed in the press's entry; merging in the order %s" % ", ".join(names))
+
+    for name in names:
+        entry, repo = rec["repos"][name], repos[name]
+        req, commit, first = entry["request"], entry["commit"], done() == 0
+        moved(walk.count(rec["walk"], MERGE, done(), doing="merging %s" % name))
+        # Written before the call: a run that dies under it leaves a record that says a
+        # merge was sent, never one that says nothing was.
+        entry["merged"] = "asked"
+        flush()
+        try:
+            how, why = send_merge(name, repo, req, commit, until, pause, said)
+        except Waited as e:
+            return held("unread: %s" % name, [
+                "%s — whether %s merged is unread, and a hand reads it%s"
+                % (e, name, merged_so_far(rec, names))])
+        if how != "merged":
+            entry.update(merged="refused", merged_reason=clip(why))
+            flush()
+            say("%s: not merged — %s" % (name, entry["merged_reason"]))
+            if not first:
+                return held("refused: %s" % name, [
+                    "%s: %s%s" % (name, entry["merged_reason"], merged_so_far(rec, names))])
+            # Nothing is merged anywhere. A `main` that moved in this second is the way back
+            # to `take`; anything else is the station's ending, with the repos as they were.
+            try:
+                found = patient("each main", lambda: moved_mains(roster, rec), until, pause, said)
+            except Waited as e:
+                return back("refused: %s" % name, ["%s: %s; and %s" % (name, entry["merged_reason"], e)])
+            if found:
+                return again(found, "at the merge")
+            return back("refused: %s" % name, ["%s: %s — nothing was merged in any repo"
+                                               % (name, entry["merged_reason"])])
+        entry.update(merged="merged", merged_reason=None, merged_at=iso(now()), tidied=None)
+        flush()
+        # Its main is closed on its GitLab at once, and only then is its tip read at the
+        # repo's home: nothing lands after the closing, so a tip read behind it is the tip a
+        # box stages. One that is not the commit this run merged is a landing that got in
+        # beside the merge — it stands on top of the press's commit, and a box would stage
+        # the two together — or a project that did not merge fast-forward.
+        try:
+            words = set_door(name, repo, "closed", until, pause, said)
+            entry.update(door="closed", door_reason=words)
+        except (Waited, Odd, gitlab.Refused) as e:
+            words = refusal(e) if isinstance(e, gitlab.Refused) else str(e)
+            entry.update(door="unread" if isinstance(e, Waited) else entry["door"],
+                         door_reason=clip(words))
+            flush()
+            return held("not closed: %s" % name, [
+                "%s: !%d is merged, and its main was not closed on its GitLab — %s%s"
+                % (name, req["iid"], clip(words, 300), merged_so_far(rec, names))])
+        flush()
+        try:
+            entry["tip"] = patient("%s: its main" % name, lambda: remote_tip(repo), until, pause, said)
+        except Waited as e:
+            return held("unread: %s" % name, [
+                "%s — !%d is merged and its main is closed, and its tip was not read back%s"
+                % (e, req["iid"], merged_so_far(rec, names))])
+        flush()
+        if entry["tip"] != commit:
+            return held("another tip: %s" % name, [
+                "%s: !%d is merged and its main is closed, and its main stands at %s where the "
+                "commit this run merged is %s — a landing got in beside the merge, or its "
+                "project did not merge fast-forward%s"
+                % (name, req["iid"], entry["tip"][:12], commit[:12], merged_so_far(rec, names))])
+        say("%s: merged !%d — its main is %s, the commit this run pushed, and is closed on "
+            "its GitLab" % (name, req["iid"], commit[:12]))
+
+    moved(walk.end(walk.count(rec["walk"], MERGE, len(names)), MERGE, time.time(),
+                   did="%d merged, main closed" % len(names)))
+    return "merged", []
+
+
+def merged_so_far(rec, names):
+    """Which repos a run that stopped at the merge has merged, as the end of a sentence."""
+    merged = [name for name in names if rec["repos"][name]["merged"] == "merged"]
+    asked = [name for name in names if rec["repos"][name]["merged"] == "asked"]
+    rest = [name for name in names if name not in merged + asked]
+    return " — merged: %s%s; not merged: %s" % (
+        ", ".join(merged) or "none",
+        "; sent, and unread: %s" % ", ".join(asked) if asked else "",
+        ", ".join(rest) or "none")
+
+
+def past_the_merge(rec):
+    """Whether a run has `main` closed in the press's entry: it closes it there right before
+    its first merge, and opens it again only when it knows that nothing merged. For as long
+    as it stands closed by this run, nothing the run leaves is "as it was" — and an ending
+    that is not the station's own, a stop or a crash, is a hold too."""
+    return rec["entry"] == "closed"
+
+
+def write_hold(roster, state, rec, why):
+    """The hold a run leaves in the press's entry when it stopped after its first merge
+    (feed.py, WHERE THE PRESS STANDS): where, since when, why, the command that lifts it,
+    and the run itself in the entry's own shape, which the wall's band draws for as long as
+    the hold stands. `main` stays closed there. Written after the run's last status, so the
+    run it carries is the run as it ended."""
+    status = feed.read_status(feed.status_path(state, PART), what="part 2's status")
+    feed.write_stands(state, main="closed", hold={
+        "box": HOLD_AT, "at": rec["ended"], "why": clip("; ".join(why), 300),
+        "lift": roster["merge"]["lift"], "run": feed.run_of(PART, status)})
+
+
+# ---------------------------------------------------------------- the lift
+
+def lift(roster, state):
+    """`--lift` (the header, THE LIFT): open `main` again on every repo's GitLab and, once
+    every one is open, in the press's entry — a hold there goes with it. Exit 0 when `main`
+    is open everywhere and the entry says so; exit 1 when it is not, with what is left, and
+    then the entry is as it was."""
+    lock_fd, holder = feed.claim(state)
+    if lock_fd is None:
+        say("not lifted: %s (%s) — main is opened when no part runs"
+            % (feed.running_words(feed.part_of(holder)), holder or "it has not said which"))
+        return 1
+    try:
+        os.ftruncate(lock_fd, 0)
+        os.pwrite(lock_fd, ("part %d, the lift, pid %d\n" % (PART, os.getpid())).encode(), 0)
+        conf, names = roster["merge"], order(roster)
+        until, said, left = time.monotonic() + conf["away_s"], set(), []
+        for name in names:
+            repo = roster["repos"][name]
+            try:
+                words = set_door(name, repo, "open", until, roster["gates"]["poll_s"], said)
+                say("%s: %s is open on its GitLab — %s" % (name, repo["branch"], words))
+            except (Waited, Odd, gitlab.Refused) as e:
+                words = refusal(e) if isinstance(e, gitlab.Refused) else str(e)
+                left.append(name)
+                say("%s: %s was not opened on its GitLab — %s" % (name, repo["branch"], clip(words, 300)))
+        if left:
+            say("not lifted: main is not open in %s — the press's entry is left as it was, and "
+                "the hold with it" % ", ".join(left))
+            return 1
+        try:
+            was = feed.read_stands(feed.stands_path(state))
+            feed.write_stands(state, main="open", hold=None)
+        except (OSError, ValueError, feed.Unread) as e:
+            say("not lifted: main is open on each repo's GitLab, and the press's entry was not "
+                "written: %s" % clip(e, 200))
+            return 1
+        hold = was.get("hold")
+        say("lifted: main is open in %s and in the press's entry%s — a merge the press made "
+            "stays merged" % (", ".join(names),
+                              ", and the hold at %s is gone" % (hold.get("box") or "the press")
+                              if isinstance(hold, dict) else ""))
+        return 0
+    finally:
+        tell_feed(state, "ended")
+
+
 # ---------------------------------------------------------------- a run
 
 def count(value):
@@ -1030,9 +1569,16 @@ def run(roster, state, lock_fd, asked, prepared):
         "schema": SCHEMA, "id": run_id, "started": iso(started), "ended": None,
         "outcome": "running", "why": [],
         # Whether each station made what the next one takes: None until `take` has ended,
-        # and for `gated` in a run that never reached the gates.
+        # for `gated` in a run that never reached the gates, and for `merged` and `closed`
+        # in one that never reached the merge.
         "taken": None,
         "gated": None,
+        "merged": None,
+        "closed": None,
+        # How far this roster lets a run walk, and what the run did to `main` in the
+        # press's entry: None, `closed`, or `opened again` when nothing was merged.
+        "through": roster["through"],
+        "entry": None,
         # How often the update was taken, and each `main` that moved under the run.
         "rounds": 0,
         "turned": [],
@@ -1047,7 +1593,9 @@ def run(roster, state, lock_fd, asked, prepared):
                          "again_reason": None, "clash": None, "changed": None,
                          "pushed": None, "pushed_at": None, "request": None,
                          "pipeline": None, "gate": "pending", "gate_reason": None,
-                         "gate_s": None, "swept": None, "tidied": None, "tidied_reason": None}
+                         "gate_s": None, "swept": None, "tidied": None, "tidied_reason": None,
+                         "ready": None, "merged": "pending", "merged_reason": None,
+                         "merged_at": None, "tip": None, "door": None, "door_reason": None}
                   for name, repo in roster["repos"].items()},
         "boxes": {box["name"]: {"repo": box["repo"], "attr": box["attr"], "state": "pending",
                                 "system": None,
@@ -1067,18 +1615,40 @@ def run(roster, state, lock_fd, asked, prepared):
     code = 0
     # msa2's build lock while this run holds it: had for a round's builds and given back for
     # its gates, which build nothing on this box (the header, THE GATES).
-    lock, reached = {"fd": None}, False
+    lock, reached, at = {"fd": None}, False, {"merge": False, "how": None}
 
     def moved(acts):
         told(state, run_dir, rec, acts)
 
     def how_far(why):
-        """`taken` and `gated`, read off the walk however the run ended — by itself, stopped
-        or crashed: whether `take` stands done, and, once the gates were reached, whether
-        nothing stood in their way."""
-        last = next(act for act in rec["walk"] if act["id"] == STATION)
-        rec["taken"] = last["st"] == walk.DONE
-        rec["gated"] = (rec["taken"] and not why) if reached else None
+        """`taken`, `gated`, `merged` and `closed`, read off the walk and the record however
+        the run ended — by itself, stopped or crashed: whether `take` stands done; once the
+        gates were reached, whether they do; and once the merge was, whether every repo's
+        commit is its `main`'s tip and `main` is closed everywhere."""
+        acts = {act["id"]: act for act in rec["walk"]}
+        rec["taken"] = acts[STATION]["st"] == walk.DONE
+        rec["gated"] = ((rec["taken"] and acts[GATES]["st"] == walk.DONE) if at["merge"]
+                        else (rec["taken"] and not why)) if reached else None
+        if at["merge"]:
+            repos = rec["repos"].values()
+            rec["merged"] = all(entry["merged"] == "merged" and entry["tip"] == entry["commit"]
+                                for entry in repos)
+            rec["closed"] = rec["entry"] == "closed" and all(entry["door"] == "closed"
+                                                             for entry in repos)
+
+    def hold_it(why):
+        """Leave the hold a run past its first merge owes (`write_hold`), as far as the
+        entry lets it be written: one that could not be is said, and `main` stays closed
+        there all the same, by the write before the first merge."""
+        try:
+            write_status(state)
+            write_hold(roster, state, rec, why)
+            say("the press is held at %s — %s; lifted by hand on msa2: %s"
+                % (HOLD_AT, clip("; ".join(why), 300), roster["merge"]["lift"]))
+        except Exception as e:  # noqa: BLE001 — the run's record stands, and says the same
+            say("the hold was not written into the press's entry (%s) — main is closed there "
+                "all the same, and this run's record says why"
+                % clip("%s: %s" % (type(e).__name__, e), 200))
 
     def turn_at_the_lock(wait_s):
         lock["fd"], no_turn = prepare.take_turn(dict(roster, build_wait_s=wait_s), run_id, rec,
@@ -1092,6 +1662,21 @@ def run(roster, state, lock_fd, asked, prepared):
         except Exception as e:  # noqa: BLE001 — a second stop, or the fault that ended the run
             say("the repos were not tidied behind this run (%s) — the next start takes over "
                 "what it left" % clip("%s: %s" % (type(e).__name__, e), 200))
+
+    def cut_short(word):
+        """A run that was stopped or crashed: how far it had come, its walk, its sentence,
+        and the repos tidied behind it. One that had closed `main` for its merge leaves a
+        hold (written after its last status, below): what it merged stays merged, and
+        `main` stays closed."""
+        how_far(rec["why"])
+        rec["walk"] = walk.stop(rec["walk"], time.time(), word)
+        rec["detail"] += " — %s" % (rec["why"][0] if word == "stopped"
+                                    else "crashed: %s" % rec["why"][0])
+        if past_the_merge(rec):
+            rec["why"].append("it had closed main for its merge%s: main stays closed, and a "
+                              "hand lifts it on msa2: %s" % (merged_so_far(rec, order(roster)),
+                                                             roster["merge"]["lift"]))
+        hurried()
 
     try:
         prepare.write_record(run_dir, rec)
@@ -1115,38 +1700,61 @@ def run(roster, state, lock_fd, asked, prepared):
                 # One wait for all of a run's gates, counted from its first push.
                 deadline = time.monotonic() + conf["ceiling_s"]
             reached = True
-            why, turned = gates(roster, state, run_id, run_dir, rec, moved, deadline)
-            if why or not turned:
+            why, turned_ = gates(roster, state, run_id, run_dir, rec, moved, deadline)
+            if not why and not turned_ and roster["through"] == MERGE:
+                # Every gate is green on a main that stood, and this roster lets the run go
+                # on: the merge (the header, HOW FAR A RUN WALKS).
+                at["merge"] = True
+                at["how"], why = merge(roster, state, run_id, run_dir, rec, moved)
+                turned_ = at["how"] == "turned"
+            if why or not turned_:
                 break
             if rec["rounds"] >= conf["rounds"]:
                 where = ", ".join(sorted({turn["repo"] for turn in rec["turned"]}))
                 why = ["main moved under the run %d times, in %s: the update was taken %d times "
                        "and is not taken again — start it once main stands"
                        % (len(rec["turned"]), where, rec["rounds"])]
-                moved(walk.fail(rec["walk"], GATES, time.time(), "main kept moving"))
+                moved(walk.fail(rec["walk"], MERGE if at["merge"] else GATES, time.time(),
+                                "main kept moving"))
                 break
-            # Back to `take`: the gates wait again, and the builds have msa2's lock again —
-            # for no longer than the run has left for its gates.
+            # Back to `take`: the gates wait again — and the merge, where it was reached —
+            # and the builds have msa2's lock again, for no longer than the run has left for
+            # its gates.
+            if at["merge"]:
+                moved(walk.wait(rec["walk"], MERGE))
+                at["merge"], at["how"] = False, None
             moved(walk.wait(rec["walk"], GATES))
             no_turn = turn_at_the_lock(
                 max(0, min(roster["build_wait_s"], int(deadline - time.monotonic()))))
             if no_turn:
                 why = [no_turn]
         how_far(why)
-        # Every ending but a merge leaves nothing of the press open on the repos.
+        # Nothing of the press stays open on the repos: what is not merged is closed.
         left = ["%s: what this run opened there was not closed — %s; the next start takes "
                 "it over" % (name, rec["repos"][name]["tidied_reason"])
                 for name in leave(roster, rec)]
-        rec["why"] = (why or [STOPS_HERE]) + left
-        rec["outcome"] = NOT_STAGED
+        held = at["how"] == HELD
+        rec["why"] = (why or [MERGED_STOPS_HERE % roster["merge"]["lift"] if rec["merged"]
+                              else STOPS_HERE]) + left
+        rec["outcome"] = HELD if held else NOT_STAGED
+        if held:
+            code = 1
         # How it ended goes into the run's sentence: the wall says that in place of `why`.
         made = sorted(name for name, entry in rec["repos"].items() if entry["again"] == "made")
         again = ", made again on today's main in %s" % ", ".join(made) if made else ""
-        if rec["gated"]:
+        under = (", main having moved under the run %s" % times(len(rec["turned"]))
+                 if rec["turned"] else "")
+        if held:
+            rec["detail"] += " — held at the merge, main closed: %s" % " · ".join(why + left)
+        elif rec["merged"]:
+            rec["detail"] += " — merged in %d repos%s%s, and main closed; the boxes' stage is not read%s" % (
+                len(rec["repos"]), again, under, "".join(" · " + line for line in left))
+        elif at["merge"]:
+            rec["detail"] += " — gated%s, not merged: %s" % (again, " · ".join(why + left))
+        elif rec["gated"]:
             rec["detail"] += " — gated: %s green%s%s%s" % (
-                gates_word(len(rec["repos"])), again,
-                ", main having moved under the run %s" % times(len(rec["turned"]))
-                if rec["turned"] else "", "".join(" · " + line for line in left))
+                gates_word(len(rec["repos"])), again, under,
+                "".join(" · " + line for line in left))
         elif rec["taken"]:
             rec["detail"] += " — taken%s, not gated: %s" % (again, " · ".join(why + left))
         else:
@@ -1154,24 +1762,19 @@ def run(roster, state, lock_fd, asked, prepared):
     except prepare.Stopped as e:
         prepare.end_child(child)
         rec["outcome"], rec["why"], code = "stopped", ["stopped by %s" % e], 1
-        how_far(rec["why"])
-        rec["walk"] = walk.stop(rec["walk"], time.time(), "stopped")
-        rec["detail"] += " — %s" % rec["why"][0]
-        hurried()
+        cut_short("stopped")
     except Exception as e:  # noqa: BLE001 — whatever it was, the record says the run ended on it
         prepare.end_child(child)
         traceback.print_exc()
         rec["outcome"], rec["why"], code = "crashed", [clip("%s: %s" % (type(e).__name__, e))], 1
-        how_far(rec["why"])
-        rec["walk"] = walk.stop(rec["walk"], time.time(), "crashed")
-        rec["detail"] += " — crashed: %s" % rec["why"][0]
-        hurried()
+        cut_short("crashed")
     rec["ended"] = iso(now())
     prepare.write_record(run_dir, rec)
     say("run %s: %s, the update %s — %s" % (
         run_id, rec["outcome"],
-        "taken and gated" if rec["gated"] else "taken, not gated" if rec["taken"] else "not taken",
-        "; ".join(rec["why"])))
+        "merged, and main closed" if rec["merged"] and rec["closed"]
+        else "taken and gated" if rec["gated"] else "taken, not gated" if rec["taken"]
+        else "not taken", "; ".join(rec["why"])))
     try:
         write_status(state)
     except Exception as e:  # noqa: BLE001 — the run's record stands; the unit says the rest
@@ -1179,6 +1782,8 @@ def run(roster, state, lock_fd, asked, prepared):
         say("part 2's status was not written, and still names this run as running: %s"
             % clip("%s: %s" % (type(e).__name__, e)))
         return 1
+    if rec["outcome"] == HELD or (code != 0 and past_the_merge(rec)):
+        hold_it(rec["why"])
     if code == 0:
         try:
             prepare.prune(state, roster["keep_days"], run_id, started,
@@ -1199,6 +1804,8 @@ def main(argv):
         return 2
     state = roster["state_dir"]
     os.makedirs(state, exist_ok=True)
+    if asked is None:
+        return lift(roster, state)
     # The press's one lock (feed.py): the kernel's, gone with this process however it ends.
     lock_fd, holder = feed.claim(state)
     if lock_fd is None:
@@ -1210,6 +1817,9 @@ def main(argv):
     if why is None:
         why = fits(roster, prepared)
     if why is not None:
+        if why == feed.CLOSED:
+            # The check reads no roster, and the command that opens main is the module's.
+            why += "; main is opened by hand on msa2: %s" % roster["merge"]["lift"]
         say("refused: %s — this start did nothing" % why)
         return 0
     try:

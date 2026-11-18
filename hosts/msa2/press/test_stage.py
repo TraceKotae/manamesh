@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""The suite of press-stage (stage.py, beside this file): part 2's first two stations, `take`
-and `gates`, with every ending they have fired once. It runs where msa2's system is built
+"""The suite of press-stage (stage.py, beside this file): part 2's first three stations,
+`take`, `gates` and `merge`, and the lift, with every ending they have fired once. It runs
+where msa2's system is built
 (hosts/msa2/press.nix), on the unit's own PATH, so a broken ending fails the gate and the
 box's converge — never the first run that meets it. By hand:
 `python3 hosts/msa2/press/test_stage.py`, with git on PATH.
@@ -20,6 +21,16 @@ commit that was really pushed, and a branch it is told to delete is really gone.
 gate says, and when, is each test's script. What it cannot show — that a real GitLab opens
 a merge request for an empty commit, makes a pipeline for it, and takes these calls from a
 project's own token — is proven on the forge's drill project (the README).
+
+The merge is fired against the same stand-in, which merges for real: a merge it takes moves
+`main` in the repo's home — fast-forward, or with a merge commit where a test says the
+project merges so — and takes the press's branch with it. It refuses a draft, a head that
+is not the commit named, a branch that fell behind and a `main` no rule lets a Maintainer
+merge into, each with the number a GitLab answers; and it keeps each project's rules for
+its branches, which the program reads, adds and removes as it would on a GitLab. What it
+cannot show — that a GitLab lets the most permissive of two rules decide, that `No one`
+holds for a project's Owner, that a commit merged fast-forward keeps its hash — was read
+off both GitLabs on 2026-11-18, and is the drill projects' to show again (the README).
 """
 import contextlib
 import datetime
@@ -51,9 +62,17 @@ MARKER = part1.MARKER
 NEW_NIXPKGS = part1.NEW_NIXPKGS
 OLD_NIXPKGS = part1.HELD[part1.NIXPKGS]
 STOPS_HERE = ("the update is taken, pushed and gated — every gate is green on a main that stood "
-              "— and nothing was merged: the run stops after `gates`, its merge requests closed; "
-              "the merge and the boxes' stage are not built yet")
+              "— and nothing was merged: this roster has a run stop after `gates`, its merge "
+              "requests closed. The merge is proven on the drill projects and not on these "
+              "repos yet")
+LIFT = part1.MERGE["lift"]
+MERGED_STOPS_HERE = ("the update is merged — each repo's commit is its main's tip — and main is "
+                     "closed, in the press's entry and on each repo's GitLab; the run stops "
+                     "after `merge`: reading every box's stage is not built yet. main stays "
+                     "closed until a hand opens it, on msa2: " + LIFT)
 BRANCH = part1.GATES["branch"]
+DRAFT = gitlab.DRAFT
+CLOSED_RULE = {"name": "main*", "push": [0], "merge": [0]}
 
 # A file a pin lives in: twenty lines, the pin in the middle, so that a landing can change a
 # line of the same file that is not the pin's and not beside it.
@@ -92,13 +111,24 @@ class FakeGitlab:
                           answer) in place of the stand-in's own answer: a test's faults
         calls             every call it took: (method, project, rest)
     A pipeline is made when a merge request is first read at a commit, as GitLab makes one
-    for a merge request's new head, and the one it replaces is cancelled."""
+    for a merge request's new head, and the one it replaces is cancelled.
+        rules[project]    the rules that protect its branches, as GitLab answers them — at
+                          first one, for `main`, with the levels a test's roster declares
+        method[project]   how the project merges: `ff` unless a test says `merge`
+        status[project]   what GitLab calls a merge request there that it would otherwise
+                          call mergeable — one word per read, the last one for good"""
 
-    def __init__(self, homes, tokens, env):
+    def __init__(self, homes, tokens, env, levels):
         self.homes, self.tokens, self.env = homes, tokens, env
         self.script, self.hooks, self.calls = {}, [], []
+        # …and what each call that changes something was sent: (method, project, rest, body).
+        self.sent = []
         self.requests = {project: [] for project in homes}
         self.pipelines = {}
+        self.rules = {project: [self.rule("main", levels[project]["push"], levels[project]["merge"])]
+                      for project in homes}
+        self.method = {project: "ff" for project in homes}
+        self.status = {}
         self.lock = threading.RLock()
         fake = self
 
@@ -136,13 +166,56 @@ class FakeGitlab:
                            cwd=self.homes[project], env=self.env, capture_output=True, text=True)
         return p.stdout.strip() or None
 
+    @staticmethod
+    def rule(name, push, merge, **more):
+        def levels(level):
+            return [{"id": 1, "access_level": level, "access_level_description": "a level",
+                     "user_id": None, "group_id": None, "deploy_key_id": None}]
+        return dict({"id": 1, "name": name, "push_access_levels": levels(push),
+                     "merge_access_levels": levels(merge), "allow_force_push": False}, **more)
+
+    def lets(self, project, branch, key="merge_access_levels"):
+        """Whether the rules let a Maintainer — what a token that merges is — into a branch:
+        the most permissive of the rules that cover it decides, and with none it is open."""
+        covering = [rule for rule in self.rules[project] if gitlab.covers(rule["name"], branch)]
+        return not covering or any(entry["access_level"] in (30, 40) for rule in covering
+                                   for entry in rule[key])
+
+    def git(self, project, *args):
+        return subprocess.run(["git", "-c", "user.name=gitlab", "-c", "user.email=gitlab@example",
+                               *args], cwd=self.homes[project], env=self.env, capture_output=True,
+                              text=True)
+
+    def judged(self, project, mr, seen):
+        """What GitLab calls a merge request, about whether it can merge."""
+        if seen["draft"]:
+            return "draft_status"
+        pipe = seen["head_pipeline"]
+        if pipe is None or pipe["status"] not in gitlab.ENDED:
+            return "ci_still_running"
+        if pipe["status"] != "success":
+            return "ci_must_pass"
+        if self.method[project] == "ff" and self.git(
+                project, "merge-base", "--is-ancestor", "refs/heads/" + mr["target_branch"],
+                seen["sha"]).returncode != 0:
+            return "need_rebase"
+        said = self.status.get(project)
+        if said:
+            return said.pop(0) if len(said) > 1 else said[0]
+        return "mergeable"
+
     def step(self, pipe):
         step = pipe["script"][min(pipe["reads"], len(pipe["script"]) - 1)]
         return step if isinstance(step, dict) else {"status": step}
 
     def view(self, project, mr, read=True):
-        """A merge request as GitLab answers it: at its branch's head, with that head's pipeline."""
-        seen = dict(mr, sha=self.head(project, mr["source_branch"]), head_pipeline=None)
+        """A merge request as GitLab answers it: at its branch's head, with that head's
+        pipeline, a draft while its title says so, and with GitLab's word on whether it can
+        merge."""
+        draft = mr["title"].startswith(gitlab.DRAFT)
+        seen = dict(mr, sha=self.head(project, mr["source_branch"]) or mr.get("merged_sha"),
+                    head_pipeline=None, draft=draft, work_in_progress=draft,
+                    detailed_merge_status="not_open")
         if mr["state"] != "opened" or seen["sha"] is None:
             return seen
         mine = [pipe for pipe in self.pipelines.values()
@@ -161,7 +234,30 @@ class FakeGitlab:
         seen["head_pipeline"] = {"id": pipe["id"], "sha": pipe["sha"],
                                  "status": self.step(pipe)["status"],
                                  "web_url": "http://gitlab.example/%s/-/pipelines/%d" % (project, pipe["id"])}
+        seen["detailed_merge_status"] = self.judged(project, mr, seen) if read else "unchecked"
         return seen
+
+    def merge(self, project, mr, body):
+        """Merge a merge request, for real, as a GitLab would — or say why not, with its
+        number: 405 for one it cannot merge, 409 for a head that is not the commit named, 401
+        where no rule lets a Maintainer merge."""
+        seen = self.view(project, mr, read=False)
+        if mr["state"] != "opened" or seen["draft"]:
+            return 405, {"message": "405 Method Not Allowed"}
+        if (body or {}).get("sha") != seen["sha"]:
+            return 409, {"message": "SHA does not match HEAD of source branch: %s" % seen["sha"]}
+        if not self.lets(project, mr["target_branch"]):
+            return 401, {"message": "401 Unauthorized"}
+        if self.judged(project, mr, seen) != "mergeable" or (body or {}).get("squash"):
+            return 405, {"message": "405 Method Not Allowed"}
+        how = ["merge", "--quiet", "--ff-only", seen["sha"]] if self.method[project] == "ff" else \
+            ["merge", "--quiet", "--no-ff", "-m", "Merge branch 'press/update' into 'main'", seen["sha"]]
+        if self.git(project, *how).returncode != 0:
+            return 405, {"message": "405 Method Not Allowed"}
+        mr.update(state="merged", merged_sha=seen["sha"])
+        if (body or {}).get("should_remove_source_branch"):
+            self.git(project, "branch", "--quiet", "-D", mr["source_branch"])
+        return 200, self.view(project, mr, read=False)
 
     def answer(self, method, path, token, body):
         found = re.match(r"^/api/v4/projects/([^/]+)(/.*)?$", path)
@@ -169,6 +265,8 @@ class FakeGitlab:
             return 404, {"message": "404 Not Found"}
         project, rest = urllib.parse.unquote(found.group(1)), found.group(2) or ""
         self.calls.append((method, project, rest))
+        if method != "GET":
+            self.sent.append((method, project, rest, body))
         for hook in list(self.hooks):
             said = hook(method, project, rest, body)
             if said is not None:
@@ -180,6 +278,31 @@ class FakeGitlab:
         route, _, query = rest.partition("?")
         asked = dict(urllib.parse.parse_qsl(query))
         mrs = self.requests[project]
+        if route == "" and method == "GET":
+            return 200, {"path_with_namespace": project, "merge_method": self.method[project],
+                         "squash_option": "default_on"}
+        if route == "/protected_branches" and method == "GET":
+            return 200, self.rules[project]
+        if route == "/protected_branches" and method == "POST":
+            if any(rule["name"] == body["name"] for rule in self.rules[project]):
+                return 409, {"message": "Protected branch '%s' already exists" % body["name"]}
+            if not self.lets(project, "any-branch"):
+                return 403, {"message": "403 Forbidden"}
+            made = self.rule(body["name"], body["push_access_level"], body["merge_access_level"],
+                             allow_force_push=body.get("allow_force_push", False))
+            self.rules[project].append(made)
+            return 201, made
+        found = re.match(r"^/protected_branches/(.+)$", route)
+        if found and method == "DELETE":
+            name = urllib.parse.unquote(found.group(1))
+            if not any(rule["name"] == name for rule in self.rules[project]):
+                return 404, {"message": "404 Not found"}
+            self.rules[project] = [rule for rule in self.rules[project] if rule["name"] != name]
+            return 204, None
+        found = re.match(r"^/merge_requests/(\d+)/merge$", route)
+        if found and method == "PUT":
+            mr = next((mr for mr in mrs if mr["iid"] == int(found.group(1))), None)
+            return (404, {"message": "404 Not found"}) if mr is None else self.merge(project, mr, body)
         if route == "/merge_requests" and method == "GET":
             return 200, [self.view(project, mr, read=False) for mr in mrs
                          if mr["state"] == asked.get("state", mr["state"])
@@ -204,9 +327,18 @@ class FakeGitlab:
             if method == "PUT":
                 if (body or {}).get("state_event") == "close":
                     mr["state"] = "closed"
+                if "title" in (body or {}):
+                    mr["title"] = body["title"]
                 return 200, self.view(project, mr, read=False)
             return 200, self.view(project, mr)
         found = re.match(r"^/repository/branches/(.+)$", route)
+        if found and method == "GET":
+            branch = urllib.parse.unquote(found.group(1))
+            if self.head(project, branch) is None:
+                return 404, {"message": "404 Branch Not Found"}
+            return 200, {"name": branch, "commit": {"id": self.head(project, branch)},
+                         "protected": any(gitlab.covers(rule["name"], branch)
+                                          for rule in self.rules[project])}
         if found and method == "DELETE":
             branch = urllib.parse.unquote(found.group(1))
             if self.head(project, branch) is None:
@@ -239,6 +371,18 @@ class FakeGitlab:
     def status_of(self, pipeline):
         return self.step(self.pipelines[pipeline])["status"]
 
+    def stands(self, project):
+        """A project's rules, as one comparable line each: name, who pushes, who merges."""
+        return sorted(({"name": rule["name"],
+                        "push": [entry["access_level"] for entry in rule["push_access_levels"]],
+                        "merge": [entry["access_level"] for entry in rule["merge_access_levels"]]}
+                       for rule in self.rules[project]), key=lambda rule: rule["name"])
+
+
+def rec_commit(rig, name):
+    """The commit a run took for a repo, read off its newest record."""
+    return rig.record2()["repos"][name]["commit"]
+
 
 class Rig(part1.Rig):
     """Part 1's rig — two repos, three boxes — with a pin's file and a lock of many lines on
@@ -253,7 +397,8 @@ class Rig(part1.Rig):
                 f.write("the-token-that-merges-in-%s\n" % name)
         self.gitlab = FakeGitlab({"group/" + name: self.url(name) for name in ("one", "two")},
                                  {"group/" + name: "the-token-that-merges-in-%s" % name
-                                  for name in ("one", "two")}, self.env)
+                                  for name in ("one", "two")}, self.env,
+                                 {"group/" + name: part1.OPEN[name] for name in ("one", "two")})
 
     def default(self):
         roster = super().default()
@@ -308,10 +453,42 @@ class Rig(part1.Rig):
         return subprocess.run([sys.executable, STAGE] + args, env=self.env, capture_output=True,
                               text=True, timeout=120)
 
-    def spawn_stage(self, update="newest"):
-        return subprocess.Popen([sys.executable, STAGE, "--roster", self.roster(), "--update", update],
+    def spawn_stage(self, update="newest", roster=None):
+        return subprocess.Popen([sys.executable, STAGE, "--roster", roster or self.roster(),
+                                 "--update", update],
                                 env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True)
+
+    def merging(self, **change):
+        """A roster that lets a run walk through its merge, as a drill's does."""
+        return self.roster(through="merge", **change)
+
+    def merge(self, **change):
+        """Part 2, on a roster that lets it merge."""
+        return self.stage(roster=self.merging(**change))
+
+    def lift(self, roster=None):
+        return subprocess.run([sys.executable, STAGE, "--roster", roster or self.merging(), "--lift"],
+                              env=self.env, capture_output=True, text=True, timeout=120)
+
+    def stands(self):
+        """Where the press stands, as its file has it — nothing, while no part has written it."""
+        path = os.path.join(self.state, "stands.json")
+        if not os.path.exists(path):
+            return {}
+        with open(path) as f:
+            return json.load(f)
+
+    def seed(self, **stands):
+        """Where the press stands, as msa2's module seeds it before any part writes it."""
+        os.makedirs(self.state, exist_ok=True)
+        with open(os.path.join(self.state, "stands.json"), "w") as f:
+            json.dump(dict({"schema": "press-stands/v1",
+                            "live": {"at": "2026-11-09T00:27:50Z", "run": None, "by": "the old press"}},
+                           **stands), f)
+
+    def home_tip(self, name):
+        return self.git("rev-parse", "refs/heads/main", cwd=self.url(name))
 
     def runs2(self):
         folder = os.path.join(self.state, "runs-2")
@@ -370,7 +547,11 @@ class Suite(unittest.TestCase):
         p = rig.stage()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         rec = rig.record2()
-        self.assertEqual(rec["schema"], "press-stage/v2")
+        self.assertEqual(rec["schema"], "press-stage/v3")
+        # On a roster that has a run stop after its gates — msa2's own — the merge is never
+        # reached, and the record says so: neither merged nor not, and the entry untouched.
+        self.assertEqual((rec["through"], rec["merged"], rec["closed"], rec["entry"]),
+                         ("gates", None, None, None))
         # Each station made what the next one takes, and the run stops there: never `staged`.
         self.assertEqual((rec["outcome"], rec["taken"], rec["gated"], rec["why"]),
                          ("not staged", True, True, [STOPS_HERE]))
@@ -909,12 +1090,17 @@ class Suite(unittest.TestCase):
             self.assertEqual(repo["pushed"], repo["commit"])
             self.assertIsInstance(repo["pushed_at"], int)
             (mr,) = rig.gitlab.requests[project]
-            self.assertEqual(repo["request"], {"iid": 1, "url": mr["web_url"]})
+            subject = rig.in_mirror(name, "log", "-1", "--format=%s", repo["commit"])
+            self.assertEqual(repo["request"], {"iid": 1, "url": mr["web_url"], "title": subject})
             # One merge request into `main`, titled as the commit is, unsquashed — a squash is
-            # another commit than msa2 built from — and its branch to go with its merge.
+            # another commit than msa2 built from — and its branch to go with its merge. A
+            # DRAFT, from its opening to its closing: GitLab merges no draft, so no hand
+            # lands the press's commit while its gate runs, and a run that stops at its
+            # gates never takes the word away.
             self.assertEqual((mr["source_branch"], mr["target_branch"], mr["squash"],
                               mr["remove_source_branch"]), (BRANCH, "main", False, True))
-            self.assertEqual(mr["title"], rig.in_mirror(name, "log", "-1", "--format=%s", repo["commit"]))
+            self.assertEqual((mr["title"], repo["ready"]), (DRAFT + subject, False))
+            self.assertEqual(rig.gitlab.asked("PUT", project, "/merge$"), [])
             self.assertIn("in its run %s on msa2, for the update that run %s prepared: 2 moves."
                           % (rec["id"], was["id"]), mr["description"])
             self.assertIn("never a hand's", mr["description"])
@@ -928,7 +1114,7 @@ class Suite(unittest.TestCase):
             # the press is open on a repo.
             self.assertEqual((mr["state"], repo["tidied"], repo["tidied_reason"]), ("closed", True, None))
             self.assertEqual(rig.gitlab.calls.count(("POST", project, "/merge_requests")), 1)
-            self.assertIn("%s: pushed %s to %s and opened !1 — %s"
+            self.assertIn("%s: pushed %s to %s and opened !1, as a draft — %s"
                           % (name, repo["commit"][:12], BRANCH, mr["web_url"]), p.stdout)
             self.assertIn("%s: its gate is green — pipeline %d passed" % (name, pipe), p.stdout)
             self.assertIn("%s: closed !1 and deleted %s" % (name, BRANCH), p.stdout)
@@ -950,7 +1136,7 @@ class Suite(unittest.TestCase):
         rec = rig.record2()
         self.assertEqual((rec["gated"], rec["repos"]["one"]["changed"]), (True, []))
         (mr,) = rig.gitlab.requests["group/one"]
-        self.assertEqual(mr["title"], "press: nothing moved in this repo")
+        self.assertEqual(mr["title"], DRAFT + "press: nothing moved in this repo")
         self.assertEqual(rec["detail"], "the update of run %s: 0 moves — gated: 2 gates green"
                          % rec["update"]["run"])
         self.nothing_left()
@@ -1524,6 +1710,742 @@ class Suite(unittest.TestCase):
 
     # -- a start that is refused -------------------------------------------------------------
 
+
+    # -- the merge ------------------------------------------------------------------------
+
+    def open_as_declared(self, *names):
+        """Each repo's `main` stands on its GitLab as the roster declares it for an open one."""
+        for name in names or ("one", "two"):
+            self.assertEqual(self.rig.gitlab.stands("group/" + name),
+                             [{"name": "main", "push": [part1.OPEN[name]["push"]],
+                               "merge": [part1.OPEN[name]["merge"]]}], name)
+
+    def merged(self, p, rounds=1):
+        """A run that merged the update whole and closed `main`: clean, and by name."""
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = self.rig.record2()
+        self.assertEqual((rec["outcome"], rec["taken"], rec["gated"], rec["merged"], rec["closed"],
+                          rec["rounds"], rec["entry"], rec["through"], rec["why"]),
+                         ("not staged", True, True, True, True, rounds, "closed", "merge",
+                          [MERGED_STOPS_HERE]))
+        for name in ("one", "two"):
+            repo = rec["repos"][name]
+            # The commit msa2 built every system from is `main`'s tip, under its own hash.
+            self.assertEqual(self.rig.home_tip(name), repo["commit"])
+            self.assertEqual((repo["merged"], repo["tip"], repo["door"], repo["ready"], repo["tidied"]),
+                             ("merged", repo["commit"], "closed", True, True))
+            self.assertEqual(self.rig.heads(name), ["main"])
+            self.assertEqual(self.rig.gitlab.stands("group/" + name), [CLOSED_RULE])
+        stands = self.rig.stands()
+        self.assertEqual((stands["main"], stands.get("hold")), ("closed", None))
+        merge = self.rig.station("merge")
+        self.assertEqual((merge["st"], merge["k"], merge["n"], merge["did"]),
+                         ("done", 2, 2, "2 merged, main closed"))
+        return rec
+
+    def not_merged(self, p, *words, declared=True):
+        """A run that reached its merge and ended with the repos as they were: clean, by
+        name, nothing merged, nothing of the press open, and `main` open in the entry."""
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = self.rig.record2()
+        self.assertEqual((rec["outcome"], rec["taken"], rec["gated"], rec["merged"], rec["closed"]),
+                         ("not staged", True, True, False, False))
+        for word in words:
+            self.assertIn(word, " | ".join(rec["why"]))
+        self.assertEqual(self.rig.station("merge")["st"], "bad")
+        self.assertRegex(rec["detail"], r" — gated(, made again on today's main in [a-z, ]+)?, "
+                                        r"not merged: " + re.escape(" · ".join(rec["why"])) + "$")
+        self.nothing_left()
+        if declared:
+            self.open_as_declared()
+        self.assertEqual(self.rig.stands().get("main", "open"), "open")
+        self.assertIsNone(self.rig.stands().get("hold"))
+        self.assertIn(rec["entry"], (None, "opened again"))
+        return rec
+
+    def held(self, p, *words):
+        """A run that stopped after it had closed `main` for its merge: the unit fails, and
+        the hold is in the press's entry with the run that stopped, the reason and the lift."""
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        rec = self.rig.record2()
+        self.assertEqual((rec["outcome"], rec["entry"]), ("held", "closed"))
+        stands = self.rig.stands()
+        hold = stands["hold"]
+        self.assertEqual((stands["main"], hold["box"], hold["lift"], hold["at"]),
+                         ("closed", "the merge", LIFT, rec["ended"]))
+        self.assertEqual((hold["run"]["part"], hold["run"]["id"], hold["run"]["outcome"],
+                          hold["run"]["ok"]), (2, rec["id"], "held", False))
+        for word in words:
+            self.assertIn(word, " | ".join(rec["why"]))
+        self.assertEqual(hold["why"], feed.clip("; ".join(rec["why"]), 300))
+        self.assertEqual(self.rig.station("merge")["st"], "bad")
+        self.assertRegex(rec["detail"], " — held at the merge, main closed: ")
+        entry = self.rig.entry()
+        self.assertEqual((entry["stands"]["main"], entry["stands"]["hold"]["box"],
+                          entry["run"]["outcome"], entry["run"]["ok"]),
+                         ("closed", "the merge", "held", False))
+        self.assertIn("the press is held at the merge", p.stdout)
+        return rec
+
+    def turned_away(self, p, *words):
+        """A start that was refused after an earlier run: clean, in the part's own words, and
+        no run was started."""
+        runs = self.rig.runs2()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("[press-stage] refused: ", p.stdout)
+        for word in words:
+            self.assertIn(word, p.stdout)
+        self.assertIn("this start did nothing", p.stdout)
+        return runs
+
+    def merges(self):
+        """The merges the stand-in was sent, in their order: (project, what was sent)."""
+        return [(project, body) for method, project, rest, body in self.rig.gitlab.sent
+                if method == "PUT" and rest.endswith("/merge")]
+
+    def test_each_commit_becomes_its_mains_tip_unsquashed_and_main_is_closed_twice(self):
+        rig = self.rig
+        rig.seed()
+        was = rig.prepared()
+        rig.land("two", {"docs/notes.md": "a note\n"})
+        at_first_merge = []
+        self.when("PUT", "group/one", r"/merge$", 1, lambda: at_first_merge.append(
+            (rig.stands().get("main"), rig.gitlab.stands("group/one"), rig.home_tip("one"))))
+        p = rig.merge()
+        rec = self.merged(p)
+        # Closed in the press's entry BEFORE the first merge was sent, with `main` still open
+        # on its GitLab and nothing merged.
+        self.assertEqual(at_first_merge, [("closed", [{"name": "main", "push": [0], "merge": [40]}],
+                                           was["repos"]["one"]["base"])])
+        # The repos merge in the press's order — the order of their boxes — each pinned to the
+        # commit this run pushed, unsquashed, its branch to go with it.
+        self.assertEqual(self.merges(), [
+            ("group/" + name, {"sha": rec["repos"][name]["commit"], "squash": False,
+                               "should_remove_source_branch": True}) for name in ("one", "two")])
+        calls = rig.gitlab.calls
+        for name in ("one", "two"):
+            repo, project = rec["repos"][name], "group/" + name
+            (mr,) = rig.gitlab.requests[project]
+            self.assertEqual((mr["state"], mr["title"]), ("merged", repo["request"]["title"]))
+            self.assertIsNotNone(repo["merged_at"])
+            # Taken out of its draft once, before any merge was sent; never closed, and the
+            # branch its GitLab took with the merge is not there to delete.
+            changes = [body for method, proj, rest, body in rig.gitlab.sent
+                       if (method, proj, rest) == ("PUT", project, "/merge_requests/1")]
+            self.assertEqual(changes, [{"title": repo["request"]["title"]}])
+            self.assertLess(calls.index(("PUT", project, "/merge_requests/1")),
+                            calls.index(("PUT", "group/one", "/merge_requests/1/merge")))
+            # Its `main` is closed on its GitLab right after its own merge: the covering rule
+            # on, and only then its own rule off — so it is never unprotected.
+            order = [calls.index(call) for call in (
+                ("PUT", project, "/merge_requests/1/merge"), ("POST", project, "/protected_branches"),
+                ("DELETE", project, "/protected_branches/main"))]
+            self.assertEqual(order, sorted(order))
+            self.assertEqual([body for method, proj, rest, body in rig.gitlab.sent
+                              if (method, proj, rest) == ("POST", project, "/protected_branches")],
+                             [{"name": "main*", "push_access_level": 0, "merge_access_level": 0,
+                               "allow_force_push": False}])
+            self.assertIn("%s: merged !1 — its main is %s, the commit this run pushed, and is "
+                          "closed on its GitLab" % (name, repo["commit"][:12]), p.stdout)
+        # …and one's `main` was closed there before two's merge was sent.
+        self.assertLess(calls.index(("DELETE", "group/one", "/protected_branches/main")),
+                        calls.index(("PUT", "group/two", "/merge_requests/1/merge")))
+        # Where `main` had moved, the commit that landed is the one made again on its tip.
+        self.assertEqual((rec["repos"]["one"]["again"], rec["repos"]["two"]["again"]), ("own", "made"))
+        self.assertEqual(rig.home_tip("one"), was["repos"]["one"]["commit"])
+        # The entry keeps what it held beside `main`: when the estate last went live.
+        self.assertEqual(rig.stands()["live"], {"at": "2026-11-09T00:27:50Z", "run": None,
+                                                "by": "the old press"})
+        entry = rig.entry()
+        self.assertEqual((entry["stands"]["main"], entry["stands"]["hold"], entry["run"]["part"],
+                          entry["run"]["outcome"], entry["run"]["ok"], entry["unread"]),
+                         ("closed", None, 2, "not staged", False, None))
+        self.assertEqual(rec["detail"], "the update of run %s: 2 moves — merged in 2 repos, made "
+                                        "again on today's main in two, and main closed; the "
+                                        "boxes' stage is not read" % was["id"])
+        self.assertIn("main is closed in the press's entry; merging in the order one, two", p.stdout)
+        self.assertIn("run %s: not staged, the update merged, and main closed" % rec["id"], p.stdout)
+        self.assertNotIn("the-token-that-merges", p.stdout + p.stderr)
+        # Until a hand lifts it no other run starts, and the refusal names the lift.
+        mark, runs = len(rig.gitlab.calls), rig.runs2()
+        self.turned_away(rig.merge(), "main is closed by the press and no update is staged — a run "
+                                      "of part 2 ended after its merge, and a hand has to look "
+                                      "before another starts; main is opened by hand on msa2: " + LIFT)
+        self.assertEqual((rig.gitlab.calls[mark:], rig.runs2()), ([], runs))
+
+    def test_the_repos_merge_in_the_order_of_their_boxes(self):
+        rig = self.rig
+        rig.prepared()
+        boxes = rig.default()["boxes"]
+        p = rig.merge(boxes=[boxes[2], boxes[0], boxes[1]])
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual([project for project, _body in self.merges()], ["group/two", "group/one"])
+        self.assertIn("merging in the order two, one", p.stdout)
+
+    def test_a_roster_that_stops_at_the_gates_merges_nothing_whatever_the_gates_say(self):
+        rig = self.rig
+        rig.prepared()
+        p = rig.stage()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record2()
+        self.assertEqual((rec["gated"], rec["through"], rec["merged"], rec["closed"], rec["entry"],
+                          rec["why"]), (True, "gates", None, None, None, [STOPS_HERE]))
+        # Not one call of the merge's was made: no project read, no rule read or changed, no
+        # merge request taken out of its draft, none merged — and the entry was not written.
+        self.assertEqual(self.merges(), [])
+        self.assertEqual(rig.gitlab.asked("GET", rest=r"^$|^/protected_branches"), [])
+        self.assertEqual([body for method, _p, rest, body in rig.gitlab.sent
+                          if method == "PUT" and "title" in (body or {})], [])
+        self.assertEqual(rig.stands(), {})
+        self.assertEqual(rig.station("merge")["st"], "wait")
+        self.nothing_left()
+        self.open_as_declared()
+
+    def test_the_lift_opens_main_again_as_the_roster_declares_it_and_a_merge_stays(self):
+        rig = self.rig
+        rig.seed()
+        rig.prepared()
+        rec = self.merged(rig.merge())
+        mark = len(rig.gitlab.calls)
+        p = rig.lift()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        # Each `main` stands as the roster declares it — `one` takes no push, `two` a
+        # Maintainer's — and what was merged is still `main`'s tip.
+        self.open_as_declared()
+        calls = rig.gitlab.calls[mark:]
+        for name in ("one", "two"):
+            project = "group/" + name
+            self.assertEqual(rig.home_tip(name), rec["repos"][name]["commit"])
+            # Its own rule back first, and only then the covering rule off: never unprotected.
+            self.assertLess(calls.index(("POST", project, "/protected_branches")),
+                            calls.index(("DELETE", project, "/protected_branches/main%2A")))
+            self.assertIn("%s: main is open on its GitLab — the rule `main`:" % name, p.stdout)
+        self.assertEqual([body for method, proj, rest, body in rig.gitlab.sent
+                          if (method, rest) == ("POST", "/protected_branches") and body["name"] == "main"],
+                         [{"name": "main", "push_access_level": 0, "merge_access_level": 40,
+                           "allow_force_push": False},
+                          {"name": "main", "push_access_level": 40, "merge_access_level": 40,
+                           "allow_force_push": False}])
+        stands = rig.stands()
+        self.assertEqual((stands["main"], stands["hold"], stands["live"]["by"]),
+                         ("open", None, "the old press"))
+        self.assertEqual((rig.entry()["stands"]["main"], rig.entry()["parts"][0]["live"]), ("open", True))
+        self.assertIn("lifted: main is open in one, two and in the press's entry — a merge the "
+                      "press made stays merged", p.stdout)
+        # Part 2's own check no longer turns a start away.
+        self.assertIsNone(feed.stage_check(rig.state)[0])
+        # A second lift finds every `main` open, changes nothing and says the same.
+        mark = len(rig.gitlab.sent)
+        p = rig.lift()
+        self.assertEqual((p.returncode, rig.gitlab.sent[mark:]), (0, []), p.stdout + p.stderr)
+        self.open_as_declared()
+
+    def test_a_lift_is_not_run_beside_a_part_and_touches_no_rule_it_did_not_make(self):
+        rig = self.rig
+        rig.prepared()
+        self.merged(rig.merge())
+        fd = os.open(os.path.join(rig.state, "lock"), os.O_RDWR | os.O_CREAT, 0o644)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        os.ftruncate(fd, 0)
+        os.pwrite(fd, b"run 20261117T064500Z, pid 4242\n", 0)
+        mark = len(rig.gitlab.calls)
+        p = rig.lift()
+        self.assertEqual((p.returncode, rig.gitlab.calls[mark:]), (1, []), p.stdout + p.stderr)
+        self.assertIn("not lifted: part 1 is running (run 20261117T064500Z, pid 4242)", p.stdout)
+        self.assertEqual(rig.stands()["main"], "closed")
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        # A rule of another hand's that covers `main` in one repo: that repo is left as it is,
+        # by name; the other is opened; and nothing is said to be lifted — the entry stays.
+        rig.gitlab.rules["group/two"].append(FakeGitlab.rule("m*", 40, 40))
+        before = rig.gitlab.stands("group/two")
+        p = rig.lift()
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn("two: main was not opened on its GitLab — a rule the press did not make "
+                      "covers main: `m*`", p.stdout)
+        self.assertIn("not lifted: main is not open in two — the press's entry is left as it was",
+                      p.stdout)
+        self.assertEqual(rig.gitlab.stands("group/two"), before)
+        self.open_as_declared("one")
+        self.assertEqual((rig.stands()["main"], rig.entry()["stands"]["main"]), ("closed", "closed"))
+
+    def test_a_lift_waits_for_a_gitlab_that_is_away_and_says_what_it_could_not_open(self):
+        rig = self.rig
+        rig.prepared()
+        self.merged(rig.merge())
+        away = {"left": 3}
+
+        def hook(method, project, rest, _body):
+            if project == "group/one" and away["left"] > 0:
+                away["left"] -= 1
+                return 502, "<html>bad gateway</html>"
+        rig.gitlab.hooks.append(hook)
+        # A short silence is waited out…
+        p = rig.lift()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("one: the rules of its main: unread — HTTP 502", p.stdout)
+        self.open_as_declared()
+        # …and one that lasts is what the lift could not do, by name, with the entry as it was.
+        rig.gitlab.hooks.remove(hook)
+        rig.gitlab.rules["group/one"] = [FakeGitlab.rule("main*", 0, 0)]
+        feed.write_stands(rig.state, main="closed")
+        rig.gitlab.hooks.append(lambda m, project, r, b: (502, "") if project == "group/one" else None)
+        p = rig.lift(rig.merging(merge=dict(part1.MERGE, away_s=1)))
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertRegex(p.stdout, r"one: main was not opened on its GitLab — one: the rules of its "
+                                   r"main was not read — unanswered for \d+ s when the merge's wait "
+                                   r"was over: HTTP 502")
+        self.assertEqual(rig.stands()["main"], "closed")
+
+    def test_a_lift_finishes_a_closing_or_an_opening_that_was_cut_short(self):
+        rig = self.rig
+        rig.prepared()
+        # `one`: both rules — a closing stopped after its first step, or an opening before its
+        # last. `two`: closed. The entry says closed, and holds a hold.
+        rig.gitlab.rules["group/one"].append(FakeGitlab.rule("main*", 0, 0))
+        rig.gitlab.rules["group/two"] = [FakeGitlab.rule("main*", 0, 0)]
+        feed.write_stands(rig.state, main="closed", hold={"box": "the merge", "at": "2026-11-18T20:00:00Z",
+                                                          "why": "a drill", "lift": LIFT, "run": None})
+        p = rig.lift()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.open_as_declared()
+        self.assertEqual([(method, project, rest) for method, project, rest, _b in rig.gitlab.sent], [
+            ("DELETE", "group/one", "/protected_branches/main%2A"),
+            ("POST", "group/two", "/protected_branches"),
+            ("DELETE", "group/two", "/protected_branches/main%2A")])
+        self.assertEqual((rig.stands()["main"], rig.stands()["hold"]), ("open", None))
+        self.assertIn("and the hold at the merge is gone", p.stdout)
+
+    def test_a_project_that_does_not_merge_fast_forward_is_refused_before_anything_is_merged(self):
+        rig = self.rig
+        rig.prepared()
+        rig.gitlab.method["group/two"] = "merge"
+        p = rig.merge()
+        self.not_merged(p, "two: its project merges by `merge`, and the commit msa2 built every "
+                           "system from would not be main's tip — it has to merge fast-forward, "
+                           "unsquashed")
+        # The repo before it in the order was not merged either: everything a wait cannot
+        # change is read in every repo before anything is.
+        self.assertEqual(self.merges(), [])
+        self.assertEqual(rig.station("merge")["failed"], "two: not fast-forward")
+
+    def test_a_main_that_does_not_stand_open_as_declared_is_refused_before_anything_is_merged(self):
+        cover = FakeGitlab.rule("main*", 0, 0)
+        cases = (
+            ("its own rule with other levels", [FakeGitlab.rule("main", 40, 40)],
+             "one: on its GitLab main does not stand open as the roster declares it — the rule "
+             "`main` is not the one the roster declares for an open main: push by Maintainers, "
+             "merge by Maintainers", "one: main is not as declared"),
+            ("a closing that was cut short", [FakeGitlab.rule("main", 0, 40), cover],
+             "both the rule `main` and the press's `main*` are there, so it is open: a closing or "
+             "an opening was cut short; a hand opens it on msa2: " + LIFT, "one: main is between"),
+            ("closed", [cover], "the press's rule `main*` alone: no account pushes or merges; a "
+                                "hand opens it on msa2: " + LIFT, "one: main is closed"),
+            ("a rule of another hand's that covers it", [FakeGitlab.rule("main", 0, 40),
+                                                         FakeGitlab.rule("*", 40, 40)],
+             "a rule the press did not make covers main: `*`", "one: main is not as declared"),
+            ("no rule at all", [], "no rule protects main", "one: main is not as declared"),
+            ("a rule that names a person", [dict(FakeGitlab.rule("main", 0, 40), merge_access_levels=[
+                {"access_level": 40, "user_id": 7, "group_id": None, "deploy_key_id": None}])],
+             "push by no one, merge by someone by name", "one: main is not as declared"),
+            ("a rule that allows a force push", [FakeGitlab.rule("main", 0, 40, allow_force_push=True)],
+             "push by no one, merge by Maintainers, force push allowed", "one: main is not as declared"),
+        )
+        for label, rules, words, line in cases:
+            with self.subTest(label):
+                self.setUp()
+                rig = self.rig
+                rig.prepared()
+                rig.gitlab.rules["group/one"] = rules
+                before = rig.gitlab.stands("group/one")
+                p = rig.merge()
+                self.not_merged(p, words, declared=False)
+                # Nothing merged, and no rule touched: the press changes nothing it did not make.
+                self.assertEqual((self.merges(), rig.gitlab.stands("group/one")), ([], before))
+                self.assertEqual([call for call in rig.gitlab.sent if "protected_branches" in call[2]], [])
+                self.assertEqual(rig.station("merge")["failed"], line)
+
+    def test_a_merge_request_its_gitlab_would_not_merge_is_refused_by_gitlabs_own_word(self):
+        rig = self.rig
+        rig.prepared()
+        rig.gitlab.status["group/two"] = ["discussions_not_resolved"]
+        p = rig.merge()
+        self.not_merged(p, "two: its GitLab would not merge !1 — it calls it `discussions_not_resolved`")
+        self.assertEqual(self.merges(), [])
+
+    def test_a_gitlab_that_is_still_checking_is_asked_again(self):
+        rig = self.rig
+        rig.prepared()
+        # Before the merge GitLab has not made up its mind about `one`'s merge request, three
+        # reads long; and `two`'s merge it answers 405 while it calls it `checking`.
+        self.when("GET", "group/one", r"^$", 1, lambda: rig.gitlab.status.update(
+            {"group/one": ["checking", "unchecked", "preparing", "mergeable"]}))
+        first = {"sent": False}
+
+        def hook(method, project, rest, _body):
+            if (method, project) == ("PUT", "group/two") and rest.endswith("/merge") and not first["sent"]:
+                first["sent"] = True
+                rig.gitlab.status["group/two"] = ["checking", "mergeable"]
+                return 405, {"message": "405 Method Not Allowed"}
+        rig.gitlab.hooks.append(hook)
+        self.merged(rig.merge())
+        self.assertEqual([project for project, _body in self.merges()],
+                         ["group/one", "group/two", "group/two"])
+
+    def test_a_gitlab_that_stays_silent_before_the_first_merge_leaves_the_repos_as_they_were(self):
+        rig = self.rig
+        rig.prepared()
+        away = {"left": 2}
+
+        def blink(method, project, rest, _body):
+            if (method, project, rest) == ("GET", "group/one", "") and away["left"] > 0:
+                away["left"] -= 1
+                return 503, ""
+        rig.gitlab.hooks.append(blink)
+        # A blink is waited out, said once…
+        p = rig.merge()
+        self.merged(p)
+        self.assertEqual(p.stdout.count("one: its project: unread — HTTP 503"), 1)
+
+        self.setUp()
+        rig = self.rig
+        rig.prepared()
+        rig.gitlab.hooks.append(lambda m, project, rest, b:
+                                (503, "") if (m, project, rest) == ("GET", "group/one", "") else None)
+        # …and one that outlasts the merge's wait ends the run by name, with nothing merged.
+        p = rig.merge(merge=dict(part1.MERGE, away_s=1))
+        rec = self.not_merged(p, "one: its project was not read — unanswered for")
+        self.assertEqual((self.merges(), rig.station("merge")["failed"], rec["entry"]), ([], "unread", None))
+
+    def test_a_main_that_moves_before_the_merge_sends_the_run_back_to_take(self):
+        rig = self.rig
+        was = rig.prepared()
+        landed = []
+        # `one`'s main moves once every gate is green, as the merge reads how `two` merges.
+        self.when("GET", "group/two", r"^$", 1,
+                  lambda: landed.append(rig.land("one", {"docs/notes.md": "a note\n"})))
+        p = rig.merge()
+        rec = self.merged(p, rounds=2)
+        (turn,) = rec["turned"]
+        self.assertEqual({k: turn[k] for k in ("round", "repo", "from", "to", "where")},
+                         {"round": 1, "repo": "one", "from": was["repos"]["one"]["base"],
+                          "to": landed[0], "where": "before the merge"})
+        # No merge request was taken out of its draft in the round that turned back — each
+        # `main` is read before any is — and nothing was merged in it: the commit that
+        # landed is the one made again.
+        self.assertEqual([body["title"] for method, _p, _r, body in rig.gitlab.sent
+                          if method == "PUT" and "title" in (body or {})],
+                         [rec["repos"][name]["request"]["title"] for name in ("one", "two")])
+        self.assertEqual(rig.in_mirror("one", "rev-parse", rec["repos"]["one"]["commit"] + "^"), landed[0])
+        self.assertEqual([project for project, _b in self.merges()], ["group/one", "group/two"])
+        self.assertIn("one: main moved before the merge — it stands at %s" % landed[0][:12], p.stdout)
+        self.assertEqual(rec["detail"], "the update of run %s: 2 moves — merged in 2 repos, made "
+                                        "again on today's main in one, main having moved under "
+                                        "the run once, and main closed; the boxes' stage is not "
+                                        "read" % was["id"])
+
+    def test_a_run_that_goes_back_to_its_gates_leaves_no_merge_request_out_of_its_draft(self):
+        rig = self.rig
+        rig.prepared()
+        titles = []
+
+        def land():
+            rig.land("one", {"docs/notes.md": "a note\n"})
+        # `one`'s main moves right after both merge requests were taken out of their drafts.
+        self.when("PUT", "group/two", r"^/merge_requests/1$", 1, land)
+        rig.gitlab.hooks.append(lambda m, project, rest, body: titles.append((project, body["title"]))
+                                if m == "PUT" and "title" in (body or {}) else None)
+        p = rig.merge()
+        rec = self.merged(p, rounds=2)
+        self.assertEqual(rec["turned"][0]["where"], "before the merge")
+        subject = {name: rec["repos"][name]["request"]["title"] for name in ("one", "two")}
+        # Out of their drafts; drafts again for the round that waits on a gate once more; and
+        # out again right before the merge that went through.
+        self.assertEqual(titles, [("group/one", subject["one"]), ("group/two", subject["two"]),
+                                  ("group/one", DRAFT + subject["one"]),
+                                  ("group/two", DRAFT + subject["two"]),
+                                  ("group/one", subject["one"]), ("group/two", subject["two"])])
+        self.assertEqual(rig.stands()["main"], "closed")
+
+    def test_a_main_that_moves_once_gitlab_has_called_its_merge_request_mergeable_is_still_found(self):
+        rig = self.rig
+        rig.prepared()
+        reads = {"two": 0}
+
+        def hook(method, project, rest, _body):
+            # `one`'s main moves after GitLab has called its merge request mergeable, while
+            # `two`'s is asked about: no word of GitLab's is asked again for `one`.
+            if (method, project, rest) == ("GET", "group/two", "/merge_requests/1") and rig.record2()[
+                    "repos"]["two"]["ready"]:
+                reads["two"] += 1
+                if reads["two"] == 1:
+                    rig.land("one", {"docs/notes.md": "a note\n"})
+        rig.gitlab.hooks.append(hook)
+        p = rig.merge()
+        rec = self.merged(p, rounds=2)
+        # Found by the read of each `main` that comes last before the entry is closed: the
+        # run went back with `main` never closed there and no merge sent in that round.
+        self.assertEqual((rec["turned"][0]["where"], rec["turned"][0]["repo"]), ("before the merge", "one"))
+        self.assertEqual([project for project, _b in self.merges()], ["group/one", "group/two"])
+        self.assertNotIn("not merged", p.stdout)
+
+    def test_a_first_merge_refused_because_its_main_moved_is_the_way_back_to_take(self):
+        rig = self.rig
+        was = rig.prepared()
+        landed, seen = [], []
+
+        def hook(method, project, rest, _body):
+            if (method, project) == ("PUT", "group/one") and rest.endswith("/merge") and not landed:
+                # A landing in the very second of the merge: GitLab refuses a branch that
+                # fell behind, and says so only in the merge request's own word.
+                landed.append(rig.land("one", {"docs/notes.md": "a note\n"}))
+            if (method, project, rest) == ("GET", "group/one", "/merge_requests/1") and landed:
+                seen.append(rig.stands().get("main"))
+        rig.gitlab.hooks.append(hook)
+        p = rig.merge()
+        rec = self.merged(p, rounds=2)
+        self.assertEqual(rec["turned"][0]["where"], "at the merge")
+        # The entry was closed for the merge that was refused, and opened again for the round
+        # that followed: nothing was merged, so nothing was left closed.
+        self.assertEqual(seen[0], "closed")
+        self.assertIn("one: not merged — its GitLab refused the merge — 405: 405 Method Not Allowed; "
+                      "it calls the merge request `need_rebase`", p.stdout)
+        self.assertEqual(rig.in_mirror("one", "rev-parse", rec["repos"]["one"]["commit"] + "^"), landed[0])
+        self.assertNotEqual(rec["repos"]["one"]["commit"], was["repos"]["one"]["commit"])
+
+    def test_a_first_merge_refused_with_every_main_standing_ends_with_nothing_merged(self):
+        rig = self.rig
+        rig.prepared()
+        rig.gitlab.hooks.append(lambda m, project, rest, b: (405, {"message": "405 Method Not Allowed"})
+                                if (m, project) == ("PUT", "group/one") and rest.endswith("/merge") else None)
+        p = rig.merge()
+        rec = self.not_merged(p, "one: its GitLab refused the merge — 405: 405 Method Not Allowed; it "
+                                 "calls the merge request `mergeable` — nothing was merged in any repo")
+        # `main` was closed in the entry for that merge, and is open there again.
+        self.assertEqual((rec["entry"], rec["repos"]["one"]["merged"], rec["repos"]["two"]["merged"]),
+                         ("opened again", "refused", "pending"))
+        self.assertEqual((rig.entry()["stands"]["main"], rig.station("merge")["failed"]),
+                         ("open", "refused: one"))
+        self.assertEqual(len(self.merges()), 1)
+
+    def test_a_merge_refused_after_the_first_is_a_hold_by_name_and_the_lift_takes_it_away(self):
+        rig = self.rig
+        rig.seed()
+        rig.prepared()
+        rig.gitlab.hooks.append(lambda m, project, rest, b: (405, {"message": "405 Method Not Allowed"})
+                                if (m, project) == ("PUT", "group/two") and rest.endswith("/merge") else None)
+        p = rig.merge()
+        rec = self.held(p, "two: its GitLab refused the merge — 405: 405 Method Not Allowed; it calls "
+                           "the merge request `mergeable` — merged: one; not merged: two")
+        one, two = rec["repos"]["one"], rec["repos"]["two"]
+        # What merged stays merged, closed on its GitLab; what did not is as it was — its
+        # `main` open as declared, its merge request closed and its branch gone.
+        self.assertEqual((one["merged"], one["door"], rig.home_tip("one")), ("merged", "closed", one["commit"]))
+        self.assertEqual(rig.gitlab.stands("group/one"), [CLOSED_RULE])
+        self.assertEqual((two["merged"], two["tidied"], rig.home_tip("two")), ("refused", True, rig.tips["two"]))
+        self.open_as_declared("two")
+        self.assertEqual((rig.gitlab.open("group/two"), rig.heads("two")), ([], ["main"]))
+        self.assertEqual((rec["merged"], rec["closed"], rig.station("merge")["failed"]),
+                         (False, False, "refused: two"))
+        # No other run starts while the press is held, and the refusal names the lift.
+        runs = rig.runs2()
+        self.turned_away(rig.merge(), "the press is held at the merge — two: its GitLab refused the merge",
+                         "lifted by hand on msa2: " + LIFT)
+        self.assertEqual(rig.runs2(), runs)
+        # The lift opens `main` again and takes the hold away. It undoes no merge.
+        p = rig.lift()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.open_as_declared()
+        stands = rig.stands()
+        self.assertEqual((stands["main"], stands["hold"], stands["live"]["by"], rig.home_tip("one")),
+                         ("open", None, "the old press", one["commit"]))
+        self.assertIsNone(rig.entry()["stands"]["hold"])
+
+    def test_a_landing_that_got_in_beside_a_merge_is_a_hold(self):
+        rig = self.rig
+        rig.prepared()
+        landed = []
+
+        def hook(method, project, rest, body):
+            if (method, project) == ("PUT", "group/one") and rest.endswith("/merge"):
+                said = rig.gitlab.merge(project, rig.gitlab.requests[project][0], body)
+                landed.append(rig.land("one", {"docs/notes.md": "a note\n"}))
+                return said
+        rig.gitlab.hooks.append(hook)
+        p = rig.merge()
+        rec = self.held(p, "one: !1 is merged and its main is closed, and its main stands at %s where "
+                           "the commit this run merged is %s — a landing got in beside the merge"
+                           % (landed[0][:12], rec_commit(rig, "one")[:12]))
+        # Its `main` was closed on its GitLab all the same, before its tip was read.
+        self.assertEqual((rig.gitlab.stands("group/one"), rec["repos"]["one"]["tip"]),
+                         ([CLOSED_RULE], landed[0]))
+        self.assertEqual((rec["repos"]["two"]["merged"], rig.station("merge")["failed"]),
+                         ("pending", "another tip: one"))
+
+    def test_a_main_that_would_not_close_after_its_merge_is_a_hold(self):
+        rig = self.rig
+        rig.prepared()
+        rig.gitlab.hooks.append(lambda m, project, rest, b: (403, {"message": "403 Forbidden"})
+                                if (m, project, rest) == ("POST", "group/one", "/protected_branches") else None)
+        p = rig.merge()
+        rec = self.held(p, "one: !1 is merged, and its main was not closed on its GitLab — its GitLab "
+                           "refused — 403: 403 Forbidden — merged: one; not merged: two")
+        self.assertEqual((rec["repos"]["one"]["merged"], rec["repos"]["one"]["door"],
+                          rig.station("merge")["failed"]), ("merged", "open", "not closed: one"))
+        self.open_as_declared()
+        self.assertEqual(len(self.merges()), 1)
+
+    def test_a_covering_rule_that_does_not_cover_is_never_left_as_an_unprotected_main(self):
+        rig = self.rig
+        rig.prepared()
+        # A GitLab on which the covering rule would not cover `main` — never seen, on either
+        # GitLab: with its own rule gone the branch would be open to every Developer.
+        rig.gitlab.hooks.append(
+            lambda m, project, rest, b: (200, {"name": "main", "protected": False})
+            if (m, project, rest) == ("GET", "group/one", "/repository/branches/main") else None)
+        p = rig.merge()
+        self.held(p, "one: !1 is merged, and its main was not closed on its GitLab — the press's "
+                     "rule `main*` is there and its GitLab does not call main protected: a rule of "
+                     "its own was put on it, closed")
+        # A rule of its own, closed, is on it at once: no account pushes or merges.
+        self.assertEqual(rig.gitlab.stands("group/one"),
+                         [{"name": "main", "push": [0], "merge": [0]}, CLOSED_RULE])
+        self.assertEqual(len(self.merges()), 1)
+
+    def test_a_merge_whose_answer_was_lost_is_read_before_anything_is_sent_again(self):
+        rig = self.rig
+        rig.prepared()
+        lost = []
+
+        def hook(method, project, rest, body):
+            if (method, project) == ("PUT", "group/one") and rest.endswith("/merge") and not lost:
+                lost.append(rig.gitlab.merge(project, rig.gitlab.requests[project][0], body))
+                return 502, "<html>the door in front of it</html>"
+        rig.gitlab.hooks.append(hook)
+        p = rig.merge()
+        self.merged(p)
+        # The merge had landed. It was read, and not sent a second time.
+        self.assertEqual((lost[0][0], [project for project, _b in self.merges()]),
+                         (200, ["group/one", "group/two"]))
+        self.assertIn("one: its GitLab did not answer the merge — HTTP 502", p.stdout)
+
+    def test_a_gitlab_that_goes_silent_under_a_merge_is_a_hold_and_what_it_was_sent_is_left_alone(self):
+        rig = self.rig
+        rig.prepared()
+        silent = []
+
+        def hook(method, project, rest, _body):
+            if (method, project) == ("PUT", "group/one") and rest.endswith("/merge"):
+                silent.append(True)
+            if silent and project == "group/one":
+                return 504, ""
+        rig.gitlab.hooks.append(hook)
+        p = rig.merge(merge=dict(part1.MERGE, away_s=1))
+        rec = self.held(p, "whether one merged is unread, and a hand reads it — merged: none; sent, "
+                           "and unread: one; not merged: two")
+        one, two = rec["repos"]["one"], rec["repos"]["two"]
+        # Whether it merged is unread: its merge request is not closed under its own merge.
+        self.assertEqual((one["merged"], one["tidied"], one["tidied_reason"]),
+                         ("asked", False, "its merge was sent and how it ended is unread: nothing "
+                                          "of it was closed"))
+        self.assertEqual([call for call in rig.gitlab.sent if call[1] == "group/one"
+                          and (call[3] or {}).get("state_event") == "close"], [])
+        self.assertEqual((two["merged"], two["tidied"], rig.gitlab.open("group/two")), ("pending", True, []))
+        self.assertEqual(rig.station("merge")["failed"], "unread: one")
+
+    def test_a_run_stopped_under_its_merge_leaves_a_hold_and_says_what_it_had_merged(self):
+        rig = self.rig
+        rig.prepared()
+        hang, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+
+        def hook(method, project, rest, _body):
+            if (method, project) == ("PUT", "group/two") and rest.endswith("/merge"):
+                hang.set()
+                release.wait(30)
+                return 503, ""
+        rig.gitlab.hooks.append(hook)
+        rig.gitlab.lock = contextlib.nullcontext()  # the call that hangs must not hold the others
+        p = rig.spawn_stage(roster=rig.merging())
+        self.addCleanup(p.kill)
+        self.assertTrue(hang.wait(60), "the run did not reach its second merge")
+        p.send_signal(signal.SIGTERM)
+        out, _ = p.communicate(timeout=60)
+        release.set()
+        self.assertEqual(p.returncode, 1, out)
+        rec = rig.record2()
+        self.assertEqual((rec["outcome"], rec["entry"], rec["repos"]["one"]["merged"],
+                          rec["repos"]["two"]["merged"]), ("stopped", "closed", "merged", "asked"))
+        self.assertEqual(rec["why"], ["stopped by SIGTERM",
+                                      "it had closed main for its merge — merged: one; sent, and "
+                                      "unread: two; not merged: none: main stays closed, and a hand "
+                                      "lifts it on msa2: " + LIFT])
+        stands = rig.stands()
+        self.assertEqual((stands["main"], stands["hold"]["box"], stands["hold"]["lift"],
+                          stands["hold"]["run"]["outcome"]), ("closed", "the merge", LIFT, "stopped"))
+        self.assertEqual(rig.gitlab.stands("group/one"), [CLOSED_RULE])
+        self.assertEqual(rig.station("merge")["failed"], "stopped")
+
+    def test_a_crash_under_the_merge_leaves_a_hold_too(self):
+        rig = self.rig
+        rig.prepared()
+        stage = load_stage()
+
+        def boom(*_args):
+            raise RuntimeError("a thing nobody named")
+        stage.set_door = boom
+        old = dict(os.environ)
+        os.environ.clear()
+        os.environ.update(rig.env)
+        said = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(said), contextlib.redirect_stderr(io.StringIO()):
+                code = stage.main(["--roster", rig.merging(), "--update", "newest"])
+        finally:
+            os.environ.clear()
+            os.environ.update(old)
+        self.assertEqual(code, 1, said.getvalue())
+        rec = rig.record2()
+        self.assertEqual((rec["outcome"], rec["why"][0], rec["repos"]["one"]["merged"], rec["merged"],
+                          rec["closed"]), ("crashed", "RuntimeError: a thing nobody named", "merged",
+                                           False, False))
+        stands = rig.stands()
+        self.assertEqual((stands["main"], stands["hold"]["box"], stands["hold"]["run"]["outcome"]),
+                         ("closed", "the merge", "crashed"))
+        self.assertIn("merged: one; not merged: two", stands["hold"]["why"])
+
+    def test_how_a_branch_stands_is_read_off_its_rules_and_off_nothing_else(self):
+        rule, levels = FakeGitlab.rule, {"push": 0, "merge": 40}
+        own, cover = rule("main", 0, 40), rule("main*", 0, 0)
+        for label, rules, want in (
+                ("its own rule, as declared", [own], "open"),
+                ("the covering rule alone", [cover], "closed"),
+                ("both", [own, cover], "between"),
+                ("a rule for another branch beside its own", [own, rule("deploy", 0, 0)], "open"),
+                ("a rule for other branches beside the covering one", [cover, rule("release/*", 40, 40)], "closed"),
+                ("no rule", [], "other"),
+                ("a rule for another branch alone", [rule("deploy", 0, 0)], "other"),
+                ("its own rule at other levels", [rule("main", 40, 40)], "other"),
+                ("its own rule with two levels", [dict(own, merge_access_levels=own["merge_access_levels"] * 2)], "other"),
+                ("a covering rule that lets someone in", [rule("main*", 0, 40)], "other"),
+                ("a covering rule that lets a push in", [rule("main*", 40, 0)], "other"),
+                ("a wider rule beside its own", [own, rule("ma*", 0, 0)], "other"),
+                ("a rule for every branch beside the covering one", [cover, rule("*", 0, 0)], "other"),
+                ("its own rule twice", [own, own], "other"),
+                ("an entry that names a key", [dict(own, push_access_levels=[
+                    {"access_level": 0, "user_id": None, "group_id": None, "deploy_key_id": 3}])], "other")):
+            with self.subTest(label):
+                self.assertEqual(gitlab.door(rules, "main", levels)[0], want)
+        # GitLab's `*` is any run of characters, none included; everything else is itself.
+        for pattern, name, want in (("main*", "main", True), ("main*", "main-2", True),
+                                    ("main*", "domain", False), ("*", "main", True),
+                                    ("m*n", "main", True), ("main", "main", True),
+                                    ("main", "main2", False), ("ma.n", "main", False),
+                                    ("release/*", "main", False), ("*-stable", "main", False)):
+            with self.subTest(pattern=pattern, name=name):
+                self.assertEqual(gitlab.covers(pattern, name), want)
+        self.assertEqual(gitlab.cover_of("main"), "main*")
+
     def refused(self, p, word):
         """A refusal: clean, in the part's own words, and no run was started."""
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -1593,12 +2515,15 @@ class Suite(unittest.TestCase):
         for args in ([], ["--roster", rig.roster()], ["--update", "newest", "--roster", rig.roster()],
                      ["--roster", rig.roster(), "--update", "newest", "--more"],
                      ["--roster", os.path.join(self.tmp, "no-roster.json"), "--update", "newest"],
-                     ["--roster", rig.roster(keep_days=None), "--update", "newest"]):
+                     ["--roster", rig.roster(keep_days=None), "--update", "newest"],
+                     ["--roster", rig.roster(), "--lift", "--more"],
+                     ["--lift", "--roster", rig.roster()],
+                     ["--roster", rig.roster(through="stage"), "--lift"]):
             with self.subTest(args=args[:1] + args[2:3]):
                 p = rig.stage(args=args)
                 self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
                 self.assertIn("[press-stage] refused: ", p.stderr)
-                self.assertIn("usage: press-stage --roster FILE --update RUN|newest", p.stderr)
+                self.assertIn("usage: press-stage --roster FILE (--update RUN|newest | --lift)", p.stderr)
         self.assertFalse(os.path.exists(rig.state))
 
     # -- one part at a time, and one build -----------------------------------------------------

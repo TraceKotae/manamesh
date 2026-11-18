@@ -39,6 +39,10 @@ UTC = datetime.timezone.utc
 # Part 2's wait for its gates, as a roster has it: short, so that a suite whose stand-in is
 # scripted wrong waits seconds and not the real bound (test_stage.py reads it).
 GATES = {"branch": "press/update", "poll_s": 0, "quiet_s": 8, "ceiling_s": 20, "rounds": 3}
+# Part 2's merge, and what each of the rig's repos declares for an open `main`: `one` takes
+# pushes from no one, as the estate's own repo does, and `two` from Maintainers.
+MERGE = {"away_s": 4, "lift": "manamesh-press lift"}
+OPEN = {"one": {"push": 0, "merge": 40}, "two": {"push": 40, "merge": 40}}
 
 FAKE_NIX = r'''#!%s
 import base64, hashlib, json, os, re, sys, time
@@ -571,7 +575,7 @@ class Rig:
 
     def default(self):
         return {
-            "schema": "press-roster/v6", "state_dir": self.state, "keep_days": 7, "cores": 16,
+            "schema": "press-roster/v7", "state_dir": self.state, "keep_days": 7, "cores": 16,
             "fetch_retries": 1, "fetch_wait_s": 0, "upstream": dict(UPSTREAM),
             "build_lock": self.build_lock, "build_wait_s": 20,
             "marker": MARKER, "committer": {"name": "the press", "email": "press@example.org"},
@@ -583,11 +587,15 @@ class Rig:
             # Part 2's, which this program is handed and reads none of: how long it waits
             # for its gates, and each repo's GitLab with the token that merges there.
             "gates": dict(GATES),
+            # …how far it walks — to its gates, as msa2's own roster has it — and its merge.
+            "through": "gates",
+            "merge": dict(MERGE),
             "repos": {name: {"url": self.url(name), "branch": "main",
                              "token_user_file": os.path.join(self.tmp, "user"),
                              "token_file": os.path.join(self.tmp, "token"),
                              "api": "http://127.0.0.1:9/api/v4", "project": "group/" + name,
-                             "merge_token_file": os.path.join(self.tmp, "token")}
+                             "merge_token_file": os.path.join(self.tmp, "token"),
+                             "open": dict(OPEN[name])}
                       for name in ("one", "two")},
             "boxes": [{"name": box, "repo": repo, "own_store": True,
                        "attr": "nixosConfigurations.%s.config.system.build.toplevel" % box}
@@ -2596,6 +2604,30 @@ class Suite(unittest.TestCase):
                 for name, repo in rig.default()["repos"].items()}))),
             ("a project an address would read as more", dict(roster=rig.roster(repos={
                 name: dict(repo, project="group/%s?x=1" % name)
+                for name, repo in rig.default()["repos"].items()}))),
+            ("no word on how far part 2 walks", dict(roster=rig.roster(through=None))),
+            ("a walk to a station that is not built", dict(roster=rig.roster(through="stage"))),
+            ("a walk that stops before the gates", dict(roster=rig.roster(through="take"))),
+            ("no settings for the merge", dict(roster=rig.roster(merge=None))),
+            ("a merge with a key too many", dict(roster=rig.roster(merge=dict(MERGE, retries=3)))),
+            ("a wait at the merge that is not a number",
+             dict(roster=rig.roster(merge=dict(MERGE, away_s="15m")))),
+            ("a lift of two lines", dict(roster=rig.roster(merge=dict(MERGE, lift="a\nb")))),
+            ("a lift that is no line", dict(roster=rig.roster(merge=dict(MERGE, lift="")))),
+            ("a repo that does not say how its main stands open", dict(roster=rig.roster(repos={
+                name: {k: v for k, v in repo.items() if k != "open"}
+                for name, repo in rig.default()["repos"].items()}))),
+            ("an open main nobody may merge into", dict(roster=rig.roster(repos={
+                name: dict(repo, open={"push": 0, "merge": 0})
+                for name, repo in rig.default()["repos"].items()}))),
+            ("an open main at a level GitLab does not have", dict(roster=rig.roster(repos={
+                name: dict(repo, open={"push": 20, "merge": 40})
+                for name, repo in rig.default()["repos"].items()}))),
+            ("an open main with a key too many", dict(roster=rig.roster(repos={
+                name: dict(repo, open={"push": 40, "merge": 40, "force": True})
+                for name, repo in rig.default()["repos"].items()}))),
+            ("an open main whose level is a word", dict(roster=rig.roster(repos={
+                name: dict(repo, open={"push": "maintainer", "merge": 40})
                 for name, repo in rig.default()["repos"].items()}))),
         ]
         for label, how in cases:

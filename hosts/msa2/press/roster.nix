@@ -55,6 +55,18 @@
     rounds = 3;
   };
 
+  # HOW FAR PART 2 WALKS ON THIS BOX — the one line that keeps a start by hand from merging
+  # (Daniel, 2026-11-18; press/stage.py, HOW FAR A RUN WALKS). The station a run stops after:
+  # `gates`, or `merge`. Part 2's merge is proven on the two drill projects, one on each
+  # GitLab, and not on the repos below: from the merge on every box stages, and the station
+  # that reads that is not built ([[press-reads-every-box]]). So a run started here —
+  # `systemctl start manamesh-press-stage@newest` — opens its four merge requests, reads
+  # their gates and stops, with nothing merged. A drill's roster says `merge`
+  # (press/README.md, «Firing its sad paths»). The part's first real run moves this line
+  # ([[press-stage]]); the program refuses a word that is no station it is built to stop
+  # after, where msa2's system is built.
+  through = "gates";
+
   # AN INPUT THAT IS READ FROM TWO PLACES IS ONE INPUT — each copy, with its home. estate-lib,
   # the code the repos share, lives on the forge; msa2's GitLab keeps a read-only copy that the
   # forge's push mirror feeds, for the repos that live there (nixci's, and forgebee's: the forge
@@ -87,6 +99,15 @@
   # and which project it is there: the module reads both off it for part 2, which asks that
   # GitLab's API. `merge_token` is `update-press` on that project — a project access token,
   # Maintainer, `api` (press/README.md, «The roster», has the four).
+  #
+  # `open` is HOW A REPO'S `main` STANDS WHILE IT IS OPEN, as its GitLab's own rule for the
+  # branch has it: who may push to it and who may merge into it, in GitLab's levels — 0 no
+  # one, 30 Developers, 40 Maintainers. Part 2 closes `main` on each GitLab from its merge
+  # on and a hand's lift opens it (press/gitlab.py, HOW A BRANCH STANDS): the lift puts back
+  # exactly this, and a merge is refused beforehand where a `main` stands any other way. The
+  # four are as each GitLab had them on 2026-11-18, read over the API: the estate's own repo
+  # takes no push at all, the three box repos take a Maintainer's. Changing a line here
+  # changes nothing on a GitLab by itself: the rule there is changed to match, by hand.
   repos = {
     # msa2's own pull pair, `msa2-deploy-pull` on architecture/manamesh (hosts/msa2/configuration.nix).
     # The token that merges is the old press's, which ../update-press.nix keeps declared.
@@ -94,6 +115,7 @@
       url = "https://forge.manamesh.org/architecture/manamesh.git";
       token = "forge_deploy_token";
       merge_token = "forge_update_token";
+      open = { push = 0; merge = 40; };
     };
     # `msa2-nixcache-pull` on manamesh/nixci: the pair the cache builder read this repo with
     # until nixci left its targets on 2026-11-15. ../press.nix declares the secret, under the
@@ -103,6 +125,7 @@
       url = "https://gitlab.manamesh.org/manamesh/nixci.git";
       token = "nixcache_token_nixci";
       merge_token = "gitlab_nixci_update_token";
+      open = { push = 40; merge = 40; };
     };
     # `msa2-press-read` (deploy token 8) on manamesh/forgebee, msa2's GitLab — minted 2026-11-14.
     # `update-press` (project access token 59) there — minted 2026-11-17.
@@ -110,6 +133,7 @@
       url = "https://gitlab.manamesh.org/manamesh/forgebee.git";
       token = "press_token_forgebee";
       merge_token = "press_merge_token_forgebee";
+      open = { push = 40; merge = 40; };
     };
     # `msa2-press-read` (deploy token 18) on architecture/wallbee, the forge — minted 2026-11-14.
     # `update-press` (project access token 41) there — minted 2026-11-17.
@@ -117,11 +141,15 @@
       url = "https://forge.manamesh.org/architecture/wallbee.git";
       token = "press_token_wallbee";
       merge_token = "press_merge_token_wallbee";
+      open = { push = 40; merge = 40; };
     };
   };
 
   # The boxes, in the press's order (ADR-0102, decision 5): nas, kopia, msa2, then nixci, wallbee,
   # and the forge's box last. Part 1 builds them in this order and part 3 reboots them in it.
+  # Part 2 merges the repos in it too — each repo at its first box, so the estate's own
+  # first (Daniel, 2026-11-18: its `main` moves most, and a merge its GitLab refuses there is
+  # refused while nothing is merged anywhere).
   # `attr` defaults to nixosConfigurations.<name>.config.system.build.toplevel.
   boxes = [
     { name = "nas"; repo = "manamesh"; }

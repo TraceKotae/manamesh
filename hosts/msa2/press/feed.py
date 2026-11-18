@@ -61,6 +61,11 @@ write once they are built, and each key that is missing is the quiet answer:
              run that stopped, in the shape of the entry's own `run`, which the band draws
              for as long as the hold stands
 A file that is not there is all four quiet. One that cannot be read is said in `unread`.
+Its writers hold the press's one lock, so no two write at once: part 2's merge, which
+closes `main` there before it merges and leaves a hold when it stops half-way, and the lift
+by hand, which opens `main` and takes the hold away (stage.py). Each writes through
+`write_stands`: the keys it names change and the others stay — `live`, which the module
+seeds, among them — and a file that could not be read is never written over.
 
 WHO WRITES IT. A run of part 1, when it starts, at every station and when it ends; and the
 reporter of part 1's row at every pass — after every ending of the run's unit, however it ended, and every thirty
@@ -424,6 +429,35 @@ def read_stands(path):
     for key in ("staged", "live", "hold"):
         if stands.get(key) is not None and not isinstance(stands[key], dict):
             raise Unread("where the press stands names no `%s` that its readers can read" % key)
+    return stands
+
+
+STANDS_KEYS = ("staged", "live", "main", "hold")
+
+
+def write_stands(state, **changes):
+    """Where the press stands, with these keys changed, renamed into place: `staged`, `live`,
+    `main`, `hold` — and no other, which is a ValueError and nothing written. Every key the
+    caller does not name stays as it is. Raises Unread when the file that is there could not
+    be read: what could not be read is never written over. The caller holds the press's one
+    lock (WHERE THE PRESS STANDS, above). Returns what the file now holds."""
+    unknown = sorted(set(changes) - set(STANDS_KEYS))
+    if unknown:
+        raise ValueError("where the press stands has no key %s: its keys are %s"
+                         % (", ".join(unknown), ", ".join(STANDS_KEYS)))
+    path = stands_path(state)
+    stands = dict(read_stands(path), schema=STANDS_SCHEMA)
+    stands.update(changes)
+    if stands.get("main", "open") not in ("open", "closed"):
+        raise ValueError("main is %r, and it is open or closed" % (stands.get("main"),))
+    for key in ("staged", "live", "hold"):
+        if stands.get(key) is not None and not isinstance(stands[key], dict):
+            raise ValueError("`%s` is neither null nor an object" % key)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(stands, f, indent=1, sort_keys=True)
+        f.write("\n")
+    os.replace(tmp, path)
     return stands
 
 

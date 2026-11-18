@@ -799,5 +799,41 @@ class Suite(unittest.TestCase):
                 self.assertEqual(os.listdir(self.state), [], label)
 
 
+    def test_where_the_press_stands_is_written_key_by_key_and_never_over_what_was_not_read(self):
+        state = self.state
+        path = feed.stands_path(state)
+        # A file that is not there is all quiet; a write names its keys and makes the rest.
+        self.assertEqual(feed.write_stands(state, main="closed"),
+                         {"schema": "press-stands/v1", "main": "closed"})
+        with open(path, "w") as f:
+            json.dump({"schema": "press-stands/v1", "main": "closed",
+                       "live": {"at": "2026-11-09T00:27:50Z", "run": None, "by": "the old press"}}, f)
+        hold = {"box": "the merge", "at": "2026-11-18T20:00:00Z", "why": "a drill",
+                "lift": "manamesh-press lift", "run": None}
+        # The keys a writer names change; the others stay — `live`, which the module seeds.
+        self.assertEqual(feed.write_stands(state, hold=hold)["live"]["by"], "the old press")
+        self.assertEqual(feed.read_stands(path),
+                         {"schema": "press-stands/v1", "main": "closed", "hold": hold,
+                          "live": {"at": "2026-11-09T00:27:50Z", "run": None, "by": "the old press"}})
+        self.assertEqual(feed.write_stands(state, main="open", hold=None)["hold"], None)
+        self.assertEqual(feed.read_stands(path)["main"], "open")
+        self.assertFalse(os.path.exists(path + ".tmp"))
+        before = open(path).read()
+        # What it has no key for, and what is no value of a key, is refused with nothing written.
+        for change in ({"mian": "closed"}, {"main": "ajar"}, {"hold": "kopia"}, {"staged": ["x"]}):
+            with self.subTest(change=change):
+                with self.assertRaises(ValueError):
+                    feed.write_stands(state, **change)
+                self.assertEqual(open(path).read(), before)
+        # And a file that could not be read is never written over: what it held is not known.
+        for text in ("{ not json", json.dumps({"schema": "something-else/v1", "main": "closed"}),
+                     json.dumps({"schema": "press-stands/v1", "main": "ajar"})):
+            with self.subTest(text=text[:20]):
+                with open(path, "w") as f:
+                    f.write(text)
+                with self.assertRaises(feed.Unread):
+                    feed.write_stands(state, main="open")
+                self.assertEqual(open(path).read(), text)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

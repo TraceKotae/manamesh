@@ -220,7 +220,7 @@ import walk  # noqa: E402 — each part's stations, and the one way a walk moves
 
 SCHEMA = "press-prepared/v7"
 STATUS_SCHEMA = feed.STATUS_SCHEMA
-ROSTER_SCHEMA = "press-roster/v6"
+ROSTER_SCHEMA = "press-roster/v7"
 # What this program hands the pins' program, and what it takes back (pins.py, beside this
 # file, is the home of both).
 PINS_PLAN_SCHEMA = "press-pins-plan/v2"
@@ -260,12 +260,27 @@ UTC = datetime.timezone.utc
 
 ROSTER_KEYS = {"schema", "state_dir", "keep_days", "cores", "fetch_retries", "fetch_wait_s",
                "build_lock", "build_wait_s", "marker", "committer", "copies", "copy_wait_s",
-               "copy_poll_s", "pins", "upstream", "gates", "repos", "boxes"}
+               "copy_poll_s", "pins", "upstream", "gates", "through", "merge", "repos", "boxes"}
 # Part 2's wait for the gates (stage.py; this program reads none of it): the branch it pushes
 # in every repo, how often it reads a gate, how long nothing may run or change, how long a
 # run may wait in all, and how often an update is taken before a `main` that keeps moving
 # ends the run.
 GATES_KEYS = {"branch", "poll_s", "quiet_s", "ceiling_s", "rounds"}
+# How far a run of part 2 walks on this roster (stage.py; this program reads none of it): the
+# station it stops after. The stations part 2 is built to stop after, in their order — the
+# roster msa2 renders says `gates` until the part has run whole on the estate's own repos
+# ([[press-stage]]), and a drill's says `merge`.
+THROUGH = ("gates", "merge")
+# Part 2's merge (stage.py): how long, in all, it waits for a GitLab that does not answer
+# between its first call and its last, and the command a hand opens `main` with again — the
+# module's to name, and what a hold says lifts it.
+MERGE_KEYS = {"away_s", "lift"}
+# What the roster declares for a repo's `main` while it is open, as its GitLab's rule has
+# it: who may push, who may merge — GitLab's levels, 0 for no one, 30 for Developers, 40 for
+# Maintainers. The press's own token is a Maintainer, so an open `main` lets one merge.
+OPEN_KEYS = {"push", "merge"}
+OPEN_PUSH = (0, 30, 40)
+OPEN_MERGE = (30, 40)
 COMMITTER_KEYS = {"name", "email"}
 PINS_KEYS = {"command", "same"}
 SAME_KEYS = {"repo", "path", "as"}
@@ -275,9 +290,10 @@ AS_KEYS = {"repo", "path"}
 SUBJECT_MAX = 255
 UPSTREAM_KEYS = {"url", "public_key"}
 # A repo: where it is read (`url`, `branch`, with the read-only pair) and, for part 2, how
-# its GitLab is asked — `api`, `project` — and the file of the token that merges there.
+# its GitLab is asked — `api`, `project` — the file of the token that merges there, and the
+# rule its `main` has there while it is open (`open`).
 REPO_KEYS = {"url", "branch", "token_user_file", "token_file", "api", "project",
-             "merge_token_file"}
+             "merge_token_file", "open"}
 BOX_KEYS = {"name", "repo", "attr", "own_store"}
 
 # What a view's record names of the paths left for the internet; the count is beside it.
@@ -423,6 +439,17 @@ def load_roster(path):
     for key, least in (("poll_s", 0), ("quiet_s", 0), ("ceiling_s", 0), ("rounds", 1)):
         if not _is_int(gates[key], least):
             raise Refusal("gates.%s is not a whole number of at least %d" % (key, least))
+    if roster["through"] not in THROUGH:
+        raise Refusal("through names no station part 2 is built to stop after: %r is not one of %s"
+                      % (roster["through"], ", ".join(THROUGH)))
+    merge = roster["merge"]
+    if not isinstance(merge, dict) or set(merge) != MERGE_KEYS:
+        raise Refusal("merge is not {%s}" % ", ".join(sorted(MERGE_KEYS)))
+    if not _is_int(merge["away_s"], 0):
+        raise Refusal("merge.away_s is not a whole number of at least 0")
+    if not (isinstance(merge["lift"], str) and LINE_RE.match(merge["lift"])
+            and merge["lift"] == merge["lift"].strip()):
+        raise Refusal("merge.lift is not one line a hand can type")
     repos, boxes = roster["repos"], roster["boxes"]
     if not isinstance(repos, dict) or not repos:
         raise Refusal("the roster names no repo")
@@ -443,6 +470,14 @@ def load_roster(path):
             raise Refusal("repo %s: api is no address of a GitLab's API" % name)
         if not (isinstance(repo["project"], str) and PROJECT_RE.match(repo["project"])):
             raise Refusal("repo %s: project is no path of a project on a GitLab" % name)
+        door = repo["open"]
+        if (not isinstance(door, dict) or set(door) != OPEN_KEYS
+                or not _is_int(door["push"], 0) or door["push"] not in OPEN_PUSH
+                or not _is_int(door["merge"], 0) or door["merge"] not in OPEN_MERGE):
+            raise Refusal("repo %s: open is not {push: one of %s, merge: one of %s} — who may push "
+                          "to its main and who may merge into it while it is open, as GitLab's "
+                          "levels" % (name, "/".join(str(n) for n in OPEN_PUSH),
+                                      "/".join(str(n) for n in OPEN_MERGE)))
     if not isinstance(boxes, list) or not boxes:
         raise Refusal("the roster names no box")
     seen = set()

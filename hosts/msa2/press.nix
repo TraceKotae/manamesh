@@ -1,5 +1,5 @@
 # hosts/msa2/press.nix — the rebuilt press (ADR-0102), as far as it is built: part 1, and
-# the first two stations of part 2.
+# the first three stations of part 2 — of which a run on this box walks two.
 # `manamesh-press-prepare.service` reads each repo's `main` with a token that cannot write,
 # decides what an update moves — every flake input once, and every pin by the old press's
 # rules, which `press-pins` (press/pins.py) runs as they are — and writes it into each repo
@@ -28,9 +28,13 @@
 # moved since and builds the six systems once more. Then it pushes each repo's commit to the
 # press's own branch there, opens a merge request in each of the four, waits for their gates
 # and stops — with the tokens that merge, which no other unit reads. Nothing is merged: a run
-# closes its merge requests and deletes its branches as it ends. The wall's menu goes on
-# saying `not built yet` of part 2: `partUnits` below holds part 1 alone until the part is
-# whole ([[press-stage]]).
+# closes its merge requests and deletes its branches as it ends. The program can do more —
+# merge each commit as it is and close `main`, in its own entry and on both GitLabs
+# (ADR-0102's amendment of 2026-11-18) — and does it where its roster says so; this box's
+# says `gates` (press/roster.nix, `through`), until the part has run whole. `manamesh-press
+# lift`, on root's PATH, is the hand's command that opens `main` again and takes a hold
+# away. The wall's menu goes on saying `not built yet` of part 2: `partUnits` below holds
+# part 1 alone until the part is whole ([[press-stage]]).
 #
 # The old press's units are gone since 2026-11-15; update-press.nix keeps its rules' self-test and
 # the credentials parts 2 and 3 will use. What this file takes from it: the rules' own file,
@@ -170,11 +174,30 @@ let
   #     backstop for a hang. A job that runs is bounded by its gate's own `timeout:`; the
   #     slowest gate on record is manamesh's at 88 minutes (pipeline 4238, 2026-10-31).
   # A run waits for msa2's build lock first and for its gates after, and its unit must
-  # outlast both: the assertion below holds the three together, with an hour left for the
-  # builds of the first round.
+  # outlast both and the merge's own wait (`mergeAwayS`, below): the assertion below holds
+  # them together, with `firstBuildsS` left for the builds of the first round.
   gatesPollS = 20;
   gatesQuietS = 30 * 60;
   gatesCeilingS = 3 * 60 * 60;
+
+  # PART 2'S MERGE (press/stage.py, THE MERGE). Fifteen minutes, in all, a run waits at its
+  # merge for a GitLab that does not answer — across every call of the station, the closing
+  # of `main` among them — and then ends by name: with nothing merged while nothing is, with
+  # a hold after its first merge. Sized for what the estate has to expect (Daniel,
+  # 2026-11-18: the home's line drops for a few minutes at night), for a GitLab that
+  # restarts (76 s) and for msa2's own reboot (about six and a half minutes, 2026-08-15).
+  # The old press waited thirty for a GitLab that its own staging had restarted under the
+  # merge; this press stages after the merge. The assertion below holds it into the run's
+  # ceiling with the gates' wait, where the builds of the first round have what is left.
+  mergeAwayS = 15 * 60;
+  # The builds of a run's first round: 29 minutes for all six on 2026-11-16, msa2's own
+  # nineteen of them.
+  firstBuildsS = 45 * 60;
+
+  # THE LIFT, by its name on root's PATH (`manamesh-press`, below): what a hold in the
+  # press's entry says lifts it, and what the wall prints (the design sitting's stills,
+  # 2026-11-15, drew this very line).
+  liftCommand = "manamesh-press lift";
 
   # A repo's GitLab, read off its address: `https://<host>/<group>/<project>.git` is asked
   # at `https://<host>/api/v4` about the project `<group>/<project>`. null for an address of
@@ -187,7 +210,7 @@ let
     };
 
   rosterFile = pkgs.writeText "press-roster.json" (builtins.toJSON {
-    schema = "press-roster/v6";
+    schema = "press-roster/v7";
     state_dir = stateDir;
     # A prepared update is kept seven days (Daniel, 2026-11-14; ADR-0102's amendment).
     keep_days = 7;
@@ -217,15 +240,24 @@ let
       quiet_s = gatesQuietS;
       ceiling_s = gatesCeilingS;
     };
+    # How far a run of part 2 walks on this box — the roster's one line — and its merge: how
+    # long it waits for a GitLab that does not answer, and the command that opens `main`.
+    inherit (roster) through;
+    merge = {
+      away_s = mergeAwayS;
+      lift = liftCommand;
+    };
     repos = lib.mapAttrs
       (_: r: {
         inherit (r) url;
         branch = r.branch or "main";
         token_user_file = secretPath "${r.token}_user";
         token_file = secretPath r.token;
-        # For part 2: the repo's GitLab, and the token that merges there.
+        # For part 2: the repo's GitLab, the token that merges there, and the rule its
+        # `main` has there while it is open.
         inherit (gitlabOf r.url) api project;
         merge_token_file = secretPath r.merge_token;
+        open = { inherit (r.open) push merge; };
       })
       roster.repos;
     boxes = map
@@ -370,6 +402,34 @@ let
         --prefix PATH : ${lib.makeBinPath pinsTools}
     '';
 
+  # THE LIFT, and whatever else a hand says to the press by name: `manamesh-press lift` opens
+  # `main` again on every repo's GitLab and in the press's entry, and takes a hold away
+  # (press/stage.py, THE LIFT). A command and no unit: a hand that lifts reads what it did
+  # where it typed it, and its exit — 0 when `main` is open everywhere. What it says goes
+  # to the journal too, under its own name, so that a lift is on record
+  # (`journalctl -t manamesh-press`). A hold fails part 2's unit, which is what keeps
+  # hosts_msa2 red for as long as it stands: a lift that went through clears that.
+  manamesh-press = pkgs.writeShellApplication {
+    name = "manamesh-press";
+    runtimeInputs = [ press-prepare config.systemd.package pkgs.coreutils ];
+    text = ''
+      if [ "$#" -ne 1 ] || [ "$1" != lift ]; then
+        echo "usage: manamesh-press lift — open main again on every repo of the press, and lift a hold" >&2
+        exit 2
+      fi
+      if [ "$(id -u)" -ne 0 ]; then
+        echo "manamesh-press: the press's state and its tokens are root's — run it as root" >&2
+        exit 2
+      fi
+      rc=0
+      press-stage --roster ${rosterFile} --lift 2>&1 | tee >(systemd-cat -t manamesh-press) || rc=$?
+      if [ "$rc" -eq 0 ]; then
+        systemctl reset-failed 'manamesh-press-stage@*.service' 2>/dev/null || true
+      fi
+      exit "$rc"
+    '';
+  };
+
   # The roster this box renders, loaded by the program's own loader where the system is
   # built (the header says why here). It reads the one file both units are started with and
   # opens nothing the file names: a path of a secret is held to being a path, and no more.
@@ -392,9 +452,12 @@ in
     pushed nowhere, builds every box's system from those commits,
     reads and fetches what each other box would fetch itself and keeps each run under
     /var/lib/manamesh-press — the reporter of its Gatus row, and the press's entry on the hub's
-    feed; and part 2's first two stations, started by hand, which take a prepared update, put
-    its moves onto each repo's main as it stands, build the six systems once more, open a
-    merge request in each of the four repos and read their gates, with nothing merged
+    feed; and part 2 as far as its roster lets a run walk, started by hand: it takes a
+    prepared update, puts its moves onto each repo's main as it stands, builds the six
+    systems once more, opens a merge request in each of the four repos and reads their
+    gates, with nothing merged — the merge and the closing of main are built and stay
+    behind the roster's `through` — and `manamesh-press lift`, the hand's command that
+    opens main again
   '';
 
   # The press's entry on the hub's feed (press/feed.py), by its path: hoststats, which relays
@@ -500,12 +563,13 @@ in
         '';
       }
       {
-        assertion = buildWaitS + gatesCeilingS + 60 * 60 <= runCeilingS;
+        assertion = buildWaitS + gatesCeilingS + mergeAwayS + firstBuildsS <= runCeilingS;
         message = ''
-          hosts/msa2/press.nix: a run of part 2 waits ${toString buildWaitS} s for msa2's build lock and then
-          ${toString gatesCeilingS} s for its gates, and its unit ends it after ${toString runCeilingS} s. The first two and an
-          hour for the builds must fit into the third: a run its unit ends is a failed unit,
-          which pages, where a wait that ran out ends the run by name and pages nobody.
+          hosts/msa2/press.nix: a run of part 2 waits ${toString buildWaitS} s for msa2's build lock, then
+          ${toString gatesCeilingS} s for its gates and ${toString mergeAwayS} s at its merge for a GitLab that does not answer,
+          and its unit ends it after ${toString runCeilingS} s. The three and ${toString firstBuildsS} s for the builds must
+          fit into that: a run its unit ends is a failed unit, which pages — and one it ends
+          under its merge is a hold — where a wait that ran out ends the run by name.
         '';
       }
       {
@@ -579,7 +643,7 @@ in
     # On root's PATH for a drill, which is this program with a doctored roster — and `jq`,
     # which that drill and every read of a record in press/README.md are written with, and
     # which msa2 did not have (read 2026-11-15: `jq: command not found`).
-    environment.systemPackages = [ press-prepare pkgs.jq ];
+    environment.systemPackages = [ press-prepare manamesh-press pkgs.jq ];
 
     # Where the press stands, seeded once (`standsSeed`, above): `C` copies only where no
     # file is. The folder is the unit's StateDirectory and is named here too, so that a box
@@ -618,7 +682,8 @@ in
       };
     };
 
-    # Part 2, as far as it is built: its first two stations (press/stage.py). A template,
+    # Part 2, as far as this box's roster lets a run walk: its first two stations
+    # (press/stage.py; press/roster.nix, `through`). A template,
     # whose instance names the update — the run that prepared it, or `newest` (the header
     # says why a template). No timer and no button start it: `partUnits` above holds part 1
     # alone, so the wall's menu says `not built yet`, and a run is a hand's
@@ -627,7 +692,7 @@ in
     # build on this box, taken by reference: the same caps, the same ceiling and the same one
     # build lock, under which the two parts and the cache builder take turns.
     systemd.services."manamesh-press-stage@" = {
-      description = "The press's part 2, as far as it is built: take the prepared update %i, put its moves onto each repo's main as it stands, build every box's system from it, open a merge request in every repo and read their gates — nothing is merged (ADR-0102)";
+      description = "The press's part 2, as far as its roster lets it walk: take the prepared update %i, put its moves onto each repo's main as it stands, build every box's system from it, open a merge request in every repo and read their gates — nothing is merged while the roster says `${roster.through}` (ADR-0102)";
       # A landing that changes this unit must not end a run that is building (part 1's rule).
       restartIfChanged = false;
       after = [ "network-online.target" ];
@@ -641,7 +706,8 @@ in
         # A run that is stopped tidies the repos behind it before it ends — a pipeline
         # cancelled, a merge request closed and a branch deleted in each of the four, six
         # seconds a call at most (press/stage.py, `LEAVE_TIMEOUT_S`) — after its build has
-        # had ten to end. systemd's ninety would cut the last repo short.
+        # had ten to end. systemd's ninety would cut the last repo short. One stopped under
+        # its merge writes its hold in the same two minutes.
         TimeoutStopSec = "120s";
         inherit (config.systemd.services.manamesh-press-prepare.serviceConfig)
           CPUWeight IOSchedulingClass MemoryHigh MemoryMax ExecStopPost;

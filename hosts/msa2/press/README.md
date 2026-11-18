@@ -12,10 +12,12 @@ build and fetch itself, fetches what msa2 lacked of that, and keeps a record of 
 Gatus row that says when a run left no prepared update, the press's entry on the hub's
 feed, which says where the press stands, whether each part would start and which station a
 run is at, and the wall's menu, which draws that entry and starts a run. And it holds the
-first two stations of part 2: a run, started by hand, that takes a prepared update, puts
+first three stations of part 2: a run, started by hand, that takes a prepared update, puts
 its moves onto each repo's `main` as it stands that hour and builds the six systems once
-more — then pushes each repo's commit, opens a merge request in each of the four repos,
-waits for their gates and stops, with nothing merged.
+more — then pushes each repo's commit, opens a merge request in each of the four repos and
+waits for their gates. There a run on msa2 stops, with nothing merged. The third station,
+which merges each commit as it is and closes `main`, is built and proven on two drill
+projects, and stays behind one line of the roster until the part has run whole.
 
 **No press runs until all three parts are built** (Daniel, 2026-11-10). The old press could
 not land forgebee or wallbee, and since 2026-11-15 it cannot run at all: its units and its
@@ -29,7 +31,7 @@ rules that decide what an update moves, until part 1 takes them into a file of t
 | Part | What it does | State |
 |---|---|---|
 | 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | decides every flake input once and every pin by the old press's rules, and writes both into each repo as one commit per repo on msa2 («What moves: the locks» and «What moves: the pins», below; [[press-one-revision-per-input]], [[press-download-and-build]]), builds every box's system from those commits and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule, by hand and from the first row of the wall's menu, with a Gatus row of its own and the press's entry on the hub's feed ([[press-on-its-timer]]), which carries the run's walk, station by station («The walk», below), drawn by the wall's band and chip ([[press-on-the-wall]]). |
-| 2 · Stage | the prepared update is merged and every box stages it | its first two stations are built, and the rest is not. The part is built along its walk, a session a station (ADR-0102's amendments of 2026-11-17), and a run is a hand's: `take` takes a prepared update, makes it again on today's `main` and builds it ([[press-takes-prepared]]); `gates` pushes each repo's commit, opens a merge request in each of the four repos, waits for their gates and closes the merge requests again, with nothing merged ([[press-opens-and-gates]]; «A run of part 2, as far as it is built», below). Still to build: the merge and the closing of `main` ([[press-merges-and-closes]]), the read of every box's stage ([[press-reads-every-box]]), and then the part whole and its first real run ([[press-stage]]). Until that last one the wall's menu says `not built yet` of part 2. |
+| 2 · Stage | the prepared update is merged and every box stages it | its first three stations are built, and the last is not. The part is built along its walk, a session a station (ADR-0102's amendments of 2026-11-17), and a run is a hand's: `take` takes a prepared update, makes it again on today's `main` and builds it ([[press-takes-prepared]]); `gates` pushes each repo's commit, opens a merge request in each of the four repos and waits for their gates ([[press-opens-and-gates]]); `merge` makes each commit its repo's `main`, unsquashed, and closes `main` — in the press's entry and on both GitLabs — until a hand lifts it ([[press-merges-and-closes]]). **A run on msa2 stops after `gates`**: the roster says how far a run walks («How far a run walks», below), and it says so until the part has run whole. Still to build: the read of every box's stage ([[press-reads-every-box]]), and then the part whole and its first real run ([[press-stage]]). Until that last one the wall's menu says `not built yet` of part 2. |
 | 3 · Back up and reboot | every box is backed up and rebooted onto it, in order | not built ([[press-backup-and-reboot]]) |
 
 ## A run of part 1
@@ -97,12 +99,28 @@ walk, and received 21 MB («Proven on msa2 (2026-11-17): a run fetches an image 
     systemctl start manamesh-press-stage@newest             # on msa2, as root: the newest prepared update
     systemctl start manamesh-press-stage@20261117T064500Z   # the update that run prepared
     journalctl -u 'manamesh-press-stage@*' -f               # what it is doing
+    manamesh-press lift                                     # open main again, and lift a hold («The lift»)
 
-Part 2 lands a prepared update. Its first two stations are built ([`stage.py`](stage.py)):
-`take`, which happens on msa2 alone, and `gates`, which takes what `take` made to the four
-repos and has each repo's own gate judge it. The unit is a template and its instance names
-the update: the run that prepared it, or `newest`. Only a hand starts it. The wall's menu
-says `not built yet` of part 2 until the part is whole, and no timer runs it.
+Part 2 lands a prepared update. Three of its stations are built ([`stage.py`](stage.py)):
+`take`, which happens on msa2 alone; `gates`, which takes what `take` made to the four
+repos and has each repo's own gate judge it; and `merge`, which makes each commit its
+repo's `main` and closes `main`. The unit is a template and its instance names the update:
+the run that prepared it, or `newest`. Only a hand starts it. The wall's menu says `not
+built yet` of part 2 until the part is whole, and no timer runs it.
+
+### How far a run walks
+
+**On msa2 a run stops after `gates`.** One line of the roster says the station a run stops
+after — `through` in [`roster.nix`](roster.nix), `gates` or `merge` — and msa2's says
+`gates` (Daniel, 2026-11-18). From the merge on every box stages, and the station that
+reads that is not built; so the merge is proven on two drill projects, one on each GitLab,
+with a roster of the drill's own that says `merge` («Firing its sad paths», *part 2's
+merge*). The part's first real run moves that one line ([[press-stage]]). The program
+refuses a word that is no station it is built to stop after, where msa2's system is built.
+What the unit on msa2 is held to, read on the box:
+
+    jq -r .through "$(systemctl show manamesh-press-prepare -p ExecStart --value \
+      | grep -o '/nix/store/[^ ;]*-press-roster.json' | head -1)"
 
 **A start opens four merge requests on the real repos, and closes them again.** Nothing is
 merged, so no box is touched (ADR-0102's amendments of 2026-11-17). What a run costs while
@@ -134,6 +152,10 @@ commit part 1 made for each repo, kept in msa2's bare copy. A run:
 10. **writes its record** after every step and keeps it seven days, and writes the walk to
     the wall as part 1 does («The walk»);
 11. **stops.** Nothing is merged and no box is touched.
+
+On a roster that says `merge`, steps 9 and 11 are other steps: with every gate green the
+run merges each repo's commit and closes `main` («The merge, and how `main` is closed»,
+below), and stops there with `main` closed until a hand lifts it.
 
 An update is taken whole or not at all. Every repo is read, and every clash named, before
 the first build, so nothing is built from a part of an update. And it is gated whole or not
@@ -195,6 +217,12 @@ starts none. Part 2 therefore opens a merge request in each repo and reads its g
   `main`: titled as the commit is, unsquashed, its branch to go with its merge. An update
   that moves nothing in a repo is an empty commit there, and gets its merge request like
   any other.
+- **It is a draft for as long as its gate runs** (Daniel, 2026-11-18). Its title begins
+  with `Draft: `, and GitLab merges no draft: both GitLabs answered a merge of one `405`,
+  for a project's token and for its Owner alike (2026-11-18). So a hand cannot land the
+  press's commit while a run waits — squashed, by the projects' default, which would be
+  another commit than msa2 built from. Its gate runs all the same. A run that stops at
+  its gates closes it as the draft it was.
 - **A verdict counts for the commit the run pushed, and for no other.** Right after a push
   a GitLab still shows the pipeline of the branch's old head, so a gate is read only when
   the merge request's head and its pipeline are both at the pushed commit. Green is a
@@ -240,10 +268,126 @@ starts none. Part 2 therefore opens a merge request in each repo and reads its g
 - **msa2's build lock is given back while a run waits on gates,** which build nothing on
   this box: the cache builder does not wait an hour behind a run that is waiting.
 
+### The merge, and how `main` is closed
+
+With every gate green on a `main` that stood — and on a roster that lets a run go on («How
+far a run walks») — each repo's commit becomes its `main`, and `main` is closed until a
+hand lifts it (ADR-0102's decision 4, and its amendment of 2026-11-18). From the merge on a
+box stages whatever its repo's `main` holds, so nothing else may land.
+
+1. **Everything a wait cannot change is read first, in every repo, before anything is
+   merged.** Each project merges fast-forward; each `main` stands on its GitLab as the
+   roster declares it for an open `main` («The roster», `open`); and each `main` still
+   stands where the run read it. One that does not ends the run by name, nothing merged —
+   or, for a `main` that moved, sends it back to `take`, as under the gates.
+2. **The merge requests are taken out of their drafts**, and each must then be one its
+   GitLab would merge. GitLab's own word is asked for it, and a GitLab that is still
+   checking is asked again. A run that has to go back to its gates makes them drafts
+   again first.
+3. **`main` is closed in the press's entry**, before the first merge is sent
+   (`stands.json`, «Where the press stands»). `tools/estate-sync.sh` reads it, and
+   `tools/merge-watch.sh` holds a landing behind it.
+4. **The repos merge in the press's order** — the order of their boxes, so the estate's
+   own repo first (Daniel, 2026-11-18). Its `main` moves most, and a merge its GitLab
+   refuses there is refused while nothing is merged anywhere. Each merge is pinned to the
+   commit the run pushed, unsquashed.
+5. **Each repo's `main` is closed on its GitLab right after its own merge**, and then its
+   tip is read at the repo's home. In a project that merges fast-forward the tip is the
+   commit the run pushed, under its own hash — the commit msa2 built every system from.
+6. **The run stops**, `not staged` with `merged` and `closed` true: reading every box's
+   stage is not built. `main` stays closed, and the next start is refused until the lift.
+
+**How `main` is closed on a GitLab** is by the rules that protect branches there
+([`gitlab.py`](gitlab.py), HOW A BRANCH STANDS). The press adds a covering rule — the
+branch's name with `*` behind it, `main*`, with push and merge at `No one` — and only then
+removes the rule named `main`. To open, it puts the rule named `main` back, with the
+levels the roster declares, and only then removes the covering rule.
+
+- **`main` is never unprotected.** GitLab lets the most permissive of the rules that
+  cover a branch decide, so with both rules there `main` is open, and with the covering
+  rule alone it is closed. A closing or an opening that is cut short leaves both rules,
+  or the covering one: the next closing, or the lift, goes on from there.
+- **Closed means closed for every account that was tried.** With the covering rule alone,
+  a merge was answered `401` for a project's own token and for the project's Owner, and
+  the Owner's push to `main` was refused by GitLab's own hook — on both GitLabs,
+  2026-11-18. An administrator of the instance was not tried: no session holds such an
+  account.
+- **A project's own token does all of it**: `update-press`, Maintainer, `api`, as the
+  four real ones are. It adds and removes a rule, takes a merge request out of its
+  draft, and merges.
+- **The covering rule covers more than `main`.** Any branch whose name begins with
+  `main` takes no push for as long as the closing stands. No repo of the press has one.
+- **The press changes no rule it did not make.** A `main` whose own rule has other levels
+  than the roster's, a third rule that covers it, an entry that names a person, or no
+  rule at all, is `other`: a merge is refused beforehand, and a lift leaves that repo as
+  it is, by name.
+- **Two other ways were weighed and not taken.** Removing `main`'s only rule and adding
+  another leaves `main` open to every Developer in between — and for good when the second
+  call is lost, which a line that drops for a few minutes makes of it. Changing a rule in
+  place is one call, and GitLab's page for 19.x marks it as needing a licence: it went
+  through on the forge on 2026-11-18 all the same, which the press does not build on.
+  Whether either GitLab holds a licence is unread: both answer that question `403` to
+  Daniel's account.
+
+**The first merge is the point of no return.** Up to it every ending leaves the repos as
+they were: `main` open again in the entry, the merge requests closed. From it on a box
+stages, and whatever stands in the way is a **hold**:
+
+| What happened after the first merge | What is left |
+|---|---|
+| a later repo's merge was refused | the earlier repos merged and closed on their GitLab; that repo and the ones after it as they were, their merge requests closed |
+| a GitLab went silent for the whole wait under a merge | whether that repo merged is unread: its merge request is left alone, `merged: asked` in the record |
+| a `main` would not close on its GitLab | that repo merged, its `main` as open as it was |
+| a tip that is not the merged commit | a landing got in beside the merge: that repo merged and closed, with the landing on top of the press's commit |
+| the run was stopped, or crashed, with `main` closed in the entry | whatever it had merged by then, said in the hold |
+
+- **A run that holds ends `held`, and its unit fails.** The hold is in the press's entry
+  — `hold` in `stands.json`: where (`the merge`), since when, why, the command that lifts
+  it, and the run that stopped — and `main` stays closed there. The wall's chip turns red
+  and the band draws that run until the hold is gone. `hosts_msa2` is red for as long as
+  the unit stands failed, which is the hold's page: the press writes none of its own yet
+  ([[press-stage]]).
+- **A GitLab that does not answer is waited for, fifteen minutes in all across the
+  station** (`mergeAwayS` in [`../press.nix`](../press.nix); Daniel, 2026-11-18: the
+  home's line drops for a few minutes at night). After every silence the merge request,
+  or the rules, are read before anything is sent again: a merge whose answer was lost may
+  have landed. A GitLab that says `405` while it is still checking is asked again; any
+  other refusal is one at once.
+- **The hosts' quiet hours are not refused** (Daniel, 2026-11-18, against ADR-0102's
+  decision 1: they go — [[quiet-hours-removed]]). Until they have gone, a merge whose poke
+  reaches a box between 03:00 and 06:00 UTC is staged there when the box's timer comes
+  round at 06:00, with `main` closed over it.
+
+### The lift
+
+    manamesh-press lift        # on msa2, as root
+
+A hand opens `main` again, and takes a hold away. It opens `main` on every repo's GitLab
+— the rule named `main` back as the roster declares it, then the covering rule off — and,
+once every one is open, in the press's entry, where it also takes the hold away. It
+prints what it did and ends 0 when `main` is open everywhere; what it says is in the
+journal too (`journalctl -t manamesh-press`).
+
+- **It undoes no merge.** After a hold the repos that merged stay merged. Which those
+  are is in the record of the run that stopped: `jq '.repos | map_values({merged, tip,
+  door})' <run>/record.json`.
+- **One repo it cannot open leaves nothing lifted.** A repo whose GitLab stays silent, or
+  whose rules the press did not make, is said by name, the others are opened, and the
+  entry stays as it was — `main` closed, the hold standing. It is run again once that
+  repo is put right.
+- **It is not run beside a part**: it takes the press's one lock, and is turned away
+  while a part holds it.
+- **A lift that went through clears part 2's failed unit**, and with it the red on
+  `hosts_msa2` that a hold leaves.
+- **By hand in a GitLab's own pages, when msa2 cannot run it:** Settings → Repository →
+  Protected branches: protect `main` with the levels of the roster's `open` for that
+  repo, then unprotect `main*`. In that order. `stands.json` on msa2 then still says
+  `closed`, and the lift puts that right when msa2 is back.
+
 ### Where a run of part 2 is kept, and how to read it
 
     /var/lib/manamesh-press/
-      runs-2/<run>/record.json        the run's record, a `press-stage/v2`
+      runs-2/<run>/record.json        the run's record, a `press-stage/v3`
       runs-2/<run>/systems/<box>      the system built for that box — a link into the store
       runs-2/<run>/logs/<box>.log     what nix said while it built
       status-2.json                   where part 2 stands, in part 1's shape
@@ -253,7 +397,8 @@ other's. In each repo's bare copy, `refs/taken/<run>` keeps the commit a run too
 long as the run is kept.
 
     cd /var/lib/manamesh-press/runs-2
-    jq '{id, outcome, taken, gated, rounds, why, update}' "$(ls | tail -1)"/record.json     # the newest run
+    jq '{id, outcome, through, taken, gated, merged, closed, entry, rounds, why, update}' "$(ls | tail -1)"/record.json   # the newest run
+    jq '.repos | map_values({ready, merged, merged_reason, tip, door, door_reason})' <run>/record.json
     jq '.repos | map_values({moved, again, again_reason, clash, commit, base})' <run>/record.json
     jq '.repos | map_values({gate, gate_reason, gate_s, request, pipeline, tidied})' <run>/record.json
     jq '.turned' <run>/record.json                                           # each main that moved under it
@@ -268,10 +413,17 @@ long as the run is kept.
 | `boxes.<box>` | `system`, what this run built; `prepared_system`, what part 1 built; `same`, whether they are one path |
 | `repos.<repo>`, its gate | `pushed`, the commit on the press's branch there, and `pushed_at`, the second it was pushed; `request`, its merge request — `iid`, `url`; `pipeline`, the one that judges the commit — `id`, `url`, `status`; `gate` and its `gate_reason`; `gate_s`, how long the verdict took from the push; `swept`, the merge requests of an earlier run it closed first; `tidied`, whether the run closed its merge request and deleted its branch when it ended, with `tidied_reason` where it could not |
 | `repos.<repo>.gate` | `pending`: no gate is there — nothing was pushed, or a push or a merge request was refused, with why in `gate_reason`. `waiting`: its gate has not said. `green`, `red`. `gone`: another hand closed or merged its merge request. `unread`: its GitLab did not answer, or refused the read |
+| `repos.<repo>`, its merge | `ready`, whether its merge request is out of its draft; `merged` and its `merged_reason`, with `merged_at`; `tip`, its `main` at its home as read back after its closing; `door` and its `door_reason`, how its `main` stands on its GitLab as the run last read it |
+| `repos.<repo>.merged` | `pending`: not reached. `asked`: the merge was sent, or was about to be, and nothing says how it ended. `merged`. `refused`: its GitLab would not, and nothing was merged there |
+| `repos.<repo>.door` | `open`: the rule named `main`, with the roster's levels. `closed`: the press's covering rule alone. `between`: both, so it is open. `other`: rules the press did not make. `unread`: its GitLab did not say |
+| `through` | the station the roster had the run stop after: `gates`, or `merge` |
 | `taken` | whether `take` made what the next station takes: every repo's commit, and every box's system built from it. A run that was stopped or crashed says it too |
 | `gated` | whether `gates` did: every repo's commit pushed and its gate green, on a `main` that stood through it. `null` for a run that never reached the gates; `false` for one that was stopped or crashed at them |
+| `merged` | whether `merge` did: every repo's commit its `main`'s tip. `null` for a run that never reached the merge — every run on a roster that stops at `gates` |
+| `closed` | whether `main` is closed, in the press's entry and on every repo's GitLab. `null` as for `merged` |
+| `entry` | what the run did to `main` in the press's entry: `null`, `closed`, or `opened again` when nothing was merged after all |
 | `rounds`, `turned` | how often the update was taken — 1 when no `main` moved under the run — and each time one did: the `round`, the `repo`, the tip the run had read (`from`), the one it found (`to`), and `where`: `before the push`, or `under the gates` |
-| `detail` | the run's sentence, which the wall says under the walk: which update it carries and, once it has ended, how — gated, and in which repos the commit was made again; taken and not gated, and why; not taken, and why; stopped; crashed |
+| `detail` | the run's sentence, which the wall says under the walk: which update it carries and, once it has ended, how — merged, and `main` closed; held at the merge, and why; gated and not merged, and why; gated, and in which repos the commit was made again; taken and not gated, and why; not taken, and why; stopped; crashed |
 
 - **From part 1's own commit a box's system must be part 1's.** The same commit gives the
   same system (measured 2026-11-14). A box that builds another is `failed`, by name: its
@@ -284,17 +436,18 @@ How a run ends is the record's `outcome`:
 
 | `outcome` | What happened | The unit |
 |---|---|---|
-| `not staged` | the only ending of a run that ended by itself, for as long as the part's later stations are not built. `taken` and `gated` say how far it came. `why` names what stood in the way. Of the take: a repo that was not read, a clash, a commit that could not be made again, a box that will not build, or msa2's build lock not had. Of the gates: a push or a merge request that was refused, a red gate, a merge request another hand closed, a wait that ran out, a `main` that moved in every round. When the update is gated, `why` says that the run stops there — and names what it could not close behind it | ends clean |
-| `crashed` | the program met something it has no name for. It closes what it opened, as far as it gets. `taken` and `gated` say how far it had come | fails |
-| `stopped` | it was told to stop, or the unit's six hours ran out. It closes what it opened, as far as it gets in its two minutes. `taken` and `gated` say how far it had come | fails |
+| `not staged` | the ending of a run that ended by itself with the repos as they were — or with the update merged whole and `main` closed — for as long as the part's last station is not built. `taken`, `gated` and `merged` say how far it came. `why` names what stood in the way. Of the take: a repo that was not read, a clash, a commit that could not be made again, a box that will not build, or msa2's build lock not had. Of the gates: a push or a merge request that was refused, a red gate, a merge request another hand closed, a wait that ran out, a `main` that moved in every round. Of the merge, before its first: a project that does not merge fast-forward, a `main` that does not stand open as declared, a merge request its GitLab would not merge, a first merge it refused, a GitLab that stayed silent. When the run made everything its roster let it make, `why` says where it stops — and names what it could not close behind it | ends clean |
+| `held` | it stopped after its first merge with something in the way («The merge, and how `main` is closed»). A hold is in the press's entry, `main` stays closed, and a hand lifts it | fails |
+| `crashed` | the program met something it has no name for. It closes what it opened, as far as it gets. `taken`, `gated` and `merged` say how far it had come. With `main` closed in the entry for its merge, it leaves a hold | fails |
+| `stopped` | it was told to stop, or the unit's six hours ran out. It closes what it opened, as far as it gets in its two minutes. `taken`, `gated` and `merged` say how far it had come. With `main` closed in the entry for its merge, it leaves a hold | fails |
 | `died` | it ended without a word. The **next** start of part 2 writes this | — |
 
 **Part 2 has no Gatus row** (Daniel, 2026-08-18, which ADR-0102 left as it is for parts 2
 and 3). What says how a run ended is its last line in the journal, its record, and the
 wall: the band draws a run of part 2 at once, and any run that did not end `staged` in red
-for three minutes. Every run ends so, a gated one too, until the part is whole. A red gate
-pages nobody: the run ends clean. A unit that failed — a crash, a stop — pages through
-`hosts_msa2`, as part 1's does.
+for three minutes. Every run ends so, a gated one and a merged one too, until the part is
+whole. A red gate pages nobody: the run ends clean. A unit that failed — a crash, a stop,
+a hold — pages through `hosts_msa2`, as part 1's does.
 
 ### What a start is refused for
 
@@ -308,7 +461,7 @@ a hand, a timer and, once the part is whole, the wall's button (ADR-0102's amend
 | `… names no update` | the instance is neither a run's name nor `newest` |
 | `the press is held at <box> — <why>` | a hold stands, with what lifts it |
 | `an update is staged already` | part 2 has landed one, and part 3 takes it live |
-| `main is closed by the press and no update is staged` | a run of part 2 ended after its merge |
+| `main is closed by the press and no update is staged` | a run of part 2 ended after its merge, or died under it. The start names the lift |
 | `no prepared update is kept on msa2` | part 1 has left none |
 | `run <run> is not kept on msa2` | it never ran, or it was older than the days kept |
 | `run <run> is no prepared update` | it did not end prepared, or its record names no commit for each repo and no system for each box |
@@ -316,8 +469,9 @@ a hand, a timer and, once the part is whole, the wall's button (ADR-0102's amend
 
 - **What can be taken is what msa2 keeps:** seven days of runs, and the newest prepared
   one whatever its age («What is kept»). Part 2 has no rule of its own for an update's age.
-- **The hosts' quiet hours are not refused yet.** That refusal protects the poke at the
-  merge and is built with it ([[press-merges-and-closes]]; Daniel, 2026-11-17).
+- **The hosts' quiet hours are not refused**, at a start or at the merge (Daniel,
+  2026-11-18: they go — [[quiet-hours-removed]]; «The merge, and how `main` is closed»
+  says what that costs until they have).
 - **While part 2 runs, a start of part 1 is told `part 2 is running`,** the timer's too.
   The press's lock says which part holds it: part 2 begins its line there with `part 2`.
 
@@ -595,8 +749,9 @@ Parts 2 and 3 land as writers: the wall draws all three parts already, from entr
 `feed.py` composes out of files in the state folder, and the hub's own check draws its
 scenes through `walk.py` and `feed.py` ([[press-stage]], [[press-backup-and-reboot]]). A run
 of part 2 writes the first five rows of this table since 2026-11-17 — its status,
-its walk, a sentence, the update it carries, and an outcome that is never `staged` yet;
-`stands.json` it does not touch. What each part leaves there, and what the wall does
+its walk, a sentence, the update it carries, and an outcome that is never `staged` yet —
+and since 2026-11-18, on a roster that lets it merge, the two rows on `stands.json`: `main`,
+and a hold with the run that stopped. What each part leaves there, and what the wall does
 with it:
 
 | The part writes | Where | What the wall does with it |
@@ -621,7 +776,15 @@ there is all four quiet.
 
     jq . /var/lib/manamesh-press/stands.json
 
-No part writes it yet. Its one value today is **when the estate last went live**: the old
+Two things write it, each under the press's one lock and through one function
+(`write_stands` in [`feed.py`](feed.py)): **part 2's merge**, which sets `main` to `closed`
+before its first merge and leaves a `hold` when it stops after it, and **the lift**, which
+sets `main` to `open` and takes the hold away («The merge, and how `main` is closed», «The
+lift»). A write changes the keys it names and leaves the others, and a file that could not
+be read is never written over. On msa2 neither has written it yet: a run there stops at
+its gates («How far a run walks»).
+
+Its one value on msa2 today is **when the estate last went live**: the old
 press's last run ended green on 2026-11-09 at 00:27:50 UTC, and msa2's module seeds the
 file with that once ([`../press.nix`](../press.nix), `standsSeed`) — tmpfiles copies the
 seed only where no file is, so a later part's write is never touched. `run` is `null` in
@@ -1032,8 +1195,14 @@ hold.
 A run of part 2 is kept by the same rule, in its own folder, `runs-2`: seven days, then
 its folder goes with the links that kept its six systems, and with `refs/taken/<run>` in
 each bare copy. Two stay whatever their age, as with part 1: the run that just ended, and
-the newest that ended `staged` — which no run can yet, the part's later stations not
+the newest that ended `staged` — which no run can yet, the part's last station not
 being built. Neither part's cleanup touches the other's runs or refs.
+
+Nothing keeps the run of part 1 that a merged update was taken from, past its seven days,
+and nothing needs it: what part 2 merged is its own commit, kept by `refs/taken/<run>`,
+and the six systems it built from it, kept by its own links. Part 1's record is then only
+where the update's moves are listed, subject by subject. (The agent's answer to a question
+[[press-takes-prepared]] left open, 2026-11-18; not asked of Daniel.)
 
 What a box would fetch — its packages and the tools it needs only to build its own
 glue — is kept by the run's `needs/<box>` links, one per box, and goes with the run's
@@ -1101,6 +1270,19 @@ is handed the same roster and reads none.
 - **The gates' five settings are in the roster too** (`gates`): the press's branch and how
   often an update is taken, which `roster.nix` says, and the three numbers of the wait,
   which the module says with their reasons.
+- **How far a run of part 2 walks is one line** (`through` in `roster.nix`): `gates` on
+  msa2, until the part has run whole («How far a run walks»).
+- **Each repo says how its `main` stands while it is open** (`open` in `roster.nix`): who
+  may push to it and who may merge into it, in GitLab's levels — 0 no one, 30 Developers,
+  40 Maintainers. The four are as each GitLab had them on 2026-11-18: `architecture/manamesh`
+  takes no push and a Maintainer's merge; nixci's, forgebee's and wallbee's take both from
+  Maintainers. The lift puts back exactly this, and a merge is refused beforehand where a
+  `main` stands any other way. A line changed here changes nothing on a GitLab by itself:
+  the rule there is changed to match, by hand, in the same sitting.
+- **The merge's two settings are the module's** (`merge`): how long, in all, the station
+  waits for a GitLab that does not answer, and the command that lifts — the name the
+  module gives the lift on root's PATH, so that what a hold says and what a hand types
+  are one text.
 - **The roster msa2 renders is loaded where the system is built,** by the program's own
   loader (`press-roster-loads` in `../press.nix`). The suites walk rosters of their own,
   so without it a key the module writes and the loader does not know would pass the gate
@@ -1191,10 +1373,29 @@ is handed the same roster and reads none.
   part 1's row turns red an hour later and pages («The row»). A run waits for manamesh's
   gate, which took the old press's updates 4 to 88 minutes: it is a hand's, and is started
   with hours to spare before 06:45 UTC.
-- **A `main` that moves after the gates.** Nothing holds `main` still once a run has
-  ended, and until the merge is built a gated update is merged by nothing. The merge is
-  the one that cannot be raced: pinned to the gated commit, and refused by GitLab when
-  `main` has moved ([[press-merges-and-closes]]).
+- **A `main` that moves after the gates.** On msa2 a run stops at its gates, and nothing
+  holds `main` still once it has ended: a gated update is merged by nothing there yet. The
+  merge is the one that cannot be raced: pinned to the gated commit, and refused by GitLab
+  when `main` has moved.
+- **The four real tokens closing the four real `main`s.** The merge and the closing are
+  proven on the two drill projects, each with a token of the drill's own — the same kind,
+  on the same two GitLabs. The estate's own four have opened and read merge requests and
+  have never merged, nor touched a rule: that is the first real run's to show
+  ([[press-stage]]).
+- **The forge's push mirror while `main` is closed.** The forge mirrors
+  `architecture/manamesh` to msa2's GitLab, protected branches only (ADR-0070). Closed,
+  `main` is protected by the covering rule and by no rule of its own name; no drill
+  project has a mirror, so that the mirror still carries `main` then is not seen. Its
+  failure signal exists: msa2's `gitlab-mirror-watch` fails when the copy stays behind,
+  and `hosts_msa2` reds.
+- **An administrator.** `No one` held for a project's own token and for its Owner. An
+  administrator of a GitLab was not tried, and can change the rules in any case.
+- **A landing between a repo's merge and its closing.** Seconds apart, and nothing holds
+  `main` in them but the estate's own landing tool. The tip is read after the closing, so
+  such a landing is found and is a hold; it is not prevented.
+- **A hold nobody reads.** A hold fails part 2's unit, and `hosts_msa2` pages for it once.
+  The press writes no page of its own — the address is declared and unused («The
+  roster», `pages`) — and nothing says a second time that a hold still stands.
 - **A landing that asks nobody.** While part 2 runs, `tools/merge-watch.sh` holds every
   landing in manamesh behind it. A merge by hand, a landing with `--anyway` and a landing
   in a box repo ask nobody: that is the `main` that moves under a gate.
@@ -1202,10 +1403,10 @@ is handed the same roster and reads none.
   failed. It reads no job's log, and it does not tell a gate that is red for the update
   from one that is red for its runner: a job the runner lost is the one failure it waits
   out.
-- **A merge request that is merged by hand while a run waits.** The run sees it at its
-  next read — `gone`, and it ends — and by then the commit is `main`. Nothing prevents
-  that merge: the merge request says whose it is, and a run closes it within seconds of
-  its last verdict.
+- **A merge request that a hand takes out of its draft and merges while a run waits.**
+  The press's merge requests are drafts, which GitLab does not merge, so this takes two
+  acts on purpose. The run sees it at its next read — `gone`, and it ends — and by then
+  the commit is `main`, squashed unless the hand unticked it.
 - **Two runs' gates on one lane.** nixci's gate lane is serial, and the four gates of a
   run take their turns on it with every other pipeline of the two GitLabs. A gate that
   waits behind another pipeline of the same run is not quiet, since something runs; one
@@ -1267,6 +1468,27 @@ stand-in can show is a GitLab itself: that it opens a merge request for an empty
 and makes a pipeline for it, and takes these calls from a project's own token. That is
 the drill project's to show (*part 2's gates*, below; «Proven on msa2 (2026-11-17): part 2
 opens its merge requests and reads their gates»).
+
+The merge is fired in the same suite, and there the stand-in merges for real: a merge it
+takes moves `main` in the repo's home, fast-forward, and takes the press's branch with
+it; it refuses a draft, a head that is not the commit named, a branch that fell behind
+and a `main` no rule lets a Maintainer into, each with the number a GitLab answers; and it
+keeps each project's rules, which the program reads, adds and removes. Each test scripts
+one thing: every commit merged and `main` closed twice, in the order of the boxes; a
+roster that stops at the gates; a project that does not merge fast-forward; a `main` that
+does not stand open as declared, seven ways; a merge request its GitLab would not merge,
+and one it is still checking; a GitLab that blinks, and one that stays silent; a `main`
+that moves before the merge, after the merge requests were readied, and in the second of
+the first merge; a first merge refused with every `main` standing; and after the first
+merge, each way into a hold — a later merge refused, a landing beside a merge, a `main`
+that would not close, a covering rule that does not cover, a GitLab gone silent under a
+merge, a stop, a crash — beside a merge whose answer was lost and had landed. The lift is
+fired there too: after a merge, after a hold, on a closing cut short, beside a part,
+against rules of another hand's and against a GitLab that is away. Forty-nine rules of the
+station were each broken once on purpose and seen to turn one of these red. What no
+stand-in can show is what GitLab does with two rules that cover one branch, that `No one`
+holds for an Owner, and that a commit merged fast-forward keeps its hash: read off both
+GitLabs on 2026-11-18, and the drill projects' to show again (*part 2's merge*, below).
 
 **Every walk that is not dry asks GitHub's API about twenty times**, a drill's and a walk by
 hand's like a run's, out of the sixty an hour the whole house has: three of them in one
@@ -1468,6 +1690,67 @@ The branches are asked of git and not of the API's list of them, which answered 
 alone five seconds after a branch had been pushed again (2026-11-17); the branch asked
 by name was there. Afterwards the two folders are deleted and the token revoked:
 `glab api -X DELETE projects/architecture%2Fpress-drill/access_tokens/<id>`.
+
+**Part 2's merge** is drilled on both drill projects at once, one on each GitLab:
+`architecture/press-drill` on the forge and its twin of the same path on msa2's GitLab
+(`gitlab.manamesh.org`), which holds the same files and is gated by nixci's runner there.
+The drill's roster holds the two as two repos, each with one box, and says `merge`, so a
+run merges in both and closes both — and the four real repos see nothing of it.
+
+Each project gets a token of the drill's own, as for the gates, the forge's as above and
+the twin's with `--hostname gitlab.manamesh.org` into `/run/press-drill/token-msa2`. The
+roster is the unit's own with the two repos in place of the estate's:
+
+    jq '.state_dir = "/var/lib/manamesh-press-drill" | .fetch_retries = 1 | .fetch_wait_s = 5
+        | .through = "merge" | .merge.away_s = 120
+        | .repos = {
+            forge: {url: "https://forge.manamesh.org/architecture/press-drill.git", branch: "main",
+              token_user_file: "/run/press-drill/user", token_file: "/run/press-drill/token",
+              api: "https://forge.manamesh.org/api/v4", project: "architecture/press-drill",
+              merge_token_file: "/run/press-drill/token", open: {push: 40, merge: 40}},
+            twin: {url: "https://gitlab.manamesh.org/architecture/press-drill.git", branch: "main",
+              token_user_file: "/run/press-drill/user", token_file: "/run/press-drill/token-msa2",
+              api: "https://gitlab.manamesh.org/api/v4", project: "architecture/press-drill",
+              merge_token_file: "/run/press-drill/token-msa2", open: {push: 40, merge: 40}}}
+        | .boxes = [{name: "forge", repo: "forge", attr: "packages.x86_64-linux.default", own_store: true},
+                    {name: "twin", repo: "twin", attr: "packages.x86_64-linux.default", own_store: false}]
+        | .pins.same = [] | .copies = {}
+        | .gates.poll_s = 5 | .gates.quiet_s = 300 | .gates.ceiling_s = 900' \
+      "$(systemctl show manamesh-press-prepare -p ExecStart --value \
+           | grep -o '/nix/store/[^ ;]*-press-roster.json' | head -1)" > /run/press-drill/roster.json
+
+Part 1 prepares on that roster first, as for the gates, then part 2,
+`press-stage --roster /run/press-drill/roster.json --update newest`, and after every run
+that closed `main`, the lift: `press-stage --roster /run/press-drill/roster.json --lift`.
+The drill's own `stands.json` is the copy's, so the wall and `tools/estate-sync.sh` see
+nothing of it. A drill that ends `held` fails its own unit, `press-drill`, which
+`--collect` takes away again.
+
+- for **the merge and the closing**, the two projects as they stand. Read from each
+  GitLab's side afterwards: `main`'s tip is the commit the run pushed, the merge request
+  is `merged`, and the rules are the covering one alone. Then, with Daniel's own login, a
+  merge and a push that must be refused — that is the other side of the closing:
+
+      glab api --hostname <host> projects/architecture%2Fpress-drill/protected_branches \
+        | jq -c '.[] | {name, push: [.push_access_levels[].access_level], merge: [.merge_access_levels[].access_level]}'
+      git push https://<host>/architecture/press-drill.git <any commit>:main     # refused
+
+- for **the lift**, the command above: each project's rules are again the one rule named
+  `main`, at Maintainers for both;
+- for **a hold**, the twin's token revoked before the run reaches its merge, or a file
+  with other words in it as `merge_token_file` for `twin` in a copy of the roster made
+  once the gates are green: the forge's project merges and closes, the twin's merge is
+  refused, and the run ends `held`. The lift then opens the forge's project again;
+- for **a first merge that is refused**, the same with the two repos' boxes in the other
+  order, so that the twin merges first: nothing is merged anywhere, and the entry is open
+  again;
+- for **a `main` that does not stand open as declared**, a rule added by hand before the
+  run — `main*` at `No one`, or `m*` at Maintainers — which the run names and leaves;
+- for **a project that does not merge fast-forward**, the twin's `merge_method` set to
+  `merge` by hand, and set back afterwards.
+
+Afterwards both projects' rules are read back as the one rule named `main`, the two
+folders are deleted and both tokens revoked.
 
 **The row, fired for real.** A drill on a state folder of its own never reaches the row,
 which reads the real one. To turn the row red and green again, the roster keeps its

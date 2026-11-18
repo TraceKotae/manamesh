@@ -36,12 +36,16 @@ itself runs on, whose reboot takes the services and the hub; `away` is what the 
 other box takes away, in the wall's words.
 
 WHICH LISTS ARE REAL. Part 1's is what prepare.py walks. Of part 2's, `take` and `gates`
-are walked by stage.py since 2026-11-17. `take` is one station for all it does there:
-reading the repos, putting the update onto today's `main` and building every box's system
-once more, counted by the systems built. `gates` is one station for the four repos' merge
-requests: the push, the opening and the wait for every gate, counted by the gates that are
-green. A `main` that moves under the gates sends the run back to `take`, and `gates` waits
-again (`wait`). A run ends there, with the stations after it still waiting. The rest of
+are walked by stage.py since 2026-11-17, and `merge` since 2026-11-18 — on a roster that
+lets a run go on past its gates, which msa2's own does not yet (press/roster.nix,
+`through`). `take` is one station for all it does there: reading the repos, putting the
+update onto today's `main` and building every box's system once more, counted by the
+systems built. `gates` is one station for the four repos' merge requests: the push, the
+opening and the wait for every gate, counted by the gates that are green. `merge` is one
+station for the four merges and the closing of `main`, counted by the repos merged. A
+`main` that moves under the gates, or before the first merge, sends the run back to
+`take`, and the stations behind it wait again (`wait`). A run ends at `gates`, or at
+`merge`, with the stations after it still waiting. The rest of
 part 2's list and all of part 3's are the stations the design sitting's stills drew
 (2026-11-15, [[press-on-the-wall]]), here so that the band is built and checked against
 lists a part will write. Each is its part's own to change when the part is built

@@ -2290,7 +2290,7 @@ def scenario_pressmenuabsent(fx):
 # One scene per thing the tile can say. Each entry is composed by the press's own feed.py from a
 # state folder the scenario makes, as the menu's are — and what parts 2 and 3 will write there
 # (stands.json) is written here in the shape feed.py reads, since no part writes it yet.
-PRESS_LIFT = "manamesh-press lift"     # the stills' word for it; part 3 names the real one
+PRESS_LIFT = "manamesh-press lift"     # the stills' word, and since 2026-11-18 the command (hosts/msa2/press.nix)
 
 
 def scenario_chiprest(fx):
