@@ -102,10 +102,12 @@ that day). With every gate green on a `main` that stood, each repo's commit beco
       own merge, and puts it back when it has to go back to its gates.
     * Before anything is merged, everything a wait cannot change is read: each project
       merges fast-forward; each `main` stands on its GitLab as the roster declares it for
-      an open `main`; each merge request, out of its draft, is one its GitLab would merge;
-      and each `main` still stands where the run read it. One that does not is the run's
-      ending, by name, with nothing merged — or, for a `main` that moved, the way back to
-      `take`, as under the gates.
+      an open `main`; each merge request, out of its draft, is one its GitLab would merge
+      AND one the token that merges may merge — two words of GitLab's, since it calls a
+      merge request `mergeable` whoever asks (`user.can_merge` is the other; both GitLabs,
+      2026-11-18); and each `main` still stands where the run read it. One that does not
+      is the run's ending, by name, with nothing merged — or, for a `main` that moved, the
+      way back to `take`, as under the gates.
     * `main` is closed TWICE (Daniel, 2026-11-17). First in the press's own entry,
       <state>/stands.json, before the first merge is sent — tools/estate-sync.sh reads it,
       and tools/merge-watch.sh holds a landing behind it. Then on each GitLab, right after
@@ -1354,12 +1356,24 @@ def merge(roster, state, run_id, run_dir, rec, moved):
                              lambda: gitlab.request(repo, req["iid"]), until, pause, said)
                 mr = mr if isinstance(mr, dict) else {}
                 status = mr.get("detailed_merge_status")
+                # GitLab's word on the TOKEN, which its word on the merge request is not: it
+                # calls one `mergeable` that the asking token may not merge, and answers that
+                # merge 401 (both GitLabs, 2026-11-18). None where it does not say.
+                may = mr["user"].get("can_merge") if isinstance(mr.get("user"), dict) else None
+                entry["may_merge"] = may if isinstance(may, bool) else None
                 if mr.get("state") != "opened":
                     status = "%s, not open" % (mr.get("state") or "in no state GitLab names")
                 elif mr.get("sha") != entry["commit"]:
                     status = "at %s, not at the commit this run pushed" % str(mr.get("sha"))[:12]
                 elif mr.get("draft") or mr.get("work_in_progress"):
                     status = "still a draft"
+                elif may is False:
+                    flush()
+                    return back("%s: its token may not merge" % name, [
+                        "%s: its GitLab says the token that merges may not merge !%d into %s — "
+                        "it took that token for every read, and a merge with it would be "
+                        "refused; nothing was merged in any repo"
+                        % (name, req["iid"], repo["branch"])])
                 elif status == gitlab.MERGEABLE:
                     break
                 elif status in gitlab.NOT_YET and time.monotonic() < until:
@@ -1609,7 +1623,8 @@ def run(roster, state, lock_fd, asked, prepared):
                          "pushed": None, "pushed_at": None, "request": None,
                          "pipeline": None, "gate": "pending", "gate_reason": None,
                          "gate_s": None, "swept": None, "tidied": None, "tidied_reason": None,
-                         "ready": None, "merged": "pending", "merged_reason": None,
+                         "ready": None, "may_merge": None, "merged": "pending",
+                         "merged_reason": None,
                          "merged_at": None, "tip": None, "door": None, "door_reason": None}
                   for name, repo in roster["repos"].items()},
         "boxes": {box["name"]: {"repo": box["repo"], "attr": box["attr"], "state": "pending",

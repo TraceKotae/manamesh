@@ -116,11 +116,16 @@ class FakeGitlab:
                           first one, for `main`, with the levels a test's roster declares
         method[project]   how the project merges: `ff` unless a test says `merge`
         status[project]   what GitLab calls a merge request there that it would otherwise
-                          call mergeable — one word per read, the last one for good"""
+                          call mergeable — one word per read, the last one for good
+        cannot            the projects whose token may not merge: GitLab says so of a merge
+                          request it reads (`user.can_merge`) and answers the merge 401 —
+                          while it calls the merge request mergeable all the same
+        says_who          False for a GitLab that does not say who may merge"""
 
     def __init__(self, homes, tokens, env, levels):
         self.homes, self.tokens, self.env = homes, tokens, env
         self.script, self.hooks, self.calls = {}, [], []
+        self.cannot, self.says_who = set(), True
         # …and what each call that changes something was sent: (method, project, rest, body).
         self.sent = []
         self.requests = {project: [] for project in homes}
@@ -235,6 +240,10 @@ class FakeGitlab:
                                  "status": self.step(pipe)["status"],
                                  "web_url": "http://gitlab.example/%s/-/pipelines/%d" % (project, pipe["id"])}
         seen["detailed_merge_status"] = self.judged(project, mr, seen) if read else "unchecked"
+        if self.says_who:
+            # Its word on the one who asks, beside its word on the merge request.
+            seen["user"] = {"can_merge": project not in self.cannot
+                            and self.lets(project, mr["target_branch"])}
         return seen
 
     def merge(self, project, mr, body):
@@ -246,7 +255,7 @@ class FakeGitlab:
             return 405, {"message": "405 Method Not Allowed"}
         if (body or {}).get("sha") != seen["sha"]:
             return 409, {"message": "SHA does not match HEAD of source branch: %s" % seen["sha"]}
-        if not self.lets(project, mr["target_branch"]):
+        if not self.lets(project, mr["target_branch"]) or project in self.cannot:
             return 401, {"message": "401 Unauthorized"}
         if self.judged(project, mr, seen) != "mergeable" or (body or {}).get("squash"):
             return 405, {"message": "405 Method Not Allowed"}
@@ -1732,8 +1741,8 @@ class Suite(unittest.TestCase):
             repo = rec["repos"][name]
             # The commit msa2 built every system from is `main`'s tip, under its own hash.
             self.assertEqual(self.rig.home_tip(name), repo["commit"])
-            self.assertEqual((repo["merged"], repo["tip"], repo["door"], repo["ready"], repo["tidied"]),
-                             ("merged", repo["commit"], "closed", True, True))
+            self.assertEqual((repo["merged"], repo["tip"], repo["door"], repo["ready"], repo["tidied"],
+                              repo["may_merge"]), ("merged", repo["commit"], "closed", True, True, True))
             self.assertEqual(self.rig.heads(name), ["main"])
             self.assertEqual(self.rig.gitlab.stands("group/" + name), [CLOSED_RULE])
         stands = self.rig.stands()
@@ -2072,6 +2081,39 @@ class Suite(unittest.TestCase):
         p = rig.merge()
         self.not_merged(p, "two: its GitLab would not merge !1 — it calls it `discussions_not_resolved`")
         self.assertEqual(self.merges(), [])
+
+    def test_a_token_that_may_not_merge_is_found_by_gitlabs_own_word_before_anything_is_merged(self):
+        rig = self.rig
+        rig.prepared()
+        # The second repo's token reads, pushes and opens, and may not merge: its GitLab calls
+        # the merge request mergeable all the same, and would answer the merge 401 — after
+        # the first repo had merged. It says so of the token, and that is asked first.
+        rig.gitlab.cannot.add("group/two")
+        p = rig.merge()
+        rec = self.not_merged(p, "two: its GitLab says the token that merges may not merge !1 into "
+                                 "main — it took that token for every read, and a merge with it "
+                                 "would be refused; nothing was merged in any repo")
+        one, two = rec["repos"]["one"], rec["repos"]["two"]
+        self.assertEqual((one["may_merge"], two["may_merge"], one["merged"], two["merged"]),
+                         (True, False, "pending", "pending"))
+        # No merge was sent anywhere, and `main` was never closed in the entry for one.
+        self.assertEqual((self.merges(), rec["entry"], rig.station("merge")["failed"]),
+                         ([], None, "two: its token may not merge"))
+        self.assertEqual((rig.home_tip("one"), rig.home_tip("two")), (rig.tips["one"], rig.tips["two"]))
+
+    def test_a_gitlab_that_does_not_say_who_may_merge_is_taken_for_no_answer_at_all(self):
+        rig = self.rig
+        rig.prepared()
+        # Nothing said of the token is neither a yes nor a no: the run goes on, and the merge
+        # itself is what refuses — after the first, so it is a hold, as before that word was
+        # asked.
+        rig.gitlab.says_who = False
+        rig.gitlab.cannot.add("group/two")
+        p = rig.merge()
+        rec = self.held(p, "two: its GitLab refused the merge — 401: 401 Unauthorized; it calls the "
+                           "merge request `mergeable` — merged: one; not merged: two")
+        self.assertEqual((rec["repos"]["one"]["may_merge"], rec["repos"]["two"]["may_merge"],
+                          rec["repos"]["one"]["merged"]), (None, None, "merged"))
 
     def test_a_gitlab_that_is_still_checking_is_asked_again(self):
         rig = self.rig

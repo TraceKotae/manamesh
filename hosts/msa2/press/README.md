@@ -284,6 +284,12 @@ box stages whatever its repo's `main` holds, so nothing else may land.
    GitLab would merge. GitLab's own word is asked for it, and a GitLab that is still
    checking is asked again. A run that has to go back to its gates makes them drafts
    again first.
+   - **And one the token that merges may merge.** That is a second word of GitLab's
+     (`user.can_merge` in its read of a merge request): it calls a merge request
+     `mergeable` whoever asks, and then answers the merge of a token without that right
+     `401` — seen on both GitLabs, 2026-11-18. A token that may not merge ends the run
+     here, by name, in whichever repo it is, with nothing merged anywhere. A GitLab that
+     does not say is taken for no answer: the run goes on, and the merge itself decides.
 3. **`main` is closed in the press's entry**, before the first merge is sent
    (`stands.json`, «Where the press stands»). `tools/estate-sync.sh` reads it, and
    `tools/merge-watch.sh` holds a landing behind it.
@@ -421,7 +427,7 @@ long as the run is kept.
 | `boxes.<box>` | `system`, what this run built; `prepared_system`, what part 1 built; `same`, whether they are one path |
 | `repos.<repo>`, its gate | `pushed`, the commit on the press's branch there, and `pushed_at`, the second it was pushed; `request`, its merge request — `iid`, `url`; `pipeline`, the one that judges the commit — `id`, `url`, `status`; `gate` and its `gate_reason`; `gate_s`, how long the verdict took from the push; `swept`, the merge requests of an earlier run it closed first; `tidied`, whether the run closed its merge request and deleted its branch when it ended, with `tidied_reason` where it could not |
 | `repos.<repo>.gate` | `pending`: no gate is there — nothing was pushed, or a push or a merge request was refused, with why in `gate_reason`. `waiting`: its gate has not said. `green`, `red`. `gone`: another hand closed or merged its merge request. `unread`: its GitLab did not answer, or refused the read |
-| `repos.<repo>`, its merge | `ready`, whether its merge request is out of its draft; `merged` and its `merged_reason`, with `merged_at`; `tip`, its `main` at its home as read back after its closing; `door` and its `door_reason`, how its `main` stands on its GitLab as the run last read it |
+| `repos.<repo>`, its merge | `ready`, whether its merge request is out of its draft; `may_merge`, GitLab's word on whether the token that merges may merge it — `null` where it was not asked or did not say; `merged` and its `merged_reason`, with `merged_at`; `tip`, its `main` at its home as read back after its closing; `door` and its `door_reason`, how its `main` stands on its GitLab as the run last read it |
 | `repos.<repo>.merged` | `pending`: not reached. `asked`: the merge was sent, or was about to be, and nothing says how it ended. `merged`. `refused`: its GitLab would not, and nothing was merged there |
 | `repos.<repo>.door` | `open`: the rule named `main`, with the roster's levels. `closed`: the press's covering rule alone. `between`: both, so it is open. `other`: rules the press did not make. `unread`: its GitLab did not say |
 | `through` | the station the roster had the run stop after: `gates`, or `merge` |
@@ -444,7 +450,7 @@ How a run ends is the record's `outcome`:
 
 | `outcome` | What happened | The unit |
 |---|---|---|
-| `not staged` | the ending of a run that ended by itself with the repos as they were — or with the update merged whole and `main` closed — for as long as the part's last station is not built. `taken`, `gated` and `merged` say how far it came. `why` names what stood in the way. Of the take: a repo that was not read, a clash, a commit that could not be made again, a box that will not build, or msa2's build lock not had. Of the gates: a push or a merge request that was refused, a red gate, a merge request another hand closed, a wait that ran out, a `main` that moved in every round. Of the merge, before its first: a project that does not merge fast-forward, a `main` that does not stand open as declared, a merge request its GitLab would not merge, a first merge it refused, a GitLab that stayed silent. When the run made everything its roster let it make, `why` says where it stops — and names what it could not close behind it | ends clean |
+| `not staged` | the ending of a run that ended by itself with the repos as they were — or with the update merged whole and `main` closed — for as long as the part's last station is not built. `taken`, `gated` and `merged` say how far it came. `why` names what stood in the way. Of the take: a repo that was not read, a clash, a commit that could not be made again, a box that will not build, or msa2's build lock not had. Of the gates: a push or a merge request that was refused, a red gate, a merge request another hand closed, a wait that ran out, a `main` that moved in every round. Of the merge, before its first: a project that does not merge fast-forward, a `main` that does not stand open as declared, a merge request its GitLab would not merge, a token that may not merge, a first merge it refused, a GitLab that stayed silent. When the run made everything its roster let it make, `why` says where it stops — and names what it could not close behind it | ends clean |
 | `held` | it stopped after its first merge with something in the way («The merge, and how `main` is closed»). A hold is in the press's entry, `main` stays closed, and a hand lifts it | fails |
 | `crashed` | the program met something it has no name for. It closes what it opened, as far as it gets. `taken`, `gated` and `merged` say how far it had come. With `main` closed in the entry for its merge, it leaves a hold | fails |
 | `stopped` | it was told to stop, or the unit's six hours ran out. It closes what it opened, as far as it gets in its two minutes. `taken`, `gated` and `merged` say how far it had come. With `main` closed in the entry for its merge, it leaves a hold | fails |
@@ -1485,7 +1491,8 @@ keeps each project's rules, which the program reads, adds and removes. Each test
 one thing: every commit merged and `main` closed twice, in the order of the boxes; a
 roster that stops at the gates; a project that does not merge fast-forward; a `main` that
 does not stand open as declared, seven ways; a merge request its GitLab would not merge,
-and one it is still checking; a GitLab that blinks, and one that stays silent; a `main`
+and one it is still checking; a token that may not merge, and a GitLab that does not say
+who may; a GitLab that blinks, and one that stays silent; a `main`
 that moves before the merge, after the merge requests were readied, and in the second of
 the first merge; a first merge refused with every `main` standing; and after the first
 merge, each way into a hold — a later merge refused, a landing beside a merge, a `main`
@@ -1494,11 +1501,12 @@ merge, a stop, a crash — beside a merge whose answer was lost and had landed; 
 its GitLab stops taking under the first merge and under a later one, beside a merge
 nothing answered whose read is then refused. The lift is
 fired there too: after a merge, after a hold, on a closing cut short, beside a part,
-against rules of another hand's and against a GitLab that is away. Fifty-two rules of the
+against rules of another hand's and against a GitLab that is away. Fifty-four rules of the
 station were each broken once on purpose and seen to turn one of these red. What no
 stand-in can show is what GitLab does with two rules that cover one branch, that `No one`
-holds for an Owner, and that a commit merged fast-forward keeps its hash: read off both
-GitLabs on 2026-11-18, and the drill projects' to show again (*part 2's merge*, below).
+holds for an Owner, that a commit merged fast-forward keeps its hash, and what it says of
+a token that may not merge: read off both GitLabs on 2026-11-18, and the drill projects'
+to show again (*part 2's merge*, below).
 
 **Every walk that is not dry asks GitHub's API about twenty times**, a drill's and a walk by
 hand's like a run's, out of the sixty an hour the whole house has: three of them in one
@@ -1711,8 +1719,8 @@ Each project gets a token of the drill's own, as for the gates, the forge's as a
 the twin's with `--hostname gitlab.manamesh.org` into `/run/press-drill/token-msa2`. The
 twin gets a second one that may not merge — the same call with `"access_level":30`, a
 Developer's, into `/run/press-drill/token-msa2-dev`: it reads the project and its rules,
-pushes the press's branch and opens and closes a merge request, and its merge is answered
-`401`. The roster is the unit's own with the two repos in place of the estate's:
+pushes the press's branch and opens and closes a merge request, and its merge would be
+answered `401`. The roster is the unit's own with the two repos in place of the estate's:
 
     jq '.state_dir = "/var/lib/manamesh-press-drill" | .fetch_retries = 1 | .fetch_wait_s = 5
         | .through = "merge" | .merge.away_s = 120
@@ -1753,21 +1761,19 @@ unit, `press-drill`, which `--collect` takes away again.
 
 - for **the lift**, the command above: each project's rules are again the one rule named
   `main`, at Maintainers for both;
-- for **a hold**, a copy of the roster in which the twin's `token_file` and
-  `merge_token_file` name the token that may not merge: every check before the merge
-  passes, the forge's project merges and closes, the twin's merge is refused, and the run
-  ends `held`. A start is then refused with the hold's reason, and the lift opens the
-  forge's project again and takes the hold away;
-- for **a first merge that is refused**, the same with the two boxes in the other order
-  (`.boxes |= reverse`), so that the twin merges first: nothing is merged anywhere, both
-  merge requests are closed, and the entry is open again;
-- for **a token its GitLab stops taking under the merge**, a copy of the roster whose
-  `merge_token_file` for `twin` names a copy of the twin's token, and beside the run a
-  loop on msa2 that reads the drill's newest record ten times a second and puts other
-  words into that copy the moment the record says `"entry": "closed"` — written after
-  every check and before the first merge is sent. The forge's project merges on its own
-  token; the twin's merge and the read after it are refused. The run ends `held`, and
-  the twin's merge request and branch stay until the next start, which closes them;
+- for **a token that may not merge**, a copy of the roster in which the twin's
+  `token_file` and `merge_token_file` name that token: the gates are green, the twin's
+  GitLab says of its merge request that this token may not merge it, and the run ends
+  there by name with nothing merged in either project — whichever box comes first;
+- for **a hold**, which is also **a token its GitLab stops taking under the merge**: a
+  copy of the roster whose `merge_token_file` for `twin` names a copy of the twin's
+  token, and beside the run a loop on msa2 that reads the drill's newest record ten
+  times a second and puts other words into that copy the moment the record says
+  `"entry": "closed"` — written after every check and before the first merge is sent.
+  The forge's project merges on its own token and is closed; the twin's merge and the
+  read after it are refused. The run ends `held`, a start is then refused with the
+  hold's reason, and the lift opens the forge's project again and takes the hold away.
+  The twin's merge request and branch stay until the next start, which closes them;
 
       cd /var/lib/manamesh-press-drill/runs-2 && before=$(ls | tail -1)
       cp /run/press-drill/token-msa2 /run/press-drill/token-msa2-swap
