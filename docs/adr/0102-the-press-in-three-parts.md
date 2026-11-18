@@ -1881,8 +1881,9 @@ the quiet hours. It has already landed."* ([[quiet-hours-removed]]).
 - **Everything a wait cannot change is read in every repo before anything is merged:**
   that each project merges fast-forward, how each `main` stands on its GitLab, that each
   merge request, out of its draft, is one its GitLab would merge — by GitLab's own word,
-  asked again while it is still checking — and that each `main` still stands where the
-  run read it.
+  asked again while it is still checking — and one the token that merges may merge, a
+  second word of GitLab's (below, "Built and read back"), and that each `main` still
+  stands where the run read it.
 - **`main` is closed in the press's entry before the first merge is sent,** and opened
   there again only when the run knows that nothing merged. For as long as a run has it
   closed there, an ending that is not the station's own — a stop, a crash — is a hold
@@ -1924,9 +1925,58 @@ the quiet hours. It has already landed."* ([[quiet-hours-removed]]).
   reads what it did where it typed it, and its exit.
 - The session's route had the quiet hours' refusal in its first landing. It is not built
   (D3).
+- The session was laid out in three landings and took four: the third asks GitLab whether
+  a token may merge, which the hold's drill had shown missing.
+- A lift with nothing closed was run on msa2 against the four real repos, and was not put
+  to him first: it reads their rules with their own tokens, and changed none.
 
 **Not seen, each the first real run's to show** ([[press-stage]]): the estate's own four
-tokens merging and closing — they have opened and read merge requests and never merged or
-touched a rule; the forge's push mirror of `architecture/manamesh` carrying `main` while
-the covering rule alone protects it — msa2's mirror watch is its failure signal; and a
-hold on the real wall.
+tokens merging and closing — they have opened and read merge requests, and read their
+projects' rules for a lift that found every `main` open, and never merged or changed a
+rule; the forge's push mirror of `architecture/manamesh` carrying `main` while the
+covering rule alone protects it — msa2's mirror watch is its failure signal; an
+administrator of a GitLab against `No one`; and a hold on the real wall.
+
+**Built and read back, 2026-11-18.** Four landings: the station (!1731, `7b450b34`, on
+msa2 by 20:59:33Z), what a reading showed (!1732, `417b2dba`, on msa2 by 21:31:49Z), what
+the hold's drill showed (!1733, `fd3f92bf`, on msa2 by 22:00:07Z) and the records. What
+each run did is the press's README, «Proven on msa2 (2026-11-18): part 2 merges and
+closes main»; here, what the decisions above met.
+
+- **The exit was met by the program, on both GitLabs.** On each drill project the commit
+  a run pushed became `main`'s tip under its own hash, with no merge commit and no
+  squash; `main` was closed by the covering rule alone; Daniel's own merge into it was
+  answered `401` and his push refused; and the lift opened both again. A run that had
+  merged left the next start refused until that lift.
+- **What no stand-in could show held on a GitLab:** of two rules that cover one branch
+  the more permissive decides; `No one` holds for a project's Owner; a commit merged
+  fast-forward keeps its hash, on msa2's GitLab as on the forge; a draft is not merged.
+- **A failure after the first merge was a hold, and a first merge refused was none**
+  (D5): with the twin on a token that may not merge, the forge's project merged and
+  closed, the run ended `held` with its unit failed, a start was refused with the hold's
+  reason, and the lift took the hold away; with the twin first, nothing merged and `main`
+  was open again in the entry.
+- **That hold showed the station asked too little, and the third landing asks more.** A
+  merge request its GitLab calls `mergeable` says nothing of who may merge it: GitLab
+  called the twin's so and answered the merge of a token without the right `401`, after
+  the forge's project had merged. It says of the asking token whether it may merge
+  (`user.can_merge`), and the station now reads that for every repo before `main` is
+  closed in the entry: a token that may not merge ends the run by name with nothing
+  merged anywhere, and a GitLab that does not say is no answer. The record keeps the
+  word per repo, `may_merge`, so the first real run shows what each of the estate's four
+  tokens was told before its merge. Drilled on msa2 with the same roster that had held.
+- **The four real repos were read and not changed.** A lift with nothing closed read each
+  real project's rules with its own token and found each `main` open as the roster
+  declares it. So the roster's `open` is the rules as they stand, and the four tokens may
+  read them.
+- **A reading found what the drills then fired:** a token its GitLab stops taking between
+  the merge's checks and a merge was let through as a fault, and such a run would have
+  ended `crashed` — with its hold, where nothing had merged too. It is a refusal by name
+  now: the station's ending before the first merge, a hold after it. Drilled on msa2
+  with a loop that swaps the twin's token the moment the record says the entry is
+  closed — the one hold a drill can still bring about on a GitLab.
+- **Two things in the drill's recipe were wrong, and none in the station:** the twin's
+  box asked for a view of its own, which left part 1 `not prepared`, and the hold was to
+  come from a token revoked by hand in the seconds before the merge.
+- **The proof Quartz had left open is in:** an update prepared after the Quartz landing
+  passed all four real gates, manamesh's in 16 min 45 s, with nothing merged.

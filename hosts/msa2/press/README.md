@@ -1393,8 +1393,9 @@ is handed the same roster and reads none.
   when `main` has moved.
 - **The four real tokens closing the four real `main`s.** The merge and the closing are
   proven on the two drill projects, each with a token of the drill's own — the same kind,
-  on the same two GitLabs. The estate's own four have opened and read merge requests and
-  have never merged, nor touched a rule: that is the first real run's to show
+  on the same two GitLabs. The estate's own four have opened and read merge requests,
+  and read their projects' rules for a lift that found every `main` open (2026-11-18);
+  they have never merged, nor changed a rule: that is the first real run's to show
   ([[press-stage]]).
 - **The forge's push mirror while `main` is closed.** The forge mirrors
   `architecture/manamesh` to msa2's GitLab, protected branches only (ADR-0070). Closed,
@@ -2547,3 +2548,116 @@ project stays, its `main` a green gate of thirty seconds.
 Not fired on the real repos, each being the drill project's: a `main` that moved under
 the gates, a kill, a stop. Not seen: a landing held behind a run, and part 1's timer
 meeting a run of part 2.
+
+## Proven on msa2 (2026-11-18): part 2 merges and closes main
+
+Four landings. The station, as `7b450b34` (!1731; merged 20:53:06Z, applied on msa2 by
+20:59:33Z): read back there at 20:59:48Z with no run started — both units name one roster,
+a `press-roster/v7` that says `through: gates`, with the merge's wait, the lift's command
+and each repo's `open`; `manamesh-press` is on root's PATH and answers a wrong word, and
+none, with its usage and exit 2. Then what a reading had shown, as `417b2dba` (!1732;
+merged 21:24:33Z, applied on msa2 by 21:31:49Z); what the hold's drill had shown, as
+`fd3f92bf` (!1733; merged 21:53:49Z, applied on msa2 by 22:00:07Z); and the records. Each
+program was drilled once it was on msa2. All times UTC. Nothing was merged on the four
+real repos, and no rule of theirs was changed.
+
+**Before any of it, by hand, on both drill projects** — the task's first question, whether
+a token can close `main` at all: `architecture/press-drill` on the forge and its twin of
+the same path on msa2's GitLab, project 31, made that day, its first gate green on nixci's
+runner there. Each GitLab is a `19.5.3-ee`. With a throwaway `update-press` token
+(Maintainer, `api`) a rule was added (`201`) and removed (`204`); with the covering rule
+alone a merge was `401` for the token and for Daniel's account, the project's Owner, and
+his push was refused; with the rule `main` back the token's merge was `200` and `main`'s
+tip the pushed commit under its own hash; a draft's merge was `405` for both. That merge
+went through with both rules standing: the most permissive rule decides.
+
+**The proof Quartz had left open,** on the four real repos with the program of 2026-11-17,
+which merges nothing: part 1 by hand, run `20261118T193036Z`, prepared 20 moves with 2
+held and Quartz current; part 2, run `20261118T193334Z`, ended gated at 19:50:32Z —
+manamesh's gate green 1005 s after its push, nixci's after 49 s, forgebee's after 49 s,
+wallbee's after 47 s. Its four merge requests were closed (!1729, !26, !82, !18) and each
+`main` stood where it was.
+
+**The lift on the four real repos, with nothing closed,** at 21:00:12Z: `manamesh-press
+lift` on msa2. Each of the four real tokens read its project's rules, and each `main` read
+`open` as the roster declares it — manamesh's push by no one and merge by Maintainers, the
+three others' Maintainers for both. It ended `lifted`, exit 0, in a second, and changed no
+rule: each project held the one rule `main` before and after, read with Daniel's login.
+The press's entry has said `main: open` in so many words since.
+
+**The drills** («Firing its sad paths», *part 2's merge*): a roster of the two drill
+projects that says `merge`, part 1 once on it at 21:00:44Z — no move, each repo's empty
+commit with the marker — and then part 2, each run read from its GitLab's side with
+Daniel's login:
+
+| The drill | What the run did, and what the GitLabs showed |
+|---|---|
+| the merge and the closing, 21:00:51Z | both gates green 41 and 40 s after their push; `main` closed in the drill's entry; the forge's !11 and the twin's !2 merged, the station done in 6 s. Each `main`'s tip is the commit the run pushed — `a69638ed`, `60090e2b`, part 1's own — with no merge commit, merged by the project's own bot; the press's branch gone; each project's rules the one rule `main*` at `No one`. `not staged`, `merged` and `closed` true; a second start was refused and named the lift |
+| the other side of that closing | a merge request of Daniel's own into each closed `main`, its gate green: GitLab called it `mergeable` and said `can_merge: false`. His merge was `401`, his push refused — *"You are not allowed to push code to protected branches on this project."* — and each `main` stood |
+| the lift, 21:03:48Z | each project again the one rule `main` at Maintainers, in six seconds; the merges stayed; the entry open |
+| a hold, 21:04:02Z: the twin on a token that may not merge | each `main` had moved by the first drill's merge, and both commits were made again on it. The forge's !13 merged and closed. The twin's merge was `401`, while its GitLab called the merge request `mergeable`: `held`, the unit failed, the hold in the drill's entry with its reason, the lift's command and the run. The twin's !4 was closed, its `main` unmoved and open as declared. A start was refused with the hold's reason; the lift opened the forge's project and took the hold away |
+| a first merge refused, 21:05:14Z: the same, the twin first | the twin's merge `401` with nothing merged anywhere: both merge requests closed, both branches gone, `main` open again in the entry, `not staged`, the unit clean |
+| a rule of another hand's, 21:06:14Z | `m*` at Maintainers on the forge's project: `a rule the press did not make covers main: m*`, before anything was readied or merged. The rule stood untouched until a hand removed it |
+| a closing cut short, 21:07:09Z | `main*` put beside the rule `main` on the twin: the run named both rules and the lift, and merged nothing. The lift took the covering rule away |
+| a project that does not merge fast-forward, 21:08:01Z | the twin set to merge commits: `its project merges by merge`, refused before anything was readied |
+
+**What these drills showed wrong was the recipe, and a reading the program.** The twin's
+box had said `own_store: false`: part 1 asked it for a view the drill's package cannot
+give, and its first run on the drill's roster, at 21:00:26Z, ended `not prepared`. And the
+hold was to come from a token revoked before the run reached its merge, a race no hand
+wins: it came from a token that may not merge. Read in the program while the first landing's
+gate ran: a GitLab that refuses the merge and then the read of the merge request — a
+token it stops taking between the checks and a merge — was let through as a fault, and
+such a run would have ended `crashed`, with its hold, where nothing had merged too. The
+second landing names it («The merge, and how `main` is closed»), with three tests its
+fault turns red.
+
+**Read back on msa2 once that had landed,** at 21:31:57Z: the unit runs the package a
+build of the same tree had made on NixMain, store path for store path. Then, on both
+drill projects again, between 21:32:17Z and 21:36:20Z:
+
+| The drill | What the run did, and what the GitLabs showed |
+|---|---|
+| a token its GitLab stops taking under the merge, 21:32:17Z | a loop beside the run put other words where the twin's token is read from, at 21:33:01.8Z, the moment the record said the entry was closed. The forge's !18 merged and closed. The twin's merge was `401`, and so was the read after it: `held`, by name — `its GitLab refused the merge — 401: 401 Unauthorized; the read of the merge request after it was refused too — the same` — and no fault. The twin's !9, out of its draft, and its branch stayed, said by name; its `main` unmoved and open |
+| the lift, then the merge and the closing, 21:33:17Z | the next start closed !9 and deleted its branch before it opened its own. The forge's !19 and the twin's !10 merged in 6 s, each `main` the commit the run pushed and closed by the covering rule alone |
+| a hold and a first merge refused, 21:34:21Z and 21:35:28Z | as on the first program: the forge's !20 merged and closed and the twin's merge `401`, `held`, a start refused, the hold lifted; then, the twin first, nothing merged and the entry open again |
+
+**What the hold's drill had shown** is that the station asked GitLab too little before
+its first merge. GitLab called the twin's merge request `mergeable` and then answered the
+merge of a token without that right `401` — after the forge's project had merged. It has
+a second word, on the one who asks. Read on the twin's !13 at 21:39Z, `main` open as
+declared: `user.can_merge` was `true` for a Maintainer's token and `false` for a
+Developer's, the merge request called by one word for both. The third landing asks that
+word for every repo before `main` is closed in the entry («The merge, and how `main` is
+closed»), with two tests its fault turns red.
+
+**Read back on msa2 once that had landed,** at 22:00:14Z, and then on both drill projects
+between 22:00:32Z and 22:04:30Z, part 1 once more on the drill's roster before:
+
+| The drill | What the run did, and what the GitLabs showed |
+|---|---|
+| a token that may not merge, 22:00:32Z: the twin on the Developer's token | both gates green; `its GitLab says the token that merges may not merge !14 into main`, with nothing merged in either project and `main` never closed in the entry. The record says `may_merge` true for the forge's project and false for the twin. Both merge requests closed, each `main` where it stood. The same roster had left a hold, the forge's project merged, on the program before |
+| the merge and the closing, 22:01:34Z | `may_merge` true for both; the forge's !23 and the twin's !15 merged in 6 s, each `main` the pushed commit, closed by the covering rule alone; then the lift |
+| a hold, 22:02:33Z: the twin's token swapped under the merge | swapped at 22:03:39.8Z. The forge's !24 merged and closed, the twin's merge and the read after it `401`: `held` by name, the unit failed, the twin's !16 and its branch left. The lift took the hold away |
+| the same token, the twin first, 22:03:44Z | the start closed !16 and deleted its branch; then, as the first row, by name and with nothing merged |
+
+**Afterwards,** at 22:04Z as at 21:36Z after the first two rounds: both projects stand as
+before the drills but for their `main`, which holds the empty commits that merged — each
+the one rule `main` at Maintainers, fast-forward, no merge request open, `main` alone at
+its home. Over the three rounds the press opened fourteen merge requests in each project,
+each as a draft and as a bot of the project's own; the ten that merged — seven on the
+forge, three on its twin — did so with no merge commit and no squash. The drill's two
+folders on msa2 were deleted each time. Its six tokens were revoked — `43` and `44` on the
+forge's project; `60` and `62`, and the Developer's `61` and `63`, on its twin — and each,
+asked of its project once more, was answered `401`. Both projects stay.
+
+Not fired on a GitLab, each fired in the suite alone: a GitLab that is silent under a
+merge, a merge whose answer is lost, a landing that gets in beside a merge, a `main` that
+will not close after its merge, a stop and a crash under the merge, and a token that stops
+being taken under the first merge. A first merge its GitLab refuses was fired on the
+first two programs alone: on the last, the token that brought it about is found before
+the merge. Not seen, each the first real run's to show
+([[press-stage]]): the four real tokens merging or changing a rule — they have read their
+rules; the forge's push mirror carrying `main` while the covering rule alone protects it;
+an administrator of the instance against `No one`; a hold on the real wall; and a merge
+that meets the hosts' quiet hours.
