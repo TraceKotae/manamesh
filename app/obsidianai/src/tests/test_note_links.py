@@ -35,6 +35,10 @@ SPACE = "https://sb-research.manamesh.org"
     ("Maps/Map One.png", "maps/map-one.png"),                 # a file keeps its extension
     ("laws/HGB.PDF", "laws/hgb.PDF"),                         # … exactly as written
     ("/Folder/Note.md/", "folder/note"),
+    # Quartz 5.1 reads a path in NFC: `e` with a combining accent is the one letter `é`
+    ("Cafe\u0301.md", "caf\u00e9"),
+    ("Caf\u00e9.md", "caf\u00e9"),
+    ("U\u0308ber/Cafe\u0301 Ole\u0301.md", "\u00fcber/caf\u00e9-ol\u00e9"),
 ])
 def test_quartz_slug(path, slug):
     assert quartz_slug(path) == slug
@@ -47,6 +51,7 @@ def test_quartz_slug(path, slug):
     ("Topic/Topic.md", f"{SITE}/topic/"),                     # a folder's index is the folder
     ("index.md", f"{SITE}/"),
     ("laws/hgb.pdf", f"{SITE}/laws/hgb.pdf"),
+    ("Cafe\u0301.md", f"{SITE}/caf%C3%A9"),                    # NFC: the page Quartz 5.1 writes
 ])
 def test_page_url(path, url):
     assert page_url(SITE, path) == url
@@ -86,6 +91,8 @@ def _notes():
         "A/Same.md", "B/Same.md", "R&D 100%.md", "Maps/Map One.png",
         "cases/a/case-a.md", "cases/a/index.md",
         "Sub/Nested/Nested.md", "Briefing/2026-07-05.md", "journal/2026-07-05.md",
+        "Deep/Folder Note/Folder Note.md", "Elsewhere/Lone Topic.md", "Far/Lone Topic/Lone Topic.md",
+        "X/Dup Note/Dup Note.md", "Y/Dup Note/Dup Note.md", "Cafe\u0301.md",
         ".obsidian/app.json", ".obsidian/Hidden.md", "no-extension",   # none of them published
     ])
 
@@ -120,9 +127,28 @@ def _notes():
     ("cases/a/", "cases/a/index.md"),               # a folder for its index note
     ("Sub/Nested", "Sub/Nested/Nested.md"),         # … or for the note named like it
     (" Second Note ", "Second Note.md"),
+    # … and, since Quartz 5.1, a folder's name for the note named like it, wherever the folder is
+    ("Folder-Note", "Deep/Folder Note/Folder Note.md"),
+    ("Folder-Note/Folder-Note", "Deep/Folder Note/Folder Note.md"),
+    ("Lone-Topic", "Elsewhere/Lone Topic.md"),      # a file that claims the name comes first
+    ("Dup-Note", None),                             # two folders of that name: no one page
+    ("Deep/Folder-Note", "Deep/Folder Note/Folder Note.md"),
+    # a name in NFC finds the file written with a combining accent, and the other way round
+    ("Caf\u00e9", "Cafe\u0301.md"),
+    ("Cafe\u0301", "Cafe\u0301.md"),
 ])
 def test_resolve(target, path):
     assert _notes().resolve(target) == path
+
+
+def test_the_sites_reading_alone_finds_a_nested_folder_note():
+    """Quartz 5.1's own link for `[[Nested]]`: Obsidian's rule answers first in `resolve`, so
+    the copy of the site's reading is asked directly — the gate's test does the same with a
+    lookup that is the site's alone."""
+    notes = _notes()
+    assert notes._site("Nested") == notes._site("Nested/Nested") == "Sub/Nested/Nested.md"
+    assert notes._site("Topic") == "Topic/Topic.md"            # at the root, as before 5.1
+    assert notes._site("Dup Note") is None and notes._site("Nope") is None
 
 
 ORACLE = json.loads((Path(__file__).parent / "obsidian_links.json").read_text(encoding="utf-8"))
@@ -192,9 +218,13 @@ def test_a_wikilink_becomes_a_link_to_the_page():
     assert _linked("[[Map One.png]]") == f"[Map One.png]({SITE}/maps/map-one.png)"
     # as a table cell writes it, the pipe escaped
     assert _linked("| [[Second Note\\|two]] |") == f"| [two]({SITE}/second-note) |"
-    # the two the site's own rule leaves without a page, and Obsidian opens
+    # a nested note named like its folder — Obsidian opens it, and since Quartz 5.1 the site
+    # links it too — and one the site's own rule still leaves without a page
     assert _linked("[[Nested]]") == f"[Nested]({SITE}/sub/nested/)"
     assert _linked("[[2026-07-05]]") == f"[2026-07-05]({SITE}/journal/2026-07-05)"
+    # found by the site's reading alone: a dash typed for the space, a name in the other form
+    assert _linked("[[Folder-Note]]") == f"[Folder-Note]({SITE}/deep/folder-note/)"
+    assert _linked("[[Caf\u00e9]]") == f"[Caf\u00e9]({SITE}/caf%C3%A9)"
 
 
 def test_a_wikilink_without_one_page_stays_as_written():

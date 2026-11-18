@@ -1827,17 +1827,23 @@
             # with Quartz's reading where Obsidian finds nothing. A vault of awkward names is
             # published with the vault settings, and links-check compares what that file answers
             # with the pages Quartz made, and each link with Quartz's own by the relation declared
-            # for it below: a page only Obsidian's rule finds (a nested note named like its folder,
-            # a name two notes share), one only Quartz links (two candidates of one length, which
-            # Obsidian settles by the order they appeared in), another page than Quartz's. So a
-            # Quartz that starts or stops resolving one of them reds here, in either direction.
+            # for it below: a page only Obsidian's rule finds (a name two notes share), one only
+            # Quartz links (two candidates of one length, which Obsidian settles by the order they
+            # appeared in), another page than Quartz's. So a Quartz that starts or stops resolving
+            # one of them reds here, in either direction — Quartz 5.1 started to find a nested note
+            # named like its folder, and those two lines lost their declaration
+            # ([[quartz-51-nested-links]]). Two rules of 5.1's are held by lines only the site's
+            # reading answers: a note named like its folder, one folder down, linked with a dash
+            # typed for its space, which Obsidian does not open; and a note whose name is written
+            # with a combining accent, whose address is the name's in NFC — its bytes are spelled
+            # out below, so no editor can quietly compose them.
             # Then every refusal once: a copy of the file that does not lowercase, a copy whose
             # lookup is the site's alone, no relation declared, a declared link the vault lacks,
             # and a vault with nothing in it, which it must call unread.
             l=repos/links/vault
             mkdir -p $l/Folder $l/Topic $l/A $l/B $l/Maps $l/Briefing $l/Cases/One \
-              $l/Sub/Nested $l/journal $l/Twin $l/Else $l/Pick $l/Elsewhere
-            printf -- '---\ntitle: Links\n---\n\n- [[Second Note]]\n- [[second note]]\n- [[Deep Note]]\n- [[Folder/Deep Note]]\n- [[Deep Note|the deep one]]\n- [[Second Note#A Heading]]\n- [[Topic]]\n- [[Topic/Topic]]\n- [[R&D 100%%]]\n- [[Über Uns]]\n- [[One/Case One]]\n- [[A/Same]]\n- [[Same]]\n- [[Nope]]\n- [[Map One.png]]\n- [[2026-07-05]]\n- [[Nested]]\n- [[Nested/Nested]]\n- [[Sub/Nested]]\n- [[Twin]]\n- [[Pick]]\n- [[second-note]]\n' > $l/index.md
+              $l/Sub/Nested $l/journal $l/Twin $l/Else $l/Pick $l/Elsewhere "$l/Deep/Folder Note"
+            printf -- '---\ntitle: Links\n---\n\n- [[Second Note]]\n- [[second note]]\n- [[Deep Note]]\n- [[Folder/Deep Note]]\n- [[Deep Note|the deep one]]\n- [[Second Note#A Heading]]\n- [[Topic]]\n- [[Topic/Topic]]\n- [[R&D 100%%]]\n- [[Über Uns]]\n- [[One/Case One]]\n- [[A/Same]]\n- [[Same]]\n- [[Nope]]\n- [[Map One.png]]\n- [[2026-07-05]]\n- [[Nested]]\n- [[Nested/Nested]]\n- [[Sub/Nested]]\n- [[Twin]]\n- [[Pick]]\n- [[second-note]]\n- [[Folder-Note]]\n- [[Folder-Note/Folder-Note]]\n- [[Caf\xc3\xa9]]\n- [[Cafe\xcc\x81]]\n' > $l/index.md
             printf '# Second Note\n\n## A Heading\n\nText.\n' > "$l/Second Note.md"
             printf '# Deep Note\n' > "$l/Folder/Deep Note.md"
             printf '# A note named like its folder\n' > $l/Topic/Topic.md
@@ -1854,8 +1860,9 @@
             printf '# The same name on a path of the same length\n' > $l/Else/Twin.md
             printf '# Named like its folder, on the shorter path\n' > $l/Pick/Pick.md
             printf '# The same name on a longer path\n' > $l/Elsewhere/Pick.md
-            printf '%s\n' 'obsidian-only [[Nested]]' 'obsidian-only [[Nested/Nested]]' 'obsidian-only [[2026-07-05]]' \
-              'site-only [[Twin]]' 'other-page [[Pick]]' > repos/links/relations
+            printf '# Named like its folder, one folder down, with a space in its name\n' > "$l/Deep/Folder Note/Folder Note.md"
+            printf '# Written with a combining accent: e, then U+0301\n' > "$l/$(printf 'Cafe\xcc\x81').md"
+            printf '%s\n' 'obsidian-only [[2026-07-05]]' 'site-only [[Twin]]' 'other-page [[Pick]]' > repos/links/relations
             cp "repos/site/vault/Maps/Map One.png" "$l/Maps/Map One.png"
             cp --no-preserve=mode ${./app/quartz/quartz.config.vault.yaml} repos/links/quartz.config.yaml
             (cd repos/links && SITE=vault SLUG=links quartz-publish --work "$TMPDIR/work" --root "$TMPDIR/sites") \
@@ -1877,8 +1884,7 @@
             if cmp -s site-alone/note_links.py ${./app/obsidianai/src/note_links.py}; then fail "the site-alone copy of note_links.py is the right one — nothing was taken out of it"; fi
             rc=0; linkscheck site-alone/note_links.py $l "$TMPDIR/sites/vault/links" repos/links/relations 2> links-site-alone.log || rc=$?
             [ "$rc" = 1 ] || { cat links-site-alone.log; fail "links-check answered $rc on a lookup that is the site's alone, want 1"; }
-            for want in '[[Nested]]: neither links a page — declared obsidian-only' \
-                        '[[2026-07-05]]: neither links a page — declared obsidian-only' \
+            for want in '[[2026-07-05]]: neither links a page — declared obsidian-only' \
                         '[[Twin]]: both link else/twin.html — declared site-only' \
                         '[[Pick]]: both link elsewhere/pick.html — declared other-page'; do
               grep -qF "links-check: $want" links-site-alone.log || { cat links-site-alone.log; fail "links-check's refusal of the site-alone lookup does not say: $want"; }
@@ -1888,8 +1894,7 @@
             m=$misses
             rc=0; linkscheck ${./app/obsidianai/src/note_links.py} $l "$TMPDIR/sites/vault/links" 2> links-undeclared.log || rc=$?
             [ "$rc" = 1 ] || { cat links-undeclared.log; fail "links-check answered $rc with no relation declared, want 1"; }
-            for want in "[[Nested]]: note_links links sub/nested/index.html, Quartz's own link opens nothing" \
-                        "[[2026-07-05]]: note_links links journal/2026-07-05.html, Quartz's own link opens nothing" \
+            for want in "[[2026-07-05]]: note_links links journal/2026-07-05.html, Quartz's own link opens nothing" \
                         '[[Twin]]: note_links links nothing, Quartz links else/twin.html' \
                         '[[Pick]]: note_links links pick/index.html, Quartz elsewhere/pick.html'; do
               grep -qF "links-check: $want" links-undeclared.log || { cat links-undeclared.log; fail "links-check, with no relation declared, does not say: $want"; }

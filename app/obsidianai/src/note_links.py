@@ -28,11 +28,15 @@ tests/obsidian_links.json, which the suite holds this file to):
 Where Obsidian opens nothing, the site's own reading is kept (`Notes._site`, Quartz v5's
 `transformLink` under `markdownLinkResolution: shortest`): a dash for a space, a folder's
 name for its index note — so nothing that linked before this rule stopped linking (Daniel,
-2026-10-09: "as prposed above").
+2026-10-09: "as prposed above"). Since Quartz 5.1 that reading finds a note named like its
+folder wherever the folder sits — `Nested`, typed with a dash or not, is
+`Sub/Nested/Nested.md` when no file claims the name (`@quartz-community/utils` 1.1.0).
 
 **The address is the site's** (`@quartz-community/utils`, `path.js`): `quartz_slug` is
 `slugifyFilePath` — a file's address is its path in lowercase with every space a dash, so
-`Briefing/2026-10-03.md` is served at `briefing/2026-10-03`.
+`Briefing/2026-10-03.md` is served at `briefing/2026-10-03`. Since Quartz 5.1 the path is
+read in NFC first (utils 1.2.0): a name written with a letter and a combining accent, as
+macOS spells `é`, has the address of the same name written with the one letter.
 
 `Notes.resolve` answers with the FILE, not with an address: a file's address never depends
 on how it was found, and another surface that shows the same vault builds its own from the
@@ -62,6 +66,7 @@ Stdlib only — that check imports this file alone.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable
 from urllib.parse import quote, unquote
 
@@ -74,6 +79,11 @@ def _segment(segment: str) -> str:
     return _DROPPED.sub("", segment).lower()
 
 
+def _slugify(path: str) -> str:
+    """Quartz's `slugifyPath`: the path in NFC, then each folder and name by `_segment`."""
+    return "/".join(_segment(s) for s in unicodedata.normalize("NFC", path).split("/"))
+
+
 def _ends(slug: str, name: str) -> bool:
     return slug == name or slug.endswith("/" + name)
 
@@ -81,13 +91,13 @@ def _ends(slug: str, name: str) -> bool:
 def quartz_slug(path: str) -> str:
     """A vault file's address on its site, as Quartz v5 computes it (`slugifyFilePath`): the
     path relative to the vault's root, `.md` dropped and any other extension kept as written;
-    per folder and name, whitespace becomes `-`, `&` `-and-`, `%` `-percent`, `?#<>:"|*` are
-    dropped and the rest is lowercased. A note named `_index`, or named like its folder, is
-    that folder's `index`."""
+    the path is read in NFC; per folder and name, whitespace becomes `-`, `&` `-and-`, `%`
+    `-percent`, `?#<>:"|*` are dropped and the rest is lowercased. A note named `_index`, or
+    named like its folder, is that folder's `index`."""
     path = path.strip("/")
     ext = _EXT.search(path)
     stem = path[: ext.start()] if ext else path
-    slug = "/".join(_segment(s) for s in stem.split("/"))
+    slug = _slugify(stem)
     if _ends(slug, "_index"):
         slug = slug[: -len("_index")] + "index"
     parts = slug.split("/")
@@ -225,6 +235,11 @@ class Notes:
                     if _ends(s, name) or (folder and _ends(s, name + "/index"))]
         else:
             hits = [s for s in self._by_slug if s.rsplit("/", 1)[-1] == name]
+            if not hits:
+                # Quartz 5.1: a note named like its folder is `<folder>/index`, so its own name
+                # never ends its slug. The name is tried again as a folder's, wherever the folder
+                # sits — only when no file claims it, and only a name without a folder before it.
+                hits = [s for s in self._by_slug if s.split("/")[-2:] == [name, "index"]]
         if len(hits) == 1:
             return self._by_slug[hits[0]]
         # Not one file of that name: the site reads the target as a path from its root.
@@ -278,7 +293,7 @@ def _canonical(match: re.Match) -> str:
         return match.group(0)
     page = unquote(page)
     if page.endswith("/"):                   # a folder's own page
-        address = "/".join(_segment(s) for s in page.rstrip("/").split("/")) + "/"
+        address = _slugify(page.rstrip("/")) + "/"
     else:
         address = _address(quartz_slug(page))
     return f"{base}/{site}/{quote(address, safe='/')}{rest[cut:]}{sentence}"

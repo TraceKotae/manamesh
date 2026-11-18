@@ -158,6 +158,27 @@ reports and what to do here when one is fixed):
 - One that is better: a link written in another case than its note opens the note, so a page can
   list backlinks it did not have.
 
+**Quartz 5.1** (2026-11-18, [[quartz-51-nested-links]]) changed nothing a page says. The meetings
+site and the four vault sites were each built twice from one checkout, by the Quartz before and by
+5.1: all 659 pages have the same text, links, heading ids, titles and addresses, and Quartz reports
+the same dead links. What a reader gets that is new:
+
+- **A page fetches the pages it links before they are followed**, so they open at once
+  (`configuration.prefetch`, upstream's default `viewport`: the links on screen while the browser is
+  idle, and a link pointed at first). Every such request goes to the site. The sites set nothing
+  (Daniel, 2026-11-18, to leaving upstream's default: *"1-2 ok as recommended"*); `hover` or `off`
+  would be a line in the settings file and in each repo's copy.
+- **An embedded image carries its file's name as its alt text** — `![[Mountain Pass.jpeg]]` — where
+  the Quartz before wrote an empty one: 31 images on 12 pages that day. It shows only where an image
+  does not load.
+- **A bare link to a note named like its folder opens it wherever the folder sits** —
+  `[[Nested]]` for `Sub/Nested/Nested.md`; before, only at the vault's root. No vault had such a note
+  that day: `git -c core.quotePath=false ls-files vault | awk -F/ 'NF>=4 && tolower($NF)==tolower($(NF-1)) ".md"' | wc -l`.
+- **An address is the name in NFC**: a name written with a letter and a combining accent, as macOS
+  spells `é`, is served where the same name written with the one letter is. No vault had a name
+  that is not NFC that day:
+  `git ls-files -z vault | python3 -c 'import sys, unicodedata as u; print(sum(u.normalize("NFC", p) != p for p in sys.stdin.read().split("\0")))'`.
+
 **Dates.** A note with no date in its frontmatter is dated by its file's time — under both versions
 the time in the runner's checkout, which the runner keeps between jobs. The move kept every page's
 date; a build from a fresh clone dates every such note that day.
@@ -275,7 +296,14 @@ diagram on the sites.
   must say — the one of 2026-11-08 took three plugins into Quartz's core — cannot reach them through
   the press, which writes no content repo: it moves in a change of its own, with the settings file
   here, and the vault repos' copies follow once msa2 has loaded the image, never before
-  ([[quartz-fixture-upstream-wording]]).
+  ([[quartz-fixture-upstream-wording]]). A head that changes how Quartz finds a link's note or writes
+  an address — 5.1 did both — stops the press at the gate's test until obsidianai's copy of those
+  rules and the test's declarations follow, and moves the same way ([[quartz-51-nested-links]]). That
+  was the second head in ten days to stop a whole press, and Quartz stays on its branch's head all
+  the same (Daniel, 2026-11-18): *"a pin would be interesting for quarz, not yet though, lets give the
+  author some leeway for now. if changes break our press more often we will pin one specific
+  version."* `quartzVersion` is `<base>-unstable-<date>`, and the press only replaces the date: the
+  base is moved by hand when upstream tags a release, as it was to 5.1.0.
 - **The site's libraries and fonts** are seven npm files in `site-libs.nix`, each checked against
   the integrity npm publishes for it: KaTeX 0.16.11 and Mermaid 11.4.0 — the versions the plugins name
   — d3 7.9.0 and pixi.js 8.22.0 for the majors the graph plugin names, and the three Fontsource font
@@ -329,15 +357,21 @@ Its last step is for obsidianai, which computes a note's address in Python
 (`app/obsidianai/src/note_links.py`) — Quartz's own rule, written a second time — and finds the note a
 `[[wikilink]]` names by Obsidian's rule, with Quartz's reading where Obsidian finds nothing
 ([`app/obsidianai/README.md`](../obsidianai/README.md), "Links to notes are built in code"). The test
-publishes a vault of awkward names (capitals, spaces, `&`, `%`, `?`, `#`, an umlaut, notes named like
-their folder, notes that share a name) and [`links-check.py`](links-check.py) compares: every file is
+publishes a vault of awkward names (capitals, spaces, `&`, `%`, `?`, `#`, an umlaut, a name written
+with a combining accent, notes named like their folder, notes that share a name) and
+[`links-check.py`](links-check.py) compares: every file is
 served at the address that code gives it, as that note's own page and never a redirect page; and each
 `[[wikilink]]` on the vault's index page stands to Quartz's own link as it is declared to — the same
 page or none (every line not listed), a page only Obsidian's rule finds, one only Quartz links, or
 another page. The declarations are the `relations` file the test writes beside the vault. A link
 whose relation is not the declared one is a difference in either direction, so a Quartz that starts
-to resolve a name it left without a page reds here too. Exit 0 as declared, 1 a difference (each
-named), 2 it could not look. The same step runs it on a copy of the Python file that does not
+to resolve a name it left without a page reds here too — Quartz 5.1 did, for a nested note named
+like its folder, and those lines lost their declaration. Where Obsidian's rule answers first, a
+drift in the copy of Quartz's reading would stay unseen, so the two rules 5.1 brought are held by
+lines of their own: a note named like its folder, one folder down, linked with a dash typed for its
+space, which only that reading answers; and the note with the combining accent, at its address and
+linked in both spellings (each fired red on 2026-11-18 with its rule taken out of the Python file).
+Exit 0 as declared, 1 a difference (each named), 2 it could not look. The same step runs it on a copy of the Python file that does not
 lowercase, on a copy whose lookup is the site's alone, with no relation declared, with a declared
 link the index lacks, and on a vault with nothing in it, and wants 1, 1, 1, 2 and 2.
 

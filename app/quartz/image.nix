@@ -43,9 +43,9 @@ let
     versionAttr = "quartzVersion";
     coupledFiles = "package.json package-lock.json";
   };
-  quartzRev = "8a62b70b1d85cce2d6afecaeeace141b2b7e6712";
-  quartzHash = "sha256-U3WOj21xzc1JIY332yWBNaF63COX7cdl+DsdaNHx/mU=";
-  quartzVersion = "5.0.0-unstable-2026-11-08";
+  quartzRev = "7cfb0796165c848be5438117e9806802123bf676";
+  quartzHash = "sha256-UDSjgIUbaVe3Tb99LLkLrom5e8/lFAtPZQ7Yyry57vU=";
+  quartzVersion = "5.1.0-unstable-2026-11-10";
 
   nodejs = pkgs.nodejs-slim_22;   # runtime: node only — no npm, no corepack, no python
   nodejsFull = pkgs.nodejs_22;    # build time: npm for the offline install

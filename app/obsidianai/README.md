@@ -556,7 +556,8 @@ as a `[[wikilink]]`.
 - **A note's address** is the one Quartz v5 gives it: the path below `vault/` in lowercase,
   a dash for every space, `.md` dropped. `vault/Briefing/2026-10-03.md` is
   `…/buddy/briefing/2026-10-03`. The path as written opens a redirect page, and a path with a
-  space in it opens nothing.
+  space in it opens nothing. Since Quartz 5.1 the path is read in NFC first: a name written with
+  a letter and a combining accent has the address of the name written with the one letter.
 - **A `[[wikilink]]` in an answer** becomes a link to the page of the note Obsidian itself
   would open for it (since 2026-10-09; Daniel, 2026-10-03: *"id rather have this rock solid"*).
   The worker looks among the files git tracks under `vault/`, after the run's commit — so a
@@ -574,7 +575,9 @@ as a `[[wikilink]]`.
 
   Where Obsidian opens nothing, the site's own reading of the link is kept — a dash typed for
   a space, a folder's name for its index note — so nothing that linked before stopped linking
-  (Daniel, 2026-10-09). A name with no file stays as written: no link is made to a page that is
+  (Daniel, 2026-10-09). Since Quartz 5.1 that reading also finds a note named like its folder
+  below the root, when no file claims the name: `[[Folder-Note]]` is
+  `Deep/Folder Note/Folder Note.md`. A name with no file stays as written: no link is made to a page that is
   not there. `[[note#heading]]` links the note, `[[note|shown]]` keeps its text, and an embed
   (`![[…]]`) and anything in code are left alone.
 - **An address the agent typed out** under `vault.manamesh.org` is rewritten to the page's
