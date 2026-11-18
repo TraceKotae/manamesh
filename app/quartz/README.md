@@ -146,9 +146,11 @@ reports and what to do here when one is fixed):
   the gate's test below holds that copy to Quartz.
 - **`->`, `=>` and `<-` stay as typed.** v4 drew them as arrows.
 - **A link written with a folder and a space shows the folder.** `[[Location/Cloud Peaks]]` reads
-  "Location/Cloud Peaks" where v4 wrote "Cloud Peaks": the links plugin shortens a link's text only
-  when it equals the link's address, and a space makes the two differ. Count them in a repo:
-  `grep -rhoE '\[\[[^]|]*/[^]|]* [^]|]*\]\]' --include='*.md' vault | wc -l`.
+  "Location/Cloud Peaks" where v4 wrote "Cloud Peaks": Quartz shortens a link's text only when it
+  equals the link's address, which is percent-encoded by then, so a space or an umlaut makes the two
+  differ. Reported upstream with a fix as
+  [jackyzha0/quartz#2643](https://github.com/jackyzha0/quartz/issues/2643). Count the links with a
+  space in a repo: `grep -rhoE '\[\[[^]|]*/[^]|]* [^]|]*\]\]' --include='*.md' vault | wc -l`.
 - **`**## text**` shows its `##`.** v4 dropped it.
 - **A folder page is titled by its name**, without v4's "Folder: " in front.
 - **The last breadcrumb is the note's name as written**; v4 put spaces for its dashes. A long one
