@@ -1221,8 +1221,14 @@ def send_merge(name, repo, req, commit, until, pause, said):
     answer that is not a plain yes the merge request is READ, and only then is anything
     sent again: a merge whose answer was lost may have landed, and a GitLab that is still
     checking says no with the same number as one that never will (the old press, 2026-09).
-    Waited when it went silent and never said: whether it merged is then unread."""
+    Waited when it went silent and never said: whether it merged is then unread.
+
+    A GitLab that refuses that READ as well — a token it stopped taking between the checks
+    and the merge — has still answered: when every merge this run sent there was refused,
+    nothing merged, and the two refusals are the reason. When one of them went unanswered,
+    whether it merged is unread, as after a silence."""
     what = "%s: its merge request" % name
+    unanswered = False
     while True:
         no = None
         try:
@@ -1236,7 +1242,16 @@ def send_merge(name, repo, req, commit, until, pause, said):
                 said.add(what)
                 say("%s: its GitLab did not answer the merge — %s; the merge request is read "
                     "before anything is sent again" % (name, clip(e, 200)))
-        mr = patient(what, lambda: gitlab.request(repo, req["iid"]), until, pause, said)
+        # A merge that was sent and not refused: no answer, or one that names no merge.
+        unanswered = unanswered or no is None
+        try:
+            mr = patient(what, lambda: gitlab.request(repo, req["iid"]), until, pause, said)
+        except gitlab.Refused as e:
+            if unanswered:
+                raise Waited("%s was sent to merge, the answer did not come, and the read of it "
+                             "was then refused — %s" % (what, clip(e, 200)))
+            return "refused", "%s; the read of the merge request after it was refused too — %s" % (
+                refusal(no, "refused the merge"), "the same" if str(e) == str(no) else clip(e, 160))
         mr = mr if isinstance(mr, dict) else {}
         state_, status = mr.get("state"), mr.get("detailed_merge_status")
         if state_ == "merged":

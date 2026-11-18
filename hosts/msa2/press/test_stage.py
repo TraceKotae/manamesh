@@ -2261,6 +2261,92 @@ class Suite(unittest.TestCase):
                          ("open", None, "the old press", one["commit"]))
         self.assertIsNone(rig.entry()["stands"]["hold"])
 
+    def refusing_the_merge_and_the_read_after_it(self, name, merge=(401, {"message": "401 Unauthorized"})):
+        """A GitLab that stops taking a repo's token between the checks and its merge: the
+        merge is answered `merge`, and the read of the merge request after it 401."""
+        project, since = "group/" + name, []
+
+        def hook(method, project_, rest, _body):
+            if project_ != project:
+                return None
+            if method == "PUT" and rest.endswith("/merge"):
+                since.append(rest[:-len("/merge")])
+                return merge
+            if method == "GET" and since and rest == since[0]:
+                return 401, {"message": "401 Unauthorized"}
+        self.rig.gitlab.hooks.append(hook)
+        return since
+
+    def test_a_token_its_gitlab_stops_taking_under_a_later_merge_is_a_hold_by_name(self):
+        rig = self.rig
+        rig.prepared()
+        since = self.refusing_the_merge_and_the_read_after_it("two")
+        p = rig.merge()
+        # Both refusals are the reason, and the run ends by itself: held, never crashed.
+        rec = self.held(p, "two: its GitLab refused the merge — 401: 401 Unauthorized; the read of the "
+                           "merge request after it was refused too — the same — merged: one; not merged: two")
+        one, two = rec["repos"]["one"], rec["repos"]["two"]
+        self.assertEqual((one["merged"], one["door"], rig.home_tip("one")), ("merged", "closed", one["commit"]))
+        self.assertEqual((two["merged"], rig.home_tip("two"), rig.station("merge")["failed"]),
+                         ("refused", rig.tips["two"], "refused: two"))
+        # It was sent once: a merge its GitLab refused is not sent again.
+        self.assertEqual((len(self.merges()), len(since)), (2, 1))
+        self.assertNotIn("Traceback", p.stdout + p.stderr)
+        # What a token its GitLab no longer takes cannot close stays, and is said by name.
+        self.assertEqual((two["tidied"], two["tidied_reason"], len(rig.gitlab.open("group/two"))),
+                         (False, "401: 401 Unauthorized", 1))
+        self.assertIn("two: what this run opened there was not closed — 401: 401 Unauthorized; the "
+                      "next start takes it over", rec["why"])
+
+    def test_a_token_its_gitlab_stops_taking_under_the_first_merge_leaves_nothing_merged(self):
+        rig = self.rig
+        rig.prepared()
+        self.refusing_the_merge_and_the_read_after_it("one")
+        p = rig.merge()
+        # Nothing merged, so it is no hold: the run ends clean, `main` open again in the entry.
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rec = rig.record2()
+        self.assertEqual((rec["outcome"], rec["gated"], rec["merged"], rec["closed"], rec["entry"]),
+                         ("not staged", True, False, False, "opened again"))
+        self.assertEqual(rec["why"], [
+            "one: its GitLab refused the merge — 401: 401 Unauthorized; the read of the merge request "
+            "after it was refused too — the same — nothing was merged in any repo",
+            "one: what this run opened there was not closed — 401: 401 Unauthorized; the next start "
+            "takes it over"])
+        one, two = rec["repos"]["one"], rec["repos"]["two"]
+        self.assertEqual((one["merged"], one["tidied"], two["merged"], two["tidied"]),
+                         ("refused", False, "pending", True))
+        self.assertEqual((rig.home_tip("one"), rig.home_tip("two")), (rig.tips["one"], rig.tips["two"]))
+        self.assertEqual((len(self.merges()), rig.station("merge")["failed"]), (1, "refused: one"))
+        stands = rig.stands()
+        self.assertEqual((stands.get("main", "open"), stands.get("hold")), ("open", None))
+        self.open_as_declared()
+
+    def test_a_merge_nothing_answered_and_a_read_its_gitlab_refuses_is_unread_never_refused(self):
+        rig = self.rig
+        rig.prepared()
+        # The merge's answer is lost — and here it had landed — and the read after it is
+        # refused: nothing says how it ended, so it is a hold and no hand is told `refused`.
+        lost = []
+
+        def hook(method, project, rest, body):
+            if project != "group/one":
+                return None
+            if method == "PUT" and rest.endswith("/merge"):
+                lost.append(rig.gitlab.merge(project, rig.gitlab.requests[project][0], body))
+                return 502, "<html>the door in front of it</html>"
+            if method == "GET" and lost and re.match(r"^/merge_requests/\d+$", rest):
+                return 401, {"message": "401 Unauthorized"}
+        rig.gitlab.hooks.append(hook)
+        p = rig.merge()
+        rec = self.held(p, "one: its merge request was sent to merge, the answer did not come, and the "
+                           "read of it was then refused — 401: 401 Unauthorized — whether one merged is "
+                           "unread, and a hand reads it — merged: none; sent, and unread: one; not merged: two")
+        one = rec["repos"]["one"]
+        self.assertEqual((lost[0][0], one["merged"], one["tidied"], rig.home_tip("one")),
+                         (200, "asked", False, one["commit"]))
+        self.assertEqual((len(self.merges()), rig.station("merge")["failed"]), (1, "unread: one"))
+
     def test_a_landing_that_got_in_beside_a_merge_is_a_hold(self):
         rig = self.rig
         rig.prepared()

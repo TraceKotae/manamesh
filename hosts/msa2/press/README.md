@@ -353,6 +353,14 @@ stages, and whatever stands in the way is a **hold**:
   or the rules, are read before anything is sent again: a merge whose answer was lost may
   have landed. A GitLab that says `405` while it is still checking is asked again; any
   other refusal is one at once.
+- **A token a GitLab stops taking under the merge is a refusal by name.** The checks
+  before the first merge are made with the token that merges, so a token its GitLab
+  refuses at a merge was taken seconds before; the read of the merge request after that
+  merge is then refused as well. Nothing merged there, and the two refusals are the
+  reason — the station's ending before the first merge, a hold after it. What that token
+  cannot close stays, said by name: its merge request, out of its draft, and the press's
+  branch. When the refused read follows a merge that nothing answered, whether it merged
+  is unread, and that is a hold.
 - **The hosts' quiet hours are not refused** (Daniel, 2026-11-18, against ADR-0102's
   decision 1: they go — [[quiet-hours-removed]]). Until they have gone, a merge whose poke
   reaches a box between 03:00 and 06:00 UTC is staged there when the box's timer comes
@@ -1482,9 +1490,11 @@ that moves before the merge, after the merge requests were readied, and in the s
 the first merge; a first merge refused with every `main` standing; and after the first
 merge, each way into a hold — a later merge refused, a landing beside a merge, a `main`
 that would not close, a covering rule that does not cover, a GitLab gone silent under a
-merge, a stop, a crash — beside a merge whose answer was lost and had landed. The lift is
+merge, a stop, a crash — beside a merge whose answer was lost and had landed; and a token
+its GitLab stops taking under the first merge and under a later one, beside a merge
+nothing answered whose read is then refused. The lift is
 fired there too: after a merge, after a hold, on a closing cut short, beside a part,
-against rules of another hand's and against a GitLab that is away. Forty-nine rules of the
+against rules of another hand's and against a GitLab that is away. Fifty-two rules of the
 station were each broken once on purpose and seen to turn one of these red. What no
 stand-in can show is what GitLab does with two rules that cover one branch, that `No one`
 holds for an Owner, and that a commit merged fast-forward keeps its hash: read off both
@@ -1699,7 +1709,10 @@ run merges in both and closes both — and the four real repos see nothing of it
 
 Each project gets a token of the drill's own, as for the gates, the forge's as above and
 the twin's with `--hostname gitlab.manamesh.org` into `/run/press-drill/token-msa2`. The
-roster is the unit's own with the two repos in place of the estate's:
+twin gets a second one that may not merge — the same call with `"access_level":30`, a
+Developer's, into `/run/press-drill/token-msa2-dev`: it reads the project and its rules,
+pushes the press's branch and opens and closes a merge request, and its merge is answered
+`401`. The roster is the unit's own with the two repos in place of the estate's:
 
     jq '.state_dir = "/var/lib/manamesh-press-drill" | .fetch_retries = 1 | .fetch_wait_s = 5
         | .through = "merge" | .merge.away_s = 120
@@ -1713,18 +1726,21 @@ roster is the unit's own with the two repos in place of the estate's:
               api: "https://gitlab.manamesh.org/api/v4", project: "architecture/press-drill",
               merge_token_file: "/run/press-drill/token-msa2", open: {push: 40, merge: 40}}}
         | .boxes = [{name: "forge", repo: "forge", attr: "packages.x86_64-linux.default", own_store: true},
-                    {name: "twin", repo: "twin", attr: "packages.x86_64-linux.default", own_store: false}]
+                    {name: "twin", repo: "twin", attr: "packages.x86_64-linux.default", own_store: true}]
         | .pins.same = [] | .copies = {}
         | .gates.poll_s = 5 | .gates.quiet_s = 300 | .gates.ceiling_s = 900' \
       "$(systemctl show manamesh-press-prepare -p ExecStart --value \
            | grep -o '/nix/store/[^ ;]*-press-roster.json' | head -1)" > /run/press-drill/roster.json
 
-Part 1 prepares on that roster first, as for the gates, then part 2,
+Both boxes say `own_store`: a box that does not is asked for a view of its own, the
+drill's package fetches nothing, and part 1 ends `not prepared` on a view it could not
+read. Part 1 prepares on that roster first, as for the gates, then part 2,
 `press-stage --roster /run/press-drill/roster.json --update newest`, and after every run
 that closed `main`, the lift: `press-stage --roster /run/press-drill/roster.json --lift`.
-The drill's own `stands.json` is the copy's, so the wall and `tools/estate-sync.sh` see
-nothing of it. A drill that ends `held` fails its own unit, `press-drill`, which
-`--collect` takes away again.
+One prepared update serves every drill: a run after a merge finds `main` moved and makes
+the empty commit again on its tip. The drill's own `stands.json` is the copy's, so the
+wall and `tools/estate-sync.sh` see nothing of it. A drill that ends `held` fails its own
+unit, `press-drill`, which `--collect` takes away again.
 
 - for **the merge and the closing**, the two projects as they stand. Read from each
   GitLab's side afterwards: `main`'s tip is the commit the run pushed, the merge request
@@ -1737,20 +1753,37 @@ nothing of it. A drill that ends `held` fails its own unit, `press-drill`, which
 
 - for **the lift**, the command above: each project's rules are again the one rule named
   `main`, at Maintainers for both;
-- for **a hold**, the twin's token revoked before the run reaches its merge, or a file
-  with other words in it as `merge_token_file` for `twin` in a copy of the roster made
-  once the gates are green: the forge's project merges and closes, the twin's merge is
-  refused, and the run ends `held`. The lift then opens the forge's project again;
-- for **a first merge that is refused**, the same with the two repos' boxes in the other
-  order, so that the twin merges first: nothing is merged anywhere, and the entry is open
-  again;
+- for **a hold**, a copy of the roster in which the twin's `token_file` and
+  `merge_token_file` name the token that may not merge: every check before the merge
+  passes, the forge's project merges and closes, the twin's merge is refused, and the run
+  ends `held`. A start is then refused with the hold's reason, and the lift opens the
+  forge's project again and takes the hold away;
+- for **a first merge that is refused**, the same with the two boxes in the other order
+  (`.boxes |= reverse`), so that the twin merges first: nothing is merged anywhere, both
+  merge requests are closed, and the entry is open again;
+- for **a token its GitLab stops taking under the merge**, a copy of the roster whose
+  `merge_token_file` for `twin` names a copy of the twin's token, and beside the run a
+  loop on msa2 that reads the drill's newest record ten times a second and puts other
+  words into that copy the moment the record says `"entry": "closed"` — written after
+  every check and before the first merge is sent. The forge's project merges on its own
+  token; the twin's merge and the read after it are refused. The run ends `held`, and
+  the twin's merge request and branch stay until the next start, which closes them;
+
+      cd /var/lib/manamesh-press-drill/runs-2 && before=$(ls | tail -1)
+      cp /run/press-drill/token-msa2 /run/press-drill/token-msa2-swap
+      ( for _ in $(seq 9000); do sleep 0.1; r=$(ls | tail -1)
+          [ "$r" != "$before" ] && [ "$(jq -r .entry "$r/record.json" 2>/dev/null)" = closed ] \
+            && { echo wrong > /run/press-drill/token-msa2-swap; break; }; done ) &
+
 - for **a `main` that does not stand open as declared**, a rule added by hand before the
-  run — `main*` at `No one`, or `m*` at Maintainers — which the run names and leaves;
+  run, with Daniel's login: `m*` at Maintainers on one project, which the run names and
+  leaves — it is removed by hand afterwards — or `main*` at `No one` beside the rule
+  `main`, which is a closing cut short: the run names the lift, and the lift finishes it;
 - for **a project that does not merge fast-forward**, the twin's `merge_method` set to
   `merge` by hand, and set back afterwards.
 
 Afterwards both projects' rules are read back as the one rule named `main`, the two
-folders are deleted and both tokens revoked.
+folders are deleted and the three tokens revoked.
 
 **The row, fired for real.** A drill on a state folder of its own never reaches the row,
 which reads the real one. To turn the row red and green again, the roster keeps its
