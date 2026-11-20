@@ -20,7 +20,8 @@
   amendment of that date), and so is the second: it pushes each repo's commit, opens a merge
   request in each of the four repos, reads their gates and closes the merge requests again,
   with nothing merged ([[press-opens-and-gates]]; the amendment of that date on the merge
-  requests and their gates).
+  requests and their gates). nixci, forgebee and wallbee say through the press's lane which
+  apply failed since 2026-11-20 ([[self-update-failed-receipt]]; the amendment of that date).
 - Date: 2026-11-11
 - Deciders: Daniel
 - Amends: [0073](0073-service-shapes-nix-native.md) (the press's routine),
@@ -1980,3 +1981,82 @@ closes main»; here, what the decisions above met.
   come from a token revoked by hand in the seconds before the merge.
 - **The proof Quartz had left open is in:** an update prepared after the Quartz landing
   passed all four real gates, manamesh's in 16 min 45 s, with nothing merged.
+
+## Amendment (2026-11-20): a box in a repo of its own says which apply failed — Daniel's calls, and what the build settled ([[pi-consolidation]] #47)
+
+The sitting laid out part 2's last station, the read of every box's stage, with six calls. One of
+them was what a box can say of a stage that failed. msa2, nas and kopia quarantine a commit they
+cannot apply, and the press's lane prints it. nixci, forgebee and wallbee try the same commit again
+at every tick and leave no word: the press would have found out only when its wait ran out. The
+agent recommended leaving that and opening a task. Daniel took the other way — *"D3 I think building
+the receipt now is the better option -> accepting the split."* — and put it ahead of the station:
+*"Lets first decide if this session should not be the receipt instead, which is my preferrence"*.
+Shown the receipt as a session of its own, with four calls and a recommendation each: *"1-4 all as
+recommended, pages are not an issue."*
+
+- **The receipt is one file and a statement** — the first call. `failed`, beside `staged` and
+  `applied` in the box's state folder, holds one line: the commit whose apply did not go through,
+  whether it was a stage or a switch, how many applies of that commit in a row have failed, when
+  the last one ended, and how the unit ended, in systemd's own words. It is written when the unit
+  ends, however it ends, and the next apply that goes through takes it away. Nothing else about the
+  box changes: it tries again at every tick as before, and nothing is quarantined or rolled back.
+  The count is there because a download that breaks can fail one tick and pass the next.
+- **forgebee and wallbee take the press's lane in the landing that moves their pin** — the second
+  call, against the pin alone with the receipt read on the box by hand. So the lane is on all five
+  boxes msa2 asks, and what [[press-reads-every-box]] keeps of it is nas's and kopia's move from
+  manamesh's own copy to estate-lib's.
+- **The proof on a real box is a landing that wallbee's gate passes and the box cannot build, and
+  its revert, in one sitting** — the third call, with one page and one resolve. The three box repos'
+  gates evaluate the system and do not build it, so such a landing is no trick played on a gate. A
+  stage that fails and forgebee's hook that refuses are fired in estate-lib's gate and on no box.
+- **wallbee first, then forgebee, nixci last**, each read back before the next — the fourth call.
+  The change is in the unit by which these boxes take their own fixes, and every gate runs on
+  nixci.
+
+What the build settled, the agent's, each in estate-lib's `self-update.nix`:
+
+- **The tick says what it is about to apply before the hook.** It writes `trying` — the commit, and
+  `stage` or `switch` — ahead of the box's own hook, so the refusal of forgebee's GitLab guard is an
+  apply that failed. It takes the word back where an apply has gone through: a stage recorded, or
+  main's tip applied.
+- **The unit's stop step makes the receipt, and decides nothing by how the unit ended.** A `trying`
+  that is still there when the unit ends is an apply that did not go through, whatever the tick's
+  exit said; systemd's three words for the ending are written down as they come. A line at the
+  script's end or a trap would not run for a tick that was killed.
+- **A tick that ended before any apply changes no receipt.** A source that is away or a state file
+  that cannot be read leaves no `trying`; the unit is failed, and the box's own row says so. So the
+  receipt names failed applies and nothing else.
+- **The count is of one commit.** It goes on for the commit the receipt names and starts again for
+  any other. A count that is no number starts again at 1.
+- **The lane prints it as one more line**, `failed=`, absent as empty and unreadable as `unread`.
+  nas and kopia print no such line until they take estate-lib's lane.
+
+Measured on 2026-11-20, times in UTC:
+
+- systemd 260.5, a throwaway unit on an admin station: after a reload under a running oneshot, the
+  stop step that runs is the new definition's. Seen again on each box: the landing that brought
+  the step ran it right after the old tick's text, silent, exit 0.
+- estate-lib's suites fire each branch on stubs, and each of the receipt's fourteen rules was
+  broken once on purpose on msa2 and turned a test red.
+- wallbee took its pin and the lane 7 s after the merge; a switch to it reloaded dbus and restarted
+  polkit, and the wall's session was not touched. msa2 read `applied` through the new lane 21 s
+  after the merge.
+- The drill merged at 09:15:08. wallbee's switch failed at its build at 09:15:17 with nothing
+  activated, the receipt read `c5e1f17… switch 1 2026-11-20T09:15:18Z exit-code/exited/1`, and
+  msa2 read it through the lane one second later. A second tick, started by hand, made it
+  `switch 2`. `hosts_wallbee` was red from 09:15:42 to 09:20:23. The revert was applied at
+  09:17:17 and took the receipt with it.
+- forgebee took its pin and the lane 5 s after the merge, the guard passing, and the forge's pod
+  was not restarted; msa2 read its lane 6 s after the merge.
+- nixci, which has no poke, took its pin at its next tick, 09:29, eight and a half minutes after the
+  merge, in 17 s; the runner was not restarted. Its lane, which had printed no such line, printed
+  `failed=` from then on.
+
+Not seen: a stage that fails, a hook that refuses and a tick that systemd kills, on a real box — the
+suite hands the stop step each of those endings — and the receipt on forgebee and nixci, which carry
+the mechanism by their pin and have had no apply fail since.
+
+Not decided here: what the press does with a receipt — whether it holds a box at the first failed
+try of the update's commit or at the second. That is [[press-reads-every-box]]'s to put to Daniel.
+His other calls of that sitting, on what counts as staged, on how long the press waits, on the lift
+and on the two reboots, are that station's to build and are in the goal's Briefing until then.
