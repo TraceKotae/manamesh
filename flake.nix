@@ -1579,7 +1579,14 @@
         #   8. the BPMN plugin (app/quartz/plugins/bpmn, [[bpmn-on-the-sites]]): every key of the
         #      block read back from the page, each fault in a block shown on the page while the site
         #      publishes, a file the viewer cannot draw and a viewer the site does not serve shown in
-        #      the browser, and a plugin without its viewer refused.
+        #      the browser, and a plugin without its viewer refused;
+        #   9. the campaign wikis (app/quartz/quartz.config.campaign.yaml, [[quartz-v5-campaign-sites]]):
+        #      a site published with that file and each of its differences read back; the map plugin
+        #      (app/quartz/plugins/leaflet) — its keys and markers read back, each fault shown on the
+        #      page while the site publishes, the map drawn in the browser with its icons' font, a
+        #      failing image, a missing Leaflet and missing icons each caught, a plugin without its
+        #      Leaflet refused; the link-text plugin's cut on every kind of link and on the pages; and
+        #      every old folder address given a redirect page to its folder's page.
         quartz-fixture =
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
@@ -1588,7 +1595,7 @@
           in assert nixpkgs.lib.assertMsg p.caDeclared
             "app/quartz: the image must ship cacert and declare SSL_CERT_FILE — git-lfs and the OG-image font fetch use it";
           pkgs.runCommand "quartz-fixture"
-            { nativeBuildInputs = [ p.nodejs p.publish p.quartzSettings p.noAnalytics p.outsideGuard p.analyticsGuard pkgs.python3 ]; } ''
+            { nativeBuildInputs = [ p.nodejs p.publish p.quartzSettings p.noAnalytics p.folderRedirects p.outsideGuard p.analyticsGuard pkgs.python3 ]; } ''
             export HOME=$TMPDIR
             misses=0
             fail() { echo "quartz-fixture: $*" >&2; misses=$((misses + 1)); }   # counted; the run fails at its end
@@ -1760,17 +1767,18 @@
             test -s "$v/not-draft.html" || fail "the vault settings' site has no not-draft.html — the draft check cannot see"
             if test -e "$v/draft.html"; then fail "the vault settings' site publishes a note marked draft: true"; fi
             if grep -rqF 'Not for the site yet' "$v"; then fail "a draft's text is on the vault settings' site"; fi
-            differs() {  # differs <page> <mark> <upstream's defaults write it: yes|no> <what the vault settings do>
-              local page=$1 mark=$2 control=$3 what=$4
+            differs() {  # differs <page> <mark> <upstream's defaults write it: yes|no> <what the settings do>
+              # the site read is $look, named $lookname — the vault settings' here, the campaign settings' in step 9
+              local page=$1 mark=$2 control=$3 what=$4 site=''${look:-$v} name=''${lookname:-the vault settings}
               # a page that is not there has no mark either: unread, never clean
               test -s "$s/$page" || fail "the control has no $page to read ($what)"
-              test -s "$v/$page" || fail "the vault settings' site has no $page to read ($what)"
+              test -s "$site/$page" || fail "$name' site has no $page to read ($what)"
               if [ "$control" = yes ]; then
                 grep -q -- "$mark" "$s/$page" || fail "the control lost its mark: upstream's defaults no longer write $mark into $page ($what)"
-                if grep -q -- "$mark" "$v/$page"; then fail "the vault settings — $what — and $page still carries $mark"; fi
+                if grep -q -- "$mark" "$site/$page"; then fail "$name — $what — and $page still carries $mark"; fi
               else
                 if grep -q -- "$mark" "$s/$page"; then fail "the control lost its mark: upstream's defaults now write $mark into $page ($what)"; fi
-                grep -q -- "$mark" "$v/$page" || fail "the vault settings — $what — and $page does not carry $mark"
+                grep -q -- "$mark" "$site/$page" || fail "$name — $what — and $page does not carry $mark"
               fi
             }
             differs second-note.html readermode yes "no reader-mode button"
@@ -1967,6 +1975,187 @@
             cp --no-preserve=mode ${./app/quartz/quartz.config.vault.yaml} repos/bpmnviewer/quartz.config.yaml
             refused bpmnviewer 1 "$fault" 'bpmn-viewer.js' --tree "$TMPDIR/noviewertree"
             rm -rf noviewertree
+
+            # 9. The campaign wikis (app/quartz/quartz.config.campaign.yaml, [[quartz-v5-campaign-sites]]). The
+            # fixture vault grows into one shaped like theirs — entities in folders, linked [[Folder/Name]], and a
+            # map whose markers and lines sit in the Obsidian Leaflet plugin's data.json — and is published with
+            # THAT file: each `# campaign:` difference read back against step 1's site, upstream's defaults on the
+            # same vault. Then the map plugin (app/quartz/plugins/leaflet): the block's keys read back, each fault
+            # shown on its page and named in the log while the site publishes (Daniel, 2026-11-14, for BPMN:
+            # "3. a"), the map drawn in the browser with its marker's icon font, and an image the browser cannot
+            # load, a site that does not serve Leaflet and one that does not serve the icons each caught; a plugin
+            # without its Leaflet refused. Then the link text (app/quartz/plugins/link-text): the plugin's own cut
+            # on every kind of link, and on the pages. Last, folder-redirects: every old folder address of the
+            # site has a redirect page to its folder's page, the umlaut lowercased as Quartz lowercases it.
+            m=$misses
+            c=repos/campaign/vault
+            mkdir -p repos/campaign && cp -r repos/site/vault repos/campaign/
+            mkdir -p $c/NPC $c/Location $c/Ordner "$c/$(printf '\xc3\x84rger')" $c/A $c/B $c/.obsidian/plugins/obsidian-leaflet-plugin
+            printf -- '# Entities\n\n- [[NPC/Mad Maggie]]\n- [[NPC/Bob]]\n- [[Ordner/\xc3\x9cbersicht]]\n- [[NPC/Mad Maggie|the captain]]\n- [[NPC/Mad Maggie#Past]]\n- [[Maps/World]]\n' > $c/Entities.md
+            printf -- '# Mad Maggie\n\n## Past\n\nA pirate.\n\n## Now\n\nStill a pirate. See [[Location/Candlekeep]].\n' > "$c/NPC/Mad Maggie.md"
+            printf -- '# Bob\n\nA sailor.\n' > $c/NPC/Bob.md
+            printf -- '# \xc3\x9cbersicht\n\nAn overview.\n' > "$c/Ordner/$(printf '\xc3\x9cbersicht').md"
+            printf -- '# Trouble\n\nA folder with an umlaut.\n' > "$c/$(printf '\xc3\x84rger')/Trouble.md"
+            printf -- '# Candlekeep\n\n## History\n\nA library.\n' > $c/Location/Candlekeep.md
+            cp "repos/site/vault/Maps/Map One.png" "$c/Maps/World Map.png"
+            cp "repos/site/vault/Maps/Map One.png" $c/A/Twin.png
+            cp "repos/site/vault/Maps/Map One.png" $c/B/Twin.png
+            printf 'this is not an image\n' > $c/Maps/Broken.png
+            printf -- '# World\n\n```leaflet\nid: world-map\nimage: [[World Map.png]]\nheight: 300px\nwidth: 90%%\nminZoom: -2\nmaxZoom: 4\ndefaultZoom: -1\nzoomDelta: 0.25\ndarkMode: false\nunit: miles\n```\n' > $c/Maps/World.md
+            printf -- '# Unloadable\n\n```leaflet\nid: broken-map\nimage: [[Broken.png]]\n```\n' > $c/Maps/Unloadable.md
+            printf -- '# Problems\n\n```leaflet\nimage: [[World Map.png]]\n```\n\n```leaflet\nid: noimage\n```\n\n```leaflet\nid: missing\nimage: [[No Such.png]]\n```\n\n```leaflet\nid: web\nimage: https://example.invalid/map.png\n```\n\n```leaflet\nid: zoom\nimage: [[World Map.png]]\nminZoom: deep\n```\n\n```leaflet\nid: tall\nimage: [[World Map.png]]\nheight: tall\n```\n\n```leaflet\nid: note\nimage: [[Candlekeep]]\n```\n\n```leaflet\nid: twin\nimage: [[Twin.png]]\n```\n' > $c/Maps/Problems.md
+            printf '%s\n' '{"mapMarkers":[{"id":"world-map","markers":[' \
+              '{"type":"library","loc":[-10,10],"link":"Candlekeep","description":"Candlekeep"},' \
+              '{"type":"nosuch","loc":[-20,20],"link":"Nowhere","description":"Nowhere"},' \
+              '{"type":"default","loc":[-5,5],"link":"Location/Candlekeep#History","description":"the library history"}],' \
+              '"shapes":[{"type":"polyline","color":"#3388FF","vertices":[{"lat":-1,"lng":1},{"lat":-2,"lng":2}]},' \
+              '{"type":"polygon","color":"#ff0000","vertices":[{"lat":-3,"lng":3},{"lat":-4,"lng":3},{"lat":-4,"lng":4}]}],"overlays":[]}],' \
+              '"defaultMarker":{"type":"default","iconName":"map-marker","color":"#dddddd"},' \
+              '"markerIcons":[{"type":"library","iconName":"book","color":"#8B4513"}]}' > $c/.obsidian/plugins/obsidian-leaflet-plugin/data.json
+            cp --no-preserve=mode ${./app/quartz/quartz.config.campaign.yaml} repos/campaign/quartz.config.yaml
+            (cd repos/campaign && SITE=dndlog SLUG=campaign quartz-publish --work "$TMPDIR/work" --root "$TMPDIR/sites") > campaign.log 2>&1 \
+              || { cat campaign.log; fail "the publish with the campaign settings failed — a fault in a map block is shown, never refused"; }
+            k=$TMPDIR/sites/dndlog/campaign
+            # Each `# campaign:` difference, against the same vault on upstream's defaults.
+            look=$k lookname="the campaign settings"
+            differs index.html note-properties yes "no properties panel"
+            differs index.html 'class="tags' no "a note's tags under its title"
+            differs inline.html 'it’s fine' yes "quotes as typed"
+            differs second-note.html desktop-only no "the table of contents on a desktop only"
+            look="" lookname=""
+            grep -qF "it's fine" "$k/inline.html" || fail "the campaign settings' site does not show the quote as typed"
+            grep -qF '<title>Second Note | D&amp;D Notes</title>' "$k/second-note.html" || fail "the campaign settings' title suffix ' | D&D Notes' is not on second-note.html"
+            if grep -qF 'D&amp;D Notes' "$s/second-note.html"; then fail "the control lost its mark: upstream's defaults now write the campaign's title suffix"; fi
+            test -e "$s/CNAME" || fail "the control lost its mark: upstream's defaults no longer write a CNAME file"
+            if test -e "$k/CNAME"; then fail "the campaign settings switch the CNAME file off, and the site carries one"; fi
+            test -e "$k/favicon.ico" || fail "the campaign sites carried a favicon under v4, and the campaign settings' site has none"
+            [ "$(routers "$k")" = 0 ] || fail "the campaign settings switch the single-page router off, and a script still listens for popstate"
+            if test -e "$k/tags/inlinetag.html"; then fail "the campaign settings switch inline tags off, and the site has a tag page for one"; fi
+            grep -q '<strong>bold that ends in #7</strong>' "$k/inline.html" || fail "the campaign settings' site lost the bold of text that ends in a #number"
+            passed "$m" "the campaign settings: every marked difference read back from the site"
+
+            # The map: the block's keys as the plugin wrote them, its image and its markers' notes given their
+            # addresses by Quartz's own link pass, Leaflet and Font Awesome served by the site.
+            m=$misses
+            mapconfig() {  # mapconfig <page>: each map's settings on the page, decoded, one JSON line per map
+              node -e 'const h=require("fs").readFileSync(process.argv[1],"utf8");for(const x of h.matchAll(/data-leaflet-config="([^"]*)"/g))console.log(x[1].replace(/&#x([0-9a-f]+);/gi,(_,n)=>String.fromCodePoint(parseInt(n,16))).replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n))).replace(/&quot;/g,"\"").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&amp;/g,"&"))' "$1"
+            }
+            w=$k/maps/world.html
+            mapconfig "$w" > world.json
+            [ "$(wc -l < world.json)" = 1 ] || fail "maps/world.html carries $(wc -l < world.json) map(s), want 1"
+            for want in '"id":"world-map"' '"height":"300px"' '"width":"90%"' '"minZoom":-2' '"maxZoom":4' '"defaultZoom":-1' '"zoomDelta":0.25' '"darkMode":false' \
+                        '"library":{"icon":"book","color":"#8B4513"}' '"default":{"icon":"map-marker","color":"#dddddd"}' \
+                        '"lat":-10,"lng":10,"type":"library","label":"Candlekeep","link":0' '"type":"default","label":"Nowhere","link":-1' \
+                        '"kind":"polyline","color":"#3388FF"' '"kind":"polygon","color":"#ff0000"'; do
+              grep -qF -- "$want" world.json || fail "the map on maps/world.html does not carry $want: $(cat world.json)"
+            done
+            grep -q '<img class="leaflet-map-image" src="../maps/world-map.png"' "$w" || fail "the map's image on maps/world.html is not given its address ../maps/world-map.png: $(grep -o '<img class="leaflet-map-image"[^>]*>' "$w")"
+            test -s "$k/maps/world-map.png" || fail "the site does not serve the map's image at maps/world-map.png"
+            grep -q 'href="../location/candlekeep"' "$w" || fail "the marker Candlekeep's note is not given its address ../location/candlekeep"
+            grep -q 'href="../location/candlekeep#history"' "$w" || fail "the marker with a heading is not given ../location/candlekeep#history: $(grep -o 'leaflet-map-links.*' "$w" | cut -c1-400)"
+            if grep -q 'data-language="leaflet"' "$w"; then fail "the leaflet block on maps/world.html was left as code"; fi
+            for f in leaflet/leaflet.js leaflet/leaflet.css leaflet/LICENSE leaflet/images/layers.png fontawesome/css/all.min.css fontawesome/webfonts/fa-solid-900.woff2 fontawesome/LICENSE.txt; do
+              test -s "$k/static/plugins/leaflet/$f" || fail "the site does not serve $f at static/plugins/leaflet/"
+            done
+            # What it does not draw is named in the log, and the map is drawn without it.
+            for want in 'world-map: the site does not draw unit' \
+                        'world-map: the marker Nowhere links Nowhere, which the vault does not have — it shows its text' \
+                        'world-map: the marker type nosuch is not in .obsidian/plugins/obsidian-leaflet-plugin/data.json — drawn as the default'; do
+              grep -qF -- "leaflet: Maps/World.md: $want" campaign.log || fail "the publish's log does not say: leaflet: Maps/World.md: $want"
+            done
+            # Every fault a block can carry, on the page in the plugin's words and on a line of the log.
+            for want in 'it has no id — the Obsidian plugin draws no map without one' 'noimage names no image (image:)' \
+                        'no file in the vault is called No Such.png' \
+                        "web's image is a web address (https://example.invalid/map.png) — the site draws an image from the vault" \
+                        'minZoom is a number, not "deep"' 'height is a length like 500px or 100%, not "tall"' \
+                        'Candlekeep names Location/Candlekeep.md, which is a note, not an image' \
+                        'Twin.png fits more than one file (A/Twin.png, B/Twin.png) — write its path'; do
+              html=$(printf '%s' "Map: $want" | sed 's/&/\&amp;/g; s/"/\&quot;/g; s/</\&lt;/g')   # as Quartz writes a text's quotes
+              grep -qF -- "Map: $want" "$k/maps/problems.html" || grep -qF -- "$html" "$k/maps/problems.html" || fail "maps/problems.html does not show the fault: $want"
+              grep -qF -- "leaflet: Maps/Problems.md: $want" campaign.log || fail "the publish's log does not name the fault: $want"
+            done
+            if grep -q 'data-language="leaflet"' "$k/maps/problems.html"; then fail "a map block with a fault was left as code — it is shown in the map's place"; fi
+            # The browser: the map drawn with its marker's icon font, an image it cannot load said in its place.
+            node ${p.probe} --chromium "$chromium" --serve "$k" --prefix /campaign \
+              --page maps/world --page maps/unloadable --page "" --page npc/ \
+              --expect maps/world:leaflet --expect maps/unloadable:leaflet-failed --expect "":graph --expect "":search --expect "":explorer \
+              || fail "site-probe refused the campaign site (above)"
+            # ... a site that does not serve Leaflet: the page says so where the map would be.
+            cp -r "$k" noleaflet && rm noleaflet/static/plugins/leaflet/leaflet/leaflet.js
+            node ${p.probe} --chromium "$chromium" --serve noleaflet --prefix /campaign --page maps/world --expect maps/world:leaflet-failed \
+              > probe-noleaflet.log 2>&1 || { cat probe-noleaflet.log; fail "a page whose Leaflet is not served does not say so in the map's place"; }
+            # ... and one that does not serve the icons' font: the markers would be empty boxes, and the probe refuses.
+            cp -r "$k" noicons && rm noicons/static/plugins/leaflet/fontawesome/webfonts/fa-solid-900.*
+            rc=0; node ${p.probe} --chromium "$chromium" --serve noicons --prefix /campaign --page maps/world --expect maps/world:leaflet > probe-noicons.log 2>&1 || rc=$?
+            [ "$rc" = 1 ] && grep -q 'MISSING: leaflet' probe-noicons.log || { cat probe-noicons.log; fail "site-probe answered $rc on markers whose icon font is not served, want 1 naming leaflet"; }
+            passed "$m" "the map plugin: its keys and markers read back, $(grep -c '^leaflet: ' campaign.log) line(s) in the log, the map drawn with its icons and failing in the browser"
+            # A plugin without its Leaflet cannot draw: it fails to load, and the publish refuses, naming the file.
+            cp -aL "$tree" noleaflettree && chmod -R u+w noleaflettree && rm noleaflettree/plugins/leaflet/assets/leaflet/leaflet.js
+            plain leafletless
+            cp --no-preserve=mode ${./app/quartz/quartz.config.campaign.yaml} repos/leafletless/quartz.config.yaml
+            refused leafletless 1 "$fault" 'leaflet.js' --tree "$TMPDIR/noleaflettree"
+            rm -rf noleaflettree
+
+            # The link text. The plugin's cut, on every kind of link it meets — run on Quartz's own HTML nodes, so
+            # it is held whatever Quartz itself does with the link afterwards.
+            m=$misses
+            node --input-type=module - "$tree/plugins/link-text/index.js" > link-text-unit.log 2>&1 <<'UNIT' || { cat link-text-unit.log; fail "the link-text plugin cut a link it should not, or left one it should cut (above)"; }
+            const { showNames } = await import(process.argv[2])
+            const cases = [
+              ["Folder/Name%20With%20Space", "Folder/Name With Space", "Name With Space"],
+              ["Ordner/%C3%9Cbersicht", "Ordner/Übersicht", "Übersicht"],
+              ["Folder/Name%20With%20Space", "own text", "own text"],
+              ["Folder/NoSpace", "Folder/NoSpace", "Folder/NoSpace"],
+              ["Folder/Name%20With%20Space#Heading", "Folder/Name With Space > Heading", "Folder/Name With Space > Heading"],
+              ["https://example.invalid/a%20b", "https://example.invalid/a b", "https://example.invalid/a b"],
+              ["#Heading", "#Heading", "#Heading"],
+              ["Folder/%zz", "Folder/%zz", "Folder/%zz"],
+            ]
+            const tree = { type: "root", children: cases.map(([href, text]) => ({ type: "element", tagName: "a", properties: { href }, children: [{ type: "text", value: text }] })) }
+            const changed = showNames(tree)
+            let bad = 0
+            tree.children.forEach((a, i) => {
+              if (a.children[0].value !== cases[i][2]) { bad++; console.log("link-text: " + cases[i][0] + " with " + JSON.stringify(cases[i][1]) + " reads " + JSON.stringify(a.children[0].value) + ", want " + JSON.stringify(cases[i][2])) }
+            })
+            if (changed !== 2) { bad++; console.log("link-text: " + changed + " link(s) changed, want 2") }
+            process.exit(bad ? 1 : 0)
+UNIT
+            # ... and on the pages: a folder link with no text of its own reads as its note's name, one with its own
+            # text keeps it, one Quartz shortens itself still reads shortened. Read from the note's own text, the
+            # article — the backlinks beside it list "Deep Note" by its title whatever the links say.
+            articlelinks() { tr '\n' ' ' < "$1" | grep -o '<article[^>]*>.*</article>' | grep -o '<a [^>]*>[^<]*</a>'; }
+            articlelinks "$k/entities.html" > entities.links || fail "the campaign settings' entities.html has no links in its article to read"
+            for want in '>Mad Maggie</a>' '>Bob</a>' '>Übersicht</a>' '>the captain</a>'; do
+              grep -qF -- "$want" entities.links || fail "the campaign settings' entities.html does not read $want: $(cat entities.links)"
+            done
+            if grep -qF '>NPC/Mad Maggie</a>' entities.links; then fail "a folder link on the campaign settings' entities.html still shows its folder"; fi
+            articlelinks "$k/index.html" | grep -qF '>Deep Note</a>' || fail "the campaign settings' index.html does not read [[Folder/Deep Note]] as Deep Note"
+            articlelinks "$s/index.html" | grep -qF -e '>Folder/Deep Note</a>' -e '>Deep Note</a>' || fail "the control has no link to Folder/Deep Note in its article to read"
+            # Upstream's defaults on the same vault say whether jackyzha0/quartz#2643 is fixed: not a fault either way,
+            # since a fix is what the plugin waits for — but the day it shows, the plugin can go.
+            if articlelinks "$s/index.html" | grep -qF '>Deep Note</a>'; then
+              echo "quartz-fixture: NOTE — upstream's defaults now read [[Folder/Deep Note]] as Deep Note: jackyzha0/quartz#2643 looks fixed, and the link-text plugin can go ([[quartz-v5-upstream-reports]])"
+            fi
+            passed "$m" "the link-text plugin: its cut held on every kind of link, and on the pages"
+
+            # folder-redirects: every old folder of the campaign site opens its folder's page — the umlaut's folder
+            # lowercased as Quartz lowercases it, which a shell's own lowercasing does not do outside a UTF-8 locale
+            # — and the meetings case of step 1 has its one; then its own refusals.
+            m=$misses
+            for f in NPC:npc Location:location Maps:maps Ordner:ordner Folder:folder "$(printf '\xc3\x84rger'):$(printf '\xc3\xa4rger')"; do
+              old=''${f%%:*} new=''${f#*:}
+              test -s "$k/$new/index.html" || fail "the campaign site has no folder page $new/"
+              url="/campaign/$(node -e 'console.log(encodeURIComponent(process.argv[1]))' "$new")/"
+              grep -qF "url=$url" "$k/$old/index.html" 2>/dev/null || fail "the old folder address $old/ has no redirect page to $url"
+            done
+            grep -q 'folder-redirects: [1-9][0-9]* old folder address' campaign.log || fail "the publish's log does not say how many old folders it gave a redirect page"
+            grep -qF 'url=/fixture/folder/' "$s/Folder/index.html" || fail "step 1's site has no redirect page at its old folder address Folder/"
+            if test -e "$k/npc/index.html" && grep -q 'http-equiv="refresh"' "$k/npc/index.html"; then fail "folder-redirects overwrote the folder page npc/index.html with a redirect"; fi
+            rc=0; folder-redirects 2> /dev/null || rc=$?
+            [ "$rc" = 2 ] || fail "folder-redirects answered $rc with no arguments, want 2"
+            rc=0; folder-redirects not-there /campaign 2> /dev/null || rc=$?
+            [ "$rc" = 2 ] || fail "folder-redirects answered $rc on a missing directory, want 2"
+            passed "$m" "folder-redirects: every old folder of the campaign site opens its folder's page"
             if [ "$misses" != 0 ]; then echo "quartz-fixture: $misses check(s) missed — each is named above" >&2; exit 1; fi
             touch $out
           '';

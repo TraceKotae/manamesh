@@ -1,0 +1,18 @@
+{
+  "name": "manamesh-quartz-leaflet",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Maps on the estate's Quartz v5 sites: the leaflet block of Obsidian's Leaflet plugin, drawn with the Leaflet the site serves (app/quartz/README.md, \"Maps\")",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "quartz": {
+    "name": "leaflet",
+    "displayName": "Maps",
+    "category": "transformer",
+    "quartzVersion": ">=5.0.0"
+  }
+}

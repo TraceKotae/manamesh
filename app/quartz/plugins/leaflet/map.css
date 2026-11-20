@@ -1,0 +1,41 @@
+/* app/quartz/plugins/leaflet/map.css — the container a `leaflet` block becomes (index.js), as the v4 plugin
+   drew it. Leaflet's own stylesheet and Font Awesome's load only on a page with a map (loader.js). */
+/* The border around the whole block and the map inside it at the block's width (95% in the avernus
+   vault), as v4 drew them. */
+.leaflet-map {
+  margin: 1rem 0;
+  border: 1px solid var(--lightgray);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.leaflet-map.leaflet-unread {
+  border: none;
+}
+.leaflet-map .leaflet-map-canvas {
+  z-index: 1;
+  background: var(--light);
+}
+/* The image's address and the markers' notes, for the loader to read — never shown themselves. */
+.leaflet-map .leaflet-map-image,
+.leaflet-map .leaflet-map-links {
+  display: none;
+}
+.leaflet-fa-marker {
+  background: none;
+  border: none;
+}
+.leaflet-fa-marker > div {
+  font-size: 24px;
+  text-align: center;
+  line-height: 28px;
+  filter: drop-shadow(1px 1px 2px rgba(0, 0, 0, 0.5));
+}
+/* Its own colours, so it reads the same in light and dark mode — the BPMN plugin's. */
+.leaflet-map .leaflet-problem {
+  margin: 0;
+  padding: 0.5em 0.8em;
+  border: 1px solid #c62828;
+  border-radius: 5px;
+  background: #fdecea;
+  color: #7f1d1d;
+}

@@ -53,14 +53,15 @@ composite-system case, `docs/README.md` "The estate graph").
    `2026-11-13 · DM analysis · Wyrmageddon the Unsquished`; past the day, or with no
    titled note, it runs untitled. Each lands in one commit with its job-file archived
    (ADR-0038; `app/obsidianai/README.md`).
-6. **Publish** *(files)* — the `vault/**` push fires `ci/recording-publish.yml`:
-   the job runs on the store-built `quartz-builder:ci` image (`app/quartz-builder`,
-   Quartz v4 + its `node_modules` baked in, docker-loaded onto msa2 by
-   `hosts/msa2/ci-images.nix`), fetches `vault/`'s own LFS files (images, PDFs — never
-   the recordings), switches analytics off in the site's settings whatever the repo's own
-   say, builds the vault, refuses to publish if an LFS pointer or an analytics loader is
-   left in the built site, and rsyncs the site into
-   `/var/lib/sites/<site>/<slug>/`, which the dndlog/vault containers serve read-only —
+6. **Publish** *(files)* — the `vault/**` push fires `ci/recording-publish.yml`, whose
+   job is chosen by the repo itself: one that carries a `quartz.config.yaml` is built by
+   Quartz v5 on the store-built `quartz:ci` image (`app/quartz/README.md` — its map and
+   link-text plugins are the campaign wikis'), one without by v4 on `quartz-builder:ci`
+   (`app/quartz-builder`) until the two campaign repos move ([[quartz-v5-campaign-sites]]).
+   Either fetches `vault/`'s own LFS files (images, PDFs — never the recordings), switches
+   analytics off whatever the repo's settings say, builds the vault, refuses to publish if
+   an LFS pointer or an analytics loader is left in the built site, and rsyncs the site
+   into `/var/lib/sites/<site>/<slug>/`, which the dndlog/vault containers serve read-only —
    content updates never touch a pod (`app/dndlog/README.md`, `app/vault/README.md`).
    The meetings site is built by Quartz v5 since 2026-10-03: its job runs `quartz-publish`
    on the `quartz:ci` image (`app/quartz/README.md`), which also serves the site's fonts and

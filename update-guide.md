@@ -90,7 +90,9 @@ and its run, which no longer exists.
   ([`app/quartz/site-libs.nix`](app/quartz/site-libs.nix)); the press has no route for an npm
   file, and the gate reds when a Quartz move makes a plugin ask for one the image does not carry
   (Daniel, 2026-10-03: *"yes, move them by hand and open the press task"* — [[press-npm-pins]];
-  ADR-0075's 2026-10-02 amendment).
+  ADR-0075's 2026-10-02 amendment). Since 2026-11-20 an eighth, Leaflet 1.9.4, which the campaign
+  wikis' map plugin serves — the last of its 1.x line, so it has nothing to move to until 2.0, a hop
+  of its own (Daniel, 2026-11-20: *"as recommended"*; [[quartz-v5-campaign-sites]]).
 
 ## GitLab — both instances update by press ([[gitlab-update-path]], ADR-0075 amendment)
 
@@ -389,7 +391,9 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   box's two BPMN tools, bpmn.io's linter and layout command (`app/obsidianai-box/bpmn/`,
   [[obsidianai-bpmn-layout]]), and since 2026-11-14 the BPMN viewer the published sites serve,
   bpmn.io's bpmn-js, its browser module joined by esbuild from the release's `lib/`
-  (`app/quartz/bpmn-js/`, [[bpmn-on-the-sites]]). Each
+  (`app/quartz/bpmn-js/`, [[bpmn-on-the-sites]]), and since 2026-11-20 the markers' icons on the
+  campaign wikis' maps, Font Awesome Free 6, whose tag carries its built files, so nothing is built
+  (`app/quartz/font-awesome.nix`, `tags:6.*.*`, [[quartz-v5-campaign-sites]]). Each
   declares a contract in its own `let` attrset — `trackedSource = "github:<owner>/<repo>"`,
   `trackedRef`, the names of the attrs the press rewrites (`revAttr`, `hashAttr`,
   `versionAttr`, `yarnHashAttr`), optional `coupledFiles`, `successorRef` and `submodules` —

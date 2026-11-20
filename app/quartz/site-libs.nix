@@ -22,7 +22,8 @@
 # "yes, move them by hand and open the press task" — [[press-npm-pins]]), and the gate's test
 # (checks.quartz-fixture) turns red when a Quartz move makes a plugin ask for an address this set
 # does not carry. The Fontsource packages carry the fonts as Google Fonts serves them (woff2 + woff,
-# per Unicode subset).
+# per Unicode subset). Leaflet, the eighth file, is the estate's map plugin's and not a CDN copy — its
+# own comment below says why it is here (2026-11-20, [[quartz-v5-campaign-sites]]).
 { pkgs }:
 
 let
@@ -61,10 +62,36 @@ let
   # (settings.mjs), because a font the site does not carry would silently fall back to the
   # reader's system font.
   families = [ "Schibsted Grotesk" "Source Sans Pro" "IBM Plex Mono" ];
+
+  # Leaflet, which draws the maps (plugins/leaflet/, [[quartz-v5-campaign-sites]]) — not a CDN copy like
+  # the files above, since no Quartz plugin of upstream's names it: the estate's own map plugin carries it
+  # and serves it at static/plugins/leaflet/ (app/quartz/image.nix). It is here because it is a file from
+  # npm, moved by hand like the others until the press learns that route (Daniel, 2026-11-20: "as
+  # recommended" — [[press-npm-pins]]). 1.9.4 is the version the avernus map was drawn with under v4,
+  # and the last of the 1.x line; 2.0, in beta since 2025, is a hop of its own. The release tag carries
+  # no built script, so npm's file is the one upstream tests.
+  leafletTgz = npm {
+    url = "https://registry.npmjs.org/leaflet/-/leaflet-1.9.4.tgz";
+    hash = "sha512-nxS1ynzJOmOlHp+iL3FyWqK89GtNL8U8rvlMOsQdTTssxZwCXh8N2NB3GDQOL+YR3XnWyZAxwQixURb+FA74PA=="; # lockstep: leaflet 1.9.4, the line the estate's map plugin is written for (moved by hand)
+  };
+  # Its script, stylesheet and the stylesheet's images, with its licence.
+  leaflet = pkgs.runCommand "leaflet-1.9.4" { } ''
+    mkdir -p $TMPDIR/l $out
+    tar xzf ${leafletTgz} -C $TMPDIR/l --strip-components=1
+    cp $TMPDIR/l/dist/leaflet.js $TMPDIR/l/dist/leaflet.css $TMPDIR/l/LICENSE $out/
+    cp -r $TMPDIR/l/dist/images $out/
+    for u in $(grep -oE 'url\([^)]*\)' $out/leaflet.css | sed -E 's#^url\(["'"'"']?##; s#["'"'"']?\)$##' | sort -u); do
+      case $u in
+        images/*) [ -f "$out/$u" ] || { echo "site-libs: leaflet.css names $u, which the package does not carry" >&2; exit 1; } ;;
+        data:*|"#"*) ;;   # an inline image, and old IE's `behavior: url(#default#VML)` — neither is fetched
+        *) echo "site-libs: leaflet.css names $u, which is not an image beside it" >&2; exit 1 ;;
+      esac
+    done
+  '';
 in
 pkgs.runCommand "quartz-site-libs"
   {
-    passthru.families = families;
+    passthru = { inherit families leaflet; };
   }
   ''
     x() { mkdir -p "$TMPDIR/$1" && tar xzf "$2" -C "$TMPDIR/$1" --strip-components=1; }

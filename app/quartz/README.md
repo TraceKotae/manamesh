@@ -3,9 +3,10 @@
 The estate's notes and campaign wikis are published as websites by **Quartz**, which turns a vault of
 Markdown notes into pages. This folder is the image a site's publish job runs in when it is built
 with Quartz v5: Quartz itself, the site's fonts and the libraries its pages use, the estate's own
-Quartz plugin — BPMN process diagrams ("BPMN diagrams", below) — and one script, `quartz-publish`,
-that builds a content repo's `vault/` and writes it where the site is served. A reader's browser
-asks the site for everything — nothing on a page comes from a third party.
+Quartz plugins — BPMN process diagrams, maps, and link text ("BPMN diagrams", "Maps" and "Link text",
+below) — and one script, `quartz-publish`, that builds a content repo's `vault/` and writes it where
+the site is served. A reader's browser asks the site for everything — nothing on a page comes from a
+third party.
 
 Quartz v4 still builds the sites that have not moved yet, from [`app/quartz-builder/`](../quartz-builder/README.md);
 the move is [[quartz-v5]], one group of sites at a time.
@@ -27,7 +28,12 @@ the move is [[quartz-v5]], one group of sites at a time.
   again. Whether a repo carries the file:
   `glab api --hostname gitlab.manamesh.org "projects/campaigns%2F<repo>/repository/files/quartz.config.yaml?ref=main" | jq -r .file_path`.
 
-The two campaign wikis (`ci/recording-publish.yml`) stay on v4 until their session moves them.
+- **A repo of `ci/recording-publish.yml` that carries a `quartz.config.yaml`** — the two campaign
+  wikis, descent-into-avernus (`dndlog.manamesh.org/avernus/`) and pirate-campaign (`/pirates/`). The
+  template carries the same two jobs, `publish` and `publish-v4`, decided the same way, and a campaign
+  repo's settings are a copy of [`quartz.config.campaign.yaml`](quartz.config.campaign.yaml) ("The
+  campaign wikis' look", below). Until the two repos move ([[quartz-v5-campaign-sites]], its second
+  session) they carry no `quartz.config.yaml` and v4 builds them.
 
 ## How a site is published
 
@@ -52,13 +58,15 @@ repo with no settings) set by the content repo's `.gitlab-ci.yml`. `quartz-publi
 3. runs the settings step (below), builds, and refuses a build in which Quartz reported a fault but
    exited 0 (below);
 4. adds the site's own fonts and libraries and points the pages at them (below);
-5. runs three guards on what it built — `lfs-pointer-guard`, `analytics-guard` (shared with v4, whose
+5. gives every old folder address a redirect page to its folder's page (`folder-redirects`, "Old
+   addresses", below);
+6. runs three guards on what it built — `lfs-pointer-guard`, `analytics-guard` (shared with v4, whose
    [README](../quartz-builder/README.md) describes them) and `outside-guard` — and only then
    `rsync --delete`s the site into `/var/lib/sites/<SITE>/<SLUG>/`.
 
 Every refusal comes before the rsync, so the served site stays as it was. The job log is the
-receipt: the settings step's line, Quartz's `Emitted N files`, each guard's line and
-`quartz-publish: published …`. Exit 2 means it could not run (an argument, `SITE`, `SLUG`, no
+receipt: the settings step's line, Quartz's `Emitted N files`, the plugins' `bpmn:` and `leaflet:`
+lines, `folder-redirects`' count, each guard's line and `quartz-publish: published …`. Exit 2 means it could not run (an argument, `SITE`, `SLUG`, no
 `vault/`, v4 settings), 1 that it refused what it built.
 
 ## Settings
@@ -139,8 +147,9 @@ arrows were reported to their plugins on 2026-10-03 ([[quartz-v5-upstream-report
 reports and what to do here when one is fixed):
 
 - **Addresses are lowercase.** A page whose path had a capital keeps a redirect page at its old
-  address; an old folder address (`/Briefing/`), tag address or file address answers 403 or 404
-  (Daniel, 2026-10-03, asked whether that may break on these four sites, which only he reads: *"ok"*).
+  address, and since 2026-11-20 so does an old folder address (`/Briefing/`, "Old addresses",
+  below); an old tag or file address answers 404 (Daniel, 2026-10-03, asked whether that may break on
+  these four sites, which only he reads: *"ok"*).
   The links obsidianai posts into these sites are computed by the same rule, in its own code
   ([`app/obsidianai/README.md`](../obsidianai/README.md), "Links to notes are built in code") —
   the gate's test below holds that copy to Quartz.
@@ -150,7 +159,9 @@ reports and what to do here when one is fixed):
   equals the link's address, which is percent-encoded by then, so a space or an umlaut makes the two
   differ. Reported upstream with a fix as
   [jackyzha0/quartz#2643](https://github.com/jackyzha0/quartz/issues/2643). Count the links with a
-  space in a repo: `grep -rhoE '\[\[[^]|]*/[^]|]* [^]|]*\]\]' --include='*.md' vault | wc -l`.
+  space in a repo: `grep -rhoE '\[\[[^]|]*/[^]|]* [^]|]*\]\]' --include='*.md' vault | wc -l`. The
+  campaign wikis carry the estate's plugin that shows such a link by its note's name ("Link text",
+  below); the vault sites do not.
 - **`**## text**` shows its `##`.** v4 dropped it.
 - **A folder page is titled by its name**, without v4's "Folder: " in front.
 - **The last breadcrumb is the note's name as written**; v4 put spaces for its dashes. A long one
@@ -185,6 +196,32 @@ the same dead links. What a reader gets that is new:
 the time in the runner's checkout, which the runner keeps between jobs. The move kept every page's
 date; a build from a fresh clone dates every such note that day.
 
+### The campaign wikis' look
+
+[`quartz.config.campaign.yaml`](quartz.config.campaign.yaml) is the look of the two campaign wikis, the
+sites the players read: upstream's defaults — what they showed under v4, whose repos named no layout of
+their own — with each difference marked `# campaign:` in the file. A campaign repo carries a copy as its
+`quartz.config.yaml`, with its own title and colours. What it changes: every link is a full page load;
+the title carries " | D&D Notes"; the table of contents shows on a desktop only; a note's tags sit under
+its title; the properties panel, the link-preview images and the CNAME file are off, the favicon and the
+reader-mode button stay, as on the v4 sites; a `leaflet` block draws its map ("Maps") and a folder link
+reads as its note's name ("Link text"). Where v5 renders worse than v4 the vault sites' choice is taken
+— quotes, dashes and dots as typed, no `#word` in a note's text a tag — the session's default, which
+Daniel did not overrule (2026-11-20).
+
+Measured on 2026-11-20 by publishing both repos with this image from a checkout like the runner's and
+reading every page against its live v4 page ([[quartz-v5-campaign-sites]]'s Log): every page has the
+same text and date but for its quotes — 92 of avernus's 115 pages and 51 of pirates' 63 show the
+straight quotes typed where v4 curled them. v5's own smart quotes were measured too: 77 of avernus's
+pages still differed from v4, an apostrophe after a link curled the wrong way ("Zariel ‘s") and the
+quotes in link texts left straight — so as typed is the one that is never wrong.
+
+**Dates.** A note with no date in its frontmatter is dated by git, under v4 as under v5 and through the
+same library, from the runner's checkout, which is 20 commits deep: a note unchanged in the last 20
+commits takes the date of the oldest commit the checkout holds. A date in the frontmatter without a time
+is midnight in the image's time zone, UTC — as v4 read it; a build in Europe/Berlin put each such note
+an hour early, on the day before.
+
 ## What Quartz reports and the publish refuses
 
 Quartz v5 exits 0 on several faults (the goal's Briefing, measured 2026-10-01, and again on the
@@ -197,6 +234,21 @@ with Quartz. Two notes on one address and an emitter that fails are printed with
 those the publish reads Quartz's words. A plugin's own plain `Warning:` lines stay warnings — the
 link-preview images' font fetch from Google among them (the OG-image plugin, off on the vault
 sites): the images are left out and the site is published.
+
+## Old addresses
+
+Quartz v5 writes every address in lowercase (`NPC/Mad Maggie.md` → `npc/mad-maggie`). Where a page's old
+address had a capital, Quartz itself writes a redirect page there — upstream's alias-redirects plugin,
+on by default — so a link saved to a page still opens it. A folder gets none, and the sites' nginx
+answered an old folder address (`/buddy/Briefing/`) 403. `folder-redirects <site> /<SLUG>`
+([`folder-redirects.mjs`](folder-redirects.mjs), run by `quartz-publish` before its guards) writes one
+in every old folder of the built site — a page of the same shape, pointing at the folder's page with the
+site's sub-path (Daniel, 2026-11-20, to a redirect page in every old folder, on every v5 site: *"as
+recommended"*). An old folder's address in Quartz's form is its name in NFC, without `<>:"|*`, in
+lowercase, which the script reckons as Quartz does — a shell outside a UTF-8 locale would leave an
+`Ä` as it is. An old tag or file address still answers 404: the campaign wikis have no tag, and the one
+file either serves, the avernus map's image, is named at its new address by the map page. Exit 0 with
+a line saying how many it wrote, 2 when it could not run.
 
 ## Served from the site
 
@@ -288,6 +340,74 @@ the press moves ("Versions", below).
 and a diagram the viewer draws wrongly: the gate draws two diagrams with each new viewer, not every
 diagram on the sites.
 
+## Maps
+
+The avernus wiki shows the Sword Coast with the block of Obsidian's Leaflet plugin (valentine195's
+`obsidian-leaflet-plugin`):
+
+````markdown
+```leaflet
+id: sword-coast-map
+image: [[Sword-Coast-Map_HighRes.jpg]]
+```
+````
+
+A site whose settings name the estate's plugin — `source: ./plugins/leaflet`, in the campaign settings —
+draws the same block ([[quartz-v5-campaign-sites]]): the image laid out as the Obsidian plugin lays it
+out, its markers placed and its lines drawn. Markers, their types and lines are where the Obsidian plugin
+keeps them, in the vault's `.obsidian/plugins/obsidian-leaflet-plugin/data.json` under the block's `id`;
+a marker shows its type's Font Awesome icon in its colour and opens its note from its popup. Leaflet and
+Font Awesome come from the site (`static/plugins/leaflet/`), loaded only on a page with a map. It is a
+port of the v4 plugin the avernus repo carried (`quartz-plugins/leaflet.ts`) and draws what that drew.
+
+The block is read as the Obsidian plugin reads it, and the keys the site draws are listed at the top of
+[`plugins/leaflet/index.js`](plugins/leaflet/index.js): `id` (required, as there), `image`, `height`,
+`width`, `minZoom`, `maxZoom`, `defaultZoom`, `zoomDelta`, `bounds` and `darkMode`. What it does not draw
+is named in the publish job's log on a line beginning `leaflet:`, and the map is drawn without it: any
+other key — the avernus block's `unit` and `scale`, as under v4 — layers and overlays, a marker whose
+note the vault does not have (it shows its text), a marker type `data.json` does not define (drawn as the
+default).
+
+**A map that cannot be drawn says why on the page, and the site still publishes**, as a BPMN block does:
+no `id`, no image, an image the vault does not have — or a web address, a note, or a name two files
+share — or a value of the wrong kind each show "Map: …" where the map would be, and a `leaflet:` line in
+the log. An image the browser cannot load, or a Leaflet the page cannot load, says so in the same place.
+**A broken plugin refuses the publish**: one without its Leaflet is one of Quartz's ✗ faults.
+
+How it is made: [`plugins/leaflet/`](plugins/leaflet/) — `index.js` turns each block into a container
+that carries the map's settings, markers and lines, with the image as an `<img>` and each marker's note
+as an `<a>`, so Quartz's own link pass gives both their addresses; `loader.js` draws the map in the
+browser; `map.css` lays it out. A marker's note is a real link, so the note lists the map page among its
+backlinks. Leaflet is an npm file in [`site-libs.nix`](site-libs.nix), Font Awesome a source pin of its
+own ([`font-awesome.nix`](font-awesome.nix)) — "Versions", below.
+
+**What it cannot see:** whether a marker stands where it should — the site draws where `data.json` says;
+and an icon name Font Awesome 6 does not have, which draws an empty marker (Obsidian's plugin refuses
+such a name when it is chosen). The image is served as the vault holds it: the avernus one is 27 MB,
+which a reader's browser loads whole.
+
+## Link text
+
+Quartz shortens a link to its note's name — `[[NPC/Bob]]` reads "Bob" — only when the link has no text
+of its own, and it counts every link whose text differs from its address as having one. By then the
+address is percent-encoded, so a name with a space or an umlaut keeps its folder: `[[NPC/Mad Maggie]]`
+reads "NPC/Mad Maggie" where v4 wrote "Mad Maggie". The campaign wikis link nearly every entity that
+way: on 2026-11-20, 267 such links on avernus's entity pages and 221 on pirates' (their session notes
+carry their text since the dnd pipeline's pass of 2026-11-14, `app/obsidianai/src/mention_links.py`).
+
+It is reported upstream with a fix, [jackyzha0/quartz#2643](https://github.com/jackyzha0/quartz/issues/2643),
+and until Quartz takes it the estate's plugin does what that fix does — `source: ./plugins/link-text`, in
+the campaign settings (Daniel, 2026-11-20: *"as recommended"*). It runs on a page's HTML just before
+Quartz's own link pass and gives a link whose text is its address decoded the last part of that text,
+prettyLinks' own cut ([`plugins/link-text/index.js`](plugins/link-text/index.js)). A link with its own
+text, one to a heading and one to another site stay as they are; Quartz then counts the link as one with
+a text of its own, which nothing a reader sees depends on. No Quartz code is patched and no note is
+changed. The vault sites do not carry it.
+
+When #2643's fix is on Quartz's `v5` branch and the press has moved Quartz, the plugin changes nothing
+more and goes, with its line in the campaign settings and in their copies ([[quartz-v5-upstream-reports]]);
+the gate's test prints a NOTE when upstream's defaults start shortening such a link themselves.
+
 ## Versions — what moves, what does not
 
 - **Quartz** is `quartzRev` + `quartzHash` in `image.nix`, `trackedRef = "branch:v5"`: the press moves
@@ -312,6 +432,13 @@ diagram on the sites.
   packages. The press has no route for an npm file, so these move by hand (Daniel, 2026-10-03) until
   it learns one ([[press-npm-pins]]); the gate's test turns red when a Quartz move makes a plugin ask
   for an address they do not answer.
+- **Leaflet**, which draws the maps, is an eighth npm file in `site-libs.nix`: 1.9.4, the line the map
+  plugin is written for and the last of 1.x (2.0 is a hop of its own), moved by hand like the seven
+  until the press learns that route (Daniel, 2026-11-20: *"as recommended"* — [[press-npm-pins]]).
+- **Font Awesome**, the markers' icons, is a source pin of its own ([`font-awesome.nix`](font-awesome.nix),
+  `tags:6.*.*`): the press moves it to the newest 6.x release — the tag carries the built stylesheet
+  and fonts, so nothing is built — and a 7.x shows in the press's receipt, a change of its own (Daniel,
+  2026-11-20: *"as recommended"*). The gate draws a map's markers with it on every rebuild.
 - **The BPMN viewer** is bpmn-js, a source pin of its own ([`bpmn-js/default.nix`](bpmn-js/default.nix),
   `tags:v18.*.*`): the press moves it to the newest v18 release and refreshes its vendored
   `package.json` and `package-lock.json` from that tag in the same write — nothing by hand (Daniel,
@@ -377,8 +504,18 @@ Exit 0 as declared, 1 a difference (each named), 2 it could not look. The same s
 lowercase, on a copy whose lookup is the site's alone, with no relation declared, with a declared
 link the index lacks, and on a vault with nothing in it, and wants 1, 1, 1, 2 and 2.
 
-The test is rebuilt when the image (its plugins and the BPMN viewer among it), the vault settings
-file, obsidianai's `note_links.py` or the test itself changes.
+For the campaign wikis it grows the fixture vault into one shaped like theirs — entities in folders, a
+map whose markers and lines sit in `data.json` — publishes it with the campaign settings and reads each
+of that file's differences back against upstream's defaults. Then the map plugin: the block's keys and
+the markers read back from the page, every fault a block can carry shown on its page and in the log
+while the site publishes, the map drawn in the browser with its marker's icon font, and an image the
+browser cannot load, a site that does not serve Leaflet and one that does not serve the icons' font each
+caught; a plugin without its Leaflet refused. Then the link-text plugin's cut, on every kind of link
+and on the pages' own text, and every old folder address of the site given its redirect page — an
+umlaut's folder lowercased as Quartz lowercases it.
+
+The test is rebuilt when the image (its plugins, the BPMN viewer, Leaflet and Font Awesome among it),
+the vault or campaign settings file, obsidianai's `note_links.py` or the test itself changes.
 
 ## Backup — EXEMPT
 

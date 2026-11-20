@@ -110,6 +110,10 @@ find "$pub" -path "$pub/static/lib" -prune -o -type f \( -name '*.html' -o -name
       -e "s#https://cdnjs\.cloudflare\.com/ajax/libs/#/$SLUG/static/lib/cdnjs/#g" \
       -e 's#<link rel="preconnect" href="https://cdnjs\.cloudflare\.com" crossorigin="anonymous"/>##g'
 
+# An old folder address opens its folder page: Quartz writes a redirect page at a page's old address,
+# never at a folder's (folder-redirects.mjs).
+folder-redirects "$pub" "/$SLUG" || refuse "folder-redirects could not write the old folders' redirect pages (above)"
+
 lfs-pointer-guard "$pub" || refuse "lfs-pointer-guard refused the built site (above)"
 analytics-guard "$pub" || refuse "analytics-guard refused the built site (above)"
 outside-guard "$pub" "/$SLUG" || refuse "outside-guard refused the built site (above)"

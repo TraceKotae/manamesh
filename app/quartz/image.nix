@@ -10,14 +10,16 @@
 # share v4's.
 #
 # What it holds: Quartz v5's tree at ONE pinned commit with node_modules installed inside it, at
-# /opt/quartz, and the estate's own Quartz plugin in it, plugins/bpmn/ — BPMN diagrams, with the viewer
-# the sites serve (plugins/bpmn/index.js, bpmn-js/default.nix; a local plugin must sit inside the tree
-# to import Quartz's packages, and a site turns it on in its settings); slim node 22; the files
-# Quartz's plugins would load from a CDN (site-libs.nix); and the
-# publish — `quartz-publish` (publish.sh), its settings step (settings.mjs, also installed as
-# `quartz-no-analytics`), and three guards: `lfs-pointer-guard` and `analytics-guard`, shared with
-# v4's image (they live in its recipe until v4 leaves), and `outside-guard` (outside-guard.sh). A
-# publish job is the LFS pull and one line, `quartz-publish`; the gate's test runs the same script.
+# /opt/quartz, and the estate's own Quartz plugins in it — plugins/bpmn/ (BPMN diagrams, with the viewer
+# the sites serve: bpmn-js/default.nix), plugins/leaflet/ (maps, with the Leaflet and Font Awesome the
+# sites serve: site-libs.nix, font-awesome.nix) and plugins/link-text/ (a folder link shown by its note's
+# name until jackyzha0/quartz#2643 is fixed); a local plugin must sit inside the tree to import Quartz's
+# packages, and a site turns it on in its settings; slim node 22; the files Quartz's plugins would load
+# from a CDN (site-libs.nix); and the publish — `quartz-publish` (publish.sh), its settings step
+# (settings.mjs, also installed as `quartz-no-analytics`), `folder-redirects` (folder-redirects.mjs) and
+# three guards: `lfs-pointer-guard` and `analytics-guard`, shared with v4's image (they live in its
+# recipe until v4 leaves), and `outside-guard` (outside-guard.sh). A publish job is the LFS pull and one
+# line, `quartz-publish`; the gate's test runs the same script.
 #
 # THE BUILD is v4's recipe (app/quartz-builder/image.nix, whose header says why each line), with one
 # difference, measured on 2026-10-02: patchelf's rewrite corrupts sharp 0.35.4's bundled
@@ -115,9 +117,32 @@ let
     cp ${bpmnViewer}/* $out/viewer/
   '';
 
-  # Quartz's tree with the estate's plugins in it, as links into the two store paths: the publish
-  # copies it dereferenced and writable before every build (publish.sh), and a change to a plugin
-  # leaves the installed tree as it was. A settings entry names a plugin by its path from the tree,
+  # The map plugin ([[quartz-v5-campaign-sites]]; README, "Maps"): its four files and, in assets/, what
+  # Quartz copies into a site that turns it on (static/plugins/leaflet/) — Leaflet, an npm file pinned in
+  # site-libs.nix and moved by hand, and Font Awesome, a source pin of its own the press moves
+  # (font-awesome.nix).
+  fontAwesome = import ./font-awesome.nix { inherit pkgs; };
+  leafletPlugin = pkgs.runCommand "quartz-plugin-leaflet" { } ''
+    mkdir -p $out/assets/leaflet $out/assets/fontawesome
+    cp ${./plugins/leaflet/package.json} $out/package.json
+    cp ${./plugins/leaflet/index.js} $out/index.js
+    cp ${./plugins/leaflet/loader.js} $out/loader.js
+    cp ${./plugins/leaflet/map.css} $out/map.css
+    cp -r --no-preserve=mode ${siteLibs.leaflet}/. $out/assets/leaflet/
+    cp -r --no-preserve=mode ${fontAwesome}/. $out/assets/fontawesome/
+  '';
+
+  # The link-text plugin (README, "Link text"): a link with a folder and no text of its own shown by its
+  # note's name, until jackyzha0/quartz#2643 is fixed upstream.
+  linkTextPlugin = pkgs.runCommand "quartz-plugin-link-text" { } ''
+    mkdir -p $out
+    cp ${./plugins/link-text/package.json} $out/package.json
+    cp ${./plugins/link-text/index.js} $out/index.js
+  '';
+
+  # Quartz's tree with the estate's plugins in it, as links into their store paths: the publish copies
+  # it dereferenced and writable before every build (publish.sh), and a change to a plugin leaves the
+  # installed tree as it was. A settings entry names a plugin by its path from the tree,
   # `source: ./plugins/bpmn`.
   tree = pkgs.runCommand "quartz-tree-${quartzVersion}" { } ''
     if [ -e ${quartz}/opt/quartz/plugins ]; then
@@ -129,6 +154,8 @@ let
       if [ -e "$e" ]; then ln -s "$e" $out/opt/quartz/; fi
     done
     ln -s ${bpmnPlugin} $out/opt/quartz/plugins/bpmn
+    ln -s ${leafletPlugin} $out/opt/quartz/plugins/leaflet
+    ln -s ${linkTextPlugin} $out/opt/quartz/plugins/link-text
   '';
 
   # Shared with v4's image, so the two publish paths refuse the same things by the same code: the
@@ -184,11 +211,18 @@ let
     text = builtins.replaceStrings [ "@cdnHosts@" ] [ "${cdnHosts}" ] (builtins.readFile ./outside-guard.sh);
   };
 
+  # An old folder address opens its folder page (folder-redirects.mjs; README, "Addresses").
+  folderRedirects = pkgs.writeShellApplication {
+    name = "folder-redirects";
+    runtimeInputs = [ nodejs ];
+    text = ''exec node ${./folder-redirects.mjs} "$@"'';
+  };
+
   publish = pkgs.writeShellApplication {
     name = "quartz-publish";
     runtimeInputs = [
       nodejs pkgs.coreutils pkgs.findutils pkgs.gnused pkgs.gnugrep pkgs.rsync
-      quartzSettings noAnalytics lfsPointerGuard analyticsGuard outsideGuard
+      quartzSettings noAnalytics folderRedirects lfsPointerGuard analyticsGuard outsideGuard
     ];
     text = builtins.replaceStrings
       [ "@quartzTree@" "@siteLibs@" "@siteFonts@" ]
@@ -211,6 +245,7 @@ let
     outsideGuard
     quartzSettings
     noAnalytics
+    folderRedirects
     publish
     tree
     etc
@@ -241,8 +276,8 @@ in pkgs.dockerTools.streamLayeredImage {
   '';
 
   passthru = {
-    inherit quartz tree bpmnViewer bpmnPlugin nodejs etc siteLibs publish quartzSettings noAnalytics
-      outsideGuard lfsPointerGuard analyticsGuard cdnHosts;
+    inherit quartz tree bpmnViewer bpmnPlugin fontAwesome leafletPlugin linkTextPlugin nodejs etc siteLibs
+      publish quartzSettings noAnalytics folderRedirects outsideGuard lfsPointerGuard analyticsGuard cdnHosts;
     probe = ./site-probe.mjs;
     caDeclared = builtins.elem pkgs.cacert contents
       && builtins.elem "SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt" config.Env;
