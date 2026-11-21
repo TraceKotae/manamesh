@@ -78,8 +78,10 @@ the meetings site, and the campaign settings; never the vault settings — a not
 its own shows its last commit, which Quartz reads from the repo the vault sits in. So those sites' publish
 jobs fetch the whole history (`GIT_DEPTH: "0"`), and the publish refuses a shallow checkout: in one, a note
 older than the checkout's oldest commit shows that commit's date, and every push moves it on. Until
-2026-11-21 those jobs fetched 20 commits (the campaign wikis) or 50 (the meetings site), and 88 of avernus's
-115 such pages, 40 of pirates' 63 and 16 of the meetings site's 19 showed a date their note never had. A
+2026-11-21 those jobs fetched 20 commits (the campaign wikis) or 50 (the meetings site), and 80 of avernus's
+107 such pages, 32 of pirates' 55 and 16 of the meetings site's 19 showed a date their note never had. A
+note's own date in its frontmatter — `modified` or its aliases, or `created` or `date`, which Quartz takes
+for it — wins over git: the campaign wikis' session notes show their session's day. A
 folder that is no git checkout — the gate's fixture repos — has no history to read: Quartz dates its notes
 by their files and says so in a plain `Warning:` line, which does not refuse.
 
