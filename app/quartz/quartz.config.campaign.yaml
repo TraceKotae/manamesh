@@ -4,11 +4,11 @@
 # A campaign repo carries a copy of this file at its root as `quartz.config.yaml`, with its own title,
 # suffix and colours; a repo that carries one is built by Quartz v5. It is upstream's
 # `quartz.config.default.yaml` — what these sites showed under v4, whose repos named no layout of their
-# own — with the differences that keep them as they were and the estate's two plugins for them, each marked
+# own — with the differences that keep them as they were and the estate's map plugin for them, each marked
 # `# campaign:` below. Where v5 renders worse than v4, the vault sites' choice is taken: quotes as typed,
 # no inline tags (app/quartz/quartz.config.vault.yaml). The gate's test publishes a site with THIS file and
 # reads the marked lines back from the pages (checks.quartz-fixture), so a Quartz move that changes what one
-# of them rests on stops at the press's gate, not at a publish.
+# of them rests on stops at its gate, not at a publish.
 #
 # What the publish owns, whatever this file says: `baseUrl`, both `fontOrigin`s (the theme's and
 # `configuration.fonts`') and `analytics`.
@@ -91,9 +91,6 @@ plugins:
   - source: ./plugins/leaflet     # campaign: maps draw — the Obsidian Leaflet plugin's `leaflet` block, the estate's own plugin in the quartz:ci image
     enabled: true
     order: 46
-  - source: ./plugins/link-text   # campaign: [[NPC/Mad Maggie]] reads "Mad Maggie", as under v4 — the estate's own plugin until jackyzha0/quartz#2643 is fixed
-    enabled: true
-    order: 55
   - source: "@quartz-community/table-of-contents"
     enabled: true
     order: 50

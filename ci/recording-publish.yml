@@ -39,8 +39,8 @@ stages: [publish]
 
 # Quartz v5 — the store-built `quartz:ci` image (app/quartz/image.nix) and its one script,
 # `quartz-publish` (app/quartz/README.md): the repo's quartz.config.yaml laid over the image's tree
-# — a copy of app/quartz/quartz.config.campaign.yaml, which turns on the estate's map and link-text
-# plugins — the address owned by the publish, analytics off, the fonts and libraries served by the
+# — a copy of app/quartz/quartz.config.campaign.yaml, which turns on the estate's map plugin — the
+# address owned by the publish, analytics off, the fonts and libraries served by the
 # site, every fault Quartz reports with exit 0 refused, old folder addresses given a redirect page,
 # and the rsync only after its three guards.
 publish:

@@ -10,9 +10,8 @@
 #
 # What it holds: Quartz v5's tree at ONE pinned commit with node_modules installed inside it, at
 # /opt/quartz, and the estate's own Quartz plugins in it — plugins/bpmn/ (BPMN diagrams, with the viewer
-# the sites serve: bpmn-js/default.nix), plugins/leaflet/ (maps, with the Leaflet and Font Awesome the
-# sites serve: site-libs.nix, font-awesome.nix) and plugins/link-text/ (a folder link shown by its note's
-# name until jackyzha0/quartz#2643 is fixed); a local plugin must sit inside the tree to import Quartz's
+# the sites serve: bpmn-js/default.nix) and plugins/leaflet/ (maps, with the Leaflet and Font Awesome the
+# sites serve: site-libs.nix, font-awesome.nix); a local plugin must sit inside the tree to import Quartz's
 # packages, and a site turns it on in its settings; slim node 22; the files Quartz's plugins would load
 # from a CDN (site-libs.nix); and the publish — `quartz-publish` (publish.sh), its settings step
 # (settings.mjs, also installed as `quartz-no-analytics`), `folder-redirects` (folder-redirects.mjs) and
@@ -40,8 +39,8 @@
 { pkgs }:
 
 let
-  quartzRev = "2e4ef40bc09cc7ba5b82d66fdff6188163fd68f5";
-  quartzHash = "sha256-qMB9PbXx7vosRylxE2bWtZSbqvS2l9keranrYmlabP4="; # lockstep: quartzRev, with the vendored package.json and package-lock.json — Quartz moves by hand (ADR-0075, 2026-11-21; README, "Versions")
+  quartzRev = "842a293ab1e409bd4abbfb1a616cd2acf8e9a481";
+  quartzHash = "sha256-bo46P7SDI4XAS6v4exQ38/QANT0t9gCxybEVdBIFnas="; # lockstep: quartzRev, with the vendored package.json and package-lock.json — Quartz moves by hand (ADR-0075, 2026-11-21; README, "Versions")
   quartzVersion = "5.1.0-unstable-2026-11-21";
 
   nodejs = pkgs.nodejs-slim_22;   # runtime: node only — no npm, no corepack, no python
@@ -127,14 +126,6 @@ let
     cp -r --no-preserve=mode ${fontAwesome}/. $out/assets/fontawesome/
   '';
 
-  # The link-text plugin (README, "Link text"): a link with a folder and no text of its own shown by its
-  # note's name, until jackyzha0/quartz#2643 is fixed upstream.
-  linkTextPlugin = pkgs.runCommand "quartz-plugin-link-text" { } ''
-    mkdir -p $out
-    cp ${./plugins/link-text/package.json} $out/package.json
-    cp ${./plugins/link-text/index.js} $out/index.js
-  '';
-
   # Quartz's tree with the estate's plugins in it, as links into their store paths: the publish copies
   # it dereferenced and writable before every build (publish.sh), and a change to a plugin leaves the
   # installed tree as it was. A settings entry names a plugin by its path from the tree,
@@ -150,7 +141,6 @@ let
     done
     ln -s ${bpmnPlugin} $out/opt/quartz/plugins/bpmn
     ln -s ${leafletPlugin} $out/opt/quartz/plugins/leaflet
-    ln -s ${linkTextPlugin} $out/opt/quartz/plugins/link-text
   '';
 
   # Shared with v4's image, so the two publish paths refuse the same things by the same code: the
@@ -271,7 +261,7 @@ in pkgs.dockerTools.streamLayeredImage {
   '';
 
   passthru = {
-    inherit quartz tree bpmnViewer bpmnPlugin fontAwesome leafletPlugin linkTextPlugin nodejs etc siteLibs
+    inherit quartz tree bpmnViewer bpmnPlugin fontAwesome leafletPlugin nodejs etc siteLibs
       publish quartzSettings noAnalytics folderRedirects outsideGuard lfsPointerGuard analyticsGuard cdnHosts;
     probe = ./site-probe.mjs;
     caDeclared = builtins.elem pkgs.cacert contents

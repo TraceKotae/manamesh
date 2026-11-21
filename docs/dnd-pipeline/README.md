@@ -55,8 +55,8 @@ composite-system case, `docs/README.md` "The estate graph").
    (ADR-0038; `app/obsidianai/README.md`).
 6. **Publish** *(files)* — the `vault/**` push fires `ci/recording-publish.yml`, whose
    job is chosen by the repo itself: one that carries a `quartz.config.yaml` is built by
-   Quartz v5 on the store-built `quartz:ci` image (`app/quartz/README.md` — the map and
-   link-text plugins in it), as both campaign repos are since 2026-11-21
+   Quartz v5 on the store-built `quartz:ci` image (`app/quartz/README.md` — the map
+   plugin in it), as both campaign repos are since 2026-11-21
    ([[quartz-v5-campaign-sites]]); the template's v4 job, for a repo without one, runs for
    none and leaves with [[quartz-v4-leaves]].
    It fetches `vault/`'s own LFS files (images, PDFs — never the recordings), switches

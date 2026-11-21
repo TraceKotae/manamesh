@@ -407,27 +407,21 @@ which a reader's browser loads whole.
 
 ## Link text
 
-Quartz shortens a link to its note's name — `[[NPC/Bob]]` reads "Bob" — only when the link has no text
-of its own, and it counts every link whose text differs from its address as having one. By then the
-address is percent-encoded, so a name with a space or an umlaut keeps its folder: `[[NPC/Mad Maggie]]`
-reads "NPC/Mad Maggie" where v4 wrote "Mad Maggie". The campaign wikis link nearly every entity that
-way: on 2026-11-20, 267 such links on avernus's entity pages and 221 on pirates' (their session notes
-carry their text since the dnd pipeline's pass of 2026-11-14, `app/obsidianai/src/mention_links.py`).
+Quartz shortens a link to its note's name — `[[NPC/Bob]]` reads "Bob", `[[NPC/Mad Maggie]]` "Mad Maggie" —
+when the link has no text of its own. Until 2026-11-21 it counted every link whose text differed from its
+address as having one, and by then the address is percent-encoded, so a name with a space or an umlaut kept
+its folder: `[[NPC/Mad Maggie]]` read "NPC/Mad Maggie" where v4 wrote "Mad Maggie". The campaign wikis link
+nearly every entity that way: on 2026-11-20, 267 such links on avernus's entity pages and 221 on pirates'
+(their session notes carry their text since the dnd pipeline's pass of 2026-11-14,
+`app/obsidianai/src/mention_links.py`).
 
-It is reported upstream with a fix, [jackyzha0/quartz#2643](https://github.com/jackyzha0/quartz/issues/2643),
-and until Quartz takes it the estate's plugin does what that fix does — `source: ./plugins/link-text`, in
-the campaign settings (Daniel, 2026-11-20: *"as recommended"*) and, since 2026-11-21, the vault settings
-(the same day: *"1a - yes"*). It runs on a page's HTML just before
-Quartz's own link pass and gives a link whose text is its address decoded the last part of that text,
-prettyLinks' own cut ([`plugins/link-text/index.js`](plugins/link-text/index.js)). A link with its own
-text, one to a heading and one to another site stay as they are; Quartz then counts the link as one with
-a text of its own, which nothing a reader sees depends on. No Quartz code is patched and no note is
-changed.
-
-#2643's fix is on Quartz's `v5` branch since 2026-11-21 (`5b863b07`). Once Quartz is moved onto it by hand
-("Versions", below), the plugin changes nothing more and goes, with its line in both settings files and in the
-six repos' copies ([[quartz-v5-upstream-reports]]); the gate's test prints a NOTE when upstream's defaults
-start shortening such a link themselves.
+Reported upstream with a fix as [jackyzha0/quartz#2643](https://github.com/jackyzha0/quartz/issues/2643),
+it is fixed in Quartz since `5b863b07` (2026-11-21): a link whose text is its address decoded has no text
+of its own. Meanwhile the estate's own plugin, `./plugins/link-text`, made the same cut on the campaign
+wikis from 2026-11-20 and on the vault sites from 2026-11-21; it left with Quartz's first hand move onto
+the fix, the same day ([[quartz-pinned]]), and the settings files name no plugin for it. Nothing a reader
+sees changed with the swap — the gate's test reads the names on a page, and fails if a Quartz loses the
+fix (step 9).
 
 ## Versions — what moves, what does not
 
@@ -550,9 +544,10 @@ of that file's differences back against upstream's defaults. Then the map plugin
 the markers read back from the page, every fault a block can carry shown on its page and in the log
 while the site publishes, the map drawn in the browser with its marker's icon font, and an image the
 browser cannot load, a site that does not serve Leaflet and one that does not serve the icons' font each
-caught; a plugin without its Leaflet refused. Then the link-text plugin's cut, on every kind of link
-and on the pages' own text, and every old folder address of the site given its redirect page — an
-umlaut's folder lowercased as Quartz lowercases it.
+caught; a plugin without its Leaflet refused. Then a folder link read as its note's name — Quartz's own
+since jackyzha0/quartz#2643 — on upstream's defaults and with the campaign settings, and every old
+folder address of the site given its redirect page — an umlaut's folder lowercased as Quartz lowercases
+it.
 
 The test is rebuilt when the image (its plugins, the BPMN viewer, Leaflet and Font Awesome among it),
 the vault or campaign settings file, obsidianai's `note_links.py` or the test itself changes.

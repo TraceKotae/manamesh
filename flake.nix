@@ -1589,8 +1589,9 @@
         #      (app/quartz/plugins/leaflet) — its keys and markers read back, each fault shown on the
         #      page while the site publishes, the map drawn in the browser with its icons' font, a
         #      failing image, a missing Leaflet and missing icons each caught, a plugin without its
-        #      Leaflet refused; the link-text plugin's cut on every kind of link and on the pages; and
-        #      every old folder address given a redirect page to its folder's page.
+        #      Leaflet refused; a folder link read as its note's name by Quartz itself, under upstream's
+        #      defaults and the campaign settings alike (jackyzha0/quartz#2643); and every old folder
+        #      address given a redirect page to its folder's page.
         quartz-fixture =
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
@@ -1859,10 +1860,10 @@
             # curl them, and on 2026-11-08's Quartz curled 76 of them the wrong way on 40 vault pages.
             differs inline.html 'it’s fine' yes "quotes as typed"
             grep -qF "it's fine" "$v/inline.html" || fail "the vault settings' site does not show the quote as typed"
-            # A folder link reads as its note's name — the estate's link-text plugin, until jackyzha0/quartz#2643:
-            # [[Folder/Deep Note]] on the index page reads "Deep Note", where upstream's defaults keep the folder.
+            # A folder link reads as its note's name: [[Folder/Deep Note]] on the index page reads "Deep Note" —
+            # Quartz's own since jackyzha0/quartz#2643's fix (5b863b07), which step 9 holds upstream's defaults to.
             # Read from the note's own text, the article: the backlinks beside it list "Deep Note" by its title
-            # whatever the links say. Step 9 holds the plugin's cut on every kind of link.
+            # whatever the links say.
             articlelinks() { tr '\n' ' ' < "$1" | grep -o '<article[^>]*>.*</article>' | grep -o '<a [^>]*>[^<]*</a>'; }
             articlelinks "$v/index.html" > vaultlook.links || fail "the vault settings' index.html has no links in its article to read"
             grep -qF '>Deep Note</a>' vaultlook.links || fail "the vault settings' index.html does not read [[Folder/Deep Note]] as Deep Note: $(tr '\n' ' ' < vaultlook.links)"
@@ -2039,9 +2040,10 @@
             # shown on its page and named in the log while the site publishes (Daniel, 2026-11-14, for BPMN:
             # "3. a"), the map drawn in the browser with its marker's icon font, and an image the browser cannot
             # load, a site that does not serve Leaflet and one that does not serve the icons each caught; a plugin
-            # without its Leaflet refused. Then the link text (app/quartz/plugins/link-text): the plugin's own cut
-            # on every kind of link, and on the pages. Last, folder-redirects: every old folder address of the
-            # site has a redirect page to its folder's page, the umlaut lowercased as Quartz lowercases it.
+            # without its Leaflet refused. Then the link text: a folder link read as its note's name by Quartz
+            # itself, on upstream's defaults and with the campaign settings. Last, folder-redirects: every old
+            # folder address of the site has a redirect page to its folder's page, the umlaut lowercased as Quartz
+            # lowercases it.
             m=$misses
             c=repos/campaign/vault
             mkdir -p repos/campaign && cp -r repos/site/vault repos/campaign/
@@ -2154,46 +2156,23 @@
             refused leafletless 1 "$fault" 'leaflet.js' --tree "$TMPDIR/noleaflettree"
             rm -rf noleaflettree
 
-            # The link text. The plugin's cut, on every kind of link it meets — run on Quartz's own HTML nodes, so
-            # it is held whatever Quartz itself does with the link afterwards.
+            # The link text: a folder link with no text of its own reads as its note's name, one with its own text
+            # keeps it, a name with a space or an umlaut as well as one without — Quartz's own since
+            # jackyzha0/quartz#2643's fix (5b863b07, 2026-11-21), which took the estate's link-text plugin's place.
+            # Read from the note's own text, the article (articlelinks, step 6) — the backlinks beside it list
+            # "Deep Note" by its title whatever the links say.
             m=$misses
-            node --input-type=module - "$tree/plugins/link-text/index.js" > link-text-unit.log 2>&1 <<'UNIT' || { cat link-text-unit.log; fail "the link-text plugin cut a link it should not, or left one it should cut (above)"; }
-            const { showNames } = await import(process.argv[2])
-            const cases = [
-              ["Folder/Name%20With%20Space", "Folder/Name With Space", "Name With Space"],
-              ["Ordner/%C3%9Cbersicht", "Ordner/Übersicht", "Übersicht"],
-              ["Folder/Name%20With%20Space", "own text", "own text"],
-              ["Folder/NoSpace", "Folder/NoSpace", "Folder/NoSpace"],
-              ["Folder/Name%20With%20Space#Heading", "Folder/Name With Space > Heading", "Folder/Name With Space > Heading"],
-              ["https://example.invalid/a%20b", "https://example.invalid/a b", "https://example.invalid/a b"],
-              ["#Heading", "#Heading", "#Heading"],
-              ["Folder/%zz", "Folder/%zz", "Folder/%zz"],
-            ]
-            const tree = { type: "root", children: cases.map(([href, text]) => ({ type: "element", tagName: "a", properties: { href }, children: [{ type: "text", value: text }] })) }
-            const changed = showNames(tree)
-            let bad = 0
-            tree.children.forEach((a, i) => {
-              if (a.children[0].value !== cases[i][2]) { bad++; console.log("link-text: " + cases[i][0] + " with " + JSON.stringify(cases[i][1]) + " reads " + JSON.stringify(a.children[0].value) + ", want " + JSON.stringify(cases[i][2])) }
-            })
-            if (changed !== 2) { bad++; console.log("link-text: " + changed + " link(s) changed, want 2") }
-            process.exit(bad ? 1 : 0)
-UNIT
-            # ... and on the pages: a folder link with no text of its own reads as its note's name, one with its own
-            # text keeps it, one Quartz shortens itself still reads shortened. Read from the note's own text, the
-            # article (articlelinks, step 6) — the backlinks beside it list "Deep Note" by its title whatever the links say.
             articlelinks "$k/entities.html" > entities.links || fail "the campaign settings' entities.html has no links in its article to read"
             for want in '>Mad Maggie</a>' '>Bob</a>' '>Übersicht</a>' '>the captain</a>'; do
               grep -qF -- "$want" entities.links || fail "the campaign settings' entities.html does not read $want: $(cat entities.links)"
             done
             if grep -qF '>NPC/Mad Maggie</a>' entities.links; then fail "a folder link on the campaign settings' entities.html still shows its folder"; fi
             articlelinks "$k/index.html" | grep -qF '>Deep Note</a>' || fail "the campaign settings' index.html does not read [[Folder/Deep Note]] as Deep Note"
-            articlelinks "$s/index.html" | grep -qF -e '>Folder/Deep Note</a>' -e '>Deep Note</a>' || fail "the control has no link to Folder/Deep Note in its article to read"
-            # Upstream's defaults on the same vault say whether jackyzha0/quartz#2643 is fixed: not a fault either way,
-            # since a fix is what the plugin waits for — but the day it shows, the plugin can go.
-            if articlelinks "$s/index.html" | grep -qF '>Deep Note</a>'; then
-              echo "quartz-fixture: NOTE — upstream's defaults now read [[Folder/Deep Note]] as Deep Note: jackyzha0/quartz#2643 looks fixed, and the link-text plugin can go ([[quartz-v5-upstream-reports]])"
-            fi
-            passed "$m" "the link-text plugin: its cut held on every kind of link, and on the pages"
+            # Upstream's defaults on the same vault: the fix is Quartz's, so a Quartz that loses it shows the folder on
+            # every site again — the sites' settings name nothing that would put it back.
+            articlelinks "$s/index.html" > control.links || fail "the control's index.html has no links in its article to read"
+            grep -qF '>Deep Note</a>' control.links || fail "upstream's defaults read [[Folder/Deep Note]] as $(grep -oF -e '>Folder/Deep Note</a>' control.links || echo 'something else'): this Quartz lost jackyzha0/quartz#2643's fix, and every site's folder links show their folders again"
+            passed "$m" "the link text: a folder link reads as its note's name — Quartz's own, on upstream's defaults and with the campaign settings"
 
             # folder-redirects: every old folder of the campaign site opens its folder's page — the umlaut's folder
             # lowercased as Quartz lowercases it, which a shell's own lowercasing does not do outside a UTF-8 locale
