@@ -23,7 +23,13 @@
 //
 // Exit 0 = no page asked anybody but the site, and every expected feature is there; 1 = some page did,
 // or a feature is missing (each named); 2 = could not look — a page did not answer 200, Chromium did not
-// run, or wrote no net log — never read as clean.
+// run, wrote no net log, or had no font of its own — never read as clean.
+//
+// Chromium needs a font of its own, as every reader's browser has: laying out a page while a web font
+// loads, Blink stands one in for it, and with none at all it drops the web font's sources and fails it
+// (Chromium 157: RemoteFontFaceSource::CreateLoadingFallbackFontData, CSSFontFace::GetFontData) — a font the
+// site serves, missed at random. A build sandbox has no font; give it one (FONTCONFIG_FILE, as the gate's
+// test does). Chromium says on every start that it found none, and the probe then reads nothing.
 import fs from "node:fs"
 import http from "node:http"
 import path from "node:path"
@@ -157,19 +163,21 @@ for (const page of a.pages) {
     "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-default-apps", "--no-pings",
     "--disable-domain-reliability", "--disable-breakpad", `--user-data-dir=${path.join(tmp, "profile-" + tag)}`,
     // Chromium preconnects to its search engine on its own (four times per page, measured on Chromium
-    // 154 against the live site); the first three switches stop that and keep a page's own
-    // <link rel=preconnect> — the network-prediction preference would have hidden both. The fourth loads
-    // a web font straight from the site: Chromium asks its cache first and the network only on a miss,
-    // and in the gate's sandbox that second request at times never came — every font of the page failed
-    // ERR_CACHE_MISS and a map's icons had none, about one gate run in three; with it, one in 27
-    // (Chromium 157, 2026-11-21, [[quartz-v5-campaign-sites]]).
-    "--disable-features=PreconnectToSearch,PreconnectToSearchNonGoogle,LoadingPredictorUseLocalPredictions,WebFontsCacheAwareTimeoutAdaption",
+    // 154 against the live site); these switches stop that and keep a page's own <link rel=preconnect> —
+    // the network-prediction preference would have hidden both.
+    "--disable-features=PreconnectToSearch,PreconnectToSearchNonGoogle,LoadingPredictorUseLocalPredictions",
     "--window-size=1400,1000", "--virtual-time-budget=20000", `--log-net-log=${netlog}`, "--net-log-capture-mode=Default",
     "--dump-dom", url,
   ], 120000)
   if (r.status !== 0 || !fs.existsSync(netlog) || fs.statSync(netlog).size === 0) {
     console.log(`== ${page || "(index)"}: Chromium ${r.error ? r.error.message : "exit " + r.status}, net log ${fs.existsSync(netlog) ? fs.statSync(netlog).size + " B" : "missing"} — not read`)
     if (r.stderr) console.log(r.stderr.split("\n").filter((l) => !/TextRunHarfBuzz|Fontconfig|dbus|DBus/.test(l)).slice(-4).join("\n"))
+    unread = true
+    continue
+  }
+  // No font of its own (the header): what this page's fonts did is chance, so nothing of it is read.
+  if (/Could not find any font/.test(r.stderr || "")) {
+    console.log(`== ${page || "(index)"}: Chromium has no font of its own, and a web font still loading when the page is laid out fails — give it one (FONTCONFIG_FILE) — not read`)
     unread = true
     continue
   }

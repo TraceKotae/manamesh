@@ -293,10 +293,12 @@ request a page made to anybody but the site, read from Chromium's own net log (C
 traffic carries no page as its initiator and is not counted), and whether the math, the diagram, the
 graph, the search, the explorer and a map with its icons' font were drawn. A diagram or map it does not
 find drawn is reported with how far its block got and each of the page's requests to the site that
-failed, with Chromium's reason. Its Chromium loads a web font straight from the site, not from its cache
-first: in the gate's sandbox the network request that should follow a cache miss at times never came,
-and a map's icons had no font in about one gate run in three (2026-11-21). The gate runs it on every
-rebuild; by hand, against a live site from an admin station:
+failed, with Chromium's reason. Its Chromium needs a font of its own, as every reader's browser has: a
+web font still loading when the page is laid out is stood in for by one, and with none at all Chromium
+fails the web font — a font the site serves, missed at random; in the build sandbox, which has no font, a
+map's icons missed theirs in a quarter of the gate's runs. The gate's test gives Chromium DejaVu
+(`FONTCONFIG_FILE`), and the probe reads nothing where Chromium says it found no font (exit 2). The gate
+runs it on every rebuild; by hand, against a live site from an admin station:
 
 ```sh
 env -u LD_LIBRARY_PATH nix shell --inputs-from . nixpkgs#chromium nixpkgs#nodejs_22 --command sh -c \

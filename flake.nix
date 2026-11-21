@@ -1560,7 +1560,8 @@
         #      never upstream's own, the site's own fonts and libraries;
         #   2. the browser: every page asks the site and nobody else, and the math, the diagram, the
         #      graph, the search and the explorer are there — and a stock build is refused by the same
-        #      run, naming the CDN, so the probe's teeth are proven every time it is built;
+        #      run, naming the CDN, so the probe's teeth are proven every time it is built; a Chromium
+        #      with no font of its own (the sandbox gives it DejaVu) is not read;
         #   3. analytics: the stock defaults refused by name, one site per provider of the tree's own
         #      list refused, a provider on its own host published clean through the settings step;
         #   4. the publish refuses, leaving nothing served: v4 settings, a plugin that is not
@@ -1599,6 +1600,12 @@
           pkgs.runCommand "quartz-fixture"
             { nativeBuildInputs = [ p.nodejs p.publish p.quartzSettings p.noAnalytics p.folderRedirects p.outsideGuard p.analyticsGuard pkgs.python3 ]; } ''
             export HOME=$TMPDIR
+            # Chromium's one font of its own. The build sandbox has none, and Blink, laying out a page while one of its
+            # web fonts loads, stands a font of its own in for it — with none at all it drops the web font's sources
+            # and fails it (Chromium 157: RemoteFontFaceSource::CreateLoadingFallbackFontData, CSSFontFace::GetFontData):
+            # the map's icons missed their font so in a quarter of the gate's runs ([[quartz-map-icons-gate-miss]]).
+            # site-probe.mjs will not read where Chromium says it has no font; step 2 proves that.
+            export FONTCONFIG_FILE=${pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; }}
             misses=0
             fail() { echo "quartz-fixture: $*" >&2; misses=$((misses + 1)); }   # counted; the run fails at its end
             passed() { local m=$1; shift; if [ "$misses" = "$m" ]; then echo "$*"; fi; }   # a step's line, only when it missed nothing
@@ -1654,6 +1661,13 @@
             [ "$rc" = 1 ] || { cat probe-stock.log; fail "site-probe answered $rc on a stock build, want 1"; }
             grep -q 'cdn\.jsdelivr\.net' probe-stock.log || { cat probe-stock.log; fail "site-probe's refusal of a stock build does not name cdn.jsdelivr.net"; }
             passed "$m" "site-probe refused the stock build: $(grep -c '^   http' probe-stock.log) outside request(s)"
+            # ... and where Chromium has no font of its own, as the sandbox gives it none: not read, saying why — a
+            # reading there would miss a web font the site serves, at random.
+            m=$misses
+            rc=0; env -u FONTCONFIG_FILE node ${p.probe} --chromium "$chromium" --serve "$s" --prefix /fixture --page "" > probe-nofont.log 2>&1 || rc=$?
+            [ "$rc" = 2 ] || { cat probe-nofont.log; fail "site-probe answered $rc where Chromium has no font of its own, want 2"; }
+            grep -q 'no font of its own' probe-nofont.log || { cat probe-nofont.log; fail "site-probe's refusal where Chromium has no font does not say so"; }
+            passed "$m" "site-probe would not read where Chromium has no font: $(grep -m1 'no font of its own' probe-nofont.log)"
 
             # 3. Analytics. The stock defaults (Plausible) with no settings step: refused by name.
             m=$misses
