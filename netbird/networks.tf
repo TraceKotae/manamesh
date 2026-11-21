@@ -1,4 +1,4 @@
-# netbird/networks.tf — the estate's NetBird Networks: the printers' here, the plugs' below.
+# netbird/networks.tf — the estate's NetBird Networks: the printers' here, the plugs' and the Hue's below.
 #
 # The printers' network (ADR-0093's amendment of 2026-10-17, [[probepi-printing]]):
 # the printers on the smart-home Wi-Fi (VLAN 31), reached from Daniel's seats through probepi, the one
@@ -101,5 +101,39 @@ resource "netbird_network_resource" "plug_estate" {
   description = "Shelly Plug M Gen3 (00-00-5E-00-53-02) powering msa2, nas and kopia, reserved at .36.21"
   address     = "192.168.36.21/32"
   groups      = [netbird_group.res_plug_estate.id]
+  enabled     = true
+}
+
+# The Hue's network (ADR-0093's amendment #10, [[lan-hue-phones]]): the Hue bridge, wired to switch port 4
+# on the smart-home network (VLAN 31), reached from Daniel's and Robin's phones through probepi — Daniel,
+# 2026-11-06: *"1. Yes 2. Both pixels only (mine and robins) 3. As recommended"*, and a network of its own
+# rather than a fourth resource in `printers` (2026-11-21). The printers' mold: the bridge one host resource
+# at its DHCP reservation (control/lan, "The Hue"), probepi its one router, and who reaches it is
+# acc_hue_tcp (policies.tf) — tcp/443 alone. Nothing else on 31 is routed. The ⚠ above holds for res_hue.
+#
+#   * masquerade = true — 31 knows no way back to the mesh, so the bridge sees probepi's own address.
+#   * peer, not peer_groups — one router; while probepi is dark the phones reach no bridge at all, for
+#     Philips has turned the Hue's cloud control off (Daniel, 2026-11-21), and nothing pages for it but
+#     probepi's own row (*"5. No alert"*).
+
+resource "netbird_network" "hue" {
+  name        = "hue"
+  description = "The Hue bridge on the smart-home network (VLAN 31), routed through probepi — ADR-0093 #10"
+}
+
+resource "netbird_network_router" "hue_probepi" {
+  network_id = netbird_network.hue.id
+  peer       = data.netbird_peer.probepi.id # groups.tf
+  masquerade = true
+  metric     = 9999
+  enabled    = true
+}
+
+resource "netbird_network_resource" "hue_bridge" {
+  network_id  = netbird_network.hue.id
+  name        = "hue-bridge"
+  description = "Hue Bridge v2 (00-00-5E-00-53-16), wired on switch port 4, reserved at .31.2"
+  address     = "192.168.31.2/32"
+  groups      = [netbird_group.res_hue.id]
   enabled     = true
 }

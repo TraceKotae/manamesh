@@ -357,3 +357,24 @@ says it once on ntfy (#2). Rejected: a cloud window once a month (Daniel's thoug
 re-pair on every seat and on probepi each time, and the printer on Bambu's cloud while it lasts; the
 packages on a fixed rhythm — Daniel moves them when he feels like it. Task:
 [[bambu-firmware-lan-only]].)*
+
+*(Amended 2026-11-21 #10 — **the Hue from both phones: a network of its own, probepi its router, the
+bridge's HTTPS alone.** Session #26 of [[lan-topology-rework]], on the Hue design session's proposals of
+2026-11-06 (Daniel: *"1. Yes 2. Both pixels only (mine and robins) 3. As recommended 4. I make it 5. No
+alert"*) and the shape Daniel chose on 2026-11-21, a network of its own. The goal's decision 5 of
+2026-10-14 — no way to the Hue, its local control given up — is reversed for two phones. The Hue bridge,
+wired to 31's switch port 4 at its reservation `192.168.31.2`, is one host resource in a NetBird Network
+of its own, `hue`, with probepi its one router and masquerade on, as #1 has it for the printers; `acc_hue`
+— Daniel's Pixel 6 and Robin's — reaches it on tcp/443 alone under `acc_baseline` (`netbird/networks.tf`,
+`groups.tf`, `policies.tf`), over #5's relay like every path to probepi. 80 answers on the bridge and stays
+shut, since its API v1 over plain HTTP carries the app's key in the URL, and so does udp/2100, Hue Sync's
+Entertainment API. The bridge's certificate names its ID, never its address, so a routed address changes
+nothing for TLS. **There is no other way to the bridge:** the phones at home are on the guest network,
+which reaches nothing on 31, and Philips has turned the Hue's cloud control off (Daniel, 2026-11-21) — so
+while probepi is dark, or NetBird is off on a phone, the app reaches no bridge. **No failure signal of its
+own** (*"5. No alert"*): `hosts_probepi` reds when the box is down, as for the printers. **probepi needs no
+change:** NetBird writes the accept and the masquerade into its own table. Its README, its runbook and the
+comment over its forwarding still name the printers alone, at Daniel's word (*"we will leave probepi alone
+with the readme wrong until then"*), until probepi's next change carries them and spares the box a trial
+reboot of their own ([[probepi-docs-hue]]). Rejected: a fourth resource in `printers` — the same reach,
+but the network's name would stop being true. Task: [[lan-hue-phones]].)*

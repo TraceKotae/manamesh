@@ -27,7 +27,7 @@ router's own ports, **2x** on a switch port, **3x** on Wi-Fi. Each network is it
 | 25, 27, 28 | nas, kopia, msa2 | switch ports 5, 7, 8 | one box each | internet; estate networks on the mesh's port; 28 also `192.168.0.1` udp/161 and `192.168.0.2` tcp/443 (`omada-stats`) |
 | 26 | watchpi | switch port 6 | no device since watchpi retired (2026-11-13; its wire `.3` from 2026-10-16) — kept, unused (Daniel, 2026-11-07: *"the 26 just becomes unused then"*) | as 25 |
 | 36 | HouseWiFi | Wi-Fi | nixci `.4` since 2026-10-15; the power plugs `plug-gear` `.20` and `plug-estate` `.21` since 2026-10-16 (reserved — [The power plugs](#the-power-plugs)); forgebee `.8` and wallbee `.9` since 2026-11-09 (DHCP). buildpi `.2`, forgepi `.3`, watchpi's standby Wi-Fi `.5`, wallpi `.7` and route36pi, which never joined, held keys here until their boxes retired: the five left the controller's `HouseWiFi` PPSK profile in one save, by Daniel on its page, on 2026-11-13 ([[pi-consolidation]] #8) | as 25; never the management LAN |
-| 31 | SmartWiFi | Wi-Fi, switch port 4 | the Hue bridge (port 4, since 2026-10-15; `.2` reserved since 2026-11-21); the Bambu A1, the Bambu H2D and the HP since 2026-10-16 — the A1 `.3`, the H2D `.5` and the HP `.7` reserved since 2026-10-17 ([The printers](#the-printers)); probepi, the printers' Pi and the only estate box here, since 2026-10-17 (DHCP; ADR-0093) | internet only — no other network, never the management LAN |
+| 31 | SmartWiFi | Wi-Fi, switch port 4 | the Hue bridge (port 4, since 2026-10-15; `.2` reserved since 2026-11-21 — [The Hue](#the-hue)); the Bambu A1, the Bambu H2D and the HP since 2026-10-16 — the A1 `.3`, the H2D `.5` and the HP `.7` reserved since 2026-10-17 ([The printers](#the-printers)); probepi, the printers' Pi and the only estate box here, since 2026-10-17 (DHCP; ADR-0093) | internet only — no other network, never the management LAN |
 | 30 | GuestWiFi | Wi-Fi | guests — Daniel's and Robin's phones and PCs, Robin's iPad — the Ecovacs vacuum and the GL.iNet travel router, whose own Wi-Fi, BenchWiFi, is the bench network: a rescue card or installer stick joins it, and a station on it reaches them (`box-offboarding.md` §8; its cable was wallpi's fallback until 2026-10-24) | internet only (a guest network) |
 | 35 | SpareWiFi | none | nothing — its SSID was deleted on 2026-10-16, the network kept unused (Daniel) | internet only (a guest network) |
 | 10, 12–17, 19 | the 1x family | router ports | nothing of the estate since 2026-10-16 — 14 was watchpi's wire, 13 the Hue's; kept, unused | internet; no other 1x, 2x, 30 or 35 network |
@@ -308,6 +308,20 @@ polled the printer's state; there both are removed and deprovisioned, and Window
 device apps is off (`PreventDeviceMetadataFromNetwork = 1`) so that it does not fetch HP's app again. Every seat takes the HP's
 own certificate as it comes; the NixOS seats keep no copy of it — CUPS wrote nothing to its `ssl`
 directory on either (2026-10-18).
+
+## The Hue
+
+The Hue bridge, a Hue Bridge v2 (`00-00-5E-00-53-16`, bridge ID `ecb5fafffea931bf`), is wired to switch
+port 4 on 31 and holds `.2` by a DHCP reservation Daniel made on 2026-11-21. Daniel's and Robin's phones
+reach it through probepi on tcp/443 alone — the `hue` network in `netbird/networks.tf` and its policy
+`acc_hue_tcp` (ADR-0093's amendment #10) — and nothing else reaches it from outside 31. From 31 it
+answers HTTPS on 443 and plain HTTP on 80 (2026-11-06, and again 2026-11-21); through probepi 80 stays
+shut, since the bridge's API v1 carries the app's key in the URL there, and so does Hue Sync's udp/2100.
+Its certificate names the bridge's ID (`CN=ecb5fafffea931bf`, under `O=Philips Hue, CN=root-bridge`),
+never its address. There is no other way to it: the phones at home are on the guest network, which
+reaches nothing on 31, and Philips has turned the Hue's cloud control off (Daniel, 2026-11-21), so while
+probepi is dark the app finds no bridge. Hue's own lookup, `https://discovery.meethue.com/`, names the
+bridge's address to an asker from the house's public address — `192.168.31.2` (2026-11-06).
 
 ## Changing it
 

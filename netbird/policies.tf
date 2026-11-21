@@ -1594,3 +1594,25 @@ resource "netbird_policy" "acc_plugs_tcp" {
     destinations  = [netbird_group.res_plug_gear.id, netbird_group.res_plug_estate.id]
   }
 }
+
+# ---- the Hue ([[lan-hue-phones]], ADR-0093's amendment #10): the bridge's HTTPS, nothing else on 31 ----
+
+# acc_hue -> res_hue: the Hue bridge through probepi — HTTPS on 443, the bridge's API under its own
+# certificate, which names the bridge's ID and never its address (Daniel, 2026-11-06: *"3. As
+# recommended"* — 443 alone, widened only on a need a session measures and at his word). 80 answers on the
+# bridge and stays shut, since its API v1 over plain HTTP carries the app's key in the URL; so does
+# udp/2100, the Entertainment API (Hue Sync). Human-facing => the acc_baseline floor.
+resource "netbird_policy" "acc_hue_tcp" {
+  name                  = "acc_hue_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "hue-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.acc_hue.id]
+    destinations  = [netbird_group.res_hue.id]
+  }
+}
