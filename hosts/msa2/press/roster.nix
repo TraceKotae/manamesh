@@ -69,7 +69,7 @@
   # second row starts part 2 only where it says `stage`, and says the roster stops the part
   # otherwise (Daniel, 2026-11-21; press/feed.py, PART 2'S ANSWER) — a hand's start is not
   # held to that. Until part 3 is built it says `gates` between the part's real runs.
-  through = "gates";
+  through = "stage";
 
   # AN INPUT THAT IS READ FROM TWO PLACES IS ONE INPUT — each copy, with its home. estate-lib,
   # the code the repos share, lives on the forge; msa2's GitLab keeps a read-only copy that the
@@ -125,13 +125,8 @@
   # ([[forgebee-in-the-press]]) the rules stop holding GitLab themselves: this line then
   # keeps the hop out of every morning's update until that step takes the line out again —
   # a merge that sets it back to `null` ([[press-after-the-pis]]).
-  #
-  # THE WHOLE UPDATE IS HELD for minutes on 2026-11-21 ([[pi-consolidation]] #16; Daniel:
-  # the hold on and off again before the part's first real run): a run of part 1 by hand
-  # prepares the update that moves nothing, and the next landing takes this line out again,
-  # with `through` set to `stage`, before part 2 takes that update from the wall.
   holds = {
-    update = "Part 2's first real run takes an update that moves nothing (ADR-0102, decision 10)";
+    update = null;
     gitlab = "GitLab's hop is a step of its own in the rebuilt press's first run (ADR-0102, decision 10)";
   };
 
