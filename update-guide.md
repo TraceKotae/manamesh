@@ -99,6 +99,11 @@ and its run, which no longer exists.
   the imagegen entry below).
 - **The Kestra engine**, held on 1.x until its 2.0 migration ([[kestra-2-migration]];
   ADR-0065's 2026-09-13 amendment; the kestra entry below).
+- **Quartz**, which builds the published sites (`app/quartz/image.nix`), pinned to one commit
+  since 2026-11-21: three heads of its branch in thirteen days each stopped a press at its gate
+  (Daniel, 2026-11-21: *"lets pin quartz -> in its own session and making sure it gets added to
+  the list in update-guide.md"*; ADR-0075's amendment of that day; [[quartz-pinned]]). How a move
+  is made and read back is [`app/quartz/README.md`](app/quartz/README.md), «Versions».
 - **The published sites' libraries and fonts** — KaTeX, Mermaid, d3, pixi.js and three web
   fonts, npm files the Quartz v5 image serves from the sites instead of a CDN
   ([`app/quartz/site-libs.nix`](app/quartz/site-libs.nix)); the press has no route for an npm
@@ -401,7 +406,8 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
 - **Source pins move too, since 2026-09-04** ([[craig-upstream-on-press]], session 33 — the
   fifth resolver, `resolve_sources`). Three images are compiled from somebody else's SOURCE at
   a pinned rev: craig (its upstream tree, plus its fdkaac helper), quartz-builder (Quartz v4) and
-  quartz (Quartz v5, `app/quartz/`, since 2026-10-02) — and so, since 2026-10-26, are the agent
+  quartz (Quartz v5, `app/quartz/`, from 2026-10-02 until its pin of 2026-11-21 — moved by hand
+  since, the list at the top) — and so, since 2026-10-26, are the agent
   box's two BPMN tools, bpmn.io's linter and layout command (`app/obsidianai-box/bpmn/`,
   [[obsidianai-bpmn-layout]]), and since 2026-11-14 the BPMN viewer the published sites serve,
   bpmn.io's bpmn-js, its browser module joined by esbuild from the release's `lib/`
@@ -421,7 +427,7 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   `package-lock.json` at the tag (tags: bpmnlint on its major's line `v12.*.*`, bpmn-js on its
   `v18.*.*`, bpmn-auto-layout on the 2.0.0 pre-releases that alone carry its command,
   `v2.0.0-alpha.*`). What rides along in the same write: `yarnHashAttr` recomputed from the
-  `yarn.lock` INSIDE the fetched tree, and `coupledFiles` copied out of it (quartz's, the BPMN
+  `yarn.lock` INSIDE the fetched tree, and `coupledFiles` copied out of it (quartz-builder's, the BPMN
   tools' and the BPMN viewer's vendored
   `package.json`/`package-lock.json`, whose builds refuse to differ from the rev's) — npm's lock
   moves this way when its upstream keeps one in git, and a file from npm alone has no route yet
@@ -992,8 +998,9 @@ What does **not** move is everything the code is built *on*.
       node from the package set. The three publish templates' in-job `git clone -b v4.5.2` +
       `npm ci` (a version nothing saw, fetched by tag name every publish) went with it. Since
       2026-10-02 the next major builds beside it in its own recipe — `app/quartz/image.nix`,
-      `quartz:ci`, tracking `branch:v5` — and the sites move to it one group at a time
-      ([[quartz-v5]]); this box closes when v4 leaves ([[quartz-v4-leaves]]).
+      `quartz:ci`, which tracked `branch:v5` until its pin of 2026-11-21 (moved by hand since,
+      the list at the top) — and the sites moved to it one group at a time, the last two on
+      2026-11-21 ([[quartz-v5]]); this box closes when v4 leaves ([[quartz-v4-leaves]]).
 - [x] **the Python app pins** — **SETTLED 2026-09-05, the box migrated itself away.**
       Its own check command now returns exactly ONE file, `app/dnd-worker/app/requirements.txt`,
       and that one is not a pin: `app/dnd-worker/image.nix` deliberately does not ship it

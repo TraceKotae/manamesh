@@ -529,6 +529,35 @@ docker again until the next change.
   writes almost nothing for an image it holds — +0.1 MiB, measured in its own container on
   2026-11-15 — so a receipt there would be machinery with nothing to save.
 
+## Amendment (2026-11-21): Quartz is pinned, and moved by hand
+
+The 2026-10-02 amendment has `app/quartz/image.nix` track `branch:v5` under the source contract, so
+every press took the branch's head. Three heads in thirteen days changed what the sites' settings must
+say or how Quartz reads a link — 2026-11-08 (three plugins taken into Quartz's core), 2026-11-10 (5.1:
+how a link finds its note, how an address is written) and 2026-11-21 (the fonts plugin taken into its
+core) — and each stopped a press at `checks.quartz-fixture` until a session of its own caught up
+([[quartz-fixture-upstream-wording]], [[quartz-51-nested-links]], [[quartz-fonts-in-core]]). Daniel had
+said where that would lead on 2026-11-18: *"if changes break our press more often we will pin one
+specific version."*
+
+**The decision** (Daniel, 2026-11-21: *"lets pin quartz -> in its own session and making sure it gets
+added to the list in update-guide.md"*). Quartz stays on one commit until it is moved by hand, by
+decision, and `update-guide.md`'s list of what is moved by hand names it. The recipe declares no source
+contract — the press's source routes are `branch:` and `tags:` alone, so a pin the press must not move is
+one it does not walk — and its hash carries a `# lockstep:` marker, which the declared-pin lint reads as
+declared: the mold of ComfyUI's source (ADR-0088 §3). A move is a change of its own: the rev, its hash,
+the version and the vendored `package.json` and `package-lock.json` from that tree, which the build
+refuses to have differ, gated by the same test, and every site re-published and read
+(`app/quartz/README.md`, «Versions», has the procedure). The plugins are npm packages in that lockfile,
+so they stand still with it. The rest of the image keeps its routes: the BPMN viewer and Font Awesome
+are source pins of their own and move by press, and the sites' npm files stay moved by hand, as the
+2026-10-02 amendment has them.
+
+**What it costs.** Nothing tells anyone when Quartz should move: a fix the estate waits for, or a
+security release, reaches the sites only when someone looks and moves it. A receipt line that says how
+far upstream has moved past each source moved by hand is [[press-hand-moved-upstream]] (Daniel, the
+same day: *"D5 yes, may be its own task."*).
+
 ## Consequences
 
 - **ADR-0073's twelve rules survive with two edits**: rule 4's `container@*` enumeration

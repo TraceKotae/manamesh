@@ -3,7 +3,7 @@
 
 obsidianai posts links into the vault sites and computes them in Python
 (app/obsidianai/src/note_links.py): a file's address, and the file a `[[wikilink]]` names.
-The address rule is Quartz's, written a second time — and a press moves Quartz. The lookup
+The address rule is Quartz's, written a second time — and Quartz moves, by hand (README, "Versions"). The lookup
 is Obsidian's, with Quartz's own reading where Obsidian finds nothing, so the two agree on
 most links and part on a few known kinds. This reads a vault and the site Quartz built from
 it, and compares:

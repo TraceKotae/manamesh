@@ -424,29 +424,46 @@ text, one to a heading and one to another site stay as they are; Quartz then cou
 a text of its own, which nothing a reader sees depends on. No Quartz code is patched and no note is
 changed.
 
-When #2643's fix is on Quartz's `v5` branch and the press has moved Quartz, the plugin changes nothing
-more and goes, with its line in both settings files and in the six repos' copies ([[quartz-v5-upstream-reports]]);
-the gate's test prints a NOTE when upstream's defaults start shortening such a link themselves.
+#2643's fix is on Quartz's `v5` branch since 2026-11-21 (`5b863b07`). Once Quartz is moved onto it by hand
+("Versions", below), the plugin changes nothing more and goes, with its line in both settings files and in the
+six repos' copies ([[quartz-v5-upstream-reports]]); the gate's test prints a NOTE when upstream's defaults
+start shortening such a link themselves.
 
 ## Versions — what moves, what does not
 
-- **Quartz** is `quartzRev` + `quartzHash` in `image.nix`, `trackedRef = "branch:v5"`: the press moves
-  it to the head of v5's branch and refreshes the vendored `package.json` and `package-lock.json` from
-  that tree in the same write (the version rule in v4's recipe header holds for v5). The plugins are
-  npm packages in that lockfile and move with it. v5's branch moves; a head that breaks the build or
-  the gate's test stops that press at its gate. A head that changes what the sites' settings must
-  say — the one of 2026-11-08 took three plugins into Quartz's core, the one of 2026-11-21 its fonts
-  plugin — cannot reach them through the press, which writes no content repo: it moves in a change of
-  its own, with the settings files here, and the content repos' copies follow once msa2 has loaded the
-  image, never before ([[quartz-fixture-upstream-wording]], [[quartz-fonts-in-core]]). In between, a
-  publish of a repo whose copy still names the old plugin is refused and its site stays as it was. A head that changes how Quartz finds a link's note or writes
-  an address — 5.1 did both — stops the press at the gate's test until obsidianai's copy of those
-  rules and the test's declarations follow, and moves the same way ([[quartz-51-nested-links]]). That
-  was the second head in ten days to stop a whole press, and Quartz stays on its branch's head all
-  the same (Daniel, 2026-11-18): *"a pin would be interesting for quarz, not yet though, lets give the
-  author some leeway for now. if changes break our press more often we will pin one specific
-  version."* `quartzVersion` is `<base>-unstable-<date>`, and the press only replaces the date: the
-  base is moved by hand when upstream tags a release, as it was to 5.1.0.
+- **Quartz** is `quartzRev`, `quartzHash` and `quartzVersion` in `image.nix`, with the vendored
+  `package.json` and `package-lock.json` beside it: **pinned, and moved by hand** (Daniel, 2026-11-21: *"lets
+  pin quartz"*; ADR-0075's amendment of that day; [[quartz-pinned]]). The press walks nothing in that file,
+  and `update-guide.md`'s list of what is moved by hand names it. The plugins are npm packages in that
+  lockfile, so they stand still with it. Until that day the press took the head of v5's branch, and three
+  heads in thirteen days stopped a press at the gate's test: 2026-11-08's took three plugins into Quartz's
+  core, 5.1 changed how a link finds its note and how an address is written, and 2026-11-21's took the
+  fonts plugin into its core ([[quartz-fixture-upstream-wording]], [[quartz-51-nested-links]],
+  [[quartz-fonts-in-core]]).
+
+  **What prompts a move** is a decision: a fix or a feature the sites wait for, or a security release.
+  Nothing watches upstream for one ([[press-hand-moved-upstream]] would have the press's receipt say it);
+  what upstream has done since the pin is `gh api repos/jackyzha0/quartz/compare/<quartzRev>...v5`.
+
+  **A move** is a change of its own, made in a session:
+  1. the rev's hash and tree, made as the press made them:
+     `nix shell --inputs-from . nixpkgs#nix-prefetch-git --command nix-prefetch-git --url
+     https://github.com/jackyzha0/quartz --rev <full sha> --quiet` — its `hash` is `quartzHash`, and
+     `package.json` and `package-lock.json` are copied from its `path` over the pair beside `image.nix` (the
+     build refuses a pair that differs from the rev's);
+  2. `quartzRev` the full sha, and `quartzVersion` `<the newest tag's version>-unstable-<the commit's date>`,
+     nixpkgs' shape;
+  3. `nix build .#checks.x86_64-linux.quartz-fixture`. A head that changes what the sites' settings must say
+     moves the settings step (`settings.mjs`) and the two settings files here in the same change; one that
+     changes how a link finds its note or how an address is written moves obsidianai's copy of those rules
+     (`app/obsidianai/src/note_links.py`) and the test's declarations with it;
+  4. every page of the seven sites saved before the merge, by each site's `static/contentIndex.json`;
+  5. the merge, through `tools/merge-watch.sh`. Once msa2 has loaded the image — its loader's receipt names
+     the new store path — the six repos' copies of the settings follow if they must, never before: a publish
+     whose copy names what the image no longer reads is refused, and its site stays as it was. Every site is
+     re-published ("Re-publishing a site", below) and each log read;
+  6. every page read against its saved copy — title, text and links — old addresses opened, and the map and
+     the diagrams drawn in a browser (`site-probe.mjs --url`).
 - **The site's libraries and fonts** are seven npm files in `site-libs.nix`, each checked against
   the integrity npm publishes for it: KaTeX 0.16.11 and Mermaid 11.4.0 — the versions the plugins name
   — d3 7.9.0 and pixi.js 8.22.0 for the majors the graph plugin names, and the three Fontsource font

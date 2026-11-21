@@ -5,7 +5,7 @@ Pure — no git, no network. The lookup is held to Obsidian's own answers, measu
 app and kept beside this file (obsidian_links.json; tools/obsidian-probe/ asks them again).
 What cannot be proven here is that the address rule and the fallback ARE Quartz's:
 `checks.quartz-fixture` publishes a vault and compares this file's answers with the pages
-and links Quartz made (app/quartz/links-check.py), so a press that moves Quartz reds there.
+and links Quartz made (app/quartz/links-check.py), so a move of Quartz that changes them reds there.
 """
 import json
 import types

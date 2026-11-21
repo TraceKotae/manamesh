@@ -5,9 +5,8 @@
 # moved ([[quartz-v5]]): hosts/msa2/ci-images.nix docker-loads both onto msa2's daemon at every
 # converge, each under its own fixed tag, and a site moves when its publish job names `quartz:ci`.
 # The name is the one this image keeps when v4 has left (Daniel, 2026-10-02: "quartz:ci is good").
-# It has a folder of its own because the press refreshes a source pin's vendored files into the
-# recipe's own directory (update-press.py `copy_coupled`), so v5's package.json and lockfile cannot
-# share v4's.
+# It has a folder of its own because its vendored package.json and package-lock.json sit beside it,
+# and v4's recipe has a pair of its own.
 #
 # What it holds: Quartz v5's tree at ONE pinned commit with node_modules installed inside it, at
 # /opt/quartz, and the estate's own Quartz plugins in it — plugins/bpmn/ (BPMN diagrams, with the viewer
@@ -28,25 +27,21 @@
 # $ORIGIN run paths) and autoPatchelf runs on everything else. checks.quartz-fixture builds a site with
 # this tree, which imports sharp, on every rebuild.
 #
-# THE VERSION RULE is v4's: latest is the head of the major's branch (Quartz's own upgrade path is a
-# branch pull), so the press moves `quartzRev` + `quartzHash` + `quartzVersion` and refreshes the
-# vendored package.json and package-lock.json to the head of `v5` in one write. A head that breaks
-# the build or the gate's test stops that press at its gate (update-press.py, "point 2") — v4's
-# branch has not moved since April, v5's moves. The plugins are npm packages in that lockfile, so
-# they move with it.
+# THE VERSION RULE: Quartz is pinned to one commit and moved by hand, by decision (Daniel, 2026-11-21:
+# "lets pin quartz"; ADR-0075's amendment of that day; [[quartz-pinned]]). Three heads of its branch in
+# thirteen days changed what the sites' settings must say or how Quartz reads a link, and each stopped a
+# press at its gate. So nothing here declares a source contract and the press walks nothing in this
+# file; the declared-pin lint reads the hash's `# lockstep:` marker instead. A move is a change of its
+# own — the rev, its hash, the version and the vendored package.json and package-lock.json from that
+# tree, which the build below refuses to have differ — gated by checks.quartz-fixture; the procedure,
+# what prompts a move and how it is read back are app/quartz/README.md, "Versions". The plugins are npm
+# packages in that lockfile, so they stand still with it. Nothing watches upstream for a reason to move:
+# [[press-hand-moved-upstream]] would have the press's receipt say it.
 { pkgs }:
 
 let
-  quartzSource = {
-    trackedSource = "github:jackyzha0/quartz";
-    trackedRef = "branch:v5";
-    revAttr = "quartzRev";
-    hashAttr = "quartzHash";
-    versionAttr = "quartzVersion";
-    coupledFiles = "package.json package-lock.json";
-  };
   quartzRev = "2e4ef40bc09cc7ba5b82d66fdff6188163fd68f5";
-  quartzHash = "sha256-qMB9PbXx7vosRylxE2bWtZSbqvS2l9keranrYmlabP4=";
+  quartzHash = "sha256-qMB9PbXx7vosRylxE2bWtZSbqvS2l9keranrYmlabP4="; # lockstep: quartzRev, with the vendored package.json and package-lock.json — Quartz moves by hand (ADR-0075, 2026-11-21; README, "Versions")
   quartzVersion = "5.1.0-unstable-2026-11-21";
 
   nodejs = pkgs.nodejs-slim_22;   # runtime: node only — no npm, no corepack, no python
@@ -63,7 +58,7 @@ let
     pname = "quartz";
     inherit src;
     version = quartzVersion;
-    passthru = { source = quartzSource; rev = quartzRev; };
+    passthru = { rev = quartzRev; };
 
     npmDeps = pkgs.importNpmLock { npmRoot = ./.; };   # the vendored pair — never the derivation
 

@@ -1550,7 +1550,8 @@
         # network), then the site it wrote opened in headless Chromium. It asserts what the jobs rely
         # on and fires every refusal once, so a Quartz move that changes what the publish rests on —
         # a plugin's CDN address, the marks Quartz reports a fault with, the address shape, the shape
-        # of the settings — fails HERE, at the press's gate, and never at a publish. A refusal is held
+        # of the settings — fails HERE, at the gate of the change that moves it, and never at a publish
+        # (Quartz moves by hand since 2026-11-21: app/quartz/README.md, "Versions"). A refusal is held
         # to the words of the step that refused and to the thing its case planted, never to Quartz's
         # sentence about it: upstream rewords those, and a rewording that still refuses is no fault
         # ([[quartz-fixture-upstream-wording]]). A miss is named and counted and the run goes on, to
