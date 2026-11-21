@@ -3347,3 +3347,38 @@ ready to hop while a hand holds it — the rules cannot read the forge's pin unt
 [[forgebee-in-the-press]], so on msa2 the hand's hold shows as another reason on a
 subject the rules held anyway; the pins' suite fires a picker that hops. The hub's check
 runs in no gate ([[hub-render-gate]]).
+
+## Proven on msa2 (2026-11-21): a stop wherever it lands
+
+One landing in manamesh ([[press-stop-lost-in-finalizer]], [[pi-consolidation]] #48): a stop
+that Python drops in a finalizer is said again, and a stop is no `Exception` (!1789,
+`9cef924a`).
+
+- **Where msa2's system is built.** On an admin station msa2's unit of part 1 built with all
+  six suites green in the build's own sandbox — 37, 52, 25, 94, 122 and 22 tests — and the
+  build log msa2 holds for the package it then ran says the same six, under the Python msa2
+  runs, 3.13.17. The two runs whose stop lands in a finalizer are among them. On the code
+  before the change, part 1's was still running when the test gave up at thirty seconds, and
+  part 2's ended by itself, exit 0, with the sentence of 2026-11-21: *"not staged, the update
+  taken, not gated — no verdict 20 s after the first push — still waited for: one"*.
+- **The landing, read back at 21:16Z.** msa2 applied it by 21:15:57Z. Both of the press's
+  units name one package, whose part 1 sets the stop's handler, alarm and hook, whose part 2
+  calls the same setup, and whose `Stopped` is a `BaseException`.
+- **A stop that lands in a finalizer**, in a copy of the state folder: run
+  `20261121T211644Z`, started through the suite's wrapper with the unit's own interpreter and
+  PATH, the trigger there from its start. The stop arrived in Popen's finalizer after the
+  run's read of forgebee's `main`. Python printed *"Exception ignored in: <function __del__
+  …>"* with *"Stopped: SIGTERM"*, and the run said *"the stop (SIGTERM) landed in a finalizer,
+  where Python drops it — it is said again in 0.1 s"*. It finished reading forgebee's `main`,
+  began manamesh's, and ended *"stopped — stopped by SIGTERM"*, exit 1: `repos` bad with
+  `stopped`, nothing built.
+- **A plain stop**, in the same copy: run `20261121T211645Z`, started by the unit's own
+  program in a transient unit and stopped by `systemctl stop` at 21:16:45Z, 643 ms in:
+  `stopped`, `stopped by SIGTERM`, at `repos`.
+
+The copy and the drill's transient units were gone afterwards, and no unit had failed. None
+of Gatus's 81 rows had failed a check since the session's first read.
+
+Not seen on msa2: a stop of the real units, whose row would page; a stop that lands in a
+finalizer under a run of part 2, fired in its suite alone; and a stop that comes while the
+hook itself runs, fired in part 1's suite alone, by hand on the handler.
