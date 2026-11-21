@@ -1,10 +1,11 @@
 # manamesh — working agreements
 
 Self-hosted estate for friends and family over a NetBird (Business-tier) mesh — NixOS
-hosts, mesh-only services in docker pods and NixOS containers (ADR-0080), everything
-declared in this repo (`hosts/`, `modules/`, `app/`, `netbird/` = OpenTofu, `dns/`,
-`secrets/` = sops, `ci/`, `docs/adr/`). Solo operator (Daniel) + heavy AI assistance. The
-repo is the intended state: when reality disagrees, reconcile by MR, never by hand.
+hosts, mesh-only services in docker pods and NixOS containers (ADR-0080), declared here
+(`hosts/`, `modules/`, `app/`, `netbird/` = OpenTofu, `dns/`, `secrets/` = sops, `ci/`,
+`docs/adr/`), in each standalone box's own repo, and in estate-lib for shared code. Solo
+operator (Daniel) + heavy AI assistance. The repos are the intended state: when reality
+disagrees, reconcile by MR, never by hand.
 
 ## Prime rule
 
@@ -75,8 +76,8 @@ ADR. Investigation is sized to the task at hand — and it is never the thing to
   mutes only its nightly window).
 - SSH to hosts is for verification and for operating what is already declared — a pod
   restart, a `manamesh-safe-stop` — never for changing configuration: the repo changes it
-  and the reconcile loops converge. No Pi account lingers yet, so a Pi login that ends
-  mid-switch can fail that box's update.
+  and the reconcile loops converge. A login that ends mid-switch can fail a box's update
+  unless its user lingers, as the estate's machine users do (estate-lib's reboot lane).
   **Access:** admin stations nixmain + nixsurfer. Flake hosts (msa2/nas/kopia) take
   `root@<host>` from both (`modules/base.nix`, prohibit-password); standalone boxes (nixci,
   forgebee, wallbee, the Pis) refuse root — `daniel@<host>`, either
@@ -95,8 +96,8 @@ ADR. Investigation is sized to the task at hand — and it is never the thing to
   Mailgun's mail (ADR-0023, ADR-0090 §5), the Claude API's prompts (ADR-0027, ADR-0030).
   New capability fits this posture or does not ship. **Policy = reachability** (ADR-0068):
   every workload-to-workload path is a NetBird policy, save the local paths ADR-0068
-  records (the CI street, msa2's `/tank` lane). Probe a new runtime, interface or mount
-  from the sides `netbird/` does not name before its second instance ships.
+  records. Probe a new runtime, interface or mount from the sides `netbird/` does not name
+  before its second instance ships.
 - Container/pod networks live in `172.16.0.0/12`. Never a `192.168.*` docker subnet
   (ADR-0063).
 - Secrets are sops-managed (`nix develop --command sops`). Secret plaintext belongs only
@@ -208,9 +209,9 @@ everything else lands where the placement law puts it (the last rule under "Sess
 ## Canon
 
 - `docs/adr/` — decisions of record. `update-guide.md` — the update posture; read it before
-  touching updates, never re-derive it: **everything autoupdates** (Daniel) through **the
-  press** (the old machinery retired, ADR-0073), save the images the guide lists as moved
-  by hand, each by decision. "Days behind" is a tradeoff the estate is paying down.
+  touching updates, never re-derive it: the goal is that **everything autoupdates** (Daniel)
+  through **the press**, save what the guide lists as moved by hand, each by decision. Until
+  the rebuilt press's parts 2 and 3 have run (ADR-0102), nothing moves the estate's inputs.
 - Service shapes: ADR-0080 — docker by default, which means *nix pulls, docker runs*: the
   image is a nix recipe (`app/<svc>/image.nix`, ADR-0075) that the pod loads from the
   store. The press moves a pod image only through its recipe, so an image docker pulls
