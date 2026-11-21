@@ -2898,8 +2898,10 @@
             redirect = vh."http-redirect";
             closeName = "~ \"^/api/tasks/(?<ac_task>[A-Za-z0-9_-]{4,48})/close$\"";
             closeLoc = hub.locations.${closeName};
-            # The wall's start of a part of the press (ADR-0102): one digit of three, named.
-            pressName = "~ \"^/api/press/(?<press_part>[1-3])/start$\"";
+            # The wall's start of a part of the press (ADR-0102): one digit of three, named,
+            # and after it an update's run — part 2 is started on the update its row showed
+            # (ADR-0102's amendment of 2026-11-21); the daemon takes a run after part 2 alone.
+            pressName = "~ \"^/api/press/(?<press_part>[1-3])/start(?<press_update>/[0-9]{8}T[0-9]{6}Z)?$\"";
             pressLoc = hub.locations.${pressName} or { };
             releaseLoc = hub.locations."= /api/imagegen/release";
             # The printers' stills ([[printer-camera-on-wall]]): one picture route, its name the shape
@@ -2961,8 +2963,8 @@
                 "the peer name or the mesh interface moved — the A-record, the Gatus row and the -ctl group seats key on the old ones"
               ++ lib.optional (closeLoc.proxyPass or "" != "http://100.94.12.253:8721/v1/tasks/$ac_task/close")
                 "the task-close route lost its named capture or its upstream — the id must reach agenda-control on msa2's wt0 :8721 unsubstituted"
-              ++ lib.optional (pressLoc.proxyPass or "" != "http://100.94.12.253:8722/v1/parts/$press_part/start")
-                "the press route lost its named part or its upstream — the part must reach update-control on msa2's wt0 :8722 unsubstituted"
+              ++ lib.optional (pressLoc.proxyPass or "" != "http://100.94.12.253:8722/v1/parts/$press_part/start$press_update")
+                "the press route lost its named part, its update or its upstream — the part, and part 2's update, must reach update-control on msa2's wt0 :8722 unsubstituted"
               ++ lib.optional (hub.locations ? "= /api/update/press")
                 "the old press's button route is back — /api/update/press started manamesh-update, which the wall no longer starts"
               ++ lib.optional (estateLoc.proxyPass or "" != "http://100.94.182.150:8080/api/v1/endpoints/statuses$is_args$args")

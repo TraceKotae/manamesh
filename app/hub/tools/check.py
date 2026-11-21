@@ -774,7 +774,7 @@ setTimeout(() => {
     }, 250);
     return;
   }
-  if (!["menu", "menulapse", "menuidle"].includes(tapMode)) { emit(out); return; }
+  if (!["menu", "menulapse", "menuidle", "menustage"].includes(tapMode)) { emit(out); return; }
   // The press's menu, driven for real. ONE tap on the tile opens it. A row that would not
   // start takes no tap. The first tap on a row that would start arms it; the second asks the
   // part, and the harness answers as the scenario says — started, the part's own no, a fault,
@@ -792,14 +792,17 @@ setTimeout(() => {
       setTimeout(() => { log("idle"); emit(out); }, 31000);
       return;
     }
-    row(2)?.click();            // not built: a tap here must arm nothing
+    // The row this pass starts: part 2's in the scene where the roster lets it walk whole,
+    // part 1's in every other.
+    const go = tapMode === "menustage" ? 2 : 1;
+    if (go !== 2) row(2)?.click();  // would not start: a tap here must arm nothing
     // ...and not through a row the page failed to disable either: two taps on part 3 with
     // its button forced open. The entry decides, so nothing is armed and nothing is asked.
     const three = row(3);
     // (Forced open before EACH tap: the page disables the row again at every paint.)
     if (three) { three.disabled = false; three.click(); three.disabled = false; three.click(); }
     log("off-row");
-    row(1)?.click();
+    row(go)?.click();
     setTimeout(() => {
       log("armed");
       if (tapMode === "menulapse") {
@@ -807,7 +810,7 @@ setTimeout(() => {
         setTimeout(() => { log("lapsed"); emit(out); }, 5600);
         return;
       }
-      row(1)?.click();
+      row(go)?.click();
       setTimeout(() => {
         log("fired");
         document.getElementById("press-close")?.click();
@@ -1175,12 +1178,13 @@ def build_handler(fixtures, csp):
 
         def do_POST(self):
             # update-control's one verb, stood in for: the route the hub's nginx takes, one
-            # digit of three, answered as the scenario says (`_press_post`: [status, body]) —
-            # a start, the part's own no, a fault. Every ask is logged, so a pass can say that
-            # exactly one part was asked, or none.
-            m = re.fullmatch(r"/api/press/([1-3])/start", self.path)
+            # digit of three and, after part 2, the update's run — answered as the scenario
+            # says (`_press_post`: [status, body]) — a start, the part's own no, a fault. Every
+            # ask is logged, a named update with its part (`2/20261121T200028Z`), so a pass can
+            # say that exactly one part was asked, on which update, or none.
+            m = re.fullmatch(r"/api/press/([1-3])/start(?:/([0-9]{8}T[0-9]{6}Z))?", self.path)
             if m:
-                starts.append(m.group(1))
+                starts.append(m.group(1) + ("/" + m.group(2) if m.group(2) else ""))
                 if "_press_post" in fixtures:
                     code, body = fixtures["_press_post"]
                     self._send(code, "application/json", json.dumps(body).encode())
@@ -1492,6 +1496,11 @@ MENU = {
                          last="· prepared", starts=[]),
     "pressmenuabsent": dict(live=False, words="not read", sub="the press's entry was not read",
                             last="", starts=[]),
+    # Row 2 would start ([[pi-consolidation]] #16): its own words, the second tap's answer
+    # and the start, which names the update — are read off the entry in `assert_menu_stage`.
+    "pressmenustage": dict(live=True, words="each repo's main, as it stands", sub="the update prepared",
+                           last="· prepared", state="started ✓", said="the part takes it from here",
+                           bad=False, counts=" · moves nothing, held by hand"),
 }
 
 
@@ -1570,12 +1579,24 @@ def assert_menu_opens(steps, r, want):
         r.check("menu: ...and so is the time row 1 last ran", one.get("last") == said,
                 f"{one.get('last')!r}, want {said!r}")
     if "pressmenuabsent" != want.get("_name"):
-        for part in (2, 3):
-            row = _row(opened, part)
-            r.check(f"menu: part {part} is not built, in the press's words, and takes no tap",
-                    row.get("disabled") is True and row.get("acts") == "not built yet"
-                    and row.get("state") == "not now" and row.get("last") == "has not run yet",
-                    repr(row))
+        row = _row(opened, 3)
+        r.check("menu: part 3 is not built, in the press's words, and takes no tap",
+                row.get("disabled") is True and row.get("acts") == "not built yet"
+                and row.get("state") == "not now" and row.get("last") == "has not run yet",
+                repr(row))
+        # Part 2's row says the part's own answer: what it would stage, or why it would not —
+        # on msa2 between the part's real runs, that its roster stops it at its gates.
+        two, row = ((entry.get("parts") or [{}, {}])[1] or {}), _row(opened, 2)
+        if two.get("live"):
+            r.check("menu: part 2 would start, says the update it would stage, and is drawn so",
+                    row.get("disabled") is False and "live" in row.get("cls", "").split()
+                    and row.get("acts") == two.get("acts_on") and two.get("update")
+                    and two["update"] in (row.get("acts") or "")
+                    and row.get("state") == "ready · tap twice", repr(row))
+        else:
+            r.check("menu: part 2 would not start, in the press's own words, and takes no tap",
+                    row.get("disabled") is True and row.get("acts") == two.get("why")
+                    and bool(two.get("why")) and row.get("state") == "not now", repr(row))
     else:
         for part in (2, 3):
             row = _row(opened, part)
@@ -1616,6 +1637,34 @@ def assert_menu(m, r, name):
             repr(steps["closed"]["menu"])[:80])
 
 
+def assert_menu_stage(m, r, name):
+    """Row 2 started on the update it showed ([[pi-consolidation]] #16; Daniel, 2026-11-15:
+    the start names the update its row showed, so a run of part 1 between the look and the
+    tap cannot change what is staged)."""
+    entry = m.get("_press") or {}
+    want = dict(MENU[name], _name=name, _entry=entry)
+    steps = _menu_steps(m, r, "menustage")
+    if steps is None:
+        return
+    assert_menu_opens(steps, r, want)
+    update = (((entry.get("parts") or [{}, {}])[1]) or {}).get("update")
+    r.check("menu stage: the entry names the update part 2 would stage", bool(update), repr(update))
+    armed, fired = _row(steps["armed"], 2), _row(steps["fired"], 2)
+    r.check("menu stage: the first tap on row 2 arms it and says so",
+            "armed" in armed.get("cls", "").split() and armed.get("state") == "tap again to start part 2",
+            repr(armed))
+    r.check("menu stage: ...and arms no other row",
+            [x["part"] for x in steps["armed"]["menu"]["rows"] if "armed" in x["cls"].split()] == [2],
+            repr(steps["armed"]["menu"]["rows"]))
+    r.check("menu stage: the second tap asks part 2, and its answer is on the row",
+            fired.get("state") == want["state"] and want["said"] in fired.get("acts", "")
+            and "bad" not in fired.get("cls", "").split(), repr(fired))
+    r.check("menu stage: the hub was asked to start part 2 on that update, and nothing else",
+            m.get("_starts") == [f"2/{update}"], repr(m.get("_starts")))
+    r.check("menu stage: close closes it", steps["closed"]["menu"]["open"] is False,
+            repr(steps["closed"]["menu"])[:80])
+
+
 def assert_menu_lapse(m, r, name):
     steps = _menu_steps(m, r, "menulapse")
     if steps is None:
@@ -1640,7 +1689,8 @@ def assert_menu_idle(m, r, name):
     r.check("menu idle: ...and nothing was asked of the hub", m.get("_starts") == [], repr(m.get("_starts")))
 
 
-MENU_ASSERT = {"menu": assert_menu, "menulapse": assert_menu_lapse, "menuidle": assert_menu_idle}
+MENU_ASSERT = {"menu": assert_menu, "menulapse": assert_menu_lapse, "menuidle": assert_menu_idle,
+               "menustage": assert_menu_stage}
 # ⭐ The menu's passes run in a browser whose own zone is NOT the wall's. The page shows every
 # time on the wall's clock (`TZ` in app.js) because the wall's box runs in UTC; a time that
 # asked the browser instead reads right on a workstation in Berlin, where this tool is run,
@@ -3283,6 +3333,7 @@ PLAN = {
     "pressmenuunread": (None, "menu"),
     "pressmenurun": (None, "menu"),
     "pressmenuabsent": (None, "menu"),
+    "pressmenustage": (None, "menustage"),
     # The same scene twice more, for the menu's two clocks: a row armed and left alone, and a
     # menu opened and left alone.
     "pressmenulapse": (None, "menulapse"),

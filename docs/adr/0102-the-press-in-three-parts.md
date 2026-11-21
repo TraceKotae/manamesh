@@ -2287,3 +2287,40 @@ thirteen days before, and a tile that has aged says its age first. The stills he
 shown before the wall's landing were of a tile that had not aged; he was shown the aged
 one after it. Found beside the work and not mended: a stop sent to a run of the press can
 be lost ([[press-stop-lost-in-finalizer]]).
+
+## Amendment (2026-11-21): the wall starts part 2 — on the update its row shows, where the roster lets it walk whole ([[pi-consolidation]] #16)
+
+The part's first real run, laid out to Daniel that evening as a build tonight and a run the
+next day, was taken tonight instead, at his word — *"We will do it today."* — with seven
+calls, each his:
+
+- **The wall's second row starts part 2, and only where the roster lets a run walk the part
+  whole** — the agent's proposal, *"D2 ok"*. Part 2's answer to the wall is its own check,
+  then the roster's `through`: anything but `stage` is a row that says `the roster stops part
+  2 at its gates, so the wall does not start it` and takes no tap. A hand's start on msa2 is
+  not held to it, which is what the line was for. After the first real run the line goes
+  back to `gates` until part 3 is built, so the wall never offers to stage a real update that
+  only a hand's reboot round could take live; against leaving `stage`, on his *"Im the only
+  one pressing. in prose is enough."* of 2026-11-10.
+- **The start names the update the row showed**, as decided on 2026-11-15: the row names it
+  by the run that prepared it, the first tap arms the row with that name, and the second
+  posts `/api/press/2/start/<run>`. update-control asks `press-feed --answer 2 <run>`, starts
+  `manamesh-press-stage@<run>` only when the answer would start that very update, and treats
+  a live answer for another update as no answer. The module hands every program of the press
+  the roster's `through` as `PRESS_THROUGH`, resolved once where the roster is read.
+- **The update that moves nothing is held for minutes, not for the run** — the agent's
+  proposal for a run tonight, *"D1 as recommended"*: the landing that builds the row sets
+  the roster's `update` hold; a run of part 1 by hand prepares the empty update; the next
+  landing takes the hold out with `through` set to `stage`; then part 2 takes that update
+  from the wall. No landing has to beat part 1's 06:45 UTC run after the reboot round, and
+  a night cut short leaves no hold standing over a morning that [[press-first-week-read]]
+  reads. The price: part 2 takes the update made again on a `main` that moved, and not part
+  1's own commit.
+- **Daniel presses** the second row at the wall (*"D3 I can press yes"*); **the agent runs
+  the reboot round** in the runbook's order with him there — msa2's services stopped, kopia,
+  nas and msa2 by `manamesh-safe-stop reboot`, then nixci, wallbee and forgebee through the
+  press's lane, the forge read before nixci's and forgebee's (*"D4 ok"*); a gate that is red
+  with every check passed ([[gate-skips-check-msa2-holds]]) is met as on 2026-11-21, its
+  result deleted from msa2's store and the part started again (*"D5 yes"*); he pauses the
+  other sessions when told (*"D6 ok"*); and a page of the press's own for a hold is not
+  built for an attended run (*"D7 no issue"*), its own task at the close.

@@ -455,14 +455,24 @@ ADR-0102's amendments of those days.)
   nobody touches closes itself after thirty, as the off sheet's question does. It also
   closes on its *close* button, a tap beside the card, `Esc`, and when the wall's screen
   goes dark — a touch on a dark wall lands on its cover.
-- **Parts 2 and 3 are not built:** their rows say `not built yet` and take no tap, until
-  [[press-stage]] and [[press-backup-and-reboot]] make them writers of the same entry.
-  Part 2's first two stations do run since 2026-11-17, by hand on msa2 and never from this
-  menu ([`hosts/msa2/press/`](../../hosts/msa2/press/README.md), «A run of part 2, as far
-  as it is built»). The band draws such a run at once — at `take`, then at `gates`, where
-  it can stand for an hour while manamesh's gate runs, and at `take` again when a `main`
-  moved under it — and holds it red for its three minutes when it ends: it stops after
-  `gates` and so never ends `staged`. While it runs, row 1 says `part 2 is running`.
+- **Part 2's row starts the part on the update it shows** (Daniel, 2026-11-15 and
+  2026-11-21, [[pi-consolidation]] #16; ADR-0102's amendments of those days). The row says
+  the part's own answer — `the update run 20261122T001500Z prepared` when it would start,
+  else the part's reason — and the second tap posts `/api/press/2/start/<that run>`: the
+  update the row showed when the first tap armed it, so a run of part 1 between the look and
+  the tap cannot change what is staged; the part takes that update or refuses it. It would
+  start only where the press's roster lets a run walk the part whole (`through = "stage"`,
+  [`hosts/msa2/press/roster.nix`](../../hosts/msa2/press/roster.nix)); between the part's
+  real runs msa2's says `gates` until part 3 is built, and the row says `the roster stops
+  part 2 at its gates, so the wall does not start it`. A run by hand on msa2 is not held to
+  that ([`hosts/msa2/press/`](../../hosts/msa2/press/README.md), «A run of part 2»). The
+  band draws a run of part 2 at once — at `take`, then at `gates`, where it can stand for an
+  hour while manamesh's gate runs, at `take` again when a `main` moved under it, then at
+  the merge and at every box's stage — and holds it red for its three minutes when it ends
+  any way but `staged`. While it runs, row 1 says `part 2 is running`. `check.py`'s scene
+  `pressmenustage` taps row 2 twice and holds the start to the update the entry named.
+- **Part 3 is not built:** its row says `not built yet` and takes no tap, until
+  [[press-backup-and-reboot]] makes it a writer of the same entry.
   For as long as its merge request in manamesh's repo is open, the forge tile says `1 MR`
   and *waiting on you* counts it, though it is the press's to merge and no decision a
   hand owes (seen on the wall, 2026-11-17); both go back when the run closes it.

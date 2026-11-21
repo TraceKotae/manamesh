@@ -15,11 +15,13 @@ run is at, and the wall's menu, which draws that entry and starts a run. And it 
 four stations of part 2: a run, started by hand, that takes a prepared update, puts its
 moves onto each repo's `main` as it stands that hour and builds the six systems once more
 — then pushes each repo's commit, opens a merge request in each of the four repos and
-waits for their gates. There a run on msa2 stops, with nothing merged. The two stations
+waits for their gates. There a run on msa2 stops, with nothing merged, but in the part's
+real runs. The two stations
 after it — the merge, which makes each commit its repo's `main` and closes `main`, and the
 read of every box, which ends the run `staged` once each of the six has staged the system
 msa2 built — are built and proven on two drill projects, and stay behind one line of the
-roster until the part has run whole.
+roster, which the wall's second row follows: it starts the part, on the update it shows,
+only where that line lets a run walk the part whole.
 
 **No press runs until all three parts are built** (Daniel, 2026-11-10). The old press could
 not land forgebee or wallbee, and since 2026-11-15 it cannot run at all: its units and its
@@ -33,7 +35,7 @@ rules that decide what an update moves, until part 1 takes them into a file of t
 | Part | What it does | State |
 |---|---|---|
 | 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | decides every flake input once and every pin by the old press's rules, and writes both into each repo as one commit per repo on msa2 («What moves: the locks» and «What moves: the pins», below; [[press-one-revision-per-input]], [[press-download-and-build]]), builds every box's system from those commits and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule, by hand and from the first row of the wall's menu, with a Gatus row of its own and the press's entry on the hub's feed ([[press-on-its-timer]]), which carries the run's walk, station by station («The walk», below), drawn by the wall's band and chip ([[press-on-the-wall]]). A hand can hold the whole update, or GitLab, by a line of the roster with its reason («What a hand holds back», below; [[press-holds-by-hand]]). |
-| 2 · Stage | the prepared update is merged and every box stages it | all four stations are built. The part was built along its walk, a session a station (ADR-0102's amendments of 2026-11-17), and a run is a hand's: `take` takes a prepared update, makes it again on today's `main` and builds it ([[press-takes-prepared]]); `gates` pushes each repo's commit, opens a merge request in each of the four repos and waits for their gates ([[press-opens-and-gates]]); `merge` makes each commit its repo's `main`, unsquashed, and closes `main` — in the press's entry and on both GitLabs — until a hand lifts it ([[press-merges-and-closes]]); and the last asks every box, through the press's lane, whether it staged the system msa2 built, and holds the press at one that does not ([[press-reads-every-box]]). **A run on msa2 stops after `gates`**: the roster says how far a run walks («How far a run walks», below), and it says so until the part has run whole. Still to come: the part's first real run ([[press-stage]]). Until then the wall's menu says `not built yet` of part 2. |
+| 2 · Stage | the prepared update is merged and every box stages it | all four stations are built. The part was built along its walk, a session a station (ADR-0102's amendments of 2026-11-17), and a run is a hand's: `take` takes a prepared update, makes it again on today's `main` and builds it ([[press-takes-prepared]]); `gates` pushes each repo's commit, opens a merge request in each of the four repos and waits for their gates ([[press-opens-and-gates]]); `merge` makes each commit its repo's `main`, unsquashed, and closes `main` — in the press's entry and on both GitLabs — until a hand lifts it ([[press-merges-and-closes]]); and the last asks every box, through the press's lane, whether it staged the system msa2 built, and holds the press at one that does not ([[press-reads-every-box]]). **A run on msa2 stops after `gates`**, but in the part's real runs: the roster says how far a run walks («How far a run walks», below). The wall's second row starts the part on the update it shows, and only where the roster lets a run walk the part whole, `stage` («From the wall»); between the part's real runs, until part 3 is built, msa2's says `gates` and the row says so. Still to come: the part's first real run ([[press-stage]]). |
 | 3 · Back up and reboot | every box is backed up and rebooted onto it, in order | not built ([[press-backup-and-reboot]]) |
 
 ## A run of part 1
@@ -109,20 +111,29 @@ Part 2 lands a prepared update. Its four stations are built ([`stage.py`](stage.
 repos and has each repo's own gate judge it; `merge`, which makes each commit its repo's
 `main` and closes `main`; and the read of every box, which ends the run `staged` once each
 of the six has staged the system msa2 built. The unit is a template and its instance names
-the update: the run that prepared it, or `newest`. Only a hand starts it. The wall's menu
-says `not built yet` of part 2 until the part has run whole, and no timer runs it.
+the update: the run that prepared it, or `newest`. A hand starts it, and so does the wall's
+second row, on the update the row showed, where the roster says `stage` («From the wall»).
+No timer runs it.
 
 ### How far a run walks
 
-**On msa2 a run stops after `gates`.** One line of the roster says the station a run stops
+**On msa2 a run stops after `gates`, but in the part's real runs.** One line of the roster
+says the station a run stops
 after — `through` in [`roster.nix`](roster.nix): `gates`, `merge`, or `stage`, the part
-whole — and msa2's says `gates` (Daniel, 2026-11-18). From the merge on every box stages,
+whole — and msa2's says `gates` between those runs (Daniel, 2026-11-18 and 2026-11-21): a
+real run lands with the line moved to `stage` and the landing after it moves it back, for
+as long as part 3 is not built. From the merge on every box stages,
 and a stage ends only in a reboot; so the merge and the read of the boxes are proven on
 two drill projects, one on each GitLab, with a roster of the drill's own that says `merge`
 or `stage` and lanes of the drill's own («Firing its sad paths», *part 2's merge* and
 *part 2's boxes*). The part's first real run moves that one line to `stage`
 ([[press-stage]]). The program refuses a word that is no station it is built to stop
-after, where msa2's system is built. What the unit on msa2 is held to, read on the box:
+after, where msa2's system is built. **The wall follows this line** (Daniel, 2026-11-21):
+its second row starts part 2 only where the line says `stage`, the part whole, and says
+`the roster stops part 2 at its gates, so the wall does not start it` otherwise — a run
+that stops halfway is a hand's, never a tap's. Until part 3 is built the line says `gates`
+between the part's real runs. Every program of the press is handed the line's word by the
+module, as `PRESS_THROUGH`. What the unit on msa2 is held to, read on the box:
 
     jq -r .through "$(systemctl show manamesh-press-prepare -p ExecStart --value \
       | grep -o '/nix/store/[^ ;]*-press-roster.json' | head -1)"
@@ -603,8 +614,10 @@ failed — a crash, a stop, a hold — pages through `hosts_msa2`, as part 1's d
 ### What a start is refused for
 
 A refusal writes no record, starts no run and ends the unit clean, and it is the same for
-a hand, a timer and, once the part is whole, the wall's button (ADR-0102's amendment of
-2026-11-14). The check is one function, `stage_check` in [`feed.py`](feed.py):
+a hand, a timer and the wall's button (ADR-0102's amendment of 2026-11-14). The check is one
+function, `stage_check` in [`feed.py`](feed.py); the wall's row says one thing more, after
+it: `the roster stops part 2 at its <station>, so the wall does not start it`, where the
+roster's `through` is not `stage` («How far a run walks»):
 
 | The start says | When |
 |---|---|
@@ -644,10 +657,18 @@ page's side).
   ([`../press.nix`](../press.nix), `answerCommand` and `partUnits`), so a part that is
   built later is one more line there.
 - **A part that would not start is not started,** and the row says the part's own reason:
-  `part 1 is running` — or `part 2 is running`, while a hand's run of part 2's first
-  station holds the press's lock — or `not built yet` for parts 2 and 3. The daemon keeps
-  no rule of its own, so a tap, the timer and a hand on msa2 are told the same thing by
-  the same check.
+  `part 1 is running`, `part 2 is running`, part 2's own refusals («What a start is refused
+  for») and the roster's word on it, or `not built yet` for part 3. The daemon keeps no
+  rule of its own, so a tap, the timer and a hand on msa2 are told the same thing by the
+  same check.
+- **Part 2 is started on the update its row showed** (Daniel, 2026-11-15; ADR-0102's
+  amendment of that day). Its row names the update it would stage, by the run that
+  prepared it — `the update run 20261122T001500Z prepared` — and the first tap arms the row
+  with that name. The second posts `/api/press/2/start/<run>`; nginx takes a run's name
+  after part 2 alone, update-control asks `press-feed --answer 2 <run>` and, when that says
+  it would start that very update, starts `manamesh-press-stage@<run>`. A run of part 1
+  between the look and the tap cannot change what is staged: the part takes the update the
+  row showed, or refuses it in its own words.
 - **A check that could not be had is never a start.** The daemon answers 500 with what the
   check said, and the row shows it as a fault.
 - **A run that begins between the answer and the start** — the timer's, say — is joined:
@@ -795,9 +816,10 @@ press ([`feed.py`](feed.py); ADR-0102's amendments of 2026-11-15 on what the wal
   however it ends. A run that died therefore holds nothing, and the lock, not a record,
   says whether a part is running — and which: the holder's own line in that file names
   its part, so a start that is turned away is told `part 2 is running` while part 2 runs.
-  Parts 2 and 3 answer `not built yet` to the menu. Part 2's own start already runs its
-  check («What a start is refused for»); the menu is given that answer when the part is
-  whole ([[press-stage]]).
+  Part 2's answer is its own check («What a start is refused for») and, after it, the
+  roster's `through` («How far a run walks»): a live answer names the update a start would
+  take, `update`, by its run, and `acts_on` says it in words. Part 3 answers `not built
+  yet`.
 - **Asking keeps nothing.** `press-feed --answer` and every writer of the entry ask the
   lock with a shared hold of an instant, and a start tries for a second before it says a
   part is running, so a question asked in the instant of a start never turns it away.

@@ -36,9 +36,11 @@
 # the part has run whole. `manamesh-press`, on root's PATH, is the hand's: `lift` opens
 # `main` again and takes a hold away — with an update staged it reads the boxes first, and
 # marks the update live once each has booted it — and `boxes` asks every box what it
-# booted, staged and applied, and changes nothing. The wall's menu goes on saying `not
-# built yet` of part 2: `partUnits` below holds part 1 alone until the part has run whole
-# ([[press-stage]]).
+# booted, staged and applied, and changes nothing. The wall's menu starts part 2 too, on the
+# update its row showed (`partUnits` below; [[press-stage]]) — and only where the roster lets
+# a run walk the part whole: every program here is handed the roster's `through` as
+# PRESS_THROUGH, and the part's answer to the wall says no while it is anything but `stage`
+# (press/feed.py, PART 2'S ANSWER). A hand's start is not held to that.
 #
 # The old press's units are gone since 2026-11-15; update-press.nix keeps its rules' self-test and
 # the credentials parts 2 and 3 will use. What this file takes from it: the rules' own file,
@@ -471,17 +473,24 @@ let
       env -i HOME="$TMPDIR" TMPDIR="$TMPDIR" PATH=${reportPath} PYTHONDONTWRITEBYTECODE=1 \
         ${pkgs.python3}/bin/python3 suite/test_report.py
       env -i TZ=UTC ${config.systemd.package}/bin/systemd-analyze calendar ${lib.escapeShellArg schedule}
+      # Every program that writes the press's entry, or answers for a part, is handed how far
+      # part 2 walks on this box — the roster's `through`, resolved here once — since part 2's
+      # answer to the wall says no unless it is `stage` (press/feed.py, PART 2'S ANSWER).
       makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-prepare \
         --add-flags $out/lib/press/prepare.py \
+        --set PRESS_THROUGH ${lib.escapeShellArg roster.through} \
         --prefix PATH : ${lib.makeBinPath pressTools}
       makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-stage \
         --add-flags $out/lib/press/stage.py \
+        --set PRESS_THROUGH ${lib.escapeShellArg roster.through} \
         --prefix PATH : ${lib.makeBinPath pressTools}
       makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-report \
         --add-flags $out/lib/press/report.py \
+        --set PRESS_THROUGH ${lib.escapeShellArg roster.through} \
         --prefix PATH : ${lib.makeBinPath reportTools}
       makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-feed \
-        --add-flags $out/lib/press/feed.py
+        --add-flags $out/lib/press/feed.py \
+        --set PRESS_THROUGH ${lib.escapeShellArg roster.through}
       makeWrapper ${pkgs.python3}/bin/python3 $out/bin/press-pins \
         --add-flags "$out/lib/press/pins.py --rules $out/lib/press/update-press.py" \
         --set RUNNER_KEYRING ${runnerKeyring} \
@@ -588,7 +597,8 @@ in
   };
 
   # What the wall's button is handed (update-control.nix): the command that asks a part for its
-  # own answer — a part's number is appended — and the unit each BUILT part starts. Both are
+  # own answer — a part's number is appended, and part 2's update after it — and the unit each
+  # BUILT part starts: part 2's a template, started on the update its row showed. Both are
   # resolved here, where the press's programs and units are declared, so the daemon spells
   # neither, and a part that is built later is one more entry in this list.
   options.manamesh.press.answerCommand = lib.mkOption {
@@ -600,8 +610,11 @@ in
   options.manamesh.press.partUnits = lib.mkOption {
     type = lib.types.attrsOf lib.types.str;
     readOnly = true;
-    default = { "1" = "manamesh-press-prepare.service"; };
-    description = "The systemd unit each built part of the press starts, by the part's number.";
+    default = {
+      "1" = "manamesh-press-prepare.service";
+      "2" = "manamesh-press-stage@.service";
+    };
+    description = "The systemd unit each built part of the press starts, by the part's number; a template (`…@.service`) is started on the update the wall's start names.";
   };
 
   config = lib.mkIf cfg.enable {
@@ -818,13 +831,13 @@ in
       };
     };
 
-    # Part 2, as far as this box's roster lets a run walk: its first two stations of four
-    # (press/stage.py; press/roster.nix, `through`). A template,
-    # whose instance names the update — the run that prepared it, or `newest` (the header
-    # says why a template). No timer and no button start it: `partUnits` above holds part 1
-    # alone, so the wall's menu says `not built yet`, and a run is a hand's
-    # (`systemctl start manamesh-press-stage@newest`) — which opens four merge requests on the
-    # real repos and closes them again. It is part 1's unit in every setting that bounds a
+    # Part 2, as far as this box's roster lets a run walk (press/stage.py; press/roster.nix,
+    # `through`). A template, whose instance names the update — the run that prepared it, or
+    # `newest` (the header says why a template). No timer starts it. The wall's menu does,
+    # on the update its row showed, where the roster says `stage` (`partUnits` above); a hand
+    # does at any time (`systemctl start manamesh-press-stage@newest`), and on a roster that
+    # says `gates` that run opens four merge requests on the real repos and closes them
+    # again. It is part 1's unit in every setting that bounds a
     # build on this box, taken by reference: the same caps, the same ceiling and the same one
     # build lock, under which the two parts and the cache builder take turns.
     systemd.services."manamesh-press-stage@" = {

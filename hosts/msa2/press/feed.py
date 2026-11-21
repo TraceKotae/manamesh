@@ -4,10 +4,13 @@ what the wall shows of a press), and the two things it is made from that every p
 the press's one lock, and each part's answer to "would you start now".
 
     press-feed --state DIR --answer PART    print PART's answer as one line of JSON
+    press-feed --state DIR --answer 2 RUN   part 2's answer for the update RUN prepared
     press-feed --state DIR --write          write the entry anew from what is true now
 
 DIR is the press's state folder, handed over by the NixOS module (hosts/msa2/press.nix): this
-program names it nowhere, and it reads nothing else — no roster, no repo, no box.
+program names it nowhere, and it reads nothing else — no repo, no box, and of the roster one
+word: how far part 2 walks on this box, its `through`, which the module hands every program
+that writes the entry or answers for a part as PRESS_THROUGH (PART 2'S ANSWER, below).
 
 THE ENTRY. <state>/feed.json, renamed into place: one object, which msa2's hoststats relays
 whole as `press` on the hub's feed. The wall's menu, its band and its chip draw it and
@@ -104,13 +107,23 @@ says after it (ADR-0102's amendments of 2026-11-14 and 2026-11-15):
     why      the reason when it would not, in the words its start refuses with
     does     what the part does
     acts_on  what a start would act on, when it would start
+    update   the update a start would take, by the run that prepared it — part 2's alone,
+             and only when it would start: the wall's start names it (PART 2'S ANSWER)
     last     when the part last ran and how that ended, or null (in the entry only: `--answer`
-             asks the lock alone and reads no status)
+             reads no status of a part's runs)
 Part 1 starts whenever no part is running (Daniel, 2026-11-15), so its answer is the lock.
-Parts 2 and 3 say `not built yet` to the wall's menu. Part 2's four stations are built
-(ADR-0102's amendments of 2026-11-17 to 2026-11-21), and its own start runs its check
-(`stage_check`, PART 2'S CHECK below): the menu is given that answer in the session that
-runs the part whole for the first time ([[press-stage]]).
+Part 3 says `not built yet` to the wall's menu.
+
+PART 2'S ANSWER — what the wall's second row says, and what its start is asked (Daniel,
+2026-11-15 and 2026-11-21; ADR-0102's amendments of those days). It is part 2's own check
+(PART 2'S CHECK, below), and one thing more: the wall offers part 2 only where this box's
+roster lets a run walk the part whole, `through = "stage"` (roster.nix). Where the roster
+stops a run at its gates or its merge, the row says so and takes no tap — a hand on msa2 may
+still start such a run (`systemctl start manamesh-press-stage@newest`), which is what that
+line is for, but the wall starts the part, and a part that stops halfway is not the part.
+A row that would start names the update it would take, and the wall's start names that very
+update back (`--answer 2 RUN`), so a run of part 1 between a look and a tap cannot change
+what is staged: the start is of the update the row showed, or it is refused.
 
 PART 2'S CHECK — would it start now, and on which update. Asked with the update's name: a
 run's, as part 1 named it, or `newest`. It would not start while a part is running, while
@@ -141,7 +154,7 @@ STATUS_SCHEMA = "press-status/v1"
 # Where the press stands beyond what is prepared, which parts 2 and 3 will write.
 STANDS_SCHEMA = "press-stands/v1"
 TAG = "[press-feed]"
-USAGE = "usage: press-feed --state DIR (--answer PART | --write)"
+USAGE = "usage: press-feed --state DIR (--answer PART | --answer 2 RUN | --write)"
 UTC = datetime.timezone.utc
 
 # A start tries for the press's lock this long before it says a part is running: `held`, below,
@@ -158,7 +171,7 @@ DOES = {
     2: "the prepared update is merged and every box stages it",
     3: "every box is backed up and rebooted onto it, in order",
 }
-ACTS_ON = {1: "each repo's main, as it stands"}
+ACTS_ON = {1: "each repo's main, as it stands", 2: "the update run %s prepared"}
 # The word a part's run ends with when it has made its product (ADR-0102's amendment of
 # 2026-11-14): any other ending left none. The entry says which it was — `run.ok` — so the
 # wall never reads an ending's word to learn whether it was a good one.
@@ -167,6 +180,12 @@ PRODUCT = {1: "prepared", 2: "staged", 3: "live"}
 RUNNING_FMT = "part %d is running"
 RUNNING = RUNNING_FMT % 1
 NOT_BUILT = "not built yet"
+# How far part 2 walks on this box: the roster's `through`, handed over by the module as this
+# variable (PART 2'S ANSWER in the header). The wall starts part 2 only where it is `stage`.
+THROUGH_ENV = "PRESS_THROUGH"
+WHOLE = "stage"
+PARTIAL = "the roster stops part 2 at its %s, so the wall does not start it"
+THROUGH_UNREAD = "how far part 2 walks on this box was not handed over, so the wall does not start it"
 # Part 2's own, beside them (PART 2'S CHECK in the header).
 NEWEST = "newest"
 RUN_RE = re.compile(r"^\d{8}T\d{6}Z$")
@@ -288,21 +307,43 @@ def running_words(which):
 
 # ---------------------------------------------------------------- each part's answer
 
-def answer(part, running):
+def answer(part, running, state=None, update=NEWEST, through=None):
     """One part's answer. `running` is whether a part is running — False, the number of the
     part that is, or an OSError when the lock could not be asked, in which case the part does
-    not say it would start."""
+    not say it would start. Part 2's answer reads the press's state folder, `state`, for the
+    update `update` names, and `through` is how far it walks on this box (PART 2'S ANSWER)."""
     if part not in PARTS:
         raise Refusal("the press has no part %r: its parts are %s"
                       % (part, ", ".join(str(p) for p in PARTS)))
+    if part == 2:
+        return stage_answer(state, running, update, through)
     if part != 1:
-        return {"part": part, "live": False, "why": NOT_BUILT, "does": DOES[part], "acts_on": None}
+        return {"part": part, "live": False, "why": NOT_BUILT, "does": DOES[part], "acts_on": None,
+                "update": None}
     if isinstance(running, OSError):
         why = LOCK_UNREAD % clip(running, 160)
     else:
         why = running_words(running) if running else None
     return {"part": 1, "live": why is None, "why": why, "does": DOES[1],
-            "acts_on": ACTS_ON[1] if why is None else None}
+            "acts_on": ACTS_ON[1] if why is None else None, "update": None}
+
+
+def stage_answer(state, running, update=NEWEST, through=None):
+    """Part 2's answer to the wall (PART 2'S ANSWER in the header): its own check, then whether
+    this box's roster lets a run walk the part whole. A live answer names the update a start
+    would take, by the run that prepared it."""
+    why, rec = stage_check(state, update, running)
+    if why is None and through != WHOLE:
+        why = PARTIAL % through if isinstance(through, str) and through.strip() else THROUGH_UNREAD
+    live = why is None
+    return {"part": 2, "live": live, "why": why, "does": DOES[2],
+            "acts_on": ACTS_ON[2] % rec["id"] if live else None,
+            "update": rec["id"] if live else None}
+
+
+def through_of(environ=None):
+    """How far part 2 walks on this box, as the module handed it over — None when it did not."""
+    return (os.environ if environ is None else environ).get(THROUGH_ENV)
 
 
 def ask(state):
@@ -531,10 +572,13 @@ def run_of(part, status):
 
 # ---------------------------------------------------------------- the entry
 
-def compose(state, mine=None, when=None, part=1):
+def compose(state, mine=None, when=None, part=1, through=None):
     """The entry, from what is true now. `mine` is a run's own word about the lock it holds
     itself, which it cannot ask: "running" at its start, "ended" at its end — and `part` the
-    part that run is of. Every other writer leaves both out and the lock is asked."""
+    part that run is of. Every other writer leaves both out and the lock is asked. `through`
+    is how far part 2 walks on this box; left out, it is what the module handed over."""
+    if through is None:
+        through = through_of()
     if mine not in (None, "running", "ended"):
         raise ValueError("mine is %r, and it is None, 'running' or 'ended'" % (mine,))
     if part not in PARTS:
@@ -582,7 +626,7 @@ def compose(state, mine=None, when=None, part=1):
         ended = sorted(runs.values(), key=lambda r: (r["ended"] or r["started"] or "", r["part"]))
         run = ended[-1] if ended else None
 
-    parts = [answer(part, running) for part in PARTS]
+    parts = [answer(p, running, state, NEWEST, through) for p in PARTS]
     # When each part last ran and how that ended: its newest run once that has ended, a run
     # that died included; while it is in flight, the newest that ended before it.
     for entry in parts:
@@ -643,25 +687,33 @@ def write(state, mine=None, part=1):
 # ---------------------------------------------------------------- by hand, and for the button
 
 def parse_args(argv):
+    update = NEWEST
     if len(argv) == 3 and argv[0] == "--state" and argv[2] == "--write":
         mode, part = "write", None
-    elif len(argv) == 4 and argv[0] == "--state" and argv[2] == "--answer":
+    elif len(argv) in (4, 5) and argv[0] == "--state" and argv[2] == "--answer":
         mode = "answer"
         if argv[3] not in [str(p) for p in PARTS]:
             raise Refusal("the press has no part %r: its parts are %s"
                           % (argv[3], ", ".join(str(p) for p in PARTS)))
         part = int(argv[3])
+        if len(argv) == 5:
+            # Only part 2 is asked of an update, and only by its run's name or `newest`.
+            if part != 2:
+                raise Refusal("part %d is asked of no update: %s" % (part, argv[4]))
+            if not (argv[4] == NEWEST or RUN_RE.match(argv[4])):
+                raise Refusal(NO_SUCH_UPDATE % clip(repr(argv[4]), 60))
+            update = argv[4]
     else:
-        raise Refusal("it takes --state DIR and then --answer PART or --write, not: %s"
+        raise Refusal("it takes --state DIR and then --answer PART [RUN] or --write, not: %s"
                       % (" ".join(argv) or "(no argument)"))
     if not os.path.isabs(argv[1]):
         raise Refusal("the state folder is not an absolute path: %s" % argv[1])
-    return argv[1], mode, part
+    return argv[1], mode, part, update
 
 
 def main(argv):
     try:
-        state, mode, part = parse_args(argv)
+        state, mode, part, update = parse_args(argv)
     except Refusal as e:
         print("%s refused: %s — nothing read\n%s" % (TAG, e, USAGE), file=sys.stderr)
         return 2
@@ -670,7 +722,7 @@ def main(argv):
         if isinstance(running, OSError):
             print("%s %s" % (TAG, LOCK_UNREAD % clip(running, 160)), file=sys.stderr)
             return 1
-        print(json.dumps(answer(part, running)), flush=True)
+        print(json.dumps(answer(part, running, state, update, through_of())), flush=True)
         return 0
     try:
         entry = write(state)

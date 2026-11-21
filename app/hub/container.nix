@@ -367,13 +367,15 @@ in
           # ── the second write route: start a part of the press (ADR-0102) ──────────
           # The wall's menu starts a part here -> update-control on msa2's wt0, which asks
           # that part for its own answer and starts its unit, or answers 409 with the part's
-          # own reason for the row that was tapped. The part is one digit of three and
-          # nothing else is taken — the close route's belt-and-braces pair: the daemon
-          # holds the same list and is the authority. The rendered update-token.part injects
-          # the bearer server-side, agenda's twin. ⚠ The regex MUST stay quoted, as above.
+          # own reason for the row that was tapped. The part is one digit of three, and after
+          # it only an update's run — `/api/press/2/start/20261121T200028Z`, part 2 started on
+          # the update its row showed — and nothing else is taken: the close route's
+          # belt-and-braces pair. The daemon holds the same list and is the authority (only
+          # part 2 takes a run there). The rendered update-token.part injects the bearer
+          # server-side, agenda's twin. ⚠ The regex MUST stay quoted, as above.
           # Until 2026-11-15 this was `= /api/update/press`, the old press's one button.
-          locations."~ \"^/api/press/(?<press_part>[1-3])/start$\"" = {
-            proxyPass = "http://${updateControl}/v1/parts/$press_part/start";
+          locations."~ \"^/api/press/(?<press_part>[1-3])/start(?<press_update>/[0-9]{8}T[0-9]{6}Z)?$\"" = {
+            proxyPass = "http://${updateControl}/v1/parts/$press_part/start$press_update";
             extraConfig = ''
               if ($request_method != POST) { return 405; }
               ${crossSiteGuard}

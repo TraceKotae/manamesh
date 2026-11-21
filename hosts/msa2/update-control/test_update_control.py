@@ -15,6 +15,8 @@ What is pinned is every way the one verb could do the wrong thing or hide that i
   * a check that could not be had — failed, hung, said something else — is never a start
   * nothing is asked and nothing is started for a caller with no bearer
   * the retired /v1/press and every other path reach nothing
+  * part 2 is started on the update the start names, or not at all — a live answer for
+    another update is no answer, and its unit is the template's instance for that update
   * a start systemd turned down is said, not swallowed
 """
 
@@ -41,6 +43,8 @@ import update_control as uc  # noqa: E402
 FEED_PY = os.environ.get("PRESS_FEED_PY") or os.path.join(HERE, "..", "press", "feed.py")
 TOKEN = "the-update-token"
 UNIT = "manamesh-press-prepare.service"
+STAGE_UNIT = "manamesh-press-stage@.service"
+RUN = "20261121T200028Z"
 
 SYSTEMCTL = """#!%s
 import json, os, sys
@@ -74,7 +78,7 @@ class Suite(unittest.TestCase):
         self.addCleanup(env.stop)
         os.environ.pop("FAKE_SYSTEMCTL_FAILS", None)
         cfg = mock.patch.object(uc, "CFG", {
-            "token": TOKEN, "units": {"1": UNIT},
+            "token": TOKEN, "units": {"1": UNIT, "2": STAGE_UNIT},
             "answer_cmd": [sys.executable, FEED_PY, "--state", self.state, "--answer"]})
         cfg.start()
         self.addCleanup(cfg.stop)
@@ -129,11 +133,67 @@ class Suite(unittest.TestCase):
         self.assertEqual(self.ask("/v1/parts/1/start"), (409, {"error": "part 1 is running"}))
         self.assertEqual(self.started(), [])
 
-    def test_parts_that_are_not_built_say_so_and_start_nothing(self):
-        for part in ("2", "3"):
-            with self.subTest(part=part):
-                self.assertEqual(self.ask("/v1/parts/%s/start" % part),
-                                 (409, {"error": "not built yet"}))
+    def test_a_part_that_is_not_built_says_so_and_starts_nothing(self):
+        self.assertEqual(self.ask("/v1/parts/3/start"), (409, {"error": "not built yet"}))
+        self.assertEqual(self.started(), [])
+
+    # -- part 2, on the update the wall's row showed ---------------------------------------
+
+    def prepare(self, run=RUN, through="stage"):
+        """A state folder with one prepared update in it, as part 1 leaves it, and the roster's
+        word on how far part 2 walks, as the module hands it to the press's programs."""
+        stamp = "%s-%s-%sT%s:%s:%sZ" % (run[0:4], run[4:6], run[6:8], run[9:11], run[11:13], run[13:15])
+        entry = {"id": run, "started": stamp, "ended": stamp, "outcome": "prepared", "why": []}
+        with open(os.path.join(self.state, "status.json"), "w") as f:
+            json.dump({"schema": "press-status/v1", "newest": entry, "finished": entry,
+                       "prepared": entry, "process": None}, f)
+        with open(os.path.join(self.state, "stands.json"), "w") as f:
+            json.dump({"schema": "press-stands/v1", "main": "open", "hold": None, "staged": None,
+                       "live": None}, f)
+        os.makedirs(os.path.join(self.state, "runs", run))
+        with open(os.path.join(self.state, "runs", run, "record.json"), "w") as f:
+            json.dump({"schema": "press-prepared/v8", "id": run, "outcome": "prepared",
+                       "repos": {"manamesh": {"base": "a" * 40, "commit": "b" * 40}},
+                       "boxes": {"nas": {"repo": "manamesh", "system": "/nix/store/x-nas"}}}, f)
+        env = mock.patch.dict(os.environ, {"PRESS_THROUGH": through})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_part_2_is_started_on_the_update_its_start_names(self):
+        self.prepare()
+        self.assertEqual(self.ask("/v1/parts/2/start/%s" % RUN),
+                         (202, {"ok": True, "detail": "part 2 started on the update run %s prepared"
+                                % RUN}))
+        self.assertEqual(self.started(), [["start", "--no-block",
+                                           "manamesh-press-stage@%s.service" % RUN]])
+
+    def test_part_2_is_not_started_where_the_roster_stops_it_halfway(self):
+        self.prepare(through="gates")
+        self.assertEqual(self.ask("/v1/parts/2/start/%s" % RUN),
+                         (409, {"error": "the roster stops part 2 at its gates, so the wall does "
+                                         "not start it"}))
+        self.assertEqual(self.started(), [])
+
+    def test_part_2_is_not_started_on_an_update_that_is_not_kept_or_not_the_one_asked(self):
+        self.prepare()
+        self.assertEqual(self.ask("/v1/parts/2/start/20261120T064500Z"),
+                         (409, {"error": "run 20261120T064500Z is not kept on msa2: it never ran, "
+                                         "or it was older than the days kept"}))
+        # A check that says it would start ANOTHER update is never a start of this one.
+        script = ('print(\'{"part": 2, "live": true, "why": null, "update": "20261120T064500Z"}\')')
+        with self.answering(script):
+            code, body = self.ask("/v1/parts/2/start/%s" % RUN)
+        self.assertEqual(code, 500)
+        self.assertIn("another update", body["error"])
+        self.assertEqual(self.started(), [])
+
+    def test_a_start_of_part_2_names_its_update_and_only_part_2_names_one(self):
+        self.prepare()
+        for path in ("/v1/parts/2/start", "/v1/parts/2/start/newest", "/v1/parts/1/start/%s" % RUN,
+                     "/v1/parts/3/start/%s" % RUN, "/v1/parts/2/start/%s/" % RUN,
+                     "/v1/parts/2/start/2026112T200028Z"):
+            with self.subTest(path=path):
+                self.assertEqual(self.ask(path), (404, {"error": "unknown path"}))
         self.assertEqual(self.started(), [])
 
     def test_the_words_are_the_parts_and_none_of_this_daemons(self):
@@ -235,7 +295,7 @@ class Suite(unittest.TestCase):
         p = subprocess.run([sys.executable, os.path.join(HERE, "update_control.py"), "--self-test"],
                            capture_output=True, text=True, timeout=60)
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn("self-test: 10/10", p.stdout)
+        self.assertIn("self-test: 16/16", p.stdout)
 
 
 if __name__ == "__main__":

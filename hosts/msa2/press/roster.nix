@@ -65,7 +65,10 @@
   # their gates and stops, with nothing merged. A drill's roster says `merge` or `stage`
   # (press/README.md, «Firing its sad paths»). The part's first real run moves this line to
   # `stage` ([[press-stage]]); the program refuses a word that is no station it is built to
-  # stop after, where msa2's system is built.
+  # stop after, where msa2's system is built. The wall's menu follows this line too: its
+  # second row starts part 2 only where it says `stage`, and says the roster stops the part
+  # otherwise (Daniel, 2026-11-21; press/feed.py, PART 2'S ANSWER) — a hand's start is not
+  # held to that. Until part 3 is built it says `gates` between the part's real runs.
   through = "gates";
 
   # AN INPUT THAT IS READ FROM TWO PLACES IS ONE INPUT — each copy, with its home. estate-lib,
@@ -122,8 +125,13 @@
   # ([[forgebee-in-the-press]]) the rules stop holding GitLab themselves: this line then
   # keeps the hop out of every morning's update until that step takes the line out again —
   # a merge that sets it back to `null` ([[press-after-the-pis]]).
+  #
+  # THE WHOLE UPDATE IS HELD for minutes on 2026-11-21 ([[pi-consolidation]] #16; Daniel:
+  # the hold on and off again before the part's first real run): a run of part 1 by hand
+  # prepares the update that moves nothing, and the next landing takes this line out again,
+  # with `through` set to `stage`, before part 2 takes that update from the wall.
   holds = {
-    update = null;
+    update = "Part 2's first real run takes an update that moves nothing (ADR-0102, decision 10)";
     gitlab = "GitLab's hop is a step of its own in the rebuilt press's first run (ADR-0102, decision 10)";
   };
 

@@ -159,13 +159,13 @@ class Suite(unittest.TestCase):
     def test_part_1_would_start_when_no_part_is_running(self):
         self.assertEqual(feed.answer(1, feed.ask(self.state)),
                          {"part": 1, "live": True, "why": None, "does": feed.DOES[1],
-                          "acts_on": feed.ACTS_ON[1]})
+                          "acts_on": feed.ACTS_ON[1], "update": None})
 
     def test_part_1_would_not_start_while_a_part_is_running_and_says_so(self):
         self.hold()
         self.assertEqual(feed.answer(1, feed.ask(self.state)),
                          {"part": 1, "live": False, "why": "part 1 is running",
-                          "does": feed.DOES[1], "acts_on": None})
+                          "does": feed.DOES[1], "acts_on": None, "update": None})
 
     def test_a_start_that_is_turned_away_is_told_the_part_that_runs(self):
         # The holder's own line says which part it is: part 1's has no such word, and a
@@ -201,14 +201,13 @@ class Suite(unittest.TestCase):
         with self.assertRaises(ValueError):
             feed.compose(self.state, mine="running", part=4)
 
-    def test_parts_2_and_3_are_not_built_whatever_the_lock_says(self):
+    def test_part_3_is_not_built_whatever_the_lock_says(self):
         for running in (False, True, 2, OSError("no")):
-            for part in (2, 3):
-                with self.subTest(part=part, running=running):
-                    got = feed.answer(part, running)
-                    self.assertEqual((got["live"], got["why"], got["acts_on"]),
-                                     (False, "not built yet", None))
-                    self.assertEqual(got["does"], feed.DOES[part])
+            with self.subTest(running=running):
+                got = feed.answer(3, running)
+                self.assertEqual((got["live"], got["why"], got["acts_on"], got["update"]),
+                                 (False, "not built yet", None, None))
+                self.assertEqual(got["does"], feed.DOES[3])
 
     def test_a_lock_that_could_not_be_asked_is_never_a_part_that_would_start(self):
         with mock.patch.object(feed, "held", side_effect=PermissionError(13, "Permission denied")):
@@ -343,15 +342,81 @@ class Suite(unittest.TestCase):
             f.write("[]")
         self.assertIn("is not a prepared update's", why())
 
-    def test_the_menu_is_told_not_built_yet_of_part_2_while_its_own_check_already_answers(self):
-        # Part 2 is built along its walk: its start runs its check, and the wall's menu is
-        # given that answer only in the session that builds the part whole.
+    def test_the_wall_starts_part_2_only_where_the_roster_lets_it_walk_whole(self):
+        # Daniel, 2026-11-21: a hand on msa2 may start a run that stops at its gates, the
+        # wall starts the part. Its own check would start; the roster's word decides.
         self.leave(MORNING, prepared=MORNING)
         self.prepared()
         self.assertIsNone(feed.stage_check(self.state)[0])
-        self.assertEqual(feed.compose(self.state)["parts"][1]["why"], "not built yet")
+        for through, why in (("gates", "the roster stops part 2 at its gates, so the wall does not "
+                                       "start it"),
+                             ("merge", "the roster stops part 2 at its merge, so the wall does not "
+                                       "start it"),
+                             (None, feed.THROUGH_UNREAD), ("", feed.THROUGH_UNREAD),
+                             ("  ", feed.THROUGH_UNREAD)):
+            with self.subTest(through=through):
+                got = feed.answer(2, False, self.state, "newest", through)
+                self.assertEqual((got["live"], got["why"], got["acts_on"], got["update"]),
+                                 (False, why, None, None))
+        got = feed.answer(2, False, self.state, "newest", "stage")
+        self.assertEqual(got, {"part": 2, "live": True, "why": None, "does": feed.DOES[2],
+                               "acts_on": "the update run 20261115T064500Z prepared",
+                               "update": "20261115T064500Z"})
+        # The entry is composed with the word the module handed over, or one given to it.
+        self.assertEqual(feed.compose(self.state, through="stage")["parts"][1]["update"],
+                         "20261115T064500Z")
+        with mock.patch.dict(os.environ, {feed.THROUGH_ENV: "stage"}):
+            self.assertTrue(feed.compose(self.state)["parts"][1]["live"])
+        with mock.patch.dict(os.environ, {feed.THROUGH_ENV: "gates"}):
+            self.assertEqual(feed.compose(self.state)["parts"][1]["why"],
+                             "the roster stops part 2 at its gates, so the wall does not start it")
+        env = dict(os.environ)
+        env.pop(feed.THROUGH_ENV, None)
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(feed.compose(self.state)["parts"][1]["why"], feed.THROUGH_UNREAD)
+
+    def test_part_2_answers_its_own_check_first_and_names_the_update_it_would_take(self):
+        # A part running, a hold, a stage and a closed main say what they say whatever the
+        # roster's word — the truest reason the row cannot start — and a named update is
+        # that update or a refusal, never another.
+        self.leave(MORNING, prepared=MORNING)
+        older = self.prepared("20261114T064500Z")
+        self.prepared()
+        got = feed.answer(2, 2, self.state, "newest", "stage")
+        self.assertEqual((got["live"], got["why"]), (False, "part 2 is running"))
+        got = feed.answer(2, False, self.state, "20261114T064500Z", "stage")
+        self.assertEqual((got["live"], got["update"], got["acts_on"]),
+                         (True, older["id"], "the update run 20261114T064500Z prepared"))
+        got = feed.answer(2, False, self.state, "20261113T064500Z", "gates")
+        self.assertEqual((got["live"], got["why"]), (False, feed.NOT_KEPT % "20261113T064500Z"))
+        feed.write_stands(self.state, main="closed")
+        got = feed.answer(2, False, self.state, "newest", "stage")
+        self.assertEqual((got["live"], got["why"], got["update"]), (False, feed.CLOSED, None))
+
+    def test_part_2_is_asked_of_an_update_by_hand_as_the_wall_asks_it(self):
+        self.leave(MORNING, prepared=MORNING)
+        self.prepared()
+        env = dict(os.environ, **{feed.THROUGH_ENV: "stage"})
+        for args in (("--answer", "2"), ("--answer", "2", "newest"),
+                     ("--answer", "2", "20261115T064500Z")):
+            with self.subTest(args=args):
+                p = subprocess.run([sys.executable, FEED, "--state", self.state] + list(args),
+                                   capture_output=True, text=True, timeout=60, env=env)
+                self.assertEqual((p.returncode, p.stderr), (0, ""))
+                got = json.loads(p.stdout)
+                self.assertEqual((got["live"], got["update"]), (True, "20261115T064500Z"))
+        p = subprocess.run([sys.executable, FEED, "--state", self.state, "--answer", "2",
+                            "20261114T064500Z"], capture_output=True, text=True, timeout=60, env=env)
+        self.assertEqual(json.loads(p.stdout)["why"], feed.NOT_KEPT % "20261114T064500Z")
+        # Without the roster's word the row would not start, whatever the check says.
         p = self.cli("--state", self.state, "--answer", "2")
-        self.assertEqual(json.loads(p.stdout)["why"], "not built yet")
+        self.assertEqual(json.loads(p.stdout)["why"], feed.THROUGH_UNREAD)
+        # An update is a run's name or `newest`, and only part 2 is asked of one.
+        for args in (("--answer", "2", "yesterday"), ("--answer", "1", "20261115T064500Z"),
+                     ("--answer", "3", "newest"), ("--answer", "2", "newest", "x")):
+            with self.subTest(args=args):
+                p = self.cli("--state", self.state, *args)
+                self.assertEqual((p.returncode, p.stdout), (2, ""))
 
     def test_a_part_the_press_does_not_have_is_refused(self):
         for part in (0, 4, "1", None):
@@ -384,10 +449,14 @@ class Suite(unittest.TestCase):
         self.assertEqual([p["part"] for p in got["parts"]], [1, 2, 3])
         self.assertEqual(got["parts"][0], {"part": 1, "live": True, "why": None,
                                            "does": feed.DOES[1], "acts_on": feed.ACTS_ON[1],
+                                           "update": None,
                                            "last": {"at": "2026-11-15T06:45:32Z",
                                                     "outcome": "prepared"}})
-        for part in got["parts"][1:]:
-            self.assertEqual((part["live"], part["why"], part["last"]), (False, "not built yet", None))
+        # Part 2 says its own check: the update this status names is not kept in this folder.
+        self.assertEqual((got["parts"][1]["live"], got["parts"][1]["why"], got["parts"][1]["last"]),
+                         (False, feed.NOT_KEPT % "20261115T064500Z", None))
+        self.assertEqual((got["parts"][2]["live"], got["parts"][2]["why"], got["parts"][2]["last"]),
+                         (False, "not built yet", None))
 
     def test_a_run_that_did_not_end_prepared_is_the_last_run_and_the_older_update_still_stands(self):
         self.leave(NOON, prepared=MORNING)

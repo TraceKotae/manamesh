@@ -2172,10 +2172,15 @@ def _press_run(ago_s, outcome, took_s=26, why=(), moves=None, held=None, by_hand
 
 
 def press_entry(newest, finished=None, prepared=None, running=False, walk=None,
-                live_days=2, live_run=None, stands=None, later=None):
+                live_days=2, live_run=None, stands=None, later=None, through="gates"):
     """The press's entry for a state folder like this one — composed by the press's own feed.py,
-    with the press's lock held here when a part is to be running. `newest` None is a state
-    folder with no status in it, which the entry says as unread.
+    with the press's lock held here when a part is to be running, by the part that runs: a
+    later part whose status says it is running holds it with its own line, as stage.py does,
+    else part 1. `newest` None is a state folder with no status in it, which the entry says as
+    unread. The prepared update's record is kept in the folder as part 1 keeps it, so part 2's
+    answer is what msa2's would be; `through` is the roster's word on how far part 2 walks,
+    as the module hands it to the press's programs — `gates`, as msa2's roster says it between
+    the part's real runs, or `stage`, where the wall starts the part.
 
     `walk` is the newest run's stations, as walk.py made and moved them. Where the press stands
     is `stands`, the body of stands.json: left out, it is what msa2 has today — the estate last
@@ -2205,12 +2210,26 @@ def press_entry(newest, finished=None, prepared=None, running=False, walk=None,
         if stands is not False:
             with open(feed.stands_path(state), "w") as fh:
                 json.dump(dict(stands, schema=feed.STANDS_SCHEMA), fh)
+        if prepared is not None and prepared.get("outcome") == "prepared":
+            folder = os.path.join(state, "runs", prepared["id"])
+            os.makedirs(folder, exist_ok=True)
+            with open(os.path.join(folder, "record.json"), "w") as fh:
+                json.dump({"schema": "press-prepared/v8", "id": prepared["id"],
+                           "outcome": "prepared", "ended": prepared.get("ended"),
+                           "repos": {"manamesh": {"base": "a" * 40, "commit": "b" * 40}},
+                           "boxes": {"nas": {"repo": "manamesh",
+                                             "system": "/nix/store/x-nixos-system-nas"}}}, fh)
         held = None
         if running:
             held = os.open(feed.lock_path(state), os.O_RDWR | os.O_CREAT, 0o644)
             fcntl.flock(held, fcntl.LOCK_EX)
+            flying = [(part, status["newest"]["id"]) for part, status in sorted((later or {}).items())
+                      if (status.get("newest") or {}).get("outcome") == "running"]
+            line = ("part %d, run %s, pid 4243\n" % flying[0] if flying
+                    else "run %s, pid 4242\n" % (newest or {}).get("id", "?"))
+            os.pwrite(held, line.encode(), 0)
         try:
-            return feed.compose(state)
+            return feed.compose(state, through=through)
         finally:
             if held is not None:
                 os.close(held)
@@ -2250,6 +2269,17 @@ def scenario_pressmenubyhand(fx):
     morning = _press_run(3 * 3600, "prepared", moves=0, held=0, by_hand=PRESS_HOLD_WHY)
     return _press_menu(fx, press_entry(morning, prepared=morning),
                        post=[202, {"ok": True, "detail": "part 1 started"}])
+
+
+def scenario_pressmenustage(fx):
+    """The part's first real run, as the wall shows it ([[pi-consolidation]] #16): a hand holds
+    the whole update, so this morning's run prepared one that moves nothing, and the roster
+    lets part 2 walk whole — so its row would start, and names the update it would stage. The
+    second tap on row 2 starts part 2 on that very update."""
+    morning = _press_run(3 * 3600, "prepared", moves=0, held=0, by_hand=PRESS_HOLD_WHY)
+    return _press_menu(fx, press_entry(morning, prepared=morning, through="stage"),
+                       post=[202, {"ok": True, "detail": "part 2 started on the update run %s "
+                                                          "prepared" % morning["id"]}])
 
 
 def scenario_pressmenustale(fx):
@@ -2884,6 +2914,7 @@ SCENARIOS = {**CHIP, **BAND, "live": scenario_live, "gate": scenario_gate, "ci":
              "reel": scenario_reel,
              "pressmenu": scenario_pressmenu, "pressmenustale": scenario_pressmenustale,
              "pressmenubyhand": scenario_pressmenubyhand,
+             "pressmenustage": scenario_pressmenustage,
              "pressmenurun": scenario_pressmenurun,
              "pressmenurefused": scenario_pressmenurefused,
              "pressmenufault": scenario_pressmenufault,

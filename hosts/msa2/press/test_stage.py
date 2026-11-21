@@ -729,14 +729,16 @@ class Suite(unittest.TestCase):
         self.assertEqual(status["walk"], {"run": rec["id"], "point": "gates", "acts": rec["walk"],
                                           "detail": rec["detail"]})
         # The entry on the hub's feed: this run, as one that did not make its part's product;
-        # part 1 would start again, and the menu is still told that part 2 is not built.
+        # part 1 would start again, and part 2's row would not: its own check would start,
+        # and the roster's word, which the module hands every program and this rig does not,
+        # is not there (feed.py, PART 2'S ANSWER).
         entry = rig.entry()
         self.assertEqual((entry["run"]["part"], entry["run"]["id"], entry["run"]["outcome"],
                           entry["run"]["ok"]), (2, rec["id"], "not staged", False))
         self.assertEqual(entry["run"]["update"], this["update"])
         self.assertEqual((entry["run"]["point"], entry["run"]["detail"]), ("gates", rec["detail"]))
         self.assertEqual([(part["live"], part["why"]) for part in entry["parts"][:2]],
-                         [(True, None), (False, "not built yet")])
+                         [(True, None), (False, feed.THROUGH_UNREAD)])
         self.assertEqual(entry["parts"][1]["last"], {"at": rec["ended"], "outcome": "not staged"})
         self.assertEqual((entry["stands"]["prepared"]["run"], entry["stands"]["main"], entry["unread"]),
                          (was["id"], "open", None))

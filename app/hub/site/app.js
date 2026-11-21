@@ -2763,7 +2763,7 @@ const PRESS_SAID_MS = 6000;       // how long a tap's answer stays on its row
 const PRESS_IDLE_MS = 30_000;     // an untouched menu closes itself, as the off sheet's question does
 let pressEntry = null;            // the feed's `press`, as of the last host poll
 let pressSheet = null;
-let pressArmed = { part: 0, until: 0 };
+let pressArmed = { part: 0, until: 0, update: null };
 let pressSaid = null;             // a tap's answer, on its row: { part, state, words, bad, busy, until }
 let pressTouched = 0;
 
@@ -2828,14 +2828,26 @@ function paintPressMenu() {
 
 // The second tap: ask the part. 202 is a start; 409 is the part's own no, in its own words;
 // anything else is a start that could not be asked, which is a fault and is said as one.
-async function startPart(n) {
-  pressArmed = { part: 0, until: 0 };
+// Part 2 is started on the update its row showed when the first tap armed it (Daniel,
+// 2026-11-15): that run's name goes with the start, so a run of part 1 between the look and
+// the tap cannot change what is staged — the part takes that update or refuses it.
+const PRESS_RUN = /^[0-9]{8}T[0-9]{6}Z$/;
+async function startPart(n, update) {
+  pressArmed = { part: 0, until: 0, update: null };
+  if (n === 2 && !PRESS_RUN.test(update ?? "")) {
+    pressSaid = { part: n, state: "not started", words: "the row named no update to stage",
+                  bad: true, busy: false, until: Date.now() + PRESS_SAID_MS };
+    paintPressMenu();
+    setTimeout(paintPressMenu, PRESS_SAID_MS + 200);
+    return;
+  }
   pressSaid = { part: n, state: "starting…", words: null, bad: false, busy: true,
                 until: Date.now() + 30_000 };
   paintPressMenu();
   let said;
   try {
-    const r = await fetch(`/api/press/${n}/start`, { method: "POST", cache: "no-store" });
+    const path = n === 2 ? `/api/press/2/start/${update}` : `/api/press/${n}/start`;
+    const r = await fetch(path, { method: "POST", cache: "no-store" });
     const body = await r.json().catch(() => ({}));
     said = r.status === 202
       ? { state: "started ✓", words: "the part takes it from here", bad: false }
@@ -2882,11 +2894,16 @@ function openPressMenu() {
       const n = Number(row.dataset.part);
       // The entry decides whether a row takes a tap, not the button's own `disabled`: a row
       // the page had failed to disable must still arm nothing and ask nothing.
-      if ((pressEntry?.parts ?? []).find((x) => x?.part === n)?.live !== true) return;
+      const part = (pressEntry?.parts ?? []).find((x) => x?.part === n);
+      if (part?.live !== true) return;
       if (pressSaid?.part === n) return;          // its last answer is still on the row
-      if (pressArmed.part === n && Date.now() < pressArmed.until) { startPart(n); return; }
-      // One row is armed at a time: arming another lets the first go.
-      pressArmed = { part: n, until: Date.now() + PRESS_ARM_MS };
+      if (pressArmed.part === n && Date.now() < pressArmed.until) {
+        startPart(n, pressArmed.update);
+        return;
+      }
+      // One row is armed at a time: arming another lets the first go. The update the row
+      // names now is the one its start will name.
+      pressArmed = { part: n, until: Date.now() + PRESS_ARM_MS, update: part.update ?? null };
       paintPressMenu();
       setTimeout(paintPressMenu, PRESS_ARM_MS + 200);
     });
@@ -2897,7 +2914,7 @@ function openPressMenu() {
 }
 
 function closePressMenu() {
-  pressArmed = { part: 0, until: 0 };
+  pressArmed = { part: 0, until: 0, update: null };
   pressSheet?.classList.add("hidden");
 }
 

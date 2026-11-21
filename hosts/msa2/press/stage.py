@@ -26,9 +26,9 @@ WHAT IS BUILT, AND WHAT IS NOT. Part 2 is built along its walk, a session a stat
 four are built. A run that walks them all ends `staged`, part 2's product; one that stops
 earlier — by its roster, or by something in its way — ends `not staged`, with `taken`,
 `gated`, `merged` and `staged` beside it: whether each station made what the next one
-takes. The wall's menu says `not built yet` of part 2 until the part has run whole on the
-estate's own repos ([[press-stage]]); a run is started by hand (the README, «A run of part
-2»).
+takes. A run is started by hand (the README, «A run of part 2»), or by the wall's second
+row, on the update the row showed and only where the roster says `stage` (feed.py, PART
+2'S ANSWER).
 
 HOW FAR A RUN WALKS is its roster's word, `through`: the station it stops after — `gates`,
 `merge`, or `stage`, the part whole (Daniel, 2026-11-18). The merge and the read of the
