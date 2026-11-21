@@ -6,7 +6,8 @@ coreutils, sed, grep, rsync, a CA bundle, git + git-lfs, `lfs-pointer-guard`, `q
 and `analytics-guard`. The `publish-v4` jobs of `ci/recording-publish.yml` and
 `ci/recording-pipeline.yml` run on it — a campaign wiki or a vault repo that has not moved to
 Quartz v5 yet, which is to say one without a `quartz.config.yaml` ([`app/quartz/`](../quartz/README.md),
-"Which sites it builds"): they copy the tree
+"Which sites it builds"). Since 2026-11-21 that is no repo: all seven sites are built by v5, and this
+image leaves with [[quartz-v4-leaves]]. The jobs copy the tree
 (`cp -aL /opt/quartz /tmp/quartz`), overlay the content repo's `quartz.config.ts` /
 `quartz.layout.ts` / `quartz-plugins/` exactly as they always did, and build with
 `node quartz/bootstrap-cli.mjs build`. Nothing is cloned or npm-installed at publish time any

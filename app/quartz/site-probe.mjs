@@ -124,7 +124,17 @@ function pageRequests(netlogFile, siteHost) {
     if (new URL(p.url).host === siteHost) own++
     else outside.add(p.url)
   }
-  return { own, outside: [...outside].sort() }
+  // The page's requests that failed, each with Chromium's own error code: a source that started a URL
+  // request and logged a negative net_error.
+  const urlOf = new Map(), failed = new Map()
+  const names = Object.fromEntries(Object.entries(j.constants.netError || {}).map(([k, v]) => [v, k]))
+  for (const e of j.events) {
+    const p = e.params || {}
+    if (type[e.type] === "URL_REQUEST_START_JOB" && typeof p.url === "string") urlOf.set(e.source.id, `${p.url} [load_flags ${p.load_flags}]`)
+    if (typeof p.net_error === "number" && p.net_error < 0) failed.set(e.source.id, `${names[p.net_error] ?? p.net_error} (${type[e.type]})`)
+  }
+  const failures = [...failed].filter(([id]) => urlOf.has(id) && new URL(urlOf.get(id).split(" ")[0]).host === siteHost).map(([id, err]) => `${urlOf.get(id)}: ${err}`)
+  return { own, outside: [...outside].sort(), failures }
 }
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "site-probe-"))
@@ -147,9 +157,13 @@ for (const page of a.pages) {
     "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-default-apps", "--no-pings",
     "--disable-domain-reliability", "--disable-breakpad", `--user-data-dir=${path.join(tmp, "profile-" + tag)}`,
     // Chromium preconnects to its search engine on its own (four times per page, measured on Chromium
-    // 154 against the live site); these three switches stop that and keep a page's own
-    // <link rel=preconnect> — the network-prediction preference would have hidden both.
-    "--disable-features=PreconnectToSearch,PreconnectToSearchNonGoogle,LoadingPredictorUseLocalPredictions",
+    // 154 against the live site); the first three switches stop that and keep a page's own
+    // <link rel=preconnect> — the network-prediction preference would have hidden both. The fourth loads
+    // a web font straight from the site: Chromium asks its cache first and the network only on a miss,
+    // and in the gate's sandbox that second request at times never came — every font of the page failed
+    // ERR_CACHE_MISS and a map's icons had none, about one gate run in three; with it, one in 27
+    // (Chromium 157, 2026-11-21, [[quartz-v5-campaign-sites]]).
+    "--disable-features=PreconnectToSearch,PreconnectToSearchNonGoogle,LoadingPredictorUseLocalPredictions,WebFontsCacheAwareTimeoutAdaption",
     "--window-size=1400,1000", "--virtual-time-budget=20000", `--log-net-log=${netlog}`, "--net-log-capture-mode=Default",
     "--dump-dom", url,
   ], 120000)
@@ -167,6 +181,12 @@ for (const page of a.pages) {
   console.log(`== ${page || "(index)"}: ${req.own} request(s) to the site, ${req.outside.length ? req.outside.length + " OUTSIDE" : "none outside"}` +
     `${have.length ? "; drawn: " + have.join(", ") : ""}${missing.length ? "; MISSING: " + missing.join(", ") : ""}`)
   for (const u of req.outside) console.log(`   ${u.length > 150 ? u.slice(0, 150) + "…" : u}`)
+  // A missing map or diagram says how far its block got, so a miss is read from the log alone.
+  if (missing.some((f) => /^(leaflet|bpmn)/.test(f))) {
+    const states = [...dom.matchAll(/data-(leaflet|bpmn)-(state|icons)="([^"]*)"/g)].map((m) => `${m[1]}-${m[2]}=${m[3]}`)
+    console.log(`   the page held: ${states.length ? states.join(" ") : "no block state"}; leaflet image layer ${/class="leaflet-image-layer/.test(dom) ? "yes" : "no"}, marker ${/class="leaflet-marker-icon/.test(dom) ? "yes" : "no"}`)
+  }
+  if (missing.length) for (const f of req.failures.slice(0, 8)) console.log(`   a request failed: ${f.length > 200 ? f.slice(0, 200) + "…" : f}`)
   if (req.outside.length || missing.length) refused = true
   if (req.own === 0) { console.log("   (the page itself was not seen in the net log — not read)"); unread = true }
 }

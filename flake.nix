@@ -1570,8 +1570,8 @@
         #      address the image does not carry, a directory with nothing to read;
         #   6. the vault sites' look (app/quartz/quartz.config.vault.yaml, [[quartz-v5-vault-sites]]):
         #      a site published with that file, and each difference it makes read back from the
-        #      pages against the same vault on upstream's defaults — a BPMN diagram drawn among them;
-        #      a note marked a draft stays off it;
+        #      pages against the same vault on upstream's defaults — a BPMN diagram drawn and a folder
+        #      link read as its note's name among them; a note marked a draft stays off it;
         #   7. obsidianai's links (app/obsidianai/src/note_links.py): the address it computes for a
         #      note, against the pages Quartz made of a vault of awkward names, and the note it finds
         #      for a [[wikilink]] — Obsidian's rule — against Quartz's own link, each by the relation
@@ -1812,6 +1812,14 @@
             # curl them, and on 2026-11-08's Quartz curled 76 of them the wrong way on 40 vault pages.
             differs inline.html 'it’s fine' yes "quotes as typed"
             grep -qF "it's fine" "$v/inline.html" || fail "the vault settings' site does not show the quote as typed"
+            # A folder link reads as its note's name — the estate's link-text plugin, until jackyzha0/quartz#2643:
+            # [[Folder/Deep Note]] on the index page reads "Deep Note", where upstream's defaults keep the folder.
+            # Read from the note's own text, the article: the backlinks beside it list "Deep Note" by its title
+            # whatever the links say. Step 9 holds the plugin's cut on every kind of link.
+            articlelinks() { tr '\n' ' ' < "$1" | grep -o '<article[^>]*>.*</article>' | grep -o '<a [^>]*>[^<]*</a>'; }
+            articlelinks "$v/index.html" > vaultlook.links || fail "the vault settings' index.html has no links in its article to read"
+            grep -qF '>Deep Note</a>' vaultlook.links || fail "the vault settings' index.html does not read [[Folder/Deep Note]] as Deep Note: $(tr '\n' ' ' < vaultlook.links)"
+            if grep -qF '>Folder/Deep Note</a>' vaultlook.links; then fail "a folder link on the vault settings' index.html still shows its folder"; fi
             # Every link a full page load: the single-page router is the one script that listens for the
             # browser's back button.
             routers() {
@@ -2088,6 +2096,9 @@
             cp -r "$k" noicons && rm noicons/static/plugins/leaflet/fontawesome/webfonts/fa-solid-900.*
             rc=0; node ${p.probe} --chromium "$chromium" --serve noicons --prefix /campaign --page maps/world --expect maps/world:leaflet > probe-noicons.log 2>&1 || rc=$?
             [ "$rc" = 1 ] && grep -q 'MISSING: leaflet' probe-noicons.log || { cat probe-noicons.log; fail "site-probe answered $rc on markers whose icon font is not served, want 1 naming leaflet"; }
+            # ... saying how far the map got, which is what a gate log has to go on when a map is missed for real
+            grep -q 'leaflet-icons=missing: ' probe-noicons.log || { cat probe-noicons.log; fail "site-probe's refusal of markers whose icon font is not served does not say why (leaflet-icons=missing: …)"; }
+            echo "refused as designed: markers whose icon font is not served — $(grep -o 'leaflet-icons=missing: [^;]*' probe-noicons.log | head -1)"
             passed "$m" "the map plugin: its keys and markers read back, $(grep -c '^leaflet: ' campaign.log) line(s) in the log, the map drawn with its icons and failing in the browser"
             # A plugin without its Leaflet cannot draw: it fails to load, and the publish refuses, naming the file.
             cp -aL "$tree" noleaflettree && chmod -R u+w noleaflettree && rm noleaflettree/plugins/leaflet/assets/leaflet/leaflet.js
@@ -2122,8 +2133,7 @@
 UNIT
             # ... and on the pages: a folder link with no text of its own reads as its note's name, one with its own
             # text keeps it, one Quartz shortens itself still reads shortened. Read from the note's own text, the
-            # article — the backlinks beside it list "Deep Note" by its title whatever the links say.
-            articlelinks() { tr '\n' ' ' < "$1" | grep -o '<article[^>]*>.*</article>' | grep -o '<a [^>]*>[^<]*</a>'; }
+            # article (articlelinks, step 6) — the backlinks beside it list "Deep Note" by its title whatever the links say.
             articlelinks "$k/entities.html" > entities.links || fail "the campaign settings' entities.html has no links in its article to read"
             for want in '>Mad Maggie</a>' '>Bob</a>' '>Übersicht</a>' '>the captain</a>'; do
               grep -qF -- "$want" entities.links || fail "the campaign settings' entities.html does not read $want: $(cat entities.links)"

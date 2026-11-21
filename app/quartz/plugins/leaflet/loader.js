@@ -108,12 +108,14 @@ function drawOne(L, block) {
     }
     // Whether the markers' icons have their font: an icon without it is an empty box, and nothing else on
     // the page would say so. The family is read from the icon itself, so it holds for any Font Awesome.
+    // Missing says why: no face of that family and weight, or the error its load ended in.
     const glyph = target.querySelector(".leaflet-fa-marker i")
-    const fontLoaded = glyph
-      ? document.fonts.load(`${getComputedStyle(glyph).fontWeight} 24px ${getComputedStyle(glyph).fontFamily}`).then((f) => f.length > 0, () => false)
-      : Promise.resolve(null)
-    fontLoaded.then((ok) => {
-      block.dataset.leafletIcons = ok === null ? "none" : ok ? "loaded" : "missing"
+    const icons = glyph
+      ? document.fonts.load(`${getComputedStyle(glyph).fontWeight} 24px ${getComputedStyle(glyph).fontFamily}`)
+          .then((f) => (f.length > 0 ? "loaded" : "missing: no face"), (e) => `missing: ${e?.name ?? e}`)
+      : Promise.resolve("none")
+    icons.then((state) => {
+      block.dataset.leafletIcons = state
       block.dataset.leafletState = "drawn"
     })
   }

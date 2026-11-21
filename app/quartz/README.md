@@ -8,8 +8,8 @@ below) — and one script, `quartz-publish`, that builds a content repo's `vault
 the site is served. A reader's browser asks the site for everything — nothing on a page comes from a
 third party.
 
-Quartz v4 still builds the sites that have not moved yet, from [`app/quartz-builder/`](../quartz-builder/README.md);
-the move is [[quartz-v5]], one group of sites at a time.
+Since 2026-11-21 it builds all seven sites. Quartz v4's image, [`app/quartz-builder/`](../quartz-builder/README.md),
+builds none and leaves with [[quartz-v4-leaves]], the last session of [[quartz-v5]].
 
 ## Which sites it builds
 
@@ -32,8 +32,10 @@ the move is [[quartz-v5]], one group of sites at a time.
   wikis, descent-into-avernus (`dndlog.manamesh.org/avernus/`) and pirate-campaign (`/pirates/`). The
   template carries the same two jobs, `publish` and `publish-v4`, decided the same way, and a campaign
   repo's settings are a copy of [`quartz.config.campaign.yaml`](quartz.config.campaign.yaml) ("The
-  campaign wikis' look", below). Until the two repos move ([[quartz-v5-campaign-sites]], its second
-  session) they carry no `quartz.config.yaml` and v4 builds them.
+  campaign wikis' look", below). Both moved on 2026-11-21, each in one commit: the YAML in,
+  `quartz.config.ts` (and avernus's `quartz-plugins/`) out, and the repo's `.gitignore` — which keeps
+  out every file it does not name — naming `quartz.config.yaml` where it named `quartz.config.ts`
+  ([[quartz-v5-campaign-sites]]). Reverting that commit puts a site back on v4.
 
 ## How a site is published
 
@@ -97,7 +99,7 @@ have a line of their own; the explorer and the table of contents show on a deskt
 explorer on a folder or a tag page; a note's tags sit under its title; a note is dated by its
 frontmatter or its file, never by git; no `#word` in a note's text is a tag, and quotes, dashes
 and dots stay as typed (both below); a note's `bpmn` block draws its diagram ("BPMN diagrams",
-below); and what
+below); a folder link reads as its note's name ("Link text", below); and what
 Quartz's defaults switch on that these sites never
 showed is off or hidden — the reader-mode button, the properties panel, the favicon, the
 link-preview images and the CNAME file. Only the properties panel is new in v5: stock v4 had the
@@ -154,14 +156,14 @@ reports and what to do here when one is fixed):
   ([`app/obsidianai/README.md`](../obsidianai/README.md), "Links to notes are built in code") —
   the gate's test below holds that copy to Quartz.
 - **`->`, `=>` and `<-` stay as typed.** v4 drew them as arrows.
-- **A link written with a folder and a space shows the folder.** `[[Location/Cloud Peaks]]` reads
+- **A link written with a folder and a space showed the folder** — `[[Location/Cloud Peaks]]` read
   "Location/Cloud Peaks" where v4 wrote "Cloud Peaks": Quartz shortens a link's text only when it
   equals the link's address, which is percent-encoded by then, so a space or an umlaut makes the two
   differ. Reported upstream with a fix as
-  [jackyzha0/quartz#2643](https://github.com/jackyzha0/quartz/issues/2643). Count the links with a
-  space in a repo: `grep -rhoE '\[\[[^]|]*/[^]|]* [^]|]*\]\]' --include='*.md' vault | wc -l`. The
-  campaign wikis carry the estate's plugin that shows such a link by its note's name ("Link text",
-  below); the vault sites do not.
+  [jackyzha0/quartz#2643](https://github.com/jackyzha0/quartz/issues/2643); since 2026-11-21 the
+  estate's plugin shows such a link by its note's name on the vault sites, as on the campaign wikis
+  ("Link text", below). Count the links with a space in a repo:
+  `grep -rhoE '\[\[[^]|]*/[^]|]* [^]|]*\]\]' --include='*.md' vault | wc -l`.
 - **`**## text**` shows its `##`.** v4 dropped it.
 - **A folder page is titled by its name**, without v4's "Folder: " in front.
 - **The last breadcrumb is the note's name as written**; v4 put spaces for its dashes. A long one
@@ -214,11 +216,15 @@ reading every page against its live v4 page ([[quartz-v5-campaign-sites]]'s Log)
 same text and date but for its quotes — 92 of avernus's 115 pages and 51 of pirates' 63 show the
 straight quotes typed where v4 curled them. v5's own smart quotes were measured too: 77 of avernus's
 pages still differed from v4, an apostrophe after a link curled the wrong way ("Zariel ‘s") and the
-quotes in link texts left straight — so as typed is the one that is never wrong.
+quotes in link texts left straight — so as typed is the one that is never wrong. Read again live on
+2026-11-21, after each repo's move, against every v4 page saved before it: the same, and every old page
+and folder address opened its page.
 
 **Dates.** A note with no date in its frontmatter is dated by git, under v4 as under v5 and through the
 same library, from the runner's checkout, which is 20 commits deep: a note unchanged in the last 20
-commits takes the date of the oldest commit the checkout holds. A date in the frontmatter without a time
+commits takes the date of the oldest commit the checkout holds, so every push moves those notes on to the
+next commit's date — each move's own commit did, by seconds on pirates and hours on avernus, the day
+shown the same. A date in the frontmatter without a time
 is midnight in the image's time zone, UTC — as v4 read it; a build in Europe/Berlin put each such note
 an hour early, on the day before.
 
@@ -278,8 +284,12 @@ which is what a Quartz move that makes a plugin ask for a different library look
 `site-probe.mjs` is the measurement behind it: it opens pages in headless Chromium and reports every
 request a page made to anybody but the site, read from Chromium's own net log (Chromium's background
 traffic carries no page as its initiator and is not counted), and whether the math, the diagram, the
-graph, the search and the explorer were drawn. The gate runs it on every rebuild; by hand, against a
-live site from an admin station:
+graph, the search, the explorer and a map with its icons' font were drawn. A diagram or map it does not
+find drawn is reported with how far its block got and each of the page's requests to the site that
+failed, with Chromium's reason. Its Chromium loads a web font straight from the site, not from its cache
+first: in the gate's sandbox the network request that should follow a cache miss at times never came,
+and a map's icons had no font in about one gate run in three (2026-11-21). The gate runs it on every
+rebuild; by hand, against a live site from an admin station:
 
 ```sh
 env -u LD_LIBRARY_PATH nix shell --inputs-from . nixpkgs#chromium nixpkgs#nodejs_22 --command sh -c \
@@ -397,15 +407,16 @@ carry their text since the dnd pipeline's pass of 2026-11-14, `app/obsidianai/sr
 
 It is reported upstream with a fix, [jackyzha0/quartz#2643](https://github.com/jackyzha0/quartz/issues/2643),
 and until Quartz takes it the estate's plugin does what that fix does — `source: ./plugins/link-text`, in
-the campaign settings (Daniel, 2026-11-20: *"as recommended"*). It runs on a page's HTML just before
+the campaign settings (Daniel, 2026-11-20: *"as recommended"*) and, since 2026-11-21, the vault settings
+(the same day: *"1a - yes"*). It runs on a page's HTML just before
 Quartz's own link pass and gives a link whose text is its address decoded the last part of that text,
 prettyLinks' own cut ([`plugins/link-text/index.js`](plugins/link-text/index.js)). A link with its own
 text, one to a heading and one to another site stay as they are; Quartz then counts the link as one with
 a text of its own, which nothing a reader sees depends on. No Quartz code is patched and no note is
-changed. The vault sites do not carry it.
+changed.
 
 When #2643's fix is on Quartz's `v5` branch and the press has moved Quartz, the plugin changes nothing
-more and goes, with its line in the campaign settings and in their copies ([[quartz-v5-upstream-reports]]);
+more and goes, with its line in both settings files and in the six repos' copies ([[quartz-v5-upstream-reports]]);
 the gate's test prints a NOTE when upstream's defaults start shortening such a link themselves.
 
 ## Versions — what moves, what does not
