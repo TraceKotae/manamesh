@@ -1,20 +1,12 @@
-# modules/redis-alpine-image.nix — the musl/alpine Redis (nextcloud's cache), as ONE
-# pullImage recipe (ADR-0075; the mold's full contract lives in
-# modules/netbird-sidecar-image.nix). Built by [[nginx-alpine-drv]]'s vendor-image sweep.
+# modules/redis-alpine-image.nix — the musl/alpine Redis, as ONE pullImage recipe (ADR-0075;
+# the mold's full contract lives in modules/netbird-sidecar-image.nix). Built by
+# [[nginx-alpine-drv]]'s vendor-image sweep.
 #
-# SEAT (1): app/nextcloud/compose.yaml's `redis`. `[M] 2026-08-29` v8.10.0, musl.
-#
-# WHY THIS IS A SEPARATE RECIPE FROM modules/redis-image.nix, AND WHY THAT IS THE ONE
-# SPLIT WORTH CLOSING. craig runs the SAME version on glibc (`8.10.0`, measured the same
-# day) — the estate carries two Redis bases for no recorded reason, and craig's own
-# compose comment says the INTENT was the opposite: "our own choice; estate-consistent
-# with nextcloud's redis 8". Unlike the postgres pair (whose split is load-bearing — see
-# modules/postgres-image.nix), **both Redis instances are ephemeral**: no volume, not
-# backed up, "a major is just a recreate" (app/craig/compose.yaml; docs/runbook-backups.md).
-# So converging craig onto this recipe and deleting the other is safe, cheap and correct —
-# it is held out of the migration MR only because it is a BASE change, and this MR's
-# discipline is byte-identical digests so a red at cutover can only mean a wiring bug.
-# Do it in the deliberate bump MR that follows, not by widening this one.
+# SEATS: `grep -n REDIS_ALPINE_IMAGE app/*/compose.yaml` — nextcloud's cache and craig's.
+# Both instances are ephemeral: no volume, not backed up, a major is a recreate that loses
+# nothing (docs/runbook-backups.md). craig ran the same version on glibc from a second
+# recipe, modules/redis-image.nix, for no recorded reason; it moved here with Craig v3 and
+# that recipe is gone ([[craig-v3-hop]]).
 #
 # THE VERSION DOES NOT MOVE IN THE MR THAT INTRODUCED THIS FILE — byte-identical digest,
 # mechanism only.

@@ -1,19 +1,83 @@
-# app/craig — Craig pod: NetBird sidecar + nginx (H2S wildcard terminator) +
-# craig (bot/dashboard/download/tasks under pm2) + postgres + redis + the
-# universal exporter, all sharing ONE netns (ADR-0003/0016). Mesh surface =
-# acc_craig -> :443 only; Discord is plain egress; postgres/redis/the app
-# ports bind loopback-or-default and nothing else is reachable (default-deny).
+# app/craig — Craig v3 on upstream's own image (app/craig/image.nix): ONE image run as six
+# containers — `migrate` (once per start; every other app waits for it), `bot`, `kitchen` (the
+# cook), `ferret` (the download page), `ennuizel-streamer` (the in-browser editor's audio feed)
+# and `tasks` (expiry) — beside the estate's NetBird sidecar, nginx (the H2S wildcard
+# terminator), Postgres, Redis and the exporter, all in the sidecar's ONE netns (ADR-0003/0016).
+# Mesh surface = acc_craig -> :443 only (netbird/policies.tf); Discord is plain egress.
 #
-# Both custom images are STORE-BUILT (ADR-0075, [[service-shape-migrate-craig]]):
-# app/craig/image.nix + exporter/image.nix, docker-loaded by the pod unit — no
-# registry, no deploy token, no CI build lane. Secrets arrive from sops via the
-# unit's EnvironmentFile (craig-pod.env) — never in the Nix store.
+# Upstream's docker-compose.yml is the model; where this file departs from it, and why:
+#   - one netns, not two bridge networks, so every app reaches the others on 127.0.0.1. The apps
+#     bind 0.0.0.0 whatever the container says — upstream's launcher pins HOST per app and its
+#     env wins (docker/launch.cjs) — so kitchen :9000, the streamer :9001 and ferret :9100 sit on
+#     wt0 too, reachable only where a policy says, and none does; v2 had its dashboard :3000 and
+#     its redis :6379 there the same way. Postgres and Redis bind loopback, off wt0 altogether.
+#   - no dashboard and no webapp-server (Daniel, 2026-11-21: "D1 a) we drop it."): the dashboard
+#     offers cloud-drive uploads, Patreon and the webapp switch, none of which the estate uses,
+#     and it alone needs TOKEN_ENCRYPTION_KEYS. ferret has craig.manamesh.org to itself — the two
+#     could not share it: both claim `/`, `/api/health` and `/_app/`.
+#   - the estate's alpine Postgres 18 and Redis 8, the other pods' recipes, where upstream runs
+#     17 and 7 on bookworm; v3 began on an empty database (README «Storage»).
+#   - no stop_grace_period: the estate's leash (120 s, modules/service-pod.nix) covers the bot's
+#     90 s and kitchen's 35 s upstream asks for, and a declaration below it is refused at eval.
+#   - settings are v2's where v2 had one, and every default that calls out is off (README
+#     «Settings»).
 #
-# Storage (ADR-0014, README): rec dir on NFS /tank/craig (transient, expiry-
-# managed — the flock patches exist FOR this mount); the cooked archive on
-# /tank/recordings (durable, Nextcloud external storage); postgres on NVMe.
-# nas-down classes apply: an msa2 boot without nas strands this pod (restart
-# after `ls /tank`), and a nas outage mid-recording loses that tail.
+# Secrets arrive from sops through the unit's EnvironmentFile (craig-pod.env, services.nix),
+# each to the containers that read it: the bot token to the bot alone, the database password to
+# every app — upstream's entrypoint refuses to start any app without one.
+
+x-craig-env: &craig-env
+  # Pod-local Postgres and Redis. Upstream's entrypoint builds DATABASE_URL from the POSTGRES_*
+  # values (URL-encoded) and waits for both ports before it starts an app.
+  POSTGRES_HOST: 127.0.0.1
+  POSTGRES_USER: craig
+  POSTGRES_DB: craig
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set via sops template craig-pod.env}
+  REDIS_HOST: 127.0.0.1
+  REDIS_PORT: "6379"
+  KITCHEN_URL: http://127.0.0.1:9000
+  # The one public URL: ferret's origin and the domain of the bot's DM download links.
+  DOWNLOAD_URL: https://craig.manamesh.org
+  # Behind nginx every request comes from 127.0.0.1; ferret and the streamer read the peer from
+  # nginx's X-Forwarded-For instead (v2's TRUST_PROXY=true), so their rate limits are per peer.
+  # A request without the header to a rate-limited path fails — go through nginx, or send one.
+  ADDRESS_HEADER: X-Forwarded-For
+  XFF_DEPTH: "1"
+  # The editor the download page offers, as v2 did (ENNUIZEL_BASE); it streams from ferret's
+  # own host, /api/ennuizel (config/nginx.conf).
+  PUBLIC_ENNUIZEL_URL: https://ez.craig.horse
+  # Upstream asks a self-hosted Craig to say so; this tags ferret's header.
+  PUBLIC_CRAIG_ENV: selfhosted
+  # craig.chat's maintenance notices are fetched unless this is set. Sentry, Plausible, RunPod,
+  # the cloud drives, SYSTEM_NOTIFICATION_URL and the maintainer's voice observatory
+  # (vo-api.snaz.in, VOICE_OBSERVATORY_TOKEN) stay unset, which is off — each is read only when
+  # set (measured in the pinned build, 2026-11-21).
+  DISABLE_STATUS_CHECK: "true"
+  WEBAPP_ENABLED: "false"
+  TASKS_TIMEZONE: UTC        # v2's tasks ran on UTC; upstream's default is America/New_York
+  # REWARD_TIERS_JSON stays unset ON PURPOSE: v3's built-in tiers are v2's (recordings stop at
+  # 6 h, expire after 168 h). Upstream's example value would give everyone 720 h and every feature.
+
+x-craig: &craig
+  image: ${CRAIG_IMAGE:?store-loaded image (app/craig/image.nix -> services.nix images)}
+  network_mode: "service:sidecar"
+  init: true                 # upstream's: tini as PID 1 reaps the cook's child processes
+  environment: *craig-env
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    redis:
+      condition: service_started
+  restart: unless-stopped
+
+# Upstream's healthcheck for the three apps that have a health URL (docker/services.cjs), and the
+# estate's own for the bot, which has none (config/bot-health.cjs). An unhealthy or restarting
+# container turns hosts_msa2 red, naming it (hosts/msa2/container-health-check.nix).
+x-healthcheck: &healthcheck
+  interval: 30s
+  timeout: 10s
+  start_period: 60s
+  retries: 3
 
 services:
   sidecar:
@@ -35,8 +99,8 @@ services:
       - nb-state:/var/lib/netbird        # persist peer identity across down/up
     restart: unless-stopped
 
-  # The pod's only mesh-facing surface: terminates the wildcard on :443 and
-  # path-splits dashboard vs download app (config/nginx.conf).
+  # The pod's only mesh-facing surface: terminates the wildcard on :443 for ferret and the
+  # editor's stream (config/nginx.conf).
   nginx:
     image: ${NGINX_IMAGE:?store-loaded image (modules/nginx-alpine-image.nix -> services.nix images)}
     container_name: craig-nginx
@@ -44,8 +108,8 @@ services:
     stop_signal: SIGTERM
     network_mode: "service:sidecar"
     depends_on:
-      app:
-        condition: service_started       # app boots in seconds (baked image); brief 502s while pm2 settles are fine
+      ferret:
+        condition: service_started       # brief 502s while ferret starts are fine
     volumes:
       - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
       # pages are always re-asked, whatever the app says (modules/nginx-page-revalidate.nix)
@@ -54,87 +118,138 @@ services:
     restart: unless-stopped
     # NO `ports:` — reachability is mesh-only on wt0:443 (shared netns).
 
-  app:
-    image: ${CRAIG_IMAGE:?store-built image (app/craig/image.nix -> services.nix images)}
-    container_name: craig
-    network_mode: "service:sidecar"
-    # NO stop_grace_period: the estate's stop leash (60 s, modules/service-pod.nix) already
-    # covers what the 30 s here used to buy — SIGTERM -> pm2 -> the bot finalizes an
-    # in-flight recording, measured at 1.9 s on every one of nine stop passes. A number
-    # BELOW the floor is refused at eval, because `compose down --timeout` overrides it
-    # upward anyway and the file would then promise a grace nothing honours.
+  # One-shot (the ADR-0048 pattern): Prisma's `migrate deploy`, then exit 0. Every app gates on
+  # it completing, so a failed migration fails `up` loudly instead of starting apps on a stale
+  # schema.
+  migrate:
+    <<: *craig
+    container_name: craig-migrate
+    command: migrate
+    restart: "no"
     depends_on:
       db:
-        condition: service_healthy       # prisma migrate at boot wants a live DB (entrypoint retries anyway)
-      redis:
-        condition: service_started
+        condition: service_healthy
+
+  bot:
+    <<: *craig
+    container_name: craig-bot
+    command: bot
     environment:
-      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:?set via sops template craig-pod.env}
-      DISCORD_APP_ID: ${DISCORD_APP_ID:?}
-      CLIENT_ID: ${CLIENT_ID:?}
-      CLIENT_SECRET: ${CLIENT_SECRET:?}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
-      JWT_SECRET: ${JWT_SECRET:?}
-      CRAIG_DOMAIN: craig.manamesh.org   # OAuth base (APP_URI) + the bot's DM download-link domain
-      # The prisma CLIENT (bot/tasks/download at runtime) reads env("DATABASE_URL")
-      # from PROCESS env only — unlike the CLI it never loads prisma/.env. Upstream's
-      # install.sh leaked it via the spawning shell into pm2; in a container the env
-      # must come in here (pm2 children inherit PID1's environment).
-      DATABASE_URL: postgresql://craig:${POSTGRES_PASSWORD}@127.0.0.1:5432/craig?schema=public
+      <<: *craig-env
+      BOT_TOKEN: ${BOT_TOKEN:?set via sops template craig-pod.env}
+      BOT_APPLICATION_ID: ${BOT_APPLICATION_ID:?set via sops template craig-pod.env}
+      # The bot's control API, for the health check below ([[craig-bot-row]]; Daniel, 2026-11-21:
+      # "keep it in docker, so b)"). Loopback ONLY: off wt0 altogether, and on loopback the API
+      # asks no token (upstream refuses a non-loopback host without one). Every container in the
+      # pod's netns can reach it; its writes restart shards or set a maintenance notice, little
+      # beside the database password every app here already holds. Eval stays off.
+      BOT_CONTROL_HOST: 127.0.0.1
+      BOT_CONTROL_PORT: "9300"            # upstream's example port; nothing else in the netns holds it
+      BOT_CONTROL_ALLOW_EVAL: "false"
     volumes:
-      - /tank/craig:/app/rec             # NFS rec dir — bot writes, cook reads, expiry task prunes
-    restart: unless-stopped
+      - /var/lib/craig-rec:/data          # writes rec/ (README «Storage»)
+      - ./config/bot-health.cjs:/opt/estate/bot-health.cjs:ro
+    # Connected to Discord, in the bot's own word: every shard spawned, ready and "ready"
+    # (config/bot-health.cjs). The start allows for the shards' first connect (upstream waits up
+    # to 60 s for each to be ready); after it, three failures in a row — 90 s down — mark it
+    # unhealthy and hosts_msa2 names `craig-bot-unhealthy`.
+    healthcheck:
+      <<: *healthcheck
+      start_period: 120s
+      test: ["CMD", "node", "/opt/estate/bot-health.cjs"]
+
+  kitchen:
+    <<: *craig
+    container_name: craig-kitchen
+    command: kitchen
+    volumes:
+      - /var/lib/craig-rec:/data          # reads rec/, writes downloads/ and output/
+      - kitchen-tmp:/tmp/craig
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "/opt/craig/docker/healthcheck.cjs", "kitchen"]
+
+  ferret:
+    <<: *craig
+    container_name: craig-ferret
+    command: ferret
+    volumes:
+      - /var/lib/craig-rec:/data          # serves downloads/, reads rec/
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "/opt/craig/docker/healthcheck.cjs", "ferret"]
+
+  ennuizel-streamer:
+    <<: *craig
+    container_name: craig-ennuizel
+    command: ennuizel-streamer
+    volumes:
+      - /var/lib/craig-rec/rec:/data/rec:ro
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "/opt/craig/docker/healthcheck.cjs", "ennuizel-streamer"]
+
+  tasks:
+    <<: *craig
+    container_name: craig-tasks
+    command: tasks
+    volumes:
+      - /var/lib/craig-rec:/data          # expires rec/
 
   db:
-    image: ${POSTGRES_IMAGE:?store-loaded image (modules/postgres-image.nix -> services.nix images)}
+    image: ${POSTGRES_ALPINE_IMAGE:?store-loaded image (modules/postgres-alpine-image.nix -> services.nix images)}
     container_name: craig-db
     network_mode: "service:sidecar"
-    # Shared netns = 0.0.0.0 would sit on the mesh IP too (default-deny covers
-    # it; loopback bind removes the surface entirely — pg_isready uses the socket).
+    shm_size: "256m"                      # upstream's
+    # Shared netns = 0.0.0.0 would sit on the mesh IP too (default-deny covers it; the loopback
+    # bind removes the surface entirely — pg_isready uses the socket).
     command: ["-c", "listen_addresses=127.0.0.1"]
     environment:
       POSTGRES_USER: craig
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set via sops template craig-pod.env}
       POSTGRES_DB: craig
     volumes:
-      # pg18 uses a version-scoped PGDATA (/var/lib/postgresql/18/docker) and moves the
-      # image VOLUME to /var/lib/postgresql — mount the parent, not /data. NVMe (ADR-0014:
-      # DBs never on NFS). Migrated 15→18 via out-of-band dump/restore (runbook: craig-update).
-      - /var/lib/craig/postgres:/var/lib/postgresql
+      # NVMe (ADR-0014: DBs never on NFS). pg18 keeps its cluster in 18/docker under the image's
+      # VOLUME, /var/lib/postgresql — mount the parent.
+      - /var/lib/craig/db:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U craig"]
+      test: ["CMD-SHELL", "pg_isready -U craig -d craig"]
       interval: 5s
       timeout: 5s
       retries: 12
     restart: unless-stopped
 
   redis:
-    # redis:8 — our explicit pin. Upstream CraigChat/craig floats a bare `image: redis`
-    # (no major tracked), so this is our own choice; estate-consistent with nextcloud's
-    # redis 8. Ephemeral (no volume, not backed up) → a major is just a recreate.
-    image: ${REDIS_IMAGE:?store-loaded image (modules/redis-image.nix -> services.nix images)}
+    image: ${REDIS_ALPINE_IMAGE:?store-loaded image (modules/redis-alpine-image.nix -> services.nix images)}
     container_name: craig-redis
     network_mode: "service:sidecar"
+    # Loopback only: v3's clients take no password (getRedisOptions has none), and a default bind
+    # would put an open Redis on wt0. Ephemeral — no volume, no snapshot, not backed up: kitchen's
+    # job list is lost with a restart, and the exporter asks again.
+    command: ["redis-server", "--bind", "127.0.0.1", "-::1", "--save", "", "--appendonly", "no"]
     restart: unless-stopped
 
-  # The universal archiver (exporter/export-recordings.sh): every ended
-  # recording -> cook -> /tank/recordings/craig/<guild>/<channel>/<date>_<id>/.
-  # uid 33 so Nextcloud's php-fpm co-owns the archive (share root 33:33 2775).
+  # The universal archiver (exporter/export-recordings.sh): every ended recording -> a cook asked of
+  # kitchen on 127.0.0.1:9000 (Daniel, 2026-11-21: "kitchen directly it is.") -> its zip, read from
+  # kitchen's output/ -> /tank/recordings/craig/<guild>/<channel>/<date>_<id>/. No access key: the
+  # job API asks none. uid 33 so Nextcloud's php-fpm co-owns the archive (share root 33:33 2775).
   exporter:
     image: ${CRAIG_EXPORT_IMAGE:?store-built image (app/craig/exporter/image.nix -> services.nix images)}
     container_name: craig-exporter
     network_mode: "service:sidecar"
     user: "33:33"
     depends_on:
-      app:
-        condition: service_started      # cook API; the script retries any gap itself
+      kitchen:
+        condition: service_started       # a kitchen still starting is a transient the next sweep retries
     environment:
-      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set via sops template craig-pod.env}
     volumes:
-      - /tank/craig:/rec:ro             # .ogg.info reads (guild/channel names)
-      - /tank/recordings:/recordings    # the archive share (Nextcloud external storage)
-      - /var/lib/craig/exporter:/state  # exported-IDs file (NVMe, rides the pg Kopia source)
+      - /var/lib/craig-rec/rec:/rec:ro    # .ogg.info reads (guild/channel names)
+      - /var/lib/craig-rec/output:/cooked:ro # kitchen's cooked zips, unpacked from by name
+      - /tank/recordings:/recordings      # the archive share (Nextcloud external storage)
+      - /var/lib/craig/exporter:/state    # exported-IDs and failed-cook files (NVMe, rides the Kopia source)
     restart: unless-stopped
 
 volumes:
   nb-state:
+  kitchen-tmp:

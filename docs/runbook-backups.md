@@ -132,7 +132,7 @@ sid=$(kopia-mesh snapshot list root@msa2:/var/lib/craig | grep -oE 'k[0-9a-f]{30
 kopia-mesh restore "$sid" /tmp/restore-craig
 
 # a single file/subtree:
-kopia-mesh restore "$sid/postgres" /tmp/restore-craig-db
+kopia-mesh restore "$sid/db" /tmp/restore-craig-db
 ```
 
 **Disaster recovery of a whole service (overwrite live):**
@@ -239,7 +239,8 @@ named volume (the failure mode of "snapshot ran, but it was an empty dir"):
 - **Databases are all bind-mounts under the snapshotted paths** → really in the snapshots:
   nextcloud `db/` postgres 383M · gitlab bundled postgres `data/postgresql/data/` 505M
   (holds **both** `gitlabhq_production` **and** the `registry` metadata DB) · matrix `db/` 79M ·
-  n8n `db/` 72M · craig `postgres/` (base/+pg_wal/+PG_VERSION). All snapshotted pod-stopped = clean.
+  n8n `db/` 72M · craig `db/` (v3's, from empty; v2's `postgres/` rides along until
+  [[craig-rec-dataset-retire]] removes it). All snapshotted pod-stopped = clean.
 - **Must-keeps present:** gitlab `config/gitlab-secrets.json` (decrypts the DB + registry),
   nextcloud `html/config/config.php` (instanceid).
 - **Container registry = two parts on two sources, one window** (GitLab 19 metadata DB is
@@ -253,7 +254,7 @@ named volume (the failure mode of "snapshot ran, but it was an empty dir"):
 which nas, kopia and nixci pin by address, is in the forge's job, and the watch-tower's, which every
 box pushes to, is the `gatus` job: either re-enrolled would move) · `claude-state`,
 matrix `rendered`, livekit `lk-config` (Claude runtime / config-render, derived from sops+git) ·
-craig-redis + gitlab-runner cache (ephemeral) · `/var/lib/obsidianai` (vault working copies —
+craig-redis + gitlab-runner cache (ephemeral) · `/var/lib/craig-rec` (Craig's raw recordings and cooks, expired by the app itself) · `/var/lib/obsidianai` (vault working copies —
 the real state is the git repos, which ARE backed up) · whisper model-cache (re-pullable).
 
 ### Out-of-scope DR deps (NOT data, but needed for a bare-metal rebuild)

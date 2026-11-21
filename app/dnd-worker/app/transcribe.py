@@ -652,14 +652,24 @@ def merge_transcripts(results: list[TranscriptionResult]) -> str:
 
 def parse_speaker_from_filename(filename: str) -> str:
     """
-    Extract speaker name from Craig recording filename.
+    Extract speaker name from Craig recording filename: {track}-{username}.flac,
+    the username with every character outside [A-Za-z0-9] made `_`.
 
-    Craig format: {track_number}-{username}_{segment}.flac
-    Examples:
-        1-player1_0.flac        -> player1
-        4-player6_0.flac  -> player6   (username contains _)
-        1-player3_0.flac       -> player3        (username starts and ends with _)
-        1-player4_0.flac       -> player4
+    The two Craigs name a track differently, and both must read the same:
+        v3   1-player1.flac          -> player1
+        v2   1-player1_0.flac        -> player1
+        v3   4-player6.flac    -> player6   (username contains _)
+        v2   4-player6_0.flac  -> player6
+        v3   1-player3.flac         -> player3        (starts and ends with _)
+        v2   1-player3_0.flac       -> player3
+    The `_0` is v2's, and it is no segment: v2's cook appended `#<discriminator>`
+    to every name (cook/userinfo.js compared the discriminator with the NUMBER 0,
+    and Discord sends the string "0", so the bare-name branch never ran), and `#`
+    became `_`. v3 compares with the string and writes the bare username; the
+    accounts that still have a real discriminator — bots — keep `_<discriminator>`
+    in both (`Avrae_6944`), and that stays part of the name. So exactly one
+    trailing `_0` is dropped. A v3 username that itself ends in `_0` would lose it
+    ([[craig-v3-hop]], session 2 — the roster has none).
     """
     # Remove extension
     name = Path(filename).stem
@@ -669,8 +679,5 @@ def parse_speaker_from_filename(filename: str) -> str:
     if len(parts) < 2:
         return name
 
-    # Strip the trailing _{segment} suffix using rsplit so usernames containing
-    # underscores survive intact. If there is no underscore at all, rsplit returns
-    # the whole remainder unchanged.
-    username_part = parts[1].rsplit("_", 1)[0]
-    return username_part
+    username = parts[1]
+    return username[:-2] if username.endswith("_0") and len(username) > 2 else username

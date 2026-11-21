@@ -7,8 +7,9 @@ the track filenames), so there are no job files and no trigger service:
     Inbox/2026-03-27_29oZgqzRC1QL/
         info.txt            Craig metadata (kept with the artifact)
         raw.dat
-        1-player1_0.flac    per-speaker tracks → one whisper POST each
-        2-player2_0.flac
+        1-player1.flac      per-speaker tracks → one whisper POST each
+        2-player2.flac     (v2's cook wrote 1-player1_0.flac; both read the same —
+                            transcribe.parse_speaker_from_filename)
 
 Pickup waits for the folder to go quiescent (two identical poll snapshots),
 so non-atomic copies are safe; `mv` into Inbox/ is still the recommended drop.

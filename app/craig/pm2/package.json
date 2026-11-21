@@ -1,9 +1,0 @@
-{
-  "name": "craig-pm2",
-  "version": "5.4.3",
-  "private": true,
-  "license": "UNLICENSED",
-  "dependencies": {
-    "pm2": "5.4.3"
-  }
-}

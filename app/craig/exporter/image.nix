@@ -5,28 +5,19 @@
 # (debian-slim + apt, registry-built; retired with this file —
 # [[service-shape-migrate-craig]]).
 #
-# The script IS the service: export-recordings.sh polls Craig's postgres, cooks
-# via the pod-local download API, unpacks onto the recordings share. It runs as
-# uid 33 (compose `user:`), so /etc/passwd carries the www-data entry debian
-# provided implicitly — psql and HOME-resolving callers need the lookup to
-# succeed.
+# The script IS the service: export-recordings.sh polls Craig's postgres, asks
+# kitchen (Craig v3's cook, a netns sibling) for each cook and unpacks the zip it
+# leaves onto the recordings share. Its tools are ./tools.nix, the list
+# checks.craig-exporter fires the script on (./check.nix). It runs as uid 33
+# (compose `user:`), so /etc/passwd carries the www-data entry debian provided
+# implicitly — psql and HOME-resolving callers need the lookup to succeed.
 { pkgs }:
 
 pkgs.dockerTools.streamLayeredImage {
   name = "craig-export";
   # tag: omitted on purpose — content-derived (ADR-0075). Renders CRAIG_EXPORT_IMAGE.
 
-  contents = [
-    pkgs.bashInteractive # the script's own interpreter (ENTRYPOINT names it)
-    pkgs.coreutils # date/tr/head/tail/mkdir/mv/touch/sleep/…
-    pkgs.gnugrep # is_marked
-    pkgs.curl # cook API + download (127.0.0.1 — no TLS in play)
-    pkgs.cacert
-    pkgs.unzip
-    pkgs.jq # .ogg.info reads (guild/channel names)
-    pkgs.postgresql_18 # psql, matched to the pod's postgres major
-    pkgs.tzdata # parity with the debian base (date rendering is UTC anyway)
-  ];
+  contents = import ./tools.nix { inherit pkgs; };
 
   extraCommands = ''
     install -Dm755 ${./export-recordings.sh} export-recordings.sh

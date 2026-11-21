@@ -126,6 +126,8 @@ drained to their component folders 2026-08-21, `docs-colocate-drain`):
 - [`runbook-briefing.md`](runbook-briefing.md) — the daily briefing (composite:
   producers + assembler + tts + Matrix).
 - [`runbook-nixcache.md`](runbook-nixcache.md) — the in-estate nix cache lane.
+- [`runbook-postgres-major.md`](runbook-postgres-major.md) — a PostgreSQL major in a pod:
+  dump, restore into a new cluster, merge (the landing steps predate the forge's pokes).
 - [`runbook-sops.md`](runbook-sops.md) — editing sops secrets: the traps and the
   procedure (moved out of CLAUDE.md; the wrapper that enforces it is queued), and what to
   do when a recipient is added or leaves.
@@ -162,7 +164,8 @@ claude-usage's runbooks became their front doors
 ([`app/mailmesh/README.md`](../app/mailmesh/README.md),
 [`app/claude-usage/README.md`](../app/claude-usage/README.md)); Foundry+LiveKit ops →
 [`app/foundryvtt/runbook-foundry-livekit.md`](../app/foundryvtt/runbook-foundry-livekit.md);
-craig's build/update deepdive → [`app/craig/update-mechanism.md`](../app/craig/update-mechanism.md);
+craig's build/update deepdive → `app/craig/update-mechanism.md`, retired with Craig v2 (its
+pg-major runbook → [`runbook-postgres-major.md`](runbook-postgres-major.md));
 the Minecraft set → [`app/minecraft/`](../app/minecraft/).
 
 Root-level guides (rule 4's other shelf): `new-service-onboarding.md`,

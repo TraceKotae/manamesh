@@ -558,6 +558,26 @@ security release, reaches the sites only when someone looks and moves it. A rece
 far upstream has moved past each source moved by hand is [[press-hand-moved-upstream]] (Daniel, the
 same day: *"D5 yes, may be its own task."*).
 
+## Amendment (2026-11-21): craig leaves the store build — upstream's image, and one datastore recipe each
+
+Craig moves to v3 on the image its makers publish ([[craig-v3-hop]]; Daniel, 2026-11-21: *"what
+about switching craig back to be docker run? This might be easier as i believe upstream publishes a
+docker image."* · *"1. yes"*), the lane-2 body ADR-0080 names for a vendor OCI image: a `pullImage`
+recipe, `app/craig/image.nix`, pinned by digest. Two passages above end with it.
+
+- **The fourth home loses its founding member.** craig's upstream tree and its fdkaac helper were
+  the 2026-09-04 amendment's first source pins; both contracts go with v2's build, and the quartz
+  image's other pins — the BPMN viewer and Font Awesome, Quartz itself being held by hand (the
+  amendment above) — keep the home. The new recipe declares no tracked tag: upstream tags its
+  images by branch name and names no version anywhere the walker reads, and how the image moves
+  is Daniel's open question (*"lets keep it open. tbd."* — [[craig-image-updates]]).
+- **The load-bearing Postgres split ends.** v3 began on an empty database (Daniel: *"if simply
+  starting anew is easier we can do it"*) on `modules/postgres-alpine-image.nix`, and Redis on
+  `modules/redis-alpine-image.nix` (*"yes switch database."*); the two glibc recipes that served
+  craig alone are deleted. The rule they embodied stands for any live cluster — a move between
+  libcs is a dump/restore — and its runbook moved from craig's retired update page to
+  [`docs/runbook-postgres-major.md`](../runbook-postgres-major.md).
+
 ## Consequences
 
 - **ADR-0073's twelve rules survive with two edits**: rule 4's `container@*` enumeration

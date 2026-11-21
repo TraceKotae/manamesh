@@ -253,9 +253,9 @@
         # front door served green). The check streams the built image once to disk and
         # demands `.config | del(.Env)` EQUAL to the base tar's. A DELIBERATE divergence
         # (say, overriding Cmd on purpose someday) edits this check in the same MR — the
-        # point is that divergence is a visible decision, never an accident. craig's
-        # migration (two vendor-base images) is the intended second customer; generalize
-        # to a helper at that second use, not before.
+        # point is that divergence is a visible decision, never an accident. Generalize to
+        # a helper at the second vendor-base image, not before (craig, once named for it,
+        # runs upstream's image unchanged since v3).
         nextcloud-image-config-parity =
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
@@ -1372,6 +1372,19 @@
             touch $out
           '';
 
+        # Craig's exporter (app/craig/exporter/check.nix): every way a recording can go, one sweep
+        # at a time on the image's own tools, against a stand-in for kitchen's job API — the
+        # archive read back the way the pipeline reads it. On msa2's package set, the image's.
+        craig-exporter = import ./app/craig/exporter/check.nix {
+          pkgs = self.nixosConfigurations.msa2.pkgs;
+        };
+
+        # Craig's bot health check (app/craig/bot-health-check.nix): every verdict of
+        # config/bot-health.cjs against a stand-in for the bot's control API ([[craig-bot-row]]).
+        craig-bot-health = import ./app/craig/bot-health-check.nix {
+          pkgs = self.nixosConfigurations.msa2.pkgs;
+        };
+
         # dnd-worker unit tests ([[ci-tool-images-nix]], ADR-0075): the suite that gated
         # the retired dnd-worker:test CI job — which ran on python:3.11-slim while the
         # image shipped 3.14 — now against the SAME nixpkgs env app/dnd-worker/image.nix
@@ -1383,6 +1396,9 @@
           in pkgs.runCommand "dnd-worker-tests"
             {
               env.PYTHONDONTWRITEBYTECODE = "1";
+              # the player roster the notes take in: every username on it must read back from
+              # a track name of both Craigs (test_transcribe.py, [[craig-v3-hop]])
+              env.DND_ROSTERS = "${./app/obsidianai/src/worker/claude/prompts/_rosters.md}";
               nativeBuildInputs = [
                 (pkgs.python3.withPackages (ps: [ ps.requests ps.pytest ]))
                 pkgs.git
@@ -1391,6 +1407,27 @@
             } ''
             cd ${./app/dnd-worker}
             python3 -m pytest app/ -q -p no:cacheprovider
+
+            # The track-name parser's teeth, the same idiom: v2's rule — drop whatever follows the
+            # last `_` — put back on purpose must fail the roster test, which v3's names
+            # (4-player6.flac) would have read as `senor` ([[craig-v3-hop]]).
+            mut=$TMPDIR/dnd-worker-mutant
+            cp -r ${./app/dnd-worker} "$mut" && chmod -R u+w "$mut"
+            sed -i 's/return username\[:-2\] if username.endswith("_0") and len(username) > 2 else username/return username.rsplit("_", 1)[0]/' \
+              "$mut/app/transcribe.py"
+            if cmp -s ${./app/dnd-worker}/app/transcribe.py "$mut/app/transcribe.py"; then
+              echo "ERROR: the parser's mutant changed nothing — its sed no longer matches transcribe.py" >&2
+              exit 1
+            fi
+            # pytest's own codes: 1 = tests ran and failed, 5 = nothing collected (a renamed test)
+            rc=0
+            (cd "$mut" && python3 -m pytest app/test_transcribe.py -q -p no:cacheprovider \
+                -k test_every_roster_name_reads_back_from_both_craigs) >/dev/null 2>&1 || rc=$?
+            if [ "$rc" != 1 ]; then
+              echo "ERROR: the roster test on v2's track-name rule exited $rc, not 1 (failed) — it guards nothing" >&2
+              exit 1
+            fi
+            echo "teeth: the roster test caught v2's track-name rule"
 
             # The image's /etc/gitconfig carries the `[filter "lfs"]` block, asserted against
             # git-lfs itself ([[dnd-worker-lfs-filter]]): without it `git lfs pull` fetches

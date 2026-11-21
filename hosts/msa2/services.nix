@@ -187,13 +187,21 @@
     # ([[whisper-progress-marker]]; the obsidianai-db direct-read mold).
     "d /var/lib/whisper/state 0755 1500 1500 -"
     "Z /var/lib/whisper/state - 1500 1500 -"
-    # craig (Phase 8): parent 0751 so postgres (999) and the exporter (33) traverse to
-    # their own subdirs; PGDATA strict 0700/999 (official postgres image uid); exporter
-    # state 0750/33. Parent-only beyond that — containers own their interiors (the
-    # GitLab 0750-EACCES lesson). The rec dir + archive live on /tank (nas-side perms).
+    # craig: parent 0751 so postgres (70, the alpine image's uid) and the exporter (33)
+    # traverse to their own subdirs; PGDATA strict 0700/70; exporter state 0750/33.
+    # Parent-only beyond that — containers own their interiors (the GitLab 0750-EACCES
+    # lesson). v2's database, /var/lib/craig/postgres (999), is left as it was until
+    # [[craig-rec-dataset-retire]] removes it; a tmpfiles line never deletes.
     "d /var/lib/craig 0751 root root -"
-    "d /var/lib/craig/postgres 0700 999 999 -"
+    "d /var/lib/craig/db 0700 70 70 -"
     "d /var/lib/craig/exporter 0750 33 33 -"
+    # craig-rec: v3's /data — rec/ (the bot's raw files), downloads/ and output/ (the cooks)
+    # — OUTSIDE /var/lib/craig, the Kopia source, so raw recordings are never backed up.
+    # The apps run as root; 0751 + rec/ and output/ 0755 let the exporter (33) read the raw
+    # files' .ogg.info and kitchen's cooked zips by name (both bound read-only).
+    "d /var/lib/craig-rec 0751 root root -"
+    "d /var/lib/craig-rec/rec 0755 root root -"
+    "d /var/lib/craig-rec/output 0755 root root -"
     # sites (Phase 8 item 2 / P1): built Quartz sites + landing pages, WRITTEN by
     # pipeline-lane CI jobs (run as root in their containers — the runner mounts this
     # rw), SERVED read-only by the dndlog/vault containers' nginx as "other". 0755 root is
@@ -709,28 +717,24 @@
     (import ../../app/gitlab-runner/gate-image.nix { inherit pkgs estate-lib; })
   ];
 
-  # craig — Phase 8: Craig-the-Discord-recorder, bog-standard upstream in a baked
-  # image, + the universal exporter archiving every recording onto /tank/recordings
+  # craig — Craig v3, the Discord voice recorder, on upstream's own image (one image, six
+  # containers) + the universal exporter archiving every recording onto /tank/recordings
   # (Nextcloud external storage; pipelines consume the share). H2S pod: nginx
   # terminates the wildcard at craig.manamesh.org (acc_craig -> scar_craig:443 is
-  # the entire mesh surface). app/craig/README.md carries the contracts; verify the
-  # bot shows ONLINE in Discord after every deploy that touches this pod — neither
-  # the loop nor the container healthcheck can see Discord-side health.
+  # the entire mesh surface). app/craig/README.md carries the contracts. The bot's own
+  # health check asks it whether every shard is connected to Discord, and a bot that is
+  # not turns hosts_msa2 red as `craig-bot-unhealthy` ([[craig-bot-row]]).
+  # The dropped dashboard's three keys — client_id, client_secret and jwt_secret — left
+  # secrets.yaml with the switchover to v3.
   sops.secrets."craig_nb_setup_key".sopsFile = ../../app/craig/secrets.yaml;
   sops.secrets."craig_discord_bot_token".sopsFile = ../../app/craig/secrets.yaml;
   sops.secrets."craig_discord_app_id".sopsFile = ../../app/craig/secrets.yaml;
-  sops.secrets."craig_client_id".sopsFile = ../../app/craig/secrets.yaml;
-  sops.secrets."craig_client_secret".sopsFile = ../../app/craig/secrets.yaml;
   sops.secrets."craig_postgres_password".sopsFile = ../../app/craig/secrets.yaml;
-  sops.secrets."craig_jwt_secret".sopsFile = ../../app/craig/secrets.yaml;
   sops.templates."craig-pod.env".content = ''
     NB_SETUP_KEY=${config.sops.placeholder."craig_nb_setup_key"}
-    DISCORD_BOT_TOKEN=${config.sops.placeholder."craig_discord_bot_token"}
-    DISCORD_APP_ID=${config.sops.placeholder."craig_discord_app_id"}
-    CLIENT_ID=${config.sops.placeholder."craig_client_id"}
-    CLIENT_SECRET=${config.sops.placeholder."craig_client_secret"}
+    BOT_TOKEN=${config.sops.placeholder."craig_discord_bot_token"}
+    BOT_APPLICATION_ID=${config.sops.placeholder."craig_discord_app_id"}
     POSTGRES_PASSWORD=${config.sops.placeholder."craig_postgres_password"}
-    JWT_SECRET=${config.sops.placeholder."craig_jwt_secret"}
   '';
 
   manamesh.pods.craig = {
@@ -739,8 +743,8 @@
     netbird.keyFile = config.sops.templates."craig-pod.env".path;
     images = [
       (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
-      (import ../../modules/postgres-image.nix { inherit pkgs; })
-      (import ../../modules/redis-image.nix { inherit pkgs; })
+      (import ../../modules/postgres-alpine-image.nix { inherit pkgs; })
+      (import ../../modules/redis-alpine-image.nix { inherit pkgs; })
       (import ../../app/craig/image.nix { inherit pkgs; })
       (import ../../app/craig/exporter/image.nix { inherit pkgs; })
     ];

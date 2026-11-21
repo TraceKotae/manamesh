@@ -434,45 +434,64 @@ class TestMergeKeepsOneTurnPerLine(unittest.TestCase):
                          "**a:** eins zwei.\n**b:** drei\n**a:**vier\n**c:**\tfünf")
 
 
+def roster_usernames() -> list:
+    """Every username on the player roster the notes take in (app/obsidianai's
+    prompts/_rosters.md: `- <username> → <who>`). checks.dnd-worker-tests hands the
+    file in as DND_ROSTERS; a checkout finds it beside this app."""
+    import os
+    import re
+    from pathlib import Path
+    path = Path(os.environ.get("DND_ROSTERS") or Path(__file__).resolve().parents[2]
+                / "obsidianai/src/worker/claude/prompts/_rosters.md")
+    return sorted({m.group(1) for m in re.finditer(r"^- (\S+) →", path.read_text(encoding="utf-8"), re.M)})
+
+
 class TestParseSpeakerFromFilename(unittest.TestCase):
-    """Speaker extraction from Craig's `{track}-{username}_{segment}.flac` filenames."""
+    """Speaker extraction from Craig's `{track}-{username}.flac` — v3's bare names, and v2's,
+    which carry `_0` (parse_speaker_from_filename's docstring says why)."""
+
+    def test_every_roster_name_reads_back_from_both_craigs(self):
+        names = roster_usernames()
+        # a roster this cannot read is unread, never a pass with nothing in it
+        self.assertGreaterEqual(len(names), 5, f"the roster read back as {names}")
+        for track, name in enumerate(names, start=1):
+            for filename in (f"{track}-{name}.flac", f"{track}-{name}_0.flac"):
+                with self.subTest(filename=filename):
+                    self.assertEqual(parse_speaker_from_filename(filename), name)
 
     def test_simple_username(self):
+        self.assertEqual(parse_speaker_from_filename("1-player1.flac"), "player1")
         self.assertEqual(parse_speaker_from_filename("1-player1_0.flac"), "player1")
 
     def test_username_with_underscore(self):
-        # Regression: Player6 used to be parsed as "senor".
-        self.assertEqual(
-            parse_speaker_from_filename("4-player6_0.flac"),
-            "player6",
-        )
+        # Regression: Player6 used to be parsed as "senor" — and would have been
+        # again on v3's names, had the rule stayed "drop what follows the last _".
+        self.assertEqual(parse_speaker_from_filename("4-player6.flac"), "player6")
+        self.assertEqual(parse_speaker_from_filename("4-player6_0.flac"), "player6")
 
     def test_username_with_leading_and_trailing_underscores(self):
         # Regression: player3 used to be parsed as "" (empty).
-        self.assertEqual(
-            parse_speaker_from_filename("1-player3_0.flac"),
-            "player3",
-        )
+        self.assertEqual(parse_speaker_from_filename("1-player3.flac"), "player3")
+        self.assertEqual(parse_speaker_from_filename("1-player3_0.flac"), "player3")
 
     def test_numeric_handle(self):
-        self.assertEqual(
-            parse_speaker_from_filename("1-player4_0.flac"),
-            "player4",
-        )
+        self.assertEqual(parse_speaker_from_filename("1-player4.flac"), "player4")
+        self.assertEqual(parse_speaker_from_filename("1-player4_0.flac"), "player4")
 
-    def test_multi_digit_track_and_segment(self):
-        self.assertEqual(
-            parse_speaker_from_filename("12-player2_15.flac"),
-            "player2",
-        )
+    def test_multi_digit_track(self):
+        self.assertEqual(parse_speaker_from_filename("12-player2.flac"), "player2")
+        self.assertEqual(parse_speaker_from_filename("12-player2_0.flac"), "player2")
+
+    def test_a_real_discriminator_is_part_of_the_name(self):
+        # Accounts that still have one (bots) keep `_<discriminator>` in v2 and v3 alike.
+        self.assertEqual(parse_speaker_from_filename("3-Avrae_6944.flac"), "Avrae_6944")
+
+    def test_a_name_that_is_only_the_suffix_stays(self):
+        self.assertEqual(parse_speaker_from_filename("1-_0.flac"), "_0")
 
     def test_no_dash_fallback(self):
         # Defensive: filenames without the expected dash structure return as-is.
         self.assertEqual(parse_speaker_from_filename("weird.flac"), "weird")
-
-    def test_no_segment_suffix(self):
-        # If there is no `_segment` suffix at all, the whole remainder is the username.
-        self.assertEqual(parse_speaker_from_filename("1-player1.flac"), "player1")
 
 
 if __name__ == "__main__":

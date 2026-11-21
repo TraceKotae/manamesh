@@ -377,10 +377,16 @@ endpoints:
 
   - name: craig
     group: services
-    url: "https://craig.manamesh.org/"
+    # ferret's (the download page's) own health URL through the pod's nginx. Not `/`: v3's
+    # ferret sends `/` to https://craig.chat with a 307, and Gatus follows redirects, so the
+    # row would probe a third party's site (app/craig/README.md). The bot, which has no door, is
+    # seen by its container's health check: a bot not connected to Discord turns hosts_msa2 red
+    # as `craig-bot-unhealthy` ([[craig-bot-row]]).
+    url: "https://craig.manamesh.org/api/health"
     interval: 2m
     conditions:
-      - "[STATUS] == any(200, 307)"                    # / -> 307 (dashboard/login redirect)
+      - "[STATUS] == 200"
+      - "[BODY].ok == true"
     alerts:
       - type: email
       - type: ntfy

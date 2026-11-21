@@ -408,10 +408,11 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   as a derivation by the forge — a digest whose prefetch hash does not build cannot merge —
   and lands under the ladder like every other pin: backups first, then the reboot waves.
 - **Source pins move too, since 2026-09-04** ([[craig-upstream-on-press]], session 33 — the
-  fifth resolver, `resolve_sources`). Three images are compiled from somebody else's SOURCE at
-  a pinned rev: craig (its upstream tree, plus its fdkaac helper), quartz-builder (Quartz v4) and
-  quartz (Quartz v5, `app/quartz/`, from 2026-10-02 until its pin of 2026-11-21 — moved by hand
-  since, the list at the top) — and so, since 2026-10-26, are the agent
+  fifth resolver, `resolve_sources`). Two images are compiled from somebody else's SOURCE at
+  a pinned rev: quartz-builder (Quartz v4) and quartz (Quartz v5, `app/quartz/`, from
+  2026-10-02 until its pin of 2026-11-21 — moved by hand since, the list at the top) — craig
+  was the first, its upstream tree and its fdkaac helper, until Craig v3 took upstream's own
+  image ([[craig-v3-hop]]) — and so, since 2026-10-26, are the agent
   box's two BPMN tools, bpmn.io's linter and layout command (`app/obsidianai-box/bpmn/`,
   [[obsidianai-bpmn-layout]]), and since 2026-11-14 the BPMN viewer the published sites serve,
   bpmn.io's bpmn-js, its browser module joined by esbuild from the release's `lib/`
@@ -424,8 +425,8 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   and the press resolves the ref, prefetches by SHA (`nix-prefetch-git`; a branch or tag is
   resolved through the forge API first, so the fetch is pinned to a commit and the echoed rev
   is asserted exactly), then rewrites the pin lines. **The route is declared per pin because
-  "latest" means three different things here**: craig publishes no release, no tag and no
-  version at all (branch), quartz's own upgrade path is a branch pull and its newest GitHub
+  "latest" means three different things here**: craig published no release, no tag and no
+  version at all (branch, while it was here), quartz's own upgrade path is a branch pull and its newest GitHub
   *release* is from 2023 (branch), fdkaac publishes tags and no releases (tags, using the
   walker's own shape picker), and the three bpmn.io packages tag every release and keep their
   `package-lock.json` at the tag (tags: bpmnlint on its major's line `v12.*.*`, bpmn-js on its
@@ -436,8 +437,8 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   `package.json`/`package-lock.json`, whose builds refuse to differ from the rev's) — npm's lock
   moves this way when its upstream keeps one in git, and a file from npm alone has no route yet
   ([[press-npm-pins]]). A `successorRef` is reported in every receipt and NEVER taken — craig's
-  `master` (v3 since 2026-08-30, [[craig-v3-hop]]) and quartz-builder's `v5` are migrations with
-  their own sessions — v5 has its own recipe, which the sites move to one by one ([[quartz-v5]]).
+  `master` (v3 since 2026-08-30) was one until Craig v3 ([[craig-v3-hop]]), and quartz-builder's
+  `v5` is a migration with its own sessions — v5 has its own recipe, which the sites move to one by one ([[quartz-v5]]).
   A `tags:` successor that no tag matches yet reads `not published yet`, without the ⚠: the
   tag list was read, and nobody has published one — bpmn-auto-layout's final 2.0.0 until it is
   out (2026-10-26). **A `tags:` route's version is the shape's numbers alone** — the press writes
@@ -631,7 +632,8 @@ wait, no alignment hold.
 ## Still manual until their own migrations land
 
 - **No vendor recipe** — since 2026-09-03 every recipe but the hand-moved ones (the list at
-  the top) declares a tracked tag and moves by press (§Vendor recipes above: the floating-tag class and the sidecar with
+  the top) and craig's (pinned by digest, how it moves open: [[craig-image-updates]])
+  declares a tracked tag and moves by press (§Vendor recipes above: the floating-tag class and the sidecar with
   part 1, the exact-tag class with part 2). Since 2026-09-02 no compose file carries a
   hand-typed pin — the migration half is complete (count it: the goal's Briefing block) — so
   "unmigrated" is no longer a set. The two lanes (ADR-0080): services with a nix path are
@@ -639,9 +641,10 @@ wait, no alignment hold.
   services are `pullImage` recipes, the lane described throughout this guide. The residue
   OUTSIDE recipes — the CI job images, the runner config, the Kestra flow images — moves by
   the same press since 2026-09-04 (§Vendor recipes, the image-line homes: a marker on every
-  line, the declared-pin lint's waiver list EMPTY). What is left hand-typed is craig's
-  upstream rev, the one version class that is neither a lock entry nor a tag (session 33
-  of [[estate-nix-native]], [[craig-upstream-on-press]]).
+  line, the declared-pin lint's waiver list EMPTY). The last hand-typed rev, craig's
+  upstream tree — the one version class that is neither a lock entry nor a tag — moved by
+  the source-pin walk from session 33 of [[estate-nix-native]] ([[craig-upstream-on-press]])
+  until Craig v3 took upstream's image ([[craig-v3-hop]]).
 - **Kestra's engine pin, in its one source + one copy** (recipe-fed 2026-09-01,
   [[service-shape-migrate-kestra]]): `app/kestra/image.nix` is the source — compose
   interpolates it and the flows-sync CLI derives from the same import, so the old
@@ -774,27 +777,22 @@ list.
 
 ### 2 · Shared datastores — 2 boxes
 
-- [x] **postgres** — **SETTLED 2026-09-03 by the walker**: tracked `18-alpine` / `18` INSIDE the major; the receipt reports `postgres:19…` the day it exists and the major stays the dump/restore runbook. History: **store-fed as of 2026-08-29** (the vendor-image sweep):
-      `modules/postgres-alpine-image.nix` (4 seats — matrix ×2, kestra, nextcloud) and
-      `modules/postgres-image.nix` (1 seat — craig). `[M] 2026-08-29` **both are 18.6** —
-      the same upstream release on two libcs (musl / glibc). Behind: **current**.
-      ⚠ **The two recipes must not be merged**, and that is now a recorded constraint
-      rather than an accident: a PGDATA initialised under one libc has silently wrong
-      collation-dependent indexes if served by the other, so converging craig is a
-      dump/restore ([`app/craig/update-mechanism.md`](app/craig/update-mechanism.md) §8),
-      never an image swap. A **major** is that same runbook either way.
-      *Check:* confirm still current; bump each recipe on its own — [[press-recipe-versions]]
-      is the task that stops this being a hand bump.
-- [x] **redis** — **SETTLED 2026-09-03 by the walker**: tracked `alpine` / `latest` (majors too — ephemeral); the redis-image deletion below stays its own chore. History: **store-fed as of 2026-08-29**: `modules/redis-alpine-image.nix`
-      (nextcloud) and `modules/redis-image.nix` (craig). `[M] 2026-08-29` **both are
-      8.10.0** — same version, split only by libc, and craig's own compose comment records
-      that estate-consistency was the intent. Behind: tag moved 2026-08-20 on both.
-      ⭐ **Unlike postgres, this split SHOULD close**: both instances are ephemeral
-      (`docs/runbook-backups.md`), so pointing craig at the alpine recipe and deleting
-      `modules/redis-image.nix` loses nothing. Held out of the migration MR only because it
-      is a base change and that MR's discipline was byte-identical digests.
-      *Check:* converge the pair, then re-resolve and bump the survivor —
-      [[press-recipe-versions]] covers the resolving half.
+- [x] **postgres** — **SETTLED 2026-09-03 by the walker**: tracked `18-alpine` INSIDE the major; the receipt reports `postgres:19…` the day it exists and the major stays the dump/restore runbook. **One recipe since Craig v3**: `modules/postgres-alpine-image.nix`, every seat (`grep -n POSTGRES_ALPINE_IMAGE app/*/compose.yaml`).
+      History: store-fed as of 2026-08-29 (the vendor-image sweep), with a glibc twin,
+      `modules/postgres-image.nix`, for craig's cluster alone — a PGDATA initialised under
+      one libc has silently wrong collation-dependent indexes if served by the other. Craig
+      v3 began on an empty database on the alpine recipe and the twin went
+      ([[craig-v3-hop]]). A **major**, and any move of a live cluster between libcs, is the
+      dump/restore ([`docs/runbook-postgres-major.md`](docs/runbook-postgres-major.md)),
+      never an image swap.
+      *Check:* confirm still current — [[press-recipe-versions]] is the task that stops this
+      being a hand bump.
+- [x] **redis** — **SETTLED 2026-09-03 by the walker**: tracked `alpine` (majors too — ephemeral). **One recipe since Craig v3**: `modules/redis-alpine-image.nix`, nextcloud's cache and craig's (`grep -n REDIS_ALPINE_IMAGE app/*/compose.yaml`).
+      History: store-fed as of 2026-08-29, with craig on a glibc twin,
+      `modules/redis-image.nix`, at the same version for no recorded reason; both instances
+      are ephemeral (`docs/runbook-backups.md`), so craig moved to the alpine recipe with v3
+      and the twin went ([[craig-v3-hop]]).
+      *Check:* re-resolve and bump — [[press-recipe-versions]] covers the resolving half.
 
 ### 3 · Vendor application images — 16 boxes
 
@@ -969,17 +967,17 @@ What does **not** move is everything the code is built *on*.
       container ([[service-shape-migrate-exit]]) — wireguard-tools, iproute2 and nftables are
       nixpkgs' at the flake pin and move with `nix flake update`. *Check:* `ls app/exit/Dockerfile`
       → nothing.
-- [x] **craig** — **SETTLED 2026-09-04 by the source-pin walk** ([[craig-upstream-on-press]],
-      session 33): the ubuntu bases went with the store build, and the two build inputs that
-      nothing moved — the upstream tree and the fdkaac helper — now declare source contracts
-      the press resolves every run (`branch:v2` and `tags:v*.*.*`). Node 18.18.2 / yarn
-      1.22.22 / pm2 5.4.3 and the prisma engines stay LOCKSTEP with the rev by upstream's own
-      `install.config` / `yarn.lock`, and their hash lines say so, so the lint can tell
-      declared from forgotten. The v3 line is a migration with its own task
-      ([[craig-v3-hop]]) and the press REPORTS its drift every run — it is a named surface,
-      not a silent one. *Check:* `grep -c 'trackedSource = ' app/craig/image.nix` → 2, and the
-      receipt's `sources:` clause. Layer policy:
-      [`app/craig/update-mechanism.md`](app/craig/update-mechanism.md) §0.
+- [ ] **craig** — **upstream's own image since Craig v3** ([[craig-v3-hop]]):
+      `app/craig/image.nix` pins `ghcr.io/craigchat/craig` by digest and declares no tracked
+      tag. Upstream tags its images by branch name only and names no version anywhere the
+      walker reads, so whether the press follows the image by digest or it moves by hand is
+      open — Daniel, 2026-11-21: *"lets keep it open. tbd."* ([[craig-image-updates]]). Until
+      that is decided nothing moves it: a move is the recipe's TO BUMP BY HAND block, read
+      with the settings upstream changed since the pin. *Check:*
+      `grep -c trackedTag app/craig/image.nix` → 0. History: SETTLED 2026-09-04 by the
+      source-pin walk ([[craig-upstream-on-press]], session 33) — v2's store-built image, its
+      upstream tree on `branch:v2` and its fdkaac helper on `tags:v*.*.*`; both contracts
+      left with v2.
 - [x] **craig-export** — **SETTLED 2026-09-01 by the store build**: there is no debian base
       any more (`app/craig/exporter/image.nix` is bash/curl/jq/psql/tzdata from nixpkgs — the
       toolbox rule), so its tools move on every press with the package set. *Check:*
