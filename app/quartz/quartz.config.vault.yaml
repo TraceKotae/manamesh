@@ -10,12 +10,14 @@
 # the marked lines back from the pages (checks.quartz-fixture), so a Quartz move that changes what one
 # of them rests on stops at the press's gate, not at a publish.
 #
-# Links, drafts and the content index are Quartz's own since its 2026-11-08 commit — set under
-# `configuration` (`links`, `contentIndex`; drafts stay off a site unless `drafts.publish` says
-# otherwise). Settings that still name their old plugins (`crawl-links`, `remove-draft`,
-# `content-index`) are refused by the publish: Quartz warns about them, and a warning refuses.
+# Links, drafts and the content index are Quartz's own since its 2026-11-08 commit, and fonts since its
+# head of 2026-11-21 — set under `configuration` (`links`, `contentIndex`, `fonts`; drafts stay off a
+# site unless `drafts.publish` says otherwise). Settings that still name their old plugins
+# (`crawl-links`, `remove-draft`, `content-index`, `quartz-fonts`) are refused by the publish: Quartz
+# warns about them, and a warning refuses.
 #
-# What the publish owns, whatever this file says: `baseUrl`, both `fontOrigin`s and `analytics`.
+# What the publish owns, whatever this file says: `baseUrl`, both `fontOrigin`s (the theme's and
+# `configuration.fonts`') and `analytics`.
 configuration:
   pageTitle: Vault                # vault: the repo's own title
   pageTitleSuffix: ""
@@ -121,8 +123,6 @@ plugins:
   - source: "@quartz-community/roam"
     enabled: false
     order: 92
-  - source: "@quartz-community/quartz-fonts"
-    enabled: true
   - source: "@quartz-themes/core"
     enabled: false
     options:

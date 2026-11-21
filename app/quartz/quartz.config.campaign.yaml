@@ -10,7 +10,8 @@
 # reads the marked lines back from the pages (checks.quartz-fixture), so a Quartz move that changes what one
 # of them rests on stops at the press's gate, not at a publish.
 #
-# What the publish owns, whatever this file says: `baseUrl`, both `fontOrigin`s and `analytics`.
+# What the publish owns, whatever this file says: `baseUrl`, both `fontOrigin`s (the theme's and
+# `configuration.fonts`') and `analytics`.
 configuration:
   pageTitle: Campaign              # campaign: the repo's own title
   pageTitleSuffix: " | D&D Notes"  # campaign: as under v4
@@ -117,8 +118,6 @@ plugins:
   - source: "@quartz-community/roam"
     enabled: false
     order: 92
-  - source: "@quartz-community/quartz-fonts"
-    enabled: true
   - source: "@quartz-themes/core"
     enabled: false
     options:

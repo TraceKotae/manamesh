@@ -1565,9 +1565,11 @@
         #      list refused, a provider on its own host published clean through the settings step;
         #   4. the publish refuses, leaving nothing served: v4 settings, a plugin that is not
         #      installed, a plugin that throws, two pages on one address, a font the site cannot
-        #      serve, settings that still name a plugin Quartz has taken into its core;
+        #      serve — in the theme or in Quartz's built-in fonts — settings that still name a plugin
+        #      Quartz has taken into its core;
         #   5. the tools' own refusals: no settings file, a CDN host planted in a page, a library
-        #      address the image does not carry, a directory with nothing to read;
+        #      address the image does not carry, a directory with nothing to read; and each form the
+        #      settings can give Quartz's built-in fonts, read back as the settings step left it;
         #   6. the vault sites' look (app/quartz/quartz.config.vault.yaml, [[quartz-v5-vault-sites]]):
         #      a site published with that file, and each difference it makes read back from the
         #      pages against the same vault on upstream's defaults — a BPMN diagram drawn and a folder
@@ -1721,6 +1723,11 @@
             plain font
             (cd stocktree && node -e 'const Y=require("yaml"),fs=require("fs"),d=Y.parseDocument(fs.readFileSync("quartz.config.default.yaml","utf8"));d.setIn(["configuration","theme","typography","header"],"Comic Sans MS");fs.writeFileSync("../repos/font/quartz.config.yaml",d.toString())')
             refused font 2 'cannot serve' 'Comic Sans MS'
+            # ... and one named only in Quartz's built-in fonts (configuration.fonts, Quartz's own since its
+            # head of 2026-11-21), where the old fonts plugin's options now go.
+            plain fontcfg
+            (cd stocktree && node -e 'const Y=require("yaml"),fs=require("fs"),d=Y.parseDocument(fs.readFileSync("quartz.config.default.yaml","utf8"));d.setIn(["configuration","fonts"],d.createNode({h1:"Papyrus"}));fs.writeFileSync("../repos/fontcfg/quartz.config.yaml",d.toString())')
+            refused fontcfg 2 'cannot serve' Papyrus
             # Settings that still name a plugin Quartz has taken into its core: the site builds, and
             # Quartz says so with a ⚠, which refuses as a ✗ does. Since a plugin that is not installed
             # went from ⚠ to ✗ (2026-11-08), this is the case that holds the publish to Quartz's warnings.
@@ -1736,6 +1743,31 @@
             rc=0; quartz-no-analytics bad-settings || rc=$?
             [ "$rc" = 2 ] || fail "quartz-no-analytics answered $rc on settings that do not parse, want 2"
             cmp -s bad.before bad-settings/quartz.config.yaml || fail "quartz-no-analytics refused a settings file and changed it anyway"
+            # Quartz's built-in fonts (configuration.fonts, since its head of 2026-11-21) default to Google
+            # Fonts. Each form a repo can write there, through the settings step and read back as the step
+            # left it: on or empty becomes a map that says local, and so does a map whatever it said — none
+            # at all is step 1's publish, end to end; off is left; anything else is refused with nothing
+            # written, because Quartz reads it as its defaults.
+            siteFonts=${pkgs.lib.escapeShellArg (builtins.concatStringsSep "," p.siteLibs.families)}
+            fontsform() {  # fontsform <case> <YAML of configuration.fonts> <want exit> [<want, as JSON, of what the step left>]
+              local d="fonts-$1" rc=0 got
+              mkdir "$d" && ln -s "$tree/package.json" "$d/package.json" && ln -s "$tree/node_modules" "$d/node_modules"
+              printf 'configuration:\n  pageTitle: Fonts\n  fonts: %s\n' "$2" > "$d/quartz.config.yaml" && cp "$d/quartz.config.yaml" "$d.before"
+              QUARTZ_SITE_FONTS=$siteFonts quartz-settings "$d" --base-url vault.manamesh.org/fonts > "$d.log" 2>&1 || rc=$?
+              if [ "$rc" != "$3" ]; then fail "the settings step answered $rc on configuration.fonts '$2', want $3: $(cat "$d.log")"; return; fi
+              if [ "$3" != 0 ]; then
+                cmp -s "$d.before" "$d/quartz.config.yaml" || fail "the settings step refused configuration.fonts '$2' and changed the file anyway"
+                grep -qF 'configuration.fonts' "$d.log" || fail "the settings step's refusal of configuration.fonts '$2' does not name configuration.fonts: $(cat "$d.log")"
+                return
+              fi
+              got=$(cd "$d" && node -e 'const Y=require("yaml"),fs=require("fs");process.stdout.write(JSON.stringify(Y.parse(fs.readFileSync("quartz.config.yaml","utf8")).configuration.fonts))')
+              [ "$got" = "$4" ] || fail "the settings step left configuration.fonts '$2' as $got, want $4"
+            }
+            fontsform on true 0 '{"fontOrigin":"local"}'
+            fontsform empty "" 0 '{"fontOrigin":"local"}'
+            fontsform map '{ fontOrigin: googleFonts, h1: Schibsted Grotesk }' 0 '{"fontOrigin":"local","h1":"Schibsted Grotesk"}'
+            fontsform off false 0 'false'
+            fontsform word local 2
             cp -r "$s" planted && printf '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/x@1/x.css">\n' >> planted/index.html
             rc=0; outside-guard planted /fixture 2> planted.log || rc=$?
             [ "$rc" = 1 ] && grep -q 'cdn\.jsdelivr\.net' planted.log || fail "outside-guard answered $rc on a page naming a CDN host, want 1 naming it: $(cat planted.log)"

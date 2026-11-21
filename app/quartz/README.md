@@ -79,8 +79,12 @@ the estate owns, as a YAML document so the file's comments survive:
 
 - **the address** — `baseUrl` is `<host>/<SLUG>`, whatever the repo says;
 - **the title** — only for a repo with no settings, from `CAMPAIGN`;
-- **fonts from the site** — the theme's `fontOrigin` and the fonts plugin's own `fontOrigin` are
-  set to `local`, and settings that name a font family the image does not carry are refused, because
+- **fonts from the site** — the theme's `fontOrigin` and that of Quartz's built-in fonts,
+  `configuration.fonts` (the fonts plugin until Quartz's head of 2026-11-21), are set to `local`.
+  Quartz reads `fonts: true` and no `fonts` at all as the built-in on with its defaults, which load
+  from Google, so the step writes a map that says `local`; `fonts: false` turns the built-in off and is
+  left; any other value is refused, because Quartz reads it as its defaults too. Settings that name a
+  font family the image does not carry, in the theme or in `configuration.fonts`, are refused, because
   the page would fall back to the reader's system font without a word. The image carries Quartz's
   own three: Schibsted Grotesk, Source Sans Pro and IBM Plex Mono;
 - **no analytics** — `configuration.analytics` is set to null whatever the settings say (Daniel,
@@ -171,7 +175,8 @@ reports and what to do here when one is fixed):
 - **The last breadcrumb is the note's name as written**; v4 put spaces for its dashes. A long one
   wraps onto a second line on a phone.
 - **A character the site's fonts lack** — an arrow, a star — is drawn in the browser's default font:
-  the fonts plugin sets the font variables to the family's name alone, without v4's list of fallbacks.
+  Quartz's built-in fonts set the font variables to the family's name alone, without v4's list of
+  fallbacks.
 - One that is better: a link written in another case than its note opens the note, so a page can
   list backlinks it did not have.
 
@@ -427,11 +432,12 @@ the gate's test prints a NOTE when upstream's defaults start shortening such a l
   it to the head of v5's branch and refreshes the vendored `package.json` and `package-lock.json` from
   that tree in the same write (the version rule in v4's recipe header holds for v5). The plugins are
   npm packages in that lockfile and move with it. v5's branch moves; a head that breaks the build or
-  the gate's test stops that press at its gate. A head that changes what the vault sites' settings
-  must say — the one of 2026-11-08 took three plugins into Quartz's core — cannot reach them through
-  the press, which writes no content repo: it moves in a change of its own, with the settings file
-  here, and the vault repos' copies follow once msa2 has loaded the image, never before
-  ([[quartz-fixture-upstream-wording]]). A head that changes how Quartz finds a link's note or writes
+  the gate's test stops that press at its gate. A head that changes what the sites' settings must
+  say — the one of 2026-11-08 took three plugins into Quartz's core, the one of 2026-11-21 its fonts
+  plugin — cannot reach them through the press, which writes no content repo: it moves in a change of
+  its own, with the settings files here, and the content repos' copies follow once msa2 has loaded the
+  image, never before ([[quartz-fixture-upstream-wording]], [[quartz-fonts-in-core]]). In between, a
+  publish of a repo whose copy still names the old plugin is refused and its site stays as it was. A head that changes how Quartz finds a link's note or writes
   an address — 5.1 did both — stops the press at the gate's test until obsidianai's copy of those
   rules and the test's declarations follow, and moves the same way ([[quartz-51-nested-links]]). That
   was the second head in ten days to stop a whole press, and Quartz stays on its branch's head all
@@ -479,8 +485,10 @@ sandbox, with no network, and opens what it wrote in headless Chromium. It asser
 (lowercase, a redirect page at each old one, the sub-path in every absolute address and never
 upstream's), that every page asks only the site and draws what it should, and fires every refusal
 once: the stock defaults and each analytics provider of the tree's own list, v4 settings, a plugin
-that is not installed, one that throws, two notes on one address, a font the site cannot serve,
-settings that still name a plugin Quartz has taken into its core, and the guards' own exits. A
+that is not installed, one that throws, two notes on one address, a font the site cannot serve —
+named in the theme or in Quartz's built-in fonts — settings that still name a plugin Quartz has taken
+into its core, and the guards' own exits; and it runs the settings step on each form
+`configuration.fonts` can take, reading back what the step left. A
 refusal must say why in the words of the step that refused and name what its case planted — the
 plugin, the thrown message, the font — never Quartz's sentence about it, which upstream rewords.
 Last it publishes a site with the vault sites' settings (`quartz.config.vault.yaml`) and reads each

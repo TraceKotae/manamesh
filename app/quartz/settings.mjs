@@ -7,14 +7,14 @@
 // file's comments survive. The publish lays the repo's settings (or upstream's defaults, for a repo
 // that ships none) over the tree first; this step then changes only what the estate owns:
 //   * the site's address (`baseUrl`), and the title when the repo ships no settings;
-//   * fonts served by the site itself: the theme's `fontOrigin` and the fonts plugin's own option
-//     set to `local`, and a refusal when the settings name a font family the image does not carry
-//     (the families are passed in QUARTZ_SITE_FONTS by the publish — site-libs.nix);
+//   * fonts served by the site itself: the theme's `fontOrigin` and that of Quartz's built-in fonts
+//     (`configuration.fonts`) set to `local`, and a refusal when the settings name a font family the
+//     image does not carry (the families are passed in QUARTZ_SITE_FONTS by the publish — site-libs.nix);
 //   * analytics off whatever the settings say (Daniel, 2026-10-02: "lets do it in settings - v5
 //     proof") — the job of `quartz-no-analytics`, the name the v4 image's tool has too.
 // Exit 0 = written; 2 = refused, with nothing written: no settings file, settings that do not
-// parse as a YAML map with a `configuration` map, an argument this step does not take, or a font
-// the site cannot serve.
+// parse as a YAML map with a `configuration` map, an argument this step does not take, a
+// `configuration.fonts` that is neither a map nor true or false, or a font the site cannot serve.
 import fs from "node:fs"
 import path from "node:path"
 import { createRequire } from "node:module"
@@ -58,24 +58,28 @@ if (!opts.baseUrl || !/^[a-z0-9.-]+\/[a-z0-9-]+$/.test(opts.baseUrl))
 doc.setIn(["configuration", "baseUrl"], opts.baseUrl)
 if (opts.title !== null) doc.setIn(["configuration", "pageTitle"], opts.title)
 
-// Fonts: the site serves its own. Both switches — the theme's and the fonts plugin's — default to
-// Google Fonts, and the plugin's "selfHosted" links a root-absolute /static/fonts/ that 404s under a
-// sub-path; `local` loads nothing, and the site's own @font-face rules (custom.scss) supply the files.
+// Fonts: the site serves its own. Two switches default to Google Fonts: the theme's `fontOrigin`, which
+// Quartz's <Head> reads, and that of Quartz's built-in fonts, `configuration.fonts` — the fonts plugin
+// until Quartz's head of 2026-11-21, whose entry Quartz now warns about, and the publish refuses. Their
+// "selfHosted" downloads from Google at build time; `local` loads nothing, and the site's own @font-face
+// rules (custom.scss) supply the files. Quartz reads `fonts: true`, an empty `fonts:` and none at all as
+// the built-in on with its defaults, so each becomes a map that says `local`; `fonts: false` turns it off,
+// which loads nothing either, and is left. Anything else Quartz reads as its defaults too — refused.
 doc.setIn(["configuration", "theme", "fontOrigin"], "local")
 const carried = (process.env.QUARTZ_SITE_FONTS || "").split(",").map((s) => s.trim()).filter(Boolean)
 const family = (spec) => (spec && typeof spec === "object" ? spec.name : spec)
 const named = []
 const typography = doc.getIn(["configuration", "theme", "typography"])
 if (YAML.isMap(typography)) for (const pair of typography.items) named.push(family(YAML.isNode(pair.value) ? pair.value.toJSON() : pair.value))
-const plugins = doc.get("plugins")
-if (YAML.isSeq(plugins)) {
-  for (const p of plugins.items) {
-    if (!YAML.isMap(p) || p.get("source") !== "@quartz-community/quartz-fonts") continue
-    if (!YAML.isMap(p.get("options"))) p.set("options", doc.createNode({}))
-    p.setIn(["options", "fontOrigin"], "local")
-    const o = p.get("options").toJSON()
-    for (const role of ["title", "header", "body", "code", "interface", "h1", "h2", "h3", "h4", "h5", "h6"]) if (o[role]) named.push(family(o[role]))
-  }
+const fonts = doc.getIn(["configuration", "fonts"])
+if (fonts === undefined || fonts === null || fonts === true) {
+  doc.setIn(["configuration", "fonts"], doc.createNode({ fontOrigin: "local" }))
+} else if (YAML.isMap(fonts)) {
+  fonts.set("fontOrigin", "local")
+  const o = fonts.toJSON()
+  for (const role of ["title", "header", "body", "code", "interface", "h1", "h2", "h3", "h4", "h5", "h6"]) if (o[role]) named.push(family(o[role]))
+} else if (fonts !== false) {
+  refuse(`\`configuration.fonts\` is ${JSON.stringify(YAML.isNode(fonts) ? fonts.toJSON() : fonts)} — Quartz takes a map, true or false there, and reads anything else as its defaults, which load fonts from Google`)
 }
 const missing = [...new Set(named.filter(Boolean))].filter((f) => !carried.includes(f))
 if (carried.length === 0) refuse("QUARTZ_SITE_FONTS is empty — the fonts the image carries are unknown")
