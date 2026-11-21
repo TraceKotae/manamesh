@@ -163,7 +163,9 @@ reports and what to do here when one is fixed):
   [jackyzha0/quartz#2643](https://github.com/jackyzha0/quartz/issues/2643); since 2026-11-21 the
   estate's plugin shows such a link by its note's name on the vault sites, as on the campaign wikis
   ("Link text", below). Count the links with a space in a repo:
-  `grep -rhoE '\[\[[^]|]*/[^]|]* [^]|]*\]\]' --include='*.md' vault | wc -l`.
+  `grep -rhoE '\[\[[^]|]*/[^]|]* [^]|]*\]\]' --include='*.md' vault | wc -l` — it also counts what only looks
+  like one: a Mermaid node drawn `[["…"]]` with a `/` in it, and a link to a heading that has one (buddy's four
+  on 2026-11-21, none of them a folder link).
 - **`**## text**` shows its `##`.** v4 dropped it.
 - **A folder page is titled by its name**, without v4's "Folder: " in front.
 - **The last breadcrumb is the note's name as written**; v4 put spaces for its dashes. A long one
