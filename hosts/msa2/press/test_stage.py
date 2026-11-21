@@ -50,6 +50,7 @@ import threading
 import time
 import unittest
 import urllib.parse
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -502,9 +503,12 @@ class Rig(part1.Rig):
         return subprocess.run([sys.executable, STAGE] + args, env=self.env, capture_output=True,
                               text=True, timeout=120)
 
-    def spawn_stage(self, update="newest", roster=None):
-        return subprocess.Popen([sys.executable, STAGE, "--roster", roster or self.roster(),
-                                 "--update", update],
+    def spawn_stage(self, update="newest", roster=None, in_a_finalizer=False):
+        """A run in flight. `in_a_finalizer`: started so that its stop lands in a finalizer
+        once `self.trigger` exists (part1.IN_A_FINALIZER)."""
+        how = [self.in_a_finalizer, self.trigger] if in_a_finalizer else []
+        return subprocess.Popen([sys.executable] + how + [STAGE, "--roster", roster or self.roster(),
+                                                          "--update", update],
                                 env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True)
 
@@ -1787,6 +1791,100 @@ class Suite(unittest.TestCase):
         self.assertEqual(rig.gitlab.status_of(100), "canceled")
         self.assertEqual(rec["detail"], "the update of run %s: 2 moves — stopped by SIGTERM" % was["id"])
         self.nothing_left()
+
+    def test_a_stop_that_lands_in_a_finalizer_at_its_gates_still_closes_what_it_opened(self):
+        # The moment of 2026-11-21: the stop arrives while Python runs Popen's finalizer —
+        # after a read of each main, at every poll of the gates — and the handler's raise is
+        # dropped there (part1.IN_A_FINALIZER). It is said again outside it, so the run ends
+        # stopped and closes what it opened, where it went on waiting and ended by itself.
+        rig = self.rig
+        was = rig.prepared()
+        rig.gitlab.script["group/one"] = ["running"]
+        proc = rig.spawn_stage(in_a_finalizer=True)
+        self.addCleanup(proc.kill)
+        rig.wait_for(self.at_gates)
+        open(rig.trigger, "w").close()
+        out, _ = proc.communicate(timeout=60)
+        self.assertEqual(proc.returncode, 1, out)
+        self.assertIn("the stop (SIGTERM) landed in a finalizer, where Python drops it — it is "
+                      "said again in 0.1 s", out)
+        rec = rig.record2()
+        self.assertEqual((rec["outcome"], rec["why"], rec["taken"], rec["gated"]),
+                         ("stopped", ["stopped by SIGTERM"], True, False))
+        self.assertEqual((rig.station("gates")["st"], rig.station("gates")["failed"]), ("bad", "stopped"))
+        self.assertEqual([rec["repos"][name]["tidied"] for name in ("one", "two")], [True, True])
+        self.assertEqual(rig.gitlab.status_of(100), "canceled")
+        self.assertEqual(rec["detail"], "the update of run %s: 2 moves — stopped by SIGTERM" % was["id"])
+        self.nothing_left()
+
+    def test_a_stop_is_no_fault_and_a_station_does_not_take_it_for_one(self):
+        stage = load_stage()
+        run_dir = os.path.join(self.tmp, "run")
+        os.makedirs(run_dir)
+        with mock.patch.object(stage, "write_status", side_effect=stage.prepare.Stopped("SIGTERM")):
+            with self.assertRaises(stage.prepare.Stopped):
+                stage.told(self.rig.state, run_dir, {"walk": []}, [])
+
+    def test_a_second_stop_while_the_repos_are_tidied_is_said_and_the_run_ends_stopped(self):
+        rig = self.rig
+        rig.prepared()
+        stage = load_stage()
+        stopped = stage.prepare.Stopped
+        with mock.patch.object(stage, "moved_mains", side_effect=stopped("SIGTERM")), \
+                mock.patch.object(stage, "leave", side_effect=stopped("SIGINT")):
+            code, said = part1.in_process(rig.env, stage.main,
+                                          ["--roster", rig.roster(), "--update", "newest"])
+        self.assertEqual(code, 1, said)
+        self.assertEqual((rig.record2()["outcome"], rig.record2()["why"]),
+                         ("stopped", ["stopped by SIGTERM"]))
+        self.assertIn("the repos were not tidied behind this run (Stopped: SIGINT) — the next "
+                      "start takes over what it left", said)
+
+    def test_a_stop_while_the_hold_is_written_is_said_and_main_stays_closed(self):
+        rig = self.rig
+        rig.prepared()
+        stage = load_stage()
+
+        def boom(*_args):
+            raise RuntimeError("a thing nobody named")
+        with mock.patch.object(stage, "set_door", boom), \
+                mock.patch.object(stage, "write_hold", side_effect=stage.prepare.Stopped("SIGTERM")):
+            code, said = part1.in_process(rig.env, stage.main,
+                                          ["--roster", rig.merging(), "--update", "newest"])
+        self.assertEqual(code, 1, said)
+        self.assertEqual(rig.record2()["outcome"], "crashed")
+        self.assertIn("the hold was not written into the press's entry (Stopped: SIGTERM) — main "
+                      "is closed there all the same, and this run's record says why", said)
+        self.assertEqual(rig.stands()["main"], "closed")
+
+    def test_a_stop_while_the_status_is_written_after_the_record_is_said(self):
+        rig = self.rig
+        rig.prepared()
+        stage = load_stage()
+        real = stage.write_status
+
+        def stopped_at_the_end(state, process=None):
+            if process is None:
+                raise stage.prepare.Stopped("SIGTERM")
+            return real(state, process)
+        with mock.patch.object(stage, "write_status", stopped_at_the_end):
+            code, said = part1.in_process(rig.env, stage.main,
+                                          ["--roster", rig.roster(), "--update", "newest"])
+        self.assertEqual(code, 1, said)
+        self.assertEqual(rig.record2()["outcome"], "not staged")
+        self.assertIn("part 2's status was not written, and still names this run as running: "
+                      "Stopped: SIGTERM", said)
+
+    def test_a_stop_while_the_old_runs_are_deleted_is_said(self):
+        rig = self.rig
+        rig.prepared()
+        stage = load_stage()
+        with mock.patch.object(stage.prepare, "prune", side_effect=stage.prepare.Stopped("SIGTERM")):
+            code, said = part1.in_process(rig.env, stage.main,
+                                          ["--roster", rig.roster(), "--update", "newest"])
+        self.assertEqual(code, 1, said)
+        self.assertEqual(rig.record2()["outcome"], "not staged")
+        self.assertIn("the old runs were not all deleted: Stopped: SIGTERM", said)
 
     def test_what_a_gitlab_will_not_close_is_said_and_left_for_the_next_start(self):
         rig = self.rig

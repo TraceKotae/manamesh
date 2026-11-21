@@ -496,6 +496,47 @@ print("[press-pins] %%d moved, %%d held, %%d current" %% (result.get("moved", 0)
                                                        result.get("current", 0)), flush=True)
 '''
 
+# A part of the press started as its unit starts it, with one change: once the file named
+# first exists, the next finalizer of a subprocess.Popen object that runs in the run's own
+# thread sends the run SIGTERM. The handler's raise then lands inside that finalizer, where
+# Python prints it and drops it — the moment a stop was lost on 2026-11-21, in part 2's
+# suite ([[press-stop-lost-in-finalizer]]). Popen's own finalizer runs first, untouched.
+IN_A_FINALIZER = r'''
+import os, runpy, signal, subprocess, sys, threading
+trigger, program = sys.argv[1], sys.argv[2]
+sys.argv = [program] + sys.argv[3:]
+sys.path[0] = os.path.dirname(os.path.abspath(program))
+finalize, sent = subprocess.Popen.__del__, []
+
+
+def __del__(self, *args, **kwargs):
+    finalize(self, *args, **kwargs)
+    if not sent and threading.current_thread() is threading.main_thread() and os.path.exists(trigger):
+        sent.append(True)
+        os.kill(os.getpid(), signal.SIGTERM)
+
+
+subprocess.Popen.__del__ = __del__
+runpy.run_path(program, run_name="__main__")
+'''
+
+
+def in_process(env, main, args):
+    """A program's main() run in this process under the rig's environment: (its exit, all it
+    printed). For a test that changes a function of the program before it runs."""
+    old = dict(os.environ)
+    os.environ.clear()
+    os.environ.update(env)
+    said = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+            code = main(args)
+    finally:
+        os.environ.clear()
+        os.environ.update(old)
+    return code, said.getvalue()
+
+
 MARKER = "Manamesh-Press: stage-only"
 # What each of the rig's inputs is asked at, and the commit its lock holds: the stand-in's
 # answer for a tip unless a test plans another, so that by default nothing moves.
@@ -578,6 +619,11 @@ class Rig:
         self.lane = os.path.join(tmp, "fake-lane")
         with open(self.lane, "w") as f:
             f.write(FAKE_LANE % sys.executable)
+        # A run whose stop lands in a finalizer (IN_A_FINALIZER), once `self.trigger` exists.
+        self.in_a_finalizer = os.path.join(tmp, "in-a-finalizer.py")
+        with open(self.in_a_finalizer, "w") as f:
+            f.write(IN_A_FINALIZER)
+        self.trigger = os.path.join(tmp, "stop-in-a-finalizer")
         for name in ("user", "token"):
             with open(os.path.join(tmp, name), "w") as f:
                 f.write("unused-by-a-local-path\n")
@@ -686,9 +732,13 @@ class Rig:
         return subprocess.run([sys.executable, PREPARE] + args, env=self.env,
                               capture_output=True, text=True, timeout=120)
 
-    def spawn(self):
-        return subprocess.Popen([sys.executable, PREPARE, "--roster", self.roster()], env=self.env,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    def spawn(self, in_a_finalizer=False):
+        """A run in flight. `in_a_finalizer`: started so that its stop lands in a finalizer
+        once `self.trigger` exists (IN_A_FINALIZER)."""
+        how = [self.in_a_finalizer, self.trigger] if in_a_finalizer else []
+        return subprocess.Popen([sys.executable] + how + [PREPARE, "--roster", self.roster()],
+                                env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True)
 
     def entries(self):
         runs_dir = os.path.join(self.state, "runs")
@@ -2555,6 +2605,126 @@ class Suite(unittest.TestCase):
         self.assertEqual((rec["outcome"], rec["why"]), ("stopped", ["stopped by SIGTERM"]))
         self.assertEqual((rig.walk()["repos"]["st"], rig.walk()["repos"]["failed"]), ("bad", "stopped"))
         self.assertEqual(rig.calls_of(), [])
+
+    # -- a stop, wherever it lands -------------------------------------------------------
+
+    def test_a_stop_that_lands_in_a_finalizer_still_stops_the_run(self):
+        # The stop arrives while Python runs Popen's finalizer after the run's first git
+        # call, and the handler's raise is dropped there (IN_A_FINALIZER). It is said again
+        # outside it: the run ends stopped where it stands — held at its inputs by a
+        # prefetch of a minute, so nothing is built — and not a minute later, by itself.
+        rig = self.rig
+        rig.plan(sleep_prefetch={NIXPKGS: 60})
+        open(rig.trigger, "w").close()
+        began = time.monotonic()
+        proc = rig.spawn(in_a_finalizer=True)
+        self.addCleanup(proc.kill)
+        out, _ = proc.communicate(timeout=30)
+        self.assertLess(time.monotonic() - began, 20)
+        self.assertEqual(proc.returncode, 1, out)
+        rec = rig.record()
+        self.assertEqual((rec["outcome"], rec["why"]), ("stopped", ["stopped by SIGTERM"]))
+        self.assertIn("the stop (SIGTERM) landed in a finalizer, where Python drops it — it is "
+                      "said again in 0.1 s", out)
+        self.assertIn([act["id"] for act in rec["walk"] if act.get("failed") == "stopped"],
+                      (["repos"], ["moves"]))
+        self.assertEqual(rig.nix_calls(), [])
+        self.assertFalse(os.path.exists(os.path.join(rig.state, "lock-work")))
+
+    def quiet_alarm(self, mod):
+        """The program's alarm, set in this process by a test: too far off to come, harmless
+        if it did, and taken back after — with the stop the program remembers."""
+        self.addCleanup(signal.signal, signal.SIGALRM, signal.signal(signal.SIGALRM, lambda *_: None))
+        self.addCleanup(signal.setitimer, signal.ITIMER_REAL, 0)
+        for patcher in (mock.patch.object(mod, "AGAIN_S", 3600),
+                        mock.patch.dict(mod._STOP, {"by": None})):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_a_stop_python_dropped_is_said_again_and_nothing_else_is(self):
+        mod = load_program()
+        self.quiet_alarm(mod)
+        mod._STOP["by"] = "SIGTERM"
+        printed, said = [], io.StringIO()
+        with mock.patch.object(sys, "__unraisablehook__", printed.append), \
+                contextlib.redirect_stdout(said):
+            mod._dropped(mock.Mock(exc_value=ValueError("a finalizer's own fault")))
+            self.assertEqual(signal.getitimer(signal.ITIMER_REAL)[0], 0)
+            mod._dropped(mock.Mock(exc_value=mod.Stopped("SIGTERM")))
+            self.assertGreater(signal.getitimer(signal.ITIMER_REAL)[0], 0)
+        # Each is printed as Python prints it, and the stop is said once more by the run.
+        self.assertEqual(len(printed), 2)
+        self.assertEqual(said.getvalue(), "[press-prepare] the stop (SIGTERM) landed in a "
+                                          "finalizer, where Python drops it — it is said again "
+                                          "in 3600 s\n")
+
+    def test_the_alarm_raises_the_stop_it_was_set_for_and_no_other(self):
+        mod = load_program()
+        self.quiet_alarm(mod)
+        # With no stop behind it, an alarm is nothing.
+        self.assertIsNone(mod._stop(signal.SIGALRM, sys._getframe()))
+        # A stop raises at once wherever it lands, and is remembered by its signal…
+        with self.assertRaises(mod.Stopped) as caught:
+            mod._stop(signal.SIGINT, sys._getframe())
+        self.assertEqual((str(caught.exception), mod._STOP["by"]), ("SIGINT", "SIGINT"))
+        # …which is the stop an alarm says again.
+        with self.assertRaises(mod.Stopped) as caught:
+            mod._stop(signal.SIGALRM, sys._getframe())
+        self.assertEqual(str(caught.exception), "SIGINT")
+        self.assertEqual(signal.getitimer(signal.ITIMER_REAL)[0], 0)
+
+    def test_a_stop_that_comes_while_the_hook_runs_is_put_off_not_raised(self):
+        # Raised inside the hook, a stop would be dropped with the report the hook writes:
+        # the handler finds the hook in the code the signal interrupted and sets the alarm.
+        mod = load_program()
+        self.quiet_alarm(mod)
+        seen = []
+
+        def python_prints(_unraisable):
+            for signum in (signal.SIGTERM, signal.SIGALRM):
+                signal.setitimer(signal.ITIMER_REAL, 0)
+                seen.append((signum, mod._stop(signum, sys._getframe()),
+                             signal.getitimer(signal.ITIMER_REAL)[0] > 0))
+        with mock.patch.object(sys, "__unraisablehook__", python_prints):
+            mod._dropped(mock.Mock(exc_value=ValueError("a finalizer's own fault")))
+        self.assertEqual(seen, [(signal.SIGTERM, None, True), (signal.SIGALRM, None, True)])
+        self.assertEqual(mod._STOP["by"], "SIGTERM")
+
+    def test_a_stop_is_no_fault_and_a_station_does_not_take_it_for_one(self):
+        mod = load_program()
+        self.assertFalse(issubclass(mod.Stopped, Exception))
+        run_dir = os.path.join(self.tmp, "run")
+        os.makedirs(run_dir)
+        with mock.patch.object(mod, "write_status", side_effect=mod.Stopped("SIGTERM")):
+            with self.assertRaises(mod.Stopped):
+                mod.told(self.rig.state, run_dir, {"walk": []}, [])
+
+    def test_a_stop_while_the_status_is_written_after_the_record_is_said(self):
+        # It comes after the record: the run's own ending stands, and the stop is said as a
+        # fault there is.
+        rig = self.rig
+        mod = load_program()
+        real = mod.write_status
+
+        def stopped_at_the_end(state, process=None):
+            if process is None:
+                raise mod.Stopped("SIGTERM")
+            return real(state, process)
+        with mock.patch.object(mod, "write_status", stopped_at_the_end):
+            code, said = in_process(rig.env, mod.main, ["--roster", rig.roster()])
+        self.assertEqual(code, 1, said)
+        self.assertEqual(rig.record()["outcome"], "prepared")
+        self.assertIn("the status was not written, and still names this run as running: "
+                      "Stopped: SIGTERM", said)
+
+    def test_a_stop_while_the_old_runs_are_deleted_is_said(self):
+        rig = self.rig
+        mod = load_program()
+        with mock.patch.object(mod, "prune", side_effect=mod.Stopped("SIGTERM")):
+            code, said = in_process(rig.env, mod.main, ["--roster", rig.roster()])
+        self.assertEqual(code, 1, said)
+        self.assertEqual(rig.record()["outcome"], "prepared")
+        self.assertIn("the old runs were not all deleted: Stopped: SIGTERM", said)
 
     # -- the entry on the hub's feed -----------------------------------------------------
 

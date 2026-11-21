@@ -181,6 +181,10 @@ HOW A RUN ENDS — each ending is the record's `outcome`:
     stopped       it was told to stop (SIGTERM, SIGINT)                           exit 1
     died          it ended without a word: written by the NEXT start, which finds
                   the record still `running`
+A stop ends the run `stopped` wherever it lands: in a sleep, in a child's wait, or in a
+finalizer, where Python drops the exception and this program says the stop again a moment
+later (A STOP REACHES THE RUN WHEREVER IT LANDS, near the end). Part 2 hears stops the same
+way.
 A start while a part is running is refused by name, writes nothing and exits 0: the check is
 the press's one lock (feed.py), and its words are the ones the wall's menu shows before a tap.
 
@@ -366,8 +370,11 @@ class Unkept(Exception):
     """What a box would fetch could not be kept from the collector; the message says why."""
 
 
-class Stopped(Exception):
-    """SIGTERM or SIGINT arrived."""
+class Stopped(BaseException):
+    """SIGTERM or SIGINT arrived. No Exception, as Python's own KeyboardInterrupt and
+    SystemExit are none: an `except Exception` that takes a fault and goes on never takes a
+    stop with it. A place that is to catch a stop names it — a run's own ending, and the
+    writes after its record (stage.py, `hurried` and `hold_it`, too)."""
 
 
 class Undecided(Exception):
@@ -773,8 +780,6 @@ def told(state, run_dir, rec, moved):
     try:
         write_status(state, process_of(os.getpid()))
         _SAID["status"] = None
-    except Stopped:
-        raise
     except Exception as e:  # noqa: BLE001 — the wall's picture is not what a run stands on
         words = clip("%s: %s" % (type(e).__name__, e))
         if _SAID["status"] != words:
@@ -796,12 +801,11 @@ def tell_feed(state, mine, station=False, part=1):
     entry through here too (stage.py). An entry that could not be written is said and fails no
     run: the row's reporter writes it again after every ending, and reds the row when it cannot.
     `station` is a write at one of the run's stations, where a failure already said is not
-    said again. A stop that arrives while it is written is still a stop."""
+    said again. A stop that arrives while it is written is still a stop: Stopped is no
+    Exception."""
     try:
         feed.write(state, mine, part=part)
         _SAID["feed"] = None
-    except Stopped:
-        raise
     except Exception as e:  # noqa: BLE001 — the wall's picture is not what a run stands on
         words = clip("%s: %s" % (type(e).__name__, e))
         if not (station and _SAID["feed"] == words):
@@ -2434,10 +2438,11 @@ def run(roster, state, lock_fd):
     say("run %s: %s%s" % (run_id, rec["outcome"],
                           " — " + "; ".join(rec["why"]) if rec["why"] else ""))
     # Before the old runs go: none of the three the status names is among them — the run that
-    # just ended and the newest prepared one stay whatever their age.
+    # just ended and the newest prepared one stay whatever their age. A stop that comes while
+    # these are written comes after the record: it is said here like any fault.
     try:
         write_status(state)
-    except Exception as e:  # noqa: BLE001 — the run's record stands; the unit says the rest
+    except (Exception, Stopped) as e:  # noqa: BLE001 — the run's record stands; the unit says the rest
         traceback.print_exc()
         say("the status was not written, and still names this run as running: %s"
             % clip("%s: %s" % (type(e).__name__, e)))
@@ -2445,7 +2450,7 @@ def run(roster, state, lock_fd):
     if code == 0:
         try:
             prune(state, roster["keep_days"], run_id, started)
-        except Exception as e:  # noqa: BLE001 — the run's record stands; the unit says the rest
+        except (Exception, Stopped) as e:  # noqa: BLE001 — the run's record stands; the unit says the rest
             traceback.print_exc()
             say("the old runs were not all deleted: %s" % clip("%s: %s" % (type(e).__name__, e)))
             return 1
@@ -2478,11 +2483,56 @@ def main(argv):
         tell_feed(state, "ended")
 
 
-def _stop(signum, _frame):
-    raise Stopped(signal.Signals(signum).name)
+# ---------------------------------------------------------------- a stop
+
+# A STOP REACHES THE RUN WHEREVER IT LANDS. The handler raises Stopped in whatever the run is
+# doing, which cuts a sleep or a child's wait short at once. But Python drops an exception
+# raised while it runs a finalizer — Popen's `__del__`, after every git and nix call, is
+# where one was lost on 2026-11-21 ([[press-stop-lost-in-finalizer]]) — and reports it to
+# `sys.unraisablehook` instead. There the stop is said again AGAIN_S later, by SIGALRM,
+# outside the finalizer. Nothing else in the press sets that alarm. Both parts hear stops
+# this way (`listen_for_stops`).
+AGAIN_S = 0.1
+# The stop as the run was told it: the signal's name, which a stop said again carries too.
+_STOP = {"by": None}
+
+
+def _stop(signum, frame):
+    """SIGTERM or SIGINT: the run is told to stop. SIGALRM: a stop that was dropped is said
+    again — with none to say, an alarm is nothing. Inside the hook (`frame` is the code the
+    signal interrupted) a raise would be dropped once more, with the very report the hook
+    writes: there the stop is put off by another AGAIN_S, whatever the signal."""
+    if signum != signal.SIGALRM:
+        _STOP["by"] = signal.Signals(signum).name
+    elif _STOP["by"] is None:
+        return
+    while frame is not None:
+        if frame.f_code is _dropped.__code__:
+            signal.setitimer(signal.ITIMER_REAL, AGAIN_S)
+            return
+        frame = frame.f_back
+    raise Stopped(_STOP["by"])
+
+
+def _dropped(unraisable):
+    """Python's report of an exception it could not raise (`sys.unraisablehook`): printed as
+    Python prints it. A stop among them is said again — the alarm set first, so that nothing
+    this hook prints after it can lose it."""
+    if isinstance(unraisable.exc_value, Stopped):
+        signal.setitimer(signal.ITIMER_REAL, AGAIN_S)
+        say("the stop (%s) landed in a finalizer, where Python drops it — it is said again in "
+            "%s s" % (_STOP["by"], AGAIN_S))
+    sys.__unraisablehook__(unraisable)
+
+
+def listen_for_stops():
+    """SIGTERM and SIGINT end a run of either part as `stopped`, wherever they land: the
+    handler, the alarm that says a dropped stop again, and Python's hook that sets it."""
+    for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGALRM):
+        signal.signal(signum, _stop)
+    sys.unraisablehook = _dropped
 
 
 if __name__ == "__main__":
-    signal.signal(signal.SIGTERM, _stop)
-    signal.signal(signal.SIGINT, _stop)
+    listen_for_stops()
     sys.exit(main(sys.argv[1:]))

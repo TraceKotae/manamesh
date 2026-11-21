@@ -590,7 +590,7 @@ How a run ends is the record's `outcome`:
 | `not staged` | the ending of a run that ended by itself with the repos as they were — or, on a roster that stops there, with the update merged whole and `main` closed. `taken`, `gated` and `merged` say how far it came. `why` names what stood in the way. Of the take: a repo that was not read, a clash, a commit that could not be made again, a box that will not build, a build the run's six hours ended, or msa2's build lock not had. Of the gates: a push or a merge request that was refused, a red gate, a merge request another hand closed, a wait that ran out, a `main` that moved in every round. Of the merge, before its first: a project that does not merge fast-forward, a `main` that does not stand open as declared, a merge request its GitLab would not merge, a token that may not merge, a first merge it refused, a GitLab that stayed silent. When the run made everything its roster let it make, `why` says where it stops — and names what it could not close behind it | ends clean |
 | `held` | it stopped after its first merge with something in the way: at the merge («The merge, and how `main` is closed»), or at a box that did not stage («Every box's stage»). A hold is in the press's entry, `main` stays closed, and a hand lifts it | fails |
 | `crashed` | the program met something it has no name for. It closes what it opened, as far as it gets. `taken`, `gated` and `merged` say how far it had come. With `main` closed in the entry for its merge, it leaves a hold | fails |
-| `stopped` | it was told to stop, or the unit's eleven hours ran out. It closes what it opened, as far as it gets in its two minutes. `taken`, `gated` and `merged` say how far it had come. With `main` closed in the entry for its merge, it leaves a hold | fails |
+| `stopped` | it was told to stop, or the unit's eleven hours ran out — wherever the stop lands, as for part 1 (*Where a run is kept, and how to read it*, below). It closes what it opened, as far as it gets in its two minutes. `taken`, `gated` and `merged` say how far it had come. With `main` closed in the entry for its merge, it leaves a hold | fails |
 | `died` | it ended without a word. The **next** start of part 2 writes this | — |
 
 **Part 2 has no Gatus row** (Daniel, 2026-08-18, which ADR-0102 left as it is for parts 2
@@ -730,6 +730,15 @@ How a run ends is the record's `outcome`:
 | `stopped` | it was told to stop — `systemctl stop`, or the unit's six hours ran out | fails |
 | `died` | it ended without a word: killed, or msa2 went down under it. The **next** start writes this, when it finds the record still `running` | — |
 | `running` | it is running now — or it died and no run has started since | — |
+
+A stop ends a run `stopped` wherever it lands. The stop's handler raises in whatever the
+run is doing, which cuts a sleep or a child's wait short. Python drops an exception raised
+while it runs a finalizer — Popen's, after every git and nix call, lost one on 2026-11-21
+([[press-stop-lost-in-finalizer]]) — and the program then says the stop again a tenth of a
+second later, outside it; the journal says `the stop (SIGTERM) landed in a finalizer, where
+Python drops it — it is said again in 0.1 s`. And a stop is no `Exception`, so nothing that
+handles a fault and goes on takes it for one. Part 2 hears stops the same way
+([`prepare.py`](prepare.py), *A STOP REACHES THE RUN WHEREVER IT LANDS*).
 
 A start while a part is running is refused by name, writes nothing and ends clean. Its
 words are the ones the entry on the hub's feed shows beforehand: `part 1 is running`.
@@ -1578,11 +1587,6 @@ is handed the same roster and reads none.
 - **A fetch at an origin whose derivation says so in a way this program does not read.**
   It tells a fetch by `outputHash`, as a binding or inside structured attributes. A fetch
   it does not recognise is counted as a build, and msa2 does not fetch it.
-- **A stop that lands in a finalizer.** Both parts end a run on a stop by raising from the
-  signal's handler, and Python drops an exception raised while it runs a finalizer: such a
-  run goes on, and systemd kills it when its wait runs out — `died`, where it was to end
-  `stopped`, with nothing closed. Seen once, in part 2's suite under load, on 2026-11-21
-  ([[press-stop-lost-in-finalizer]]).
 - **A build that is slow.** Nothing watches the build but six hours — part 1's unit, and
   for part 2 the run's own bound for its builds. The
   estate's download watchdog, [`manamesh-follow`](../../../modules/follow/follow.py), calls
@@ -1743,6 +1747,18 @@ names an archive's path, since a build has no nixpkgs to evaluate: the text nixp
 asked with is evaluated once where msa2's system is, over a pin that is no image
 ([`../press.nix`](../press.nix), `imagePathsSample`), so a nixpkgs whose `pullImage` no
 longer takes it fails the gate and not a morning's walk.
+
+A stop that lands in a finalizer is fired in both parts' suites. A run is started through a
+small wrapper (`IN_A_FINALIZER` in `test_prepare.py`) whose Popen finalizer sends it SIGTERM
+once the test says so, so the handler's raise is dropped as it was on 2026-11-21. In part 1
+the stop arrives in the finalizer of its first git call, and the run is held at its inputs,
+so nothing can be built before the stop is said again. In part 2 it arrives at the gates,
+the moment of 2026-11-21. Each run ends `stopped`, and part 2 closes what it opened. On the code before the change, part 1 went on past the test's thirty seconds,
+and part 2 ended by itself, `no verdict 20 s after the first push`, exit 0. The hook, its
+alarm and a stop that comes while the hook runs are fired in part 1's suite. So is each place
+that is still to catch a stop after a run's record, and each that is not to take one for a
+fault. Part 2's suite fires the same places in part 2, its tidying under a second stop and
+its hold among them.
 
 What a hand holds back is fired in both. Part 1's suite holds an update whose inputs and
 pins would all move: nobody is asked, the commits are the ones a `main` with nothing new

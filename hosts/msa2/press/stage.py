@@ -342,7 +342,6 @@ dead runs and the prune. What those say is said under this program's name.
 import json
 import os
 import shlex
-import signal
 import subprocess
 import sys
 import threading
@@ -708,8 +707,6 @@ def told(state, run_dir, rec, acts):
     try:
         write_status(state, prepare.process_of(os.getpid()))
         _SAID["status"] = None
-    except prepare.Stopped:
-        raise
     except Exception as e:  # noqa: BLE001 — the wall's picture is not what a run stands on
         words = clip("%s: %s" % (type(e).__name__, e))
         if _SAID["status"] != words:
@@ -2196,7 +2193,7 @@ def run(roster, state, lock_fd, asked, prepared):
             write_hold(roster, state, rec, why, held_at())
             say("the press is held at %s — %s; lifted by hand on msa2: %s"
                 % (held_at(), clip("; ".join(why), 300), roster["merge"]["lift"]))
-        except Exception as e:  # noqa: BLE001 — the run's record stands, and says the same
+        except (Exception, prepare.Stopped) as e:  # noqa: BLE001 — the run's record stands, and says the same
             say("the hold was not written into the press's entry (%s) — main is closed there "
                 "all the same, and this run's record says why"
                 % clip("%s: %s" % (type(e).__name__, e), 200))
@@ -2210,7 +2207,7 @@ def run(roster, state, lock_fd, asked, prepared):
         """Tidy the repos behind a run that was stopped or crashed, in the seconds it has."""
         try:
             leave(roster, rec, LEAVE_TIMEOUT_S)
-        except Exception as e:  # noqa: BLE001 — a second stop, or the fault that ended the run
+        except (Exception, prepare.Stopped) as e:  # noqa: BLE001 — a second stop, or the fault that ended the run
             say("the repos were not tidied behind this run (%s) — the next start takes over "
                 "what it left" % clip("%s: %s" % (type(e).__name__, e), 200))
 
@@ -2362,9 +2359,11 @@ def run(roster, state, lock_fd, asked, prepared):
         else "taken and gated" if rec["gated"] else "taken, not gated" if rec["taken"]
         else "not taken",
         "; ".join(rec["why"]) or "part 3, or a reboot of every box by hand, takes it live"))
+    # A stop that comes while these are written comes after the record: it is said here like
+    # any fault (prepare.py's rule).
     try:
         write_status(state)
-    except Exception as e:  # noqa: BLE001 — the run's record stands; the unit says the rest
+    except (Exception, prepare.Stopped) as e:  # noqa: BLE001 — the run's record stands; the unit says the rest
         traceback.print_exc()
         say("part 2's status was not written, and still names this run as running: %s"
             % clip("%s: %s" % (type(e).__name__, e)))
@@ -2375,7 +2374,7 @@ def run(roster, state, lock_fd, asked, prepared):
         try:
             prepare.prune(state, roster["keep_days"], run_id, started,
                           runs=os.path.basename(runs_dir), refs=REFS, product=feed.PRODUCT[PART])
-        except Exception as e:  # noqa: BLE001 — the run's record stands; the unit says the rest
+        except (Exception, prepare.Stopped) as e:  # noqa: BLE001 — the run's record stands; the unit says the rest
             traceback.print_exc()
             say("the old runs were not all deleted: %s" % clip("%s: %s" % (type(e).__name__, e)))
             return 1
@@ -2422,6 +2421,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    signal.signal(signal.SIGTERM, prepare._stop)
-    signal.signal(signal.SIGINT, prepare._stop)
+    # The stop's handler, its alarm and Python's hook are part 1's (prepare.py, A STOP
+    # REACHES THE RUN WHEREVER IT LANDS): one way for both parts to hear a stop.
+    prepare.listen_for_stops()
     sys.exit(main(sys.argv[1:]))
