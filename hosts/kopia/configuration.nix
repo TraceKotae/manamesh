@@ -1,4 +1,4 @@
-{ config, ... }:
+{ config, estate-lib, ... }:
 # kopia — weak CPU, ECC RAM, 2×8TB. Backup target: hosts the Kopia repo and runs
 # the host-NetBird agent only — no service pods (ADR-0011/0016).
 {
@@ -6,7 +6,7 @@
     ../../modules/storage-zfs.nix # ZFS module + hostId (ADR-0014)
     ./tank.nix                    # the 2×8TB `tank` mirror + tank/kopia (disko)
     ./kopia.nix                   # Kopia repository server on tank/kopia (ADR-0011)
-    ../../modules/reboot-trigger.nix # press reboot/status lane, wave 5.7 ([[update-one-press]] MR 2)
+    "${estate-lib}/reboot-lane.nix" # the press's status/reboot lane, the one copy every box carries (ADR-0101)
     ./hubstats.nix                # tank usage on wt0:8731 for msa2's hoststats (hub storage card)
     ./health-publisher.nix        # failed-units + tank + root -> hosts_kopia (ADR-0033 Increment 3)
     ../../modules/nixcache-consumer.nix # this box's Nix asks msa2's cache first, on cache.nixos.org's key alone (ADR-0102)
@@ -72,10 +72,17 @@
   # Storage health gate (ADR-0014): tank + the kopia repo dataset must import/mount.
   manamesh.deployPull.extraHealthChecks = "zpool list -H tank >/dev/null; mountpoint -q /tank/kopia";
 
-  # The press's reboot lane (wave 5.7, [[update-one-press]] MR 2): msa2's update job may
-  # ask `status` / `reboot` through a forced command, nothing else. The mesh grant is
-  # netbird/policies.tf `srv_acc_kopia_ssh_tcp` (msa2 -> kopia:22, new in the same MR).
-  manamesh.rebootTrigger.enable = true;
-  manamesh.rebootTrigger.authorizedKey =
-    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGJY7U5Vs2siJxk9xqon7EAV4BRpN/rs5jyrkrNnif0T msa2-reboot-trigger";
+  # The press's lane (ADR-0101, ADR-0102): msa2's press may ask `status` or send `reboot`
+  # through a forced command, nothing else — estate-lib's reboot-lane.nix, the copy nixci,
+  # wallbee and forgebee carry, so all five answer msa2 in one format: a state file that is
+  # there and cannot be read says `unread`, never empty ([[press-reads-every-box]]). The mesh
+  # grant is netbird/policies.tf `srv_acc_kopia_ssh_tcp` (msa2 -> kopia:22).
+  manamesh.rebootTrigger = {
+    enable = true;
+    authorizedKey =
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGJY7U5Vs2siJxk9xqon7EAV4BRpN/rs5jyrkrNnif0T msa2-reboot-trigger";
+    # Where the deploy loop writes what the lane reads: staged, staged_top, applied, quarantined.
+    stateDir = "${config.manamesh.deployPull.workDir}/state";
+    pool = "tank";
+  };
 }

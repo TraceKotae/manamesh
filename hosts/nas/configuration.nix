@@ -1,4 +1,4 @@
-{ config, ... }:
+{ config, estate-lib, ... }:
 # nas — weak-but-1G-capable CPU, 2×8TB Ironwolf. Storage box: serves NFS over the
 # overlay and runs the host-NetBird agent only — no service pods (ADR-0014/0016).
 {
@@ -7,7 +7,7 @@
     ./tank.nix                    # the 2×8TB `tank` mirror (disko) → mounts /tank
     ./nfs.nix                     # NFSv4.2 export of /tank to msa2 (ADR-0014)
     ./backups.nix                 # nas-resident Kopia snapshot units + msa2 forced-command trigger (ADR-0011)
-    ../../modules/reboot-trigger.nix # press reboot/status lane, wave 5.6 ([[update-one-press]] MR 2)
+    "${estate-lib}/reboot-lane.nix" # the press's status/reboot lane, the one copy every box carries (ADR-0101)
     ./health-publisher.nix        # push host health (ZFS) to Gatus on the Pi (ADR-0033 Phase 9, Increment 3)
     ./hubstats.nix                # tank pool truth → /tank/.hubstats/nas.json (hub storage card)
     ./pi-watchdog.nix             # reverse dead-man: ntfy-alert if the Pi's Gatus goes dark (ADR-0033 follow-up)
@@ -60,12 +60,19 @@
   # roll back rather than leave the NFS server brain-dead.
   manamesh.deployPull.extraHealthChecks = "zpool list -H tank >/dev/null; mountpoint -q /tank";
 
-  # The press's reboot lane (wave 5.6, [[update-one-press]] MR 2): msa2's update job may
-  # ask `status` / `reboot` through a forced command, nothing else. Rides the existing
-  # msa2 -> nas:22 grant (netbird/policies.tf `srv_acc_nas_ssh_tcp`).
-  manamesh.rebootTrigger.enable = true;
-  manamesh.rebootTrigger.authorizedKey =
-    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGJY7U5Vs2siJxk9xqon7EAV4BRpN/rs5jyrkrNnif0T msa2-reboot-trigger";
+  # The press's lane (ADR-0101, ADR-0102): msa2's press may ask `status` or send `reboot`
+  # through a forced command, nothing else — estate-lib's reboot-lane.nix, the copy nixci,
+  # wallbee and forgebee carry, so all five answer msa2 in one format: a state file that is
+  # there and cannot be read says `unread`, never empty ([[press-reads-every-box]]). It rides
+  # the msa2 -> nas:22 grant (netbird/policies.tf `srv_acc_nas_ssh_tcp`).
+  manamesh.rebootTrigger = {
+    enable = true;
+    authorizedKey =
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGJY7U5Vs2siJxk9xqon7EAV4BRpN/rs5jyrkrNnif0T msa2-reboot-trigger";
+    # Where the deploy loop writes what the lane reads: staged, staged_top, applied, quarantined.
+    stateDir = "${config.manamesh.deployPull.workDir}/state";
+    pool = "tank";
+  };
 
   # Push the deploy loop's verdict (converged / staged / QUARANTINED) to Gatus `deploy_nas` —
   # quarantine visibility + the landing signal for update verification (ADR-0033 push pattern).

@@ -24,8 +24,9 @@
 #     (secrets/hosts/msa2-forge-update.yaml, `forge_update_token`) and on manamesh/nixci
 #     (secrets/hosts/msa2-gitlab-update.yaml, `gitlab_nixci_update_token`; forgepi's key sits
 #     beside it, a revoked value, until that file is next edited under a YubiKey) — and the
-#     reboot lane's ssh key (secrets/hosts/msa2-reboot.yaml; its public halves are on nas and
-#     kopia, modules/reboot-trigger.nix). No unit reads them today.
+#     reboot lane's ssh key (secrets/hosts/msa2-reboot.yaml; its public half is on each of the
+#     five boxes msa2 asks — nas, kopia, nixci, wallbee, forgebee — which all carry estate-lib's
+#     reboot-lane.nix). No unit reads them today.
 #   * The reboot lane's two pinned host keys, kopia's and nixci's, which belong with that key.
 #   * The stage marker's one text, held equal between deploy-pull, which the triangle reads,
 #     and estate-lib, which nixci's self-update reads: part 2 writes it next.
