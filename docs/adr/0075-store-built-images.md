@@ -570,13 +570,40 @@ recipe, `app/craig/image.nix`, pinned by digest. Two passages above end with it.
   image's other pins — the BPMN viewer and Font Awesome, Quartz itself being held by hand (the
   amendment above) — keep the home. The new recipe declares no tracked tag: upstream tags its
   images by branch name and names no version anywhere the walker reads, and how the image moves
-  is Daniel's open question (*"lets keep it open. tbd."* — [[craig-image-updates]]).
+  is Daniel's open question (*"lets keep it open. tbd."* — [[craig-image-updates]]) — decided the
+  same day: by hand (the amendment below).
 - **The load-bearing Postgres split ends.** v3 began on an empty database (Daniel: *"if simply
   starting anew is easier we can do it"*) on `modules/postgres-alpine-image.nix`, and Redis on
   `modules/redis-alpine-image.nix` (*"yes switch database."*); the two glibc recipes that served
   craig alone are deleted. The rule they embodied stands for any live cluster — a move between
   libcs is a dump/restore — and its runbook moved from craig's retired update page to
   [`docs/runbook-postgres-major.md`](../runbook-postgres-major.md).
+
+## Amendment (2026-11-21): Craig's image is moved by hand
+
+The amendment above left open how `app/craig/image.nix` moves. Its makers tag images by branch name
+only — `master`, and one tag per feature branch — push no `:latest`, and name no version in the
+image's labels or environment; the source commit appears only in the build's attestation. The walker
+wants a tracked tag and a version it can read, so the press could follow `master` only by digest — and
+`master` changed its own settings twice in November 2026 (`DOWNLOAD_URL` folded two variables on 11-01,
+`TOKEN_ENCRYPTION_KEYS` required on 11-16), which an image that pulls fine carries into a pod that does
+not start. Three of upstream's internals are leaned on, each held to the pinned build by a stand-in
+alone: kitchen's job API, the bot's control API and how kitchen names a track.
+
+**The decision** (Daniel, 2026-11-21: *"D5 a)"* — the agent's option to move it by hand, on the
+update guide's list, as Quartz was pinned that day). Craig's image stays on its digest until it is
+moved by hand, by decision, and `update-guide.md`'s list of what is moved by hand names it. The recipe
+keeps its form, a `pullImage` with no tracked tag, which the press never walks (the Higgs engine's
+form, ADR-0085 §3). A move is the recipe's TO BUMP BY HAND block: upstream's changes read between the
+pinned commit and the new build's (its attestation's `CRAIG_VERSION`), a changed contract changing its
+stand-in in the same change, then the prefetch.
+
+**What it costs.** Nothing tells anyone when upstream has moved past the pin — a fix to the bot's
+Discord voice code, or a Node security release in the image — until someone looks.
+[[press-hand-moved-upstream]], filed that day for the sources moved by hand, names Craig's image too:
+for it, the receipt line would read `master`'s newest digest and its attestation's `CRAIG_VERSION`
+against the pin. A bot that Discord breaks in the meantime is seen: its health check turns
+`hosts_msa2` red ([[craig-bot-row]]).
 
 ## Consequences
 

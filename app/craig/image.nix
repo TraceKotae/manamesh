@@ -15,9 +15,9 @@
 # per feature branch — `:latest` has never been pushed, there are no git tags or releases,
 # the image carries no labels, and its environment names Node's version and nothing of
 # Craig's. The source commit appears only in the build's attestation. So this recipe declares
-# NO tracked tag (the opt-out, the tts engine's form): whether the press follows `master` by
-# digest or the image moves by hand is open (Daniel, 2026-11-21: "lets keep it open. tbd." —
-# [[craig-image-updates]]), and until it is decided nothing moves it.
+# NO tracked tag (the tts engine's form) and is MOVED BY HAND, by decision (Daniel, 2026-11-21:
+# "D5 a)" — ADR-0075's amendment of that day; update-guide.md's list of what is moved by hand;
+# [[craig-image-updates]]). Nothing watches upstream for it yet ([[press-hand-moved-upstream]]).
 #
 # THE PIN, measured 2026-11-21: `master` at the digest below — the index (amd64 plus a
 # provenance attestation), built 2026-11-16T01:58Z by upstream's CI from a5a6de69

@@ -75,8 +75,9 @@ but :443 answers on craig's mesh address.
 `image.nix` pins upstream's image by digest and declares no tracked tag: upstream tags images by
 branch name only (`master`, and one tag per feature branch), pushes no `:latest`, and names no
 version anywhere — the build carries no labels, and the source commit appears only in its build
-attestation. Whether the press follows the image by digest or it moves by hand is open (Daniel,
-2026-11-21: *"lets keep it open. tbd."* — [[craig-image-updates]]); until then nothing moves it.
+attestation. So it is **moved by hand**, by decision (Daniel, 2026-11-21: *"D5 a)"*; ADR-0075's
+amendment of that day; [[craig-image-updates]]), and `update-guide.md`'s list of what is moved by
+hand names it; nothing watches upstream for it yet ([[press-hand-moved-upstream]]).
 A move is the recipe's TO BUMP BY HAND block, read against what upstream changed between the
 two builds — `master` changed its own settings twice in November 2026, and an image that pulls
 fine can carry such a change into a pod that does not start. A moved pin is also a new image to

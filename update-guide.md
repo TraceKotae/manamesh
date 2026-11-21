@@ -104,6 +104,12 @@ and its run, which no longer exists.
   (Daniel, 2026-11-21: *"lets pin quartz -> in its own session and making sure it gets added to
   the list in update-guide.md"*; ADR-0075's amendment of that day; [[quartz-pinned]]). How a move
   is made and read back is [`app/quartz/README.md`](app/quartz/README.md), «Versions».
+- **Craig's image**, upstream's `ghcr.io/craigchat/craig` (`app/craig/image.nix`), pinned by
+  digest since Craig v3 (2026-11-21): its makers tag images by branch name only and name no
+  version anywhere, and `master` changed its own settings twice in November 2026, so a move is
+  read against what upstream changed first (Daniel, 2026-11-21: *"D5 a)"*; ADR-0075's amendment
+  of that day; [[craig-image-updates]]). How a move is made: the recipe's TO BUMP BY HAND block
+  and [`app/craig/README.md`](app/craig/README.md), «How the image moves».
 - **The published sites' libraries and fonts** — KaTeX, Mermaid, d3, pixi.js and three web
   fonts, npm files the Quartz v5 image serves from the sites instead of a CDN
   ([`app/quartz/site-libs.nix`](app/quartz/site-libs.nix)); the press has no route for an npm
@@ -220,7 +226,8 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   touched — minecraft, the Higgs engine image and the imagegen engine image, each by decision
   (`app/minecraft/README.md`; ADR-0085 §3 — the tts entry below; ADR-0088 §3 — the imagegen
   entry below), and, held until its 2.0
-  migration since 2026-09-13, the Kestra engine ([[kestra-2-migration]] — the kestra entry below).
+  migration since 2026-09-13, the Kestra engine ([[kestra-2-migration]] — the kestra entry below),
+  and since 2026-11-21 Craig's image (ADR-0075's amendment of that day — the craig entry below).
 - **The walk**: ask the registry which digest the tracked tag points to now (a manifest HEAD
   on the plain OCI API — the index digest, which is what the recipes hold); same digest →
   current; a new one IS the version move: read the version from the config blob, prefetch by
@@ -632,8 +639,7 @@ wait, no alignment hold.
 ## Still manual until their own migrations land
 
 - **No vendor recipe** — since 2026-09-03 every recipe but the hand-moved ones (the list at
-  the top) and craig's (pinned by digest, how it moves open: [[craig-image-updates]])
-  declares a tracked tag and moves by press (§Vendor recipes above: the floating-tag class and the sidecar with
+  the top; craig's among them since 2026-11-21) declares a tracked tag and moves by press (§Vendor recipes above: the floating-tag class and the sidecar with
   part 1, the exact-tag class with part 2). Since 2026-09-02 no compose file carries a
   hand-typed pin — the migration half is complete (count it: the goal's Briefing block) — so
   "unmigrated" is no longer a set. The two lanes (ADR-0080): services with a nix path are
@@ -723,7 +729,7 @@ renovate pins in `ci/forge-gate.yml`) — recovered from the retirement commit
 pairing, (since 2026-09-03) the walker over every recipe that declares `trackedTag`, and
 (since 2026-09-04) the image-line walk over every `# tracked:` line in the CI, runner and
 Kestra homes (§Vendor recipes above). A recipe with no tracked tag is a readable version nothing moves:
-today that is minecraft, the Higgs engine image and the imagegen engine image (each by decision), and the Kestra engine held until [[kestra-2-migration]]. Discovery in the gitlab sense is needed only
+today that is minecraft, the Higgs engine image, the imagegen engine image and Craig's image (each by decision), and the Kestra engine held until [[kestra-2-migration]]. Discovery in the gitlab sense is needed only
 where a path rule exists — gitlab's picker, and nextcloud majors as the walker's
 `majors = "hop"` rider ([[nextcloud-major-picker]], live 2026-09-03); for everything else
 re-resolving the tracked tag IS the version move. **Walk this list by how badly a thing rots, not by how easy its body is to
@@ -967,13 +973,14 @@ What does **not** move is everything the code is built *on*.
       container ([[service-shape-migrate-exit]]) — wireguard-tools, iproute2 and nftables are
       nixpkgs' at the flake pin and move with `nix flake update`. *Check:* `ls app/exit/Dockerfile`
       → nothing.
-- [ ] **craig** — **upstream's own image since Craig v3** ([[craig-v3-hop]]):
-      `app/craig/image.nix` pins `ghcr.io/craigchat/craig` by digest and declares no tracked
-      tag. Upstream tags its images by branch name only and names no version anywhere the
-      walker reads, so whether the press follows the image by digest or it moves by hand is
-      open — Daniel, 2026-11-21: *"lets keep it open. tbd."* ([[craig-image-updates]]). Until
-      that is decided nothing moves it: a move is the recipe's TO BUMP BY HAND block, read
-      with the settings upstream changed since the pin. *Check:*
+- [x] **craig** — **moves by hand, on purpose** (Daniel, 2026-11-21: *"D5 a)"*; ADR-0075's
+      amendment of that day; [[craig-image-updates]]): upstream's own image since Craig v3
+      ([[craig-v3-hop]]), `app/craig/image.nix` pinning `ghcr.io/craigchat/craig` by digest with
+      no tracked tag. Upstream tags its images by branch name only and names no version
+      anywhere the walker reads, and its `master` changed its own settings twice in November
+      2026, which an image that pulls fine carries into a pod that does not start. A move is
+      the recipe's TO BUMP BY HAND block, read with what upstream changed since the pin; nothing
+      tells anyone when upstream has moved past it yet ([[press-hand-moved-upstream]]). *Check:*
       `grep -c trackedTag app/craig/image.nix` → 0. History: SETTLED 2026-09-04 by the
       source-pin walk ([[craig-upstream-on-press]], session 33) — v2's store-built image, its
       upstream tree on `branch:v2` and its fdkaac helper on `tags:v*.*.*`; both contracts
