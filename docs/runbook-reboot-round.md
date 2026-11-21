@@ -258,10 +258,19 @@ from msa2, with the one key that can say two words there:
     ssh -i /run/secrets/reboot_trigger_key reboottrigger@<address> reboot
     ssh -i /run/secrets/reboot_trigger_key reboottrigger@<address> status
 
-The addresses are in each box's README. The word is a plain `systemctl reboot`; forgebee's
-own unit, which stops the forge first, comes with the press's part 3
-([[forgebee-in-the-press]]). **wallbee first** (Daniel, 2026-11-20): Gatus runs there, and
-is back to watch the forge go.
+The addresses are in each box's README, and the press's own are in msa2's roster
+(`manamesh-press boxes` asks them). The word is a plain `systemctl reboot`; forgebee's own
+unit, which stops the forge first, comes with the press's part 3 ([[forgebee-in-the-press]]).
+**After msa2 and its GitLab are back, nixci, then wallbee, then forgebee** (Daniel, 2026-11-20
+and 2026-11-21): nixci and forgebee take their updates from msa2's GitLab, Gatus runs on
+wallbee and is back to watch the forge go. Before nixci's word, as before forgebee's, no job
+runs there — nixci is the forge's runner.
+
+**Walked whole once, on 2026-11-21**, after the press's part 2 had staged all six boxes
+([[pi-consolidation]] #16): msa2's services stopped, then kopia, nas and msa2 by their safe
+stop, then nixci, wallbee and forgebee through the lane — 18 minutes from the first step to the
+forge serving, each box dark 33 to 68 s, and `manamesh-press lift` after it. The press's
+README, «Proven on msa2 (2026-11-21): part 2's first real run», has each box's numbers.
 
 - **Read the answer, not the wait.** The box has booted its stage when `boot_id` is
   another and `booted` is the `staged_top` it named before the word. Back on any other

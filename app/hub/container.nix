@@ -372,7 +372,9 @@ in
           # the update its row showed — and nothing else is taken: the close route's
           # belt-and-braces pair. The daemon holds the same list and is the authority (only
           # part 2 takes a run there). The rendered update-token.part injects the bearer
-          # server-side, agenda's twin. ⚠ The regex MUST stay quoted, as above.
+          # server-side, agenda's twin. ⚠ The regex MUST stay quoted, as above, and
+          # checks.hub-invariants (flake.nix, `pressName`) holds this name and the upstream
+          # below word for word: the three change together, or the gate is red.
           # Until 2026-11-15 this was `= /api/update/press`, the old press's one button.
           locations."~ \"^/api/press/(?<press_part>[1-3])/start(?<press_update>/[0-9]{8}T[0-9]{6}Z)?$\"" = {
             proxyPass = "http://${updateControl}/v1/parts/$press_part/start$press_update";

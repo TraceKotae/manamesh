@@ -35,7 +35,7 @@ rules that decide what an update moves, until part 1 takes them into a file of t
 | Part | What it does | State |
 |---|---|---|
 | 1 · Download and build | msa2 reads the four repos, decides what moves, builds each box's system and keeps the run as a prepared update | decides every flake input once and every pin by the old press's rules, and writes both into each repo as one commit per repo on msa2 («What moves: the locks» and «What moves: the pins», below; [[press-one-revision-per-input]], [[press-download-and-build]]), builds every box's system from those commits and reads each box's own view ([[press-builds-every-box]], [[press-box-view]]), by itself on its schedule, by hand and from the first row of the wall's menu, with a Gatus row of its own and the press's entry on the hub's feed ([[press-on-its-timer]]), which carries the run's walk, station by station («The walk», below), drawn by the wall's band and chip ([[press-on-the-wall]]). A hand can hold the whole update, or GitLab, by a line of the roster with its reason («What a hand holds back», below; [[press-holds-by-hand]]). |
-| 2 · Stage | the prepared update is merged and every box stages it | all four stations are built. The part was built along its walk, a session a station (ADR-0102's amendments of 2026-11-17), and a run is a hand's: `take` takes a prepared update, makes it again on today's `main` and builds it ([[press-takes-prepared]]); `gates` pushes each repo's commit, opens a merge request in each of the four repos and waits for their gates ([[press-opens-and-gates]]); `merge` makes each commit its repo's `main`, unsquashed, and closes `main` — in the press's entry and on both GitLabs — until a hand lifts it ([[press-merges-and-closes]]); and the last asks every box, through the press's lane, whether it staged the system msa2 built, and holds the press at one that does not ([[press-reads-every-box]]). **A run on msa2 stops after `gates`**, but in the part's real runs: the roster says how far a run walks («How far a run walks», below). The wall's second row starts the part on the update it shows, and only where the roster lets a run walk the part whole, `stage` («From the wall»); between the part's real runs, until part 3 is built, msa2's says `gates` and the row says so. Still to come: the part's first real run ([[press-stage]]). |
+| 2 · Stage | the prepared update is merged and every box stages it | all four stations are built. The part was built along its walk, a session a station (ADR-0102's amendments of 2026-11-17), and a run is a hand's: `take` takes a prepared update, makes it again on today's `main` and builds it ([[press-takes-prepared]]); `gates` pushes each repo's commit, opens a merge request in each of the four repos and waits for their gates ([[press-opens-and-gates]]); `merge` makes each commit its repo's `main`, unsquashed, and closes `main` — in the press's entry and on both GitLabs — until a hand lifts it ([[press-merges-and-closes]]); and the last asks every box, through the press's lane, whether it staged the system msa2 built, and holds the press at one that does not ([[press-reads-every-box]]). **A run on msa2 stops after `gates`**, but in the part's real runs: the roster says how far a run walks («How far a run walks», below). The wall's second row starts the part on the update it shows, and only where the roster lets a run walk the part whole, `stage` («From the wall»); between the part's real runs, until part 3 is built, msa2's says `gates` and the row says so. Its first real run went through on 2026-11-21, from the wall: an update that moves nothing, merged in four repos, staged on six boxes, booted by hand and lifted live («Proven on msa2 (2026-11-21): part 2's first real run»; [[press-stage]]). |
 | 3 · Back up and reboot | every box is backed up and rebooted onto it, in order | not built ([[press-backup-and-reboot]]) |
 
 ## A run of part 1
@@ -633,6 +633,10 @@ roster's `through` is not `stage` («How far a run walks»):
 
 - **What can be taken is what msa2 keeps:** seven days of runs, and the newest prepared
   one whatever its age («What is kept»). Part 2 has no rule of its own for an update's age.
+- **Not refused yet: an update that is live already.** After the first real run's lift the
+  wall's row offered the same update again; one that moves nothing would be made again as
+  another empty commit, merged and staged ([[press-refuses-live-update]]). Until that is
+  built, msa2's roster keeps the wall's row off between the part's real runs.
 - **The hosts' quiet hours are not refused**, at a start or at the merge (Daniel,
   2026-11-18: they go — [[quiet-hours-removed]]; «The merge, and how `main` is closed»
   says what that costs until they have).
@@ -671,6 +675,10 @@ page's side).
   row showed, or refuses it in its own words.
 - **A check that could not be had is never a start.** The daemon answers 500 with what the
   check said, and the row shows it as a fault.
+- **A row says what the entry said when it was last written**, and a merge of the roster
+  writes no entry: a change of `through` reaches the wall at the next run, or at the
+  reporter's write every thirty minutes. `systemctl start manamesh-press-report` on msa2
+  writes it at once, as after each landing of 2026-11-21.
 - **A run that begins between the answer and the start** — the timer's, say — is joined:
   `systemctl start` finds the unit starting, and the wall is told a run of that part is
   starting, which is true.
@@ -3404,3 +3412,47 @@ of Gatus's 81 rows had failed a check since the session's first read.
 Not seen on msa2: a stop of the real units, whose row would page; a stop that lands in a
 finalizer under a run of part 2, fired in its suite alone; and a stop that comes while the
 hook itself runs, fired in part 1's suite alone, by hand on the handler.
+
+## Proven on msa2 (2026-11-21): part 2's first real run
+
+The part whole, on the estate's own repos and boxes, started at the wall ([[pi-consolidation]]
+#16; ADR-0102's amendment of that day). Every number below was read on the boxes, the forge and
+the hub's feed that night.
+
+- **The update that moves nothing.** The roster's `update` hold stood from 22:36:35Z to
+  22:56:37Z, the minutes of two landings. Part 1 by hand under it, run `20261121T223714Z`, was
+  prepared in 37 s: four empty commits with the marker, and for nas, kopia and msa2 the
+  systems those boxes ran. The second landing took the hold out and set `through` to `stage`,
+  and the reporter, started by hand, wrote the entry the wall reads.
+- **The wall's start.** Daniel's two taps on the second row at 23:08:00Z reached
+  update-control, which asked `press-feed --answer 2 20261121T223714Z` and started
+  `manamesh-press-stage@20261121T223714Z` — the update the row had shown. A start of part 2
+  that named no run, and one of part 1 that named one, had met 404 through the hub an hour
+  before, and one while the roster said `gates` a 409 in the roster's words.
+- **Run `20261121T230801Z`, `staged` at 23:15:43Z, 7 min 42 s after the taps.** `take` in about 30 s: nixci's,
+  wallbee's and forgebee's commits part 1's own, manamesh's made again on a `main` the second
+  landing had moved, so msa2's system was built again and the five others were part 1's. The
+  gates went green in 28 s (nixci), 30 s (forgebee), 51 s (wallbee) and 119 s (manamesh): an
+  update that moves nothing is a landing's gate. Each `may_merge` was true; the four merges
+  made each `main` the gated commit, with no merge commit, and closed each `main` on its
+  GitLab — the first time the estate's own four tokens merged or changed a rule. The boxes
+  staged, each on the system msa2 built: wallbee and forgebee read so 34 and 36 s after their
+  merges (the press asks every 30 s), msa2 at 23:12:40Z once manamesh's gate on `main` (pipeline 5369, 1 min 43 s) had
+  moved `deploy`, nas at 23:14:12Z, nixci at its tick (23:14:42Z), kopia at 23:15:43Z. All six
+  read `staged`, none `running`: nas, kopia and msa2 each ran a system it had switched to since
+  its boot, and staged it for the next.
+- **The forge's push mirror carried `main` while `main*` alone protected it**:
+  `gitlab-mirror-watch` read msa2's copy at `a32e8171`, the merged commit, at 23:25:24Z.
+- **The round by hand**, in `docs/runbook-reboot-round.md`'s order, 23:16:38Z to 23:34:46Z:
+  msa2's services stopped (29 of 29 in 38.7 s, none forced); kopia, nas and msa2 by
+  `manamesh-safe-stop reboot`, dark 68 s, 49 s and 55 s, msa2's GitLab answering 80 s after its
+  boot; then nixci, wallbee and forgebee through the press's lane, dark 36 s, 33 s and 54 s, the
+  forge serving again 3 min 45 s after its word. Each box booted the system it had staged.
+  Gatus: `services_forge` failed twice and paged nobody; `deploy_forge-gate-manamesh` failed
+  once; no host row went red.
+- **The lift**, 23:34:58Z: each box `booted`, the update marked live (`live` in the entry,
+  `by: the lift, by hand`), and `main` opened on the four GitLabs to the rules the roster
+  declares.
+- **Found after it**: the wall's row offered the same update again, since part 2's check reads
+  no `live` ([[press-refuses-live-update]]). The landing that set `through` back to `gates`,
+  merged at 23:39:12Z, took the row off. Not seen that night: a hold on the real wall.

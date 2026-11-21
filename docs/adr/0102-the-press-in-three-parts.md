@@ -2324,3 +2324,18 @@ calls, each his:
   result deleted from msa2's store and the part started again (*"D5 yes"*); he pauses the
   other sessions when told (*"D6 ok"*); and a page of the press's own for a hold is not
   built for an attended run (*"D7 no issue"*), its own task at the close.
+
+Read back that night, each in the press's README, «Proven on msa2 (2026-11-21): part 2's first
+real run»: the first landing's gate was red once, at `checks.hub-invariants`, which holds the
+hub's route word for word and had not been moved with it; the hold stood twenty minutes, over no
+morning; Daniel's two taps started part 2 on the update the row showed, which ended `staged` in
+7 min 42 s — four repos merged as the gated commits and closed by the estate's own tokens, six
+boxes staged on msa2's systems — and the round by hand and the lift took it live. The forge's
+mirror carried `main` while `main*` alone protected it. Found after the lift and not built:
+part 2's check does not refuse an update that is live already, so the wall's row offered the
+same update again until `through` went back to `gates` ([[press-refuses-live-update]], a session
+ahead of #17, Daniel's *"yes we can open these as seperate tasks."*). Raised by Daniel during
+the run and opened as a task: the boxes in repos of their own stage while manamesh's gate may
+still run on nixci — his direction, *"wait for the main gate, then have the 3 boxes stage their
+own closures"* ([[own-repo-boxes-stage-after-main-gate]]); and the press's own page for a hold,
+his D7 ([[press-hold-page]]).
