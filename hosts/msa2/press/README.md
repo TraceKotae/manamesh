@@ -1578,6 +1578,11 @@ is handed the same roster and reads none.
 - **A fetch at an origin whose derivation says so in a way this program does not read.**
   It tells a fetch by `outputHash`, as a binding or inside structured attributes. A fetch
   it does not recognise is counted as a build, and msa2 does not fetch it.
+- **A stop that lands in a finalizer.** Both parts end a run on a stop by raising from the
+  signal's handler, and Python drops an exception raised while it runs a finalizer: such a
+  run goes on, and systemd kills it when its wait runs out — `died`, where it was to end
+  `stopped`, with nothing closed. Seen once, in part 2's suite under load, on 2026-11-21
+  ([[press-stop-lost-in-finalizer]]).
 - **A build that is slow.** Nothing watches the build but six hours — part 1's unit, and
   for part 2 the run's own bound for its builds. The
   estate's download watchdog, [`manamesh-follow`](../../../modules/follow/follow.py), calls
@@ -3243,3 +3248,86 @@ that is away; and a real gate on `main` gone red under the press's merge. Not se
 the part's first real run's to show ([[press-stage]]): msa2 merging a real update and the
 six boxes staging it by themselves; nas, kopia and msa2 held to a system msa2 built for
 them; a hold on the real wall; and the five hours.
+
+## Proven on msa2 (2026-11-21): what a hand holds back
+
+Three landings in manamesh, each read back before the next ([[press-holds-by-hand]],
+[[pi-consolidation]] #44): the two holds, both off (!1771, `5b1886a9`); the wall's word for
+a held update (!1774, `12c40135`); and GitLab's hold on (!1777, `f7505e05`).
+
+- **Where msa2's system is built.** On an admin station the press's package built with
+  every suite green in the build's own sandbox, as the store path msa2 then ran, and the
+  roster's check said *"the roster loads: 4 repos, 6 boxes"*. With `update = "";` in
+  `roster.nix` the same check failed the build by name: *"prepare.Refusal: holds.update is
+  neither null nor a reason: one line of at most 200 characters, said by the hand that
+  holds it"*.
+- **The first landing, read back at 17:49Z.** msa2 applied it at 17:47:50Z, *"switched to
+  5b1886a9… and healthy"*, in 5 min 18 s, with no unit restarted and none failed. Both of
+  the press's units name one roster, a `press-roster/v9` whose two holds are `null`.
+- **A real run with both holds off**, by hand: run `20261121T174944Z`, 17:49:44Z to
+  17:57:15Z, 312 s of it msa2's own system. `prepared`, a `press-prepared/v8` whose `holds`
+  are both `null`: 24 moves — five inputs, nineteen pins — and 2 held, GitLab and nixci's
+  runner in the rules' own words, as in every run before it; eleven images known from the
+  run of 14:47Z, two downloaded. nixci's, wallbee's and forgebee's commits are the ones
+  that run had made with the program as it was before (`fddfc7ce`, `553ce269`,
+  `f5234e28`): the same `main` and the same moves.
+- **A hold with no reason**, on the box (`.holds.update = ""` in a copy of the roster):
+  *"refused: holds.update is neither null nor a reason: … — nothing touched"*, exit 2, and
+  nothing in the state folder changed.
+- **The whole update held**, in a copy of the state folder: run `20261121T175810Z`, 73 s,
+  minutes after the real run had found 24 subjects to move. `prepared`, `moves` 0, each of
+  the five inputs `held` with the hand's reason and no revision asked, `pins.state` `held`
+  and `pins.asked` null. GitHub's allowance read 37 before it and 37 after. Each repo got
+  an empty commit on its `main` — *"press: nothing moved in this repo"*, the stage marker,
+  no file changed — and the six systems were built in 3 to 11 s each. **The systems built
+  for nas, kopia and msa2 were the systems those three boxes ran** (`manamesh-press boxes`,
+  each at `f33ad4b7`): a held update is `main` as it stands. nixci's, wallbee's and
+  forgebee's differ from what those boxes run, their commit being stamped into them. The
+  walk's `moves` station says *"nothing, held by hand"*, and the real state folder was
+  not touched.
+- **GitLab held**, in the same copy: run `20261121T180011Z`, 93 s. `prepared`, 23 moves
+  and 2 held — `gitlab`: *"held by hand — a drill: GitLab's hop is a step of its own"*,
+  and nixci's runner, read at 19.5.3: *"GitLab is held by hand — a drill: GitLab's hop is
+  a step of its own — nothing to pair with"*. The walk asked `gitlab.com` and
+  `hub.docker.com` nothing, where the real run had asked them once and twice. Every other
+  subject ended as in the real run but one — Quartz's source, which a landing between the
+  two had taken off the press's list ([[quartz-pinned]]) — and nixci's, wallbee's and
+  forgebee's commits were the real run's own.
+- **A held update is no memory.** That run was the first after the held one, which was
+  then the newest prepared update in the folder, and it remembered the real run before it:
+  *"the images: 13 known from run 20261121T174944Z, 0 downloaded"*, 8.9 MB received in
+  all.
+- **The wall's word**, after the second landing (msa2 applied it by 18:23Z, the hub's page
+  with it). The reporter, started by hand, wrote the real entry anew with
+  `stands.prepared.by_hand` `null`. A held run of the landed program in the copy (run
+  `20261121T182351Z`, 35 s) left a status and an entry that carry the hand's reason. The
+  hub's page, fed that entry on fixtures taken from the live hub, read `13d` in yellow
+  with the note `tap for the menu · held by hand` — the estate had last gone live thirteen
+  days before, so the age is the reading — and under the menu's title `the update prepared
+  today 19:24 · moves nothing, held by hand`, on the wall's clock. The hub's own check
+  holds both readings on a tile that has not aged, where the reading itself is `held by
+  hand` (`chipbyhand`, `pressmenubyhand`).
+- **GitLab held for real**, after the third landing. msa2 applied it at 18:34:32Z, in 24 s,
+  the roster being all that changed: both of the press's units name one roster whose
+  `holds.gitlab` is Daniel's reason and whose `update` is `null`. A run of the real unit by
+  hand, run `20261121T190742Z`, 19:07:42Z to 19:14:07Z, 312 s of it msa2's own system:
+  `prepared`, 23 moves — five inputs, eighteen pins — and 2 held. `gitlab`: *"held by hand
+  — GitLab's hop is a step of its own in the rebuilt press's first run (ADR-0102, decision
+  10)"*; nixci's runner, read at 19.5.3: *"GitLab is held by hand — GitLab's hop is a step
+  of its own in the rebuilt press's first run (ADR-0102, decision 10) — nothing to pair
+  with"*. The walk said *"its picker is not asked"* and asked `gitlab.com` and
+  `hub.docker.com` nothing. Every other subject ended as in the run with both holds off,
+  Quartz's source being gone from the list, and nixci's, wallbee's and forgebee's commits
+  were that run's own; thirteen images were known from it and none was downloaded. The
+  press's entry says `moves` 23, `held` 2 and `by_hand` `null` — a hold of GitLab is a
+  count on the wall — and no unit failed. The hold stands.
+
+The copy and the rosters were deleted afterwards; the real state stood as before, with no
+ref of a drill in the press's copies of the repos and no unit failed.
+
+Not seen, each the first real run of part 2's to show ([[press-stage]]): a held update on
+the real wall, taken through the gates and merged. Not fired on msa2: GitLab's picker
+ready to hop while a hand holds it — the rules cannot read the forge's pin until
+[[forgebee-in-the-press]], so on msa2 the hand's hold shows as another reason on a
+subject the rules held anyway; the pins' suite fires a picker that hops. The hub's check
+runs in no gate ([[hub-render-gate]]).

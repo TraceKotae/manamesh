@@ -2263,6 +2263,27 @@ What the build settled, the agent's:
   wall's chip turns yellow after seven days without an update as it does for any reason.
 
 A record is a `press-prepared/v8`, the roster a `press-roster/v9` and the pins' plan a
-`press-pins-plan/v3`. Built with this amendment: the two holds, both `null` on msa2, and
-their suites. The wall's wording and the standing hold of GitLab are the same session's
-next landings, and what the drills on msa2 showed is written here with them.
+`press-pins-plan/v3`.
+
+Built in three landings, each read back before the next: the two holds, both `null`; the
+wall's word for a held update, which the press's entry carries as
+`stands.prepared.by_hand`; and GitLab's hold on, with the reason Daniel was offered and
+did not reword — *"GitLab's hop is a step of its own in the rebuilt press's first run
+(ADR-0102, decision 10)"*. Measured that day, each in the press's README, «Proven on msa2
+(2026-11-21): what a hand holds back»: an update held on a copy of the press's state was
+prepared in 73 s while 24 subjects waited, asked GitHub nothing, and built for nas, kopia
+and msa2 the very systems those boxes ran; GitLab held by a hand left every other subject
+as the run before it had it and asked nothing for GitLab; the run after a held one
+remembered the update before it; and a hold without a reason failed msa2's build by
+name. And with GitLab's hold landed, a run of the real unit (run `20261121T190742Z`) said
+of GitLab and of nixci's runner that a hand holds them, with that reason, asked nothing
+for GitLab and left every other subject as the run with both holds off had it.
+
+Other than Daniel was told that day: the session took four landings where three were laid
+out, the fourth for its records, since a hold that stands can be read back only after the
+landing that sets it; and on the wall as it stood a held update reads `13d` with `held by
+hand` in the tile's note, not as the tile's reading — the estate had last gone live
+thirteen days before, and a tile that has aged says its age first. The stills he was
+shown before the wall's landing were of a tile that had not aged; he was shown the aged
+one after it. Found beside the work and not mended: a stop sent to a run of the press can
+be lost ([[press-stop-lost-in-finalizer]]).
